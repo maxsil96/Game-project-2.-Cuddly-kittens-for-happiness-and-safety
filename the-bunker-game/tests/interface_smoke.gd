@@ -172,8 +172,31 @@ func _run() -> void:
 	model.set_tie_closed(false)
 	app._refresh_overview()
 	var energy: float = snapshot.banks[0].stored_kwh
+	# An energy-only change below display precision must not invalidate the
+	# static drawing or replace the motion geometry. Full telemetry still updates.
+	var static_before: Array = instrument._static_key.duplicate(true)
+	var motion_before: Array = instrument._motion_key.duplicate(true)
+	var geometry_before: Dictionary = instrument._effects.geometry
+	var phase_at_tick: float = instrument._effects.phase
 	app.station_session.advance(1.0)
 	check(app._electrical_overview._readings.banks[0].stored_kwh > energy, "Instrument refreshes during simulation")
+	check(instrument._motion_key == motion_before and is_same(instrument._effects.geometry, geometry_before), "Unchanged flow reuses animation geometry")
+	check(instrument._effects.phase == phase_at_tick, "Telemetry tick does not reset animation phase")
+	var below_display: Dictionary = instrument._readings.duplicate(true)
+	below_display.banks[0].stored_kwh = 87.001
+	below_display.banks[0].soc = 0.87001
+	var equivalent: Dictionary = below_display.duplicate(true)
+	equivalent.banks[0].stored_kwh = 87.002
+	equivalent.banks[0].soc = 0.87002
+	check(instrument._static_signature(below_display) == instrument._static_signature(equivalent), "Subpixel storage changes do not invalidate schematic")
+	equivalent.banks[0].stored_kwh = 87.1
+	equivalent.banks[0].soc = 0.871
+	check(instrument._static_signature(below_display) != instrument._static_signature(equivalent), "Visible charge changes invalidate schematic")
+	equivalent = below_display.duplicate(true)
+	equivalent.tie.closed = not equivalent.tie.closed
+	check(instrument._static_signature(below_display) != instrument._static_signature(equivalent), "Switch change invalidates schematic")
+	check(instrument._static_signature(instrument._readings) == instrument._static_key, "Static key tracks displayed data")
+	check(not static_before.is_empty(), "Static cache initialized")
 	model.set_geothermal_factor(0.0)
 	model.set_connected("BAT-A", false)
 	model.set_generator_running("DG-01", true)

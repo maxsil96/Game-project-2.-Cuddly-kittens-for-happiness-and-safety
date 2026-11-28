@@ -7,6 +7,8 @@ const EPS := 0.000001
 const BUS_Y := 166.0
 var palette_id := "amber"
 var _readings: Dictionary = {}
+var _static_key: Array = []
+var _motion_key: Array = []
 var _font: Font
 var _accent: Color
 var _ink: Color
@@ -30,13 +32,82 @@ func _ready() -> void:
 	_refresh_effects()
 
 func refresh(snapshot: Dictionary) -> void:
+	# Retain full precision for telemetry; invalidate drawings only when the
+	# visible state changes. A one-second energy tick often changes no pixels.
 	_readings = snapshot
+	var next_key := _static_signature(snapshot)
+	if next_key != _static_key:
+		_static_key = next_key
+		queue_redraw()
 	_refresh_effects()
-	queue_redraw()
 
 func _refresh_effects() -> void:
-	if is_instance_valid(_effects):
-		_effects.configure(_effect_geometry())
+	if not is_instance_valid(_effects):
+		return
+	var next_key := _motion_signature(_readings)
+	if next_key == _motion_key:
+		return
+	_motion_key = next_key
+	_effects.configure(_effect_geometry())
+
+# These keys describe presentation, not model state. Use the same precision
+# as the displayed text and bars; keep discrete status/flow changes exact.
+func _static_signature(r: Dictionary) -> Array:
+	if r.is_empty():
+		return []
+	var key: Array = [
+		"%.1f/%.1f/%.1f/%.2f/%.1f/%.1f/%.1f" % [r.ac_installed_kw, r.ac_available_kw,
+			r.ac_generation_kw, r.solar_output_kw, r.demand_kw, r.served_kw, r.unserved_kw],
+		r.unserved_kw > EPS, r.solar_target, r.solar_output_kw > EPS,
+		"%.1f/%.0f/%.1f" % [r.fuel_l, r.fuel_capacity_l, r.fuel_l / r.fuel_capacity_l * 100.0],
+		_bar_fraction(r.fuel_l / r.fuel_capacity_l), r.fuel_l / r.fuel_capacity_l > 0.1,
+		r.tie.id, r.tie.from, r.tie.to, r.tie.closed, "%+.1f" % r.tie.power_kw,
+		_flow_sign(r.tie.power_kw)]
+	for bus in ["A", "B"]:
+		var info: Dictionary = r.buses[bus]
+		key.append([info.energized, "%.1f/%.1f/%.1f/%.1f" % [info.generation_kw,
+			info.demand_kw, info.served_kw, info.accessible_generation_headroom_kw]])
+	for unit in r.generators:
+		key.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated,
+			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS])
+	for load in r.loads:
+		key.append([load.id, load.bus, load.connected, "%.1f" % load.served_kw,
+			load.served_kw > EPS, load.served_kw + EPS < load.demand_kw])
+	for bank in r.banks:
+		key.append([bank.id, bank.bus, bank.connected, bank.status,
+			"%.1f/%+.2f/%.1f/%.0f/%.2f" % [bank.soc * 100.0, bank.power_kw,
+				bank.stored_kwh, bank.capacity_kwh, bank.solar_charge_kw],
+			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.power_kw) > EPS,
+			bank.ac_charge_kw > EPS, bank.discharge_kw > EPS, bank.solar_charge_kw > EPS])
+	for panel in r.panels:
+		key.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS])
+	return key
+
+func _motion_signature(r: Dictionary) -> Array:
+	if r.is_empty():
+		return []
+	# Bus-segment directions depend on exact injections, not rounded readings.
+	# Storage energy and fuel reserves do not enter this key unless they change
+	# actual flow or equipment state.
+	var key: Array = [r.buses.A.energized, r.buses.B.energized, r.tie.closed,
+		r.tie.from, r.tie.to, r.tie.power_kw, r.solar_target, r.solar_output_kw]
+	for unit in r.generators:
+		key.append([unit.id, unit.bus, unit.running, unit.status, unit.derated, unit.connected, unit.output_kw])
+	for load in r.loads:
+		key.append([load.id, load.bus, load.connected, load.served_kw])
+	for bank in r.banks:
+		key.append([bank.id, bank.bus, bank.connected, bank.power_kw,
+			bank.ac_charge_kw, bank.discharge_kw, bank.solar_charge_kw])
+	for panel in r.panels:
+		key.append([panel.id, panel.connected, panel.output_kw])
+	return key
+
+func _flow_sign(kw: float) -> int:
+	return 1 if kw > EPS else (-1 if kw < -EPS else 0)
+
+func _bar_fraction(fraction: float) -> float:
+	# One tenth of a percentage point is already subpixel at the base layout.
+	return roundf(clampf(fraction, 0.0, 1.0) * 1000.0) / 1000.0
 
 func _draw() -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
@@ -173,7 +244,7 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 	draw_rect(Rect2(x - 32, 262, 64, 25), _ink, false, 1.5)
 	draw_rect(Rect2(x - 8, 258, 16, 4), _ink)
 	for i in range(10):
-		var fill := clampf(bank.soc * 10.0 - i, 0.0, 1.0)
+		var fill := clampf(_bar_fraction(bank.soc) * 10.0 - i, 0.0, 1.0)
 		draw_rect(Rect2(x - 28 + i * 5.7, 266, 4.5, 17), _frame, false)
 		if fill > 0.0:
 			draw_rect(Rect2(x - 28 + i * 5.7, 266, 4.5 * fill, 17), flow_color if bank.soc > 0.1 else _warn)
@@ -332,7 +403,7 @@ func _metric(y: float, label: String, value: String, color: Color) -> void:
 func _bar(rect: Rect2, fraction: float) -> void:
 	var segment := rect.size.x / 24.0
 	for i in range(24):
-		var part := clampf(fraction * 24.0 - i, 0.0, 1.0)
+		var part := clampf(_bar_fraction(fraction) * 24.0 - i, 0.0, 1.0)
 		var pos := rect.position + Vector2(i * segment, 0)
 		draw_rect(Rect2(pos, Vector2(segment - 2, rect.size.y)), _frame, false)
 		if part > 0.0:
@@ -383,13 +454,11 @@ class FlowEffects:
 	extends Control
 
 	const VIRTUAL_SIZE := Vector2(960, 450)
-	const REDRAW_INTERVAL := 1.0 / 30.0
 	const TRACE_SPEED := 52.0
 	const TRACE_SPACING := 42.0
 	var palette_id := "amber"
 	var geometry: Dictionary = {}
 	var phase := 0.0
-	var _since_draw := 0.0
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -399,20 +468,24 @@ class FlowEffects:
 		_update_processing()
 
 	func configure(value: Dictionary) -> void:
+		if value == geometry:
+			return
 		geometry = value
 		_update_processing()
-		queue_redraw()
+		# When stopping, clear the old overlay immediately. While running the
+		# normal per-frame redraw handles changed geometry without a phase reset.
+		if not is_processing():
+			queue_redraw()
 
 	func _update_processing() -> void:
 		set_process(is_visible_in_tree() and not geometry.is_empty()
 			and (not geometry.routes.is_empty() or not geometry.pulses.is_empty()))
 
 	func _process(delta: float) -> void:
+		# Frame-synchronous motion: no secondary 30 Hz accumulator to produce
+		# uneven frame intervals or an extra redraw at the simulation boundary.
 		phase = fmod(phase + delta, 210.0)
-		_since_draw += delta
-		if _since_draw >= REDRAW_INTERVAL:
-			_since_draw = fmod(_since_draw, REDRAW_INTERVAL)
-			queue_redraw()
+		queue_redraw()
 
 	func _draw() -> void:
 		if geometry.is_empty():

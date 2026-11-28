@@ -3,7 +3,7 @@ extends RefCounted
 const STEP_SECONDS := 1.0
 const GEO_KW := 60.0
 const DIESEL_KW := 150.0
-const PV_KW := 0.5
+const PV_KW := 0.8
 const BATTERY_KWH := 100.0
 const BATTERY_CHARGE_KW := 25.0
 const BATTERY_DISCHARGE_KW := 100.0

@@ -1,0 +1,57 @@
+# MFD interface and architecture
+
+## Intent and hardware contract
+
+The game is a standalone Godot application. The DFCD-MFD desktop program is a visual and physical-hardware reference only; do not import its Python/Qt code, use IPC, or depend on its installation. The owner already configured that program to release grabs and hide its overlay for selected applications. No handover code belongs in this game.
+
+The player operates machinery through a diegetic unified display. MFD buttons are fixed physical positions whose captions and commands change with the current screen. Empty slots do nothing. Mouse/touch and keyboard activation must dispatch the same command, and the control arrangement remains consistent on all supported displays. Do not invent simulation features simply to fill empty slots.
+
+| Slot (zero-based) | Position | Native | Optional regular keyboard |
+|---:|---|---|---|
+| 0 | Bottom left | F15 | F1 |
+| 1 | Bottom 2 | F16 | F2 |
+| 2 | Bottom 3 | F17 | F3 |
+| 3 | Bottom 4 | F18 | F4 |
+| 4 | Bottom 5 | F19 | F5 |
+| 5 | Bottom 6 | F20 | F6 |
+| 6 | Bottom right | F21 | F7 |
+| 7 | Right top | F24 | F8 |
+| 8 | Right middle | F23 | F9 |
+| 9 | Right bottom | F22 | F10 |
+
+The right rail is deliberately in descending native key order. Compatibility mode adds F1–F10 in physical reading order; it never removes native keys. Modified chords and key echo do not activate commands. Labels show the active regular/native key hints.
+
+## Layout
+
+Logical base viewport: 1024 × 600, canvas_items stretch with expand. The lower bar is anchored to the bottom, 102 logical px high, seven equal-width horizontal slots with 5 px gaps. The right rail is independently anchored to the middle of the right edge: 23 × 69 logical px tiles, 99 px center pitch, 2 px right margin, captions rotated −90°. These are reference-derived starting dimensions, not immutable art specifications. Leave the rail clear of content; the workspace reserves 38 logical px at right and 116 at bottom. At 1024 × 600 native fullscreen these dimensions match the reference defaults, not necessarily the owner's calibrated hardware offsets. Actual chassis alignment must be verified on hardware. Other resolutions scale/expand the layout, without hardcoding screen coordinates for individual game modules.
+
+## Implementation
+
+All paths below are relative to the Godot project directory, the-bunker-game/.
+
+- main.tscn: launchable Control scene; no external dependencies.
+- ui/main.gd: navigation, per-page slot-to-command assignments, keyboard dispatch, settings changes, and window mode/size. Only the MAIN and CONFIG pages exist at this stage.
+- ui/mfd_shell.gd: reusable visual shell; builds persistent controls and a content container; emits slot_pressed for pointer/touch activation; renders captions and feedback. Knows no game commands.
+- ui/mfd_keys.gd: single source of truth for physical key order and compatibility aliases.
+- ui/palettes.gd: exact four reference palette IDs, names, and color roles; constructs Godot themes.
+- ui/preferences.gd: validates and persists interface preferences via ConfigFile at user://interface.cfg. Missing or invalid values use defaults; I/O errors are reported by the controller.
+
+The controller owns the active screen and command table. Both keyboard and pointer input reach the same dispatch function. Future game pages should supply content and command assignments to this shell rather than registering their own competing function key handlers. Keep simulation/state logic in separate modules; game commands should call those modules, not implement simulation inside widgets. No simulation, narrative, or fictional equipment functionality is implemented in this initial interface.
+
+## Configuration
+
+MAIN: CONFIG on bottom-right (F21/F7) or middle-right (F23/F9).
+CONFIG: bottom positions 1, 2, 3 cycle the palette, resolution, and keyboard compatibility. Top-right BACK returns to MAIN. Settings apply immediately and save. Native keys always work; when regular mode is disabled, re-enable it with a mouse/touch or native F17.
+
+Four palette choices: PHOSPHOR GREEN, TERMINAL AMBER (default), SPACECRAFT BLUE, AVIONICS WHITE. Defaults: 1024 × 600, regular keyboard aliases enabled. Resolution choices are 1024 × 600, 1366 × 768 and 2560 × 1440. The selected resolution is a requested window client size, not a change to OS display mode. If it equals the physical screen size, use fullscreen for hardware alignment. Otherwise use a centered window; if it cannot fit, reduce it to fit and report the limitation while preserving the saved selection. Internal logical scaling remains independent of this setting.
+
+When running embedded in the Godot editor, the editor owns window geometry. Resolution selections still cycle and persist, but native window size, position, mode and minimum size are not changed. The status bar explicitly indicates that the selected resolution is saved for standalone execution. For actual window-resolution testing, disable Embed Game on Next Play in the editor's Game view, or run an exported build.
+
+## Verification
+
+Open the project in the Godot editor and run the main scene. Verify both pages and all active/inactive slots, all palettes, all resolution selections on each target display, regular keyboard on/off, native F15–F24 in both modes, mouse/touch, press feedback, and saved settings after restart. Check that no contents clip at 1024 × 600 and compare rail centers against the actual bezel. Test with the desktop MFD configured to release its grabs. Do not claim hardware validation from desktop or headless checks.
+
+Headless smoke test (from the repository root):
+```sh
+godot --headless --path the-bunker-game --script res://tests/interface_smoke.gd
+```

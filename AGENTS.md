@@ -8,6 +8,10 @@ Do not add to, modify, remove, or reinterpret its contents without the owner's e
 
 Proposed concepts and undecided mechanics are not approved design principles.
 
+## Technical baseline
+
+Consult [TECHNICAL_BASELINE.md](TECHNICAL_BASELINE.md) when making engine, platform, interface layout or performance decisions. Discuss material low-end compatibility trade-offs with the owner rather than silently restricting the main game.
+
 ## Critical collaboration
 
 The owner explicitly encourages constructive criticism and independent technical judgment. Do not agree with a proposal merely because the owner suggested it.

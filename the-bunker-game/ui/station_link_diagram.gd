@@ -5,6 +5,9 @@ const State = preload("res://simulation/station_state.gd")
 var palette_id := "amber"
 var link_status: int = State.Status.NO_TELEMETRY
 
+func _ready() -> void:
+	resized.connect(queue_redraw)
+
 func set_link_status(value: int) -> void:
 	if link_status != value:
 		link_status = value
@@ -67,6 +70,6 @@ func _draw() -> void:
 	draw_rect(Rect2(344, 85, 8, 8), link_ink, false, 1)
 	draw_string(font, Vector2(222, 27), "EXTERNAL COMMS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
 	draw_string(font, Vector2(245, 123), status_text, HORIZONTAL_ALIGNMENT_CENTER, 160, 15, link_ink)
-	draw_string(font, Vector2(24, 224), "MERIDIAN STATION", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+	draw_string(font, Vector2(24, 224), State.STATION_NAME, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
 	draw_string(font, Vector2(24, 243), "INSTALLATION SYMBOL / NOT TO SCALE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, dim)
 	draw_set_transform(Vector2.ZERO)

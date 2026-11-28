@@ -10,6 +10,7 @@ var flashing := false
 
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
+	resized.connect(queue_redraw)
 	mouse_entered.connect(queue_redraw)
 	mouse_exited.connect(queue_redraw)
 	button_down.connect(queue_redraw)
@@ -31,7 +32,7 @@ func _draw() -> void:
 		extent = Vector2(size.y, size.x)
 	var font := get_theme_default_font()
 	var active := not disabled
-	var down := active and (flashing or get_draw_mode() == BaseButton.DRAW_PRESSED)
+	var down := active and (flashing or get_draw_mode() == BaseButton.DRAW_PRESSED or get_draw_mode() == BaseButton.DRAW_HOVER_PRESSED)
 	var hover := active and get_draw_mode() == BaseButton.DRAW_HOVER
 	var bright := Palettes.color(palette_id, "text_bright")
 	var accent := Palettes.color(palette_id, "accent")

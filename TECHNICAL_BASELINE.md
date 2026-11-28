@@ -4,7 +4,7 @@ This document records the intended development environment, target platforms and
 
 ## Engine and platforms
 
-- Game engine: Godot. The specific engine version, renderer and implementation language have not yet been selected.
+- Game engine: Godot. The current project declares Godot 4.7 features, uses the GL Compatibility renderer and is implemented in GDScript. The exact editor patch/build version is not yet recorded; these are current implementation choices, not immutable constraints.
 - Primary desktop target: Windows, x86-64.
 - Low-end target: the owner's DFCD cyberdeck, running Debian Linux on ARM64.
 

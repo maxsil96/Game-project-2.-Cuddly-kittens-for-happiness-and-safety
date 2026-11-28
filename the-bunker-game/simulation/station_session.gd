@@ -13,3 +13,32 @@ func advance(delta: float) -> void:
 	state.advance(delta)
 	if state.elapsed_seconds() != previous:
 		readings_changed.emit()
+
+# Operator-facing boundary: only installed-equipment operations are exposed.
+# Scenario/health/resource setters are deliberately not reachable here.
+func electrical_command(action: String, target: String) -> Dictionary:
+	var model = state.electrical
+	var accepted := false
+	var reason := "INVALID COMMAND OR TARGET"
+	match action:
+		"start", "stop":
+			accepted = model.set_generator_running(target, action == "start")
+			reason = "GENERATOR UNAVAILABLE OR UNKNOWN"
+		"open", "close":
+			if target == "BT-01":
+				accepted = model.set_tie_closed(action == "close")
+			else:
+				accepted = model.set_connected(target, action == "close")
+			reason = "CONTACT UNAVAILABLE OR UNKNOWN"
+		"bus_a", "bus_b":
+			accepted = model.set_load_bus(target, "A" if action == "bus_a" else "B")
+			reason = "FEEDER MUST BE ISOLATED / VALID TARGET REQUIRED"
+		"solar_a", "solar_b", "solar_off":
+			if target == "PV-CTRL":
+				var destination := "BAT-A" if action == "solar_a" else ("BAT-B" if action == "solar_b" else "")
+				accepted = model.set_solar_target(destination)
+			reason = "INVALID CHARGE CONTROLLER OR DESTINATION"
+	if accepted:
+		readings_changed.emit()
+	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
+	return {"accepted": accepted, "message": message}

@@ -1,6 +1,7 @@
 extends Control
-## Read-only single-line instrument. All electrical values and switch states come
+## Single-line instrument with selection-only pointer interaction. All electrical values and switch states come
 ## from one detached model snapshot. Coordinates are graphical, not simulation.
+signal equipment_selected(section: String, target: String)
 const Palettes = preload("res://ui/palettes.gd")
 const CANVAS := Vector2(960, 450)
 const EPS := 0.000001
@@ -17,14 +18,16 @@ var _frame: Color
 var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
+var _hover_target := ""
 
 func _init(id: String = "amber") -> void:
 	palette_id = id
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 
 func _ready() -> void:
 	resized.connect(queue_redraw)
+	mouse_exited.connect(_clear_hover)
 	_effects = FlowEffects.new()
 	_effects.palette_id = palette_id
 	add_child(_effects)
@@ -131,6 +134,7 @@ func _draw() -> void:
 		return
 	_draw_network()
 	_draw_register()
+	_draw_selection()
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_network() -> void:
@@ -159,7 +163,65 @@ func _draw_network() -> void:
 	_draw_solar()
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
 	_text(Vector2(14, 438), "BRIGHT AC = LIVE   OPEN CONTACT = ISOLATED   MOVING TRACE = POWER FLOW", 11, _dim)
-	_right(Vector2(950, 438), "READ ONLY / LIVE TELEMETRY", 11, _dim)
+	_right(Vector2(950, 438), "SELECT EQUIPMENT / LIVE", 11, _dim)
+
+# Same virtual coordinate system as drawing; no fixed screen hit boxes.
+func _hit_regions() -> Array[Dictionary]:
+	var regions: Array[Dictionary] = []
+	if _readings.is_empty():
+		return regions
+	for item in _generator_layout():
+		var unit: Dictionary = item.record
+		regions.append({"rect": Rect2(item.x - 40, 80, 80, 84), "target": unit.id,
+			"section": "geo" if unit.kind == "geothermal" else "diesel"})
+	for item in _load_layout():
+		regions.append({"rect": Rect2(item.x - 22, 185, 44, 57), "target": item.record.id, "section": "switchgear"})
+	regions.append({"rect": Rect2(398, 119, 74, 77), "target": "BT-01", "section": "switchgear"})
+	for bank in _readings.banks:
+		var x := _bank_x(bank.id)
+		regions.append({"rect": Rect2(x - 45, 187, 90, 191), "target": bank.id, "section": "storage"})
+	regions.append({"rect": Rect2(283, 291, 122, 30), "target": "PV-CTRL", "section": "solar"})
+	for i in range(_readings.panels.size()):
+		regions.append({"rect": Rect2(344.0 + (i - 1) * 82.0 - 34, 332, 68, 79),
+			"target": _readings.panels[i].id, "section": "solar"})
+	return regions
+
+func _target_at(local_point: Vector2) -> Dictionary:
+	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
+	if factor <= 0.0:
+		return {}
+	var virtual_point := (local_point - (size - CANVAS * factor) * 0.5) / factor
+	for region in _hit_regions():
+		if region.rect.has_point(virtual_point):
+			return region
+	return {}
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var target := _target_at(event.position)
+		var id: String = target.get("target", "")
+		if id != _hover_target:
+			_hover_target = id
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not id.is_empty() else Control.CURSOR_ARROW
+			queue_redraw()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		var target := _target_at(event.position)
+		if not target.is_empty():
+			accept_event()
+			equipment_selected.emit(target.section, target.target)
+
+func _clear_hover() -> void:
+	_hover_target = ""
+	mouse_default_cursor_shape = Control.CURSOR_ARROW
+	queue_redraw()
+
+func _draw_selection() -> void:
+	if _hover_target.is_empty():
+		return
+	for region in _hit_regions():
+		if region.target == _hover_target:
+			draw_rect(region.rect, _ink, false, 1.0)
+			break
 
 # Shared positions for static symbols and the animated overlay.
 func _generator_layout() -> Array[Dictionary]:

@@ -1,16 +1,21 @@
 extends RefCounted
-## Color values copied from the DFCD-MFD reference; no runtime dependency.
+## Station display palettes and shared technical type; no external runtime dependency.
 const IDS = ["phosphor", "amber", "spacecraft_blue", "avionics_white"]
 const NAMES = ["PHOSPHOR GREEN", "TERMINAL AMBER", "SPACECRAFT BLUE", "AVIONICS WHITE"]
 const COLORS = {
-	"phosphor": {"background":"#0a1110", "panel":"#101b18", "panel_alt":"#14231e", "border":"#315a49", "border_bright":"#63977a", "text":"#a9d6b7", "text_bright":"#d7f4df", "muted":"#658574", "accent":"#7ed69a", "warning":"#d5a34e", "active_bg":"#244b38"},
-	"amber": {"background":"#120e09", "panel":"#20170d", "panel_alt":"#2a1d10", "border":"#70502a", "border_bright":"#bd8740", "text":"#e2b878", "text_bright":"#ffe0a3", "muted":"#a27a49", "accent":"#ffbd58", "warning":"#ef7951", "active_bg":"#573719"},
-	"spacecraft_blue": {"background":"#071421", "panel":"#0d2030", "panel_alt":"#112b40", "border":"#28516b", "border_bright":"#4b8db8", "text":"#91bbd2", "text_bright":"#d6f0ff", "muted":"#547c93", "accent":"#62bce8", "warning":"#d7a45b", "active_bg":"#173b55"},
-	"avionics_white": {"background":"#e8edf0", "panel":"#f4f6f7", "panel_alt":"#dce4e8", "border":"#a5b3bb", "border_bright":"#637b88", "text":"#45545d", "text_bright":"#1c2b33", "muted":"#71818a", "accent":"#187c91", "warning":"#b66a25", "active_bg":"#d2e3e8"}
+	"phosphor": {"background":"#080e0c", "panel":"#0c1511", "panel_alt":"#14231e", "border":"#315a49", "border_bright":"#63977a", "text":"#a9d6b7", "text_bright":"#d7f4df", "muted":"#89a595", "accent":"#7ed69a", "warning":"#d5a34e", "active_bg":"#244b38"},
+	"amber": {"background":"#0e0b08", "panel":"#15110b", "panel_alt":"#2a1d10", "border":"#70502a", "border_bright":"#bd8740", "text":"#e2b878", "text_bright":"#ffe0a3", "muted":"#b18d5c", "accent":"#ffbd58", "warning":"#ef7951", "active_bg":"#573719"},
+	"spacecraft_blue": {"background":"#080f17", "panel":"#0b1722", "panel_alt":"#112b40", "border":"#28516b", "border_bright":"#4b8db8", "text":"#91bbd2", "text_bright":"#d6f0ff", "muted":"#819eaf", "accent":"#62bce8", "warning":"#d7a45b", "active_bg":"#173b55"},
+	"avionics_white": {"background":"#e8edf0", "panel":"#f4f6f7", "panel_alt":"#dce4e8", "border":"#a5b3bb", "border_bright":"#637b88", "text":"#45545d", "text_bright":"#1c2b33", "muted":"#526670", "accent":"#187c91", "warning":"#93470b", "active_bg":"#d2e3e8"}
 }
 
 static func color(id: String, role: String) -> Color:
 	return Color.html(COLORS[id][role])
+
+static func technical_font() -> SystemFont:
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray(["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Courier New", "monospace"])
+	return font
 
 static func style(id: String, fill: String, border: String) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
@@ -25,7 +30,8 @@ static func style(id: String, fill: String, border: String) -> StyleBoxFlat:
 
 static func make_theme(id: String) -> Theme:
 	var result := Theme.new()
-	result.default_font_size = 16
+	result.default_font = technical_font()
+	result.default_font_size = 15
 	result.set_color("font_color", "Label", color(id, "text"))
 	result.set_color("font_color", "Button", color(id, "text_bright"))
 	result.set_color("font_hover_color", "Button", color(id, "text_bright"))

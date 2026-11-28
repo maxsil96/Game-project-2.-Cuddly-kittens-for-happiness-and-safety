@@ -3,6 +3,7 @@ const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
+const State = preload("res://simulation/station_state.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -56,10 +57,28 @@ func _run() -> void:
 	app.preferences.keyboard_compatibility = true
 	app._render()
 	check(app.shell.buttons.size() == 10, "Ten softkeys")
+	for slot in range(10):
+		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
+		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
+	check(app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
+	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
 	app.station_session.set_physics_process(false)
 	check(is_instance_valid(app._overview), "Station overview present")
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Communications fault visible")
 	check(app._overview._readings[0].text == "NOMINAL", "Power status visible")
+	check(app._overview._summary.text == "01 NOMINAL / 01 FAULT / 04 UNKNOWN", "Status counts")
+	check(app._overview._diagram.link_status == app.station_session.state.external_comms_status, "Diagram reflects link")
+	app.station_session.state.external_comms_status = State.Status.NOMINAL
+	app._refresh_overview()
+	check(app._overview._readings[1].text == "NOMINAL" and app._overview._diagram.link_status == State.Status.NOMINAL, "Updated reading and diagram agree")
+	app.station_session.state.external_comms_status = State.Status.FAULT
+	app._refresh_overview()
+	for id in Palettes.IDS:
+		app.preferences.palette = id
+		app._render()
+		check(app.shell.buttons[6].palette_id == id and app._overview._diagram.palette_id == id, "Palette propagated")
+	app.preferences.palette = "amber"
+	app._render()
 	var previous_clock: String = app._overview._clock.text
 	app.station_session.advance(1.0)
 	check(app._overview._clock.text != previous_clock, "Clock updates without rebuilding page")

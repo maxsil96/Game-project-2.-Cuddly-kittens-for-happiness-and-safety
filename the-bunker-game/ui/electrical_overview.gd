@@ -77,7 +77,7 @@ func _static_signature(r: Dictionary) -> Array:
 		key.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated,
 			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS])
 	for load in r.feeders:
-		key.append([load.id, load.bus, load.connected, "%.1f" % load.served_kw,
+		key.append([load.id, load.bus, load.connected, _feeder_value(load),
 			load.served_kw > EPS, load.served_kw + EPS < load.demand_kw])
 	for bank in r.banks:
 		key.append([bank.id, bank.bus, bank.connected, bank.status,
@@ -196,7 +196,8 @@ func _hit_regions() -> Array[Dictionary]:
 	regions.append(_contact(Rect2(398, 119, 74, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
-		regions.append(_contact(Rect2(x - 45, 187, 90, 191), bank.id + "/AC", bank.id, bank.connected))
+		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.connected))
+		regions.append(_contact(Rect2(x - 45, 242, 90, 136), bank.id + "/AC-body", bank.id, bank.connected))
 	# Each selector contact independently chooses its bank; clicking the
 	# selected branch opens it. The controller body is a passive indicator.
 	for bank in _readings.banks:
@@ -326,6 +327,10 @@ func _draw_tie(tie: Dictionary) -> void:
 	if absf(tie.power_kw) > EPS:
 		_arrow(Vector2(435, 194), Vector2.RIGHT if tie.power_kw > 0.0 else Vector2.LEFT, _accent)
 
+func _feeder_value(load: Dictionary) -> String:
+	# Compact B-side labels have room for four characters at the base scale.
+	return "%.0f" % load.served_kw if load.bus == "B" and load.served_kw >= 99.95 else "%.1f" % load.served_kw
+
 func _draw_load(load: Dictionary, x: float) -> void:
 	var bus_color := _bus_ink(load.bus)
 	var served_color := bus_color if load.connected else _dim
@@ -336,7 +341,7 @@ func _draw_load(load: Dictionary, x: float) -> void:
 	if load.served_kw > EPS:
 		_arrow(Vector2(x + 10, 193), Vector2.DOWN, _accent)
 	_center(x, 226, "F" + String(load.id).right(2), 10, _ink)
-	_center(x, 238, "%.0f" % load.served_kw, 10, _warn if load.served_kw + EPS < load.demand_kw else _dim)
+	_center(x, 238, _feeder_value(load), 10, _warn if load.served_kw + EPS < load.demand_kw else _dim)
 
 func _bank_x(id: String) -> float:
 	return 90.0 if id == "BAT-A" else 598.0

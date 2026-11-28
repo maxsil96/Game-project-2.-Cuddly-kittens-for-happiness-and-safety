@@ -41,6 +41,15 @@ func check_balance(model: Electrical) -> void:
 		served_sum += delivered
 	near(r.demand_kw, demand_sum, "Station request counted once")
 	near(r.served_kw, served_sum, "Station delivery counted once")
+	for bus in r.buses.values():
+		var bus_requested := 0.0
+		var bus_delivered := 0.0
+		for feeder in r.feeders:
+			if feeder.bus == bus.id:
+				bus_requested += feeder.demand_kw
+				bus_delivered += feeder.served_kw
+		near(bus.demand_kw, bus_requested, "Bus demand derived from feeders")
+		near(bus.served_kw, bus_delivered, "Bus supply derived from feeders")
 	for unit in r.generators:
 		check(unit.output_kw >= 0.0 and unit.output_kw <= unit.available_kw + 0.00001, "Generator bounded")
 		check(unit.connected or unit.output_kw == 0.0, "Disconnected generator has no output")
@@ -328,6 +337,9 @@ func _test_distribution() -> void:
 	model.set_consumer_priority("TEST-D", 1)
 	near(model.consumer_reading("TEST-D").delivered_kw, 25.0, "Consumer priority applies")
 	near(model.consumer_reading("TEST-C").delivered_kw, 0.0, "Binary consumer sheds at new priority")
+	model.set_consumer_priority("TEST-C", 1)
+	near(model.consumer_reading("TEST-C").delivered_kw, 40.0, "Equal priority resolved by stable consumer ID")
+	near(model.consumer_reading("TEST-D").delivered_kw, 20.0, "Equal priority allocation deterministic")
 	model.assign_consumer("TEST-C", "FDR-02")
 	model.set_feeder_priority("FDR-02", 1)
 	model.set_feeder_priority("FDR-01", 2)
@@ -370,7 +382,6 @@ func _test_distribution() -> void:
 	model.set_connected("GT-03", true)
 	model.set_connected("BAT-A", true)
 	model.set_consumer_request("RESIDUAL", 130.0)
-	model.set_consumer_request("TEST-REMOTE", 300.0, 300.0)
 	# Split remote demand across feeders because each is rated 250 kW.
 	model.set_consumer_request("TEST-REMOTE", 250.0, 250.0)
 	model.set_connected("FDR-04", true)

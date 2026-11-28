@@ -135,7 +135,7 @@ func _sync_rows() -> void:
 			var button := Button.new()
 			button.focus_mode = Control.FOCUS_NONE
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			button.custom_minimum_size.y = 43
+			button.custom_minimum_size.y = 37 if section == "switchgear" else 43
 			button.add_theme_font_size_override("font_size", 14)
 			button.pressed.connect(select_device.bind(id))
 			_register.add_child(button)

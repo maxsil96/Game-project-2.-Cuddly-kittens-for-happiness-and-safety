@@ -40,9 +40,9 @@ func set_link_status(value: int) -> void:
 	if is_instance_valid(_overlay):
 		_overlay.set_link_status(value)
 
-func set_fault_bright(value: bool) -> void:
+func set_fault_intensity(value: float) -> void:
 	if is_instance_valid(_overlay):
-		_overlay.set_fault_bright(value)
+		_overlay.set_fault_intensity(value)
 
 func _draw() -> void:
 	if _scale_factor <= 0.0:

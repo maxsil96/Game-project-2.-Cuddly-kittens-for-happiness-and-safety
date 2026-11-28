@@ -7,16 +7,16 @@ const State = preload("res://simulation/station_state.gd")
 var palette_id := "amber"
 var start_point := Vector2.ZERO
 var link_status: int = State.Status.NO_TELEMETRY
-var fault_bright := true
+var fault_intensity := 1.0
 
 func set_link_status(value: int) -> void:
 	if link_status != value:
 		link_status = value
 		queue_redraw()
 
-func set_fault_bright(value: bool) -> void:
-	if fault_bright != value:
-		fault_bright = value
+func set_fault_intensity(value: float) -> void:
+	if not is_equal_approx(fault_intensity, value):
+		fault_intensity = value
 		if link_status == State.Status.FAULT:
 			queue_redraw()
 
@@ -46,12 +46,11 @@ func _draw() -> void:
 			var broken_start := Vector2(222, y)
 			var cross := Vector2(277, y)
 			draw_line(from, broken_start, ink, 1.5, true)
-			if fault_bright:
-				_dashes(broken_start, cross - Vector2(11, 0), ink)
-				_dashes(cross + Vector2(11, 0), bend, ink)
-				_dashes(bend, terminal, ink)
-				draw_line(cross + Vector2(-5, -5), cross + Vector2(5, 5), ink, 2, true)
-				draw_line(cross + Vector2(-5, 5), cross + Vector2(5, -5), ink, 2, true)
+			# Draw a faint wider halo, then the sharp phosphor trace.
+			var glow := Color(ink, 0.12 * fault_intensity)
+			var trace := Color(ink, fault_intensity)
+			_draw_broken_route(broken_start, cross, bend, terminal, glow, 4.0)
+			_draw_broken_route(broken_start, cross, bend, terminal, trace, 1.5)
 		_:
 			_dashes(from, bend, ink)
 			_dashes(bend, terminal, ink)
@@ -66,12 +65,19 @@ func _draw() -> void:
 	draw_string(font, Vector2(246, center.y + 56), label, HORIZONTAL_ALIGNMENT_CENTER, 172, 15, ink)
 	draw_string(font, Vector2(246, center.y + 73), "END-TO-END STATUS", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, Palettes.color(palette_id, "muted"))
 
-func _dashes(from: Vector2, to: Vector2, ink: Color) -> void:
+func _draw_broken_route(from: Vector2, cross: Vector2, bend: Vector2, terminal: Vector2, ink: Color, width: float) -> void:
+	_dashes(from, cross - Vector2(11, 0), ink, width)
+	_dashes(cross + Vector2(11, 0), bend, ink, width)
+	_dashes(bend, terminal, ink, width)
+	draw_line(cross + Vector2(-5, -5), cross + Vector2(5, 5), ink, width + 0.5, true)
+	draw_line(cross + Vector2(-5, 5), cross + Vector2(5, -5), ink, width + 0.5, true)
+
+func _dashes(from: Vector2, to: Vector2, ink: Color, width: float = 1.5) -> void:
 	var length := from.distance_to(to)
 	if length <= 0.0:
 		return
 	var direction := (to - from) / length
 	var offset := 0.0
 	while offset < length:
-		draw_line(from + direction * offset, from + direction * minf(offset + 6.0, length), ink, 1.5, true)
+		draw_line(from + direction * offset, from + direction * minf(offset + 6.0, length), ink, width, true)
 		offset += 11.0

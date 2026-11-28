@@ -4,7 +4,11 @@ const StationState = preload("res://simulation/station_state.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const COMMS_INDEX := 1
-const FAULT_BLINK_HALF_PERIOD := 0.5
+const FAULT_BLINK_PERIOD := 1.0
+const FAULT_BRIGHT_SECONDS := 0.5
+const FAULT_DECAY_SECONDS := 0.22
+const FAULT_RISE_SECONDS := 0.06
+const FAULT_AFTERGLOW := 0.24
 const CAPTIONS = ["ELECTRICAL POWER", "EXTERNAL COMMS", "HABITAT / ENVIRONMENT", "TECHNICAL SYSTEMS", "RESEARCH SYSTEMS", "STORAGE SYSTEMS"]
 
 var _palette: String
@@ -14,9 +18,8 @@ var _summary: Label
 var _diagram: Diagram
 var _readings: Array[Label] = []
 var _markers: Array[Label] = []
-var _fault_timer: Timer
 var _comms_fault_active := false
-var _fault_bright := true
+var _fault_phase := 0.0
 
 func _init(palette_id: String = "amber") -> void:
 	_palette = palette_id
@@ -90,10 +93,7 @@ func _ready() -> void:
 	_fault_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	fault_panel.add_child(_fault_text)
 
-	_fault_timer = Timer.new()
-	_fault_timer.wait_time = FAULT_BLINK_HALF_PERIOD
-	_fault_timer.timeout.connect(_toggle_fault_phase)
-	add_child(_fault_timer)
+	set_process(false)
 
 func _panel(parent: Container, ratio: float, expand_vertical: bool = true) -> VBoxContainer:
 	var panel := PanelContainer.new()
@@ -166,25 +166,39 @@ func refresh(state: StationState) -> void:
 		_fault_text.text = "EXTERNAL COMMUNICATIONS  /  " + _readings[1].text
 		_fault_text.add_theme_color_override("font_color", Palettes.color(_palette, "text"))
 
-# One presentation timer drives both indicators. Refreshing readings must not
-# restart the phase; stopping the fault restores the steady, fully visible text.
+# The overview owns one presentation phase for the route and register text.
+# Simulation refreshes do not restart it; non-fault states require no processing.
 func _set_comms_fault_active(active: bool) -> void:
 	if active == _comms_fault_active:
 		return
 	_comms_fault_active = active
-	_fault_bright = true
+	_fault_phase = 0.0
+	set_process(active)
+	var reading := _readings[COMMS_INDEX]
 	if active:
-		_fault_timer.start()
+		reading.add_theme_color_override("font_outline_color", Color(Palettes.color(_palette, "warning"), 0.12))
+		reading.add_theme_constant_override("outline_size", 2)
 	else:
-		_fault_timer.stop()
-	_apply_fault_phase()
+		reading.remove_theme_color_override("font_outline_color")
+		reading.remove_theme_constant_override("outline_size")
+	_apply_fault_intensity(1.0)
 
-func _toggle_fault_phase() -> void:
-	if _comms_fault_active:
-		_fault_bright = not _fault_bright
-		_apply_fault_phase()
+func _process(delta: float) -> void:
+	if not _comms_fault_active:
+		return
+	_fault_phase = fmod(_fault_phase + delta, FAULT_BLINK_PERIOD)
+	var intensity := 1.0
+	if _fault_phase >= FAULT_BLINK_PERIOD - FAULT_RISE_SECONDS:
+		var rise := (_fault_phase - (FAULT_BLINK_PERIOD - FAULT_RISE_SECONDS)) / FAULT_RISE_SECONDS
+		intensity = lerpf(FAULT_AFTERGLOW, 1.0, smoothstep(0.0, 1.0, rise))
+	elif _fault_phase >= FAULT_BRIGHT_SECONDS:
+		var decay := clampf((_fault_phase - FAULT_BRIGHT_SECONDS) / FAULT_DECAY_SECONDS, 0.0, 1.0)
+		intensity = lerpf(FAULT_AFTERGLOW, 1.0, (1.0 - decay) * (1.0 - decay))
+	_apply_fault_intensity(intensity)
 
-func _apply_fault_phase() -> void:
-	# Alpha leaves the register's layout intact while the warning blinks.
-	_readings[COMMS_INDEX].self_modulate = Color(1, 1, 1, 1 if _fault_bright else 0)
-	_diagram.set_fault_bright(_fault_bright)
+func _apply_fault_intensity(intensity: float) -> void:
+	# Alpha preserves register layout and keeps the line, cross and text in phase.
+	var reading := _readings[COMMS_INDEX]
+	if not is_equal_approx(reading.self_modulate.a, intensity):
+		reading.self_modulate = Color(1, 1, 1, intensity)
+	_diagram.set_fault_intensity(intensity)

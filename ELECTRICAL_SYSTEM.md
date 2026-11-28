@@ -1,0 +1,85 @@
+# Electrical system
+
+## Scope and intent
+
+This is the working design for Meridian Station's electrical system, agreed in principle with the owner. It is not a description of implemented equipment. Follow [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [SETTING_BRIEF.md](SETTING_BRIEF.md). Exact ratings, initial resource quantities, balancing parameters and detailed failure models remain open.
+
+Electricity is a shared resource on which other station systems depend. The player supervises generation, storage and distribution, maintains equipment and reconfigures the network in response to changing demand, faults and resource scarcity. Healthy equipment should normally operate autonomously. Intervention should arise from meaningful conditions and competing priorities rather than arbitrary maintenance chores.
+
+## Equipment
+
+| Equipment | Intended configuration and role |
+| --- | --- |
+| Geothermal plant | Primary generation: three independently controllable turbine-generator units in parallel, using a binary-cycle Organic Rankine Cycle (ORC) plant. Combined capacity comfortably supports normal station operation; loss of units progressively reduces available capacity. |
+| Shared geothermal infrastructure | Geothermal resource, heat exchange, circulation and heat rejection. Shared equipment can constrain or disable several generating units at once. |
+| Solar array | Three individually modeled rooftop photovoltaic panels, corresponding to the exterior illustration. Small auxiliary contribution, especially limited by Arctic daylight and weather. Charge control allows useful energy to reach storage even when the main AC supply is unavailable, if the required equipment and connections remain functional. |
+| Emergency diesel generator | High-output, relatively low-maintenance backup capable of supporting the whole station under normal demand. Finite fuel; consumption depends on operation and load. |
+| Primary battery bank | Routine energy storage and bridging interruptions, connected to its own electrical bus through appropriate conversion equipment. |
+| Backup battery bank | Independent reserve on a different bus. Can remain isolated to preserve energy or support recovery; separately tracked capacity, charge, limits and condition. |
+| Distribution and conversion | Buses, breakers, disconnectors, transfer connections, charge controllers and inverter/chargers as required to connect and isolate equipment. |
+
+The geothermal units are separate generating machines, not stages of one turbine. They may be operated or taken offline individually for maintenance. The shared geothermal resource is a deliberate setting assumption; Meridian must have access to a suitable underground heat source, but its precise geology and location remain undecided.
+
+Future equipment behavior should include meaningful operating conditions, startup and shutdown sequences, degradation, maintenance and faults. Candidate geothermal variables include working-fluid/thermal conditions, shaft speed, bearing condition and circulation availability; diesel candidates include preheating, cranking, stabilization, fuel, starter energy and coolant condition. Solar availability should reflect season, daylight, weather, snow or icing, and panel condition as those environmental models become available. These are intended development directions, not a commitment to simulate every variable in the first version.
+
+## Network and reconfiguration
+
+Model electrical topology from the outset, rather than assuming all generation and loads share a single supply. Equipment has stable identities and explicit connections to buses; connection state and equipment operating state are independent.
+
+The initial working topology uses two electrical buses: primary A and reserve B, each with a separately isolatable battery bank and its own conversion equipment. Geothermal generation normally feeds A; diesel normally feeds B. A controllable bus tie provides a transfer path between them. Solar feeds storage through charge control, with the intended ability to direct charging to either bank. The precise converter arrangement, switchgear, feeder paths, normal switch positions and ratings are implementation-design decisions; this topology is a starting point, not a fixed limit on future network expansion.
+
+The operator must ultimately be able to reconfigure supply paths, isolate damaged sections, transfer loads, redirect charging and use alternate feeds. Distinguish remote operation of installed switches from physical changes to wiring; the latter's operator procedure and availability remain to be designed. Do not hardwire consumer ownership to a single generator or assume that any pair of ports can be connected without compatibility, conversion or capacity constraints.
+
+Electrical isolation matters: energy stored or generated on one disconnected section is not automatically available elsewhere. A running generator can be disconnected, a charged battery isolated, a healthy consumer unpowered, and an energized bus carrying no load. Represent these conditions separately. Closing a tie or changing a connection is a command with consequences, not simply a graphical edit.
+
+Preserve a plausible recovery path from a main-bus blackout, conditional on surviving equipment and energy/fuel reserves. Independent emergency control and generator starter supplies are the preferred design direction; the exact arrangement and behavior of the operator interface during total power loss are not yet settled.
+
+## Simulation model
+
+The electrical simulation is authoritative and runs as part of the background station session, regardless of which MFD page is open. See ARCHITECTURE.md for the game-wide simulation/presentation boundary.
+
+| Responsibility | Model behavior |
+| --- | --- |
+| Sources | Track operating state, available output, delivered electrical output and relevant equipment conditions. Respond to commands, events, demand and dependencies. |
+| Storage | Track stored energy in kWh, usable capacity, independent charge and discharge power limits in kW, current signed power flow and relevant condition. |
+| Connectivity | Track buses, equipment ports/connections, actual switch states, availability and isolation. Determine connected electrical sections and permissible transfer paths. |
+| Conversion | Enforce modeled conversion direction, transfer capacity and losses. |
+| Consumers | Expose requested demand and receive delivered power; account for priorities and unmet demand as distribution develops. |
+| Network balance | Resolve source dispatch, transfers, storage flows and served/unserved demand from current topology and equipment state. Expose coherent readings and events. |
+
+Model at a power/energy level rather than simulating individual AC waveforms. This is not a license to ignore electrical constraints: source synchronization, voltage/domain compatibility, protection and equipment ratings should be represented at the level needed for meaningful gameplay. The initial solution should be proportional to the implemented network, extensible without a speculative universal circuit simulator.
+
+Required accounting and behavior:
+- Distinguish installed/rated capacity, presently available capacity, actual delivered generation, requested demand, served demand, available reserve and curtailed or unserved power. Reserve on an isolated section is not necessarily usable by another.
+- Conserve energy across modeled connections, generation, consumption, storage and losses. Integrate energy over elapsed simulation time (kW × hours = kWh); never charge or discharge beyond available energy, remaining capacity or power limits. No simultaneous contradictory charge/discharge of a bank.
+- A battery's signed terminal power must have a documented convention and distinguish charging, discharging and idle. Charge/discharge efficiency, if modeled, affects stored energy rather than creating energy. Diesel fuel is consumed by operation according to the implemented fuel model and cannot become negative.
+- Resolve balances for each connected section and honor transfer limits; total station capacity alone cannot establish whether a particular bus or consumer is supplied.
+- Commands and external events affect model state through explicit interfaces. Generator health, operating state, support-system availability, weather and other inputs affect achievable output through the simulation; the presentation must not invent or independently calculate equipment behavior.
+- Equipment readings and status are derived from the same coherent model state. Distinguish actual state from reported telemetry if sensor faults or unavailable readings are introduced.
+- Document time units, update order, source dispatch/charging policy and simplifications when implementing them. A first implementation may use a clearly identified provisional aggregate load until real station consumers exist. It must not claim detailed consumer systems or unimplemented maintenance, protection or environmental behavior.
+
+Normal operation should prefer renewable primary generation and preserve emergency resources, with operator commands and automation able to influence that policy. Exact dispatch priorities, automatic diesel startup conditions, reserve charging policy and manual override behavior remain to be designed. Do not hide those choices inside incidental UI logic.
+
+## Operator interface
+
+Assign an ELECTRICAL command to an available MAIN softkey, preserving the physical MFD contract in [MFD_INTERFACE.md](MFD_INTERFACE.md). Its landing page is a live electrical single-line/network overview, not a generator-only list.
+
+The overview should expose, at a glance:
+- Actual equipment connections, bus membership, breaker/tie positions and energized or isolated sections.
+- Each generating unit's coarse operating/fault status, available capacity and actual output; individual solar panel readings or a clear aggregate with access to details.
+- Both battery banks' charge remaining, current power flow and charging/discharging/idle/isolated state; remaining diesel fuel.
+- Network and relevant per-bus power balance, demand, reserve, unmet demand and important faults.
+
+Represent the actual current network using consistent symbols and stable equipment identifiers. Distinguish an open switch from a closed but unenergized connection, and available capacity from actual flow. Static artwork may depict equipment; live lines, switches, status labels and flow indications come from reported simulation data. Do not draw a fixed topology that contradicts model connectivity. Use [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) for layout, symbology, contrast and readability.
+
+Subsequent pages can expose geothermal, diesel, solar, storage and switchgear/distribution controls and diagnostics. Navigation and controls should be added only when their associated functionality exists. Operator inputs request validated actions; the resulting state and command acceptance/rejection are shown from the model or equipment-control interface. The MAIN station power indicator must ultimately derive from actual electrical service, not a separately maintained nominal flag.
+
+## Development scope and verification
+
+Initial implementation target: a real, independently stepped electrical network with two buses, three geothermal units, three solar panels, one diesel generator, two battery banks, explicit connections, actual power allocation, energy and fuel accounting, and the live electrical overview. The initial configuration, numerical parameters and supported operator switching/control subset must be stated in the implementation proposal. Defer more elaborate equipment pages, maintenance, startup sequences, protection, physical rewiring and real consumer integration until their behavior is defined; establish no fake controls or readings for them.
+
+Keep numerical balancing adjustable and separate from live state. Previous illustrative ratings and endurance figures are not approved specifications. Tune them against actual station demand and the desired gameplay timescale once those are established.
+
+Headless model tests should cover isolation and tie changes, loss of generating units and shared dependencies as implemented, charge/discharge and fuel bounds, transfer limits, conservation, unmet demand and recovery behavior within the implemented scope. Verify that stepping the session produces the same electrical results regardless of the active page, and that overview readings, connection graphics and commands reflect model state. Test interface readability and physical input separately.
+
+Potential later cross-system interactions include weather affecting solar availability, electrical failures interrupting heating, ventilation or research, shared plant auxiliaries requiring power, and geothermal waste heat contributing to station heating. Define these when the corresponding systems are developed, not as simulated capabilities that already exist.

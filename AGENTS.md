@@ -20,6 +20,10 @@ Consult [TECHNICAL_BASELINE.md](TECHNICAL_BASELINE.md) when making engine, platf
 
 Follow [ARCHITECTURE.md](ARCHITECTURE.md) when designing or changing subsystem boundaries, state ownership, simulation timing or inter-system communication. Keep the architecture proportional to implemented features.
 
+## Electrical system
+
+Consult [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md) when developing generation, storage, distribution, electrical dependencies or their instruments. Follow the simulation-first contract in ARCHITECTURE.md for all gameplay systems.
+
 ## MFD interface
 
 Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, native input mapping, interface architecture and settings behavior before changing game UI or input handling.

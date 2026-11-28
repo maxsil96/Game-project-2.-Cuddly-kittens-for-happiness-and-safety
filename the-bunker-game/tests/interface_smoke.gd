@@ -197,6 +197,15 @@ func _run() -> void:
 	equivalent.tie.closed = not equivalent.tie.closed
 	check(instrument._static_signature(below_display) != instrument._static_signature(equivalent), "Switch change invalidates schematic")
 	check(instrument._static_signature(instrument._readings) == instrument._static_key, "Static key tracks displayed data")
+	# The revised overview caches the actual visible local reserve and fuel
+	# readings; a fractional deficit must not round away at high feeder loads.
+	equivalent = instrument._readings.duplicate(true)
+	equivalent.buses.A.generation_headroom_kw += 1.0
+	check(instrument._static_signature(equivalent) != instrument._static_key, "Local reserve changes invalidate static display")
+	equivalent = instrument._readings.duplicate(true)
+	equivalent.fuel_l -= 1.0
+	check(instrument._static_signature(equivalent) != instrument._static_key, "Fuel beside diesel refreshes")
+	check(instrument._feeder_value({"served_kw": 149.9, "demand_kw": 150.0}) == "149.9/150.0", "Feeder display retains fractional deficit")
 	check(not static_before.is_empty(), "Static cache initialized")
 	model.set_geothermal_factor(0.0)
 	model.set_connected("BAT-A", false)

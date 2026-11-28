@@ -66,17 +66,17 @@ func _static_signature(r: Dictionary) -> Array:
 	if r.is_empty():
 		return []
 	var key: Array = [
-		"%.1f/%.1f/%.1f/%.2f/%.1f/%.1f/%.1f" % [r.ac_installed_kw, r.ac_available_kw,
+		"%.0f/%.1f/%.1f/%.2f/%.1f/%.1f/%.1f" % [r.ac_installed_kw, r.ac_available_kw,
 			r.ac_generation_kw, r.solar_output_kw, r.demand_kw, r.served_kw, r.unserved_kw],
 		r.unserved_kw > EPS, r.solar_target, r.solar_output_kw > EPS,
-		"%.1f/%.0f/%.1f" % [r.fuel_l, r.fuel_capacity_l, r.fuel_l / r.fuel_capacity_l * 100.0],
+		"%.0f/%.0f" % [r.fuel_l, r.fuel_capacity_l],
 		_bar_fraction(r.fuel_l / r.fuel_capacity_l), r.fuel_l / r.fuel_capacity_l > 0.1,
 		r.tie.id, r.tie.from, r.tie.to, r.tie.closed, "%+.1f" % r.tie.power_kw,
 		_flow_sign(r.tie.power_kw)]
 	for bus in ["A", "B"]:
 		var info: Dictionary = r.buses[bus]
-		key.append([info.energized, "%.1f/%.1f/%.1f/%.1f" % [info.generation_kw,
-			info.demand_kw, info.served_kw, info.accessible_generation_headroom_kw]])
+		key.append([info.energized, "%.1f/%.1f/%.1f/%.1f/%.1f" % [info.generation_kw,
+			info.demand_kw, info.served_kw, info.generation_headroom_kw, info.unserved_kw], info.unserved_kw > EPS])
 	for unit in r.generators:
 		key.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated,
 			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS])
@@ -131,35 +131,45 @@ func _draw() -> void:
 	_frame = Palettes.color(palette_id, "border")
 	_warn = Palettes.color(palette_id, "warning")
 	_bg = Palettes.color(palette_id, "background")
-	_text(Vector2(8, 25), "ELECTRICAL SYSTEMS", 24, _ink)
-	_text(Vector2(8, 41), "02 / GENERATION / STORAGE / DISTRIBUTION", 12, _accent)
-	_right(Vector2(952, 23), "MERIDIAN STATION", 14, _dim)
-	_line(Vector2(8, 49), Vector2(952, 49), _frame)
+	_text(Vector2(12, 27), "ELECTRICAL", 24, _ink)
+	_line(Vector2(8, 52), Vector2(952, 52), _frame)
 	if _readings.is_empty():
 		_text(Vector2(8, 80), "NO TELEMETRY", 15, _warn)
 		draw_set_transform(Vector2.ZERO)
 		return
+	_draw_balance()
 	_draw_network()
 	_draw_register()
+	_draw_command_strip()
 	_draw_selection()
 	draw_set_transform(Vector2.ZERO)
 
+func _draw_balance() -> void:
+	var r := _readings
+	_text(Vector2(12, 44), "INSTALLED AC %.0f kW" % r.ac_installed_kw, 11, _dim)
+	# Station-level readings sit above the topology, not in another equipment register.
+	var metrics := [
+		{"x": 295.0, "label": "AC OUT / AVAILABLE [kW]", "value": "%.1f / %.1f" % [r.ac_generation_kw, r.ac_available_kw], "color": _ink},
+		{"x": 550.0, "label": "DELIVERED / DEMAND [kW]", "value": "%.1f / %.1f" % [r.served_kw, r.demand_kw], "color": _warn if r.unserved_kw > EPS else _accent},
+		{"x": 790.0, "label": "UNSERVED", "value": "%.1f kW" % r.unserved_kw, "color": _warn if r.unserved_kw > EPS else _dim}]
+	for metric in metrics:
+		var x: float = metric.x
+		_line(Vector2(x - 14, 8), Vector2(x - 14, 45), _frame)
+		_text(Vector2(x, 15), metric.label, 11, _dim)
+		_text(Vector2(x, 39), metric.value, 20, metric.color)
+
 func _draw_network() -> void:
-	draw_rect(Rect2(8, 58, 944, 356), _frame, false)
-	_text(Vector2(20, 76), "// ELECTRICAL SINGLE-LINE", 13, _accent)
-	_right(Vector2(940, 76), "AC / DC", 11, _dim)
 	var buses: Dictionary = _readings.buses
 	# Buses are layout rails; device positions are grouped by reported bus.
 	_line(Vector2(28, BUS_Y), Vector2(A_END, BUS_Y), _bus_ink("A"), 3)
 	_line(Vector2(B_START, BUS_Y), Vector2(B_END, BUS_Y), _bus_ink("B"), 3)
-	_text(Vector2(28, 157), "BUS A", 12, _bus_ink("A"))
-	_right(Vector2(B_END, 157), "BUS B", 12, _bus_ink("B"))
-	_text(Vector2(28, 182), "LIVE" if buses.A.energized else "DEAD", 11, _bus_ink("A"))
-	_right(Vector2(B_END, 182), "LIVE" if buses.B.energized else "DEAD", 11, _bus_ink("B"))
+	_right(Vector2(A_END - 5, 155), "A / LIVE" if buses.A.energized else "A / DEAD", 13, _bus_ink("A"))
+	_text(Vector2(B_START + 5, 155), "B / LIVE" if buses.B.energized else "B / DEAD", 13, _bus_ink("B"))
 	_draw_tie(_readings.tie)
 
 	for item in _generator_layout():
 		_draw_generator(item.record, item.x)
+	_draw_fuel()
 
 	# Feeder transfers change the actual tapped rail, not just the text.
 	for item in _load_layout():
@@ -168,9 +178,25 @@ func _draw_network() -> void:
 	for bank in _readings.banks:
 		_draw_bank(bank, _bank_x(bank.id))
 	_draw_solar()
+
+func _draw_command_strip() -> void:
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
-	_text(Vector2(14, 438), "BRIGHT AC = LIVE   OPEN = ISOLATED   TRACE = POWER FLOW", 11, _dim)
-	_right(Vector2(950, 438), _command_result if not _command_result.is_empty() else "CLICK SYMBOL / CONTACT", 11, _accent if _command_accepted and not _command_result.is_empty() else (_warn if not _command_accepted else _dim))
+	var hint := _hover_hint()
+	var result := _command_result if not _command_result.is_empty() else "COMMAND READY"
+	var result_color := _warn if not _command_accepted else (_accent if not _command_result.is_empty() else _dim)
+	# Keep the latest outcome visible; show a contextual action only in the
+	# remaining space. No permanent legend competes with the real result.
+	_text(Vector2(12, 440), result, 12, result_color)
+	var left_width := _font.get_string_size(result, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var hint_width := _font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	if not hint.is_empty() and left_width + hint_width + 40.0 < 936.0:
+		_right(Vector2(948, 440), hint, 12, _ink)
+
+func _hover_hint() -> String:
+	for region in _hit_regions():
+		if region.key == _hover_target:
+			return region.hint
+	return ""
 
 # Same virtual coordinate system as drawing; separate machine and contact
 # hit regions. Clicking requests a specific state, never mutates telemetry.
@@ -303,8 +329,8 @@ func _draw_generator(unit: Dictionary, x: float) -> void:
 	var faulty: bool = unit.status == "FAULT" or unit.status == "FUEL EMPTY"
 	var status_ink := _warn if faulty or unit.derated else (_accent if unit.running else _dim)
 	var source_ink := _accent if unit.available_kw > EPS else _dim
-	_center(x, 92, unit.id, 13, _ink)
-	draw_arc(Vector2(x, 109), 11, 0.0, TAU, 32, status_ink, 1.5, true)
+	_center(x, 87, unit.id, 15, _ink)
+	draw_arc(Vector2(x, 109), 13, 0.0, TAU, 32, status_ink, 1.7, true)
 	if unit.kind == "geothermal":
 		var wave := PackedVector2Array()
 		for i in range(21):
@@ -312,11 +338,20 @@ func _draw_generator(unit: Dictionary, x: float) -> void:
 		draw_polyline(wave, status_ink, 1.2, true)
 	else:
 		_center(x, 113, "G", 11, status_ink)
-	_center(x, 131, unit.status + (" / DERATE" if unit.derated and not faulty else ""), 10, status_ink)
-	_center(x, 143, "%.1f / %.1f kW" % [unit.output_kw, unit.available_kw], 10, _ink)
+	_center(x, 133, "RUN / DERATE" if unit.running and unit.derated and not faulty else unit.status, 11, status_ink)
+	_center(x, 145, "%.1f/%.1f" % [unit.output_kw, unit.available_kw], 12, _ink)
 	_vertical_switch(x, 147, BUS_Y, unit.connected, source_ink, _bus_ink(unit.bus))
 	if unit.output_kw > EPS:
 		_arrow(Vector2(x + 12, 151), Vector2.DOWN, _accent)
+
+func _draw_fuel() -> void:
+	# Diesel reserve belongs alongside DG-01, not with the bus register.
+	var fraction: float = _readings.fuel_l / _readings.fuel_capacity_l
+	var color := _warn if fraction <= 0.1 else _ink
+	_text(Vector2(600, 87), "DG-01 FUEL", 12, _dim)
+	_text(Vector2(600, 109), "%.0f / %.0f L" % [_readings.fuel_l, _readings.fuel_capacity_l], 13, color)
+	_bar(Rect2(600, 117, 144, 11), fraction)
+	_line(Vector2(600, 136), Vector2(744, 136), _frame)
 
 func _draw_tie(tie: Dictionary) -> void:
 	var x1 := A_END
@@ -330,7 +365,9 @@ func _draw_tie(tie: Dictionary) -> void:
 		_arrow(Vector2(480, 194), Vector2.RIGHT if tie.power_kw > 0.0 else Vector2.LEFT, _accent)
 
 func _feeder_value(load: Dictionary) -> String:
-	return "%.1f/%.1f" % [load.served_kw, load.demand_kw] if maxf(load.served_kw, load.demand_kw) < 100.0 else "%.0f/%.0f" % [load.served_kw, load.demand_kw]
+	# Preserve a decimal even at high loads: a fractional deficit must not
+	# become two identical rounded integers.
+	return "%.1f/%.1f" % [load.served_kw, load.demand_kw]
 
 func _draw_load(load: Dictionary, x: float) -> void:
 	var bus_color := _bus_ink(load.bus)
@@ -339,13 +376,14 @@ func _draw_load(load: Dictionary, x: float) -> void:
 	_center(x + 20, 193, "CL" if load.connected else "OP", 10, _dim)
 	draw_rect(Rect2(x - 35, 205, 70, 48), _bg)
 	draw_rect(Rect2(x - 35, 205, 70, 48), c, false)
-	_center(x, 219, load.id, 12, _ink)
-	_center(x, 233, _feeder_value(load), 11, c)
+	_center(x, 220, load.id, 13, _ink)
+	var value := _feeder_value(load)
+	_center(x, 234, value, 10 if value.length() > 9 else 12, c)
 	var rank := 1
 	for other in _readings.feeders:
 		if other.priority < load.priority or (other.priority == load.priority and String(other.id) < String(load.id)):
 			rank += 1
-	_center(x, 246, "P%02d" % rank, 10, _dim)
+	_center(x, 246, "P%02d%s" % [rank, " !" if load.unserved_kw > EPS else ""], 11, c if load.unserved_kw > EPS else _dim)
 
 func _bank_x(id: String) -> float:
 	return 75.0 if id == "BAT-A" else 885.0
@@ -355,7 +393,7 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 	var connected_color := bus_color if bank.connected else _dim
 	var flow_color := _accent if absf(bank.storage_power_kw) > EPS else _dim
 	_vertical_switch(x, BUS_Y, 221, bank.connected, bus_color, connected_color)
-	_center(x + 33, 204, "CL" if bank.connected else "OP", 10, connected_color)
+	_center(x + 33, 204, "CL" if bank.connected else "OP", 11, connected_color)
 	draw_rect(Rect2(x - 31, 221, 62, 20), connected_color, false)
 	_center(x, 235, "INV/CHG", 10, connected_color)
 	_line(Vector2(x, 241), Vector2(x, 262), connected_color)
@@ -368,12 +406,11 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 		draw_rect(Rect2(x - 28 + i * 5.7, 266, 4.5, 17), _frame, false)
 		if fill > 0.0:
 			draw_rect(Rect2(x - 28 + i * 5.7, 266, 4.5 * fill, 17), flow_color if bank.soc > 0.1 else _warn)
-	_center(x, 304, "%s  %05.1f%%" % [bank.id, bank.soc * 100.0], 13, _ink)
-	_center(x, 319, "%+.2f kW" % bank.storage_power_kw, 13, flow_color)
-	_center(x, 334, bank.status, 11, flow_color)
-	_center(x, 348, "%.1f / %.0f kWh" % [bank.stored_kwh, bank.capacity_kwh], 11, _dim)
-	_center(x, 362, "AC " + ("CONNECTED" if bank.connected else "ISOLATED"), 10, connected_color)
-	_center(x, 376, "PV IN +%.2f kW" % bank.solar_charge_kw, 10, _dim)
+	_center(x, 305, bank.id, 14, _ink)
+	_center(x, 327, "%.1f%%" % (bank.soc * 100.0), 20, _warn if bank.soc <= 0.1 else _ink)
+	_center(x, 344, "%.1f/%.0f kWh" % [bank.stored_kwh, bank.capacity_kwh], 11, _dim)
+	_center(x, 365, "%+.2f kW" % bank.storage_power_kw, 14, flow_color)
+	_center(x, 381, bank.status, 11, flow_color)
 
 func _draw_solar() -> void:
 	var center := SOLAR_X
@@ -388,10 +425,11 @@ func _draw_solar() -> void:
 		_horizontal_switch(minf(end, center), maxf(end, center), 274, selected, c, c)
 		if bank.solar_charge_kw > EPS:
 			_arrow(Vector2((end + center) * 0.5 + (18.0 if end > center else -18.0), 265), Vector2.RIGHT if end > center else Vector2.LEFT, _accent)
+		_center((end + center) * 0.5, 292, "%.2f kW DC" % bank.solar_charge_kw if selected else "DC OPEN", 11, c)
 	_line(Vector2(center, 274), Vector2(center, 294), dc_ink)
 	draw_rect(Rect2(center - 57, 294, 114, 23), _bg)
 	draw_rect(Rect2(center - 57, 294, 114, 23), dc_ink, false)
-	_center(center, 308, "PV CHARGE CTRL", 11, dc_ink)
+	_center(center, 308, "PV %.2f kW" % _readings.solar_output_kw, 12, dc_ink)
 	_line(Vector2(center, 317), Vector2(center, 326), dc_ink)
 	_line(Vector2(center - 82, 326), Vector2(center + 82, 326), dc_ink)
 	for i in range(_readings.panels.size()):
@@ -403,9 +441,10 @@ func _draw_solar() -> void:
 		for j in range(1, 3):
 			_line(Vector2(x - 19 + j * 38.0 / 3.0, 348), Vector2(x - 19 + j * 38.0 / 3.0, 372), c)
 		_line(Vector2(x - 19, 360), Vector2(x + 19, 360), c)
-		_center(x, 385, panel.id, 11, _ink)
-		_center(x, 397, "%.2f kW" % panel.output_kw, 10, c)
-		_center(x, 408, panel.status, 9, c)
+		_center(x, 386, panel.id, 13, _ink)
+		_center(x, 400, "%.2f kW" % panel.output_kw, 12, c)
+		if panel.status != "PRODUCING":
+			_center(x, 413, panel.status, 10, c)
 
 # Build motion geometry only on telemetry refresh, never in the simulation.
 # Each route is an ordered, nonzero delivered-power path. Bus segments show
@@ -425,7 +464,7 @@ func _effect_geometry() -> Dictionary:
 		var unit: Dictionary = item.record
 		var x: float = item.x
 		if unit.running and unit.status == "RUNNING":
-			pulses.append({"kind": "circle", "center": Vector2(x, 109), "radius": 11.0,
+			pulses.append({"kind": "circle", "center": Vector2(x, 109), "radius": 13.0,
 				"warning": unit.derated})
 		if unit.connected and unit.output_kw > EPS:
 			_add_flow(routes, unit.id, Vector2(x, 147), Vector2(x, BUS_Y), unit.output_kw)
@@ -485,28 +524,25 @@ func _add_flow(routes: Array[Dictionary], id: String, a: Vector2, b: Vector2, si
 		"to": b if signed_kw > 0.0 else a, "kw": absf(signed_kw)})
 
 func _draw_register() -> void:
-	var r := _readings
-	# Compact registers in the unused spaces beside the DC subsystem.
-	_text(Vector2(160, 295), "// AC BALANCE [kW]", 12, _accent)
-	_text(Vector2(160, 312), "INST / AVL / GEN", 10, _dim)
-	_text(Vector2(160, 327), "%.0f / %.0f / %.1f" % [r.ac_installed_kw, r.ac_available_kw, r.ac_generation_kw], 12, _ink)
-	_text(Vector2(160, 345), "SERVED / DEMAND", 10, _dim)
-	_text(Vector2(160, 360), "%.1f / %.1f" % [r.served_kw, r.demand_kw], 14, _warn if r.unserved_kw > EPS else _ink)
-	_text(Vector2(160, 377), "UNSERVED %.1f" % r.unserved_kw, 12, _warn if r.unserved_kw > EPS else _dim)
-	_text(Vector2(160, 396), "PV %.2f kW / %s" % [r.solar_output_kw, r.solar_target if not r.solar_target.is_empty() else "OFF"], 11, _ink)
-	_text(Vector2(620, 295), "// BUS REGISTER [kW]", 12, _accent)
-	_right(Vector2(745, 312), "A", 11, _bus_ink("A"))
-	_right(Vector2(815, 312), "B", 11, _bus_ink("B"))
-	var rows := [["GEN", "generation_kw"], ["REQ", "demand_kw"], ["DEL", "served_kw"], ["RES*", "accessible_generation_headroom_kw"]]
-	for n in range(rows.size()):
-		var y := 327.0 + n * 14.0
-		_text(Vector2(620, y), rows[n][0], 11, _dim)
-		_right(Vector2(745, y), "%.1f" % r.buses.A[rows[n][1]], 11, _ink)
-		_right(Vector2(815, y), "%.1f" % r.buses.B[rows[n][1]], 11, _ink)
-	_text(Vector2(620, 385), "* ONLINE AC / NOT ADDITIVE", 10, _dim)
-	_text(Vector2(620, 399), "FUEL %.0f / %.0f L" % [r.fuel_l, r.fuel_capacity_l], 11, _ink)
-	_bar(Rect2(620, 404, 195, 7), r.fuel_l / r.fuel_capacity_l)
-	_text(Vector2(160, 262), "FEEDERS: DEL / REQ kW", 10, _dim)
+	# One local register per bus, grouped with its own branch bays.
+	_draw_bus_register("A", 160.0)
+	_draw_bus_register("B", 620.0)
+	_text(Vector2(160, 264), "DEL/REQ kW", 11, _dim)
+	_right(Vector2(815, 264), "DEL/REQ kW", 11, _dim)
+
+func _draw_bus_register(bus: String, x: float) -> void:
+	var info: Dictionary = _readings.buses[bus]
+	var state_color := _warn if info.unserved_kw > EPS else _bus_ink(bus)
+	_line(Vector2(x, 306), Vector2(x + 195, 306), _frame)
+	_text(Vector2(x, 322), "BUS " + bus + "  [kW]", 13, _ink)
+	_text(Vector2(x, 344), "GENERATED", 11, _dim)
+	_right(Vector2(x + 195, 344), "%.1f" % info.generation_kw, 14, _ink)
+	_text(Vector2(x, 365), "DEL / REQ", 11, _dim)
+	_right(Vector2(x + 195, 365), "%.1f/%.1f" % [info.served_kw, info.demand_kw], 13, state_color)
+	_text(Vector2(x, 386), "LOCAL AC SPARE", 11, _dim)
+	_right(Vector2(x + 195, 386), "%.1f" % info.generation_headroom_kw, 14, _ink)
+	_text(Vector2(x, 406), "UNSERVED", 11, _dim)
+	_right(Vector2(x + 195, 406), "%.1f" % info.unserved_kw, 14, _warn if info.unserved_kw > EPS else _dim)
 
 func _bar(rect: Rect2, fraction: float) -> void:
 	var segment := rect.size.x / 24.0

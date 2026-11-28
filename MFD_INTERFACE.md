@@ -45,6 +45,8 @@ CONFIG: bottom positions 1, 2, 3 cycle the palette, resolution, and keyboard com
 
 Four palette choices: PHOSPHOR GREEN, TERMINAL AMBER (default), SPACECRAFT BLUE, AVIONICS WHITE. Defaults: 1024 × 600, regular keyboard aliases enabled. Resolution choices are 1024 × 600, 1366 × 768 and 2560 × 1440. The selected resolution is a requested window client size, not a change to OS display mode. If it equals the physical screen size, use fullscreen for hardware alignment. Otherwise use a centered window; if it cannot fit, reduce it to fit and report the limitation while preserving the saved selection. Internal logical scaling remains independent of this setting.
 
+When running embedded in the Godot editor, the editor owns window geometry. Resolution selections still cycle and persist, but native window size, position, mode and minimum size are not changed. The status bar explicitly indicates that the selected resolution is saved for standalone execution. For actual window-resolution testing, disable Embed Game on Next Play in the editor's Game view, or run an exported build.
+
 ## Verification
 
 Open the project in the Godot editor and run the main scene. Verify both pages and all active/inactive slots, all palettes, all resolution selections on each target display, regular keyboard on/off, native F15–F24 in both modes, mouse/touch, press feedback, and saved settings after restart. Check that no contents clip at 1024 × 600 and compare rail centers against the actual bezel. Test with the desktop MFD configured to release its grabs. Do not claim hardware validation from desktop or headless checks.

@@ -21,7 +21,8 @@ func _ready() -> void:
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.slot_pressed.connect(_dispatch)
-	get_window().min_size = Vector2i(640, 375)
+	if not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless":
+		get_window().min_size = Vector2i(640, 375)
 	_render()
 	_apply_resolution()
 
@@ -133,6 +134,12 @@ func _apply_resolution() -> void:
 	_resolution_generation += 1
 	var generation := _resolution_generation
 	var requested: Vector2i = preferences.resolution()
+	# The editor owns the embedded OS window; do not request any native
+	# window geometry or mode changes, including on startup.
+	if Engine.is_embedded_in_editor():
+		_resolution_notice = "EDITOR EMBEDDED — RESOLUTION SAVED FOR STANDALONE"
+		_update_status()
+		return
 	var window := get_window()
 	var screen := window.current_screen
 	var native_size := DisplayServer.screen_get_size(screen)

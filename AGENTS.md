@@ -12,6 +12,10 @@ Proposed concepts and undecided mechanics are not approved design principles.
 
 Consult [TECHNICAL_BASELINE.md](TECHNICAL_BASELINE.md) when making engine, platform, interface layout or performance decisions. Discuss material low-end compatibility trade-offs with the owner rather than silently restricting the main game.
 
+## MFD interface
+
+Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, native input mapping, interface architecture and settings behavior before changing game UI or input handling.
+
 ## Critical collaboration
 
 The owner explicitly encourages constructive criticism and independent technical judgment. Do not agree with a proposal merely because the owner suggested it.

@@ -14,6 +14,7 @@ var _dim: Color
 var _frame: Color
 var _warn: Color
 var _bg: Color
+var _effects: FlowEffects
 
 func _init(id: String = "amber") -> void:
 	palette_id = id
@@ -22,10 +23,20 @@ func _init(id: String = "amber") -> void:
 
 func _ready() -> void:
 	resized.connect(queue_redraw)
+	_effects = FlowEffects.new()
+	_effects.palette_id = palette_id
+	add_child(_effects)
+	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_refresh_effects()
 
 func refresh(snapshot: Dictionary) -> void:
 	_readings = snapshot
+	_refresh_effects()
 	queue_redraw()
+
+func _refresh_effects() -> void:
+	if is_instance_valid(_effects):
+		_effects.configure(_effect_geometry())
 
 func _draw() -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
@@ -65,32 +76,43 @@ func _draw_network() -> void:
 	_right(Vector2(644, 182), "LIVE" if buses.B.energized else "DEAD", 11, _bus_ink("B"))
 	_draw_tie(_readings.tie)
 
-	var slots_a := [80.0, 192.0, 304.0]
-	var slots_b := [580.0]
-	var used := {"A": 0, "B": 0}
-	for unit in _readings.generators:
-		var bus: String = unit.bus
-		var slots: Array = slots_a if bus == "A" else slots_b
-		var index: int = used[bus]
-		# The current model has three fixed A feeders and one fixed B feeder.
-		if index < slots.size():
-			_draw_generator(unit, slots[index])
-		used[bus] += 1
+	for item in _generator_layout():
+		_draw_generator(item.record, item.x)
 
 	# Feeder transfers change the actual tapped rail, not just the text.
-	used = {"A": 0, "B": 0}
-	for load in _readings.loads:
-		var bus: String = load.bus
-		var x: float = (322.0 if bus == "A" else 492.0) + used[bus] * 50.0
-		_draw_load(load, x)
-		used[bus] += 1
+	for item in _load_layout():
+		_draw_load(item.record, item.x)
 
 	for bank in _readings.banks:
 		_draw_bank(bank, _bank_x(bank.id))
 	_draw_solar()
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
-	_text(Vector2(14, 438), "AC BRIGHT = LIVE   DC BRIGHT = FLOW   OPEN CONTACT = ISOLATED   ARROW = FLOW", 11, _dim)
+	_text(Vector2(14, 438), "BRIGHT AC = LIVE   OPEN CONTACT = ISOLATED   MOVING TRACE = POWER FLOW", 11, _dim)
 	_right(Vector2(950, 438), "READ ONLY / LIVE TELEMETRY", 11, _dim)
+
+# Shared positions for static symbols and the animated overlay.
+func _generator_layout() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var used := {"A": 0, "B": 0}
+	for unit in _readings.generators:
+		var bus: String = unit.bus
+		var slots := [80.0, 192.0, 304.0] if bus == "A" else [580.0]
+		var index: int = used[bus]
+		# Installed topology: three fixed A feeders and one fixed B feeder.
+		if index < slots.size():
+			result.append({"record": unit, "x": slots[index]})
+		used[bus] += 1
+	return result
+
+func _load_layout() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var used := {"A": 0, "B": 0}
+	for load in _readings.loads:
+		var bus: String = load.bus
+		var x: float = (322.0 if bus == "A" else 492.0) + used[bus] * 50.0
+		result.append({"record": load, "x": x})
+		used[bus] += 1
+	return result
 
 func _draw_generator(unit: Dictionary, x: float) -> void:
 	var faulty: bool = unit.status == "FAULT" or unit.status == "FUEL EMPTY"
@@ -194,6 +216,83 @@ func _draw_solar() -> void:
 		_center(x, 397, "%.2f kW" % panel.output_kw, 10, c)
 		_center(x, 408, panel.status, 9, c)
 
+# Build motion geometry only on telemetry refresh, never in the simulation.
+# Each route is an ordered, nonzero delivered-power path. Bus segments show
+# diagrammatic net transfer between the drawn taps, not physical AC current.
+func _effect_geometry() -> Dictionary:
+	var routes: Array[Dictionary] = []
+	var pulses: Array[Dictionary] = []
+	if _readings.is_empty():
+		return {"routes": routes, "pulses": pulses}
+	var taps := {"A": [], "B": []}
+	for bus in ["A", "B"]:
+		if _readings.buses[bus].energized:
+			var left := 28.0 if bus == "A" else 475.0
+			var right := 395.0 if bus == "A" else 644.0
+			pulses.append({"kind": "line", "a": Vector2(left, BUS_Y), "b": Vector2(right, BUS_Y)})
+	for item in _generator_layout():
+		var unit: Dictionary = item.record
+		var x: float = item.x
+		if unit.running and unit.status == "RUNNING":
+			pulses.append({"kind": "circle", "center": Vector2(x, 109), "radius": 11.0,
+				"warning": unit.derated})
+		if unit.connected and unit.output_kw > EPS:
+			_add_flow(routes, unit.id, Vector2(x, 147), Vector2(x, BUS_Y), unit.output_kw)
+			taps[unit.bus].append({"x": x, "kw": unit.output_kw})
+	for item in _load_layout():
+		var load: Dictionary = item.record
+		var x: float = item.x
+		if load.connected and load.served_kw > EPS:
+			_add_flow(routes, load.id, Vector2(x, BUS_Y), Vector2(x, 205), load.served_kw)
+			taps[load.bus].append({"x": x, "kw": -load.served_kw})
+			pulses.append({"kind": "line", "a": Vector2(x - 7, 205), "b": Vector2(x + 7, 205)})
+	for bank in _readings.banks:
+		var x := _bank_x(bank.id)
+		var ac_flow: float = bank.ac_charge_kw - bank.discharge_kw
+		if bank.connected and absf(ac_flow) > EPS:
+			_add_flow(routes, bank.id + "/AC", Vector2(x, BUS_Y), Vector2(x, 221), ac_flow)
+			_add_flow(routes, bank.id + "/CONVERTER", Vector2(x, 241), Vector2(x, 262), ac_flow)
+			taps[bank.bus].append({"x": x, "kw": -ac_flow})
+			pulses.append({"kind": "rect", "rect": Rect2(x - 31, 221, 62, 20)})
+		if absf(bank.power_kw) > EPS:
+			pulses.append({"kind": "rect", "rect": Rect2(x - 32, 262, 64, 25)})
+		if _readings.solar_target == bank.id and bank.solar_charge_kw > EPS:
+			var terminal := x + (32.0 if x < 344.0 else -32.0)
+			_add_flow(routes, bank.id + "/DC", Vector2(344, 274), Vector2(terminal, 274), bank.solar_charge_kw)
+	var tie: Dictionary = _readings.tie
+	if tie.closed and absf(tie.power_kw) > EPS:
+		_add_flow(routes, tie.id, Vector2(395, BUS_Y), Vector2(475, BUS_Y), tie.power_kw)
+		taps[tie.from].append({"x": 395.0, "kw": -tie.power_kw})
+		taps[tie.to].append({"x": 475.0, "kw": tie.power_kw})
+	for bus in ["A", "B"]:
+		# Sum reported injections from left to right along the drawn ideal bus.
+		# No particles on a bus section without a net transfer.
+		var entries: Array = taps[bus]
+		entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.x < b.x)
+		var net := 0.0
+		for i in range(entries.size() - 1):
+			net += float(entries[i].kw)
+			_add_flow(routes, "BUS-" + bus + "/" + str(i),
+				Vector2(entries[i].x, BUS_Y), Vector2(entries[i + 1].x, BUS_Y), net)
+	for i in range(_readings.panels.size()):
+		var panel: Dictionary = _readings.panels[i]
+		var x := 344.0 + (i - 1) * 82.0
+		if panel.connected and panel.output_kw > EPS:
+			_add_flow(routes, panel.id, Vector2(x, 348), Vector2(x, 326), panel.output_kw)
+			_add_flow(routes, panel.id + "/DC", Vector2(x, 326), Vector2(344, 326), panel.output_kw)
+			pulses.append({"kind": "rect", "rect": Rect2(x - 19, 348, 38, 24)})
+	if _readings.solar_output_kw > EPS:
+		_add_flow(routes, "PV/INPUT", Vector2(344, 326), Vector2(344, 317), _readings.solar_output_kw)
+		_add_flow(routes, "PV/OUTPUT", Vector2(344, 294), Vector2(344, 274), _readings.solar_output_kw)
+		pulses.append({"kind": "rect", "rect": Rect2(287, 294, 114, 23)})
+	return {"routes": routes, "pulses": pulses}
+
+func _add_flow(routes: Array[Dictionary], id: String, a: Vector2, b: Vector2, signed_kw: float) -> void:
+	if absf(signed_kw) <= EPS or a.is_equal_approx(b):
+		return
+	routes.append({"id": id, "from": a if signed_kw > 0.0 else b,
+		"to": b if signed_kw > 0.0 else a, "kw": absf(signed_kw)})
+
 func _draw_register() -> void:
 	draw_rect(Rect2(670, 58, 282, 356), _frame, false)
 	_text(Vector2(682, 76), "// POWER BALANCE", 13, _accent)
@@ -277,3 +376,87 @@ func _center(x: float, y: float, value: String, font_size: int, color: Color) ->
 func _right(pos: Vector2, value: String, font_size: int, color: Color) -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_text(pos - Vector2(width, 0), value, font_size, color)
+
+# A small independent CanvasItem redraws only motion; the text and schematic
+# remain cached between telemetry updates. No shaders, timers or model writes.
+class FlowEffects:
+	extends Control
+
+	const VIRTUAL_SIZE := Vector2(960, 450)
+	const REDRAW_INTERVAL := 1.0 / 30.0
+	const TRACE_SPEED := 52.0
+	const TRACE_SPACING := 42.0
+	var palette_id := "amber"
+	var geometry: Dictionary = {}
+	var phase := 0.0
+	var _since_draw := 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip_contents = true
+		resized.connect(queue_redraw)
+		visibility_changed.connect(_update_processing)
+		_update_processing()
+
+	func configure(value: Dictionary) -> void:
+		geometry = value
+		_update_processing()
+		queue_redraw()
+
+	func _update_processing() -> void:
+		set_process(is_visible_in_tree() and not geometry.is_empty()
+			and (not geometry.routes.is_empty() or not geometry.pulses.is_empty()))
+
+	func _process(delta: float) -> void:
+		phase = fmod(phase + delta, 210.0)
+		_since_draw += delta
+		if _since_draw >= REDRAW_INTERVAL:
+			_since_draw = fmod(_since_draw, REDRAW_INTERVAL)
+			queue_redraw()
+
+	func _draw() -> void:
+		if geometry.is_empty():
+			return
+		var factor := minf(size.x / VIRTUAL_SIZE.x, size.y / VIRTUAL_SIZE.y)
+		if factor <= 0.0:
+			return
+		draw_set_transform((size - VIRTUAL_SIZE * factor) * 0.5, 0.0, Vector2.ONE * factor)
+		var accent := Palettes.color(palette_id, "accent")
+		var bright := Palettes.color(palette_id, "text_bright")
+		var warning := Palettes.color(palette_id, "warning")
+		# Slow, shallow phosphor breathing. Preserve a solid static trace.
+		var breath := 0.5 + 0.5 * sin(phase * TAU / 2.5)
+		for symbol in geometry.pulses:
+			var color := warning if symbol.get("warning", false) else accent
+			var halo := Color(color, lerpf(0.06, 0.24, breath))
+			match symbol.kind:
+				"line":
+					draw_line(symbol.a, symbol.b, halo, 5.5, true)
+				"circle":
+					draw_arc(symbol.center, symbol.radius, 0.0, TAU, 32, halo, 4.0, true)
+				"rect":
+					draw_rect(symbol.rect, halo, false, 3.5)
+		for route in geometry.routes:
+			_draw_trace(route, accent, bright)
+		draw_set_transform(Vector2.ZERO)
+
+	func _draw_trace(route: Dictionary, accent: Color, bright: Color) -> void:
+		var start: Vector2 = route.from
+		var end: Vector2 = route.to
+		var length := start.distance_to(end)
+		if length <= 0.0:
+			return
+		var direction := (end - start) / length
+		# Identical visual speed for every nonzero flow; the numeric kW readings
+		# carry magnitude. Offset by stable ID to avoid a global synchronized flash.
+		var offset := fposmod(phase * TRACE_SPEED + float(posmod(String(route.id).hash(), 42)), TRACE_SPACING)
+		var distance := offset
+		while distance <= length + 6.0:
+			var tail := clampf(distance - 6.0, 0.0, length)
+			var head := clampf(distance, 0.0, length)
+			if head > tail:
+				draw_line(start + direction * tail, start + direction * head, Color(accent, 0.22), 5.0, true)
+				draw_line(start + direction * tail, start + direction * head, Color(bright, 0.85), 2.0, true)
+			if distance <= length:
+				draw_circle(start + direction * distance, 1.7, bright)
+			distance += TRACE_SPACING

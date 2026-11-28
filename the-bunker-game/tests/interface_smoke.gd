@@ -135,6 +135,22 @@ func _run() -> void:
 	var model = app.station_session.state.electrical
 	var snapshot: Dictionary = app._electrical_overview._readings
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
+	var instrument = app._electrical_overview
+	var initial_routes: Array = instrument._effects.geometry.routes
+	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
+	check(_has_route(initial_routes, "GT-01") and _has_route(initial_routes, "BAT-A/AC"), "Generating and charging paths animate")
+	check(not _has_route(initial_routes, "GT-03") and not _has_route(initial_routes, "DG-01") and not _has_route(initial_routes, "BT-01"), "Standby and open tie do not animate")
+	var charging_route := _route(initial_routes, "BAT-A/AC")
+	check(charging_route.from.y < charging_route.to.y, "Battery charge motion downward")
+	var phase_before: float = instrument._effects.phase
+	instrument._effects._process(0.2)
+	check(instrument._effects.phase > phase_before and snapshot == model.readings(), "Visual phase cannot change model")
+	model.set_geothermal_factor(0.0)
+	app._refresh_overview()
+	var discharging_route := _route(instrument._effects.geometry.routes, "BAT-A/AC")
+	check(not discharging_route.is_empty() and discharging_route.from.y > discharging_route.to.y, "Battery discharge motion reverses")
+	model.set_geothermal_factor(1.0)
+	app._refresh_overview()
 	var energy: float = snapshot.banks[0].stored_kwh
 	app.station_session.advance(1.0)
 	check(app._electrical_overview._readings.banks[0].stored_kwh > energy, "Instrument refreshes during simulation")
@@ -152,6 +168,21 @@ func _run() -> void:
 	snapshot = app._electrical_overview._readings
 	check(snapshot == model.readings(), "Changed telemetry reflected")
 	check(snapshot.tie.closed and snapshot.tie.power_kw < 0.0, "Live reversed tie flow")
+	var reverse_tie := _route(instrument._effects.geometry.routes, "BT-01")
+	check(not reverse_tie.is_empty() and reverse_tie.from.x > reverse_tie.to.x, "Tie particles follow B to A")
+	check(not _has_route(instrument._effects.geometry.routes, "BAT-A/AC"), "Isolated battery path has no motion")
+	model.set_tie_closed(false)
+	app._refresh_overview()
+	check(not _has_route(instrument._effects.geometry.routes, "BT-01"), "Opening tie immediately removes motion")
+	model.set_tie_closed(true)
+	app._refresh_overview()
+	model.set_generator_running("DG-01", false)
+	model.set_solar_factor(0.0)
+	app._refresh_overview()
+	check(instrument._effects.geometry.routes.is_empty() and not instrument._effects.is_processing(), "Fully inactive network stops animation")
+	model.set_generator_running("DG-01", true)
+	model.set_solar_factor(0.2)
+	app._refresh_overview()
 	check(snapshot.loads[1].bus == "A" and snapshot.solar_target == "BAT-B", "Live feeder and charging route")
 	check(snapshot.unserved_kw > 0.0 and snapshot.generators[0].status == "FAULT", "Live fault and deficit")
 	for id in Palettes.IDS:
@@ -177,3 +208,12 @@ func _run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("Interface smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+func _route(routes: Array, id: String) -> Dictionary:
+	for route in routes:
+		if route.id == id:
+			return route
+	return {}
+
+func _has_route(routes: Array, id: String) -> bool:
+	return not _route(routes, id).is_empty()

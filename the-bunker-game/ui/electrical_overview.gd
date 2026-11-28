@@ -61,8 +61,8 @@ func _draw_network() -> void:
 	_line(Vector2(475, BUS_Y), Vector2(644, BUS_Y), _bus_ink("B"), 3)
 	_text(Vector2(28, 157), "BUS A", 12, _bus_ink("A"))
 	_right(Vector2(644, 157), "BUS B", 12, _bus_ink("B"))
-	_text(Vector2(28, 182), "ENERGIZED" if buses.A.energized else "DE-ENERGIZED", 11, _bus_ink("A"))
-	_right(Vector2(644, 182), "ENERGIZED" if buses.B.energized else "DE-ENERGIZED", 11, _bus_ink("B"))
+	_text(Vector2(28, 182), "LIVE" if buses.A.energized else "DEAD", 11, _bus_ink("A"))
+	_right(Vector2(644, 182), "LIVE" if buses.B.energized else "DEAD", 11, _bus_ink("B"))
 	_draw_tie(_readings.tie)
 
 	var slots_a := [80.0, 192.0, 304.0]
@@ -89,7 +89,7 @@ func _draw_network() -> void:
 		_draw_bank(bank, _bank_x(bank.id))
 	_draw_solar()
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
-	_text(Vector2(14, 438), "BRIGHT = ENERGIZED   OPEN CONTACT = ISOLATED   ARROW = POWER FLOW", 11, _dim)
+	_text(Vector2(14, 438), "AC BRIGHT = LIVE   DC BRIGHT = FLOW   OPEN CONTACT = ISOLATED   ARROW = FLOW", 11, _dim)
 	_right(Vector2(950, 438), "READ ONLY / LIVE TELEMETRY", 11, _dim)
 
 func _draw_generator(unit: Dictionary, x: float) -> void:
@@ -164,7 +164,7 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 
 func _draw_solar() -> void:
 	var center := 344.0
-	var active := _readings.solar_output_kw > EPS
+	var active: bool = _readings.solar_output_kw > EPS
 	var dc_ink := _accent if active else _dim
 	# DC charging paths are deliberately distinct from the AC bus paths.
 	for bank in _readings.banks:
@@ -203,12 +203,12 @@ func _draw_register() -> void:
 	_metric(y + 20, "AC AVAILABLE", "%.1f kW" % r.ac_available_kw, _ink)
 	_metric(y + 40, "AC GENERATED", "%.1f kW" % r.ac_generation_kw, _ink)
 	_metric(y + 60, "PV GENERATED", "%.2f kW" % r.solar_output_kw, _ink)
-	_metric(y + 80, "DEMAND / SERVED", "%.1f / %.1f" % [r.demand_kw, r.served_kw], _ink)
+	_metric(y + 80, "DEMAND / SERVED kW", "%.1f / %.1f" % [r.demand_kw, r.served_kw], _ink)
 	_metric(y + 100, "UNSERVED", "%.1f kW" % r.unserved_kw, _warn if r.unserved_kw > EPS else _dim)
 	_line(Vector2(682, 205), Vector2(940, 205), _frame)
 	_text(Vector2(682, 222), "// BUS REGISTER [kW]", 12, _accent)
-	_right(Vector2(864, 238), "A", 12, _bus_ink("A"))
-	_right(Vector2(940, 238), "B", 12, _bus_ink("B"))
+	_right(Vector2(864, 238), "A / LIVE" if r.buses.A.energized else "A / DEAD", 11, _bus_ink("A"))
+	_right(Vector2(940, 238), "B / LIVE" if r.buses.B.energized else "B / DEAD", 11, _bus_ink("B"))
 	var rows := [["GEN", "generation_kw"], ["LOAD", "demand_kw"], ["SERVED", "served_kw"], ["HEADROOM*", "accessible_generation_headroom_kw"]]
 	for i in range(rows.size()):
 		var key: String = rows[i][1]

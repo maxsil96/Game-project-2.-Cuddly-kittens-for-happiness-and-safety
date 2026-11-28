@@ -252,29 +252,73 @@ func _run() -> void:
 	model.set_generator_running("DG-01", false)
 	model.set_tie_closed(false)
 	app._refresh_overview()
-	var before_select: Dictionary = model.readings()
 	var schematic = app._electrical_overview
 	await process_frame
+	var before_select: Dictionary = model.readings()
 	var scale: float = minf(schematic.size.x / schematic.CANVAS.x, schematic.size.y / schematic.CANVAS.y)
 	var local_point: Vector2 = (schematic.size - schematic.CANVAS * scale) * 0.5 + Vector2(304, 109) * scale
 	var hit: Dictionary = schematic._target_at(local_point)
-	check(hit.get("target") == "GT-03", "Scaled schematic hit test")
+	check(hit.get("target") == "GT-03" and hit.get("action") == "start", "Scaled machine hit test")
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
 	click.position = local_point
 	schematic._gui_input(click)
-	check(app.page == "electrical" and before_select == model.readings(), "Press alone does not select or operate")
+	check(app.page == "electrical" and before_select == model.readings(), "Press alone does not operate")
 	click.pressed = false
 	schematic._gui_input(click)
-	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-03", "Pointer selects generator")
-	check(before_select == model.readings(), "Selection does not operate equipment")
+	check(app.page == "electrical" and model.readings().generators[2].running and not model.readings().generators[2].connected, "Click starts machine without closing feeder")
+	check(schematic._command_result.contains("ACCEPTED"), "Schematic command result visible")
+	_click_schematic(schematic, Vector2(304, 156))
+	check(model.readings().generators[2].connected and schematic._readings == model.readings(), "Separate feeder click closes and refreshes")
+	_click_schematic(schematic, Vector2(304, 109))
+	check(not model.readings().generators[2].running and model.readings().generators[2].connected, "Stop leaves feeder closed")
+	_click_schematic(schematic, Vector2(304, 156))
+	check(not model.readings().generators[2].connected, "Feeder opens independently")
+	_click_schematic(schematic, Vector2(435, 166))
+	check(model.readings().tie.closed, "Direct tie close")
+	_click_schematic(schematic, Vector2(435, 166))
+	check(not model.readings().tie.closed, "Direct tie open")
+	_click_schematic(schematic, Vector2(598, 274))
+	check(model.readings().banks[1].connected, "Direct battery connection")
+	_click_schematic(schematic, Vector2(598, 274))
+	check(not model.readings().banks[1].connected, "Direct battery isolation")
+	_click_schematic(schematic, Vector2(262, 360))
+	check(not model.readings().panels[0].connected, "Direct panel isolation")
+	_click_schematic(schematic, Vector2(262, 360))
+	_click_schematic(schematic, Vector2(455, 274))
+	check(model.readings().solar_target == "BAT-B" or model.readings().solar_target.is_empty(), "DC selector responds")
+	if model.readings().solar_target.is_empty():
+		_click_schematic(schematic, Vector2(455, 274))
+	check(model.readings().solar_target == "BAT-B", "Direct solar route to backup")
+	_click_schematic(schematic, Vector2(455, 274))
+	check(model.readings().solar_target.is_empty(), "Selected solar route opens")
+	_click_schematic(schematic, Vector2(233, 274))
+	check(model.readings().solar_target == "BAT-A", "Direct solar route to primary")
+	_click_schematic(schematic, Vector2(322, 190))
+	check(not model.readings().loads[0].connected, "Direct load feeder isolation")
+	_click_schematic(schematic, Vector2(322, 190))
+	check(model.readings().loads[0].connected, "Direct feeder reconnect")
+	# A press on the generator followed by a release on the feeder is canceled.
+	var drag_before: Dictionary = model.readings()
+	click.pressed = true
+	click.position = local_point
+	schematic._gui_input(click)
+	click.pressed = false
+	click.position = (schematic.size - schematic.CANVAS * scale) * 0.5 + Vector2(304, 156) * scale
+	schematic._gui_input(click)
+	check(drag_before == model.readings(), "Cross-control drag does not execute")
+	# MFD subsystem keys remain the detail navigation path.
+	app._dispatch(0)
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-01", "GEO opens detailed controls")
+	app._dispatch(0)
+	check(app._electrical_controls.selected_id == "GT-03", "Previous wraps selection")
 	app._dispatch(2)
-	check(model.readings().generators[2].running and not model.readings().generators[2].connected, "Start does not close feeder")
-	check(app._electrical_controls._result.text.contains("ACCEPTED"), "Command result visible")
+	check(model.readings().generators[2].running and not model.readings().generators[2].connected, "Detailed start independent of feeder")
+	check(app._electrical_controls._result.text.contains("ACCEPTED"), "Detailed command result visible")
 	app._dispatch(3)
-	check(model.readings().generators[2].connected, "Close generator feeder")
-	check(app._electrical_controls._snapshot == model.readings(), "Command refreshes immediately")
+	check(model.readings().generators[2].connected, "Detailed feeder close")
+	check(app._electrical_controls._snapshot == model.readings(), "Detailed command refreshes immediately")
 	app._dispatch(1)
 	check(app._electrical_controls.selected_id == "GT-01", "Next wraps selection")
 	var before_row: Dictionary = model.readings()
@@ -347,3 +391,13 @@ func _route(routes: Array, id: String) -> Dictionary:
 
 func _has_route(routes: Array, id: String) -> bool:
 	return not _route(routes, id).is_empty()
+
+func _click_schematic(schematic: Control, point: Vector2) -> void:
+	var scale := minf(schematic.size.x / 960.0, schematic.size.y / 450.0)
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = (schematic.size - Vector2(960, 450) * scale) * 0.5 + point * scale
+	event.pressed = true
+	schematic._gui_input(event)
+	event.pressed = false
+	schematic._gui_input(event)

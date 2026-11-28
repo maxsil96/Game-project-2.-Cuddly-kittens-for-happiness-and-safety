@@ -194,7 +194,8 @@ func _solve() -> void:
 	_dispatch_generators("diesel")
 	_dispatch_batteries()
 	_charge_from_solar()
-	_charge_from_geothermal()
+	_charge_from_ac("geothermal")
+	_charge_from_ac("diesel")
 	_update_buses()
 
 func _dispatch_generators(kind: String) -> void:
@@ -252,9 +253,9 @@ func _charge_from_solar() -> void:
 		panel.output_kw = delivered
 		bank.solar_charge_kw += delivered
 
-func _charge_from_geothermal() -> void:
-	# Do not charge from diesel or another battery in this first policy.
-	# Do not consume capacity for charging while connected demand is unserved.
+func _charge_from_ac(kind: String) -> void:
+	# Serve demand first, then charge from spare geothermal before spare diesel.
+	# Never charge from another battery or while connected demand is unserved.
 	for bank in _banks:
 		if not bank.connected:
 			continue
@@ -266,7 +267,7 @@ func _charge_from_geothermal() -> void:
 		if has_unserved:
 			continue
 		for bus in [bank.bus, "B" if bank.bus == "A" else "A"]:
-			var delivered := _dispatch_group("geothermal", bus, bank.bus, _charge_headroom(bank))
+			var delivered := _dispatch_group(kind, bus, bank.bus, _charge_headroom(bank))
 			bank.ac_charge_kw += delivered
 
 func _update_buses() -> void:

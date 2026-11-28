@@ -31,7 +31,7 @@ All paths below are relative to the Godot project directory, the-bunker-game/.
 
 - main.tscn: launchable Control scene; no external dependencies.
 - ui/main.gd: navigation, per-page slot-to-command assignments, keyboard dispatch, settings changes, and window mode/size. The MAIN station overview, ELECTRICAL, electrical subsystem controls and CONFIG pages exist at this stage.
-- ui/electrical_overview.gd: live electrical single-line and power register; consumes detached telemetry and emits selection-only requests from scaled equipment hit regions.
+- ui/electrical_overview.gd: live electrical single-line and power register; consumes detached telemetry and emits explicit operator-command requests from scaled, independently identified machine and contact hit regions.
 - ui/electrical_control_page.gd: shared subsystem equipment register, selected-unit telemetry, explicit command captions and command outcomes; the controller dispatches through the session's restricted electrical command interface.
 - ui/station_overview.gd: read-only technical overview with a compact system register, station name, calendar clock, status counts and communications fault summary; refreshes from the station session without owning or advancing its state.
 - ui/station_link_diagram.gd: composes a replaceable station exterior SVG, grid and labels with the live communications overlay on a shared virtual canvas. See [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) for the asset contract.
@@ -47,7 +47,7 @@ The controller owns the active screen and command table. Both keyboard and point
 ## Configuration
 
 MAIN: ELECTRICAL on bottom-left (F15/F1); CONFIG on bottom-right (F21/F7) or middle-right (F23/F9).
-ELECTRICAL: bottom positions 1–5 open GEO, DIESEL, SOLAR, STORAGE and SWITCHGEAR. Pointer selection on the schematic opens the corresponding page and selects the equipment without operating it. Top-right BACK returns to MAIN.
+ELECTRICAL: bottom positions 1–5 open GEO, DIESEL, SOLAR, STORAGE and SWITCHGEAR. Pointer interaction directly operates the selected machine or contact without leaving the overview: generators start/stop independently of feeder open/close; tie, battery, load and PV contacts switch; either solar branch selects that bank or disconnects if already selected. Hover highlights the specific control; a matching press/release executes the requested command and the overview displays its outcome. The controller body is a passive indicator; detailed controls and load bus reassignment use the MFD subsystem pages. Top-right BACK returns to MAIN.
 Electrical control pages: bottom positions 1–2 select previous/next equipment (or select a register row by pointer), position 3 starts/stops generators, position 4 opens/closes contacts, position 5 transfers an isolated feeder or routes solar to BAT-A, positions 6–7 route solar to BAT-B or OFF when the controller is selected. Unavailable actions remain inactive. BACK returns to ELECTRICAL. Command acceptance/rejection is displayed separately from equipment state.
 CONFIG: bottom positions 1, 2, 3 cycle the palette, resolution, and keyboard compatibility. Top-right BACK returns to MAIN. Settings apply immediately and save. Native keys always work; when regular mode is disabled, re-enable it with a mouse/touch or native F17.
 

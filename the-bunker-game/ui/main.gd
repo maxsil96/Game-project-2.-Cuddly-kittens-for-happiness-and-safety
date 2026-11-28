@@ -120,7 +120,7 @@ func _render() -> void:
 		_electrical_overview = ElectricalOverview.new(preferences.palette)
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
-		_electrical_overview.equipment_selected.connect(_open_electrical_controls)
+		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
 		_refresh_overview()
 		_bind(captions, 0, "GEO", "section:geo")
 		_bind(captions, 1, "DIESEL", "section:diesel")
@@ -182,6 +182,12 @@ func _update_control_slots() -> void:
 		_bind(captions, slot, commands[slot].caption, "control")
 	_bind(captions, 7, "BACK", "electrical")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _dispatch_schematic_command(action: String, target: String) -> void:
+	if page != "electrical" or not is_instance_valid(_electrical_overview):
+		return
+	var result := station_session.electrical_command(action, target)
+	_electrical_overview.show_result(result)
 
 func _dispatch_electrical_control(slot: int) -> void:
 	if not is_instance_valid(_electrical_controls) or not _control_commands.has(slot):

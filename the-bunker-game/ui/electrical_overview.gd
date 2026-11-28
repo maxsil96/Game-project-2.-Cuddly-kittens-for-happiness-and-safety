@@ -1,7 +1,7 @@
 extends Control
-## Single-line instrument with selection-only pointer interaction. All electrical values and switch states come
+## Single-line instrument with direct operator command requests. All electrical values and switch states come
 ## from one detached model snapshot. Coordinates are graphical, not simulation.
-signal equipment_selected(section: String, target: String)
+signal command_requested(action: String, target: String)
 const Palettes = preload("res://ui/palettes.gd")
 const CANVAS := Vector2(960, 450)
 const EPS := 0.000001
@@ -19,7 +19,9 @@ var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
 var _hover_target := ""
-var _pressed_target := ""
+var _pressed: Dictionary = {}
+var _command_result := ""
+var _command_accepted := true
 
 func _init(id: String = "amber") -> void:
 	palette_id = id
@@ -163,31 +165,49 @@ func _draw_network() -> void:
 		_draw_bank(bank, _bank_x(bank.id))
 	_draw_solar()
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
-	_text(Vector2(14, 438), "BRIGHT AC = LIVE   OPEN CONTACT = ISOLATED   MOVING TRACE = POWER FLOW", 11, _dim)
-	_right(Vector2(950, 438), "SELECT EQUIPMENT / LIVE", 11, _dim)
+	_text(Vector2(14, 438), "BRIGHT AC = LIVE   OPEN = ISOLATED   TRACE = POWER FLOW", 11, _dim)
+	_right(Vector2(950, 438), _command_result if not _command_result.is_empty() else "CLICK SYMBOL / CONTACT", 11, _accent if _command_accepted and not _command_result.is_empty() else (_warn if not _command_accepted else _dim))
 
-# Same virtual coordinate system as drawing; no fixed screen hit boxes.
+# Same virtual coordinate system as drawing; separate machine and contact
+# hit regions. Clicking requests a specific state, never mutates telemetry.
+func _region(rect: Rect2, key: String, target: String, action: String, hint: String) -> Dictionary:
+	return {"rect": rect, "key": key, "target": target, "action": action, "hint": hint}
+
+func _contact(rect: Rect2, key: String, target: String, closed: bool) -> Dictionary:
+	var action := "open" if closed else "close"
+	return _region(rect, key, target, action, target + " / " + action.to_upper() + " CONTACT")
+
 func _hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
 	for item in _generator_layout():
 		var unit: Dictionary = item.record
-		regions.append({"rect": Rect2(item.x - 40, 80, 80, 84), "target": unit.id,
-			"section": "geo" if unit.kind == "geothermal" else "diesel"})
+		var action := "stop" if unit.running else "start"
+		regions.append(_region(Rect2(item.x - 40, 80, 80, 65), unit.id + "/machine", unit.id,
+			action, unit.id + " / " + action.to_upper() + " GENERATOR"))
+		regions.append(_contact(Rect2(item.x - 22, 145, 44, 21), unit.id + "/feeder", unit.id, unit.connected))
 	for item in _load_layout():
-		regions.append({"rect": Rect2(item.x - 22, 185, 44, 57), "target": item.record.id, "section": "switchgear"})
-	regions.append({"rect": Rect2(398, 119, 74, 77), "target": "BT-01", "section": "switchgear"})
+		var load: Dictionary = item.record
+		regions.append(_contact(Rect2(item.x - 22, 166, 44, 76), load.id + "/feeder", load.id, load.connected))
+	regions.append(_contact(Rect2(398, 119, 74, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
-		regions.append({"rect": Rect2(x - 45, 187, 90, 191), "target": bank.id, "section": "storage"})
-	# Selector contacts on both DC branches also open the charge controller.
-	regions.append({"rect": Rect2(218, 258, 30, 32), "target": "PV-CTRL", "section": "solar"})
-	regions.append({"rect": Rect2(440, 258, 30, 32), "target": "PV-CTRL", "section": "solar"})
-	regions.append({"rect": Rect2(283, 291, 122, 30), "target": "PV-CTRL", "section": "solar"})
+		regions.append(_contact(Rect2(x - 45, 187, 90, 191), bank.id + "/AC", bank.id, bank.connected))
+	# Each selector contact independently chooses its bank; clicking the
+	# selected branch opens it. The controller body is a passive indicator.
+	for bank in _readings.banks:
+		var x := _bank_x(bank.id)
+		var terminal := x + (32.0 if x < 344.0 else -32.0)
+		var mid := (terminal + 344.0) * 0.5
+		var selected: bool = _readings.solar_target == bank.id
+		var action := "solar_off" if selected else ("solar_a" if bank.id == "BAT-A" else "solar_b")
+		regions.append(_region(Rect2(mid - 18, 254, 36, 40), bank.id + "/DC", "PV-CTRL",
+			action, "PV-CTRL / " + ("OPEN " if selected else "ROUTE TO ") + bank.id))
 	for i in range(_readings.panels.size()):
-		regions.append({"rect": Rect2(344.0 + (i - 1) * 82.0 - 34, 332, 68, 79),
-			"target": _readings.panels[i].id, "section": "solar"})
+		var panel: Dictionary = _readings.panels[i]
+		regions.append(_contact(Rect2(344.0 + (i - 1) * 82.0 - 34, 326, 68, 85),
+			panel.id + "/DC", panel.id, panel.connected))
 	return regions
 
 func _target_at(local_point: Vector2) -> Dictionary:
@@ -203,28 +223,39 @@ func _target_at(local_point: Vector2) -> Dictionary:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var target := _target_at(event.position)
-		var id: String = target.get("target", "")
-		if id != _hover_target:
-			_hover_target = id
-			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not id.is_empty() else Control.CURSOR_ARROW
+		var key: String = target.get("key", "")
+		tooltip_text = target.get("hint", "")
+		if key != _hover_target:
+			_hover_target = key
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not key.is_empty() else Control.CURSOR_ARROW
 			queue_redraw()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var target := _target_at(event.position)
-		var id: String = target.get("target", "")
 		if event.pressed:
-			_pressed_target = id
-			if not id.is_empty():
+			_pressed = target
+			if not target.is_empty():
 				accept_event()
 			return
-		var selected := not id.is_empty() and id == _pressed_target
-		_pressed_target = ""
-		if selected:
+		# Release must still be over the same control with the same requested
+		# action; dragging or a changed state must not trigger a different command.
+		var execute := not target.is_empty() and target == _pressed
+		_pressed = {}
+		if execute:
 			accept_event()
-			equipment_selected.emit(target.section, target.target)
+			command_requested.emit(target.action, target.target)
+			# The command synchronously refreshes telemetry through the session.
+			var updated := _target_at(event.position)
+			tooltip_text = updated.get("hint", "")
+
+func show_result(result: Dictionary) -> void:
+	_command_result = result.message
+	_command_accepted = result.accepted
+	queue_redraw()
 
 func _clear_hover() -> void:
 	_hover_target = ""
-	_pressed_target = ""
+	_pressed = {}
+	tooltip_text = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	queue_redraw()
 
@@ -232,8 +263,9 @@ func _draw_selection() -> void:
 	if _hover_target.is_empty():
 		return
 	for region in _hit_regions():
-		if region.target == _hover_target:
+		if region.key == _hover_target:
 			draw_rect(region.rect, _ink, false, 1.0)
+			break
 
 # Shared positions for static symbols and the animated overlay.
 func _generator_layout() -> Array[Dictionary]:

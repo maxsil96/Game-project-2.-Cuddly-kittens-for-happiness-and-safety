@@ -72,13 +72,24 @@ func _run() -> void:
 	check(Diagram.EXTERIOR.get_size() == Diagram.ART_SIZE, "Station art dimensions")
 	check(app._overview._diagram._overlay.start_point.is_equal_approx(Diagram.ART_RECT.position + Diagram.ART_RECT.size * (Diagram.ART_COMMS_ANCHOR / Diagram.ART_SIZE)), "Overlay anchor follows asset contract")
 	check(app._overview._diagram._overlay.link_status == State.Status.FAULT, "Overlay fault state")
+	check(not app._overview._fault_timer.is_stopped(), "Fault blink timer active")
+	check(app._overview._readings[1].self_modulate.a == 1.0 and app._overview._diagram._overlay.fault_bright, "Fault starts bright")
+	app._overview._fault_timer.timeout.emit()
+	check(app._overview._readings[1].self_modulate.a == 0.0 and not app._overview._diagram._overlay.fault_bright, "Blink phase synchronized")
+	app._refresh_overview()
+	check(app._overview._readings[1].self_modulate.a == 0.0 and not app._overview._diagram._overlay.fault_bright, "Refresh preserves blink phase")
+	app._overview._fault_timer.timeout.emit()
+	check(app._overview._readings[1].self_modulate.a == 1.0 and app._overview._diagram._overlay.fault_bright, "Blink returns bright")
+	app._overview._fault_timer.timeout.emit()
 	app.station_session.state.external_comms_status = State.Status.NOMINAL
 	app._refresh_overview()
 	check(app._overview._readings[1].text == "NOMINAL" and app._overview._diagram.link_status == State.Status.NOMINAL, "Updated reading and diagram agree")
 	check(app._overview._diagram._overlay.link_status == State.Status.NOMINAL, "Overlay nominal state")
+	check(app._overview._fault_timer.is_stopped() and app._overview._readings[1].self_modulate.a == 1.0 and app._overview._diagram._overlay.fault_bright, "Nominal restores steady display")
 	app.station_session.state.external_comms_status = State.Status.NO_TELEMETRY
 	app._refresh_overview()
 	check(app._overview._diagram._overlay.link_status == State.Status.NO_TELEMETRY, "Overlay unknown state")
+	check(app._overview._fault_timer.is_stopped(), "Unknown does not blink")
 	app.station_session.state.external_comms_status = State.Status.FAULT
 	app._refresh_overview()
 	for id in Palettes.IDS:

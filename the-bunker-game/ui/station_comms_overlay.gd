@@ -1,17 +1,24 @@
 extends Control
 ## Logical external link status, independent of station artwork.
-## A gap means loss of end-to-end connectivity, not a localized hardware fault.
+## The broken route represents end-to-end failure, not its physical location.
 const Palettes = preload("res://ui/palettes.gd")
 const State = preload("res://simulation/station_state.gd")
 
 var palette_id := "amber"
 var start_point := Vector2.ZERO
 var link_status: int = State.Status.NO_TELEMETRY
+var fault_bright := true
 
 func set_link_status(value: int) -> void:
 	if link_status != value:
 		link_status = value
 		queue_redraw()
+
+func set_fault_bright(value: bool) -> void:
+	if fault_bright != value:
+		fault_bright = value
+		if link_status == State.Status.FAULT:
+			queue_redraw()
 
 func _draw() -> void:
 	var ink := Palettes.color(palette_id, "muted")
@@ -27,35 +34,44 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	var y := start_point.y
 	var from := start_point + Vector2(4, 0)
-	var to := Vector2(320, y)
-	# An abstract network endpoint, aligned with the antenna terminal.
-	if link_status == State.Status.NOMINAL:
-		draw_line(from, to, ink, 1.5, true)
-	elif link_status == State.Status.FAULT:
-		var middle := (from + to) * 0.5
-		_dashes(from, middle - Vector2(11, 0), ink)
-		_dashes(middle + Vector2(11, 0), to, ink)
-		draw_line(middle + Vector2(-5, -5), middle + Vector2(5, 5), ink, 2, true)
-		draw_line(middle + Vector2(-5, 5), middle + Vector2(5, -5), ink, 2, true)
-	else:
-		_dashes(from, to, ink)
-	# Keep endpoint marks above the route; no static status color in the asset.
+	var bend := Vector2(332, y)
+	var terminal := Vector2(332, y + 36)
+	var center := terminal + Vector2(0, 16)
+	# Keep the line above the artwork; turn down outside the asset bounds.
+	match link_status:
+		State.Status.NOMINAL:
+			draw_line(from, bend, ink, 1.5, true)
+			draw_line(bend, terminal, ink, 1.5, true)
+		State.Status.FAULT:
+			var broken_start := Vector2(222, y)
+			var cross := Vector2(277, y)
+			draw_line(from, broken_start, ink, 1.5, true)
+			if fault_bright:
+				_dashes(broken_start, cross - Vector2(11, 0), ink)
+				_dashes(cross + Vector2(11, 0), bend, ink)
+				_dashes(bend, terminal, ink)
+				draw_line(cross + Vector2(-5, -5), cross + Vector2(5, 5), ink, 2, true)
+				draw_line(cross + Vector2(-5, 5), cross + Vector2(5, -5), ink, 2, true)
+		_:
+			_dashes(from, bend, ink)
+			_dashes(bend, terminal, ink)
+	# Station terminal and abstract remote network stay steady.
 	draw_rect(Rect2(start_point - Vector2(4, 4), Vector2(8, 8)), bg)
 	draw_rect(Rect2(start_point - Vector2(4, 4), Vector2(8, 8)), ink, false, 1.5)
-	var network := Rect2(320, y - 12, 24, 24)
-	draw_rect(network, bg)
-	draw_rect(network, ink, false, 1.5)
-	for row in range(3):
-		var line_y := y - 6 + row * 6
-		draw_line(Vector2(325, line_y), Vector2(339, line_y), ink, 1)
-	# Align the network caption and its status below the remote endpoint,
-	# outside the station artwork. No claim about where the failure occurred.
-	draw_string(font, Vector2(246, y + 31), "EXTERNAL NETWORK", HORIZONTAL_ALIGNMENT_CENTER, 172, 11, Palettes.color(palette_id, "muted"))
-	draw_string(font, Vector2(246, y + 53), label, HORIZONTAL_ALIGNMENT_CENTER, 172, 15, ink)
-	draw_string(font, Vector2(246, y + 70), "END-TO-END STATUS", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, Palettes.color(palette_id, "muted"))
+	var diamond := PackedVector2Array([terminal, center + Vector2(28, 0),
+		center + Vector2(0, 16), center - Vector2(28, 0), terminal])
+	draw_polyline(diamond, ink, 1.5, true)
+	draw_rect(Rect2(center - Vector2(4, 4), Vector2(8, 8)), ink, false, 1)
+	draw_string(font, Vector2(246, center.y + 34), "EXTERNAL NETWORK", HORIZONTAL_ALIGNMENT_CENTER, 172, 11, Palettes.color(palette_id, "muted"))
+	draw_string(font, Vector2(246, center.y + 56), label, HORIZONTAL_ALIGNMENT_CENTER, 172, 15, ink)
+	draw_string(font, Vector2(246, center.y + 73), "END-TO-END STATUS", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, Palettes.color(palette_id, "muted"))
 
 func _dashes(from: Vector2, to: Vector2, ink: Color) -> void:
-	var x := from.x
-	while x < to.x:
-		draw_line(Vector2(x, from.y), Vector2(minf(x + 6.0, to.x), from.y), ink, 1.5, true)
-		x += 11.0
+	var length := from.distance_to(to)
+	if length <= 0.0:
+		return
+	var direction := (to - from) / length
+	var offset := 0.0
+	while offset < length:
+		draw_line(from + direction * offset, from + direction * minf(offset + 6.0, length), ink, 1.5, true)
+		offset += 11.0

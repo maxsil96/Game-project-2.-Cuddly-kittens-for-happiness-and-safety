@@ -37,3 +37,20 @@ These instructions require candor within the agent's actual capabilities and app
 ## Honest delivery
 
 Report what was actually implemented, what was verified, what remains incomplete, and any significant assumptions or deviations from the approved scope. Distinguish a functional implementation from a demonstration, mock-up, scaffold, or placeholder. Do not claim that a feature works or has been tested when that has not been established.
+
+## Documentation discipline
+
+Maintain a concise, accurate and current body of documentation that enables future developers and agents to understand the game and continue development without relying on previous conversations.
+
+- Document established game design decisions, technical architecture, system interactions, important interfaces, development requirements and non-obvious constraints. Preserve the reasoning behind consequential decisions where it remains relevant.
+- Document durable knowledge rather than routine development activity. Use Git history, commit messages and pull request descriptions for historical implementation records.
+- Prefer updating existing authoritative documents over creating new ones. Maintain one authoritative source for each subject and reference it rather than duplicating its contents.
+- Update documentation alongside changes that materially affect its accuracy. Routine implementation changes do not require documentation unless they alter something worth documenting.
+- Consolidate or remove redundant, obsolete and superseded material while preserving knowledge that remains relevant.
+- Create new documents only when there is a clear, lasting need that cannot reasonably be met by existing documentation. Avoid premature documentation structures, routine handoff files, per-version documents and unnecessary reports.
+- Explain what the code does, how systems interact and why important decisions were made. Avoid reproducing implementation details that are readily understood from the source code itself.
+- Clearly distinguish implemented functionality, approved design decisions, planned work and exploratory proposals. Do not establish new requirements or design decisions through documentation without authorization.
+
+Documentation must remain proportional to the project's actual complexity. Its purpose is to support development, not become a development activity in its own right.
+
+Documentation maintenance does not override the explicit approval requirements of owner-controlled documents.

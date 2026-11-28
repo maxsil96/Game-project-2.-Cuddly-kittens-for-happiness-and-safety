@@ -30,13 +30,14 @@ Logical base viewport: 1024 × 600, canvas_items stretch with expand. The lower 
 All paths below are relative to the Godot project directory, the-bunker-game/.
 
 - main.tscn: launchable Control scene; no external dependencies.
-- ui/main.gd: navigation, per-page slot-to-command assignments, keyboard dispatch, settings changes, and window mode/size. Only the MAIN and CONFIG pages exist at this stage.
+- ui/main.gd: navigation, per-page slot-to-command assignments, keyboard dispatch, settings changes, and window mode/size. The MAIN station overview and CONFIG pages exist at this stage.
+- ui/station_overview.gd: read-only status dashboard, station name, calendar clock and communications fault summary; refreshes from the station session without owning or advancing its state.
 - ui/mfd_shell.gd: reusable visual shell; builds persistent controls and a content container; emits slot_pressed for pointer/touch activation; renders captions and feedback. Knows no game commands.
 - ui/mfd_keys.gd: single source of truth for physical key order and compatibility aliases.
 - ui/palettes.gd: exact four reference palette IDs, names, and color roles; constructs Godot themes.
 - ui/preferences.gd: validates and persists interface preferences via ConfigFile at user://interface.cfg. Missing or invalid values use defaults; I/O errors are reported by the controller.
 
-The controller owns the active screen and command table. Both keyboard and pointer input reach the same dispatch function. Future game pages should supply content and command assignments to this shell rather than registering their own competing function key handlers. Keep simulation/state logic in separate modules; game commands should call those modules, not implement simulation inside widgets. No simulation, narrative, or fictional equipment functionality is implemented in this initial interface.
+The controller owns the active screen and command table. Both keyboard and pointer input reach the same dispatch function. Future game pages should supply content and command assignments to this shell rather than registering their own competing function key handlers. Keep simulation/state logic in separate modules; game commands should call those modules, not implement simulation inside widgets. The overview displays the session's initial conditions and advancing clock. Meridian Station, the starting date/time (2026-02-12 08:00 station time) and three-day initial communications outage are provisional implementation choices, not finalized lore. Power is initially nominal and external communications are in fault; other overview categories display NO TELEMETRY until their models provide readings. No detailed power, communications or other equipment simulation is implied.
 
 ## Configuration
 
@@ -54,4 +55,5 @@ Open the project in the Godot editor and run the main scene. Verify both pages a
 Headless smoke test (from the repository root):
 ```sh
 godot --headless --path the-bunker-game --script res://tests/interface_smoke.gd
+godot --headless --path the-bunker-game --script res://tests/station_smoke.gd
 ```

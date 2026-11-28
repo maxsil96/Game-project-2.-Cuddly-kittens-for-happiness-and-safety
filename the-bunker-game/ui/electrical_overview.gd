@@ -19,6 +19,7 @@ var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
 var _hover_target := ""
+var _pressed_target := ""
 
 func _init(id: String = "amber") -> void:
 	palette_id = id
@@ -180,6 +181,9 @@ func _hit_regions() -> Array[Dictionary]:
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
 		regions.append({"rect": Rect2(x - 45, 187, 90, 191), "target": bank.id, "section": "storage"})
+	# Selector contacts on both DC branches also open the charge controller.
+	regions.append({"rect": Rect2(218, 258, 30, 32), "target": "PV-CTRL", "section": "solar"})
+	regions.append({"rect": Rect2(440, 258, 30, 32), "target": "PV-CTRL", "section": "solar"})
 	regions.append({"rect": Rect2(283, 291, 122, 30), "target": "PV-CTRL", "section": "solar"})
 	for i in range(_readings.panels.size()):
 		regions.append({"rect": Rect2(344.0 + (i - 1) * 82.0 - 34, 332, 68, 79),
@@ -204,14 +208,23 @@ func _gui_input(event: InputEvent) -> void:
 			_hover_target = id
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not id.is_empty() else Control.CURSOR_ARROW
 			queue_redraw()
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var target := _target_at(event.position)
-		if not target.is_empty():
+		var id: String = target.get("target", "")
+		if event.pressed:
+			_pressed_target = id
+			if not id.is_empty():
+				accept_event()
+			return
+		var selected := not id.is_empty() and id == _pressed_target
+		_pressed_target = ""
+		if selected:
 			accept_event()
 			equipment_selected.emit(target.section, target.target)
 
 func _clear_hover() -> void:
 	_hover_target = ""
+	_pressed_target = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	queue_redraw()
 
@@ -221,7 +234,6 @@ func _draw_selection() -> void:
 	for region in _hit_regions():
 		if region.target == _hover_target:
 			draw_rect(region.rect, _ink, false, 1.0)
-			break
 
 # Shared positions for static symbols and the animated overlay.
 func _generator_layout() -> Array[Dictionary]:

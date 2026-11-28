@@ -261,8 +261,11 @@ func _run() -> void:
 	check(hit.get("target") == "GT-03", "Scaled schematic hit test")
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = false
+	click.pressed = true
 	click.position = local_point
+	schematic._gui_input(click)
+	check(app.page == "electrical" and before_select == model.readings(), "Press alone does not select or operate")
+	click.pressed = false
 	schematic._gui_input(click)
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-03", "Pointer selects generator")
 	check(before_select == model.readings(), "Selection does not operate equipment")
@@ -274,6 +277,9 @@ func _run() -> void:
 	check(app._electrical_controls._snapshot == model.readings(), "Command refreshes immediately")
 	app._dispatch(1)
 	check(app._electrical_controls.selected_id == "GT-01", "Next wraps selection")
+	var before_row: Dictionary = model.readings()
+	app._electrical_controls._rows["GT-02"].pressed.emit()
+	check(app._electrical_controls.selected_id == "GT-02" and before_row == model.readings(), "Register selection uses same selection path without operating")
 	app._dispatch(7)
 	check(app.page == "electrical", "Control back returns to network")
 	app._dispatch(4)

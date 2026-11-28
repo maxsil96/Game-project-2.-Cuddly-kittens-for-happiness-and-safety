@@ -11,6 +11,7 @@ var selected_id: String
 var _snapshot: Dictionary = {}
 var _devices: Array[Dictionary] = []
 var _rows: Dictionary = {}
+var _row_selected: Dictionary = {}
 var _register: VBoxContainer
 var _detail: Label
 var _selected_title: Label
@@ -128,6 +129,7 @@ func _sync_rows() -> void:
 			_register.remove_child(child)
 			child.queue_free()
 		_rows.clear()
+		_row_selected.clear()
 		for device in _devices:
 			var id: String = device.id
 			var button := Button.new()
@@ -144,8 +146,10 @@ func _sync_rows() -> void:
 		var caption := ("%s %s   %s" % [">" if selected else " ", device.id, _row_status(device)])
 		if button.text != caption:
 			button.text = caption
-		var style := Palettes.style(palette_id, "active_bg" if selected else "panel", "accent" if selected else "border")
-		button.add_theme_stylebox_override("normal", style)
+		if not _row_selected.has(device.id) or _row_selected[device.id] != selected:
+			_row_selected[device.id] = selected
+			var style := Palettes.style(palette_id, "active_bg" if selected else "panel", "accent" if selected else "border")
+			button.add_theme_stylebox_override("normal", style)
 
 func _row_status(d: Dictionary) -> String:
 	if d.id == "BT-01":
@@ -218,7 +222,7 @@ func _update_detail() -> void:
 					"SERVED          %7.1f kW" % d.served_kw,
 					"UNSERVED        %7.1f kW" % maxf(0.0, d.demand_kw - d.served_kw)]
 				guidance = "Open the feeder before selecting its alternate bus, then close it to restore supply."
-	_detail.text = "\n".join(lines)
+	_detail.text = "\n".join(PackedStringArray(lines))
 	_instructions.text = guidance
 	_summary.text = "\nDEMAND / SERVED\n%.1f / %.1f kW\nUNSERVED %.1f kW" % [_snapshot.demand_kw, _snapshot.served_kw, _snapshot.unserved_kw]
 	_summary.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _snapshot.unserved_kw > 0.000001 else "muted"))

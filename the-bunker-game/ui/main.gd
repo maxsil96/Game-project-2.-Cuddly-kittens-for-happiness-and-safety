@@ -7,12 +7,17 @@ const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const ElectricalControls = preload("res://ui/electrical_control_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
 var station_session: Session
 var _overview: Overview
 var _electrical_overview: ElectricalOverview
+var _electrical_controls: ElectricalControls
+var _control_section := "geo"
+var _control_selection := ""
+var _control_commands: Dictionary = {}
 var page := "home"
 var _notice := ""
 var _resolution_notice := ""
@@ -52,6 +57,14 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	if action == "control":
+		_dispatch_electrical_control(slot)
+		shell.flash(slot)
+		return
+	if action.begins_with("section:"):
+		_open_electrical_controls(action.trim_prefix("section:"), "")
+		shell.flash(slot)
+		return
 	match action:
 		"settings":
 			page = "settings"
@@ -83,6 +96,8 @@ func _render() -> void:
 	shell.apply_palette(preferences.palette)
 	_overview = null
 	_electrical_overview = null
+	_electrical_controls = null
+	_control_commands.clear()
 	for child in shell.content.get_children():
 		shell.content.remove_child(child)
 		child.queue_free()
@@ -105,8 +120,24 @@ func _render() -> void:
 		_electrical_overview = ElectricalOverview.new(preferences.palette)
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
+		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
 		_refresh_overview()
+		_bind(captions, 0, "GEO", "section:geo")
+		_bind(captions, 1, "DIESEL", "section:diesel")
+		_bind(captions, 2, "SOLAR", "section:solar")
+		_bind(captions, 3, "STORAGE", "section:storage")
+		_bind(captions, 4, "SWITCHGEAR", "section:switchgear")
 		_bind(captions, 7, "BACK", "home")
+	elif page == "electrical_control":
+		shell.heading.text = "MFD // ELECTRICAL CONTROL"
+		_electrical_controls = ElectricalControls.new(preferences.palette, _control_section, _control_selection)
+		_electrical_controls.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_electrical_controls)
+		_electrical_controls.selection_changed.connect(_update_control_slots)
+		_electrical_controls.refresh(station_session.state.electrical.readings())
+		_update_control_slots()
+		_update_status()
+		return
 	else:
 		shell.heading.text = "MFD // STATION OVERVIEW"
 		_overview = Overview.new(preferences.palette)
@@ -124,6 +155,49 @@ func _refresh_overview() -> void:
 		_overview.refresh(station_session.state)
 	if is_instance_valid(_electrical_overview):
 		_electrical_overview.refresh(station_session.state.electrical.readings())
+	if is_instance_valid(_electrical_controls):
+		_electrical_controls.refresh(station_session.state.electrical.readings())
+		_update_control_slots()
+
+func _open_electrical_controls(section: String, target: String) -> void:
+	if section not in ElectricalControls.TITLES:
+		return
+	_control_section = section
+	_control_selection = target
+	page = "electrical_control"
+	_render()
+
+func _update_control_slots() -> void:
+	if not is_instance_valid(_electrical_controls):
+		return
+	_control_selection = _electrical_controls.selected_id
+	var commands := _electrical_controls.command_slots()
+	# Do not reconfigure unchanged softkeys on every simulation tick.
+	if commands == _control_commands and _actions[7] == "electrical":
+		return
+	_control_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "control")
+	_bind(captions, 7, "BACK", "electrical")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _dispatch_schematic_command(action: String, target: String) -> void:
+	if page != "electrical" or not is_instance_valid(_electrical_overview):
+		return
+	var result := station_session.electrical_command(action, target)
+	_electrical_overview.show_result(result)
+
+func _dispatch_electrical_control(slot: int) -> void:
+	if not is_instance_valid(_electrical_controls) or not _control_commands.has(slot):
+		return
+	var command: Dictionary = _control_commands[slot]
+	if command.action in ["prev", "next"]:
+		_electrical_controls.cycle_selection(-1 if command.action == "prev" else 1)
+		return
+	var result := station_session.electrical_command(command.action, command.target)
+	_electrical_controls.show_result(result)
 
 func _bind(captions: Array[String], slot: int, caption: String, action: String) -> void:
 	captions[slot] = caption

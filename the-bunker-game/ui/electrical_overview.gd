@@ -1,6 +1,7 @@
 extends Control
-## Read-only single-line instrument. All electrical values and switch states come
+## Single-line instrument with direct operator command requests. All electrical values and switch states come
 ## from one detached model snapshot. Coordinates are graphical, not simulation.
+signal command_requested(action: String, target: String)
 const Palettes = preload("res://ui/palettes.gd")
 const CANVAS := Vector2(960, 450)
 const EPS := 0.000001
@@ -17,14 +18,19 @@ var _frame: Color
 var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
+var _hover_target := ""
+var _pressed: Dictionary = {}
+var _command_result := ""
+var _command_accepted := true
 
 func _init(id: String = "amber") -> void:
 	palette_id = id
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 
 func _ready() -> void:
 	resized.connect(queue_redraw)
+	mouse_exited.connect(_clear_hover)
 	_effects = FlowEffects.new()
 	_effects.palette_id = palette_id
 	add_child(_effects)
@@ -75,9 +81,9 @@ func _static_signature(r: Dictionary) -> Array:
 			load.served_kw > EPS, load.served_kw + EPS < load.demand_kw])
 	for bank in r.banks:
 		key.append([bank.id, bank.bus, bank.connected, bank.status,
-			"%.1f/%+.2f/%.1f/%.0f/%.2f" % [bank.soc * 100.0, bank.power_kw,
+			"%.1f/%+.2f/%.1f/%.0f/%.2f" % [bank.soc * 100.0, bank.storage_power_kw,
 				bank.stored_kwh, bank.capacity_kwh, bank.solar_charge_kw],
-			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.power_kw) > EPS,
+			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.storage_power_kw) > EPS,
 			bank.ac_charge_kw > EPS, bank.discharge_kw > EPS, bank.solar_charge_kw > EPS])
 	for panel in r.panels:
 		key.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS])
@@ -96,7 +102,7 @@ func _motion_signature(r: Dictionary) -> Array:
 	for load in r.loads:
 		key.append([load.id, load.bus, load.connected, load.served_kw])
 	for bank in r.banks:
-		key.append([bank.id, bank.bus, bank.connected, bank.power_kw,
+		key.append([bank.id, bank.bus, bank.connected, bank.storage_power_kw,
 			bank.ac_charge_kw, bank.discharge_kw, bank.solar_charge_kw])
 	for panel in r.panels:
 		key.append([panel.id, panel.connected, panel.output_kw])
@@ -131,6 +137,7 @@ func _draw() -> void:
 		return
 	_draw_network()
 	_draw_register()
+	_draw_selection()
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_network() -> void:
@@ -158,8 +165,107 @@ func _draw_network() -> void:
 		_draw_bank(bank, _bank_x(bank.id))
 	_draw_solar()
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
-	_text(Vector2(14, 438), "BRIGHT AC = LIVE   OPEN CONTACT = ISOLATED   MOVING TRACE = POWER FLOW", 11, _dim)
-	_right(Vector2(950, 438), "READ ONLY / LIVE TELEMETRY", 11, _dim)
+	_text(Vector2(14, 438), "BRIGHT AC = LIVE   OPEN = ISOLATED   TRACE = POWER FLOW", 11, _dim)
+	_right(Vector2(950, 438), _command_result if not _command_result.is_empty() else "CLICK SYMBOL / CONTACT", 11, _accent if _command_accepted and not _command_result.is_empty() else (_warn if not _command_accepted else _dim))
+
+# Same virtual coordinate system as drawing; separate machine and contact
+# hit regions. Clicking requests a specific state, never mutates telemetry.
+func _region(rect: Rect2, key: String, target: String, action: String, hint: String) -> Dictionary:
+	return {"rect": rect, "key": key, "target": target, "action": action, "hint": hint}
+
+func _contact(rect: Rect2, key: String, target: String, closed: bool) -> Dictionary:
+	var action := "open" if closed else "close"
+	return _region(rect, key, target, action, target + " / " + action.to_upper() + " CONTACT")
+
+func _hit_regions() -> Array[Dictionary]:
+	var regions: Array[Dictionary] = []
+	if _readings.is_empty():
+		return regions
+	for item in _generator_layout():
+		var unit: Dictionary = item.record
+		var action := "stop" if unit.running else "start"
+		regions.append(_region(Rect2(item.x - 40, 80, 80, 65), unit.id + "/machine", unit.id,
+			action, unit.id + " / " + action.to_upper() + " GENERATOR"))
+		regions.append(_contact(Rect2(item.x - 22, 145, 44, 21), unit.id + "/feeder", unit.id, unit.connected))
+	for item in _load_layout():
+		var load: Dictionary = item.record
+		regions.append(_contact(Rect2(item.x - 22, 166, 44, 76), load.id + "/feeder", load.id, load.connected))
+	regions.append(_contact(Rect2(398, 119, 74, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
+	for bank in _readings.banks:
+		var x := _bank_x(bank.id)
+		regions.append(_contact(Rect2(x - 45, 187, 90, 191), bank.id + "/AC", bank.id, bank.connected))
+	# Each selector contact independently chooses its bank; clicking the
+	# selected branch opens it. The controller body is a passive indicator.
+	for bank in _readings.banks:
+		var x := _bank_x(bank.id)
+		var terminal := x + (32.0 if x < 344.0 else -32.0)
+		var mid := (terminal + 344.0) * 0.5
+		var selected: bool = _readings.solar_target == bank.id
+		var action := "solar_off" if selected else ("solar_a" if bank.id == "BAT-A" else "solar_b")
+		regions.append(_region(Rect2(mid - 18, 254, 36, 40), bank.id + "/DC", "PV-CTRL",
+			action, "PV-CTRL / " + ("OPEN " if selected else "ROUTE TO ") + bank.id))
+	for i in range(_readings.panels.size()):
+		var panel: Dictionary = _readings.panels[i]
+		regions.append(_contact(Rect2(344.0 + (i - 1) * 82.0 - 34, 326, 68, 85),
+			panel.id + "/DC", panel.id, panel.connected))
+	return regions
+
+func _target_at(local_point: Vector2) -> Dictionary:
+	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
+	if factor <= 0.0:
+		return {}
+	var virtual_point := (local_point - (size - CANVAS * factor) * 0.5) / factor
+	for region in _hit_regions():
+		if region.rect.has_point(virtual_point):
+			return region
+	return {}
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var target := _target_at(event.position)
+		var key: String = target.get("key", "")
+		tooltip_text = target.get("hint", "")
+		if key != _hover_target:
+			_hover_target = key
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not key.is_empty() else Control.CURSOR_ARROW
+			queue_redraw()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var target := _target_at(event.position)
+		if event.pressed:
+			_pressed = target
+			if not target.is_empty():
+				accept_event()
+			return
+		# Release must still be over the same control with the same requested
+		# action; dragging or a changed state must not trigger a different command.
+		var execute := not target.is_empty() and target == _pressed
+		_pressed = {}
+		if execute:
+			accept_event()
+			command_requested.emit(target.action, target.target)
+			# The command synchronously refreshes telemetry through the session.
+			var updated := _target_at(event.position)
+			tooltip_text = updated.get("hint", "")
+
+func show_result(result: Dictionary) -> void:
+	_command_result = result.message
+	_command_accepted = result.accepted
+	queue_redraw()
+
+func _clear_hover() -> void:
+	_hover_target = ""
+	_pressed = {}
+	tooltip_text = ""
+	mouse_default_cursor_shape = Control.CURSOR_ARROW
+	queue_redraw()
+
+func _draw_selection() -> void:
+	if _hover_target.is_empty():
+		return
+	for region in _hit_regions():
+		if region.key == _hover_target:
+			draw_rect(region.rect, _ink, false, 1.0)
+			break
 
 # Shared positions for static symbols and the animated overlay.
 func _generator_layout() -> Array[Dictionary]:
@@ -233,7 +339,7 @@ func _bank_x(id: String) -> float:
 func _draw_bank(bank: Dictionary, x: float) -> void:
 	var bus_color := _bus_ink(bank.bus)
 	var connected_color := bus_color if bank.connected else _dim
-	var flow_color := _accent if absf(bank.power_kw) > EPS else _dim
+	var flow_color := _accent if absf(bank.storage_power_kw) > EPS else _dim
 	_vertical_switch(x, BUS_Y, 221, bank.connected, bus_color, connected_color)
 	_center(x + 33, 204, "CL" if bank.connected else "OP", 10, connected_color)
 	draw_rect(Rect2(x - 31, 221, 62, 20), connected_color, false)
@@ -249,11 +355,11 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 		if fill > 0.0:
 			draw_rect(Rect2(x - 28 + i * 5.7, 266, 4.5 * fill, 17), flow_color if bank.soc > 0.1 else _warn)
 	_center(x, 304, "%s  %05.1f%%" % [bank.id, bank.soc * 100.0], 13, _ink)
-	_center(x, 319, "%+.2f kW" % bank.power_kw, 13, flow_color)
+	_center(x, 319, "%+.2f kW" % bank.storage_power_kw, 13, flow_color)
 	_center(x, 334, bank.status, 11, flow_color)
 	_center(x, 348, "%.1f / %.0f kWh" % [bank.stored_kwh, bank.capacity_kwh], 11, _dim)
 	_center(x, 362, "AC " + ("CONNECTED" if bank.connected else "ISOLATED"), 10, connected_color)
-	_center(x, 376, "DC +%.2f kW" % bank.solar_charge_kw, 10, _dim)
+	_center(x, 376, "PV IN +%.2f kW" % bank.solar_charge_kw, 10, _dim)
 
 func _draw_solar() -> void:
 	var center := 344.0
@@ -325,7 +431,7 @@ func _effect_geometry() -> Dictionary:
 			_add_flow(routes, bank.id + "/CONVERTER", Vector2(x, 241), Vector2(x, 262), ac_flow)
 			taps[bank.bus].append({"x": x, "kw": -ac_flow})
 			pulses.append({"kind": "rect", "rect": Rect2(x - 31, 221, 62, 20)})
-		if absf(bank.power_kw) > EPS:
+		if absf(bank.storage_power_kw) > EPS:
 			pulses.append({"kind": "rect", "rect": Rect2(x - 32, 262, 64, 25)})
 		if _readings.solar_target == bank.id and bank.solar_charge_kw > EPS:
 			var terminal := x + (32.0 if x < 344.0 else -32.0)

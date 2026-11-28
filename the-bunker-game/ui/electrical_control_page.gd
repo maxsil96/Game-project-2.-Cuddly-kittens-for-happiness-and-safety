@@ -1,0 +1,259 @@
+extends VBoxContainer
+## Equipment register and selected-device instrument. Emits selection changes;
+## commands are explicit requests dispatched by the main MFD controller.
+signal selection_changed
+const Palettes = preload("res://ui/palettes.gd")
+const TITLES := {"geo": "GEOTHERMAL GENERATION", "diesel": "EMERGENCY DIESEL",
+	"solar": "PHOTOVOLTAIC GENERATION", "storage": "ENERGY STORAGE", "switchgear": "SWITCHGEAR"}
+var palette_id: String
+var section: String
+var selected_id: String
+var _snapshot: Dictionary = {}
+var _devices: Array[Dictionary] = []
+var _rows: Dictionary = {}
+var _row_selected: Dictionary = {}
+var _register: VBoxContainer
+var _detail: Label
+var _selected_title: Label
+var _status: Label
+var _result: Label
+var _summary: Label
+var _instructions: Label
+
+func _init(id: String, category: String, selection: String = "") -> void:
+	palette_id = id
+	section = category
+	selected_id = selection
+
+func _ready() -> void:
+	add_theme_constant_override("separation", 8)
+	_label(self, TITLES[section], 24, "text_bright")
+	_label(self, "ELECTRICAL / EQUIPMENT CONTROL", 12, "accent")
+	var line := HSeparator.new()
+	add_child(line)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(body)
+	var left := PanelContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 0.95
+	body.add_child(left)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 6)
+	left.add_child(list)
+	_label(list, "// EQUIPMENT REGISTER", 13, "accent")
+	_register = VBoxContainer.new()
+	_register.add_theme_constant_override("separation", 6)
+	list.add_child(_register)
+	_summary = _label(list, "", 13, "muted")
+	var right := PanelContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_stretch_ratio = 1.35
+	body.add_child(right)
+	var detail := VBoxContainer.new()
+	detail.add_theme_constant_override("separation", 6)
+	right.add_child(detail)
+	_label(detail, "// SELECTED EQUIPMENT", 13, "accent")
+	_selected_title = _label(detail, "", 22, "text_bright")
+	_status = _label(detail, "", 14, "accent")
+	_detail = _label(detail, "", 15, "text_bright")
+	_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_instructions = _label(detail, "", 12, "muted")
+	_instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result = _label(self, "COMMAND CHANNEL READY", 14, "muted")
+
+func _label(parent: Control, value: String, font_size: int, role: String) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", Palettes.color(palette_id, role))
+	parent.add_child(label)
+	return label
+
+func refresh(snapshot: Dictionary) -> void:
+	_snapshot = snapshot
+	_devices.clear()
+	match section:
+		"geo", "diesel":
+			for unit in snapshot.generators:
+				if unit.kind == ("geothermal" if section == "geo" else "diesel"):
+					_devices.append(unit)
+		"solar":
+			for panel in snapshot.panels:
+				_devices.append(panel)
+			_devices.append({"id": "PV-CTRL", "status": "ROUTING", "target": snapshot.solar_target})
+		"storage":
+			for bank in snapshot.banks:
+				_devices.append(bank)
+		"switchgear":
+			_devices.append(snapshot.tie)
+			for load in snapshot.loads:
+				_devices.append(load)
+	if _device().is_empty() and not _devices.is_empty():
+		selected_id = _devices[0].id
+	_sync_rows()
+	_update_detail()
+
+func _device() -> Dictionary:
+	for device in _devices:
+		if device.id == selected_id:
+			return device
+	return {}
+
+func select_device(id: String) -> void:
+	for device in _devices:
+		if device.id == id and id != selected_id:
+			selected_id = id
+			_sync_rows()
+			_update_detail()
+			selection_changed.emit()
+			return
+
+func cycle_selection(direction: int) -> void:
+	if _devices.size() < 2:
+		return
+	for i in range(_devices.size()):
+		if _devices[i].id == selected_id:
+			select_device(_devices[posmod(i + direction, _devices.size())].id)
+			return
+
+func _sync_rows() -> void:
+	# Equipment identities are stable in the installed network. Only rebuild
+	# the register when membership changes, not on every telemetry tick.
+	var ids: Array = []
+	for device in _devices:
+		ids.append(device.id)
+	if ids != _rows.keys():
+		for child in _register.get_children():
+			_register.remove_child(child)
+			child.queue_free()
+		_rows.clear()
+		_row_selected.clear()
+		for device in _devices:
+			var id: String = device.id
+			var button := Button.new()
+			button.focus_mode = Control.FOCUS_NONE
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.custom_minimum_size.y = 43
+			button.add_theme_font_size_override("font_size", 14)
+			button.pressed.connect(select_device.bind(id))
+			_register.add_child(button)
+			_rows[id] = button
+	for device in _devices:
+		var button: Button = _rows[device.id]
+		var selected: bool = device.id == selected_id
+		var caption := ("%s %s   %s" % [">" if selected else " ", device.id, _row_status(device)])
+		if button.text != caption:
+			button.text = caption
+		if not _row_selected.has(device.id) or _row_selected[device.id] != selected:
+			_row_selected[device.id] = selected
+			var style := Palettes.style(palette_id, "active_bg" if selected else "panel", "accent" if selected else "border")
+			button.add_theme_stylebox_override("normal", style)
+
+func _row_status(d: Dictionary) -> String:
+	if d.id == "BT-01":
+		return "CLOSED" if d.closed else "OPEN"
+	if d.id == "PV-CTRL":
+		return d.target if not d.target.is_empty() else "OFF"
+	if section == "switchgear":
+		return "BUS %s / %s" % [d.bus, "CL" if d.connected else "OP"]
+	if section == "storage":
+		return "%s / %.1f%%" % [d.status, d.soc * 100.0]
+	return "%s / %s" % [d.status, "CL" if d.connected else "OP"]
+
+func _update_detail() -> void:
+	var d := _device()
+	if d.is_empty():
+		return
+	_selected_title.text = d.id
+	_status.text = _row_status(d)
+	var lines: Array[String] = []
+	var guidance := ""
+	match section:
+		"geo", "diesel":
+			lines = ["FEEDER          BUS %s / %s" % [d.bus, "CLOSED" if d.connected else "OPEN"],
+				"RATED OUTPUT    %7.1f kW" % d.rated_kw,
+				"AVAILABLE       %7.1f kW" % d.available_kw,
+				"DELIVERED       %7.1f kW" % d.output_kw,
+				"CONDITION       %7.1f%%" % (d.health * 100.0)]
+			if section == "geo":
+				lines.append("PLANT CAPACITY  %7.1f%%" % (_snapshot.geothermal_factor * 100.0))
+			else:
+				lines.append("FUEL             %.1f / %.0f L" % [_snapshot.fuel_l, _snapshot.fuel_capacity_l])
+			guidance = "Operation and feeder connection are independent. Start/stop is separate from close/open."
+		"solar":
+			if d.id == "PV-CTRL":
+				lines = ["CHARGE TARGET   %s" % _row_status(d),
+					"AVAILABLE       %7.2f kW" % _snapshot.solar_available_kw,
+					"DELIVERED       %7.2f kW" % _snapshot.solar_output_kw,
+					"CURTAILED       %7.2f kW" % _snapshot.solar_curtailed_kw]
+				guidance = "Select one battery bank or disconnect the DC charging route. AC isolation does not prevent solar charging."
+			else:
+				lines = ["DC CONTACT      %s" % ("CLOSED" if d.connected else "OPEN"),
+					"RATED OUTPUT    %7.2f kW" % d.rated_kw,
+					"AVAILABLE       %7.2f kW" % d.available_kw,
+					"DELIVERED       %7.2f kW" % d.output_kw,
+					"CONDITION       %7.1f%%" % (d.health * 100.0),
+					"SOLAR INPUT     %7.1f%%" % (_snapshot.solar_factor * 100.0)]
+				guidance = "Open or close the panel's DC connection. Select PV-CTRL to redirect charging."
+		"storage":
+			lines = ["AC FEEDER       BUS %s / %s" % [d.bus, "CLOSED" if d.connected else "OPEN"],
+				"STORED ENERGY   %.2f / %.0f kWh" % [d.stored_kwh, d.capacity_kwh],
+				"NET STORED      %+7.2f kW" % d.storage_power_kw,
+				"AC CHARGE       %7.2f kW" % d.ac_charge_kw,
+				"PV INPUT        %7.2f kW" % d.solar_charge_kw,
+				"AC OUTPUT       %7.2f kW" % d.discharge_kw,
+				"LIMIT IN / OUT  %.0f / %.0f kW" % [d.max_charge_kw, d.max_discharge_kw]]
+			guidance = "PV input offsets AC export; net stored power includes conversion losses. AC isolation blocks AC export, not PV input."
+		"switchgear":
+			if d.id == "BT-01":
+				lines = ["TERMINALS       %s / %s" % [d.from, d.to],
+					"CONTACT         %s" % _row_status(d),
+					"TRANSFER        %+7.1f kW" % d.power_kw,
+					"RATED TRANSFER  %7.1f kW" % d.capacity_kw,
+					"BUS A           %s" % ("LIVE" if _snapshot.buses.A.energized else "DEAD"),
+					"BUS B           %s" % ("LIVE" if _snapshot.buses.B.energized else "DEAD")]
+				guidance = "Positive transfer is A to B. Opening the tie isolates the two buses."
+			else:
+				lines = ["ASSIGNED BUS    %s" % d.bus,
+					"FEEDER          %s" % ("CLOSED" if d.connected else "OPEN"),
+					"REQUESTED       %7.1f kW" % d.demand_kw,
+					"SERVED          %7.1f kW" % d.served_kw,
+					"UNSERVED        %7.1f kW" % maxf(0.0, d.demand_kw - d.served_kw)]
+				guidance = "Open the feeder before selecting its alternate bus, then close it to restore supply."
+	_detail.text = "\n".join(PackedStringArray(lines))
+	_instructions.text = guidance
+	_summary.text = "\nDEMAND / SERVED\n%.1f / %.1f kW\nUNSERVED %.1f kW" % [_snapshot.demand_kw, _snapshot.served_kw, _snapshot.unserved_kw]
+	_summary.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _snapshot.unserved_kw > 0.000001 else "muted"))
+	_status.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if d.get("status", "") in ["FAULT", "FUEL EMPTY"] else "accent"))
+
+# Explicit target values, never implicit toggles executed against mutable state.
+func command_slots() -> Dictionary:
+	var d := _device()
+	var slots := {}
+	if d.is_empty():
+		return slots
+	if _devices.size() > 1:
+		slots[0] = {"caption": "PREV", "action": "prev"}
+		slots[1] = {"caption": "NEXT", "action": "next"}
+	if section in ["geo", "diesel"]:
+		slots[2] = _command("STOP" if d.running else "START", "stop" if d.running else "start")
+	if d.id == "PV-CTRL":
+		slots[4] = _command("TO BAT-A", "solar_a")
+		slots[5] = _command("TO BAT-B", "solar_b")
+		slots[6] = _command("DC OFF", "solar_off")
+	elif d.id == "BT-01":
+		slots[3] = _command("OPEN TIE" if d.closed else "CLOSE TIE", "open" if d.closed else "close")
+	else:
+		slots[3] = _command("OPEN" if d.connected else "CLOSE", "open" if d.connected else "close")
+		if section == "switchgear" and not d.connected:
+			slots[4] = _command("TO BUS A" if d.bus == "B" else "TO BUS B", "bus_a" if d.bus == "B" else "bus_b")
+	return slots
+
+func _command(caption: String, action: String) -> Dictionary:
+	return {"caption": caption, "action": action, "target": selected_id}
+
+func show_result(result: Dictionary) -> void:
+	_result.text = result.message
+	_result.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if result.accepted else "warning"))

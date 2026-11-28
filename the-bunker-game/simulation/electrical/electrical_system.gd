@@ -167,10 +167,27 @@ func _charge_headroom(bank: Dictionary) -> float:
 	var energy_limit: float = (bank.capacity_kwh - bank.stored_kwh) / (bank.efficiency * _hours())
 	return maxf(0.0, minf(bank.max_charge_kw, energy_limit) - bank.ac_charge_kw - bank.solar_charge_kw)
 
+# The selected DC controller feeds the bank-side DC link independently of
+# the AC inverter. Input conversion and inverter output conversion both lose
+# energy. PV can support AC output even if stored energy is exhausted.
+func _solar_input_capacity(bank: Dictionary) -> float:
+	if bank.id != _solar_target:
+		return 0.0
+	var available := 0.0
+	for panel in _panels:
+		available += panel.available_kw
+	return minf(bank.max_charge_kw, available)
+
 func _discharge_capacity(bank: Dictionary) -> float:
 	if not bank.connected:
 		return 0.0
-	return minf(bank.max_discharge_kw, bank.stored_kwh * bank.efficiency / _hours())
+	var dc_supply: float = bank.stored_kwh / _hours() + _solar_input_capacity(bank) * bank.efficiency
+	return minf(bank.max_discharge_kw, dc_supply * bank.efficiency)
+
+func _storage_power(bank: Dictionary) -> float:
+	# Positive is actual cell energy gain; negative is depletion. AC input
+	# and output cannot coexist, but independent DC input can offset output.
+	return (bank.ac_charge_kw + bank.solar_charge_kw) * bank.efficiency - bank.discharge_kw / bank.efficiency
 
 func _solve() -> void:
 	_network.reset_flow()
@@ -194,7 +211,8 @@ func _solve() -> void:
 	_dispatch_generators("diesel")
 	_dispatch_batteries()
 	_charge_from_solar()
-	_charge_from_geothermal()
+	_charge_from_ac("geothermal")
+	_charge_from_ac("diesel")
 	_update_buses()
 
 func _dispatch_generators(kind: String) -> void:
@@ -245,16 +263,20 @@ func _charge_from_solar() -> void:
 	var bank := _find(_banks, _solar_target)
 	if bank.is_empty():
 		return
-	# Independent DC charge controller: AC isolation does not disconnect this path.
-	# No simultaneous charge and discharge; unused irradiance is curtailed.
+	# DC input supplies the inverter first (if exporting), then stores any
+	# surplus. Even a full bank can accept enough PV to offset its AC output.
+	# Bound input by both the controller rating and remaining net cell capacity.
+	var dc_room: float = (bank.capacity_kwh - bank.stored_kwh) / _hours() + bank.discharge_kw / bank.efficiency
+	var remaining := minf(_solar_input_capacity(bank), maxf(0.0, dc_room / bank.efficiency))
 	for panel in _panels:
-		var delivered := minf(panel.available_kw, _charge_headroom(bank))
+		var delivered := minf(panel.available_kw, remaining)
 		panel.output_kw = delivered
 		bank.solar_charge_kw += delivered
+		remaining = maxf(0.0, remaining - delivered)
 
-func _charge_from_geothermal() -> void:
-	# Do not charge from diesel or another battery in this first policy.
-	# Do not consume capacity for charging while connected demand is unserved.
+func _charge_from_ac(kind: String) -> void:
+	# Serve demand first, then charge from spare geothermal before spare diesel.
+	# Never charge from another battery or while connected demand is unserved.
 	for bank in _banks:
 		if not bank.connected:
 			continue
@@ -266,7 +288,7 @@ func _charge_from_geothermal() -> void:
 		if has_unserved:
 			continue
 		for bus in [bank.bus, "B" if bank.bus == "A" else "A"]:
-			var delivered := _dispatch_group("geothermal", bus, bank.bus, _charge_headroom(bank))
+			var delivered := _dispatch_group(kind, bus, bank.bus, _charge_headroom(bank))
 			bank.ac_charge_kw += delivered
 
 func _update_buses() -> void:
@@ -327,7 +349,7 @@ func step() -> void:
 		stored_before += bank.stored_kwh
 		var input_kwh: float = (bank.ac_charge_kw + bank.solar_charge_kw) * hours
 		var output_kwh: float = bank.discharge_kw * hours
-		var delta: float = input_kwh * bank.efficiency - output_kwh / bank.efficiency
+		var delta := _storage_power(bank) * hours
 		losses += input_kwh * (1.0 - bank.efficiency) + output_kwh * (1.0 / bank.efficiency - 1.0)
 		bank.stored_kwh = clampf(bank.stored_kwh + delta, 0.0, bank.capacity_kwh)
 		stored_after += bank.stored_kwh
@@ -377,7 +399,8 @@ func readings() -> Dictionary:
 		# remains independent of the DC solar connection.
 		bank.power_kw = bank.ac_charge_kw + bank.solar_charge_kw - bank.discharge_kw
 		bank.soc = bank.stored_kwh / bank.capacity_kwh
-		bank.status = "CHARGING" if bank.power_kw > EPS else ("DISCHARGING" if bank.power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
+		bank.storage_power_kw = _storage_power(bank)
+		bank.status = "CHARGING" if bank.storage_power_kw > EPS else ("DISCHARGING" if bank.storage_power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
 	return {"generators": generators, "panels": panels, "banks": banks,
 		"loads": _loads.duplicate(true), "buses": _buses.duplicate(true),
 		"tie": {"id": "BT-01", "from": "A", "to": "B", "closed": _network.tie_closed,

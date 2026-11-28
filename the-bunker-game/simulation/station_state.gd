@@ -1,5 +1,5 @@
 extends RefCounted
-## Initial station/session state. Detailed equipment behavior belongs in later models.
+## Session clock and authoritative subsystem instances.
 enum Status { NOMINAL, FAULT, NO_TELEMETRY }
 
 const STATION_NAME := "MERIDIAN STATION"
@@ -7,7 +7,12 @@ const STATION_NAME := "MERIDIAN STATION"
 const START_DATETIME := "2026-02-12T08:00:00"
 const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 
-var power_status: Status = Status.NOMINAL
+const Electrical = preload("res://simulation/electrical/electrical_system.gd")
+
+var electrical := Electrical.new()
+var power_status: Status:
+	get:
+		return Status.NOMINAL if electrical.all_demand_served() else Status.FAULT
 var external_comms_status: Status = Status.FAULT
 var habitat_status: Status = Status.NO_TELEMETRY
 var technical_status: Status = Status.NO_TELEMETRY
@@ -22,7 +27,11 @@ func _init() -> void:
 
 func advance(seconds: float) -> void:
 	if is_finite(seconds) and seconds > 0.0:
+		var previous := elapsed_seconds()
 		_elapsed += seconds
+		# One electrical step per whole simulated second; no dependency on frames.
+		for tick in range(previous, elapsed_seconds()):
+			electrical.step()
 
 func elapsed_seconds() -> int:
 	return floori(_elapsed + 0.000001)

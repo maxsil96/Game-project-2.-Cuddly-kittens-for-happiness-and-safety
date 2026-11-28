@@ -76,8 +76,8 @@ func _static_signature(r: Dictionary) -> Array:
 	for unit in r.generators:
 		key.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated,
 			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS])
-	for load in r.loads:
-		key.append([load.id, load.bus, load.connected, "%.1f" % load.served_kw,
+	for load in r.feeders:
+		key.append([load.id, load.bus, load.connected, _feeder_value(load),
 			load.served_kw > EPS, load.served_kw + EPS < load.demand_kw])
 	for bank in r.banks:
 		key.append([bank.id, bank.bus, bank.connected, bank.status,
@@ -99,7 +99,7 @@ func _motion_signature(r: Dictionary) -> Array:
 		r.tie.from, r.tie.to, r.tie.power_kw, r.solar_target, r.solar_output_kw]
 	for unit in r.generators:
 		key.append([unit.id, unit.bus, unit.running, unit.status, unit.derated, unit.connected, unit.output_kw])
-	for load in r.loads:
+	for load in r.feeders:
 		key.append([load.id, load.bus, load.connected, load.served_kw])
 	for bank in r.banks:
 		key.append([bank.id, bank.bus, bank.connected, bank.storage_power_kw,
@@ -189,11 +189,15 @@ func _hit_regions() -> Array[Dictionary]:
 		regions.append(_contact(Rect2(item.x - 22, 145, 44, 21), unit.id + "/feeder", unit.id, unit.connected))
 	for item in _load_layout():
 		var load: Dictionary = item.record
-		regions.append(_contact(Rect2(item.x - 22, 166, 44, 76), load.id + "/feeder", load.id, load.connected))
+		var width: float = 22.0 if load.bus == "B" else 44.0
+		regions.append(_contact(Rect2(item.x - width * 0.5, 166, width, 39), load.id + "/contact", load.id, load.connected))
+		regions.append(_region(Rect2(item.x - width * 0.5, 205, width, 37), load.id + "/body", load.id,
+			"inspect_feeder", load.id + " / INSPECT FEEDER"))
 	regions.append(_contact(Rect2(398, 119, 74, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
-		regions.append(_contact(Rect2(x - 45, 187, 90, 191), bank.id + "/AC", bank.id, bank.connected))
+		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.connected))
+		regions.append(_contact(Rect2(x - 45, 242, 90, 136), bank.id + "/AC-body", bank.id, bank.connected))
 	# Each selector contact independently chooses its bank; clicking the
 	# selected branch opens it. The controller body is a passive indicator.
 	for bank in _readings.banks:
@@ -284,9 +288,11 @@ func _generator_layout() -> Array[Dictionary]:
 func _load_layout() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var used := {"A": 0, "B": 0}
-	for load in _readings.loads:
+	for load in _readings.feeders:
 		var bus: String = load.bus
-		var x: float = (322.0 if bus == "A" else 492.0) + used[bus] * 50.0
+		# Compact interim layout accommodates every feeder on either bus.
+		# Full distribution instruments and layout refinement follow separately.
+		var x: float = 322.0 - used[bus] * 60.0 if bus == "A" else 486.0 + used[bus] * 24.0
 		result.append({"record": load, "x": x})
 		used[bus] += 1
 	return result
@@ -321,6 +327,10 @@ func _draw_tie(tie: Dictionary) -> void:
 	if absf(tie.power_kw) > EPS:
 		_arrow(Vector2(435, 194), Vector2.RIGHT if tie.power_kw > 0.0 else Vector2.LEFT, _accent)
 
+func _feeder_value(load: Dictionary) -> String:
+	# Compact B-side labels have room for four characters at the base scale.
+	return "%.0f" % load.served_kw if load.bus == "B" and load.served_kw >= 99.95 else "%.1f" % load.served_kw
+
 func _draw_load(load: Dictionary, x: float) -> void:
 	var bus_color := _bus_ink(load.bus)
 	var served_color := bus_color if load.connected else _dim
@@ -330,8 +340,8 @@ func _draw_load(load: Dictionary, x: float) -> void:
 	_line(Vector2(x + 7, 205), Vector2(x, 213), served_color)
 	if load.served_kw > EPS:
 		_arrow(Vector2(x + 10, 193), Vector2.DOWN, _accent)
-	_center(x, 226, load.id, 10, _ink)
-	_center(x, 238, "%.1f" % load.served_kw, 10, _warn if load.served_kw + EPS < load.demand_kw else _dim)
+	_center(x, 226, "F" + String(load.id).right(2), 10, _ink)
+	_center(x, 238, _feeder_value(load), 10, _warn if load.served_kw + EPS < load.demand_kw else _dim)
 
 func _bank_x(id: String) -> float:
 	return 90.0 if id == "BAT-A" else 598.0
@@ -499,7 +509,7 @@ func _draw_register() -> void:
 	_bar(Rect2(682, 349, 258, 12), r.fuel_l / r.fuel_capacity_l)
 	_metric(377, "FUEL", "%.1f / %.0f L" % [r.fuel_l, r.fuel_capacity_l], _ink)
 	_metric(394, "PV CHARGE TARGET", r.solar_target if not r.solar_target.is_empty() else "OFF", _ink)
-	_text(Vector2(682, 408), "LOAD MODEL: AGGREGATE", 10, _dim)
+	_text(Vector2(682, 408), "FEEDER OUTPUT [kW]", 10, _dim)
 	_right(Vector2(940, 408), "DEMAND UNMET" if r.unserved_kw > EPS else "DEMAND SERVED", 10, _warn if r.unserved_kw > EPS else _accent)
 
 func _metric(y: float, label: String, value: String, color: Color) -> void:

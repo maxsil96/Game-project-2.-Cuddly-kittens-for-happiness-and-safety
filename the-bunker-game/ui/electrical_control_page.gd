@@ -88,7 +88,7 @@ func refresh(snapshot: Dictionary) -> void:
 				_devices.append(bank)
 		"switchgear":
 			_devices.append(snapshot.tie)
-			for load in snapshot.loads:
+			for load in snapshot.feeders:
 				_devices.append(load)
 	if _device().is_empty() and not _devices.is_empty():
 		selected_id = _devices[0].id
@@ -135,7 +135,7 @@ func _sync_rows() -> void:
 			var button := Button.new()
 			button.focus_mode = Control.FOCUS_NONE
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			button.custom_minimum_size.y = 43
+			button.custom_minimum_size.y = 37 if section == "switchgear" else 43
 			button.add_theme_font_size_override("font_size", 14)
 			button.pressed.connect(select_device.bind(id))
 			_register.add_child(button)
@@ -220,7 +220,9 @@ func _update_detail() -> void:
 					"FEEDER          %s" % ("CLOSED" if d.connected else "OPEN"),
 					"REQUESTED       %7.1f kW" % d.demand_kw,
 					"SERVED          %7.1f kW" % d.served_kw,
-					"UNSERVED        %7.1f kW" % maxf(0.0, d.demand_kw - d.served_kw)]
+					"UNSERVED        %7.1f kW" % maxf(0.0, d.demand_kw - d.served_kw),
+					"RATING          %7.1f kW" % d.capacity_kw,
+					"PRIORITY        %7d" % d.priority]
 				guidance = "Open the feeder before selecting its alternate bus, then close it to restore supply."
 	_detail.text = "\n".join(PackedStringArray(lines))
 	_instructions.text = guidance

@@ -21,6 +21,35 @@ func check_balance(model: Electrical) -> void:
 		near(bus.generation_kw + bus.battery_discharge_kw + bus.import_kw,
 			bus.served_kw + bus.battery_charge_kw, "AC bus balance " + bus.id)
 		check(bus.served_kw <= bus.demand_kw + 0.00001, "Served bounded")
+	var demand_sum := 0.0
+	var served_sum := 0.0
+	for feeder in r.feeders:
+		var requested := 0.0
+		var delivered := 0.0
+		for consumer in r.consumers:
+			if consumer.feeder_id != feeder.id:
+				continue
+			requested += consumer.requested_kw
+			delivered += consumer.delivered_kw
+			check(consumer.delivered_kw >= 0.0 and consumer.delivered_kw <= consumer.requested_kw + 0.00001, "Consumer supply bounded")
+			check(consumer.delivered_kw <= 0.00001 or consumer.delivered_kw + 0.00001 >= consumer.minimum_kw, "Minimum useful supply")
+		near(feeder.demand_kw, requested, "Feeder demand derived")
+		near(feeder.served_kw, delivered, "Feeder service derived")
+		near(feeder.unserved_kw, requested - delivered, "Feeder deficit derived")
+		check(delivered <= feeder.capacity_kw + 0.00001 and (feeder.connected or delivered <= 0.00001), "Feeder capacity and isolation")
+		demand_sum += requested
+		served_sum += delivered
+	near(r.demand_kw, demand_sum, "Station request counted once")
+	near(r.served_kw, served_sum, "Station delivery counted once")
+	for bus in r.buses.values():
+		var bus_requested := 0.0
+		var bus_delivered := 0.0
+		for feeder in r.feeders:
+			if feeder.bus == bus.id:
+				bus_requested += feeder.demand_kw
+				bus_delivered += feeder.served_kw
+		near(bus.demand_kw, bus_requested, "Bus demand derived from feeders")
+		near(bus.served_kw, bus_delivered, "Bus supply derived from feeders")
 	for unit in r.generators:
 		check(unit.output_kw >= 0.0 and unit.output_kw <= unit.available_kw + 0.00001, "Generator bounded")
 		check(unit.connected or unit.output_kw == 0.0, "Disconnected generator has no output")
@@ -43,6 +72,7 @@ func _run() -> void:
 	var m := Electrical.new()
 	var r := m.readings()
 	check(r.generators.size() == 4 and r.panels.size() == 3 and r.banks.size() == 2, "Nine generation/storage units")
+	check(r.feeders.size() == 4 and r.consumers.size() == 1 and r.consumers[0].residual, "Four feeders and single residual load")
 	near(r.ac_installed_kw, 330.0, "Installed AC capacity")
 	near(r.ac_available_kw, 120.0, "Initial online capacity")
 	near(r.served_kw, 100.0, "Normal load served")
@@ -88,7 +118,7 @@ func _run() -> void:
 	m.step()
 	near(fuel - m.readings().fuel_l, 28.0 / 3600.0, "Diesel idle and load fuel")
 	check_balance(m)
-	m.set_load_demand("LOAD-A", 250.0)
+	m.set_consumer_request("RESIDUAL", 250.0)
 	m.set_connected("BAT-B", true)
 	near(m.readings().tie.power_kw, -150.0, "Tie limits remote capacity")
 	near(m.readings().unserved_kw, 100.0, "Unserved power reported")
@@ -117,13 +147,13 @@ func _run() -> void:
 	near(m.readings().banks[1].stored_kwh, 100.0, "Solar charges isolated AC bank")
 	near(m.readings().solar_output_kw, 0.0, "Full bank curtails solar")
 	check_balance(m)
-	check(not m.set_load_bus("LOAD-A", "B"), "Live feeder transfer rejected")
-	m.set_connected("LOAD-A", false)
-	check(m.set_load_bus("LOAD-A", "B"), "Isolated feeder transferred")
-	m.set_connected("LOAD-A", true)
+	check(not m.set_feeder_bus("FDR-01", "B"), "Live feeder transfer rejected")
+	m.set_connected("FDR-01", false)
+	check(m.set_feeder_bus("FDR-01", "B"), "Isolated feeder transferred")
+	m.set_connected("FDR-01", true)
 	m.set_connected("BAT-B", true)
 	near(m.readings().served_kw, 100.0, "Transferred feeder supplied locally")
-	check(not m.set_load_demand("LOAD-A", -1.0), "Negative demand rejected")
+	check(not m.set_consumer_request("RESIDUAL", -1.0), "Negative demand rejected")
 	check(not m.set_solar_factor(NAN) and not m.set_connected("UNKNOWN", true), "Invalid inputs rejected")
 	check_balance(m)
 
@@ -131,7 +161,7 @@ func _run() -> void:
 	m = Electrical.new()
 	m.set_geothermal_factor(0.0)
 	m.set_solar_factor(1.0)
-	m.set_load_demand("LOAD-A", 50.0)
+	m.set_consumer_request("RESIDUAL", 50.0)
 	r = m.readings()
 	near(r.banks[0].discharge_kw, 50.0, "AC inverter supplies load")
 	near(r.banks[0].solar_charge_kw, 2.4, "PV still feeds discharging bank")
@@ -141,7 +171,7 @@ func _run() -> void:
 	m.step()
 	near(m.readings().banks[0].stored_kwh - old_energy, r.banks[0].storage_power_kw / 3600.0, "Solar-assisted energy integration")
 	check_balance(m)
-	m.set_load_demand("LOAD-A", 1.0)
+	m.set_consumer_request("RESIDUAL", 1.0)
 	r = m.readings()
 	check(r.banks[0].status == "CHARGING" and r.banks[0].discharge_kw > 0.0, "Solar surplus charges cells while inverter exports")
 	m.step()
@@ -152,7 +182,7 @@ func _run() -> void:
 	near(r.banks[0].storage_power_kw, 0.0, "Full bank remains full")
 	m.step()
 	check_balance(m)
-	m.set_load_demand("LOAD-A", 100.0)
+	m.set_consumer_request("RESIDUAL", 100.0)
 	m.set_battery_energy("BAT-A", 0.0)
 	r = m.readings()
 	near(r.served_kw, 2.4 * 0.95 * 0.95, "Empty bank passes only available converted PV to load")
@@ -210,25 +240,26 @@ func _run() -> void:
 	near(m.readings().banks[1].stored_kwh - old_backup, 25.0 * 0.95 / 3600.0, "Diesel backup energy accounting")
 	near(fuel - m.readings().fuel_l, (3.0 + 150.0 * 0.25) / 3600.0, "Diesel charging consumes fuel")
 	check_balance(m)
-	m.set_load_demand("LOAD-A", 145.0)
+	m.set_consumer_request("RESIDUAL", 145.0)
 	near(m.readings().banks[0].ac_charge_kw, 5.0, "Charging limited by remaining capacity")
 	near(m.readings().banks[1].ac_charge_kw, 0.0, "Primary charge priority")
-	m.set_load_demand("LOAD-A", 160.0)
+	m.set_consumer_request("RESIDUAL", 160.0)
 	near(m.readings().banks[0].ac_charge_kw, 0.0, "No charging while discharging")
 	near(m.readings().banks[1].ac_charge_kw, 0.0, "No spare generation")
 	check_balance(m)
-	m.set_load_demand("LOAD-A", 100.0)
+	m.set_consumer_request("RESIDUAL", 100.0)
 	m.set_geothermal_factor(1.0)
 	near(m.readings().generators[0].output_kw + m.readings().generators[1].output_kw, 120.0, "Geothermal preferred for charging")
 	near(m.readings().generators[3].output_kw, 30.0, "Diesel fills remaining charge demand")
 	check_balance(m)
 
 	m = Electrical.new()
-	m.set_load_demand("LOAD-A", 0.0)
-	m.set_load_demand("LOAD-B", 120.0)
+	m.set_consumer_request("RESIDUAL", 0.0)
+	check(m.register_consumer("TEST-B", "FDR-02", 120.0), "Register synthetic test demand")
 	m.set_tie_closed(true)
 	near(m.readings().tie.power_kw, 120.0, "A to B positive transfer")
 	check_balance(m)
+	_test_distribution()
 	# Repeated mixed states exercise conservation and per-bus balance.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
@@ -236,8 +267,12 @@ func _run() -> void:
 		m.set_tie_closed(rng.randf() > 0.5)
 		m.set_geothermal_factor(rng.randf())
 		m.set_solar_factor(rng.randf())
-		m.set_load_demand("LOAD-A", rng.randf_range(0.0, 240.0))
-		m.set_load_demand("LOAD-B", rng.randf_range(0.0, 240.0))
+		m.set_consumer_request("RESIDUAL", rng.randf_range(0.0, 240.0))
+		var request := rng.randf_range(0.0, 240.0)
+		m.set_consumer_request("TEST-B", request, request if rng.randf() > 0.5 else 0.0)
+		m.set_feeder_priority("FDR-01", rng.randi_range(1, 4))
+		m.set_feeder_priority("FDR-02", rng.randi_range(1, 4))
+		m.assign_consumer("TEST-B", "FDR-02" if rng.randf() > 0.5 else "FDR-03")
 		m.set_generator_running("DG-01", rng.randf() > 0.5)
 		m.set_connected("DG-01", rng.randf() > 0.5)
 		m.set_connected("BAT-A", rng.randf() > 0.5)
@@ -271,3 +306,94 @@ func _run() -> void:
 	await process_frame
 	print("Electrical smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+func _test_distribution() -> void:
+	var model := Electrical.new()
+	check(model.register_consumer("TEST-C", "FDR-01", 20.0, 20.0, 2, 20.0), "Atomic residual replacement")
+	near(model.readings().demand_kw, 100.0, "Replacement does not double-count")
+	near(model.consumer_reading("RESIDUAL").requested_kw, 80.0, "Residual reduced")
+	var before := model.readings()
+	check(not model.register_consumer("TEST-C", "FDR-02", 1.0), "Duplicate ID rejected")
+	check(not model.register_consumer("BAD", "FDR-02", 1.0, 2.0), "Invalid minimum rejected")
+	check(not model.register_consumer("BAD", "FDR-02", 1.0, 0.0, 1, 81.0), "Residual overdraw rejected")
+	check(not model.set_consumer_request("TEST-C", NAN), "Invalid request rejected")
+	check(not model.assign_consumer("TEST-C", "MISSING") and not model.set_feeder_priority("FDR-01", 0), "Invalid configuration rejected")
+	check(before == model.readings(), "Rejected operations leave state unchanged")
+	var detached := model.consumer_reading("TEST-C")
+	detached.delivered_kw = -1.0
+	near(model.consumer_reading("TEST-C").delivered_kw, 20.0, "Detached consumer reading")
+	model.set_consumer_request("RESIDUAL", 0.0)
+	model.set_connected("BAT-A", false)
+	model.set_solar_factor(0.0)
+	model.set_geothermal_factor(0.25) # 30 kW on A.
+	model.set_consumer_request("TEST-C", 40.0, 40.0)
+	check(model.register_consumer("TEST-D", "FDR-01", 25.0, 0.0, 3), "Lower-priority consumer")
+	near(model.consumer_reading("TEST-C").delivered_kw, 0.0, "Impossible minimum sheds entirely")
+	near(model.consumer_reading("TEST-D").delivered_kw, 25.0, "Unused allocation released")
+	near(model.readings().ac_generation_kw, 25.0, "No phantom demand from failed minimum")
+	model.set_geothermal_factor(0.5) # 60 kW.
+	near(model.consumer_reading("TEST-C").delivered_kw, 40.0, "Automatic restoration")
+	near(model.consumer_reading("TEST-D").delivered_kw, 20.0, "Partial lower-priority service")
+	model.set_consumer_priority("TEST-D", 1)
+	near(model.consumer_reading("TEST-D").delivered_kw, 25.0, "Consumer priority applies")
+	near(model.consumer_reading("TEST-C").delivered_kw, 0.0, "Binary consumer sheds at new priority")
+	model.set_consumer_priority("TEST-C", 1)
+	near(model.consumer_reading("TEST-C").delivered_kw, 40.0, "Equal priority resolved by stable consumer ID")
+	near(model.consumer_reading("TEST-D").delivered_kw, 20.0, "Equal priority allocation deterministic")
+	model.assign_consumer("TEST-C", "FDR-02")
+	model.set_feeder_priority("FDR-02", 1)
+	model.set_feeder_priority("FDR-01", 2)
+	model.set_tie_closed(true)
+	near(model.consumer_reading("TEST-C").delivered_kw, 40.0, "Remote high-priority consumer before local demand")
+	near(model.consumer_reading("TEST-D").delivered_kw, 20.0, "Local demand receives remainder")
+	near(model.readings().tie.power_kw, 40.0, "Tie serves remote priority")
+	model.set_tie_closed(false)
+	near(model.consumer_reading("TEST-C").delivered_kw, 0.0, "Priority cannot bypass open tie")
+	near(model.consumer_reading("TEST-D").delivered_kw, 25.0, "Unreachable demand does not block local consumer")
+	model.set_tie_closed(true)
+	model.set_connected("FDR-02", false)
+	near(model.consumer_reading("TEST-C").delivered_kw, 0.0, "Feeder isolation")
+	check(model.consumer_reading("TEST-C").supply_status == "ISOLATED", "Isolated status")
+	near(model.readings().demand_kw, 65.0, "Disconnected demand remains requested")
+	model.set_connected("FDR-02", true)
+	check_balance(model)
+	model.step()
+	check_balance(model)
+
+	# Full two-bus service requires choosing source contributions globally.
+	# 120 geothermal A, 150 diesel B; B requests 150 first, A requests 120.
+	# Source-first remote dispatch must not make later local demand infeasible.
+	model = Electrical.new()
+	model.set_solar_factor(0.0)
+	model.set_connected("BAT-A", false)
+	model.set_generator_running("DG-01", true)
+	model.set_connected("DG-01", true)
+	model.set_tie_closed(true)
+	model.set_consumer_request("RESIDUAL", 120.0, 0.0)
+	model.register_consumer("TEST-REMOTE", "FDR-02", 150.0, 150.0)
+	model.set_feeder_priority("FDR-02", 1)
+	model.set_feeder_priority("FDR-01", 2)
+	near(model.readings().served_kw, 270.0, "Both buses served through feasible source allocation")
+	near(model.readings().tie.power_kw, 0.0, "Net tie flow reflects actual balance")
+	check_balance(model)
+	# Tie-limited case: 180 geo + 100 primary battery on A, 150 diesel B.
+	# High-priority B can take 300, but not more; later A retains local power.
+	model.set_generator_running("GT-03", true)
+	model.set_connected("GT-03", true)
+	model.set_connected("BAT-A", true)
+	model.set_consumer_request("RESIDUAL", 130.0)
+	# Split remote demand across feeders because each is rated 250 kW.
+	model.set_consumer_request("TEST-REMOTE", 250.0, 250.0)
+	model.set_connected("FDR-04", true)
+	model.set_feeder_priority("FDR-04", 1)
+	model.register_consumer("TEST-REMOTE-2", "FDR-04", 50.0, 50.0)
+	near(model.readings().served_kw, 430.0, "Tie-limited global allocation uses local and remote sources")
+	near(model.readings().tie.power_kw, 150.0, "Transfer rating enforced")
+	check_balance(model)
+	model.set_consumer_request("TEST-REMOTE", 260.0, 260.0)
+	near(model.consumer_reading("TEST-REMOTE").delivered_kw, 0.0, "Minimum above feeder rating is shed")
+	model.set_consumer_request("TEST-REMOTE", 300.0, 0.0)
+	near(model.consumer_reading("TEST-REMOTE").delivered_kw, 250.0, "Feeder rating bounds proportional consumer")
+	check_balance(model)
+	model.step()
+	check_balance(model)

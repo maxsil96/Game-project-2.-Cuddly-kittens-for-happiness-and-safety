@@ -16,7 +16,7 @@ func advance(delta: float) -> void:
 
 # Operator-facing boundary: only installed-equipment operations are exposed.
 # Scenario/health/resource setters are deliberately not reachable here.
-func electrical_command(action: String, target: String) -> Dictionary:
+func electrical_command(action: String, target: String, value: Variant = null) -> Dictionary:
 	var model = state.electrical
 	var accepted := false
 	var reason := "INVALID COMMAND OR TARGET"
@@ -31,8 +31,20 @@ func electrical_command(action: String, target: String) -> Dictionary:
 				accepted = model.set_connected(target, action == "close")
 			reason = "CONTACT UNAVAILABLE OR UNKNOWN"
 		"bus_a", "bus_b":
-			accepted = model.set_load_bus(target, "A" if action == "bus_a" else "B")
+			accepted = model.set_feeder_bus(target, "A" if action == "bus_a" else "B")
 			reason = "FEEDER MUST BE ISOLATED / VALID TARGET REQUIRED"
+		"feeder_priority":
+			if value is int:
+				accepted = model.set_feeder_priority(target, value)
+			reason = "INVALID FEEDER OR PRIORITY"
+		"consumer_priority":
+			if value is int:
+				accepted = model.set_consumer_priority(target, value)
+			reason = "INVALID CONSUMER OR PRIORITY"
+		"assign_consumer":
+			if value is String:
+				accepted = model.assign_consumer(target, value)
+			reason = "INVALID CONSUMER OR FEEDER"
 		"solar_a", "solar_b", "solar_off":
 			if target == "PV-CTRL":
 				var destination := "BAT-A" if action == "solar_a" else ("BAT-B" if action == "solar_b" else "")

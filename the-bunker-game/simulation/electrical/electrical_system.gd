@@ -10,7 +10,8 @@ var _network := Network.new()
 var _generators: Array[Dictionary] = []
 var _panels: Array[Dictionary] = []
 var _banks: Array[Dictionary] = []
-var _loads: Array[Dictionary] = []
+var _feeders: Array[Dictionary] = []
+var _consumers: Array[Dictionary] = []
 var _buses: Dictionary = {}
 var _geo_factor := 1.0
 var _solar_factor := Config.INITIAL_SOLAR_FACTOR
@@ -26,8 +27,11 @@ func _init() -> void:
 	_generators.append(_generator("DG-01", "diesel", "B", Config.DIESEL_KW, false))
 	_banks.append(_battery("BAT-A", "A", Config.INITIAL_PRIMARY_KWH, true))
 	_banks.append(_battery("BAT-B", "B", Config.INITIAL_BACKUP_KWH, false))
-	_loads.append({"id": "LOAD-A", "bus": "A", "connected": true, "demand_kw": Config.INITIAL_LOAD_A_KW, "served_kw": 0.0})
-	_loads.append({"id": "LOAD-B", "bus": "B", "connected": true, "demand_kw": Config.INITIAL_LOAD_B_KW, "served_kw": 0.0})
+	for i in range(4):
+		_feeders.append({"id": "FDR-%02d" % (i + 1), "bus": "A" if i % 2 == 0 else "B",
+			"connected": true, "capacity_kw": Config.FEEDER_KW, "priority": i + 1,
+			"demand_kw": 0.0, "served_kw": 0.0, "unserved_kw": 0.0})
+	_consumers.append(_consumer("RESIDUAL", "FDR-01", Config.INITIAL_RESIDUAL_KW, 0.0, 1, true))
 	_solve()
 
 func _generator(id: String, kind: String, bus: String, rated_kw: float, running: bool) -> Dictionary:
@@ -60,7 +64,7 @@ func set_generator_running(id: String, running: bool) -> bool:
 	return true
 
 func set_connected(id: String, connected: bool) -> bool:
-	for records in [_generators, _panels, _banks, _loads]:
+	for records in [_generators, _panels, _banks, _feeders]:
 		var record := _find(records, id)
 		if not record.is_empty():
 			record.connected = connected
@@ -75,19 +79,77 @@ func set_tie_closed(closed: bool) -> bool:
 
 # Feeder assignment represents an installed A/B transfer connection, not arbitrary wiring.
 # Transfer only while disconnected; the caller must explicitly reconnect.
-func set_load_bus(id: String, bus: String) -> bool:
-	var load := _find(_loads, id)
-	if load.is_empty() or bus not in Network.BUSES or load.connected:
+func set_feeder_bus(id: String, bus: String) -> bool:
+	var feeder := _find(_feeders, id)
+	if feeder.is_empty() or bus not in Network.BUSES or feeder.connected:
 		return false
-	load.bus = bus
+	feeder.bus = bus
 	_solve()
 	return true
 
-func set_load_demand(id: String, kw: float) -> bool:
-	var load := _find(_loads, id)
-	if load.is_empty() or not is_finite(kw) or kw < 0.0:
+func _consumer(id: String, feeder: String, requested: float, minimum: float, priority: int, residual: bool = false) -> Dictionary:
+	return {"id": id, "feeder_id": feeder, "requested_kw": requested, "minimum_kw": minimum,
+		"priority": priority, "delivered_kw": 0.0, "unserved_kw": requested,
+		"supply_status": "OFF", "residual": residual}
+
+func _valid_request(requested: float, minimum: float) -> bool:
+	return is_finite(requested) and is_finite(minimum) and requested >= 0.0 and minimum >= 0.0 and minimum <= requested
+
+# Model-only registration. When replacing previously budgeted consumption,
+# transfer its nominal share out of RESIDUAL atomically (not a second load).
+# A genuinely new/additional consumer may use zero replacement.
+func register_consumer(id: String, feeder: String, requested: float, minimum: float = 0.0,
+		priority: int = 1, replace_residual_kw: float = 0.0) -> bool:
+	var residual := _find(_consumers, "RESIDUAL")
+	if id.strip_edges().is_empty() or id != id.strip_edges() or not _find(_consumers, id).is_empty():
 		return false
-	load.demand_kw = kw
+	if _find(_feeders, feeder).is_empty() or not _valid_request(requested, minimum) or priority < 1:
+		return false
+	if not is_finite(replace_residual_kw) or replace_residual_kw < 0.0 or replace_residual_kw > residual.requested_kw:
+		return false
+	residual.requested_kw -= replace_residual_kw
+	_consumers.append(_consumer(id, feeder, requested, minimum, priority))
+	_solve()
+	return true
+
+func set_consumer_request(id: String, requested: float, minimum: float = 0.0) -> bool:
+	var consumer := _find(_consumers, id)
+	if consumer.is_empty() or not _valid_request(requested, minimum):
+		return false
+	# Residual is a proportional unmodeled scenario budget, not equipment.
+	if consumer.residual and minimum != 0.0:
+		return false
+	consumer.requested_kw = requested
+	consumer.minimum_kw = minimum
+	_solve()
+	return true
+
+func consumer_reading(id: String) -> Dictionary:
+	return _find(_consumers, id).duplicate(true)
+
+# Operator configuration; an installed selector moves exactly one consumer
+# atomically (break-before-make, no modeled transient or dual bus path).
+func assign_consumer(id: String, feeder: String) -> bool:
+	var consumer := _find(_consumers, id)
+	if consumer.is_empty() or _find(_feeders, feeder).is_empty():
+		return false
+	consumer.feeder_id = feeder
+	_solve()
+	return true
+
+func set_feeder_priority(id: String, priority: int) -> bool:
+	var feeder := _find(_feeders, id)
+	if feeder.is_empty() or priority < 1:
+		return false
+	feeder.priority = priority
+	_solve()
+	return true
+
+func set_consumer_priority(id: String, priority: int) -> bool:
+	var consumer := _find(_consumers, id)
+	if consumer.is_empty() or priority < 1:
+		return false
+	consumer.priority = priority
 	_solve()
 	return true
 
@@ -201,32 +263,109 @@ func _solve() -> void:
 		bank.ac_charge_kw = 0.0
 		bank.solar_charge_kw = 0.0
 		bank.discharge_kw = 0.0
-	for load in _loads:
-		load.served_kw = 0.0
-
-	# Serve demand before charging. For each source class serve local loads first,
-	# then remote loads through the rated tie. Split equally capable geothermal
-	# units proportionally to available capacity, rather than loading one first.
-	_dispatch_generators("geothermal")
-	_dispatch_generators("diesel")
-	_dispatch_batteries()
+	_allocate_consumers()
+	_dispatch_allocated_demand()
 	_charge_from_solar()
 	_charge_from_ac("geothermal")
 	_charge_from_ac("diesel")
 	_update_buses()
 
-func _dispatch_generators(kind: String) -> void:
-	for local_only in [true, false]:
-		for load in _loads:
-			if not load.connected:
+# A two-bus feasibility envelope is exact: total demand <= total supply,
+# and each bus's demand <= its local supply + tie capacity. This lets us
+# reserve useful consumer service without committing any source flows.
+func _source_capacity() -> Dictionary:
+	var capacity := {"A": 0.0, "B": 0.0}
+	for unit in _generators:
+		if unit.connected:
+			capacity[unit.bus] += unit.available_kw
+	for bank in _banks:
+		capacity[bank.bus] += _discharge_capacity(bank)
+	return capacity
+
+func _priority_less(a: Dictionary, b: Dictionary) -> bool:
+	if a.priority == b.priority:
+		return String(a.id) < String(b.id)
+	return a.priority < b.priority
+
+func _allocate_consumers() -> void:
+	var capacity := _source_capacity()
+	var tie_limit: float = _network.tie_capacity_kw if _network.tie_closed else 0.0
+	var served := {"A": 0.0, "B": 0.0}
+	for feeder in _feeders:
+		feeder.demand_kw = 0.0
+		feeder.served_kw = 0.0
+		feeder.unserved_kw = 0.0
+	for consumer in _consumers:
+		consumer.delivered_kw = 0.0
+		consumer.unserved_kw = consumer.requested_kw
+		consumer.supply_status = "OFF" if consumer.requested_kw <= EPS else "SHED"
+		var feeder := _find(_feeders, consumer.feeder_id)
+		feeder.demand_kw += consumer.requested_kw
+		if not feeder.connected and consumer.requested_kw > EPS:
+			consumer.supply_status = "ISOLATED"
+	var ordered := _feeders.duplicate()
+	ordered.sort_custom(_priority_less)
+	for feeder in ordered:
+		if not feeder.connected:
+			feeder.unserved_kw = feeder.demand_kw
+			continue
+		var members: Array[Dictionary] = []
+		for consumer in _consumers:
+			if consumer.feeder_id == feeder.id:
+				members.append(consumer)
+		members.sort_custom(_priority_less)
+		var bus: String = feeder.bus
+		for consumer in members:
+			if consumer.requested_kw <= EPS:
 				continue
-			for bus in Network.BUSES:
-				if (bus == load.bus) != local_only:
-					continue
-				var need: float = maxf(0.0, load.demand_kw - load.served_kw)
-				if need <= EPS:
-					break
-				load.served_kw += _dispatch_group(kind, bus, load.bus, need)
+			var room := maxf(0.0, minf(feeder.capacity_kw - feeder.served_kw,
+				minf(capacity[bus] + tie_limit - served[bus], capacity.A + capacity.B - served.A - served.B)))
+			var delivered := minf(consumer.requested_kw, room)
+			# Failed minimum: no reservation, no phantom generation or energy.
+			if delivered + EPS < consumer.minimum_kw or delivered <= EPS:
+				continue
+			consumer.delivered_kw = delivered
+			consumer.unserved_kw = maxf(0.0, consumer.requested_kw - delivered)
+			consumer.supply_status = "SERVED" if consumer.unserved_kw <= EPS else "PARTIAL"
+			feeder.served_kw += delivered
+			served[bus] += delivered
+		feeder.unserved_kw = maxf(0.0, feeder.demand_kw - feeder.served_kw)
+
+# Commit source flows only after consumer service is fixed. For each bus,
+# generation can be at most local demand plus export capacity. Given the
+# feasibility envelope, the sum of the two upper bounds covers the service
+# target; greedily fill in source preference order within those bounds.
+# This re-routes earlier source contributions if needed rather than locking
+# a scarce tie direction during the consumer pass.
+func _dispatch_allocated_demand() -> void:
+	var demand := {"A": 0.0, "B": 0.0}
+	for feeder in _feeders:
+		demand[feeder.bus] += feeder.served_kw
+	var tie_limit: float = _network.tie_capacity_kw if _network.tie_closed else 0.0
+	var total: float = demand.A + demand.B
+	var remaining := total
+	var room := {"A": demand.A + tie_limit, "B": demand.B + tie_limit}
+	var produced := {"A": 0.0, "B": 0.0}
+	for kind in ["geothermal", "diesel"]:
+		for bus in Network.BUSES:
+			# Existing group allocator preserves proportional sharing. Local
+			# delivery here consumes no tie capacity; commit net tie below.
+			var kw := _dispatch_group(kind, bus, bus, minf(remaining, room[bus]))
+			room[bus] = maxf(0.0, room[bus] - kw)
+			produced[bus] += kw
+			remaining = maxf(0.0, remaining - kw)
+	for bank in _banks:
+		var bus: String = bank.bus
+		var kw := minf(_discharge_capacity(bank), minf(remaining, room[bus]))
+		bank.discharge_kw = kw
+		room[bus] = maxf(0.0, room[bus] - kw)
+		produced[bus] += kw
+		remaining = maxf(0.0, remaining - kw)
+	var net: float = produced.A - demand.A
+	if net > 0.0:
+		_network.deliver("A", "B", net)
+	elif net < 0.0:
+		_network.deliver("B", "A", -net)
 
 func _dispatch_group(kind: String, from_bus: String, to_bus: String, requested: float) -> float:
 	var candidates: Array[Dictionary] = []
@@ -243,21 +382,6 @@ func _dispatch_group(kind: String, from_bus: String, to_bus: String, requested: 
 	for unit in candidates:
 		unit.output_kw += delivered * (unit.available_kw - unit.output_kw) / capacity
 	return delivered
-
-func _dispatch_batteries() -> void:
-	# Explicit primary-before-backup discharge policy, preserving reserve unless released.
-	for bank in _banks:
-		if not bank.connected:
-			continue
-		for local_only in [true, false]:
-			for load in _loads:
-				if not load.connected or (load.bus == bank.bus) != local_only:
-					continue
-				var need: float = maxf(0.0, load.demand_kw - load.served_kw)
-				var available: float = maxf(0.0, _discharge_capacity(bank) - bank.discharge_kw)
-				var delivered := _network.deliver(bank.bus, load.bus, minf(need, available))
-				bank.discharge_kw += delivered
-				load.served_kw += delivered
 
 func _charge_from_solar() -> void:
 	var bank := _find(_banks, _solar_target)
@@ -281,7 +405,7 @@ func _charge_from_ac(kind: String) -> void:
 		if not bank.connected:
 			continue
 		var has_unserved := false
-		for load in _loads:
+		for load in _feeders:
 			if load.connected and load.demand_kw - load.served_kw > EPS:
 				if load.bus == bank.bus or _network.tie_closed:
 					has_unserved = true
@@ -313,7 +437,7 @@ func _update_buses() -> void:
 				info.battery_discharge_kw += bank.discharge_kw
 				if _discharge_capacity(bank) > EPS:
 					info.energized = true
-		for load in _loads:
+		for load in _feeders:
 			if load.bus == bus:
 				# Disconnected demand is still unmet; no energy can reach it.
 				info.demand_kw += load.demand_kw
@@ -343,7 +467,7 @@ func step() -> void:
 		generation += unit.output_kw * hours
 	for panel in _panels:
 		solar += panel.output_kw * hours
-	for load in _loads:
+	for load in _feeders:
 		served += load.served_kw * hours
 	for bank in _banks:
 		stored_before += bank.stored_kwh
@@ -367,7 +491,7 @@ func step() -> void:
 	_solve()
 
 func all_demand_served() -> bool:
-	for load in _loads:
+	for load in _feeders:
 		if load.demand_kw - load.served_kw > EPS:
 			return false
 	return true
@@ -402,7 +526,7 @@ func readings() -> Dictionary:
 		bank.storage_power_kw = _storage_power(bank)
 		bank.status = "CHARGING" if bank.storage_power_kw > EPS else ("DISCHARGING" if bank.storage_power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
 	return {"generators": generators, "panels": panels, "banks": banks,
-		"loads": _loads.duplicate(true), "buses": _buses.duplicate(true),
+		"feeders": _feeders.duplicate(true), "consumers": _consumers.duplicate(true), "buses": _buses.duplicate(true),
 		"tie": {"id": "BT-01", "from": "A", "to": "B", "closed": _network.tie_closed,
 			"capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},
 		"solar_target": _solar_target, "solar_factor": _solar_factor,

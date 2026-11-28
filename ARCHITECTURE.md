@@ -30,7 +30,13 @@ Application/session composition
       Data and persistence
 ```
 
-Equipment commands represent what the player can actually operate. Presentation must not bypass equipment rules by arbitrarily changing model variables. Equipment readings may differ from underlying state if required by the game design. Models must not depend on an active page, widget or display refresh; navigating away from an instrument must not stop its equipment.
+### Simulation-first contract
+
+All gameplay systems follow the same direction of authority: the background station simulation evolves equipment and world state in response to elapsed time, events, dependencies and accepted commands; instruments display its reported results; operator inputs request changes through equipment-control interfaces. This applies to generation, distribution and every future simulation domain, not only the electrical system.
+
+The station session owns simulation lifetime and advances models independently of rendering, page visibility or instrument refresh. Background means logically independent of the UI, not necessarily a separate thread or process. A display must neither create its own evolving copy of gameplay state nor generate plausible-looking readings that are not supplied by a model. It may format, interpolate for presentation, animate or visually highlight reported values without changing their meaning. Where telemetry differs from actual state (for example a failed sensor), that distinction belongs to the model or equipment-control layer.
+
+Equipment commands represent what the player can actually operate. Presentation must not bypass equipment rules by arbitrarily changing model variables. Validate commands at the owning model or equipment-control boundary, apply their effects through the controlled simulation update path or an explicitly defined command transition, and report acceptance, rejection and resulting readings. Cross-system effects flow through explicit model interfaces, not through display widgets. A system must remain testable with no instruments instantiated.
 
 ## State and communication
 
@@ -60,4 +66,4 @@ Keep controllers focused. As pages and systems grow, move their content and beha
 
 The native MFD shell, page navigation, input mapping, palette and interface preferences are implemented; [MFD_INTERFACE.md](MFD_INTERFACE.md) is the authoritative reference for their specific contracts. The first simulation/session components are `simulation/station_state.gd` (authoritative initial station conditions and calendar clock) and `simulation/station_session.gd` (lifetime and explicit elapsed-time stepping from Godot's physics callback). The entry controller composes the session and the overview consumes its readings; navigation does not affect progression. Updates are emitted on simulated whole-second boundaries, with 1:1 elapsed time for this initial session. Detailed equipment models, equipment command interfaces and session saving are not implemented. The initial power and communications statuses are scenario conditions, not results of detailed models.
 
-The game concept, simulation domains, equipment definitions, time scale, update frequencies, save format and precise subsystem APIs remain undecided. Establish these in response to concrete gameplay requirements. No generic scheduler, plugin framework, ECS, event bus, persistence framework or empty module scaffolding is required at this stage.
+The electrical domain has an agreed working design in [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md), not yet implemented. Other domain designs, detailed equipment definitions, time scale, update frequencies, save format and precise subsystem APIs remain to be developed. Establish these in response to concrete gameplay requirements. No generic scheduler, plugin framework, ECS, event bus, persistence framework or empty module scaffolding is required at this stage.

@@ -30,7 +30,8 @@ Logical base viewport: 1024 × 600, canvas_items stretch with expand. The lower 
 All paths below are relative to the Godot project directory, the-bunker-game/.
 
 - main.tscn: launchable Control scene; no external dependencies.
-- ui/main.gd: navigation, per-page slot-to-command assignments, keyboard dispatch, settings changes, and window mode/size. The MAIN station overview and CONFIG pages exist at this stage.
+- ui/main.gd: navigation, per-page slot-to-command assignments, keyboard dispatch, settings changes, and window mode/size. The MAIN station overview, ELECTRICAL and CONFIG pages exist at this stage.
+- ui/electrical_overview.gd: read-only electrical single-line and power register; consumes detached electrical telemetry, with no simulation logic or switch commands.
 - ui/station_overview.gd: read-only technical overview with a compact system register, station name, calendar clock, status counts and communications fault summary; refreshes from the station session without owning or advancing its state.
 - ui/station_link_diagram.gd: composes a replaceable station exterior SVG, grid and labels with the live communications overlay on a shared virtual canvas. See [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) for the asset contract.
 - ui/station_comms_overlay.gd: independent logical link layer. A stepped route joins the antenna terminal to an abstract network diamond. Solid means nominal; dashed with a break and cross means lost; dashed without the cross means unknown. During a fault, the broken route and register's communications status text pulse together at 1 Hz from a single overview-owned presentation phase, with a short phosphor-like decay, a faint residual trace, a subtle local halo and brief reillumination. Animation processing is enabled only during the communications fault. Endpoint symbols, labels, fault event details and other readings remain steady. The diagram does not identify a physical route or localized fault.
@@ -40,11 +41,12 @@ All paths below are relative to the Godot project directory, the-bunker-game/.
 - ui/palettes.gd: four retained palette IDs, names and color roles, tuned for the game's own display; constructs Godot themes with a technical system-monospace font fallback list.
 - ui/preferences.gd: validates and persists interface preferences via ConfigFile at user://interface.cfg. Missing or invalid values use defaults; I/O errors are reported by the controller.
 
-The controller owns the active screen and command table. Both keyboard and pointer input reach the same dispatch function. Future game pages should supply content and command assignments to this shell rather than registering their own competing function key handlers. Keep simulation/state logic in separate modules; game commands should call those modules, not implement simulation inside widgets. The overview displays the session's readings and advancing clock. Meridian Station, the starting date/time (2026-02-12 08:00 station time) and three-day initial communications outage are provisional implementation choices, not finalized lore. Power status is derived from aggregate electrical demand served by the initial electrical simulation ([ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md)); external communications remains a scenario fault, and other overview categories display NO TELEMETRY until modeled. The dedicated electrical page is not implemented yet.
+The controller owns the active screen and command table. Both keyboard and pointer input reach the same dispatch function. Future game pages should supply content and command assignments to this shell rather than registering their own competing function key handlers. Keep simulation/state logic in separate modules; game commands should call those modules, not implement simulation inside widgets. The overview displays the session's readings and advancing clock. Meridian Station, the starting date/time (2026-02-12 08:00 station time) and three-day initial communications outage are provisional implementation choices, not finalized lore. Power status is derived from aggregate electrical demand served by the initial electrical simulation ([ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md)); external communications remains a scenario fault, and other overview categories display NO TELEMETRY until modeled. The electrical overview displays the network's actual state; operator switching commands are not yet exposed.
 
 ## Configuration
 
-MAIN: CONFIG on bottom-right (F21/F7) or middle-right (F23/F9).
+MAIN: ELECTRICAL on bottom-left (F15/F1); CONFIG on bottom-right (F21/F7) or middle-right (F23/F9).
+ELECTRICAL: top-right BACK (F24/F8) returns to MAIN. Other slots remain inactive until control pages are implemented.
 CONFIG: bottom positions 1, 2, 3 cycle the palette, resolution, and keyboard compatibility. Top-right BACK returns to MAIN. Settings apply immediately and save. Native keys always work; when regular mode is disabled, re-enable it with a mouse/touch or native F17.
 
 Four palette choices: PHOSPHOR GREEN, TERMINAL AMBER (default), SPACECRAFT BLUE, AVIONICS WHITE. Defaults: 1024 × 600, regular keyboard aliases enabled. Resolution choices are 1024 × 600, 1366 × 768 and 2560 × 1440. The selected resolution is a requested window client size, not a change to OS display mode. If it equals the physical screen size, use fullscreen for hardware alignment. Otherwise use a centered window; if it cannot fit, reduce it to fit and report the limitation while preserving the saved selection. Internal logical scaling remains independent of this setting.
@@ -53,7 +55,7 @@ When running embedded in the Godot editor, the editor owns window geometry. Reso
 
 ## Verification
 
-Open the project in the Godot editor and run the main scene. Verify both pages and all active/inactive slots, all palettes, all resolution selections on each target display, regular keyboard on/off, native F15–F24 in both modes, mouse/touch, press feedback, and saved settings after restart. Check that no contents clip at 1024 × 600 and compare rail centers against the actual bezel. Test with the desktop MFD configured to release its grabs. Do not claim hardware validation from desktop or headless checks.
+Open the project in the Godot editor and run the main scene. Verify all pages and all active/inactive slots, all palettes, all resolution selections on each target display, regular keyboard on/off, native F15–F24 in both modes, mouse/touch, press feedback, and saved settings after restart. Check that no contents clip at 1024 × 600 and compare rail centers against the actual bezel. Test with the desktop MFD configured to release its grabs. Do not claim hardware validation from desktop or headless checks.
 
 Headless smoke test (from the repository root):
 ```sh

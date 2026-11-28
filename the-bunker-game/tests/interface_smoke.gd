@@ -61,7 +61,8 @@ func _run() -> void:
 	for slot in range(10):
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
 		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
-	check(app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
+	check(app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
+	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
 	app.station_session.set_physics_process(false)
 	check(is_instance_valid(app._overview), "Station overview present")
@@ -127,6 +128,49 @@ func _run() -> void:
 	check(app.page == "home", "Back dispatch")
 	check(is_instance_valid(app._overview), "Overview recreated")
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Fault retained after navigation")
+	# Exercise the electrical instrument through actual navigation and model changes.
+	app.shell.buttons[0].pressed.emit()
+	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")
+	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].disabled, "Only implemented commands active")
+	var model = app.station_session.state.electrical
+	var snapshot: Dictionary = app._electrical_overview._readings
+	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
+	var energy: float = snapshot.banks[0].stored_kwh
+	app.station_session.advance(1.0)
+	check(app._electrical_overview._readings.banks[0].stored_kwh > energy, "Instrument refreshes during simulation")
+	model.set_geothermal_factor(0.0)
+	model.set_connected("BAT-A", false)
+	model.set_generator_running("DG-01", true)
+	model.set_connected("DG-01", true)
+	model.set_tie_closed(true)
+	model.set_load_demand("LOAD-A", 190.0)
+	model.set_solar_target("BAT-B")
+	model.set_connected("LOAD-B", false)
+	model.set_load_bus("LOAD-B", "A")
+	model.set_connected("LOAD-B", true)
+	app.station_session.advance(1.0)
+	snapshot = app._electrical_overview._readings
+	check(snapshot == model.readings(), "Changed telemetry reflected")
+	check(snapshot.tie.closed and snapshot.tie.power_kw < 0.0, "Live reversed tie flow")
+	check(snapshot.loads[1].bus == "A" and snapshot.solar_target == "BAT-B", "Live feeder and charging route")
+	check(snapshot.unserved_kw > 0.0 and snapshot.generators[0].status == "FAULT", "Live fault and deficit")
+	for id in Palettes.IDS:
+		app.preferences.palette = id
+		app._render()
+		check(app._electrical_overview.palette_id == id, "Electrical palette propagated")
+		check(app._electrical_overview._readings == model.readings(), "Palette change preserves network")
+		await process_frame
+		app._electrical_overview.queue_redraw()
+		await process_frame
+	app._dispatch(7)
+	check(app.page == "home" and app._overview._readings[0].text == "FAULT DETECTED", "Return to MAIN reflects actual deficit")
+	# Native input remains active when regular aliases are disabled.
+	var key := InputEventKey.new()
+	key.keycode = KEY_F15
+	key.pressed = true
+	app._input(key)
+	check(app.page == "electrical", "Native electrical softkey")
+	app._dispatch(7)
 	await create_timer(0.2).timeout
 	app.queue_free()
 	await process_frame

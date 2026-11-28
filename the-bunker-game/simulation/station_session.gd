@@ -33,6 +33,10 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 		"bus_a", "bus_b":
 			accepted = model.set_feeder_bus(target, "A" if action == "bus_a" else "B")
 			reason = "FEEDER MUST BE ISOLATED / VALID TARGET REQUIRED"
+		"move_feeder", "move_consumer":
+			if value is int:
+				accepted = model.move_priority(target, value, action == "move_feeder")
+			reason = "INVALID PRIORITY MOVE OR ORDER BOUNDARY"
 		"feeder_priority":
 			if value is int:
 				accepted = model.set_feeder_priority(target, value)

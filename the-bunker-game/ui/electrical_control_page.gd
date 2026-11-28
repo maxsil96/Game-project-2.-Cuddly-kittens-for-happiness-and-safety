@@ -88,8 +88,6 @@ func refresh(snapshot: Dictionary) -> void:
 				_devices.append(bank)
 		"switchgear":
 			_devices.append(snapshot.tie)
-			for load in snapshot.feeders:
-				_devices.append(load)
 	if _device().is_empty() and not _devices.is_empty():
 		selected_id = _devices[0].id
 	_sync_rows()

@@ -8,6 +8,7 @@ const Session = preload("res://simulation/station_session.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const ElectricalControls = preload("res://ui/electrical_control_page.gd")
+const Distribution = preload("res://ui/electrical_distribution.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -15,6 +16,9 @@ var station_session: Session
 var _overview: Overview
 var _electrical_overview: ElectricalOverview
 var _electrical_controls: ElectricalControls
+var _distribution: Distribution
+var _distribution_target := ""
+var _distribution_commands: Dictionary = {}
 var _control_section := "geo"
 var _control_selection := ""
 var _control_commands: Dictionary = {}
@@ -57,6 +61,10 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	if action == "distribution_command":
+		_dispatch_distribution(slot)
+		shell.flash(slot)
+		return
 	if action == "control":
 		_dispatch_electrical_control(slot)
 		shell.flash(slot)
@@ -69,6 +77,8 @@ func _dispatch(slot: int) -> void:
 		"settings":
 			page = "settings"
 			_render()
+		"distribution":
+			_open_distribution("")
 		"electrical":
 			page = "electrical"
 			_render()
@@ -97,6 +107,8 @@ func _render() -> void:
 	_overview = null
 	_electrical_overview = null
 	_electrical_controls = null
+	_distribution = null
+	_distribution_commands.clear()
 	_control_commands.clear()
 	for child in shell.content.get_children():
 		shell.content.remove_child(child)
@@ -127,7 +139,19 @@ func _render() -> void:
 		_bind(captions, 2, "SOLAR", "section:solar")
 		_bind(captions, 3, "STORAGE", "section:storage")
 		_bind(captions, 4, "SWITCHGEAR", "section:switchgear")
+		_bind(captions, 5, "DISTRIB.", "distribution")
 		_bind(captions, 7, "BACK", "home")
+	elif page == "distribution":
+		shell.heading.text = "MFD // DISTRIBUTION"
+		_distribution = Distribution.new(preferences.palette, _distribution_target)
+		_distribution.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_distribution)
+		_distribution.slots_changed.connect(_update_distribution_slots)
+		_distribution.navigation_requested.connect(_distribution_destination)
+		_distribution.refresh(station_session.state.electrical.readings())
+		_update_distribution_slots()
+		_update_status()
+		return
 	elif page == "electrical_control":
 		shell.heading.text = "MFD // ELECTRICAL CONTROL"
 		_electrical_controls = ElectricalControls.new(preferences.palette, _control_section, _control_selection)
@@ -158,6 +182,60 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_electrical_controls):
 		_electrical_controls.refresh(station_session.state.electrical.readings())
 		_update_control_slots()
+	if is_instance_valid(_distribution):
+		_distribution.refresh(station_session.state.electrical.readings())
+
+func _open_distribution(target: String) -> void:
+	_distribution_target = target
+	page = "distribution"
+	_render()
+
+func _update_distribution_slots() -> void:
+	if not is_instance_valid(_distribution):
+		return
+	var commands := _distribution.command_slots()
+	if commands == _distribution_commands and _actions[7] == "distribution_command":
+		return
+	_distribution_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "distribution_command")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _distribution_destination(target: String) -> void:
+	if _distribution.assigning:
+		var id: String = _distribution.selected_id
+		var result := station_session.electrical_command("assign_consumer", id, target)
+		if result.accepted:
+			_open_distribution(target)
+			_distribution.select_consumer(id)
+		_distribution.show_result(result)
+	else:
+		_open_distribution(target)
+
+func _dispatch_distribution(slot: int) -> void:
+	if not is_instance_valid(_distribution) or not _distribution_commands.has(slot):
+		return
+	var command: Dictionary = _distribution_commands[slot]
+	match command.action:
+		"inspect", "destination":
+			_distribution_destination(command.target)
+		"back":
+			if _distribution.assigning:
+				_distribution.set_assigning(false)
+			elif not _distribution_target.is_empty():
+				_open_distribution("")
+			else:
+				page = "electrical"
+				_render()
+		"select":
+			_distribution.select_consumer(command.target)
+		"assign":
+			_distribution.set_assigning(true)
+		_:
+			var result := station_session.electrical_command(command.action, command.target, command.value)
+			_distribution.show_result(result)
 
 func _open_electrical_controls(section: String, target: String) -> void:
 	if section not in ElectricalControls.TITLES:
@@ -187,7 +265,7 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):
 		return
 	if action == "inspect_feeder":
-		_open_electrical_controls("switchgear", target)
+		_open_distribution(target)
 		return
 	var result := station_session.electrical_command(action, target)
 	_electrical_overview.show_result(result)

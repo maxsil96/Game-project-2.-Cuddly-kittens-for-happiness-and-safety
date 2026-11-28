@@ -282,6 +282,37 @@ func _source_capacity() -> Dictionary:
 		capacity[bank.bus] += _discharge_capacity(bank)
 	return capacity
 
+# Adjacent moves normalize the relevant ordered list atomically, even if
+# scenario inputs supplied tied or non-contiguous priorities.
+func move_priority(id: String, direction: int, feeder_order: bool) -> bool:
+	if direction != -1 and direction != 1:
+		return false
+	var ordered: Array[Dictionary] = []
+	if feeder_order:
+		ordered = _feeders.duplicate()
+	else:
+		var selected := _find(_consumers, id)
+		if selected.is_empty():
+			return false
+		for consumer in _consumers:
+			if consumer.feeder_id == selected.feeder_id:
+				ordered.append(consumer)
+	ordered.sort_custom(_priority_less)
+	for i in range(ordered.size()):
+		if ordered[i].id != id:
+			continue
+		var other := i + direction
+		if other < 0 or other >= ordered.size():
+			return false
+		var item: Dictionary = ordered[i]
+		ordered[i] = ordered[other]
+		ordered[other] = item
+		for j in range(ordered.size()):
+			ordered[j].priority = j + 1
+		_solve()
+		return true
+	return false
+
 func _priority_less(a: Dictionary, b: Dictionary) -> bool:
 	if a.priority == b.priority:
 		return String(a.id) < String(b.id)

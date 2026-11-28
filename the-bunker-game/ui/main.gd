@@ -1,12 +1,16 @@
 extends Control
-## Owns navigation and command dispatch. No simulation or desktop integration.
+## Composes the session and owns navigation and command dispatch; no model logic.
 const Shell = preload("res://ui/mfd_shell.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
+const Session = preload("res://simulation/station_session.gd")
+const Overview = preload("res://ui/station_overview.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
+var station_session: Session
+var _overview: Overview
 var page := "home"
 var _notice := ""
 var _resolution_notice := ""
@@ -17,6 +21,9 @@ func _ready() -> void:
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		_notice = "PREFERENCES UNREADABLE — DEFAULTS LOADED"
+	station_session = Session.new()
+	add_child(station_session)
+	station_session.readings_changed.connect(_refresh_overview)
 	shell = Shell.new()
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -69,6 +76,7 @@ func _save_and_render() -> void:
 
 func _render() -> void:
 	shell.apply_palette(preferences.palette)
+	_overview = null
 	for child in shell.content.get_children():
 		shell.content.remove_child(child)
 		child.queue_free()
@@ -87,14 +95,19 @@ func _render() -> void:
 		_bind(captions, 2, "KEYBOARD", "keyboard")
 		_bind(captions, 7, "BACK", "home")
 	else:
-		shell.heading.text = "MFD // MAIN"
-		_add_label("BUNKER CONTROL INTERFACE", 28, "text_bright")
-		_add_label("MULTIFUNCTION DISPLAY", 18, "accent")
-		_add_label("Select CONFIG to adjust display and input settings.", 16, "text")
+		shell.heading.text = "MFD // STATION OVERVIEW"
+		_overview = Overview.new(preferences.palette)
+		_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_overview)
+		_refresh_overview()
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 	_update_status()
+
+func _refresh_overview() -> void:
+	if is_instance_valid(_overview):
+		_overview.refresh(station_session.state)
 
 func _bind(captions: Array[String], slot: int, caption: String, action: String) -> void:
 	captions[slot] = caption

@@ -56,8 +56,18 @@ func _run() -> void:
 	app.preferences.keyboard_compatibility = true
 	app._render()
 	check(app.shell.buttons.size() == 10, "Ten softkeys")
+	app.station_session.set_physics_process(false)
+	check(is_instance_valid(app._overview), "Station overview present")
+	check(app._overview._readings[1].text == "FAULT DETECTED", "Communications fault visible")
+	check(app._overview._readings[0].text == "NOMINAL", "Power status visible")
+	var previous_clock: String = app._overview._clock.text
+	app.station_session.advance(1.0)
+	check(app._overview._clock.text != previous_clock, "Clock updates without rebuilding page")
 	app.shell.buttons[6].pressed.emit()
 	check(app.page == "settings", "Pointer settings dispatch")
+	var before_settings: int = app.station_session.state.elapsed_seconds()
+	app.station_session.advance(60.0)
+	check(app.station_session.state.elapsed_seconds() == before_settings + 60, "Station continues while settings open")
 	app._dispatch(0)
 	check(app.preferences.palette == "spacecraft_blue", "Cycle palette through dispatch")
 	app._dispatch(1)
@@ -68,6 +78,8 @@ func _run() -> void:
 	check(app.page == "settings", "Inactive slot does nothing")
 	app._dispatch(7)
 	check(app.page == "home", "Back dispatch")
+	check(is_instance_valid(app._overview), "Overview recreated")
+	check(app._overview._readings[1].text == "FAULT DETECTED", "Fault retained after navigation")
 	await create_timer(0.2).timeout
 	app.queue_free()
 	await process_frame

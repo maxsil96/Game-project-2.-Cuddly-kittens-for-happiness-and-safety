@@ -6,7 +6,7 @@ const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 
 var preferences = Preferences.new()
-var shell: Control
+var shell: Shell
 var page := "home"
 var _notice := ""
 var _resolution_notice := ""

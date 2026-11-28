@@ -60,6 +60,39 @@ Required accounting and behavior:
 
 Normal operation should prefer renewable primary generation and preserve emergency resources, with operator commands and automation able to influence that policy. Exact dispatch priorities, automatic diesel startup conditions, reserve charging policy and manual override behavior remain to be designed. Do not hide those choices inside incidental UI logic.
 
+## Consumer distribution — agreed next milestone (not yet implemented)
+
+Replace the two provisional aggregate load ports with four configurable distribution feeders (working IDs FDR-01–04). Retain the existing two source buses, tie, generation, storage and power/energy abstraction. Feeders are distribution groups, not additional source buses or predefined station departments.
+
+- Each feeder has a stable ID, one assigned source bus (A or B), a remotely operable isolation contact, a maximum transfer rating in kW, and a priority relative to other feeders. Transfer between buses while isolated; never connect both buses through a feeder.
+- Each registered consumer has a stable ID, a single feeder assignment, priority within that feeder, requested power, minimum useful operating power and actual delivered power. An independent consumer may be a whole subsystem or an individual equipment power port where finer granularity is useful. Assignment and both levels of priority are operator-configurable. Do not prescribe permanent group names or subsystem assignments before their equipment is defined.
+- Feeder rating is an equipment constraint; a possible operator-adjustable limit must remain at or below the installed rating. Exact ratings, initial assignments, priority representation and transfer/reassignment procedure are implementation details to resolve before implementation. Reassignment must represent an installed controllable distribution path, not arbitrary physical rewiring.
+- Feeders and buses report aggregate requested, delivered and unserved demand from the consumer records, including disconnected demand. Do not maintain separate authoritative aggregate demand alongside the individual requests.
+
+### Allocation and load shedding
+
+Allocate to consumers in feeder priority order and then consumer priority order within the feeder, respecting accessible source capacity, feeder limits, bus isolation, source and storage limits and the signed tie constraint. Priorities apply across reachable consumers; local-first source dispatch must not inadvertently serve lower-priority demand at the expense of reachable higher-priority demand. Preserve geothermal preference, diesel and battery reserve policy where compatible with these service priorities, and serve useful demand before charging from spare AC capacity.
+
+Default policy is opportunistic load shedding and restoration. A consumer receives its requested power if feasible, or partial power if at least its declared minimum can be delivered. If that minimum cannot be reached, allocate zero and release any tentative allocation completely; continue with lower-priority consumers that can use the remaining accessible power. A binary consumer declares its request as its minimum; a proportional consumer may declare zero. Never reserve unusable partial allocations or count them as consumed energy. Reconsider all requests in priority order on subsequent solves so shed consumers regain supply when feasible. Use deterministic tie-breaking (explicit ordered lists or stable IDs); priority never creates a path through an open contact or overrides physical limits.
+
+Determine feasibility before committing source, storage and tie flows. Account for capacity that must cross the tie as well as capacity local to a consumer; a lower-priority load must not block higher-priority service due merely to dispatch order. Reallocation of source contributions may be needed to honor priority and reachability together. The small two-bus model does not require a general circuit solver.
+
+Later options to consider, not part of the initial implementation: operator-selectable strict reservation versus opportunistic allocation, reserved capacity, restoration delays, hysteresis and manual shedding/automation policies. Do not implement these as fixed rules or speculative scaffolding now.
+
+### Subsystem power contract and migration
+
+Follow the cross-system contract in [ARCHITECTURE.md](ARCHITECTURE.md). The electrical model owns feeder/consumer assignments, priorities and allocation; each subsystem owns its operating mode, demand and physical response to the power it receives. The power contract must allow demand to change while the interface is closed, and allow per-consumer delivered power to be read without inferring it from bus energization or station-wide status. Distinguish proportional, threshold and binary loads through requested/minimum power rather than embedding equipment-specific physics in the electrical solver. Future startup surges, local reserves, interruption effects and variable equipment behavior belong to the appropriate subsystem.
+
+Preserve the initial 100 kW provisional station demand during migration. Represent it explicitly as unmodeled residual demand in the new consumer registry; progressively replace portions with actual subsystem consumers, not additional demand counted on top of the same baseline. Do not invent actual communications, habitat or research equipment to populate the register. Test configurations may contain synthetic consumers; identify them as test data, not installed station machinery. Exact demand split and feeder ratings are provisional balancing decisions, to be reported when implemented.
+
+### Acceptance criteria for the milestone
+
+- Four feeders, validated assignment/isolation/transfer and two-level priority configuration; a focused consumer registration/request/readback interface usable headlessly by future models.
+- Deterministic opportunistic allocation, including minimum-power rejection without residual source usage, restoration, competing priorities across the tie, feeder capacity, isolated sections, variable demand and no double counting.
+- Preserve existing generation, storage, solar/diesel charging, energy/fuel accounting and switching regressions. Test per-bus/feeder/consumer balance and resource bounds, including infeasible high-priority consumers and alternative source routing.
+- Live four-feeder schematic and distribution pages with complete physical MFD operation as specified below and in [MFD_INTERFACE.md](MFD_INTERFACE.md). Verify actual displayed demand/supply and operator commands, with no fake equipment telemetry.
+- Detailed equipment startup profiles, equipment-specific outage consequences, advanced allocation policies and actual subsystem integration follow separately.
+
 ## Operator interface
 
 Assign an ELECTRICAL command to an available MAIN softkey, preserving the physical MFD contract in [MFD_INTERFACE.md](MFD_INTERFACE.md). Its landing page is a live electrical single-line/network overview, not a generator-only list.
@@ -72,7 +105,7 @@ The overview should expose, at a glance:
 
 Represent the actual current network using consistent symbols and stable equipment identifiers. Distinguish an open switch from a closed but unenergized connection, and available capacity from actual flow. Static artwork may depict equipment; live lines, switches, status labels and flow indications come from reported simulation data. Do not draw a fixed topology that contradicts model connectivity. Use [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) for layout, symbology, contrast and readability.
 
-Subsequent pages can expose geothermal, diesel, solar, storage and switchgear/distribution controls and diagnostics. Navigation and controls should be added only when their associated functionality exists. Operator inputs request validated actions; the resulting state and command acceptance/rejection are shown from the model or equipment-control interface. The MAIN station power indicator must ultimately derive from actual electrical service, not a separately maintained nominal flag.
+Subsequent pages can expose geothermal, diesel, solar, storage and switchgear/distribution controls and diagnostics. For the agreed distribution milestone, show all four feeder symbols and distinct isolation contacts on the live overview. Clicking a feeder symbol opens that feeder's detailed page directly; clicking its separate switch opens/closes the contact without navigating. One DISTRIBUTION softkey opens a feeder selector with four individually selectable MFD slots. Feeder detail exposes aggregate and individual supply, bus/connection state, rating, feeder priority, consumer assignment and internal priority configuration. Provide all selection, configuration and return paths through native MFD softkeys; mouse interaction is an additional shortcut, never required. Keep exact detailed command layout flexible and use the visual references when implementing. Navigation and controls should be added only when their associated functionality exists. Operator inputs request validated actions; the resulting state and command acceptance/rejection are shown from the model or equipment-control interface. The MAIN station power indicator must ultimately derive from actual electrical service, not a separately maintained nominal flag.
 
 ## Development scope and verification
 

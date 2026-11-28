@@ -46,6 +46,16 @@ Equipment commands represent what the player can actually operate. Presentation 
 - Coordinate cross-system interactions and update ordering where they matter. Avoid circular initialization dependencies and implicit ordering based on unrelated scene-tree processing.
 - Keep configuration/definitions separate from live instances. Godot Resources are suitable for reusable definitions; do not accidentally mutate shared definitions as per-instance state.
 
+### Cross-system electrical power contract — agreed, pending implementation
+
+The consumer distribution milestone in [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md) establishes the first real cross-system dependency. Station state coordinates the participating subsystem instances and the electrical model; no instrument mediates their interaction.
+
+- A subsystem owns its equipment behavior and computes requested and minimum useful operating power (kW) for its stable registered consumer ID(s). The electrical domain owns feeder assignment, connection, priority, allocation and reported delivered power. Registration and demand updates are model interfaces; operator configuration is a separate validated command path.
+- For each elapsed simulation interval, collect requests from the participating models, resolve electrical allocation against the current topology and available resources, then advance energy accounting and dependent equipment using the same allocated interval. Publish coherent readings after the coordinated update. Define precise ordering in implementation; demand changes resulting from evolution affect the next allocation. A command may re-solve and refresh without integrating elapsed energy or advancing dependent equipment.
+- Consumers respond to their own delivered power, not global power status or bus energization. Their own models determine partial operation, shutdown, startup, local reserves and recovery consequences. No circular UI calls or independently invented power availability. Prevent demand/response feedback from advancing time twice.
+- Keep the initial interface small: stable ID registration, requested/minimum power update and delivered-power readings. Avoid a universal service registry, generic event bus or speculative scheduler. Preserve the provisional residual station load until real consumers replace it; aggregate demand is derived from the registry, not counted separately.
+- The existing electrical model and one-second station stepping remain the baseline until this design is implemented. New systems should use the agreed contract once available; real per-consumer power allocation is not present on main yet.
+
 ## Time and testing
 
 Simulation progression is independent of rendering frequency. When simulation is introduced, give it an explicit time input and a controlled update path; use fixed or otherwise well-defined steps where appropriate. Systems may advance at different rates if their interactions remain consistent. Document time units, ordering and assumptions where they affect system behavior. Do not choose a universal tick rate or introduce a scheduler before a real requirement exists.

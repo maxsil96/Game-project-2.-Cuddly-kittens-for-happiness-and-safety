@@ -186,6 +186,9 @@ func _update_control_slots() -> void:
 func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):
 		return
+	if action == "inspect_feeder":
+		_open_electrical_controls("switchgear", target)
+		return
 	var result := station_session.electrical_command(action, target)
 	_electrical_overview.show_result(result)
 

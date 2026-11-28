@@ -165,11 +165,11 @@ func _run() -> void:
 	model.set_tie_closed(true)
 	app._refresh_overview()
 	check(not _has_route(instrument._effects.geometry.routes, "BT-01"), "Closed idle tie has no motion")
-	model.set_load_demand("LOAD-B", 10.0)
+	check(model.register_consumer("TEST-B", "FDR-02", 10.0), "Synthetic remote interface test consumer")
 	app._refresh_overview()
 	var forward_tie := _route(instrument._effects.geometry.routes, "BT-01")
 	check(not forward_tie.is_empty() and forward_tie.from.x < forward_tie.to.x, "Tie particles follow A to B")
-	model.set_load_demand("LOAD-B", 0.0)
+	model.set_consumer_request("TEST-B", 0.0)
 	model.set_tie_closed(false)
 	app._refresh_overview()
 	var energy: float = snapshot.banks[0].stored_kwh
@@ -203,11 +203,11 @@ func _run() -> void:
 	model.set_generator_running("DG-01", true)
 	model.set_connected("DG-01", true)
 	model.set_tie_closed(true)
-	model.set_load_demand("LOAD-A", 190.0)
+	model.set_consumer_request("RESIDUAL", 190.0)
 	model.set_solar_target("BAT-B")
-	model.set_connected("LOAD-B", false)
-	model.set_load_bus("LOAD-B", "A")
-	model.set_connected("LOAD-B", true)
+	model.set_connected("FDR-02", false)
+	model.set_feeder_bus("FDR-02", "A")
+	model.set_connected("FDR-02", true)
 	app.station_session.advance(1.0)
 	snapshot = app._electrical_overview._readings
 	check(snapshot == model.readings(), "Changed telemetry reflected")
@@ -227,7 +227,7 @@ func _run() -> void:
 	model.set_generator_running("DG-01", true)
 	model.set_solar_factor(0.2)
 	app._refresh_overview()
-	check(snapshot.loads[1].bus == "A" and snapshot.solar_target == "BAT-B", "Live feeder and charging route")
+	check(snapshot.feeders[1].bus == "A" and snapshot.solar_target == "BAT-B", "Live feeder and charging route")
 	check(snapshot.unserved_kw > 0.0 and snapshot.generators[0].status == "FAULT", "Live fault and deficit")
 	for id in Palettes.IDS:
 		app.preferences.palette = id
@@ -247,7 +247,7 @@ func _run() -> void:
 	check(app.page == "electrical", "Native electrical softkey")
 	# Restore a known condition for operator command tests.
 	model.set_geothermal_factor(1.0)
-	model.set_load_demand("LOAD-A", 100.0)
+	model.set_consumer_request("RESIDUAL", 100.0)
 	model.set_connected("BAT-A", true)
 	model.set_connected("DG-01", false)
 	model.set_generator_running("DG-01", false)
@@ -303,9 +303,40 @@ func _run() -> void:
 	_click_schematic(schematic, Vector2(233, 274))
 	check(model.readings().solar_target == "BAT-A", "Direct solar route to primary")
 	_click_schematic(schematic, Vector2(322, 190))
-	check(not model.readings().loads[0].connected, "Direct load feeder isolation")
+	check(not model.readings().feeders[0].connected, "Direct load feeder isolation")
 	_click_schematic(schematic, Vector2(322, 190))
-	check(model.readings().loads[0].connected, "Direct feeder reconnect")
+	check(model.readings().feeders[0].connected, "Direct feeder reconnect")
+	var before_inspect: Dictionary = model.readings()
+	_click_schematic(schematic, Vector2(322, 226))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "FDR-01", "Feeder body opens existing detailed register")
+	check(before_inspect == model.readings(), "Feeder inspection does not switch")
+	app._dispatch(7)
+	schematic = app._electrical_overview
+	await process_frame
+	# Every feeder fits on either bus and has a distinct contact/body hit target.
+	for bus in ["A", "B"]:
+		for feeder in model.readings().feeders:
+			model.set_connected(feeder.id, false)
+			model.set_feeder_bus(feeder.id, bus)
+			model.set_connected(feeder.id, true)
+		app._refresh_overview()
+		var seen: Array = []
+		for item in schematic._load_layout():
+			var target: String = item.record.id
+			var factor: float = minf(schematic.size.x / schematic.CANVAS.x, schematic.size.y / schematic.CANVAS.y)
+			var origin: Vector2 = (schematic.size - schematic.CANVAS * factor) * 0.5
+			var contact: Dictionary = schematic._target_at(origin + Vector2(item.x, 190) * factor)
+			var body: Dictionary = schematic._target_at(origin + Vector2(item.x, 226) * factor)
+			check(contact.get("target") == target and body.get("target") == target and body.get("action") == "inspect_feeder", "Distinct feeder controls on " + bus)
+			seen.append(target)
+		check(seen.size() == 4, "All four feeder controls visible")
+	for feeder in model.readings().feeders:
+		model.set_connected(feeder.id, false)
+		model.set_feeder_bus(feeder.id, "A" if feeder.id in ["FDR-01", "FDR-03"] else "B")
+		model.set_connected(feeder.id, true)
+	app._refresh_overview()
+	scale = minf(schematic.size.x / schematic.CANVAS.x, schematic.size.y / schematic.CANVAS.y)
+	local_point = (schematic.size - schematic.CANVAS * scale) * 0.5 + Vector2(304, 109) * scale
 	# A press on the generator followed by a release on the feeder is canceled.
 	var drag_before: Dictionary = model.readings()
 	click.pressed = true
@@ -345,15 +376,15 @@ func _run() -> void:
 	app._dispatch(3)
 	check(model.readings().tie.closed, "Close tie")
 	app._dispatch(1)
-	check(app._electrical_controls.selected_id == "LOAD-A" and app.shell.buttons[4].disabled, "Live transfer unavailable")
-	var rejected: Dictionary = app.station_session.electrical_command("bus_b", "LOAD-A")
-	check(not rejected.accepted and model.readings().loads[0].bus == "A", "Model rejects live feeder transfer")
+	check(app._electrical_controls.selected_id == "FDR-01" and app.shell.buttons[4].disabled, "Live transfer unavailable")
+	var rejected: Dictionary = app.station_session.electrical_command("bus_b", "FDR-01")
+	check(not rejected.accepted and model.readings().feeders[0].bus == "A", "Model rejects live feeder transfer")
 	app._dispatch(3)
-	check(not model.readings().loads[0].connected and not app.shell.buttons[4].disabled, "Isolated feeder permits transfer")
+	check(not model.readings().feeders[0].connected and not app.shell.buttons[4].disabled, "Isolated feeder permits transfer")
 	app._dispatch(4)
-	check(model.readings().loads[0].bus == "B" and not model.readings().loads[0].connected, "Transfer leaves feeder isolated")
+	check(model.readings().feeders[0].bus == "B" and not model.readings().feeders[0].connected, "Transfer leaves feeder isolated")
 	app._dispatch(3)
-	check(model.readings().loads[0].connected, "Feeder reconnects")
+	check(model.readings().feeders[0].connected, "Feeder reconnects")
 	app._dispatch(7)
 	app._dispatch(1)
 	app._dispatch(2)
@@ -376,6 +407,13 @@ func _run() -> void:
 	check(model.readings().solar_target == "BAT-B", "Solar route B")
 	app._dispatch(6)
 	check(model.readings().solar_target.is_empty(), "Solar route off")
+	var result: Dictionary = app.station_session.electrical_command("feeder_priority", "FDR-03", 1)
+	check(result.accepted and model.readings().feeders[2].priority == 1, "Validated feeder priority command")
+	result = app.station_session.electrical_command("assign_consumer", "TEST-B", "FDR-04")
+	check(result.accepted and model.consumer_reading("TEST-B").feeder_id == "FDR-04", "Validated consumer assignment")
+	result = app.station_session.electrical_command("consumer_priority", "TEST-B", 2)
+	check(result.accepted and model.consumer_reading("TEST-B").priority == 2, "Validated consumer priority")
+	check(not app.station_session.electrical_command("consumer_priority", "TEST-B", "2").accepted, "Reject invalid command argument")
 	var forbidden: Dictionary = app.station_session.electrical_command("set_fuel_l", "DG-01")
 	check(not forbidden.accepted, "Scenario setters not exposed to operator")
 	model.set_geothermal_factor(0.0)

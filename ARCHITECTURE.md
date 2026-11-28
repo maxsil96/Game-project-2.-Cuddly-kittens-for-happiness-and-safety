@@ -46,7 +46,7 @@ Equipment commands represent what the player can actually operate. Presentation 
 - Coordinate cross-system interactions and update ordering where they matter. Avoid circular initialization dependencies and implicit ordering based on unrelated scene-tree processing.
 - Keep configuration/definitions separate from live instances. Godot Resources are suitable for reusable definitions; do not accidentally mutate shared definitions as per-instance state.
 
-### Cross-system electrical power contract — agreed, pending implementation
+### Cross-system electrical power contract — model interface implemented
 
 The consumer distribution milestone in [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md) establishes the first real cross-system dependency. Station state coordinates the participating subsystem instances and the electrical model; no instrument mediates their interaction.
 
@@ -54,7 +54,7 @@ The consumer distribution milestone in [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.
 - For each elapsed simulation interval, collect requests from the participating models, resolve electrical allocation against the current topology and available resources, then advance energy accounting and dependent equipment using the same allocated interval. Publish coherent readings after the coordinated update. Define precise ordering in implementation; demand changes resulting from evolution affect the next allocation. A command may re-solve and refresh without integrating elapsed energy or advancing dependent equipment.
 - Consumers respond to their own delivered power, not global power status or bus energization. Their own models determine partial operation, shutdown, startup, local reserves and recovery consequences. No circular UI calls or independently invented power availability. Prevent demand/response feedback from advancing time twice.
 - Keep the initial interface small: stable ID registration, requested/minimum power update and delivered-power readings. Avoid a universal service registry, generic event bus or speculative scheduler. Preserve the provisional residual station load until real consumers replace it; aggregate demand is derived from the registry, not counted separately.
-- The existing electrical model and one-second station stepping remain the baseline until this design is implemented. New systems should use the agreed contract once available; real per-consumer power allocation is not present on main yet.
+- The electrical model implements per-consumer registration, requested/minimum updates, delivered readings and priority-aware allocation. The station session remains on one-second stepping; no dependent subsystem yet exists, so collection/response scheduling will be integrated when the first real consumer is introduced. The detailed API and residual-demand migration are documented in ELECTRICAL_SYSTEM.md.
 
 ## Time and testing
 

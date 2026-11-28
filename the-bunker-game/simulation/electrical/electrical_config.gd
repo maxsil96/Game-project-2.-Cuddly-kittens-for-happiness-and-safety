@@ -14,7 +14,7 @@ const DIESEL_IDLE_L_PER_H := 3.0
 const DIESEL_L_PER_KWH := 0.25
 const INITIAL_PRIMARY_KWH := 87.0
 const INITIAL_BACKUP_KWH := 100.0
-const INITIAL_LOAD_A_KW := 100.0
-const INITIAL_LOAD_B_KW := 0.0
+const FEEDER_KW := 250.0
+const INITIAL_RESIDUAL_KW := 100.0
 # Explicit scenario irradiance fraction; not a weather or daylight simulation.
 const INITIAL_SOLAR_FACTOR := 0.2

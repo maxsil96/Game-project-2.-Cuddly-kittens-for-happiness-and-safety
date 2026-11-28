@@ -4,6 +4,7 @@ const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
 const State = preload("res://simulation/station_state.gd")
+const Diagram = preload("res://ui/station_link_diagram.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -68,15 +69,22 @@ func _run() -> void:
 	check(app._overview._readings[0].text == "NOMINAL", "Power status visible")
 	check(app._overview._summary.text == "01 NOMINAL / 01 FAULT / 04 UNKNOWN", "Status counts")
 	check(app._overview._diagram.link_status == app.station_session.state.external_comms_status, "Diagram reflects link")
+	check(Diagram.EXTERIOR.get_size() == Diagram.ART_SIZE, "Station art dimensions")
+	check(app._overview._diagram._overlay.start_point.is_equal_approx(Diagram.ART_RECT.position + Diagram.ART_RECT.size * (Diagram.ART_COMMS_ANCHOR / Diagram.ART_SIZE)), "Overlay anchor follows asset contract")
+	check(app._overview._diagram._overlay.link_status == State.Status.FAULT, "Overlay fault state")
 	app.station_session.state.external_comms_status = State.Status.NOMINAL
 	app._refresh_overview()
 	check(app._overview._readings[1].text == "NOMINAL" and app._overview._diagram.link_status == State.Status.NOMINAL, "Updated reading and diagram agree")
+	check(app._overview._diagram._overlay.link_status == State.Status.NOMINAL, "Overlay nominal state")
+	app.station_session.state.external_comms_status = State.Status.NO_TELEMETRY
+	app._refresh_overview()
+	check(app._overview._diagram._overlay.link_status == State.Status.NO_TELEMETRY, "Overlay unknown state")
 	app.station_session.state.external_comms_status = State.Status.FAULT
 	app._refresh_overview()
 	for id in Palettes.IDS:
 		app.preferences.palette = id
 		app._render()
-		check(app.shell.buttons[6].palette_id == id and app._overview._diagram.palette_id == id, "Palette propagated")
+		check(app.shell.buttons[6].palette_id == id and app._overview._diagram.palette_id == id and app._overview._diagram._overlay.palette_id == id, "Palette propagated")
 	app.preferences.palette = "amber"
 	app._render()
 	var previous_clock: String = app._overview._clock.text

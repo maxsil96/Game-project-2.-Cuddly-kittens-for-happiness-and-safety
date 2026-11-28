@@ -32,7 +32,8 @@ All paths below are relative to the Godot project directory, the-bunker-game/.
 - main.tscn: launchable Control scene; no external dependencies.
 - ui/main.gd: navigation, per-page slot-to-command assignments, keyboard dispatch, settings changes, and window mode/size. The MAIN station overview and CONFIG pages exist at this stage.
 - ui/station_overview.gd: read-only technical overview with a compact system register, station name, calendar clock, status counts and communications fault summary; refreshes from the station session without owning or advancing its state.
-- ui/station_link_diagram.gd: original symbolic installation and external-link diagram driven by communications status; not a physical floor plan or routing map.
+- ui/station_link_diagram.gd: composes a replaceable station exterior SVG, grid and labels with the live communications overlay on a shared virtual canvas. See [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) for the asset contract.
+- ui/station_comms_overlay.gd: independent logical link layer. Solid means nominal; dashed with a break and cross means lost; dashed without the cross means unknown. The endpoint is an abstract external network, not a physical route or localized fault.
 - ui/mfd_softkey.gd: custom-drawn command tiles with separate key hints, inactive markings and inverted feedback, using ordinary Button activation; right rail uses rotated drawing.
 - ui/mfd_shell.gd: reusable visual shell; builds persistent controls and a content container; emits slot_pressed for pointer/touch activation; renders captions and feedback. Knows no game commands.
 - ui/mfd_keys.gd: single source of truth for physical key order and compatibility aliases.

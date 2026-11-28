@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Replaceable station illustration. Transparent, white linework. Comms anchor: (208,64). -->
+  <g transform="translate(-78.2 -54.8) scale(2.7)" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke-width="1.6">
+      <path d="M48 105 L150 137 L150 200 L48 168 Z"/>
+      <path d="M48 105 L106 67 L208 99 L150 137"/>
+      <path d="M208 99 L208 162 L150 200"/>
+    </g>
+    <g stroke-width="1" opacity="0.42">
+      <path d="M65 110.333 V173.333 M82 115.667 V178.667 M99 121 V184 M116 126.333 V189.333 M133 131.667 V194.667"/>
+      <path d="M164.5 127.5 V190.5 M179 118 V181 M193.5 108.5 V171.5"/>
+    </g>
+    <g stroke-width="1.5">
+      <path d="M106 67 V44 M94 48 H118"/>
+    </g>
+  </g>
+</svg>

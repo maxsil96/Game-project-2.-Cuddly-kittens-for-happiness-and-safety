@@ -149,6 +149,7 @@ func _run() -> void:
 	app._refresh_overview()
 	var discharging_route := _route(instrument._effects.geometry.routes, "BAT-A/AC")
 	check(not discharging_route.is_empty() and discharging_route.from.y > discharging_route.to.y, "Battery discharge motion reverses")
+	check(_has_route(instrument._effects.geometry.routes, "BAT-A/DC") and instrument._readings.banks[0].storage_power_kw < 0.0, "Solar input animates during battery discharge")
 	model.set_geothermal_factor(1.0)
 	app._refresh_overview()
 	# Solar routing is independent of AC isolation; animate only selected output.

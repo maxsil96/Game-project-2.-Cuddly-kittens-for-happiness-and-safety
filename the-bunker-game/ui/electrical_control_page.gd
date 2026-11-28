@@ -200,12 +200,12 @@ func _update_detail() -> void:
 		"storage":
 			lines = ["AC FEEDER       BUS %s / %s" % [d.bus, "CLOSED" if d.connected else "OPEN"],
 				"STORED ENERGY   %.2f / %.0f kWh" % [d.stored_kwh, d.capacity_kwh],
-				"NET POWER       %+7.2f kW" % d.power_kw,
+				"NET STORED      %+7.2f kW" % d.storage_power_kw,
 				"AC CHARGE       %7.2f kW" % d.ac_charge_kw,
-				"DC CHARGE       %7.2f kW" % d.solar_charge_kw,
-				"DISCHARGE       %7.2f kW" % d.discharge_kw,
+				"PV INPUT        %7.2f kW" % d.solar_charge_kw,
+				"AC OUTPUT       %7.2f kW" % d.discharge_kw,
 				"LIMIT IN / OUT  %.0f / %.0f kW" % [d.max_charge_kw, d.max_discharge_kw]]
-			guidance = "AC isolation preserves the bank from AC demand; DC charging may continue."
+			guidance = "PV input offsets AC export; net stored power includes conversion losses. AC isolation blocks AC export, not PV input."
 		"switchgear":
 			if d.id == "BT-01":
 				lines = ["TERMINALS       %s / %s" % [d.from, d.to],

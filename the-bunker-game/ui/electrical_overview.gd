@@ -81,9 +81,9 @@ func _static_signature(r: Dictionary) -> Array:
 			load.served_kw > EPS, load.served_kw + EPS < load.demand_kw])
 	for bank in r.banks:
 		key.append([bank.id, bank.bus, bank.connected, bank.status,
-			"%.1f/%+.2f/%.1f/%.0f/%.2f" % [bank.soc * 100.0, bank.power_kw,
+			"%.1f/%+.2f/%.1f/%.0f/%.2f" % [bank.soc * 100.0, bank.storage_power_kw,
 				bank.stored_kwh, bank.capacity_kwh, bank.solar_charge_kw],
-			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.power_kw) > EPS,
+			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.storage_power_kw) > EPS,
 			bank.ac_charge_kw > EPS, bank.discharge_kw > EPS, bank.solar_charge_kw > EPS])
 	for panel in r.panels:
 		key.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS])
@@ -102,7 +102,7 @@ func _motion_signature(r: Dictionary) -> Array:
 	for load in r.loads:
 		key.append([load.id, load.bus, load.connected, load.served_kw])
 	for bank in r.banks:
-		key.append([bank.id, bank.bus, bank.connected, bank.power_kw,
+		key.append([bank.id, bank.bus, bank.connected, bank.storage_power_kw,
 			bank.ac_charge_kw, bank.discharge_kw, bank.solar_charge_kw])
 	for panel in r.panels:
 		key.append([panel.id, panel.connected, panel.output_kw])
@@ -339,7 +339,7 @@ func _bank_x(id: String) -> float:
 func _draw_bank(bank: Dictionary, x: float) -> void:
 	var bus_color := _bus_ink(bank.bus)
 	var connected_color := bus_color if bank.connected else _dim
-	var flow_color := _accent if absf(bank.power_kw) > EPS else _dim
+	var flow_color := _accent if absf(bank.storage_power_kw) > EPS else _dim
 	_vertical_switch(x, BUS_Y, 221, bank.connected, bus_color, connected_color)
 	_center(x + 33, 204, "CL" if bank.connected else "OP", 10, connected_color)
 	draw_rect(Rect2(x - 31, 221, 62, 20), connected_color, false)
@@ -355,11 +355,11 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 		if fill > 0.0:
 			draw_rect(Rect2(x - 28 + i * 5.7, 266, 4.5 * fill, 17), flow_color if bank.soc > 0.1 else _warn)
 	_center(x, 304, "%s  %05.1f%%" % [bank.id, bank.soc * 100.0], 13, _ink)
-	_center(x, 319, "%+.2f kW" % bank.power_kw, 13, flow_color)
+	_center(x, 319, "%+.2f kW" % bank.storage_power_kw, 13, flow_color)
 	_center(x, 334, bank.status, 11, flow_color)
 	_center(x, 348, "%.1f / %.0f kWh" % [bank.stored_kwh, bank.capacity_kwh], 11, _dim)
 	_center(x, 362, "AC " + ("CONNECTED" if bank.connected else "ISOLATED"), 10, connected_color)
-	_center(x, 376, "DC +%.2f kW" % bank.solar_charge_kw, 10, _dim)
+	_center(x, 376, "PV IN +%.2f kW" % bank.solar_charge_kw, 10, _dim)
 
 func _draw_solar() -> void:
 	var center := 344.0
@@ -431,7 +431,7 @@ func _effect_geometry() -> Dictionary:
 			_add_flow(routes, bank.id + "/CONVERTER", Vector2(x, 241), Vector2(x, 262), ac_flow)
 			taps[bank.bus].append({"x": x, "kw": -ac_flow})
 			pulses.append({"kind": "rect", "rect": Rect2(x - 31, 221, 62, 20)})
-		if absf(bank.power_kw) > EPS:
+		if absf(bank.storage_power_kw) > EPS:
 			pulses.append({"kind": "rect", "rect": Rect2(x - 32, 262, 64, 25)})
 		if _readings.solar_target == bank.id and bank.solar_charge_kw > EPS:
 			var terminal := x + (32.0 if x < 344.0 else -32.0)

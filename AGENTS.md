@@ -24,6 +24,10 @@ Follow [ARCHITECTURE.md](ARCHITECTURE.md) when designing or changing subsystem b
 
 Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, native input mapping, interface architecture and settings behavior before changing game UI or input handling.
 
+## Visual direction
+
+Consult [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) and its linked reference images when designing or substantially changing game graphics, UI, typography, color, instrumentation or visual effects. Preserve the established MFD hardware contract and distinguish working visual conventions from finalized implementation decisions.
+
 ## Critical collaboration
 
 The owner explicitly encourages constructive criticism and independent technical judgment. Do not agree with a proposal merely because the owner suggested it.

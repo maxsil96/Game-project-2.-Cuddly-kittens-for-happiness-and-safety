@@ -8,6 +8,10 @@ Do not add to, modify, remove, or reinterpret its contents without the owner's e
 
 Proposed concepts and undecided mechanics are not approved design principles.
 
+## Setting
+
+Consult [SETTING_BRIEF.md](SETTING_BRIEF.md) for the current working world, facility concept and atmosphere when developing setting-dependent features. Distinguish provisional ideas and open questions from established creative constraints.
+
 ## Technical baseline
 
 Consult [TECHNICAL_BASELINE.md](TECHNICAL_BASELINE.md) when making engine, platform, interface layout or performance decisions. Discuss material low-end compatibility trade-offs with the owner rather than silently restricting the main game.

@@ -6,11 +6,13 @@ const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Overview = preload("res://ui/station_overview.gd")
+const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
 var station_session: Session
 var _overview: Overview
+var _electrical_overview: ElectricalOverview
 var page := "home"
 var _notice := ""
 var _resolution_notice := ""
@@ -54,6 +56,9 @@ func _dispatch(slot: int) -> void:
 		"settings":
 			page = "settings"
 			_render()
+		"electrical":
+			page = "electrical"
+			_render()
 		"home":
 			page = "home"
 			_render()
@@ -77,6 +82,7 @@ func _save_and_render() -> void:
 func _render() -> void:
 	shell.apply_palette(preferences.palette)
 	_overview = null
+	_electrical_overview = null
 	for child in shell.content.get_children():
 		shell.content.remove_child(child)
 		child.queue_free()
@@ -94,12 +100,20 @@ func _render() -> void:
 		_bind(captions, 1, "RESOLUTION", "resolution")
 		_bind(captions, 2, "KEYBOARD", "keyboard")
 		_bind(captions, 7, "BACK", "home")
+	elif page == "electrical":
+		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
+		_electrical_overview = ElectricalOverview.new(preferences.palette)
+		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_electrical_overview)
+		_refresh_overview()
+		_bind(captions, 7, "BACK", "home")
 	else:
 		shell.heading.text = "MFD // STATION OVERVIEW"
 		_overview = Overview.new(preferences.palette)
 		_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_overview)
 		_refresh_overview()
+		_bind(captions, 0, "ELECTRICAL", "electrical")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
@@ -108,6 +122,8 @@ func _render() -> void:
 func _refresh_overview() -> void:
 	if is_instance_valid(_overview):
 		_overview.refresh(station_session.state)
+	if is_instance_valid(_electrical_overview):
+		_electrical_overview.refresh(station_session.state.electrical.readings())
 
 func _bind(captions: Array[String], slot: int, caption: String, action: String) -> void:
 	captions[slot] = caption

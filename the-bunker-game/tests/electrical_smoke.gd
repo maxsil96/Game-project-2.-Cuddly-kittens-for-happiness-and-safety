@@ -49,9 +49,12 @@ func _run() -> void:
 	check_balance(m)
 	var old_energy: float = r.banks[0].stored_kwh
 	near(r.banks[0].ac_charge_kw, 20.0, "Renewable spare capacity charges")
-	near(r.banks[0].solar_charge_kw, 0.3, "All three panels trickle charge")
+	near(r.banks[0].solar_charge_kw, 0.48, "All three 800 W panels trickle charge")
+	for panel in r.panels:
+		near(panel.rated_kw, 0.8, "Panel nameplate rating")
+		near(panel.output_kw, 0.16, "Panel output at initial solar factor")
 	m.step()
-	near(m.readings().banks[0].stored_kwh - old_energy, 20.3 * 0.95 / 3600.0, "Charging efficiency")
+	near(m.readings().banks[0].stored_kwh - old_energy, 20.48 * 0.95 / 3600.0, "Charging efficiency")
 	check_balance(m)
 	r.banks[0].stored_kwh = -100.0
 	check(m.readings().banks[0].stored_kwh > 0.0, "Snapshot detached")
@@ -103,6 +106,8 @@ func _run() -> void:
 	m.set_connected("BAT-A", false)
 	m.set_solar_factor(1.0)
 	m.set_solar_target("BAT-B")
+	m.set_battery_energy("BAT-B", 99.0)
+	near(m.readings().solar_output_kw, 2.4, "Full irradiance array output")
 	m.set_battery_energy("BAT-B", 99.9999)
 	near(m.readings().banks[1].solar_charge_kw, 0.0001 * 3600.0 / 0.95, "Near-full bank bounds solar charge")
 	m.step()

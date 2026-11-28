@@ -61,7 +61,8 @@ func _run() -> void:
 	for slot in range(10):
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
 		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
-	check(app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
+	check(app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
+	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
 	app.station_session.set_physics_process(false)
 	check(is_instance_valid(app._overview), "Station overview present")
@@ -127,9 +128,135 @@ func _run() -> void:
 	check(app.page == "home", "Back dispatch")
 	check(is_instance_valid(app._overview), "Overview recreated")
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Fault retained after navigation")
+	# Exercise the electrical instrument through actual navigation and model changes.
+	app.shell.buttons[0].pressed.emit()
+	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")
+	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].disabled, "Only implemented commands active")
+	var model = app.station_session.state.electrical
+	var snapshot: Dictionary = app._electrical_overview._readings
+	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
+	var instrument = app._electrical_overview
+	var initial_routes: Array = instrument._effects.geometry.routes
+	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
+	check(_has_route(initial_routes, "GT-01") and _has_route(initial_routes, "BAT-A/AC"), "Generating and charging paths animate")
+	check(not _has_route(initial_routes, "GT-03") and not _has_route(initial_routes, "DG-01") and not _has_route(initial_routes, "BT-01"), "Standby and open tie do not animate")
+	var charging_route := _route(initial_routes, "BAT-A/AC")
+	check(charging_route.from.y < charging_route.to.y, "Battery charge motion downward")
+	var phase_before: float = instrument._effects.phase
+	instrument._effects._process(0.2)
+	check(instrument._effects.phase > phase_before and snapshot == model.readings(), "Visual phase cannot change model")
+	model.set_geothermal_factor(0.0)
+	app._refresh_overview()
+	var discharging_route := _route(instrument._effects.geometry.routes, "BAT-A/AC")
+	check(not discharging_route.is_empty() and discharging_route.from.y > discharging_route.to.y, "Battery discharge motion reverses")
+	model.set_geothermal_factor(1.0)
+	app._refresh_overview()
+	# Solar routing is independent of AC isolation; animate only selected output.
+	model.set_battery_energy("BAT-B", 99.0)
+	model.set_solar_target("BAT-B")
+	app._refresh_overview()
+	var solar_route := _route(instrument._effects.geometry.routes, "BAT-B/DC")
+	check(not solar_route.is_empty() and solar_route.from.x < solar_route.to.x, "Solar motion toward isolated backup")
+	check(not _has_route(instrument._effects.geometry.routes, "BAT-A/DC"), "Unselected solar path static")
+	model.set_solar_target("BAT-A")
+	model.set_battery_energy("BAT-B", 100.0)
+	# A closed tie with no transfer remains static; actual forward transfer animates.
+	model.set_tie_closed(true)
+	app._refresh_overview()
+	check(not _has_route(instrument._effects.geometry.routes, "BT-01"), "Closed idle tie has no motion")
+	model.set_load_demand("LOAD-B", 10.0)
+	app._refresh_overview()
+	var forward_tie := _route(instrument._effects.geometry.routes, "BT-01")
+	check(not forward_tie.is_empty() and forward_tie.from.x < forward_tie.to.x, "Tie particles follow A to B")
+	model.set_load_demand("LOAD-B", 0.0)
+	model.set_tie_closed(false)
+	app._refresh_overview()
+	var energy: float = snapshot.banks[0].stored_kwh
+	# An energy-only change below display precision must not invalidate the
+	# static drawing or replace the motion geometry. Full telemetry still updates.
+	var static_before: Array = instrument._static_key.duplicate(true)
+	var motion_before: Array = instrument._motion_key.duplicate(true)
+	var geometry_before: Dictionary = instrument._effects.geometry
+	var phase_at_tick: float = instrument._effects.phase
+	app.station_session.advance(1.0)
+	check(app._electrical_overview._readings.banks[0].stored_kwh > energy, "Instrument refreshes during simulation")
+	check(instrument._motion_key == motion_before and is_same(instrument._effects.geometry, geometry_before), "Unchanged flow reuses animation geometry")
+	check(instrument._effects.phase == phase_at_tick, "Telemetry tick does not reset animation phase")
+	var below_display: Dictionary = instrument._readings.duplicate(true)
+	below_display.banks[0].stored_kwh = 87.001
+	below_display.banks[0].soc = 0.87001
+	var equivalent: Dictionary = below_display.duplicate(true)
+	equivalent.banks[0].stored_kwh = 87.002
+	equivalent.banks[0].soc = 0.87002
+	check(instrument._static_signature(below_display) == instrument._static_signature(equivalent), "Subpixel storage changes do not invalidate schematic")
+	equivalent.banks[0].stored_kwh = 87.1
+	equivalent.banks[0].soc = 0.871
+	check(instrument._static_signature(below_display) != instrument._static_signature(equivalent), "Visible charge changes invalidate schematic")
+	equivalent = below_display.duplicate(true)
+	equivalent.tie.closed = not equivalent.tie.closed
+	check(instrument._static_signature(below_display) != instrument._static_signature(equivalent), "Switch change invalidates schematic")
+	check(instrument._static_signature(instrument._readings) == instrument._static_key, "Static key tracks displayed data")
+	check(not static_before.is_empty(), "Static cache initialized")
+	model.set_geothermal_factor(0.0)
+	model.set_connected("BAT-A", false)
+	model.set_generator_running("DG-01", true)
+	model.set_connected("DG-01", true)
+	model.set_tie_closed(true)
+	model.set_load_demand("LOAD-A", 190.0)
+	model.set_solar_target("BAT-B")
+	model.set_connected("LOAD-B", false)
+	model.set_load_bus("LOAD-B", "A")
+	model.set_connected("LOAD-B", true)
+	app.station_session.advance(1.0)
+	snapshot = app._electrical_overview._readings
+	check(snapshot == model.readings(), "Changed telemetry reflected")
+	check(snapshot.tie.closed and snapshot.tie.power_kw < 0.0, "Live reversed tie flow")
+	var reverse_tie := _route(instrument._effects.geometry.routes, "BT-01")
+	check(not reverse_tie.is_empty() and reverse_tie.from.x > reverse_tie.to.x, "Tie particles follow B to A")
+	check(not _has_route(instrument._effects.geometry.routes, "BAT-A/AC"), "Isolated battery path has no motion")
+	model.set_tie_closed(false)
+	app._refresh_overview()
+	check(not _has_route(instrument._effects.geometry.routes, "BT-01"), "Opening tie immediately removes motion")
+	model.set_tie_closed(true)
+	app._refresh_overview()
+	model.set_generator_running("DG-01", false)
+	model.set_solar_factor(0.0)
+	app._refresh_overview()
+	check(instrument._effects.geometry.routes.is_empty() and not instrument._effects.is_processing(), "Fully inactive network stops animation")
+	model.set_generator_running("DG-01", true)
+	model.set_solar_factor(0.2)
+	app._refresh_overview()
+	check(snapshot.loads[1].bus == "A" and snapshot.solar_target == "BAT-B", "Live feeder and charging route")
+	check(snapshot.unserved_kw > 0.0 and snapshot.generators[0].status == "FAULT", "Live fault and deficit")
+	for id in Palettes.IDS:
+		app.preferences.palette = id
+		app._render()
+		check(app._electrical_overview.palette_id == id, "Electrical palette propagated")
+		check(app._electrical_overview._readings == model.readings(), "Palette change preserves network")
+		await process_frame
+		app._electrical_overview.queue_redraw()
+		await process_frame
+	app._dispatch(7)
+	check(app.page == "home" and app._overview._readings[0].text == "FAULT DETECTED", "Return to MAIN reflects actual deficit")
+	# Native input remains active when regular aliases are disabled.
+	var key := InputEventKey.new()
+	key.keycode = KEY_F15
+	key.pressed = true
+	app._input(key)
+	check(app.page == "electrical", "Native electrical softkey")
+	app._dispatch(7)
 	await create_timer(0.2).timeout
 	app.queue_free()
 	await process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("Interface smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+func _route(routes: Array, id: String) -> Dictionary:
+	for route in routes:
+		if route.id == id:
+			return route
+	return {}
+
+func _has_route(routes: Array, id: String) -> bool:
+	return not _route(routes, id).is_empty()

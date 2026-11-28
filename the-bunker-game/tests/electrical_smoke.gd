@@ -48,8 +48,10 @@ func _run() -> void:
 	check(not r.buses.B.energized, "Reserve bus initially dead")
 	check_balance(m)
 	var old_energy: float = r.banks[0].stored_kwh
+	near(r.banks[0].ac_charge_kw, 20.0, "Renewable spare capacity charges")
+	near(r.banks[0].solar_charge_kw, 0.3, "All three panels trickle charge")
 	m.step()
-	check(m.readings().banks[0].stored_kwh > old_energy, "Primary stores energy")
+	near(m.readings().banks[0].stored_kwh - old_energy, 20.3 * 0.95 / 3600.0, "Charging efficiency")
 	check_balance(m)
 	r.banks[0].stored_kwh = -100.0
 	check(m.readings().banks[0].stored_kwh > 0.0, "Snapshot detached")
@@ -61,13 +63,18 @@ func _run() -> void:
 	check(not m.set_generator_running("GT-01", true), "Failed unit cannot start")
 	check(m.set_geothermal_factor(0.0), "Shared plant failure")
 	near(m.readings().banks[0].discharge_kw, 100.0, "Primary bridges total failure")
+	old_energy = m.readings().banks[0].stored_kwh
 	m.step()
+	near(old_energy - m.readings().banks[0].stored_kwh, 100.0 / (0.95 * 3600.0), "Discharge efficiency")
 	check_balance(m)
 	m.set_connected("BAT-A", false)
 	m.set_generator_running("DG-01", true)
 	m.set_connected("DG-01", true)
 	near(m.readings().served_kw, 0.0, "Diesel isolated on B")
 	check(m.readings().buses.B.energized and not m.readings().buses.A.energized, "Bus energization follows isolation")
+	var idle_fuel: float = m.readings().fuel_l
+	m.step()
+	near(idle_fuel - m.readings().fuel_l, 3.0 / 3600.0, "Diesel consumes idle fuel without load")
 	m.set_tie_closed(true)
 	near(m.readings().served_kw, 100.0, "Diesel recovery via tie")
 	near(m.readings().tie.power_kw, -100.0, "B to A negative transfer")
@@ -135,6 +142,15 @@ func _run() -> void:
 		check_balance(m)
 		m.step()
 		check_balance(m)
+
+	# The electrical model sees the same whole-second steps for different frame chunks.
+	var first := State.new()
+	var second := State.new()
+	first.advance(7.0)
+	for i in range(70):
+		second.advance(0.1)
+	near(first.electrical.readings().banks[0].stored_kwh, second.electrical.readings().banks[0].stored_kwh, "Chunk-independent storage progression")
+	near(first.electrical.readings().fuel_l, second.electrical.readings().fuel_l, "Chunk-independent fuel progression")
 
 	var session := Session.new()
 	root.add_child(session)

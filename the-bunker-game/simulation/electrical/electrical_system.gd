@@ -135,7 +135,8 @@ func set_fuel_l(liters: float) -> bool:
 	_fuel_l = liters
 	if _fuel_l <= EPS:
 		_fuel_l = 0.0
-		_find(_generators, "DG-01").running = false
+		var diesel := _find(_generators, "DG-01")
+		diesel.running = false
 	_solve()
 	return true
 
@@ -161,7 +162,7 @@ func _available_generator(unit: Dictionary) -> float:
 	return minf(capacity, maxf(0.0, (fuel_rate - Config.DIESEL_IDLE_L_PER_H) / Config.DIESEL_L_PER_KWH))
 
 func _charge_headroom(bank: Dictionary) -> float:
-	if bank.discharge_kw > EPS:
+	if bank.discharge_kw > 0.0:
 		return 0.0
 	var energy_limit: float = (bank.capacity_kwh - bank.stored_kwh) / (bank.efficiency * _hours())
 	return maxf(0.0, minf(bank.max_charge_kw, energy_limit) - bank.ac_charge_kw - bank.solar_charge_kw)

@@ -2,7 +2,7 @@
 
 ## Intent and hardware contract
 
-The game is a standalone Godot application. The DFCD-MFD desktop program is a visual and physical-hardware reference only; do not import its Python/Qt code, use IPC, or depend on its installation. The owner already configured that program to release grabs and hide its overlay for selected applications. No handover code belongs in this game.
+The game is a standalone Godot application. The DFCD-MFD desktop program is a physical-hardware reference only; the game's graphical direction is independent (see [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md)); do not import its Python/Qt code, use IPC, or depend on its installation. The owner already configured that program to release grabs and hide its overlay for selected applications. No handover code belongs in this game.
 
 The player operates machinery through a diegetic unified display. MFD buttons are fixed physical positions whose captions and commands change with the current screen. Empty slots do nothing. Mouse/touch and keyboard activation must dispatch the same command, and the control arrangement remains consistent on all supported displays. Do not invent simulation features simply to fill empty slots.
 
@@ -31,10 +31,13 @@ All paths below are relative to the Godot project directory, the-bunker-game/.
 
 - main.tscn: launchable Control scene; no external dependencies.
 - ui/main.gd: navigation, per-page slot-to-command assignments, keyboard dispatch, settings changes, and window mode/size. The MAIN station overview and CONFIG pages exist at this stage.
-- ui/station_overview.gd: read-only status dashboard, station name, calendar clock and communications fault summary; refreshes from the station session without owning or advancing its state.
+- ui/station_overview.gd: read-only technical overview with a compact system register, station name, calendar clock, status counts and communications fault summary; refreshes from the station session without owning or advancing its state.
+- ui/station_link_diagram.gd: composes a replaceable station exterior SVG, grid and labels with the live communications overlay on a shared virtual canvas. See [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) for the asset contract.
+- ui/station_comms_overlay.gd: independent logical link layer. A stepped route joins the antenna terminal to an abstract network diamond. Solid means nominal; dashed with a break and cross means lost; dashed without the cross means unknown. During a fault, the broken route and register's communications status text pulse together at 1 Hz from a single overview-owned presentation phase, with a short phosphor-like decay, a faint residual trace, a subtle local halo and brief reillumination. Animation processing is enabled only during the communications fault. Endpoint symbols, labels, fault event details and other readings remain steady. The diagram does not identify a physical route or localized fault.
+- ui/mfd_softkey.gd: custom-drawn command tiles with separate key hints, inactive markings and inverted feedback, using ordinary Button activation; right rail uses rotated drawing.
 - ui/mfd_shell.gd: reusable visual shell; builds persistent controls and a content container; emits slot_pressed for pointer/touch activation; renders captions and feedback. Knows no game commands.
 - ui/mfd_keys.gd: single source of truth for physical key order and compatibility aliases.
-- ui/palettes.gd: exact four reference palette IDs, names, and color roles; constructs Godot themes.
+- ui/palettes.gd: four retained palette IDs, names and color roles, tuned for the game's own display; constructs Godot themes with a technical system-monospace font fallback list.
 - ui/preferences.gd: validates and persists interface preferences via ConfigFile at user://interface.cfg. Missing or invalid values use defaults; I/O errors are reported by the controller.
 
 The controller owns the active screen and command table. Both keyboard and pointer input reach the same dispatch function. Future game pages should supply content and command assignments to this shell rather than registering their own competing function key handlers. Keep simulation/state logic in separate modules; game commands should call those modules, not implement simulation inside widgets. The overview displays the session's initial conditions and advancing clock. Meridian Station, the starting date/time (2026-02-12 08:00 station time) and three-day initial communications outage are provisional implementation choices, not finalized lore. Power is initially nominal and external communications are in fault; other overview categories display NO TELEMETRY until their models provide readings. No detailed power, communications or other equipment simulation is implied.

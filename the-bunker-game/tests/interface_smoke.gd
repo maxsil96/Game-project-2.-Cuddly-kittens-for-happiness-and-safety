@@ -3,6 +3,8 @@ const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
+const State = preload("res://simulation/station_state.gd")
+const Diagram = preload("res://ui/station_link_diagram.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -56,10 +58,53 @@ func _run() -> void:
 	app.preferences.keyboard_compatibility = true
 	app._render()
 	check(app.shell.buttons.size() == 10, "Ten softkeys")
+	for slot in range(10):
+		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
+		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
+	check(app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
+	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
 	app.station_session.set_physics_process(false)
 	check(is_instance_valid(app._overview), "Station overview present")
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Communications fault visible")
 	check(app._overview._readings[0].text == "NOMINAL", "Power status visible")
+	check(app._overview._summary.text == "01 NOMINAL / 01 FAULT / 04 UNKNOWN", "Status counts")
+	check(app._overview._diagram.link_status == app.station_session.state.external_comms_status, "Diagram reflects link")
+	check(Diagram.EXTERIOR.get_size() == Diagram.ART_SIZE, "Station art dimensions")
+	check(app._overview._diagram._overlay.start_point.is_equal_approx(Diagram.ART_RECT.position + Diagram.ART_RECT.size * (Diagram.ART_COMMS_ANCHOR / Diagram.ART_SIZE)), "Overlay anchor follows asset contract")
+	check(app._overview._diagram._overlay.link_status == State.Status.FAULT, "Overlay fault state")
+	check(app._overview.is_processing(), "Fault animation active")
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0), "Fault starts bright")
+	app._overview._process(0.61)
+	var decay_alpha: float = app._overview._readings[1].self_modulate.a
+	check(decay_alpha > 0.24 and decay_alpha < 1.0, "Phosphor decays gradually")
+	check(is_equal_approx(decay_alpha, app._overview._diagram._overlay.fault_intensity), "Decay synchronized")
+	app._refresh_overview()
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, decay_alpha), "Refresh preserves blink phase")
+	app._overview._process(0.19)
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 0.24) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 0.24), "Residual glow remains synchronized")
+	app._overview._process(0.17)
+	var rise_alpha: float = app._overview._readings[1].self_modulate.a
+	check(rise_alpha > 0.24 and rise_alpha < 1.0 and is_equal_approx(rise_alpha, app._overview._diagram._overlay.fault_intensity), "Short smooth reillumination")
+	app._overview._process(0.08)
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0), "Next cycle returns bright")
+	app._overview._process(0.75)
+	app.station_session.state.external_comms_status = State.Status.NOMINAL
+	app._refresh_overview()
+	check(app._overview._readings[1].text == "NOMINAL" and app._overview._diagram.link_status == State.Status.NOMINAL, "Updated reading and diagram agree")
+	check(app._overview._diagram._overlay.link_status == State.Status.NOMINAL, "Overlay nominal state")
+	check(not app._overview.is_processing() and is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0), "Nominal restores steady display")
+	app.station_session.state.external_comms_status = State.Status.NO_TELEMETRY
+	app._refresh_overview()
+	check(app._overview._diagram._overlay.link_status == State.Status.NO_TELEMETRY, "Overlay unknown state")
+	check(not app._overview.is_processing(), "Unknown does not blink")
+	app.station_session.state.external_comms_status = State.Status.FAULT
+	app._refresh_overview()
+	for id in Palettes.IDS:
+		app.preferences.palette = id
+		app._render()
+		check(app.shell.buttons[6].palette_id == id and app._overview._diagram.palette_id == id and app._overview._diagram._overlay.palette_id == id, "Palette propagated")
+	app.preferences.palette = "amber"
+	app._render()
 	var previous_clock: String = app._overview._clock.text
 	app.station_session.advance(1.0)
 	check(app._overview._clock.text != previous_clock, "Clock updates without rebuilding page")

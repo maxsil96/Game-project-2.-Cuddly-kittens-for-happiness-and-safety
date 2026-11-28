@@ -227,7 +227,7 @@ func _draw_selector() -> void:
 			_text(115, y + 48, "CURRENT", 11, _ink)
 
 func _first_row() -> int:
-	return maxi(0, (_index(_members, selected_id) / ROWS) * ROWS)
+	return maxi(0, floori(float(_index(_members, selected_id)) / ROWS) * ROWS)
 
 func _consumer_rect(i: int) -> Rect2:
 	return Rect2(320, 108 + i * 43, 628, 40)
@@ -249,7 +249,7 @@ func _draw_detail() -> void:
 	draw_rect(Rect2(96, 180, 124, 38), c, false)
 	_text(107, 204, f.id, 19, _ink)
 	_text(24, 240, "CONTACT", 13, _muted)
-	_right(290, 240, _state(f), 14, c)
+	_right(290, 240, ("CL / " if f.connected else "OP / ") + _state(f), 14, c)
 	_text(24, 263, "FEEDER ORDER", 13, _muted)
 	_right(290, 263, "%02d / %02d" % [_index(_feeders, f.id) + 1, _feeders.size()], 14, _ink)
 	_text(24, 286, "RATED", 13, _muted)
@@ -273,7 +273,7 @@ func _draw_detail() -> void:
 		draw_rect(r, _active if selected else _panel)
 		draw_rect(r, _accent if selected else _border, false)
 		_text(329, y + 16, "%02d %s" % [start + i + 1, String(item.id).left(30)], 14, _ink)
-		_text(329, y + 33, "UNMODELED DEMAND" if item.residual else item.supply_status, 11, color)
+		_text(329, y + 33, ("RESIDUAL / " if item.residual else "") + item.supply_status, 11, color)
 		_right(940, y + 16, "%.1f / %.1f / %.1f" % [item.requested_kw, item.minimum_kw, item.delivered_kw], 14, color)
 		_bar(Rect2(720, y + 24, 220, 8), item.delivered_kw, item.requested_kw, item.requested_kw)
 	if _members.is_empty():

@@ -315,12 +315,14 @@ func _run() -> void:
 	app._dispatch(7)
 	schematic = app._electrical_overview
 	await process_frame
-	# Every feeder fits on either bus and has a distinct contact/body hit target.
-	for bus in ["A", "B"]:
+	# All 16 assignments: each feeder has distinct, reachable contact/body targets.
+	for mask in range(16):
+		var index := 0
 		for feeder in model.readings().feeders:
 			model.set_connected(feeder.id, false)
-			model.set_feeder_bus(feeder.id, bus)
+			model.set_feeder_bus(feeder.id, "B" if (mask & (1 << index)) != 0 else "A")
 			model.set_connected(feeder.id, true)
+			index += 1
 		app._refresh_overview()
 		var seen: Array = []
 		for item in schematic._load_layout():
@@ -329,7 +331,7 @@ func _run() -> void:
 			var origin: Vector2 = (schematic.size - schematic.CANVAS * factor) * 0.5
 			var contact: Dictionary = schematic._target_at(origin + Vector2(item.x, 190) * factor)
 			var body: Dictionary = schematic._target_at(origin + Vector2(item.x, 226) * factor)
-			check(contact.get("target") == target and body.get("target") == target and body.get("action") == "inspect_feeder", "Distinct feeder controls on " + bus)
+			check(contact.get("target") == target and body.get("target") == target and body.get("action") == "inspect_feeder", "Distinct feeder controls in assignment " + str(mask))
 			seen.append(target)
 		check(seen.size() == 4, "All four feeder controls visible")
 	for feeder in model.readings().feeders:
@@ -421,6 +423,15 @@ func _run() -> void:
 	app._dispatch(7)
 	app._dispatch(2)
 	check(app._distribution.feeder_id == "FDR-03" and app._distribution.selected_id.is_empty() and app.shell.buttons[4].disabled, "Empty feeder has no consumer commands")
+	for i in range(8):
+		check(model.register_consumer("TEST-P%02d" % i, "FDR-03", 0.0, 0.0, i + 1), "Synthetic pagination test consumer")
+	app._refresh_overview()
+	check(app._distribution.selected_id == "TEST-P00" and app.shell.buttons[0].disabled, "First selection after registration")
+	for i in range(7):
+		app._dispatch(1)
+	check(app._distribution.selected_id == "TEST-P07" and app._distribution._first_row() == 6 and app.shell.buttons[1].disabled, "Softkey navigation reaches second page and stops at boundary")
+	app._dispatch(2)
+	check(app._distribution.selected_id == "TEST-P07" and model.consumer_reading("TEST-P07").priority == 7, "Priority move preserves selection across page")
 	app._dispatch(7)
 	app._dispatch(7)
 	app._dispatch(1)

@@ -154,8 +154,6 @@ func _row_status(d: Dictionary) -> String:
 		return "CLOSED" if d.closed else "OPEN"
 	if d.id == "PV-CTRL":
 		return d.target if not d.target.is_empty() else "OFF"
-	if section == "switchgear":
-		return "BUS %s / %s" % [d.bus, "CL" if d.connected else "OP"]
 	if section == "storage":
 		return "%s / %.1f%%" % [d.status, d.soc * 100.0]
 	return "%s / %s" % [d.status, "CL" if d.connected else "OP"]
@@ -205,23 +203,13 @@ func _update_detail() -> void:
 				"LIMIT IN / OUT  %.0f / %.0f kW" % [d.max_charge_kw, d.max_discharge_kw]]
 			guidance = "PV input offsets AC export; net stored power includes conversion losses. AC isolation blocks AC export, not PV input."
 		"switchgear":
-			if d.id == "BT-01":
-				lines = ["TERMINALS       %s / %s" % [d.from, d.to],
-					"CONTACT         %s" % _row_status(d),
-					"TRANSFER        %+7.1f kW" % d.power_kw,
-					"RATED TRANSFER  %7.1f kW" % d.capacity_kw,
-					"BUS A           %s" % ("LIVE" if _snapshot.buses.A.energized else "DEAD"),
-					"BUS B           %s" % ("LIVE" if _snapshot.buses.B.energized else "DEAD")]
-				guidance = "Positive transfer is A to B. Opening the tie isolates the two buses."
-			else:
-				lines = ["ASSIGNED BUS    %s" % d.bus,
-					"FEEDER          %s" % ("CLOSED" if d.connected else "OPEN"),
-					"REQUESTED       %7.1f kW" % d.demand_kw,
-					"SERVED          %7.1f kW" % d.served_kw,
-					"UNSERVED        %7.1f kW" % maxf(0.0, d.demand_kw - d.served_kw),
-					"RATING          %7.1f kW" % d.capacity_kw,
-					"PRIORITY        %7d" % d.priority]
-				guidance = "Open the feeder before selecting its alternate bus, then close it to restore supply."
+			lines = ["TERMINALS       %s / %s" % [d.from, d.to],
+				"CONTACT         %s" % _row_status(d),
+				"TRANSFER        %+7.1f kW" % d.power_kw,
+				"RATED TRANSFER  %7.1f kW" % d.capacity_kw,
+				"BUS A           %s" % ("LIVE" if _snapshot.buses.A.energized else "DEAD"),
+				"BUS B           %s" % ("LIVE" if _snapshot.buses.B.energized else "DEAD")]
+			guidance = "Positive transfer is A to B. Opening the tie isolates the two buses."
 	_detail.text = "\n".join(PackedStringArray(lines))
 	_instructions.text = guidance
 	_summary.text = "\nDEMAND / SERVED\n%.1f / %.1f kW\nUNSERVED %.1f kW" % [_snapshot.demand_kw, _snapshot.served_kw, _snapshot.unserved_kw]
@@ -247,8 +235,6 @@ func command_slots() -> Dictionary:
 		slots[3] = _command("OPEN TIE" if d.closed else "CLOSE TIE", "open" if d.closed else "close")
 	else:
 		slots[3] = _command("OPEN" if d.connected else "CLOSE", "open" if d.connected else "close")
-		if section == "switchgear" and not d.connected:
-			slots[4] = _command("TO BUS A" if d.bus == "B" else "TO BUS B", "bus_a" if d.bus == "B" else "bus_b")
 	return slots
 
 func _command(caption: String, action: String) -> Dictionary:

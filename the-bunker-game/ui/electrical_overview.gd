@@ -132,7 +132,7 @@ func _draw() -> void:
 	_warn = Palettes.color(palette_id, "warning")
 	_bg = Palettes.color(palette_id, "background")
 	_text(Vector2(8, 25), "ELECTRICAL SYSTEMS", 24, _ink)
-	_text(Vector2(8, 41), "02 / GENERATION & STORAGE", 12, _accent)
+	_text(Vector2(8, 41), "02 / GENERATION / STORAGE / DISTRIBUTION", 12, _accent)
 	_right(Vector2(952, 23), "MERIDIAN STATION", 14, _dim)
 	_line(Vector2(8, 49), Vector2(952, 49), _frame)
 	if _readings.is_empty():

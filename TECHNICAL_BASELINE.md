@@ -35,3 +35,9 @@ Prefer shared game logic and adjustable presentation or performance settings whe
 Raise substantial compatibility or performance trade-offs with the owner before removing features, reducing simulation fidelity or restricting the main desktop edition. Do not silently compromise the general game to meet the low-end target.
 
 No fixed performance budget, frame-rate target or requirement to maintain separate editions has been established.
+
+## Continuous integration
+
+The [Godot smoke tests workflow](.github/workflows/godot-smoke.yml) runs on pull requests targeting main, pushes to main and manual dispatches. It uses one Ubuntu Linux runner and a pinned Godot 4.7.2 stable release, with SHA-256 verification of the official engine download. It imports the project before running the station, electrical and interface smoke tests. Nonzero exit status, missing success summaries or reported engine/script errors fail the job; superseded runs for the same ref are canceled. Keep the pinned engine and checksum in sync when changing the tested version.
+
+CI is a headless regression check, not a graphical, Windows-export or cyberdeck hardware validation. The exact local editor build remains unrecorded. Review failures in the Actions job logs; run the same scripts locally after importing the project if needed. Keep generated script UID and asset import metadata in Git, not the .godot cache.

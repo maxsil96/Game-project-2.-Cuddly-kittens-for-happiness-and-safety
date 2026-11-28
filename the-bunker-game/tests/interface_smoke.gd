@@ -111,8 +111,10 @@ func _run() -> void:
 	app.shell.buttons[6].pressed.emit()
 	check(app.page == "settings", "Pointer settings dispatch")
 	var before_settings: int = app.station_session.state.elapsed_seconds()
+	var stored_before_settings: float = app.station_session.state.electrical.readings().banks[0].stored_kwh
 	app.station_session.advance(60.0)
 	check(app.station_session.state.elapsed_seconds() == before_settings + 60, "Station continues while settings open")
+	check(app.station_session.state.electrical.readings().banks[0].stored_kwh > stored_before_settings, "Electrical storage progresses while settings open")
 	app._dispatch(0)
 	check(app.preferences.palette == "spacecraft_blue", "Cycle palette through dispatch")
 	app._dispatch(1)

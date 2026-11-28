@@ -1,0 +1,72 @@
+name: Godot smoke tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Headless smoke tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GODOT_VERSION: 4.7.2
+      GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Godot release
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/$archive"
+          echo "$GODOT_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot/${archive%.zip}"
+          ln -s "$RUNNER_TEMP/godot/${archive%.zip}" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Import project
+        id: import
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --version
+          godot --headless --path the-bunker-game --editor --import 2>&1 | tee "$RUNNER_TEMP/godot-import.log"
+          if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/godot-import.log"; then
+            echo "::error::Godot reported errors during import"
+            exit 1
+          fi
+      - name: Station simulation
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s godot --headless --path the-bunker-game --script res://tests/station_smoke.gd 2>&1 | tee "$RUNNER_TEMP/station.log"
+          grep -Fx 'Station smoke: 0 failure(s)' "$RUNNER_TEMP/station.log"
+          if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/station.log"; then exit 1; fi
+      - name: Electrical simulation
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s godot --headless --path the-bunker-game --script res://tests/electrical_smoke.gd 2>&1 | tee "$RUNNER_TEMP/electrical.log"
+          grep -Fx 'Electrical smoke: 0 failure(s)' "$RUNNER_TEMP/electrical.log"
+          if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/electrical.log"; then exit 1; fi
+      - name: MFD interface
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s godot --headless --path the-bunker-game --script res://tests/interface_smoke.gd 2>&1 | tee "$RUNNER_TEMP/interface.log"
+          grep -Fx 'Interface smoke: 0 failure(s)' "$RUNNER_TEMP/interface.log"
+          if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/interface.log"; then exit 1; fi

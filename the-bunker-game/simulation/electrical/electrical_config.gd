@@ -1,0 +1,20 @@
+extends RefCounted
+## Provisional development ratings, separate from mutable equipment state.
+const STEP_SECONDS := 1.0
+const GEO_KW := 60.0
+const DIESEL_KW := 150.0
+const PV_KW := 0.5
+const BATTERY_KWH := 100.0
+const BATTERY_CHARGE_KW := 25.0
+const BATTERY_DISCHARGE_KW := 100.0
+const BATTERY_EFFICIENCY := 0.95
+const TIE_KW := 150.0
+const FUEL_CAPACITY_L := 2000.0
+const DIESEL_IDLE_L_PER_H := 3.0
+const DIESEL_L_PER_KWH := 0.25
+const INITIAL_PRIMARY_KWH := 87.0
+const INITIAL_BACKUP_KWH := 100.0
+const INITIAL_LOAD_A_KW := 100.0
+const INITIAL_LOAD_B_KW := 0.0
+# Explicit scenario irradiance fraction; not a weather or daylight simulation.
+const INITIAL_SOLAR_FACTOR := 0.2

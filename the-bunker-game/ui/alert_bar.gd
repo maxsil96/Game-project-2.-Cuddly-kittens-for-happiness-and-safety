@@ -120,7 +120,7 @@ func _gui_input(event: InputEvent) -> void:
 			_pressed = not hit.is_empty()
 			_pressed_key = hit.get("key", "")
 		else:
-			var activate := _pressed and not hit.is_empty() and hit.key == _pressed_key
+			var activate: bool = _pressed and not hit.is_empty() and String(hit.get("key", "")) == _pressed_key
 			_pressed = false
 			if activate:
 				open_requested.emit(hit.key)

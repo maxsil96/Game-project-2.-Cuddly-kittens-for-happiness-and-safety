@@ -147,7 +147,7 @@ func cycle_selection(direction: int) -> void:
 func _role(state: String) -> String:
 	if state in ["FAULT", "DEGRADED", "UNPOWERED", "FAIL", "INTERRUPTED", "LOST", "FAILED", "NO RX", "ICE LOCK", "DRIVE FAULT"]:
 		return "warning"
-	if state in ["READY", "INITIALIZING", "PASS", "RUNNING", "LINKED", "ACQUIRING", "LOCKED", "CARRIER"]:
+	if state in ["READY", "INITIALIZING", "PASS", "RUNNING", "LINKED", "ACQUIRING", "LOCKED", "CARRIER", "REGISTERING"]:
 		return "accent"
 	return "muted"
 
@@ -180,12 +180,13 @@ func _sync_rows() -> void:
 		var selected: bool = unit.id == selected_id
 		var link: String = _link_status() if unit.id == "HF-01" else "--"
 		if _sat_snapshot.has(unit.id):
-			link = _sat_snapshot[unit.id].contact
+			var sat: Dictionary = _sat_snapshot[unit.id]
+			link = sat.data.state if sat.data.state != "IDLE" else sat.contact
 		var caption := "%s %-6s   %-12s  %s" % [">" if selected else " ", unit.id, unit.operation_state, link]
 		if row.text != caption:
 			row.text = caption
 			var role := _role(unit.operation_state)
-			if link in ["LOST", "FAILED", "LINKED", "ACQUIRING", "LOCKED", "CARRIER", "NO RX"]:
+			if link in ["LOST", "FAILED", "LINKED", "ACQUIRING", "LOCKED", "CARRIER", "NO RX", "REGISTERING"]:
 				role = _role(link)
 			row.add_theme_color_override("font_color", Palettes.color(palette_id, role))
 		if not _row_selected.has(unit.id) or _row_selected[unit.id] != selected:
@@ -244,7 +245,7 @@ func _update_hf_detail() -> void:
 	_hf_status.add_theme_color_override("font_color", Palettes.color(palette_id, _role(status)))
 	var channel: String = "CH-" + hf.channel if not hf.channel.is_empty() else "--"
 	var rack: String = hf.rack if not hf.rack.is_empty() else "--"
-	_hf_config.text = "PRESET %s   NET %s / %s" % [channel, rack, "READY" if hf.rack_ready else "NOT READY"]
+	_hf_config.text = "PRESET %s   NET %s / %s" % [channel, rack, ("READY" if hf.rack_free else "RESERVED") if hf.rack_ready else "NOT READY"]
 	var obs: Dictionary = hf.measurement
 	if obs.is_empty():
 		_hf_signal.text = "RX: NO TELEMETRY"
@@ -273,13 +274,14 @@ func _update_sat_detail() -> void:
 		return
 	var sat: Dictionary = _sat_snapshot[selected_id]
 	_sat_status.text = "%s / %s / %s" % [sat.target if not sat.target.is_empty() else "--", sat.contact, sat.motion]
+	_sat_status.text += " / DATA " + str(sat.data.state)
 	_sat_status.add_theme_color_override("font_color", Palettes.color(palette_id, _role(sat.motion) if sat.motion in ["ICE LOCK", "DRIVE FAULT"] else _role(sat.contact)))
 	var ice: String = "--" if sat.ice == null else "%.1f%%" % (float(sat.ice) * 100.0)
 	_sat_heat.text = "%s %s %.2f/%.2f kW   ICE %s" % [sat.heater_id, sat.heater_mode, sat.heater_kw, sat.heater_requested_kw, ice]
 	var prediction: Dictionary = sat.prediction
 	var obs: Dictionary = sat.measurement
 	if not obs.is_empty() and obs.carrier:
-		_sat_pass.text = "RX %.1f dBm / SNR %.1f dB (RX ONLY)" % [obs.signal_dbm, obs.snr_db]
+		_sat_pass.text = "RX %.1f dBm / SNR %.1f dB / %s" % [obs.signal_dbm, obs.snr_db, sat.data.transfer if sat.data.active else "RX ONLY"]
 	elif prediction.is_empty():
 		_sat_pass.text = "NO TARGET SELECTED"
 	elif prediction.visible:

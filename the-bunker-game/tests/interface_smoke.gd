@@ -239,6 +239,37 @@ func _run() -> void:
 		check(app._satellite.palette_id == id and app._satellite.terminal_id == "SAT-01", "Satellite instrument palette and identity")
 	app.preferences.palette = "spacecraft_blue"
 	app._render()
+	app._dispatch(6)
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-01", "Satellite data instrument navigation")
+	app._dispatch(0)
+	check(app._satellite_data._path.text.contains("NET-01") and app.shell.buttons[2].disabled, "Assign rack but wait for carrier")
+	var until_pass: int = 259200 + 185 - app.station_session.state.scenario_seconds()
+	app.station_session.advance(float(until_pass))
+	# Heating began after previous HF tests, so allow time for the initial
+	# dish to finish thawing and settle on the already visible target.
+	app.station_session.advance(70.0)
+	check(app.shell.buttons[2].command == "CONNECT", "Carrier lock permits data registration")
+	app._dispatch(2)
+	check(app._satellite_data._headline.text.contains("REGISTERING"), "Timed registration displayed")
+	app.station_session.advance(3.0)
+	check(app.shell.buttons[3].command == "GET EPH" and app.shell.buttons[4].command == "SEND DIAG", "Verified session enables data commands")
+	app._dispatch(3)
+	_right_click()
+	check(app.page == "satellite", "Right-click returns to tracking")
+	app.station_session.advance(30.0)
+	app._dispatch(6)
+	check(app._satellite_data._download.text.contains("RECORDS") and app._satellite_data._transfer.text.contains("ACKNOWLEDGED"), "Data received off-page")
+	app._dispatch(4)
+	app.station_session.advance(6.0)
+	check(app._satellite_data._upload.text.contains("ACCEPTED"), "Remote upload acknowledgment visible")
+	for id in Palettes.IDS:
+		app.preferences.palette = id
+		app._render()
+		check(app._satellite_data.palette_id == id and app._satellite_data._download.text.contains("RECORDS"), "Data page palette and report preserved")
+	app.preferences.palette = "spacecraft_blue"
+	app._render()
+	app._dispatch(2)
+	app._dispatch(7)
 	app._dispatch(3)
 	app._dispatch(2)
 	app._dispatch(7)

@@ -25,7 +25,7 @@ class LinkPath extends Control:
 		var font := get_theme_default_font()
 		var rack_name: String = snapshot.rack if not snapshot.rack.is_empty() else "UNASSIGNED"
 		var names := [rack_name, "HF-01", snapshot.relay_id]
-		var subtitles := ["READY" if snapshot.rack_ready else "NOT READY",
+		var subtitles := [("READY" if snapshot.rack_free else "RESERVED") if snapshot.rack_ready else "NOT READY",
 			"READY" if snapshot.hf_ready else "NOT READY", "DIRECTORY ENTRY"]
 		var boxes := [Rect2(10, 21, 205, 57), Rect2(348, 21, 205, 57), Rect2(685, 21, 205, 57)]
 		for i in range(boxes.size()):
@@ -35,7 +35,7 @@ class LinkPath extends Control:
 			draw_rect(rect, line_color, false, 1.5)
 			draw_string(font, rect.position + Vector2(0, 22), names[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 18, bright)
 			draw_string(font, rect.position + Vector2(0, 42), subtitles[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 12, muted)
-		var local_ready: bool = snapshot.rack_ready and snapshot.hf_ready
+		var local_ready: bool = snapshot.rack_ready and snapshot.rack_free and snapshot.hf_ready
 		draw_line(Vector2(215, 49), Vector2(348, 49), accent if local_ready else border, 2.0)
 		var carrier: bool = snapshot.measurement.get("carrier", false)
 		var path_color := accent if snapshot.state == "LINKED" or carrier else muted
@@ -135,7 +135,7 @@ func refresh(snapshot: Dictionary, now: int) -> void:
 	var rack: String = snapshot.rack if not snapshot.rack.is_empty() else "--"
 	_config.text = "DIRECTORY  %s / CH-%s\nPRESET     %s\nPROCESSOR  %s\nHF / NET   %s / %s" % [
 		snapshot.relay_id, snapshot.directory_channel, channel, rack,
-		"READY" if snapshot.hf_ready else "NOT READY", "READY" if snapshot.rack_ready else "NOT READY"]
+		"READY" if snapshot.hf_ready else "NOT READY", ("READY" if snapshot.rack_free else "RESERVED") if snapshot.rack_ready else "NOT READY"]
 	var obs: Dictionary = snapshot.measurement
 	if obs.is_empty():
 		_signal.text = "CARRIER    --\nSIGNAL     -- dBm\nNOISE      -- dBm\nSNR        -- dB"

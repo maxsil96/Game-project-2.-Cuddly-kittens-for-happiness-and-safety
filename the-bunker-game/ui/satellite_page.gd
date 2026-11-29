@@ -135,7 +135,7 @@ func refresh(snapshot: Dictionary) -> void:
 		rows.append("%s   %s %s" % [contact.id, "LOS IN" if contact.visible else "AOS IN",
 			_duration(contact.seconds_remaining if contact.visible else contact.seconds_to_start)])
 	_passes.text = "\n".join(rows)
-	_headline.text = "%s / %s     %s" % [terminal_id, _unit.contact, _unit.motion]
+	_headline.text = "%s / %s / %s   DATA %s" % [terminal_id, _unit.contact, _unit.motion, _unit.data.state]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _unit.motion in ["ICE LOCK", "DRIVE FAULT", "NO CONTROL"] else "text_bright"))
 	_target.text = "TARGET %s   AUTO TRACK %s" % [_unit.target if not _unit.target.is_empty() else "--", "ON" if _unit.track_requested else "HOLD"]
 	var prediction: Dictionary = _unit.prediction
@@ -166,7 +166,7 @@ func command_slots() -> Dictionary:
 	var slots := {}
 	if _unit.is_empty():
 		return slots
-	if not _unit.track_requested:
+	if not _unit.track_requested and not _unit.data.active:
 		if _unit.target != "ORB-01":
 			slots[0] = _command("ORB-01", "target", "ORB-01")
 		if _unit.target != "ORB-02":
@@ -179,6 +179,7 @@ func command_slots() -> Dictionary:
 		slots[4] = _command("ANTI-ICE", "heater", "ANTI-ICE")
 	if _unit.heater_mode != "DE-ICE":
 		slots[5] = _command("DE-ICE", "heater", "DE-ICE")
+	slots[6] = _command("SAT DATA", "data", "")
 	return slots
 
 func _command(caption: String, action: String, value: String) -> Dictionary:

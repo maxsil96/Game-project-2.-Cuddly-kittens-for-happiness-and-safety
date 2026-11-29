@@ -111,7 +111,7 @@ func _throughput(snr: float) -> int:
 
 # The endpoint and local observations are evaluated once per elapsed interval.
 # The last second at LOS does not deliver bytes: the link is no longer observed.
-func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contacts: RefCounted) -> void:
+func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contacts) -> void:
 	if not active():
 		return
 	if prediction.is_empty() or not prediction.visible:

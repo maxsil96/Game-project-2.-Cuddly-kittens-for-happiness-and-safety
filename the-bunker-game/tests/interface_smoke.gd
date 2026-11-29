@@ -134,7 +134,9 @@ func _run() -> void:
 	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].command == "GEO" and app.shell.buttons[5].command == "DISTRIB." and app.shell.buttons[6].disabled, "Subsystem navigation and inactive slots")
 	var model = app.station_session.state.electrical
 	var snapshot: Dictionary = app._electrical_overview._readings
+	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
+	check(snapshot.consumers.size() == 7 and is_equal_approx(snapshot.demand_kw, 100.0), "Real communications loads visible without increasing initial demand")
 	var instrument = app._electrical_overview
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
@@ -256,7 +258,7 @@ func _run() -> void:
 	check(app.page == "electrical", "Native electrical softkey")
 	# Restore a known condition for operator command tests.
 	model.set_geothermal_factor(1.0)
-	model.set_consumer_request("RESIDUAL", 100.0)
+	model.set_consumer_request("RESIDUAL", residual_initial)
 	model.set_connected("BAT-A", true)
 	model.set_connected("DG-01", false)
 	model.set_generator_running("DG-01", false)

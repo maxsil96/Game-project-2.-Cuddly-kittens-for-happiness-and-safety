@@ -1,0 +1,164 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Meridian / processing rack</title>
+  <desc>Shared NET-01 and NET-02 processing rack. Static cabinet, patch bay, rack-mounted electronics, and ventilation.</desc>
+  <metadata id="meridian-comms">
+{
+  "version": 1,
+  "kind": "processor",
+  "anchors": {
+    "data_port": [
+      122,
+      18.5
+    ],
+    "status_anchor": [
+      215,
+      62
+    ]
+  },
+  "regions": {
+    "selection_region": [
+      [
+        120.528,
+        13.0
+      ],
+      [
+        56.043,
+        49.82
+      ],
+      [
+        51.0,
+        193.828
+      ],
+      [
+        131.469,
+        241.0
+      ],
+      [
+        135.472,
+        241.0
+      ],
+      [
+        204.0,
+        200.828
+      ],
+      [
+        198.957,
+        56.822
+      ]
+    ],
+    "module_region": [
+      [
+        72.574,
+        69.5
+      ],
+      [
+        121.072,
+        97.5
+      ],
+      [
+        121.072,
+        213.6
+      ],
+      [
+        72.574,
+        185.6
+      ]
+    ]
+  }
+}
+</metadata>
+  <g fill="none" stroke="#ffffff" stroke-linejoin="round" stroke-linecap="round" id="artwork">
+    <g id="cabinet">
+      <path d="M196.62 190.32 L201.61 193.2 L134.06 232.2 L54.39 186.2 L59.38 183.32" stroke-width="2.55" stroke-opacity="0.94"/>
+      <path d="M54.39 186.2 L54.39 192.5 L134.06 238.5 L201.61 199.5 L201.61 193.2" stroke-width="2.55" stroke-opacity="0.94"/>
+      <path d="M134.06 232.2 L134.06 238.5" stroke-width="2.55" stroke-opacity="0.94"/>
+      <path d="M121.94 17 L196.42 60 L134.06 96 L59.58 53 Z" stroke-width="2.75" stroke-opacity="0.98"/>
+      <path d="M59.58 53 L59.58 186.2 L134.06 229.2 L196.42 193.2 L196.42 60" stroke-width="2.75" stroke-opacity="0.98"/>
+      <path d="M134.06 96 L134.06 229.2" stroke-width="2.75" stroke-opacity="0.98"/>
+      <path d="M121.94 22 L187.76 60 L134.06 91 L68.24 53 Z" stroke-width="1.65" stroke-opacity="0.72"/>
+      <path d="M63.91 183.3 L129.73 221.3 L129.73 99.8 L63.91 61.8 Z" stroke-width="1.9" stroke-opacity="0.85"/>
+      <path d="M192.09 188.5 L138.39 219.5 L138.39 100.7 L192.09 69.7 Z" stroke-width="1.65" stroke-opacity="0.62"/>
+    </g>
+    <g id="top-panel">
+      <path d="M121.07 29.5 L174.77 60.5" stroke-width="1.55" stroke-opacity="0.61"/>
+      <path d="M115.88 32.5 L169.57 63.5" stroke-width="1.55" stroke-opacity="0.61"/>
+      <path d="M110.68 35.5 L164.37 66.5" stroke-width="1.55" stroke-opacity="0.61"/>
+      <path d="M105.48 38.5 L159.18 69.5" stroke-width="1.55" stroke-opacity="0.61"/>
+      <path d="M100.29 41.5 L153.98 72.5" stroke-width="1.55" stroke-opacity="0.61"/>
+    </g>
+    <g id="rack-modules">
+      <path d="M69.11 184.5 L69.11 67.5" stroke-width="1.5" stroke-opacity="0.71"/>
+      <ellipse cx="69.1102728" cy="179.1" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="69.1102728" cy="157.5" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="69.1102728" cy="135.9" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="69.1102728" cy="114.3" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="69.1102728" cy="92.7" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="69.1102728" cy="71.1" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <path d="M124.54 216.5 L124.54 99.5" stroke-width="1.5" stroke-opacity="0.71"/>
+      <ellipse cx="124.5358984" cy="211.1" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="124.5358984" cy="189.5" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="124.5358984" cy="167.9" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="124.5358984" cy="146.3" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="124.5358984" cy="124.7" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <ellipse cx="124.5358984" cy="103.1" rx="1.6" ry="1.65" stroke-width="1.05" stroke-opacity="0.73"/>
+      <path d="M72.57 89.3 L121.07 117.3 L121.07 97.5 L72.57 69.5 Z" stroke-width="1.85" stroke-opacity="0.89"/>
+      <path d="M72.57 113.6 L121.07 141.6 L121.07 120.9 L72.57 92.9 Z" stroke-width="1.85" stroke-opacity="0.89"/>
+      <path d="M72.57 140.6 L121.07 168.6 L121.07 145.2 L72.57 117.2 Z" stroke-width="1.85" stroke-opacity="0.89"/>
+      <path d="M72.57 167.6 L121.07 195.6 L121.07 172.2 L72.57 144.2 Z" stroke-width="1.85" stroke-opacity="0.89"/>
+      <path d="M72.57 185.6 L121.07 213.6 L121.07 199.2 L72.57 171.2 Z" stroke-width="1.85" stroke-opacity="0.89"/>
+      <path d="M76.9 82.8 L82.1 85.8 L82.1 80.4 L76.9 77.4 Z" stroke-width="1.35" stroke-opacity="0.86"/>
+      <path d="M78.2 81.75 L80.8 83.25" stroke-width="0.9" stroke-opacity="0.62"/>
+      <path d="M84.7 87.3 L89.89 90.3 L89.89 84.9 L84.7 81.9 Z" stroke-width="1.35" stroke-opacity="0.86"/>
+      <path d="M86 86.25 L88.6 87.75" stroke-width="0.9" stroke-opacity="0.62"/>
+      <path d="M92.49 91.8 L97.69 94.8 L97.69 89.4 L92.49 86.4 Z" stroke-width="1.35" stroke-opacity="0.86"/>
+      <path d="M93.79 90.75 L96.39 92.25" stroke-width="0.9" stroke-opacity="0.62"/>
+      <path d="M100.29 96.3 L105.48 99.3 L105.48 93.9 L100.29 90.9 Z" stroke-width="1.35" stroke-opacity="0.86"/>
+      <path d="M101.59 95.25 L104.18 96.75" stroke-width="0.9" stroke-opacity="0.62"/>
+      <path d="M108.08 100.8 L113.28 103.8 L113.28 98.4 L108.08 95.4 Z" stroke-width="1.35" stroke-opacity="0.86"/>
+      <path d="M109.38 99.75 L111.98 101.25" stroke-width="0.9" stroke-opacity="0.62"/>
+      <path d="M76.9 110.7 L85.56 115.7 L85.56 106.7 L76.9 101.7 Z" stroke-width="1.35" stroke-opacity="0.75"/>
+      <path d="M90.76 118.7 L90.76 109.7" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M95.09 121.2 L95.09 112.2" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M99.42 123.7 L99.42 114.7" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M103.75 126.2 L103.75 117.2" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M108.08 128.7 L108.08 119.7" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M112.41 131.2 L112.41 122.2" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M116.74 133.7 L116.74 124.7" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M76.9 136.8 L85.56 141.8 L85.56 132.8 L76.9 127.8 Z" stroke-width="1.35" stroke-opacity="0.75"/>
+      <path d="M90.76 144.8 L90.76 135.8" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M95.09 147.3 L95.09 138.3" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M99.42 149.8 L99.42 140.8" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M103.75 152.3 L103.75 143.3" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M108.08 154.8 L108.08 145.8" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M112.41 157.3 L112.41 148.3" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M116.74 159.8 L116.74 150.8" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M76.9 163.8 L85.56 168.8 L85.56 159.8 L76.9 154.8 Z" stroke-width="1.35" stroke-opacity="0.75"/>
+      <path d="M90.76 171.8 L90.76 162.8" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M95.09 174.3 L95.09 165.3" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M99.42 176.8 L99.42 167.8" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M103.75 179.3 L103.75 170.3" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M108.08 181.8 L108.08 172.8" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M112.41 184.3 L112.41 175.3" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M116.74 186.8 L116.74 177.8" stroke-width="1.25" stroke-opacity="0.66"/>
+      <path d="M76.9 184.5 L116.74 207.5" stroke-width="1.4" stroke-opacity="0.66"/>
+      <path d="M76.9 180.9 L116.74 203.9" stroke-width="1.4" stroke-opacity="0.66"/>
+      <path d="M76.9 177.3 L116.74 200.3" stroke-width="1.4" stroke-opacity="0.66"/>
+    </g>
+    <g id="side-ventilation">
+      <path d="M186.02 177.6 L144.45 201.6 L144.45 176.4 L186.02 152.4 Z" stroke-width="1.55" stroke-opacity="0.76"/>
+      <path d="M182.56 175.1 L147.92 195.1" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M182.56 170.6 L147.92 190.6" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M182.56 166.1 L147.92 186.1" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M182.56 161.6 L147.92 181.6" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M182.56 157.1 L147.92 177.1" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M186.02 112.8 L144.45 136.8 L144.45 111.6 L186.02 87.6 Z" stroke-width="1.55" stroke-opacity="0.76"/>
+      <path d="M182.56 110.3 L147.92 130.3" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M182.56 105.8 L147.92 125.8" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M182.56 101.3 L147.92 121.3" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M182.56 96.8 L147.92 116.8" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M182.56 92.3 L147.92 112.3" stroke-width="1.45" stroke-opacity="0.64"/>
+      <path d="M192.09 128.2 L138.39 159.2" stroke-width="1.45" stroke-opacity="0.5"/>
+    </g>
+  </g>
+</svg>

@@ -1225,6 +1225,16 @@ func _test_electrical_pointer_access() -> void:
 	app._electrical_controls._operation_buttons[5].pressed.emit()
 	check(app.station_session.state.electrical.readings().solar_target == "BAT-B", "Direct solar routing in SYS")
 	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Electrical pointer operations preserve SYS")
+	app.station_session.state.electrical.set_geothermal_factor(0.0)
+	app._refresh_overview()
+	app._dispatch(7)
+	await process_frame
+	app._dispatch(9)
+	var diagnostics = app._diagnostics_page
+	check(diagnostics._finding_list.item_count == diagnostics.finding_count() and diagnostics.finding_count() > 1, "Current findings have direct rows in SYS")
+	if diagnostics.finding_count() > 1:
+		diagnostics._finding_list.item_selected.emit(1)
+		check(diagnostics.position().finding == diagnostics._finding_list.get_item_metadata(1), "Finding row selects stable identity")
 	app.queue_free()
 	await process_frame
 

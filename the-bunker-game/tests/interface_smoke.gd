@@ -707,6 +707,11 @@ func _run() -> void:
 	key.keycode = KEY_F20
 	app._input(key)
 	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Native distribution key")
+	await process_frame
+	_drag_distribution(app._distribution, Vector2(27, 137), Vector2(200, 281), false)
+	check(model.readings().feeders[0].priority == 3, "Selector drag changes feeder priority atomically")
+	_drag_distribution(app._distribution, Vector2(27, 281), Vector2(200, 137), false)
+	check(model.readings().feeders[0].priority == 1, "Restore feeder order")
 	key.keycode = KEY_F15
 	app._input(key)
 	check(app._distribution.feeder_id == "FDR-01" and app.shell.buttons[6].disabled, "Native feeder selection / live transfer unavailable")
@@ -791,6 +796,12 @@ func _run() -> void:
 	check(app._distribution.selected_id == "TEST-P07" and app._distribution._first_row() == 6 and app.shell.buttons[1].disabled, "Softkey navigation reaches second page and stops at boundary")
 	app._dispatch(2)
 	check(app._distribution.selected_id == "TEST-P07" and model.consumer_reading("TEST-P07").priority == 7, "Priority move preserves selection across page")
+	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(893, 42), false)
+	check(app._distribution.feeder_id == "FDR-04" and app._distribution.selected_id == "TEST-P07" and model.consumer_reading("TEST-P07").feeder_id == "FDR-04", "Drag to feeder tab assigns and follows consumer")
+	await process_frame
+	# Return to the prior feeder, retaining its still-valid selection.
+	_click_schematic(app._distribution, Vector2(783, 42))
+	check(app._distribution.feeder_id == "FDR-03", "Tab returns to previous feeder")
 	app._dispatch(7)
 	app._dispatch(7)
 	app._dispatch(1)

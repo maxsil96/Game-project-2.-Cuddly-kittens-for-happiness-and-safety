@@ -455,6 +455,10 @@ func _draw_selection() -> void:
 	for region in _hit_regions():
 		if region.action == "select_equipment" and region.target == selected_id:
 			draw_rect(region.rect, _accent, false, 2.0)
+		elif not selected_id.is_empty() and region.target == selected_id and region.action in ["open", "close"] and not String(region.key).begins_with("ctx:"):
+			# Outline its related contact without recoloring the electrical
+			# line itself: selection must not imply energization or flow.
+			draw_rect(region.rect.grow(-2.0), _accent, false, 1.0)
 		elif region.key == _hover_target:
 			draw_rect(region.rect, _ink, false, 1.0)
 

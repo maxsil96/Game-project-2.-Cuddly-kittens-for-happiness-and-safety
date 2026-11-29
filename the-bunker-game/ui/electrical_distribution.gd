@@ -320,11 +320,21 @@ func _draw_drop_preview() -> void:
 			rect = _consumer_rect(i)
 	if rect.has_area():
 		draw_rect(rect, _accent, false, 2.0)
-		_line(rect.position, rect.position + Vector2(rect.size.x, 0), _ink, 3.0)
-	_text(12, 414, "DRAG " + _drag_id + " / RELEASE TO APPLY" if not _drop.is_empty() else "DRAG " + _drag_id + " / NO VALID DESTINATION", 11, _accent)
+		# The rank drop moves to the anchor's former position: show the
+		# insertion edge after it when moving down, before it when moving up.
+		var items := _feeders if _drag_kind == "feeder" else _members
+		var assignment := _drag_kind == "consumer" and _drop.begins_with("feeder:")
+		if not assignment:
+			var downward := _index(items, _drag_id) < _index(items, _drop.get_slice(":", 1))
+			var edge := rect.position + Vector2(0, rect.size.y if downward else 0.0)
+			_line(edge, edge + Vector2(rect.size.x, 0), _ink, 3.0)
+	var caption := "DRAG " + _drag_id + " / NO VALID DESTINATION"
+	if not _drop.is_empty():
+		caption = ("ASSIGN " if _drag_kind == "consumer" and _drop.begins_with("feeder:") else "REORDER ") + _drag_id + " > " + _drop.get_slice(":", 1) + " / RELEASE TO APPLY"
+	_text(12, 414, caption, 11, _accent)
 
 func _draw_selector() -> void:
-	_text(22, 85, "FEEDER / ORDER", 13, _muted)
+	_text(22, 85, "FEEDER / ORDER" if assigning else "FEEDER / DRAG TO REORDER", 12, _muted)
 	_text(218, 85, "SOURCE / CONTACT", 13, _muted)
 	_text(450, 85, "DELIVERY / RATING", 13, _muted)
 	_right(935, 85, "SUPPLIED / DEMAND [kW]", 13, _muted)

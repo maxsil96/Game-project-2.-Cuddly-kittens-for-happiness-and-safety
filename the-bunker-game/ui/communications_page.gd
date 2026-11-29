@@ -8,6 +8,8 @@ var palette_id: String
 var selected_id := ""
 var _devices: Array[Dictionary] = []
 var _consumers: Dictionary = {}
+var _hf_snapshot: Dictionary = {}
+var _scenario_now := 0
 var _rows: Dictionary = {}
 var _row_selected: Dictionary = {}
 var _register: VBoxContainer
@@ -18,6 +20,12 @@ var _power: Label
 var _sequence: Label
 var _progress: ProgressBar
 var _check_rows: Array[Label] = []
+var _hf_detail: VBoxContainer
+var _hf_status: Label
+var _hf_config: Label
+var _hf_signal: Label
+var _hf_activity: Label
+var _hf_record: Label
 var _result: Label
 
 func _init(palette: String, selection: String = "") -> void:
@@ -42,15 +50,16 @@ func _ready() -> void:
 	add_child(body)
 	var left := PanelContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.size_flags_stretch_ratio = 0.85
+	left.size_flags_stretch_ratio = 1.0
 	body.add_child(left)
 	_register = VBoxContainer.new()
 	_register.add_theme_constant_override("separation", 5)
 	left.add_child(_register)
 	_label(_register, "// INSTALLED EQUIPMENT", 13, "accent")
+	_label(_register, "  %-6s   %-12s  %s" % ["UNIT", "LOCAL STATE", "LINK"], 13, "muted")
 	var right := PanelContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.size_flags_stretch_ratio = 1.25
+	right.size_flags_stretch_ratio = 1.3
 	body.add_child(right)
 	var detail := VBoxContainer.new()
 	detail.add_theme_constant_override("separation", 5)
@@ -71,11 +80,24 @@ func _ready() -> void:
 	detail.add_child(checks)
 	for i in range(5):
 		_check_rows.append(_label(checks, "", 14, "text"))
+	_hf_detail = VBoxContainer.new()
+	_hf_detail.add_theme_constant_override("separation", 3)
+	detail.add_child(_hf_detail)
+	_hf_detail.add_child(HSeparator.new())
+	_label(_hf_detail, "// HF LINK STATUS", 13, "accent")
+	_hf_status = _label(_hf_detail, "", 13, "text_bright")
+	_hf_config = _label(_hf_detail, "", 13, "text")
+	_hf_signal = _label(_hf_detail, "", 13, "text")
+	_hf_activity = _label(_hf_detail, "", 13, "text")
+	_hf_record = _label(_hf_detail, "", 12, "muted")
+	_hf_detail.hide()
 	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-func refresh(devices: Array[Dictionary], electrical: Dictionary) -> void:
+func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int) -> void:
 	_devices = devices
+	_hf_snapshot = hf
+	_scenario_now = scenario_now
 	_consumers.clear()
 	for consumer in electrical.consumers:
 		_consumers[consumer.id] = consumer
@@ -108,11 +130,20 @@ func cycle_selection(direction: int) -> void:
 			return
 
 func _role(state: String) -> String:
-	if state in ["FAULT", "DEGRADED", "UNPOWERED", "FAIL", "INTERRUPTED"]:
+	if state in ["FAULT", "DEGRADED", "UNPOWERED", "FAIL", "INTERRUPTED", "LOST", "FAILED"]:
 		return "warning"
-	if state in ["READY", "INITIALIZING", "PASS", "RUNNING"]:
+	if state in ["READY", "INITIALIZING", "PASS", "RUNNING", "LINKED", "ACQUIRING"]:
 		return "accent"
 	return "muted"
+
+# Only implemented link telemetry gets a status. Other devices are not
+# assigned a fabricated disconnected/online indication.
+func _link_status() -> String:
+	if _hf_snapshot.is_empty():
+		return "--"
+	if _hf_snapshot.state == "IDLE" and (_hf_snapshot.channel.is_empty() or _hf_snapshot.rack.is_empty()):
+		return "UNCONFIGURED"
+	return _hf_snapshot.state
 
 func _sync_rows() -> void:
 	var ready := 0
@@ -126,16 +157,20 @@ func _sync_rows() -> void:
 			button.focus_mode = Control.FOCUS_NONE
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.custom_minimum_size.y = 43
-			button.add_theme_font_size_override("font_size", 15)
+			button.add_theme_font_size_override("font_size", 13)
 			button.pressed.connect(select_device.bind(unit.id))
 			_register.add_child(button)
 			_rows[unit.id] = button
 		var row: Button = _rows[unit.id]
 		var selected: bool = unit.id == selected_id
-		var caption := "%s %-6s   %s" % [">" if selected else " ", unit.id, unit.operation_state]
+		var link: String = _link_status() if unit.id == "HF-01" else "--"
+		var caption := "%s %-6s   %-12s  %s" % [">" if selected else " ", unit.id, unit.operation_state, link]
 		if row.text != caption:
 			row.text = caption
-			row.add_theme_color_override("font_color", Palettes.color(palette_id, _role(unit.operation_state)))
+			var role := _role(unit.operation_state)
+			if unit.id == "HF-01" and link in ["LOST", "FAILED", "LINKED", "ACQUIRING"]:
+				role = _role(link)
+			row.add_theme_color_override("font_color", Palettes.color(palette_id, role))
 		if not _row_selected.has(unit.id) or _row_selected[unit.id] != selected:
 			_row_selected[unit.id] = selected
 			row.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if selected else "panel", "accent" if selected else "border"))
@@ -176,6 +211,40 @@ func _update_detail() -> void:
 			var test: Dictionary = unit.tests[i]
 			line.text = "%02d  %-25s %s" % [i + 1, test.label, test.result]
 			line.add_theme_color_override("font_color", Palettes.color(palette_id, _role(test.result)))
+	_update_hf_detail()
+
+func _update_hf_detail() -> void:
+	_hf_detail.visible = selected_id == "HF-01" and not _hf_snapshot.is_empty()
+	if not _hf_detail.visible:
+		return
+	var hf := _hf_snapshot
+	var status := _link_status()
+	_hf_status.text = "%s / %s" % [hf.relay_id, status]
+	_hf_status.add_theme_color_override("font_color", Palettes.color(palette_id, _role(status)))
+	var channel: String = "CH-" + hf.channel if not hf.channel.is_empty() else "--"
+	var rack: String = hf.rack if not hf.rack.is_empty() else "--"
+	_hf_config.text = "PRESET %s   NET %s / %s" % [channel, rack, "READY" if hf.rack_ready else "NOT READY"]
+	var obs: Dictionary = hf.measurement
+	if obs.is_empty():
+		_hf_signal.text = "RX: NO TELEMETRY"
+	elif obs.carrier:
+		_hf_signal.text = "RX %.1f dBm   SNR %.1f dB   CARRIER" % [obs.signal_dbm, obs.snr_db]
+	else:
+		_hf_signal.text = "RX: NO CARRIER   NOISE %.1f dBm" % obs.noise_dbm
+	if hf.state == "ACQUIRING":
+		_hf_activity.text = "ACQUIRE %d/%d s   VERIFY %d/%d s" % [hf.acquire_elapsed, hf.acquire_timeout, hf.handshake_seconds, hf.handshake_required]
+	elif hf.state == "LINKED":
+		_hf_activity.text = "DATA: %s" % hf.transfer
+		if hf.transfer == "TX REQUEST":
+			_hf_activity.text += "  %d/%d B" % [hf.sent_bytes, hf.request_bytes]
+		elif hf.transfer == "RX RESPONSE":
+			_hf_activity.text += "  %d/%d B" % [hf.received_bytes, hf.response_bytes]
+	else:
+		_hf_activity.text = hf.reason
+	var verified: String = "--" if hf.last_verified_at < 0 else "%d s ago" % maxi(0, _scenario_now - int(hf.last_verified_at))
+	var report: Dictionary = hf.last_report
+	var report_age: String = "NONE" if report.is_empty() else "%d s ago" % maxi(0, _scenario_now - int(report.received_at))
+	_hf_record.text = "VERIFIED %s   REPORT %s" % [verified, report_age]
 
 func command_slots() -> Dictionary:
 	var unit := _device()
@@ -191,6 +260,8 @@ func command_slots() -> Dictionary:
 	if unit.power_state == "POWERED" and unit.operation_state in ["READY", "DEGRADED", "FAULT"]:
 		slots[4] = _command("POST", "post")
 	slots[5] = _command("MANUAL" if unit.auto_restart else "AUTO", "restart_manual" if unit.auto_restart else "restart_auto")
+	if selected_id == "HF-01":
+		slots[6] = _command("HF LINK", "hf_link")
 	return slots
 
 func _command(caption: String, action: String) -> Dictionary:

@@ -10,13 +10,15 @@ const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
+const HFLink = preload("res://simulation/communications/hf_link.gd")
 
 var electrical := Electrical.new()
 var communications := Communications.new()
+var hf_link := HFLink.new()
 var power_status: Status:
 	get:
 		return Status.NOMINAL if electrical.all_demand_served() else Status.FAULT
-# External service remains a scenario observation until real links are implemented.
+# Normal external service remains a scenario observation; the auxiliary HF relay is not normal-service restoration.
 var external_comms_status: Status = Status.FAULT
 var habitat_status: Status = Status.NO_TELEMETRY
 var technical_status: Status = Status.NO_TELEMETRY
@@ -56,6 +58,11 @@ func _communications_allocation() -> Dictionary:
 func refresh_communications_power() -> void:
 	_collect_communications_requests()
 	communications.refresh_supply(_communications_allocation())
+	_refresh_hf_local()
+
+func _refresh_hf_local() -> void:
+	var rack := hf_link.assigned_rack()
+	hf_link.refresh_local(communications.is_ready("HF-01"), communications.is_ready(rack))
 
 # Model input for integration tests; operator startup uses the command boundary.
 func set_communications_power(id: String, enabled: bool) -> bool:
@@ -74,7 +81,11 @@ func advance(seconds: float) -> void:
 			# Preserve the allocation before stepping to give both models the same interval.
 			var allocation := _communications_allocation()
 			communications.refresh_supply(allocation)
+			_refresh_hf_local()
 			electrical.step()
+			# Link tasks use equipment readiness during this interval, not readiness
+			# newly achieved by POST at its end.
+			hf_link.advance_interval(scenario_seconds() + 1)
 			communications.advance_interval(allocation)
 			_stepped_seconds += 1
 			refresh_communications_power()

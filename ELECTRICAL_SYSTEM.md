@@ -25,7 +25,9 @@ The owner has chosen a power/energy abstraction: kW, kWh, equipment state and co
 
 All storage conversion uses 95% efficiency in each direction. Exact electrical ratings and startup parameters are defined in `simulation/electrical/electrical_config.gd`.
 
-The intended primary plant is a binary-cycle Organic Rankine Cycle (ORC) system. The three units are parallel generating machines, not stages of one turbine; they can be taken offline independently. Their combined capacity should comfortably support normal station operation, with progressive capacity loss as units become unavailable. Shared heat exchange, circulation and heat rejection can constrain multiple trains. A suitable underground heat source is a deliberate setting assumption; its precise geology and location remain undecided. The detailed plant is planned, not currently modeled.
+The intended primary plant is a binary-cycle Organic Rankine Cycle (ORC) system. The three units are parallel generating machines, not stages of one turbine; they can be operated or taken offline independently, including for future maintenance. Their combined capacity should comfortably support normal station operation, with progressive capacity loss as units become unavailable. Shared heat exchange, circulation and heat rejection can constrain multiple trains. A suitable underground heat source is a deliberate setting assumption; its precise geology and location remain undecided. The detailed plant is planned, not currently modeled.
+
+BAT-A provides routine storage and bridging; BAT-B can remain isolated to preserve an independent recovery reserve. Independent battery condition tracking is an intended equipment-development capability, not currently modeled.
 
 The diesel is intended as a relatively low-maintenance backup capable of supporting normal station demand, limited by fuel. Solar makes a small supplementary contribution appropriate to Arctic conditions and provides a DC recovery path even without main AC supply. The panels correspond to the station exterior illustration.
 
@@ -55,7 +57,7 @@ The station owns the electrical model and advances it independently of the activ
 
 ### Solve order and elapsed time
 
-The solver forecasts the next one-second interval at initialization, after accepted model inputs or commands, and after each completed interval. Solving does not integrate time or consume resources.
+The solver forecasts the next one-second interval at initialization, after accepted model inputs or commands, and after each completed interval. Solving does not integrate time or consume resources, but is not a pure query: it may update the AUTO interruption episode or abort a startup when immediate interlocks fail. Only the elapsed step integrates energy, fuel and timed progression; telemetry queries do not advance or mutate the simulation.
 
 1. Reset flows, calculate generator and PV availability, and prepare local auxiliary loads and startup interlocks.
 2. Allocate ordinary consumer service using normal sources, without the station buffer.
@@ -68,7 +70,7 @@ The solver forecasts the next one-second interval at initialization, after accep
 9. Charge main banks from spare geothermal generation, then permitted diesel generation.
 10. Publish coherent equipment, bus and consumer readings.
 
-The elapsed interval integrates the preceding allocation, including fuel, storage losses, auxiliary consumption and startup countdowns, then solves for the next interval. Resources are bounded by their available energy, remaining capacity and power limits; newly achieved startup readiness cannot retroactively generate power during the preceding interval.
+The elapsed interval integrates the preceding allocation, including fuel, storage losses, auxiliary consumption and startup countdowns, then solves for the next interval. Energy is integrated as kW × elapsed hours = kWh. Resources are bounded by their available energy, remaining capacity and power limits; newly achieved startup readiness cannot retroactively generate power during the preceding interval.
 
 The last-interval audit records generation, PV production, served facility demand, local dedicated consumption, net storage change, conversion losses, fuel used and balance error. Internal transfers are not additional generation or consumption. The energy identity is AC generation plus solar energy = served facility energy + local dedicated load energy + net stored-energy change + conversion losses. Tie transfer is lossless in the current model.
 
@@ -76,7 +78,7 @@ The last-interval audit records generation, PV production, served facility deman
 
 Distinguish installed capacity, presently available generation, actual generation, requested and served demand, unserved demand, available export, reserve and curtailed PV. Station AC availability counts connected generators, not storage or PV as separate AC generators. Total capacity does not guarantee accessible local supply. Disconnected requested loads remain unmet.
 
-Each bus reports generation, connected available and installed generation, requested/served/unserved demand, storage and auxiliary flows, local charger sinks and signed net import. Accessible generation headroom is unused online generation locally plus reachable unused generation through remaining tie capacity; it excludes battery export and reclaimable charging. Headroom for different buses is not additive. Dedicated auxiliary charger sinks are not ordinary feeder demand.
+Each bus reports generation, connected available and installed generation, requested/served/unserved demand, storage and auxiliary flows, local charger sinks and signed net import. Accessible generation headroom is unused online generation locally plus reachable unused generation through remaining tie capacity; it excludes battery export and reclaimable charging. Headroom for different buses is not additive. Station demand and served/unserved totals sum registered feeder consumers only. Dedicated auxiliary loads and storage charging are accounted for separately, including local charger sinks on each bus. Generation can therefore exceed requested facility demand without an accounting error. All flows and losses still enter the energy balance.
 
 All readings are detached snapshots. Preserve the distinction between actual model state and reported telemetry if sensor faults or unavailable measurements are introduced. Do not invent machinery behavior in the presentation.
 
@@ -98,7 +100,7 @@ Commit source flows only after service is allocated. Dispatch order must not cau
 
 The standalone electrical model registers RESIDUAL at 100 kW on FDR-01 as an explicitly unmodeled load, not a fictional list of installed machinery. Station composition replaces 5 kW with six real communications electronics consumers, leaving 95 kW residual. Two separately assignable antenna heaters, HTG-01/02, add 0/1/3 kW each according to mode, with proportional allocation and no further residual deduction. Both begin in ANTI-ICE (1 kW each), yielding initial station demand of 102 kW. See [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md).
 
-As real equipment is introduced, explicitly deduct its nominal replacement from the residual budget; additional dynamic consumption is not automatically deducted. Derive aggregate demand from the registry, never from a second authoritative load total. Synthetic test consumers are fixtures, not station equipment.
+As real equipment is introduced, explicitly deduct its nominal replacement from the residual budget atomically at registration; additional dynamic consumption is not automatically deducted. Derive aggregate demand from the registry, never from a second authoritative load total. Synthetic test consumers are fixtures, not station equipment.
 
 ## Generation, storage and power management
 
@@ -164,19 +166,33 @@ Electrical diagnostics are read-only assessments of coherent electrical readings
 
 - **Service:** SERVED, PARTIAL, OUTAGE or IDLE from total requested and delivered facility demand, including isolated requests.
 - **Condition:** HEALTHY, DEGRADED or FAULT from generator/PV health and shared geothermal availability. Intentional isolation, operator limits and fuel exhaustion are not condition faults.
-- **Resilience:** NOMINAL, REDUCED or CRITICAL. Critical means a connected-load deficit, normal supply insufficient for connected demand even if buffered, or protected control power insufficient/at or below 10% SOC. Reduced conditions include generation-only shortfall, main-bank usable energy at or below 25% nameplate or export inhibited, local reserve at or below 25%, buffer at or below 25% or not AUTO with an enabled port, fuel at or below 25%, or no ready alternate. These thresholds are provisional assessments, not protection interlocks.
+- **Resilience:** NOMINAL, REDUCED or CRITICAL according to the conditions below. CRITICAL takes precedence; otherwise any reduced condition yields REDUCED, and none yields NOMINAL.
+
+| Resilience condition | Assessment |
+| --- | --- |
+| Connected-load deficit | CRITICAL |
+| Normal supply insufficient for connected demand, even if buffered | CRITICAL |
+| Protected control supply insufficient or AUX-CTRL SOC ≤10% | CRITICAL |
+| Generation-only shortfall | REDUCED |
+| Main-bank usable energy ≤25% of nameplate or export limit zero | REDUCED |
+| Local reserve SOC ≤25% | REDUCED |
+| Buffer SOC ≤25%, mode other than AUTO, or neither AC output port enabled | REDUCED |
+| Diesel fuel ≤25% of capacity | REDUCED |
+| No ready alternate generator | REDUCED |
+
+These provisional assessments are not protection interlocks or global alert severities. Individual findings can have different severity from the aggregate resilience assessment.
 
 Generation-only shortfall is a topology-aware lower bound excluding storage, charging, feeder caps and binary minima. Connected and isolated usable main-bank energy are reported per bus without double counting; export-inhibited banks are excluded. Alternate candidates are running isolated generators or individually start-capable stopped machines with positive output limits and sufficient local supply, subject to startup interlocks. They do not guarantee simultaneous starts or successful recovery.
 
 Current findings are generated by the assessment from active conditions, with stable target/code ID, equipment target, caption and severity; sorted by descending severity then ID. They cover equipment health, connected/isolated feeder deficits, main/local reserve restrictions, control supply, buffer readiness and normal supply, generation shortfall, low fuel and alternate availability. They are not necessarily a one-to-one representation of aggregate assessment severity. Cleared conditions disappear on refresh.
 
-The station-owned observer records up to 128 discrete observed transitions with sequence, scenario timestamp, target, channel, previous/current value and severity. The initial baseline is unlogged. Sampling occurs after command-driven refresh and at whole-second boundaries, including direct scenario input changes; numeric changes within an observed band are not events. Channels cover assessment axes, generator condition/operation/contact, panel condition/contact, bank reserve/flow/contact, local reserve/route, buffer reserve/mode/output, control supply, fuel, tie and bus/feeder supply and feeder assignment. No invented prehistory or inferred hidden causes.
+The station-owned observer records up to 128 discrete observed transitions with sequence, scenario timestamp, target, channel, previous/current value and severity. The initial baseline is unlogged. Sampling occurs after command-driven refresh and at whole-second boundaries, including direct scenario input changes; numeric changes within an observed band are not events. Channels cover assessment axes, generator condition/operation/contact, panel condition/contact, bank reserve/flow/contact, local reserve/route, buffer reserve/mode/output, control supply, fuel, tie contact, bus/feeder supply and feeder bus assignment. No invented prehistory or inferred hidden causes.
 
 MAIN power status derives from service; its displayed summary also distinguishes served-but-degraded condition or resilience. Electrical annunciators report the three axes; diagnostics provides active findings and historical transitions separately. The planned global alert system may consume model-derived assessments, but historical events must not become the active alert queue. Exact alert policy and integration are to be documented with that feature; diagnostic severity is not automatically global alert severity.
 
 ## Integration and command boundaries
 
-Follow the cross-system power contract in [ARCHITECTURE.md](ARCHITECTURE.md). The electrical domain owns topology, consumer assignments, priorities and allocated power; each dependent subsystem owns operating state, requested/minimum power and physical response to actual delivery. Do not infer consumer power from bus energization or global service status.
+Follow the cross-system power contract in [ARCHITECTURE.md](ARCHITECTURE.md). The electrical domain owns topology, consumer assignments, priorities and allocated power; each dependent subsystem owns operating state, requested/minimum power and physical response to actual delivery. Do not infer consumer power from bus energization or global service status. Equipment-specific startup demand and surges, operating thresholds, interruption consequences and local reserve use belong to the relevant machinery model, not the general electrical allocation solver. The electrical domain still accounts for actual power and stored energy on installed paths.
 
 The focused model interface consists of:
 
@@ -184,7 +200,7 @@ The focused model interface consists of:
 - `set_consumer_request(id, requested, minimum)` and `consumer_reading(id)`: update demand and obtain actual allocated supply.
 - `readings()`: detached electrical telemetry, including feeders, consumers, equipment and interval audit.
 
-Feeder/consumer configuration uses validated bus transfer, assignment and priority methods. Operator commands enter through `station_session.electrical_command(action, target, value)`: start/stop, contacts, isolated feeder transfer, assignment/priority, solar routes, source order, power policy, buffer settings and local reserve routes. Accepted requests re-solve and refresh dependent equipment without advancing elapsed time; rejected commands return a reason without altering state. Scenario resource, condition and demand setters are not player commands.
+Feeder/consumer configuration uses validated model methods: `set_feeder_bus`, `assign_consumer`, `set_feeder_priority`, `set_consumer_priority`, `move_priority` and `reorder_priority`. Operator commands enter through `station_session.electrical_command(action, target, value)`: start/stop, contacts, isolated feeder transfer, assignment/priority, solar routes, source order, power policy, buffer settings and local reserve routes. Accepted requests re-solve and refresh dependent equipment without advancing elapsed time; rejected commands return a reason without altering state. Scenario resource, condition and demand setters are not player commands.
 
 At each whole second, station state collects communications and heater requests, retains the resolved interval allocation, advances electrical accounting and dependent equipment with that same interval supply, then refreshes requests and publishes coherent next-interval readings. Demand changes caused by equipment evolution affect the next allocation. Never advance time twice through a dependency or grant retroactive service after a completed startup.
 
@@ -196,7 +212,7 @@ All meaningful readings and commands must remain accessible through native MFD c
 
 ## Remaining development
 
-**Stage 04 — detailed geothermal ORC plant:** three parallel turbine-generator trains and shared heat exchange, circulation and heat rejection. Machinery owns operating intent, readiness, startup/shutdown, achievable output, condition and auxiliary requests; the electrical network retains installed connections and dispatch. Advance machinery using actual elapsed-interval generator loading and auxiliary allocation, then publish next-interval limits. Migrate the provisional geothermal startup rather than introduce a competing owner. Distinguish stopped, held, starting, running, tripped and degraded operation. Support degraded configurations and diagnostic observations; maintenance requests follow the future shared maintenance system. Exact components, interlocks, numerical values and graphical asset contract require further design. Candidate variables include working-fluid/thermal conditions, shaft speed, bearings and circulation. Do not introduce a speculative universal equipment framework.
+**Stage 04 — detailed geothermal ORC plant:** three parallel turbine-generator trains and shared heat exchange, circulation and heat rejection. Machinery owns operating intent, readiness, startup/shutdown, achievable output, condition and auxiliary requests; the electrical network retains installed connections and dispatch. Advance machinery using actual elapsed-interval generator loading and auxiliary allocation, then publish next-interval limits. Migrate the provisional geothermal operating state, startup/interlocks and achievable-output calculation to the machinery model rather than introduce a competing owner. Retain the network topology, feeder feasibility solver, dispatch policy, storage and auxiliary energy accounting, conservation audit, and validated operator-command boundary; extend their interfaces only as actual machinery dependencies require. Distinguish stopped, held, starting, running, tripped and degraded operation. Support degraded configurations and diagnostic observations; maintenance requests follow the future shared maintenance system. Exact components, interlocks, numerical values and graphical asset contract require further design. Candidate variables include working-fluid/thermal conditions, shaft speed, bearings and circulation. Do not introduce a speculative universal equipment framework.
 
 Other established directions and open decisions:
 
@@ -211,7 +227,7 @@ Retain the existing two-bus/four-feeder power abstraction unless a concrete game
 
 ## Verification
 
-Retain headless electrical regression coverage for connection/isolation, tie and feeder limits, priority/minimum rejection and restoration, source reallocation, variable requests, reserve policy, charging paths, energy conservation, fuel and storage bounds, auxiliary ride-through/recovery, startup interlocks and diagnostics. Include station integration tests for consistent elapsed-interval allocations and command refresh without time advancement. Verify that active page does not affect simulation progression, and that real UI commands/readings match the model. Check native and pointer interaction, all palettes and 1024 × 600 readability separately from headless tests.
+Retain headless electrical regression coverage for connection/isolation, tie and feeder limits, competing priorities across the tie, rejection of infeasible high-priority demand without residual allocation, restoration, source reallocation, variable requests, loss of individual generators and shared geothermal availability, reserve policy, charging paths, energy conservation, fuel and storage bounds, auxiliary ride-through/recovery, startup interlocks and diagnostics. Verify per-bus, feeder and consumer balances and absence of double counting, including alternative source routing. Include station integration tests for consistent elapsed-interval allocations and command refresh without time advancement. Verify that active page does not affect simulation progression, and that real UI commands/readings match the model. Check native and pointer interaction, all palettes and 1024 × 600 readability separately from headless tests.
 
 After importing Godot, from the repository root:
 

@@ -1,0 +1,177 @@
+extends RefCounted
+## A configured data session. Carrier lock is necessary but not sufficient.
+const REGISTER_SECONDS := 3
+const REGISTER_TIMEOUT := 8
+const MIN_SNR := 12.0
+
+var rack := ""
+var rack_ready := false
+var rack_free := true
+var state := "IDLE"
+var reason := "NOT CONNECTED"
+var _target := ""
+var _rf_ready := false
+var _carrier_locked := false
+var _registration := 0
+var _elapsed := 0
+var _verified_at := -1
+var _rate := 0
+var _transfer := "IDLE"
+var _direction := ""
+var _sequence := 0
+var _bytes := 0
+var _total := 0
+var _payload := PackedByteArray()
+var _issued_at := -1
+var _rows := 0
+var _last_download: Dictionary = {}
+var _download_bytes := PackedByteArray()
+var _last_upload: Dictionary = {}
+
+func active() -> bool:
+	return state in ["REGISTERING", "LINKED"]
+
+func transferring() -> bool:
+	return _transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]
+
+func configure_rack(id: String) -> bool:
+	if active() or not id in ["NET-01", "NET-02"] or rack == id:
+		return false
+	rack = id
+	rack_ready = false
+	return true
+
+func refresh_local(target: String, rf: bool, locked: bool, ready: bool, available: bool) -> void:
+	_target = target
+	_rf_ready = rf
+	_carrier_locked = locked
+	rack_ready = ready and not rack.is_empty()
+	rack_free = available
+	if active() and (not _rf_ready or not rack_ready or not rack_free):
+		_drop("LOST", "LOCAL EQUIPMENT UNAVAILABLE")
+
+func can_connect() -> bool:
+	return not active() and _rf_ready and _carrier_locked and rack_ready and rack_free and not _target.is_empty()
+
+func connect_session() -> bool:
+	if not can_connect():
+		return false
+	state = "REGISTERING"
+	reason = "AWAITING REMOTE REGISTRATION"
+	_registration = 0
+	_elapsed = 0
+	_rate = 0
+	return true
+
+func disconnect_session() -> bool:
+	if not active():
+		return false
+	_drop("IDLE", "OPERATOR DISCONNECT")
+	return true
+
+func _drop(next: String, why: String) -> void:
+	state = next
+	reason = why
+	_rate = 0
+	if transferring():
+		_transfer = "INTERRUPTED"
+	_payload = PackedByteArray()
+
+func can_transfer() -> bool:
+	return state == "LINKED" and not transferring()
+
+func request_download() -> bool:
+	if not can_transfer():
+		return false
+	_begin("DOWNLOAD")
+	_transfer = "REQUEST"
+	return true
+
+func request_upload(payload: PackedByteArray, now: int) -> bool:
+	if not can_transfer() or payload.is_empty():
+		return false
+	_begin("UPLOAD")
+	_payload = payload.duplicate()
+	_total = _payload.size()
+	_issued_at = now
+	_transfer = "TRANSFER"
+	return true
+
+func _begin(direction: String) -> void:
+	_sequence += 1
+	_direction = direction
+	_bytes = 0
+	_total = 0
+	_rows = 0
+	_issued_at = -1
+	_payload = PackedByteArray()
+
+func _throughput(snr: float) -> int:
+	return clampi(floori(8192.0 + (snr - MIN_SNR) * 2048.0), 8192, 32768)
+
+# The endpoint and local observations are evaluated once per elapsed interval.
+# The last second at LOS does not deliver bytes: the link is no longer observed.
+func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contacts: RefCounted) -> void:
+	if not active():
+		return
+	if prediction.is_empty() or not prediction.visible:
+		_drop("LOST", "END OF CONTACT")
+		return
+	if unit.contact != "LOCKED":
+		_drop("LOST", "CARRIER LOCK LOST")
+		return
+	var down: float = unit.measurement.snr_db
+	var up: float = contacts.uplink_snr(_target, down)
+	var two_way: bool = contacts.receiver_available(_target) and down >= MIN_SNR and up >= MIN_SNR
+	if state == "REGISTERING":
+		_elapsed += 1
+		_registration = _registration + 1 if two_way else 0
+		if _registration >= REGISTER_SECONDS:
+			state = "LINKED"
+			reason = "TWO-WAY SESSION VERIFIED"
+			_verified_at = now
+		elif _elapsed >= REGISTER_TIMEOUT:
+			_drop("FAILED", "NO REGISTRATION REPLY")
+		return
+	if not two_way:
+		_drop("LOST", "REMOTE REPLY LOST")
+		return
+	_verified_at = now
+	_rate = _throughput(up if _direction == "UPLOAD" and transferring() else down)
+	match _transfer:
+		"REQUEST":
+			# Remote service builds actual forecast records, not fictitious observed history.
+			var archive: Dictionary = contacts.ephemeris_archive(_target, now)
+			_payload = archive.payload
+			_rows = archive.rows
+			_issued_at = now
+			_total = _payload.size()
+			_transfer = "TRANSFER"
+		"TRANSFER":
+			_bytes = mini(_total, _bytes + _rate)
+			if _bytes == _total:
+				if _direction == "UPLOAD":
+					contacts.accept_upload(_target, unit.id, _sequence, _payload, now)
+				else:
+					_download_bytes = _payload.duplicate()
+					_last_download = {"source": _target, "sequence": _sequence, "bytes": _total,
+						"rows": _rows, "issued_at": _issued_at, "received_at": now,
+						"preview": _download_bytes.get_string_from_utf8().get_slice("\n", 1)}
+				_transfer = "WAIT ACK"
+		"WAIT ACK":
+			if _direction == "UPLOAD":
+				_last_upload = {"destination": _target, "sequence": _sequence, "bytes": _total,
+					"issued_at": _issued_at, "acknowledged_at": now}
+			_transfer = "ACKNOWLEDGED"
+			_payload = PackedByteArray()
+
+func downloaded_payload() -> PackedByteArray:
+	return _download_bytes.duplicate()
+
+func readings() -> Dictionary:
+	return {"rack": rack, "rack_ready": rack_ready, "rack_free": rack_free,
+		"state": state, "reason": reason, "active": active(), "can_connect": can_connect(),
+		"can_transfer": can_transfer(), "registration": _registration, "elapsed": _elapsed,
+		"verified_at": _verified_at, "rate_bps": _rate, "transfer": _transfer,
+		"direction": _direction, "sequence": _sequence, "bytes": _bytes, "total": _total,
+		"last_download": _last_download.duplicate(true), "last_upload": _last_upload.duplicate(true)}

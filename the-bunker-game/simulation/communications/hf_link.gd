@@ -24,6 +24,7 @@ var _channel := ""
 var _rack := ""
 var _hf_ready := false
 var _rack_ready := false
+var _rack_free := true
 var _state := "IDLE"
 var _reason := "NOT CONFIGURED"
 var _acquire_elapsed := 0
@@ -86,7 +87,8 @@ func configure_rack(rack: String) -> bool:
 
 # Supply/POST changes invalidate local capability immediately but do not
 # integrate acquisition, radio observations, transmission or endpoint time.
-func refresh_local(hf_ready: bool, rack_ready: bool) -> void:
+func refresh_local(hf_ready: bool, rack_ready: bool, rack_free: bool = true) -> void:
+	_rack_free = rack_free
 	_hf_ready = hf_ready
 	_rack_ready = rack_ready and not _rack.is_empty()
 	if not _hf_ready:
@@ -95,7 +97,7 @@ func refresh_local(hf_ready: bool, rack_ready: bool) -> void:
 		_drop("LOCAL EQUIPMENT UNAVAILABLE", "LOST")
 
 func can_connect() -> bool:
-	return not active() and _hf_ready and _rack_ready and not _channel.is_empty()
+	return not active() and _hf_ready and _rack_ready and _rack_free and not _channel.is_empty()
 
 func request_connect() -> bool:
 	if not can_connect():
@@ -219,7 +221,7 @@ func advance_interval(scenario_time: int) -> void:
 
 func readings() -> Dictionary:
 	return {"relay_id": RELAY_ID, "directory_channel": RELAY_CHANNEL,
-		"channel": _channel, "rack": _rack, "hf_ready": _hf_ready, "rack_ready": _rack_ready,
+		"channel": _channel, "rack": _rack, "hf_ready": _hf_ready, "rack_ready": _rack_ready, "rack_free": _rack_free,
 		"state": _state, "reason": _reason, "active": active(), "can_connect": can_connect(),
 		"can_query": can_query(), "acquire_elapsed": _acquire_elapsed, "acquire_timeout": TIMEOUT_SECONDS,
 		"handshake_seconds": _handshake_seconds, "handshake_required": ACQUIRE_SECONDS,

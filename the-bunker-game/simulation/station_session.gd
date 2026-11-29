@@ -115,3 +115,28 @@ func satellite_command(action: String, target: String, value: String = "") -> Di
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
+
+# Satellite data commands use observed local readiness and reserved rack state.
+func satellite_data_command(action: String, target: String, value: String = "") -> Dictionary:
+	var model = state.satellites.data_session(target)
+	var accepted := false
+	if model != null:
+		match action:
+			"rack":
+				accepted = model.configure_rack(value)
+			"connect":
+				accepted = model.connect_session()
+			"disconnect":
+				accepted = model.disconnect_session()
+			"download":
+				accepted = model.request_download()
+			"upload":
+				# Actual observed local equipment register, not latent scenario truth.
+				var record := {"station": state.STATION_NAME, "issued_at": state.scenario_seconds(),
+					"equipment": state.communications.readings()}
+				accepted = model.request_upload(JSON.stringify(record).to_utf8_buffer(), state.scenario_seconds())
+	if accepted:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
+		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}

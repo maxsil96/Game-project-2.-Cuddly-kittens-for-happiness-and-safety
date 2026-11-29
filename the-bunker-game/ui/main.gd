@@ -14,6 +14,7 @@ const Distribution = preload("res://ui/electrical_distribution.gd")
 const PowerManagement = preload("res://ui/power_management.gd")
 const AuxiliaryPage = preload("res://ui/auxiliary_page.gd")
 const CommunicationsPage = preload("res://ui/communications_page.gd")
+const CommunicationsOverview = preload("res://ui/communications_overview.gd")
 const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
 const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
@@ -66,7 +67,7 @@ var _control_commands: Dictionary = {}
 # Instrument ownership, not visit history. Feeder detail shares the
 # distribution page script but has the selector as its immediate parent.
 const PARENTS := {"alerts": "home", "settings": "home", "electrical": "home",
-	"communications": "home", "diagnostics": "electrical", "auxiliary": "electrical",
+	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
 	"satellite": "communications", "satellite_data": "satellite", "network": "communications"}
@@ -341,9 +342,14 @@ func _render() -> void:
 		_update_diagnostic_slots()
 		_update_status()
 		return
-	elif page == "communications":
-		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS"
-		_communications = CommunicationsPage.new(preferences.palette, _communications_selection)
+	elif page in ["communications", "equipment"]:
+		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS" if page == "communications" else "MFD // EQUIPMENT / POST"
+		if page == "communications":
+			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
+			comms_overview.command_requested.connect(_dispatch_comms_pointer)
+			_communications = comms_overview
+		else:
+			_communications = CommunicationsPage.new(preferences.palette, _communications_selection)
 		_communications.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_communications)
 		_communications.selection_changed.connect(_update_communications_slots)
@@ -553,6 +559,8 @@ func _refresh_overview() -> void:
 		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings(),
 			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),
 			station_session.state.satellites.readings(station_session.state.scenario_seconds()))
+		if _communications is CommunicationsOverview:
+			(_communications as CommunicationsOverview).refresh_network(station_session.state.network.readings())
 		_update_communications_slots()
 	if is_instance_valid(_hf_link):
 		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
@@ -690,7 +698,7 @@ func _inspect_alert_destination(destination: Dictionary) -> void:
 			_open_electrical_target(target)
 	elif system == "communications":
 		_communications_selection = target
-		page = "communications" if instrument in ["overview", "equipment"] else instrument
+		page = "communications" if instrument == "overview" else instrument
 		_render()
 	else:
 		page = "home"
@@ -992,14 +1000,15 @@ func _update_communications_slots() -> void:
 		return
 	_communications_selection = _communications.selected_id
 	var commands := _communications.command_slots()
-	if commands == _communications_commands and _actions[7] == "home":
+	if commands == _communications_commands and (_actions[7] in ["home", "communications", "communications_command"]):
 		return
 	_communications_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "communications_command")
-	_bind(captions, 7, "BACK", "home")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "communications" if page == "equipment" else "home")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 
 func _dispatch_communications(slot: int) -> void:
@@ -1009,11 +1018,37 @@ func _dispatch_communications(slot: int) -> void:
 	if command.action in ["prev", "next"]:
 		_communications.cycle_selection(-1 if command.action == "prev" else 1)
 		return
-	if command.action in ["hf_link", "satellite", "network"]:
+	if command.action in ["hf_link", "satellite", "network", "equipment"]:
 		page = command.action
 		_render()
 		return
+	if _communications is CommunicationsOverview and (command.has("domain") or command.action in ["assign_to", "cancel", "more"]):
+		(_communications as CommunicationsOverview).execute_command(command)
+		return
 	var result := station_session.communications_command(command.action, command.target)
+	_communications.show_result(result)
+
+func _dispatch_comms_pointer(command: Dictionary) -> void:
+	if not is_instance_valid(_communications):
+		return
+	var result: Dictionary
+	match command.domain:
+		"navigation":
+			if page == "communications" and command.action == "satellite" and command.target in ["SAT-01", "SAT-02"]:
+				_communications_selection = command.target
+				page = "satellite"
+				_render()
+			return
+		"equipment":
+			result = station_session.communications_command(command.action, command.target)
+		"hf":
+			result = station_session.hf_command(command.action, command.value)
+		"satellite":
+			result = station_session.satellite_command(command.action, command.target, command.value)
+		"data":
+			result = station_session.satellite_data_command(command.action, command.target, command.value)
+		_:
+			return
 	_communications.show_result(result)
 
 func _update_hf_slots() -> void:

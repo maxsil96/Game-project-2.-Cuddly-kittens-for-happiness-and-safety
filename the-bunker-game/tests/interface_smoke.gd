@@ -57,6 +57,7 @@ func _run() -> void:
 	await _test_compact_shell_layout()
 	await _test_main_layout()
 	await _test_alert_instruments()
+	await _test_subsystem_navigation()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -65,6 +66,8 @@ func _run() -> void:
 	app.preferences.resolution_index = 0
 	app.preferences.keyboard_compatibility = true
 	app._render()
+	# Retain the full existing contextual-mode regression suite.
+	app._set_contextual_mode(true)
 	check(app.shell.buttons.size() == 10, "Ten softkeys")
 	for slot in range(10):
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
@@ -1165,6 +1168,131 @@ func _run() -> void:
 	print("Interface smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
 
+func _test_subsystem_navigation() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	check(not app._contextual_mode and app.page == "home", "New session defaults to MAIN subsystem mode")
+	var captions := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG"]
+	for i in range(7):
+		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
+	check(app.shell.buttons[0].subsystem_active and app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active and unused slots disabled")
+	var before: Dictionary = app.station_session.state.electrical.readings()
+	app.shell.buttons[1].pressed.emit()
+	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
+	# Independent instrument menu uses context slot 3, never the global ALERTS key.
+	app.shell.command_menu.about_to_popup.emit()
+	app.shell.command_menu.get_popup().id_pressed.emit(3)
+	check(app.page == "electrical_control" and app._control_section == "storage", "Pointer command in subsystem mode")
+	# A stale menu must not operate a different selected bank.
+	app._electrical_controls.select_device("BAT-A")
+	app.shell.command_menu.about_to_popup.emit()
+	app._electrical_controls.select_device("BAT-B")
+	app.shell.command_menu.get_popup().id_pressed.emit(3)
+	check(app.station_session.state.electrical.readings() == before, "Stale menu cannot operate newly selected equipment")
+	var native_comms := InputEventKey.new()
+	native_comms.keycode = KEY_F17
+	native_comms.pressed = true
+	app.preferences.keyboard_compatibility = false
+	app._input(native_comms)
+	check(app.page == "communications", "COMMS first entry with native key and aliases disabled")
+	app._communications.select_device("SAT-02")
+	app.shell.command_menu.about_to_popup.emit()
+	app.shell.command_menu.get_popup().id_pressed.emit(4)
+	check(app._communications._assignment == "SAT-02", "Pointer assignment preview in subsystem mode")
+	var rack: String = app.station_session.state.satellites.data_session("SAT-02").rack
+	app._dispatch(1)
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Resume selected storage instrument")
+	app._dispatch(2)
+	check(app._communications.selected_id == "SAT-02" and app._communications._assignment.is_empty(), "Subsystem switch discards COMMS preview but retains selection")
+	check(app.station_session.state.satellites.data_session("SAT-02").rack == rack, "Abandoned preview never assigns rack")
+	app.shell.command_menu.about_to_popup.emit()
+	app.shell.command_menu.get_popup().id_pressed.emit(6)
+	check(app.page == "satellite", "Pointer command opens satellite control")
+	app._satellite._terminal_box.pressed.emit()
+	check(app.page == "satellite_data", "Direct satellite pointer shortcut bypasses global CONFIG binding")
+	app._dispatch(1)
+	app._dispatch(2)
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "Resume satellite data terminal")
+	app._dispatch(2)
+	check(app.page == "communications", "Active COMMS shortcut resets nested instrument")
+	app._dispatch(1)
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Electrical workspace remains independent")
+	app.shell.mode_button.pressed.emit()
+	check(app._contextual_mode and app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Contextual mode preserves instrument and selection")
+	app.shell.buttons[0].button_down.emit()
+	app.shell.mode_button.pressed.emit()
+	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Return to subsystem mode")
+	app.shell.buttons[0].pressed.emit()
+	app.shell.buttons[0].button_up.emit()
+	check(app.page == "electrical_control", "A held contextual tile cannot activate replacement MAIN shortcut on release")
+	app._dispatch(1)
+	check(app.page == "electrical", "Active subsystem returns to overview")
+	app._dispatch(2)
+	app._dispatch(1)
+	check(app.page == "electrical", "Overview reset replaces remembered detail")
+	app._dispatch(1)
+	check(app.page == "electrical", "Repeated overview key is a no-op")
+	app.shell.command_menu.about_to_popup.emit()
+	app.shell.command_menu.get_popup().id_pressed.emit(6)
+	check(app.page == "power_management", "Management available without changing modes")
+	app._power_management.select_source("BAT-A")
+	app._power_management.select_field(1)
+	var old_management = app._power_management
+	old_management._drag_start(1)
+	old_management._field_rows[1].slider.value = 80.0
+	app._dispatch(2)
+	old_management._drag_end(true, 1)
+	check(app.station_session.state.electrical.readings() == before, "Leaving during slider drag rejects late release")
+	app._dispatch(1)
+	check(app.page == "power_management" and app._power_management.selected_source == "BAT-A" and app._power_management.selected_field == 1, "Resume management source and field")
+	check(is_equal_approx(app._power_management._policy_meter.target, 1.0), "Resume committed value, not slider preview")
+	app._dispatch(1)
+	app._dispatch(8)
+	check(app.page == "auxiliary", "Auxiliary remains accessible on side key")
+	app._auxiliary_page.inspect_local("AUX-CTRL")
+	app._auxiliary_page._source_buttons["PV"].pressed.emit()
+	check(app._auxiliary_page._pending_route == "PV", "Auxiliary route preview")
+	app._dispatch(2)
+	app._dispatch(1)
+	check(app.page == "auxiliary" and app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-CTRL" and app._auxiliary_page._pending_route.is_empty(), "Resume auxiliary tab without route preview")
+	app._dispatch(1)
+	app.shell.command_menu.about_to_popup.emit()
+	app.shell.command_menu.get_popup().id_pressed.emit(5)
+	app.shell.command_menu.about_to_popup.emit()
+	app.shell.command_menu.get_popup().id_pressed.emit(0)
+	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Feeder selector accessible through pointer commands")
+	app._distribution.set_assigning(true)
+	check(app._distribution.assigning, "Consumer assignment preview")
+	var consumer: String = app._distribution.selected_id
+	app._dispatch(2)
+	app._dispatch(1)
+	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01" and app._distribution.selected_id == consumer and not app._distribution.assigning, "Resume feeder detail without pending assignment")
+	app._dispatch(1)
+	app._dispatch(7)
+	check(app.page == "home", "Hierarchical BACK in subsystem mode")
+	check(app.station_session.state.electrical.readings() == before, "Navigation and mode changes issue no electrical command")
+	app._dispatch(6)
+	check(app.page == "settings" and app.shell.buttons[6].subsystem_active, "CONFIG global entry")
+	var alias := InputEventKey.new()
+	alias.keycode = KEY_F1
+	alias.pressed = true
+	app._input(alias)
+	check(app.page == "settings", "Disabled regular alias does not switch subsystem")
+	app.preferences.keyboard_compatibility = true
+	app._input(alias)
+	check(app.page == "home", "MAIN globally accessible with enabled regular alias")
+	app.shell.alert_bar.open_requested.emit("communications.antenna/SAT-02/ICE")
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Alert destination overrides saved COMMS overview in subsystem mode")
+	app._dispatch(1)
+	app._dispatch(2)
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Alert destination becomes remembered COMMS workspace")
+	app._dispatch(7)
+	check(app.page == "communications", "BACK from alert inspection follows fixed parent in subsystem mode")
+	app.queue_free()
+	await process_frame
+
 func _route(routes: Array, id: String) -> Dictionary:
 	for route in routes:
 		if route.id == id:
@@ -1331,6 +1459,7 @@ func _test_alert_instruments() -> void:
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
+	app._set_contextual_mode(true)
 	app.station_session.set_physics_process(false)
 	app.preferences.keyboard_compatibility = false
 	app._render()

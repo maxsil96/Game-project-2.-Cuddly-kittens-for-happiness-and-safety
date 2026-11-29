@@ -7,6 +7,7 @@ var command := ""
 var key_hint := ""
 var vertical := false
 var flashing := false
+var subsystem_active := false
 
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
@@ -41,7 +42,7 @@ func _draw() -> void:
 	var fill := Palettes.color(palette_id, "background")
 	if down:
 		fill = bright
-	elif hover:
+	elif hover or subsystem_active:
 		fill = Palettes.color(palette_id, "panel_alt")
 	var fg := Palettes.color(palette_id, "background") if down else bright
 	var edge := accent if active else border
@@ -65,7 +66,9 @@ func _draw() -> void:
 			# Align the command's full font metrics above the lower feedback line.
 			var baseline := extent.y - 6.0 - font.get_descent(command_size)
 			draw_string(font, Vector2(4, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 8, command_size, fg)
-			draw_line(Vector2(7, extent.y - 3), Vector2(extent.x - 7, extent.y - 3), fg if down else accent, 2)
+			draw_line(Vector2(7, extent.y - 3), Vector2(extent.x - 7, extent.y - 3), fg if down else accent, 3 if subsystem_active else 2)
+			if subsystem_active:
+				draw_line(Vector2(2, 2), Vector2(extent.x - 2, 2), fg if down else accent, 2)
 		else:
 			var cy := extent.y - 6.0 - font.get_height(command_size) * 0.5
 			draw_line(Vector2(extent.x * 0.5 - 8, cy), Vector2(extent.x * 0.5 + 8, cy), border, 1)

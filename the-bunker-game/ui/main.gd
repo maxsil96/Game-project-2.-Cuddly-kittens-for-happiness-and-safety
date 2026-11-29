@@ -75,7 +75,16 @@ var page := "home"
 var _notice := ""
 var _resolution_notice := ""
 var _resolution_generation := 0
+# Contextual mappings are retained independently of the displayed bottom bank.
+const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "alerts", "", "", "settings"]
+const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG"]
 var _actions: Array[String] = []
+var _context_captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+var _contextual_mode := false
+var _rendered_page := ""
+var _workspaces: Dictionary = {}
+var _resume_context: Dictionary = {}
+var _menu_context: Array = []
 
 func _ready() -> void:
 	var error: Error = preferences.load_settings()
@@ -88,6 +97,9 @@ func _ready() -> void:
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.slot_pressed.connect(_dispatch)
+	shell.command_menu.about_to_popup.connect(_capture_menu_context)
+	shell.context_command_requested.connect(_dispatch_menu_context)
+	shell.softkey_mode_requested.connect(func() -> void: _set_contextual_mode(not _contextual_mode))
 	shell.alert_bar.open_requested.connect(_open_alerts_from_bar)
 	if not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless":
 		get_window().min_size = Vector2i(640, 375)
@@ -116,47 +128,209 @@ func _input(event: InputEvent) -> void:
 	if event.pressed and not event.echo:
 		_dispatch(slot)
 
+func _subsystem_for(instrument: String) -> String:
+	while PARENTS.has(instrument) and PARENTS[instrument] != "home":
+		instrument = PARENTS[instrument]
+	return instrument if instrument in SUBSYSTEM_PAGES and not instrument.is_empty() else "home"
+
+func _set_contextual_mode(enabled: bool) -> void:
+	if _contextual_mode == enabled:
+		return
+	_contextual_mode = enabled
+	shell.invalidate_pointer_presses()
+	_menu_context.clear()
+	shell.close_context_menu()
+	_apply_softkey_layout()
+
+func _configure_context(captions: Array[String], _compatibility: bool) -> void:
+	_context_captions = captions.duplicate()
+	_apply_softkey_layout()
+
+func _apply_softkey_layout() -> void:
+	var captions: Array[String] = _context_captions.duplicate()
+	var active_slot := -1
+	if not _contextual_mode:
+		for i in range(7):
+			captions[i] = SUBSYSTEM_CAPTIONS[i]
+		active_slot = SUBSYSTEM_PAGES.find(_subsystem_for(page))
+	shell.configure_slots(captions, preferences.keyboard_compatibility, active_slot)
+	shell.configure_context_controls(_context_captions, _contextual_mode)
+
+# A popup item describes a particular command and target at the time it opens.
+# Equal captions do not imply equal commands (e.g. OPEN on another battery).
+func _menu_context_signature() -> Array:
+	var detail: Array = []
+	match page:
+		"electrical_control":
+			detail = [_electrical_controls.section, _electrical_controls.selected_id, _control_commands]
+		"distribution":
+			detail = [_distribution.feeder_id, _distribution.selected_id, _distribution.assigning, _distribution_commands]
+		"power_management":
+			detail = [_power_management.selected_source, _power_management.selected_field, _power_management.coarse_adjustment, _power_commands]
+		"auxiliary":
+			detail = [_auxiliary_page._local_view, _auxiliary_page._local_id, _auxiliary_page._pending_route, _aux_commands]
+		"diagnostics":
+			detail = [_diagnostics_page.position(), _diagnostics_page.selected_target(), _diagnostics_page.selected_finding_target()]
+		"communications", "equipment":
+			detail = [_communications.selected_id, _communications_commands]
+			if _communications is CommunicationsOverview:
+				detail.append((_communications as CommunicationsOverview)._assignment)
+		"hf_link":
+			detail = [_hf_commands]
+		"satellite":
+			detail = [_satellite.terminal_id, _satellite_commands]
+		"satellite_data":
+			detail = [_satellite_data.terminal_id, _satellite_data_commands]
+		"network":
+			detail = [_network.selection_kind, _network.selected_id, _network_commands]
+		"alerts":
+			detail = [_alert_register.selected_key()]
+			if _alert_register._index >= 0:
+				detail.append(_alert_register._records[_alert_register._index].get("destination", {}))
+	return [page, _actions.duplicate(), _context_captions.duplicate(), detail.duplicate(true)]
+
+func _capture_menu_context() -> void:
+	_menu_context = _menu_context_signature() if not _contextual_mode else []
+
+func _dispatch_menu_context(slot: int) -> void:
+	var accepted := not _contextual_mode and slot >= 0 and slot < 7 and not _menu_context.is_empty() and _menu_context == _menu_context_signature()
+	_menu_context.clear()
+	if accepted:
+		_dispatch_context(slot)
+	else:
+		shell.close_context_menu()
+
+func _remember_workspace() -> void:
+	if _rendered_page.is_empty():
+		return
+	var position: Dictionary = {"page": _rendered_page}
+	if is_instance_valid(_electrical_controls):
+		position["section"] = _electrical_controls.section
+		position["selection"] = _electrical_controls.selected_id
+	if is_instance_valid(_distribution):
+		position["feeder"] = _distribution.feeder_id
+		position["selection"] = _distribution.selected_id
+	if is_instance_valid(_auxiliary_page):
+		position["local_view"] = _auxiliary_page._local_view
+		position["local_id"] = _auxiliary_page._local_id
+	if is_instance_valid(_power_management):
+		position["source"] = _power_management.selected_source
+		position["field"] = _power_management.selected_field
+		position["coarse"] = _power_management.coarse_adjustment
+	if is_instance_valid(_communications):
+		position["selection"] = _communications.selected_id
+		if _communications is CommunicationsOverview:
+			position["deselected"] = (_communications as CommunicationsOverview)._explicitly_deselected
+			position["bank"] = (_communications as CommunicationsOverview)._bank
+	if is_instance_valid(_satellite):
+		position["selection"] = _satellite.terminal_id
+	if is_instance_valid(_satellite_data):
+		position["selection"] = _satellite_data.terminal_id
+	if is_instance_valid(_network):
+		position["kind"] = _network.selection_kind
+		position["selection"] = _network.selected_id
+	_workspaces[_subsystem_for(_rendered_page)] = position
+
+func _switch_subsystem(destination: String) -> void:
+	if destination.is_empty() or destination not in SUBSYSTEM_PAGES:
+		return
+	var current := _subsystem_for(page)
+	if current == destination and page == destination:
+		return
+	var position: Dictionary = {} if current == destination else _workspaces.get(destination, {})
+	var instrument: String = position.get("page", destination)
+	if _subsystem_for(instrument) != destination or (instrument != destination and not PARENTS.has(instrument)):
+		instrument = destination
+		position = {}
+	match instrument:
+		"electrical_control":
+			_control_section = position.get("section", "geo")
+			_control_selection = position.get("selection", "")
+			if _control_section not in ElectricalControls.TITLES:
+				instrument = destination
+		"distribution":
+			_distribution_target = position.get("feeder", "")
+			if not _distribution_target.is_empty() and not station_session.state.electrical.readings().feeders.any(func(unit: Dictionary) -> bool: return unit.id == _distribution_target):
+				_distribution_target = ""
+			_feeder_selections[_distribution_target] = position.get("selection", "")
+		"communications", "equipment", "satellite", "satellite_data":
+			_communications_selection = position.get("selection", _communications_selection)
+			if instrument in ["satellite", "satellite_data"] and _communications_selection not in ["SAT-01", "SAT-02"]:
+				instrument = destination
+				_communications_selection = ""
+		"network":
+			_network_kind = position.get("kind", "node")
+			_network_selection = position.get("selection", "MERIDIAN")
+	_resume_context = position if instrument == position.get("page", "") else {}
+	page = instrument
+	_render()
+	_remember_workspace()
+
 func _dispatch(slot: int) -> void:
+	if slot < 0 or slot >= 10:
+		return
+	if not _contextual_mode and slot < 7:
+		var destination: String = SUBSYSTEM_PAGES[slot]
+		if not destination.is_empty():
+			_switch_subsystem(destination)
+			shell.flash(slot)
+		return
+	_dispatch_context(slot)
+
+func _flash_context(slot: int) -> void:
+	# Pointer commands from the instrument menu must not flash an unrelated
+	# subsystem shortcut in the same physical position.
+	if _contextual_mode or slot >= 7:
+		shell.flash(slot)
+
+func _dispatch_context(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	# MAIN's retained pointer shortcuts are also subsystem switches in SYS.
+	if not _contextual_mode and page == "home":
+		var destination := "alerts" if action == "alert_open" else action
+		if destination in SUBSYSTEM_PAGES and not destination.is_empty():
+			_switch_subsystem(destination)
+			_flash_context(slot)
+			return
 	# All three input routes use the same cancellation and parent navigation.
 	if slot == 7 and shell.buttons[7].command in ["BACK", "CANCEL"]:
 		if _cancel_active_drag():
-			shell.flash(slot)
+			_flash_context(slot)
 			return
 		if shell.buttons[7].command == "BACK":
 			_navigate_parent()
-			shell.flash(slot)
+			_flash_context(slot)
 			return
 		# CANCEL remains a page-owned operation (assignment or route preview).
 	if action.begins_with("alert_"):
 		_dispatch_alert(action)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "network_command":
 		_dispatch_network(slot)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "satellite_data_command":
 		_dispatch_satellite_data(slot)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "satellite_command":
 		_dispatch_satellite(slot)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "hf_command":
 		_dispatch_hf(slot)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "communications_command":
 		_dispatch_communications(slot)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "distribution_command":
 		_dispatch_distribution(slot)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action in ["diag_select_prev", "diag_select_next", "diag_inspect", "diag_finding_next", "diag_finding_inspect"]:
 		if is_instance_valid(_diagnostics_page):
@@ -168,29 +342,29 @@ func _dispatch(slot: int) -> void:
 				_diagnostics_page.inspect_finding()
 			else:
 				_diagnostics_page.move_selection(-1 if action == "diag_select_prev" else 1)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "diag_prev" or action == "diag_next":
 		if is_instance_valid(_diagnostics_page):
 			_diagnostics_page.change_page(-1 if action == "diag_prev" else 1)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "aux_command":
 		if is_instance_valid(_auxiliary_page) and _aux_commands.has(slot):
 			_auxiliary_page.execute_slot(slot)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "power_command":
 		_dispatch_power_management(slot)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action == "control":
 		_dispatch_electrical_control(slot)
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	if action.begins_with("section:"):
 		_open_electrical_controls(action.trim_prefix("section:"), "")
-		shell.flash(slot)
+		_flash_context(slot)
 		return
 	match action:
 		"settings":
@@ -228,7 +402,7 @@ func _dispatch(slot: int) -> void:
 		"keyboard":
 			preferences.keyboard_compatibility = not preferences.keyboard_compatibility
 			_save_and_render()
-	shell.flash(slot)
+	_flash_context(slot)
 
 func _save_and_render() -> void:
 	var error: Error = preferences.save_settings()
@@ -236,7 +410,14 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
-	_cancel_active_drag()
+	shell.invalidate_pointer_presses()
+	_menu_context.clear()
+	shell.close_context_menu()
+	_cancel_navigation_previews()
+	_remember_workspace()
+	var resume: Dictionary = _resume_context
+	_resume_context = {}
+	_rendered_page = page
 	# Reading positions belong to their instruments, not a return stack.
 	if is_instance_valid(_alert_register):
 		_alert_selection = _alert_register.selected_key()
@@ -301,10 +482,10 @@ func _render() -> void:
 	elif page == "settings":
 		shell.heading.text = "MFD // CONFIGURATION"
 		_add_label("DISPLAY CONFIGURATION", 26, "text_bright")
-		_add_setting("DISPLAY PALETTE", Palettes.NAMES[Palettes.IDS.find(preferences.palette)])
-		_add_setting("SCREEN RESOLUTION", preferences.resolution_caption())
-		_add_setting("REGULAR KEYBOARD", "F1–F10 ENABLED" if preferences.keyboard_compatibility else "F15–F24 ONLY")
-		_add_label("Use the lower softkeys to cycle settings. Changes save immediately.", 15, "muted")
+		_add_setting("DISPLAY PALETTE", Palettes.NAMES[Palettes.IDS.find(preferences.palette)], 0)
+		_add_setting("SCREEN RESOLUTION", preferences.resolution_caption(), 1)
+		_add_setting("REGULAR KEYBOARD", "F1–F10 ENABLED" if preferences.keyboard_compatibility else "F15–F24 ONLY", 2)
+		_add_label("Select a setting to cycle it. Changes save immediately.", 15, "muted")
 		_add_label("Native MFD keys remain active in both keyboard modes.", 14, "muted")
 		_bind(captions, 0, "PALETTE", "palette")
 		_bind(captions, 1, "RESOLUTION", "resolution")
@@ -346,6 +527,7 @@ func _render() -> void:
 		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS" if page == "communications" else "MFD // EQUIPMENT / POST"
 		if page == "communications":
 			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
+			comms_overview._explicitly_deselected = resume.get("deselected", false)
 			comms_overview.command_requested.connect(_dispatch_comms_pointer)
 			_communications = comms_overview
 		else:
@@ -354,6 +536,9 @@ func _render() -> void:
 		shell.content.add_child(_communications)
 		_communications.selection_changed.connect(_update_communications_slots)
 		_refresh_overview()
+		if _communications is CommunicationsOverview and not resume.is_empty() and _communications.selected_id == resume.get("selection", ""):
+			(_communications as CommunicationsOverview)._bank = int(resume.get("bank", 0))
+			_update_communications_slots()
 		_update_status()
 		return
 	elif page == "network":
@@ -378,7 +563,7 @@ func _render() -> void:
 		_satellite = SatellitePage.new(preferences.palette, _communications_selection)
 		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite)
-		_satellite.shortcut_requested.connect(_dispatch)
+		_satellite.shortcut_requested.connect(_dispatch_context)
 		_refresh_overview()
 		_update_status()
 		return
@@ -401,6 +586,9 @@ func _render() -> void:
 		if not _aux_inspection.is_empty():
 			_auxiliary_page.inspect_local(_aux_inspection)
 			_aux_inspection = ""
+		elif resume.has("local_id"):
+			_auxiliary_page._select_local(resume.local_id)
+			_auxiliary_page._show_local(resume.get("local_view", false))
 		_update_auxiliary_slots()
 		_update_status()
 		return
@@ -415,6 +603,10 @@ func _render() -> void:
 		if not _policy_inspection.is_empty():
 			_power_management.inspect_equipment(_policy_inspection)
 			_policy_inspection = ""
+		elif resume.has("source"):
+			_power_management.coarse_adjustment = resume.get("coarse", false)
+			_power_management.select_source(resume.source)
+			_power_management.select_field(resume.get("field", 0))
 		_update_power_slots()
 		_update_status()
 		return
@@ -453,7 +645,7 @@ func _render() -> void:
 		_bind(captions, 3, "ALERTS", "alert_open")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 	_update_status()
 
 func _build_balance_header() -> void:
@@ -584,6 +776,19 @@ func _cancel_active_drag() -> bool:
 		return true
 	return false
 
+# Leaving an instrument cancels its pending interactions before detaching it.
+# Unlike BACK/CANCEL, an explicit navigation still completes on this activation.
+func _cancel_navigation_previews() -> void:
+	_cancel_active_drag()
+	if is_instance_valid(_distribution) and _distribution.assigning:
+		_distribution.set_assigning(false)
+	if is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
+		_auxiliary_page._cancel_preview()
+	if is_instance_valid(_communications) and _communications is CommunicationsOverview:
+		var overview := _communications as CommunicationsOverview
+		if not overview._assignment.is_empty():
+			overview._cancel_assignment()
+
 func _navigate_parent() -> void:
 	if page == "distribution" and not _distribution_target.is_empty():
 		_open_distribution("")
@@ -626,7 +831,7 @@ func _update_alert_slots() -> void:
 	if _alert_register.can_scroll(1):
 		_bind(captions, 6, "DETAIL DOWN", "alert_detail_down")
 	_bind(captions, 7, "BACK", "alert_back")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_alert(action: String) -> void:
 	if action == "alert_open":
@@ -753,7 +958,7 @@ func _update_diagnostic_slots() -> void:
 	if not _diagnostics_page.selected_finding_target().is_empty():
 		_bind(captions, 6, "FIND INFO", "diag_finding_inspect")
 	_bind(captions, 7, "BACK", "electrical")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _update_auxiliary_slots() -> void:
 	if not is_instance_valid(_auxiliary_page):
@@ -768,7 +973,7 @@ func _update_auxiliary_slots() -> void:
 		_bind(captions, slot, commands[slot].caption, "aux_command")
 	if not commands.has(7):
 		_bind(captions, 7, "BACK", "electrical")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _auxiliary_command(action: String, target: String, value: Variant) -> void:
 	if page != "auxiliary" or not is_instance_valid(_auxiliary_page):
@@ -788,7 +993,7 @@ func _update_power_slots() -> void:
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "power_command")
 	_bind(captions, 7, "BACK", "electrical")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _power_setting_command(action: String, target: String, value: Variant) -> void:
 	if page != "power_management" or not is_instance_valid(_power_management):
@@ -816,7 +1021,7 @@ func _update_distribution_slots() -> void:
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "distribution_command")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _distribution_destination(target: String) -> void:
 	if _distribution.assigning:
@@ -883,7 +1088,7 @@ func _update_control_slots() -> void:
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "control")
 	_bind(captions, 7, "BACK", "electrical")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):
@@ -939,7 +1144,7 @@ func _add_label(value: String, font_size: int, role: String) -> void:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	shell.content.add_child(label)
 
-func _add_setting(caption: String, value: String) -> void:
+func _add_setting(caption: String, value: String, context_slot: int) -> void:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size.y = 64
 	shell.content.add_child(panel)
@@ -955,6 +1160,11 @@ func _add_setting(caption: String, value: String) -> void:
 	reading.add_theme_color_override("font_color", Palettes.color(preferences.palette, "text_bright"))
 	reading.add_theme_font_size_override("font_size", 18)
 	row.add_child(reading)
+	var change := Button.new()
+	change.text = "CHANGE"
+	change.focus_mode = Control.FOCUS_NONE
+	change.pressed.connect(func() -> void: _dispatch_context(context_slot))
+	row.add_child(change)
 
 func _update_status() -> void:
 	shell.status.text = " | ".join(PackedStringArray([_notice, _resolution_notice])) if not _notice.is_empty() and not _resolution_notice.is_empty() else _notice + _resolution_notice
@@ -1009,7 +1219,7 @@ func _update_communications_slots() -> void:
 		_bind(captions, slot, commands[slot].caption, "communications_command")
 	if not commands.has(7):
 		_bind(captions, 7, "BACK", "communications" if page == "equipment" else "home")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_communications(slot: int) -> void:
 	if not is_instance_valid(_communications) or not _communications_commands.has(slot):
@@ -1063,7 +1273,7 @@ func _update_hf_slots() -> void:
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "hf_command")
 	_bind(captions, 7, "BACK", "communications")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_hf(slot: int) -> void:
 	if not is_instance_valid(_hf_link) or not _hf_commands.has(slot):
@@ -1084,7 +1294,7 @@ func _update_satellite_slots() -> void:
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "satellite_command")
 	_bind(captions, 7, "BACK", "communications")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_satellite(slot: int) -> void:
 	if not is_instance_valid(_satellite) or not _satellite_commands.has(slot):
@@ -1113,7 +1323,7 @@ func _update_satellite_data_slots() -> void:
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "satellite_data_command")
 	_bind(captions, 7, "BACK", "satellite")
-	shell.configure_slots(captions, preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_satellite_data(slot: int) -> void:
 	if not is_instance_valid(_satellite_data) or not _satellite_data_commands.has(slot):
@@ -1136,7 +1346,7 @@ func _update_network_slots() -> void:
 	for slot in commands:
 		_bind(captions,slot,commands[slot].caption,"network_command")
 	_bind(captions,7,"BACK","communications")
-	shell.configure_slots(captions,preferences.keyboard_compatibility)
+	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_network(slot: int) -> void:
 	if not is_instance_valid(_network) or not _network_commands.has(slot):

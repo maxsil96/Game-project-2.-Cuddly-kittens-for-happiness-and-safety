@@ -5,11 +5,19 @@ const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
 
+# Logical pixels; keep the existing workspace and hardware slot alignment.
+const WORKSPACE_BOTTOM := 116
+const BOTTOM_PANEL_HEIGHT := 66
+const ALERT_STRIP_HEIGHT := 38
+const ALERT_STRIP_GAP := 4
+
 var content: VBoxContainer
+var alert_strip: Control
 var heading: Label
 var status: Label
 var buttons: Array[Softkey] = []
 var _background: ColorRect
+var _alert_rule: ColorRect
 var _palette := "amber"
 var _generation: Array[int] = [0,0,0,0,0,0,0,0,0,0]
 
@@ -25,8 +33,24 @@ func _ready() -> void:
 	content.offset_left = 16
 	content.offset_top = 16
 	content.offset_right = -38
-	content.offset_bottom = -116
+	content.offset_bottom = -WORKSPACE_BOTTOM
 	content.add_theme_constant_override("separation", 12)
+
+	# Reserved for the future global alert bar. No simulated status or input yet.
+	alert_strip = Control.new()
+	alert_strip.name = "AlertStrip"
+	alert_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(alert_strip)
+	alert_strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	alert_strip.offset_left = 8
+	alert_strip.offset_right = -8
+	alert_strip.offset_top = -(BOTTOM_PANEL_HEIGHT + ALERT_STRIP_GAP + ALERT_STRIP_HEIGHT)
+	alert_strip.offset_bottom = -(BOTTOM_PANEL_HEIGHT + ALERT_STRIP_GAP)
+	_alert_rule = ColorRect.new()
+	_alert_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	alert_strip.add_child(_alert_rule)
+	_alert_rule.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_alert_rule.offset_bottom = 1
 
 	var bottom := PanelContainer.new()
 	var bottom_style := StyleBoxFlat.new()
@@ -38,7 +62,7 @@ func _ready() -> void:
 	bottom.add_theme_stylebox_override("panel", bottom_style)
 	add_child(bottom)
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bottom.offset_top = -102
+	bottom.offset_top = -BOTTOM_PANEL_HEIGHT
 	bottom.offset_bottom = 0
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 4)
@@ -91,6 +115,7 @@ func apply_palette(id: String) -> void:
 	_palette = id
 	theme = Palettes.make_theme(id)
 	_background.color = Palettes.color(id, "background")
+	_alert_rule.color = Palettes.color(id, "border")
 	for button in buttons:
 		button.palette_id = id
 		button.queue_redraw()

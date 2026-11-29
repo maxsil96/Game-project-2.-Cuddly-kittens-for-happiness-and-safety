@@ -55,14 +55,18 @@ func _draw() -> void:
 		if active:
 			draw_line(Vector2(4, extent.y - 3), Vector2(extent.x - 4, extent.y - 3), fg if down else accent, 2)
 	else:
-		# Two-tier tile: small physical key identifier, command in the center.
-		draw_string(font, Vector2(7, 15), key_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, fg if down else muted)
+		# Compact two-tier tile: keep text separate from the physical key hint.
+		var hint_size := 10
+		var command_size := 14
+		var hint_baseline := 3.0 + font.get_ascent(hint_size)
+		draw_string(font, Vector2(7, hint_baseline), key_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hint_size, fg if down else muted)
 		if active:
-			draw_rect(Rect2(extent.x - 15, 7, 8, 5), fg if down else accent)
-			var baseline := extent.y * 0.5 + font.get_ascent(15) * 0.55
-			draw_string(font, Vector2(4, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 8, 15, fg)
-			draw_line(Vector2(7, extent.y - 5), Vector2(extent.x - 7, extent.y - 5), fg if down else accent, 2)
+			draw_rect(Rect2(extent.x - 15, 5, 8, 4), fg if down else accent)
+			# Align the command's full font metrics above the lower feedback line.
+			var baseline := extent.y - 6.0 - font.get_descent(command_size)
+			draw_string(font, Vector2(4, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 8, command_size, fg)
+			draw_line(Vector2(7, extent.y - 3), Vector2(extent.x - 7, extent.y - 3), fg if down else accent, 2)
 		else:
-			var cy := extent.y * 0.5
+			var cy := extent.y - 6.0 - font.get_height(command_size) * 0.5
 			draw_line(Vector2(extent.x * 0.5 - 8, cy), Vector2(extent.x * 0.5 + 8, cy), border, 1)
 	draw_set_transform(Vector2.ZERO)

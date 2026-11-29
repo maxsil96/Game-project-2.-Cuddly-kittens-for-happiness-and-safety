@@ -1,6 +1,7 @@
 extends SceneTree
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
+const Alerts = preload("res://simulation/station_alerts.gd")
 var failures := 0
 var notifications := 0
 
@@ -23,6 +24,8 @@ func _run() -> void:
 	check(is_equal_approx(initial_sats.units["SAT-01"].ice, 0.8) and is_equal_approx(initial_sats.units["SAT-02"].ice, 0.35), "Initial ice unchanged")
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
+	_test_alert_framework()
+	_test_alert_boundaries()
 	_test_electrical_diagnostics()
 	_test_auxiliary_ride_through()
 	_test_communications()
@@ -425,3 +428,95 @@ func _test_electrical_diagnostics() -> void:
 		state.refresh_communications_power()
 	history = state.electrical_diagnostics.history()
 	check(history.size() == 128 and history[-1].sequence > last and history[0].sequence < history[-1].sequence, "Bounded ordered history")
+
+# Synthetic conditions test the framework without coupling it to equipment.
+func _alert_condition(id: String, severity: int) -> Dictionary:
+	return {"id": id, "severity": severity, "caption": id + " CONDITION",
+		"description": "Synthetic observed condition", "equipment_id": "TEST-01",
+		"destination": {"system": "test", "instrument": "register", "equipment": "TEST-01"}}
+
+func _alert_keys(manager: Alerts) -> Array[String]:
+	var keys: Array[String] = []
+	for record in manager.readings():
+		keys.append(record.key)
+	return keys
+
+func _test_alert_framework() -> void:
+	var manager := Alerts.new()
+	var warning := _alert_condition("W", Alerts.Severity.WARNING)
+	var caution := _alert_condition("SAME", Alerts.Severity.CAUTION)
+	var advisory := _alert_condition("SAME", Alerts.Severity.ADVISORY)
+	check(manager.readings().is_empty(), "No invented active alerts")
+	check(manager.replace_source_conditions("beta", [advisory, warning], 10), "First source accepted")
+	check(manager.replace_source_conditions("alpha", [caution], 10), "Independent same-ID source accepted")
+	check(_alert_keys(manager) == ["beta/W", "alpha/SAME", "beta/SAME"], "Severity ordering and source-scoped IDs")
+	# Neither the producer's dictionary nor a readout may alias manager state.
+	caution.destination.equipment = "MUTATED"
+	var detached := manager.readings()
+	detached[1].destination.equipment = "ALSO MUTATED"
+	check(manager.readings()[1].destination.equipment == "TEST-01", "Detached alert input and output")
+	caution = _alert_condition("SAME", Alerts.Severity.CAUTION)
+	caution.description = "Updated observation"
+	check(manager.replace_source_conditions("alpha", [caution], 11), "Stable condition update")
+	var current: Dictionary = manager.readings()[1]
+	check(current.raised_at == 10 and current.severity_changed_at == 10 and current.last_confirmed_at == 11 and current.description == "Updated observation", "Stable identity and lifecycle timestamps")
+	caution.severity = Alerts.Severity.WARNING
+	check(manager.replace_source_conditions("alpha", [caution], 11), "Same-time escalation")
+	check(_alert_keys(manager) == ["alpha/SAME", "beta/W", "beta/SAME"], "Deterministic equal-severity tie break")
+	check(manager.readings()[0].raised_at == 10 and manager.readings()[0].severity_changed_at == 11, "Escalation preserves first detection")
+	caution.observation = Alerts.Observation.STALE
+	caution.caption = "UNOBSERVED CHANGE"
+	caution.severity = Alerts.Severity.ADVISORY
+	check(manager.replace_source_conditions("alpha", [caution], 12), "Explicit stale observation retained")
+	current = manager.readings()[0]
+	check(current.observation == Alerts.Observation.STALE and current.severity == Alerts.Severity.WARNING and current.caption == "SAME CONDITION" and current.last_confirmed_at == 11, "Stale retains last confirmed details and severity")
+	var before := manager.readings()
+	check(not manager.replace_source_conditions("alpha", [caution, caution], 13), "Duplicate IDs rejected atomically")
+	check(not manager.replace_source_conditions("alpha", [_alert_condition("X", 99)], 13), "Unknown severity rejected")
+	check(not manager.replace_source_conditions("alpha", [{"id": "X"}], 13), "Malformed record rejected")
+	check(not manager.replace_source_conditions("alpha", [], 11), "Older submission rejected")
+	var unknown := _alert_condition("X", Alerts.Severity.CAUTION)
+	unknown.observation = Alerts.Observation.STALE
+	check(not manager.replace_source_conditions("alpha", [unknown], 13), "Unknown stale condition rejected")
+	check(manager.readings() == before, "Invalid batches preserve previous conditions")
+	caution = _alert_condition("SAME", Alerts.Severity.CAUTION)
+	check(manager.replace_source_conditions("alpha", [caution], 13), "Confirmed de-escalation")
+	current = manager.readings()[1]
+	check(current.observation == Alerts.Observation.CONFIRMED and current.raised_at == 10 and current.severity_changed_at == 13 and current.last_confirmed_at == 13, "Re-observation restores confirmed state")
+	check(manager.replace_source_conditions("alpha", [], 14), "Explicit empty submission clears its source")
+	check(_alert_keys(manager) == ["beta/W", "beta/SAME"], "Other source unaffected and does not expire")
+	check(manager.replace_source_conditions("alpha", [caution], 15), "Resolved condition can recur")
+	check(manager.readings()[1].raised_at == 15, "Recurrence starts a new lifecycle")
+	check(manager.replace_source_conditions("beta", [warning], 16), "Omitted condition clears only its own record")
+	check(_alert_keys(manager) == ["beta/W", "alpha/SAME"], "Complete collection reconciliation")
+	check(manager.replace_source_conditions("alpha", [], 16) and manager.replace_source_conditions("beta", [], 16) and manager.readings().is_empty(), "All conditions resolved")
+
+func _test_alert_boundaries() -> void:
+	var session := Session.new()
+	var state = session.state
+	var fixture := {"calls": 0, "conditions": [_alert_condition("TEST", Alerts.Severity.CAUTION)]}
+	var collector := func() -> Array:
+		fixture.calls += 1
+		return fixture.conditions
+	check(state.alerts.readings().is_empty(), "Stage 2 has no production alert sources")
+	check(state.register_alert_source("synthetic", collector), "Explicit source registration")
+	check(not state.register_alert_source("synthetic", collector), "Duplicate source registration rejected")
+	check(fixture.calls == 1 and state.alerts.readings()[0].raised_at == state.scenario_seconds(), "Initial sample at station time")
+	session.advance(0.5)
+	check(fixture.calls == 1, "No sampling on fractional update")
+	session.advance(2.5)
+	check(fixture.calls == 4 and state.alerts.readings()[0].last_confirmed_at == state.scenario_seconds(), "Sample each completed interval")
+	var clock: int = state.scenario_seconds()
+	fixture.conditions = [_alert_condition("TEST", Alerts.Severity.WARNING)]
+	var observed := {"severity": 0}
+	session.readings_changed.connect(func() -> void:
+		observed.severity = state.alerts.readings()[0].severity if not state.alerts.readings().is_empty() else 0)
+	check(session.electrical_command("open", "FDR-01").accepted, "Accepted command for boundary test")
+	check(fixture.calls == 5 and state.scenario_seconds() == clock and observed.severity == Alerts.Severity.WARNING, "Alerts reconciled before command notification, without time integration")
+	check(not session.electrical_command("invalid", "FDR-01").accepted and fixture.calls == 5, "Rejected command does not resample")
+	fixture.conditions = []
+	session.advance(1.0)
+	check(fixture.calls == 6 and state.alerts.readings().is_empty() and observed.severity == 0, "Resolved condition clears before tick notification")
+	var independent := State.new()
+	check(independent.alerts.readings().is_empty(), "No alert state shared between station instances")
+	session.free()

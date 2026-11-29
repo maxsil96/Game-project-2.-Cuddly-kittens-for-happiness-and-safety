@@ -58,7 +58,11 @@ The consumer distribution milestone in [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.
 
 ### Electrical observations
 
-Station state owns the electrical diagnostic observer and bounded event history. It samples coherent electrical readings after command-driven supply refresh and completed intervals; current assessments are pure read-only queries. It does not own equipment state or influence allocation. Event history is separate from a future live station-wide alert list; see ELECTRICAL_SYSTEM.md.
+Station state owns the electrical diagnostic observer and bounded event history. It samples coherent electrical readings after command-driven supply refresh and completed intervals; current assessments are pure read-only queries. It does not own equipment state or influence allocation. Event history is separate from the station-wide active alert framework; see [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md).
+
+### Station-wide alerts
+
+Station state owns a shared active alert framework and samples explicit subsystem condition collectors at coherent simulation boundaries. Each source owns its diagnostic logic, alert policy and observable conditions; the framework handles only active records, lifecycle and ordering. Subsystem diagnostics and event history remain independent. See [ALERT_SYSTEM.md](ALERT_SYSTEM.md) for the producer contract, lifecycle and operator-facing design.
 
 ## Time and testing
 

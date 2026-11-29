@@ -547,9 +547,9 @@ func _render() -> void:
 			_power_management.inspect_equipment(_policy_inspection)
 			_policy_inspection = ""
 		elif resume.has("source"):
+			_power_management.coarse_adjustment = resume.get("coarse", false)
 			_power_management.select_source(resume.source)
 			_power_management.select_field(resume.get("field", 0))
-			_power_management.coarse_adjustment = resume.get("coarse", false)
 		_update_power_slots()
 		_update_status()
 		return

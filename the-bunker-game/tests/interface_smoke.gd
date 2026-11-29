@@ -1185,10 +1185,32 @@ func _test_subsystem_navigation() -> void:
 	app.shell.command_menu.get_popup().id_pressed.emit(3)
 	check(app.page == "electrical_control" and app._control_section == "storage", "Pointer command in subsystem mode")
 	app._electrical_controls.select_device("BAT-B")
-	app._dispatch(2)
-	check(app.page == "communications", "COMMS first entry")
+	var native_comms := InputEventKey.new()
+	native_comms.keycode = KEY_F17
+	native_comms.pressed = true
+	app.preferences.keyboard_compatibility = false
+	app._input(native_comms)
+	check(app.page == "communications", "COMMS first entry with native key and aliases disabled")
+	app._communications.select_device("SAT-02")
+	app.shell.command_menu.get_popup().id_pressed.emit(4)
+	check(app._communications._assignment == "SAT-02", "Pointer assignment preview in subsystem mode")
+	var rack: String = app.station_session.state.satellites.data_session("SAT-02").rack
 	app._dispatch(1)
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Resume selected storage instrument")
+	app._dispatch(2)
+	check(app._communications.selected_id == "SAT-02" and app._communications._assignment.is_empty(), "Subsystem switch discards COMMS preview but retains selection")
+	check(app.station_session.state.satellites.data_session("SAT-02").rack == rack, "Abandoned preview never assigns rack")
+	app.shell.command_menu.get_popup().id_pressed.emit(6)
+	check(app.page == "satellite", "Pointer command opens satellite control")
+	app._satellite._terminal_box.pressed.emit()
+	check(app.page == "satellite_data", "Direct satellite pointer shortcut bypasses global CONFIG binding")
+	app._dispatch(1)
+	app._dispatch(2)
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "Resume satellite data terminal")
+	app._dispatch(2)
+	check(app.page == "communications", "Active COMMS shortcut resets nested instrument")
+	app._dispatch(1)
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Electrical workspace remains independent")
 	app.shell.mode_button.pressed.emit()
 	check(app._contextual_mode and app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Contextual mode preserves instrument and selection")
 	app.shell.mode_button.pressed.emit()
@@ -1205,8 +1227,14 @@ func _test_subsystem_navigation() -> void:
 	check(app.station_session.state.electrical.readings() == before, "Navigation and mode changes issue no electrical command")
 	app._dispatch(6)
 	check(app.page == "settings" and app.shell.buttons[6].subsystem_active, "CONFIG global entry")
-	app._dispatch(0)
-	check(app.page == "home", "MAIN globally accessible")
+	var alias := InputEventKey.new()
+	alias.keycode = KEY_F1
+	alias.pressed = true
+	app._input(alias)
+	check(app.page == "settings", "Disabled regular alias does not switch subsystem")
+	app.preferences.keyboard_compatibility = true
+	app._input(alias)
+	check(app.page == "home", "MAIN globally accessible with enabled regular alias")
 	app.queue_free()
 	await process_frame
 

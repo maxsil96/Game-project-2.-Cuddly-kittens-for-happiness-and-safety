@@ -170,6 +170,7 @@ func _draw() -> void:
 	draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	_draw_network()
 	_draw_register()
+	_draw_inspection_links()
 	if not selected_id.is_empty():
 		_draw_context()
 	_draw_command_strip()
@@ -266,7 +267,6 @@ func _draw_network() -> void:
 	_draw_tie(_readings.tie)
 
 	# Group label and upper rule without obscuring installed paths.
-	_text(Vector2(40, 68), "GEOTHERMAL / THREE TRAINS", 11, _dim)
 	_line(Vector2(40, 73), Vector2(344, 73), _frame)
 	for item in _generator_layout():
 		_draw_generator(item.record, item.x)
@@ -355,10 +355,29 @@ func _body_region(rect: Rect2, key: String, id: String) -> Dictionary:
 		return _region(rect, key, id, "inspect_selected", id + " / INSPECT")
 	return _region(rect, key, id, "select_equipment", id + " / SELECT EQUIPMENT")
 
+func _inspection_links() -> Array[Dictionary]:
+	return [
+		_region(Rect2(40, 54, 304, 19), "nav:geo", "GT-01", "inspect_selected", "GEOTHERMAL / THREE TRAINS >"),
+		_region(Rect2(760, 54, 160, 19), "nav:diesel", "DG-01", "inspect_selected", "DIESEL >"),
+		_region(Rect2(600, 42, 144, 23), "nav:policy", "", "inspect_power_management", "POWER MGT >"),
+		_region(Rect2(446, 119, 68, 18), "nav:tie", "BT-01", "inspect_selected", "BT-01 >"),
+		_region(Rect2(160, 253, 195, 19), "nav:distribution_a", "", "inspect_distribution", "DISTRIB. / DEL/REQ kW >"),
+		_region(Rect2(620, 253, 195, 19), "nav:distribution_b", "", "inspect_distribution", "DISTRIB. / DEL/REQ kW >")]
+
+func _draw_inspection_links() -> void:
+	for link in _inspection_links():
+		var rect: Rect2 = link.rect
+		var hot: bool = _hover_target == link.key
+		if hot:
+			draw_rect(rect, Palettes.color(palette_id, "panel_alt"))
+		draw_rect(rect, _accent if hot else _frame, false)
+		_center(rect.get_center().x, rect.get_center().y + 4, link.hint, 11, _ink)
+
 func _hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
+	regions.append_array(_inspection_links())
 	regions.append(_region(diagnostic_rect(size.x), "diagnostics", "POWER", "inspect_diagnostics", "INSPECT DIAGNOSTICS / SERVICE, CONDITION AND RESILIENCE"))
 	regions.append(_region(Rect2(346, 139, 99, 26), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / INSPECT COMPOSITION"))
 	regions.append(_region(Rect2(515, 139, 99, 26), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / INSPECT COMPOSITION"))
@@ -371,7 +390,7 @@ func _hit_regions() -> Array[Dictionary]:
 		var load: Dictionary = item.record
 		regions.append(_contact(Rect2(item.x - 30, 166, 60, 39), load.id + "/contact", load.id, load.connected))
 		regions.append(_body_region(Rect2(item.x - 35, 205, 70, 48), load.id + "/body", load.id))
-	regions.append(_contact(Rect2(446, 119, 68, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
+	regions.append(_contact(Rect2(446, 137, 68, 59), "BT-01/contact", "BT-01", _readings.tie.closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
 		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.connected))
@@ -620,7 +639,6 @@ func _draw_tie(tie: Dictionary) -> void:
 	var x1 := A_END
 	var x2 := B_START
 	var cy := BUS_Y
-	_center(480, 132, tie.id, 12, _ink)
 	_center(480, 145, "CLOSED" if tie.closed else "OPEN", 10, _accent if tie.closed else _dim)
 	_horizontal_switch(x1, x2, cy, tie.closed, _bus_ink(tie.from), _bus_ink(tie.to))
 	_center(480, 184, "%+.1f kW" % tie.power_kw, 11, _accent if absf(tie.power_kw) > EPS else _dim)
@@ -808,8 +826,6 @@ func _draw_register() -> void:
 	# One local register per bus, grouped with its own branch bays.
 	_draw_bus_register("A", 160.0, not selected_id.is_empty())
 	_draw_bus_register("B", 620.0, not selected_id.is_empty())
-	_text(Vector2(160, 264), "DEL/REQ kW", 11, _dim)
-	_right(Vector2(815, 264), "DEL/REQ kW", 11, _dim)
 
 func _draw_bus_register(bus: String, x: float, compact: bool) -> void:
 	var info: Dictionary = _readings.buses[bus]

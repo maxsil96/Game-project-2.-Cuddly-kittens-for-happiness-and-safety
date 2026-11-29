@@ -3,6 +3,7 @@ extends VBoxContainer
 ## commands are explicit requests dispatched by the main MFD controller.
 signal selection_changed
 signal related_requested(action: String, target: String)
+signal command_requested(command: Dictionary)
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const TITLES := {"geo": "GEOTHERMAL GENERATION", "diesel": "EMERGENCY DIESEL",
@@ -22,6 +23,8 @@ var _result: Label
 var _instructions: Label
 var _related_aux: Button
 var _related_policy: Button
+var _operation_buttons: Dictionary = {}
+var _operation_presses: Dictionary = {}
 
 func _init(id: String, category: String, selection: String = "") -> void:
 	palette_id = id
@@ -59,6 +62,19 @@ func _ready() -> void:
 	_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_instructions = _label(detail, "", 12, "muted")
 	_instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var operations := HBoxContainer.new()
+	detail.add_child(operations)
+	for slot in [2, 3, 4, 5, 6]:
+		var button := Button.new()
+		button.focus_mode = Control.FOCUS_NONE
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size.y = 30
+		button.add_theme_font_size_override("font_size", 13)
+		button.button_down.connect(_capture_operation.bind(slot))
+		button.pressed.connect(_activate_operation.bind(slot))
+		operations.add_child(button)
+		button.hide()
+		_operation_buttons[slot] = button
 	if section in ["geo", "diesel", "storage"]:
 		var links := HBoxContainer.new()
 		detail.add_child(links)
@@ -268,6 +284,32 @@ func _update_detail() -> void:
 	if d.has("health"):
 		warning = warning or d.health < 1.0
 	_status.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if warning else "accent"))
+	_sync_operations()
+
+func _sync_operations() -> void:
+	var commands := command_slots()
+	for slot in _operation_buttons:
+		var button: Button = _operation_buttons[slot]
+		var command: Dictionary = commands.get(slot, {})
+		button.visible = not command.is_empty()
+		button.disabled = command.is_empty()
+		if not command.is_empty():
+			var caption: String = command.caption
+			if selected_id == "PV-CTRL":
+				var route: String = ["BAT-A", "BAT-B", ""][slot - 4]
+				if _snapshot.solar_target == route:
+					caption = "[ " + caption + " ]"
+			button.text = caption
+
+func _capture_operation(slot: int) -> void:
+	_operation_presses[slot] = command_slots().get(slot, {}).duplicate(true)
+
+func _activate_operation(slot: int) -> void:
+	var captured: Dictionary = _operation_presses.get(slot, {})
+	_operation_presses.erase(slot)
+	var current: Dictionary = command_slots().get(slot, {})
+	if not captured.is_empty() and captured == current:
+		command_requested.emit(captured)
 
 func _bus_members(group: String, bus: String) -> String:
 	var members: Array[String] = []

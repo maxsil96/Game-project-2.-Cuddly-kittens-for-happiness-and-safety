@@ -2,8 +2,8 @@ extends RefCounted
 ## Installed communications electronics. Power state is not operational readiness.
 ## Ratings are provisional baseline electrical inputs, not RF output ratings.
 const EQUIPMENT := [
-	{"id": "NET-01", "kind": "rack", "rated_kw": 0.35},
-	{"id": "NET-02", "kind": "rack", "rated_kw": 0.35},
+	{"id": "NET-01", "kind": "rack", "rated_kw": 2.0},
+	{"id": "NET-02", "kind": "rack", "rated_kw": 2.0},
 	{"id": "SAT-01", "kind": "satellite", "rated_kw": 0.4},
 	{"id": "SAT-02", "kind": "satellite", "rated_kw": 0.4},
 	{"id": "HF-01", "kind": "hf", "rated_kw": 0.12},

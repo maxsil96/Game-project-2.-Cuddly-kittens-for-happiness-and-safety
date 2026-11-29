@@ -60,7 +60,8 @@ func _test_communications() -> void:
 	var comms = station.communications
 	check(comms.readings().size() == 6, "Six independently registered electronics units")
 	check(is_equal_approx(model.readings().demand_kw, 100.0), "Initial demand conserved")
-	check(is_equal_approx(model.consumer_reading("RESIDUAL").requested_kw, 98.3), "Only nominal real loads replace residual")
+	check(is_equal_approx(model.consumer_reading("RESIDUAL").requested_kw, 95.0), "Only nominal real loads replace residual")
+	check(is_equal_approx(comms.equipment_reading("NET-01").rated_kw, 2.0) and is_equal_approx(comms.equipment_reading("NET-02").rated_kw, 2.0), "Rack demand is 2 kW each")
 	for unit in comms.readings():
 		var consumer: Dictionary = model.consumer_reading(unit.id)
 		check(not consumer.is_empty() and is_equal_approx(consumer.requested_kw, unit.rated_kw)

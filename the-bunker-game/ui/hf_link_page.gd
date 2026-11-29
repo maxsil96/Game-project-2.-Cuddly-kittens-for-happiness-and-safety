@@ -6,11 +6,11 @@ class LinkPath extends Control:
 	const Colors = preload("res://ui/palettes.gd")
 	var palette_id := "amber"
 	var snapshot: Dictionary = {}
-	
+
 	func refresh(value: Dictionary) -> void:
 		snapshot = value
 		queue_redraw()
-	
+
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
@@ -149,10 +149,20 @@ func refresh(snapshot: Dictionary, now: int) -> void:
 			snapshot.acquire_timeout, snapshot.handshake_seconds, snapshot.handshake_required]
 	else:
 		_acquisition.text = "LAST VERIFIED  %s" % _stamp(snapshot.last_verified_at)
-	_transfer.text = "%s / REQ %06d\nTX %d/%d B    RX %d/%d B" % [snapshot.transfer, snapshot.request_id,
-		snapshot.sent_bytes, snapshot.request_bytes, snapshot.received_bytes, snapshot.response_bytes]
-	_transfer_progress.max_value = maxi(1, snapshot.request_bytes + snapshot.response_bytes)
-	_transfer_progress.value = snapshot.sent_bytes + snapshot.received_bytes
+	var rx_total: String = str(snapshot.response_bytes) if snapshot.response_bytes > 0 else "--"
+	_transfer.text = "%s / REQ %06d\nTX %d/%d B    RX %d/%s B" % [snapshot.transfer, snapshot.request_id,
+		snapshot.sent_bytes, snapshot.request_bytes, snapshot.received_bytes, rx_total]
+	# Response length is unknown before the reply arrives; display progress
+	# for the current transfer phase rather than implying total completion.
+	if snapshot.response_bytes > 0:
+		_transfer_progress.max_value = snapshot.response_bytes
+		_transfer_progress.value = snapshot.received_bytes
+	elif snapshot.transfer == "WAIT REPLY":
+		_transfer_progress.max_value = 1
+		_transfer_progress.value = 0
+	else:
+		_transfer_progress.max_value = maxi(1, snapshot.request_bytes)
+		_transfer_progress.value = snapshot.sent_bytes
 	var report: Dictionary = snapshot.last_report
 	if report.is_empty():
 		_report_header.text = "RECEIVED REPORT / NONE"

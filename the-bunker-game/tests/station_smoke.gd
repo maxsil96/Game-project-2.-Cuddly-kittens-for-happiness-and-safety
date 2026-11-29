@@ -189,6 +189,8 @@ func _test_hf_link() -> void:
 	detached.last_report.text = "ALTERED"
 	check(link.readings().last_report == report, "Detached HF snapshot")
 	check(session.hf_command("query").accepted, "Second query")
+	session.advance(3.0)
+	check(link.readings().transfer == "RX RESPONSE" and link.readings().response_bytes > 0, "Second request reached remote endpoint")
 	check(session.communications_command("stop", "NET-01").accepted, "Stop assigned processor")
 	check(link.readings().state == "LOST" and link.readings().transfer == "INTERRUPTED" and link.readings().last_report == report, "Immediate interruption preserves previous report")
 	check(link.readings().measurement.carrier, "Local radio can still observe carrier without rack")
@@ -197,6 +199,11 @@ func _test_hf_link() -> void:
 	session.advance(9.0)
 	check(session.hf_command("connect").accepted, "Acquire with alternative rack")
 	session.advance(3.0)
+	link.set_relay_condition(true, true, true)
+	check(session.hf_command("query").accepted, "Request changed remote status")
+	session.advance(10.0)
+	var updated: Dictionary = link.readings().last_report
+	check(updated.get("text", "").contains("UPSTREAM: AVAILABLE") and int(updated.get("request_id", 0)) > int(report.get("request_id", 0)), "New reply reflects changed remote state")
 	link.set_relay_condition(true, false, false)
 	session.advance(1.0)
 	check(link.readings().state == "LOST" and link.readings().measurement.carrier, "Remote receiver loss detected without losing beacon")

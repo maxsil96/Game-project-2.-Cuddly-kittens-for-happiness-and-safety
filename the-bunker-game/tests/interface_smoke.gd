@@ -671,6 +671,17 @@ func _run() -> void:
 	key.keycode = KEY_F15
 	app._input(key)
 	check(app._distribution.feeder_id == "FDR-01" and app.shell.buttons[6].disabled, "Native feeder selection / live transfer unavailable")
+	await process_frame
+	var before_tabs: Dictionary = model.readings()
+	_click_schematic(app._distribution, Vector2(673, 42))
+	check(app._distribution.feeder_id == "FDR-02" and model.readings() == before_tabs, "Direct feeder tab is navigation only")
+	await process_frame
+	_click_schematic(app._distribution, Vector2(563, 42))
+	check(app._distribution.feeder_id == "FDR-01" and model.readings() == before_tabs, "Direct feeder tab returns to first feeder")
+	check(app._distribution.is_processing(), "Live feeder activity enabled")
+	var phase_before_distribution: float = app._distribution._phase
+	app._distribution._process(0.2)
+	check(app._distribution._phase > phase_before_distribution and model.readings() == before_tabs, "Distribution animation is presentation only")
 	var rejected: Dictionary = app.station_session.electrical_command("bus_b", "FDR-01")
 	check(not rejected.accepted and model.readings().feeders[0].bus == "A", "Model rejects live feeder transfer")
 	app._dispatch(5)
@@ -715,6 +726,20 @@ func _run() -> void:
 		check(model.register_consumer("TEST-P%02d" % i, "FDR-03", 0.0, 0.0, i + 1), "Synthetic pagination test consumer")
 	app._refresh_overview()
 	check(app._distribution.selected_id == "TEST-P00" and app.shell.buttons[0].disabled, "First selection after registration")
+	await process_frame
+	var before_pages: Dictionary = model.readings()
+	_wheel_distribution(app._distribution, Vector2(500, 150), MOUSE_BUTTON_WHEEL_DOWN)
+	check(app._distribution._first_row() == 6 and app._distribution.selected_id == "TEST-P06", "Wheel advances one consumer page")
+	_wheel_distribution(app._distribution, Vector2(500, 150), MOUSE_BUTTON_WHEEL_DOWN)
+	check(app._distribution.selected_id == "TEST-P06", "Wheel stops at last page")
+	_wheel_distribution(app._distribution, Vector2(100, 150), MOUSE_BUTTON_WHEEL_UP)
+	check(app._distribution._first_row() == 6, "Wheel outside register does not page")
+	_click_schematic(app._distribution, Vector2(780, 388))
+	check(app._distribution.selected_id == "TEST-P00", "Pointer previous page")
+	_click_schematic(app._distribution, Vector2(890, 388))
+	check(app._distribution.selected_id == "TEST-P06", "Pointer next page")
+	_wheel_distribution(app._distribution, Vector2(500, 150), MOUSE_BUTTON_WHEEL_UP)
+	check(app._distribution.selected_id == "TEST-P00" and before_pages == model.readings(), "Wheel back preserves all simulation state")
 	for i in range(7):
 		app._dispatch(1)
 	check(app._distribution.selected_id == "TEST-P07" and app._distribution._first_row() == 6 and app.shell.buttons[1].disabled, "Softkey navigation reaches second page and stops at boundary")
@@ -785,6 +810,14 @@ func _route(routes: Array, id: String) -> Dictionary:
 
 func _has_route(routes: Array, id: String) -> bool:
 	return not _route(routes, id).is_empty()
+
+func _wheel_distribution(instrument: Control, point: Vector2, button: int) -> void:
+	var scale := minf(instrument.size.x / 960.0, instrument.size.y / 450.0)
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.position = (instrument.size - Vector2(960, 450) * scale) * 0.5 + point * scale
+	event.pressed = true
+	instrument._gui_input(event)
 
 func _click_schematic(schematic: Control, point: Vector2) -> void:
 	var scale := minf(schematic.size.x / 960.0, schematic.size.y / 450.0)

@@ -17,6 +17,9 @@ var _members: Array[Dictionary] = []
 var _result := "COMMAND CHANNEL READY"
 var _accepted := true
 var _pressed := ""
+var _hover := ""
+var _phase := 0.0
+var _redraw_elapsed := 0.0
 var _font: Font
 var _ink: Color
 var _accent: Color
@@ -34,7 +37,49 @@ func _init(palette: String, target: String = "") -> void:
 
 func _ready() -> void:
 	resized.connect(queue_redraw)
-	mouse_exited.connect(func() -> void: _pressed = "")
+	mouse_exited.connect(_clear_pointer)
+	visibility_changed.connect(_update_activity)
+	set_process(false)
+
+func _clear_pointer() -> void:
+	_pressed = ""
+	_hover = ""
+	queue_redraw()
+
+# Only animate actual live contacts or delivered power. Throttle the small
+# register redraw and stop entirely when hidden or electrically inactive.
+func _update_activity() -> void:
+	var active := false
+	if is_visible_in_tree():
+		for f in _feeders:
+			if not feeder_id.is_empty() and not assigning and f.id != feeder_id:
+				continue
+			if _state(f) == "LIVE" or f.served_kw > EPS:
+				active = true
+				break
+	set_process(active)
+
+func _process(delta: float) -> void:
+	_phase = fmod(_phase + delta, 120.0)
+	_redraw_elapsed += delta
+	if _redraw_elapsed >= 1.0 / 20.0:
+		_redraw_elapsed = 0.0
+		queue_redraw()
+
+func _live_color(base: Color) -> Color:
+	# Never blink the text off: preserve contrast in all four palettes.
+	var pulse := 0.5 + 0.5 * sin(_phase * TAU / 2.4)
+	return base.lerp(_muted, 0.30 * (1.0 - pulse))
+
+func _flow_segment(x: float, top: float, bottom: float, color: Color) -> void:
+	# Short downward traces, clipped to the actual closed supply path.
+	var phase := fmod(_phase * 26.0, 24.0)
+	for i in range(-1, ceili((bottom - top) / 24.0) + 1):
+		var y := top + phase + i * 24.0
+		var a := maxf(top, y)
+		var b := minf(bottom, y + 7.0)
+		if b > a:
+			_line(Vector2(x, a), Vector2(x, b), color, 2.2)
 
 func _less(a: Dictionary, b: Dictionary) -> bool:
 	return String(a.id) < String(b.id) if a.priority == b.priority else a.priority < b.priority
@@ -56,6 +101,7 @@ func refresh(snapshot: Dictionary) -> void:
 	if _index(_members, selected_id) < 0:
 		selected_id = _members[0].id if not _members.is_empty() else ""
 		assigning = false
+	_update_activity()
 	queue_redraw()
 	slots_changed.emit()
 
@@ -124,6 +170,8 @@ func select_consumer(id: String) -> void:
 
 func set_assigning(value: bool) -> void:
 	assigning = value and not _selected().is_empty()
+	_clear_pointer()
+	_update_activity()
 	queue_redraw()
 	slots_changed.emit()
 
@@ -180,6 +228,8 @@ func _draw() -> void:
 	_panel = Palettes.color(palette_id, "panel")
 	_text(12, 26, "POWER DISTRIBUTION" if feeder_id.is_empty() else feeder_id + " / FEEDER CONTROL", 24, _ink)
 	_text(12, 46, "SELECT DESTINATION / " + selected_id if assigning else "CONSUMER ALLOCATION / OPPORTUNISTIC", 12, _accent)
+	if not feeder_id.is_empty() and not assigning:
+		_draw_feeder_tabs()
 	_right(948, 27, "%.1f / %.1f kW  SERVED / REQUESTED" % [_snapshot.served_kw, _snapshot.demand_kw], 13, _ink)
 	_line(Vector2(12, 56), Vector2(948, 56), _border)
 	if feeder_id.is_empty() or assigning:
@@ -189,6 +239,36 @@ func _draw() -> void:
 	_line(Vector2(12, 419), Vector2(948, 419), _border)
 	_text(12, 439, _result, 13, _accent if _accepted else _warn)
 	draw_set_transform(Vector2.ZERO)
+
+func _tab_rect(i: int) -> Rect2:
+	return Rect2(510 + i * 110, 32, 106, 21)
+
+func _draw_button(rect: Rect2, caption: String, key: String, selected: bool = false, enabled: bool = true) -> void:
+	var hot := enabled and _hover == key
+	draw_rect(rect, _active if selected or hot else _panel)
+	draw_rect(rect, _accent if selected or hot else _border, false)
+	var color := _ink if enabled or selected else _muted
+	var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	_text(rect.get_center().x - width * 0.5, rect.get_center().y + 4, caption, 12, color)
+
+func _draw_feeder_tabs() -> void:
+	var fixed := _fixed_feeders()
+	for i in range(fixed.size()):
+		var id: String = fixed[i].id
+		_draw_button(_tab_rect(i), id, "feeder:" + id, id == feeder_id, id != feeder_id)
+
+func _page_rect(direction: int) -> Rect2:
+	return Rect2(732 if direction < 0 else 842, 375, 106, 27)
+
+func _can_page(direction: int) -> bool:
+	var next := _first_row() + direction * ROWS
+	return not assigning and not feeder_id.is_empty() and next >= 0 and next < _members.size()
+
+func _page(direction: int) -> void:
+	if _can_page(direction):
+		# Select the first consumer on the new page. Existing MFD selection
+		# follows that same stable ID; browsing never changes priorities.
+		select_consumer(_members[_first_row() + direction * ROWS].id)
 
 func _selector_rect(i: int) -> Rect2:
 	return Rect2(12, 104 + i * 72, 936, 66)
@@ -206,7 +286,7 @@ func _draw_selector() -> void:
 		var state := _state(f)
 		var c := _warn if f.unserved_kw > EPS else (_accent if state == "LIVE" else _muted)
 		draw_rect(r, _active if assigning and f.id == feeder_id else _panel)
-		draw_rect(r, _border, false)
+		draw_rect(r, _accent if _hover == "feeder:" + f.id else _border, false)
 		_text(24, y + 25, f.id, 20, _ink)
 		_text(24, y + 48, "ORDER %02d" % (_index(_feeders, f.id) + 1), 12, _muted)
 		_line(Vector2(218, y + 15), Vector2(364, y + 15), _accent if _snapshot.buses[f.bus].energized else _muted, 2)
@@ -214,7 +294,9 @@ func _draw_selector() -> void:
 		_line(Vector2(291, y + 25), Vector2(291 if f.connected else 301, y + 38), c)
 		_line(Vector2(291, y + 38), Vector2(291, y + 45), c)
 		_text(218, y + 60, "BUS " + f.bus, 12, _ink)
-		_right(364, y + 60, state, 12, c)
+		_right(364, y + 60, state, 12, _live_color(c) if state == "LIVE" else c)
+		if f.connected and f.served_kw > EPS:
+			_flow_segment(291, y + 16, y + 45, _ink)
 		_bar(Rect2(450, y + 16, 252, 15), f.served_kw, f.demand_kw, f.capacity_kw)
 		_text(450, y + 48, "LIMIT %.0f kW" % f.capacity_kw, 12, _muted)
 		_right(935, y + 28, "%.1f / %.1f" % [f.served_kw, f.demand_kw], 18, c)
@@ -249,7 +331,10 @@ func _draw_detail() -> void:
 	draw_rect(Rect2(96, 180, 124, 38), c, false)
 	_text(107, 204, f.id, 19, _ink)
 	_text(24, 240, "CONTACT", 13, _muted)
-	_right(290, 240, ("CL / " if f.connected else "OP / ") + _state(f), 14, c)
+	var state := _state(f)
+	_right(290, 240, ("CL / " if f.connected else "OP / ") + state, 14, _live_color(c) if state == "LIVE" else c)
+	if f.connected and f.served_kw > EPS:
+		_flow_segment(158, 129, 180, _ink)
 	_text(24, 263, "FEEDER ORDER", 13, _muted)
 	_right(290, 263, "%02d / %02d" % [_index(_feeders, f.id) + 1, _feeders.size()], 14, _ink)
 	_text(24, 286, "RATED", 13, _muted)
@@ -271,45 +356,86 @@ func _draw_detail() -> void:
 		var selected: bool = item.id == selected_id
 		var color := _warn if item.unserved_kw > EPS else _ink
 		draw_rect(r, _active if selected else _panel)
-		draw_rect(r, _accent if selected else _border, false)
+		draw_rect(r, _accent if selected or _hover == "consumer:" + item.id else _border, false)
 		_text(329, y + 16, "%02d %s" % [start + i + 1, String(item.id).left(30)], 14, _ink)
 		_text(329, y + 33, ("RESIDUAL / " if item.residual else "") + item.supply_status, 11, color)
 		_right(940, y + 16, "%.1f / %.1f / %.1f" % [item.requested_kw, item.minimum_kw, item.delivered_kw], 14, color)
 		_bar(Rect2(720, y + 24, 220, 8), item.delivered_kw, item.requested_kw, item.requested_kw)
+		if item.delivered_kw > EPS:
+			# Activity marker indicates delivered power, not merely a request.
+			draw_circle(Vector2(704, y + 28), 3.0, _live_color(_accent))
 	if _members.is_empty():
 		_text(331, 137, "NO REGISTERED CONSUMERS", 15, _muted)
 		_text(331, 160, "Assign a consumer from another feeder.", 13, _muted)
-	_text(320, 388, "%d–%d / %d" % [start + 1, mini(start + ROWS, _members.size()), _members.size()] if not _members.is_empty() else "0 CONSUMERS", 12, _muted)
-	_right(948, 388, "RIGHT RAIL: FEEDER ORDER", 12, _muted)
+	var page_count := maxi(1, ceili(float(_members.size()) / ROWS))
+	var page_number := floori(float(start) / ROWS) + 1
+	_text(320, 386, "PAGE %02d / %02d   |   %d CONSUMERS" % [page_number, page_count, _members.size()], 12, _muted)
+	_text(320, 402, "WHEEL: PAGE   /   RIGHT RAIL: FEEDER ORDER", 11, _muted)
+	_draw_button(_page_rect(-1), "< PREV", "page:prev", false, _can_page(-1))
+	_draw_button(_page_rect(1), "NEXT >", "page:next", false, _can_page(1))
 
-func _pointer_target(pos: Vector2) -> String:
+func _canvas_point(pos: Vector2) -> Vector2:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
-		return ""
-	var v := (pos - (size - CANVAS * factor) * 0.5) / factor
+		return Vector2(-1, -1)
+	return (pos - (size - CANVAS * factor) * 0.5) / factor
+
+func _pointer_target(pos: Vector2) -> String:
+	var v := _canvas_point(pos)
 	if feeder_id.is_empty() or assigning:
 		var fixed := _fixed_feeders()
 		for i in range(fixed.size()):
 			if _selector_rect(i).has_point(v) and (not assigning or fixed[i].id != feeder_id):
-				return fixed[i].id
+				return "feeder:" + fixed[i].id
 	else:
+		var fixed := _fixed_feeders()
+		for i in range(fixed.size()):
+			if _tab_rect(i).has_point(v) and fixed[i].id != feeder_id:
+				return "feeder:" + fixed[i].id
+		if _page_rect(-1).has_point(v) and _can_page(-1):
+			return "page:prev"
+		if _page_rect(1).has_point(v) and _can_page(1):
+			return "page:next"
 		var start := _first_row()
 		for i in range(mini(ROWS, _members.size() - start)):
 			if _consumer_rect(i).has_point(v):
-				return _members[start + i].id
+				return "consumer:" + _members[start + i].id
 	return ""
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+	if event is InputEventMouseMotion:
+		var target := _pointer_target(event.position)
+		if _hover != target:
+			_hover = target
+			queue_redraw()
+		return
+	if event is InputEventMouseButton:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			if event.pressed and not feeder_id.is_empty() and not assigning and Rect2(320, 94, 628, 311).has_point(_canvas_point(event.position)):
+				_pressed = ""
+				_page(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+				_hover = _pointer_target(event.position)
+				queue_redraw()
+				accept_event()
+			return
+		if event.button_index != MOUSE_BUTTON_LEFT:
+			return
 		var target := _pointer_target(event.position)
 		if event.pressed:
 			_pressed = target
 			return
 		var execute := not target.is_empty() and target == _pressed
 		_pressed = ""
-		if execute:
-			accept_event()
-			if feeder_id.is_empty() or assigning:
-				navigation_requested.emit(target)
-			else:
-				select_consumer(target)
+		if not execute:
+			return
+		accept_event()
+		if target.begins_with("feeder:"):
+			navigation_requested.emit(target.trim_prefix("feeder:"))
+		elif target == "page:prev":
+			_page(-1)
+		elif target == "page:next":
+			_page(1)
+		elif target.begins_with("consumer:"):
+			select_consumer(target.trim_prefix("consumer:"))
+		_hover = _pointer_target(event.position)
+		queue_redraw()

@@ -454,12 +454,19 @@ func _sync() -> void:
 		_policy_meter.show()
 		var reserve: float = bank.reserve_pct
 		var target: float = bank.target_pct
+		# Toggle rows have no slider or drag state. Only energy-policy
+		# sliders can override the committed meter markers during a preview.
 		for i in range(_fields.size()):
-			if _field_rows[i].dragging:
-				if _fields[i].key == "reserve_pct":
-					reserve = _field_rows[i].slider.value
-				elif _fields[i].key == "target_pct":
-					target = _field_rows[i].slider.value
+			var key: String = _fields[i].key
+			if key not in ["reserve_pct", "target_pct"]:
+				continue
+			var row: Dictionary = _field_rows[i]
+			if not row.get("dragging", false):
+				continue
+			if key == "reserve_pct":
+				reserve = row.slider.value
+			else:
+				target = row.slider.value
 		_policy_meter.update_values(bank.soc, reserve / 100.0, target / 100.0)
 		_policy_meter.tooltip_text = "Hatched = protected reserve; bright marker = charge target; fill = actual state of charge."
 	else:

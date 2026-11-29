@@ -3,6 +3,7 @@ const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
+const Shell = preload("res://ui/mfd_shell.gd")
 const State = preload("res://simulation/station_state.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
@@ -50,6 +51,7 @@ func _run() -> void:
 	check(loaded.palette == "amber" and loaded.resolution_index == 0 and loaded.keyboard_compatibility, "Invalid values fallback")
 	for id in Palettes.IDS:
 		check(Palettes.make_theme(id) != null, "Palette theme")
+	await _test_compact_shell_layout()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -1104,6 +1106,42 @@ func _click_balance(app: Control) -> void:
 	header.gui_input.emit(event)
 	event.pressed = false
 	header.gui_input.emit(event)
+
+# Exercise the actual shared container geometry independently of the headless
+# window size. The two logical aspect ratios cover all three target displays.
+func _test_compact_shell_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	var captions: Array[String] = ["ELECTRICAL", "SWITCHGEAR", "POWER MGT", "START RESERVE", "DISTRIB.", "FIND INFO", "", "BACK", "AUX POWER", "DIAG"]
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			shell.configure_slots(captions, false)
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			var strip: Rect2 = shell.alert_strip.get_global_rect()
+			var first: Rect2 = shell.buttons[0].get_global_rect()
+			var last: Rect2 = shell.buttons[6].get_global_rect()
+			check(workspace.position.is_equal_approx(Vector2(16, 16)) and workspace.end.is_equal_approx(viewport_size - Vector2(38, 116)), "Workspace boundary unchanged")
+			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.heading.get_global_rect().position.y, "Reserved alert strip clear of workspace and heading")
+			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Unused alert strip does not capture input")
+			check(shell._alert_rule.color == Palettes.color(palette, "border"), "Alert separator follows palette")
+			check(first.size.y >= 32.0 and first.size.y <= 45.0, "Compact softkey height")
+			check(is_equal_approx(first.end.y, viewport_size.y - 5.0) and is_equal_approx(last.end.x, viewport_size.x - 8.0), "Bottom edge and horizontal alignment unchanged")
+			check(shell.heading.get_global_rect().end.y <= first.position.y and shell.status.get_global_rect().end.y <= first.position.y, "Heading and command feedback clear of softkeys")
+			for slot in range(7):
+				var rect: Rect2 = shell.buttons[slot].get_global_rect()
+				check(is_equal_approx(rect.size.y, first.size.y) and absf(rect.size.x - first.size.x) <= 1.0, "Equal compact slots")
+				if slot > 0:
+					check(is_equal_approx(rect.position.x - shell.buttons[slot - 1].get_global_rect().end.x, 5.0), "Unchanged bottom slot gap")
+			for index in range(3):
+				var rail: Rect2 = shell.buttons[index + 7].get_global_rect()
+				check(rail.size.is_equal_approx(Vector2(23, 69)) and is_equal_approx(rail.end.x, viewport_size.x - 2.0), "Right rail geometry unchanged")
+				check(is_equal_approx(rail.position.y, viewport_size.y * 0.5 - 133.5 + index * 99.0), "Right rail pitch unchanged")
+	shell.queue_free()
+	await process_frame
 
 # Feed the real viewport input path rather than invoking the dispatcher directly.
 func _right_button(pressed: bool, position: Vector2 = Vector2(50, 550)) -> void:

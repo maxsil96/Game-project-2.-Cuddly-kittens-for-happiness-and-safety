@@ -3,6 +3,7 @@ extends Control
 ## from one detached model snapshot. Coordinates are graphical, not simulation.
 signal command_requested(action: String, target: String)
 const Palettes = preload("res://ui/palettes.gd")
+const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const CANVAS := Vector2(960, 450)
 const EPS := 0.000001
 const BUS_Y := 166.0
@@ -12,6 +13,7 @@ const B_END := 932.0
 const SOLAR_X := 480.0
 var palette_id := "amber"
 var _readings: Dictionary = {}
+var _diag_axes: Array = []
 var _static_key: Array = []
 var _motion_key: Array = []
 var _font: Font
@@ -50,6 +52,12 @@ func refresh(snapshot: Dictionary) -> void:
 		_static_key = next_key
 		queue_redraw()
 	_refresh_effects()
+
+func refresh_diagnostics(report: Dictionary) -> void:
+	var axes: Array = [report.service.severity, report.condition.severity, report.resilience.severity]
+	if axes != _diag_axes:
+		_diag_axes = axes
+		queue_redraw()
 
 func _refresh_effects() -> void:
 	if not is_instance_valid(_effects):
@@ -154,6 +162,12 @@ func _draw() -> void:
 func _draw_balance() -> void:
 	var r := _readings
 	_text(Vector2(12, 44), "INSTALLED AC %.0f kW" % r.ac_installed_kw, 11, _dim)
+	var hot := _hover_target == "diagnostics"
+	draw_rect(Rect2(186, 7, 88, 39), _accent if hot else _frame, false)
+	_center(230, 21, "DIAG >", 12, _ink)
+	for i in range(_diag_axes.size()):
+		var severity: int = _diag_axes[i]
+		_center(201 + i * 29, 39, Diagnostics.glyph(severity), 13, _warn if severity > 0 else _accent)
 	# Station-level readings sit above the topology, not in another equipment register.
 	var metrics := [
 		{"x": 295.0, "label": "AC OUT / AVAILABLE [kW]", "value": "%.1f / %.1f" % [r.ac_generation_kw, r.ac_available_kw], "color": _ink},
@@ -257,6 +271,7 @@ func _hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
+	regions.append(_region(Rect2(186, 7, 88, 39), "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
 	regions.append(_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01", "inspect_aux", "AUX-01 / INSPECT AUXILIARY SUPPLY"))
 	for item in _generator_layout():
 		var unit: Dictionary = item.record
@@ -377,6 +392,11 @@ func _draw_generator(unit: Dictionary, x: float) -> void:
 	var status_ink := _warn if faulty or unit.derated else (_accent if unit.running or unit.startup_remaining > 0 else _dim)
 	var source_ink := _accent if unit.available_kw > EPS else _dim
 	_center(x, 87, unit.id, 15, _ink)
+	var operation := Diagnostics.generator_operation(unit)
+	var condition := Diagnostics.equipment_condition(unit, _readings.geothermal_factor if unit.kind == "geothermal" else 1.0)
+	var severity := Diagnostics.severity_for(condition)
+	_center(x - 25, 113, Diagnostics.operation_glyph(operation), 12, _accent if operation in ["RUNNING", "STARTING"] else _dim)
+	_center(x + 25, 113, Diagnostics.glyph(severity), 12, _warn if severity > 0 else _accent)
 	draw_arc(Vector2(x, 109), 13, 0.0, TAU, 32, status_ink, 1.7, true)
 	if unit.kind == "geothermal":
 		var wave := PackedVector2Array()

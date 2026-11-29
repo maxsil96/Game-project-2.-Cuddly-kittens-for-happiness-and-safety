@@ -9,12 +9,14 @@ const SCENARIO_START_SECONDS := 3 * 86400
 const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
+const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
 
 var electrical := Electrical.new()
+var electrical_diagnostics := ElectricalDiagnostics.new()
 var communications := Communications.new()
 var hf_link := HFLink.new()
 var environment := StationEnvironment.new()
@@ -72,6 +74,10 @@ func refresh_communications_power() -> void:
 	# Recompute availability after any interrupted reservation is released.
 	_refresh_hf_local()
 	_refresh_satellite_local()
+	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
+
+func electrical_report() -> Dictionary:
+	return ElectricalDiagnostics.summarize(electrical.readings())
 
 func _refresh_satellite_local() -> void:
 	for i in range(Satellites.IDS.size()):
@@ -104,6 +110,10 @@ func advance(seconds: float) -> void:
 	if is_finite(seconds) and seconds > 0.0:
 		_elapsed += seconds
 		var target := floori(_elapsed + 0.000001)
+		# Capture direct scenario inputs only at a whole-second boundary,
+		# not on every fractional frame. Commands already refresh explicitly.
+		if _stepped_seconds < target:
+			electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
 		while _stepped_seconds < target:
 			_collect_communications_requests()
 			# step() integrates the current solution, then forecasts the next one.

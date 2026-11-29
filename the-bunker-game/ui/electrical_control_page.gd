@@ -3,6 +3,7 @@ extends VBoxContainer
 ## commands are explicit requests dispatched by the main MFD controller.
 signal selection_changed
 const Palettes = preload("res://ui/palettes.gd")
+const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const TITLES := {"geo": "GEOTHERMAL GENERATION", "diesel": "EMERGENCY DIESEL",
 	"solar": "PHOTOVOLTAIC GENERATION", "storage": "ENERGY STORAGE", "switchgear": "SWITCHGEAR"}
 var palette_id: String
@@ -156,6 +157,13 @@ func _row_status(d: Dictionary) -> String:
 		return d.target if not d.target.is_empty() else "OFF"
 	if section == "storage":
 		return "%s / %.1f%%" % [d.status, d.soc * 100.0]
+	if section in ["geo", "diesel"]:
+		var operation := Diagnostics.generator_operation(d)
+		var condition := Diagnostics.equipment_condition(d, _snapshot.geothermal_factor if section == "geo" else 1.0)
+		return "%s %s / %s / %s" % [Diagnostics.operation_glyph(operation), operation, Diagnostics.glyph(Diagnostics.severity_for(condition)), "CL" if d.connected else "OP"]
+	if section == "solar":
+		var condition := Diagnostics.equipment_condition(d)
+		return "%s %s / %s / %s" % [Diagnostics.operation_glyph(d.status), d.status, Diagnostics.glyph(Diagnostics.severity_for(condition)), "CL" if d.connected else "OP"]
 	return "%s / %s" % [d.status, "CL" if d.connected else "OP"]
 
 func _update_detail() -> void:
@@ -172,7 +180,7 @@ func _update_detail() -> void:
 				"RATED / LIMIT   %.1f / %.1f kW" % [d.rated_kw, d.output_limit_kw],
 				"AVAILABLE       %7.1f kW" % d.available_kw,
 				"DELIVERED       %7.1f kW" % d.output_kw,
-				"CONDITION       %7.1f%%" % (d.health * 100.0)]
+				"CONDITION       %s / %.1f%%" % [Diagnostics.equipment_condition(d, _snapshot.geothermal_factor if section == "geo" else 1.0), d.health * 100.0]]
 			if section == "geo":
 				lines.append("PLANT CAPACITY  %7.1f%%" % (_snapshot.geothermal_factor * 100.0))
 			else:
@@ -197,7 +205,7 @@ func _update_detail() -> void:
 					"RATED OUTPUT    %7.2f kW" % d.rated_kw,
 					"AVAILABLE       %7.2f kW" % d.available_kw,
 					"DELIVERED       %7.2f kW" % d.output_kw,
-					"CONDITION       %7.1f%%" % (d.health * 100.0),
+					"CONDITION       %s / %.1f%%" % [Diagnostics.equipment_condition(d), d.health * 100.0],
 					"SOLAR INPUT     %7.1f%%" % (_snapshot.solar_factor * 100.0)]
 				guidance = "Open or close the panel's DC connection. Select PV-CTRL to redirect charging."
 		"storage":
@@ -222,7 +230,10 @@ func _update_detail() -> void:
 	_instructions.text = guidance
 	_summary.text = "\nDEMAND / SERVED\n%.1f / %.1f kW\nUNSERVED %.1f kW" % [_snapshot.demand_kw, _snapshot.served_kw, _snapshot.unserved_kw]
 	_summary.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _snapshot.unserved_kw > 0.000001 else "muted"))
-	_status.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if d.get("status", "") in ["FAULT", "FUEL EMPTY"] else "accent"))
+	var warning: bool = d.get("status", "") in ["FAULT", "FUEL EMPTY", "ABORTED"] or d.get("derated", false)
+	if d.has("health"):
+		warning = warning or d.health < 1.0
+	_status.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if warning else "accent"))
 
 # Explicit target values, never implicit toggles executed against mutable state.
 func command_slots() -> Dictionary:

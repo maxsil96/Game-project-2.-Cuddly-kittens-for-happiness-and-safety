@@ -7,6 +7,7 @@ const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const DiagnosticsPage = preload("res://ui/electrical_diagnostics_page.gd")
 const ElectricalControls = preload("res://ui/electrical_control_page.gd")
 const Distribution = preload("res://ui/electrical_distribution.gd")
 const PowerManagement = preload("res://ui/power_management.gd")
@@ -21,6 +22,7 @@ var shell: Shell
 var station_session: Session
 var _overview: Overview
 var _electrical_overview: ElectricalOverview
+var _diagnostics_page: DiagnosticsPage
 var _electrical_controls: ElectricalControls
 var _distribution: Distribution
 var _power_management: PowerManagement
@@ -109,6 +111,11 @@ func _dispatch(slot: int) -> void:
 		_dispatch_distribution(slot)
 		shell.flash(slot)
 		return
+	if action == "diag_prev" or action == "diag_next":
+		if is_instance_valid(_diagnostics_page):
+			_diagnostics_page.change_page(-1 if action == "diag_prev" else 1)
+		shell.flash(slot)
+		return
 	if action == "aux_command":
 		if is_instance_valid(_auxiliary_page) and _aux_commands.has(slot):
 			_auxiliary_page.execute_slot(slot)
@@ -141,6 +148,9 @@ func _dispatch(slot: int) -> void:
 		"power_management":
 			page = "power_management"
 			_render()
+		"diagnostics":
+			page = "diagnostics"
+			_render()
 		"auxiliary":
 			page = "auxiliary"
 			_render()
@@ -171,6 +181,7 @@ func _render() -> void:
 	shell.apply_palette(preferences.palette)
 	_overview = null
 	_electrical_overview = null
+	_diagnostics_page = null
 	_electrical_controls = null
 	_distribution = null
 	_power_management = null
@@ -219,7 +230,18 @@ func _render() -> void:
 		_bind(captions, 5, "DISTRIB.", "distribution")
 		_bind(captions, 6, "POWER MGT", "power_management")
 		_bind(captions, 8, "AUX POWER", "auxiliary")
+		_bind(captions, 9, "DIAG", "diagnostics")
 		_bind(captions, 7, "BACK", "home")
+	elif page == "diagnostics":
+		shell.heading.text = "MFD // ELECTRICAL DIAGNOSTICS"
+		_diagnostics_page = DiagnosticsPage.new(preferences.palette)
+		_diagnostics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_diagnostics_page)
+		_diagnostics_page.pages_changed.connect(_update_diagnostic_slots)
+		_refresh_overview()
+		_update_diagnostic_slots()
+		_update_status()
+		return
 	elif page == "communications":
 		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS"
 		_communications = CommunicationsPage.new(preferences.palette, _communications_selection)
@@ -315,6 +337,9 @@ func _refresh_overview() -> void:
 		_overview.refresh(station_session.state)
 	if is_instance_valid(_electrical_overview):
 		_electrical_overview.refresh(station_session.state.electrical.readings())
+		_electrical_overview.refresh_diagnostics(station_session.state.electrical_report())
+	if is_instance_valid(_diagnostics_page):
+		_diagnostics_page.refresh(station_session.state.electrical_report(), station_session.state.electrical_diagnostics.history())
 	if is_instance_valid(_electrical_controls):
 		_electrical_controls.refresh(station_session.state.electrical.readings())
 		_update_control_slots()
@@ -339,6 +364,18 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_satellite_data):
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
 		_update_satellite_data_slots()
+
+func _update_diagnostic_slots() -> void:
+	if not is_instance_valid(_diagnostics_page):
+		return
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	if _diagnostics_page.can_page(-1):
+		_bind(captions, 0, "NEWER", "diag_prev")
+	if _diagnostics_page.can_page(1):
+		_bind(captions, 1, "OLDER", "diag_next")
+	_bind(captions, 7, "BACK", "electrical")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
 
 func _update_auxiliary_slots() -> void:
 	if not is_instance_valid(_auxiliary_page):
@@ -465,6 +502,10 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 		return
 	if action == "inspect_feeder":
 		_open_distribution(target)
+		return
+	if action == "inspect_diagnostics":
+		page = "diagnostics"
+		_render()
 		return
 	if action == "inspect_aux":
 		page = "auxiliary"

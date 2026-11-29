@@ -1172,7 +1172,13 @@ func _test_alert_instruments() -> void:
 	app._render()
 	var state = app.station_session.state
 	var bar = app.shell.alert_bar
-	check(bar._items.is_empty(), "No fabricated production alerts")
+	check(bar._items.any(func(item: Dictionary) -> bool: return item.key == "station/EXTERNAL_COMMS"), "Real initial outage visible")
+	# Isolate synthetic presentation fixtures from the installed production
+	# sources; production transitions are covered in station smoke.
+	state._alert_sources.clear()
+	state.alerts = Alerts.new()
+	app._refresh_overview()
+	check(bar._items.is_empty(), "Empty synthetic fixture")
 	check(app.shell.buttons[3].command == "ALERTS", "MAIN native alert entry")
 	var conditions: Array = []
 	for i in range(12):

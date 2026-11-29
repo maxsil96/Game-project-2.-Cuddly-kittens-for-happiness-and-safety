@@ -26,6 +26,7 @@ func _run() -> void:
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_alert_framework()
 	_test_alert_boundaries()
+	_test_production_alerts()
 	_test_electrical_diagnostics()
 	_test_auxiliary_ride_through()
 	_test_communications()
@@ -498,25 +499,107 @@ func _test_alert_boundaries() -> void:
 	var collector := func() -> Array:
 		fixture.calls += 1
 		return fixture.conditions
-	check(state.alerts.readings().is_empty(), "Stage 2 has no production alert sources")
+	check(_find_alert(state, "synthetic/TEST").is_empty(), "No synthetic source before registration")
 	check(state.register_alert_source("synthetic", collector), "Explicit source registration")
 	check(not state.register_alert_source("synthetic", collector), "Duplicate source registration rejected")
-	check(fixture.calls == 1 and state.alerts.readings()[0].raised_at == state.scenario_seconds(), "Initial sample at station time")
+	check(fixture.calls == 1 and _find_alert(state, "synthetic/TEST").raised_at == state.scenario_seconds(), "Initial sample at station time")
 	session.advance(0.5)
 	check(fixture.calls == 1, "No sampling on fractional update")
 	session.advance(2.5)
-	check(fixture.calls == 4 and state.alerts.readings()[0].last_confirmed_at == state.scenario_seconds(), "Sample each completed interval")
+	check(fixture.calls == 4 and _find_alert(state, "synthetic/TEST").last_confirmed_at == state.scenario_seconds(), "Sample each completed interval")
 	var clock: int = state.scenario_seconds()
 	fixture.conditions = [_alert_condition("TEST", Alerts.Severity.WARNING)]
 	var observed := {"severity": 0}
 	session.readings_changed.connect(func() -> void:
-		observed.severity = state.alerts.readings()[0].severity if not state.alerts.readings().is_empty() else 0)
+		observed.severity = _find_alert(state, "synthetic/TEST").get("severity", 0))
 	check(session.electrical_command("open", "FDR-01").accepted, "Accepted command for boundary test")
 	check(fixture.calls == 5 and state.scenario_seconds() == clock and observed.severity == Alerts.Severity.WARNING, "Alerts reconciled before command notification, without time integration")
 	check(not session.electrical_command("invalid", "FDR-01").accepted and fixture.calls == 5, "Rejected command does not resample")
 	fixture.conditions = []
 	session.advance(1.0)
-	check(fixture.calls == 6 and state.alerts.readings().is_empty() and observed.severity == 0, "Resolved condition clears before tick notification")
+	check(fixture.calls == 6 and _find_alert(state, "synthetic/TEST").is_empty() and observed.severity == 0, "Resolved condition clears before tick notification")
 	var independent := State.new()
-	check(independent.alerts.readings().is_empty(), "No alert state shared between station instances")
+	check(_find_alert(independent, "synthetic/TEST").is_empty(), "No alert state shared between station instances")
+	session.free()
+
+func _find_alert(state: State, key: String) -> Dictionary:
+	for record in state.alerts.readings():
+		if record.key == key:
+			return record
+	return {}
+
+func _test_production_alerts() -> void:
+	var state := State.new()
+	var model = state.electrical
+	var outage := _find_alert(state, "station/EXTERNAL_COMMS")
+	check(outage.get("severity") == Alerts.Severity.ADVISORY and outage.get("raised_at") == state.scenario_seconds(), "Known external outage reported at first observation")
+	check(_find_alert(state, "communications.antenna/SAT-01/ICE").get("severity") == Alerts.Severity.CAUTION and _find_alert(state, "communications.antenna/SAT-02/ICE").get("severity") == Alerts.Severity.CAUTION, "Initial observed icing")
+	check(_find_alert(state, "electrical/POWER/SUPPLY").is_empty(), "Served normal demand no warning")
+	model.set_equipment_health("GT-02", 0.0)
+	state.refresh_communications_power()
+	check(_find_alert(state, "electrical/GT-02/CONDITION").get("severity") == Alerts.Severity.CAUTION, "Generator fault reported from assessment")
+	model.set_equipment_health("GT-02", 1.0)
+	state.refresh_communications_power()
+	check(_find_alert(state, "electrical/GT-02/CONDITION").is_empty(), "Generator recovery clears")
+	var bank: Dictionary = model.readings().banks[0]
+	model.set_battery_energy(bank.id, bank.reserve_kwh + bank.capacity_kwh * 0.24)
+	state.refresh_communications_power()
+	var key: String = "electrical/" + bank.id + "/RESERVE"
+	check(_find_alert(state, key).get("severity") == Alerts.Severity.CAUTION, "Low usable reserve, not raw SOC")
+	model.set_battery_energy(bank.id, bank.reserve_kwh + bank.capacity_kwh * 0.27)
+	state.refresh_communications_power()
+	check(not _find_alert(state, key).is_empty(), "Reserve caution hysteresis")
+	model.set_battery_energy(bank.id, bank.reserve_kwh + bank.capacity_kwh * 0.31)
+	state.refresh_communications_power()
+	check(_find_alert(state, key).is_empty(), "Reserve recovers beyond clear threshold")
+	var ctrl: Dictionary = {}
+	for local in model.readings().local_auxiliary:
+		if local.id == "AUX-CTRL":
+			ctrl = local
+	model.set_local_aux_route("AUX-CTRL", "OFF")
+	model.set_local_aux_energy("AUX-CTRL", ctrl.capacity_kwh * 0.20)
+	state.refresh_communications_power()
+	var control_key := "electrical/AUX-CTRL/RESERVE"
+	var initial := _find_alert(state, control_key)
+	check(initial.get("severity") == Alerts.Severity.CAUTION, "Low protected reserve")
+	model.set_local_aux_energy("AUX-CTRL", ctrl.capacity_kwh * 0.08)
+	state.refresh_communications_power()
+	check(_find_alert(state, control_key).get("severity") == Alerts.Severity.WARNING and _find_alert(state, control_key).get("raised_at") == initial.get("raised_at"), "Control reserve escalates same identity")
+	model.set_local_aux_energy("AUX-CTRL", ctrl.capacity_kwh * 0.20)
+	state.refresh_communications_power()
+	check(_find_alert(state, control_key).get("severity") == Alerts.Severity.CAUTION, "Control reserve de-escalates")
+	model.set_local_aux_energy("AUX-CTRL", ctrl.capacity_kwh)
+	state.refresh_communications_power()
+	check(_find_alert(state, control_key).is_empty(), "Control reserve recovery clears")
+	state.external_comms_status = State.Status.NO_TELEMETRY
+	state.refresh_communications_power()
+	check(_find_alert(state, "station/EXTERNAL_COMMS").get("observation") == Alerts.Observation.STALE, "External outage stale, not restored")
+	state.external_comms_status = State.Status.NOMINAL
+	state.refresh_communications_power()
+	check(_find_alert(state, "station/EXTERNAL_COMMS").is_empty(), "Confirmed normal service clears")
+	# Power loss suppresses telemetry, not previously observed ice.
+	state.set_communications_power("SAT-01", false)
+	check(_find_alert(state, "communications.antenna/SAT-01/ICE").get("observation") == Alerts.Observation.STALE, "Ice retained stale when terminal off")
+	var session := Session.new()
+	var comms = session.state.communications
+	var post_key := "communications.electronics/SAT-01/POST/drive"
+	comms.set_component_health("SAT-01", "drive", false)
+	session.state.refresh_communications_power()
+	check(_find_alert(session.state, post_key).is_empty(), "Latent component health does not raise alert")
+	check(session.communications_command("post", "SAT-01").accepted, "Start observed POST")
+	session.advance(13.0)
+	check(_find_alert(session.state, post_key).get("severity") == Alerts.Severity.CAUTION, "Confirmed drive POST fault")
+	comms.set_component_health("SAT-01", "drive", true)
+	comms.set_component_health("SAT-01", "modem", false)
+	session.communications_command("post", "SAT-01")
+	session.advance(9.0)
+	check(_find_alert(session.state, post_key).get("observation") == Alerts.Observation.STALE, "Earlier failed drive check not rerun after modem abort")
+	check(not _find_alert(session.state, "communications.electronics/SAT-01/POST/modem").is_empty(), "Confirmed critical POST fault")
+	comms.set_component_health("SAT-01", "modem", true)
+	session.communications_command("post", "SAT-01")
+	session.advance(13.0)
+	check(_find_alert(session.state, post_key).is_empty() and _find_alert(session.state, "communications.electronics/SAT-01/POST/modem").is_empty(), "Successful rerun clears observed faults")
+	session.satellite_command("heater", "SAT-01", "DE-ICE")
+	session.advance(240.0)
+	check(_find_alert(session.state, "communications.antenna/SAT-01/ICE").is_empty(), "Observed thaw clears ice interlock")
 	session.free()

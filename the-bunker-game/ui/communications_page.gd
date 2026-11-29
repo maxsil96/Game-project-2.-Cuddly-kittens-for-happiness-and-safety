@@ -9,6 +9,7 @@ var selected_id := ""
 var _devices: Array[Dictionary] = []
 var _consumers: Dictionary = {}
 var _hf_snapshot: Dictionary = {}
+var _sat_snapshot: Dictionary = {}
 var _scenario_now := 0
 var _rows: Dictionary = {}
 var _row_selected: Dictionary = {}
@@ -26,6 +27,10 @@ var _hf_config: Label
 var _hf_signal: Label
 var _hf_activity: Label
 var _hf_record: Label
+var _sat_detail: VBoxContainer
+var _sat_status: Label
+var _sat_heat: Label
+var _sat_pass: Label
 var _result: Label
 
 func _init(palette: String, selection: String = "") -> void:
@@ -91,10 +96,20 @@ func _ready() -> void:
 	_hf_activity = _label(_hf_detail, "", 13, "text")
 	_hf_record = _label(_hf_detail, "", 12, "muted")
 	_hf_detail.hide()
+	_sat_detail = VBoxContainer.new()
+	_sat_detail.add_theme_constant_override("separation", 3)
+	detail.add_child(_sat_detail)
+	_sat_detail.add_child(HSeparator.new())
+	_label(_sat_detail, "// SATELLITE CONTACT / HEATING", 13, "accent")
+	_sat_status = _label(_sat_detail, "", 13, "text_bright")
+	_sat_heat = _label(_sat_detail, "", 13, "text")
+	_sat_pass = _label(_sat_detail, "", 13, "text")
+	_sat_detail.hide()
 	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int) -> void:
+func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int, satellite: Dictionary) -> void:
+	_sat_snapshot = satellite.units
 	_devices = devices
 	_hf_snapshot = hf
 	_scenario_now = scenario_now
@@ -130,9 +145,9 @@ func cycle_selection(direction: int) -> void:
 			return
 
 func _role(state: String) -> String:
-	if state in ["FAULT", "DEGRADED", "UNPOWERED", "FAIL", "INTERRUPTED", "LOST", "FAILED"]:
+	if state in ["FAULT", "DEGRADED", "UNPOWERED", "FAIL", "INTERRUPTED", "LOST", "FAILED", "NO RX", "ICE LOCK", "DRIVE FAULT"]:
 		return "warning"
-	if state in ["READY", "INITIALIZING", "PASS", "RUNNING", "LINKED", "ACQUIRING"]:
+	if state in ["READY", "INITIALIZING", "PASS", "RUNNING", "LINKED", "ACQUIRING", "LOCKED", "CARRIER"]:
 		return "accent"
 	return "muted"
 
@@ -164,11 +179,13 @@ func _sync_rows() -> void:
 		var row: Button = _rows[unit.id]
 		var selected: bool = unit.id == selected_id
 		var link: String = _link_status() if unit.id == "HF-01" else "--"
+		if _sat_snapshot.has(unit.id):
+			link = _sat_snapshot[unit.id].contact
 		var caption := "%s %-6s   %-12s  %s" % [">" if selected else " ", unit.id, unit.operation_state, link]
 		if row.text != caption:
 			row.text = caption
 			var role := _role(unit.operation_state)
-			if unit.id == "HF-01" and link in ["LOST", "FAILED", "LINKED", "ACQUIRING"]:
+			if link in ["LOST", "FAILED", "LINKED", "ACQUIRING", "LOCKED", "CARRIER", "NO RX"]:
 				role = _role(link)
 			row.add_theme_color_override("font_color", Palettes.color(palette_id, role))
 		if not _row_selected.has(unit.id) or _row_selected[unit.id] != selected:
@@ -183,6 +200,9 @@ func _sync_rows() -> void:
 		var supply: Dictionary = _consumers.get(unit.id, {})
 		demand += float(supply.get("requested_kw", 0.0))
 		delivered += float(supply.get("delivered_kw", 0.0))
+	for sat in _sat_snapshot.values():
+		demand += float(sat.heater_requested_kw)
+		delivered += float(sat.heater_kw)
 	_summary.text = "READY %02d/%02d   DEGRADED %02d   POWERED %02d   SUPPLY %.2f / %.2f kW" % [ready, _devices.size(), degraded, powered, delivered, demand]
 
 func _update_detail() -> void:
@@ -212,6 +232,7 @@ func _update_detail() -> void:
 			line.text = "%02d  %-25s %s" % [i + 1, test.label, test.result]
 			line.add_theme_color_override("font_color", Palettes.color(palette_id, _role(test.result)))
 	_update_hf_detail()
+	_update_sat_detail()
 
 func _update_hf_detail() -> void:
 	_hf_detail.visible = selected_id == "HF-01" and not _hf_snapshot.is_empty()
@@ -246,6 +267,26 @@ func _update_hf_detail() -> void:
 	var report_age: String = "NONE" if report.is_empty() else "%d s ago" % maxi(0, _scenario_now - int(report.received_at))
 	_hf_record.text = "VERIFIED %s   REPORT %s" % [verified, report_age]
 
+func _update_sat_detail() -> void:
+	_sat_detail.visible = _sat_snapshot.has(selected_id)
+	if not _sat_detail.visible:
+		return
+	var sat: Dictionary = _sat_snapshot[selected_id]
+	_sat_status.text = "%s / %s / %s" % [sat.target if not sat.target.is_empty() else "--", sat.contact, sat.motion]
+	_sat_status.add_theme_color_override("font_color", Palettes.color(palette_id, _role(sat.motion) if sat.motion in ["ICE LOCK", "DRIVE FAULT"] else _role(sat.contact)))
+	var ice: String = "--" if sat.ice == null else "%.1f%%" % (float(sat.ice) * 100.0)
+	_sat_heat.text = "%s %s %.2f/%.2f kW   ICE %s" % [sat.heater_id, sat.heater_mode, sat.heater_kw, sat.heater_requested_kw, ice]
+	var prediction: Dictionary = sat.prediction
+	var obs: Dictionary = sat.measurement
+	if not obs.is_empty() and obs.carrier:
+		_sat_pass.text = "RX %.1f dBm / SNR %.1f dB (RX ONLY)" % [obs.signal_dbm, obs.snr_db]
+	elif prediction.is_empty():
+		_sat_pass.text = "NO TARGET SELECTED"
+	elif prediction.visible:
+		_sat_pass.text = "PREDICTED LOS IN %d s / NO LOCK" % prediction.seconds_remaining
+	else:
+		_sat_pass.text = "PREDICTED AOS IN %d s" % prediction.seconds_to_start
+
 func command_slots() -> Dictionary:
 	var unit := _device()
 	var slots := {}
@@ -262,6 +303,8 @@ func command_slots() -> Dictionary:
 	slots[5] = _command("MANUAL" if unit.auto_restart else "AUTO", "restart_manual" if unit.auto_restart else "restart_auto")
 	if selected_id == "HF-01":
 		slots[6] = _command("HF LINK", "hf_link")
+	elif _sat_snapshot.has(selected_id):
+		slots[6] = _command("SAT CTRL", "satellite")
 	return slots
 
 func _command(caption: String, action: String) -> Dictionary:

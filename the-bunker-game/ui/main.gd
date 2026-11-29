@@ -11,6 +11,7 @@ const ElectricalControls = preload("res://ui/electrical_control_page.gd")
 const Distribution = preload("res://ui/electrical_distribution.gd")
 const CommunicationsPage = preload("res://ui/communications_page.gd")
 const HFLinkPage = preload("res://ui/hf_link_page.gd")
+const SatellitePage = preload("res://ui/satellite_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -21,6 +22,8 @@ var _electrical_controls: ElectricalControls
 var _distribution: Distribution
 var _communications: CommunicationsPage
 var _hf_link: HFLinkPage
+var _satellite: SatellitePage
+var _satellite_commands: Dictionary = {}
 var _hf_commands: Dictionary = {}
 var _communications_selection := ""
 var _communications_commands: Dictionary = {}
@@ -77,6 +80,10 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	if action == "satellite_command":
+		_dispatch_satellite(slot)
+		shell.flash(slot)
+		return
 	if action == "hf_command":
 		_dispatch_hf(slot)
 		shell.flash(slot)
@@ -137,6 +144,8 @@ func _render() -> void:
 	_distribution = null
 	_communications = null
 	_hf_link = null
+	_satellite = null
+	_satellite_commands.clear()
 	_hf_commands.clear()
 	_communications_commands.clear()
 	_distribution_commands.clear()
@@ -189,6 +198,14 @@ func _render() -> void:
 		_refresh_overview()
 		_update_status()
 		return
+	elif page == "satellite":
+		shell.heading.text = "MFD // SATELLITE TRACK CONTROL"
+		_satellite = SatellitePage.new(preferences.palette, _communications_selection)
+		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_satellite)
+		_refresh_overview()
+		_update_status()
+		return
 	elif page == "distribution":
 		shell.heading.text = "MFD // DISTRIBUTION"
 		_distribution = Distribution.new(preferences.palette, _distribution_target)
@@ -235,11 +252,15 @@ func _refresh_overview() -> void:
 		_distribution.refresh(station_session.state.electrical.readings())
 	if is_instance_valid(_communications):
 		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings(),
-			station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
+			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),
+			station_session.state.satellites.readings(station_session.state.scenario_seconds()))
 		_update_communications_slots()
 	if is_instance_valid(_hf_link):
 		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
 		_update_hf_slots()
+	if is_instance_valid(_satellite):
+		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()))
+		_update_satellite_slots()
 
 func _open_distribution(target: String) -> void:
 	_distribution_target = target
@@ -426,8 +447,8 @@ func _dispatch_communications(slot: int) -> void:
 	if command.action in ["prev", "next"]:
 		_communications.cycle_selection(-1 if command.action == "prev" else 1)
 		return
-	if command.action == "hf_link":
-		page = "hf_link"
+	if command.action in ["hf_link", "satellite"]:
+		page = command.action
 		_render()
 		return
 	var result := station_session.communications_command(command.action, command.target)
@@ -453,3 +474,24 @@ func _dispatch_hf(slot: int) -> void:
 	var command: Dictionary = _hf_commands[slot]
 	var result := station_session.hf_command(command.action, command.value)
 	_hf_link.show_result(result)
+
+func _update_satellite_slots() -> void:
+	if not is_instance_valid(_satellite):
+		return
+	var commands := _satellite.command_slots()
+	if commands == _satellite_commands and _actions[7] == "communications":
+		return
+	_satellite_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "satellite_command")
+	_bind(captions, 7, "BACK", "communications")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _dispatch_satellite(slot: int) -> void:
+	if not is_instance_valid(_satellite) or not _satellite_commands.has(slot):
+		return
+	var command: Dictionary = _satellite_commands[slot]
+	var result := station_session.satellite_command(command.action, _satellite.terminal_id, command.value)
+	_satellite.show_result(result)

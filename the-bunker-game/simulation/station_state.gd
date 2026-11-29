@@ -11,13 +11,13 @@ const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
-const Environment = preload("res://simulation/station_environment.gd")
+const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
 
 var electrical := Electrical.new()
 var communications := Communications.new()
 var hf_link := HFLink.new()
-var environment := Environment.new()
+var environment := StationEnvironment.new()
 var satellites := Satellites.new()
 var power_status: Status:
 	get:

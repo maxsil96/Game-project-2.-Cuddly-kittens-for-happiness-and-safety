@@ -435,7 +435,7 @@ func _alert_condition(id: String, severity: int) -> Dictionary:
 		"description": "Synthetic observed condition", "equipment_id": "TEST-01",
 		"destination": {"system": "test", "instrument": "register", "equipment": "TEST-01"}}
 
-func _alert_keys(manager: RefCounted) -> Array[String]:
+func _alert_keys(manager: Alerts) -> Array[String]:
 	var keys: Array[String] = []
 	for record in manager.readings():
 		keys.append(record.key)

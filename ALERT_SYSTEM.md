@@ -4,7 +4,7 @@
 
 The station alerts draw the operator's attention to currently warranted abnormal conditions across systems, regardless of which instrument is open. They are diegetic station instrumentation, not transient notifications, a chronological event log, or a general diagnostic program.
 
-**Current implementation:** the compact MFD layout, shared framework, persistent alert bar and active register are implemented, with synthetic regression tests added (Stage 3 runtime verification pending). No production alert sources are implemented yet. Initial integration is subsequent work; specific subsystem thresholds and classifications remain the responsibility of their respective domains.
+**Current implementation:** the compact MFD layout, shared framework, persistent alert bar and active register are implemented, with the shared framework and instrument regression tests passing on main. Initial production sources are registered for electrical diagnostics, communications POST and antenna observations, and the station's normal external communications status. Stage 4 regression tests are added; runtime verification pending. Further conditions and balancing remain the responsibility of their respective domains.
 
 ## Ownership and boundaries
 
@@ -33,7 +33,7 @@ Use persistence and hysteresis where appropriate to avoid chattering. Do not ale
 
 Register an explicit read-only collector in station composition with `register_alert_source(source, collector)`. Source names are stable nonempty trimmed strings without slashes. The collector returns the complete current array of alert dictionaries belonging to that source; it does not modify simulation state. Registration samples once immediately at a coherent boundary, then the station samples after each completed simulated second and accepted command during coordinated refresh, before the session emits `readings_changed`. No UI-driven or fractional-frame sampling.
 
-A representative record (illustrative, not an implemented battery alert):
+A representative producer record (illustrative formatting):
 
 ```gdscript
 {
@@ -77,7 +77,7 @@ The full active alert register exposes all conditions, severity, origin, detecti
 
 ## Initial integration and extension
 
-Start with a limited representative set of real conditions: electrical supply deficit, generator fault, low usable battery reserve and critical control reserve; confirmed communications equipment faults and observable antenna icing; station-reported loss of normal external communications. Exact policies and thresholds are provisional until implemented and reviewed by their owning subsystems. Electrical sources should reuse existing assessment definitions, including the distinction between stored energy and usable dispatch reserve.
+Initial sources: `electrical` consumes the existing electrical assessments and reserve readings (see [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md)); `communications.electronics` reports observed POST failures and `communications.antenna` reports observed ice interlocks (see [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md)); `station` reports the known normal external communications outage as an advisory, stale if its status becomes unknown, cleared only on confirmed normal service. The existing scenario initializes with this outage and both antenna ice interlocks. No alternate-link success implies normal-service restoration.
 
 When introducing a subsystem or extending an existing one, document its substantive alert conditions and recovery criteria in its own system specification. Register its collector at the station boundary and test raise, escalation, de-escalation, clearing and unobservable states without modifying the shared manager. Do not duplicate domain rules here.
 

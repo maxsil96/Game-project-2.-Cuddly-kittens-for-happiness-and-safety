@@ -1172,7 +1172,19 @@ func _test_alert_instruments() -> void:
 	app._render()
 	var state = app.station_session.state
 	var bar = app.shell.alert_bar
-	check(bar._items.is_empty(), "No fabricated production alerts")
+	check(bar._items.any(func(item: Dictionary) -> bool: return item.key == "station/EXTERNAL_COMMS"), "Real initial outage visible")
+	bar.open_requested.emit("communications.antenna/SAT-02/ICE")
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Real observed ice links to correct antenna")
+	app._dispatch(7)
+	check(app.page == "alerts" and app._alert_register.selected_key() == "communications.antenna/SAT-02/ICE", "Real antenna inspection restores alert")
+	app._dispatch(7)
+	check(app.page == "home", "Real alert visit returns to MAIN")
+	# Isolate synthetic presentation fixtures from the installed production
+	# sources; production transitions are covered in station smoke.
+	state._alert_sources.clear()
+	state.alerts = Alerts.new()
+	app._refresh_overview()
+	check(bar._items.is_empty(), "Empty synthetic fixture")
 	check(app.shell.buttons[3].command == "ALERTS", "MAIN native alert entry")
 	var conditions: Array = []
 	for i in range(12):

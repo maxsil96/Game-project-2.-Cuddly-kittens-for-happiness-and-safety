@@ -1,6 +1,7 @@
 extends RefCounted
 ## Local dish mechanics, independently supplied heaters and observed carrier lock.
 const Contacts = preload("res://simulation/communications/satellite_contacts.gd")
+const Alerts = preload("res://simulation/station_alerts.gd")
 const DataSession = preload("res://simulation/communications/satellite_data_session.gd")
 const IDS := ["SAT-01", "SAT-02"]
 const HEATER_MODES := {"OFF": 0.0, "ANTI-ICE": 1.0, "DE-ICE": 3.0}
@@ -14,6 +15,7 @@ const EPS := 0.0000001
 var contacts := Contacts.new()
 var _units: Array[Dictionary] = []
 var _data: Dictionary = {}
+var _observed_ice_locks: Dictionary = {}
 
 func _init() -> void:
 	for i in range(IDS.size()):
@@ -188,3 +190,19 @@ func reserves_rack(rack: String, except_id: String = "") -> bool:
 		if id != except_id and _data[id].active() and _data[id].rack == rack:
 			return true
 	return false
+
+# Share the same observation gate as readings(): no ice telemetry without
+# initialized RF electronics. Existing mechanical interlock provides hysteresis.
+func alert_conditions() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for unit in _units:
+		var id: String = unit.id
+		if unit.rf_ready:
+			_observed_ice_locks[id] = bool(unit.ice_interlock)
+		if not _observed_ice_locks.get(id, false):
+			continue
+		result.append({"id": id + "/ICE", "equipment_id": id, "severity": Alerts.Severity.CAUTION,
+			"caption": id + " ICE INTERLOCK", "description": "Observed antenna icing inhibits dish motion. Inspect heater supply and ice telemetry.",
+			"destination": {"system": "communications", "instrument": "satellite", "equipment": id},
+			"observation": Alerts.Observation.CONFIRMED if unit.rf_ready else Alerts.Observation.STALE})
+	return result

@@ -38,6 +38,7 @@ var storage_status: Status = Status.NO_TELEMETRY
 var _epoch_unix: int
 var _elapsed: float = 0.0
 var _stepped_seconds: int = 0
+var _external_outage_observed := false
 
 func _init() -> void:
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
@@ -50,6 +51,25 @@ func _init() -> void:
 		assert(registered, "Invalid installed communications consumer")
 		priority += 1
 	refresh_communications_power()
+	# Register after the initial coherent observation, not before supply settles.
+	var electrical_registered := register_alert_source("electrical", electrical_diagnostics.alert_conditions)
+	var electronics_registered := register_alert_source("communications.electronics", communications.alert_conditions)
+	var antennas_registered := register_alert_source("communications.antenna", satellites.alert_conditions)
+	var station_registered := register_alert_source("station", _station_alert_conditions)
+	assert(electrical_registered and electronics_registered and antennas_registered and station_registered, "Invalid installed alert source")
+
+func _station_alert_conditions() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if external_comms_status == Status.FAULT:
+		_external_outage_observed = true
+	elif external_comms_status == Status.NOMINAL:
+		_external_outage_observed = false
+	if _external_outage_observed:
+		result.append({"id": "EXTERNAL_COMMS", "severity": Alerts.Severity.ADVISORY,
+			"caption": "EXTERNAL COMMS LOST", "description": "Normal external communications service is unavailable. Auxiliary link verification does not restore normal service.",
+			"destination": {"system": "communications", "instrument": "overview"},
+			"observation": Alerts.Observation.STALE if external_comms_status == Status.NO_TELEMETRY else Alerts.Observation.CONFIRMED})
+	return result
 
 func _power_requests() -> Array[Dictionary]:
 	var requests := communications.requests()

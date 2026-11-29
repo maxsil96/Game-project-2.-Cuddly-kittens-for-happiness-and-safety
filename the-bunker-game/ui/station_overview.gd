@@ -1,6 +1,7 @@
 extends VBoxContainer
 ## Read-only station overview. Never advances or changes session state.
 const StationState = preload("res://simulation/station_state.gd")
+const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const COMMS_INDEX := 1
@@ -131,10 +132,20 @@ func refresh(state: StationState) -> void:
 	var fault_count := 0
 	var unknown_count := 0
 	var nominal_count := 0
+	var degraded_count := 0
+	var power := state.electrical_report()
 	for index in range(statuses.size()):
 		var reading := _readings[index]
 		var marker := _markers[index]
 		var role := "muted"
+		if index == 0 and statuses[index] == StationState.Status.NOMINAL and (power.condition.severity > 0 or power.resilience.severity > 0):
+			var severity: int = maxi(power.condition.severity, power.resilience.severity)
+			reading.text = "DEGRADED / SERVED"
+			marker.text = Diagnostics.glyph(severity)
+			reading.add_theme_color_override("font_color", Palettes.color(_palette, "warning"))
+			marker.add_theme_color_override("font_color", Palettes.color(_palette, "warning"))
+			degraded_count += 1
+			continue
 		match statuses[index]:
 			StationState.Status.NOMINAL:
 				reading.text = "NOMINAL"
@@ -152,7 +163,7 @@ func refresh(state: StationState) -> void:
 				unknown_count += 1
 		reading.add_theme_color_override("font_color", Palettes.color(_palette, role))
 		marker.add_theme_color_override("font_color", Palettes.color(_palette, role))
-	_summary.text = "%02d NOMINAL / %02d FAULT / %02d UNKNOWN" % [nominal_count, fault_count, unknown_count]
+	_summary.text = "%02d NOM / %02d DEG / %02d FAULT / %02d UNKNOWN" % [nominal_count, degraded_count, fault_count, unknown_count]
 	_diagram.set_link_status(state.external_comms_status)
 	_set_comms_fault_active(state.external_comms_status == StationState.Status.FAULT)
 	if state.external_comms_status == StationState.Status.FAULT:

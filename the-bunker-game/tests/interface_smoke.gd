@@ -77,8 +77,8 @@ func _run() -> void:
 		app.station_session.satellite_command("heater", id, "OFF")
 	check(is_instance_valid(app._overview), "Station overview present")
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Communications fault visible")
-	check(app._overview._readings[0].text == "NOMINAL", "Power status visible")
-	check(app._overview._summary.text == "01 NOMINAL / 01 FAULT / 04 UNKNOWN", "Status counts")
+	check(app._overview._readings[0].text == "DEGRADED / SERVED", "Isolated buffer reduces resilience despite served demand")
+	check(app._overview._summary.text == "00 NOM / 01 DEG / 01 FAULT / 04 UNKNOWN", "Status counts")
 	check(app._overview._diagram.link_status == app.station_session.state.external_comms_status, "Diagram reflects link")
 	check(Diagram.EXTERIOR.get_size() == Diagram.ART_SIZE, "Station art dimensions")
 	check(app._overview._diagram._overlay.start_point.is_equal_approx(Diagram.ART_RECT.position + Diagram.ART_RECT.size * (Diagram.ART_COMMS_ANCHOR / Diagram.ART_SIZE)), "Overlay anchor follows asset contract")
@@ -347,6 +347,24 @@ func _run() -> void:
 	app._dispatch(7)
 	check(app.page == "electrical", "Management back")
 	check(app.shell.buttons[8].command == "AUX POWER", "Auxiliary side softkey")
+	check(app.shell.buttons[9].command == "DIAG", "Diagnostics side softkey")
+	var diag_before: Dictionary = app.station_session.state.electrical.readings()
+	app._dispatch(9)
+	check(app.page == "diagnostics" and app._diagnostics_page._report == app.station_session.state.electrical_report(), "Native diagnostics shows model assessment")
+	check(app._diagnostics_page._axes.service.value.text.contains("SERVED"), "Service axis shown")
+	check(app._diagnostics_page._axes.resilience.value.text.contains("REDUCED"), "Resilience axis shown independently")
+	if app._diagnostics_page.can_page(1):
+		app._dispatch(1)
+		check(app._diagnostics_page._page == 1, "MFD older events")
+		app._diagnostics_page._newer.pressed.emit()
+		check(app._diagnostics_page._page == 0, "Pointer newer events")
+	check(diag_before == app.station_session.state.electrical.readings(), "Diagnostics navigation nonmutating")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(230, 25))
+	check(app.page == "diagnostics", "Pointer opens diagnostics")
+	app._dispatch(7)
+	await process_frame
 	app._dispatch(8)
 	check(app.page == "auxiliary" and app._auxiliary_page._aux.mode == "ISOLATED", "Auxiliary page displays live fixture state")
 	app._auxiliary_page._modes["MANUAL"].pressed.emit()
@@ -438,8 +456,12 @@ func _run() -> void:
 	check(not _has_route(instrument._effects.geometry.routes, "BAT-A/DC"), "Unselected solar path static")
 	model.set_solar_target("BAT-A")
 	model.set_battery_energy("BAT-B", 100.0)
-	# A closed tie with no transfer remains static; actual forward transfer animates.
+	# Protected dual-input charging really uses B even with no feeder load.
 	model.set_tie_closed(true)
+	app._refresh_overview()
+	check(_has_route(instrument._effects.geometry.routes, "BT-01"), "Protected control charging uses closed tie")
+	# Select a single local charging input to establish a genuinely idle tie.
+	model.set_local_aux_route("AUX-CTRL", "AUTO-A")
 	app._refresh_overview()
 	check(not _has_route(instrument._effects.geometry.routes, "BT-01"), "Closed idle tie has no motion")
 	check(model.register_consumer("TEST-B", "FDR-02", 10.0), "Synthetic remote interface test consumer")
@@ -448,6 +470,7 @@ func _run() -> void:
 	check(not forward_tie.is_empty() and forward_tie.from.x < forward_tie.to.x, "Tie particles follow A to B")
 	model.set_consumer_request("TEST-B", 0.0)
 	model.set_tie_closed(false)
+	model.set_local_aux_route("AUX-CTRL", "PROTECTED")
 	app._refresh_overview()
 	var energy: float = snapshot.banks[0].stored_kwh
 	# An energy-only change below display precision must not invalidate the

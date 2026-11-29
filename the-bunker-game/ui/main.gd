@@ -39,6 +39,9 @@ var _hf_commands: Dictionary = {}
 var _communications_selection := ""
 var _communications_commands: Dictionary = {}
 var _distribution_target := ""
+var _distribution_direct := false
+var _overview_selection := ""
+var _feeder_selections: Dictionary = {}
 var _distribution_commands: Dictionary = {}
 var _control_section := "geo"
 var _control_selection := ""
@@ -71,6 +74,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		get_viewport().set_input_as_handled()
 		if event.pressed and is_instance_valid(shell):
+			if is_instance_valid(_distribution) and _distribution.cancel_drag():
+				return
 			var back := shell.buttons[7]
 			if not back.disabled and back.command in ["BACK", "CANCEL"]:
 				_dispatch(7)
@@ -144,6 +149,7 @@ func _dispatch(slot: int) -> void:
 			page = "communications"
 			_render()
 		"distribution":
+			_distribution_direct = false
 			_open_distribution("")
 		"power_management":
 			page = "power_management"
@@ -178,6 +184,10 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	if is_instance_valid(_electrical_overview):
+		_overview_selection = _electrical_overview.selected_id
+	if is_instance_valid(_distribution) and not _distribution.feeder_id.is_empty():
+		_feeder_selections[_distribution.feeder_id] = _distribution.selected_id
 	shell.apply_palette(preferences.palette)
 	_overview = null
 	_electrical_overview = null
@@ -221,6 +231,7 @@ func _render() -> void:
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
 		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
+		_electrical_overview.select_equipment(_overview_selection)
 		_refresh_overview()
 		_bind(captions, 0, "GEO", "section:geo")
 		_bind(captions, 1, "DIESEL", "section:diesel")
@@ -305,7 +316,9 @@ func _render() -> void:
 		shell.content.add_child(_distribution)
 		_distribution.slots_changed.connect(_update_distribution_slots)
 		_distribution.navigation_requested.connect(_distribution_destination)
+		_distribution.pointer_command.connect(_distribution_pointer_command)
 		_distribution.refresh(station_session.state.electrical.readings())
+		_distribution.select_consumer(_feeder_selections.get(_distribution_target, ""))
 		_update_distribution_slots()
 		_update_status()
 		return
@@ -450,6 +463,18 @@ func _distribution_destination(target: String) -> void:
 	else:
 		_open_distribution(target)
 
+func _distribution_pointer_command(action: String, target: String, value: Variant) -> void:
+	if page != "distribution" or not is_instance_valid(_distribution):
+		return
+	var result := station_session.electrical_command(action, target, value)
+	if result.accepted:
+		if action == "assign_consumer":
+			_open_distribution(String(value))
+			_distribution.select_consumer(target)
+		elif action == "reorder_consumer":
+			_distribution.select_consumer(target)
+	_distribution.show_result(result)
+
 func _dispatch_distribution(slot: int) -> void:
 	if not is_instance_valid(_distribution) or not _distribution_commands.has(slot):
 		return
@@ -460,7 +485,7 @@ func _dispatch_distribution(slot: int) -> void:
 		"back":
 			if _distribution.assigning:
 				_distribution.set_assigning(false)
-			elif not _distribution_target.is_empty():
+			elif not _distribution_target.is_empty() and not _distribution_direct:
 				_open_distribution("")
 			else:
 				page = "electrical"
@@ -500,8 +525,21 @@ func _update_control_slots() -> void:
 func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):
 		return
-	if action == "inspect_feeder":
-		_open_distribution(target)
+	if action == "inspect_selected":
+		if target.begins_with("FDR-"):
+			_distribution_direct = true
+			_open_distribution(target)
+		elif target == "AUX-01":
+			page = "auxiliary"
+			_render()
+		elif target.begins_with("GT-"):
+			_open_electrical_controls("geo", target)
+		elif target.begins_with("DG-"):
+			_open_electrical_controls("diesel", target)
+		elif target.begins_with("BAT-"):
+			_open_electrical_controls("storage", target)
+		else:
+			_open_electrical_controls("solar", target)
 		return
 	if action == "inspect_diagnostics":
 		page = "diagnostics"

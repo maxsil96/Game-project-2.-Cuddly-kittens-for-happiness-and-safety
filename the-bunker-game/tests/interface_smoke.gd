@@ -410,7 +410,7 @@ func _run() -> void:
 	app._dispatch(7)
 	check(app.page == "electrical", "Auxiliary back")
 	await process_frame
-	check(app._electrical_overview._hit_regions().any(func(region: Dictionary) -> bool: return region.action == "inspect_aux"), "Auxiliary schematic inspection target")
+	check(app._electrical_overview._hit_regions().any(func(region: Dictionary) -> bool: return region.action == "inspect_selected" and region.target == "AUX-01"), "Auxiliary schematic direct inspection target")
 	# Exercise live routes, restore normal supply before isolating AUX.
 	var aux_model = app.station_session.state.electrical
 	aux_model.set_auxiliary_setting("aux_mode", "MANUAL")
@@ -568,7 +568,7 @@ func _run() -> void:
 	var scale: float = minf(schematic.size.x / schematic.CANVAS.x, schematic.size.y / schematic.CANVAS.y)
 	var local_point: Vector2 = (schematic.size - schematic.CANVAS * scale) * 0.5 + Vector2(304, 109) * scale
 	var hit: Dictionary = schematic._target_at(local_point)
-	check(hit.get("target") == "GT-03" and hit.get("action") == "start", "Scaled machine hit test")
+	check(hit.get("target") == "GT-03" and hit.get("action") == "select_equipment", "Scaled machine hit test")
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
@@ -577,13 +577,25 @@ func _run() -> void:
 	check(app.page == "electrical" and before_select == model.readings(), "Press alone does not operate")
 	click.pressed = false
 	schematic._gui_input(click)
-	check(app.page == "electrical" and model.readings().generators[2].status == "STARTING" and not model.readings().generators[2].connected, "Click requests timed startup")
+	check(app.page == "electrical" and schematic.selected_id == "GT-03" and before_select == model.readings(), "Body selects without operating")
+	check(schematic._context_actions().size() == 2, "Only meaningful contextual commands")
+	_click_schematic(schematic, Vector2(20, 410))
+	check(schematic.selected_id.is_empty() and before_select == model.readings(), "Blank click clears selection without operation")
+	_click_schematic(schematic, Vector2(304, 109))
+	_click_schematic(schematic, Vector2(710, 367))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-03", "Context inspect selects generator detail")
+	_right_click()
+	check(app.page == "electrical" and app._electrical_overview.selected_id == "GT-03" and before_select == model.readings(), "Context inspection preserves selection")
+	schematic = app._electrical_overview
+	await process_frame
+	_click_schematic(schematic, Vector2(710, 337))
+	check(model.readings().generators[2].status == "STARTING" and not model.readings().generators[2].connected, "Explicit context startup")
 	app.station_session.advance(30.0)
 	check(model.readings().generators[2].running and not model.readings().generators[2].connected, "Startup completes without closing feeder")
 	check(schematic._command_result.contains("ACCEPTED"), "Schematic command result visible")
 	_click_schematic(schematic, Vector2(304, 156))
 	check(model.readings().generators[2].connected and schematic._readings == model.readings(), "Separate feeder click closes and refreshes")
-	_click_schematic(schematic, Vector2(304, 109))
+	_click_schematic(schematic, Vector2(710, 337))
 	check(not model.readings().generators[2].running and model.readings().generators[2].connected, "Stop leaves feeder closed")
 	_click_schematic(schematic, Vector2(304, 156))
 	check(not model.readings().generators[2].connected, "Feeder opens independently")
@@ -592,21 +604,35 @@ func _run() -> void:
 	_click_schematic(schematic, Vector2(480, 166))
 	check(not model.readings().tie.closed, "Direct tie open")
 	_click_schematic(schematic, Vector2(800, 109))
+	_click_schematic(schematic, Vector2(710, 337))
 	check(model.readings().generators[3].status == "STARTING", "Direct diesel start request")
 	app.station_session.advance(5.0)
 	check(model.readings().generators[3].running and not model.readings().generators[3].connected, "Diesel startup completes")
 	_click_schematic(schematic, Vector2(800, 156))
 	check(model.readings().generators[3].connected, "Direct diesel feeder close")
 	_click_schematic(schematic, Vector2(800, 156))
-	_click_schematic(schematic, Vector2(800, 109))
+	_click_schematic(schematic, Vector2(710, 337))
 	check(not model.readings().generators[3].connected and not model.readings().generators[3].running, "Direct diesel shutdown")
+	var before_battery_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(885, 274))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B" and before_battery_inspect == model.readings(), "Battery body inspects directly without switching")
+	_right_click()
+	schematic = app._electrical_overview
+	await process_frame
+	check(schematic.selected_id.is_empty(), "Direct inspection leaves no redundant context")
+	_click_schematic(schematic, Vector2(885, 204))
 	check(model.readings().banks[1].connected, "Direct battery connection")
-	_click_schematic(schematic, Vector2(885, 274))
+	_click_schematic(schematic, Vector2(885, 204))
 	check(not model.readings().banks[1].connected, "Direct battery isolation")
+	var before_panel_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(398, 360))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == model.readings().panels[0].id and before_panel_inspect == model.readings(), "Panel body inspects directly")
+	_right_click()
+	schematic = app._electrical_overview
+	await process_frame
+	_click_schematic(schematic, Vector2(398, 337))
 	check(not model.readings().panels[0].connected, "Direct panel isolation")
-	_click_schematic(schematic, Vector2(398, 360))
+	_click_schematic(schematic, Vector2(398, 337))
 	model.set_solar_target("BAT-A")
 	app._refresh_overview()
 	_click_schematic(schematic, Vector2(666.5, 274))
@@ -621,12 +647,10 @@ func _run() -> void:
 	check(model.readings().feeders[0].connected, "Direct feeder reconnect")
 	var before_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(160, 226))
-	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Feeder body opens dedicated instrument")
+	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Feeder body inspects directly")
 	check(before_inspect == model.readings(), "Feeder inspection does not switch")
 	_right_click(Vector2(300, 200))
-	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Right-click from direct entry reaches selector")
-	_right_click(Vector2(300, 200))
-	check(app.page == "electrical" and before_inspect == model.readings(), "Right-click from selector returns to electrical without switching")
+	check(app.page == "electrical" and app._electrical_overview.selected_id.is_empty() and before_inspect == model.readings(), "Direct inspection returns to overview without redundant context")
 	schematic = app._electrical_overview
 	await process_frame
 	# All 16 assignments: each feeder has distinct, reachable contact/body targets.
@@ -645,7 +669,7 @@ func _run() -> void:
 			var origin: Vector2 = (schematic.size - schematic.CANVAS * factor) * 0.5
 			var contact: Dictionary = schematic._target_at(origin + Vector2(item.x, 190) * factor)
 			var body: Dictionary = schematic._target_at(origin + Vector2(item.x, 226) * factor)
-			check(contact.get("target") == target and body.get("target") == target and body.get("action") == "inspect_feeder", "Distinct feeder controls in assignment " + str(mask))
+			check(contact.get("target") == target and body.get("target") == target and body.get("action") == "inspect_selected", "Distinct feeder controls in assignment " + str(mask))
 			seen.append(target)
 		check(seen.size() == 4, "All four feeder controls visible")
 	for feeder in model.readings().feeders:
@@ -668,6 +692,7 @@ func _run() -> void:
 	app._refresh_overview()
 	var unavailable: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(304, 109))
+	_click_schematic(schematic, Vector2(710, 337))
 	check(not schematic._command_accepted and schematic._command_result.contains("REJECTED") and unavailable == model.readings(), "Schematic reports rejected start without mutation")
 	model.set_geothermal_factor(1.0)
 	app._refresh_overview()
@@ -699,6 +724,11 @@ func _run() -> void:
 	key.keycode = KEY_F20
 	app._input(key)
 	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Native distribution key")
+	await process_frame
+	_drag_distribution(app._distribution, Vector2(27, 137), Vector2(200, 281), false)
+	check(model.readings().feeders[0].priority == 3, "Selector drag changes feeder priority atomically")
+	_drag_distribution(app._distribution, Vector2(27, 281), Vector2(200, 137), false)
+	check(model.readings().feeders[0].priority == 1, "Restore feeder order")
 	key.keycode = KEY_F15
 	app._input(key)
 	check(app._distribution.feeder_id == "FDR-01" and app.shell.buttons[6].disabled, "Native feeder selection / live transfer unavailable")
@@ -771,11 +801,24 @@ func _run() -> void:
 	check(app._distribution.selected_id == "TEST-P06", "Pointer next page")
 	_wheel_distribution(app._distribution, Vector2(500, 150), MOUSE_BUTTON_WHEEL_UP)
 	check(app._distribution.selected_id == "TEST-P00" and before_pages == model.readings(), "Wheel back preserves all simulation state")
+	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(500, 212), false)
+	check(app._distribution.selected_id == "TEST-P00" and model.consumer_reading("TEST-P00").priority == 3, "Pointer drop commits final priority")
+	_drag_distribution(app._distribution, Vector2(334, 212), Vector2(500, 126), false)
+	check(model.consumer_reading("TEST-P00").priority == 1, "Restore consumer order")
+	var before_drag_cancel: Dictionary = model.readings()
+	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(500, 212), true)
+	check(before_drag_cancel == model.readings() and app.page == "distribution", "Right-click cancels drag without navigation")
 	for i in range(7):
 		app._dispatch(1)
 	check(app._distribution.selected_id == "TEST-P07" and app._distribution._first_row() == 6 and app.shell.buttons[1].disabled, "Softkey navigation reaches second page and stops at boundary")
 	app._dispatch(2)
 	check(app._distribution.selected_id == "TEST-P07" and model.consumer_reading("TEST-P07").priority == 7, "Priority move preserves selection across page")
+	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(893, 42), false)
+	check(app._distribution.feeder_id == "FDR-04" and app._distribution.selected_id == "TEST-P07" and model.consumer_reading("TEST-P07").feeder_id == "FDR-04", "Drag to feeder tab assigns and follows consumer")
+	await process_frame
+	# Return to the prior feeder, retaining its still-valid selection.
+	_click_schematic(app._distribution, Vector2(783, 42))
+	check(app._distribution.feeder_id == "FDR-03", "Tab returns to previous feeder")
 	app._dispatch(7)
 	app._dispatch(7)
 	app._dispatch(1)
@@ -841,6 +884,25 @@ func _route(routes: Array, id: String) -> Dictionary:
 
 func _has_route(routes: Array, id: String) -> bool:
 	return not _route(routes, id).is_empty()
+
+func _drag_distribution(instrument: Control, from: Vector2, to: Vector2, cancel: bool) -> void:
+	var scale := minf(instrument.size.x / 960.0, instrument.size.y / 450.0)
+	var origin := (instrument.size - Vector2(960, 450) * scale) * 0.5
+	var before: Dictionary = instrument._snapshot.duplicate(true)
+	var button := InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	button.position = origin + from * scale
+	button.pressed = true
+	instrument._gui_input(button)
+	var motion := InputEventMouseMotion.new()
+	motion.position = origin + to * scale
+	instrument._gui_input(motion)
+	check(before == instrument._snapshot, "Drag preview does not change allocation")
+	if cancel:
+		_right_click()
+	button.position = motion.position
+	button.pressed = false
+	instrument._gui_input(button)
 
 func _wheel_distribution(instrument: Control, point: Vector2, button: int) -> void:
 	var scale := minf(instrument.size.x / 960.0, instrument.size.y / 450.0)

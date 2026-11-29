@@ -611,6 +611,36 @@ func _source_capacity() -> Dictionary:
 
 # Adjacent moves normalize the relevant ordered list atomically, even if
 # scenario inputs supplied tied or non-contiguous priorities.
+# Move to the current rank of a stable target ID, with one final solve.
+# Dropping across a consumer group is an assignment, not a priority move.
+func reorder_priority(id: String, anchor: String, feeder_order: bool) -> bool:
+	var ordered: Array[Dictionary] = []
+	if feeder_order:
+		ordered = _feeders.duplicate()
+	else:
+		var selected := _find(_consumers, id)
+		if selected.is_empty():
+			return false
+		for consumer in _consumers:
+			if consumer.feeder_id == selected.feeder_id:
+				ordered.append(consumer)
+	ordered.sort_custom(_priority_less)
+	var source := -1
+	var destination := -1
+	for i in range(ordered.size()):
+		if ordered[i].id == id:
+			source = i
+		if ordered[i].id == anchor:
+			destination = i
+	if source < 0 or destination < 0 or source == destination:
+		return false
+	var item: Dictionary = ordered.pop_at(source)
+	ordered.insert(destination, item)
+	for i in range(ordered.size()):
+		ordered[i].priority = i + 1
+	_solve()
+	return true
+
 func move_priority(id: String, direction: int, feeder_order: bool) -> bool:
 	if direction != -1 and direction != 1:
 		return false

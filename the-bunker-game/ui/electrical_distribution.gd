@@ -3,6 +3,7 @@ extends Control
 ## values are reported by the model; selection and assignment mode are UI state.
 signal navigation_requested(target: String)
 signal slots_changed
+signal pointer_command(action: String, target: String, value: Variant)
 const Palettes = preload("res://ui/palettes.gd")
 const CANVAS := Vector2(960, 450)
 const ROWS := 6
@@ -18,6 +19,11 @@ var _result := "COMMAND CHANNEL READY"
 var _accepted := true
 var _pressed := ""
 var _hover := ""
+var _drag_id := ""
+var _drag_kind := ""
+var _drop := ""
+var _drag_origin := Vector2.ZERO
+var _drag_active := false
 var _phase := 0.0
 var _redraw_elapsed := 0.0
 var _font: Font
@@ -42,12 +48,25 @@ func _ready() -> void:
 	set_process(false)
 
 func _clear_pointer() -> void:
+	cancel_drag()
 	_pressed = ""
 	_hover = ""
 	queue_redraw()
 
 # Only animate actual live contacts or delivered power. Throttle the small
 # register redraw and stop entirely when hidden or electrically inactive.
+func cancel_drag() -> bool:
+	var had_drag := not _drag_id.is_empty()
+	if had_drag:
+		_pressed = ""
+	_drag_id = ""
+	_drag_kind = ""
+	_drop = ""
+	_drag_active = false
+	if had_drag:
+		queue_redraw()
+	return had_drag
+
 func _update_activity() -> void:
 	var active := false
 	if is_visible_in_tree():
@@ -236,6 +255,8 @@ func _draw() -> void:
 		_draw_selector()
 	else:
 		_draw_detail()
+	if _drag_active:
+		_draw_drop_preview()
 	_line(Vector2(12, 419), Vector2(948, 419), _border)
 	_text(12, 439, _result, 13, _accent if _accepted else _warn)
 	draw_set_transform(Vector2.ZERO)
@@ -273,12 +294,51 @@ func _page(direction: int) -> void:
 func _selector_rect(i: int) -> Rect2:
 	return Rect2(12, 104 + i * 72, 936, 66)
 
+func _selector_rows() -> Array[Dictionary]:
+	return _fixed_feeders() if assigning else _feeders
+
+func _grip(rect: Rect2) -> void:
+	for row in range(3):
+		for column in range(2):
+			draw_circle(rect.position + Vector2(7 + column * 5, rect.size.y * 0.5 - 5 + row * 5), 1.5, _muted)
+
+func _draw_drop_preview() -> void:
+	var rect := Rect2()
+	if _drop.begins_with("feeder:"):
+		var id := _drop.trim_prefix("feeder:")
+		if feeder_id.is_empty():
+			var i := _index(_selector_rows(), id)
+			if i >= 0:
+				rect = _selector_rect(i)
+		else:
+			var i := _index(_fixed_feeders(), id)
+			if i >= 0:
+				rect = _tab_rect(i)
+	elif _drop.begins_with("consumer:"):
+		var i := _index(_members, _drop.trim_prefix("consumer:")) - _first_row()
+		if i >= 0 and i < ROWS:
+			rect = _consumer_rect(i)
+	if rect.has_area():
+		draw_rect(rect, _accent, false, 2.0)
+		# The rank drop moves to the anchor's former position: show the
+		# insertion edge after it when moving down, before it when moving up.
+		var items := _feeders if _drag_kind == "feeder" else _members
+		var assignment := _drag_kind == "consumer" and _drop.begins_with("feeder:")
+		if not assignment:
+			var downward := _index(items, _drag_id) < _index(items, _drop.get_slice(":", 1))
+			var edge := rect.position + Vector2(0, rect.size.y if downward else 0.0)
+			_line(edge, edge + Vector2(rect.size.x, 0), _ink, 3.0)
+	var caption := "DRAG " + _drag_id + " / NO VALID DESTINATION"
+	if not _drop.is_empty():
+		caption = ("ASSIGN " if _drag_kind == "consumer" and _drop.begins_with("feeder:") else "REORDER ") + _drag_id + " > " + _drop.get_slice(":", 1) + " / RELEASE TO APPLY"
+	_text(12, 414, caption, 11, _accent)
+
 func _draw_selector() -> void:
-	_text(22, 85, "FEEDER / ORDER", 13, _muted)
+	_text(22, 85, "FEEDER / ORDER" if assigning else "FEEDER / DRAG TO REORDER", 12, _muted)
 	_text(218, 85, "SOURCE / CONTACT", 13, _muted)
 	_text(450, 85, "DELIVERY / RATING", 13, _muted)
 	_right(935, 85, "SUPPLIED / DEMAND [kW]", 13, _muted)
-	var fixed := _fixed_feeders()
+	var fixed := _selector_rows()
 	for i in range(fixed.size()):
 		var f: Dictionary = fixed[i]
 		var r := _selector_rect(i)
@@ -287,8 +347,10 @@ func _draw_selector() -> void:
 		var c := _warn if f.unserved_kw > EPS else (_accent if state == "LIVE" else _muted)
 		draw_rect(r, _active if assigning and f.id == feeder_id else _panel)
 		draw_rect(r, _accent if _hover == "feeder:" + f.id else _border, false)
-		_text(24, y + 25, f.id, 20, _ink)
-		_text(24, y + 48, "ORDER %02d" % (_index(_feeders, f.id) + 1), 12, _muted)
+		if not assigning:
+			_grip(Rect2(16, y, 22, r.size.y))
+		_text(43 if not assigning else 24, y + 25, f.id, 20, _ink)
+		_text(43 if not assigning else 24, y + 48, "ORDER %02d" % (_index(_feeders, f.id) + 1), 12, _muted)
 		_line(Vector2(218, y + 15), Vector2(364, y + 15), _accent if _snapshot.buses[f.bus].energized else _muted, 2)
 		_line(Vector2(291, y + 15), Vector2(291, y + 25), c)
 		_line(Vector2(291, y + 25), Vector2(291 if f.connected else 301, y + 38), c)
@@ -357,8 +419,9 @@ func _draw_detail() -> void:
 		var color := _warn if item.unserved_kw > EPS else _ink
 		draw_rect(r, _active if selected else _panel)
 		draw_rect(r, _accent if selected or _hover == "consumer:" + item.id else _border, false)
-		_text(329, y + 16, "%02d %s" % [start + i + 1, String(item.id).left(30)], 14, _ink)
-		_text(329, y + 33, ("RESIDUAL / " if item.residual else "") + item.supply_status, 11, color)
+		_grip(Rect2(324, y, 20, r.size.y))
+		_text(350, y + 16, "%02d %s" % [start + i + 1, String(item.id).left(30)], 14, _ink)
+		_text(350, y + 33, ("RESIDUAL / " if item.residual else "") + item.supply_status, 11, color)
 		_right(940, y + 16, "%.1f / %.1f / %.1f" % [item.requested_kw, item.minimum_kw, item.delivered_kw], 14, color)
 		_bar(Rect2(720, y + 24, 220, 8), item.delivered_kw, item.requested_kw, item.requested_kw)
 		if item.delivered_kw > EPS:
@@ -370,7 +433,7 @@ func _draw_detail() -> void:
 	var page_count := maxi(1, ceili(float(_members.size()) / ROWS))
 	var page_number := floori(float(start) / ROWS) + 1
 	_text(320, 386, "PAGE %02d / %02d   |   %d CONSUMERS" % [page_number, page_count, _members.size()], 12, _muted)
-	_text(320, 402, "WHEEL: PAGE   /   RIGHT RAIL: FEEDER ORDER", 11, _muted)
+	_text(320, 402, "WHEEL: PAGE / DRAG GRIP TO REORDER OR ASSIGN", 11, _muted)
 	_draw_button(_page_rect(-1), "< PREV", "page:prev", false, _can_page(-1))
 	_draw_button(_page_rect(1), "NEXT >", "page:next", false, _can_page(1))
 
@@ -383,7 +446,7 @@ func _canvas_point(pos: Vector2) -> Vector2:
 func _pointer_target(pos: Vector2) -> String:
 	var v := _canvas_point(pos)
 	if feeder_id.is_empty() or assigning:
-		var fixed := _fixed_feeders()
+		var fixed := _selector_rows()
 		for i in range(fixed.size()):
 			if _selector_rect(i).has_point(v) and (not assigning or fixed[i].id != feeder_id):
 				return "feeder:" + fixed[i].id
@@ -402,9 +465,51 @@ func _pointer_target(pos: Vector2) -> String:
 				return "consumer:" + _members[start + i].id
 	return ""
 
+func _start_drag(target: String, point: Vector2) -> void:
+	if assigning:
+		return
+	if feeder_id.is_empty() and target.begins_with("feeder:") and point.x < 40:
+		_drag_kind = "feeder"
+		_drag_id = target.trim_prefix("feeder:")
+	elif not feeder_id.is_empty() and target.begins_with("consumer:") and point.x < 348:
+		_drag_kind = "consumer"
+		_drag_id = target.trim_prefix("consumer:")
+	if not _drag_id.is_empty():
+		_drag_origin = point
+
+func _valid_drop(target: String) -> String:
+	if _drag_kind == "feeder" and target.begins_with("feeder:") and target != "feeder:" + _drag_id:
+		return target
+	if _drag_kind == "consumer":
+		if target.begins_with("consumer:") and target != "consumer:" + _drag_id:
+			return target
+		if target.begins_with("feeder:") and target != "feeder:" + feeder_id:
+			return target
+	return ""
+
+func _finish_drag(target: String) -> void:
+	var destination := _valid_drop(target)
+	var id := _drag_id
+	var kind := _drag_kind
+	cancel_drag()
+	_pressed = ""
+	if destination.is_empty():
+		return
+	var anchor := destination.get_slice(":", 1)
+	if kind == "consumer" and destination.begins_with("feeder:"):
+		pointer_command.emit("assign_consumer", id, anchor)
+	else:
+		pointer_command.emit("reorder_feeder" if kind == "feeder" else "reorder_consumer", id, anchor)
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var target := _pointer_target(event.position)
+		if not _drag_id.is_empty():
+			if _canvas_point(event.position).distance_to(_drag_origin) > 6.0:
+				_drag_active = true
+			if _drag_active:
+				_drop = _valid_drop(target)
+				queue_redraw()
 		if _hover != target:
 			_hover = target
 			queue_redraw()
@@ -415,6 +520,8 @@ func _gui_input(event: InputEvent) -> void:
 				_pressed = ""
 				_page(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
 				_hover = _pointer_target(event.position)
+				if _drag_active:
+					_drop = _valid_drop(_hover)
 				queue_redraw()
 				accept_event()
 			return
@@ -422,8 +529,17 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		var target := _pointer_target(event.position)
 		if event.pressed:
+			cancel_drag()
 			_pressed = target
+			_start_drag(target, _canvas_point(event.position))
+			if not target.is_empty():
+				accept_event()
 			return
+		if _drag_active:
+			accept_event()
+			_finish_drag(target)
+			return
+		cancel_drag()
 		var execute := not target.is_empty() and target == _pressed
 		_pressed = ""
 		if not execute:

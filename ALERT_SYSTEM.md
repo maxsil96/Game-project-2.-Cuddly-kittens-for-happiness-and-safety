@@ -4,7 +4,7 @@
 
 The station alerts draw the operator's attention to currently warranted abnormal conditions across systems, regardless of which instrument is open. They are diegetic station instrumentation, not transient notifications, a chronological event log, or a general diagnostic program.
 
-**Current implementation:** the compact MFD layout reserves the alert strip; the shared framework and source collection contract are implemented in Stage 2, with synthetic regression tests added (runtime verification pending). No production alert sources, visible alert bar or alert register are implemented yet. The following operator-interface design and initial integration scope are agreed work for subsequent stages; specific subsystem thresholds and classifications remain the responsibility of their respective domains.
+**Current implementation:** the compact MFD layout, shared framework, persistent alert bar and active register are implemented, with synthetic regression tests added (Stage 3 runtime verification pending). No production alert sources are implemented yet. Initial integration is subsequent work; specific subsystem thresholds and classifications remain the responsibility of their respective domains.
 
 ## Ownership and boundaries
 
@@ -17,7 +17,7 @@ A future master diagnostic instrument could assess observed cross-system relatio
 
 ## Severity and condition policy
 
-| Severity | Operational meaning | Planned alert presentation |
+| Severity | Operational meaning | Alert presentation |
 | --- | --- | --- |
 | WARNING | Immediate or impending loss of important functionality; urgent attention warranted. | Red, triangle |
 | CAUTION | Abnormal condition, degraded capability or reduced operational margin requiring attention. | Amber, square |
@@ -69,11 +69,11 @@ Only observable conditions should be submitted. Use available equipment readings
 
 Order by severity descending, first detection ascending, then key ascending. Description or measurement changes do not reorder equal-severity conditions. Resolved conditions that recur start a new lifecycle. Neither acknowledgement (future) nor passage of time clears an active condition.
 
-## Operator instruments (planned)
+## Operator instruments
 
 The global alert bar occupies the reserved strip of the shared MFD shell; see [MFD_INTERFACE.md](MFD_INTERFACE.md) for physical layout. It is persistent across station instruments, displays static severity-ordered text, adds and removes alerts dynamically, and never scrolls, rotates messages automatically, or shifts the workspace. Combine severity color with geometric symbols; use dedicated palette roles with sufficient contrast in all four palettes. Indicate stale observations distinctly. Fit whole captions within available space at readable sizes; use an explicit overflow count rather than hiding conditions without indication or shrinking type to illegibility. The empty state must describe the active alert collection without claiming unobserved equipment is healthy.
 
-The full active alert register exposes all conditions, severity, origin, detection time, descriptions and observation quality. Selection follows stable identity where possible as the list updates. Pointer selection, inspection and overflow access are primary interactions; native MFD-only access from MAIN, sequential selection/paging and BACK provide complete fallback. Inspection opens the corresponding existing equipment instrument when a valid destination exists; no command or fabricated destination is implied. Return restores the originating instrument and selection, including diagnostic visits where applicable; discard uncommitted drag, routing and assignment previews in accordance with the established navigation contract. Do not rebuild visual content solely because last-confirmed timestamps advance.
+The full active alert register exposes all conditions, severity, origin, detection time, descriptions and observation quality. Selection follows stable identity where possible as the list updates. Pointer selection, inspection and overflow access are primary interactions; clicking a visible alert selects it and opens a valid inspection destination, otherwise opens its record. The ALERTS link opens the register. Native MFD-only access from MAIN (bottom slot 4, F18/F4), sequential selection/paging, detail scrolling and BACK provide complete fallback. Inspection opens the corresponding existing equipment instrument when a valid destination exists; no command or fabricated destination is implied. Current destination instrument names are electrical: overview, diagnostics, geo, diesel, storage, solar, switchgear, distribution, auxiliary, power_management; communications: overview, equipment, hf_link, satellite, satellite_data; station: overview. Equipment-specific destinations must identify an installed compatible target; station/electrical overview and diagnostics take no equipment ID. New instruments extend the controller's route resolver, not the alert framework. Return restores the originating instrument and selection, including diagnostic visits where applicable; discard uncommitted drag, routing and assignment previews in accordance with the established navigation contract. Do not rebuild visual content solely because last-confirmed timestamps advance.
 
 ## Initial integration and extension
 

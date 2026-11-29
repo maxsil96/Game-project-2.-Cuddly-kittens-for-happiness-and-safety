@@ -10,6 +10,7 @@ const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const ElectricalControls = preload("res://ui/electrical_control_page.gd")
 const Distribution = preload("res://ui/electrical_distribution.gd")
 const CommunicationsPage = preload("res://ui/communications_page.gd")
+const HFLinkPage = preload("res://ui/hf_link_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -19,6 +20,8 @@ var _electrical_overview: ElectricalOverview
 var _electrical_controls: ElectricalControls
 var _distribution: Distribution
 var _communications: CommunicationsPage
+var _hf_link: HFLinkPage
+var _hf_commands: Dictionary = {}
 var _communications_selection := ""
 var _communications_commands: Dictionary = {}
 var _distribution_target := ""
@@ -65,6 +68,10 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	if action == "hf_command":
+		_dispatch_hf(slot)
+		shell.flash(slot)
+		return
 	if action == "communications_command":
 		_dispatch_communications(slot)
 		shell.flash(slot)
@@ -120,6 +127,8 @@ func _render() -> void:
 	_electrical_controls = null
 	_distribution = null
 	_communications = null
+	_hf_link = null
+	_hf_commands.clear()
 	_communications_commands.clear()
 	_distribution_commands.clear()
 	_control_commands.clear()
@@ -160,6 +169,14 @@ func _render() -> void:
 		_communications.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_communications)
 		_communications.selection_changed.connect(_update_communications_slots)
+		_refresh_overview()
+		_update_status()
+		return
+	elif page == "hf_link":
+		shell.heading.text = "MFD // HF RELAY CONTROL"
+		_hf_link = HFLinkPage.new(preferences.palette)
+		_hf_link.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_hf_link)
 		_refresh_overview()
 		_update_status()
 		return
@@ -210,6 +227,9 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_communications):
 		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings())
 		_update_communications_slots()
+	if is_instance_valid(_hf_link):
+		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
+		_update_hf_slots()
 
 func _open_distribution(target: String) -> void:
 	_distribution_target = target
@@ -396,5 +416,30 @@ func _dispatch_communications(slot: int) -> void:
 	if command.action in ["prev", "next"]:
 		_communications.cycle_selection(-1 if command.action == "prev" else 1)
 		return
+	if command.action == "hf_link":
+		page = "hf_link"
+		_render()
+		return
 	var result := station_session.communications_command(command.action, command.target)
 	_communications.show_result(result)
+
+func _update_hf_slots() -> void:
+	if not is_instance_valid(_hf_link):
+		return
+	var commands := _hf_link.command_slots()
+	if commands == _hf_commands and _actions[7] == "communications":
+		return
+	_hf_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "hf_command")
+	_bind(captions, 7, "BACK", "communications")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _dispatch_hf(slot: int) -> void:
+	if not is_instance_valid(_hf_link) or not _hf_commands.has(slot):
+		return
+	var command: Dictionary = _hf_commands[slot]
+	var result := station_session.hf_command(command.action, command.value)
+	_hf_link.show_result(result)

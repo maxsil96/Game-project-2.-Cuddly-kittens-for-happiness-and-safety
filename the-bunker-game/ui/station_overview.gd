@@ -160,7 +160,9 @@ func refresh(state: StationState) -> void:
 		var days := floori(float(duration) / 86400.0)
 		var hours := floori(float(duration % 86400) / 3600.0)
 		var minutes := floori(float(duration % 3600) / 60.0)
-		_fault_text.text = "EXTERNAL LINK LOST  /  %02d D %02d H %02d M  /  CAUSE UNDETERMINED" % [days, hours, minutes]
+		_fault_text.text = "NORMAL LINK LOST  /  %02d D %02d H %02d M  /  CAUSE UNDETERMINED" % [days, hours, minutes]
+		if state.hf_link.is_linked():
+			_fault_text.text += "  /  RLY-01 LINK VERIFIED"
 		_fault_text.add_theme_color_override("font_color", Palettes.color(_palette, "warning"))
 	else:
 		_fault_text.text = "EXTERNAL COMMUNICATIONS  /  " + _readings[1].text

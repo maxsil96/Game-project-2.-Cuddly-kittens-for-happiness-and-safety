@@ -191,6 +191,8 @@ func command_slots() -> Dictionary:
 	if unit.power_state == "POWERED" and unit.operation_state in ["READY", "DEGRADED", "FAULT"]:
 		slots[4] = _command("POST", "post")
 	slots[5] = _command("MANUAL" if unit.auto_restart else "AUTO", "restart_manual" if unit.auto_restart else "restart_auto")
+	if selected_id == "HF-01":
+		slots[6] = _command("HF LINK", "hf_link")
 	return slots
 
 func _command(caption: String, action: String) -> Dictionary:

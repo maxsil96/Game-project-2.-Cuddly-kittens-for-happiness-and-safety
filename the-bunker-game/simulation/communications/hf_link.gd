@@ -227,3 +227,9 @@ func readings() -> Dictionary:
 		"transfer": _transfer, "request_id": _request_id, "request_bytes": _request_bytes,
 		"sent_bytes": _sent_bytes, "response_bytes": _response_bytes, "received_bytes": _received_bytes,
 		"last_report": _last_report.duplicate(true)}
+
+func assigned_rack() -> String:
+	return _rack
+
+func is_linked() -> bool:
+	return _state == "LINKED"

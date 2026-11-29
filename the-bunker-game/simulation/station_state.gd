@@ -61,7 +61,7 @@ func refresh_communications_power() -> void:
 	_refresh_hf_local()
 
 func _refresh_hf_local() -> void:
-	var rack: String = hf_link.readings().rack
+	var rack := hf_link.assigned_rack()
 	hf_link.refresh_local(communications.is_ready("HF-01"), communications.is_ready(rack))
 
 # Model input for integration tests; operator startup uses the command boundary.

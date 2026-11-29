@@ -299,7 +299,8 @@ func _run() -> void:
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal", "Management navigation")
 	check(is_instance_valid(app._balance_header) and ElectricalOverview.balance_metrics(app._balance_snapshot)[1].label == "DEL / DEMAND", "Shared station demand header on management")
 	check(app._balance_axes.size() == 3 and app._balance_states.size() == 3, "All diagnostic annunciators include named states")
-	check(ElectricalOverview.DIAGNOSTIC_RECT.size.x > 88.0 and ElectricalOverview.POWER_START > ElectricalOverview.DIAGNOSTIC_RECT.end.x, "Expanded diagnostic block leaves compact power strip at right")
+	check(ElectricalOverview.DIAGNOSTIC_RECT.size.x < 324.0 and ElectricalOverview.DIAGNOSTIC_RECT.size.x > 88.0 and ElectricalOverview.POWER_START > ElectricalOverview.DIAGNOSTIC_RECT.end.x, "Compact diagnostic block retains room for named states")
+	check(ElectricalOverview.HEADER_SIZE.y < 52.0 and app._balance_header.custom_minimum_size.y == ElectricalOverview.HEADER_SIZE.y, "Compact shared strip reduces subsystem minimum height")
 	var ux_model = app.station_session.state.electrical
 	var source_drag_before: Dictionary = ux_model.readings()
 	app._power_management._drag_source = "diesel"
@@ -441,7 +442,13 @@ func _run() -> void:
 		app._dispatch(7)
 	app._dispatch(7)
 	await process_frame
-	_click_schematic(app._electrical_overview, Vector2(455, 35))
+	var header_hit := InputEventMouseButton.new()
+	header_hit.button_index = MOUSE_BUTTON_LEFT
+	header_hit.position = ElectricalOverview.DIAGNOSTIC_RECT.get_center() * ElectricalOverview.header_scale(app._electrical_overview.size.x)
+	header_hit.pressed = true
+	app._electrical_overview._gui_input(header_hit)
+	header_hit.pressed = false
+	app._electrical_overview._gui_input(header_hit)
 	check(app.page == "diagnostics", "Pointer opens diagnostics")
 	app._dispatch(7)
 	await process_frame
@@ -1015,7 +1022,8 @@ func _has_route(routes: Array, id: String) -> bool:
 
 func _drag_distribution(instrument: Control, from: Vector2, to: Vector2, cancel: bool) -> void:
 	var scale := minf(instrument.size.x / 960.0, instrument.size.y / 450.0)
-	var origin := (instrument.size - Vector2(960, 450) * scale) * 0.5
+	var origin: Vector2 = instrument.canvas_origin(scale)
+	check(is_zero_approx(origin.x), "Distribution register remains left anchored")
 	var before: Dictionary = instrument._snapshot.duplicate(true)
 	var button := InputEventMouseButton.new()
 	button.button_index = MOUSE_BUTTON_LEFT
@@ -1036,7 +1044,7 @@ func _wheel_distribution(instrument: Control, point: Vector2, button: int) -> vo
 	var scale := minf(instrument.size.x / 960.0, instrument.size.y / 450.0)
 	var event := InputEventMouseButton.new()
 	event.button_index = button
-	event.position = (instrument.size - Vector2(960, 450) * scale) * 0.5 + point * scale
+	event.position = instrument.canvas_origin(scale) + point * scale
 	event.pressed = true
 	instrument._gui_input(event)
 
@@ -1044,7 +1052,10 @@ func _click_schematic(schematic: Control, point: Vector2) -> void:
 	var scale := minf(schematic.size.x / 960.0, schematic.size.y / 450.0)
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = (schematic.size - Vector2(960, 450) * scale) * 0.5 + point * scale
+	var origin := (schematic.size - Vector2(960, 450) * scale) * 0.5
+	if schematic.has_method("canvas_origin"):
+		origin = schematic.canvas_origin(scale)
+	event.position = origin + point * scale
 	event.pressed = true
 	schematic._gui_input(event)
 	event.pressed = false

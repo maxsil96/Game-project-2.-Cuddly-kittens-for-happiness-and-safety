@@ -6,8 +6,8 @@ const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const CANVAS := Vector2(960, 450)
 const EPS := 0.000001
-const HEADER_SIZE := Vector2(960, 52)
-const DIAGNOSTIC_RECT := Rect2(186, 3, 324, 45)
+const HEADER_SIZE := Vector2(960, 38)
+const DIAGNOSTIC_RECT := Rect2(176, 1, 270, 34)
 const POWER_START := 522.0
 const DIAGNOSTIC_NAMES := ["SERVICE", "CONDITION", "RESILIENCE"]
 const BUS_Y := 166.0
@@ -163,7 +163,10 @@ func _draw() -> void:
 		_text(Vector2(8, 80), "NO TELEMETRY", 15, _warn)
 		draw_set_transform(Vector2.ZERO)
 		return
+	# The common top strip is anchored independently of the height-fitted
+	# schematic, so page transitions cannot shift its title or annunciators.
 	_draw_balance()
+	draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	_draw_network()
 	_draw_register()
 	if not selected_id.is_empty():
@@ -181,34 +184,45 @@ static func balance_metrics(r: Dictionary) -> Array[Dictionary]:
 
 # Draw the same header in overview coordinates and in the standalone detail
 # strip. The caller supplies the scale; no simulation or navigation lives here.
+static func header_scale(width: float) -> float:
+	return minf(1.0, width / HEADER_SIZE.x)
+
 static func draw_header(canvas: Control, palette: String, heading: String, r: Dictionary,
 		axes: Array, states: Array, diagnostic_link: bool = false, hot: bool = false) -> void:
+	var factor := header_scale(canvas.size.x)
+	if factor <= 0.0:
+		return
+	# Left title and annunciator are fixed to the content origin; only the
+	# power columns consume excess width at the right edge.
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
+	var extra_width := maxf(0.0, canvas.size.x / factor - HEADER_SIZE.x)
 	var font: Font = canvas.get_theme_default_font()
 	var ink := Palettes.color(palette, "text_bright")
 	var dim := Palettes.color(palette, "muted")
 	var frame := Palettes.color(palette, "border")
 	var accent := Palettes.color(palette, "accent")
 	var warning := Palettes.color(palette, "warning")
-	canvas.draw_string(font, Vector2(12, 25), heading, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ink)
-	canvas.draw_string(font, Vector2(12, 43), "INSTALLED AC %.0f kW" % r.ac_installed_kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, dim)
+	canvas.draw_string(font, Vector2(0, 17), heading, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ink)
+	canvas.draw_string(font, Vector2(0, 32), "INSTALLED AC %.0f kW" % r.ac_installed_kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, dim)
 
 	# Three separate annunciator windows, with actual state text rather than
 	# glyphs alone. The overview's whole register remains an inspection link.
 	canvas.draw_rect(DIAGNOSTIC_RECT, accent if hot else frame, false)
-	canvas.draw_string(font, Vector2(193, 14), "DIAGNOSTICS >" if diagnostic_link else "DIAGNOSTICS", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
-	canvas.draw_line(Vector2(186, 18), Vector2(510, 18), frame)
+	canvas.draw_string(font, DIAGNOSTIC_RECT.position + Vector2(5, 8), "DIAGNOSTICS >" if diagnostic_link else "DIAGNOSTICS", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ink)
+	canvas.draw_line(Vector2(DIAGNOSTIC_RECT.position.x, 12), Vector2(DIAGNOSTIC_RECT.end.x, 12), frame)
+	var cell_width: float = DIAGNOSTIC_RECT.size.x / DIAGNOSTIC_NAMES.size()
 	for i in range(DIAGNOSTIC_NAMES.size()):
-		var x: float = 186.0 + i * 108.0
+		var x: float = DIAGNOSTIC_RECT.position.x + i * cell_width
 		var severity: int = axes[i] if i < axes.size() else -1
 		var state: String = states[i] if i < states.size() else "NO DATA"
 		var role_color: Color = dim if severity < 0 else (warning if severity > 0 else accent)
 		if i > 0:
-			canvas.draw_line(Vector2(x, 18), Vector2(x, 48), frame)
-		canvas.draw_rect(Rect2(x + 6, 32, 12, 12), role_color, false)
+			canvas.draw_line(Vector2(x, 12), Vector2(x, DIAGNOSTIC_RECT.end.y), frame)
+		canvas.draw_rect(Rect2(x + 4, 23, 10, 10), role_color, false)
 		var glyph: String = "-" if severity < 0 else Diagnostics.glyph(severity)
-		canvas.draw_string(font, Vector2(x + 9, 42), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, role_color)
-		canvas.draw_string(font, Vector2(x + 6, 28), DIAGNOSTIC_NAMES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dim)
-		canvas.draw_string(font, Vector2(x + 23, 42), state, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, role_color)
+		canvas.draw_string(font, Vector2(x + 6, 31), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, role_color)
+		canvas.draw_string(font, Vector2(x + 4, 20), DIAGNOSTIC_NAMES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, dim)
+		canvas.draw_string(font, Vector2(x + 19, 32), state, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, role_color)
 
 	# Compact right-aligned readings. Keep actual AC generation and facility
 	# delivery separate, and never omit the station-wide requested demand.
@@ -217,16 +231,17 @@ static func draw_header(canvas: Control, palette: String, heading: String, r: Di
 	var ends := [678.0, 841.0, 950.0]
 	for i in range(metrics.size()):
 		var metric: Dictionary = metrics[i]
-		var x: float = starts[i]
-		var right: float = ends[i]
+		var x: float = starts[i] + extra_width
+		var right: float = ends[i] + extra_width
 		var caption: String = metric.label
 		var value: String = metric.value
 		var caption_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		var value_width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-		canvas.draw_line(Vector2(x, 7), Vector2(x, 45), frame)
-		canvas.draw_string(font, Vector2(right - caption_width, 17), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dim)
-		canvas.draw_string(font, Vector2(right - value_width, 38), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Palettes.color(palette, metric.role))
-	canvas.draw_line(Vector2(8, 51), Vector2(952, 51), frame)
+		canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
+		canvas.draw_string(font, Vector2(right - caption_width, 12), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dim)
+		canvas.draw_string(font, Vector2(right - value_width, 30), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Palettes.color(palette, metric.role))
+	canvas.draw_line(Vector2(0, HEADER_SIZE.y - 1), Vector2(HEADER_SIZE.x + extra_width, HEADER_SIZE.y - 1), frame)
+	canvas.draw_set_transform(Vector2.ZERO)
 
 func _draw_balance() -> void:
 	draw_header(self, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states,
@@ -378,7 +393,12 @@ func _target_at(local_point: Vector2) -> Dictionary:
 		return {}
 	var virtual_point := (local_point - (size - CANVAS * factor) * 0.5) / factor
 	for region in _hit_regions():
-		if region.rect.has_point(virtual_point):
+		# Header hit testing uses the same independent top-left transform
+		# as the shared renderer, not the fitted schematic transform.
+		if region.key == "diagnostics":
+			if DIAGNOSTIC_RECT.has_point(local_point / header_scale(size.x)):
+				return region
+		elif region.rect.has_point(virtual_point):
 			return region
 	return {}
 
@@ -517,6 +537,8 @@ func _draw_context() -> void:
 
 func _draw_selection() -> void:
 	for region in _hit_regions():
+		if region.key == "diagnostics":
+			continue # The shared renderer draws its own hover outline.
 		if region.action == "select_equipment" and region.target == selected_id:
 			draw_rect(region.rect, _accent, false, 2.0)
 		elif not selected_id.is_empty() and region.target == selected_id and region.action in ["open", "close"] and not String(region.key).begins_with("ctx:"):

@@ -69,6 +69,7 @@ func _run() -> void:
 	for unit in app.station_session.state.communications.readings():
 		check(unit.operation_state == "READY", "New game equipment starts ready")
 	# Explicit cold fixture for the existing startup/navigation regressions.
+	app.station_session.electrical_command("aux_mode", "AUX-01", "ISOLATED")
 	for unit in app.station_session.state.communications.readings():
 		app.station_session.state.set_communications_power(unit.id, false)
 		app.station_session.state.set_communications_power(unit.id, true)

@@ -23,6 +23,7 @@ func _run() -> void:
 	check(is_equal_approx(initial_sats.units["SAT-01"].ice, 0.8) and is_equal_approx(initial_sats.units["SAT-02"].ice, 0.35), "Initial ice unchanged")
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
+	_test_auxiliary_ride_through()
 	_test_communications()
 	_test_startup()
 	_test_hf_link()
@@ -66,6 +67,8 @@ func _run() -> void:
 
 # Explicit cold fixture preserves independent startup and heater-off regression cases.
 func _cold_fixture(station) -> void:
+	# These fixtures explicitly test loss of normal supply without ride-through.
+	station.electrical.set_auxiliary_setting("aux_mode", "ISOLATED")
 	for unit in station.communications.readings():
 		station.set_communications_power(unit.id, false)
 		station.set_communications_power(unit.id, true)
@@ -374,3 +377,15 @@ func _test_satellite_data() -> void:
 	check(data.readings().last_download == report, "Prior completed archive retained")
 	check(state.external_comms_status == State.Status.FAULT, "Auxiliary satellite session does not restore normal network")
 	session.free()
+
+func _test_auxiliary_ride_through() -> void:
+	var station := State.new()
+	station.electrical.set_solar_factor(0.0)
+	station.electrical.set_connected("BAT-A", false)
+	station.electrical.set_geothermal_factor(0.0)
+	station.refresh_communications_power()
+	check(station.communications.equipment_reading("HF-01").operation_state == "READY", "AUX bridges without interrupting ready equipment")
+	station.advance(30.0)
+	check(station.electrical.readings().auxiliary.remaining_seconds == 0, "AUX timeout follows station timeline")
+	check(station.communications.equipment_reading("HF-01").power_state == "UNPOWERED", "Dependent equipment loses power when AUX times out")
+	check(station.communications.equipment_reading("HF-01").powered_seconds == 30, "All buffered intervals credited once")

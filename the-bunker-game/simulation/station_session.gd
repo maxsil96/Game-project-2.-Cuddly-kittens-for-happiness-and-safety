@@ -37,6 +37,10 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 			if value is int:
 				accepted = model.move_priority(target, value, action == "move_feeder")
 			reason = "INVALID PRIORITY MOVE OR ORDER BOUNDARY"
+		"aux_mode", "aux_output_a", "aux_output_b", "aux_charge_feed", "aux_auto_seconds":
+			if target == "AUX-01":
+				accepted = model.set_auxiliary_setting(action, value)
+			reason = "INVALID AUXILIARY CONFIGURATION"
 		"move_source":
 			if value is int:
 				accepted = model.move_source(target, value)

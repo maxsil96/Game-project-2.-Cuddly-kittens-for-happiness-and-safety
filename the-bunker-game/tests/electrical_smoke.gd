@@ -18,8 +18,8 @@ func near(actual: float, expected: float, message: String) -> void:
 func check_balance(model: Electrical) -> void:
 	var r := model.readings()
 	for bus in r.buses.values():
-		near(bus.generation_kw + bus.battery_discharge_kw + bus.import_kw,
-			bus.served_kw + bus.battery_charge_kw, "AC bus balance " + bus.id)
+		near(bus.generation_kw + bus.battery_discharge_kw + bus.aux_discharge_kw + bus.import_kw,
+			bus.served_kw + bus.battery_charge_kw + bus.aux_charge_kw, "AC bus balance " + bus.id)
 		check(bus.served_kw <= bus.demand_kw + 0.00001, "Served bounded")
 	var demand_sum := 0.0
 	var served_sum := 0.0
@@ -69,14 +69,30 @@ func check_balance(model: Electrical) -> void:
 		var next_energy: float = bank.stored_kwh + bank.storage_power_kw / 3600.0
 		check(next_energy >= -0.00001 and next_energy <= bank.capacity_kwh + 0.00001, "Forecast storage bounds")
 		check(bank.connected or (bank.ac_charge_kw == 0.0 and bank.discharge_kw == 0.0), "Isolated AC bank")
+	var aux: Dictionary = r.auxiliary
+	var aux_output: float = aux.output_kw.A + aux.output_kw.B
+	check(aux_output >= 0.0 and aux_output <= aux.max_output_kw + 0.00001, "Shared AUX output bounded")
+	check(aux.charge_kw >= 0.0 and aux.charge_kw <= aux.max_charge_kw + 0.00001, "AUX charge bounded")
+	check(aux_output <= 0.00001 or aux.charge_kw <= 0.00001, "No AUX AC cycling")
+	check(aux.stored_kwh >= 0.0 and aux.stored_kwh <= aux.capacity_kwh, "AUX energy bounded")
+	var aux_next: float = aux.stored_kwh + aux.storage_power_kw / 3600.0
+	check(aux_next >= -0.00001 and aux_next <= aux.capacity_kwh + 0.00001, "AUX forecast bounded")
+	for port in ["A", "B"]:
+		check(aux.output_kw[port] <= 0.00001 or aux.outputs[port], "AUX port isolation")
+		near(r.buses[port].aux_discharge_kw, aux.output_kw[port], "AUX bus injection")
 	check(absf(r.tie.power_kw) <= r.tie.capacity_kw + 0.00001, "Tie capacity")
 	check(r.tie.closed or r.tie.power_kw == 0.0, "Open tie isolates")
 	check(r.fuel_l >= 0.0, "Fuel bounded")
 	if not r.last_interval.is_empty():
 		near(r.last_interval.balance_error_kwh, 0.0, "Interval energy conservation")
 
+func _without_aux() -> Electrical:
+	var model := Electrical.new()
+	model.set_auxiliary_setting("aux_mode", "ISOLATED")
+	return model
+
 func _run() -> void:
-	var m := Electrical.new()
+	var m := _without_aux()
 	var r := m.readings()
 	check(r.generators.size() == 4 and r.panels.size() == 3 and r.banks.size() == 2, "Nine generation/storage units")
 	check(r.feeders.size() == 4 and r.consumers.size() == 1 and r.consumers[0].residual, "Four feeders and single residual load")
@@ -141,7 +157,7 @@ func _run() -> void:
 	near(m.readings().served_kw, 0.0, "Empty bank stops discharge")
 	check_balance(m)
 
-	m = Electrical.new()
+	m = _without_aux()
 	m.set_geothermal_factor(0.0)
 	m.set_connected("BAT-A", false)
 	m.set_solar_factor(1.0)
@@ -165,7 +181,7 @@ func _run() -> void:
 	check_balance(m)
 
 	# Independent PV input can support the inverter while cells discharge.
-	m = Electrical.new()
+	m = _without_aux()
 	m.set_geothermal_factor(0.0)
 	m.set_solar_factor(1.0)
 	m.set_consumer_request("RESIDUAL", 50.0)
@@ -216,7 +232,7 @@ func _run() -> void:
 
 	# Diesel can charge either bank, but only via a connected path and
 	# remaining capacity after serving demand. Solar disabled for exact checks.
-	m = Electrical.new()
+	m = _without_aux()
 	m.set_geothermal_factor(0.0)
 	m.set_solar_factor(0.0)
 	m.set_battery_energy("BAT-B", 50.0)
@@ -264,7 +280,7 @@ func _run() -> void:
 	near(m.readings().generators[3].output_kw, 30.0, "Diesel fills remaining charge demand")
 	check_balance(m)
 
-	m = Electrical.new()
+	m = _without_aux()
 	m.set_consumer_request("RESIDUAL", 0.0)
 	check(m.register_consumer("TEST-B", "FDR-02", 120.0), "Register synthetic test demand")
 	m.set_tie_closed(true)
@@ -272,6 +288,7 @@ func _run() -> void:
 	check_balance(m)
 	_test_distribution()
 	_test_power_management()
+	_test_auxiliary()
 	# Repeated mixed states exercise conservation and per-bus balance.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
@@ -325,6 +342,7 @@ func _run() -> void:
 	near(session.state.electrical.readings().banks[0].stored_kwh, before, "No partial electrical tick")
 	session.advance(0.5)
 	check(session.state.electrical.readings().banks[0].stored_kwh > before, "Session steps model without UI")
+	session.state.electrical.set_auxiliary_setting("aux_mode", "ISOLATED")
 	session.state.electrical.set_geothermal_factor(0.0)
 	session.state.electrical.set_connected("BAT-A", false)
 	check(session.state.power_status == State.Status.FAULT, "Station status derived from unmet demand")
@@ -334,7 +352,7 @@ func _run() -> void:
 	quit(0 if failures == 0 else 1)
 
 func _test_distribution() -> void:
-	var model := Electrical.new()
+	var model := _without_aux()
 	check(model.register_consumer("TEST-C", "FDR-01", 20.0, 20.0, 2, 20.0), "Atomic residual replacement")
 	near(model.readings().demand_kw, 100.0, "Replacement does not double-count")
 	near(model.consumer_reading("RESIDUAL").requested_kw, 80.0, "Residual reduced")
@@ -397,7 +415,7 @@ func _test_distribution() -> void:
 	# Full two-bus service requires choosing source contributions globally.
 	# 120 geothermal A, 150 diesel B; B requests 150 first, A requests 120.
 	# Source-first remote dispatch must not make later local demand infeasible.
-	model = Electrical.new()
+	model = _without_aux()
 	model.set_solar_factor(0.0)
 	model.set_connected("BAT-A", false)
 	model.set_generator_running("DG-01", true)
@@ -433,7 +451,7 @@ func _test_distribution() -> void:
 	check_balance(model)
 
 func _test_power_management() -> void:
-	var m := Electrical.new()
+	var m := _without_aux()
 	check(m.readings().source_order == ["geothermal", "BAT-A", "BAT-B", "diesel"], "Default renewable and storage first")
 	m.set_solar_factor(0.0)
 	m.set_geothermal_factor(0.0)
@@ -476,7 +494,7 @@ func _test_power_management() -> void:
 	m.set_power_setting("BAT-A", "charge_limit_kw", 0.5)
 	near(m.readings().solar_output_kw, 0.5, "Charge cap includes PV")
 	check_balance(m)
-	m = Electrical.new()
+	m = _without_aux()
 	m.set_solar_factor(0.0)
 	m.set_power_setting("BAT-A", "target_pct", 90.0)
 	m.set_battery_energy("BAT-A", 89.999)
@@ -490,7 +508,7 @@ func _test_power_management() -> void:
 	near(m.readings().generators[0].available_kw, 30.0, "Generator cap")
 	check(not m.readings().generators[0].derated, "Policy cap not a condition fault")
 	check_balance(m)
-	m = Electrical.new()
+	m = _without_aux()
 	m.set_solar_factor(0.0)
 	m.set_power_setting("BAT-A", "discharge_limit_kw", 0.0)
 	m.register_consumer("TEST-MIN", "FDR-01", 30.0, 30.0, 2)
@@ -512,4 +530,89 @@ func _test_power_management() -> void:
 	m.set_geothermal_factor(0.0)
 	m.set_consumer_request("RESIDUAL", 150.0)
 	near(m.readings().banks[1].ac_charge_kw, 0.0, "No AC recharge loop with exporting bank")
+	check_balance(m)
+
+func _test_auxiliary() -> void:
+	var m := Electrical.new()
+	var r := m.readings()
+	check(r.auxiliary.mode == "AUTO" and r.auxiliary.status == "ARMED", "Initial AUX armed")
+	near(r.auxiliary.stored_kwh, 3.0, "Initial AUX full")
+	m.set_solar_factor(0.0)
+	m.set_connected("BAT-A", false)
+	m.set_geothermal_factor(0.0)
+	r = m.readings()
+	near(r.served_kw, 100.0, "AUTO bridges loss")
+	near(r.auxiliary.output_kw.A, 100.0, "AUX supplies A")
+	check(r.auxiliary.remaining_seconds == 30, "AUTO starts 30-second window")
+	var before := m.readings()
+	check(not m.set_auxiliary_setting("aux_auto_seconds", 0) and not m.set_auxiliary_setting("aux_output_a", 1), "Invalid AUX settings rejected")
+	check(not m.set_auxiliary_setting("aux_charge_feed", "C") and not m.set_auxiliary_energy(NAN), "Invalid feed and energy rejected")
+	check(before == m.readings(), "Rejected AUX settings nonmutating")
+	m.set_auxiliary_setting("aux_auto_seconds", 30)
+	check(before == m.readings(), "Repeated forecast does not spend energy or time")
+	for i in range(29):
+		m.step()
+		check_balance(m)
+	check(m.readings().auxiliary.remaining_seconds == 1, "AUTO counts elapsed intervals")
+	m.step()
+	r = m.readings()
+	near(r.auxiliary.stored_kwh, 3.0 - 100.0 * 30.0 / 3600.0 / 0.95, "AUTO energy spent")
+	check(r.auxiliary.status == "TIMEOUT" and r.auxiliary.remaining_seconds == 0, "AUTO timeout")
+	near(r.served_kw, 0.0, "Sustained blackout not retriggered")
+	m.step()
+	near(m.readings().served_kw, 0.0, "Timeout persists")
+	m.set_auxiliary_setting("aux_mode", "MANUAL")
+	near(m.readings().served_kw, 100.0, "Manual recovery after timeout")
+	m.set_auxiliary_setting("aux_mode", "AUTO")
+	near(m.readings().served_kw, 0.0, "Mode cycling does not retrigger AUTO")
+	m.set_geothermal_factor(1.0)
+	check(not m.readings().auxiliary.episode, "Normal restoration rearms")
+	near(m.readings().auxiliary.charge_kw, 10.0, "Spare generation recharges AUX")
+	m.set_geothermal_factor(0.0)
+	near(m.readings().served_kw, 100.0, "Next interruption bridges")
+	m.set_connected("FDR-01", false)
+	near(m.readings().served_kw, 0.0, "AUX cannot bypass open feeder")
+	check_balance(m)
+
+	# Both isolated buses share one store and rating, not two 150 kW sources.
+	m = Electrical.new()
+	m.set_auxiliary_setting("aux_mode", "MANUAL")
+	m.set_solar_factor(0.0)
+	m.set_connected("BAT-A", false)
+	m.set_geothermal_factor(0.0)
+	m.set_consumer_request("RESIDUAL", 100.0)
+	m.register_consumer("AUX-TEST-B", "FDR-02", 100.0)
+	r = m.readings()
+	near(r.served_kw, 150.0, "Shared two-port output cap")
+	near(r.auxiliary.output_kw.A, 100.0, "Priority A served")
+	near(r.auxiliary.output_kw.B, 50.0, "B receives remainder")
+	near(r.tie.power_kw, 0.0, "Independent inverter ports do not close tie")
+	m.set_feeder_priority("FDR-02", 1)
+	m.set_feeder_priority("FDR-01", 2)
+	near(m.readings().auxiliary.output_kw.B, 100.0, "Priority across independent ports")
+	m.set_auxiliary_setting("aux_output_b", false)
+	near(m.readings().served_kw, 100.0, "Isolated B port cannot supply B")
+	m.set_tie_closed(true)
+	near(m.readings().served_kw, 150.0, "Single AUX port can supply across tie")
+	near(m.readings().auxiliary.output_kw.A, 150.0, "Only A port exports")
+	check_balance(m)
+	m.set_auxiliary_energy(0.001)
+	m.step()
+	near(m.readings().auxiliary.stored_kwh, 0.0, "AUX depleted without underflow")
+	near(m.readings().served_kw, 0.0, "Empty AUX cannot sustain load")
+	check_balance(m)
+	m.set_auxiliary_setting("aux_mode", "ISOLATED")
+	m.set_geothermal_factor(1.0)
+	m.set_consumer_request("RESIDUAL", 0.0)
+	m.set_consumer_request("AUX-TEST-B", 0.0)
+	near(m.readings().auxiliary.charge_kw, 0.0, "Isolated AUX cannot charge")
+	m.set_auxiliary_setting("aux_mode", "STANDBY")
+	m.set_auxiliary_setting("aux_charge_feed", "B")
+	m.set_tie_closed(false)
+	near(m.readings().auxiliary.charge_kw, 0.0, "No charger supply across open tie")
+	m.set_tie_closed(true)
+	near(m.readings().auxiliary.charge_kw, 10.0, "Charge feed B via closed tie")
+	near(m.readings().tie.power_kw, 10.0, "AUX charger contributes to tie flow")
+	check_balance(m)
+	m.step()
 	check_balance(m)

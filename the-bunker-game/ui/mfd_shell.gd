@@ -4,6 +4,7 @@ signal slot_pressed(slot: int)
 const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
+const AlertBar = preload("res://ui/alert_bar.gd")
 
 # Logical pixels; keep the existing workspace and hardware slot alignment.
 const WORKSPACE_BOTTOM := 116
@@ -13,6 +14,7 @@ const ALERT_STRIP_GAP := 4
 
 var content: VBoxContainer
 var alert_strip: Control
+var alert_bar: AlertBar
 var heading: Label
 var status: Label
 var buttons: Array[Softkey] = []
@@ -36,7 +38,7 @@ func _ready() -> void:
 	content.offset_bottom = -WORKSPACE_BOTTOM
 	content.add_theme_constant_override("separation", 12)
 
-	# Reserved for the future global alert bar. No simulated status or input yet.
+	# Persistent station alert instrument, independent of page content.
 	alert_strip = Control.new()
 	alert_strip.name = "AlertStrip"
 	alert_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -51,6 +53,9 @@ func _ready() -> void:
 	alert_strip.add_child(_alert_rule)
 	_alert_rule.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_alert_rule.offset_bottom = 1
+	alert_bar = AlertBar.new()
+	alert_strip.add_child(alert_bar)
+	alert_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var bottom := PanelContainer.new()
 	var bottom_style := StyleBoxFlat.new()
@@ -116,6 +121,7 @@ func apply_palette(id: String) -> void:
 	theme = Palettes.make_theme(id)
 	_background.color = Palettes.color(id, "background")
 	_alert_rule.color = Palettes.color(id, "border")
+	alert_bar.apply_palette(id)
 	for button in buttons:
 		button.palette_id = id
 		button.queue_redraw()

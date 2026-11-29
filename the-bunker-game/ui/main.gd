@@ -1,6 +1,7 @@
 extends Control
 ## Composes the session and owns navigation and command dispatch; no model logic.
 const Shell = preload("res://ui/mfd_shell.gd")
+const AlertRegister = preload("res://ui/alert_register.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
@@ -20,6 +21,10 @@ const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
 var preferences = Preferences.new()
 var shell: Shell
 var station_session: Session
+var _alert_register: AlertRegister
+var _alert_origin: Dictionary = {}
+var _alert_inspection_page := ""
+var _alert_selection := ""
 var _overview: Overview
 var _balance_header: Control
 var _balance_snapshot: Dictionary = {}
@@ -76,6 +81,7 @@ func _ready() -> void:
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.slot_pressed.connect(_dispatch)
+	shell.alert_bar.open_requested.connect(_open_alerts_from_bar)
 	if not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless":
 		get_window().min_size = Vector2i(640, 375)
 	_render()
@@ -111,6 +117,14 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	if slot == 7 and shell.buttons[7].command == "BACK" and not _alert_inspection_page.is_empty() and page == _alert_inspection_page and not _diagnostic_return and _related_return.is_empty():
+		_return_to_alert_register()
+		shell.flash(slot)
+		return
+	if action.begins_with("alert_"):
+		_dispatch_alert(action)
+		shell.flash(slot)
+		return
 	if action == "satellite_data_command":
 		_dispatch_satellite_data(slot)
 		shell.flash(slot)
@@ -214,6 +228,8 @@ func _render() -> void:
 	if is_instance_valid(_distribution) and not _distribution.feeder_id.is_empty():
 		_feeder_selections[_distribution.feeder_id] = _distribution.selected_id
 	shell.apply_palette(preferences.palette)
+	shell.alert_bar.refresh(station_session.state.alerts.readings())
+	_alert_register = null
 	_overview = null
 	_balance_header = null
 	_balance_hot = false
@@ -249,7 +265,19 @@ func _render() -> void:
 		_build_balance_header()
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
-	if page == "settings":
+	if page == "alerts":
+		shell.heading.text = "MFD // STATION ALERT REGISTER"
+		_alert_register = AlertRegister.new(preferences.palette, _valid_alert_destination)
+		_alert_register.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_alert_register)
+		_alert_register.selection_changed.connect(_update_alert_slots)
+		_alert_register.inspect_requested.connect(_inspect_alert_destination)
+		_alert_register.refresh(station_session.state.alerts.readings())
+		_alert_register.select_key(_alert_selection)
+		_update_alert_slots()
+		_update_status()
+		return
+	elif page == "settings":
 		shell.heading.text = "MFD // CONFIGURATION"
 		_add_label("DISPLAY CONFIGURATION", 26, "text_bright")
 		_add_setting("DISPLAY PALETTE", Palettes.NAMES[Palettes.IDS.find(preferences.palette)])
@@ -387,8 +415,11 @@ func _render() -> void:
 		_refresh_overview()
 		_bind(captions, 0, "ELECTRICAL", "electrical")
 		_bind(captions, 1, "COMMS", "communications")
+		_bind(captions, 3, "ALERTS", "alert_open")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
+		if _alert_inspection_page == "home":
+			_bind(captions, 7, "BACK", "alert_back")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 	_update_status()
 
@@ -470,6 +501,10 @@ func _refresh_balance_header() -> void:
 		_balance_header.queue_redraw()
 
 func _refresh_overview() -> void:
+	var active_alerts := station_session.state.alerts.readings()
+	shell.alert_bar.refresh(active_alerts)
+	if is_instance_valid(_alert_register):
+		_alert_register.refresh(active_alerts)
 	_refresh_balance_header()
 	if is_instance_valid(_overview):
 		_overview.refresh(station_session.state)
@@ -502,6 +537,189 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_satellite_data):
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
 		_update_satellite_data_slots()
+
+# Capture committed navigation context, never drag/assignment/route previews.
+func _capture_alert_origin() -> Dictionary:
+	var origin := {"page": page, "section": _control_section, "equipment": _control_selection,
+		"feeder": _distribution_target, "direct": _distribution_direct, "overview": _overview_selection,
+		"comms": _communications_selection, "diag_return": _diagnostic_return,
+		"diag_origin": _diagnostic_origin.duplicate(true), "diag_position": _diagnostic_position.duplicate(true),
+		"related": _related_return.duplicate(true)}
+	if is_instance_valid(_electrical_overview):
+		origin.overview = _electrical_overview.selected_id
+	if is_instance_valid(_diagnostics_page):
+		origin.diag_position = _diagnostics_page.position()
+	if is_instance_valid(_electrical_controls):
+		origin.equipment = _electrical_controls.selected_id
+	if is_instance_valid(_distribution):
+		origin.consumer = _distribution.selected_id
+		_distribution.cancel_drag()
+	if is_instance_valid(_auxiliary_page):
+		origin.local = _auxiliary_page._local_id if _auxiliary_page._local_view else ""
+	if is_instance_valid(_power_management):
+		origin.source = _power_management.selected_source
+		origin.field = _power_management.selected_field
+		origin.coarse = _power_management.coarse_adjustment
+		_power_management.cancel_source_drag()
+	return origin
+
+func _reset_alert_visit_navigation() -> void:
+	_diagnostic_return = false
+	_diagnostic_origin.clear()
+	_diagnostic_position.clear()
+	_related_return.clear()
+	_aux_inspection = ""
+	_policy_inspection = ""
+
+func _open_alerts_from_bar(key: String) -> void:
+	_open_alert_register(key)
+	if not key.is_empty() and is_instance_valid(_alert_register) and _alert_register.selected_key() == key:
+		_alert_register.inspect()
+
+func _open_alert_register(key: String = "") -> void:
+	if page == "alerts":
+		if not key.is_empty():
+			_alert_register.select_key(key)
+		return
+	if _alert_origin.is_empty():
+		_alert_origin = _capture_alert_origin()
+		_alert_selection = ""
+	else:
+		# Reopening from an inspection returns to the same alert visit.
+		_capture_alert_origin() # Cancel active drag before destroying its page.
+	_alert_inspection_page = ""
+	_reset_alert_visit_navigation()
+	if not key.is_empty():
+		_alert_selection = key
+	page = "alerts"
+	_render()
+
+func _return_to_alert_register() -> void:
+	_open_alert_register()
+
+func _close_alert_register() -> void:
+	if _alert_origin.is_empty():
+		page = "home"
+		_render()
+		return
+	var origin := _alert_origin.duplicate(true)
+	_alert_origin.clear()
+	_alert_inspection_page = ""
+	_reset_alert_visit_navigation()
+	_control_section = origin.section
+	_control_selection = origin.equipment
+	_distribution_target = origin.feeder
+	_distribution_direct = origin.direct
+	_overview_selection = origin.overview
+	_communications_selection = origin.comms
+	_diagnostic_return = origin.diag_return
+	_diagnostic_origin = origin.diag_origin
+	_diagnostic_position = origin.diag_position
+	_related_return = origin.related
+	_aux_inspection = origin.get("local", "")
+	page = origin.page
+	_render()
+	if is_instance_valid(_distribution):
+		_distribution.select_consumer(origin.get("consumer", ""))
+	if is_instance_valid(_power_management):
+		_power_management.coarse_adjustment = origin.get("coarse", false)
+		_power_management.select_source(origin.get("source", "geothermal"))
+		_power_management.select_field(origin.get("field", 0))
+
+func _update_alert_slots() -> void:
+	if page != "alerts" or not is_instance_valid(_alert_register):
+		return
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	if _alert_register.can_move(-1):
+		_bind(captions, 0, "PREV", "alert_prev")
+		_bind(captions, 3, "PREV PAGE", "alert_page_prev")
+	if _alert_register.can_move(1):
+		_bind(captions, 1, "NEXT", "alert_next")
+		_bind(captions, 4, "NEXT PAGE", "alert_page_next")
+	if _alert_register.can_inspect():
+		_bind(captions, 2, "INSPECT", "alert_inspect")
+	if _alert_register.can_scroll(-1):
+		_bind(captions, 5, "DETAIL UP", "alert_detail_up")
+	if _alert_register.can_scroll(1):
+		_bind(captions, 6, "DETAIL DOWN", "alert_detail_down")
+	_bind(captions, 7, "BACK", "alert_back")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _dispatch_alert(action: String) -> void:
+	if action == "alert_open":
+		_open_alert_register()
+		return
+	if not is_instance_valid(_alert_register):
+		return
+	match action:
+		"alert_prev": _alert_register.move(-1)
+		"alert_next": _alert_register.move(1)
+		"alert_page_prev": _alert_register.move(-AlertRegister.ROWS)
+		"alert_page_next": _alert_register.move(AlertRegister.ROWS)
+		"alert_detail_up": _alert_register.scroll_detail(-1)
+		"alert_detail_down": _alert_register.scroll_detail(1)
+		"alert_inspect": _alert_register.inspect()
+		"alert_back": _close_alert_register()
+
+# Resolve logical routes against actual installed equipment, not arbitrary
+# page names or a guessed target. Extend here when a new instrument exists.
+func _valid_alert_destination(destination: Dictionary) -> bool:
+	var system: String = destination.get("system", "")
+	var instrument: String = destination.get("instrument", "")
+	var target: String = destination.get("equipment", "")
+	if system == "station":
+		return instrument == "overview" and target.is_empty()
+	if system == "communications":
+		if instrument == "overview" or instrument == "equipment":
+			return target.is_empty() or not station_session.state.communications.equipment_reading(target).is_empty()
+		if instrument == "hf_link":
+			return target == "HF-01"
+		return instrument in ["satellite", "satellite_data"] and target in ["SAT-01", "SAT-02"]
+	if system != "electrical":
+		return false
+	if instrument in ["overview", "diagnostics"]:
+		return target.is_empty()
+	var reading := station_session.state.electrical.readings()
+	match instrument:
+		"geo", "diesel":
+			return reading.generators.any(func(unit: Dictionary) -> bool: return unit.id == target and unit.kind == ("geothermal" if instrument == "geo" else "diesel"))
+		"storage":
+			return reading.banks.any(func(unit: Dictionary) -> bool: return unit.id == target)
+		"solar":
+			return target == "PV-CTRL" or reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == target)
+		"switchgear":
+			return target in ["BT-01", "BUS-A", "BUS-B"]
+		"distribution":
+			return reading.feeders.any(func(unit: Dictionary) -> bool: return unit.id == target)
+		"auxiliary":
+			return target == "AUX-01" or reading.local_auxiliary.any(func(unit: Dictionary) -> bool: return unit.id == target)
+	return false
+
+func _inspect_alert_destination(destination: Dictionary) -> void:
+	if page != "alerts" or not _valid_alert_destination(destination):
+		return
+	_alert_selection = _alert_register.selected_key()
+	_reset_alert_visit_navigation()
+	var system: String = destination.system
+	var instrument: String = destination.instrument
+	var target: String = destination.get("equipment", "")
+	if system == "electrical":
+		if instrument in ["overview", "diagnostics"]:
+			page = "electrical" if instrument == "overview" else "diagnostics"
+			_render()
+		else:
+			_open_electrical_target(target)
+	elif system == "communications":
+		_communications_selection = target
+		page = "communications" if instrument in ["overview", "equipment"] else instrument
+		_render()
+	else:
+		page = "home"
+		_render()
+	_alert_inspection_page = page
+	if page == "home":
+		_render() # Home gains contextual BACK only for this inspection visit.
 
 func _open_diagnostics() -> void:
 	if page == "diagnostics":
@@ -570,6 +788,10 @@ func _inspect_diagnostic_target(target: String) -> void:
 		return
 	_diagnostic_position = _diagnostics_page.position()
 	_diagnostic_return = true
+	_open_electrical_target(target)
+
+# Shared equipment routing, independent of the initiating register.
+func _open_electrical_target(target: String) -> void:
 	if target.begins_with("FDR-"):
 		_distribution_direct = true
 		_open_distribution(target)

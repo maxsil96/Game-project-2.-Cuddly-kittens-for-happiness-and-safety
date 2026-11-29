@@ -4,6 +4,7 @@ const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
 const Shell = preload("res://ui/mfd_shell.gd")
+const Alerts = preload("res://simulation/station_alerts.gd")
 const State = preload("res://simulation/station_state.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
@@ -52,6 +53,7 @@ func _run() -> void:
 	for id in Palettes.IDS:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
+	await _test_alert_instruments()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -1128,7 +1130,7 @@ func _test_compact_shell_layout() -> void:
 			var last: Rect2 = shell.buttons[6].get_global_rect()
 			check(workspace.position.is_equal_approx(Vector2(16, 16)) and workspace.end.is_equal_approx(viewport_size - Vector2(38, 116)), "Workspace boundary unchanged")
 			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.heading.get_global_rect().position.y, "Reserved alert strip clear of workspace and heading")
-			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Unused alert strip does not capture input")
+			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Alert strip wrapper and separator do not intercept child input")
 			check(shell._alert_rule.color == Palettes.color(palette, "border"), "Alert separator follows palette")
 			check(first.size.y >= 32.0 and first.size.y <= 45.0, "Compact softkey height")
 			# HBox distributes whole logical pixels at fractional expanded widths.
@@ -1160,3 +1162,66 @@ func _right_button(pressed: bool, position: Vector2 = Vector2(50, 550)) -> void:
 func _right_click(position: Vector2 = Vector2(50, 550)) -> void:
 	_right_button(true, position)
 	_right_button(false, position)
+
+func _test_alert_instruments() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app.preferences.keyboard_compatibility = false
+	app._render()
+	var state = app.station_session.state
+	var bar = app.shell.alert_bar
+	check(bar._items.is_empty(), "No fabricated production alerts")
+	check(app.shell.buttons[3].command == "ALERTS", "MAIN native alert entry")
+	var conditions: Array = []
+	for i in range(12):
+		conditions.append({"id": "TEST-%02d" % i, "severity": Alerts.Severity.WARNING if i == 0 else Alerts.Severity.CAUTION,
+			"caption": "TEST-%02d RESERVE CONDITION" % i, "description": "Synthetic test condition",
+			"destination": {"system": "electrical", "instrument": "storage", "equipment": "BAT-A"} if i == 0 else {}})
+	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Fixture conditions")
+	app._refresh_overview()
+	await process_frame
+	check(bar._items.size() == 12 and bar.hidden_count > 0, "Global bar overflow")
+	check(bar._hits[0].key == "synthetic/TEST-00", "Highest severity displayed first")
+	app._dispatch(3)
+	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "MFD opens register")
+	app._dispatch(4)
+	check(app._alert_register.selected_key() == "synthetic/TEST-06", "Native page navigation")
+	app._dispatch(0)
+	check(app._alert_register.selected_key() == "synthetic/TEST-05", "Native sequential selection")
+	app._alert_register.select_key("synthetic/TEST-00")
+	var power_before: Dictionary = state.electrical.readings()
+	app._dispatch(2)
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Alert inspection targets exact installed battery")
+	_right_click()
+	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "Inspection back restores alert selection")
+	app._dispatch(7)
+	check(app.page == "home" and state.electrical.readings() == power_before, "Return restores origin without equipment command")
+	app._dispatch(0)
+	app._dispatch(9)
+	var position: Dictionary = app._diagnostics_page.position()
+	bar.open_requested.emit("")
+	check(app.page == "alerts", "Persistent bar opens over diagnostics")
+	app._dispatch(7)
+	check(app.page == "diagnostics" and app._diagnostics_page.position() == position, "Diagnostic origin restored")
+	app._dispatch(7)
+	bar.open_requested.emit("synthetic/TEST-00")
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Pointer alert shortcut")
+	app._dispatch(7)
+	check(app.page == "alerts", "Pointer shortcut returns to register")
+	conditions.remove_at(0)
+	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Clear selected condition")
+	app._refresh_overview()
+	check(app._alert_register.selected_key() == "synthetic/TEST-01" and app.shell.buttons[2].disabled, "Cleared selection falls back, unlinked inspection inactive")
+	check(state.alerts.replace_source_conditions("synthetic", [], state.scenario_seconds()), "Clear all")
+	app._refresh_overview()
+	check(bar._items.is_empty() and app._alert_register.selected_key().is_empty(), "Empty collection shown")
+	app._dispatch(7)
+	check(app.page == "electrical", "Original electrical screen restored")
+	for palette in Palettes.IDS:
+		app.preferences.palette = palette
+		app._render()
+		check(bar.palette_id == palette, "Persistent alert palette")
+	app.queue_free()
+	await process_frame

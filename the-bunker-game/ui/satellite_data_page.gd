@@ -79,7 +79,7 @@ func refresh(snapshot: Dictionary, now: int) -> void:
 	_headline.text = "%s / %s / %s" % [terminal_id, data.state, data.reason]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if data.state in ["LOST", "FAILED"] else "text_bright"))
 	_path.text = "%s   >   %s   >   %s" % [data.rack if not data.rack.is_empty() else "UNASSIGNED", terminal_id, _unit.target if not _unit.target.is_empty() else "NO TARGET"]
-	var rack_status := "UNASSIGNED" if data.rack.is_empty() else ("NOT READY" if not data.rack_ready else ("AVAILABLE" if data.rack_free else "RESERVED ELSEWHERE"))
+	var rack_status := "UNASSIGNED" if data.rack.is_empty() else ("NOT READY" if not data.rack_ready else (("IN USE" if data.active else "AVAILABLE") if data.rack_free else "RESERVED ELSEWHERE"))
 	_status.text = "PROCESSOR  %s\nCARRIER    %s" % [rack_status, _unit.contact]
 	if data.state == "REGISTERING":
 		_status.text += "\nREGISTER   %d/3 s   TIMEOUT %d/8 s" % [data.registration, data.elapsed]
@@ -87,7 +87,7 @@ func refresh(snapshot: Dictionary, now: int) -> void:
 		_status.text += "\nVERIFIED   %s" % _stamp(data.verified_at)
 	var prediction: Dictionary = _unit.prediction
 	_contact.text = "NO TARGET SELECTED" if prediction.is_empty() else ("PREDICTED LOS IN %d s" % prediction.seconds_remaining if prediction.visible else "PREDICTED AOS IN %d s" % prediction.seconds_to_start)
-	_rate.text = "DATA RATE  %.1f KiB/s" % (float(data.rate_bps) / 1024.0) if data.state == "LINKED" and data.rate_bps > 0 else "DATA RATE  --"
+	_rate.text = "CAPACITY   %.1f KiB/s" % (float(data.rate_bps) / 1024.0) if data.state == "LINKED" and data.rate_bps > 0 else "CAPACITY   --"
 	var total: String = str(data.total) if data.total > 0 else "--"
 	_transfer.text = "%s / %s\nREQ %06d   %d / %s B" % [data.direction if not data.direction.is_empty() else "DATA", data.transfer, data.sequence, data.bytes, total]
 	_progress.max_value = maxi(1, data.total)

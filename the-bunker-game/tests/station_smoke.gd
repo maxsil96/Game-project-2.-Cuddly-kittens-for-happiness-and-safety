@@ -336,6 +336,7 @@ func _test_satellite_data() -> void:
 	var uploaded: Dictionary = sats.contacts.uploaded_record("ORB-01", "SAT-01")
 	check(data.readings().transfer == "ACKNOWLEDGED" and not uploaded.is_empty(), "Remote stores upload and acknowledges")
 	check(uploaded.payload.get_string_from_utf8().contains("MERIDIAN STATION"), "Actual diagnostic payload")
+	check(not uploaded.payload.get_string_from_utf8().contains("component_health"), "No hidden component health in transmitted diagnostic record")
 	session.advance(20.0)
 	var second = sats.data_session("SAT-02")
 	check(not second.can_connect(), "Overlapping pass cannot use reserved rack")

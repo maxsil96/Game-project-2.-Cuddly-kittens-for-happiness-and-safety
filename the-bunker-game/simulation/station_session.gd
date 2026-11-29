@@ -132,7 +132,7 @@ func satellite_data_command(action: String, target: String, value: String = "") 
 				accepted = model.request_download()
 			"upload":
 				# Actual observed local equipment register, not latent scenario truth.
-				var record := {"station": state.STATION_NAME, "issued_at": state.scenario_seconds(),
+				var record := {"station": StationState.STATION_NAME, "issued_at": state.scenario_seconds(),
 					"equipment": state.communications.readings()}
 				accepted = model.request_upload(JSON.stringify(record).to_utf8_buffer(), state.scenario_seconds())
 	if accepted:

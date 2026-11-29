@@ -376,6 +376,17 @@ func _run() -> void:
 	check(app.page == "diagnostics" and app._diagnostics_page._report == app.station_session.state.electrical_report(), "Native diagnostics shows model assessment")
 	check(app._diagnostics_page._axes.service.value.text.contains("SERVED"), "Service axis shown")
 	check(app._diagnostics_page._axes.resilience.value.text.contains("REDUCED"), "Resilience axis shown independently")
+	var finding_page = app._diagnostics_page
+	for i in range(finding_page.finding_count()):
+		if finding_page.selected_finding_target() == "AUX-01":
+			break
+		app._dispatch(5)
+	check(finding_page.selected_finding_target() == "AUX-01", "Current buffer finding has exact installed target")
+	if finding_page.selected_finding_target() == "AUX-01":
+		app._dispatch(6)
+		check(app.page == "auxiliary" and not app._auxiliary_page._local_view, "Native finding inspection opens buffer")
+		_right_click()
+		check(app.page == "diagnostics" and app._diagnostics_page.selected_finding_target() == "AUX-01" and diag_before == ux_model.readings(), "Finding return retains selection without operation")
 	if app._diagnostics_page.can_page(1):
 		app._dispatch(1)
 		check(app._diagnostics_page._page == 1, "MFD older events")
@@ -812,6 +823,18 @@ func _run() -> void:
 	check(app.page == "electrical" and before_row == model.readings(), "Right-click from control returns to network without operating equipment")
 	app._dispatch(4)
 	check(app._electrical_controls.selected_id == "BT-01", "Switchgear menu selects tie")
+	var bus_before: Dictionary = model.readings()
+	app._dispatch(1)
+	check(app._electrical_controls.selected_id == "BUS-A" and app.shell.buttons[3].disabled, "Native bus inspection is read-only")
+	check(app._electrical_controls._detail.text.contains("GT-01/CL") and app._electrical_controls._detail.text.contains("AC SPARE LOCAL/REACH"), "Bus composition and capacity visible")
+	app._dispatch(1)
+	check(app._electrical_controls.selected_id == "BUS-B" and bus_before == model.readings(), "Second bus inspection is nonmutating")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(390, 153))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BUS-A" and bus_before == model.readings(), "Pointer opens bus instrument without operating contact")
+	app._dispatch(0)
+	check(app._electrical_controls.selected_id == "BT-01", "Native returns to tie from bus")
 	app._dispatch(3)
 	check(model.readings().tie.closed, "Close tie")
 	app._dispatch(7)

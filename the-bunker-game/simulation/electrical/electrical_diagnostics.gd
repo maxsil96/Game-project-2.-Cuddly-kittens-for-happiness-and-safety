@@ -47,7 +47,11 @@ static func glyph(severity: int) -> String:
 static func _axis(value: String, detail: String) -> Dictionary:
 	return {"state": value, "severity": severity_for(value), "detail": detail}
 
+static func _finding(target: String, code: String, caption: String, severity: int) -> Dictionary:
+	return {"id": target + "/" + code, "target": target, "caption": caption, "severity": severity}
+
 static func summarize(r: Dictionary) -> Dictionary:
+	var findings: Array[Dictionary] = []
 	var service := "IDLE" if r.demand_kw <= EPS else ("SERVED" if r.unserved_kw <= EPS else ("OUTAGE" if r.served_kw <= EPS else "PARTIAL"))
 	var faulty := 0
 	var degraded := 0
@@ -59,6 +63,8 @@ static func summarize(r: Dictionary) -> Dictionary:
 		var condition := equipment_condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0)
 		faulty += int(condition == "FAULT")
 		degraded += int(condition == "DEGRADED")
+		if condition != "HEALTHY":
+			findings.append(_finding(unit.id, "CONDITION", condition, severity_for(condition)))
 		# Individually available candidates, not a guarantee of simultaneous starts.
 		if condition == "FAULT" or unit.output_limit_kw <= EPS or (unit.kind == "diesel" and r.fuel_l <= EPS):
 			continue
@@ -78,6 +84,8 @@ static func summarize(r: Dictionary) -> Dictionary:
 		var condition := equipment_condition(panel)
 		faulty += int(condition == "FAULT")
 		degraded += int(condition == "DEGRADED")
+		if condition != "HEALTHY":
+			findings.append(_finding(panel.id, "CONDITION", condition, severity_for(condition)))
 	var condition := "FAULT" if faulty > 0 else ("DEGRADED" if degraded > 0 else "HEALTHY")
 	var demand := {"A": 0.0, "B": 0.0}
 	var connected_deficit := 0.0
@@ -85,6 +93,8 @@ static func summarize(r: Dictionary) -> Dictionary:
 		if feeder.connected:
 			demand[feeder.bus] += feeder.demand_kw
 			connected_deficit += float(feeder.unserved_kw)
+		if feeder.unserved_kw > EPS:
+			findings.append(_finding(feeder.id, "SUPPLY", "SUPPLY DEFICIT" if feeder.connected else "DEMAND ISOLATED", 2 if feeder.connected else 1))
 	var gen_a: float = r.buses.A.available_generation_kw
 	var gen_b: float = r.buses.B.available_generation_kw
 	var tie: float = r.tie.capacity_kw if r.tie.closed else 0.0
@@ -97,6 +107,7 @@ static func summarize(r: Dictionary) -> Dictionary:
 	for bank in r.banks:
 		if bank.usable_kwh / bank.capacity_kwh <= LOW or bank.discharge_limit_kw <= EPS:
 			low_main += 1
+			findings.append(_finding(bank.id, "RESERVE", "EXPORT INHIBITED" if bank.discharge_limit_kw <= EPS else "USABLE RESERVE LOW", 1))
 		if bank.discharge_limit_kw <= EPS:
 			continue
 		if bank.connected:
@@ -106,35 +117,47 @@ static func summarize(r: Dictionary) -> Dictionary:
 	var low_local := 0
 	for local in r.local_auxiliary:
 		low_local += int(local.soc <= LOW)
+		if local.soc <= LOW and local.id != "AUX-CTRL":
+			findings.append(_finding(local.id, "RESERVE", "RESERVE " + _band(local.soc), severity_for(_band(local.soc))))
+		elif local.id == "AUX-CTRL" and local.soc > CRITICAL and local.soc <= LOW and r.control_powered:
+			findings.append(_finding(local.id, "RESERVE", "RESERVE LOW", 1))
 	var ctrl: Dictionary = local_by_id["AUX-CTRL"]
 	var issues: Array[String] = []
 	var critical := false
 	if not r.control_powered or ctrl.soc <= CRITICAL:
 		issues.append("CONTROL RESERVE CRITICAL")
+		findings.append(_finding("AUX-CTRL", "RESERVE", "CONTROL SUPPLY INSUFFICIENT" if not r.control_powered else "RESERVE CRITICAL", 2))
 		critical = true
 	if connected_deficit > EPS:
 		issues.append("CONNECTED LOAD UNSERVED")
 		critical = true
 	elif r.auxiliary.normal_deficit_kw > EPS:
 		issues.append("NORMAL SUPPLY INSUFFICIENT")
+		findings.append(_finding("AUX-01", "NORMAL_SUPPLY", "NORMAL SUPPLY INSUFFICIENT", 2))
 		critical = true
 	if shortfall > EPS:
 		issues.append("GENERATION SHORTFALL")
+		findings.append(_finding("POWER", "GENERATION", "GENERATION SHORTFALL", 1))
 	if low_main > 0:
 		issues.append("%d MAIN RESERVE LIMITED" % low_main)
 	if low_local > 0:
 		issues.append("%d LOCAL RESERVE LOW" % low_local)
 	if r.auxiliary.soc <= LOW or r.auxiliary.mode != "AUTO" or not (r.auxiliary.outputs.A or r.auxiliary.outputs.B):
 		issues.append("AUTO BUFFER NOT READY")
+		findings.append(_finding("AUX-01", "READINESS", "AUTO BUFFER NOT READY", 1))
 	if r.fuel_l / r.fuel_capacity_l <= LOW:
 		issues.append("DIESEL FUEL LOW")
+		findings.append(_finding("DG-01", "FUEL", "FUEL LOW", 1))
 	if alternate == 0:
 		issues.append("NO READY ALTERNATE")
+		findings.append(_finding("POWER", "ALTERNATE", "NO READY ALTERNATE", 1))
+	findings.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.severity > b.severity if a.severity != b.severity else String(a.id) < String(b.id))
 	return {"service": _axis(service, "%.1f / %.1f kW delivered" % [r.served_kw, r.demand_kw]),
 		"condition": _axis(condition, "%d faulty / %d degraded machines" % [faulty, degraded]),
 		"resilience": _axis("CRITICAL" if critical else ("REDUCED" if not issues.is_empty() else "NOMINAL"),
 			" / ".join(issues) if not issues.is_empty() else "Normal supply and reserves available"),
-		"issues": issues, "generation_shortfall_kw": shortfall, "connected_deficit_kw": connected_deficit,
+		"issues": issues, "findings": findings, "generation_shortfall_kw": shortfall, "connected_deficit_kw": connected_deficit,
 		"usable_kwh": usable, "isolated_kwh": isolated, "alternate_count": alternate,
 		"control_soc": ctrl.soc, "buffer_soc": r.auxiliary.soc, "fuel_pct": r.fuel_l / r.fuel_capacity_l * 100.0}
 

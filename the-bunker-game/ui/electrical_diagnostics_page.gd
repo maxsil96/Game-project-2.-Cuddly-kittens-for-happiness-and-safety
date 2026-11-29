@@ -13,7 +13,12 @@ var _report: Dictionary = {}
 var _events: Array = []
 var _axes: Dictionary = {}
 var _metrics: Label
-var _issues: Label
+var _findings: Array = []
+var _finding_id := ""
+var _finding_button: Button
+var _finding_next: Button
+var _finding_previous: Button
+var _finding_index: Label
 var _rows: Array[Button] = []
 var _selected_sequence := -1
 var _row_targets: Array[String] = []
@@ -44,8 +49,19 @@ func _ready() -> void:
 		_axes[axis] = {"value": value, "detail": detail}
 	_label(left, "// RESERVE REGISTER", 14, "accent")
 	_metrics = _label(left, "", 12, "text_bright")
-	_issues = _label(left, "", 11, "muted")
-	_issues.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(left, "// CURRENT FINDINGS", 13, "accent")
+	_finding_button = _button(left, "", inspect_finding)
+	_finding_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_finding_button.custom_minimum_size.y = 38
+	var finding_nav := HBoxContainer.new()
+	left.add_child(finding_nav)
+	_finding_previous = _button(finding_nav, "<", cycle_finding.bind(-1))
+	_finding_previous.tooltip_text = "Previous current finding"
+	_finding_index = _label(finding_nav, "", 12, "muted")
+	_finding_index.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_finding_index.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finding_next = _button(finding_nav, ">", cycle_finding.bind(1))
+	_finding_next.tooltip_text = "Next current finding"
 	var right := _panel(body, 1.3)
 	_label(right, "// DETECTED EVENTS / NEWEST FIRST", 14, "accent")
 	for i in range(ROWS):
@@ -105,7 +121,9 @@ func refresh(report: Dictionary, events: Array) -> void:
 		report.generation_shortfall_kw, report.usable_kwh.A, report.usable_kwh.B,
 		report.isolated_kwh.A, report.isolated_kwh.B, report.alternate_count,
 		report.control_soc * 100.0, report.buffer_soc * 100.0, report.fuel_pct]
-	_issues.text = "NO RESILIENCE RESTRICTIONS" if report.issues.is_empty() else " / ".join(report.issues)
+	if _findings != report.findings or _finding_button.text.is_empty():
+		_findings = report.findings
+		_sync_findings()
 	if events != _events or _page_label.text.is_empty():
 		var anchor: Dictionary = _event_at(0) if _offset > 0 else {}
 		_events = events
@@ -114,6 +132,58 @@ func refresh(report: Dictionary, events: Array) -> void:
 		else:
 			_restore_anchor(int(anchor.sequence))
 		_sync_events()
+
+func _finding_position() -> int:
+	for i in range(_findings.size()):
+		if _findings[i].id == _finding_id:
+			return i
+	return -1
+
+func _sync_findings() -> void:
+	var index := _finding_position()
+	if _findings.is_empty():
+		_finding_id = ""
+		_finding_button.text = "NO CURRENT FINDINGS"
+		_finding_button.disabled = true
+		_finding_button.tooltip_text = ""
+		_finding_index.text = "00 / 00"
+	else:
+		if index < 0:
+			index = 0
+		var finding: Dictionary = _findings[index]
+		_finding_id = finding.id
+		var link := inspectable(finding.target)
+		_finding_button.text = "[%s] %s%s\n%s" % [Diagnostics.glyph(finding.severity), finding.target,
+			"  >" if link else "", finding.caption]
+		_finding_button.disabled = not link
+		_finding_button.tooltip_text = "Inspect " + finding.target if link else "Station-level finding"
+		var color := Palettes.color(palette_id, "warning" if finding.severity > 0 else "text")
+		_finding_button.add_theme_color_override("font_color", color)
+		_finding_button.add_theme_color_override("font_disabled_color", color)
+		_finding_index.text = "%02d / %02d" % [index + 1, _findings.size()]
+	_finding_previous.disabled = _findings.size() < 2
+	_finding_next.disabled = _findings.size() < 2
+	pages_changed.emit()
+
+func finding_count() -> int:
+	return _findings.size()
+
+func cycle_finding(direction: int) -> void:
+	if _findings.size() < 2:
+		return
+	_finding_id = _findings[posmod(_finding_position() + direction, _findings.size())].id
+	_sync_findings()
+
+func selected_finding_target() -> String:
+	var index := _finding_position()
+	if index >= 0 and inspectable(_findings[index].target):
+		return _findings[index].target
+	return ""
+
+func inspect_finding() -> void:
+	var target := selected_finding_target()
+	if not target.is_empty():
+		inspect_requested.emit(target)
 
 func _set_offset(offset: int) -> void:
 	_offset = clampi(offset, 0, maxi(0, _events.size() - 1))
@@ -141,11 +211,11 @@ func change_page(direction: int) -> void:
 
 func position() -> Dictionary:
 	var anchor := _event_at(0)
-	return {"anchor": int(anchor.get("sequence", -1)), "selection": _selected_sequence, "offset": _offset}
+	return {"anchor": int(anchor.get("sequence", -1)), "selection": _selected_sequence, "offset": _offset, "finding": _finding_id}
 
 # Only installed targets with an existing detailed instrument are links.
 static func inspectable(target: String) -> bool:
-	return target.begins_with("GT-") or target.begins_with("DG-") or target.begins_with("BAT-") or target.begins_with("PV-") or target.begins_with("FDR-") or target in ["AUX-01", "AUX-CTRL", "AUX-DG", "AUX-GEO", "BT-01"]
+	return target.begins_with("GT-") or target.begins_with("DG-") or target.begins_with("BAT-") or target.begins_with("PV-") or target.begins_with("FDR-") or target in ["AUX-01", "AUX-CTRL", "AUX-DG", "AUX-GEO", "BT-01", "BUS-A", "BUS-B"]
 
 func _event_at(row: int) -> Dictionary:
 	var index := _events.size() - 1 - _offset - row
@@ -182,6 +252,8 @@ func _inspect_row(i: int) -> void:
 		inspect_requested.emit(event.target)
 
 func restore_position(saved: Dictionary) -> void:
+	_finding_id = saved.get("finding", "")
+	_sync_findings()
 	_selected_sequence = int(saved.get("selection", -1))
 	var anchor: int = saved.get("anchor", -1)
 	if anchor >= 0:

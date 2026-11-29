@@ -195,8 +195,8 @@ func _draw_network() -> void:
 	# Buses are layout rails; device positions are grouped by reported bus.
 	_line(Vector2(28, BUS_Y), Vector2(A_END, BUS_Y), _bus_ink("A"), 3)
 	_line(Vector2(B_START, BUS_Y), Vector2(B_END, BUS_Y), _bus_ink("B"), 3)
-	_right(Vector2(A_END - 5, 155), "A / LIVE" if buses.A.energized else "A / DEAD", 13, _bus_ink("A"))
-	_text(Vector2(B_START + 5, 155), "B / LIVE" if buses.B.energized else "B / DEAD", 13, _bus_ink("B"))
+	_right(Vector2(A_END - 5, 155), "A / LIVE >" if buses.A.energized else "A / DEAD >", 13, _bus_ink("A"))
+	_text(Vector2(B_START + 5, 155), "B / LIVE >" if buses.B.energized else "B / DEAD >", 13, _bus_ink("B"))
 	_draw_tie(_readings.tie)
 
 	# Group label and upper rule without obscuring installed paths.
@@ -294,6 +294,8 @@ func _hit_regions() -> Array[Dictionary]:
 	if _readings.is_empty():
 		return regions
 	regions.append(_region(Rect2(186, 7, 88, 39), "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
+	regions.append(_region(Rect2(346, 139, 99, 26), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / INSPECT COMPOSITION"))
+	regions.append(_region(Rect2(515, 139, 99, 26), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / INSPECT COMPOSITION"))
 	regions.append(_body_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01"))
 	for item in _generator_layout():
 		var unit: Dictionary = item.record

@@ -123,10 +123,14 @@ func _dispatch(slot: int) -> void:
 		_dispatch_distribution(slot)
 		shell.flash(slot)
 		return
-	if action in ["diag_select_prev", "diag_select_next", "diag_inspect"]:
+	if action in ["diag_select_prev", "diag_select_next", "diag_inspect", "diag_finding_next", "diag_finding_inspect"]:
 		if is_instance_valid(_diagnostics_page):
 			if action == "diag_inspect":
 				_diagnostics_page.inspect_selected()
+			elif action == "diag_finding_next":
+				_diagnostics_page.cycle_finding(1)
+			elif action == "diag_finding_inspect":
+				_diagnostics_page.inspect_finding()
 			else:
 				_diagnostics_page.move_selection(-1 if action == "diag_select_prev" else 1)
 		shell.flash(slot)
@@ -428,7 +432,7 @@ func _inspect_diagnostic_target(target: String) -> void:
 		_aux_inspection = "" if target == "AUX-01" else target
 		page = "auxiliary"
 		_render()
-	elif target == "BT-01":
+	elif target in ["BT-01", "BUS-A", "BUS-B"]:
 		_open_electrical_controls("switchgear", target)
 	elif target.begins_with("GT-"):
 		_open_electrical_controls("geo", target)
@@ -453,6 +457,10 @@ func _update_diagnostic_slots() -> void:
 		_bind(captions, 3, "NEXT EVT", "diag_select_next")
 	if not _diagnostics_page.selected_target().is_empty():
 		_bind(captions, 4, "INSPECT", "diag_inspect")
+	if _diagnostics_page.finding_count() > 1:
+		_bind(captions, 5, "NEXT FIND", "diag_finding_next")
+	if not _diagnostics_page.selected_finding_target().is_empty():
+		_bind(captions, 6, "FIND INFO", "diag_finding_inspect")
 	_bind(captions, 7, "BACK", "electrical")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 
@@ -598,6 +606,8 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 		elif target == "AUX-01":
 			page = "auxiliary"
 			_render()
+		elif target in ["BUS-A", "BUS-B"]:
+			_open_electrical_controls("switchgear", target)
 		elif target.begins_with("GT-"):
 			_open_electrical_controls("geo", target)
 		elif target.begins_with("DG-"):

@@ -40,6 +40,10 @@ func set_link_status(value: int) -> void:
 	if is_instance_valid(_overlay):
 		_overlay.set_link_status(value)
 
+func set_fault_details(outage_seconds: int, relay_verified: bool) -> void:
+	if is_instance_valid(_overlay):
+		_overlay.set_fault_details(outage_seconds, relay_verified)
+
 func set_fault_intensity(value: float) -> void:
 	if is_instance_valid(_overlay):
 		_overlay.set_fault_intensity(value)

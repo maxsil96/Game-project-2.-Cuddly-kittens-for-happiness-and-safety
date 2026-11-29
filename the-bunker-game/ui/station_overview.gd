@@ -14,7 +14,8 @@ const CAPTIONS = ["ELECTRICAL POWER", "EXTERNAL COMMS", "HABITAT / ENVIRONMENT",
 
 var _palette: String
 var _clock: Label
-var _fault_text: Label
+var _workspace: HBoxContainer
+var _register: VBoxContainer
 var _summary: Label
 var _diagram: Diagram
 var _readings: Array[Label] = []
@@ -29,23 +30,21 @@ func _init(palette_id: String = "amber") -> void:
 func _ready() -> void:
 	var header := HBoxContainer.new()
 	add_child(header)
-	var title_stack := VBoxContainer.new()
-	title_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_stack.add_theme_constant_override("separation", 0)
-	header.add_child(title_stack)
-	title_stack.add_child(_label(StationState.STATION_NAME, 24, "text_bright"))
-	title_stack.add_child(_label("01 / GENERAL STATUS", 12, "accent"))
+	var title := _label(StationState.STATION_NAME, 24, "text_bright")
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(title)
 	_clock = _label("", 16, "text_bright")
 	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_clock)
 	_rule(self, "border_bright")
 
-	var workspace := HBoxContainer.new()
-	workspace.add_theme_constant_override("separation", 10)
-	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(workspace)
-	var diagram_panel := _panel(workspace, 1.0)
+	_workspace = HBoxContainer.new()
+	_workspace.add_theme_constant_override("separation", 10)
+	_workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_workspace)
+	var diagram_panel := _panel(_workspace, 2.0)
 	diagram_panel.add_child(_label("// INSTALLATION / LINK STATUS", 13, "accent"))
 	_rule(diagram_panel, "border")
 	_diagram = Diagram.new()
@@ -54,54 +53,43 @@ func _ready() -> void:
 	_diagram.custom_minimum_size = Vector2(0, 160)
 	diagram_panel.add_child(_diagram)
 
-	var register := _panel(workspace, 1.18)
-	register.add_child(_label("// SYSTEM REGISTER", 13, "accent"))
-	_rule(register, "border")
-	var headings := HBoxContainer.new()
-	register.add_child(headings)
-	var system_title := _label("ID / SYSTEM", 11, "muted")
-	system_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	headings.add_child(system_title)
-	var state_title := _label("REPORTED STATE", 11, "muted")
-	state_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	headings.add_child(state_title)
+	_register = _panel(_workspace, 1.0)
+	_register.add_child(_label("// SYSTEM REGISTER", 13, "accent"))
+	_rule(_register, "border")
 	for index in range(CAPTIONS.size()):
-		var row := HBoxContainer.new()
+		# Use vertical space rather than reduce type size or truncate states.
+		var row := VBoxContainer.new()
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		row.add_theme_constant_override("separation", 6)
-		register.add_child(row)
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 1)
+		_register.add_child(row)
+		var caption := _label("%02d  %s" % [index + 1, CAPTIONS[index]], 13, "text")
+		row.add_child(caption)
+		var status := HBoxContainer.new()
+		status.alignment = BoxContainer.ALIGNMENT_END
+		status.add_theme_constant_override("separation", 6)
+		row.add_child(status)
 		var marker := _label("", 14, "muted")
 		marker.custom_minimum_size.x = 13
+		marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		row.add_child(marker)
+		status.add_child(marker)
 		_markers.append(marker)
-		var caption := _label("%02d  %s" % [index + 1, CAPTIONS[index]], 13, "text")
-		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		row.add_child(caption)
 		var reading := _label("", 13, "text_bright")
-		reading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		reading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		row.add_child(reading)
+		status.add_child(reading)
 		_readings.append(reading)
-		_rule(register, "border")
+		_rule(_register, "border")
 	_summary = _label("", 12, "muted")
-	register.add_child(_summary)
-
-	var fault_panel := _panel(self, 1.0, false)
-	fault_panel.add_child(_label("// EVENT / EXTERNAL COMMUNICATIONS", 12, "accent"))
-	_fault_text = _label("", 15, "warning")
-	_fault_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	fault_panel.add_child(_fault_text)
+	_register.add_child(_summary)
 
 	set_process(false)
 
-func _panel(parent: Container, ratio: float, expand_vertical: bool = true) -> VBoxContainer:
+func _panel(parent: Container, ratio: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_stretch_ratio = ratio
-	if expand_vertical:
-		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_theme_stylebox_override("panel", Palettes.style(_palette, "background", "border_bright"))
 	parent.add_child(panel)
 	var stack := VBoxContainer.new()
@@ -125,7 +113,7 @@ func _label(value: String, font_size: int, role: String) -> Label:
 
 func refresh(state: StationState) -> void:
 	var stamp := state.station_datetime()
-	_clock.text = "%04d-%02d-%02d\n%02d:%02d:%02d  STATION TIME" % [
+	_clock.text = "%04d-%02d-%02d  %02d:%02d:%02d  STATION TIME" % [
 		stamp.year, stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second]
 	var statuses: Array[int] = [state.power_status, state.external_comms_status, state.habitat_status,
 		state.technical_status, state.research_status, state.storage_status]
@@ -166,18 +154,8 @@ func refresh(state: StationState) -> void:
 	_summary.text = "%02d NOM / %02d DEG / %02d FAULT / %02d UNKNOWN" % [nominal_count, degraded_count, fault_count, unknown_count]
 	_diagram.set_link_status(state.external_comms_status)
 	_set_comms_fault_active(state.external_comms_status == StationState.Status.FAULT)
-	if state.external_comms_status == StationState.Status.FAULT:
-		var duration := state.comms_outage_seconds()
-		var days := floori(float(duration) / 86400.0)
-		var hours := floori(float(duration % 86400) / 3600.0)
-		var minutes := floori(float(duration % 3600) / 60.0)
-		_fault_text.text = "NORMAL LINK LOST  /  %02d D %02d H %02d M  /  CAUSE UNDETERMINED" % [days, hours, minutes]
-		if state.hf_link.is_linked():
-			_fault_text.text += "  /  RLY-01 LINK VERIFIED"
-		_fault_text.add_theme_color_override("font_color", Palettes.color(_palette, "warning"))
-	else:
-		_fault_text.text = "EXTERNAL COMMUNICATIONS  /  " + _readings[1].text
-		_fault_text.add_theme_color_override("font_color", Palettes.color(_palette, "text"))
+	_diagram.set_fault_details(state.comms_outage_seconds() if _comms_fault_active else -1,
+		_comms_fault_active and state.hf_link.is_linked())
 
 # The overview owns one presentation phase for the route and register text.
 # Simulation refreshes do not restart it; non-fault states require no processing.

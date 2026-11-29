@@ -345,8 +345,9 @@ func _render() -> void:
 	elif page in ["communications", "equipment"]:
 		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS" if page == "communications" else "MFD // EQUIPMENT / POST"
 		if page == "communications":
-			_communications = CommunicationsOverview.new(preferences.palette, _communications_selection)
-			_communications.command_requested.connect(_dispatch_comms_pointer)
+			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
+			comms_overview.command_requested.connect(_dispatch_comms_pointer)
+			_communications = comms_overview
 		else:
 			_communications = CommunicationsPage.new(preferences.palette, _communications_selection)
 		_communications.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -559,7 +560,7 @@ func _refresh_overview() -> void:
 			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),
 			station_session.state.satellites.readings(station_session.state.scenario_seconds()))
 		if _communications is CommunicationsOverview:
-			_communications.refresh_network(station_session.state.network.readings())
+			(_communications as CommunicationsOverview).refresh_network(station_session.state.network.readings())
 		_update_communications_slots()
 	if is_instance_valid(_hf_link):
 		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
@@ -1021,8 +1022,8 @@ func _dispatch_communications(slot: int) -> void:
 		page = command.action
 		_render()
 		return
-	if _communications is CommunicationsOverview and command.action in ["assign_to", "cancel"]:
-		_communications.execute_command(command)
+	if _communications is CommunicationsOverview and (command.has("domain") or command.action in ["assign_to", "cancel", "more"]):
+		(_communications as CommunicationsOverview).execute_command(command)
 		return
 	var result := station_session.communications_command(command.action, command.target)
 	_communications.show_result(result)

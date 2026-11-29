@@ -60,7 +60,7 @@ func _known_path_valid(path: Dictionary) -> bool:
 func _invalidate_local() -> void:
 	for id in _records:
 		var record: Dictionary = _records[id]
-		if not record.path.is_empty() and not _known_path_valid(record.path):
+		if record.outcome == "REACHABLE" and not record.path.is_empty() and not _known_path_valid(record.path):
 			record.outcome = "NO ROUTE"
 	if not _pending.is_empty() and not _known_path_valid(_pending.path):
 		_finish("INTERRUPTED")
@@ -178,7 +178,7 @@ func _advance_pending() -> void:
 		if _pending.wait >= REPLY_TIMEOUT:
 			_finish("NO REPLY")
 		return
-	var rate := mini(int(path.rate), int(local.rate))
+	var rate := _capacity(path)
 	match _pending.phase:
 		"TX":
 			_pending.bytes = mini(int(_pending.total), int(_pending.bytes) + rate)
@@ -217,6 +217,13 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 		if not path.is_empty():
 			_begin(id, path, "VERIFY")
 			return
+	var has_link := false
+	for link in _uplinks:
+		if link.linked:
+			has_link = true
+			break
+	if not has_link:
+		return
 	var selected := ""
 	var oldest := now + 1
 	for id in _records:
@@ -227,6 +234,13 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 				selected = id
 	if not selected.is_empty():
 		_begin(selected, _best(selected), "VERIFY")
+
+func _capacity(path: Dictionary) -> int:
+	var link := _local_link(path.uplink, path.nodes[0])
+	var rate: int = link.get("rate", 0)
+	for edge in path.edges:
+		rate = mini(rate, int(_directory.edges[edge].rate))
+	return rate
 
 func _remaining(path: Dictionary) -> int:
 	if path.is_empty() or not _known_path_valid(path):
@@ -249,8 +263,11 @@ func readings() -> Dictionary:
 			status = "STALE"
 		elif path.is_empty() and status in ["KNOWN", "NO ROUTE"] and record.attempt_at >= 0:
 			status = "NO ROUTE"
+		var verified_path: Dictionary = record.path.duplicate(true)
+		if status == "REACHABLE":
+			verified_path.rate = _capacity(verified_path)
 		nodes[id] = {"definition": _directory.nodes[id].duplicate(true), "status": status,
-			"verified_at": record.verified_at, "path": record.path.duplicate(true),
+			"verified_at": record.verified_at, "path": verified_path,
 			"candidate": path, "report": record.report.duplicate(true),
 			"preferred": _preferred.get(id, ""), "can_verify": not path.is_empty() and id not in _manual and (_pending.is_empty() or _pending.target != id),
 			"remaining": _remaining(record.path if status == "REACHABLE" else path),

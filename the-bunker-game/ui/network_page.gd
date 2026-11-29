@@ -312,6 +312,9 @@ func cycle_kind() -> void:
 			select_item(kind,ids[0])
 			return
 
+func _stamp(seconds: int) -> String:
+	return "T+%03d:%02d:%02d" % [floori(float(seconds) / 3600.0), floori(float(seconds % 3600) / 60.0), seconds % 60]
+
 func _refresh_selection() -> void:
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id)
 	var now: int = _snapshot.now
@@ -353,7 +356,7 @@ func _refresh_selection() -> void:
 		var age := "--" if node.verified_at < 0 else "%d s ago" % maxi(0,now-int(node.verified_at))
 		_record.text = "LAST VERIFIED %s" % age
 		if not node.report.is_empty():
-			_record.text += " / REPORT %d s AGO\n%s" % [maxi(0,now-int(node.report.received_at)),node.report.text.replace("\n"," / ")]
+			_record.text += " / REPORT %d s AGO\n%s\nISS %s / RX %s" % [maxi(0,now-int(node.report.received_at)),node.report.text.replace("\n"," / "),_stamp(node.report.issued_at),_stamp(node.report.received_at)]
 		else:
 			_record.text += "\nNO STATUS REPORT RECEIVED"
 

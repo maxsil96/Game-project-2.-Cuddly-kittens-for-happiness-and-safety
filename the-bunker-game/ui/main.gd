@@ -71,6 +71,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		get_viewport().set_input_as_handled()
 		if event.pressed and is_instance_valid(shell):
+			if is_instance_valid(_distribution) and _distribution.cancel_drag():
+				return
 			var back := shell.buttons[7]
 			if not back.disabled and back.command in ["BACK", "CANCEL"]:
 				_dispatch(7)
@@ -305,6 +307,7 @@ func _render() -> void:
 		shell.content.add_child(_distribution)
 		_distribution.slots_changed.connect(_update_distribution_slots)
 		_distribution.navigation_requested.connect(_distribution_destination)
+		_distribution.pointer_command.connect(_distribution_pointer_command)
 		_distribution.refresh(station_session.state.electrical.readings())
 		_update_distribution_slots()
 		_update_status()
@@ -449,6 +452,18 @@ func _distribution_destination(target: String) -> void:
 		_distribution.show_result(result)
 	else:
 		_open_distribution(target)
+
+func _distribution_pointer_command(action: String, target: String, value: Variant) -> void:
+	if page != "distribution" or not is_instance_valid(_distribution):
+		return
+	var result := station_session.electrical_command(action, target, value)
+	if result.accepted:
+		if action == "assign_consumer":
+			_open_distribution(String(value))
+			_distribution.select_consumer(target)
+		elif action == "reorder_consumer":
+			_distribution.select_consumer(target)
+	_distribution.show_result(result)
 
 func _dispatch_distribution(slot: int) -> void:
 	if not is_instance_valid(_distribution) or not _distribution_commands.has(slot):

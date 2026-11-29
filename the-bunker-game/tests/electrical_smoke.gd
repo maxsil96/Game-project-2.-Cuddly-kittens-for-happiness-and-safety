@@ -102,6 +102,7 @@ func _without_aux() -> Electrical:
 	return model
 
 func _run() -> void:
+	_test_atomic_reorder()
 	var m := _without_aux()
 	var r := m.readings()
 	check(r.generators.size() == 4 and r.panels.size() == 3 and r.banks.size() == 2, "Nine generation/storage units")
@@ -797,3 +798,17 @@ func _test_protected_control() -> void:
 	m.set_consumer_request("RESIDUAL", 0.0)
 	m.set_local_aux_route("AUX-CTRL", "OFF")
 	check(_local(m, "AUX-CTRL").charge_reason == "ROUTE OFF", "Off route explicit")
+
+func _test_atomic_reorder() -> void:
+	var m := Electrical.new()
+	check(m.reorder_priority("FDR-04", "FDR-01", true), "Feeder rank drop")
+	check(m.readings().feeders[3].priority == 1 and m.readings().feeders[0].priority == 2, "Atomic feeder rank normalization")
+	check(m.register_consumer("DROP-A", "FDR-01", 0.0, 0.0, 2), "Drop fixture A")
+	check(m.register_consumer("DROP-B", "FDR-01", 0.0, 0.0, 3), "Drop fixture B")
+	check(m.register_consumer("DROP-C", "FDR-02", 0.0, 0.0, 1), "Drop fixture C")
+	check(m.reorder_priority("DROP-B", "RESIDUAL", false), "Consumer rank drop")
+	check(m.consumer_reading("DROP-B").priority == 1 and m.consumer_reading("DROP-A").priority == 3, "Consumer final order")
+	var before := m.readings()
+	check(not m.reorder_priority("DROP-B", "DROP-C", false) and not m.reorder_priority("DROP-B", "DROP-B", false), "Invalid cross-group and same-row drops")
+	check(before == m.readings(), "Rejected drops nonmutating")
+	check_balance(m)

@@ -771,6 +771,13 @@ func _run() -> void:
 	check(app._distribution.selected_id == "TEST-P06", "Pointer next page")
 	_wheel_distribution(app._distribution, Vector2(500, 150), MOUSE_BUTTON_WHEEL_UP)
 	check(app._distribution.selected_id == "TEST-P00" and before_pages == model.readings(), "Wheel back preserves all simulation state")
+	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(500, 212), false)
+	check(app._distribution.selected_id == "TEST-P00" and model.consumer_reading("TEST-P00").priority == 3, "Pointer drop commits final priority")
+	_drag_distribution(app._distribution, Vector2(334, 212), Vector2(500, 126), false)
+	check(model.consumer_reading("TEST-P00").priority == 1, "Restore consumer order")
+	var before_drag_cancel: Dictionary = model.readings()
+	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(500, 212), true)
+	check(before_drag_cancel == model.readings() and app.page == "distribution", "Right-click cancels drag without navigation")
 	for i in range(7):
 		app._dispatch(1)
 	check(app._distribution.selected_id == "TEST-P07" and app._distribution._first_row() == 6 and app.shell.buttons[1].disabled, "Softkey navigation reaches second page and stops at boundary")
@@ -841,6 +848,25 @@ func _route(routes: Array, id: String) -> Dictionary:
 
 func _has_route(routes: Array, id: String) -> bool:
 	return not _route(routes, id).is_empty()
+
+func _drag_distribution(instrument: Control, from: Vector2, to: Vector2, cancel: bool) -> void:
+	var scale := minf(instrument.size.x / 960.0, instrument.size.y / 450.0)
+	var origin := (instrument.size - Vector2(960, 450) * scale) * 0.5
+	var before: Dictionary = instrument._snapshot.duplicate(true)
+	var button := InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	button.position = origin + from * scale
+	button.pressed = true
+	instrument._gui_input(button)
+	var motion := InputEventMouseMotion.new()
+	motion.position = origin + to * scale
+	instrument._gui_input(motion)
+	check(before == instrument._snapshot, "Drag preview does not change allocation")
+	if cancel:
+		_right_click()
+	button.position = motion.position
+	button.pressed = false
+	instrument._gui_input(button)
 
 func _wheel_distribution(instrument: Control, point: Vector2, button: int) -> void:
 	var scale := minf(instrument.size.x / 960.0, instrument.size.y / 450.0)

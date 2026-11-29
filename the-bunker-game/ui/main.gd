@@ -633,9 +633,11 @@ func _update_alert_slots() -> void:
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	if _alert_register.can_move(-1):
 		_bind(captions, 0, "PREV", "alert_prev")
-		_bind(captions, 3, "PREV PAGE", "alert_page_prev")
 	if _alert_register.can_move(1):
 		_bind(captions, 1, "NEXT", "alert_next")
+	if _alert_register.can_page(-1):
+		_bind(captions, 3, "PREV PAGE", "alert_page_prev")
+	if _alert_register.can_page(1):
 		_bind(captions, 4, "NEXT PAGE", "alert_page_next")
 	if _alert_register.can_inspect():
 		_bind(captions, 2, "INSPECT", "alert_inspect")
@@ -655,8 +657,8 @@ func _dispatch_alert(action: String) -> void:
 	match action:
 		"alert_prev": _alert_register.move(-1)
 		"alert_next": _alert_register.move(1)
-		"alert_page_prev": _alert_register.move(-AlertRegister.ROWS)
-		"alert_page_next": _alert_register.move(AlertRegister.ROWS)
+		"alert_page_prev": _alert_register.change_page(-1)
+		"alert_page_next": _alert_register.change_page(1)
 		"alert_detail_up": _alert_register.scroll_detail(-1)
 		"alert_detail_down": _alert_register.scroll_detail(1)
 		"alert_inspect": _alert_register.inspect()
@@ -694,6 +696,8 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 			return reading.feeders.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"auxiliary":
 			return target == "AUX-01" or reading.local_auxiliary.any(func(unit: Dictionary) -> bool: return unit.id == target)
+		"power_management":
+			return target in reading.source_order or reading.generators.any(func(unit: Dictionary) -> bool: return unit.id == target)
 	return false
 
 func _inspect_alert_destination(destination: Dictionary) -> void:
@@ -707,6 +711,10 @@ func _inspect_alert_destination(destination: Dictionary) -> void:
 	if system == "electrical":
 		if instrument in ["overview", "diagnostics"]:
 			page = "electrical" if instrument == "overview" else "diagnostics"
+			_render()
+		elif instrument == "power_management":
+			_policy_inspection = target
+			page = "power_management"
 			_render()
 		else:
 			_open_electrical_target(target)

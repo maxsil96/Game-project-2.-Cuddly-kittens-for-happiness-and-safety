@@ -1206,14 +1206,30 @@ func _test_alert_instruments() -> void:
 	app._dispatch(7)
 	check(app.page == "diagnostics" and app._diagnostics_page.position() == position, "Diagnostic origin restored")
 	app._dispatch(7)
-	bar.open_requested.emit("synthetic/TEST-00")
+	var hit: Rect2 = bar._hits[0].rect
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = hit.get_center()
+	event.pressed = true
+	bar._gui_input(event)
+	event.pressed = false
+	bar._gui_input(event)
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Pointer alert shortcut")
 	app._dispatch(7)
 	check(app.page == "alerts", "Pointer shortcut returns to register")
+	conditions[0].observation = Alerts.Observation.STALE
+	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Stale test condition")
+	app._refresh_overview()
+	check(app._alert_register._detail.text.contains("STALE / LAST CONFIRMED") and bar.caption(bar._items[0]).contains("[STALE]"), "Stale quality visible in both instruments")
+	conditions[0].observation = Alerts.Observation.CONFIRMED
+	conditions[1].destination = {"system": "electrical", "instrument": "storage", "equipment": "BAT-UNKNOWN"}
+	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Unknown destination is valid data, not an installed target")
+	app._refresh_overview()
+	check(app._alert_register.selected_key() == "synthetic/TEST-00", "Selection retained through observation updates")
 	conditions.remove_at(0)
 	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Clear selected condition")
 	app._refresh_overview()
-	check(app._alert_register.selected_key() == "synthetic/TEST-01" and app.shell.buttons[2].disabled, "Cleared selection falls back, unlinked inspection inactive")
+	check(app._alert_register.selected_key() == "synthetic/TEST-01" and app.shell.buttons[2].disabled, "Cleared selection falls back, unavailable destination inactive")
 	check(state.alerts.replace_source_conditions("synthetic", [], state.scenario_seconds()), "Clear all")
 	app._refresh_overview()
 	check(bar._items.is_empty() and app._alert_register.selected_key().is_empty(), "Empty collection shown")

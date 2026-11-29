@@ -6,7 +6,7 @@ const Bar = preload("res://ui/alert_bar.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const ROWS := 6
-const EPOCH := "2026-02-09T08:00:00"
+const State = preload("res://simulation/station_state.gd")
 var palette_id: String
 var _records: Array[Dictionary] = []
 var _selected := ""
@@ -46,8 +46,8 @@ func _ready() -> void:
 		_rows.append(button)
 	var navigation := HBoxContainer.new()
 	add_child(navigation)
-	_prev = _button(navigation, "PREV PAGE", func() -> void: move(-ROWS))
-	_next = _button(navigation, "NEXT PAGE", func() -> void: move(ROWS))
+	_prev = _button(navigation, "PREV PAGE", func() -> void: change_page(-1))
+	_next = _button(navigation, "NEXT PAGE", func() -> void: change_page(1))
 	_inspect = _button(navigation, "INSPECT", inspect)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -110,7 +110,16 @@ func move(delta: int) -> void:
 		_sync()
 
 func _page_start() -> int:
-	return maxi(0, _index) / ROWS * ROWS
+	return floori(float(maxi(0, _index)) / ROWS) * ROWS
+
+func can_page(direction: int) -> bool:
+	var start := _page_start() + direction * ROWS
+	return start >= 0 and start < _records.size()
+
+func change_page(direction: int) -> void:
+	if can_page(direction):
+		_index = _page_start() + direction * ROWS
+		_sync()
 
 func _choose_row(row: int) -> void:
 	var i := _page_start() + row
@@ -133,7 +142,7 @@ func scroll_detail(direction: int) -> void:
 	_scroll.scroll_vertical += direction * maxi(24, int(_scroll.size.y) - 24)
 
 static func _stamp(seconds: int) -> String:
-	var date := Time.get_datetime_dict_from_unix_time(Time.get_unix_time_from_datetime_string(EPOCH) + seconds)
+	var date := Time.get_datetime_dict_from_unix_time(Time.get_unix_time_from_datetime_string(State.SCENARIO_EPOCH) + seconds)
 	return "%02d-%02d %02d:%02d:%02d" % [date.month, date.day, date.hour, date.minute, date.second]
 
 func _sync() -> void:
@@ -156,8 +165,8 @@ func _sync() -> void:
 		for role in ["font_color", "font_hover_color", "font_pressed_color"]:
 			button.add_theme_color_override(role, color)
 		button.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if i == _index else "panel", "accent" if i == _index else "border"))
-	_prev.disabled = start == 0
-	_next.disabled = start + ROWS >= _records.size()
+	_prev.disabled = not can_page(-1)
+	_next.disabled = not can_page(1)
 	_inspect.disabled = not can_inspect()
 	if _index < 0:
 		_detail.text = "NO ACTIVE ALERTS"

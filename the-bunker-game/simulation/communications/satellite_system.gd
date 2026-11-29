@@ -11,11 +11,12 @@ const EL_SPEED := 3.0
 const LOCK_SECONDS := 3
 const EPS := 0.0000001
 
-var contacts := Contacts.new()
+var contacts: Contacts
 var _units: Array[Dictionary] = []
 var _data: Dictionary = {}
 
-func _init() -> void:
+func _init(infrastructure = null) -> void:
+	contacts = Contacts.new(infrastructure)
 	for i in range(IDS.size()):
 		_data[IDS[i]] = DataSession.new()
 		_units.append({"id": IDS[i], "heater_id": "HTG-0%d" % (i + 1),
@@ -188,3 +189,17 @@ func reserves_rack(rack: String, except_id: String = "") -> bool:
 		if id != except_id and _data[id].active() and _data[id].rack == rack:
 			return true
 	return false
+
+func network_uplinks() -> Array[Dictionary]:
+	var links: Array[Dictionary] = []
+	for unit in _units:
+		var data = _data[unit.id]
+		var linked: bool = data.state == "LINKED"
+		# Conservative bidirectional capacity from the established receiver measurement.
+		var rate := 0
+		if linked and unit.measurement.get("carrier", false):
+			rate = clampi(floori(8192.0 + (contacts.uplink_snr(unit.target, unit.measurement.snr_db) - 12.0) * 2048.0), 8192, 32768)
+			rate = mini(rate, clampi(floori(8192.0 + (float(unit.measurement.snr_db) - 12.0) * 2048.0), 8192, 32768))
+		links.append({"id": unit.id, "target": unit.target, "linked": linked,
+			"state": data.state, "rate": rate, "busy": data.transferring()})
+	return links

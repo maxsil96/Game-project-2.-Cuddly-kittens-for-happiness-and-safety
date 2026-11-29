@@ -16,9 +16,13 @@ const Satellites = preload("res://simulation/communications/satellite_system.gd"
 
 var electrical := Electrical.new()
 var communications := Communications.new()
-var hf_link := HFLink.new()
+const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
+const NetworkRouter = preload("res://simulation/communications/network_router.gd")
+var external_world := Infrastructure.new()
+var hf_link := HFLink.new(external_world)
 var environment := StationEnvironment.new()
-var satellites := Satellites.new()
+var satellites := Satellites.new(external_world)
+var network := NetworkRouter.new(external_world)
 var power_status: Status:
 	get:
 		return Status.NOMINAL if electrical.all_demand_served() else Status.FAULT
@@ -72,6 +76,12 @@ func refresh_communications_power() -> void:
 	# Recompute availability after any interrupted reservation is released.
 	_refresh_hf_local()
 	_refresh_satellite_local()
+	network.refresh_local(scenario_seconds(), network_uplinks())
+
+func network_uplinks() -> Array[Dictionary]:
+	var links: Array[Dictionary] = [hf_link.network_uplink()]
+	links.append_array(satellites.network_uplinks())
+	return links
 
 func _refresh_satellite_local() -> void:
 	for i in range(Satellites.IDS.size()):
@@ -115,8 +125,10 @@ func advance(seconds: float) -> void:
 			electrical.step()
 			# Link tasks use equipment readiness during this interval, not readiness
 			# newly achieved by POST at its end.
+			external_world.advance_interval()
 			hf_link.advance_interval(scenario_seconds() + 1)
 			satellites.advance_interval(scenario_seconds() + 1, environment.conditions(), allocation)
+			network.advance_interval(scenario_seconds() + 1, network_uplinks())
 			communications.advance_interval(allocation)
 			_stepped_seconds += 1
 			refresh_communications_power()

@@ -11,10 +11,11 @@ const REPLY_DELAY_SECONDS := 2
 
 # Scenario inputs, not directly visible to local instruments. The external node
 # can continue emitting and accepting requests while Meridian is offline.
-var _relay_beacon := true
-var _relay_receiver := true
-var _relay_upstream := false
-var _relay_online_seconds := 0
+const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
+var world: Infrastructure
+
+func _init(infrastructure: Infrastructure = null) -> void:
+	world = infrastructure if infrastructure != null else Infrastructure.new()
 var _rx_loss_db := 0.0
 var _tx_loss_db := 0.0
 var _noise_dbm := -108.0
@@ -52,9 +53,7 @@ func _transferring() -> bool:
 # Scenario/test inputs only. Link-local propagation inputs can later be supplied
 # by shared environment/world models; no general weather model is implied.
 func set_relay_condition(beacon: bool, receiver: bool, upstream: bool) -> void:
-	_relay_beacon = beacon
-	_relay_receiver = receiver
-	_relay_upstream = upstream
+	world.set_relay_condition(beacon, receiver, upstream)
 
 func set_path_conditions(rx_loss_db: float, tx_loss_db: float, noise_dbm: float) -> bool:
 	if not is_finite(rx_loss_db) or not is_finite(tx_loss_db) or not is_finite(noise_dbm):
@@ -150,13 +149,13 @@ func _observe(scenario_time: int) -> void:
 		return
 	var strength := -92.0 - _rx_loss_db
 	var snr := strength - _noise_dbm
-	var carrier := _relay_beacon and _channel == RELAY_CHANNEL and snr >= CARRIER_SNR_DB
+	var carrier := world.beacon_available(RELAY_ID) and _channel == RELAY_CHANNEL and snr >= CARRIER_SNR_DB
 	_measurement = {"observed_at": scenario_time, "noise_dbm": _noise_dbm,
 		"carrier": carrier, "signal_dbm": strength if carrier else null,
 		"snr_db": snr if carrier else null}
 
 func _two_way() -> bool:
-	return _hf_ready and _rack_ready and _relay_receiver and _measurement.get("carrier", false) and float(_measurement.snr_db) >= DATA_SNR_DB and _uplink_snr() >= DATA_SNR_DB
+	return _hf_ready and _rack_ready and world.receiver_available(RELAY_ID) and _measurement.get("carrier", false) and float(_measurement.snr_db) >= DATA_SNR_DB and _uplink_snr() >= DATA_SNR_DB
 
 func _uplink_snr() -> float:
 	# Remote receiver is modeled separately from the local receiver.
@@ -166,7 +165,7 @@ func _uplink_snr() -> float:
 # reaches the endpoint. Its request ID acknowledges the actual local request.
 func _relay_status_reply(scenario_time: int) -> Dictionary:
 	var payload := "RLY-01 / STATUS ACK %06d\nUPSTREAM: %s\nSERVICE UPTIME: %d s" % [
-		_request_id, "AVAILABLE" if _relay_upstream else "NO ROUTE", _relay_online_seconds]
+		_request_id, "AVAILABLE" if world.relay_upstream() else "NO ROUTE", world.relay_uptime()]
 	return {"source": RELAY_ID, "request_id": _request_id, "issued_at": scenario_time,
 		"text": payload, "bytes": payload.to_utf8_buffer().size()}
 
@@ -194,10 +193,6 @@ func _advance_transfer(scenario_time: int) -> void:
 # One whole elapsed interval, with local capability captured before POST
 # progresses for the same interval. The endpoint evolves even with no local link.
 func advance_interval(scenario_time: int) -> void:
-	if _relay_receiver:
-		_relay_online_seconds += 1
-	else:
-		_relay_online_seconds = 0
 	_observe(scenario_time)
 	if _state == "ACQUIRING":
 		_acquire_elapsed += 1
@@ -235,3 +230,10 @@ func assigned_rack() -> String:
 
 func is_linked() -> bool:
 	return _state == "LINKED"
+
+func network_uplink() -> Dictionary:
+	var rate := 0
+	if is_linked() and _measurement.get("carrier", false):
+		rate = mini(_rate_bytes_per_second(float(_measurement.snr_db)), _rate_bytes_per_second(_uplink_snr()))
+	return {"id": "HF-01", "target": RELAY_ID, "linked": is_linked(), "state": _state,
+		"rate": rate, "busy": _transferring()}

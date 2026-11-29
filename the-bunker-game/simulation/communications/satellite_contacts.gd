@@ -10,20 +10,18 @@ const PASSES := {
 		{"start": 270, "duration": 200, "az_start": 280.0, "az_end": 100.0, "peak": 72.0},
 		{"start": 4100, "duration": 200, "az_start": 60.0, "az_end": 240.0, "peak": 54.0}],
 }
-var _beacons := {"ORB-01": true, "ORB-02": true}
-var _receivers := {"ORB-01": true, "ORB-02": true}
-var _uplink_loss := {"ORB-01": 0.0, "ORB-02": 0.0}
-var _uploads: Dictionary = {}
+const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
+var world: Infrastructure
+
+func _init(infrastructure: Infrastructure = null) -> void:
+	world = infrastructure if infrastructure != null else Infrastructure.new()
 
 # Scenario input: a predicted contact is not evidence of an emitting endpoint.
 func set_beacon(id: String, enabled: bool) -> bool:
-	if not _beacons.has(id):
-		return false
-	_beacons[id] = enabled
-	return true
+	return id in TARGETS and world.set_beacon(id, enabled)
 
 func beacon_available(id: String) -> bool:
-	return _beacons.get(id, false)
+	return id in TARGETS and world.beacon_available(id)
 
 func prediction(id: String, now: int) -> Dictionary:
 	if not PASSES.has(id):
@@ -57,17 +55,13 @@ func predictions(now: int) -> Array[Dictionary]:
 
 # Remote receive capability and asymmetric propagation are scenario conditions.
 func set_receiver(id: String, enabled: bool, loss_db: float = 0.0) -> bool:
-	if not _receivers.has(id) or not is_finite(loss_db) or loss_db < 0.0:
-		return false
-	_receivers[id] = enabled
-	_uplink_loss[id] = loss_db
-	return true
+	return id in TARGETS and world.set_receiver(id, enabled, loss_db)
 
 func receiver_available(id: String) -> bool:
-	return _receivers.get(id, false)
+	return id in TARGETS and world.receiver_available(id)
 
 func uplink_snr(id: String, downlink_snr: float) -> float:
-	return downlink_snr - 3.0 - float(_uplink_loss.get(id, 0.0))
+	return downlink_snr - 3.0 - world.uplink_loss(id)
 
 # Build an actual 24-hour ephemeris table at one-second resolution during
 # contact windows. Skip gaps rather than sample the whole day.
@@ -90,7 +84,7 @@ func ephemeris_archive(source: String, now: int) -> Dictionary:
 # The actual received upload is stored at the remote endpoint before its
 # acknowledgment reaches Meridian. This is a last-record store, not a queue.
 func accept_upload(destination: String, terminal: String, sequence: int, payload: PackedByteArray, now: int) -> void:
-	_uploads[destination + "/" + terminal] = {"sequence": sequence, "received_at": now, "payload": payload.duplicate()}
+	world.accept_upload(destination, terminal, sequence, payload, now)
 
 func uploaded_record(destination: String, terminal: String) -> Dictionary:
-	return _uploads.get(destination + "/" + terminal, {}).duplicate(true)
+	return world.uploaded_record(destination, terminal)

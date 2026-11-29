@@ -140,3 +140,19 @@ func satellite_data_command(action: String, target: String, value: String = "") 
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
+
+func network_command(action: String, target: String, value: String = "") -> Dictionary:
+	var accepted := false
+	match action:
+		"authorize", "revoke":
+			accepted = state.network.authorize(target, action == "authorize")
+		"verify":
+			accepted = state.network.request_verify(target)
+		"query":
+			accepted = state.network.request_status(target)
+		"prefer":
+			accepted = state.network.prefer(target, value)
+	if accepted:
+		readings_changed.emit()
+	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
+		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}

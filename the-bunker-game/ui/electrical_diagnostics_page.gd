@@ -31,7 +31,6 @@ func _init(id: String) -> void:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
-	_label(self, "ELECTRICAL DIAGNOSTICS", 20, "text_bright")
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 12)

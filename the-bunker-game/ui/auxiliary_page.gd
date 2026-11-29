@@ -156,13 +156,12 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 6)
 	var header := HBoxContainer.new()
 	add_child(header)
-	_title = _label(header, "AUXILIARY POWER", 24, "text_bright")
+	_title = _label(header, "ENERGY STORE REGISTER", 12, "accent")
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_buffer_tab = _button(header, "BUFFER", _show_local.bind(false))
 	_buffer_tab.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_local_tab = _button(header, "LOCAL RESERVES", _show_local.bind(true))
 	_local_tab.size_flags_horizontal = Control.SIZE_SHRINK_END
-	add_child(HSeparator.new())
 	var body := HBoxContainer.new()
 	_buffer_body = body
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL

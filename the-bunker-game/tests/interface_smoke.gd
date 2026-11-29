@@ -361,7 +361,7 @@ func _run() -> void:
 	check(is_equal_approx(app._power_management._policy_meter.target, 1.0) and target_row.slider.value == 100.0, "Cancelled preview restores committed target")
 	app._dispatch(2)
 	check(app.station_session.state.electrical.readings().source_order[0] == "BAT-A", "MFD reorder")
-	app._power_management._source_rows["BAT-A"].down.pressed.emit()
+	app._power_management._drop_order("BAT-A", "geothermal")
 	check(app.station_session.state.electrical.readings().source_order[0] == "geothermal", "Pointer reorder restores default")
 	app._power_management._field_rows[5].toggle.pressed.emit()
 	check(app.station_session.state.electrical.readings().banks[0].diesel_charge, "Pointer charge policy")
@@ -477,6 +477,8 @@ func _run() -> void:
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
 	check(snapshot.consumers.size() == 9 and is_equal_approx(snapshot.demand_kw, 100.0), "Real communications loads visible without increasing initial demand")
+	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
+	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
@@ -800,11 +802,15 @@ func _run() -> void:
 	check(app._distribution._phase > phase_before_distribution and model.readings() == before_tabs, "Distribution animation is presentation only")
 	var rejected: Dictionary = app.station_session.electrical_command("bus_b", "FDR-01")
 	check(not rejected.accepted and model.readings().feeders[0].bus == "A", "Model rejects live feeder transfer")
-	app._dispatch(5)
-	check(not model.readings().feeders[0].connected and not app.shell.buttons[6].disabled, "Isolated feeder permits transfer")
-	app._dispatch(6)
-	check(model.readings().feeders[0].bus == "B" and not model.readings().feeders[0].connected, "Transfer leaves feeder isolated")
-	app._dispatch(5)
+	await process_frame
+	var live_before: Dictionary = model.readings()
+	_click_schematic(app._distribution, Vector2(229, 118))
+	check(live_before == model.readings(), "Pointer cannot transfer a connected feeder")
+	_click_schematic(app._distribution, Vector2(158, 159))
+	check(not model.readings().feeders[0].connected and not app.shell.buttons[6].disabled, "Pointer contact isolates feeder")
+	_click_schematic(app._distribution, Vector2(229, 118))
+	check(model.readings().feeders[0].bus == "B" and not model.readings().feeders[0].connected, "Pointer transfer leaves feeder isolated")
+	_click_schematic(app._distribution, Vector2(158, 159))
 	check(model.readings().feeders[0].connected, "Feeder reconnects")
 	app._dispatch(9)
 	check(model.readings().feeders[0].priority == 2 and model.readings().feeders[1].priority == 1, "Feeder moves down atomically")

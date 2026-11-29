@@ -376,6 +376,18 @@ func _first_row() -> int:
 func _consumer_rect(i: int) -> Rect2:
 	return Rect2(320, 108 + i * 43, 628, 40)
 
+static func consumer_power(value: float) -> String:
+	# Keep individual nonzero readings meaningful, including very small loads.
+	if absf(value) < 1.0:
+		return "%.0f W" % (value * 1000.0) if is_equal_approx(value * 1000.0, roundf(value * 1000.0)) else "%.1f W" % (value * 1000.0)
+	return "%.2f kW" % value
+
+func _bus_selector_rect(bus: String) -> Rect2:
+	return Rect2(24 if bus == "A" else 168, 104, 122, 28)
+
+func _feeder_contact_rect() -> Rect2:
+	return Rect2(133, 147, 50, 30)
+
 func _draw_detail() -> void:
 	var f := _feeder()
 	if f.is_empty():
@@ -383,22 +395,34 @@ func _draw_detail() -> void:
 	var c := _warn if f.unserved_kw > EPS else (_accent if _state(f) == "LIVE" else _muted)
 	draw_rect(Rect2(12, 67, 292, 338), _border, false)
 	_text(24, 89, "// FEEDER / SUPPLY PATH", 13, _accent)
-	_text(24, 116, "BUS " + f.bus, 16, _ink)
-	_line(Vector2(24, 129), Vector2(290, 129), _accent if _snapshot.buses[f.bus].energized else _muted, 3)
-	_line(Vector2(158, 129), Vector2(158, 146), c)
-	draw_circle(Vector2(158, 146), 2.5, c)
-	draw_circle(Vector2(158, 167), 2.5, c)
-	_line(Vector2(158, 146), Vector2(158 if f.connected else 172, 167), c, 2)
-	_line(Vector2(158, 167), Vector2(158, 180), c)
+	for bus in ["A", "B"]:
+		var rect := _bus_selector_rect(bus)
+		var selected: bool = f.bus == bus
+		var live: bool = _snapshot.buses[bus].energized
+		_draw_button(rect, "BUS " + bus + (" / LIVE" if live else " / DEAD"), "bus:" + bus, selected, selected or not f.connected)
+		var x := rect.get_center().x
+		var color := _accent if live else _muted
+		_line(Vector2(rect.position.x, 136), Vector2(rect.end.x, 136), color, 2)
+		_line(Vector2(x, 136), Vector2(x, 142), color)
+		if selected:
+			_line(Vector2(x, 142), Vector2(158, 142), color, 2)
+	_line(Vector2(158, 142), Vector2(158, 151), c)
+	draw_circle(Vector2(158, 151), 2.5, c)
+	draw_circle(Vector2(158, 168), 2.5, c)
+	_line(Vector2(158, 151), Vector2(158 if f.connected else 172, 168), c, 2)
+	_line(Vector2(158, 168), Vector2(158, 180), c)
+	if _hover == "contact":
+		draw_rect(_feeder_contact_rect(), _ink, false)
 	draw_rect(Rect2(96, 180, 124, 38), c, false)
 	_text(107, 204, f.id, 19, _ink)
 	_text(24, 240, "CONTACT", 13, _muted)
 	var state := _state(f)
 	_right(290, 240, ("CL / " if f.connected else "OP / ") + state, 14, _live_color(c) if state == "LIVE" else c)
 	if f.connected and f.served_kw > EPS:
-		_flow_segment(158, 129, 180, _ink)
-	_text(24, 263, "FEEDER ORDER", 13, _muted)
-	_right(290, 263, "%02d / %02d" % [_index(_feeders, f.id) + 1, _feeders.size()], 14, _ink)
+		_flow_segment(158, 142, 180, _ink)
+	_text(24, 255, "OPEN TO TRANSFER" if f.connected else "SELECT BUS TO TRANSFER", 10, _muted)
+	_text(24, 274, "FEEDER ORDER", 13, _muted)
+	_right(290, 274, "%02d / %02d" % [_index(_feeders, f.id) + 1, _feeders.size()], 14, _ink)
 	_text(24, 286, "RATED", 13, _muted)
 	_right(290, 286, "%.1f kW" % f.capacity_kw, 14, _ink)
 	_text(24, 309, "REQUESTED", 13, _muted)
@@ -409,7 +433,7 @@ func _draw_detail() -> void:
 	_right(290, 355, "%.1f kW" % f.unserved_kw, 14, c)
 	_bar(Rect2(24, 372, 266, 15), f.served_kw, f.demand_kw, f.capacity_kw)
 	_text(320, 86, "// CONSUMER REGISTER / PRIORITY ORDER", 13, _accent)
-	_right(948, 86, "REQ / MIN / DEL [kW]", 12, _muted)
+	_right(948, 86, "REQUEST / MIN / DELIVERED", 12, _muted)
 	var start := _first_row()
 	for i in range(mini(ROWS, _members.size() - start)):
 		var item := _members[start + i]
@@ -421,8 +445,9 @@ func _draw_detail() -> void:
 		draw_rect(r, _accent if selected or _hover == "consumer:" + item.id else _border, false)
 		_grip(Rect2(324, y, 20, r.size.y))
 		_text(350, y + 16, "%02d %s" % [start + i + 1, String(item.id).left(30)], 14, _ink)
-		_text(350, y + 33, ("RESIDUAL / " if item.residual else "") + item.supply_status, 11, color)
-		_right(940, y + 16, "%.1f / %.1f / %.1f" % [item.requested_kw, item.minimum_kw, item.delivered_kw], 14, color)
+		var description: String = item.get("description", item.id)
+		_text(350, y + 33, (description + " / " + item.supply_status).left(47), 11, color)
+		_right(940, y + 16, "%s / %s / %s" % [consumer_power(item.requested_kw), consumer_power(item.minimum_kw), consumer_power(item.delivered_kw)], 13, color)
 		_bar(Rect2(720, y + 24, 220, 8), item.delivered_kw, item.requested_kw, item.requested_kw)
 		if item.delivered_kw > EPS:
 			# Activity marker indicates delivered power, not merely a request.
@@ -451,6 +476,13 @@ func _pointer_target(pos: Vector2) -> String:
 			if _selector_rect(i).has_point(v) and (not assigning or fixed[i].id != feeder_id):
 				return "feeder:" + fixed[i].id
 	else:
+		var f := _feeder()
+		if not f.is_empty():
+			if _feeder_contact_rect().has_point(v):
+				return "contact"
+			for bus in ["A", "B"]:
+				if not f.connected and f.bus != bus and _bus_selector_rect(bus).has_point(v):
+					return "bus:" + bus
 		var fixed := _fixed_feeders()
 		for i in range(fixed.size()):
 			if _tab_rect(i).has_point(v) and fixed[i].id != feeder_id:
@@ -553,5 +585,10 @@ func _gui_input(event: InputEvent) -> void:
 			_page(1)
 		elif target.begins_with("consumer:"):
 			select_consumer(target.trim_prefix("consumer:"))
+		elif target == "contact":
+			var f := _feeder()
+			pointer_command.emit("open" if f.connected else "close", feeder_id, null)
+		elif target.begins_with("bus:"):
+			pointer_command.emit("bus_a" if target == "bus:A" else "bus_b", feeder_id, null)
 		_hover = _pointer_target(event.position)
 		queue_redraw()

@@ -201,5 +201,5 @@ func network_uplinks() -> Array[Dictionary]:
 			rate = clampi(floori(8192.0 + (contacts.uplink_snr(unit.target, unit.measurement.snr_db) - 12.0) * 2048.0), 8192, 32768)
 			rate = mini(rate, clampi(floori(8192.0 + (float(unit.measurement.snr_db) - 12.0) * 2048.0), 8192, 32768))
 		links.append({"id": unit.id, "target": unit.target, "linked": linked,
-			"state": data.state, "rate": rate, "busy": data.transferring()})
+			"state": data.state, "rate": rate, "busy": data.transferring(), "configured": not unit.target.is_empty() and not data.rack.is_empty()})
 	return links

@@ -13,6 +13,7 @@ const CommunicationsPage = preload("res://ui/communications_page.gd")
 const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
 const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
+const NetworkPage = preload("res://ui/network_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -25,6 +26,10 @@ var _communications: CommunicationsPage
 var _hf_link: HFLinkPage
 var _satellite: SatellitePage
 var _satellite_data: SatelliteDataPage
+var _network: NetworkPage
+var _network_kind := "node"
+var _network_selection := "MERIDIAN"
+var _network_commands: Dictionary = {}
 var _satellite_data_commands: Dictionary = {}
 var _satellite_commands: Dictionary = {}
 var _hf_commands: Dictionary = {}
@@ -83,6 +88,10 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	if action == "network_command":
+		_dispatch_network(slot)
+		shell.flash(slot)
+		return
 	if action == "satellite_data_command":
 		_dispatch_satellite_data(slot)
 		shell.flash(slot)
@@ -156,6 +165,8 @@ func _render() -> void:
 	_hf_link = null
 	_satellite = null
 	_satellite_data = null
+	_network = null
+	_network_commands.clear()
 	_satellite_data_commands.clear()
 	_satellite_commands.clear()
 	_hf_commands.clear()
@@ -199,6 +210,15 @@ func _render() -> void:
 		_communications.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_communications)
 		_communications.selection_changed.connect(_update_communications_slots)
+		_refresh_overview()
+		_update_status()
+		return
+	elif page == "network":
+		shell.heading.text = "MFD // EXTERNAL NETWORK"
+		_network = NetworkPage.new(preferences.palette, _network_kind, _network_selection)
+		_network.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_network)
+		_network.selection_changed.connect(_update_network_slots)
 		_refresh_overview()
 		_update_status()
 		return
@@ -286,6 +306,9 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_satellite_data):
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
 		_update_satellite_data_slots()
+	if is_instance_valid(_network):
+		_network.refresh(station_session.state.network.readings(), station_session.state.satellites.contacts.predictions(station_session.state.scenario_seconds()))
+		_update_network_slots()
 
 func _open_distribution(target: String) -> void:
 	_distribution_target = target
@@ -472,7 +495,7 @@ func _dispatch_communications(slot: int) -> void:
 	if command.action in ["prev", "next"]:
 		_communications.cycle_selection(-1 if command.action == "prev" else 1)
 		return
-	if command.action in ["hf_link", "satellite"]:
+	if command.action in ["hf_link", "satellite", "network"]:
 		page = command.action
 		_render()
 		return
@@ -549,3 +572,32 @@ func _dispatch_satellite_data(slot: int) -> void:
 	var command: Dictionary = _satellite_data_commands[slot]
 	var result := station_session.satellite_data_command(command.action, _satellite_data.terminal_id, command.value)
 	_satellite_data.show_result(result)
+
+func _update_network_slots() -> void:
+	if not is_instance_valid(_network):
+		return
+	_network_kind = _network.selection_kind
+	_network_selection = _network.selected_id
+	var commands := _network.command_slots()
+	if commands == _network_commands and _actions[7] == "communications":
+		return
+	_network_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions,slot,commands[slot].caption,"network_command")
+	_bind(captions,7,"BACK","communications")
+	shell.configure_slots(captions,preferences.keyboard_compatibility)
+
+func _dispatch_network(slot: int) -> void:
+	if not is_instance_valid(_network) or not _network_commands.has(slot):
+		return
+	var command: Dictionary = _network_commands[slot]
+	match command.action:
+		"prev", "next":
+			_network.cycle_selection(-1 if command.action == "prev" else 1)
+		"kind":
+			_network.cycle_kind()
+		_:
+			var result := station_session.network_command(command.action,command.target,command.get("value",""))
+			_network.show_result(result)

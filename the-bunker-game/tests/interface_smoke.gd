@@ -289,6 +289,31 @@ func _run() -> void:
 	app._dispatch(2)
 	app._dispatch(7)
 	app._dispatch(7)
+	# Network map and MFD-only selection use the same authorization command.
+	app._dispatch(1)
+	check(app.shell.buttons[8].command == "NETWORK", "Network available from COMMS")
+	app._dispatch(8)
+	check(app.page == "network" and app._network.selected_id == "MERIDIAN", "Network map opened")
+	check(app._network._map.StationDiagram.EXTERIOR == Diagram.EXTERIOR, "Same production station asset")
+	app._dispatch(2)
+	check(app._network.selection_kind == "edge" and app._network.selected_id == "T01", "MFD link selection")
+	app._dispatch(3)
+	check(app.station_session.state.network.readings().edges["T01"].authorized, "Authorize by MFD")
+	app._network._map.selected.emit("edge","S01")
+	check(app._network.selected_id == "S01" and app.shell.buttons[3].command == "AUTHORIZE", "Pointer edge selection")
+	app._dispatch(3)
+	check(app.station_session.state.network.readings().edges["S01"].authorized, "Authorize selected satellite edge")
+	app._network._map.selected.emit("node","WX-01")
+	check(app._network._title.text.contains("WX-01") and app._network._record.text.contains("NO STATUS REPORT"), "No invented remote telemetry")
+	for id in Palettes.IDS:
+		app.preferences.palette = id
+		app._render()
+		check(app._network.palette_id == id and app._network.selected_id == "WX-01", "Map palette and selection preserved")
+	app.preferences.palette = "spacecraft_blue"
+	app._render()
+	_right_click()
+	check(app.page == "communications", "Network right-click back")
+	app._dispatch(7)
 	# Exercise the electrical instrument through actual navigation and model changes.
 	app.shell.buttons[0].pressed.emit()
 	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")

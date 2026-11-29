@@ -236,4 +236,4 @@ func network_uplink() -> Dictionary:
 	if is_linked() and _measurement.get("carrier", false):
 		rate = mini(_rate_bytes_per_second(float(_measurement.snr_db)), _rate_bytes_per_second(_uplink_snr()))
 	return {"id": "HF-01", "target": RELAY_ID, "linked": is_linked(), "state": _state,
-		"rate": rate, "busy": _transferring()}
+		"rate": rate, "busy": _transferring(), "configured": _channel == RELAY_CHANNEL and not _rack.is_empty()}

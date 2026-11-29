@@ -130,7 +130,7 @@ func request_status(id: String) -> bool:
 	if not _records.has(id) or not _pending.is_empty():
 		return false
 	var record: Dictionary = _records[id]
-	if record.outcome != "REACHABLE" or not _known_path_valid(record.path):
+	if record.outcome != "REACHABLE" or _now - int(record.verified_at) > VERIFY_PERIOD * 3 or not _known_path_valid(record.path):
 		return false
 	_begin(id, record.path, "STATUS")
 	return true
@@ -161,7 +161,7 @@ func _finish(outcome: String) -> void:
 func _advance_pending() -> void:
 	var path: Dictionary = _pending.path
 	var local := _local_link(path.uplink, path.nodes[0])
-	if local.get("busy", true):
+	if local.get("busy", true) or int(local.get("rate", 0)) <= 0:
 		return
 	if not _actual(path):
 		_pending.failed = true

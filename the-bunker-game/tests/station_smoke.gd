@@ -559,6 +559,7 @@ func _test_production_alerts() -> void:
 	model.set_equipment_health("GT-02", 1.0)
 	state.refresh_communications_power()
 	check(_find_alert(state, "electrical/GT-02/CONDITION").is_empty(), "Generator recovery clears")
+	model.set_power_setting("BAT-A", "reserve_pct", 40.0)
 	var bank: Dictionary = model.readings().banks[0]
 	model.set_battery_energy(bank.id, bank.reserve_kwh + bank.capacity_kwh * 0.24)
 	state.refresh_communications_power()

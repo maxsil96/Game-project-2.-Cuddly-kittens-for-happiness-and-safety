@@ -4,7 +4,7 @@
 
 The station alerts draw the operator's attention to currently warranted abnormal conditions across systems, regardless of which instrument is open. They are diegetic station instrumentation, not transient notifications, a chronological event log, or a general diagnostic program.
 
-**Current implementation:** the compact MFD layout, shared framework, persistent alert bar and active register are implemented, with synthetic regression tests added (Stage 3 runtime verification pending). Initial production sources are registered for electrical diagnostics, communications POST and antenna observations, and the station's normal external communications status. Stage 4 regression tests are added; runtime verification pending. Further conditions and balancing remain the responsibility of their respective domains.
+**Current implementation:** the compact MFD layout, shared framework, persistent alert bar and active register are implemented, with the shared framework and instrument regression tests passing on main. Initial production sources are registered for electrical diagnostics, communications POST and antenna observations, and the station's normal external communications status. Stage 4 regression tests are added; runtime verification pending. Further conditions and balancing remain the responsibility of their respective domains.
 
 ## Ownership and boundaries
 

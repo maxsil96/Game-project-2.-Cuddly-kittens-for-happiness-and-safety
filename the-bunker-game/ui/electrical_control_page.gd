@@ -169,7 +169,7 @@ func _update_detail() -> void:
 	match section:
 		"geo", "diesel":
 			lines = ["FEEDER          BUS %s / %s" % [d.bus, "CLOSED" if d.connected else "OPEN"],
-				"RATED OUTPUT    %7.1f kW" % d.rated_kw,
+				"RATED / LIMIT   %.1f / %.1f kW" % [d.rated_kw, d.output_limit_kw],
 				"AVAILABLE       %7.1f kW" % d.available_kw,
 				"DELIVERED       %7.1f kW" % d.output_kw,
 				"CONDITION       %7.1f%%" % (d.health * 100.0)]
@@ -200,8 +200,9 @@ func _update_detail() -> void:
 				"AC CHARGE       %7.2f kW" % d.ac_charge_kw,
 				"PV INPUT        %7.2f kW" % d.solar_charge_kw,
 				"AC OUTPUT       %7.2f kW" % d.discharge_kw,
-				"LIMIT IN / OUT  %.0f / %.0f kW" % [d.max_charge_kw, d.max_discharge_kw]]
-			guidance = "PV input offsets AC export; net stored power includes conversion losses. AC isolation blocks AC export, not PV input."
+				"LIMIT IN / OUT  %.0f / %.0f kW" % [d.charge_limit_kw, d.discharge_limit_kw],
+				"RESERVE/TARGET  %.0f / %.0f%%" % [d.reserve_pct, d.target_pct]]
+			guidance = "POWER MGT adjusts reserve, target, limits and AC charging permission. PV can feed an isolated bank."
 		"switchgear":
 			lines = ["TERMINALS       %s / %s" % [d.from, d.to],
 				"CONTACT         %s" % _row_status(d),

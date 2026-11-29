@@ -432,7 +432,7 @@ func _draw_detail() -> void:
 	_right(290, 355, "%.1f kW" % f.unserved_kw, 14, c)
 	_bar(Rect2(24, 372, 266, 15), f.served_kw, f.demand_kw, f.capacity_kw)
 	_text(320, 86, "// CONSUMERS / PRIORITY", 13, _accent)
-	_draw_button(Rect2(570, 70, 142, 26), "ASSIGN >", "assign", false, not _selected().is_empty())
+	_draw_button(Rect2(570, 70, 142, 26), "ASSIGN >", "assign:" + selected_id, false, not _selected().is_empty())
 	_right(948, 86, "REQUEST / MIN / DELIVERED", 12, _muted)
 	var start := _first_row()
 	for i in range(mini(ROWS, _members.size() - start)):
@@ -493,7 +493,7 @@ func _pointer_target(pos: Vector2) -> String:
 			if _tab_rect(i).has_point(v) and fixed[i].id != feeder_id:
 				return "feeder:" + fixed[i].id
 		if Rect2(570, 70, 142, 26).has_point(v) and not _selected().is_empty():
-			return "assign"
+			return "assign:" + selected_id
 		if _page_rect(-1).has_point(v) and _can_page(-1):
 			return "page:prev"
 		if _page_rect(1).has_point(v) and _can_page(1):
@@ -586,7 +586,7 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 		if target.begins_with("feeder:"):
 			navigation_requested.emit(target.trim_prefix("feeder:"))
-		elif target == "assign":
+		elif target.begins_with("assign:"):
 			set_assigning(true)
 		elif target == "page:prev":
 			_page(-1)

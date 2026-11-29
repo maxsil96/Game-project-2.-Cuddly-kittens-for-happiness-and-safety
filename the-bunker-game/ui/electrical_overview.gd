@@ -361,8 +361,8 @@ func _inspection_links() -> Array[Dictionary]:
 		_region(Rect2(760, 54, 160, 19), "nav:diesel", "DG-01", "inspect_selected", "DIESEL >"),
 		_region(Rect2(600, 42, 144, 23), "nav:policy", "", "inspect_power_management", "POWER MGT >"),
 		_region(Rect2(446, 119, 68, 18), "nav:tie", "BT-01", "inspect_selected", "BT-01 >"),
-		_region(Rect2(160, 253, 195, 19), "nav:distribution_a", "", "inspect_distribution", "DISTRIB. / DEL/REQ kW >"),
-		_region(Rect2(620, 253, 195, 19), "nav:distribution_b", "", "inspect_distribution", "DISTRIB. / DEL/REQ kW >")]
+		_region(Rect2(160, 253, 115, 19), "nav:distribution_a", "", "inspect_distribution", "DIST / D/R kW >"),
+		_region(Rect2(690, 253, 125, 19), "nav:distribution_b", "", "inspect_distribution", "DIST / D/R kW >")]
 
 func _draw_inspection_links() -> void:
 	for link in _inspection_links():

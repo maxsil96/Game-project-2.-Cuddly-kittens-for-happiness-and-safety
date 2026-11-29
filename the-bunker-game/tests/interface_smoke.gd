@@ -58,6 +58,7 @@ func _run() -> void:
 	await _test_main_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
+	await _test_electrical_pointer_access()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -1167,6 +1168,65 @@ func _run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("Interface smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+func _test_electrical_pointer_access() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._dispatch(1)
+	await process_frame
+	var before: Dictionary = app.station_session.state.electrical.readings()
+	_click_schematic(app._electrical_overview, Vector2(192, 64))
+	check(app.page == "electrical_control" and app._control_section == "geo", "Direct geothermal group entry in SYS")
+	var controls = app._electrical_controls
+	controls.select_device("GT-03")
+	controls._operation_buttons[2].button_down.emit()
+	controls.select_device("GT-01")
+	controls._operation_buttons[2].pressed.emit()
+	check(app.station_session.state.electrical.readings() == before, "Held operation cannot act on newly selected generator")
+	controls.select_device("GT-03")
+	controls._operation_buttons[2].button_down.emit()
+	controls._operation_buttons[2].pressed.emit()
+	check(app.station_session.state.electrical.readings().generators[2].startup_remaining > 0, "Direct generator start in SYS")
+	controls._operation_buttons[2].button_down.emit()
+	controls._operation_buttons[2].pressed.emit()
+	check(app.station_session.state.electrical.readings().generators[2].startup_remaining == 0, "Direct generator abort in SYS")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(480, 128))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BT-01" and not app.station_session.state.electrical.readings().tie.closed, "Tie label inspects without switching")
+	app._electrical_controls._operation_buttons[3].button_down.emit()
+	app._electrical_controls._operation_buttons[3].pressed.emit()
+	check(app.station_session.state.electrical.readings().tie.closed, "Direct detail contact in SYS")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(672, 53))
+	check(app.page == "power_management", "Direct power management entry in SYS")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(220, 262))
+	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Direct distribution selector entry in SYS")
+	await process_frame
+	_click_schematic(app._distribution, Vector2(200, 137))
+	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Direct feeder row entry")
+	await process_frame
+	var consumer: String = app._distribution.selected_id
+	var before_assignment: Dictionary = app.station_session.state.electrical.readings()
+	_click_schematic(app._distribution, Vector2(640, 83))
+	check(app._distribution.assigning and app.station_session.state.electrical.readings() == before_assignment, "Direct assignment preview is nonmutating")
+	_right_click()
+	check(not app._distribution.assigning and app._distribution.selected_id == consumer, "Cancel assignment preview")
+	app._dispatch(1)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(480, 306))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "PV-CTRL", "Direct PV controller entry")
+	app._electrical_controls._operation_buttons[5].button_down.emit()
+	app._electrical_controls._operation_buttons[5].pressed.emit()
+	check(app.station_session.state.electrical.readings().solar_target == "BAT-B", "Direct solar routing in SYS")
+	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Electrical pointer operations preserve SYS")
+	app.queue_free()
+	await process_frame
 
 func _test_subsystem_navigation() -> void:
 	var app = Scene.instantiate()

@@ -17,7 +17,6 @@ var _settings_list: VBoxContainer
 var _settings_title: Label
 var _source_info: Label
 var _setting_help: Label
-var _summary: Label
 var _result: Label
 var _policy_meter: EnergyMeter
 var _drag_source := ""
@@ -79,8 +78,7 @@ func _init(id: String) -> void:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
-	_label(self, "POWER MANAGEMENT", 24, "text_bright")
-	_summary = _label(self, "", 13, "muted")
+	_label(self, "POWER MANAGEMENT", 20, "text_bright")
 	add_child(HSeparator.new())
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -433,8 +431,6 @@ func _select_style(row: Dictionary, selected: bool) -> void:
 		row.select.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if selected else "panel", "accent" if selected else "border"))
 
 func _sync() -> void:
-	_summary.text = "DELIVERED / DEMAND   %.1f / %.1f kW     UNSERVED   %.1f kW" % [_snapshot.served_kw, _snapshot.demand_kw, _snapshot.unserved_kw]
-	_summary.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _snapshot.unserved_kw > 0.000001 else "muted"))
 	for n in range(_snapshot.source_order.size()):
 		var id: String = _snapshot.source_order[n]
 		var row: Dictionary = _source_rows[id]

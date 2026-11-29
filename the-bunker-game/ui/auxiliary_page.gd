@@ -273,6 +273,8 @@ func inspect_local(id: String) -> void:
 
 func _show_local(enabled: bool) -> void:
 	_local_view = enabled
+	if not enabled:
+		_pending_route = ""
 	_buffer_body.visible = not enabled
 	_local_body.visible = enabled
 	_selected(_buffer_tab, not enabled)
@@ -520,6 +522,7 @@ func command_slots() -> Dictionary:
 		slots[3] = {"caption": "NEXT ROUTE"}
 		if not _pending_route.is_empty() and _pending_route != _local_record().route:
 			slots[4] = {"caption": "APPLY"}
+			slots[7] = {"caption": "CANCEL"}
 		slots[8] = {"caption": "BUFFER"}
 		return slots
 	slots[0] = {"caption": "MODE " + MODES[(MODES.find(_aux.mode) + 1) % MODES.size()]}
@@ -547,6 +550,8 @@ func execute_slot(slot: int) -> void:
 				_cycle_route(-1 if slot == 2 else 1)
 			4:
 				_apply_route(_pending_route)
+			7:
+				_cancel_preview()
 			8:
 				_show_local(false)
 		return

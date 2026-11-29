@@ -8,6 +8,7 @@ const Session = preload("res://simulation/station_session.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const DiagnosticsPage = preload("res://ui/electrical_diagnostics_page.gd")
+const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const ElectricalControls = preload("res://ui/electrical_control_page.gd")
 const Distribution = preload("res://ui/electrical_distribution.gd")
 const PowerManagement = preload("res://ui/power_management.gd")
@@ -21,6 +22,9 @@ var preferences = Preferences.new()
 var shell: Shell
 var station_session: Session
 var _overview: Overview
+var _balance_header: HBoxContainer
+var _balance_labels: Array[Label] = []
+var _balance_diag_labels: Array[Label] = []
 var _electrical_overview: ElectricalOverview
 var _diagnostics_page: DiagnosticsPage
 var _electrical_controls: ElectricalControls
@@ -42,7 +46,7 @@ var _distribution_target := ""
 var _distribution_direct := false
 var _overview_selection := ""
 var _diagnostic_return := false
-var _diagnostic_position := Vector2i(0, -1)
+var _diagnostic_position: Dictionary = {}
 var _aux_inspection := ""
 var _policy_inspection := ""
 var _related_return: Dictionary = {}
@@ -123,10 +127,14 @@ func _dispatch(slot: int) -> void:
 		_dispatch_distribution(slot)
 		shell.flash(slot)
 		return
-	if action in ["diag_select_prev", "diag_select_next", "diag_inspect"]:
+	if action in ["diag_select_prev", "diag_select_next", "diag_inspect", "diag_finding_next", "diag_finding_inspect"]:
 		if is_instance_valid(_diagnostics_page):
 			if action == "diag_inspect":
 				_diagnostics_page.inspect_selected()
+			elif action == "diag_finding_next":
+				_diagnostics_page.cycle_finding(1)
+			elif action == "diag_finding_inspect":
+				_diagnostics_page.inspect_finding()
 			else:
 				_diagnostics_page.move_selection(-1 if action == "diag_select_prev" else 1)
 		shell.flash(slot)
@@ -204,6 +212,9 @@ func _render() -> void:
 		_feeder_selections[_distribution.feeder_id] = _distribution.selected_id
 	shell.apply_palette(preferences.palette)
 	_overview = null
+	_balance_header = null
+	_balance_labels.clear()
+	_balance_diag_labels.clear()
 	_electrical_overview = null
 	_diagnostics_page = null
 	_electrical_controls = null
@@ -225,6 +236,10 @@ func _render() -> void:
 	for child in shell.content.get_children():
 		shell.content.remove_child(child)
 		child.queue_free()
+	var electrical_detail: bool = page in ["diagnostics", "auxiliary", "power_management", "distribution", "electrical_control"]
+	shell.content.add_theme_constant_override("separation", 4 if electrical_detail else 12)
+	if electrical_detail:
+		_build_balance_header()
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	if page == "settings":
@@ -265,9 +280,9 @@ func _render() -> void:
 		_diagnostics_page.pages_changed.connect(_update_diagnostic_slots)
 		_diagnostics_page.inspect_requested.connect(_inspect_diagnostic_target)
 		_refresh_overview()
-		if _diagnostic_position.y >= 0:
-			_diagnostics_page.restore_position(_diagnostic_position.x, _diagnostic_position.y)
-			_diagnostic_position = Vector2i(0, -1)
+		if not _diagnostic_position.is_empty():
+			_diagnostics_page.restore_position(_diagnostic_position)
+			_diagnostic_position.clear()
 		_update_diagnostic_slots()
 		_update_status()
 		return
@@ -370,7 +385,46 @@ func _render() -> void:
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 	_update_status()
 
+func _build_balance_header() -> void:
+	_balance_header = HBoxContainer.new()
+	_balance_header.add_theme_constant_override("separation", 12)
+	shell.content.add_child(_balance_header)
+	for i in range(3):
+		var metric := Label.new()
+		metric.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		metric.add_theme_font_size_override("font_size", 12)
+		metric.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_balance_header.add_child(metric)
+		_balance_labels.append(metric)
+	var rule := VSeparator.new()
+	_balance_header.add_child(rule)
+	for i in range(3):
+		var annunciator := Label.new()
+		annunciator.add_theme_font_size_override("font_size", 12)
+		_balance_header.add_child(annunciator)
+		_balance_diag_labels.append(annunciator)
+	_refresh_balance_header()
+
+func _refresh_balance_header() -> void:
+	if not is_instance_valid(_balance_header):
+		return
+	var metrics := ElectricalOverview.balance_metrics(station_session.state.electrical.readings())
+	for i in range(metrics.size()):
+		var metric: Dictionary = metrics[i]
+		var label := _balance_labels[i]
+		label.text = "%s  %s" % [metric.label, metric.value]
+		label.add_theme_color_override("font_color", Palettes.color(preferences.palette, metric.role))
+	var report := station_session.state.electrical_report()
+	var axes := ["service", "condition", "resilience"]
+	for i in range(axes.size()):
+		var axis: Dictionary = report[axes[i]]
+		var label := _balance_diag_labels[i]
+		label.text = "%s [%s]" % [["SVC", "COND", "RES"][i], ElectricalDiagnostics.glyph(axis.severity)]
+		label.tooltip_text = axes[i].to_upper() + " / " + String(axis.state)
+		label.add_theme_color_override("font_color", Palettes.color(preferences.palette, "warning" if axis.severity > 0 else "accent"))
+
 func _refresh_overview() -> void:
+	_refresh_balance_header()
 	if is_instance_valid(_overview):
 		_overview.refresh(station_session.state)
 	if is_instance_valid(_electrical_overview):
@@ -419,7 +473,7 @@ func _return_to_electrical() -> void:
 func _inspect_diagnostic_target(target: String) -> void:
 	if page != "diagnostics" or not DiagnosticsPage.inspectable(target):
 		return
-	_diagnostic_position = Vector2i(_diagnostics_page._page, _diagnostics_page._selected_sequence)
+	_diagnostic_position = _diagnostics_page.position()
 	_diagnostic_return = true
 	if target.begins_with("FDR-"):
 		_distribution_direct = true
@@ -428,7 +482,7 @@ func _inspect_diagnostic_target(target: String) -> void:
 		_aux_inspection = "" if target == "AUX-01" else target
 		page = "auxiliary"
 		_render()
-	elif target == "BT-01":
+	elif target in ["BT-01", "BUS-A", "BUS-B"]:
 		_open_electrical_controls("switchgear", target)
 	elif target.begins_with("GT-"):
 		_open_electrical_controls("geo", target)
@@ -453,6 +507,10 @@ func _update_diagnostic_slots() -> void:
 		_bind(captions, 3, "NEXT EVT", "diag_select_next")
 	if not _diagnostics_page.selected_target().is_empty():
 		_bind(captions, 4, "INSPECT", "diag_inspect")
+	if _diagnostics_page.finding_count() > 1:
+		_bind(captions, 5, "NEXT FIND", "diag_finding_next")
+	if not _diagnostics_page.selected_finding_target().is_empty():
+		_bind(captions, 6, "FIND INFO", "diag_finding_inspect")
 	_bind(captions, 7, "BACK", "electrical")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 
@@ -460,14 +518,15 @@ func _update_auxiliary_slots() -> void:
 	if not is_instance_valid(_auxiliary_page):
 		return
 	var commands := _auxiliary_page.command_slots()
-	if commands == _aux_commands and _actions[7] == "electrical":
+	if commands == _aux_commands and _actions[7] in ["electrical", "aux_command"]:
 		return
 	_aux_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "aux_command")
-	_bind(captions, 7, "BACK", "electrical")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "electrical")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 
 func _auxiliary_command(action: String, target: String, value: Variant) -> void:
@@ -597,6 +656,8 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 		elif target == "AUX-01":
 			page = "auxiliary"
 			_render()
+		elif target in ["BUS-A", "BUS-B"]:
+			_open_electrical_controls("switchgear", target)
 		elif target.begins_with("GT-"):
 			_open_electrical_controls("geo", target)
 		elif target.begins_with("DG-"):

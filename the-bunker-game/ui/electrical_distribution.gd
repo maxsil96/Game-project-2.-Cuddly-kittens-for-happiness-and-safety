@@ -249,7 +249,6 @@ func _draw() -> void:
 	_text(12, 46, "SELECT DESTINATION / " + selected_id if assigning else "CONSUMER ALLOCATION / OPPORTUNISTIC", 12, _accent)
 	if not feeder_id.is_empty() and not assigning:
 		_draw_feeder_tabs()
-	_right(948, 27, "%.1f / %.1f kW  SERVED / REQUESTED" % [_snapshot.served_kw, _snapshot.demand_kw], 13, _ink)
 	_line(Vector2(12, 56), Vector2(948, 56), _border)
 	if feeder_id.is_empty() or assigning:
 		_draw_selector()

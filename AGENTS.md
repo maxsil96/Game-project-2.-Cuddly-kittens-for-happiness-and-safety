@@ -28,6 +28,10 @@ Consult [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md) when developing generation,
 
 Consult [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md) when developing communications equipment, external relay networks, remote services or their instruments. Distinguish implemented behavior from the agreed working design.
 
+## Station-wide alerts
+
+Consult [ALERT_SYSTEM.md](ALERT_SYSTEM.md) when introducing or changing subsystem alerts, their condition logic or the shared alert instruments. Subsystems own their alert policy; reuse local diagnostics where applicable and submit observable conditions through the shared framework.
+
 ## MFD interface
 
 Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, native input mapping, interface architecture and settings behavior before changing game UI or input handling.

@@ -2,6 +2,7 @@ extends VBoxContainer
 ## Equipment register and selected-device instrument. Emits selection changes;
 ## commands are explicit requests dispatched by the main MFD controller.
 signal selection_changed
+signal related_requested(action: String, target: String)
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const TITLES := {"geo": "GEOTHERMAL GENERATION", "diesel": "EMERGENCY DIESEL",
@@ -20,6 +21,8 @@ var _status: Label
 var _result: Label
 var _summary: Label
 var _instructions: Label
+var _related_aux: Button
+var _related_policy: Button
 
 func _init(id: String, category: String, selection: String = "") -> void:
 	palette_id = id
@@ -62,7 +65,24 @@ func _ready() -> void:
 	_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_instructions = _label(detail, "", 12, "muted")
 	_instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if section in ["geo", "diesel", "storage"]:
+		var links := HBoxContainer.new()
+		detail.add_child(links)
+		if section in ["geo", "diesel"]:
+			_related_aux = _related_button(links, "START RESERVE >", "related_aux")
+		_related_policy = _related_button(links, "POWER MGT >", "related_policy")
 	_result = _label(self, "COMMAND CHANNEL READY", 14, "muted")
+
+func _related_button(parent: Control, caption: String, action: String) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.focus_mode = Control.FOCUS_NONE
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size.y = 28
+	button.add_theme_font_size_override("font_size", 12)
+	button.pressed.connect(func() -> void: related_requested.emit(action, selected_id))
+	parent.add_child(button)
+	return button
 
 func _label(parent: Control, value: String, font_size: int, role: String) -> Label:
 	var label := Label.new()
@@ -247,6 +267,10 @@ func command_slots() -> Dictionary:
 	if section in ["geo", "diesel"]:
 		var active: bool = d.running or d.startup_remaining > 0
 		slots[2] = _command("ABORT" if d.startup_remaining > 0 else ("STOP" if d.running else "START"), "stop" if active else "start")
+	if section in ["geo", "diesel"]:
+		slots[8] = _command("START AUX", "related_aux")
+	if section in ["geo", "diesel", "storage"]:
+		slots[9] = _command("POWER MGT", "related_policy")
 	if d.id == "PV-CTRL":
 		slots[4] = _command("TO BAT-A", "solar_a")
 		slots[5] = _command("TO BAT-B", "solar_b")

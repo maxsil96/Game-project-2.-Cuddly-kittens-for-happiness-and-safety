@@ -387,6 +387,16 @@ func _move(id: String, direction: int) -> void:
 	select_source(id)
 	command_requested.emit("move_source", id, direction)
 
+func inspect_equipment(id: String) -> void:
+	var record := _record(id)
+	if record.is_empty():
+		return
+	select_source(record.get("kind", id))
+	for i in range(_fields.size()):
+		if _fields[i].id == id:
+			select_field(i)
+			return
+
 func select_source(id: String) -> void:
 	if id not in _snapshot.source_order or id == selected_source:
 		return

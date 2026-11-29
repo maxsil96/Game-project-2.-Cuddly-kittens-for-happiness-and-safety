@@ -44,6 +44,8 @@ var _overview_selection := ""
 var _diagnostic_return := false
 var _diagnostic_position := Vector2i(0, -1)
 var _aux_inspection := ""
+var _policy_inspection := ""
+var _related_return: Dictionary = {}
 var _feeder_selections: Dictionary = {}
 var _distribution_commands: Dictionary = {}
 var _control_section := "geo"
@@ -325,6 +327,9 @@ func _render() -> void:
 		_power_management.slots_changed.connect(_update_power_slots)
 		_power_management.command_requested.connect(_power_setting_command)
 		_power_management.refresh(station_session.state.electrical.readings())
+		if not _policy_inspection.is_empty():
+			_power_management.inspect_equipment(_policy_inspection)
+			_policy_inspection = ""
 		_update_power_slots()
 		_update_status()
 		return
@@ -347,6 +352,7 @@ func _render() -> void:
 		_electrical_controls.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_controls)
 		_electrical_controls.selection_changed.connect(_update_control_slots)
+		_electrical_controls.related_requested.connect(_open_related_equipment)
 		_electrical_controls.refresh(station_session.state.electrical.readings())
 		_update_control_slots()
 		_update_status()
@@ -398,6 +404,11 @@ func _refresh_overview() -> void:
 		_update_satellite_data_slots()
 
 func _return_to_electrical() -> void:
+	if not _related_return.is_empty():
+		var origin := _related_return.duplicate()
+		_related_return.clear()
+		_open_electrical_controls(origin.section, origin.target)
+		return
 	if _diagnostic_return:
 		_diagnostic_return = false
 		page = "diagnostics"
@@ -606,12 +617,30 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 	var result := station_session.electrical_command(action, target)
 	_electrical_overview.show_result(result)
 
+func _open_related_equipment(action: String, target: String) -> void:
+	if page != "electrical_control" or not is_instance_valid(_electrical_controls):
+		return
+	_related_return = {"section": _control_section, "target": target}
+	if action == "related_aux":
+		_aux_inspection = "AUX-GEO" if _control_section == "geo" else "AUX-DG"
+		page = "auxiliary"
+	elif action == "related_policy":
+		_policy_inspection = target
+		page = "power_management"
+	else:
+		_related_return.clear()
+		return
+	_render()
+
 func _dispatch_electrical_control(slot: int) -> void:
 	if not is_instance_valid(_electrical_controls) or not _control_commands.has(slot):
 		return
 	var command: Dictionary = _control_commands[slot]
 	if command.action in ["prev", "next"]:
 		_electrical_controls.cycle_selection(-1 if command.action == "prev" else 1)
+		return
+	if command.action in ["related_aux", "related_policy"]:
+		_open_related_equipment(command.action, command.target)
 		return
 	var result := station_session.electrical_command(command.action, command.target)
 	_electrical_controls.show_result(result)

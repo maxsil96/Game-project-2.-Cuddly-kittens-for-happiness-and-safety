@@ -5,6 +5,7 @@ const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
 const State = preload("res://simulation/station_state.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
+const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -296,8 +297,9 @@ func _run() -> void:
 	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].command == "GEO" and app.shell.buttons[5].command == "DISTRIB." and app.shell.buttons[6].command == "POWER MGT", "Subsystem navigation and power management")
 	app._dispatch(6)
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal", "Management navigation")
-	check(app._balance_labels.size() == 3 and app._balance_labels[1].text.contains("DEL / REQ"), "Shared station demand header on management")
-	check(app._balance_diag_labels.size() == 3, "Compact electrical annunciators on detail page")
+	check(is_instance_valid(app._balance_header) and ElectricalOverview.balance_metrics(app._balance_snapshot)[1].label == "DEL / DEMAND", "Shared station demand header on management")
+	check(app._balance_axes.size() == 3 and app._balance_states.size() == 3, "All diagnostic annunciators include named states")
+	check(ElectricalOverview.DIAGNOSTIC_RECT.size.x > 88.0 and ElectricalOverview.POWER_START > ElectricalOverview.DIAGNOSTIC_RECT.end.x, "Expanded diagnostic block leaves compact power strip at right")
 	var ux_model = app.station_session.state.electrical
 	var source_drag_before: Dictionary = ux_model.readings()
 	app._power_management._drag_source = "diesel"
@@ -376,7 +378,8 @@ func _run() -> void:
 	var diag_before: Dictionary = app.station_session.state.electrical.readings()
 	app._dispatch(9)
 	check(app.page == "diagnostics" and app._diagnostics_page._report == app.station_session.state.electrical_report(), "Native diagnostics shows model assessment")
-	check(app._balance_labels[1].text.contains("%.1f / %.1f kW" % [diag_before.served_kw, diag_before.demand_kw]), "Diagnostic header reports actual station demand")
+	check(ElectricalOverview.balance_metrics(app._balance_snapshot)[1].value == "%.1f / %.1f kW" % [diag_before.served_kw, diag_before.demand_kw], "Diagnostic header reports actual station demand")
+	check(app._balance_states == [app.station_session.state.electrical_report().service.state, app.station_session.state.electrical_report().condition.state, app.station_session.state.electrical_report().resilience.state], "Header uses actual diagnostic states")
 	check(app._diagnostics_page._axes.service.value.text.contains("SERVED"), "Service axis shown")
 	check(app._diagnostics_page._axes.resilience.value.text.contains("REDUCED"), "Resilience axis shown independently")
 	var finding_page = app._diagnostics_page
@@ -438,7 +441,7 @@ func _run() -> void:
 		app._dispatch(7)
 	app._dispatch(7)
 	await process_frame
-	_click_schematic(app._electrical_overview, Vector2(230, 25))
+	_click_schematic(app._electrical_overview, Vector2(455, 35))
 	check(app.page == "diagnostics", "Pointer opens diagnostics")
 	app._dispatch(7)
 	await process_frame
@@ -684,7 +687,7 @@ func _run() -> void:
 	_click_schematic(schematic, Vector2(304, 109))
 	_click_schematic(schematic, Vector2(710, 400))
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-03", "Context inspect selects generator detail")
-	check(app._balance_labels[0].text.begins_with("AC OUT / AVAIL"), "Equipment header uses shared balance format")
+	check(ElectricalOverview.balance_metrics(app._balance_snapshot)[0].label == "AC OUT / AVAIL" and app._balance_heading() == "GEOTHERMAL", "Equipment header uses shared balance format")
 	_right_click()
 	check(app.page == "electrical" and app._electrical_overview.selected_id == "GT-03" and before_select == model.readings(), "Context inspection preserves selection")
 	schematic = app._electrical_overview

@@ -30,9 +30,6 @@ func _init(id: String, category: String, selection: String = "") -> void:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 8)
-	_label(self, TITLES[section], 20, "text_bright")
-	var line := HSeparator.new()
-	add_child(line)
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL

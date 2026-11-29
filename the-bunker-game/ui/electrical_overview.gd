@@ -6,6 +6,10 @@ const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const CANVAS := Vector2(960, 450)
 const EPS := 0.000001
+const HEADER_SIZE := Vector2(960, 52)
+const DIAGNOSTIC_RECT := Rect2(186, 3, 324, 45)
+const POWER_START := 522.0
+const DIAGNOSTIC_NAMES := ["SERVICE", "CONDITION", "RESILIENCE"]
 const BUS_Y := 166.0
 const A_END := 445.0
 const B_START := 515.0
@@ -153,9 +157,9 @@ func _draw() -> void:
 	_frame = Palettes.color(palette_id, "border")
 	_warn = Palettes.color(palette_id, "warning")
 	_bg = Palettes.color(palette_id, "background")
-	_text(Vector2(12, 27), "ELECTRICAL", 24, _ink)
-	_line(Vector2(8, 52), Vector2(952, 52), _frame)
 	if _readings.is_empty():
+		_text(Vector2(12, 27), "ELECTRICAL", 24, _ink)
+		_line(Vector2(8, 52), Vector2(952, 52), _frame)
 		_text(Vector2(8, 80), "NO TELEMETRY", 15, _warn)
 		draw_set_transform(Vector2.ZERO)
 		return
@@ -172,27 +176,61 @@ func _draw() -> void:
 static func balance_metrics(r: Dictionary) -> Array[Dictionary]:
 	return [
 		{"label": "AC OUT / AVAIL", "value": "%.1f / %.1f kW" % [r.ac_generation_kw, r.ac_available_kw], "role": "text_bright"},
-		{"label": "DEL / REQ", "value": "%.1f / %.1f kW" % [r.served_kw, r.demand_kw], "role": "warning" if r.unserved_kw > EPS else "accent"},
+		{"label": "DEL / DEMAND", "value": "%.1f / %.1f kW" % [r.served_kw, r.demand_kw], "role": "warning" if r.unserved_kw > EPS else "accent"},
 		{"label": "UNSERVED", "value": "%.1f kW" % r.unserved_kw, "role": "warning" if r.unserved_kw > EPS else "muted"}]
 
-func _draw_balance() -> void:
-	var r := _readings
-	_text(Vector2(12, 44), "INSTALLED AC %.0f kW" % r.ac_installed_kw, 11, _dim)
-	var hot := _hover_target == "diagnostics"
-	draw_rect(Rect2(186, 7, 88, 39), _accent if hot else _frame, false)
-	_center(230, 19, "DIAG >", 11, _ink)
-	for i in range(_diag_axes.size()):
-		var severity: int = _diag_axes[i]
-		_center(201 + i * 29, 30, ["SVC", "COND", "RES"][i], 8, _dim)
-		_center(201 + i * 29, 43, Diagnostics.glyph(severity), 12, _warn if severity > 0 else _accent)
-	# The overview uses the same quantities, units and ordering as detail pages.
+# Draw the same header in overview coordinates and in the standalone detail
+# strip. The caller supplies the scale; no simulation or navigation lives here.
+static func draw_header(canvas: Control, palette: String, heading: String, r: Dictionary,
+		axes: Array, states: Array, diagnostic_link: bool = false, hot: bool = false) -> void:
+	var font: Font = canvas.get_theme_default_font()
+	var ink := Palettes.color(palette, "text_bright")
+	var dim := Palettes.color(palette, "muted")
+	var frame := Palettes.color(palette, "border")
+	var accent := Palettes.color(palette, "accent")
+	var warning := Palettes.color(palette, "warning")
+	canvas.draw_string(font, Vector2(12, 25), heading, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ink)
+	canvas.draw_string(font, Vector2(12, 43), "INSTALLED AC %.0f kW" % r.ac_installed_kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, dim)
+
+	# Three separate annunciator windows, with actual state text rather than
+	# glyphs alone. The overview's whole register remains an inspection link.
+	canvas.draw_rect(DIAGNOSTIC_RECT, accent if hot else frame, false)
+	canvas.draw_string(font, Vector2(193, 14), "DIAGNOSTICS >" if diagnostic_link else "DIAGNOSTICS", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
+	canvas.draw_line(Vector2(186, 18), Vector2(510, 18), frame)
+	for i in range(DIAGNOSTIC_NAMES.size()):
+		var x: float = 186.0 + i * 108.0
+		var severity: int = axes[i] if i < axes.size() else -1
+		var state: String = states[i] if i < states.size() else "NO DATA"
+		var role_color: Color = dim if severity < 0 else (warning if severity > 0 else accent)
+		if i > 0:
+			canvas.draw_line(Vector2(x, 18), Vector2(x, 48), frame)
+		canvas.draw_rect(Rect2(x + 6, 32, 12, 12), role_color, false)
+		var glyph: String = "-" if severity < 0 else Diagnostics.glyph(severity)
+		canvas.draw_string(font, Vector2(x + 9, 42), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, role_color)
+		canvas.draw_string(font, Vector2(x + 6, 28), DIAGNOSTIC_NAMES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dim)
+		canvas.draw_string(font, Vector2(x + 23, 42), state, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, role_color)
+
+	# Compact right-aligned readings. Keep actual AC generation and facility
+	# delivery separate, and never omit the station-wide requested demand.
 	var metrics := balance_metrics(r)
+	var starts := [POWER_START, 684.0, 847.0]
+	var ends := [678.0, 841.0, 950.0]
 	for i in range(metrics.size()):
 		var metric: Dictionary = metrics[i]
-		var x: float = [292.0, 547.0, 789.0][i]
-		_line(Vector2(x - 10, 8), Vector2(x - 10, 45), _frame)
-		_text(Vector2(x, 16), metric.label, 11, _dim)
-		_text(Vector2(x, 38), metric.value, 18, Palettes.color(palette_id, metric.role))
+		var x: float = starts[i]
+		var right: float = ends[i]
+		var caption: String = metric.label
+		var value: String = metric.value
+		var caption_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		var value_width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		canvas.draw_line(Vector2(x, 7), Vector2(x, 45), frame)
+		canvas.draw_string(font, Vector2(right - caption_width, 17), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dim)
+		canvas.draw_string(font, Vector2(right - value_width, 38), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Palettes.color(palette, metric.role))
+	canvas.draw_line(Vector2(8, 51), Vector2(952, 51), frame)
+
+func _draw_balance() -> void:
+	draw_header(self, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states,
+		true, _hover_target == "diagnostics")
 
 func _draw_network() -> void:
 	var buses: Dictionary = _readings.buses
@@ -297,7 +335,7 @@ func _hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
-	regions.append(_region(Rect2(186, 7, 88, 39), "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
+	regions.append(_region(DIAGNOSTIC_RECT, "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
 	regions.append(_region(Rect2(346, 139, 99, 26), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / INSPECT COMPOSITION"))
 	regions.append(_region(Rect2(515, 139, 99, 26), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / INSPECT COMPOSITION"))
 	regions.append(_body_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01"))

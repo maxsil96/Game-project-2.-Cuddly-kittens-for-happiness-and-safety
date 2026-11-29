@@ -8,7 +8,6 @@ const Session = preload("res://simulation/station_session.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const DiagnosticsPage = preload("res://ui/electrical_diagnostics_page.gd")
-const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const ElectricalControls = preload("res://ui/electrical_control_page.gd")
 const Distribution = preload("res://ui/electrical_distribution.gd")
 const PowerManagement = preload("res://ui/power_management.gd")
@@ -22,9 +21,11 @@ var preferences = Preferences.new()
 var shell: Shell
 var station_session: Session
 var _overview: Overview
-var _balance_header: HBoxContainer
-var _balance_labels: Array[Label] = []
-var _balance_diag_labels: Array[Label] = []
+var _balance_header: Control
+var _balance_snapshot: Dictionary = {}
+var _balance_axes: Array = []
+var _balance_states: Array = []
+var _balance_signature: Array = []
 var _electrical_overview: ElectricalOverview
 var _diagnostics_page: DiagnosticsPage
 var _electrical_controls: ElectricalControls
@@ -213,8 +214,10 @@ func _render() -> void:
 	shell.apply_palette(preferences.palette)
 	_overview = null
 	_balance_header = null
-	_balance_labels.clear()
-	_balance_diag_labels.clear()
+	_balance_snapshot.clear()
+	_balance_axes.clear()
+	_balance_states.clear()
+	_balance_signature.clear()
 	_electrical_overview = null
 	_diagnostics_page = null
 	_electrical_controls = null
@@ -386,42 +389,53 @@ func _render() -> void:
 	_update_status()
 
 func _build_balance_header() -> void:
-	_balance_header = HBoxContainer.new()
-	_balance_header.add_theme_constant_override("separation", 12)
+	_balance_header = Control.new()
+	_balance_header.custom_minimum_size.y = ElectricalOverview.HEADER_SIZE.y
+	_balance_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_balance_header.draw.connect(_draw_balance_header)
+	_balance_header.resized.connect(_balance_header.queue_redraw)
 	shell.content.add_child(_balance_header)
-	for i in range(3):
-		var metric := Label.new()
-		metric.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		metric.add_theme_font_size_override("font_size", 12)
-		metric.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_balance_header.add_child(metric)
-		_balance_labels.append(metric)
-	var rule := VSeparator.new()
-	_balance_header.add_child(rule)
-	for i in range(3):
-		var annunciator := Label.new()
-		annunciator.add_theme_font_size_override("font_size", 12)
-		_balance_header.add_child(annunciator)
-		_balance_diag_labels.append(annunciator)
 	_refresh_balance_header()
+
+func _balance_heading() -> String:
+	match page:
+		"diagnostics":
+			return "DIAGNOSTICS"
+		"auxiliary":
+			return "AUX POWER"
+		"power_management":
+			return "POWER MGT"
+		"distribution":
+			return "DISTRIBUTION"
+		"electrical_control":
+			return {"geo": "GEOTHERMAL", "diesel": "DIESEL", "solar": "SOLAR",
+				"storage": "STORAGE", "switchgear": "SWITCHGEAR"}.get(_control_section, "ELECTRICAL")
+	return "ELECTRICAL"
+
+func _draw_balance_header() -> void:
+	if not is_instance_valid(_balance_header) or _balance_snapshot.is_empty():
+		return
+	var layout: Vector2 = ElectricalOverview.HEADER_SIZE
+	var factor := minf(_balance_header.size.x / layout.x, _balance_header.size.y / layout.y)
+	if factor <= 0.0:
+		return
+	_balance_header.draw_set_transform((_balance_header.size - layout * factor) * Vector2(1.0, 0.5), 0.0, Vector2.ONE * factor)
+	ElectricalOverview.draw_header(_balance_header, preferences.palette, _balance_heading(),
+		_balance_snapshot, _balance_axes, _balance_states)
+	_balance_header.draw_set_transform(Vector2.ZERO)
 
 func _refresh_balance_header() -> void:
 	if not is_instance_valid(_balance_header):
 		return
-	var metrics := ElectricalOverview.balance_metrics(station_session.state.electrical.readings())
-	for i in range(metrics.size()):
-		var metric: Dictionary = metrics[i]
-		var label := _balance_labels[i]
-		label.text = "%s  %s" % [metric.label, metric.value]
-		label.add_theme_color_override("font_color", Palettes.color(preferences.palette, metric.role))
+	_balance_snapshot = station_session.state.electrical.readings()
 	var report := station_session.state.electrical_report()
-	var axes := ["service", "condition", "resilience"]
-	for i in range(axes.size()):
-		var axis: Dictionary = report[axes[i]]
-		var label := _balance_diag_labels[i]
-		label.text = "%s [%s]" % [["SVC", "COND", "RES"][i], ElectricalDiagnostics.glyph(axis.severity)]
-		label.tooltip_text = axes[i].to_upper() + " / " + String(axis.state)
-		label.add_theme_color_override("font_color", Palettes.color(preferences.palette, "warning" if axis.severity > 0 else "accent"))
+	_balance_axes = [report.service.severity, report.condition.severity, report.resilience.severity]
+	_balance_states = [report.service.state, report.condition.state, report.resilience.state]
+	var signature: Array = [ElectricalOverview.balance_metrics(_balance_snapshot),
+		_balance_snapshot.ac_installed_kw, _balance_axes, _balance_states]
+	if signature != _balance_signature:
+		_balance_signature = signature
+		_balance_header.queue_redraw()
 
 func _refresh_overview() -> void:
 	_refresh_balance_header()

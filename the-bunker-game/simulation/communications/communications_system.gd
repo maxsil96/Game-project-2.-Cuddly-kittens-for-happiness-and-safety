@@ -221,3 +221,8 @@ func readings() -> Array[Dictionary]:
 func is_ready(id: String) -> bool:
 	var unit := _find(id)
 	return not unit.is_empty() and unit.power_state == "POWERED" and unit.operation_state == "READY"
+
+# A failed drive-controller POST leaves stationary RF capability available.
+func is_satellite_rf_ready(id: String) -> bool:
+	var unit := _find(id)
+	return not unit.is_empty() and unit.kind == "satellite" and unit.power_state == "POWERED" and unit.operation_state in ["READY", "DEGRADED"]

@@ -11,10 +11,14 @@ const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
+const StationEnvironment = preload("res://simulation/station_environment.gd")
+const Satellites = preload("res://simulation/communications/satellite_system.gd")
 
 var electrical := Electrical.new()
 var communications := Communications.new()
 var hf_link := HFLink.new()
+var environment := StationEnvironment.new()
+var satellites := Satellites.new()
 var power_status: Status:
 	get:
 		return Status.NOMINAL if electrical.all_demand_served() else Status.FAULT
@@ -34,15 +38,20 @@ func _init() -> void:
 	# Preserve the 100 kW initial station budget. Assignment and priority remain
 	# ordinary electrical configuration, not communications-owned state.
 	var priority := 3
-	for request in communications.requests():
+	for request in _power_requests():
 		var registered := electrical.register_consumer(request.id, "FDR-01",
 			request.requested_kw, request.minimum_kw, priority, request.nominal_kw)
 		assert(registered, "Invalid installed communications consumer")
 		priority += 1
 	refresh_communications_power()
 
+func _power_requests() -> Array[Dictionary]:
+	var requests := communications.requests()
+	requests.append_array(satellites.heater_requests())
+	return requests
+
 func _collect_communications_requests() -> void:
-	for request in communications.requests():
+	for request in _power_requests():
 		var current := electrical.consumer_reading(request.id)
 		if current.requested_kw != request.requested_kw or current.minimum_kw != request.minimum_kw:
 			var accepted := electrical.set_consumer_request(request.id, request.requested_kw, request.minimum_kw)
@@ -50,7 +59,7 @@ func _collect_communications_requests() -> void:
 
 func _communications_allocation() -> Dictionary:
 	var allocation := {}
-	for request in communications.requests():
+	for request in _power_requests():
 		allocation[request.id] = electrical.consumer_reading(request.id).delivered_kw
 	return allocation
 
@@ -59,6 +68,13 @@ func refresh_communications_power() -> void:
 	_collect_communications_requests()
 	communications.refresh_supply(_communications_allocation())
 	_refresh_hf_local()
+	_refresh_satellite_local()
+
+func _refresh_satellite_local() -> void:
+	for i in range(Satellites.IDS.size()):
+		var id: String = Satellites.IDS[i]
+		var heater := electrical.consumer_reading("HTG-0%d" % (i + 1))
+		satellites.refresh_local(id, communications.is_satellite_rf_ready(id), communications.is_ready(id), heater.delivered_kw)
 
 func _refresh_hf_local() -> void:
 	var rack := hf_link.assigned_rack()
@@ -82,10 +98,12 @@ func advance(seconds: float) -> void:
 			var allocation := _communications_allocation()
 			communications.refresh_supply(allocation)
 			_refresh_hf_local()
+			_refresh_satellite_local()
 			electrical.step()
 			# Link tasks use equipment readiness during this interval, not readiness
 			# newly achieved by POST at its end.
 			hf_link.advance_interval(scenario_seconds() + 1)
+			satellites.advance_interval(scenario_seconds() + 1, environment.conditions(), allocation)
 			communications.advance_interval(allocation)
 			_stepped_seconds += 1
 			refresh_communications_power()

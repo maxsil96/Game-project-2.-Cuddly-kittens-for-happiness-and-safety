@@ -214,6 +214,35 @@ func _run() -> void:
 	check(app._communications._rows["HF-01"].text.contains("IDLE") and app._communications._hf_activity.text.contains("OPERATOR DISCONNECT"), "COMMS reports disconnect")
 	_right_click()
 	check(app.page == "home", "Right-click backs out of COMMS")
+	# Satellite predictions and independent heating are available before startup.
+	app._dispatch(1)
+	app._communications._rows["SAT-01"].pressed.emit()
+	check(app._communications._sat_detail.visible and app.shell.buttons[6].command == "SAT CTRL", "Selected satellite detail and command")
+	app._dispatch(6)
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Satellite control opens selected terminal")
+	check(app._satellite._ice.text.contains("NO TELEMETRY") and app._satellite._passes.text.contains("ORB-02"), "Prediction available without live antenna telemetry")
+	app._dispatch(0)
+	app._dispatch(2)
+	app._dispatch(5)
+	check(app._satellite._heater.text.contains("3.00 / 3.00") and app._satellite._target.text.contains("ORB-01"), "Heater and tracking configuration applied")
+	_right_click()
+	check(app.page == "communications" and app._communications.selected_id == "SAT-01", "Right-click returns to selected satellite")
+	check(app._communications._sat_heat.text.contains("3.00/3.00"), "Overview reports heater load")
+	app._dispatch(2)
+	app.station_session.advance(13.0)
+	check(app._communications._sat_status.text.contains("ICE LOCK"), "Real interlock after satellite POST")
+	app._dispatch(6)
+	check(app._satellite._ice_bar.visible and app._satellite._headline.text.contains("ICE LOCK"), "Live ice telemetry and motion state")
+	for id in Palettes.IDS:
+		app.preferences.palette = id
+		app._render()
+		check(app._satellite.palette_id == id and app._satellite.terminal_id == "SAT-01", "Satellite instrument palette and identity")
+	app.preferences.palette = "spacecraft_blue"
+	app._render()
+	app._dispatch(3)
+	app._dispatch(2)
+	app._dispatch(7)
+	app._dispatch(7)
 	# Exercise the electrical instrument through actual navigation and model changes.
 	app.shell.buttons[0].pressed.emit()
 	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")
@@ -222,7 +251,7 @@ func _run() -> void:
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
-	check(snapshot.consumers.size() == 7 and is_equal_approx(snapshot.demand_kw, 100.0), "Real communications loads visible without increasing initial demand")
+	check(snapshot.consumers.size() == 9 and is_equal_approx(snapshot.demand_kw, 100.0), "Real communications loads visible without increasing initial demand")
 	var instrument = app._electrical_overview
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")

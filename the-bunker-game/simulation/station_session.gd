@@ -99,3 +99,19 @@ func hf_command(action: String, value: String = "") -> Dictionary:
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "HF-01 / %s / %s" % [action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
+
+# Dish and independently supplied heater controls; scenario setters are private to model callers.
+func satellite_command(action: String, target: String, value: String = "") -> Dictionary:
+	var accepted := false
+	match action:
+		"target":
+			accepted = state.satellites.select_target(target, value)
+		"track", "hold":
+			accepted = state.satellites.set_tracking(target, action == "track")
+		"heater":
+			accepted = state.satellites.set_heater(target, value)
+	if accepted:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
+		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}

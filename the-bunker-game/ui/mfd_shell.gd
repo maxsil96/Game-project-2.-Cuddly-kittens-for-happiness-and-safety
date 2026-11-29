@@ -1,6 +1,8 @@
 extends Control
 ## Presentation only: fixed physical slots, a content area, and a shared signal.
 signal slot_pressed(slot: int)
+signal context_command_requested(slot: int)
+signal softkey_mode_requested
 const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
@@ -17,6 +19,9 @@ var alert_strip: Control
 var alert_bar: AlertBar
 var heading: Label
 var status: Label
+var mode_button: Button
+var command_menu: MenuButton
+var _menu_captions: Array[String] = []
 var buttons: Array[Softkey] = []
 var _background: ColorRect
 var _alert_rule: ColorRect
@@ -88,6 +93,20 @@ func _ready() -> void:
 	status.add_theme_font_size_override("font_size", 11)
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	header.add_child(status)
+	command_menu = MenuButton.new()
+	command_menu.text = "CMDS"
+	command_menu.tooltip_text = "Current instrument commands — pointer access without changing softkey mode"
+	_style_header_button(command_menu)
+	header.add_child(command_menu)
+	command_menu.get_popup().id_pressed.connect(func(slot: int) -> void: context_command_requested.emit(slot))
+	mode_button = Button.new()
+	mode_button.text = "MODE: SYS"
+	mode_button.tooltip_text = "Switch subsystem/contextual softkey mode"
+	_style_header_button(mode_button)
+	header.add_child(mode_button)
+	mode_button.pressed.connect(func() -> void: softkey_mode_requested.emit())
+	command_menu.hide()
+	mode_button.hide()
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 5)
@@ -122,14 +141,53 @@ func apply_palette(id: String) -> void:
 	_background.color = Palettes.color(id, "background")
 	_alert_rule.color = Palettes.color(id, "border")
 	alert_bar.apply_palette(id)
+	_style_header_button(command_menu)
+	_style_header_button(mode_button)
 	for button in buttons:
 		button.palette_id = id
 		button.queue_redraw()
 
-func configure_slots(captions: Array[String], compatibility: bool) -> void:
+func _style_header_button(button: Button) -> void:
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 12)
+	# Keep the header in the original compact strip, independent of default
+	# theme button padding.
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Palettes.color(_palette, "panel_alt")
+		style.border_color = Palettes.color(_palette, "accent")
+		style.set_border_width_all(1)
+		style.content_margin_left = 5
+		style.content_margin_right = 5
+		style.content_margin_top = 0
+		style.content_margin_bottom = 0
+		if state == "normal" or state == "disabled":
+			style.draw_center = false
+		button.add_theme_stylebox_override(state, style)
+
+func configure_slots(captions: Array[String], compatibility: bool, active_slot: int = -1) -> void:
 	assert(captions.size() == 10)
 	for slot in range(10):
+		buttons[slot].subsystem_active = slot == active_slot
 		buttons[slot].configure(captions[slot], Keys.caption_for(slot, compatibility), Keys.NATIVE_NAMES[slot])
+
+func close_context_menu() -> void:
+	if is_instance_valid(command_menu):
+		command_menu.get_popup().hide()
+
+func configure_context_controls(captions: Array[String], contextual: bool) -> void:
+	mode_button.show()
+	mode_button.text = "MODE: CTX" if contextual else "MODE: SYS"
+	command_menu.visible = not contextual
+	if _menu_captions != captions:
+		close_context_menu()
+		_menu_captions = captions.duplicate()
+		var popup := command_menu.get_popup()
+		popup.clear()
+		for slot in range(7):
+			if not captions[slot].is_empty():
+				popup.add_item(captions[slot], slot)
+	command_menu.disabled = command_menu.get_popup().item_count == 0
 
 func flash(slot: int) -> void:
 	_generation[slot] += 1

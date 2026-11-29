@@ -57,6 +57,7 @@ func _run() -> void:
 	await _test_compact_shell_layout()
 	await _test_main_layout()
 	await _test_alert_instruments()
+	await _test_subsystem_navigation()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -65,6 +66,8 @@ func _run() -> void:
 	app.preferences.resolution_index = 0
 	app.preferences.keyboard_compatibility = true
 	app._render()
+	# Retain the full existing contextual-mode regression suite.
+	app._set_contextual_mode(true)
 	check(app.shell.buttons.size() == 10, "Ten softkeys")
 	for slot in range(10):
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
@@ -1165,6 +1168,48 @@ func _run() -> void:
 	print("Interface smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
 
+func _test_subsystem_navigation() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	check(not app._contextual_mode and app.page == "home", "New session defaults to MAIN subsystem mode")
+	var captions := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG"]
+	for i in range(7):
+		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
+	check(app.shell.buttons[0].subsystem_active and app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active and unused slots disabled")
+	var before: Dictionary = app.station_session.state.electrical.readings()
+	app.shell.buttons[1].pressed.emit()
+	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
+	# Independent instrument menu uses context slot 3, never the global ALERTS key.
+	app.shell.command_menu.get_popup().id_pressed.emit(3)
+	check(app.page == "electrical_control" and app._control_section == "storage", "Pointer command in subsystem mode")
+	app._electrical_controls.select_device("BAT-B")
+	app._dispatch(2)
+	check(app.page == "communications", "COMMS first entry")
+	app._dispatch(1)
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Resume selected storage instrument")
+	app.shell.mode_button.pressed.emit()
+	check(app._contextual_mode and app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Contextual mode preserves instrument and selection")
+	app.shell.mode_button.pressed.emit()
+	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Return to subsystem mode")
+	app._dispatch(1)
+	check(app.page == "electrical", "Active subsystem returns to overview")
+	app._dispatch(2)
+	app._dispatch(1)
+	check(app.page == "electrical", "Overview reset replaces remembered detail")
+	app._dispatch(1)
+	check(app.page == "electrical", "Repeated overview key is a no-op")
+	app._dispatch(7)
+	check(app.page == "home", "Hierarchical BACK in subsystem mode")
+	check(app.station_session.state.electrical.readings() == before, "Navigation and mode changes issue no electrical command")
+	app._dispatch(6)
+	check(app.page == "settings" and app.shell.buttons[6].subsystem_active, "CONFIG global entry")
+	app._dispatch(0)
+	check(app.page == "home", "MAIN globally accessible")
+	app.queue_free()
+	await process_frame
+
 func _route(routes: Array, id: String) -> Dictionary:
 	for route in routes:
 		if route.id == id:
@@ -1331,6 +1376,7 @@ func _test_alert_instruments() -> void:
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
+	app._set_contextual_mode(true)
 	app.station_session.set_physics_process(false)
 	app.preferences.keyboard_compatibility = false
 	app._render()

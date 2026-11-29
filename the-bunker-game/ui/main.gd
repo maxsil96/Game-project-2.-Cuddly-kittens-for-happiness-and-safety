@@ -225,7 +225,8 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_distribution):
 		_distribution.refresh(station_session.state.electrical.readings())
 	if is_instance_valid(_communications):
-		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings())
+		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings(),
+			station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
 		_update_communications_slots()
 	if is_instance_valid(_hf_link):
 		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds())

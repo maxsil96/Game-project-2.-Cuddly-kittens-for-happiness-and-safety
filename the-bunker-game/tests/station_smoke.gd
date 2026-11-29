@@ -40,6 +40,8 @@ func _run() -> void:
 	_test_route_evidence()
 	_test_shared_route_capacity()
 	_test_route_scheduling()
+	_test_routed_reply_timing()
+	_test_network_report_freshness()
 	check(state.external_comms_status == State.Status.FAULT, "Initial communications fault")
 	check(state.power_status == State.Status.NOMINAL, "Initial power condition")
 	check(state.habitat_status == State.Status.NO_TELEMETRY, "Unknown telemetry")
@@ -692,11 +694,11 @@ func _test_remote_dish() -> void:
 	router.refresh_local(259200 + 230, links)
 	check(not router.readings().nodes["WX-01"].candidate.is_empty(), "Directory prediction does not expose failed remote dishes")
 	router.request_verify("WX-01")
-	for i in range(1, 15):
+	for i in range(1, 20):
 		router.advance_interval(259200 + 230 + i, links)
 	check(router.readings().nodes["WX-01"].status == "NO REPLY", "Zero remote dishes cause timed failed verification")
 	world.set_dishes("WX-01", 1)
-	for i in range(245, 310):
+	for i in range(250, 310):
 		router.advance_interval(259200 + i, links)
 	check(router.readings().nodes["WX-01"].status == "REACHABLE", "Restored remote dishes allow automatic retry")
 	var copy: Dictionary = router.readings()
@@ -854,3 +856,61 @@ func _test_route_scheduling() -> void:
 	for i in range(8, 65):
 		router.advance_interval(start+i,links)
 	check(router.readings().nodes["RLY-01"].status == "STALE", "Local scheduling delay ages evidence without failed reply")
+
+func _test_routed_reply_timing() -> void:
+	# TX at +1, four transit intervals at +2..5, twelve eligible
+	# receive intervals at +6..17. Hidden failure timing cannot shorten this.
+	for failure_second in [1, 3, 5]:
+		var world = _test_world()
+		var router = _test_router(world)
+		var links: Array[Dictionary] = [_fixture_link("HF-01","RLY-01",48)]
+		world.set_edge_enabled("T01", true)
+		var start := 259200
+		router.refresh_local(start,links)
+		router.authorize("T01",true)
+		var path: Dictionary = router._best("RLY-02","VERIFY")
+		router._begin("RLY-02",path,"VERIFY")
+		for i in range(1, 17):
+			if i == failure_second:
+				world.set_edge_enabled("T01",false)
+			router.advance_interval(start+i,links)
+			var snapshot: Dictionary = router.readings()
+			check(snapshot.nodes["RLY-02"].status != "NO REPLY", "No premature timeout at interval %d (failure %d)" % [i,failure_second])
+			if i == 1:
+				check(snapshot.pending[0].phase == "TRANSIT" and snapshot.pending[0].bytes == snapshot.pending[0].total, "Local request completes even if remote hop fails")
+			if i == 5:
+				check(snapshot.pending[0].phase == "WAIT REPLY" and snapshot.pending[0].reply_wait_seconds == 0, "Transit and reply clocks independent")
+			check(not snapshot.pending[0].has("request_lost") and not snapshot.pending[0].has("reply_lost"), "Latent loss is private")
+		router.advance_interval(start+17,links)
+		check(router.readings().nodes["RLY-02"].status == "NO REPLY", "Full response timeout after modeled transit")
+
+func _test_network_report_freshness() -> void:
+	var world = _test_world()
+	var router = _test_router(world)
+	var links: Array[Dictionary] = [_fixture_link("HF-01","RLY-01",48)]
+	var start := 259200
+	router.refresh_local(start,links)
+	check(router.readings().nodes["RLY-01"].equipment_observation.quality == "UNKNOWN", "No report at startup")
+	for i in range(1, 8):
+		router.advance_interval(start+i,links)
+	check(router.request_status("RLY-01"), "Query verified status service")
+	for i in range(8, 18):
+		router.advance_interval(start+i,links)
+	var node: Dictionary = router.readings().nodes["RLY-01"]
+	check(node.equipment_observation.quality == "CURRENT", "Received report has independent freshness")
+	check(node.report.get("equipment",{}).get("functioning_sat_terminals",-1) == 0, "Structured equipment observation received")
+	if node.report.is_empty():
+		return
+	var report: Dictionary = node.report.duplicate(true)
+	links[0].linked = false
+	router.refresh_local(start+18,links)
+	node = router.readings().nodes["RLY-01"]
+	check(node.status != "REACHABLE" and node.equipment_observation.quality == "CURRENT", "Route loss does not invalidate report")
+	links[0].linked = true
+	for i in range(19, 340):
+		router.advance_interval(start+i,links)
+	node = router.readings().nodes["RLY-01"]
+	check(node.status == "REACHABLE" and node.equipment_observation.quality == "STALE", "Fresh connectivity does not refresh old equipment report")
+	check(node.report == report and node.services.STATUS.configuration == "ON DEMAND", "Status report preserved; no invented subscription")
+	node.equipment_observation.report.equipment.functioning_sat_terminals = 99
+	check(router.readings().nodes["RLY-01"].report == report, "Observation snapshot detached")

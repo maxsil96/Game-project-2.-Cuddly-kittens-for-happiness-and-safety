@@ -616,3 +616,32 @@ func _test_auxiliary() -> void:
 	check_balance(m)
 	m.step()
 	check_balance(m)
+
+	# Mixed normal and shared reserve states, priority changes, single-port
+	# operation, recharge, and resource-bound near-empty intervals.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 702
+	m = Electrical.new()
+	m.register_consumer("AUX-TEST-B", "FDR-02", 120.0)
+	for i in range(240):
+		m.set_auxiliary_setting("aux_mode", ["AUTO", "MANUAL", "STANDBY", "ISOLATED"][i % 4])
+		m.set_auxiliary_setting("aux_output_a", rng.randf() > 0.3)
+		m.set_auxiliary_setting("aux_output_b", rng.randf() > 0.3)
+		m.set_auxiliary_setting("aux_charge_feed", ["A", "B", "OFF"][rng.randi_range(0, 2)])
+		m.set_tie_closed(rng.randf() > 0.5)
+		m.set_geothermal_factor(rng.randf())
+		m.set_solar_factor(rng.randf())
+		m.set_connected("BAT-A", rng.randf() > 0.5)
+		m.set_connected("BAT-B", rng.randf() > 0.5)
+		m.set_generator_running("DG-01", rng.randf() > 0.5)
+		m.set_connected("DG-01", rng.randf() > 0.5)
+		m.set_consumer_request("RESIDUAL", rng.randf_range(0.0, 250.0))
+		var request := rng.randf_range(0.0, 250.0)
+		m.set_consumer_request("AUX-TEST-B", request, request if rng.randf() > 0.5 else 0.0)
+		m.set_feeder_priority("FDR-01", rng.randi_range(1, 4))
+		m.set_feeder_priority("FDR-02", rng.randi_range(1, 4))
+		if i % 8 == 0:
+			m.set_auxiliary_energy(0.001 if i % 16 == 0 else 2.9999)
+		check_balance(m)
+		m.step()
+		check_balance(m)

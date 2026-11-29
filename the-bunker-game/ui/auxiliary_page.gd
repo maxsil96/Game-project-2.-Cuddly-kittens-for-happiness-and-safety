@@ -131,7 +131,7 @@ func refresh(snapshot: Dictionary) -> void:
 	var endurance := "--"
 	if total > 0.000001:
 		var seconds := floori(_aux.stored_kwh * _aux.efficiency / total * 3600.0)
-		endurance = "%d m %02d s" % [seconds / 60, seconds % 60]
+		endurance = "%d m %02d s" % [floori(float(seconds) / 60.0), seconds % 60]
 	_flows.text = "OUTPUT A      %7.1f kW\nOUTPUT B      %7.1f kW\nTOTAL / MAX   %.1f / %.0f kW\nAC CHARGE     %7.1f kW\nNET STORED    %+7.1f kW\nNORMAL DEFICIT %6.1f kW\nENERGY TIME   %s\nAUTO LEFT     %d s" % [
 		_aux.output_kw.A, _aux.output_kw.B, total, _aux.max_output_kw,
 		_aux.charge_kw, _aux.storage_power_kw, _aux.normal_deficit_kw, endurance, _aux.remaining_seconds]
@@ -149,7 +149,7 @@ func refresh(snapshot: Dictionary) -> void:
 	_more.disabled = _aux.auto_seconds >= 120
 	match _aux.mode:
 		"AUTO":
-			_help.text = "Bridges connected-load deficits once per interruption. Normal supply must recover before automatic rearming."
+			_help.text = "Bridges deficits once per interruption. Normal supply must recover to rearm AUTO. Use MANUAL to override timeout."
 		"MANUAL":
 			_help.text = "Supplies deficits after normal sources until disabled or depleted."
 		"STANDBY":

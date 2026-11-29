@@ -368,6 +368,20 @@ func _run() -> void:
 	check(app.page == "electrical", "Auxiliary back")
 	await process_frame
 	check(app._electrical_overview._hit_regions().any(func(region: Dictionary) -> bool: return region.action == "inspect_aux"), "Auxiliary schematic inspection target")
+	# Exercise live routes, restore normal supply before isolating AUX.
+	var aux_model = app.station_session.state.electrical
+	aux_model.set_auxiliary_setting("aux_mode", "MANUAL")
+	aux_model.set_geothermal_factor(0.0)
+	aux_model.set_connected("BAT-A", false)
+	app._refresh_overview()
+	var aux_route := _route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC")
+	check(not aux_route.is_empty() and aux_route.from.y < aux_route.to.y, "Live AUX output flows toward A")
+	check(not _has_route(app._electrical_overview._effects.geometry.routes, "BT-01"), "AUX does not invent tie motion")
+	aux_model.set_geothermal_factor(1.0)
+	aux_model.set_connected("BAT-A", true)
+	aux_model.set_auxiliary_setting("aux_mode", "ISOLATED")
+	app._refresh_overview()
+	check(not _has_route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC"), "Isolated AUX has no flow")
 	var model = app.station_session.state.electrical
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw

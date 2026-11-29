@@ -196,14 +196,18 @@ func _draw_auxiliary() -> void:
 		var flow: float = aux.output_kw[bus] - (aux.charge_kw if aux.charge_feed == bus else 0.0)
 		var ink := _accent if absf(flow) > EPS else _dim
 		_line(Vector2(edge, 92), Vector2(x, 92), ink)
-		_line(Vector2(x, 92), Vector2(x, BUS_Y), ink)
+		_line(Vector2(x, 92), Vector2(x, 132), ink)
+		# Charge and export use this installed converter path. Indicate
+		# effective isolation, not a second electrical bus tie.
+		var connected: bool = aux.mode != "ISOLATED" and (aux.outputs[bus] or aux.charge_feed == bus)
+		_vertical_switch(x, 132, BUS_Y, connected, ink, _bus_ink(bus) if connected else _dim)
 		draw_circle(Vector2(x, BUS_Y), 2.4, ink)
 		# Small converter marks make the two paths distinct from the bus tie.
 		draw_rect(Rect2(x - 8, 112, 16, 14), _bg)
 		draw_rect(Rect2(x - 8, 112, 16, 14), ink, false, 1.0)
 		_line(Vector2(x - 5, 123), Vector2(x + 5, 115), ink)
 		if absf(flow) > EPS:
-			_arrow(Vector2(x, 142), Vector2(0, 1 if flow > 0.0 else -1), ink)
+			_arrow(Vector2(x, 105), Vector2(0, 1 if flow > 0.0 else -1), ink)
 	var ink := _warn if aux.status in ["EMPTY", "TIMEOUT"] else (_accent if aux.status == "SUPPLYING" else _ink)
 	draw_rect(Rect2(406, 61, 148, 44), _bg)
 	draw_rect(Rect2(406, 61, 148, 44), ink, false, 1.0)

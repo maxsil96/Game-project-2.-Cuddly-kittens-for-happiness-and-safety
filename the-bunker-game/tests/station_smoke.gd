@@ -741,6 +741,13 @@ func _test_parallel_routes() -> void:
 	for i in range(9, 19):
 		router.advance_interval(start + i, links)
 	check(router.readings().nodes["WX-01"].status == "REACHABLE", "Paused satellite exchange resumes independently")
+	check(router.request_status("WX-01"), "Status query over verified satellite route")
+	check(router.request_status("RLY-01"), "Independent HF status query also accepted")
+	check(not router.request_status("RLY-01"), "Duplicate status query rejected")
+	for i in range(19, 39):
+		router.advance_interval(start + i, links)
+	check(router.readings().nodes["WX-01"].report.get("source","") == "WX-01", "Satellite query delivered")
+	check(router.readings().nodes["RLY-01"].report.get("source","") == "RLY-01", "HF query delivered independently")
 
 func _test_route_evidence() -> void:
 	var world = _test_world()
@@ -764,8 +771,12 @@ func _test_route_evidence() -> void:
 	router.refresh_local(start + 11, links)
 	router.prefer("WX-01","SAT-01")
 	check(router.request_verify("WX-01"), "Preferred alternative can be tested while HF works")
+	# Once the SAT probe starts, keep HF available and demonstrate that a
+	# query to the very same destination is not blocked by the alternative.
+	router.advance_interval(start + 12, links)
+	check(router.request_status("WX-01"), "Working route permits query during alternative verification")
 	var failed := false
-	for i in range(12, 35):
+	for i in range(13, 35):
 		router.advance_interval(start + i, links)
 		# Inspect only the attempted-path record, not hidden world truth.
 		for evidence in router._records["WX-01"].evidence.values():
@@ -776,6 +787,7 @@ func _test_route_evidence() -> void:
 	check(failed, "Preferred satellite alternative receives no reply")
 	node = router.readings().nodes["WX-01"]
 	check(node.status == "REACHABLE" and node.path.get("uplink","") == "HF-01" and node.can_query, "Failed alternative does not erase working HF evidence")
+	check(node.report.get("source","") == "WX-01", "Status query completed while preferred path was failing")
 	router.authorize("T01", false)
 	check(router.readings().nodes["WX-01"].status != "REACHABLE", "Revocation invalidates affected evidence immediately")
 	router.authorize("T01", true)

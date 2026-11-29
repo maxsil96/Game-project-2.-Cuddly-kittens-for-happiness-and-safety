@@ -10,7 +10,8 @@ var _directory: Dictionary
 var _authorized: Dictionary = {}
 var _uplinks: Array[Dictionary] = []
 var _records: Dictionary = {}
-# One transaction per uplink, at most one in flight per destination.
+# One transaction per uplink; alternative paths to a destination may be
+# verified concurrently. Only one status query per destination is accepted.
 var _pending: Dictionary = {}
 var _sequence := 0
 var _now := 0
@@ -156,10 +157,12 @@ func _better(target: String, a: Dictionary, b: Dictionary, kind: String) -> bool
 		return int(a.rate) > int(b.rate)
 	return _key(a) < _key(b)
 
-func _best(target: String, kind: String = "VERIFY", verified_only: bool = false, free_only: bool = false, require_fit: bool = false) -> Dictionary:
+func _best(target: String, kind: String = "VERIFY", verified_only: bool = false, free_only: bool = false, require_fit: bool = false, exclude_inflight: bool = false) -> Dictionary:
 	var best: Dictionary = {}
 	for path in _paths(target):
 		if verified_only and not _verified(target, path):
+			continue
+		if exclude_inflight and _path_in_flight(path):
 			continue
 		if (require_fit and not _fits(path, kind)) or (free_only and not _available(path)):
 			continue
@@ -178,14 +181,11 @@ func _actual(path: Dictionary) -> bool:
 			return false
 	return _world.receiver_available(path.nodes[-1])
 
-func _target_busy(id: String) -> bool:
-	for transaction in _pending.values():
-		if transaction.target == id:
-			return true
-	return false
+func _path_in_flight(path: Dictionary) -> bool:
+	return _pending.has(path.uplink) and _key(_pending[path.uplink].path) == _key(path)
 
 func _can_verify(id: String) -> bool:
-	return not id in _manual and not id in _queries and not _target_busy(id) and not _best(id, "VERIFY", false, false, true).is_empty()
+	return not id in _manual and not _best(id, "VERIFY", false, false, true, true).is_empty()
 
 func _can_query(id: String) -> bool:
 	if id in _queries:
@@ -207,7 +207,7 @@ func request_status(id: String) -> bool:
 	_query_notices.erase(id)
 	_manual.erase(id)
 	var path := _best(id, "STATUS", true, true, true)
-	if not _target_busy(id) and not path.is_empty():
+	if not path.is_empty():
 		_begin(id, path, "STATUS")
 	else:
 		_queries.append(id)
@@ -294,20 +294,16 @@ func _schedule_manual() -> void:
 			_queries.erase(id)
 			_query_notices[id] = "%s / QUEUED QUERY CANCELLED: NO VERIFIED ROUTE OR WINDOW" % id
 			continue
-		if _target_busy(id):
-			continue
 		var path := _best(id, "STATUS", true, true, true)
 		if not path.is_empty():
 			_queries.erase(id)
 			_begin(id, path, "STATUS")
 	for id in _manual.duplicate():
-		if _best(id, "VERIFY", false, false, true).is_empty():
+		if _best(id, "VERIFY", false, false, true, true).is_empty():
 			_manual.erase(id)
 			_query_notices[id] = "%s / VERIFY CANCELLED: NO PATH OR WINDOW" % id
 			continue
-		if _target_busy(id):
-			continue
-		var path := _best(id, "VERIFY", false, true, true)
+		var path := _best(id, "VERIFY", false, true, true, true)
 		if not path.is_empty():
 			_manual.erase(id)
 			_begin(id, path, "VERIFY")
@@ -329,8 +325,6 @@ func _schedule_auto() -> void:
 		var best_urgent := false
 		var best_order := 0
 		for id in _records:
-			if _target_busy(id) or id in _queries or id in _manual:
-				continue
 			for path in _paths(id):
 				if not _available(path) or not _fits(path, "VERIFY") or _cooldown(id, path):
 					continue

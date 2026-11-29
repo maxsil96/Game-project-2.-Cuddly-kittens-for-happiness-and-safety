@@ -16,6 +16,7 @@ var _order_list: VBoxContainer
 var _settings_list: VBoxContainer
 var _settings_title: Label
 var _source_info: Label
+var _setting_help: Label
 var _summary: Label
 var _result: Label
 
@@ -44,8 +45,10 @@ func _ready() -> void:
 	_settings_list = VBoxContainer.new()
 	_settings_list.add_theme_constant_override("separation", 5)
 	right.add_child(_settings_list)
-	note = _label(right, "AC charging is independent of dispatch.", 11, "muted")
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_setting_help = _label(right, "", 12, "muted")
+	_setting_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Reserve room for the longest explanation without shifting controls.
+	_setting_help.custom_minimum_size.y = 45
 	_result = _label(self, "COMMAND READY", 13, "muted")
 
 func _panel(parent: Control, ratio: float) -> VBoxContainer:
@@ -202,6 +205,24 @@ func _bounds(f: Dictionary) -> Vector2:
 	return Vector2(record.reserve_pct if f.key == "target_pct" else 0.0,
 		record.target_pct if f.key == "reserve_pct" else f.max)
 
+func _help_text(f: Dictionary) -> String:
+	match f.key:
+		"reserve_pct":
+			return "Protects this percentage of stored energy from discharge. Solar can still supply the inverter at the reserve."
+		"target_pct":
+			return "Charging stops at this charge level. Lowering the target does not discard energy already stored."
+		"charge_limit_kw":
+			return "Maximum combined AC and solar input to this bank. Lower it to restrict charging power."
+		"discharge_limit_kw":
+			return "Maximum AC power this bank can supply, including solar pass-through. Set to 0 to inhibit export."
+		"geo_charge":
+			return "Allows spare geothermal output to charge this bank. Does not change dispatch priority or solar charging."
+		"diesel_charge":
+			return "Allows spare diesel output to charge this bank at the cost of fuel. Does not start the generator."
+		"output_limit_kw":
+			return "%s: caps available electrical output. A zero limit does not stop the generator." % f.id
+	return ""
+
 func _field_value(i: int) -> Variant:
 	var f := _fields[i]
 	return _record(f.id)[f.key]
@@ -270,6 +291,7 @@ func _sync() -> void:
 		_source_info.text = "OUTPUT LIMITS [kW]"
 	if coarse_adjustment:
 		_source_info.text += " / COARSE"
+	_setting_help.text = _help_text(_fields[selected_field]) if not _fields.is_empty() else ""
 	for i in range(_fields.size()):
 		var row := _field_rows[i]
 		var f := _fields[i]

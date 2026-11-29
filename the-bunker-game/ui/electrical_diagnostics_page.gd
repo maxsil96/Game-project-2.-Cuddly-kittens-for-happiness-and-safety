@@ -8,6 +8,7 @@ const State = preload("res://simulation/station_state.gd")
 const ROWS := 6
 var palette_id: String
 var _page := 0
+var _offset := 0
 var _report: Dictionary = {}
 var _events: Array = []
 var _axes: Dictionary = {}
@@ -106,28 +107,48 @@ func refresh(report: Dictionary, events: Array) -> void:
 		report.control_soc * 100.0, report.buffer_soc * 100.0, report.fuel_pct]
 	_issues.text = "NO RESILIENCE RESTRICTIONS" if report.issues.is_empty() else " / ".join(report.issues)
 	if events != _events or _page_label.text.is_empty():
+		var anchor: Dictionary = _event_at(0) if _offset > 0 else {}
 		_events = events
-		_page = mini(_page, _last_page())
+		if anchor.is_empty():
+			_set_offset(0)
+		else:
+			_restore_anchor(int(anchor.sequence))
 		_sync_events()
 
-func _last_page() -> int:
-	return maxi(0, ceili(float(_events.size()) / ROWS) - 1)
+func _set_offset(offset: int) -> void:
+	_offset = clampi(offset, 0, maxi(0, _events.size() - 1))
+	_page = floori(float(_offset) / ROWS)
+
+func _sequence_offset(sequence: int) -> int:
+	for i in range(_events.size()):
+		if _events[i].sequence == sequence:
+			return _events.size() - 1 - i
+	return -1
+
+func _restore_anchor(sequence: int) -> void:
+	var offset := _sequence_offset(sequence)
+	# If the anchored event aged out, show the oldest retained window.
+	_set_offset(offset if offset >= 0 else maxi(0, _events.size() - ROWS))
 
 func can_page(direction: int) -> bool:
-	return _page + direction >= 0 and _page + direction <= _last_page()
+	return _offset > 0 if direction < 0 else _offset + ROWS < _events.size()
 
 func change_page(direction: int) -> void:
 	if can_page(direction):
-		_page += direction
+		_set_offset(_offset + direction * ROWS)
 		_selected_sequence = -1
 		_sync_events()
+
+func position() -> Dictionary:
+	var anchor := _event_at(0)
+	return {"anchor": int(anchor.get("sequence", -1)), "selection": _selected_sequence, "offset": _offset}
 
 # Only installed targets with an existing detailed instrument are links.
 static func inspectable(target: String) -> bool:
 	return target.begins_with("GT-") or target.begins_with("DG-") or target.begins_with("BAT-") or target.begins_with("PV-") or target.begins_with("FDR-") or target in ["AUX-01", "AUX-CTRL", "AUX-DG", "AUX-GEO", "BT-01"]
 
 func _event_at(row: int) -> Dictionary:
-	var index := _events.size() - 1 - _page * ROWS - row
+	var index := _events.size() - 1 - _offset - row
 	return _events[index] if index >= 0 and index < _events.size() else {}
 
 func selected_target() -> String:
@@ -160,21 +181,24 @@ func _inspect_row(i: int) -> void:
 		_selected_sequence = event.sequence
 		inspect_requested.emit(event.target)
 
-func restore_position(saved_page: int, sequence: int) -> void:
-	_page = clampi(saved_page, 0, _last_page())
-	_selected_sequence = sequence
-	# Keep the original event visible if new events arrived during inspection.
-	for i in range(_events.size()):
-		if _events[i].sequence == sequence:
-			_page = floori(float(_events.size() - 1 - i) / ROWS)
-			break
+func restore_position(saved: Dictionary) -> void:
+	_selected_sequence = int(saved.get("selection", -1))
+	var anchor: int = saved.get("anchor", -1)
+	if anchor >= 0:
+		_restore_anchor(anchor)
+	else:
+		_set_offset(int(saved.get("offset", 0)))
+	# A retained selected event must remain accessible on return.
+	var selected_offset := _sequence_offset(_selected_sequence)
+	if selected_offset >= 0 and (selected_offset < _offset or selected_offset >= _offset + ROWS):
+		_set_offset(selected_offset)
 	_sync_events()
 
 func _sync_events() -> void:
 	var epoch := Time.get_unix_time_from_datetime_string(State.SCENARIO_EPOCH)
 	for i in range(ROWS):
 		var row := _rows[i]
-		var index := _events.size() - 1 - _page * ROWS - i
+		var index := _events.size() - 1 - _offset - i
 		if index < 0:
 			row.text = "NO OBSERVED TRANSITIONS" if i == 0 and _events.is_empty() else ""
 			row.disabled = true
@@ -196,7 +220,10 @@ func _sync_events() -> void:
 		row.tooltip_text = "Inspect " + event.target if link else "System-level observation"
 		if link:
 			row.text += "  >"
-	_page_label.text = "%02d / %02d" % [_page + 1, _last_page() + 1]
+	if selected_target().is_empty():
+		_selected_sequence = -1
+	_page_label.text = "%03d–%03d / %03d%s" % [0 if _events.is_empty() else _offset + 1,
+		mini(_offset + ROWS, _events.size()), _events.size(), " LIVE" if _offset == 0 else ""]
 	_newer.disabled = not can_page(-1)
 	_older.disabled = not can_page(1)
 	pages_changed.emit()

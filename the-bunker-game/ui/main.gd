@@ -42,7 +42,7 @@ var _distribution_target := ""
 var _distribution_direct := false
 var _overview_selection := ""
 var _diagnostic_return := false
-var _diagnostic_position := Vector2i(0, -1)
+var _diagnostic_position: Dictionary = {}
 var _aux_inspection := ""
 var _policy_inspection := ""
 var _related_return: Dictionary = {}
@@ -265,9 +265,9 @@ func _render() -> void:
 		_diagnostics_page.pages_changed.connect(_update_diagnostic_slots)
 		_diagnostics_page.inspect_requested.connect(_inspect_diagnostic_target)
 		_refresh_overview()
-		if _diagnostic_position.y >= 0:
-			_diagnostics_page.restore_position(_diagnostic_position.x, _diagnostic_position.y)
-			_diagnostic_position = Vector2i(0, -1)
+		if not _diagnostic_position.is_empty():
+			_diagnostics_page.restore_position(_diagnostic_position)
+			_diagnostic_position.clear()
 		_update_diagnostic_slots()
 		_update_status()
 		return
@@ -419,7 +419,7 @@ func _return_to_electrical() -> void:
 func _inspect_diagnostic_target(target: String) -> void:
 	if page != "diagnostics" or not DiagnosticsPage.inspectable(target):
 		return
-	_diagnostic_position = Vector2i(_diagnostics_page._page, _diagnostics_page._selected_sequence)
+	_diagnostic_position = _diagnostics_page.position()
 	_diagnostic_return = true
 	if target.begins_with("FDR-"):
 		_distribution_direct = true
@@ -460,14 +460,15 @@ func _update_auxiliary_slots() -> void:
 	if not is_instance_valid(_auxiliary_page):
 		return
 	var commands := _auxiliary_page.command_slots()
-	if commands == _aux_commands and _actions[7] == "electrical":
+	if commands == _aux_commands and _actions[7] in ["electrical", "aux_command"]:
 		return
 	_aux_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "aux_command")
-	_bind(captions, 7, "BACK", "electrical")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "electrical")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 
 func _auxiliary_command(action: String, target: String, value: Variant) -> void:

@@ -382,6 +382,27 @@ func _run() -> void:
 		app._diagnostics_page._newer.pressed.emit()
 		check(app._diagnostics_page._page == 0, "Pointer newer events")
 	check(diag_before == app.station_session.state.electrical.readings(), "Diagnostics navigation nonmutating")
+	# Detached event fixtures exercise paging under append and bounded eviction.
+	var history_fixture: Array[Dictionary] = []
+	for sequence in range(1, 129):
+		history_fixture.append({"sequence": sequence, "scenario_seconds": 0, "severity": 0,
+			"target": "GT-01", "channel": "CONTACT", "previous": "OPEN", "value": "CLOSED"})
+	app._diagnostics_page.refresh(app.station_session.state.electrical_report(), history_fixture.duplicate(true))
+	app._diagnostics_page.change_page(1)
+	var anchor_sequence: int = app._diagnostics_page._event_at(0).sequence
+	history_fixture.pop_front()
+	history_fixture.append({"sequence": 129, "scenario_seconds": 1, "severity": 0,
+		"target": "GT-01", "channel": "CONTACT", "previous": "CLOSED", "value": "OPEN"})
+	app._diagnostics_page.refresh(app.station_session.state.electrical_report(), history_fixture.duplicate(true))
+	check(app._diagnostics_page._event_at(0).sequence == anchor_sequence, "Historical window anchored during live append and eviction")
+	var saved_history: Dictionary = app._diagnostics_page.position()
+	app._diagnostics_page.restore_position({"anchor": 1, "selection": 1, "offset": 127})
+	check(app._diagnostics_page._event_at(5).sequence == 2 and app._diagnostics_page.selected_target().is_empty(), "Evicted event falls back to oldest retained window")
+	app._diagnostics_page.restore_position(saved_history)
+	check(app._diagnostics_page._event_at(0).sequence == anchor_sequence, "Saved history window restored")
+	while app._diagnostics_page.can_page(-1):
+		app._diagnostics_page.change_page(-1)
+	app._diagnostics_page.refresh(app.station_session.state.electrical_report(), app.station_session.state.electrical_diagnostics.history())
 	# Produce a real recorded transition with an existing equipment destination.
 	app.station_session.electrical_command("local_aux_route", "AUX-DG", "OFF")
 	app.station_session.electrical_command("local_aux_route", "AUX-DG", "AUTO-B")
@@ -438,6 +459,13 @@ func _run() -> void:
 	check(app._auxiliary_page._pending_route == "REC-A" and graph_before == ux_model.readings(), "Independent charging policy preview")
 	app._auxiliary_page._cancel_button.pressed.emit()
 	check(app._auxiliary_page._pending_route.is_empty(), "Cancel route preview")
+	app._auxiliary_page._source_buttons["PV"].pressed.emit()
+	check(app.shell.buttons[7].command == "CANCEL", "Native cancel caption during route preview")
+	_right_click()
+	check(app.page == "auxiliary" and app._auxiliary_page._pending_route.is_empty() and graph_before == ux_model.readings(), "Right-click cancels route without leaving page")
+	app._auxiliary_page._source_buttons["PV"].pressed.emit()
+	app._dispatch(7)
+	check(app.shell.buttons[7].command == "BACK" and graph_before == ux_model.readings(), "Native cancel restores BACK and leaves route unchanged")
 	app._auxiliary_page._source_buttons["OFF"].pressed.emit()
 	app._auxiliary_page._apply_button.pressed.emit()
 	app._dispatch(3)

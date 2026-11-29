@@ -1,14 +1,18 @@
 extends Control
 ## Composes the session and owns navigation and command dispatch; no model logic.
 const Shell = preload("res://ui/mfd_shell.gd")
+const AlertRegister = preload("res://ui/alert_register.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const DiagnosticsPage = preload("res://ui/electrical_diagnostics_page.gd")
 const ElectricalControls = preload("res://ui/electrical_control_page.gd")
 const Distribution = preload("res://ui/electrical_distribution.gd")
+const PowerManagement = preload("res://ui/power_management.gd")
+const AuxiliaryPage = preload("res://ui/auxiliary_page.gd")
 const CommunicationsPage = preload("res://ui/communications_page.gd")
 const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
@@ -18,10 +22,22 @@ const NetworkPage = preload("res://ui/network_page.gd")
 var preferences = Preferences.new()
 var shell: Shell
 var station_session: Session
+var _alert_register: AlertRegister
+var _alert_selection := ""
 var _overview: Overview
+var _balance_header: Control
+var _balance_snapshot: Dictionary = {}
+var _balance_axes: Array = []
+var _balance_states: Array = []
+var _balance_signature: Array = []
 var _electrical_overview: ElectricalOverview
+var _diagnostics_page: DiagnosticsPage
 var _electrical_controls: ElectricalControls
 var _distribution: Distribution
+var _power_management: PowerManagement
+var _auxiliary_page: AuxiliaryPage
+var _aux_commands: Dictionary = {}
+var _power_commands: Dictionary = {}
 var _communications: CommunicationsPage
 var _hf_link: HFLinkPage
 var _satellite: SatellitePage
@@ -36,10 +52,24 @@ var _hf_commands: Dictionary = {}
 var _communications_selection := ""
 var _communications_commands: Dictionary = {}
 var _distribution_target := ""
+var _overview_selection := ""
+var _balance_hot := false
+var _balance_pressed := false
+var _diagnostic_position: Dictionary = {}
+var _aux_inspection := ""
+var _policy_inspection := ""
+var _feeder_selections: Dictionary = {}
 var _distribution_commands: Dictionary = {}
 var _control_section := "geo"
 var _control_selection := ""
 var _control_commands: Dictionary = {}
+# Instrument ownership, not visit history. Feeder detail shares the
+# distribution page script but has the selector as its immediate parent.
+const PARENTS := {"alerts": "home", "settings": "home", "electrical": "home",
+	"communications": "home", "diagnostics": "electrical", "auxiliary": "electrical",
+	"power_management": "electrical", "electrical_control": "electrical",
+	"distribution": "electrical", "hf_link": "communications",
+	"satellite": "communications", "satellite_data": "satellite", "network": "communications"}
 var page := "home"
 var _notice := ""
 var _resolution_notice := ""
@@ -57,6 +87,7 @@ func _ready() -> void:
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.slot_pressed.connect(_dispatch)
+	shell.alert_bar.open_requested.connect(_open_alerts_from_bar)
 	if not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless":
 		get_window().min_size = Vector2i(640, 375)
 	_render()
@@ -88,6 +119,20 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	# All three input routes use the same cancellation and parent navigation.
+	if slot == 7 and shell.buttons[7].command in ["BACK", "CANCEL"]:
+		if _cancel_active_drag():
+			shell.flash(slot)
+			return
+		if shell.buttons[7].command == "BACK":
+			_navigate_parent()
+			shell.flash(slot)
+			return
+		# CANCEL remains a page-owned operation (assignment or route preview).
+	if action.begins_with("alert_"):
+		_dispatch_alert(action)
+		shell.flash(slot)
+		return
 	if action == "network_command":
 		_dispatch_network(slot)
 		shell.flash(slot)
@@ -112,6 +157,32 @@ func _dispatch(slot: int) -> void:
 		_dispatch_distribution(slot)
 		shell.flash(slot)
 		return
+	if action in ["diag_select_prev", "diag_select_next", "diag_inspect", "diag_finding_next", "diag_finding_inspect"]:
+		if is_instance_valid(_diagnostics_page):
+			if action == "diag_inspect":
+				_diagnostics_page.inspect_selected()
+			elif action == "diag_finding_next":
+				_diagnostics_page.cycle_finding(1)
+			elif action == "diag_finding_inspect":
+				_diagnostics_page.inspect_finding()
+			else:
+				_diagnostics_page.move_selection(-1 if action == "diag_select_prev" else 1)
+		shell.flash(slot)
+		return
+	if action == "diag_prev" or action == "diag_next":
+		if is_instance_valid(_diagnostics_page):
+			_diagnostics_page.change_page(-1 if action == "diag_prev" else 1)
+		shell.flash(slot)
+		return
+	if action == "aux_command":
+		if is_instance_valid(_auxiliary_page) and _aux_commands.has(slot):
+			_auxiliary_page.execute_slot(slot)
+		shell.flash(slot)
+		return
+	if action == "power_command":
+		_dispatch_power_management(slot)
+		shell.flash(slot)
+		return
 	if action == "control":
 		_dispatch_electrical_control(slot)
 		shell.flash(slot)
@@ -132,6 +203,14 @@ func _dispatch(slot: int) -> void:
 			_render()
 		"distribution":
 			_open_distribution("")
+		"power_management":
+			page = "power_management"
+			_render()
+		"diagnostics":
+			_open_diagnostics()
+		"auxiliary":
+			page = "auxiliary"
+			_render()
 		"electrical":
 			page = "electrical"
 			_render()
@@ -156,11 +235,35 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	_cancel_active_drag()
+	# Reading positions belong to their instruments, not a return stack.
+	if is_instance_valid(_alert_register):
+		_alert_selection = _alert_register.selected_key()
+	if is_instance_valid(_diagnostics_page):
+		_diagnostic_position = _diagnostics_page.position()
+	if is_instance_valid(_electrical_overview):
+		_overview_selection = _electrical_overview.selected_id
+	if is_instance_valid(_distribution) and not _distribution.feeder_id.is_empty():
+		_feeder_selections[_distribution.feeder_id] = _distribution.selected_id
 	shell.apply_palette(preferences.palette)
+	shell.alert_bar.refresh(station_session.state.alerts.readings())
+	_alert_register = null
 	_overview = null
+	_balance_header = null
+	_balance_hot = false
+	_balance_pressed = false
+	_balance_snapshot.clear()
+	_balance_axes.clear()
+	_balance_states.clear()
+	_balance_signature.clear()
 	_electrical_overview = null
+	_diagnostics_page = null
 	_electrical_controls = null
 	_distribution = null
+	_power_management = null
+	_auxiliary_page = null
+	_aux_commands.clear()
+	_power_commands.clear()
 	_communications = null
 	_hf_link = null
 	_satellite = null
@@ -176,9 +279,25 @@ func _render() -> void:
 	for child in shell.content.get_children():
 		shell.content.remove_child(child)
 		child.queue_free()
+	var electrical_detail: bool = page in ["diagnostics", "auxiliary", "power_management", "distribution", "electrical_control"]
+	shell.content.add_theme_constant_override("separation", 4 if electrical_detail else 12)
+	if electrical_detail:
+		_build_balance_header()
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
-	if page == "settings":
+	if page == "alerts":
+		shell.heading.text = "MFD // STATION ALERT REGISTER"
+		_alert_register = AlertRegister.new(preferences.palette, _valid_alert_destination)
+		_alert_register.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_alert_register)
+		_alert_register.selection_changed.connect(_update_alert_slots)
+		_alert_register.inspect_requested.connect(_inspect_alert_destination)
+		_alert_register.refresh(station_session.state.alerts.readings())
+		_alert_register.select_key(_alert_selection)
+		_update_alert_slots()
+		_update_status()
+		return
+	elif page == "settings":
 		shell.heading.text = "MFD // CONFIGURATION"
 		_add_label("DISPLAY CONFIGURATION", 26, "text_bright")
 		_add_setting("DISPLAY PALETTE", Palettes.NAMES[Palettes.IDS.find(preferences.palette)])
@@ -196,6 +315,7 @@ func _render() -> void:
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
 		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
+		_electrical_overview.select_equipment(_overview_selection)
 		_refresh_overview()
 		_bind(captions, 0, "GEO", "section:geo")
 		_bind(captions, 1, "DIESEL", "section:diesel")
@@ -203,7 +323,24 @@ func _render() -> void:
 		_bind(captions, 3, "STORAGE", "section:storage")
 		_bind(captions, 4, "SWITCHGEAR", "section:switchgear")
 		_bind(captions, 5, "DISTRIB.", "distribution")
+		_bind(captions, 6, "POWER MGT", "power_management")
+		_bind(captions, 8, "AUX POWER", "auxiliary")
+		_bind(captions, 9, "DIAG", "diagnostics")
 		_bind(captions, 7, "BACK", "home")
+	elif page == "diagnostics":
+		shell.heading.text = "MFD // ELECTRICAL DIAGNOSTICS"
+		_diagnostics_page = DiagnosticsPage.new(preferences.palette)
+		_diagnostics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_diagnostics_page)
+		_diagnostics_page.pages_changed.connect(_update_diagnostic_slots)
+		_diagnostics_page.inspect_requested.connect(_inspect_diagnostic_target)
+		_refresh_overview()
+		if not _diagnostic_position.is_empty():
+			_diagnostics_page.restore_position(_diagnostic_position)
+			_diagnostic_position.clear()
+		_update_diagnostic_slots()
+		_update_status()
+		return
 	elif page == "communications":
 		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS"
 		_communications = CommunicationsPage.new(preferences.palette, _communications_selection)
@@ -247,6 +384,34 @@ func _render() -> void:
 		_refresh_overview()
 		_update_status()
 		return
+	elif page == "auxiliary":
+		shell.heading.text = "MFD // AUXILIARY POWER"
+		_auxiliary_page = AuxiliaryPage.new(preferences.palette)
+		_auxiliary_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_auxiliary_page)
+		_auxiliary_page.slots_changed.connect(_update_auxiliary_slots)
+		_auxiliary_page.command_requested.connect(_auxiliary_command)
+		_auxiliary_page.refresh(station_session.state.electrical.readings())
+		if not _aux_inspection.is_empty():
+			_auxiliary_page.inspect_local(_aux_inspection)
+			_aux_inspection = ""
+		_update_auxiliary_slots()
+		_update_status()
+		return
+	elif page == "power_management":
+		shell.heading.text = "MFD // POWER MANAGEMENT"
+		_power_management = PowerManagement.new(preferences.palette)
+		_power_management.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_power_management)
+		_power_management.slots_changed.connect(_update_power_slots)
+		_power_management.command_requested.connect(_power_setting_command)
+		_power_management.refresh(station_session.state.electrical.readings())
+		if not _policy_inspection.is_empty():
+			_power_management.inspect_equipment(_policy_inspection)
+			_policy_inspection = ""
+		_update_power_slots()
+		_update_status()
+		return
 	elif page == "distribution":
 		shell.heading.text = "MFD // DISTRIBUTION"
 		_distribution = Distribution.new(preferences.palette, _distribution_target)
@@ -254,7 +419,9 @@ func _render() -> void:
 		shell.content.add_child(_distribution)
 		_distribution.slots_changed.connect(_update_distribution_slots)
 		_distribution.navigation_requested.connect(_distribution_destination)
+		_distribution.pointer_command.connect(_distribution_pointer_command)
 		_distribution.refresh(station_session.state.electrical.readings())
+		_distribution.select_consumer(_feeder_selections.get(_distribution_target, ""))
 		_update_distribution_slots()
 		_update_status()
 		return
@@ -264,6 +431,7 @@ func _render() -> void:
 		_electrical_controls.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_controls)
 		_electrical_controls.selection_changed.connect(_update_control_slots)
+		_electrical_controls.related_requested.connect(_open_related_equipment)
 		_electrical_controls.refresh(station_session.state.electrical.readings())
 		_update_control_slots()
 		_update_status()
@@ -276,21 +444,111 @@ func _render() -> void:
 		_refresh_overview()
 		_bind(captions, 0, "ELECTRICAL", "electrical")
 		_bind(captions, 1, "COMMS", "communications")
+		_bind(captions, 3, "ALERTS", "alert_open")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 	_update_status()
 
+func _build_balance_header() -> void:
+	_balance_header = Control.new()
+	_balance_header.custom_minimum_size.y = ElectricalOverview.HEADER_SIZE.y
+	_balance_header.mouse_filter = Control.MOUSE_FILTER_STOP
+	_balance_header.gui_input.connect(_balance_header_input)
+	_balance_header.mouse_exited.connect(_clear_balance_hover)
+	_balance_header.draw.connect(_draw_balance_header)
+	_balance_header.resized.connect(_balance_header.queue_redraw)
+	shell.content.add_child(_balance_header)
+	_refresh_balance_header()
+
+func _balance_heading() -> String:
+	match page:
+		"diagnostics":
+			return "DIAGNOSTICS"
+		"auxiliary":
+			return "AUX POWER"
+		"power_management":
+			return "POWER MGT"
+		"distribution":
+			return "DISTRIBUTION"
+		"electrical_control":
+			return {"geo": "GEOTHERMAL", "diesel": "DIESEL", "solar": "SOLAR",
+				"storage": "STORAGE", "switchgear": "SWITCHGEAR"}.get(_control_section, "ELECTRICAL")
+	return "ELECTRICAL"
+
+func _draw_balance_header() -> void:
+	if not is_instance_valid(_balance_header) or _balance_snapshot.is_empty():
+		return
+	ElectricalOverview.draw_header(_balance_header, preferences.palette, _balance_heading(),
+		_balance_snapshot, _balance_axes, _balance_states, _balance_hot)
+
+func _clear_balance_hover() -> void:
+	_balance_hot = false
+	_balance_pressed = false
+	if is_instance_valid(_balance_header):
+		_balance_header.mouse_default_cursor_shape = Control.CURSOR_ARROW
+		_balance_header.tooltip_text = ""
+		_balance_header.queue_redraw()
+
+func _balance_header_input(event: InputEvent) -> void:
+	if not is_instance_valid(_balance_header):
+		return
+	var scale := ElectricalOverview.header_scale(_balance_header.size.x)
+	if scale <= 0.0:
+		return
+	if event is InputEventMouseMotion or event is InputEventMouseButton:
+		var point: Vector2 = event.position
+		var hot := ElectricalOverview.diagnostic_rect(_balance_header.size.x).has_point(point / scale)
+		if hot != _balance_hot:
+			_balance_hot = hot
+			_balance_header.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hot else Control.CURSOR_ARROW
+			_balance_header.tooltip_text = ("DIAGNOSTICS / ALREADY OPEN" if page == "diagnostics" else "INSPECT DIAGNOSTICS") if hot else ""
+			_balance_header.queue_redraw()
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			_balance_header.accept_event()
+			if event.pressed:
+				_balance_pressed = hot
+			else:
+				var activate := _balance_pressed and hot
+				_balance_pressed = false
+				if activate:
+					_open_diagnostics()
+
+func _refresh_balance_header() -> void:
+	if not is_instance_valid(_balance_header):
+		return
+	_balance_snapshot = station_session.state.electrical.readings()
+	var report := station_session.state.electrical_report()
+	_balance_axes = [report.service.severity, report.condition.severity, report.resilience.severity]
+	_balance_states = [report.service.state, report.condition.state, report.resilience.state]
+	var signature: Array = [ElectricalOverview.balance_metrics(_balance_snapshot),
+		_balance_snapshot.ac_installed_kw, _balance_axes, _balance_states]
+	if signature != _balance_signature:
+		_balance_signature = signature
+		_balance_header.queue_redraw()
+
 func _refresh_overview() -> void:
+	var active_alerts := station_session.state.alerts.readings()
+	shell.alert_bar.refresh(active_alerts)
+	if is_instance_valid(_alert_register):
+		_alert_register.refresh(active_alerts)
+	_refresh_balance_header()
 	if is_instance_valid(_overview):
 		_overview.refresh(station_session.state)
 	if is_instance_valid(_electrical_overview):
 		_electrical_overview.refresh(station_session.state.electrical.readings())
+		_electrical_overview.refresh_diagnostics(station_session.state.electrical_report())
+	if is_instance_valid(_diagnostics_page):
+		_diagnostics_page.refresh(station_session.state.electrical_report(), station_session.state.electrical_diagnostics.history())
 	if is_instance_valid(_electrical_controls):
 		_electrical_controls.refresh(station_session.state.electrical.readings())
 		_update_control_slots()
 	if is_instance_valid(_distribution):
 		_distribution.refresh(station_session.state.electrical.readings())
+	if is_instance_valid(_power_management):
+		_power_management.refresh(station_session.state.electrical.readings())
+	if is_instance_valid(_auxiliary_page):
+		_auxiliary_page.refresh(station_session.state.electrical.readings())
 	if is_instance_valid(_communications):
 		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings(),
 			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),
@@ -309,6 +567,230 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_network):
 		_network.refresh(station_session.state.network.readings(), station_session.state.satellites.contacts.predictions(station_session.state.scenario_seconds()))
 		_update_network_slots()
+
+# Cancel only uncommitted pointer drags; never issue equipment commands.
+func _cancel_active_drag() -> bool:
+	if is_instance_valid(_distribution) and _distribution.cancel_drag():
+		return true
+	if is_instance_valid(_power_management) and _power_management.cancel_preview():
+		return true
+	return false
+
+func _navigate_parent() -> void:
+	if page == "distribution" and not _distribution_target.is_empty():
+		_open_distribution("")
+		return
+	var parent: String = PARENTS.get(page, "")
+	if parent.is_empty():
+		return
+	page = parent
+	_render()
+
+func _open_alerts_from_bar(key: String) -> void:
+	_open_alert_register(key)
+	if not key.is_empty() and is_instance_valid(_alert_register) and _alert_register.selected_key() == key:
+		_alert_register.inspect()
+
+func _open_alert_register(key: String = "") -> void:
+	if page != "alerts":
+		page = "alerts"
+		_render()
+	if not key.is_empty():
+		_alert_register.select_key(key)
+
+func _update_alert_slots() -> void:
+	if page != "alerts" or not is_instance_valid(_alert_register):
+		return
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	if _alert_register.can_move(-1):
+		_bind(captions, 0, "PREV", "alert_prev")
+	if _alert_register.can_move(1):
+		_bind(captions, 1, "NEXT", "alert_next")
+	if _alert_register.can_page(-1):
+		_bind(captions, 3, "PREV PAGE", "alert_page_prev")
+	if _alert_register.can_page(1):
+		_bind(captions, 4, "NEXT PAGE", "alert_page_next")
+	if _alert_register.can_inspect():
+		_bind(captions, 2, "INSPECT", "alert_inspect")
+	if _alert_register.can_scroll(-1):
+		_bind(captions, 5, "DETAIL UP", "alert_detail_up")
+	if _alert_register.can_scroll(1):
+		_bind(captions, 6, "DETAIL DOWN", "alert_detail_down")
+	_bind(captions, 7, "BACK", "alert_back")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _dispatch_alert(action: String) -> void:
+	if action == "alert_open":
+		_open_alert_register()
+		return
+	if not is_instance_valid(_alert_register):
+		return
+	match action:
+		"alert_prev": _alert_register.move(-1)
+		"alert_next": _alert_register.move(1)
+		"alert_page_prev": _alert_register.change_page(-1)
+		"alert_page_next": _alert_register.change_page(1)
+		"alert_detail_up": _alert_register.scroll_detail(-1)
+		"alert_detail_down": _alert_register.scroll_detail(1)
+		"alert_inspect": _alert_register.inspect()
+
+# Resolve logical routes against actual installed equipment, not arbitrary
+# page names or a guessed target. Extend here when a new instrument exists.
+func _valid_alert_destination(destination: Dictionary) -> bool:
+	var system: String = destination.get("system", "")
+	var instrument: String = destination.get("instrument", "")
+	var target: String = destination.get("equipment", "")
+	if system == "station":
+		return instrument == "overview" and target.is_empty()
+	if system == "communications":
+		if instrument == "overview" or instrument == "equipment":
+			return target.is_empty() or not station_session.state.communications.equipment_reading(target).is_empty()
+		if instrument == "hf_link":
+			return target == "HF-01"
+		return instrument in ["satellite", "satellite_data"] and target in ["SAT-01", "SAT-02"]
+	if system != "electrical":
+		return false
+	if instrument in ["overview", "diagnostics"]:
+		return target.is_empty()
+	var reading := station_session.state.electrical.readings()
+	match instrument:
+		"geo", "diesel":
+			return reading.generators.any(func(unit: Dictionary) -> bool: return unit.id == target and unit.kind == ("geothermal" if instrument == "geo" else "diesel"))
+		"storage":
+			return reading.banks.any(func(unit: Dictionary) -> bool: return unit.id == target)
+		"solar":
+			return target == "PV-CTRL" or reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == target)
+		"switchgear":
+			return target in ["BT-01", "BUS-A", "BUS-B"]
+		"distribution":
+			return reading.feeders.any(func(unit: Dictionary) -> bool: return unit.id == target)
+		"auxiliary":
+			return target == "AUX-01" or reading.local_auxiliary.any(func(unit: Dictionary) -> bool: return unit.id == target)
+		"power_management":
+			return target in reading.source_order or reading.generators.any(func(unit: Dictionary) -> bool: return unit.id == target)
+	return false
+
+func _inspect_alert_destination(destination: Dictionary) -> void:
+	if page != "alerts" or not _valid_alert_destination(destination):
+		return
+	_alert_selection = _alert_register.selected_key()
+	var system: String = destination.system
+	var instrument: String = destination.instrument
+	var target: String = destination.get("equipment", "")
+	if system == "electrical":
+		if instrument in ["overview", "diagnostics"]:
+			page = "electrical" if instrument == "overview" else "diagnostics"
+			_render()
+		elif instrument == "power_management":
+			_policy_inspection = target
+			page = "power_management"
+			_render()
+		else:
+			_open_electrical_target(target)
+	elif system == "communications":
+		_communications_selection = target
+		page = "communications" if instrument in ["overview", "equipment"] else instrument
+		_render()
+	else:
+		page = "home"
+		_render()
+
+func _open_diagnostics() -> void:
+	if page == "diagnostics":
+		return
+	page = "diagnostics"
+	_render()
+
+func _inspect_diagnostic_target(target: String) -> void:
+	if page != "diagnostics" or not DiagnosticsPage.inspectable(target):
+		return
+	_open_electrical_target(target)
+
+# Shared equipment routing, independent of the initiating register.
+func _open_electrical_target(target: String) -> void:
+	if target.begins_with("FDR-"):
+		_open_distribution(target)
+	elif target.begins_with("AUX-"):
+		_aux_inspection = "" if target == "AUX-01" else target
+		page = "auxiliary"
+		_render()
+	elif target in ["BT-01", "BUS-A", "BUS-B"]:
+		_open_electrical_controls("switchgear", target)
+	elif target.begins_with("GT-"):
+		_open_electrical_controls("geo", target)
+	elif target.begins_with("DG-"):
+		_open_electrical_controls("diesel", target)
+	elif target.begins_with("BAT-"):
+		_open_electrical_controls("storage", target)
+	else:
+		_open_electrical_controls("solar", target)
+
+func _update_diagnostic_slots() -> void:
+	if not is_instance_valid(_diagnostics_page):
+		return
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	if _diagnostics_page.can_page(-1):
+		_bind(captions, 0, "NEWER", "diag_prev")
+	if _diagnostics_page.can_page(1):
+		_bind(captions, 1, "OLDER", "diag_next")
+	if _diagnostics_page._row_targets.any(func(target: String) -> bool: return not target.is_empty()):
+		_bind(captions, 2, "PREV EVT", "diag_select_prev")
+		_bind(captions, 3, "NEXT EVT", "diag_select_next")
+	if not _diagnostics_page.selected_target().is_empty():
+		_bind(captions, 4, "INSPECT", "diag_inspect")
+	if _diagnostics_page.finding_count() > 1:
+		_bind(captions, 5, "NEXT FIND", "diag_finding_next")
+	if not _diagnostics_page.selected_finding_target().is_empty():
+		_bind(captions, 6, "FIND INFO", "diag_finding_inspect")
+	_bind(captions, 7, "BACK", "electrical")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _update_auxiliary_slots() -> void:
+	if not is_instance_valid(_auxiliary_page):
+		return
+	var commands := _auxiliary_page.command_slots()
+	if commands == _aux_commands and _actions[7] in ["electrical", "aux_command"]:
+		return
+	_aux_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "aux_command")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "electrical")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _auxiliary_command(action: String, target: String, value: Variant) -> void:
+	if page != "auxiliary" or not is_instance_valid(_auxiliary_page):
+		return
+	var result := station_session.electrical_command(action, target, value)
+	_auxiliary_page.show_result(result)
+
+func _update_power_slots() -> void:
+	if not is_instance_valid(_power_management):
+		return
+	var commands := _power_management.command_slots()
+	if commands == _power_commands and _actions[7] == "electrical":
+		return
+	_power_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "power_command")
+	_bind(captions, 7, "BACK", "electrical")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _power_setting_command(action: String, target: String, value: Variant) -> void:
+	if page != "power_management" or not is_instance_valid(_power_management):
+		return
+	var result := station_session.electrical_command(action, target, value)
+	_power_management.show_result(result)
+
+func _dispatch_power_management(slot: int) -> void:
+	if is_instance_valid(_power_management) and _power_commands.has(slot):
+		_power_management.execute_slot(slot)
 
 func _open_distribution(target: String) -> void:
 	_distribution_target = target
@@ -339,6 +821,18 @@ func _distribution_destination(target: String) -> void:
 	else:
 		_open_distribution(target)
 
+func _distribution_pointer_command(action: String, target: String, value: Variant) -> void:
+	if page != "distribution" or not is_instance_valid(_distribution):
+		return
+	var result := station_session.electrical_command(action, target, value)
+	if result.accepted:
+		if action == "assign_consumer":
+			_open_distribution(String(value))
+			_distribution.select_consumer(target)
+		elif action == "reorder_consumer":
+			_distribution.select_consumer(target)
+	_distribution.show_result(result)
+
 func _dispatch_distribution(slot: int) -> void:
 	if not is_instance_valid(_distribution) or not _distribution_commands.has(slot):
 		return
@@ -349,11 +843,8 @@ func _dispatch_distribution(slot: int) -> void:
 		"back":
 			if _distribution.assigning:
 				_distribution.set_assigning(false)
-			elif not _distribution_target.is_empty():
-				_open_distribution("")
 			else:
-				page = "electrical"
-				_render()
+				_navigate_parent()
 		"select":
 			_distribution.select_consumer(command.target)
 		"assign":
@@ -389,11 +880,31 @@ func _update_control_slots() -> void:
 func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):
 		return
-	if action == "inspect_feeder":
-		_open_distribution(target)
+	if action == "inspect_selected":
+		_open_electrical_target(target)
+		return
+	if action == "inspect_diagnostics":
+		_open_diagnostics()
+		return
+	if action == "inspect_aux":
+		page = "auxiliary"
+		_render()
 		return
 	var result := station_session.electrical_command(action, target)
 	_electrical_overview.show_result(result)
+
+func _open_related_equipment(action: String, target: String) -> void:
+	if page != "electrical_control" or not is_instance_valid(_electrical_controls):
+		return
+	if action == "related_aux":
+		_aux_inspection = "AUX-GEO" if _control_section == "geo" else "AUX-DG"
+		page = "auxiliary"
+	elif action == "related_policy":
+		_policy_inspection = target
+		page = "power_management"
+	else:
+		return
+	_render()
 
 func _dispatch_electrical_control(slot: int) -> void:
 	if not is_instance_valid(_electrical_controls) or not _control_commands.has(slot):
@@ -401,6 +912,9 @@ func _dispatch_electrical_control(slot: int) -> void:
 	var command: Dictionary = _control_commands[slot]
 	if command.action in ["prev", "next"]:
 		_electrical_controls.cycle_selection(-1 if command.action == "prev" else 1)
+		return
+	if command.action in ["related_aux", "related_policy"]:
+		_open_related_equipment(command.action, command.target)
 		return
 	var result := station_session.electrical_command(command.action, command.target)
 	_electrical_controls.show_result(result)

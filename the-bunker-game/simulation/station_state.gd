@@ -8,16 +8,22 @@ const SCENARIO_EPOCH := "2026-02-09T08:00:00"
 const SCENARIO_START_SECONDS := 3 * 86400
 const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 
+const Alerts = preload("res://simulation/station_alerts.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
+const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
-
-var electrical := Electrical.new()
-var communications := Communications.new()
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 const NetworkRouter = preload("res://simulation/communications/network_router.gd")
+
+var alerts := Alerts.new()
+# Explicit source collectors owned by station composition; no global registry.
+var _alert_sources: Dictionary = {}
+var electrical := Electrical.new()
+var electrical_diagnostics := ElectricalDiagnostics.new()
+var communications := Communications.new()
 var external_world := Infrastructure.new()
 var hf_link := HFLink.new(external_world)
 var environment := StationEnvironment.new()
@@ -36,6 +42,7 @@ var storage_status: Status = Status.NO_TELEMETRY
 var _epoch_unix: int
 var _elapsed: float = 0.0
 var _stepped_seconds: int = 0
+var _external_outage_observed := false
 
 func _init() -> void:
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
@@ -44,10 +51,29 @@ func _init() -> void:
 	var priority := 3
 	for request in _power_requests():
 		var registered := electrical.register_consumer(request.id, "FDR-01",
-			request.requested_kw, request.minimum_kw, priority, request.nominal_kw)
+			request.requested_kw, request.minimum_kw, priority, request.nominal_kw, request.description)
 		assert(registered, "Invalid installed communications consumer")
 		priority += 1
 	refresh_communications_power()
+	# Register after the initial coherent observation, not before supply settles.
+	var electrical_registered := register_alert_source("electrical", electrical_diagnostics.alert_conditions)
+	var electronics_registered := register_alert_source("communications.electronics", communications.alert_conditions)
+	var antennas_registered := register_alert_source("communications.antenna", satellites.alert_conditions)
+	var station_registered := register_alert_source("station", _station_alert_conditions)
+	assert(electrical_registered and electronics_registered and antennas_registered and station_registered, "Invalid installed alert source")
+
+func _station_alert_conditions() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if external_comms_status == Status.FAULT:
+		_external_outage_observed = true
+	elif external_comms_status == Status.NOMINAL:
+		_external_outage_observed = false
+	if _external_outage_observed:
+		result.append({"id": "EXTERNAL_COMMS", "severity": Alerts.Severity.ADVISORY,
+			"caption": "EXTERNAL COMMS LOST", "description": "Normal external communications service is unavailable. Auxiliary link verification does not restore normal service.",
+			"destination": {"system": "communications", "instrument": "overview"},
+			"observation": Alerts.Observation.STALE if external_comms_status == Status.NO_TELEMETRY else Alerts.Observation.CONFIRMED})
+	return result
 
 func _power_requests() -> Array[Dictionary]:
 	var requests := communications.requests()
@@ -77,11 +103,38 @@ func refresh_communications_power() -> void:
 	_refresh_hf_local()
 	_refresh_satellite_local()
 	network.refresh_local(scenario_seconds(), network_uplinks(scenario_seconds()))
+	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
+	_refresh_alerts()
 
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
 	links.append_array(satellites.network_uplinks(now))
 	return links
+
+# Collectors return complete current condition arrays from their owning domain.
+# Register only at a coherent model boundary; sample once immediately.
+func register_alert_source(source: String, collector: Callable) -> bool:
+	if not Alerts.valid_source(source) or _alert_sources.has(source) or not collector.is_valid():
+		return false
+	var conditions: Variant = collector.call()
+	if not conditions is Array or not alerts.replace_source_conditions(source, conditions, scenario_seconds()):
+		return false
+	_alert_sources[source] = collector
+	return true
+
+func _refresh_alerts() -> void:
+	for source in _alert_sources:
+		var collector: Callable = _alert_sources[source]
+		if not collector.is_valid():
+			push_error("Invalid alert collector: " + String(source))
+			continue
+		var conditions: Variant = collector.call()
+		if not conditions is Array or not alerts.replace_source_conditions(source, conditions, scenario_seconds()):
+			# A failed submission is not evidence of recovery.
+			push_error("Invalid alert conditions: " + String(source))
+
+func electrical_report() -> Dictionary:
+	return ElectricalDiagnostics.summarize(electrical.readings())
 
 func _refresh_satellite_local() -> void:
 	for i in range(Satellites.IDS.size()):
@@ -114,6 +167,10 @@ func advance(seconds: float) -> void:
 	if is_finite(seconds) and seconds > 0.0:
 		_elapsed += seconds
 		var target := floori(_elapsed + 0.000001)
+		# Capture direct scenario inputs only at a whole-second boundary,
+		# not on every fractional frame. Commands already refresh explicitly.
+		if _stepped_seconds < target:
+			electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
 		while _stepped_seconds < target:
 			_collect_communications_requests()
 			# step() integrates the current solution, then forecasts the next one.

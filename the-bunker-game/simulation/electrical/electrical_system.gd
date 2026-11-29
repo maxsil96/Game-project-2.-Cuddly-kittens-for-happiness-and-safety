@@ -18,8 +18,24 @@ var _solar_factor := Config.INITIAL_SOLAR_FACTOR
 var _solar_target := "BAT-A"
 var _fuel_l := Config.FUEL_CAPACITY_L
 var _last_interval: Dictionary = {}
+var _source_order: Array = Config.DEFAULT_SOURCE_ORDER.duplicate()
+var _local_aux: Array[Dictionary] = []
+# Independent inverter ports share one store and one aggregate output ceiling.
+var _aux := {"id": "AUX-01", "stored_kwh": Config.AUX_KWH,
+	"capacity_kwh": Config.AUX_KWH, "max_output_kw": Config.AUX_OUTPUT_KW,
+	"max_charge_kw": Config.AUX_CHARGE_KW, "efficiency": Config.AUX_EFFICIENCY,
+	"mode": "AUTO", "outputs": {"A": true, "B": true}, "charge_feed": "A",
+	"auto_seconds": Config.AUX_AUTO_SECONDS, "remaining_seconds": 0,
+	"episode": false, "normal_deficit_kw": 0.0,
+	"output_kw": {"A": 0.0, "B": 0.0}, "charge_kw": 0.0, "recovery_kw": 0.0}
 
 func _init() -> void:
+	for spec in Config.LOCAL_AUX_SPECS:
+		var local: Dictionary = spec.duplicate(true)
+		local.merge({"stored_kwh": local.capacity_kwh, "efficiency": Config.AUX_EFFICIENCY,
+			"ac_charge_kw": 0.0, "ac_inputs": {"A": 0.0, "B": 0.0},
+			"dc_charge_kw": 0.0, "load_kw": 0.0, "requested_kw": 0.0, "charge_reason": ""})
+		_local_aux.append(local)
 	for index in range(3):
 		_generators.append(_generator("GT-%02d" % (index + 1), "geothermal", "A", Config.GEO_KW, index < 2))
 		_panels.append({"id": "PV-%02d" % (index + 1), "rated_kw": Config.PV_KW,
@@ -36,13 +52,15 @@ func _init() -> void:
 
 func _generator(id: String, kind: String, bus: String, rated_kw: float, running: bool) -> Dictionary:
 	return {"id": id, "kind": kind, "bus": bus, "rated_kw": rated_kw,
-		"running": running, "connected": running, "health": 1.0,
-		"available_kw": 0.0, "output_kw": 0.0}
+		"running": running, "connected": running, "health": 1.0, "output_limit_kw": rated_kw,
+		"available_kw": 0.0, "output_kw": 0.0, "startup_remaining": 0, "startup_result": ""}
 
 func _battery(id: String, bus: String, stored: float, connected: bool) -> Dictionary:
 	return {"id": id, "bus": bus, "connected": connected, "stored_kwh": stored,
 		"capacity_kwh": Config.BATTERY_KWH, "max_charge_kw": Config.BATTERY_CHARGE_KW,
 		"max_discharge_kw": Config.BATTERY_DISCHARGE_KW, "efficiency": Config.BATTERY_EFFICIENCY,
+		"charge_limit_kw": Config.BATTERY_CHARGE_KW, "discharge_limit_kw": Config.BATTERY_DISCHARGE_KW,
+		"reserve_pct": 0.0, "target_pct": 100.0, "geo_charge": true, "diesel_charge": false,
 		"ac_charge_kw": 0.0, "solar_charge_kw": 0.0, "discharge_kw": 0.0}
 
 func _find(records: Array[Dictionary], id: String) -> Dictionary:
@@ -53,13 +71,51 @@ func _find(records: Array[Dictionary], id: String) -> Dictionary:
 
 # Commands return acceptance; rejected requests leave the model unchanged.
 # Events/condition inputs use the same authoritative boundary.
+func _startup_supply(unit: Dictionary) -> Dictionary:
+	return _find(_local_aux, "AUX-GEO" if unit.kind == "geothermal" else "AUX-DG")
+
+func _startup_kw(unit: Dictionary) -> float:
+	return Config.GEO_START_KW if unit.kind == "geothermal" else Config.DIESEL_START_KW
+
+func _startup_seconds(unit: Dictionary) -> int:
+	return Config.GEO_START_SECONDS if unit.kind == "geothermal" else Config.DIESEL_START_SECONDS
+
+func _can_run(unit: Dictionary) -> bool:
+	return unit.health > 0.0 and (unit.kind != "geothermal" or _geo_factor > 0.0) and (unit.kind != "diesel" or _fuel_l > EPS)
+
 func set_generator_running(id: String, running: bool) -> bool:
 	var unit := _find(_generators, id)
 	if unit.is_empty():
 		return false
-	if running and (unit.health <= 0.0 or (unit.kind == "geothermal" and _geo_factor <= 0.0) or (unit.kind == "diesel" and _fuel_l <= EPS)):
+	if running:
+		if not _can_run(unit) or unit.running or unit.startup_remaining > 0:
+			return false
+		var local := _startup_supply(unit)
+		var required: float = _startup_kw(unit) * _startup_seconds(unit) * _hours() / local.efficiency
+		if local.stored_kwh + EPS < required or _startup_kw(unit) > local.max_output_kw:
+			return false
+		for other in _generators:
+			if other.kind == unit.kind and other.startup_remaining > 0:
+				return false
+		unit.startup_remaining = _startup_seconds(unit)
+		unit.startup_result = "IN PROGRESS"
+	else:
+		if unit.startup_remaining > 0:
+			unit.startup_result = "CANCELLED"
+		unit.startup_remaining = 0
+		unit.running = false
+	_solve()
+	return true
+
+# Scenario/test input, never an operator command. Existing running machinery
+# can be installed in a fixture without replaying its pre-scenario startup.
+func set_generator_running_for_scenario(id: String, running: bool) -> bool:
+	var unit := _find(_generators, id)
+	if unit.is_empty() or (running and not _can_run(unit)):
 		return false
 	unit.running = running
+	unit.startup_remaining = 0
+	unit.startup_result = ""
 	_solve()
 	return true
 
@@ -87,8 +143,8 @@ func set_feeder_bus(id: String, bus: String) -> bool:
 	_solve()
 	return true
 
-func _consumer(id: String, feeder: String, requested: float, minimum: float, priority: int, residual: bool = false) -> Dictionary:
-	return {"id": id, "feeder_id": feeder, "requested_kw": requested, "minimum_kw": minimum,
+func _consumer(id: String, feeder: String, requested: float, minimum: float, priority: int, residual: bool = false, description: String = "") -> Dictionary:
+	return {"id": id, "description": description if not description.is_empty() else ("UNMODELED STATION LOAD" if residual else id), "feeder_id": feeder, "requested_kw": requested, "minimum_kw": minimum,
 		"priority": priority, "delivered_kw": 0.0, "unserved_kw": requested,
 		"supply_status": "OFF", "residual": residual}
 
@@ -99,7 +155,7 @@ func _valid_request(requested: float, minimum: float) -> bool:
 # transfer its nominal share out of RESIDUAL atomically (not a second load).
 # A genuinely new/additional consumer may use zero replacement.
 func register_consumer(id: String, feeder: String, requested: float, minimum: float = 0.0,
-		priority: int = 1, replace_residual_kw: float = 0.0) -> bool:
+		priority: int = 1, replace_residual_kw: float = 0.0, description: String = "") -> bool:
 	var residual := _find(_consumers, "RESIDUAL")
 	if id.strip_edges().is_empty() or id != id.strip_edges() or not _find(_consumers, id).is_empty():
 		return false
@@ -108,7 +164,7 @@ func register_consumer(id: String, feeder: String, requested: float, minimum: fl
 	if not is_finite(replace_residual_kw) or replace_residual_kw < 0.0 or replace_residual_kw > residual.requested_kw:
 		return false
 	residual.requested_kw -= replace_residual_kw
-	_consumers.append(_consumer(id, feeder, requested, minimum, priority))
+	_consumers.append(_consumer(id, feeder, requested, minimum, priority, false, description))
 	_solve()
 	return true
 
@@ -154,8 +210,13 @@ func set_consumer_priority(id: String, priority: int) -> bool:
 	return true
 
 func set_solar_target(id: String) -> bool:
-	if id != "" and _find(_banks, id).is_empty():
+	if id != "" and _find(_banks, id).is_empty() and _find(_local_aux, id).is_empty():
 		return false
+	for local in _local_aux:
+		if local.route == "PV" and local.id != id:
+			local.route = "OFF"
+		if local.id == id:
+			local.route = "PV"
 	_solar_target = id
 	_solve()
 	return true
@@ -210,6 +271,268 @@ func set_battery_energy(id: String, kwh: float) -> bool:
 	_solve()
 	return true
 
+# Policy changes are atomic forecasts; they do not spend energy.
+func set_source_order(order: Array) -> bool:
+	if order.size() != Config.DEFAULT_SOURCE_ORDER.size():
+		return false
+	for id in Config.DEFAULT_SOURCE_ORDER:
+		if order.count(id) != 1:
+			return false
+	_source_order = order.duplicate()
+	_solve()
+	return true
+
+func reorder_source(id: String, anchor: String) -> bool:
+	var order := _source_order.duplicate()
+	var source := order.find(id)
+	var destination := order.find(anchor)
+	if source < 0 or destination < 0 or source == destination:
+		return false
+	order.remove_at(source)
+	order.insert(destination, id)
+	return set_source_order(order)
+
+func move_source(id: String, direction: int) -> bool:
+	var index := _source_order.find(id)
+	var next := index + direction
+	if index < 0 or (direction != -1 and direction != 1) or next < 0 or next >= _source_order.size():
+		return false
+	var order := _source_order.duplicate()
+	order[index] = order[next]
+	order[next] = id
+	return set_source_order(order)
+
+func set_power_setting(id: String, setting: String, value: Variant) -> bool:
+	var bank := _find(_banks, id)
+	if setting in ["geo_charge", "diesel_charge"]:
+		if bank.is_empty() or not value is bool:
+			return false
+		bank[setting] = value
+		_solve()
+		return true
+	if not (value is float or value is int) or not is_finite(float(value)):
+		return false
+	var number := float(value)
+	if number < 0.0:
+		return false
+	if setting == "output_limit_kw":
+		var unit := _find(_generators, id)
+		if unit.is_empty() or number > unit.rated_kw:
+			return false
+		unit[setting] = number
+	elif not bank.is_empty():
+		match setting:
+			"charge_limit_kw":
+				if number > bank.max_charge_kw:
+					return false
+			"discharge_limit_kw":
+				if number > bank.max_discharge_kw:
+					return false
+			"reserve_pct":
+				if number > bank.target_pct:
+					return false
+			"target_pct":
+				if number < bank.reserve_pct or number > 100.0:
+					return false
+			_:
+				return false
+		bank[setting] = number
+	else:
+		return false
+	_solve()
+	return true
+
+# Installed controls; isolation inhibits both charging and discharge but
+# retains configuration. A new AUTO window requires normal service recovery.
+func set_auxiliary_setting(setting: String, value: Variant) -> bool:
+	match setting:
+		"aux_mode":
+			if not value is String or value not in ["AUTO", "MANUAL", "STANDBY", "ISOLATED"]:
+				return false
+			if _aux.mode != value:
+				_aux.remaining_seconds = 0
+			_aux.mode = value
+		"aux_output_a", "aux_output_b":
+			if not value is bool:
+				return false
+			_aux.outputs["A" if setting == "aux_output_a" else "B"] = value
+		"aux_charge_feed":
+			if not value is String or value not in ["A", "B", "OFF"]:
+				return false
+			_aux.charge_feed = value
+		"aux_auto_seconds":
+			if not value is int or value < 1 or value > Config.AUX_MAX_AUTO_SECONDS:
+				return false
+			_aux.auto_seconds = value
+			# Never extend the already active interruption by editing the preset.
+			_aux.remaining_seconds = mini(_aux.remaining_seconds, value)
+		_:
+			return false
+	_solve()
+	return true
+
+func set_auxiliary_energy(kwh: float) -> bool:
+	if not is_finite(kwh) or kwh < 0.0 or kwh > _aux.capacity_kwh:
+		return false
+	_aux.stored_kwh = kwh
+	_solve()
+	return true
+
+func _aux_capacity() -> float:
+	if _aux.mode != "MANUAL" and not (_aux.mode == "AUTO" and _aux.remaining_seconds > 0):
+		return 0.0
+	if not (_aux.outputs.A or _aux.outputs.B):
+		return 0.0
+	return minf(_aux.max_output_kw, _aux.stored_kwh * _aux.efficiency / _hours())
+
+func _aux_storage_power() -> float:
+	return _aux.charge_kw * _aux.efficiency - (_aux.output_kw.A + _aux.output_kw.B + _aux.recovery_kw) / _aux.efficiency
+
+func _refresh_aux_episode() -> void:
+	# This is the forecast WITHOUT the buffer, not the buffered service state.
+	# A disconnected feeder is not an interruption the buffer can bridge.
+	var deficit := 0.0
+	for feeder in _feeders:
+		if feeder.connected:
+			deficit += float(feeder.unserved_kw)
+	_aux.normal_deficit_kw = deficit
+	if deficit <= EPS:
+		_aux.episode = false
+		_aux.remaining_seconds = 0
+	elif not _aux.episode:
+		_aux.episode = true
+		if _aux.mode == "AUTO":
+			_aux.remaining_seconds = _aux.auto_seconds
+
+func set_local_aux_route(id: String, route: String) -> bool:
+	var local := _find(_local_aux, id)
+	if local.is_empty() or (route not in Config.LOCAL_AUX_ROUTES and not (id == "AUX-CTRL" and route == Config.CTRL_ROUTE)):
+		return false
+	if route == "PV":
+		return set_solar_target(id)
+	if _solar_target == id:
+		_solar_target = ""
+	local.route = route
+	_solve()
+	return true
+
+# Scenario/maintenance input; never exposed as a player energy-setting command.
+func set_local_aux_energy(id: String, kwh: float) -> bool:
+	var local := _find(_local_aux, id)
+	if local.is_empty() or not is_finite(kwh) or kwh < 0.0 or kwh > local.capacity_kwh:
+		return false
+	local.stored_kwh = kwh
+	_solve()
+	return true
+
+func _local_storage_power(local: Dictionary) -> float:
+	return (local.ac_charge_kw + local.dc_charge_kw) * local.efficiency - local.load_kw / local.efficiency
+
+func _local_charge_room(local: Dictionary) -> float:
+	# A local UPS may accept input while feeding its own dedicated load.
+	var room: float = (local.capacity_kwh - local.stored_kwh) / _hours() + local.load_kw / local.efficiency
+	return maxf(0.0, minf(local.max_charge_kw, room / local.efficiency) - local.ac_charge_kw - local.dc_charge_kw)
+
+func _prepare_local_aux() -> void:
+	for local in _local_aux:
+		local.ac_charge_kw = 0.0
+		local.ac_inputs = {"A": 0.0, "B": 0.0}
+		local.dc_charge_kw = 0.0
+		local.charge_reason = ""
+		local.load_kw = 0.0
+		local.requested_kw = 0.0
+	var ctrl := _find(_local_aux, "AUX-CTRL")
+	ctrl.requested_kw = Config.CTRL_LOAD_KW
+	ctrl.load_kw = minf(Config.CTRL_LOAD_KW, ctrl.stored_kwh * ctrl.efficiency / _hours())
+	for unit in _generators:
+		if unit.startup_remaining <= 0:
+			continue
+		var local := _startup_supply(unit)
+		var kw := _startup_kw(unit)
+		if not _can_run(unit) or local.stored_kwh * local.efficiency / _hours() + EPS < kw:
+			unit.startup_remaining = 0
+			unit.startup_result = "ABORTED / INTERLOCK"
+			continue
+		local.requested_kw += kw
+		local.load_kw += kw
+
+# Recovery loads use the same two-bus feasibility envelope as feeders.
+# Separate isolated AC inputs do not create an additional bus tie.
+func _add_local_ac(local: Dictionary, bus: String, kw: float) -> void:
+	local.ac_inputs[bus] += kw
+	local.ac_charge_kw += kw
+
+func _recovery_input(local: Dictionary, bus: String, limit: float, capacity: Dictionary, served: Dictionary, aux_capacity: float, tie_limit: float) -> void:
+	var room := maxf(0.0, minf(capacity[bus] + (aux_capacity if _aux.outputs[bus] else 0.0) + tie_limit - served[bus],
+		capacity.A + capacity.B + aux_capacity - served.A - served.B))
+	var kw := minf(limit, minf(room, _local_charge_room(local)))
+	_add_local_ac(local, bus, kw)
+	served[bus] += kw
+
+func _allocate_recovery(aux_capacity: float) -> void:
+	# Recovery is allocated after facility service, with CTRL first among
+	# these recovery loads. Main storage and active AUX-01 may contribute.
+	var capacity := _source_capacity()
+	var served := {"A": 0.0, "B": 0.0}
+	for feeder in _feeders:
+		served[feeder.bus] += feeder.served_kw
+	var tie_limit: float = _network.tie_capacity_kw if _network.tie_closed else 0.0
+	for local in _local_aux:
+		if local.route == Config.CTRL_ROUTE:
+			# Aim for equal input contributions when feasible, then use
+			# either live path for the remainder. One shared charge limit.
+			var half := _local_charge_room(local) * 0.5
+			for bus in Network.BUSES:
+				_recovery_input(local, bus, half, capacity, served, aux_capacity, tie_limit)
+			for bus in Network.BUSES:
+				_recovery_input(local, bus, _local_charge_room(local), capacity, served, aux_capacity, tie_limit)
+		elif local.route in ["REC-A", "REC-B"]:
+			_recovery_input(local, local.route.right(1), _local_charge_room(local), capacity, served, aux_capacity, tie_limit)
+		else:
+			continue
+		local.charge_reason = "AC CAPACITY" if _local_charge_room(local) > EPS else "INPUT SATISFIED"
+
+func _charge_local_aux() -> void:
+	for local in _local_aux:
+		if local.route in ["AUTO-A", "AUTO-B"]:
+			var bus: String = local.route.right(1)
+			if _local_charge_room(local) <= EPS:
+				local.charge_reason = "INPUT SATISFIED"
+				continue
+			if _island_exporting(bus):
+				local.charge_reason = "STORAGE EXPORT"
+				continue
+			for kind in ["geothermal", "diesel"]:
+				for source in [bus, "B" if bus == "A" else "A"]:
+					_add_local_ac(local, bus, _dispatch_group(kind, source, bus, _local_charge_room(local)))
+			local.charge_reason = "NO SURPLUS" if _local_charge_room(local) > EPS else "INPUT SATISFIED"
+		elif local.route == "AUX-01" and _aux.mode == "MANUAL":
+			# Dedicated isolated recovery converter shares the station buffer's
+			# output ceiling and stored energy, even with AC ports open.
+			var available := minf(_aux.max_output_kw, _aux.stored_kwh * _aux.efficiency / _hours())
+			var room := maxf(0.0, available - _aux.output_kw.A - _aux.output_kw.B - _aux.recovery_kw)
+			local.dc_charge_kw = minf(room, _local_charge_room(local))
+			_aux.recovery_kw += local.dc_charge_kw
+			local.charge_reason = "BUFFER CAPACITY" if _local_charge_room(local) > EPS else "INPUT SATISFIED"
+		elif local.route == "AUX-01":
+			local.charge_reason = "BUFFER NOT MANUAL"
+		elif local.route == "PV":
+			local.charge_reason = "PV CAPACITY" if _local_charge_room(local) > EPS else "INPUT SATISFIED"
+		elif local.route == "OFF":
+			local.charge_reason = "ROUTE OFF"
+
+func _local_ac_charge(bus: String) -> float:
+	var total := 0.0
+	for local in _local_aux:
+		total += float(local.ac_inputs[bus])
+	return total
+
+func _reserve_energy(bank: Dictionary) -> float:
+	return bank.capacity_kwh * bank.reserve_pct / 100.0
+
+func _target_energy(bank: Dictionary) -> float:
+	return bank.capacity_kwh * bank.target_pct / 100.0
+
 func _hours() -> float:
 	return Config.STEP_SECONDS / 3600.0
 
@@ -218,16 +541,16 @@ func _available_generator(unit: Dictionary) -> float:
 		return 0.0
 	var capacity: float = unit.rated_kw * unit.health
 	if unit.kind == "geothermal":
-		return capacity * _geo_factor
+		return minf(capacity * _geo_factor, unit.output_limit_kw)
 	# Reserve idle burn first; bound electrical output by remaining interval fuel.
 	var fuel_rate := _fuel_l / _hours()
-	return minf(capacity, maxf(0.0, (fuel_rate - Config.DIESEL_IDLE_L_PER_H) / Config.DIESEL_L_PER_KWH))
+	return minf(minf(capacity, unit.output_limit_kw), maxf(0.0, (fuel_rate - Config.DIESEL_IDLE_L_PER_H) / Config.DIESEL_L_PER_KWH))
 
 func _charge_headroom(bank: Dictionary) -> float:
 	if bank.discharge_kw > 0.0:
 		return 0.0
-	var energy_limit: float = (bank.capacity_kwh - bank.stored_kwh) / (bank.efficiency * _hours())
-	return maxf(0.0, minf(bank.max_charge_kw, energy_limit) - bank.ac_charge_kw - bank.solar_charge_kw)
+	var energy_limit: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / (bank.efficiency * _hours())
+	return maxf(0.0, minf(bank.charge_limit_kw, energy_limit) - bank.ac_charge_kw - bank.solar_charge_kw)
 
 # The selected DC controller feeds the bank-side DC link independently of
 # the AC inverter. Input conversion and inverter output conversion both lose
@@ -238,13 +561,14 @@ func _solar_input_capacity(bank: Dictionary) -> float:
 	var available := 0.0
 	for panel in _panels:
 		available += panel.available_kw
-	return minf(bank.max_charge_kw, available)
+	return minf(bank.charge_limit_kw, available)
 
 func _discharge_capacity(bank: Dictionary) -> float:
 	if not bank.connected:
 		return 0.0
-	var dc_supply: float = bank.stored_kwh / _hours() + _solar_input_capacity(bank) * bank.efficiency
-	return minf(bank.max_discharge_kw, dc_supply * bank.efficiency)
+	var usable := maxf(0.0, bank.stored_kwh - _reserve_energy(bank))
+	var dc_supply: float = usable / _hours() + _solar_input_capacity(bank) * bank.efficiency
+	return minf(bank.discharge_limit_kw, dc_supply * bank.efficiency)
 
 func _storage_power(bank: Dictionary) -> float:
 	# Positive is actual cell energy gain; negative is depletion. AC input
@@ -263,9 +587,22 @@ func _solve() -> void:
 		bank.ac_charge_kw = 0.0
 		bank.solar_charge_kw = 0.0
 		bank.discharge_kw = 0.0
+	_aux.output_kw = {"A": 0.0, "B": 0.0}
+	_aux.charge_kw = 0.0
+	_aux.recovery_kw = 0.0
+	_prepare_local_aux()
+	# First solve normal service to identify an interruption without feedback
+	# from AUX itself. Reallocate from scratch if the buffer is available.
 	_allocate_consumers()
-	_dispatch_allocated_demand()
+	_refresh_aux_episode()
+	var aux_capacity := _aux_capacity()
+	if aux_capacity > EPS:
+		_allocate_consumers(aux_capacity)
+	_allocate_recovery(aux_capacity)
+	_dispatch_allocated_demand(aux_capacity)
 	_charge_from_solar()
+	_charge_local_aux()
+	_charge_auxiliary()
 	_charge_from_ac("geothermal")
 	_charge_from_ac("diesel")
 	_update_buses()
@@ -284,6 +621,36 @@ func _source_capacity() -> Dictionary:
 
 # Adjacent moves normalize the relevant ordered list atomically, even if
 # scenario inputs supplied tied or non-contiguous priorities.
+# Move to the current rank of a stable target ID, with one final solve.
+# Dropping across a consumer group is an assignment, not a priority move.
+func reorder_priority(id: String, anchor: String, feeder_order: bool) -> bool:
+	var ordered: Array[Dictionary] = []
+	if feeder_order:
+		ordered = _feeders.duplicate()
+	else:
+		var selected := _find(_consumers, id)
+		if selected.is_empty():
+			return false
+		for consumer in _consumers:
+			if consumer.feeder_id == selected.feeder_id:
+				ordered.append(consumer)
+	ordered.sort_custom(_priority_less)
+	var source := -1
+	var destination := -1
+	for i in range(ordered.size()):
+		if ordered[i].id == id:
+			source = i
+		if ordered[i].id == anchor:
+			destination = i
+	if source < 0 or destination < 0 or source == destination:
+		return false
+	var item: Dictionary = ordered.pop_at(source)
+	ordered.insert(destination, item)
+	for i in range(ordered.size()):
+		ordered[i].priority = i + 1
+	_solve()
+	return true
+
 func move_priority(id: String, direction: int, feeder_order: bool) -> bool:
 	if direction != -1 and direction != 1:
 		return false
@@ -318,10 +685,14 @@ func _priority_less(a: Dictionary, b: Dictionary) -> bool:
 		return String(a.id) < String(b.id)
 	return a.priority < b.priority
 
-func _allocate_consumers() -> void:
+func _allocate_consumers(aux_capacity: float = 0.0) -> void:
 	var capacity := _source_capacity()
 	var tie_limit: float = _network.tie_capacity_kw if _network.tie_closed else 0.0
 	var served := {"A": 0.0, "B": 0.0}
+	# Each enabled port can access the entire shared capacity, but the
+	# combined service envelope counts that capacity only once.
+	var local_aux := {"A": aux_capacity if _aux.outputs.A else 0.0,
+		"B": aux_capacity if _aux.outputs.B else 0.0}
 	for feeder in _feeders:
 		feeder.demand_kw = 0.0
 		feeder.served_kw = 0.0
@@ -350,7 +721,8 @@ func _allocate_consumers() -> void:
 			if consumer.requested_kw <= EPS:
 				continue
 			var room := maxf(0.0, minf(feeder.capacity_kw - feeder.served_kw,
-				minf(capacity[bus] + tie_limit - served[bus], capacity.A + capacity.B - served.A - served.B)))
+				minf(capacity[bus] + local_aux[bus] + tie_limit - served[bus],
+					capacity.A + capacity.B + aux_capacity - served.A - served.B)))
 			var delivered := minf(consumer.requested_kw, room)
 			# Failed minimum: no reservation, no phantom generation or energy.
 			if delivered + EPS < consumer.minimum_kw or delivered <= EPS:
@@ -368,30 +740,47 @@ func _allocate_consumers() -> void:
 # target; greedily fill in source preference order within those bounds.
 # This re-routes earlier source contributions if needed rather than locking
 # a scarce tie direction during the consumer pass.
-func _dispatch_allocated_demand() -> void:
+func _dispatch_allocated_demand(aux_capacity: float = 0.0) -> void:
 	var demand := {"A": 0.0, "B": 0.0}
 	for feeder in _feeders:
 		demand[feeder.bus] += feeder.served_kw
+	for bus in Network.BUSES:
+		demand[bus] += _local_ac_charge(bus)
 	var tie_limit: float = _network.tie_capacity_kw if _network.tie_closed else 0.0
 	var total: float = demand.A + demand.B
 	var remaining := total
 	var room := {"A": demand.A + tie_limit, "B": demand.B + tie_limit}
 	var produced := {"A": 0.0, "B": 0.0}
-	for kind in ["geothermal", "diesel"]:
-		for bus in Network.BUSES:
-			# Existing group allocator preserves proportional sharing. Local
-			# delivery here consumes no tie capacity; commit net tie below.
-			var kw := _dispatch_group(kind, bus, bus, minf(remaining, room[bus]))
+	for source in _source_order:
+		if source in ["geothermal", "diesel"]:
+			for bus in Network.BUSES:
+				var kw := _dispatch_group(source, bus, bus, minf(remaining, room[bus]))
+				room[bus] = maxf(0.0, room[bus] - kw)
+				produced[bus] += kw
+				remaining = maxf(0.0, remaining - kw)
+		else:
+			var bank := _find(_banks, source)
+			var bus: String = bank.bus
+			var kw := minf(_discharge_capacity(bank), minf(remaining, room[bus]))
+			bank.discharge_kw = kw
 			room[bus] = maxf(0.0, room[bus] - kw)
 			produced[bus] += kw
 			remaining = maxf(0.0, remaining - kw)
-	for bank in _banks:
-		var bus: String = bank.bus
-		var kw := minf(_discharge_capacity(bank), minf(remaining, room[bus]))
-		bank.discharge_kw = kw
-		room[bus] = maxf(0.0, room[bus] - kw)
-		produced[bus] += kw
-		remaining = maxf(0.0, remaining - kw)
+	# Ordinary sources have already contributed in their configured order.
+	# With both independent ports enabled, cover local deficits first.
+	# With a single port, the feasibility envelope bounds any tie export.
+	if aux_capacity > EPS and remaining > EPS:
+		for bus in Network.BUSES:
+			if not _aux.outputs[bus]:
+				continue
+			var need: float = remaining
+			if _aux.outputs.A and _aux.outputs.B:
+				need = maxf(0.0, demand[bus] - produced[bus])
+			var kw := minf(minf(remaining, aux_capacity), minf(room[bus], need))
+			_aux.output_kw[bus] = kw
+			produced[bus] += kw
+			remaining = maxf(0.0, remaining - kw)
+			aux_capacity = maxf(0.0, aux_capacity - kw)
 	var net: float = produced.A - demand.A
 	if net > 0.0:
 		_network.deliver("A", "B", net)
@@ -417,11 +806,19 @@ func _dispatch_group(kind: String, from_bus: String, to_bus: String, requested: 
 func _charge_from_solar() -> void:
 	var bank := _find(_banks, _solar_target)
 	if bank.is_empty():
+		var local := _find(_local_aux, _solar_target)
+		if not local.is_empty() and local.route == "PV":
+			var room := _local_charge_room(local)
+			for panel in _panels:
+				var delivered := minf(panel.available_kw, room)
+				panel.output_kw = delivered
+				local.dc_charge_kw += delivered
+				room = maxf(0.0, room - delivered)
 		return
 	# DC input supplies the inverter first (if exporting), then stores any
 	# surplus. Even a full bank can accept enough PV to offset its AC output.
 	# Bound input by both the controller rating and remaining net cell capacity.
-	var dc_room: float = (bank.capacity_kwh - bank.stored_kwh) / _hours() + bank.discharge_kw / bank.efficiency
+	var dc_room: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / _hours() + bank.discharge_kw / bank.efficiency
 	var remaining := minf(_solar_input_capacity(bank), maxf(0.0, dc_room / bank.efficiency))
 	for panel in _panels:
 		var delivered := minf(panel.available_kw, remaining)
@@ -429,18 +826,34 @@ func _charge_from_solar() -> void:
 		bank.solar_charge_kw += delivered
 		remaining = maxf(0.0, remaining - delivered)
 
-func _charge_from_ac(kind: String) -> void:
-	# Serve demand first, then charge from spare geothermal before spare diesel.
-	# Never charge from another battery or while connected demand is unserved.
+func _island_exporting(bus: String) -> bool:
 	for bank in _banks:
-		if not bank.connected:
+		if bank.discharge_kw > EPS and (bank.bus == bus or _network.tie_closed):
+			return true
+	for port in Network.BUSES:
+		if _aux.output_kw[port] > EPS and (port == bus or _network.tie_closed):
+			return true
+	return false
+
+func _charge_auxiliary() -> void:
+	# Automatic reserve maintenance from remaining generation, never from
+	# itself or routine main-bank discharge. Recovery charging comes later.
+	var bus: String = _aux.charge_feed
+	if _aux.mode == "ISOLATED" or bus == "OFF" or _aux.output_kw.A + _aux.output_kw.B + _aux.recovery_kw > EPS or _island_exporting(bus):
+		return
+	var room := minf(_aux.max_charge_kw, maxf(0.0, _aux.capacity_kwh - _aux.stored_kwh) / (_aux.efficiency * _hours()))
+	for kind in ["geothermal", "diesel"]:
+		for from_bus in [bus, "B" if bus == "A" else "A"]:
+			var delivered := _dispatch_group(kind, from_bus, bus, maxf(0.0, room - _aux.charge_kw))
+			_aux.charge_kw += delivered
+
+func _charge_from_ac(kind: String) -> void:
+	# Feasible consumer allocation is complete. Infeasible requests do not
+	# block surplus charging. Avoid counteracting bank export in the island.
+	for bank in _banks:
+		if not bank.connected or not bank["geo_charge" if kind == "geothermal" else "diesel_charge"]:
 			continue
-		var has_unserved := false
-		for load in _feeders:
-			if load.connected and load.demand_kw - load.served_kw > EPS:
-				if load.bus == bank.bus or _network.tie_closed:
-					has_unserved = true
-		if has_unserved:
+		if _island_exporting(bank.bus):
 			continue
 		for bus in [bank.bus, "B" if bank.bus == "A" else "A"]:
 			var delivered := _dispatch_group(kind, bus, bank.bus, _charge_headroom(bank))
@@ -453,6 +866,8 @@ func _update_buses() -> void:
 			"available_generation_kw": 0.0, "installed_generation_kw": 0.0,
 			"demand_kw": 0.0, "served_kw": 0.0, "unserved_kw": 0.0,
 			"battery_charge_kw": 0.0, "battery_discharge_kw": 0.0,
+			"aux_charge_kw": _aux.charge_kw if _aux.charge_feed == bus else 0.0,
+			"aux_discharge_kw": _aux.output_kw[bus], "local_charge_kw": _local_ac_charge(bus),
 			"import_kw": -_network.tie_kw if bus == "A" else _network.tie_kw,
 			"generation_headroom_kw": 0.0, "accessible_generation_headroom_kw": 0.0}
 		for unit in _generators:
@@ -474,7 +889,7 @@ func _update_buses() -> void:
 				info.demand_kw += load.demand_kw
 				info.served_kw += load.served_kw
 		info.unserved_kw = maxf(0.0, info.demand_kw - info.served_kw)
-		info.energized = info.energized or info.available_generation_kw > EPS
+		info.energized = info.energized or info.available_generation_kw > EPS or (_aux.outputs[bus] and _aux_capacity() > EPS)
 		info.generation_headroom_kw = maxf(0.0, info.available_generation_kw - info.generation_kw)
 		_buses[bus] = info
 	if _network.tie_closed and (_buses.A.energized or _buses.B.energized):
@@ -508,6 +923,24 @@ func step() -> void:
 		losses += input_kwh * (1.0 - bank.efficiency) + output_kwh * (1.0 / bank.efficiency - 1.0)
 		bank.stored_kwh = clampf(bank.stored_kwh + delta, 0.0, bank.capacity_kwh)
 		stored_after += bank.stored_kwh
+	# Shared auxiliary storage enters the same conservation audit.
+	stored_before += float(_aux.stored_kwh)
+	var aux_input: float = _aux.charge_kw * hours
+	var aux_output: float = (_aux.output_kw.A + _aux.output_kw.B + _aux.recovery_kw) * hours
+	losses += aux_input * (1.0 - _aux.efficiency) + aux_output * (1.0 / _aux.efficiency - 1.0)
+	_aux.stored_kwh = clampf(_aux.stored_kwh + _aux_storage_power() * hours, 0.0, _aux.capacity_kwh)
+	stored_after += float(_aux.stored_kwh)
+	if _aux.mode == "AUTO" and _aux.remaining_seconds > 0:
+		_aux.remaining_seconds -= 1
+	var local_load := 0.0
+	for local in _local_aux:
+		stored_before += float(local.stored_kwh)
+		var input_kwh: float = (local.ac_charge_kw + local.dc_charge_kw) * hours
+		var output_kwh: float = local.load_kw * hours
+		losses += input_kwh * (1.0 - local.efficiency) + output_kwh * (1.0 / local.efficiency - 1.0)
+		local_load += output_kwh
+		local.stored_kwh = clampf(local.stored_kwh + _local_storage_power(local) * hours, 0.0, local.capacity_kwh)
+		stored_after += float(local.stored_kwh)
 	var diesel := _find(_generators, "DG-01")
 	var fuel_before := _fuel_l
 	if diesel.running:
@@ -515,10 +948,20 @@ func step() -> void:
 		if _fuel_l <= EPS:
 			_fuel_l = 0.0
 			diesel.running = false
+	# Completion is a next-interval availability change, not generation
+	# credited retroactively to the startup interval.
+	for unit in _generators:
+		if unit.startup_remaining > 0:
+			unit.startup_remaining -= 1
+			if unit.startup_remaining == 0:
+				unit.running = true
+				unit.startup_result = "COMPLETE"
 	_last_interval = {"generation_kwh": generation, "solar_kwh": solar,
 		"served_kwh": served, "storage_delta_kwh": stored_after - stored_before,
 		"conversion_loss_kwh": losses, "fuel_used_l": fuel_before - _fuel_l,
-		"balance_error_kwh": generation + solar - served - (stored_after - stored_before) - losses}
+		"aux_input_kwh": aux_input, "aux_output_kwh": aux_output,
+		"local_load_kwh": local_load,
+		"balance_error_kwh": generation + solar - served - local_load - (stored_after - stored_before) - losses}
 	_solve()
 
 func all_demand_served() -> bool:
@@ -544,6 +987,12 @@ func readings() -> Dictionary:
 		unit.status = "FAULT" if unit.health <= 0.0 or (unit.kind == "geothermal" and _geo_factor <= 0.0) else ("RUNNING" if unit.running else "STANDBY")
 		if unit.kind == "diesel" and _fuel_l <= EPS:
 			unit.status = "FUEL EMPTY"
+		unit.startup_total = _startup_seconds(unit)
+		unit.startup_supply = _startup_supply(unit).id
+		if unit.startup_remaining > 0:
+			unit.status = "STARTING"
+		elif not unit.running and unit.startup_result.begins_with("ABORTED") and unit.status == "STANDBY":
+			unit.status = "ABORTED"
 		unit.derated = unit.health < 1.0 or (unit.kind == "geothermal" and _geo_factor < 1.0)
 	for panel in panels:
 		solar_available += panel.available_kw
@@ -555,8 +1004,40 @@ func readings() -> Dictionary:
 		bank.power_kw = bank.ac_charge_kw + bank.solar_charge_kw - bank.discharge_kw
 		bank.soc = bank.stored_kwh / bank.capacity_kwh
 		bank.storage_power_kw = _storage_power(bank)
+		bank.reserve_kwh = _reserve_energy(bank)
+		bank.target_kwh = _target_energy(bank)
+		bank.usable_kwh = maxf(0.0, bank.stored_kwh - bank.reserve_kwh)
+		bank.available_export_kw = _discharge_capacity(bank)
 		bank.status = "CHARGING" if bank.storage_power_kw > EPS else ("DISCHARGING" if bank.storage_power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
-	return {"generators": generators, "panels": panels, "banks": banks,
+	var aux := _aux.duplicate(true)
+	aux.soc = aux.stored_kwh / aux.capacity_kwh
+	aux.storage_power_kw = _aux_storage_power()
+	aux.available_kw = _aux_capacity()
+	aux.status = "ISOLATED" if aux.mode == "ISOLATED" else ("SUPPLYING" if aux.output_kw.A + aux.output_kw.B + aux.recovery_kw > EPS else ("CHARGING" if aux.charge_kw > EPS else ("EMPTY" if aux.stored_kwh <= EPS else ("TIMEOUT" if aux.mode == "AUTO" and aux.episode and aux.remaining_seconds == 0 else ("ARMED" if aux.mode == "AUTO" else "READY")))))
+	var locals := _local_aux.duplicate(true)
+	for local in locals:
+		local.soc = local.stored_kwh / local.capacity_kwh
+		local.storage_power_kw = _local_storage_power(local)
+		if local.storage_power_kw > EPS:
+			local.status = "CHARGING"
+		elif local.stored_kwh <= EPS:
+			local.status = "EMPTY"
+		elif local.storage_power_kw < -EPS:
+			local.status = "DISCHARGING"
+		elif local.load_kw > EPS:
+			local.status = "MAINTAINING"
+		else:
+			local.status = "READY"
+		# Distinguish charging policy from net energy state. A limited
+		# input may still charge, or may merely reduce local depletion.
+		var input: float = local.ac_charge_kw + local.dc_charge_kw
+		if local.charge_reason == "INPUT SATISFIED":
+			local.charge_reason = "CHARGER LIMIT" if input >= local.max_charge_kw - EPS else ("INPUT ACTIVE" if input > EPS else "FULL")
+		elif input > EPS:
+			local.charge_reason = "LIMITED / " + local.charge_reason
+	return {"generators": generators, "panels": panels, "banks": banks, "auxiliary": aux,
+		"local_auxiliary": locals, "control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
+		"source_order": _source_order.duplicate(),
 		"feeders": _feeders.duplicate(true), "consumers": _consumers.duplicate(true), "buses": _buses.duplicate(true),
 		"tie": {"id": "BT-01", "from": "A", "to": "B", "closed": _network.tie_closed,
 			"capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},

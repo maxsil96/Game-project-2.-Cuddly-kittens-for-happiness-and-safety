@@ -9,6 +9,7 @@ const EQUIPMENT := [
 	{"id": "HF-01", "kind": "hf", "rated_kw": 0.12},
 	{"id": "VHF-01", "kind": "vhf", "rated_kw": 0.08},
 ]
+const Alerts = preload("res://simulation/station_alerts.gd")
 const EPS := 0.0000001
 # Provisional durations, in whole simulation seconds. Local electronics only.
 const COMMON_TESTS := [
@@ -25,6 +26,8 @@ const KIND_TESTS := {
 }
 
 var _equipment: Array[Dictionary] = []
+# Last confirmed failed POST checks; retained until that check passes.
+var _post_alerts: Dictionary = {}
 
 func _init() -> void:
 	for spec in EQUIPMENT:
@@ -165,7 +168,8 @@ func requests() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for unit in _equipment:
 		var demand: float = unit.rated_kw if unit.power_requested else 0.0
-		result.append({"id": unit.id, "requested_kw": demand, "minimum_kw": demand,
+		var description: String = {"rack": "NETWORK PROCESSOR", "satellite": "SATELLITE TERMINAL", "hf": "HF TRANSCEIVER", "vhf": "VHF TRANSCEIVER"}.get(unit.kind, unit.id)
+		result.append({"id": unit.id, "description": description, "requested_kw": demand, "minimum_kw": demand,
 			"nominal_kw": unit.rated_kw})
 	return result
 
@@ -230,3 +234,26 @@ func is_ready(id: String) -> bool:
 func is_satellite_rf_ready(id: String) -> bool:
 	var unit := _find(id)
 	return not unit.is_empty() and unit.kind == "satellite" and unit.power_state == "POWERED" and unit.operation_state in ["READY", "DEGRADED"]
+
+# Use only reported POST outcomes, never component_health. A later aborted
+# POST cannot establish recovery of a check it did not run.
+func alert_conditions() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for unit in _equipment:
+		var id: String = unit.id
+		var current: bool = unit.power_state == "POWERED" and unit.tests_current
+		for test in unit.tests:
+			var key := id + "/POST/" + String(test.id)
+			if current and test.result == "PASS":
+				_post_alerts.erase(key)
+				continue
+			if current and test.result == "FAIL":
+				_post_alerts[key] = {"id": key, "equipment_id": id, "severity": Alerts.Severity.CAUTION,
+					"caption": id + " " + String(test.id).to_upper() + " POST FAIL",
+					"description": String(test.label) + " reported FAIL. " + ("Critical local test; equipment operation unavailable." if test.critical else "Noncritical local test; equipment capability degraded."),
+					"destination": {"system": "communications", "instrument": "equipment", "equipment": id}}
+			if _post_alerts.has(key):
+				var record: Dictionary = _post_alerts[key].duplicate(true)
+				record.observation = Alerts.Observation.CONFIRMED if current and test.result == "FAIL" else Alerts.Observation.STALE
+				result.append(record)
+	return result

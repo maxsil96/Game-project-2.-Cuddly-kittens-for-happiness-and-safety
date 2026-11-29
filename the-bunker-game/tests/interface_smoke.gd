@@ -3,9 +3,13 @@ const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
+const Shell = preload("res://ui/mfd_shell.gd")
+const Alerts = preload("res://simulation/station_alerts.gd")
 const State = preload("res://simulation/station_state.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
+const Overview = preload("res://ui/station_overview.gd")
+const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -50,6 +54,9 @@ func _run() -> void:
 	check(loaded.palette == "amber" and loaded.resolution_index == 0 and loaded.keyboard_compatibility, "Invalid values fallback")
 	for id in Palettes.IDS:
 		check(Palettes.make_theme(id) != null, "Palette theme")
+	await _test_compact_shell_layout()
+	await _test_main_layout()
+	await _test_alert_instruments()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -70,6 +77,7 @@ func _run() -> void:
 	for unit in app.station_session.state.communications.readings():
 		check(unit.operation_state == "READY", "New game equipment starts ready")
 	# Explicit cold fixture for the existing startup/navigation regressions.
+	app.station_session.electrical_command("aux_mode", "AUX-01", "ISOLATED")
 	for unit in app.station_session.state.communications.readings():
 		app.station_session.state.set_communications_power(unit.id, false)
 		app.station_session.state.set_communications_power(unit.id, true)
@@ -77,36 +85,49 @@ func _run() -> void:
 		app.station_session.satellite_command("heater", id, "OFF")
 	check(is_instance_valid(app._overview), "Station overview present")
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Communications fault visible")
-	check(app._overview._readings[0].text == "NOMINAL", "Power status visible")
-	check(app._overview._summary.text == "01 NOMINAL / 01 FAULT / 04 UNKNOWN", "Status counts")
+	check(app._overview._readings[0].text == "DEGRADED / SERVED", "Isolated buffer reduces resilience despite served demand")
+	check(app._overview._summary.text == "00 NOM / 01 DEG / 01 FAULT / 04 UNKNOWN", "Status counts")
 	check(app._overview._diagram.link_status == app.station_session.state.external_comms_status, "Diagram reflects link")
 	check(Diagram.EXTERIOR.get_size() == Diagram.ART_SIZE, "Station art dimensions")
 	check(app._overview._diagram._overlay.start_point.is_equal_approx(Diagram.ART_RECT.position + Diagram.ART_RECT.size * (Diagram.ART_COMMS_ANCHOR / Diagram.ART_SIZE)), "Overlay anchor follows asset contract")
 	check(app._overview._diagram._overlay.link_status == State.Status.FAULT, "Overlay fault state")
 	check(app._overview.is_processing(), "Fault animation active")
-	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0), "Fault starts bright")
-	app._overview._process(0.61)
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0) and is_equal_approx(app._overview._diagram._overlay.label_intensity, 1.0), "All indicators start bright")
+	var fault_overlay = app._overview._diagram._overlay
+	app._overview._process(0.31)
+	check(fault_overlay.fault_intensity > 0.24 and fault_overlay.fault_intensity < 1.0, "Route decays first")
+	check(is_equal_approx(fault_overlay.label_intensity, 1.0) and is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0), "Other indicators still bright")
+	app._overview._process(0.15)
+	check(is_equal_approx(fault_overlay.fault_intensity, 0.24) and fault_overlay.label_intensity > 0.24 and fault_overlay.label_intensity < 1.0, "LINK LOST decays 150 ms later")
+	check(is_equal_approx(fault_overlay.link_label_color(Color.WHITE).a, fault_overlay.label_intensity), "Label uses independent phase")
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0), "Register still bright")
+	app._overview._process(0.15)
 	var decay_alpha: float = app._overview._readings[1].self_modulate.a
-	check(decay_alpha > 0.24 and decay_alpha < 1.0, "Phosphor decays gradually")
-	check(is_equal_approx(decay_alpha, app._overview._diagram._overlay.fault_intensity), "Decay synchronized")
+	check(decay_alpha > 0.24 and decay_alpha < 1.0, "Register decays last")
+	check(is_equal_approx(fault_overlay.fault_intensity, 0.24) and is_equal_approx(fault_overlay.label_intensity, 0.24), "Residual glow retained")
+	var prior_phase: float = app._overview._fault_phase
 	app._refresh_overview()
-	check(is_equal_approx(app._overview._readings[1].self_modulate.a, decay_alpha), "Refresh preserves blink phase")
+	check(is_equal_approx(app._overview._fault_phase, prior_phase) and is_equal_approx(app._overview._readings[1].self_modulate.a, decay_alpha) and is_equal_approx(fault_overlay.fault_intensity, 0.24) and is_equal_approx(fault_overlay.label_intensity, 0.24), "Refresh preserves staggered phases")
 	app._overview._process(0.19)
-	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 0.24) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 0.24), "Residual glow remains synchronized")
+	check(is_equal_approx(fault_overlay.fault_intensity, 1.0) and fault_overlay.label_intensity > 0.24 and fault_overlay.label_intensity < 1.0 and is_equal_approx(app._overview._readings[1].self_modulate.a, 0.24), "Staggered reillumination")
 	app._overview._process(0.17)
 	var rise_alpha: float = app._overview._readings[1].self_modulate.a
-	check(rise_alpha > 0.24 and rise_alpha < 1.0 and is_equal_approx(rise_alpha, app._overview._diagram._overlay.fault_intensity), "Short smooth reillumination")
+	check(rise_alpha > 0.24 and rise_alpha < 1.0 and is_equal_approx(fault_overlay.fault_intensity, 1.0) and is_equal_approx(fault_overlay.label_intensity, 1.0), "Register reilluminates last")
 	app._overview._process(0.08)
-	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0), "Next cycle returns bright")
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(fault_overlay.fault_intensity, 1.0) and is_equal_approx(fault_overlay.label_intensity, 1.0), "Next cycle returns bright")
 	app._overview._process(0.75)
 	app.station_session.state.external_comms_status = State.Status.NOMINAL
 	app._refresh_overview()
 	check(app._overview._readings[1].text == "NOMINAL" and app._overview._diagram.link_status == State.Status.NOMINAL, "Updated reading and diagram agree")
 	check(app._overview._diagram._overlay.link_status == State.Status.NOMINAL, "Overlay nominal state")
-	check(not app._overview.is_processing() and is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0), "Nominal restores steady display")
+	check(app._overview._diagram._overlay.outage_text.is_empty(), "Nominal link has no outage timer")
+	check(app._overview._diagram._overlay.link_label_color(Color.WHITE) == Color.WHITE, "Nominal link label steady")
+	check(not app._overview.is_processing() and is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0) and is_equal_approx(app._overview._diagram._overlay.label_intensity, 1.0), "Nominal restores steady display")
 	app.station_session.state.external_comms_status = State.Status.NO_TELEMETRY
 	app._refresh_overview()
 	check(app._overview._diagram._overlay.link_status == State.Status.NO_TELEMETRY, "Overlay unknown state")
+	check(app._overview._diagram._overlay.outage_text.is_empty(), "Unknown link has no asserted outage duration")
+	check(app._overview._diagram._overlay.link_label_color(Color.WHITE) == Color.WHITE, "Unknown link label steady")
 	check(not app._overview.is_processing(), "Unknown does not blink")
 	app.station_session.state.external_comms_status = State.Status.FAULT
 	app._refresh_overview()
@@ -215,7 +236,7 @@ func _run() -> void:
 	app._dispatch(7)
 	check(app._communications._hf_activity.text.contains("ACKNOWLEDGED") and app._communications._hf_record.text.contains("REPORT"), "COMMS shows completed transfer and report age")
 	app._dispatch(7)
-	check(app._overview._fault_text.text.contains("RLY-01 LINK VERIFIED") and app._overview._readings[1].text == "FAULT DETECTED", "MAIN distinguishes relay from normal service")
+	check(app._overview._diagram._overlay.relay_verified and app._overview._readings[1].text == "FAULT DETECTED", "MAIN diagram distinguishes relay from normal service")
 	app._dispatch(1)
 	app._dispatch(6)
 	app._dispatch(2)
@@ -318,12 +339,266 @@ func _run() -> void:
 	# Exercise the electrical instrument through actual navigation and model changes.
 	app.shell.buttons[0].pressed.emit()
 	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")
-	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].command == "GEO" and app.shell.buttons[5].command == "DISTRIB." and app.shell.buttons[6].disabled, "Subsystem navigation and inactive slots")
+	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].command == "GEO" and app.shell.buttons[5].command == "DISTRIB." and app.shell.buttons[6].command == "POWER MGT", "Subsystem navigation and power management")
+	app._dispatch(6)
+	check(app.page == "power_management" and app._power_management.selected_source == "geothermal", "Management navigation")
+	check(is_instance_valid(app._balance_header) and ElectricalOverview.balance_metrics(app._balance_snapshot)[1].label == "DEL / DEMAND", "Shared station demand header on management")
+	check(app._balance_axes.size() == 3 and app._balance_states.size() == 3, "All diagnostic annunciators include named states")
+	check(ElectricalOverview.DIAGNOSTIC_RECT.size.x < 324.0 and ElectricalOverview.DIAGNOSTIC_RECT.size.x > 88.0 and ElectricalOverview.POWER_START > ElectricalOverview.DIAGNOSTIC_RECT.end.x, "Compact diagnostic block retains room for named states")
+	check(ElectricalOverview.HEADER_SIZE.y < 52.0 and app._balance_header.custom_minimum_size.y == ElectricalOverview.HEADER_SIZE.y, "Compact shared strip reduces subsystem minimum height")
+	for width in [800.0, 960.0, 1366.0, 2560.0]:
+		var diag_rect: Rect2 = ElectricalOverview.diagnostic_rect(width)
+		var power_left: float = ElectricalOverview.POWER_START + ElectricalOverview.header_right_shift(width)
+		check(is_equal_approx(power_left - diag_rect.end.x, ElectricalOverview.DIAGNOSTIC_GAP), "Annunciator stays adjacent to right-aligned power register")
+	var ux_model = app.station_session.state.electrical
+	var source_drag_before: Dictionary = ux_model.readings()
+	app._power_management._drag_source = "diesel"
+	app._power_management._drop_source = "geothermal"
+	app._power_management._sync_drop_preview()
+	check(source_drag_before == ux_model.readings(), "Source order preview nonmutating")
+	_right_click()
+	check(app.page == "power_management" and app._power_management._drag_source.is_empty(), "Source drag cancellation")
+	app._power_management._drop_order("diesel", "geothermal")
+	check(ux_model.readings().source_order[0] == "diesel", "Pointer source drop")
+	app._power_management._drop_order("diesel", "BAT-B")
+	app._power_management.select_source("geothermal")
+	check(app._power_management._setting_help.text.begins_with("GT-01:"), "Selected generator help")
+	app._dispatch(5)
+	check(app._power_management._setting_help.text.begins_with("GT-02:"), "MFD selection changes generator help")
+	app._dispatch(4)
+	app._dispatch(8)
+	check(app.station_session.state.electrical.readings().generators[0].output_limit_kw == 59.0, "MFD decrease generator limit")
+	app._dispatch(9)
+	check(app.station_session.state.electrical.readings().generators[0].output_limit_kw == 60.0, "Restore limit")
+	app._dispatch(6)
+	app._dispatch(8)
+	check(app.station_session.state.electrical.readings().generators[0].output_limit_kw == 55.0, "Coarse increment")
+	app._dispatch(9)
+	app._dispatch(6)
+	app._power_management._source_rows["BAT-A"].select.pressed.emit()
+	check(app._power_management.selected_source == "BAT-A", "Pointer selects primary battery")
+	check(app._power_management._policy_meter.visible and is_equal_approx(app._power_management._policy_meter.fraction, ux_model.readings().banks[0].soc), "Policy meter shows actual SOC")
+	var help_before: Dictionary = app.station_session.state.electrical.readings()
+	var help_prefixes := ["Protects", "Charging stops", "Maximum combined", "Maximum AC", "Allows spare geothermal", "Allows spare diesel"]
+	for i in range(help_prefixes.size()):
+		app._power_management._field_rows[i].select.pressed.emit()
+		check(app._power_management._setting_help.text.begins_with(help_prefixes[i]), "Context help for battery setting " + str(i))
+	check(help_before == app.station_session.state.electrical.readings(), "Reading help does not change model")
+	app._dispatch(4)
+	check(app._power_management._setting_help.text.begins_with("Allows spare geothermal"), "MFD selection changes battery help")
+	app._power_management._source_rows["BAT-B"].select.pressed.emit()
+	check(app._power_management._setting_help.text.begins_with("Protects"), "Backup battery help")
+	app._power_management._source_rows["diesel"].select.pressed.emit()
+	check(app._power_management._setting_help.text.begins_with("DG-01:"), "Diesel limit help")
+	app._power_management._source_rows["BAT-A"].select.pressed.emit()
+	app._power_management._field_rows[0].plus.pressed.emit()
+	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 1.0, "Pointer reserve adjustment")
+	app._dispatch(8)
+	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 0.0, "MFD same setting command")
+	# Slider previews do not modify the simulation before commit.
+	var reserve_row: Dictionary = app._power_management._field_rows[0]
+	app._power_management._drag_start(0)
+	reserve_row.slider.value = 17.0
+	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 0.0, "Slider preview nonmutating")
+	check(is_equal_approx(app._power_management._policy_meter.reserve, 0.17), "Reserve meter previews slider")
+	app._refresh_overview()
+	check(is_equal_approx(app._power_management._policy_meter.reserve, 0.17), "Mixed slider and toggle rows refresh during drag")
+	app._power_management._drag_end(true, 0)
+	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 17.0, "Slider commit")
+	app.station_session.electrical_command("reserve_pct", "BAT-A", 0.0)
+	var target_row: Dictionary = app._power_management._field_rows[1]
+	app._power_management._drag_start(1)
+	target_row.slider.value = 80.0
+	app._refresh_overview()
+	check(is_equal_approx(app._power_management._policy_meter.target, 0.8) and app.station_session.state.electrical.readings().banks[0].target_pct == 100.0, "Target preview survives refresh without commit")
+	var native_cancel := InputEventKey.new()
+	native_cancel.keycode = KEY_F24
+	native_cancel.pressed = true
+	app._input(native_cancel)
+	check(app.page == "power_management" and is_equal_approx(app._power_management._policy_meter.target, 1.0) and target_row.slider.value == 100.0, "Native BACK cancels slider preview in place")
+	app._power_management._drag_end(true, 1)
+	check(app.station_session.state.electrical.readings().banks[0].target_pct == 100.0, "Late slider release cannot commit cancelled preview")
+	app._dispatch(2)
+	check(app.station_session.state.electrical.readings().source_order[0] == "BAT-A", "MFD reorder")
+	app._power_management._drop_order("BAT-A", "geothermal")
+	check(app.station_session.state.electrical.readings().source_order[0] == "geothermal", "Pointer reorder restores default")
+	app._power_management._field_rows[5].toggle.pressed.emit()
+	check(app.station_session.state.electrical.readings().banks[0].diesel_charge, "Pointer charge policy")
+	app._dispatch(6)
+	check(not app.station_session.state.electrical.readings().banks[0].diesel_charge, "MFD charge toggle")
+	app._dispatch(7)
+	check(app.page == "electrical", "Management back")
+	check(app.shell.buttons[8].command == "AUX POWER", "Auxiliary side softkey")
+	check(app.shell.buttons[9].command == "DIAG", "Diagnostics side softkey")
+	var diag_before: Dictionary = app.station_session.state.electrical.readings()
+	app._dispatch(9)
+	check(app.page == "diagnostics" and app._diagnostics_page._report == app.station_session.state.electrical_report(), "Native diagnostics shows model assessment")
+	check(ElectricalOverview.balance_metrics(app._balance_snapshot)[1].value == "%.1f / %.1f kW" % [diag_before.served_kw, diag_before.demand_kw], "Diagnostic header reports actual station demand")
+	check(app._balance_states == [app.station_session.state.electrical_report().service.state, app.station_session.state.electrical_report().condition.state, app.station_session.state.electrical_report().resilience.state], "Header uses actual diagnostic states")
+	check(app._diagnostics_page._axes.service.value.text.contains("SERVED"), "Service axis shown")
+	check(app._diagnostics_page._axes.resilience.value.text.contains("REDUCED"), "Resilience axis shown independently")
+	var finding_page = app._diagnostics_page
+	for i in range(finding_page.finding_count()):
+		if finding_page.selected_finding_target() == "AUX-01":
+			break
+		app._dispatch(5)
+	check(finding_page.selected_finding_target() == "AUX-01", "Current buffer finding has exact installed target")
+	if finding_page.selected_finding_target() == "AUX-01":
+		app._dispatch(6)
+		check(app.page == "auxiliary" and not app._auxiliary_page._local_view, "Native finding inspection opens buffer")
+		_right_click()
+		check(app.page == "electrical" and diag_before == ux_model.readings(), "Finding inspection BACK follows electrical parent")
+		app._dispatch(9)
+		check(app._diagnostics_page.selected_finding_target() == "AUX-01", "Reopened diagnostics retains finding selection")
+	if app._diagnostics_page.can_page(1):
+		app._dispatch(1)
+		check(app._diagnostics_page._page == 1, "MFD older events")
+		app._diagnostics_page._newer.pressed.emit()
+		check(app._diagnostics_page._page == 0, "Pointer newer events")
+	check(diag_before == app.station_session.state.electrical.readings(), "Diagnostics navigation nonmutating")
+	# Detached event fixtures exercise paging under append and bounded eviction.
+	var history_fixture: Array[Dictionary] = []
+	for sequence in range(1, 129):
+		history_fixture.append({"sequence": sequence, "scenario_seconds": 0, "severity": 0,
+			"target": "GT-01", "channel": "CONTACT", "previous": "OPEN", "value": "CLOSED"})
+	app._diagnostics_page.refresh(app.station_session.state.electrical_report(), history_fixture.duplicate(true))
+	app._diagnostics_page.change_page(1)
+	var anchor_sequence: int = app._diagnostics_page._event_at(0).sequence
+	history_fixture.pop_front()
+	history_fixture.append({"sequence": 129, "scenario_seconds": 1, "severity": 0,
+		"target": "GT-01", "channel": "CONTACT", "previous": "CLOSED", "value": "OPEN"})
+	app._diagnostics_page.refresh(app.station_session.state.electrical_report(), history_fixture.duplicate(true))
+	check(app._diagnostics_page._event_at(0).sequence == anchor_sequence, "Historical window anchored during live append and eviction")
+	var saved_history: Dictionary = app._diagnostics_page.position()
+	app._diagnostics_page.restore_position({"anchor": 1, "selection": 1, "offset": 127})
+	check(app._diagnostics_page._event_at(5).sequence == 2 and app._diagnostics_page.selected_target().is_empty(), "Evicted event falls back to oldest retained window")
+	app._diagnostics_page.restore_position(saved_history)
+	check(app._diagnostics_page._event_at(0).sequence == anchor_sequence, "Saved history window restored")
+	while app._diagnostics_page.can_page(-1):
+		app._diagnostics_page.change_page(-1)
+	app._diagnostics_page.refresh(app.station_session.state.electrical_report(), app.station_session.state.electrical_diagnostics.history())
+	# Produce a real recorded transition with an existing equipment destination.
+	app.station_session.electrical_command("local_aux_route", "AUX-DG", "OFF")
+	app.station_session.electrical_command("local_aux_route", "AUX-DG", "AUTO-B")
+	var diag_page = app._diagnostics_page
+	var link_row := -1
+	for i in range(diag_page._row_targets.size()):
+		if diag_page._row_targets[i] == "AUX-DG":
+			link_row = i
+			break
+	check(link_row >= 0, "Auxiliary route event provides direct link")
+	if link_row >= 0:
+		var link_before: Dictionary = ux_model.readings()
+		diag_page._rows[link_row].pressed.emit()
+		check(app.page == "auxiliary" and app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-DG", "Event opens exact local reserve")
+		_right_click()
+		check(app.page == "electrical" and link_before == ux_model.readings(), "Event inspection BACK follows electrical parent")
+		app._dispatch(9)
+		check(app._diagnostics_page.selected_target() == "AUX-DG", "Reopened diagnostics retains event selection")
+		app._dispatch(4)
+		check(app.page == "auxiliary", "Native inspect opens selected event")
+		app._dispatch(7)
+		app._dispatch(9)
+	app._dispatch(7)
+	await process_frame
+	var header_hit := InputEventMouseButton.new()
+	header_hit.button_index = MOUSE_BUTTON_LEFT
+	header_hit.position = ElectricalOverview.diagnostic_rect(app._electrical_overview.size.x).get_center() * ElectricalOverview.header_scale(app._electrical_overview.size.x)
+	header_hit.pressed = true
+	app._electrical_overview._gui_input(header_hit)
+	header_hit.pressed = false
+	app._electrical_overview._gui_input(header_hit)
+	check(app.page == "diagnostics", "Pointer opens diagnostics")
+	app._dispatch(7)
+	await process_frame
+	app._dispatch(8)
+	check(app.page == "auxiliary" and app._auxiliary_page._aux.mode == "ISOLATED", "Auxiliary page displays live fixture state")
+	app._auxiliary_page._modes["MANUAL"].pressed.emit()
+	check(app.station_session.state.electrical.readings().auxiliary.mode == "MANUAL", "Pointer manual mode")
+	app._dispatch(4)
+	check(not app.station_session.state.electrical.readings().auxiliary.outputs.A, "MFD A port isolation")
+	app._auxiliary_page._ports["A"].pressed.emit()
+	check(app.station_session.state.electrical.readings().auxiliary.outputs.A, "Pointer restores A port")
+	app._dispatch(6)
+	check(app.station_session.state.electrical.readings().auxiliary.charge_feed == "B", "MFD charge feed")
+	app._auxiliary_page._feeds["A"].pressed.emit()
+	app._dispatch(2)
+	check(app.station_session.state.electrical.readings().auxiliary.auto_seconds == 31, "MFD timeout adjustment")
+	app._auxiliary_page._less.pressed.emit()
+	check(app.station_session.state.electrical.readings().auxiliary.auto_seconds == 30, "Pointer timeout adjustment")
+	app._dispatch(3)
+	check(app._auxiliary_page._aux.mode == "ISOLATED" and app.shell.buttons[4].disabled, "Isolation inhibits ports")
+	app._dispatch(8)
+	check(app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-CTRL", "MFD local reserve tab")
+	check(app._auxiliary_page._local_record().route == "PROTECTED" and app._auxiliary_page._source_buttons["A+B"].visible, "Protected route default and accessible")
+	check(app._auxiliary_page._local_reading.text.contains("NET") and app._auxiliary_page._local_reading.text.contains("CHARGE:"), "Local reserve net and charging diagnostics")
+	var graph_before: Dictionary = ux_model.readings()
+	check(app._auxiliary_page._route_graph.local.id == "AUX-CTRL" and app._auxiliary_page._route_graph._configured("A", "PROTECTED") and app._auxiliary_page._route_graph._configured("B", "PROTECTED"), "Protected graph has two configured paths")
+	app._auxiliary_page._route_graph.source_selected.emit("PV")
+	check(app._auxiliary_page._pending_route == "PV" and graph_before == ux_model.readings(), "Graph source preview does not route")
+	app._auxiliary_page._route_graph.source_selected.emit("A")
+	check(app._auxiliary_page._pending_route == "AUTO-A" and graph_before == ux_model.readings(), "Single-bus selection from protected mode")
+	app._auxiliary_page._policy_buttons["REC"].pressed.emit()
+	check(app._auxiliary_page._pending_route == "REC-A" and graph_before == ux_model.readings(), "Independent charging policy preview")
+	app._auxiliary_page._cancel_button.pressed.emit()
+	check(app._auxiliary_page._pending_route.is_empty(), "Cancel route preview")
+	app._auxiliary_page._source_buttons["PV"].pressed.emit()
+	check(app.shell.buttons[7].command == "CANCEL", "Native cancel caption during route preview")
+	_right_click()
+	check(app.page == "auxiliary" and app._auxiliary_page._pending_route.is_empty() and graph_before == ux_model.readings(), "Right-click cancels route without leaving page")
+	app._auxiliary_page._source_buttons["PV"].pressed.emit()
+	app._dispatch(7)
+	check(app.shell.buttons[7].command == "BACK" and graph_before == ux_model.readings(), "Native cancel restores BACK and leaves route unchanged")
+	app._auxiliary_page._source_buttons["OFF"].pressed.emit()
+	app._auxiliary_page._apply_button.pressed.emit()
+	app._dispatch(3)
+	check(app._auxiliary_page._pending_route == "PROTECTED", "MFD previews protected dual input")
+	app._dispatch(4)
+	check(app._auxiliary_page._local_record().route == "PROTECTED", "MFD restores protected input")
+	app._dispatch(1)
+	check(app._auxiliary_page._local_id == "AUX-DG", "MFD local reserve selection")
+	check(not app._auxiliary_page._source_buttons["A+B"].visible, "Protected route only available for controls")
+	var route_before: Dictionary = app.station_session.state.electrical.readings()
+	app._dispatch(3)
+	check(route_before == app.station_session.state.electrical.readings(), "Route preview nonmutating")
+	app._dispatch(4)
+	check(app._auxiliary_page._local_record().route == "REC-A", "MFD confirms route")
+	app._auxiliary_page._source_buttons["PV"].pressed.emit()
+	app._auxiliary_page._apply_button.pressed.emit()
+	check(app.station_session.state.electrical.readings().solar_target == "AUX-DG", "Pointer selects exclusive PV route")
+	app._auxiliary_page._source_buttons["B"].pressed.emit()
+	app._auxiliary_page._policy_buttons["AUTO"].pressed.emit()
+	app._auxiliary_page._apply_button.pressed.emit()
+	app.station_session.electrical_command("solar_a", "PV-CTRL")
+	app._auxiliary_page._local_rows["AUX-GEO"].pressed.emit()
+	check(app._auxiliary_page._local_id == "AUX-GEO", "Pointer reserve selection")
+	app._dispatch(8)
+	check(not app._auxiliary_page._local_view, "MFD returns to station buffer tab")
+	app._dispatch(7)
+	check(app.page == "electrical", "Auxiliary back")
+	await process_frame
+	check(app._electrical_overview._hit_regions().any(func(region: Dictionary) -> bool: return region.action == "inspect_selected" and region.target == "AUX-01"), "Auxiliary schematic direct inspection target")
+	# Exercise live routes, restore normal supply before isolating AUX.
+	var aux_model = app.station_session.state.electrical
+	aux_model.set_auxiliary_setting("aux_mode", "MANUAL")
+	aux_model.set_geothermal_factor(0.0)
+	aux_model.set_connected("BAT-A", false)
+	app._refresh_overview()
+	var aux_route := _route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC")
+	check(not aux_route.is_empty() and aux_route.from.y < aux_route.to.y, "Live AUX output flows toward A")
+	check(not _has_route(app._electrical_overview._effects.geometry.routes, "BT-01"), "AUX does not invent tie motion")
+	aux_model.set_geothermal_factor(1.0)
+	aux_model.set_connected("BAT-A", true)
+	aux_model.set_auxiliary_setting("aux_mode", "ISOLATED")
+	app._refresh_overview()
+	check(not _has_route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC"), "Isolated AUX has no flow")
 	var model = app.station_session.state.electrical
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
 	check(snapshot.consumers.size() == 9 and is_equal_approx(snapshot.demand_kw, 100.0), "Real communications loads visible without increasing initial demand")
+	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
+	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
@@ -350,8 +625,12 @@ func _run() -> void:
 	check(not _has_route(instrument._effects.geometry.routes, "BAT-A/DC"), "Unselected solar path static")
 	model.set_solar_target("BAT-A")
 	model.set_battery_energy("BAT-B", 100.0)
-	# A closed tie with no transfer remains static; actual forward transfer animates.
+	# Protected dual-input charging really uses B even with no feeder load.
 	model.set_tie_closed(true)
+	app._refresh_overview()
+	check(_has_route(instrument._effects.geometry.routes, "BT-01"), "Protected control charging uses closed tie")
+	# Select a single local charging input to establish a genuinely idle tie.
+	model.set_local_aux_route("AUX-CTRL", "AUTO-A")
 	app._refresh_overview()
 	check(not _has_route(instrument._effects.geometry.routes, "BT-01"), "Closed idle tie has no motion")
 	check(model.register_consumer("TEST-B", "FDR-02", 10.0), "Synthetic remote interface test consumer")
@@ -360,6 +639,7 @@ func _run() -> void:
 	check(not forward_tie.is_empty() and forward_tie.from.x < forward_tie.to.x, "Tie particles follow A to B")
 	model.set_consumer_request("TEST-B", 0.0)
 	model.set_tie_closed(false)
+	model.set_local_aux_route("AUX-CTRL", "PROTECTED")
 	app._refresh_overview()
 	var energy: float = snapshot.banks[0].stored_kwh
 	# An energy-only change below display precision must not invalidate the
@@ -398,7 +678,7 @@ func _run() -> void:
 	check(not static_before.is_empty(), "Static cache initialized")
 	model.set_geothermal_factor(0.0)
 	model.set_connected("BAT-A", false)
-	model.set_generator_running("DG-01", true)
+	model.set_generator_running_for_scenario("DG-01", true)
 	model.set_connected("DG-01", true)
 	model.set_tie_closed(true)
 	model.set_consumer_request("RESIDUAL", 190.0)
@@ -418,11 +698,11 @@ func _run() -> void:
 	check(not _has_route(instrument._effects.geometry.routes, "BT-01"), "Opening tie immediately removes motion")
 	model.set_tie_closed(true)
 	app._refresh_overview()
-	model.set_generator_running("DG-01", false)
+	model.set_generator_running_for_scenario("DG-01", false)
 	model.set_solar_factor(0.0)
 	app._refresh_overview()
 	check(instrument._effects.geometry.routes.is_empty() and not instrument._effects.is_processing(), "Fully inactive network stops animation")
-	model.set_generator_running("DG-01", true)
+	model.set_generator_running_for_scenario("DG-01", true)
 	model.set_solar_factor(0.2)
 	app._refresh_overview()
 	check(snapshot.feeders[1].bus == "A" and snapshot.solar_target == "BAT-B", "Live feeder and charging route")
@@ -448,7 +728,7 @@ func _run() -> void:
 	model.set_consumer_request("RESIDUAL", residual_initial)
 	model.set_connected("BAT-A", true)
 	model.set_connected("DG-01", false)
-	model.set_generator_running("DG-01", false)
+	model.set_generator_running_for_scenario("DG-01", false)
 	model.set_tie_closed(false)
 	app._refresh_overview()
 	var schematic = app._electrical_overview
@@ -457,7 +737,7 @@ func _run() -> void:
 	var scale: float = minf(schematic.size.x / schematic.CANVAS.x, schematic.size.y / schematic.CANVAS.y)
 	var local_point: Vector2 = (schematic.size - schematic.CANVAS * scale) * 0.5 + Vector2(304, 109) * scale
 	var hit: Dictionary = schematic._target_at(local_point)
-	check(hit.get("target") == "GT-03" and hit.get("action") == "start", "Scaled machine hit test")
+	check(hit.get("target") == "GT-03" and hit.get("action") == "select_equipment", "Scaled machine hit test")
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
@@ -466,11 +746,26 @@ func _run() -> void:
 	check(app.page == "electrical" and before_select == model.readings(), "Press alone does not operate")
 	click.pressed = false
 	schematic._gui_input(click)
-	check(app.page == "electrical" and model.readings().generators[2].running and not model.readings().generators[2].connected, "Click starts machine without closing feeder")
+	check(app.page == "electrical" and schematic.selected_id == "GT-03" and before_select == model.readings(), "Body selects without operating")
+	check(schematic._context_actions().size() == 2, "Only meaningful contextual commands")
+	_click_schematic(schematic, Vector2(20, 410))
+	check(schematic.selected_id.is_empty() and before_select == model.readings(), "Blank click clears selection without operation")
+	_click_schematic(schematic, Vector2(304, 109))
+	_click_schematic(schematic, Vector2(710, 400))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-03", "Context inspect selects generator detail")
+	check(ElectricalOverview.balance_metrics(app._balance_snapshot)[0].label == "AC OUT / AVAIL" and app._balance_heading() == "GEOTHERMAL", "Equipment header uses shared balance format")
+	_right_click()
+	check(app.page == "electrical" and app._electrical_overview.selected_id == "GT-03" and before_select == model.readings(), "Context inspection preserves selection")
+	schematic = app._electrical_overview
+	await process_frame
+	_click_schematic(schematic, Vector2(710, 372))
+	check(model.readings().generators[2].status == "STARTING" and not model.readings().generators[2].connected, "Explicit context startup")
+	app.station_session.advance(30.0)
+	check(model.readings().generators[2].running and not model.readings().generators[2].connected, "Startup completes without closing feeder")
 	check(schematic._command_result.contains("ACCEPTED"), "Schematic command result visible")
 	_click_schematic(schematic, Vector2(304, 156))
 	check(model.readings().generators[2].connected and schematic._readings == model.readings(), "Separate feeder click closes and refreshes")
-	_click_schematic(schematic, Vector2(304, 109))
+	_click_schematic(schematic, Vector2(710, 372))
 	check(not model.readings().generators[2].running and model.readings().generators[2].connected, "Stop leaves feeder closed")
 	_click_schematic(schematic, Vector2(304, 156))
 	check(not model.readings().generators[2].connected, "Feeder opens independently")
@@ -479,19 +774,35 @@ func _run() -> void:
 	_click_schematic(schematic, Vector2(480, 166))
 	check(not model.readings().tie.closed, "Direct tie open")
 	_click_schematic(schematic, Vector2(800, 109))
-	check(model.readings().generators[3].running and not model.readings().generators[3].connected, "Direct diesel start")
+	_click_schematic(schematic, Vector2(710, 372))
+	check(model.readings().generators[3].status == "STARTING", "Direct diesel start request")
+	app.station_session.advance(5.0)
+	check(model.readings().generators[3].running and not model.readings().generators[3].connected, "Diesel startup completes")
 	_click_schematic(schematic, Vector2(800, 156))
 	check(model.readings().generators[3].connected, "Direct diesel feeder close")
 	_click_schematic(schematic, Vector2(800, 156))
-	_click_schematic(schematic, Vector2(800, 109))
+	_click_schematic(schematic, Vector2(710, 372))
 	check(not model.readings().generators[3].connected and not model.readings().generators[3].running, "Direct diesel shutdown")
+	var before_battery_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(885, 274))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B" and before_battery_inspect == model.readings(), "Battery body inspects directly without switching")
+	_right_click()
+	schematic = app._electrical_overview
+	await process_frame
+	check(schematic.selected_id.is_empty(), "Direct inspection leaves no redundant context")
+	_click_schematic(schematic, Vector2(885, 204))
 	check(model.readings().banks[1].connected, "Direct battery connection")
-	_click_schematic(schematic, Vector2(885, 274))
+	_click_schematic(schematic, Vector2(885, 204))
 	check(not model.readings().banks[1].connected, "Direct battery isolation")
+	var before_panel_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(398, 360))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == model.readings().panels[0].id and before_panel_inspect == model.readings(), "Panel body inspects directly")
+	_right_click()
+	schematic = app._electrical_overview
+	await process_frame
+	_click_schematic(schematic, Vector2(398, 337))
 	check(not model.readings().panels[0].connected, "Direct panel isolation")
-	_click_schematic(schematic, Vector2(398, 360))
+	_click_schematic(schematic, Vector2(398, 337))
 	model.set_solar_target("BAT-A")
 	app._refresh_overview()
 	_click_schematic(schematic, Vector2(666.5, 274))
@@ -506,12 +817,18 @@ func _run() -> void:
 	check(model.readings().feeders[0].connected, "Direct feeder reconnect")
 	var before_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(160, 226))
-	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Feeder body opens dedicated instrument")
+	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Feeder body inspects directly")
+	await process_frame
+	_click_balance(app)
+	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from feeder")
+	_right_click()
+	check(app.page == "electrical", "Diagnostics BACK follows electrical parent")
 	check(before_inspect == model.readings(), "Feeder inspection does not switch")
+	app._dispatch_schematic_command("inspect_selected", "FDR-01")
 	_right_click(Vector2(300, 200))
-	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Right-click from direct entry reaches selector")
-	_right_click(Vector2(300, 200))
-	check(app.page == "electrical" and before_inspect == model.readings(), "Right-click from selector returns to electrical without switching")
+	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Direct feeder BACK goes to selector")
+	app._dispatch(7)
+	check(app.page == "electrical" and app._electrical_overview.selected_id.is_empty() and before_inspect == model.readings(), "Selector BACK returns to electrical without mutation")
 	schematic = app._electrical_overview
 	await process_frame
 	# All 16 assignments: each feeder has distinct, reachable contact/body targets.
@@ -530,7 +847,7 @@ func _run() -> void:
 			var origin: Vector2 = (schematic.size - schematic.CANVAS * factor) * 0.5
 			var contact: Dictionary = schematic._target_at(origin + Vector2(item.x, 190) * factor)
 			var body: Dictionary = schematic._target_at(origin + Vector2(item.x, 226) * factor)
-			check(contact.get("target") == target and body.get("target") == target and body.get("action") == "inspect_feeder", "Distinct feeder controls in assignment " + str(mask))
+			check(contact.get("target") == target and body.get("target") == target and body.get("action") == "inspect_selected", "Distinct feeder controls in assignment " + str(mask))
 			seen.append(target)
 		check(seen.size() == 4, "All four feeder controls visible")
 	for feeder in model.readings().feeders:
@@ -553,6 +870,7 @@ func _run() -> void:
 	app._refresh_overview()
 	var unavailable: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(304, 109))
+	_click_schematic(schematic, Vector2(710, 372))
 	check(not schematic._command_accepted and schematic._command_result.contains("REJECTED") and unavailable == model.readings(), "Schematic reports rejected start without mutation")
 	model.set_geothermal_factor(1.0)
 	app._refresh_overview()
@@ -562,6 +880,8 @@ func _run() -> void:
 	app._dispatch(0)
 	check(app._electrical_controls.selected_id == "GT-03", "Previous wraps selection")
 	app._dispatch(2)
+	check(model.readings().generators[2].status == "STARTING", "Detailed timed startup")
+	app.station_session.advance(30.0)
 	check(model.readings().generators[2].running and not model.readings().generators[2].connected, "Detailed start independent of feeder")
 	check(app._electrical_controls._result.text.contains("ACCEPTED"), "Detailed command result visible")
 	app._dispatch(3)
@@ -572,26 +892,95 @@ func _run() -> void:
 	var before_row: Dictionary = model.readings()
 	app._electrical_controls._rows["GT-02"].pressed.emit()
 	check(app._electrical_controls.selected_id == "GT-02" and before_row == model.readings(), "Register selection uses same selection path without operating")
-	_right_click(Vector2(300, 200))
-	check(app.page == "electrical" and before_row == model.readings(), "Right-click from control returns to network without operating equipment")
+	app._dispatch(8)
+	check(app.page == "auxiliary" and app._auxiliary_page._local_id == "AUX-GEO" and app._auxiliary_page._local_view, "Generator startup reserve shortcut")
+	await process_frame
+	_click_balance(app)
+	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from auxiliary shortcut")
+	await process_frame
+	var current_diag = app._diagnostics_page
+	_click_balance(app)
+	check(app._diagnostics_page == current_diag, "Clicking annunciator on diagnostics preserves current instrument")
+	# Diagnostic and related equipment shortcuts all follow the same parents.
+	app._inspect_diagnostic_target("BAT-A")
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Diagnostic link opens storage")
+	_right_click()
+	check(app.page == "electrical", "Diagnostic-linked storage BACK follows parent")
+	app._dispatch(0)
+	app._electrical_controls.select_device("GT-02")
+	app._dispatch(8)
+	app._dispatch(7)
+	check(app.page == "electrical", "Related reserve BACK follows parent")
+	app._dispatch(0)
+	app._electrical_controls.select_device("GT-02")
+	app._electrical_controls._related_policy.pressed.emit()
+	check(app.page == "power_management" and app._power_management.selected_source == "geothermal" and app._power_management._fields[app._power_management.selected_field].id == "GT-02", "Generator power policy shortcut")
+	await process_frame
+	_click_balance(app)
+	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from management")
+	app._dispatch(7)
+	check(app.page == "electrical", "Diagnostics from management BACK follows parent")
+	app._dispatch(0)
+	app._electrical_controls.select_device("GT-02")
+	app._electrical_controls._related_policy.pressed.emit()
+	app._dispatch(7)
+	check(app.page == "electrical" and before_row == model.readings(), "Related management BACK is nonmutating")
+	app._dispatch(0)
+	await process_frame
+	_click_balance(app)
+	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from control")
+	_right_click()
+	check(app.page == "electrical" and before_row == model.readings(), "Diagnostics BACK is independent of origin")
 	app._dispatch(4)
 	check(app._electrical_controls.selected_id == "BT-01", "Switchgear menu selects tie")
+	var bus_before: Dictionary = model.readings()
+	app._dispatch(1)
+	check(app._electrical_controls.selected_id == "BUS-A" and app.shell.buttons[3].disabled, "Native bus inspection is read-only")
+	check(app._electrical_controls._detail.text.contains("GT-01/CL") and app._electrical_controls._detail.text.contains("AC SPARE LOCAL/REACH"), "Bus composition and capacity visible")
+	app._dispatch(1)
+	check(app._electrical_controls.selected_id == "BUS-B" and bus_before == model.readings(), "Second bus inspection is nonmutating")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(390, 153))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BUS-A" and bus_before == model.readings(), "Pointer opens bus instrument without operating contact")
+	app._dispatch(0)
+	check(app._electrical_controls.selected_id == "BT-01", "Native returns to tie from bus")
 	app._dispatch(3)
 	check(model.readings().tie.closed, "Close tie")
 	app._dispatch(7)
 	key.keycode = KEY_F20
 	app._input(key)
 	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Native distribution key")
+	await process_frame
+	_drag_distribution(app._distribution, Vector2(27, 137), Vector2(200, 281), false)
+	check(model.readings().feeders[0].priority == 3, "Selector drag changes feeder priority atomically")
+	_drag_distribution(app._distribution, Vector2(27, 281), Vector2(200, 137), false)
+	check(model.readings().feeders[0].priority == 1, "Restore feeder order")
 	key.keycode = KEY_F15
 	app._input(key)
 	check(app._distribution.feeder_id == "FDR-01" and app.shell.buttons[6].disabled, "Native feeder selection / live transfer unavailable")
+	await process_frame
+	var before_tabs: Dictionary = model.readings()
+	_click_schematic(app._distribution, Vector2(673, 42))
+	check(app._distribution.feeder_id == "FDR-02" and model.readings() == before_tabs, "Direct feeder tab is navigation only")
+	await process_frame
+	_click_schematic(app._distribution, Vector2(563, 42))
+	check(app._distribution.feeder_id == "FDR-01" and model.readings() == before_tabs, "Direct feeder tab returns to first feeder")
+	check(app._distribution.is_processing(), "Live feeder activity enabled")
+	var phase_before_distribution: float = app._distribution._phase
+	app._distribution._process(0.2)
+	check(app._distribution._phase > phase_before_distribution and model.readings() == before_tabs, "Distribution animation is presentation only")
 	var rejected: Dictionary = app.station_session.electrical_command("bus_b", "FDR-01")
 	check(not rejected.accepted and model.readings().feeders[0].bus == "A", "Model rejects live feeder transfer")
-	app._dispatch(5)
-	check(not model.readings().feeders[0].connected and not app.shell.buttons[6].disabled, "Isolated feeder permits transfer")
-	app._dispatch(6)
-	check(model.readings().feeders[0].bus == "B" and not model.readings().feeders[0].connected, "Transfer leaves feeder isolated")
-	app._dispatch(5)
+	await process_frame
+	var live_before: Dictionary = model.readings()
+	_click_schematic(app._distribution, Vector2(229, 118))
+	check(live_before == model.readings(), "Pointer cannot transfer a connected feeder")
+	_click_schematic(app._distribution, Vector2(158, 159))
+	check(not model.readings().feeders[0].connected and not app.shell.buttons[6].disabled, "Pointer contact isolates feeder")
+	_click_schematic(app._distribution, Vector2(229, 118))
+	check(model.readings().feeders[0].bus == "B" and not model.readings().feeders[0].connected, "Pointer transfer leaves feeder isolated")
+	_click_schematic(app._distribution, Vector2(158, 159))
 	check(model.readings().feeders[0].connected, "Feeder reconnects")
 	app._dispatch(9)
 	check(model.readings().feeders[0].priority == 2 and model.readings().feeders[1].priority == 1, "Feeder moves down atomically")
@@ -629,16 +1018,54 @@ func _run() -> void:
 		check(model.register_consumer("TEST-P%02d" % i, "FDR-03", 0.0, 0.0, i + 1), "Synthetic pagination test consumer")
 	app._refresh_overview()
 	check(app._distribution.selected_id == "TEST-P00" and app.shell.buttons[0].disabled, "First selection after registration")
+	await process_frame
+	var before_pages: Dictionary = model.readings()
+	_wheel_distribution(app._distribution, Vector2(500, 150), MOUSE_BUTTON_WHEEL_DOWN)
+	check(app._distribution._first_row() == 6 and app._distribution.selected_id == "TEST-P06", "Wheel advances one consumer page")
+	_wheel_distribution(app._distribution, Vector2(500, 150), MOUSE_BUTTON_WHEEL_DOWN)
+	check(app._distribution.selected_id == "TEST-P06", "Wheel stops at last page")
+	_wheel_distribution(app._distribution, Vector2(100, 150), MOUSE_BUTTON_WHEEL_UP)
+	check(app._distribution._first_row() == 6, "Wheel outside register does not page")
+	_click_schematic(app._distribution, Vector2(780, 388))
+	check(app._distribution.selected_id == "TEST-P00", "Pointer previous page")
+	_click_schematic(app._distribution, Vector2(890, 388))
+	check(app._distribution.selected_id == "TEST-P06", "Pointer next page")
+	_wheel_distribution(app._distribution, Vector2(500, 150), MOUSE_BUTTON_WHEEL_UP)
+	check(app._distribution.selected_id == "TEST-P00" and before_pages == model.readings(), "Wheel back preserves all simulation state")
+	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(500, 212), false)
+	check(app._distribution.selected_id == "TEST-P00" and model.consumer_reading("TEST-P00").priority == 3, "Pointer drop commits final priority")
+	_drag_distribution(app._distribution, Vector2(334, 212), Vector2(500, 126), false)
+	check(model.consumer_reading("TEST-P00").priority == 1, "Restore consumer order")
+	var before_drag_cancel: Dictionary = model.readings()
+	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(500, 212), true)
+	check(before_drag_cancel == model.readings() and app.page == "distribution", "Right-click cancels drag without navigation")
+	app._distribution._drag_id = "TEST-P00"
+	app._distribution._drag_kind = "consumer"
+	app._distribution._drag_active = true
+	app._input(native_cancel)
+	check(app.page == "distribution" and app._distribution._drag_id.is_empty() and before_drag_cancel == model.readings(), "F24 cancels active feeder drag in place")
+	app._distribution._drag_id = "TEST-P00"
+	app._distribution._drag_kind = "consumer"
+	app._distribution._drag_active = true
+	app.shell.buttons[7].pressed.emit()
+	check(app.page == "distribution" and app._distribution._drag_id.is_empty() and before_drag_cancel == model.readings(), "On-screen BACK cancels active feeder drag in place")
 	for i in range(7):
 		app._dispatch(1)
 	check(app._distribution.selected_id == "TEST-P07" and app._distribution._first_row() == 6 and app.shell.buttons[1].disabled, "Softkey navigation reaches second page and stops at boundary")
 	app._dispatch(2)
 	check(app._distribution.selected_id == "TEST-P07" and model.consumer_reading("TEST-P07").priority == 7, "Priority move preserves selection across page")
+	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(893, 42), false)
+	check(app._distribution.feeder_id == "FDR-04" and app._distribution.selected_id == "TEST-P07" and model.consumer_reading("TEST-P07").feeder_id == "FDR-04", "Drag to feeder tab assigns and follows consumer")
+	await process_frame
+	# Return to the prior feeder, retaining its still-valid selection.
+	_click_schematic(app._distribution, Vector2(783, 42))
+	check(app._distribution.feeder_id == "FDR-03", "Tab returns to previous feeder")
 	app._dispatch(7)
 	app._dispatch(7)
 	app._dispatch(1)
 	app._dispatch(2)
 	app._dispatch(3)
+	app.station_session.advance(5.0)
 	check(model.readings().generators[3].running and model.readings().generators[3].connected, "Diesel control")
 	app._dispatch(7)
 	app._dispatch(3)
@@ -699,15 +1126,133 @@ func _route(routes: Array, id: String) -> Dictionary:
 func _has_route(routes: Array, id: String) -> bool:
 	return not _route(routes, id).is_empty()
 
+func _drag_distribution(instrument: Control, from: Vector2, to: Vector2, cancel: bool) -> void:
+	var scale := minf(instrument.size.x / 960.0, instrument.size.y / 450.0)
+	var origin: Vector2 = instrument.canvas_origin(scale)
+	check(is_zero_approx(origin.x), "Distribution register remains left anchored")
+	var before: Dictionary = instrument._snapshot.duplicate(true)
+	var button := InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	button.position = origin + from * scale
+	button.pressed = true
+	instrument._gui_input(button)
+	var motion := InputEventMouseMotion.new()
+	motion.position = origin + to * scale
+	instrument._gui_input(motion)
+	check(before == instrument._snapshot, "Drag preview does not change allocation")
+	if cancel:
+		_right_click()
+	button.position = motion.position
+	button.pressed = false
+	instrument._gui_input(button)
+
+func _wheel_distribution(instrument: Control, point: Vector2, button: int) -> void:
+	var scale := minf(instrument.size.x / 960.0, instrument.size.y / 450.0)
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.position = instrument.canvas_origin(scale) + point * scale
+	event.pressed = true
+	instrument._gui_input(event)
+
 func _click_schematic(schematic: Control, point: Vector2) -> void:
 	var scale := minf(schematic.size.x / 960.0, schematic.size.y / 450.0)
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = (schematic.size - Vector2(960, 450) * scale) * 0.5 + point * scale
+	var origin := (schematic.size - Vector2(960, 450) * scale) * 0.5
+	if schematic.has_method("canvas_origin"):
+		origin = schematic.canvas_origin(scale)
+	event.position = origin + point * scale
 	event.pressed = true
 	schematic._gui_input(event)
 	event.pressed = false
 	schematic._gui_input(event)
+
+func _click_balance(app: Control) -> void:
+	var header: Control = app._balance_header
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = ElectricalOverview.diagnostic_rect(header.size.x).get_center() * ElectricalOverview.header_scale(header.size.x)
+	event.pressed = true
+	header.gui_input.emit(event)
+	event.pressed = false
+	header.gui_input.emit(event)
+
+# Exercise the actual shared container geometry independently of the headless
+# window size. The two logical aspect ratios cover all three target displays.
+func _test_compact_shell_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	shell.heading.text = "MFD // ELECTRICAL DIAGNOSTICS"
+	shell.status.text = "GT-01 / START / ACCEPTED"
+	var captions: Array[String] = ["ELECTRICAL", "SWITCHGEAR", "POWER MGT", "START RESERVE", "DISTRIB.", "FIND INFO", "", "BACK", "AUX POWER", "DIAG"]
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			shell.configure_slots(captions, false)
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			var strip: Rect2 = shell.alert_strip.get_global_rect()
+			var first: Rect2 = shell.buttons[0].get_global_rect()
+			var last: Rect2 = shell.buttons[6].get_global_rect()
+			check(workspace.position.is_equal_approx(Vector2(16, 16)) and workspace.end.is_equal_approx(viewport_size - Vector2(38, 116)), "Workspace boundary unchanged")
+			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.heading.get_global_rect().position.y, "Reserved alert strip clear of workspace and heading")
+			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Alert strip wrapper and separator do not intercept child input")
+			check(shell._alert_rule.color == Palettes.color(palette, "border"), "Alert separator follows palette")
+			check(first.size.y >= 32.0 and first.size.y <= 45.0, "Compact softkey height")
+			# HBox distributes whole logical pixels at fractional expanded widths.
+			var horizontal_error := absf(last.end.x - (viewport_size.x - 8.0))
+			var horizontal_tolerance := 0.001 if is_equal_approx(viewport_size.x, 1024.0) else 1.0
+			check(is_equal_approx(first.end.y, viewport_size.y - 5.0) and horizontal_error <= horizontal_tolerance, "Bottom edge and horizontal alignment unchanged (error %.3f px)" % horizontal_error)
+			check(shell.heading.get_global_rect().end.y <= first.position.y and shell.status.get_global_rect().end.y <= first.position.y, "Heading and command feedback clear of softkeys")
+			for slot in range(7):
+				var rect: Rect2 = shell.buttons[slot].get_global_rect()
+				check(is_equal_approx(rect.size.y, first.size.y) and absf(rect.size.x - first.size.x) <= 1.0, "Equal compact slots")
+				if slot > 0:
+					check(is_equal_approx(rect.position.x - shell.buttons[slot - 1].get_global_rect().end.x, 5.0), "Unchanged bottom slot gap")
+			for index in range(3):
+				var rail: Rect2 = shell.buttons[index + 7].get_global_rect()
+				check(rail.size.is_equal_approx(Vector2(23, 69)) and is_equal_approx(rail.end.x, viewport_size.x - 2.0), "Right rail geometry unchanged")
+				check(is_equal_approx(rail.position.y, viewport_size.y * 0.5 - 133.5 + index * 99.0), "Right rail pitch unchanged")
+	shell.queue_free()
+	await process_frame
+
+# Standalone overview in the real shared shell at each expanded aspect ratio.
+func _test_main_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	var state := State.new()
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			var overview := Overview.new(palette)
+			overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(overview)
+			overview.refresh(state)
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = overview._workspace.get_global_rect()
+			var register: Rect2 = overview._register.get_parent().get_global_rect()
+			var graphic: Rect2 = overview._diagram.get_global_rect()
+			var content: Rect2 = shell.content.get_global_rect()
+			check(overview.get_child_count() == 3, "MAIN has header, rule and workspace only")
+			check(not overview._clock.text.contains("\n") and overview._clock.text.contains("STATION TIME"), "Station date and time on one row")
+			check(absf(register.size.x / (workspace.size.x - 10.0) - 1.0 / 3.0) <= 0.025, "Register uses approximately one third of MAIN workspace")
+			check(absf(workspace.end.y - content.end.y) <= 1.0 and workspace.position.y < content.position.y + 60.0, "Expanded MAIN workspace fills reclaimed vertical space")
+			check(graphic.end.x <= register.position.x and graphic.end.y <= content.end.y + 1.0, "Graphic clear of register and MFD")
+			check(overview._diagram._scale_factor >= 1.3, "Shared station drawing scaled up at target aspect ratios")
+			check(overview._summary.get_minimum_size().x <= overview._summary.size.x + 1.0, "Status counts fit compact register")
+			for reading in overview._readings:
+				check(reading.get_global_rect().end.x <= register.end.x + 1.0, "Full state reading fits compact register")
+			check(overview._diagram._overlay.outage_text == "03 D 00 H 00 M", "Initial outage duration in drawing")
+			overview._diagram.set_fault_details(3 * 86400 + 2 * 3600 + 60, true)
+			check(overview._diagram._overlay.outage_text == "03 D 02 H 01 M" and overview._diagram._overlay.relay_verified, "Outage detail formatting and relay status")
+			shell.content.remove_child(overview)
+			overview.queue_free()
+	shell.queue_free()
+	await process_frame
 
 # Feed the real viewport input path rather than invoking the dispatcher directly.
 func _right_button(pressed: bool, position: Vector2 = Vector2(50, 550)) -> void:
@@ -721,3 +1266,99 @@ func _right_button(pressed: bool, position: Vector2 = Vector2(50, 550)) -> void:
 func _right_click(position: Vector2 = Vector2(50, 550)) -> void:
 	_right_button(true, position)
 	_right_button(false, position)
+
+func _test_alert_instruments() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app.preferences.keyboard_compatibility = false
+	app._render()
+	var state = app.station_session.state
+	var bar = app.shell.alert_bar
+	check(bar._items.any(func(item: Dictionary) -> bool: return item.key == "station/EXTERNAL_COMMS"), "Real initial outage visible")
+	bar.open_requested.emit("communications.antenna/SAT-02/ICE")
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Real observed ice links to correct antenna")
+	app._dispatch(7)
+	check(app.page == "communications" and app._communications.selected_id == "SAT-02", "Real antenna inspection BACK follows COMMS parent")
+	app._dispatch(7)
+	check(app.page == "home", "Real alert visit returns to MAIN")
+	# Isolate synthetic presentation fixtures from the installed production
+	# sources; production transitions are covered in station smoke.
+	state._alert_sources.clear()
+	state.alerts = Alerts.new()
+	app._refresh_overview()
+	check(bar._items.is_empty(), "Empty synthetic fixture")
+	check(app.shell.buttons[3].command == "ALERTS", "MAIN native alert entry")
+	var conditions: Array = []
+	for i in range(12):
+		conditions.append({"id": "TEST-%02d" % i, "severity": Alerts.Severity.WARNING if i == 0 else Alerts.Severity.CAUTION,
+			"caption": "TEST-%02d RESERVE CONDITION" % i, "description": "Synthetic test condition",
+			"destination": {"system": "electrical", "instrument": "storage", "equipment": "BAT-A"} if i == 0 else {}})
+	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Fixture conditions")
+	app._refresh_overview()
+	await process_frame
+	check(bar._items.size() == 12 and bar.hidden_count > 0, "Global bar overflow")
+	check(bar._hits[0].key == "synthetic/TEST-00", "Highest severity displayed first")
+	app._dispatch(3)
+	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "MFD opens register")
+	app._dispatch(4)
+	check(app._alert_register.selected_key() == "synthetic/TEST-06", "Native page navigation")
+	app._dispatch(0)
+	check(app._alert_register.selected_key() == "synthetic/TEST-05", "Native sequential selection")
+	app._alert_register.select_key("synthetic/TEST-00")
+	var power_before: Dictionary = state.electrical.readings()
+	app._dispatch(2)
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Alert inspection targets exact installed battery")
+	_right_click()
+	check(app.page == "electrical", "Alert inspection BACK follows electrical parent")
+	app._dispatch(7)
+	check(app.page == "home" and state.electrical.readings() == power_before, "Parent navigation does not issue equipment command")
+	app._dispatch(0)
+	app._dispatch(9)
+	var position: Dictionary = app._diagnostics_page.position()
+	bar.open_requested.emit("")
+	check(app.page == "alerts", "Persistent bar opens over diagnostics")
+	app._dispatch(7)
+	check(app.page == "home", "ALERTS BACK always returns to MAIN")
+	app._dispatch(0)
+	app._dispatch(9)
+	check(app._diagnostics_page.position() == position, "Explicit diagnostics revisit preserves reading position")
+	app._dispatch(7)
+	var hit: Rect2 = bar._hits[0].rect
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = hit.get_center()
+	event.pressed = true
+	bar._gui_input(event)
+	event.pressed = false
+	bar._gui_input(event)
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Pointer alert shortcut")
+	app._dispatch(7)
+	check(app.page == "electrical", "Pointer shortcut BACK follows parent")
+	bar.open_requested.emit("")
+	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "Explicit alert register revisit retains selection")
+	conditions[0].observation = Alerts.Observation.STALE
+	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Stale test condition")
+	app._refresh_overview()
+	check(app._alert_register._detail.text.contains("STALE / LAST CONFIRMED") and bar.caption(bar._items[0]).contains("[STALE]"), "Stale quality visible in both instruments")
+	conditions[0].observation = Alerts.Observation.CONFIRMED
+	conditions[1].destination = {"system": "electrical", "instrument": "storage", "equipment": "BAT-UNKNOWN"}
+	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Unknown destination is valid data, not an installed target")
+	app._refresh_overview()
+	check(app._alert_register.selected_key() == "synthetic/TEST-00", "Selection retained through observation updates")
+	conditions.remove_at(0)
+	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Clear selected condition")
+	app._refresh_overview()
+	check(app._alert_register.selected_key() == "synthetic/TEST-01" and app.shell.buttons[2].disabled, "Cleared selection falls back, unavailable destination inactive")
+	check(state.alerts.replace_source_conditions("synthetic", [], state.scenario_seconds()), "Clear all")
+	app._refresh_overview()
+	check(bar._items.is_empty() and app._alert_register.selected_key().is_empty(), "Empty collection shown")
+	app._dispatch(7)
+	check(app.page == "home", "Alert register BACK always follows MAIN parent")
+	for palette in Palettes.IDS:
+		app.preferences.palette = palette
+		app._render()
+		check(bar.palette_id == palette, "Persistent alert palette")
+	app.queue_free()
+	await process_frame

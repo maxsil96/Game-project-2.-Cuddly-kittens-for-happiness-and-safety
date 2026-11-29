@@ -23,7 +23,7 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 	match action:
 		"start", "stop":
 			accepted = model.set_generator_running(target, action == "start")
-			reason = "GENERATOR UNAVAILABLE OR UNKNOWN"
+			reason = "GENERATOR UNAVAILABLE / STARTUP SUPPLY OR INTERLOCK"
 		"open", "close":
 			if target == "BT-01":
 				accepted = model.set_tie_closed(action == "close")
@@ -33,10 +33,33 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 		"bus_a", "bus_b":
 			accepted = model.set_feeder_bus(target, "A" if action == "bus_a" else "B")
 			reason = "FEEDER MUST BE ISOLATED / VALID TARGET REQUIRED"
+		"reorder_feeder", "reorder_consumer":
+			if value is String:
+				accepted = model.reorder_priority(target, value, action == "reorder_feeder")
+			reason = "INVALID PRIORITY DROP"
 		"move_feeder", "move_consumer":
 			if value is int:
 				accepted = model.move_priority(target, value, action == "move_feeder")
 			reason = "INVALID PRIORITY MOVE OR ORDER BOUNDARY"
+		"local_aux_route":
+			if value is String:
+				accepted = model.set_local_aux_route(target, value)
+			reason = "INVALID AUXILIARY CHARGING ROUTE"
+		"aux_mode", "aux_output_a", "aux_output_b", "aux_charge_feed", "aux_auto_seconds":
+			if target == "AUX-01":
+				accepted = model.set_auxiliary_setting(action, value)
+			reason = "INVALID AUXILIARY CONFIGURATION"
+		"reorder_source":
+			if value is String:
+				accepted = model.reorder_source(target, value)
+			reason = "INVALID SOURCE DROP"
+		"move_source":
+			if value is int:
+				accepted = model.move_source(target, value)
+			reason = "INVALID SOURCE OR ORDER BOUNDARY"
+		"output_limit_kw", "charge_limit_kw", "discharge_limit_kw", "reserve_pct", "target_pct", "geo_charge", "diesel_charge":
+			accepted = model.set_power_setting(target, action, value)
+			reason = "INVALID EQUIPMENT OR POLICY LIMIT"
 		"feeder_priority":
 			if value is int:
 				accepted = model.set_feeder_priority(target, value)
@@ -153,6 +176,7 @@ func network_command(action: String, target: String, value: String = "") -> Dict
 		"prefer":
 			accepted = state.network.prefer(target, value)
 	if accepted:
+		state.refresh_communications_power()
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}

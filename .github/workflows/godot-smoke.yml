@@ -67,3 +67,5 @@ jobs:
           timeout 120s godot --headless --path the-bunker-game --script res://tests/interface_smoke.gd 2>&1 | tee "$RUNNER_TEMP/interface.log"
           grep -Fx 'Interface smoke: 0 failure(s)' "$RUNNER_TEMP/interface.log"
           if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/interface.log"; then exit 1; fi
+
+# Requested repeat smoke test for PR #29 at ee7d3f8.

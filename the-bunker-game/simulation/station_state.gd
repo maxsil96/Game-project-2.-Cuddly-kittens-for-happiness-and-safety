@@ -35,7 +35,7 @@ var _stepped_seconds: int = 0
 
 func _init() -> void:
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
-	# Preserve the 100 kW initial station budget. Assignment and priority remain
+	# Preserve the 100 kW base budget; initial anti-icing adds 2 kW. Assignment and priority remain
 	# ordinary electrical configuration, not communications-owned state.
 	var priority := 3
 	for request in _power_requests():
@@ -69,16 +69,29 @@ func refresh_communications_power() -> void:
 	communications.refresh_supply(_communications_allocation())
 	_refresh_hf_local()
 	_refresh_satellite_local()
+	# Recompute availability after any interrupted reservation is released.
+	_refresh_hf_local()
+	_refresh_satellite_local()
 
 func _refresh_satellite_local() -> void:
 	for i in range(Satellites.IDS.size()):
 		var id: String = Satellites.IDS[i]
 		var heater := electrical.consumer_reading("HTG-0%d" % (i + 1))
 		satellites.refresh_local(id, communications.is_satellite_rf_ready(id), communications.is_ready(id), heater.delivered_kw)
+		var data = satellites.data_session(id)
+		var rack: String = data.rack
+		satellites.refresh_data_local(id, communications.is_ready(rack), _rack_free(rack, id))
 
 func _refresh_hf_local() -> void:
 	var rack := hf_link.assigned_rack()
-	hf_link.refresh_local(communications.is_ready("HF-01"), communications.is_ready(rack))
+	hf_link.refresh_local(communications.is_ready("HF-01"), communications.is_ready(rack), _rack_free(rack, "HF-01"))
+
+func _rack_free(rack: String, owner: String) -> bool:
+	if rack.is_empty():
+		return false
+	if owner != "HF-01" and hf_link.active() and hf_link.assigned_rack() == rack:
+		return false
+	return not satellites.reserves_rack(rack, owner)
 
 # Model input for integration tests; operator startup uses the command boundary.
 func set_communications_power(id: String, enabled: bool) -> bool:

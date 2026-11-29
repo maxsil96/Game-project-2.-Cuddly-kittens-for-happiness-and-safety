@@ -16,10 +16,18 @@ func _run() -> void:
 	var state := State.new()
 	check(state.station_datetime().day == 12 and state.station_datetime().hour == 8, "Scenario begins on 12 February at 08:00")
 	check(state.scenario_seconds() == 259200 and state.elapsed_seconds() == 0, "One timeline starts at T+72h / playable zero")
+	check(is_equal_approx(state.electrical.readings().demand_kw, 102.0), "Initial anti-icing adds two kW")
+	for unit in state.communications.readings():
+		check(unit.operation_state == "READY" and unit.run_requested and unit.tests_current and unit.powered_seconds == 0, "Initial prestarted equipment " + unit.id)
+	var initial_sats: Dictionary = state.satellites.readings(state.scenario_seconds())
+	check(is_equal_approx(initial_sats.units["SAT-01"].ice, 0.8) and is_equal_approx(initial_sats.units["SAT-02"].ice, 0.35), "Initial ice unchanged")
+	for sat in initial_sats.units.values():
+		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_communications()
 	_test_startup()
 	_test_hf_link()
 	_test_satellites()
+	_test_satellite_data()
 	check(state.external_comms_status == State.Status.FAULT, "Initial communications fault")
 	check(state.power_status == State.Status.NOMINAL, "Initial power condition")
 	check(state.habitat_status == State.Status.NO_TELEMETRY, "Unknown telemetry")
@@ -56,8 +64,18 @@ func _run() -> void:
 	print("Station smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
 
+# Explicit cold fixture preserves independent startup and heater-off regression cases.
+func _cold_fixture(station) -> void:
+	for unit in station.communications.readings():
+		station.set_communications_power(unit.id, false)
+		station.set_communications_power(unit.id, true)
+	for id in ["SAT-01", "SAT-02"]:
+		station.satellites.set_heater(id, "OFF")
+	station.refresh_communications_power()
+
 func _test_communications() -> void:
 	var station := State.new()
+	_cold_fixture(station)
 	var model = station.electrical
 	var comms = station.communications
 	check(comms.readings().size() == 6, "Six independently registered electronics units")
@@ -103,6 +121,7 @@ func _test_communications() -> void:
 
 func _test_startup() -> void:
 	var session := Session.new()
+	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
 	var comms = session.state.communications
@@ -147,6 +166,7 @@ func _test_startup() -> void:
 
 func _test_hf_link() -> void:
 	var session := Session.new()
+	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
 	var link = session.state.hf_link
@@ -213,6 +233,7 @@ func _test_hf_link() -> void:
 
 func _test_satellites() -> void:
 	var session := Session.new()
+	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
 	var state = session.state
@@ -283,4 +304,73 @@ func _test_satellites() -> void:
 	var to_end: int = int(second.prediction.end) - state.scenario_seconds()
 	session.advance(float(to_end))
 	check(sats.readings(state.scenario_seconds()).units["SAT-02"].contact == "WAIT PASS", "Scheduled LOS removes carrier lock")
+	session.free()
+
+func _test_satellite_data() -> void:
+	var session := Session.new()
+	root.add_child(session)
+	session.set_physics_process(false)
+	var state = session.state
+	var sats = state.satellites
+	var data = sats.data_session("SAT-01")
+	check(not session.satellite_data_command("connect", "SAT-01").accepted, "Cannot register without carrier/rack")
+	check(not session.satellite_data_command("rack", "HF-01", "NET-01").accepted, "Invalid satellite ID rejected")
+	for id in ["SAT-01", "SAT-02", "NET-01", "NET-02", "HF-01"]:
+		session.communications_command("start", id)
+	for id in ["SAT-01", "SAT-02"]:
+		session.satellite_command("heater", id, "DE-ICE")
+		session.satellite_command("target", id, "ORB-01" if id == "SAT-01" else "ORB-02")
+		session.satellite_command("track", id)
+	session.satellite_data_command("rack", "SAT-01", "NET-01")
+	session.satellite_data_command("rack", "SAT-02", "NET-01")
+	session.hf_command("channel", "A")
+	session.hf_command("rack", "NET-01")
+	session.advance(185.0)
+	check(data.can_connect(), "Carrier lock plus ready rack permits registration")
+	sats.contacts.set_receiver("ORB-01", false)
+	check(session.satellite_data_command("connect", "SAT-01").accepted, "Begin registration")
+	check(not session.hf_command("connect").accepted, "Active satellite reserves HF processor")
+	session.advance(8.0)
+	check(data.state == "FAILED" and not data.active(), "Carrier without remote receiver fails registration")
+	check(session.hf_command("connect").accepted, "Failed registration releases rack")
+	check(not session.satellite_data_command("connect", "SAT-01").accepted, "HF reservation prevents satellite registration")
+	session.hf_command("disconnect")
+	sats.contacts.set_receiver("ORB-01", true)
+	check(session.satellite_data_command("connect", "SAT-01").accepted, "Register after release")
+	session.advance(2.0)
+	check(data.state == "REGISTERING", "Registration takes elapsed time")
+	session.advance(1.0)
+	check(data.state == "LINKED" and data.readings().last_download.is_empty(), "Verified two-way session, no automatic download")
+	check(session.satellite_data_command("download", "SAT-01").accepted, "Request archive")
+	session.advance(1.0)
+	check(data.readings().total > 100000 and data.readings().bytes == 0, "Actual remote archive byte count, no instantaneous receipt")
+	session.advance(1.0)
+	check(data.readings().bytes > 0 and data.readings().bytes < data.readings().total, "Elapsed bandwidth-limited transfer")
+	session.advance(60.0)
+	var report: Dictionary = data.readings().last_download
+	check(data.readings().transfer == "ACKNOWLEDGED" and report.get("rows", 0) > 9000, "Archive acknowledged")
+	check(data.downloaded_payload().size() == report.get("bytes", -1), "Received archive is retained actual data")
+	check(data.downloaded_payload().get_string_from_utf8().begins_with("source,scenario_s,target"), "Received CSV contents")
+	check(session.satellite_data_command("upload", "SAT-01").accepted, "Upload actual station diagnostics")
+	session.advance(8.0)
+	var uploaded: Dictionary = sats.contacts.uploaded_record("ORB-01", "SAT-01")
+	check(data.readings().transfer == "ACKNOWLEDGED" and not uploaded.is_empty(), "Remote stores upload and acknowledges")
+	check(uploaded.payload.get_string_from_utf8().contains("MERIDIAN STATION"), "Actual diagnostic payload")
+	check(not uploaded.payload.get_string_from_utf8().contains("component_health"), "No hidden component health in transmitted diagnostic record")
+	session.advance(20.0)
+	var second = sats.data_session("SAT-02")
+	check(not second.can_connect(), "Overlapping pass cannot use reserved rack")
+	check(session.satellite_data_command("rack", "SAT-02", "NET-02").accepted, "Assign separate processor")
+	check(session.satellite_data_command("connect", "SAT-02").accepted, "Independent simultaneous session")
+	session.advance(3.0)
+	check(second.state == "LINKED" and data.state == "LINKED", "Both satellites linked")
+	check(session.communications_command("stop", "NET-02").accepted, "Stop second processor")
+	check(second.state == "LOST" and data.state == "LINKED", "Independent failure")
+	var end: int = sats.readings(state.scenario_seconds()).units["SAT-01"].prediction.end
+	session.advance(float(end - state.scenario_seconds() - 2))
+	check(session.satellite_data_command("download", "SAT-01").accepted, "Late transfer request")
+	session.advance(2.0)
+	check(data.state == "LOST" and data.readings().transfer == "INTERRUPTED", "Contact end interrupts unfinished transfer")
+	check(data.readings().last_download == report, "Prior completed archive retained")
+	check(state.external_comms_status == State.Status.FAULT, "Auxiliary satellite session does not restore normal network")
 	session.free()

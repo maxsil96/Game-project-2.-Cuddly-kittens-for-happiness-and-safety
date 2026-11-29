@@ -65,6 +65,15 @@ func _run() -> void:
 	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
 	app.station_session.set_physics_process(false)
+	check(is_equal_approx(app.station_session.state.electrical.readings().demand_kw, 102.0), "New game heater demand")
+	for unit in app.station_session.state.communications.readings():
+		check(unit.operation_state == "READY", "New game equipment starts ready")
+	# Explicit cold fixture for the existing startup/navigation regressions.
+	for unit in app.station_session.state.communications.readings():
+		app.station_session.state.set_communications_power(unit.id, false)
+		app.station_session.state.set_communications_power(unit.id, true)
+	for id in ["SAT-01", "SAT-02"]:
+		app.station_session.satellite_command("heater", id, "OFF")
 	check(is_instance_valid(app._overview), "Station overview present")
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Communications fault visible")
 	check(app._overview._readings[0].text == "NOMINAL", "Power status visible")
@@ -221,7 +230,14 @@ func _run() -> void:
 	app._dispatch(6)
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Satellite control opens selected terminal")
 	check(app._satellite._ice.text.contains("NO TELEMETRY") and app._satellite._passes.text.contains("ORB-02"), "Prediction available without live antenna telemetry")
-	app._dispatch(0)
+	check(app._satellite._rack_box.text.contains("UNASSIGNED") and app._satellite._orb_box.text.contains("ORB --"), "Unconfigured connection diagram")
+	app._satellite._rack_box.pressed.emit()
+	check(app._satellite._rack_box.text.contains("NET-01"), "Click rack assigns first processor")
+	app._dispatch(8)
+	check(app._satellite._rack_box.text.contains("NET-02"), "Native NET shortcut changes rack")
+	app._satellite._rack_box.pressed.emit()
+	app._satellite._orb_box.pressed.emit()
+	check(app._satellite._orb_box.text.contains("ORB-01") and app._satellite._rack_box.text.contains("NET-01"), "Pointer target and rack use dispatch")
 	app._dispatch(2)
 	app._dispatch(5)
 	check(app._satellite._heater.text.contains("3.00 / 3.00") and app._satellite._target.text.contains("ORB-01"), "Heater and tracking configuration applied")
@@ -239,6 +255,36 @@ func _run() -> void:
 		check(app._satellite.palette_id == id and app._satellite.terminal_id == "SAT-01", "Satellite instrument palette and identity")
 	app.preferences.palette = "spacecraft_blue"
 	app._render()
+	app._satellite._terminal_box.pressed.emit()
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-01", "Satellite box opens data instrument")
+	check(app._satellite_data._path.text.contains("NET-01") and app.shell.buttons[2].disabled, "Assign rack but wait for carrier")
+	# The cold fixture spent earlier UI tests with heaters off. Allow
+	# actual thawing and slewing, leaving enough contact time for data tests.
+	var until_pass: int = 259200 + 310 - app.station_session.state.scenario_seconds()
+	app.station_session.advance(float(until_pass))
+	check(app.shell.buttons[2].command == "CONNECT", "Carrier lock permits data registration")
+	app._dispatch(2)
+	check(app._satellite_data._headline.text.contains("REGISTERING"), "Timed registration displayed")
+	app.station_session.advance(3.0)
+	check(app.shell.buttons[3].command == "GET EPH" and app.shell.buttons[4].command == "SEND DIAG", "Verified session enables data commands")
+	app._dispatch(3)
+	_right_click()
+	check(app.page == "satellite", "Right-click returns to tracking")
+	check(app._satellite._rack_box.disabled and app._satellite._orb_box.disabled and app._satellite._orb_box.text.contains("LINKED"), "Active session diagram and configuration lock")
+	app.station_session.advance(30.0)
+	app._dispatch(6)
+	check(app._satellite_data._download.text.contains("RECORDS") and app._satellite_data._transfer.text.contains("ACKNOWLEDGED"), "Data received off-page")
+	app._dispatch(4)
+	app.station_session.advance(6.0)
+	check(app._satellite_data._upload.text.contains("ACCEPTED"), "Remote upload acknowledgment visible")
+	for id in Palettes.IDS:
+		app.preferences.palette = id
+		app._render()
+		check(app._satellite_data.palette_id == id and app._satellite_data._download.text.contains("RECORDS"), "Data page palette and report preserved")
+	app.preferences.palette = "spacecraft_blue"
+	app._render()
+	app._dispatch(2)
+	app._dispatch(7)
 	app._dispatch(3)
 	app._dispatch(2)
 	app._dispatch(7)

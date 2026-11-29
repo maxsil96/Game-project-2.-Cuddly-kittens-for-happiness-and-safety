@@ -1,6 +1,7 @@
 extends RefCounted
 ## Local dish mechanics, independently supplied heaters and observed carrier lock.
 const Contacts = preload("res://simulation/communications/satellite_contacts.gd")
+const DataSession = preload("res://simulation/communications/satellite_data_session.gd")
 const IDS := ["SAT-01", "SAT-02"]
 const HEATER_MODES := {"OFF": 0.0, "ANTI-ICE": 1.0, "DE-ICE": 3.0}
 const ICE_LOCK_THRESHOLD := 0.02
@@ -12,11 +13,13 @@ const EPS := 0.0000001
 
 var contacts := Contacts.new()
 var _units: Array[Dictionary] = []
+var _data: Dictionary = {}
 
 func _init() -> void:
 	for i in range(IDS.size()):
+		_data[IDS[i]] = DataSession.new()
 		_units.append({"id": IDS[i], "heater_id": "HTG-0%d" % (i + 1),
-			"heater_mode": "OFF", "heater_kw": 0.0, "ice": 0.8 if i == 0 else 0.35,
+			"heater_mode": "ANTI-ICE", "heater_kw": 0.0, "ice": 0.8 if i == 0 else 0.35,
 			"ice_interlock": true, "rf_ready": false, "drive_ready": false,
 			"target": "", "track_requested": false, "azimuth_deg": 0.0, "elevation_deg": 10.0,
 			"motion": "NO CONTROL", "contact": "UNCONFIGURED", "lock_seconds": 0, "measurement": {}})
@@ -43,7 +46,7 @@ func set_heater(id: String, mode: String) -> bool:
 
 func select_target(id: String, target: String) -> bool:
 	var unit := _find(id)
-	if unit.is_empty() or not target in Contacts.TARGETS or unit.target == target or unit.track_requested:
+	if unit.is_empty() or not target in Contacts.TARGETS or unit.target == target or unit.track_requested or _data[id].active():
 		return false
 	unit.target = target
 	unit.lock_seconds = 0
@@ -151,6 +154,7 @@ func advance_interval(now: int, weather: Dictionary, allocation: Dictionary) -> 
 		_advance_dish(unit, prediction)
 		_advance_ice(unit, weather, allocation.get(unit.heater_id, 0.0))
 		_observe(unit, prediction, now)
+		_data[unit.id].advance_interval(now, unit, prediction, contacts)
 		_refresh_motion(unit)
 
 func readings(now: int) -> Dictionary:
@@ -159,6 +163,7 @@ func readings(now: int) -> Dictionary:
 		var snapshot: Dictionary = unit.duplicate(true)
 		snapshot["heater_requested_kw"] = HEATER_MODES[unit.heater_mode]
 		snapshot["prediction"] = contacts.prediction(unit.target, now)
+		snapshot["data"] = _data[unit.id].readings()
 		# Heater control/supply is available independently. Antenna sensor
 		# readings require the initialized terminal; no hidden ice truth on UI.
 		if not unit.rf_ready:
@@ -168,3 +173,18 @@ func readings(now: int) -> Dictionary:
 			snapshot.elevation_deg = null
 		result[unit.id] = snapshot
 	return {"units": result, "predictions": contacts.predictions(now)}
+
+func data_session(id: String) -> RefCounted:
+	return _data.get(id)
+
+func refresh_data_local(id: String, rack_ready: bool, rack_free: bool) -> void:
+	var unit := _find(id)
+	if unit.is_empty():
+		return
+	_data[id].refresh_local(unit.target, unit.rf_ready, unit.contact == "LOCKED", rack_ready, rack_free)
+
+func reserves_rack(rack: String, except_id: String = "") -> bool:
+	for id in IDS:
+		if id != except_id and _data[id].active() and _data[id].rack == rack:
+			return true
+	return false

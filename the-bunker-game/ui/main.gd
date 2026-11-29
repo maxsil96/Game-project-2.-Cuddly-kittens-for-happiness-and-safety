@@ -12,6 +12,7 @@ const Distribution = preload("res://ui/electrical_distribution.gd")
 const CommunicationsPage = preload("res://ui/communications_page.gd")
 const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
+const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -23,6 +24,8 @@ var _distribution: Distribution
 var _communications: CommunicationsPage
 var _hf_link: HFLinkPage
 var _satellite: SatellitePage
+var _satellite_data: SatelliteDataPage
+var _satellite_data_commands: Dictionary = {}
 var _satellite_commands: Dictionary = {}
 var _hf_commands: Dictionary = {}
 var _communications_selection := ""
@@ -80,6 +83,10 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	if action == "satellite_data_command":
+		_dispatch_satellite_data(slot)
+		shell.flash(slot)
+		return
 	if action == "satellite_command":
 		_dispatch_satellite(slot)
 		shell.flash(slot)
@@ -107,6 +114,9 @@ func _dispatch(slot: int) -> void:
 	match action:
 		"settings":
 			page = "settings"
+			_render()
+		"satellite":
+			page = "satellite"
 			_render()
 		"communications":
 			page = "communications"
@@ -145,6 +155,8 @@ func _render() -> void:
 	_communications = null
 	_hf_link = null
 	_satellite = null
+	_satellite_data = null
+	_satellite_data_commands.clear()
 	_satellite_commands.clear()
 	_hf_commands.clear()
 	_communications_commands.clear()
@@ -203,6 +215,15 @@ func _render() -> void:
 		_satellite = SatellitePage.new(preferences.palette, _communications_selection)
 		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite)
+		_satellite.shortcut_requested.connect(_dispatch)
+		_refresh_overview()
+		_update_status()
+		return
+	elif page == "satellite_data":
+		shell.heading.text = "MFD // SATELLITE DATA TERMINAL"
+		_satellite_data = SatelliteDataPage.new(preferences.palette, _communications_selection)
+		_satellite_data.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_satellite_data)
 		_refresh_overview()
 		_update_status()
 		return
@@ -259,8 +280,12 @@ func _refresh_overview() -> void:
 		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
 		_update_hf_slots()
 	if is_instance_valid(_satellite):
-		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()))
+		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()),
+			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state)
 		_update_satellite_slots()
+	if is_instance_valid(_satellite_data):
+		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
+		_update_satellite_data_slots()
 
 func _open_distribution(target: String) -> void:
 	_distribution_target = target
@@ -493,5 +518,34 @@ func _dispatch_satellite(slot: int) -> void:
 	if not is_instance_valid(_satellite) or not _satellite_commands.has(slot):
 		return
 	var command: Dictionary = _satellite_commands[slot]
-	var result := station_session.satellite_command(command.action, _satellite.terminal_id, command.value)
+	if command.action == "data":
+		page = "satellite_data"
+		_render()
+		return
+	var result: Dictionary
+	if command.action == "rack":
+		result = station_session.satellite_data_command("rack", _satellite.terminal_id, command.value)
+	else:
+		result = station_session.satellite_command(command.action, _satellite.terminal_id, command.value)
 	_satellite.show_result(result)
+
+func _update_satellite_data_slots() -> void:
+	if not is_instance_valid(_satellite_data):
+		return
+	var commands := _satellite_data.command_slots()
+	if commands == _satellite_data_commands and _actions[7] == "satellite":
+		return
+	_satellite_data_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "satellite_data_command")
+	_bind(captions, 7, "BACK", "satellite")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _dispatch_satellite_data(slot: int) -> void:
+	if not is_instance_valid(_satellite_data) or not _satellite_data_commands.has(slot):
+		return
+	var command: Dictionary = _satellite_data_commands[slot]
+	var result := station_session.satellite_data_command(command.action, _satellite_data.terminal_id, command.value)
+	_satellite_data.show_result(result)

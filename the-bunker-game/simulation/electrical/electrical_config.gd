@@ -18,3 +18,6 @@ const FEEDER_KW := 250.0
 const INITIAL_RESIDUAL_KW := 100.0
 # Explicit scenario irradiance fraction; not a weather or daylight simulation.
 const INITIAL_SOLAR_FACTOR := 0.2
+
+# Operator-configurable default dispatch; charging is independent.
+const DEFAULT_SOURCE_ORDER := ["geothermal", "BAT-A", "BAT-B", "diesel"]

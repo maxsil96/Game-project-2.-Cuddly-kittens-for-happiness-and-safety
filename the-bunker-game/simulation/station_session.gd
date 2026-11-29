@@ -37,6 +37,13 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 			if value is int:
 				accepted = model.move_priority(target, value, action == "move_feeder")
 			reason = "INVALID PRIORITY MOVE OR ORDER BOUNDARY"
+		"move_source":
+			if value is int:
+				accepted = model.move_source(target, value)
+			reason = "INVALID SOURCE OR ORDER BOUNDARY"
+		"output_limit_kw", "charge_limit_kw", "discharge_limit_kw", "reserve_pct", "target_pct", "geo_charge", "diesel_charge":
+			accepted = model.set_power_setting(target, action, value)
+			reason = "INVALID EQUIPMENT OR POLICY LIMIT"
 		"feeder_priority":
 			if value is int:
 				accepted = model.set_feeder_priority(target, value)

@@ -197,7 +197,7 @@ static func diagnostic_rect(width: float) -> Rect2:
 	return rect
 
 static func draw_header(canvas: Control, palette: String, heading: String, r: Dictionary,
-		axes: Array, states: Array, diagnostic_link: bool = false, hot: bool = false) -> void:
+		axes: Array, states: Array, hot: bool = false) -> void:
 	var factor := header_scale(canvas.size.x)
 	if factor <= 0.0:
 		return
@@ -218,8 +218,6 @@ static func draw_header(canvas: Control, palette: String, heading: String, r: Di
 	# Three separate annunciator windows, with actual state text rather than
 	# glyphs alone. The overview's whole register remains an inspection link.
 	canvas.draw_rect(diag_rect, accent if hot else frame, false)
-	canvas.draw_string(font, diag_rect.position + Vector2(5, 8), "DIAGNOSTICS >" if diagnostic_link else "DIAGNOSTICS", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ink)
-	canvas.draw_line(Vector2(diag_rect.position.x, 12), Vector2(diag_rect.end.x, 12), frame)
 	var cell_width: float = diag_rect.size.x / DIAGNOSTIC_NAMES.size()
 	for i in range(DIAGNOSTIC_NAMES.size()):
 		var x: float = diag_rect.position.x + i * cell_width
@@ -227,12 +225,13 @@ static func draw_header(canvas: Control, palette: String, heading: String, r: Di
 		var state: String = states[i] if i < states.size() else "NO DATA"
 		var role_color: Color = dim if severity < 0 else (warning if severity > 0 else accent)
 		if i > 0:
-			canvas.draw_line(Vector2(x, 12), Vector2(x, diag_rect.end.y), frame)
-		canvas.draw_rect(Rect2(x + 4, 23, 10, 10), role_color, false)
+			canvas.draw_line(Vector2(x, diag_rect.position.y), Vector2(x, diag_rect.end.y), frame)
+		canvas.draw_rect(Rect2(x + 5, 17, 13, 13), role_color, false)
 		var glyph: String = "-" if severity < 0 else Diagnostics.glyph(severity)
-		canvas.draw_string(font, Vector2(x + 6, 31), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, role_color)
-		canvas.draw_string(font, Vector2(x + 4, 20), DIAGNOSTIC_NAMES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, dim)
-		canvas.draw_string(font, Vector2(x + 19, 32), state, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, role_color)
+		var glyph_width := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		canvas.draw_string(font, Vector2(x + 11.5 - glyph_width * 0.5, 28), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, role_color)
+		canvas.draw_string(font, Vector2(x + 5, 13), DIAGNOSTIC_NAMES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dim)
+		canvas.draw_string(font, Vector2(x + 23, 28), state, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, role_color)
 
 	# Compact right-aligned readings. Keep actual AC generation and facility
 	# delivery separate, and never omit the station-wide requested demand.
@@ -255,7 +254,7 @@ static func draw_header(canvas: Control, palette: String, heading: String, r: Di
 
 func _draw_balance() -> void:
 	draw_header(self, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states,
-		true, _hover_target == "diagnostics")
+		_hover_target == "diagnostics")
 
 func _draw_network() -> void:
 	var buses: Dictionary = _readings.buses
@@ -360,7 +359,7 @@ func _hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
-	regions.append(_region(diagnostic_rect(size.x), "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
+	regions.append(_region(diagnostic_rect(size.x), "diagnostics", "POWER", "inspect_diagnostics", "INSPECT DIAGNOSTICS / SERVICE, CONDITION AND RESILIENCE"))
 	regions.append(_region(Rect2(346, 139, 99, 26), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / INSPECT COMPOSITION"))
 	regions.append(_region(Rect2(515, 139, 99, 26), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / INSPECT COMPOSITION"))
 	regions.append(_body_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01"))

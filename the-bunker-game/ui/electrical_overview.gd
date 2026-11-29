@@ -161,13 +161,19 @@ func _draw() -> void:
 		return
 	_draw_balance()
 	_draw_network()
-	if selected_id.is_empty():
-		_draw_register()
-	else:
+	_draw_register()
+	if not selected_id.is_empty():
 		_draw_context()
 	_draw_command_strip()
 	_draw_selection()
 	draw_set_transform(Vector2.ZERO)
+
+# Shared station balance presentation: quantities stay distinct from equipment output.
+static func balance_metrics(r: Dictionary) -> Array[Dictionary]:
+	return [
+		{"label": "AC OUT / AVAIL", "value": "%.1f / %.1f kW" % [r.ac_generation_kw, r.ac_available_kw], "role": "text_bright"},
+		{"label": "DEL / REQ", "value": "%.1f / %.1f kW" % [r.served_kw, r.demand_kw], "role": "warning" if r.unserved_kw > EPS else "accent"},
+		{"label": "UNSERVED", "value": "%.1f kW" % r.unserved_kw, "role": "warning" if r.unserved_kw > EPS else "muted"}]
 
 func _draw_balance() -> void:
 	var r := _readings
@@ -179,16 +185,14 @@ func _draw_balance() -> void:
 		var severity: int = _diag_axes[i]
 		_center(201 + i * 29, 30, ["SVC", "COND", "RES"][i], 8, _dim)
 		_center(201 + i * 29, 43, Diagnostics.glyph(severity), 12, _warn if severity > 0 else _accent)
-	# Station-level readings sit above the topology, not in another equipment register.
-	var metrics := [
-		{"x": 295.0, "label": "AC OUT / AVAILABLE [kW]", "value": "%.1f / %.1f" % [r.ac_generation_kw, r.ac_available_kw], "color": _ink},
-		{"x": 550.0, "label": "DELIVERED / DEMAND [kW]", "value": "%.1f / %.1f" % [r.served_kw, r.demand_kw], "color": _warn if r.unserved_kw > EPS else _accent},
-		{"x": 790.0, "label": "UNSERVED", "value": "%.1f kW" % r.unserved_kw, "color": _warn if r.unserved_kw > EPS else _dim}]
-	for metric in metrics:
-		var x: float = metric.x
-		_line(Vector2(x - 14, 8), Vector2(x - 14, 45), _frame)
-		_text(Vector2(x, 15), metric.label, 11, _dim)
-		_text(Vector2(x, 39), metric.value, 20, metric.color)
+	# The overview uses the same quantities, units and ordering as detail pages.
+	var metrics := balance_metrics(r)
+	for i in range(metrics.size()):
+		var metric: Dictionary = metrics[i]
+		var x: float = [292.0, 547.0, 789.0][i]
+		_line(Vector2(x - 10, 8), Vector2(x - 10, 45), _frame)
+		_text(Vector2(x, 16), metric.label, 11, _dim)
+		_text(Vector2(x, 38), metric.value, 18, Palettes.color(palette_id, metric.role))
 
 func _draw_network() -> void:
 	var buses: Dictionary = _readings.buses
@@ -431,7 +435,7 @@ func _context_actions() -> Array[Dictionary]:
 	var actions := _equipment_actions(selected_id)
 	for index in range(actions.size()):
 		var action: Dictionary = actions[index]
-		result.append(_region(Rect2(620, 324 + index * 30, 195, 26), "ctx:" + action.key,
+		result.append(_region(Rect2(620, 360 + index * 28, 195, 24), "ctx:" + action.key,
 			selected_id, action.action, action.caption))
 	return result
 
@@ -439,11 +443,9 @@ func _draw_context() -> void:
 	var record := _selected_record()
 	if record.is_empty():
 		return
-	_line(Vector2(160, 306), Vector2(355, 306), _frame)
-	_line(Vector2(620, 306), Vector2(815, 306), _frame)
-	_text(Vector2(160, 322), "SELECTED / " + selected_id, 13, _accent)
-	_text(Vector2(620, 319), "OPERATOR COMMANDS", 11, _dim)
-	_text(Vector2(620, 402), "CLICK EMPTY SPACE TO DESELECT", 10, _dim)
+	_line(Vector2(160, 354), Vector2(355, 354), _frame)
+	_line(Vector2(620, 354), Vector2(815, 354), _frame)
+	_text(Vector2(160, 366), "SELECTED / " + selected_id, 11, _accent)
 	var lines: Array[String] = []
 	if selected_id.begins_with("GT-") or selected_id.begins_with("DG-"):
 		var condition := Diagnostics.equipment_condition(record, _readings.geothermal_factor if record.kind == "geothermal" else 1.0)
@@ -469,13 +471,11 @@ func _draw_context() -> void:
 			"%.2f / %.2f kW" % [record.output_kw, record.available_kw],
 			Diagnostics.equipment_condition(record)]
 	for i in range(lines.size()):
-		_text(Vector2(160, 343 + 19 * i), lines[i], 12, _ink)
+		_text(Vector2(160, 378 + 12 * i), lines[i], 10, _ink)
 	for action in _context_actions():
 		var rect: Rect2 = action.rect
 		draw_rect(rect, _accent if _hover_target == action.key else _frame, false, 1.3)
 		_center(rect.get_center().x, rect.get_center().y + 4, action.hint, 12, _ink)
-	_text(Vector2(160, 264), "DEL/REQ kW", 11, _dim)
-	_right(Vector2(815, 264), "DEL/REQ kW", 11, _dim)
 
 func _draw_selection() -> void:
 	for region in _hit_regions():
@@ -737,16 +737,20 @@ func _add_flow(routes: Array[Dictionary], id: String, a: Vector2, b: Vector2, si
 
 func _draw_register() -> void:
 	# One local register per bus, grouped with its own branch bays.
-	_draw_bus_register("A", 160.0)
-	_draw_bus_register("B", 620.0)
+	_draw_bus_register("A", 160.0, not selected_id.is_empty())
+	_draw_bus_register("B", 620.0, not selected_id.is_empty())
 	_text(Vector2(160, 264), "DEL/REQ kW", 11, _dim)
 	_right(Vector2(815, 264), "DEL/REQ kW", 11, _dim)
 
-func _draw_bus_register(bus: String, x: float) -> void:
+func _draw_bus_register(bus: String, x: float, compact: bool) -> void:
 	var info: Dictionary = _readings.buses[bus]
 	var state_color := _warn if info.unserved_kw > EPS else _bus_ink(bus)
 	_line(Vector2(x, 306), Vector2(x + 195, 306), _frame)
-	_text(Vector2(x, 322), "BUS " + bus + "  [kW]", 13, _ink)
+	_text(Vector2(x, 320 if compact else 322), "BUS " + bus + "  [kW]", 13, _ink)
+	if compact:
+		_text(Vector2(x, 334), "GEN %.1f  SPARE %.1f" % [info.generation_kw, info.generation_headroom_kw], 11, _ink)
+		_text(Vector2(x, 348), "D/R %.1f/%.1f  U %.1f" % [info.served_kw, info.demand_kw, info.unserved_kw], 11, state_color)
+		return
 	_text(Vector2(x, 344), "GENERATED", 11, _dim)
 	_right(Vector2(x + 195, 344), "%.1f" % info.generation_kw, 14, _ink)
 	_text(Vector2(x, 365), "DEL / REQ", 11, _dim)

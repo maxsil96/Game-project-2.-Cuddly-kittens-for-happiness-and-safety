@@ -31,7 +31,7 @@ func _init(id: String) -> void:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
-	_label(self, "ELECTRICAL DIAGNOSTICS", 24, "text_bright")
+	_label(self, "ELECTRICAL DIAGNOSTICS", 20, "text_bright")
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 12)
@@ -117,7 +117,7 @@ func refresh(report: Dictionary, events: Array) -> void:
 		row.value.text = "[%s] %s" % [Diagnostics.glyph(item.severity), item.state]
 		row.value.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if item.severity > 0 else "accent"))
 		row.detail.text = item.detail if axis != "resilience" else "Normal supply and recovery readiness"
-	_metrics.text = "GEN SHORTFALL     %.1f kW\nA CONNECTED       %.1f kWh\nB CONNECTED       %.1f kWh\nA / B ISOLATED    %.1f / %.1f kWh\nALTERNATE CAND.   %d\nCTRL / BUFFER     %.0f / %.0f%%\nDIESEL FUEL       %.0f%%" % [
+	_metrics.text = "GEN SHORTFALL     %.1f kW\nA / B CONNECTED   %.1f / %.1f kWh\nA / B ISOLATED    %.1f / %.1f kWh\nALTERNATE CAND.   %d\nCTRL / BUFFER     %.0f / %.0f%%\nDIESEL FUEL       %.0f%%" % [
 		report.generation_shortfall_kw, report.usable_kwh.A, report.usable_kwh.B,
 		report.isolated_kwh.A, report.isolated_kwh.B, report.alternate_count,
 		report.control_soc * 100.0, report.buffer_soc * 100.0, report.fuel_pct]

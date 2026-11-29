@@ -19,7 +19,6 @@ var _detail: Label
 var _selected_title: Label
 var _status: Label
 var _result: Label
-var _summary: Label
 var _instructions: Label
 var _related_aux: Button
 var _related_policy: Button
@@ -31,8 +30,7 @@ func _init(id: String, category: String, selection: String = "") -> void:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 8)
-	_label(self, TITLES[section], 24, "text_bright")
-	_label(self, "ELECTRICAL / EQUIPMENT CONTROL", 12, "accent")
+	_label(self, TITLES[section], 20, "text_bright")
 	var line := HSeparator.new()
 	add_child(line)
 	var body := HBoxContainer.new()
@@ -50,7 +48,6 @@ func _ready() -> void:
 	_register = VBoxContainer.new()
 	_register.add_theme_constant_override("separation", 6)
 	list.add_child(_register)
-	_summary = _label(list, "", 13, "muted")
 	var right := PanelContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_stretch_ratio = 1.35
@@ -268,8 +265,6 @@ func _update_detail() -> void:
 				guidance = "CL/OP = installed contact state. Reachable spare includes remaining tie capacity; it is not additive across buses."
 	_detail.text = "\n".join(PackedStringArray(lines))
 	_instructions.text = guidance
-	_summary.text = "\nDEMAND / SERVED\n%.1f / %.1f kW\nUNSERVED %.1f kW" % [_snapshot.demand_kw, _snapshot.served_kw, _snapshot.unserved_kw]
-	_summary.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _snapshot.unserved_kw > 0.000001 else "muted"))
 	var warning: bool = d.get("status", "") in ["FAULT", "FUEL EMPTY", "ABORTED"] or d.get("derated", false)
 	if String(d.id).begins_with("BUS-"):
 		warning = not d.energized or d.unserved_kw > 0.000001

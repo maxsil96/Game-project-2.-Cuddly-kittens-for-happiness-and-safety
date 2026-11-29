@@ -301,6 +301,10 @@ func _run() -> void:
 	check(app._balance_axes.size() == 3 and app._balance_states.size() == 3, "All diagnostic annunciators include named states")
 	check(ElectricalOverview.DIAGNOSTIC_RECT.size.x < 324.0 and ElectricalOverview.DIAGNOSTIC_RECT.size.x > 88.0 and ElectricalOverview.POWER_START > ElectricalOverview.DIAGNOSTIC_RECT.end.x, "Compact diagnostic block retains room for named states")
 	check(ElectricalOverview.HEADER_SIZE.y < 52.0 and app._balance_header.custom_minimum_size.y == ElectricalOverview.HEADER_SIZE.y, "Compact shared strip reduces subsystem minimum height")
+	for width in [800.0, 960.0, 1366.0, 2560.0]:
+		var diag_rect: Rect2 = ElectricalOverview.diagnostic_rect(width)
+		var power_left: float = ElectricalOverview.POWER_START + ElectricalOverview.header_right_shift(width)
+		check(is_equal_approx(power_left - diag_rect.end.x, ElectricalOverview.DIAGNOSTIC_GAP), "Annunciator stays adjacent to right-aligned power register")
 	var ux_model = app.station_session.state.electrical
 	var source_drag_before: Dictionary = ux_model.readings()
 	app._power_management._drag_source = "diesel"
@@ -444,7 +448,7 @@ func _run() -> void:
 	await process_frame
 	var header_hit := InputEventMouseButton.new()
 	header_hit.button_index = MOUSE_BUTTON_LEFT
-	header_hit.position = ElectricalOverview.DIAGNOSTIC_RECT.get_center() * ElectricalOverview.header_scale(app._electrical_overview.size.x)
+	header_hit.position = ElectricalOverview.diagnostic_rect(app._electrical_overview.size.x).get_center() * ElectricalOverview.header_scale(app._electrical_overview.size.x)
 	header_hit.pressed = true
 	app._electrical_overview._gui_input(header_hit)
 	header_hit.pressed = false

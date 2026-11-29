@@ -7,8 +7,9 @@ const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.
 const CANVAS := Vector2(960, 450)
 const EPS := 0.000001
 const HEADER_SIZE := Vector2(960, 38)
-const DIAGNOSTIC_RECT := Rect2(176, 1, 270, 34)
 const POWER_START := 522.0
+const DIAGNOSTIC_GAP := 8.0
+const DIAGNOSTIC_RECT := Rect2(POWER_START - DIAGNOSTIC_GAP - 270.0, 1, 270, 34)
 const DIAGNOSTIC_NAMES := ["SERVICE", "CONDITION", "RESILIENCE"]
 const BUS_Y := 166.0
 const A_END := 445.0
@@ -187,15 +188,24 @@ static func balance_metrics(r: Dictionary) -> Array[Dictionary]:
 static func header_scale(width: float) -> float:
 	return minf(1.0, width / HEADER_SIZE.x)
 
+static func header_right_shift(width: float) -> float:
+	return maxf(0.0, width - HEADER_SIZE.x)
+
+static func diagnostic_rect(width: float) -> Rect2:
+	var rect := DIAGNOSTIC_RECT
+	rect.position.x += header_right_shift(width)
+	return rect
+
 static func draw_header(canvas: Control, palette: String, heading: String, r: Dictionary,
 		axes: Array, states: Array, diagnostic_link: bool = false, hot: bool = false) -> void:
 	var factor := header_scale(canvas.size.x)
 	if factor <= 0.0:
 		return
-	# Left title and annunciator are fixed to the content origin; only the
-	# power columns consume excess width at the right edge.
+	# The title stays left; the annunciator and power columns form one
+	# right-anchored instrument with a fixed gap between them.
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
-	var extra_width := maxf(0.0, canvas.size.x / factor - HEADER_SIZE.x)
+	var extra_width := header_right_shift(canvas.size.x)
+	var diag_rect := diagnostic_rect(canvas.size.x)
 	var font: Font = canvas.get_theme_default_font()
 	var ink := Palettes.color(palette, "text_bright")
 	var dim := Palettes.color(palette, "muted")
@@ -207,17 +217,17 @@ static func draw_header(canvas: Control, palette: String, heading: String, r: Di
 
 	# Three separate annunciator windows, with actual state text rather than
 	# glyphs alone. The overview's whole register remains an inspection link.
-	canvas.draw_rect(DIAGNOSTIC_RECT, accent if hot else frame, false)
-	canvas.draw_string(font, DIAGNOSTIC_RECT.position + Vector2(5, 8), "DIAGNOSTICS >" if diagnostic_link else "DIAGNOSTICS", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ink)
-	canvas.draw_line(Vector2(DIAGNOSTIC_RECT.position.x, 12), Vector2(DIAGNOSTIC_RECT.end.x, 12), frame)
-	var cell_width: float = DIAGNOSTIC_RECT.size.x / DIAGNOSTIC_NAMES.size()
+	canvas.draw_rect(diag_rect, accent if hot else frame, false)
+	canvas.draw_string(font, diag_rect.position + Vector2(5, 8), "DIAGNOSTICS >" if diagnostic_link else "DIAGNOSTICS", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ink)
+	canvas.draw_line(Vector2(diag_rect.position.x, 12), Vector2(diag_rect.end.x, 12), frame)
+	var cell_width: float = diag_rect.size.x / DIAGNOSTIC_NAMES.size()
 	for i in range(DIAGNOSTIC_NAMES.size()):
-		var x: float = DIAGNOSTIC_RECT.position.x + i * cell_width
+		var x: float = diag_rect.position.x + i * cell_width
 		var severity: int = axes[i] if i < axes.size() else -1
 		var state: String = states[i] if i < states.size() else "NO DATA"
 		var role_color: Color = dim if severity < 0 else (warning if severity > 0 else accent)
 		if i > 0:
-			canvas.draw_line(Vector2(x, 12), Vector2(x, DIAGNOSTIC_RECT.end.y), frame)
+			canvas.draw_line(Vector2(x, 12), Vector2(x, diag_rect.end.y), frame)
 		canvas.draw_rect(Rect2(x + 4, 23, 10, 10), role_color, false)
 		var glyph: String = "-" if severity < 0 else Diagnostics.glyph(severity)
 		canvas.draw_string(font, Vector2(x + 6, 31), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, role_color)
@@ -350,7 +360,7 @@ func _hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
-	regions.append(_region(DIAGNOSTIC_RECT, "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
+	regions.append(_region(diagnostic_rect(size.x), "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
 	regions.append(_region(Rect2(346, 139, 99, 26), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / INSPECT COMPOSITION"))
 	regions.append(_region(Rect2(515, 139, 99, 26), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / INSPECT COMPOSITION"))
 	regions.append(_body_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01"))
@@ -396,7 +406,7 @@ func _target_at(local_point: Vector2) -> Dictionary:
 		# Header hit testing uses the same independent top-left transform
 		# as the shared renderer, not the fitted schematic transform.
 		if region.key == "diagnostics":
-			if DIAGNOSTIC_RECT.has_point(local_point / header_scale(size.x)):
+			if region.rect.has_point(local_point / header_scale(size.x)):
 				return region
 		elif region.rect.has_point(virtual_point):
 			return region

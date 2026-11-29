@@ -108,10 +108,12 @@ func set_communications_power(id: String, enabled: bool) -> bool:
 
 func advance(seconds: float) -> void:
 	if is_finite(seconds) and seconds > 0.0:
-		# Capture direct scenario inputs before the next elapsed interval.
-		electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
 		_elapsed += seconds
 		var target := floori(_elapsed + 0.000001)
+		# Capture direct scenario inputs only at a whole-second boundary,
+		# not on every fractional frame. Commands already refresh explicitly.
+		if _stepped_seconds < target:
+			electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
 		while _stepped_seconds < target:
 			_collect_communications_requests()
 			# step() integrates the current solution, then forecasts the next one.

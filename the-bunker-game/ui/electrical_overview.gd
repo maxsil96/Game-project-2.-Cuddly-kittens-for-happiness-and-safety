@@ -392,6 +392,11 @@ func _draw_generator(unit: Dictionary, x: float) -> void:
 	var status_ink := _warn if faulty or unit.derated else (_accent if unit.running or unit.startup_remaining > 0 else _dim)
 	var source_ink := _accent if unit.available_kw > EPS else _dim
 	_center(x, 87, unit.id, 15, _ink)
+	var operation := Diagnostics.generator_operation(unit)
+	var condition := Diagnostics.equipment_condition(unit, _readings.geothermal_factor if unit.kind == "geothermal" else 1.0)
+	var severity := Diagnostics.severity_for(condition)
+	_center(x - 25, 113, Diagnostics.operation_glyph(operation), 12, _accent if operation in ["RUNNING", "STARTING"] else _dim)
+	_center(x + 25, 113, Diagnostics.glyph(severity), 12, _warn if severity > 0 else _accent)
 	draw_arc(Vector2(x, 109), 13, 0.0, TAU, 32, status_ink, 1.7, true)
 	if unit.kind == "geothermal":
 		var wave := PackedVector2Array()

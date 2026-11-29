@@ -18,21 +18,34 @@ static func _band(fraction: float) -> String:
 		return "LOW"
 	return "NORMAL"
 
-static func _condition(unit: Dictionary, shared: float = 1.0) -> String:
+static func equipment_condition(unit: Dictionary, shared: float = 1.0) -> String:
 	if unit.health <= EPS or shared <= EPS:
 		return "FAULT"
 	if unit.health < 1.0 - EPS or shared < 1.0 - EPS:
 		return "DEGRADED"
 	return "HEALTHY"
 
-static func _severity(value: String) -> int:
+static func severity_for(value: String) -> int:
 	return 2 if value in ["FAULT", "EMPTY", "CRITICAL", "OUTAGE", "INSUFFICIENT"] else (1 if value in ["DEGRADED", "LOW", "REDUCED", "PARTIAL", "ABORTED", "DEFICIT", "TIMEOUT"] else 0)
+
+static func generator_operation(unit: Dictionary) -> String:
+	return "STARTING" if unit.startup_remaining > 0 else ("RUNNING" if unit.running else ("ABORTED" if unit.startup_result.begins_with("ABORTED") else "STOPPED"))
+
+static func operation_glyph(operation: String) -> String:
+	match operation:
+		"RUNNING", "PRODUCING":
+			return ">"
+		"STARTING":
+			return "~"
+		"ABORTED":
+			return "!"
+	return "-"
 
 static func glyph(severity: int) -> String:
 	return "X" if severity >= 2 else ("!" if severity == 1 else "+")
 
 static func _axis(value: String, detail: String) -> Dictionary:
-	return {"state": value, "severity": _severity(value), "detail": detail}
+	return {"state": value, "severity": severity_for(value), "detail": detail}
 
 static func summarize(r: Dictionary) -> Dictionary:
 	var service := "IDLE" if r.demand_kw <= EPS else ("SERVED" if r.unserved_kw <= EPS else ("OUTAGE" if r.served_kw <= EPS else "PARTIAL"))
@@ -43,7 +56,7 @@ static func summarize(r: Dictionary) -> Dictionary:
 	for local in r.local_auxiliary:
 		local_by_id[local.id] = local
 	for unit in r.generators:
-		var condition := _condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0)
+		var condition := equipment_condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0)
 		faulty += int(condition == "FAULT")
 		degraded += int(condition == "DEGRADED")
 		# Individually available candidates, not a guarantee of simultaneous starts.
@@ -62,7 +75,7 @@ static func summarize(r: Dictionary) -> Dictionary:
 			if not busy and local.stored_kwh + EPS >= need and local.max_output_kw >= kw:
 				alternate += 1
 	for panel in r.panels:
-		var condition := _condition(panel)
+		var condition := equipment_condition(panel)
 		faulty += int(condition == "FAULT")
 		degraded += int(condition == "DEGRADED")
 	var condition := "FAULT" if faulty > 0 else ("DEGRADED" if degraded > 0 else "HEALTHY")
@@ -126,18 +139,18 @@ static func summarize(r: Dictionary) -> Dictionary:
 		"control_soc": ctrl.soc, "buffer_soc": r.auxiliary.soc, "fuel_pct": r.fuel_l / r.fuel_capacity_l * 100.0}
 
 func _record(records: Dictionary, target: String, channel: String, value: String) -> void:
-	records[target + "/" + channel] = {"target": target, "channel": channel, "value": value, "severity": _severity(value)}
+	records[target + "/" + channel] = {"target": target, "channel": channel, "value": value, "severity": severity_for(value)}
 
 func _observations(r: Dictionary, report: Dictionary) -> Dictionary:
 	var records := {}
 	for axis in ["service", "condition", "resilience"]:
 		_record(records, "POWER", axis.to_upper(), report[axis].state)
 	for unit in r.generators:
-		_record(records, unit.id, "CONDITION", _condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0))
-		_record(records, unit.id, "OPERATION", "STARTING" if unit.startup_remaining > 0 else ("RUNNING" if unit.running else ("ABORTED" if unit.startup_result.begins_with("ABORTED") else "STOPPED")))
+		_record(records, unit.id, "CONDITION", equipment_condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0))
+		_record(records, unit.id, "OPERATION", generator_operation(unit))
 		_record(records, unit.id, "CONTACT", "CLOSED" if unit.connected else "OPEN")
 	for panel in r.panels:
-		_record(records, panel.id, "CONDITION", _condition(panel))
+		_record(records, panel.id, "CONDITION", equipment_condition(panel))
 		_record(records, panel.id, "CONTACT", "CLOSED" if panel.connected else "OPEN")
 	for bank in r.banks:
 		_record(records, bank.id, "CONTACT", "CLOSED" if bank.connected else "OPEN")

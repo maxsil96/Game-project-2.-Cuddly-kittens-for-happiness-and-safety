@@ -20,7 +20,12 @@ var _local_body: HBoxContainer
 var _buffer_tab: Button
 var _local_tab: Button
 var _local_rows: Dictionary = {}
-var _route_buttons: Dictionary = {}
+var _source_buttons: Dictionary = {}
+var _policy_buttons: Dictionary = {}
+var _policy_row: HBoxContainer
+var _route_state: Label
+var _apply_button: Button
+var _cancel_button: Button
 var _local_title: Label
 var _local_reading: Label
 var _local_bar: ProgressBar
@@ -114,13 +119,20 @@ class RouteGraph extends Control:
 			draw_string(font, rect.position + Vector2(5, 10), "BUS " + source if source in ["A", "B"] else source, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
 			draw_string(font, rect.position + Vector2(5, 21), _source_state(source), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, dim)
 			if configured:
-				draw_string(font, Vector2(112, a.y - 3), "%.3f" % kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, color)
+				draw_string(font, Vector2(112, a.y - 3), "%.0f W" % (kw * 1000.0) if kw < 1.0 else "%.2f kW" % kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
 			if kw > 0.000001:
 				draw_colored_polygon(PackedVector2Array([terminal, terminal + Vector2(-5, -3), terminal + Vector2(-5, 3)]), accent)
 		draw_rect(destination, Palettes.color(palette, "panel_alt"))
 		draw_rect(destination, accent, false)
 		draw_string(font, destination.position + Vector2(5, 16), local.id, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
-		draw_string(font, destination.position + Vector2(5, 33), "%.0f%% SOC" % (local.soc * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
+		draw_string(font, destination.position + Vector2(5, 33), "%.0f%% SOC" % (local.soc * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
+		var load_start := Vector2(destination.get_center().x, destination.end.y)
+		var load_end := load_start + Vector2(0, 12)
+		var load_color := accent if local.load_kw > 0.000001 else dim
+		draw_line(load_start, load_end, load_color, 2.0 if local.load_kw > 0.000001 else 1.0)
+		if local.load_kw > 0.000001:
+			draw_colored_polygon(PackedVector2Array([load_end, load_end + Vector2(-4, -5), load_end + Vector2(4, -5)]), accent)
+		draw_string(font, Vector2(destination.position.x, 110), "LOAD " + ("%.0f W" % (local.load_kw * 1000.0) if local.load_kw < 1.0 else "%.1f kW" % local.load_kw), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
 var palette_id: String
 var _aux: Dictionary = {}
 var _title: Label
@@ -213,7 +225,7 @@ func _build_local_view() -> void:
 		_local_rows[id] = row
 		row.custom_minimum_size.y = 49
 		row.add_theme_font_size_override("font_size", 12)
-	_label(left, "INPUT PATHS [kW] / SELECT SOURCE", 11, "accent")
+	_label(left, "INPUT PATHS / SELECT SOURCE", 12, "accent")
 	_route_graph = RouteGraph.new(palette_id)
 	left.add_child(_route_graph)
 	_route_graph.source_selected.connect(_preview_source)
@@ -227,17 +239,29 @@ func _build_local_view() -> void:
 	_local_bar.add_theme_stylebox_override("fill", Palettes.style(palette_id, "active_bg", "accent"))
 	right.add_child(_local_bar)
 	_local_reading = _label(right, "", 13, "text_bright")
-	_label(right, "SELECT CHARGING PATH", 14, "accent")
-	var routes := GridContainer.new()
-	routes.columns = 2
-	routes.add_theme_constant_override("h_separation", 6)
-	routes.add_theme_constant_override("v_separation", 4)
-	right.add_child(routes)
-	var all_routes := ROUTES.duplicate()
-	all_routes.append(Config.CTRL_ROUTE)
-	for route in all_routes:
-		_route_buttons[route] = _button(routes, ROUTE_CAPTIONS[route], _apply_route.bind(route))
-		_route_buttons[route].custom_minimum_size.y = 27
+	_label(right, "INPUT SOURCE", 13, "accent")
+	var sources := GridContainer.new()
+	sources.columns = 3
+	sources.add_theme_constant_override("h_separation", 6)
+	sources.add_theme_constant_override("v_separation", 4)
+	right.add_child(sources)
+	for source in ["A", "B", "A+B", "PV", "AUX-01", "OFF"]:
+		var caption: String = "BUS " + source if source in ["A", "B"] else source
+		_source_buttons[source] = _button(sources, caption, _preview_source.bind(source))
+		_source_buttons[source].custom_minimum_size.y = 25
+	_policy_row = HBoxContainer.new()
+	right.add_child(_policy_row)
+	_label(_policy_row, "POLICY", 12, "muted")
+	for policy in ["AUTO", "REC"]:
+		_policy_buttons[policy] = _button(_policy_row, "RECOVERY" if policy == "REC" else "AUTO", _preview_policy.bind(policy))
+		_policy_buttons[policy].custom_minimum_size.y = 25
+	_route_state = _label(right, "", 12, "text_bright")
+	var commands := HBoxContainer.new()
+	right.add_child(commands)
+	_apply_button = _button(commands, "APPLY ROUTE", _commit_preview)
+	_apply_button.custom_minimum_size.y = 26
+	_cancel_button = _button(commands, "CANCEL", _cancel_preview)
+	_cancel_button.custom_minimum_size.y = 26
 	_local_help = _label(right, "", 12, "muted")
 	_local_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_local_help.custom_minimum_size.y = 45
@@ -276,18 +300,50 @@ func _available_routes() -> Array:
 		result.append(Config.CTRL_ROUTE)
 	return result
 
+func _route_source(route: String) -> String:
+	if route == "PROTECTED":
+		return "A+B"
+	if route.begins_with("AUTO-") or route.begins_with("REC-"):
+		return route.get_slice("-", 1)
+	return route
+
 func _preview_source(source: String) -> void:
+	var local := _local_record()
+	if local.is_empty() or (source == "A+B" and _local_id != "AUX-CTRL"):
+		return
+	var selected: String = local.route if _pending_route.is_empty() else _pending_route
+	var route := source
+	if source in ["A", "B"]:
+		# Keep an explicitly selected single-bus policy; protected dual input
+		# is never mistaken for a single-bus recovery selection.
+		route = ("REC-" if selected.begins_with("REC-") else "AUTO-") + source
+	elif source == "A+B":
+		route = "PROTECTED"
+	_set_preview(route)
+
+func _preview_policy(policy: String) -> void:
 	var local := _local_record()
 	if local.is_empty():
 		return
-	if source in ["A", "B"]:
-		# An AC source can have multiple policies; preview only, never
-		# silently substitute recovery charging for automatic charging.
-		_pending_route = local.route if local.route in ["AUTO-" + source, "REC-" + source, "PROTECTED"] else "AUTO-" + source
-	else:
-		_pending_route = source
+	var source := _route_source(local.route if _pending_route.is_empty() else _pending_route)
+	if source in ["A", "B"] and policy in ["AUTO", "REC"]:
+		_set_preview(policy + "-" + source)
+
+func _set_preview(route: String) -> void:
+	if route not in _available_routes():
+		return
+	_pending_route = "" if route == _local_record().route else route
 	_sync_local()
 	slots_changed.emit()
+
+func _cancel_preview() -> void:
+	_pending_route = ""
+	_sync_local()
+	slots_changed.emit()
+
+func _commit_preview() -> void:
+	if not _pending_route.is_empty():
+		_apply_route(_pending_route)
 
 func _route_help(route: String) -> String:
 	match route:
@@ -304,6 +360,11 @@ func _route_help(route: String) -> String:
 		_:
 			return "Disconnect charging input. The local reserve continues supplying its own loads."
 
+func _power_text(kw: float, signed: bool = false) -> String:
+	if absf(kw) < 1.0:
+		return ("%+.0f W" if signed else "%.0f W") % (kw * 1000.0)
+	return ("%+.2f kW" if signed else "%.2f kW") % kw
+
 func _sync_local() -> void:
 	var local := _local_record()
 	if local.is_empty():
@@ -318,17 +379,26 @@ func _sync_local() -> void:
 	var control := ""
 	if _local_id == "AUX-CTRL":
 		control = "\nCONTROL SUPPLY: " + ("POWERED" if _control_powered else "INSUFFICIENT")
-	_local_reading.text = "%.3f / %.2f kWh   %.1f%%  /  %s\nAC A %.3f  B %.3f  DC %.3f kW\nLOAD %.2f / %.2f kW   NET %+.3f kW\nCHARGE: %s%s" % [
+	_local_reading.text = "%.3f / %.2f kWh   %.1f%% / %s\nINPUT %s   LOAD %s / %s\nNET %s   CHARGE: %s%s" % [
 		local.stored_kwh, local.capacity_kwh, local.soc * 100.0, local.status,
-		local.ac_inputs.A, local.ac_inputs.B, local.dc_charge_kw, local.load_kw, local.requested_kw,
-		local.storage_power_kw, local.charge_reason, control]
+		_power_text(local.ac_charge_kw + local.dc_charge_kw), _power_text(local.load_kw), _power_text(local.requested_kw),
+		_power_text(local.storage_power_kw, true), local.charge_reason, control]
 	var selected: String = local.route if _pending_route.is_empty() else _pending_route
-	for route in _route_buttons:
-		var button: Button = _route_buttons[route]
-		button.visible = route in _available_routes()
-		_selected(button, route == selected)
-		button.text = ROUTE_CAPTIONS[route] + (" *" if route == local.route else "")
-	_local_help.text = ("PREVIEW " + selected + " / SELECT ROUTE TO APPLY. " if not _pending_route.is_empty() else "") + _route_help(selected)
+	var source := _route_source(selected)
+	for id in _source_buttons:
+		var button: Button = _source_buttons[id]
+		button.visible = id != "A+B" or _local_id == "AUX-CTRL"
+		_selected(button, id == source)
+	_policy_row.visible = source in ["A", "B", "A+B"]
+	for policy in _policy_buttons:
+		var button: Button = _policy_buttons[policy]
+		button.disabled = source == "A+B"
+		_selected(button, selected.begins_with(policy + "-") or (source == "A+B" and policy == "REC"))
+	var changed := not _pending_route.is_empty() and _pending_route != local.route
+	_route_state.text = "CURRENT: " + ROUTE_CAPTIONS[local.route] + ("  >  " + ROUTE_CAPTIONS[selected] if changed else "")
+	_apply_button.disabled = not changed
+	_cancel_button.disabled = not changed
+	_local_help.text = _route_help(selected)
 	_route_graph.update_readings(local, _routing_snapshot, _pending_route)
 
 func _apply_route(route: String) -> void:
@@ -341,9 +411,7 @@ func _cycle_route(direction: int) -> void:
 	var local := _local_record()
 	var route: String = local.route if _pending_route.is_empty() else _pending_route
 	var choices := _available_routes()
-	_pending_route = choices[posmod(choices.find(route) + direction, choices.size())]
-	_sync_local()
-	slots_changed.emit()
+	_set_preview(choices[posmod(choices.find(route) + direction, choices.size())])
 
 func _panel(parent: Control, ratio: float) -> VBoxContainer:
 	var panel := PanelContainer.new()

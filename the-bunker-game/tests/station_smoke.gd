@@ -19,6 +19,7 @@ func _run() -> void:
 	_test_communications()
 	_test_startup()
 	_test_hf_link()
+	_test_satellites()
 	check(state.external_comms_status == State.Status.FAULT, "Initial communications fault")
 	check(state.power_status == State.Status.NOMINAL, "Initial power condition")
 	check(state.habitat_status == State.Status.NO_TELEMETRY, "Unknown telemetry")
@@ -208,4 +209,69 @@ func _test_hf_link() -> void:
 	session.advance(1.0)
 	check(link.readings().state == "LOST" and link.readings().measurement.carrier, "Remote receiver loss detected without losing beacon")
 	check(session.communications_command("stop", "HF-01").accepted and link.readings().measurement.is_empty(), "Unpowered radio cannot report current signal")
+	session.free()
+
+func _test_satellites() -> void:
+	var session := Session.new()
+	root.add_child(session)
+	session.set_physics_process(false)
+	var state = session.state
+	var sats = state.satellites
+	var electrical = state.electrical
+	var start: int = state.scenario_seconds()
+	var snapshot: Dictionary = sats.readings(start)
+	check(snapshot.units["SAT-01"].ice == null, "Uninitialized antenna has no ice telemetry")
+	check(snapshot.predictions[0].seconds_to_start == 180 and snapshot.predictions[1].seconds_to_start == 270, "Scenario-timed distinct upcoming passes")
+	check(sats.contacts.prediction("ORB-01", start + 360).start == start + 3300, "Pass end advances to next window")
+	check(sats.contacts.prediction("ORB-01", start + 3500).start == start + 7380, "Successive contact intervals vary")
+	check(not session.satellite_command("target", "HF-01", "ORB-01").accepted, "Reject wrong terminal")
+	check(not session.satellite_command("target", "SAT-01", "UNKNOWN").accepted, "Reject unknown target")
+	check(not session.satellite_command("track", "SAT-01").accepted, "Tracking needs assigned target")
+	check(session.communications_command("start", "SAT-01").accepted and session.communications_command("start", "SAT-02").accepted, "Initialize independent dishes")
+	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted and session.satellite_command("track", "SAT-01").accepted, "Configure automatic tracking")
+	check(not session.satellite_command("target", "SAT-01", "ORB-02").accepted, "Target protected while tracking")
+	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "Enable deicing")
+	check(is_equal_approx(electrical.readings().demand_kw, 103.0), "Heating adds actual demand")
+	check(is_equal_approx(electrical.consumer_reading("HTG-01").delivered_kw, 3.0) and is_zero_approx(electrical.consumer_reading("HTG-02").requested_kw), "Independent heater allocation")
+	session.advance(13.0)
+	var first: Dictionary = sats.readings(state.scenario_seconds()).units["SAT-01"]
+	check(first.ice_interlock and first.motion == "ICE LOCK" and is_zero_approx(first.azimuth_deg), "Frozen ready dish remains immobile")
+	session.advance(55.0)
+	first = sats.readings(state.scenario_seconds()).units["SAT-01"]
+	check(first.ice < 0.55 and first.ice > 0.0 and first.ice_interlock and is_zero_approx(first.azimuth_deg), "RF ice threshold recovers before mechanical thaw")
+	check(session.electrical_command("assign_consumer", "HTG-01", "FDR-02").accepted, "Isolate heater without stopping terminal")
+	var before_ice: float = first.ice
+	session.advance(10.0)
+	first = sats.readings(state.scenario_seconds()).units["SAT-01"]
+	check(first.ice > before_ice and is_zero_approx(first.heater_kw), "Requested but unserved heat cannot thaw")
+	check(session.electrical_command("assign_consumer", "HTG-01", "FDR-01").accepted, "Restore heater supply")
+	session.advance(100.0)
+	first = sats.readings(state.scenario_seconds()).units["SAT-01"]
+	check(first.ice <= 0.000001 and not first.ice_interlock, "Fully thawed releases interlock")
+	check(session.satellite_command("heater", "SAT-01", "ANTI-ICE").accepted, "Maintain anti-icing")
+	session.advance(12.0)
+	first = sats.readings(state.scenario_seconds()).units["SAT-01"]
+	check(first.prediction.visible and first.contact == "LOCKED" and first.motion == "TRACK", "Acquire moving contact after thaw and preposition")
+	check(state.external_comms_status == State.Status.FAULT, "Carrier lock is not restored normal service")
+	check(sats.contacts.set_beacon("ORB-01", false), "Scenario remote beacon loss")
+	session.advance(1.0)
+	check(sats.readings(state.scenario_seconds()).units["SAT-01"].contact == "SEARCH", "Predicted visibility does not guarantee carrier")
+	check(sats.contacts.set_beacon("ORB-01", true), "Restore beacon")
+	session.advance(3.0)
+	check(sats.readings(state.scenario_seconds()).units["SAT-01"].contact == "LOCKED", "Reacquisition requires elapsed time")
+	check(session.satellite_command("heater", "SAT-01", "OFF").accepted, "Remove anti-icing")
+	session.advance(30.0)
+	first = sats.readings(state.scenario_seconds()).units["SAT-01"]
+	check(first.ice_interlock and first.motion == "ICE LOCK", "Accumulated ice blocks tracking again")
+	var az: float = first.azimuth_deg
+	session.advance(5.0)
+	check(is_equal_approx(sats.readings(state.scenario_seconds()).units["SAT-01"].azimuth_deg, az), "Frozen orientation retained")
+	check(session.communications_command("stop", "SAT-01").accepted, "Power down terminal")
+	first = sats.readings(state.scenario_seconds()).units["SAT-01"]
+	check(first.measurement.is_empty() and first.azimuth_deg == null, "Power loss removes current RF and position telemetry")
+	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "Heating is independent of terminal startup")
+	check(not state.environment.set_conditions(-10.0, 2.0), "Validate shared scenario conditions")
+	check(state.environment.set_conditions(5.0, 0.0), "Change shared weather")
+	session.advance(20.0)
+	check(is_equal_approx(electrical.consumer_reading("HTG-01").delivered_kw, 3.0), "Heater stays powered with terminal stopped")
 	session.free()

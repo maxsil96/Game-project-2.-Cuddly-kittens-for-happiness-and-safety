@@ -1,0 +1,170 @@
+extends RefCounted
+## Local dish mechanics, independently supplied heaters and observed carrier lock.
+const Contacts = preload("res://simulation/communications/satellite_contacts.gd")
+const IDS := ["SAT-01", "SAT-02"]
+const HEATER_MODES := {"OFF": 0.0, "ANTI-ICE": 1.0, "DE-ICE": 3.0}
+const ICE_LOCK_THRESHOLD := 0.02
+const RF_ICE_THRESHOLD := 0.55
+const AZ_SPEED := 6.0
+const EL_SPEED := 3.0
+const LOCK_SECONDS := 3
+const EPS := 0.0000001
+
+var contacts := Contacts.new()
+var _units: Array[Dictionary] = []
+
+func _init() -> void:
+	for i in range(IDS.size()):
+		_units.append({"id": IDS[i], "heater_id": "HTG-0%d" % (i + 1),
+			"heater_mode": "OFF", "heater_kw": 0.0, "ice": 0.8 if i == 0 else 0.35,
+			"ice_interlock": true, "rf_ready": false, "drive_ready": false,
+			"target": "", "track_requested": false, "azimuth_deg": 0.0, "elevation_deg": 10.0,
+			"motion": "NO CONTROL", "contact": "UNCONFIGURED", "lock_seconds": 0, "measurement": {}})
+
+func _find(id: String) -> Dictionary:
+	for unit in _units:
+		if unit.id == id:
+			return unit
+	return {}
+
+func heater_requests() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for unit in _units:
+		result.append({"id": unit.heater_id, "requested_kw": HEATER_MODES[unit.heater_mode],
+			"minimum_kw": 0.0, "nominal_kw": 0.0})
+	return result
+
+func set_heater(id: String, mode: String) -> bool:
+	var unit := _find(id)
+	if unit.is_empty() or not HEATER_MODES.has(mode) or unit.heater_mode == mode:
+		return false
+	unit.heater_mode = mode
+	return true
+
+func select_target(id: String, target: String) -> bool:
+	var unit := _find(id)
+	if unit.is_empty() or not target in Contacts.TARGETS or unit.target == target or unit.track_requested:
+		return false
+	unit.target = target
+	unit.lock_seconds = 0
+	unit.measurement = {}
+	unit.contact = "NO RX" if not unit.rf_ready else "SEARCH"
+	return true
+
+func set_tracking(id: String, enabled: bool) -> bool:
+	var unit := _find(id)
+	if unit.is_empty() or unit.target.is_empty() or unit.track_requested == enabled:
+		return false
+	unit.track_requested = enabled
+	return true
+
+func refresh_local(id: String, rf_ready: bool, drive_ready: bool, heater_kw: float) -> void:
+	var unit := _find(id)
+	if unit.is_empty():
+		return
+	unit.rf_ready = rf_ready
+	unit.drive_ready = drive_ready
+	unit.heater_kw = heater_kw
+	if not rf_ready:
+		unit.lock_seconds = 0
+		unit.measurement = {}
+		unit.contact = "UNCONFIGURED" if unit.target.is_empty() else "NO RX"
+	_refresh_motion(unit)
+
+func _refresh_motion(unit: Dictionary) -> void:
+	if not unit.rf_ready:
+		unit.motion = "NO CONTROL"
+	elif not unit.track_requested:
+		unit.motion = "HOLD"
+	elif not unit.drive_ready:
+		unit.motion = "DRIVE FAULT"
+	elif unit.ice_interlock:
+		unit.motion = "ICE LOCK"
+	else:
+		# Current settled/positioning status is resolved by the timed step.
+		if unit.motion not in ["SLEW", "TRACK", "PREPOSITION"]:
+			unit.motion = "SLEW"
+
+func _angle_error(current: float, target: float) -> float:
+	return fposmod(target - current + 180.0, 360.0) - 180.0
+
+func _advance_ice(unit: Dictionary, weather: Dictionary, heater_kw: float) -> void:
+	var accumulation: float = 0.002 * float(weather.freezing_precipitation) if float(weather.temperature_c) <= 0.0 else 0.0
+	var melt := 0.002 * heater_kw
+	if float(weather.temperature_c) > 0.0:
+		melt += 0.001
+	unit.ice = clampf(float(unit.ice) + accumulation - melt, 0.0, 1.0)
+	if unit.ice >= ICE_LOCK_THRESHOLD:
+		unit.ice_interlock = true
+	elif unit.ice <= EPS:
+		unit.ice = 0.0
+		unit.ice_interlock = false
+
+func _advance_dish(unit: Dictionary, prediction: Dictionary) -> void:
+	_refresh_motion(unit)
+	if not unit.rf_ready or not unit.drive_ready or not unit.track_requested or unit.ice_interlock or prediction.is_empty():
+		return
+	var az_delta := _angle_error(unit.azimuth_deg, prediction.azimuth_deg)
+	unit.azimuth_deg = fposmod(float(unit.azimuth_deg) + clampf(az_delta, -AZ_SPEED, AZ_SPEED), 360.0)
+	unit.elevation_deg = move_toward(unit.elevation_deg, prediction.elevation_deg, EL_SPEED)
+	var error := _pointing_error(unit, prediction)
+	unit.motion = "SLEW" if error > 0.1 else ("TRACK" if prediction.visible else "PREPOSITION")
+
+func _pointing_error(unit: Dictionary, prediction: Dictionary) -> float:
+	var az_delta := _angle_error(unit.azimuth_deg, prediction.azimuth_deg)
+	# Local angular approximation, sufficient for this scheduled contact model.
+	return Vector2(az_delta * cos(deg_to_rad(prediction.elevation_deg)), float(unit.elevation_deg) - float(prediction.elevation_deg)).length()
+
+func _observe(unit: Dictionary, prediction: Dictionary, now: int) -> void:
+	unit.measurement = {}
+	if unit.target.is_empty():
+		unit.contact = "UNCONFIGURED"
+		unit.lock_seconds = 0
+		return
+	if not unit.rf_ready:
+		unit.contact = "NO RX"
+		unit.lock_seconds = 0
+		return
+	if prediction.is_empty() or not prediction.visible:
+		unit.contact = "WAIT PASS"
+		unit.lock_seconds = 0
+		return
+	var error := _pointing_error(unit, prediction)
+	var ice_loss := 28.0 * clampf((float(unit.ice) - RF_ICE_THRESHOLD) / (1.0 - RF_ICE_THRESHOLD), 0.0, 1.0)
+	var strength := -76.0 - minf(45.0, error * 3.0) - ice_loss
+	var snr := strength - (-100.0)
+	var carrier := contacts.beacon_available(unit.target) and snr >= 6.0
+	unit.measurement = {"observed_at": now, "carrier": carrier, "noise_dbm": -100.0,
+		"signal_dbm": strength if carrier else null, "snr_db": snr if carrier else null}
+	if carrier and snr >= 10.0 and error <= 2.5:
+		unit.lock_seconds = mini(int(unit.lock_seconds) + 1, LOCK_SECONDS)
+		unit.contact = "LOCKED" if unit.lock_seconds == LOCK_SECONDS else "ACQUIRING"
+	else:
+		unit.lock_seconds = 0
+		unit.contact = "CARRIER" if carrier else "SEARCH"
+
+# Motion uses interval-start interlock/readiness; heating and observations are
+# resolved at the end. A newly thawed drive cannot move retroactively.
+func advance_interval(now: int, weather: Dictionary, allocation: Dictionary) -> void:
+	for unit in _units:
+		var prediction := contacts.prediction(unit.target, now)
+		_advance_dish(unit, prediction)
+		_advance_ice(unit, weather, allocation.get(unit.heater_id, 0.0))
+		_observe(unit, prediction, now)
+		_refresh_motion(unit)
+
+func readings(now: int) -> Dictionary:
+	var result := {}
+	for unit in _units:
+		var snapshot: Dictionary = unit.duplicate(true)
+		snapshot["heater_requested_kw"] = HEATER_MODES[unit.heater_mode]
+		snapshot["prediction"] = contacts.prediction(unit.target, now)
+		# Heater control/supply is available independently. Antenna sensor
+		# readings require the initialized terminal; no hidden ice truth on UI.
+		if not unit.rf_ready:
+			snapshot.ice = null
+			snapshot.ice_interlock = null
+			snapshot.azimuth_deg = null
+			snapshot.elevation_deg = null
+		result[unit.id] = snapshot
+	return {"units": result, "predictions": contacts.predictions(now)}

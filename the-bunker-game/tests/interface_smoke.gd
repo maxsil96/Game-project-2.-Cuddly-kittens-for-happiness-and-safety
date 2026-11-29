@@ -296,6 +296,17 @@ func _run() -> void:
 	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].command == "GEO" and app.shell.buttons[5].command == "DISTRIB." and app.shell.buttons[6].command == "POWER MGT", "Subsystem navigation and power management")
 	app._dispatch(6)
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal", "Management navigation")
+	var drag_before: Dictionary = model.readings()
+	app._power_management._drag_source = "diesel"
+	app._power_management._drop_source = "geothermal"
+	app._power_management._sync_drop_preview()
+	check(drag_before == model.readings(), "Source order preview nonmutating")
+	_right_click()
+	check(app.page == "power_management" and app._power_management._drag_source.is_empty(), "Source drag cancellation")
+	app._power_management._drop_order("diesel", "geothermal")
+	check(model.readings().source_order[0] == "diesel", "Pointer source drop")
+	app._power_management._drop_order("diesel", "BAT-B")
+	app._power_management.select_source("geothermal")
 	check(app._power_management._setting_help.text.begins_with("GT-01:"), "Selected generator help")
 	app._dispatch(5)
 	check(app._power_management._setting_help.text.begins_with("GT-02:"), "MFD selection changes generator help")
@@ -311,6 +322,7 @@ func _run() -> void:
 	app._dispatch(6)
 	app._power_management._source_rows["BAT-A"].select.pressed.emit()
 	check(app._power_management.selected_source == "BAT-A", "Pointer selects primary battery")
+	check(app._power_management._policy_meter.visible and is_equal_approx(app._power_management._policy_meter.fraction, model.readings().banks[0].soc), "Policy meter shows actual SOC")
 	var help_before: Dictionary = app.station_session.state.electrical.readings()
 	var help_prefixes := ["Protects", "Charging stops", "Maximum combined", "Maximum AC", "Allows spare geothermal", "Allows spare diesel"]
 	for i in range(help_prefixes.size()):

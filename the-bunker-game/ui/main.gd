@@ -76,6 +76,8 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and is_instance_valid(shell):
 			if is_instance_valid(_distribution) and _distribution.cancel_drag():
 				return
+			if is_instance_valid(_power_management) and _power_management.cancel_source_drag():
+				return
 			var back := shell.buttons[7]
 			if not back.disabled and back.command in ["BACK", "CANCEL"]:
 				_dispatch(7)

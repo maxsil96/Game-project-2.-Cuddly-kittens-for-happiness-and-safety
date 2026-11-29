@@ -19,6 +19,60 @@ var _source_info: Label
 var _setting_help: Label
 var _summary: Label
 var _result: Label
+var _policy_meter: Control
+var _drag_source := ""
+var _drop_source := ""
+var _drag_start_position := Vector2.ZERO
+var _dragging_source := false
+var _drag_note: Label
+
+# One compact palette-aware gauge, with actual fill and distinct policy markers.
+class EnergyMeter extends Control:
+	var palette: String
+	var fraction := 0.0
+	var reserve := -1.0
+	var target := -1.0
+	func _init(id: String) -> void:
+		palette = id
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size.y = 12
+		resized.connect(queue_redraw)
+	func update_values(fill: float, protected: float = -1.0, goal: float = -1.0) -> void:
+		if fraction == fill and reserve == protected and target == goal:
+			return
+		fraction = fill
+		reserve = protected
+		target = goal
+		queue_redraw()
+	func _draw() -> void:
+		var width := maxf(0.0, size.x - 2.0)
+		var height := maxf(0.0, size.y - 2.0)
+		var border := Palettes.color(palette, "border")
+		var accent := Palettes.color(palette, "accent")
+		var warning := Palettes.color(palette, "warning")
+		draw_rect(Rect2(Vector2.ZERO, size), Palettes.color(palette, "background"))
+		var cells := 32
+		var step := width / cells
+		for i in range(cells):
+			var fill := clampf(fraction * cells - i, 0.0, 1.0)
+			var cell := Rect2(1.0 + i * step, 1.0, maxf(0.0, step - 2.0), height)
+			draw_rect(cell, Palettes.color(palette, "panel_alt"))
+			if fill > 0.0:
+				draw_rect(Rect2(cell.position, Vector2(cell.size.x * fill, height)), accent)
+		if reserve >= 0.0:
+			var x := 1.0 + clampf(reserve, 0.0, 1.0) * width
+			# Diagonal hatching identifies the protected region even without hue.
+			for n in range(ceili(x / 6.0)):
+				var left := 1.0 + n * 6.0
+				var right := minf(x, left + height)
+				if right > left:
+					draw_line(Vector2(left, height + 1.0), Vector2(right, height + 1.0 - (right - left)), warning, 1.0)
+			draw_line(Vector2(x, 0), Vector2(x, size.y), warning, 2.0)
+		if target >= 0.0:
+			var x := 1.0 + clampf(target, 0.0, 1.0) * width
+			draw_line(Vector2(x, 0), Vector2(x, size.y), Palettes.color(palette, "text_bright"), 2.0)
+			draw_colored_polygon(PackedVector2Array([Vector2(x - 4, 0), Vector2(x + 4, 0), Vector2(x, 5)]), Palettes.color(palette, "text_bright"))
+		draw_rect(Rect2(Vector2.ZERO, size), border, false)
 
 func _init(id: String) -> void:
 	palette_id = id
@@ -37,11 +91,16 @@ func _ready() -> void:
 	_order_list = VBoxContainer.new()
 	_order_list.add_theme_constant_override("separation", 6)
 	left.add_child(_order_list)
-	var note := _label(left, "Priority applies within available supply paths.", 11, "muted")
+	_drag_note = _label(left, "DRAG GRIP / RELEASE TO REORDER", 11, "muted")
+	_drag_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var note := _label(left, "Output / available kW. Priority respects installed supply paths.", 11, "muted")
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var right := _panel(body, 1.3)
 	_settings_title = _label(right, "", 15, "accent")
 	_source_info = _label(right, "", 12, "muted")
+	_policy_meter = EnergyMeter.new(palette_id)
+	_policy_meter.custom_minimum_size.y = 18
+	right.add_child(_policy_meter)
 	_settings_list = VBoxContainer.new()
 	_settings_list.add_theme_constant_override("separation", 5)
 	right.add_child(_settings_list)
@@ -126,13 +185,72 @@ func _build_sources() -> void:
 	for id in _snapshot.source_order:
 		var row := HBoxContainer.new()
 		_order_list.add_child(row)
-		var select := _button(row, "", select_source.bind(id))
-		select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var grip := _button(row, "⠿", func() -> void: pass, 25)
+		grip.tooltip_text = "Drag to reorder dispatch"
+		grip.gui_input.connect(_source_grip.bind(id))
+		var stack := VBoxContainer.new()
+		stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stack.add_theme_constant_override("separation", 1)
+		row.add_child(stack)
+		var select := _button(stack, "", select_source.bind(id))
 		select.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		select.custom_minimum_size.y = 54
-		var up := _button(row, "↑", _move.bind(id, -1), 32)
-		var down := _button(row, "↓", _move.bind(id, 1), 32)
-		_source_rows[id] = {"select": select, "up": up, "down": down}
+		select.custom_minimum_size.y = 36
+		var meter := EnergyMeter.new(palette_id)
+		stack.add_child(meter)
+		var up := _button(row, "↑", _move.bind(id, -1), 28)
+		var down := _button(row, "↓", _move.bind(id, 1), 28)
+		_source_rows[id] = {"row": row, "grip": grip, "select": select, "up": up, "down": down, "meter": meter}
+
+func _source_grip(event: InputEvent, id: String) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		_drag_source = id
+		_drag_start_position = get_global_mouse_position()
+		_dragging_source = false
+		_drop_source = ""
+
+func _input(event: InputEvent) -> void:
+	if _drag_source.is_empty():
+		return
+	if event is InputEventMouseMotion:
+		var point := get_global_mouse_position()
+		_dragging_source = _dragging_source or point.distance_to(_drag_start_position) > 6.0
+		if _dragging_source:
+			_drop_source = ""
+			for id in _source_rows:
+				if id != _drag_source and _source_rows[id].row.get_global_rect().has_point(point):
+					_drop_source = id
+					break
+			_sync_drop_preview()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		var source := _drag_source
+		var anchor := _drop_source if _dragging_source else ""
+		cancel_source_drag()
+		if not anchor.is_empty():
+			_drop_order(source, anchor)
+		get_viewport().set_input_as_handled()
+
+func _sync_drop_preview() -> void:
+	for id in _source_rows:
+		var row: Dictionary = _source_rows[id]
+		var hot: bool = id == _drop_source
+		row.grip.text = "v" if hot and _snapshot.source_order.find(_drag_source) < _snapshot.source_order.find(id) else ("^" if hot else "⠿")
+		row.grip.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if hot else "muted"))
+	_drag_note.text = ("DROP %s > %s" % [_drag_source, _drop_source]) if not _drop_source.is_empty() else "DRAG GRIP / RELEASE TO REORDER"
+
+func cancel_source_drag() -> bool:
+	if _drag_source.is_empty():
+		return false
+	_drag_source = ""
+	_drop_source = ""
+	_dragging_source = false
+	_sync_drop_preview()
+	return true
+
+func _drop_order(source: String, anchor: String) -> void:
+	if source == anchor or source not in _snapshot.source_order or anchor not in _snapshot.source_order:
+		return
+	select_source(source)
+	command_requested.emit("reorder_source", source, anchor)
 
 func _build_fields() -> void:
 	_clear(_settings_list)
@@ -199,6 +317,11 @@ func _drag_end(changed: bool, i: int) -> void:
 func _slider_preview(value: float, i: int) -> void:
 	var row := _field_rows[i]
 	row.value.text = "%.0f %s" % [value, _fields[i].unit]
+	var field: Dictionary = _fields[i]
+	if field.key in ["reserve_pct", "target_pct"] and row.dragging:
+		var bank := _record(field.id)
+		_policy_meter.update_values(bank.soc, value / 100.0 if field.key == "reserve_pct" else bank.reserve_pct / 100.0,
+			value / 100.0 if field.key == "target_pct" else bank.target_pct / 100.0)
 
 func _bounds(f: Dictionary) -> Vector2:
 	var record := _record(f.id)
@@ -208,7 +331,7 @@ func _bounds(f: Dictionary) -> Vector2:
 func _help_text(f: Dictionary) -> String:
 	match f.key:
 		"reserve_pct":
-			return "Protects this percentage of stored energy from discharge. Solar can still supply the inverter at the reserve."
+			return "Protects this percentage of total battery capacity from discharge. Solar can still supply the inverter at the reserve."
 		"target_pct":
 			return "Charging stops at this charge level. Lowering the target does not discard energy already stored."
 		"charge_limit_kw":
@@ -268,6 +391,15 @@ func _source_output(id: String) -> float:
 		return total
 	return float(_record(id).discharge_kw)
 
+func _source_available(id: String) -> float:
+	if id in ["geothermal", "diesel"]:
+		var total := 0.0
+		for unit in _snapshot.generators:
+			if unit.kind == id and unit.connected:
+				total += float(unit.available_kw)
+		return total
+	return float(_record(id).available_export_kw)
+
 func _select_style(row: Dictionary, selected: bool) -> void:
 	if row.get("selected", null) != selected:
 		row.selected = selected
@@ -279,16 +411,23 @@ func _sync() -> void:
 	for n in range(_snapshot.source_order.size()):
 		var id: String = _snapshot.source_order[n]
 		var row: Dictionary = _source_rows[id]
-		row.select.text = "%02d  %s\n    %.1f kW" % [n + 1, NAMES[id], _source_output(id)]
+		var output := _source_output(id)
+		var available := _source_available(id)
+		row.select.text = "%02d %s\n%.1f / %.1f kW" % [n + 1, NAMES[id], output, available]
+		row.meter.update_values(output / available if available > 0.000001 else 0.0)
 		_select_style(row, id == selected_source)
 		row.up.disabled = n == 0
 		row.down.disabled = n == _snapshot.source_order.size() - 1
 	_settings_title.text = NAMES[selected_source] + " / LIMITS"
 	if selected_source in ["BAT-A", "BAT-B"]:
 		var bank := _record(selected_source)
-		_source_info.text = "%s / %.1f%% SOC / %.1f kWh ABOVE RESERVE" % [bank.id, bank.soc * 100.0, bank.usable_kwh]
+		_source_info.text = "SOC %.1f%% / USABLE %.1f kWh   RES %.0f%% / TGT %.0f%%" % [bank.soc * 100.0, bank.usable_kwh, bank.reserve_pct, bank.target_pct]
+		_policy_meter.show()
+		_policy_meter.update_values(bank.soc, bank.reserve_pct / 100.0, bank.target_pct / 100.0)
+		_policy_meter.tooltip_text = "Hatched = protected reserve; bright marker = charge target; fill = actual state of charge."
 	else:
 		_source_info.text = "OUTPUT LIMITS [kW]"
+		_policy_meter.hide()
 	if coarse_adjustment:
 		_source_info.text += " / COARSE"
 	_setting_help.text = _help_text(_fields[selected_field]) if not _fields.is_empty() else ""

@@ -282,6 +282,16 @@ func set_source_order(order: Array) -> bool:
 	_solve()
 	return true
 
+func reorder_source(id: String, anchor: String) -> bool:
+	var order := _source_order.duplicate()
+	var source := order.find(id)
+	var destination := order.find(anchor)
+	if source < 0 or destination < 0 or source == destination:
+		return false
+	order.remove_at(source)
+	order.insert(destination, id)
+	return set_source_order(order)
+
 func move_source(id: String, direction: int) -> bool:
 	var index := _source_order.find(id)
 	var next := index + direction
@@ -997,6 +1007,7 @@ func readings() -> Dictionary:
 		bank.reserve_kwh = _reserve_energy(bank)
 		bank.target_kwh = _target_energy(bank)
 		bank.usable_kwh = maxf(0.0, bank.stored_kwh - bank.reserve_kwh)
+		bank.available_export_kw = _discharge_capacity(bank)
 		bank.status = "CHARGING" if bank.storage_power_kw > EPS else ("DISCHARGING" if bank.storage_power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
 	var aux := _aux.duplicate(true)
 	aux.soc = aux.stored_kwh / aux.capacity_kwh

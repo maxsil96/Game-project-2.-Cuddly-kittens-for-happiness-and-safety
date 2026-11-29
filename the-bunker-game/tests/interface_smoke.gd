@@ -1251,6 +1251,16 @@ func _test_electrical_pointer_access() -> void:
 	check(app._electrical_controls.selected_id == "BAT-A" and app.station_session.state.electrical.readings().banks[0].connected == bank_before, "Battery graphic inspection is nonmutating")
 	_click_equipment_diagram(storage, Vector2(122, 77))
 	check(app.station_session.state.electrical.readings().banks[0].connected != bank_before, "Battery AC contact operates independently")
+	var after_contact: Dictionary = app.station_session.state.electrical.readings()
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = storage._origin() + Vector2(122, 77) * storage._scale()
+	press.pressed = true
+	storage._gui_input(press)
+	press.position = storage._origin() + Vector2(357, 77) * storage._scale()
+	press.pressed = false
+	storage._gui_input(press)
+	check(app.station_session.state.electrical.readings() == after_contact, "Cross-bank drag cannot operate another contact")
 	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Electrical pointer operations preserve SYS")
 	app.station_session.state.electrical.set_geothermal_factor(0.0)
 	app._refresh_overview()

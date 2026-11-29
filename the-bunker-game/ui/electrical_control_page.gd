@@ -73,6 +73,7 @@ func _ready() -> void:
 	_instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var operations := HBoxContainer.new()
 	detail.add_child(operations)
+	operations.visible = not is_instance_valid(_diagram)
 	for slot in ([] if is_instance_valid(_diagram) else [2, 3, 4, 5, 6]):
 		var button := Button.new()
 		button.focus_mode = Control.FOCUS_NONE
@@ -457,7 +458,7 @@ class EquipmentDiagram extends Control:
 					var x := 80.0 + i * 160.0
 					result.append(_region(Rect2(x - 36, 119, 72, 43), p.id, "open" if p.connected else "close", "OPEN DC" if p.connected else "CLOSE DC"))
 					result.append(_region(Rect2(x - 68, 26, 136, 91), p.id, "select", p.id + " / INSPECT"))
-				result.append(_region(Rect2(165, 187, 150, 42), "PV-CTRL", "select", "PV-CTRL / INSPECT"))
+				result.append(_region(Rect2(66, 187, 348, 60), "PV-CTRL", "select", "PV-CTRL / INSPECT"))
 				for i in range(3):
 					var route: String = ["BAT-A", "", "BAT-B"][i]
 					var action: String = ["solar_a", "solar_off", "solar_b"][i]
@@ -533,16 +534,22 @@ class EquipmentDiagram extends Control:
 		draw_rect(rect, Palettes.color(palette, "panel_alt" if hot else "panel"))
 		draw_rect(rect, accent if selected == id or hot else border, false, 1.5 if selected == id else 1.0)
 
-	func _contact(x: float, y: float, closed: bool, live: bool, id: String, width: float = 54.0) -> void:
-		var color := accent if live else dim
+	func _contact(x: float, y: float, closed: bool, left_active: bool, right_active: bool, id: String, width: float = 54.0) -> void:
+		var left_color := accent if left_active else dim
+		var right_color := accent if right_active else dim
 		var hot := _hover == id + ("/open" if closed else "/close")
 		if hot:
 			draw_rect(Rect2(x - width * 0.5 - 7, y - 18, width + 14, 36), Palettes.color(palette, "active_bg"))
-		draw_line(Vector2(x - width * 0.5, y), Vector2(x - 15, y), color, 2)
-		draw_line(Vector2(x + 15, y), Vector2(x + width * 0.5, y), color, 2)
-		draw_circle(Vector2(x - 15, y), 2.5, color)
-		draw_circle(Vector2(x + 15, y), 2.5, color)
-		draw_line(Vector2(x - 15, y), Vector2(x + 15, y if closed else y - 13), ink if hot else color, 2)
+		draw_line(Vector2(x - width * 0.5, y), Vector2(x - 15, y), left_color, 2)
+		draw_line(Vector2(x + 15, y), Vector2(x + width * 0.5, y), right_color, 2)
+		draw_circle(Vector2(x - 15, y), 2.5, left_color)
+		draw_circle(Vector2(x + 15, y), 2.5, right_color)
+		draw_line(Vector2(x - 15, y), Vector2(x + 15, y if closed else y - 13), ink if hot else left_color, 2)
+
+	func _arrow(point: Vector2, direction: Vector2, color: Color) -> void:
+		var side := direction.orthogonal()
+		draw_line(point - direction * 7 + side * 4, point, color, 2)
+		draw_line(point - direction * 7 - side * 4, point, color, 2)
 
 	func _meter(rect: Rect2, value: float, reserve: float = -1.0, target: float = -1.0) -> void:
 		draw_rect(rect, Palettes.color(palette, "background"))
@@ -576,7 +583,11 @@ class EquipmentDiagram extends Control:
 			_frame(Rect2(x, 34, 225, 302), b.id, _hover == b.id + "/select")
 			_text(x + 10, 52, b.id + (" / PRIMARY" if i == 0 else " / BACKUP"), 14)
 			var live: bool = readings.buses[b.bus].energized
-			_contact(x + 112, 77, b.connected, live, b.id, 132)
+			_contact(x + 112, 77, b.connected, live, live and b.connected, b.id, 132)
+			if b.ac_charge_kw > 0.000001:
+				_arrow(Vector2(x + 148, 68), Vector2.RIGHT, accent)
+			elif b.discharge_kw > 0.000001:
+				_arrow(Vector2(x + 76, 68), Vector2.LEFT, accent)
 			_center(x + 112, 100, "BUS %s / %s / %s" % [b.bus, "CL" if b.connected else "OP", "LIVE" if live else "DEAD"], 11, accent if live else dim)
 			_center(x + 112, 121, b.status, 12)
 			_meter(Rect2(x + 12, 136, 201, 40), b.soc, b.reserve_pct / 100.0, b.target_pct / 100.0)
@@ -602,17 +613,31 @@ class EquipmentDiagram extends Control:
 			_center(x, 78, p.id, 13)
 			_center(x, 94, p.status, 11, color)
 			_center(x, 109, _kw(p.output_kw) + " / " + _kw(p.available_kw), 11)
-			_contact(x, 136, p.connected, p.output_kw > 0.000001, p.id)
+			_contact(x, 136, p.connected, p.output_kw > 0.000001, p.output_kw > 0.000001, p.id)
 			_center(x, 157, "DC " + ("CL" if p.connected else "OP"), 11)
 			draw_line(Vector2(x, 162), Vector2(x, 176), color)
 		draw_line(Vector2(80, 176), Vector2(400, 176), accent if readings.solar_output_kw > 0.000001 else dim, 2)
 		draw_line(Vector2(240, 176), Vector2(240, 187), dim)
-		_frame(Rect2(165, 187, 150, 42), "PV-CTRL", _hover == "PV-CTRL/select")
-		_center(240, 203, "PV-CTRL", 14)
-		_center(240, 220, _kw(readings.solar_output_kw) + " OUT", 12)
-		_center(240, 245, "AVAIL " + _kw(readings.solar_available_kw) + " / CURTAIL " + _kw(readings.solar_curtailed_kw), 12)
+		_frame(Rect2(66, 187, 348, 60), "PV-CTRL", _hover == "PV-CTRL/select")
+		_center(240, 203, "PV-CTRL / " + _kw(readings.solar_output_kw) + " OUT", 14)
+		_center(240, 220, "AVAIL " + _kw(readings.solar_available_kw) + " / CURTAIL " + _kw(readings.solar_curtailed_kw), 12)
 		var local: bool = String(readings.solar_target).begins_with("AUX-")
-		_center(240, 263, "TARGET " + ("OFF" if readings.solar_target.is_empty() else readings.solar_target) + (" / AUX POWER" if local else ""), 12, accent)
+		_center(240, 238, "TARGET " + ("OFF" if readings.solar_target.is_empty() else readings.solar_target) + (" / AUX POWER" if local else ""), 12, accent)
+		# The displayed DC destinations are mutually exclusive; OFF is a
+		# command, not a physical circuit. Only the selected branch connects.
+		for i in [0, 2]:
+			var x := 80.0 + i * 160.0
+			var target: String = "BAT-A" if i == 0 else "BAT-B"
+			var active: bool = readings.solar_target == target
+			var color := accent if active and readings.solar_output_kw > 0.000001 else dim
+			draw_line(Vector2(x, 267), Vector2(x, 283), color)
+			if active:
+				draw_line(Vector2(240, 247), Vector2(240, 267), color, 2)
+				draw_line(Vector2(240, 267), Vector2(x, 267), color, 2)
+				if readings.solar_output_kw > 0.000001:
+					_arrow(Vector2(x, 282), Vector2.DOWN, color)
+			else:
+				draw_line(Vector2(x, 267), Vector2(x + (12.0 if i == 0 else -12.0), 260), dim)
 		for i in range(3):
 			var route: String = ["BAT-A", "", "BAT-B"][i]
 			var action: String = ["solar_a", "solar_off", "solar_b"][i]
@@ -647,7 +672,7 @@ class EquipmentDiagram extends Control:
 		_center(240, 67, "CLOSED" if tie.closed else "OPEN", 12)
 		draw_line(Vector2(169, 119), Vector2(192, 119), accent if readings.buses.A.energized else dim, 2)
 		draw_line(Vector2(288, 119), Vector2(311, 119), accent if readings.buses.B.energized else dim, 2)
-		_contact(240, 119, tie.closed, tie.closed and readings.buses.A.energized, "BT-01", 96)
+		_contact(240, 119, tie.closed, readings.buses.A.energized, readings.buses.B.energized, "BT-01", 96)
 		_center(240, 151, "OPEN >" if tie.closed else "CLOSE >", 11)
 		_center(240, 192, "%+.1f kW" % tie.power_kw, 14)
 		_center(240, 244, "TIE TRANSFER / %.0f kW RATED" % tie.capacity_kw, 13)

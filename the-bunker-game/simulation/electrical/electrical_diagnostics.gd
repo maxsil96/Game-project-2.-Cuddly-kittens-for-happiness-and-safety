@@ -1,0 +1,181 @@
+extends RefCounted
+## Pure assessment and bounded history of observed electrical transitions.
+const Config = preload("res://simulation/electrical/electrical_config.gd")
+const EPS := 0.000001
+const HISTORY_LIMIT := 128
+const LOW := 0.25
+const CRITICAL := 0.10
+var _previous: Dictionary = {}
+var _events: Array[Dictionary] = []
+var _sequence := 0
+
+static func _band(fraction: float) -> String:
+	if fraction <= EPS:
+		return "EMPTY"
+	if fraction <= CRITICAL:
+		return "CRITICAL"
+	if fraction <= LOW:
+		return "LOW"
+	return "NORMAL"
+
+static func _condition(unit: Dictionary, shared: float = 1.0) -> String:
+	if unit.health <= EPS or shared <= EPS:
+		return "FAULT"
+	if unit.health < 1.0 - EPS or shared < 1.0 - EPS:
+		return "DEGRADED"
+	return "HEALTHY"
+
+static func _severity(value: String) -> int:
+	return 2 if value in ["FAULT", "EMPTY", "CRITICAL", "OUTAGE", "INSUFFICIENT"] else (1 if value in ["DEGRADED", "LOW", "REDUCED", "PARTIAL", "ABORTED", "DEFICIT", "TIMEOUT"] else 0)
+
+static func glyph(severity: int) -> String:
+	return "X" if severity >= 2 else ("!" if severity == 1 else "+")
+
+static func _axis(value: String, detail: String) -> Dictionary:
+	return {"state": value, "severity": _severity(value), "detail": detail}
+
+static func summarize(r: Dictionary) -> Dictionary:
+	var service := "IDLE" if r.demand_kw <= EPS else ("SERVED" if r.unserved_kw <= EPS else ("OUTAGE" if r.served_kw <= EPS else "PARTIAL"))
+	var faulty := 0
+	var degraded := 0
+	var alternate := 0
+	var local_by_id := {}
+	for local in r.local_auxiliary:
+		local_by_id[local.id] = local
+	for unit in r.generators:
+		var condition := _condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0)
+		faulty += int(condition == "FAULT")
+		degraded += int(condition == "DEGRADED")
+		# Individually available candidates, not a guarantee of simultaneous starts.
+		if condition == "FAULT" or unit.output_limit_kw <= EPS or (unit.kind == "diesel" and r.fuel_l <= EPS):
+			continue
+		if unit.running and not unit.connected:
+			alternate += 1
+		elif not unit.running and unit.startup_remaining == 0:
+			var local: Dictionary = local_by_id[unit.startup_supply]
+			var kw := Config.GEO_START_KW if unit.kind == "geothermal" else Config.DIESEL_START_KW
+			var need: float = kw * unit.startup_total / 3600.0 / local.efficiency
+			var busy := false
+			for other in r.generators:
+				if other.kind == unit.kind and other.startup_remaining > 0:
+					busy = true
+			if not busy and local.stored_kwh + EPS >= need and local.max_output_kw >= kw:
+				alternate += 1
+	for panel in r.panels:
+		var condition := _condition(panel)
+		faulty += int(condition == "FAULT")
+		degraded += int(condition == "DEGRADED")
+	var condition := "FAULT" if faulty > 0 else ("DEGRADED" if degraded > 0 else "HEALTHY")
+	var demand := {"A": 0.0, "B": 0.0}
+	var connected_deficit := 0.0
+	for feeder in r.feeders:
+		if feeder.connected:
+			demand[feeder.bus] += feeder.demand_kw
+			connected_deficit += float(feeder.unserved_kw)
+	var gen_a: float = r.buses.A.available_generation_kw
+	var gen_b: float = r.buses.B.available_generation_kw
+	var tie: float = r.tie.capacity_kw if r.tie.closed else 0.0
+	# Generation-only lower bound; no storage, chargers or feeder constraints.
+	var shortfall := maxf(0.0, maxf(demand.A + demand.B - gen_a - gen_b,
+		maxf(demand.A - gen_a - tie, demand.B - gen_b - tie)))
+	var usable := {"A": 0.0, "B": 0.0}
+	var isolated := {"A": 0.0, "B": 0.0}
+	var low_main := 0
+	for bank in r.banks:
+		if bank.usable_kwh / bank.capacity_kwh <= LOW or bank.discharge_limit_kw <= EPS:
+			low_main += 1
+		if bank.discharge_limit_kw <= EPS:
+			continue
+		if bank.connected:
+			usable[bank.bus] += bank.usable_kwh
+		else:
+			isolated[bank.bus] += bank.usable_kwh
+	var low_local := 0
+	for local in r.local_auxiliary:
+		low_local += int(local.soc <= LOW)
+	var ctrl: Dictionary = local_by_id["AUX-CTRL"]
+	var issues: Array[String] = []
+	var critical := false
+	if not r.control_powered or ctrl.soc <= CRITICAL:
+		issues.append("CONTROL RESERVE CRITICAL")
+		critical = true
+	if connected_deficit > EPS:
+		issues.append("CONNECTED LOAD UNSERVED")
+		critical = true
+	elif r.auxiliary.normal_deficit_kw > EPS:
+		issues.append("NORMAL SUPPLY INSUFFICIENT")
+		critical = true
+	if shortfall > EPS:
+		issues.append("GENERATION SHORTFALL")
+	if low_main > 0:
+		issues.append("%d MAIN RESERVE LIMITED" % low_main)
+	if low_local > 0:
+		issues.append("%d LOCAL RESERVE LOW" % low_local)
+	if r.auxiliary.soc <= LOW or r.auxiliary.mode != "AUTO" or not (r.auxiliary.outputs.A or r.auxiliary.outputs.B):
+		issues.append("AUTO BUFFER NOT READY")
+	if r.fuel_l / r.fuel_capacity_l <= LOW:
+		issues.append("DIESEL FUEL LOW")
+	if alternate == 0:
+		issues.append("NO READY ALTERNATE")
+	return {"service": _axis(service, "%.1f / %.1f kW delivered" % [r.served_kw, r.demand_kw]),
+		"condition": _axis(condition, "%d faulty / %d degraded machines" % [faulty, degraded]),
+		"resilience": _axis("CRITICAL" if critical else ("REDUCED" if not issues.is_empty() else "NOMINAL"),
+			" / ".join(issues) if not issues.is_empty() else "Normal supply and reserves available"),
+		"issues": issues, "generation_shortfall_kw": shortfall, "connected_deficit_kw": connected_deficit,
+		"usable_kwh": usable, "isolated_kwh": isolated, "alternate_count": alternate,
+		"control_soc": ctrl.soc, "buffer_soc": r.auxiliary.soc, "fuel_pct": r.fuel_l / r.fuel_capacity_l * 100.0}
+
+func _record(records: Dictionary, target: String, channel: String, value: String) -> void:
+	records[target + "/" + channel] = {"target": target, "channel": channel, "value": value, "severity": _severity(value)}
+
+func _observations(r: Dictionary, report: Dictionary) -> Dictionary:
+	var records := {}
+	for axis in ["service", "condition", "resilience"]:
+		_record(records, "POWER", axis.to_upper(), report[axis].state)
+	for unit in r.generators:
+		_record(records, unit.id, "CONDITION", _condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0))
+		_record(records, unit.id, "OPERATION", "STARTING" if unit.startup_remaining > 0 else ("RUNNING" if unit.running else ("ABORTED" if unit.startup_result.begins_with("ABORTED") else "STOPPED")))
+		_record(records, unit.id, "CONTACT", "CLOSED" if unit.connected else "OPEN")
+	for panel in r.panels:
+		_record(records, panel.id, "CONDITION", _condition(panel))
+		_record(records, panel.id, "CONTACT", "CLOSED" if panel.connected else "OPEN")
+	for bank in r.banks:
+		_record(records, bank.id, "CONTACT", "CLOSED" if bank.connected else "OPEN")
+		_record(records, bank.id, "RESERVE", _band(bank.usable_kwh / bank.capacity_kwh))
+		_record(records, bank.id, "FLOW", bank.status)
+	for local in r.local_auxiliary:
+		_record(records, local.id, "RESERVE", _band(local.soc))
+		_record(records, local.id, "ROUTE", local.route)
+	_record(records, "AUX-01", "RESERVE", _band(r.auxiliary.soc))
+	_record(records, "AUX-01", "MODE", r.auxiliary.mode)
+	_record(records, "AUX-01", "OUTPUT", "ACTIVE" if r.auxiliary.output_kw.A + r.auxiliary.output_kw.B + r.auxiliary.recovery_kw > EPS else ("TIMEOUT" if r.auxiliary.status == "TIMEOUT" else "IDLE"))
+	_record(records, "AUX-CTRL", "SUPPLY", "POWERED" if r.control_powered else "INSUFFICIENT")
+	_record(records, "DG-01", "FUEL", _band(r.fuel_l / r.fuel_capacity_l))
+	_record(records, "BT-01", "CONTACT", "CLOSED" if r.tie.closed else "OPEN")
+	for bus in ["A", "B"]:
+		_record(records, "BUS-" + bus, "SUPPLY", "LIVE" if r.buses[bus].energized else "DEAD")
+	for feeder in r.feeders:
+		var value := "OPEN" if not feeder.connected else ("DEFICIT" if feeder.unserved_kw > EPS else ("LIVE" if r.buses[feeder.bus].energized else "DEAD"))
+		_record(records, feeder.id, "SUPPLY", value)
+		_record(records, feeder.id, "BUS", feeder.bus)
+	return records
+
+func observe(r: Dictionary, scenario_seconds: int) -> void:
+	var next := _observations(r, summarize(r))
+	# Initial snapshot is not an invented history.
+	if not _previous.is_empty():
+		for key in next:
+			var item: Dictionary = next[key]
+			if _previous.has(key) and _previous[key].value != item.value:
+				_sequence += 1
+				var event := item.duplicate()
+				event["previous"] = _previous[key].value
+				event["scenario_seconds"] = scenario_seconds
+				event["sequence"] = _sequence
+				_events.append(event)
+		while _events.size() > HISTORY_LIMIT:
+			_events.pop_front()
+	_previous = next
+
+func history() -> Array[Dictionary]:
+	return _events.duplicate(true)

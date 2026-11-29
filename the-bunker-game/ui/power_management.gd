@@ -217,7 +217,7 @@ func _input(event: InputEvent) -> void:
 	if _drag_source.is_empty():
 		return
 	if event is InputEventMouseMotion:
-		var point := event.position
+		var point: Vector2 = event.position
 		_dragging_source = _dragging_source or point.distance_to(_drag_start_position) > 6.0
 		if _dragging_source:
 			_drop_source = ""
@@ -230,7 +230,7 @@ func _input(event: InputEvent) -> void:
 		var source := _drag_source
 		var anchor := ""
 		if _dragging_source:
-			var point := event.position
+			var point: Vector2 = event.position
 			for id in _source_rows:
 				if id != source and _row_contains(id, point):
 					anchor = id

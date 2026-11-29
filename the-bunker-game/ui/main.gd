@@ -215,6 +215,7 @@ func _render() -> void:
 		_satellite = SatellitePage.new(preferences.palette, _communications_selection)
 		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite)
+		_satellite.shortcut_requested.connect(_dispatch)
 		_refresh_overview()
 		_update_status()
 		return
@@ -279,7 +280,8 @@ func _refresh_overview() -> void:
 		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
 		_update_hf_slots()
 	if is_instance_valid(_satellite):
-		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()))
+		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()),
+			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state)
 		_update_satellite_slots()
 	if is_instance_valid(_satellite_data):
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
@@ -520,7 +522,11 @@ func _dispatch_satellite(slot: int) -> void:
 		page = "satellite_data"
 		_render()
 		return
-	var result := station_session.satellite_command(command.action, _satellite.terminal_id, command.value)
+	var result: Dictionary
+	if command.action == "rack":
+		result = station_session.satellite_data_command("rack", _satellite.terminal_id, command.value)
+	else:
+		result = station_session.satellite_command(command.action, _satellite.terminal_id, command.value)
 	_satellite.show_result(result)
 
 func _update_satellite_data_slots() -> void:

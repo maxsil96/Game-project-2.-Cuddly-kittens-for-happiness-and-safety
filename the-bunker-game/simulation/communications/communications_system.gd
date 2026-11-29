@@ -35,23 +35,27 @@ func _init() -> void:
 		unit["powered_seconds"] = 0
 		unit["last_interval_kw"] = 0.0
 		unit["last_interval_powered"] = false
-		unit["run_requested"] = false
+		unit["run_requested"] = true
 		unit["auto_restart"] = true
-		unit["operation_state"] = "UNPOWERED"
+		unit["operation_state"] = "READY"
 		unit["test_index"] = 0
 		unit["test_elapsed"] = 0
 		unit["sequence_elapsed"] = 0
 		unit["sequence_total"] = 0
-		unit["tests_current"] = false
+		unit["tests_current"] = true
 		unit["tests"] = []
 		unit["component_health"] = {}
 		var specs: Array = COMMON_TESTS + KIND_TESTS[unit.kind]
 		for test_spec in specs:
 			var test: Dictionary = test_spec.duplicate(true)
-			test["result"] = "NOT RUN"
+			test["result"] = "PASS"
 			unit.tests.append(test)
 			unit.component_health[test.id] = true
 			unit.sequence_total += test.seconds
+		# Scenario prehistory: healthy equipment already completed local POST.
+		# The first supply refresh validates readiness; no elapsed time or energy is credited.
+		unit.test_index = unit.tests.size()
+		unit.sequence_elapsed = unit.sequence_total
 		_equipment.append(unit)
 
 func _find(id: String) -> Dictionary:

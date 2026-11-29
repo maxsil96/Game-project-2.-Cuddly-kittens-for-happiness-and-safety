@@ -35,7 +35,7 @@ var _stepped_seconds: int = 0
 
 func _init() -> void:
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
-	# Preserve the 100 kW initial station budget. Assignment and priority remain
+	# Preserve the 100 kW base budget; initial anti-icing adds 2 kW. Assignment and priority remain
 	# ordinary electrical configuration, not communications-owned state.
 	var priority := 3
 	for request in _power_requests():

@@ -1,6 +1,7 @@
 extends VBoxContainer
 ## Predicted sky contacts and measured antenna/receiver state.
 const Palettes = preload("res://ui/palettes.gd")
+signal shortcut_requested(slot: int)
 
 class SkyPlot extends Control:
 	const Colors = preload("res://ui/palettes.gd")
@@ -54,6 +55,11 @@ var palette_id: String
 var terminal_id: String
 var _unit: Dictionary = {}
 var _headline: Label
+var _rack_box: Button
+var _terminal_box: Button
+var _orb_box: Button
+var _local_wire: Label
+var _remote_wire: Label
 var _sky: SkyPlot
 var _passes: Label
 var _target: Label
@@ -86,9 +92,37 @@ func _panel(parent: Container, ratio: float) -> VBoxContainer:
 	panel.add_child(stack)
 	return stack
 
+func _path_box(parent: Control, tooltip: String) -> Button:
+	var button := Button.new()
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size = Vector2(110, 46)
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 13)
+	button.tooltip_text = tooltip
+	parent.add_child(button)
+	return button
+
+func _path_status(button: Button, name: String, status: String, role: String) -> void:
+	button.text = name + "\n" + status
+	button.add_theme_color_override("font_color", Palettes.color(palette_id, role))
+	button.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, role))
+	button.add_theme_stylebox_override("normal", Palettes.style(palette_id, "panel", "accent" if role == "accent" else "border"))
+	button.add_theme_stylebox_override("disabled", Palettes.style(palette_id, "panel", "accent" if role == "accent" else "border"))
+
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
 	_headline = _label(self, "", 16, "text_bright")
+	var path := HBoxContainer.new()
+	path.add_theme_constant_override("separation", 3)
+	add_child(path)
+	_rack_box = _path_box(path, "Change processing rack (NET softkey). Drop active session first.")
+	_rack_box.pressed.connect(func() -> void: shortcut_requested.emit(8))
+	_local_wire = _label(path, "----", 14, "muted")
+	_terminal_box = _path_box(path, "Open satellite data terminal")
+	_terminal_box.pressed.connect(func() -> void: shortcut_requested.emit(6))
+	_remote_wire = _label(path, "----", 14, "muted")
+	_orb_box = _path_box(path, "Select alternate target while tracking is held and session inactive")
+	_orb_box.pressed.connect(_target_shortcut)
 	add_child(HSeparator.new())
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -98,7 +132,7 @@ func _ready() -> void:
 	_label(left, "// PREDICTED SKY CONTACTS", 13, "accent")
 	_sky = SkyPlot.new()
 	_sky.palette_id = palette_id
-	_sky.custom_minimum_size = Vector2(220, 215)
+	_sky.custom_minimum_size = Vector2(220, 185)
 	_sky.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(_sky)
 	_label(left, "DOT: IN PASS  RING: NEXT AOS  BOX: DISH", 11, "muted")
@@ -127,8 +161,26 @@ func _ready() -> void:
 func _duration(seconds: int) -> String:
 	return "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
 
-func refresh(snapshot: Dictionary) -> void:
+func _target_shortcut() -> void:
+	shortcut_requested.emit(1 if _unit.target == "ORB-01" else 0)
+
+func _refresh_path(operation: String) -> void:
+	var data: Dictionary = _unit.data
+	var rack_status := "UNASSIGNED" if data.rack.is_empty() else ("NOT READY" if not data.rack_ready else ("RESERVED" if not data.rack_free else ("IN USE" if data.active else "AVAILABLE")))
+	_rack_box.disabled = data.active
+	_path_status(_rack_box, data.rack if not data.rack.is_empty() else "NET --", rack_status, "accent" if data.rack_ready and data.rack_free else ("muted" if data.rack.is_empty() else "warning"))
+	_path_status(_terminal_box, terminal_id, operation, "accent" if operation == "READY" else ("warning" if operation in ["DEGRADED", "FAULT", "UNPOWERED"] else "muted"))
+	_orb_box.disabled = _unit.track_requested or data.active
+	var contact_status: String = data.state if data.state in ["REGISTERING", "LINKED"] else _unit.contact
+	_path_status(_orb_box, _unit.target if not _unit.target.is_empty() else "ORB --", contact_status, "accent" if contact_status in ["LOCKED", "LINKED", "REGISTERING", "ACQUIRING", "CARRIER"] else "muted")
+	_local_wire.text = "----" if data.rack_ready and data.rack_free and _unit.rf_ready else "- - "
+	_local_wire.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if data.active else "muted"))
+	_remote_wire.text = "<-->" if data.state == "LINKED" else ("<---" if _unit.measurement.get("carrier", false) else "- - ")
+	_remote_wire.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if data.state == "LINKED" or _unit.measurement.get("carrier", false) else "muted"))
+
+func refresh(snapshot: Dictionary, operation: String) -> void:
 	_unit = snapshot.units[terminal_id]
+	_refresh_path(operation)
 	_sky.refresh(_unit, snapshot.predictions)
 	var rows: Array[String] = []
 	for contact in snapshot.predictions:
@@ -180,6 +232,8 @@ func command_slots() -> Dictionary:
 	if _unit.heater_mode != "DE-ICE":
 		slots[5] = _command("DE-ICE", "heater", "DE-ICE")
 	slots[6] = _command("SAT DATA", "data", "")
+	if not _unit.data.active:
+		slots[8] = _command("NET", "rack", "NET-02" if _unit.data.rack == "NET-01" else "NET-01")
 	return slots
 
 func _command(caption: String, action: String, value: String) -> Dictionary:

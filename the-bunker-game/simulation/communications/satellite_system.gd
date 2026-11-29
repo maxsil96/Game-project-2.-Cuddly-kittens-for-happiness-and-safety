@@ -19,7 +19,7 @@ func _init() -> void:
 	for i in range(IDS.size()):
 		_data[IDS[i]] = DataSession.new()
 		_units.append({"id": IDS[i], "heater_id": "HTG-0%d" % (i + 1),
-			"heater_mode": "OFF", "heater_kw": 0.0, "ice": 0.8 if i == 0 else 0.35,
+			"heater_mode": "ANTI-ICE", "heater_kw": 0.0, "ice": 0.8 if i == 0 else 0.35,
 			"ice_interlock": true, "rf_ready": false, "drive_ready": false,
 			"target": "", "track_requested": false, "azimuth_deg": 0.0, "elevation_deg": 10.0,
 			"motion": "NO CONTROL", "contact": "UNCONFIGURED", "lock_seconds": 0, "measurement": {}})

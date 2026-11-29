@@ -16,6 +16,13 @@ func _run() -> void:
 	var state := State.new()
 	check(state.station_datetime().day == 12 and state.station_datetime().hour == 8, "Scenario begins on 12 February at 08:00")
 	check(state.scenario_seconds() == 259200 and state.elapsed_seconds() == 0, "One timeline starts at T+72h / playable zero")
+	check(is_equal_approx(state.electrical.readings().demand_kw, 102.0), "Initial anti-icing adds two kW")
+	for unit in state.communications.readings():
+		check(unit.operation_state == "READY" and unit.run_requested and unit.tests_current and unit.powered_seconds == 0, "Initial prestarted equipment " + unit.id)
+	var initial_sats: Dictionary = state.satellites.readings(state.scenario_seconds())
+	check(is_equal_approx(initial_sats.units["SAT-01"].ice, 0.8) and is_equal_approx(initial_sats.units["SAT-02"].ice, 0.35), "Initial ice unchanged")
+	for sat in initial_sats.units.values():
+		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_communications()
 	_test_startup()
 	_test_hf_link()
@@ -57,8 +64,18 @@ func _run() -> void:
 	print("Station smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
 
+# Explicit cold fixture preserves independent startup and heater-off regression cases.
+func _cold_fixture(station) -> void:
+	for unit in station.communications.readings():
+		station.set_communications_power(unit.id, false)
+		station.set_communications_power(unit.id, true)
+	for id in ["SAT-01", "SAT-02"]:
+		station.satellites.set_heater(id, "OFF")
+	station.refresh_communications_power()
+
 func _test_communications() -> void:
 	var station := State.new()
+	_cold_fixture(station)
 	var model = station.electrical
 	var comms = station.communications
 	check(comms.readings().size() == 6, "Six independently registered electronics units")
@@ -104,6 +121,7 @@ func _test_communications() -> void:
 
 func _test_startup() -> void:
 	var session := Session.new()
+	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
 	var comms = session.state.communications
@@ -148,6 +166,7 @@ func _test_startup() -> void:
 
 func _test_hf_link() -> void:
 	var session := Session.new()
+	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
 	var link = session.state.hf_link
@@ -214,6 +233,7 @@ func _test_hf_link() -> void:
 
 func _test_satellites() -> void:
 	var session := Session.new()
+	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
 	var state = session.state

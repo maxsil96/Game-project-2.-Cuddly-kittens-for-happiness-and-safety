@@ -57,6 +57,8 @@ func _clear_pointer() -> void:
 # register redraw and stop entirely when hidden or electrically inactive.
 func cancel_drag() -> bool:
 	var had_drag := not _drag_id.is_empty()
+	if had_drag:
+		_pressed = ""
 	_drag_id = ""
 	_drag_kind = ""
 	_drop = ""

@@ -14,6 +14,7 @@ const SOLAR_X := 480.0
 var palette_id := "amber"
 var _readings: Dictionary = {}
 var _diag_axes: Array = []
+var _diag_states: Array = []
 var _static_key: Array = []
 var _motion_key: Array = []
 var _font: Font
@@ -24,6 +25,7 @@ var _frame: Color
 var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
+var selected_id := ""
 var _hover_target := ""
 var _pressed: Dictionary = {}
 var _command_result := ""
@@ -55,8 +57,10 @@ func refresh(snapshot: Dictionary) -> void:
 
 func refresh_diagnostics(report: Dictionary) -> void:
 	var axes: Array = [report.service.severity, report.condition.severity, report.resilience.severity]
-	if axes != _diag_axes:
+	var states: Array = [report.service.state, report.condition.state, report.resilience.state]
+	if axes != _diag_axes or states != _diag_states:
 		_diag_axes = axes
+		_diag_states = states
 		queue_redraw()
 
 func _refresh_effects() -> void:
@@ -104,6 +108,8 @@ func _static_signature(r: Dictionary) -> Array:
 			bank.ac_charge_kw > EPS, bank.discharge_kw > EPS, bank.solar_charge_kw > EPS])
 	for panel in r.panels:
 		key.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS])
+	if not selected_id.is_empty():
+		key.append(_selected_record())
 	return key
 
 func _motion_signature(r: Dictionary) -> Array:
@@ -154,7 +160,10 @@ func _draw() -> void:
 		return
 	_draw_balance()
 	_draw_network()
-	_draw_register()
+	if selected_id.is_empty():
+		_draw_register()
+	else:
+		_draw_context()
 	_draw_command_strip()
 	_draw_selection()
 	draw_set_transform(Vector2.ZERO)
@@ -164,10 +173,11 @@ func _draw_balance() -> void:
 	_text(Vector2(12, 44), "INSTALLED AC %.0f kW" % r.ac_installed_kw, 11, _dim)
 	var hot := _hover_target == "diagnostics"
 	draw_rect(Rect2(186, 7, 88, 39), _accent if hot else _frame, false)
-	_center(230, 21, "DIAG >", 12, _ink)
+	_center(230, 19, "DIAG >", 11, _ink)
 	for i in range(_diag_axes.size()):
 		var severity: int = _diag_axes[i]
-		_center(201 + i * 29, 39, Diagnostics.glyph(severity), 13, _warn if severity > 0 else _accent)
+		_center(201 + i * 29, 30, ["SVC", "COND", "RES"][i], 8, _dim)
+		_center(201 + i * 29, 43, Diagnostics.glyph(severity), 12, _warn if severity > 0 else _accent)
 	# Station-level readings sit above the topology, not in another equipment register.
 	var metrics := [
 		{"x": 295.0, "label": "AC OUT / AVAILABLE [kW]", "value": "%.1f / %.1f" % [r.ac_generation_kw, r.ac_available_kw], "color": _ink},
@@ -188,6 +198,9 @@ func _draw_network() -> void:
 	_text(Vector2(B_START + 5, 155), "B / LIVE" if buses.B.energized else "B / DEAD", 13, _bus_ink("B"))
 	_draw_tie(_readings.tie)
 
+	# Group label and upper rule without obscuring installed paths.
+	_text(Vector2(40, 68), "GEOTHERMAL / THREE TRAINS", 11, _dim)
+	_line(Vector2(40, 73), Vector2(344, 73), _frame)
 	for item in _generator_layout():
 		_draw_generator(item.record, item.x)
 	_draw_fuel()
@@ -272,25 +285,25 @@ func _hit_regions() -> Array[Dictionary]:
 	if _readings.is_empty():
 		return regions
 	regions.append(_region(Rect2(186, 7, 88, 39), "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
-	regions.append(_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01", "inspect_aux", "AUX-01 / INSPECT AUXILIARY SUPPLY"))
+	regions.append(_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01", "select_equipment", "AUX-01 / SELECT STATION BUFFER"))
 	for item in _generator_layout():
 		var unit: Dictionary = item.record
-		var action := "stop" if unit.running or unit.startup_remaining > 0 else "start"
 		regions.append(_region(Rect2(item.x - 40, 80, 80, 65), unit.id + "/machine", unit.id,
-			action, unit.id + " / " + action.to_upper() + " GENERATOR"))
+			"select_equipment", unit.id + " / SELECT GENERATOR"))
 		regions.append(_contact(Rect2(item.x - 22, 145, 44, 21), unit.id + "/feeder", unit.id, unit.connected))
 	for item in _load_layout():
 		var load: Dictionary = item.record
 		regions.append(_contact(Rect2(item.x - 30, 166, 60, 39), load.id + "/contact", load.id, load.connected))
 		regions.append(_region(Rect2(item.x - 35, 205, 70, 48), load.id + "/body", load.id,
-			"inspect_feeder", load.id + " / INSPECT FEEDER"))
+			"select_equipment", load.id + " / SELECT FEEDER"))
 	regions.append(_contact(Rect2(446, 119, 68, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
 		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.connected))
-		regions.append(_contact(Rect2(x - 45, 242, 90, 136), bank.id + "/AC-body", bank.id, bank.connected))
+		regions.append(_region(Rect2(x - 45, 242, 90, 143), bank.id + "/AC-body", bank.id, "select_equipment", bank.id + " / SELECT STORAGE"))
 	# Each selector contact independently chooses its bank; clicking the
-	# selected branch opens it. The controller body is a passive indicator.
+	# selected branch opens it. The controller body selects its instrument.
+	regions.append(_region(Rect2(SOLAR_X - 57, 294, 114, 23), "PV-CTRL/body", "PV-CTRL", "select_equipment", "PV-CTRL / SELECT ROUTER"))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
 		var terminal := x + (32.0 if x < SOLAR_X else -32.0)
@@ -301,8 +314,11 @@ func _hit_regions() -> Array[Dictionary]:
 			action, "PV-CTRL / " + ("OPEN " if selected else "ROUTE TO ") + bank.id))
 	for i in range(_readings.panels.size()):
 		var panel: Dictionary = _readings.panels[i]
-		regions.append(_contact(Rect2(SOLAR_X + (i - 1) * 82.0 - 34, 326, 68, 85),
-			panel.id + "/DC", panel.id, panel.connected))
+		var x := SOLAR_X + (i - 1) * 82.0
+		regions.append(_contact(Rect2(x - 22, 326, 44, 22), panel.id + "/DC", panel.id, panel.connected))
+		regions.append(_region(Rect2(x - 34, 348, 68, 66), panel.id + "/body", panel.id, "select_equipment", panel.id + " / SELECT PANEL"))
+	for item in _context_actions():
+		regions.append(item)
 	return regions
 
 func _target_at(local_point: Vector2) -> Dictionary:
@@ -337,7 +353,12 @@ func _gui_input(event: InputEvent) -> void:
 		_pressed = {}
 		if execute:
 			accept_event()
-			command_requested.emit(target.action, target.target)
+			if target.action == "select_equipment":
+				select_equipment(target.target)
+			elif target.action == "clear_selection":
+				select_equipment("")
+			else:
+				command_requested.emit(target.action, target.target)
 			# The command synchronously refreshes telemetry through the session.
 			var updated := _target_at(event.position)
 			tooltip_text = updated.get("hint", "")
@@ -354,13 +375,88 @@ func _clear_hover() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	queue_redraw()
 
-func _draw_selection() -> void:
-	if _hover_target.is_empty():
+func select_equipment(id: String) -> void:
+	selected_id = id
+	queue_redraw()
+
+func _selected_record() -> Dictionary:
+	if _readings.is_empty() or selected_id.is_empty():
+		return {}
+	for group in ["generators", "banks", "feeders", "panels"]:
+		for record in _readings[group]:
+			if record.id == selected_id:
+				return record
+	if selected_id == "AUX-01":
+		return _readings.auxiliary
+	if selected_id == "PV-CTRL":
+		return {"id": "PV-CTRL"}
+	return {}
+
+func _context_actions() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var record := _selected_record()
+	if record.is_empty():
+		return result
+	var y := 324.0
+	if selected_id.begins_with("GT-") or selected_id.begins_with("DG-"):
+		var active: bool = record.running or record.startup_remaining > 0
+		var caption := "ABORT START" if record.startup_remaining > 0 else ("STOP" if record.running else "START")
+		result.append(_region(Rect2(620, y, 195, 26), "ctx:operate", selected_id, "stop" if active else "start", caption))
+	elif record.has("connected"):
+		result.append(_region(Rect2(620, y, 195, 26), "ctx:operate", selected_id, "open" if record.connected else "close", "OPEN CONTACT" if record.connected else "CLOSE CONTACT"))
+	else:
+		y = 294.0
+	result.append(_region(Rect2(620, y + 30, 195, 26), "ctx:inspect", selected_id, "inspect_selected", "INSPECT >"))
+	result.append(_region(Rect2(620, y + 60, 195, 26), "ctx:clear", selected_id, "clear_selection", "CLEAR SELECTION"))
+	return result
+
+func _draw_context() -> void:
+	var record := _selected_record()
+	if record.is_empty():
 		return
+	_line(Vector2(160, 306), Vector2(355, 306), _frame)
+	_line(Vector2(620, 306), Vector2(815, 306), _frame)
+	_text(Vector2(160, 322), "SELECTED / " + selected_id, 13, _accent)
+	_text(Vector2(620, 319), "OPERATOR COMMANDS", 11, _dim)
+	var lines: Array[String] = []
+	if selected_id.begins_with("GT-") or selected_id.begins_with("DG-"):
+		var condition := Diagnostics.equipment_condition(record, _readings.geothermal_factor if record.kind == "geothermal" else 1.0)
+		lines = [Diagnostics.generator_operation(record) + " / " + condition,
+			"BUS %s / %s" % [record.bus, "CL" if record.connected else "OP"],
+			"%.1f / %.1f kW" % [record.output_kw, record.available_kw],
+			"START %d s" % record.startup_remaining if record.startup_remaining > 0 else "LIMIT %.1f kW" % record.output_limit_kw]
+	elif selected_id.begins_with("BAT-"):
+		lines = [record.status, "BUS %s / %s" % [record.bus, "CL" if record.connected else "OP"],
+			"USABLE %.1f kWh" % record.usable_kwh, "RES/TGT %.0f / %.0f%%" % [record.reserve_pct, record.target_pct]]
+	elif selected_id.begins_with("FDR-"):
+		lines = ["BUS %s / %s" % [record.bus, "CL" if record.connected else "OP"],
+			"DEL/REQ %.1f/%.1f" % [record.served_kw, record.demand_kw],
+			"UNSERVED %.1f kW" % record.unserved_kw, "RATING %.0f kW" % record.capacity_kw]
+	elif selected_id == "PV-CTRL":
+		lines = ["TARGET " + (_readings.solar_target if not _readings.solar_target.is_empty() else "OFF"),
+			"OUTPUT %.2f kW" % _readings.solar_output_kw, "AVAIL %.2f kW" % _readings.solar_available_kw]
+	elif selected_id == "AUX-01":
+		lines = [record.mode + " / " + record.status, "%.2f kWh" % record.stored_kwh,
+			"AC OUT %.1f kW" % (record.output_kw.A + record.output_kw.B), "AUTO LEFT %d s" % record.remaining_seconds]
+	else:
+		lines = [record.status, "DC " + ("CL" if record.connected else "OP"),
+			"%.2f / %.2f kW" % [record.output_kw, record.available_kw],
+			Diagnostics.equipment_condition(record)]
+	for i in range(lines.size()):
+		_text(Vector2(160, 343 + 19 * i), lines[i], 12, _ink)
+	for action in _context_actions():
+		var rect: Rect2 = action.rect
+		draw_rect(rect, _accent if _hover_target == action.key else _frame, false, 1.3)
+		_center(rect.get_center().x, rect.get_center().y + 4, action.hint, 12, _ink)
+	_text(Vector2(160, 264), "DEL/REQ kW", 11, _dim)
+	_right(Vector2(815, 264), "DEL/REQ kW", 11, _dim)
+
+func _draw_selection() -> void:
 	for region in _hit_regions():
-		if region.key == _hover_target:
+		if region.action == "select_equipment" and region.target == selected_id:
+			draw_rect(region.rect, _accent, false, 2.0)
+		elif region.key == _hover_target:
 			draw_rect(region.rect, _ink, false, 1.0)
-			break
 
 # Shared positions for static symbols and the animated overlay.
 func _generator_layout() -> Array[Dictionary]:

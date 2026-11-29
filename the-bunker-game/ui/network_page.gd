@@ -9,7 +9,7 @@ class NetworkMap extends Control:
 	const StationDiagram = preload("res://ui/station_link_diagram.gd")
 	const CANVAS := Vector2(960, 330)
 	const STATION_RECT := Rect2(38, 185, 112, 112)
-	const GROUND := PackedVector2Array([Vector2(10, 137), Vector2(690, 101), Vector2(950, 270), Vector2(202, 321)])
+	const GROUND := [Vector2(10, 137), Vector2(690, 101), Vector2(950, 270), Vector2(202, 321)]
 	var palette_id := "amber"
 	var snapshot: Dictionary = {}
 	var predictions: Dictionary = {}
@@ -100,8 +100,8 @@ class NetworkMap extends Control:
 		_hit_nodes.clear()
 		_hit_edges.clear()
 		_hit_uplinks.clear()
-		draw_colored_polygon(GROUND, fill)
-		var outline := GROUND.duplicate()
+		draw_colored_polygon(PackedVector2Array(GROUND), fill)
+		var outline := PackedVector2Array(GROUND)
 		outline.append(outline[0])
 		draw_polyline(outline, border, 1.0, true)
 		for i in range(1, 10):
@@ -128,12 +128,12 @@ class NetworkMap extends Control:
 			var a := _point(edge.a)
 			var b := _point(edge.b)
 			_hit_edges[id] = [a,b]
-			var selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", [])
-			var ink := bright if selected else (accent if active_edges.has(id) else (muted if edge.authorized and edge.predicted else border))
+			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", [])
+			var ink := bright if is_selected else (accent if active_edges.has(id) else (muted if edge.authorized and edge.predicted else border))
 			if active_edges.has(id):
-				draw_line(a, b, ink, 3.0 if selected else 1.8, true)
+				draw_line(a, b, ink, 3.0 if is_selected else 1.8, true)
 			else:
-				_dash(a, b, ink, 2.2 if selected else 1.2, 8.0 if edge.authorized else 3.0)
+				_dash(a, b, ink, 2.2 if is_selected else 1.2, 8.0 if edge.authorized else 3.0)
 			var mid := (a + b) * 0.5
 			draw_rect(Rect2(mid - Vector2(17, 9), Vector2(34,18)), fill)
 			_label(mid + Vector2(-13,4), id, ink, 11)
@@ -146,10 +146,10 @@ class NetworkMap extends Control:
 			a += offset
 			b += offset
 			_hit_uplinks[link.id] = [a,b]
-			var selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id
-			var ink := bright if selected else (accent if link.linked else muted)
+			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id
+			var ink := bright if is_selected else (accent if link.linked else muted)
 			if link.linked:
-				draw_line(a,b,ink,3.0 if selected else 1.8,true)
+				draw_line(a,b,ink,3.0 if is_selected else 1.8,true)
 			else:
 				_dash(a,b,ink,1.4)
 			var mid := a.lerp(b, 0.30)
@@ -317,10 +317,16 @@ func _refresh_selection() -> void:
 	var now: int = _snapshot.now
 	var pending: Dictionary = _snapshot.pending
 	_activity.text = "AUTO VERIFICATION / IDLE" if pending.is_empty() else "%s %s / %s / %d/%d B" % [pending.kind,pending.target,pending.phase,pending.bytes,pending.total]
+	if not _snapshot.queued_query.is_empty():
+		_activity.text += " / QUEUED " + _snapshot.queued_query
+	elif pending.is_empty() and not _snapshot.query_notice.is_empty():
+		_activity.text = _snapshot.query_notice
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
 		_title.text = "%s / %s <-> %s" % [selected_id,edge.a,edge.b]
 		_detail.text = "%s / %s\nNOMINAL CAPACITY %d B/s / HOP %d s" % ["AUTHORIZED" if edge.authorized else "NOT AUTHORIZED","PREDICTED AVAILABLE" if edge.predicted else "OUTSIDE WINDOW",edge.rate,edge.latency]
+		if edge.remaining > 0:
+			_detail.text += " / LOS %d s" % edge.remaining
 		_record.text = "Directory and prediction only.\nEnd-to-end verification determines actual reachability."
 	elif selection_kind == "uplink":
 		for link in _snapshot.uplinks:
@@ -342,7 +348,8 @@ func _refresh_selection() -> void:
 		var route := "NO AUTHORIZED CANDIDATE"
 		if not path.is_empty():
 			route = "%s > %s\n%s %d B/s / %d s" % [path.uplink," > ".join(PackedStringArray(path.nodes)),"VERIFIED" if node.status == "REACHABLE" else "CANDIDATE",path.rate,path.latency]
-		_detail.text = route + "\nPREFERRED: " + (node.preferred if not node.preferred.is_empty() else "AUTO")
+		var window := "PERSISTENT" if node.remaining < 0 else "%d s" % node.remaining
+		_detail.text = route + "\nWINDOW %s / PREFERRED %s" % [window if not path.is_empty() else "--", node.preferred if not node.preferred.is_empty() else "AUTO"]
 		var age := "--" if node.verified_at < 0 else "%d s ago" % maxi(0,now-int(node.verified_at))
 		_record.text = "LAST VERIFIED %s" % age
 		if not node.report.is_empty():

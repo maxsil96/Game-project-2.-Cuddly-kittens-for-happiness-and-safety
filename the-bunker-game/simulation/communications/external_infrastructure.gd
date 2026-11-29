@@ -14,7 +14,7 @@ const EDGES := {
 	"T01": {"a": "RLY-01", "b": "RLY-02", "rate": 80, "latency": 1, "windows": []},
 	"T02": {"a": "RLY-02", "b": "RLY-03", "rate": 128, "latency": 1, "windows": []},
 	"T03": {"a": "RLY-02", "b": "WX-01", "rate": 256, "latency": 1, "windows": []},
-	"S01": {"a": "ORB-01", "b": "WX-01", "rate": 16384, "latency": 1, "windows": [[230, 420], [3370, 3560]]},
+	"S01": {"a": "ORB-01", "b": "WX-01", "rate": 16384, "latency": 1, "windows": [[230, 355], [3370, 3560]]},
 	"S02": {"a": "ORB-02", "b": "RLY-03", "rate": 16384, "latency": 1, "windows": [[315, 505], [4170, 4370]]},
 }
 const PERIOD := 7200
@@ -89,16 +89,20 @@ func relay_upstream() -> bool:
 
 # Public schedule information. This does not reveal remote equipment state.
 func predicted_edge(id: String, now: int) -> bool:
+	return predicted_remaining(id, now) != 0
+
+# -1 means unscheduled (persistent), zero means outside a predicted window.
+func predicted_remaining(id: String, now: int) -> int:
 	if not EDGES.has(id):
-		return false
+		return 0
 	var windows: Array = EDGES[id].windows
 	if windows.is_empty():
-		return true
+		return -1
 	var phase := posmod(now, PERIOD)
 	for window in windows:
 		if phase >= int(window[0]) and phase < int(window[1]):
-			return true
-	return false
+			return int(window[1]) - phase
+	return 0
 
 func edge_available(id: String, now: int) -> bool:
 	if not predicted_edge(id, now) or not _edges.get(id, false):

@@ -31,6 +31,7 @@ var _reason := "NOT CONFIGURED"
 var _acquire_elapsed := 0
 var _handshake_seconds := 0
 var _last_verified_at := -1
+var _network_rate := 0
 var _measurement: Dictionary = {}
 
 # One outstanding request; retain the most recent successfully received report.
@@ -202,6 +203,7 @@ func advance_interval(scenario_time: int) -> void:
 				_state = "LINKED"
 				_reason = "TWO-WAY HANDSHAKE VERIFIED"
 				_last_verified_at = scenario_time
+				_update_network_rate()
 		else:
 			_handshake_seconds = 0
 		if _state == "ACQUIRING" and _acquire_elapsed >= TIMEOUT_SECONDS:
@@ -212,6 +214,7 @@ func advance_interval(scenario_time: int) -> void:
 			return
 		# Small periodic control exchange abstracts link supervision.
 		_last_verified_at = scenario_time
+		_update_network_rate()
 		_advance_transfer(scenario_time)
 
 func readings() -> Dictionary:
@@ -231,9 +234,10 @@ func assigned_rack() -> String:
 func is_linked() -> bool:
 	return _state == "LINKED"
 
+func _update_network_rate() -> void:
+	_network_rate = mini(_rate_bytes_per_second(float(_measurement.snr_db)), _rate_bytes_per_second(_uplink_snr()))
+
 func network_uplink() -> Dictionary:
-	var rate := 0
-	if is_linked() and _measurement.get("carrier", false):
-		rate = mini(_rate_bytes_per_second(float(_measurement.snr_db)), _rate_bytes_per_second(_uplink_snr()))
+	var rate := _network_rate if is_linked() else 0
 	return {"id": "HF-01", "target": RELAY_ID, "linked": is_linked(), "state": _state,
 		"rate": rate, "busy": _transferring(), "configured": _channel == RELAY_CHANNEL and not _rack.is_empty()}

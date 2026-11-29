@@ -29,6 +29,7 @@ func _run() -> void:
 	_test_satellites()
 	_test_satellite_data()
 	_test_network()
+	_test_remote_dish()
 	check(state.external_comms_status == State.Status.FAULT, "Initial communications fault")
 	check(state.power_status == State.Status.NOMINAL, "Initial power condition")
 	check(state.habitat_status == State.Status.NO_TELEMETRY, "Unknown telemetry")
@@ -422,7 +423,30 @@ func _test_network() -> void:
 	session.advance(8.0)
 	var report: Dictionary = net.readings().nodes["WX-01"].report
 	check(report.get("source", "") == "WX-01", "Routed reply received from destination")
-	session.advance(20.0)
-	check(net.readings().nodes["WX-01"].status == "NO ROUTE", "Local LOS invalidates remote route")
+	session.advance(float(259200 + 355 - state.scenario_seconds()))
+	check(net.readings().nodes["WX-01"].status in ["NO ROUTE", "INTERRUPTED"] and state.satellites.data_session("SAT-01").state == "LINKED", "Remote LOS invalidates route while local session remains linked")
 	check(net.readings().nodes["WX-01"].report == report, "Retain historical report after loss")
 	session.free()
+
+# Isolated routing fixture with a verified uplink to test remote-only conditions.
+func _test_remote_dish() -> void:
+	var world = preload("res://simulation/communications/external_infrastructure.gd").new()
+	var router = preload("res://simulation/communications/network_router.gd").new(world)
+	var links: Array[Dictionary] = [{"id":"SAT-01","target":"ORB-01","linked":true,"configured":true,"state":"LINKED","rate":32768,"busy":false,"remaining":100}]
+	router.refresh_local(259200 + 215, links)
+	router.authorize("S01", true)
+	check(router.readings().nodes["WX-01"].candidate.is_empty(), "Local contact without remote visibility cannot route")
+	world.set_dishes("WX-01", 0)
+	router.refresh_local(259200 + 230, links)
+	check(not router.readings().nodes["WX-01"].candidate.is_empty(), "Directory prediction does not expose failed remote dishes")
+	router.request_verify("WX-01")
+	for i in range(1, 15):
+		router.advance_interval(259200 + 230 + i, links)
+	check(router.readings().nodes["WX-01"].status == "NO REPLY", "Zero remote dishes cause timed failed verification")
+	world.set_dishes("WX-01", 1)
+	for i in range(245, 310):
+		router.advance_interval(259200 + i, links)
+	check(router.readings().nodes["WX-01"].status == "REACHABLE", "Restored remote dishes allow automatic retry")
+	var copy: Dictionary = router.readings()
+	copy.nodes["WX-01"].definition.dishes = 99
+	check(router.readings().nodes["WX-01"].definition.dishes == 1, "Detached directory readings")

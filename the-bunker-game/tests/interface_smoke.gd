@@ -5,6 +5,7 @@ const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
 const State = preload("res://simulation/station_state.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
+const NetworkPage = preload("res://ui/network_page.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -294,7 +295,7 @@ func _run() -> void:
 	check(app.shell.buttons[8].command == "NETWORK", "Network available from COMMS")
 	app._dispatch(8)
 	check(app.page == "network" and app._network.selected_id == "MERIDIAN", "Network map opened")
-	check(app._network._map.StationDiagram.EXTERIOR == Diagram.EXTERIOR, "Same production station asset")
+	check(NetworkPage.NetworkMap.StationDiagram.EXTERIOR == Diagram.EXTERIOR, "Same production station asset")
 	app._dispatch(2)
 	check(app._network.selection_kind == "edge" and app._network.selected_id == "T01", "MFD link selection")
 	app._dispatch(3)

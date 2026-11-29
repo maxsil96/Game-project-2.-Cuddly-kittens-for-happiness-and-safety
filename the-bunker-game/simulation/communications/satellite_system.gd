@@ -190,16 +190,14 @@ func reserves_rack(rack: String, except_id: String = "") -> bool:
 			return true
 	return false
 
-func network_uplinks() -> Array[Dictionary]:
+func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = []
 	for unit in _units:
 		var data = _data[unit.id]
 		var linked: bool = data.state == "LINKED"
-		# Conservative bidirectional capacity from the established receiver measurement.
-		var rate := 0
-		if linked and unit.measurement.get("carrier", false):
-			rate = clampi(floori(8192.0 + (contacts.uplink_snr(unit.target, unit.measurement.snr_db) - 12.0) * 2048.0), 8192, 32768)
-			rate = mini(rate, clampi(floori(8192.0 + (float(unit.measurement.snr_db) - 12.0) * 2048.0), 8192, 32768))
+		var rate: int = data.network_rate()
+		var prediction := contacts.prediction(unit.target, now)
+		var remaining: int = prediction.get("seconds_remaining", 0)
 		links.append({"id": unit.id, "target": unit.target, "linked": linked,
-			"state": data.state, "rate": rate, "busy": data.transferring(), "configured": not unit.target.is_empty() and not data.rack.is_empty()})
+			"state": data.state, "rate": rate, "remaining": remaining, "busy": data.transferring(), "configured": not unit.target.is_empty() and not data.rack.is_empty()})
 	return links

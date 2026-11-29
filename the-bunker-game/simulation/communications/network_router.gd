@@ -13,6 +13,8 @@ var _sequence := 0
 var _now := 0
 var _preferred: Dictionary = {}
 var _manual: Array[String] = []
+var _queued_query := ""
+var _query_notice := ""
 
 func _init(world: Infrastructure) -> void:
 	_world = world
@@ -127,12 +129,16 @@ func request_verify(id: String) -> bool:
 	return true
 
 func request_status(id: String) -> bool:
-	if not _records.has(id) or not _pending.is_empty():
+	if not _records.has(id) or not _queued_query.is_empty() or (not _pending.is_empty() and _pending.kind == "STATUS"):
 		return false
 	var record: Dictionary = _records[id]
 	if record.outcome != "REACHABLE" or _now - int(record.verified_at) > VERIFY_PERIOD * 3 or not _known_path_valid(record.path):
 		return false
-	_begin(id, record.path, "STATUS")
+	_query_notice = ""
+	if _pending.is_empty():
+		_begin(id, record.path, "STATUS")
+	else:
+		_queued_query = id
 	return true
 
 func _begin(id: String, path: Dictionary, kind: String) -> void:
@@ -146,6 +152,8 @@ func _begin(id: String, path: Dictionary, kind: String) -> void:
 func _finish(outcome: String) -> void:
 	var record: Dictionary = _records[_pending.target]
 	record.outcome = outcome
+	if _pending.kind == "STATUS":
+		_query_notice = "%s / QUERY %s" % [_pending.target, "ACKNOWLEDGED" if outcome == "REACHABLE" else outcome]
 	if outcome == "REACHABLE":
 		record.verified_at = _now
 		record.path = _pending.path.duplicate(true)
@@ -195,6 +203,14 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	if not _pending.is_empty():
 		_advance_pending()
 		return
+	if not _queued_query.is_empty():
+		var id := _queued_query
+		_queued_query = ""
+		var record: Dictionary = _records[id]
+		if record.outcome == "REACHABLE" and _now - int(record.verified_at) <= VERIFY_PERIOD * 3 and _known_path_valid(record.path):
+			_begin(id, record.path, "STATUS")
+			return
+		_query_notice = "%s / QUEUED QUERY CANCELLED: NO VERIFIED ROUTE" % id
 	while not _manual.is_empty():
 		var id: String = _manual.pop_front()
 		var path := _best(id)
@@ -212,6 +228,17 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	if not selected.is_empty():
 		_begin(selected, _best(selected), "VERIFY")
 
+func _remaining(path: Dictionary) -> int:
+	if path.is_empty() or not _known_path_valid(path):
+		return 0
+	var link := _local_link(path.uplink, path.nodes[0])
+	var remaining: int = link.get("remaining", -1)
+	for edge in path.edges:
+		var time_left := _world.predicted_remaining(edge, _now)
+		if time_left >= 0:
+			remaining = time_left if remaining < 0 else mini(remaining, time_left)
+	return remaining
+
 func readings() -> Dictionary:
 	var nodes := {}
 	for id in _records:
@@ -225,13 +252,15 @@ func readings() -> Dictionary:
 		nodes[id] = {"definition": _directory.nodes[id].duplicate(true), "status": status,
 			"verified_at": record.verified_at, "path": record.path.duplicate(true),
 			"candidate": path, "report": record.report.duplicate(true),
-			"preferred": _preferred.get(id, ""), "can_verify": not path.is_empty(),
-			"can_query": status == "REACHABLE" and _known_path_valid(record.path) and _pending.is_empty()}
+			"preferred": _preferred.get(id, ""), "can_verify": not path.is_empty() and id not in _manual and (_pending.is_empty() or _pending.target != id),
+			"remaining": _remaining(record.path if status == "REACHABLE" else path),
+			"can_query": status == "REACHABLE" and _known_path_valid(record.path) and _queued_query.is_empty() and (_pending.is_empty() or _pending.kind != "STATUS")}
 	var edges := {}
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id].duplicate(true)
 		edge["authorized"] = _authorized.get(id, false)
 		edge["predicted"] = _world.predicted_edge(id, _now)
+		edge["remaining"] = _world.predicted_remaining(id, _now)
 		edges[id] = edge
 	# No in-flight remote report or latent failure flag may reach presentation.
 	var progress := {}
@@ -239,4 +268,4 @@ func readings() -> Dictionary:
 		for key in ["target", "kind", "sequence", "phase", "bytes", "total"]:
 			progress[key] = _pending[key]
 	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
-		"pending": progress, "now": _now}
+		"pending": progress, "now": _now, "queued_query": _queued_query, "query_notice": _query_notice}

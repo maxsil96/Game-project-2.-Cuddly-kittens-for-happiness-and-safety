@@ -76,11 +76,11 @@ func refresh_communications_power() -> void:
 	# Recompute availability after any interrupted reservation is released.
 	_refresh_hf_local()
 	_refresh_satellite_local()
-	network.refresh_local(scenario_seconds(), network_uplinks())
+	network.refresh_local(scenario_seconds(), network_uplinks(scenario_seconds()))
 
-func network_uplinks() -> Array[Dictionary]:
+func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
-	links.append_array(satellites.network_uplinks())
+	links.append_array(satellites.network_uplinks(now))
 	return links
 
 func _refresh_satellite_local() -> void:
@@ -125,10 +125,15 @@ func advance(seconds: float) -> void:
 			electrical.step()
 			# Link tasks use equipment readiness during this interval, not readiness
 			# newly achieved by POST at its end.
+			var start_links := network_uplinks(scenario_seconds())
 			external_world.advance_interval()
 			hf_link.advance_interval(scenario_seconds() + 1)
 			satellites.advance_interval(scenario_seconds() + 1, environment.conditions(), allocation)
-			network.advance_interval(scenario_seconds() + 1, network_uplinks())
+			var end_links := network_uplinks(scenario_seconds() + 1)
+			# A native transfer that finished this second already used its interval.
+			for i in range(end_links.size()):
+				end_links[i].busy = end_links[i].busy or start_links[i].busy
+			network.advance_interval(scenario_seconds() + 1, end_links)
 			communications.advance_interval(allocation)
 			_stepped_seconds += 1
 			refresh_communications_power()

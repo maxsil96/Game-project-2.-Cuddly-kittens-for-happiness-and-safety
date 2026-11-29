@@ -47,6 +47,9 @@ var _distribution_target := ""
 var _distribution_direct := false
 var _overview_selection := ""
 var _diagnostic_return := false
+var _diagnostic_origin: Dictionary = {}
+var _balance_hot := false
+var _balance_pressed := false
 var _diagnostic_position: Dictionary = {}
 var _aux_inspection := ""
 var _policy_inspection := ""
@@ -179,8 +182,7 @@ func _dispatch(slot: int) -> void:
 			page = "power_management"
 			_render()
 		"diagnostics":
-			page = "diagnostics"
-			_render()
+			_open_diagnostics()
 		"auxiliary":
 			page = "auxiliary"
 			_render()
@@ -214,6 +216,8 @@ func _render() -> void:
 	shell.apply_palette(preferences.palette)
 	_overview = null
 	_balance_header = null
+	_balance_hot = false
+	_balance_pressed = false
 	_balance_snapshot.clear()
 	_balance_axes.clear()
 	_balance_states.clear()
@@ -391,7 +395,9 @@ func _render() -> void:
 func _build_balance_header() -> void:
 	_balance_header = Control.new()
 	_balance_header.custom_minimum_size.y = ElectricalOverview.HEADER_SIZE.y
-	_balance_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_balance_header.mouse_filter = Control.MOUSE_FILTER_STOP
+	_balance_header.gui_input.connect(_balance_header_input)
+	_balance_header.mouse_exited.connect(_clear_balance_hover)
 	_balance_header.draw.connect(_draw_balance_header)
 	_balance_header.resized.connect(_balance_header.queue_redraw)
 	shell.content.add_child(_balance_header)
@@ -416,7 +422,39 @@ func _draw_balance_header() -> void:
 	if not is_instance_valid(_balance_header) or _balance_snapshot.is_empty():
 		return
 	ElectricalOverview.draw_header(_balance_header, preferences.palette, _balance_heading(),
-		_balance_snapshot, _balance_axes, _balance_states)
+		_balance_snapshot, _balance_axes, _balance_states, _balance_hot)
+
+func _clear_balance_hover() -> void:
+	_balance_hot = false
+	_balance_pressed = false
+	if is_instance_valid(_balance_header):
+		_balance_header.mouse_default_cursor_shape = Control.CURSOR_ARROW
+		_balance_header.tooltip_text = ""
+		_balance_header.queue_redraw()
+
+func _balance_header_input(event: InputEvent) -> void:
+	if not is_instance_valid(_balance_header):
+		return
+	var scale := ElectricalOverview.header_scale(_balance_header.size.x)
+	if scale <= 0.0:
+		return
+	if event is InputEventMouseMotion or event is InputEventMouseButton:
+		var point: Vector2 = event.position
+		var hot := ElectricalOverview.diagnostic_rect(_balance_header.size.x).has_point(point / scale)
+		if hot != _balance_hot:
+			_balance_hot = hot
+			_balance_header.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hot else Control.CURSOR_ARROW
+			_balance_header.tooltip_text = ("DIAGNOSTICS / ALREADY OPEN" if page == "diagnostics" else "INSPECT DIAGNOSTICS") if hot else ""
+			_balance_header.queue_redraw()
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			_balance_header.accept_event()
+			if event.pressed:
+				_balance_pressed = hot
+			else:
+				var activate := _balance_pressed and hot
+				_balance_pressed = false
+				if activate:
+					_open_diagnostics()
 
 func _refresh_balance_header() -> void:
 	if not is_instance_valid(_balance_header):
@@ -465,7 +503,56 @@ func _refresh_overview() -> void:
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
 		_update_satellite_data_slots()
 
+func _open_diagnostics() -> void:
+	if page == "diagnostics":
+		return # Already on the requested instrument; preserve its reading position.
+	if page == "electrical":
+		_diagnostic_origin.clear()
+	elif _diagnostic_return:
+		# A diagnostic-linked instrument (or its related shortcut) returns
+		# directly to the existing diagnostic visit, not a recursive new visit.
+		_diagnostic_return = false
+		_related_return.clear()
+	else:
+		_diagnostic_origin = {"page": page, "related": _related_return.duplicate(),
+			"section": _control_section, "equipment": _control_selection,
+			"feeder": _distribution_target, "direct": _distribution_direct}
+		if is_instance_valid(_electrical_controls):
+			_diagnostic_origin.equipment = _electrical_controls.selected_id
+		if is_instance_valid(_auxiliary_page):
+			_diagnostic_origin.local = _auxiliary_page._local_id if _auxiliary_page._local_view else ""
+		if is_instance_valid(_power_management):
+			_diagnostic_origin.source = _power_management.selected_source
+			_diagnostic_origin.field = _power_management.selected_field
+			_diagnostic_origin.coarse = _power_management.coarse_adjustment
+		if is_instance_valid(_distribution):
+			_diagnostic_origin.consumer = _distribution.selected_id
+		_related_return.clear()
+	page = "diagnostics"
+	_render()
+
+func _restore_diagnostic_origin() -> void:
+	var origin := _diagnostic_origin.duplicate()
+	_diagnostic_origin.clear()
+	_related_return = origin.related
+	_control_section = origin.section
+	_control_selection = origin.equipment
+	_distribution_target = origin.feeder
+	_distribution_direct = origin.direct
+	_aux_inspection = origin.get("local", "")
+	page = origin.page
+	_render()
+	if is_instance_valid(_power_management):
+		_power_management.coarse_adjustment = origin.get("coarse", false)
+		_power_management.select_source(origin.get("source", "geothermal"))
+		_power_management.select_field(origin.get("field", 0))
+	if is_instance_valid(_distribution):
+		_distribution.select_consumer(origin.get("consumer", ""))
+
 func _return_to_electrical() -> void:
+	if page == "diagnostics" and not _diagnostic_origin.is_empty():
+		_restore_diagnostic_origin()
+		return
 	if not _related_return.is_empty():
 		var origin := _related_return.duplicate()
 		_related_return.clear()
@@ -676,8 +763,7 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 			_open_electrical_controls("solar", target)
 		return
 	if action == "inspect_diagnostics":
-		page = "diagnostics"
-		_render()
+		_open_diagnostics()
 		return
 	if action == "inspect_aux":
 		page = "auxiliary"

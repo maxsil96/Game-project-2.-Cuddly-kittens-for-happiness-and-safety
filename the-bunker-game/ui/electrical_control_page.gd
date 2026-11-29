@@ -25,6 +25,7 @@ var _related_aux: Button
 var _related_policy: Button
 var _operation_buttons: Dictionary = {}
 var _operation_presses: Dictionary = {}
+var _diagram: EquipmentDiagram
 
 func _init(id: String, category: String, selection: String = "") -> void:
 	palette_id = id
@@ -44,13 +45,21 @@ func _ready() -> void:
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 6)
 	left.add_child(list)
-	_label(list, "// EQUIPMENT REGISTER", 13, "accent")
-	_register = VBoxContainer.new()
-	_register.add_theme_constant_override("separation", 6)
-	list.add_child(_register)
+	if section in ["storage", "solar", "switchgear"]:
+		left.size_flags_stretch_ratio = 1.10
+		_diagram = EquipmentDiagram.new(palette_id, section)
+		_diagram.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_diagram.selection_requested.connect(select_device)
+		_diagram.operation_requested.connect(_diagram_operation)
+		list.add_child(_diagram)
+	else:
+		_label(list, "// EQUIPMENT REGISTER", 13, "accent")
+		_register = VBoxContainer.new()
+		_register.add_theme_constant_override("separation", 6)
+		list.add_child(_register)
 	var right := PanelContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.size_flags_stretch_ratio = 1.35
+	right.size_flags_stretch_ratio = 1.0 if is_instance_valid(_diagram) else 1.35
 	body.add_child(right)
 	var detail := VBoxContainer.new()
 	detail.add_theme_constant_override("separation", 6)
@@ -58,13 +67,13 @@ func _ready() -> void:
 	_label(detail, "// SELECTED EQUIPMENT", 13, "accent")
 	_selected_title = _label(detail, "", 22, "text_bright")
 	_status = _label(detail, "", 14, "accent")
-	_detail = _label(detail, "", 15, "text_bright")
+	_detail = _label(detail, "", 13 if is_instance_valid(_diagram) else 15, "text_bright")
 	_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_instructions = _label(detail, "", 12, "muted")
 	_instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var operations := HBoxContainer.new()
 	detail.add_child(operations)
-	for slot in [2, 3, 4, 5, 6]:
+	for slot in ([] if is_instance_valid(_diagram) else [2, 3, 4, 5, 6]):
 		var button := Button.new()
 		button.focus_mode = Control.FOCUS_NONE
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -153,6 +162,8 @@ func cycle_selection(direction: int) -> void:
 			return
 
 func _sync_rows() -> void:
+	if is_instance_valid(_diagram):
+		return
 	# Equipment identities are stable in the installed network. Only rebuild
 	# the register when membership changes, not on every telemetry tick.
 	var ids: Array = []
@@ -253,7 +264,9 @@ func _update_detail() -> void:
 				"PV INPUT        %7.2f kW" % d.solar_charge_kw,
 				"AC OUTPUT       %7.2f kW" % d.discharge_kw,
 				"LIMIT IN / OUT  %.0f / %.0f kW" % [d.charge_limit_kw, d.discharge_limit_kw],
-				"RESERVE/TARGET  %.0f / %.0f%%" % [d.reserve_pct, d.target_pct]]
+				"RESERVE/TARGET  %.0f / %.0f%%" % [d.reserve_pct, d.target_pct],
+				"USABLE ENERGY   %.2f kWh" % d.usable_kwh,
+				"AVAILABLE OUT  %.2f kW" % d.available_export_kw]
 			guidance = "POWER MGT adjusts reserve, target, limits and AC charging permission. PV can feed an isolated bank."
 		"switchgear":
 			if d.id == "BT-01":
@@ -285,6 +298,19 @@ func _update_detail() -> void:
 		warning = warning or d.health < 1.0
 	_status.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if warning else "accent"))
 	_sync_operations()
+	if is_instance_valid(_diagram):
+		_diagram.refresh(_snapshot, selected_id)
+
+func _diagram_operation(action: String, target: String) -> void:
+	# Diagram contacts are independent of body selection. Select the exact
+	# target, then resolve the same explicit command as the native shortcut.
+	select_device(target)
+	if selected_id != target:
+		return
+	for command in command_slots().values():
+		if command.get("action") == action and command.get("target") == target:
+			command_requested.emit(command)
+			return
 
 func _sync_operations() -> void:
 	var commands := command_slots()
@@ -350,3 +376,288 @@ func _command(caption: String, action: String) -> Dictionary:
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message
 	_result.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if result.accepted else "warning"))
+
+
+# A dedicated graphical instrument for the three currently modeled electrical
+# groups. No timers, model writes or hidden machinery state; geometry and
+# command hit areas share a single virtual coordinate system.
+class EquipmentDiagram extends Control:
+	signal selection_requested(target: String)
+	signal operation_requested(action: String, target: String)
+	const BASE := Vector2(480, 350)
+	var palette: String
+	var kind: String
+	var selected := ""
+	var readings: Dictionary = {}
+	var _key: Array = []
+	var _pressed: Dictionary = {}
+	var _hover := ""
+	var ink: Color
+	var dim: Color
+	var accent: Color
+	var border: Color
+	var warn: Color
+	var font: Font
+
+	func _init(id: String, category: String) -> void:
+		palette = id
+		kind = category
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		clip_contents = true
+
+	func _ready() -> void:
+		resized.connect(queue_redraw)
+		mouse_exited.connect(_clear_pointer)
+
+	func refresh(snapshot: Dictionary, selection: String) -> void:
+		var key: Array = [selection]
+		match kind:
+			"storage":
+				key.append_array([snapshot.banks, snapshot.buses.A.energized, snapshot.buses.B.energized, snapshot.solar_target])
+			"solar":
+				key.append_array([snapshot.panels, snapshot.solar_target, snapshot.solar_available_kw, snapshot.solar_output_kw, snapshot.solar_curtailed_kw, snapshot.solar_factor])
+			"switchgear":
+				key.append_array([snapshot.buses, snapshot.tie])
+		readings = snapshot
+		selected = selection
+		if key != _key:
+			_key = key
+			queue_redraw()
+
+	func _scale() -> float:
+		return minf(size.x / BASE.x, size.y / BASE.y)
+
+	func _origin() -> Vector2:
+		return (size - BASE * _scale()) * 0.5
+
+	func _text(x: float, y: float, value: String, px: int = 13, color: Color = Color.WHITE) -> void:
+		draw_string(font, Vector2(x, y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, px, ink if color == Color.WHITE else color)
+
+	func _center(x: float, y: float, value: String, px: int = 13, color: Color = Color.WHITE) -> void:
+		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		_text(x - width * 0.5, y, value, px, color)
+
+	func _region(rect: Rect2, id: String, action: String, label: String) -> Dictionary:
+		return {"rect": rect, "target": id, "action": action, "label": label, "key": id + "/" + action}
+
+	func _regions() -> Array[Dictionary]:
+		var result: Array[Dictionary] = []
+		if readings.is_empty():
+			return result
+		match kind:
+			"storage":
+				for i in range(readings.banks.size()):
+					var b: Dictionary = readings.banks[i]
+					var x := 10.0 + i * 235.0
+					result.append(_region(Rect2(x + 12, 55, 196, 46), b.id, "open" if b.connected else "close", "OPEN AC" if b.connected else "CLOSE AC"))
+					result.append(_region(Rect2(x, 34, 225, 302), b.id, "select", b.id + " / INSPECT"))
+			"solar":
+				for i in range(readings.panels.size()):
+					var p: Dictionary = readings.panels[i]
+					var x := 80.0 + i * 160.0
+					result.append(_region(Rect2(x - 36, 119, 72, 43), p.id, "open" if p.connected else "close", "OPEN DC" if p.connected else "CLOSE DC"))
+					result.append(_region(Rect2(x - 68, 26, 136, 91), p.id, "select", p.id + " / INSPECT"))
+				result.append(_region(Rect2(165, 187, 150, 42), "PV-CTRL", "select", "PV-CTRL / INSPECT"))
+				for i in range(3):
+					var route: String = ["BAT-A", "", "BAT-B"][i]
+					var action: String = ["solar_a", "solar_off", "solar_b"][i]
+					result.append(_region(Rect2(10 + i * 160, 283, 140, 44), "PV-CTRL", action, "OFF" if route.is_empty() else route))
+			"switchgear":
+				for i in range(2):
+					var bus: String = ["A", "B"][i]
+					result.append(_region(Rect2(8 + i * 294, 30, 170, 190), "BUS-" + bus, "select", "BUS-" + bus + " / INSPECT"))
+				result.append(_region(Rect2(181, 88, 118, 76), "BT-01", "open" if readings.tie.closed else "close", "OPEN TIE" if readings.tie.closed else "CLOSE TIE"))
+				result.append(_region(Rect2(181, 30, 118, 48), "BT-01", "select", "BT-01 / INSPECT"))
+		return result
+
+	func _at(pos: Vector2) -> Dictionary:
+		var scale := _scale()
+		if scale <= 0.0:
+			return {}
+		var point := (pos - _origin()) / scale
+		for region in _regions():
+			if region.rect.has_point(point):
+				return region
+		return {}
+
+	func _clear_pointer() -> void:
+		_pressed.clear()
+		_hover = ""
+		tooltip_text = ""
+		mouse_default_cursor_shape = Control.CURSOR_ARROW
+		queue_redraw()
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			var region := _at(event.position)
+			var key: String = region.get("key", "")
+			tooltip_text = region.get("label", "")
+			mouse_default_cursor_shape = Control.CURSOR_ARROW if key.is_empty() else Control.CURSOR_POINTING_HAND
+			if key != _hover:
+				_hover = key
+				queue_redraw()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			var region := _at(event.position)
+			if event.pressed:
+				_pressed = region
+			else:
+				var execute := not region.is_empty() and region == _pressed
+				_pressed = {}
+				if execute:
+					if region.action == "select":
+						selection_requested.emit(region.target)
+					else:
+						operation_requested.emit(region.action, region.target)
+			accept_event()
+
+	func _draw() -> void:
+		if readings.is_empty() or _scale() <= 0.0:
+			return
+		font = get_theme_default_font()
+		ink = Palettes.color(palette, "text_bright")
+		dim = Palettes.color(palette, "muted")
+		accent = Palettes.color(palette, "accent")
+		border = Palettes.color(palette, "border")
+		warn = Palettes.color(palette, "warning")
+		draw_set_transform(_origin(), 0.0, Vector2.ONE * _scale())
+		match kind:
+			"storage":
+				_draw_storage()
+			"solar":
+				_draw_solar()
+			"switchgear":
+				_draw_switchgear()
+		draw_set_transform(Vector2.ZERO)
+
+	func _frame(rect: Rect2, id: String, hot: bool = false) -> void:
+		draw_rect(rect, Palettes.color(palette, "panel_alt" if hot else "panel"))
+		draw_rect(rect, accent if selected == id or hot else border, false, 1.5 if selected == id else 1.0)
+
+	func _contact(x: float, y: float, closed: bool, live: bool, id: String, width: float = 54.0) -> void:
+		var color := accent if live else dim
+		var hot := _hover == id + ("/open" if closed else "/close")
+		if hot:
+			draw_rect(Rect2(x - width * 0.5 - 7, y - 18, width + 14, 36), Palettes.color(palette, "active_bg"))
+		draw_line(Vector2(x - width * 0.5, y), Vector2(x - 15, y), color, 2)
+		draw_line(Vector2(x + 15, y), Vector2(x + width * 0.5, y), color, 2)
+		draw_circle(Vector2(x - 15, y), 2.5, color)
+		draw_circle(Vector2(x + 15, y), 2.5, color)
+		draw_line(Vector2(x - 15, y), Vector2(x + 15, y if closed else y - 13), ink if hot else color, 2)
+
+	func _meter(rect: Rect2, value: float, reserve: float = -1.0, target: float = -1.0) -> void:
+		draw_rect(rect, Palettes.color(palette, "background"))
+		var step := rect.size.x / 24.0
+		for i in range(24):
+			var cell := Rect2(rect.position + Vector2(i * step + 1, 2), Vector2(maxf(0, step - 2), rect.size.y - 4))
+			draw_rect(cell, border, false)
+			var fraction := clampf(value * 24.0 - i, 0.0, 1.0)
+			if fraction > 0:
+				draw_rect(Rect2(cell.position, Vector2(cell.size.x * fraction, cell.size.y)), accent)
+		if reserve >= 0:
+			var limit := clampf(reserve, 0.0, 1.0) * rect.size.x
+			for i in range(ceili(limit / 7.0)):
+				var x := float(i) * 7.0
+				var length := minf(minf(10.0, limit - x), rect.size.y)
+				draw_line(rect.position + Vector2(x, rect.size.y), rect.position + Vector2(x + length, rect.size.y - length), warn)
+			draw_line(rect.position + Vector2(limit, 0), rect.position + Vector2(limit, rect.size.y), warn, 2)
+		if target >= 0:
+			var x := rect.position.x + clampf(target, 0.0, 1.0) * rect.size.x
+			draw_line(Vector2(x, rect.position.y - 5), Vector2(x, rect.end.y + 5), ink, 2)
+		draw_rect(rect, border, false)
+
+	func _kw(value: float) -> String:
+		return "%.0f W" % (value * 1000.0) if absf(value) < 1.0 else "%.2f kW" % value
+
+	func _draw_storage() -> void:
+		_text(10, 18, "// BANKS / AC CONVERSION / DC INPUT", 13, accent)
+		for i in range(readings.banks.size()):
+			var b: Dictionary = readings.banks[i]
+			var x := 10.0 + i * 235.0
+			_frame(Rect2(x, 34, 225, 302), b.id, _hover == b.id + "/select")
+			_text(x + 10, 52, b.id + (" / PRIMARY" if i == 0 else " / BACKUP"), 14)
+			var live: bool = readings.buses[b.bus].energized
+			_contact(x + 112, 77, b.connected, live, b.id, 132)
+			_center(x + 112, 100, "BUS %s / %s / %s" % [b.bus, "CL" if b.connected else "OP", "LIVE" if live else "DEAD"], 11, accent if live else dim)
+			_center(x + 112, 121, b.status, 12)
+			_meter(Rect2(x + 12, 136, 201, 40), b.soc, b.reserve_pct / 100.0, b.target_pct / 100.0)
+			_text(x + 12, 199, "%.1f%%" % (b.soc * 100.0), 22)
+			_text(x + 12, 218, "%.2f / %.0f kWh" % [b.stored_kwh, b.capacity_kwh], 13)
+			_text(x + 12, 237, "RES %.0f%% / TGT %.0f%%" % [b.reserve_pct, b.target_pct], 12, dim)
+			_text(x + 12, 258, "AC IN  " + _kw(b.ac_charge_kw), 13)
+			_text(x + 12, 275, "AC OUT " + _kw(b.discharge_kw), 13)
+			_text(x + 12, 292, "PV IN  " + _kw(b.solar_charge_kw), 13, accent if b.solar_charge_kw > 0.000001 else dim)
+			_text(x + 12, 319, "NET STORED %+.2f kW" % b.storage_power_kw, 13)
+
+	func _draw_solar() -> void:
+		_text(10, 18, "// ARRAY / IRRADIANCE %.0f%%" % (readings.solar_factor * 100.0), 13, accent)
+		for i in range(readings.panels.size()):
+			var p: Dictionary = readings.panels[i]
+			var x := 80.0 + i * 160.0
+			_frame(Rect2(x - 68, 26, 136, 91), p.id, _hover == p.id + "/select")
+			var color := warn if p.health < 1.0 else (accent if p.output_kw > 0.000001 else dim)
+			draw_rect(Rect2(x - 34, 35, 68, 28), color, false)
+			for col in range(1, 4):
+				draw_line(Vector2(x - 34 + 17 * col, 35), Vector2(x - 34 + 17 * col, 63), color)
+			draw_line(Vector2(x - 34, 49), Vector2(x + 34, 49), color)
+			_center(x, 78, p.id, 13)
+			_center(x, 94, p.status, 11, color)
+			_center(x, 109, _kw(p.output_kw) + " / " + _kw(p.available_kw), 11)
+			_contact(x, 136, p.connected, p.output_kw > 0.000001, p.id)
+			_center(x, 157, "DC " + ("CL" if p.connected else "OP"), 11)
+			draw_line(Vector2(x, 162), Vector2(x, 176), color)
+		draw_line(Vector2(80, 176), Vector2(400, 176), accent if readings.solar_output_kw > 0.000001 else dim, 2)
+		draw_line(Vector2(240, 176), Vector2(240, 187), dim)
+		_frame(Rect2(165, 187, 150, 42), "PV-CTRL", _hover == "PV-CTRL/select")
+		_center(240, 203, "PV-CTRL", 14)
+		_center(240, 220, _kw(readings.solar_output_kw) + " OUT", 12)
+		_center(240, 245, "AVAIL " + _kw(readings.solar_available_kw) + " / CURTAIL " + _kw(readings.solar_curtailed_kw), 12)
+		var local: bool = String(readings.solar_target).begins_with("AUX-")
+		_center(240, 263, "TARGET " + ("OFF" if readings.solar_target.is_empty() else readings.solar_target) + (" / AUX POWER" if local else ""), 12, accent)
+		for i in range(3):
+			var route: String = ["BAT-A", "", "BAT-B"][i]
+			var action: String = ["solar_a", "solar_off", "solar_b"][i]
+			var rect := Rect2(10 + i * 160, 283, 140, 44)
+			var active: bool = readings.solar_target == route
+			var hot := _hover == "PV-CTRL/" + action
+			draw_rect(rect, Palettes.color(palette, "active_bg" if active or hot else "panel"))
+			draw_rect(rect, accent if active or hot else border, false)
+			_center(rect.get_center().x, 301, "OFF" if route.is_empty() else route, 14)
+			_center(rect.get_center().x, 318, "SELECTED" if active else "SELECT >", 11, accent if active else dim)
+
+	func _draw_switchgear() -> void:
+		_text(10, 18, "// AC BUS COUPLING / BT-01", 13, accent)
+		var tie: Dictionary = readings.tie
+		for i in range(2):
+			var bus: String = ["A", "B"][i]
+			var b: Dictionary = readings.buses[bus]
+			var x := 8.0 + i * 294.0
+			var id := "BUS-" + bus
+			var color := accent if b.energized else dim
+			_frame(Rect2(x, 30, 170, 190), id, _hover == id + "/select")
+			_text(x + 9, 52, id + " >", 16)
+			_text(x + 9, 73, "LIVE" if b.energized else "DEAD", 13, color)
+			draw_line(Vector2(x + 9, 119), Vector2(x + 161, 119), color, 3)
+			_text(x + 9, 103, "GEN %.1f kW" % b.generation_kw, 12)
+			_text(x + 9, 142, "REQ %.1f kW" % b.demand_kw, 12)
+			_text(x + 9, 160, "DEL %.1f kW" % b.served_kw, 12)
+			_text(x + 9, 178, "UNS %.1f kW" % b.unserved_kw, 12, warn if b.unserved_kw > 0.000001 else dim)
+			_text(x + 9, 201, "SPARE %.1f kW" % b.generation_headroom_kw, 12)
+		_frame(Rect2(181, 30, 118, 48), "BT-01", _hover == "BT-01/select")
+		_center(240, 49, "BT-01 >", 14)
+		_center(240, 67, "CLOSED" if tie.closed else "OPEN", 12)
+		draw_line(Vector2(169, 119), Vector2(192, 119), accent if readings.buses.A.energized else dim, 2)
+		draw_line(Vector2(288, 119), Vector2(311, 119), accent if readings.buses.B.energized else dim, 2)
+		_contact(240, 119, tie.closed, tie.closed and readings.buses.A.energized, "BT-01", 96)
+		_center(240, 151, "OPEN >" if tie.closed else "CLOSE >", 11)
+		_center(240, 192, "%+.1f kW" % tie.power_kw, 14)
+		_center(240, 244, "TIE TRANSFER / %.0f kW RATED" % tie.capacity_kw, 13)
+		var rect := Rect2(24, 264, 432, 24)
+		draw_rect(rect, Palettes.color(palette, "background"))
+		var span := clampf(tie.power_kw / maxf(tie.capacity_kw, 0.001), -1.0, 1.0) * rect.size.x * 0.5
+		draw_rect(Rect2(240 + minf(span, 0.0), rect.position.y + 2, absf(span), rect.size.y - 4), accent)
+		draw_rect(rect, border, false)
+		draw_line(Vector2(240, 259), Vector2(240, 293), ink, 2)
+		_text(24, 308, "B TO A", 12, dim)
+		_center(240, 308, "0", 12, dim)
+		_text(402, 308, "A TO B", 12, dim)
+		_center(240, 331, "NO TRANSFER" if absf(tie.power_kw) < 0.000001 else ("A > B" if tie.power_kw > 0.0 else "B > A"), 13)

@@ -1208,8 +1208,8 @@ func _test_electrical_pointer_access() -> void:
 	await process_frame
 	_click_schematic(app._electrical_overview, Vector2(613, 436))
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BT-01" and not app.station_session.state.electrical.readings().tie.closed, "Switchgear footer inspects tie without switching")
-	app._electrical_controls._operation_buttons[3].button_down.emit()
-	app._electrical_controls._operation_buttons[3].pressed.emit()
+	await process_frame
+	_click_equipment_diagram(app._electrical_controls._diagram, Vector2(240, 119))
 	check(app.station_session.state.electrical.readings().tie.closed, "Direct detail contact in SYS")
 	app._dispatch(7)
 	await process_frame
@@ -1233,9 +1233,24 @@ func _test_electrical_pointer_access() -> void:
 	await process_frame
 	_click_schematic(app._electrical_overview, Vector2(480, 306))
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "PV-CTRL", "Direct PV controller entry")
-	app._electrical_controls._operation_buttons[5].button_down.emit()
-	app._electrical_controls._operation_buttons[5].pressed.emit()
+	await process_frame
+	_click_equipment_diagram(app._electrical_controls._diagram, Vector2(400, 305))
 	check(app.station_session.state.electrical.readings().solar_target == "BAT-B", "Direct solar routing in SYS")
+	_click_equipment_diagram(app._electrical_controls._diagram, Vector2(80, 76))
+	check(app._electrical_controls.selected_id == "PV-01", "Panel graphic selects equipment")
+	var panel_before: bool = app.station_session.state.electrical.readings().panels[0].connected
+	_click_equipment_diagram(app._electrical_controls._diagram, Vector2(80, 136))
+	check(app.station_session.state.electrical.readings().panels[0].connected != panel_before, "Panel graphic contact operates independently")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(885, 274))
+	await process_frame
+	var storage = app._electrical_controls._diagram
+	var bank_before: bool = app.station_session.state.electrical.readings().banks[0].connected
+	_click_equipment_diagram(storage, Vector2(122, 159))
+	check(app._electrical_controls.selected_id == "BAT-A" and app.station_session.state.electrical.readings().banks[0].connected == bank_before, "Battery graphic inspection is nonmutating")
+	_click_equipment_diagram(storage, Vector2(122, 77))
+	check(app.station_session.state.electrical.readings().banks[0].connected != bank_before, "Battery AC contact operates independently")
 	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Electrical pointer operations preserve SYS")
 	app.station_session.state.electrical.set_geothermal_factor(0.0)
 	app._refresh_overview()
@@ -1411,6 +1426,15 @@ func _wheel_distribution(instrument: Control, point: Vector2, button: int) -> vo
 	event.position = instrument.canvas_origin(scale) + point * scale
 	event.pressed = true
 	instrument._gui_input(event)
+
+func _click_equipment_diagram(diagram: Control, point: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = diagram._origin() + point * diagram._scale()
+	event.pressed = true
+	diagram._gui_input(event)
+	event.pressed = false
+	diagram._gui_input(event)
 
 func _click_schematic(schematic: Control, point: Vector2, double_click: bool = false) -> void:
 	var scale := minf(schematic.size.x / 960.0, schematic.size.y / 450.0)

@@ -19,7 +19,7 @@ func check_balance(model: Electrical) -> void:
 	var r := model.readings()
 	for bus in r.buses.values():
 		near(bus.generation_kw + bus.battery_discharge_kw + bus.aux_discharge_kw + bus.import_kw,
-			bus.served_kw + bus.battery_charge_kw + bus.aux_charge_kw, "AC bus balance " + bus.id)
+			bus.served_kw + bus.battery_charge_kw + bus.aux_charge_kw + bus.local_charge_kw, "AC bus balance " + bus.id)
 		check(bus.served_kw <= bus.demand_kw + 0.00001, "Served bounded")
 	var demand_sum := 0.0
 	var served_sum := 0.0
@@ -70,7 +70,7 @@ func check_balance(model: Electrical) -> void:
 		check(next_energy >= -0.00001 and next_energy <= bank.capacity_kwh + 0.00001, "Forecast storage bounds")
 		check(bank.connected or (bank.ac_charge_kw == 0.0 and bank.discharge_kw == 0.0), "Isolated AC bank")
 	var aux: Dictionary = r.auxiliary
-	var aux_output: float = aux.output_kw.A + aux.output_kw.B
+	var aux_output: float = aux.output_kw.A + aux.output_kw.B + aux.recovery_kw
 	check(aux_output >= 0.0 and aux_output <= aux.max_output_kw + 0.00001, "Shared AUX output bounded")
 	check(aux.charge_kw >= 0.0 and aux.charge_kw <= aux.max_charge_kw + 0.00001, "AUX charge bounded")
 	check(aux_output <= 0.00001 or aux.charge_kw <= 0.00001, "No AUX AC cycling")
@@ -80,6 +80,12 @@ func check_balance(model: Electrical) -> void:
 	for port in ["A", "B"]:
 		check(aux.output_kw[port] <= 0.00001 or aux.outputs[port], "AUX port isolation")
 		near(r.buses[port].aux_discharge_kw, aux.output_kw[port], "AUX bus injection")
+	for local in r.local_auxiliary:
+		check(local.stored_kwh >= 0.0 and local.stored_kwh <= local.capacity_kwh, "Local AUX energy bounds")
+		check(local.ac_charge_kw + local.dc_charge_kw <= local.max_charge_kw + 0.00001, "Local charger bound")
+		check(local.load_kw <= local.max_output_kw + 0.00001, "Local output bound")
+		var forecast: float = local.stored_kwh + local.storage_power_kw / 3600.0
+		check(forecast >= -0.00001 and forecast <= local.capacity_kwh + 0.00001, "Local energy forecast")
 	check(absf(r.tie.power_kw) <= r.tie.capacity_kw + 0.00001, "Tie capacity")
 	check(r.tie.closed or r.tie.power_kw == 0.0, "Open tie isolates")
 	check(r.fuel_l >= 0.0, "Fuel bounded")
@@ -89,6 +95,8 @@ func check_balance(model: Electrical) -> void:
 func _without_aux() -> Electrical:
 	var model := Electrical.new()
 	model.set_auxiliary_setting("aux_mode", "ISOLATED")
+	for id in ["AUX-CTRL", "AUX-DG", "AUX-GEO"]:
+		model.set_local_aux_route(id, "OFF")
 	return model
 
 func _run() -> void:
@@ -119,7 +127,7 @@ func _run() -> void:
 	r = m.readings()
 	near(r.ac_available_kw, 60.0, "Remaining geothermal capacity")
 	near(r.banks[0].discharge_kw, 40.0, "Battery bridges partial failure")
-	check(not m.set_generator_running("GT-01", true), "Failed unit cannot start")
+	check(not m.set_generator_running_for_scenario("GT-01", true), "Failed unit cannot start")
 	check(m.set_geothermal_factor(0.0), "Shared plant failure")
 	near(m.readings().banks[0].discharge_kw, 100.0, "Primary bridges total failure")
 	old_energy = m.readings().banks[0].stored_kwh
@@ -127,7 +135,7 @@ func _run() -> void:
 	near(old_energy - m.readings().banks[0].stored_kwh, (100.0 / 0.95 - 0.48 * 0.95) / 3600.0, "Solar offsets depletion with conversion losses")
 	check_balance(m)
 	m.set_connected("BAT-A", false)
-	m.set_generator_running("DG-01", true)
+	m.set_generator_running_for_scenario("DG-01", true)
 	m.set_connected("DG-01", true)
 	near(m.readings().served_kw, 0.0, "Diesel isolated on B")
 	check(m.readings().buses.B.energized and not m.readings().buses.A.energized, "Bus energization follows isolation")
@@ -241,7 +249,7 @@ func _run() -> void:
 	m.set_power_setting("BAT-A", "diesel_charge", true)
 	m.set_power_setting("BAT-B", "diesel_charge", true)
 	m.set_connected("BAT-B", true)
-	m.set_generator_running("DG-01", true)
+	m.set_generator_running_for_scenario("DG-01", true)
 	m.set_connected("DG-01", true)
 	near(m.readings().banks[1].ac_charge_kw, 25.0, "Diesel charges local backup with tie open")
 	near(m.readings().banks[0].ac_charge_kw, 0.0, "No diesel charging across open tie")
@@ -289,6 +297,7 @@ func _run() -> void:
 	_test_distribution()
 	_test_power_management()
 	_test_auxiliary()
+	_test_local_auxiliary()
 	# Repeated mixed states exercise conservation and per-bus balance.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
@@ -302,7 +311,7 @@ func _run() -> void:
 		m.set_feeder_priority("FDR-01", rng.randi_range(1, 4))
 		m.set_feeder_priority("FDR-02", rng.randi_range(1, 4))
 		m.assign_consumer("TEST-B", "FDR-02" if rng.randf() > 0.5 else "FDR-03")
-		m.set_generator_running("DG-01", rng.randf() > 0.5)
+		m.set_generator_running_for_scenario("DG-01", rng.randf() > 0.5)
 		m.set_connected("DG-01", rng.randf() > 0.5)
 		m.set_connected("BAT-A", rng.randf() > 0.5)
 		m.set_connected("BAT-B", rng.randf() > 0.5)
@@ -418,7 +427,7 @@ func _test_distribution() -> void:
 	model = _without_aux()
 	model.set_solar_factor(0.0)
 	model.set_connected("BAT-A", false)
-	model.set_generator_running("DG-01", true)
+	model.set_generator_running_for_scenario("DG-01", true)
 	model.set_connected("DG-01", true)
 	model.set_tie_closed(true)
 	model.set_consumer_request("RESIDUAL", 120.0, 0.0)
@@ -430,7 +439,7 @@ func _test_distribution() -> void:
 	check_balance(model)
 	# Tie-limited case: 180 geo + 100 primary battery on A, 150 diesel B.
 	# High-priority B can take 300, but not more; later A retains local power.
-	model.set_generator_running("GT-03", true)
+	model.set_generator_running_for_scenario("GT-03", true)
 	model.set_connected("GT-03", true)
 	model.set_connected("BAT-A", true)
 	model.set_consumer_request("RESIDUAL", 130.0)
@@ -457,7 +466,7 @@ func _test_power_management() -> void:
 	m.set_geothermal_factor(0.0)
 	m.set_tie_closed(true)
 	m.set_connected("BAT-B", true)
-	m.set_generator_running("DG-01", true)
+	m.set_generator_running_for_scenario("DG-01", true)
 	m.set_connected("DG-01", true)
 	m.set_consumer_request("RESIDUAL", 230.0)
 	var r := m.readings()
@@ -517,7 +526,7 @@ func _test_power_management() -> void:
 	m.set_power_setting("BAT-A", "geo_charge", false)
 	near(m.readings().banks[0].ac_charge_kw, 0.0, "Geothermal charge permission independent")
 	m.set_consumer_request("TEST-MIN", 0.0)
-	m.set_generator_running("DG-01", true)
+	m.set_generator_running_for_scenario("DG-01", true)
 	m.set_connected("DG-01", true)
 	m.set_tie_closed(true)
 	m.set_connected("BAT-B", true)
@@ -633,7 +642,7 @@ func _test_auxiliary() -> void:
 		m.set_solar_factor(rng.randf())
 		m.set_connected("BAT-A", rng.randf() > 0.5)
 		m.set_connected("BAT-B", rng.randf() > 0.5)
-		m.set_generator_running("DG-01", rng.randf() > 0.5)
+		m.set_generator_running_for_scenario("DG-01", rng.randf() > 0.5)
 		m.set_connected("DG-01", rng.randf() > 0.5)
 		m.set_consumer_request("RESIDUAL", rng.randf_range(0.0, 250.0))
 		var request := rng.randf_range(0.0, 250.0)
@@ -645,3 +654,87 @@ func _test_auxiliary() -> void:
 		check_balance(m)
 		m.step()
 		check_balance(m)
+
+func _local(m: Electrical, id: String) -> Dictionary:
+	for local in m.readings().local_auxiliary:
+		if local.id == id:
+			return local
+	return {}
+
+func _test_local_auxiliary() -> void:
+	var m := Electrical.new()
+	m.set_auxiliary_setting("aux_mode", "ISOLATED")
+	m.set_solar_factor(0.0)
+	m.set_local_aux_route("AUX-GEO", "OFF")
+	m.set_local_aux_route("AUX-DG", "OFF")
+	m.set_local_aux_route("AUX-CTRL", "OFF")
+	m.set_geothermal_factor(0.0)
+	m.set_connected("BAT-A", false)
+	m.set_local_aux_energy("AUX-DG", 0.0)
+	var before := m.readings()
+	check(not m.set_generator_running("DG-01", true), "Empty starter interlock")
+	check(before == m.readings(), "Rejected start nonmutating")
+	check(not m.set_local_aux_route("AUX-DG", "UNKNOWN") and not m.set_local_aux_energy("AUX-DG", NAN), "Invalid recovery inputs")
+	m.set_local_aux_energy("AUX-DG", 0.5)
+	check(m.set_generator_running("DG-01", true), "Diesel can black start without live AC")
+	check(m.readings().generators[3].status == "STARTING" and not m.readings().generators[3].running, "Start is not immediate generation")
+	check(not m.set_generator_running("DG-01", true), "Duplicate startup rejected")
+	for i in range(4):
+		m.step()
+		check_balance(m)
+	check(m.readings().generators[3].startup_remaining == 1, "Four seconds progress")
+	near(_local(m, "AUX-DG").stored_kwh, 0.5 - 40.0 / 3600.0 / 0.95, "Startup consumes actual energy")
+	m.step()
+	check(m.readings().generators[3].running and not m.readings().generators[3].connected, "Completion does not close feeder")
+	near(m.readings().last_interval.generation_kwh, 0.0, "No retroactive generation")
+	m.set_connected("DG-01", true)
+	m.set_tie_closed(true)
+	near(m.readings().served_kw, 100.0, "Diesel restores facility")
+	check_balance(m)
+	m.set_geothermal_factor(1.0)
+	check(m.set_generator_running("GT-03", true), "Geothermal startup accepted")
+	m.step()
+	var spent: float = _local(m, "AUX-GEO").stored_kwh
+	check(m.set_generator_running("GT-03", false), "Cancel startup")
+	near(_local(m, "AUX-GEO").stored_kwh, spent, "Cancel refunds no energy")
+	check(m.set_generator_running("GT-03", true), "Restart cancelled sequence")
+	m.set_local_aux_energy("AUX-GEO", 0.0)
+	check(m.readings().generators[2].startup_remaining == 0 and m.readings().generators[2].status == "ABORTED", "Supply loss aborts startup")
+	check_balance(m)
+
+	# Explicit charging can draw from main batteries even with generators down.
+	m = Electrical.new()
+	m.set_auxiliary_setting("aux_mode", "ISOLATED")
+	m.set_geothermal_factor(0.0)
+	m.set_solar_factor(0.0)
+	m.set_consumer_request("RESIDUAL", 0.0)
+	m.set_local_aux_energy("AUX-DG", 0.0)
+	m.set_local_aux_route("AUX-DG", "REC-A")
+	near(_local(m, "AUX-DG").ac_charge_kw, 1.0, "Recovery load draws from primary battery")
+	near(m.readings().banks[0].discharge_kw, 1.0, "Recovery energy not free")
+	m.step()
+	check_balance(m)
+	near(_local(m, "AUX-DG").stored_kwh, 0.95 / 3600.0, "Recovery charge integrated")
+	m.set_local_aux_route("AUX-DG", "REC-B")
+	near(_local(m, "AUX-DG").ac_charge_kw, 0.0, "Open tie blocks remote recovery")
+	m.set_local_aux_route("AUX-DG", "PV")
+	m.set_solar_factor(1.0)
+	near(m.readings().solar_output_kw, 1.0, "PV routed to local charger and limited")
+	near(m.readings().banks[0].solar_charge_kw, 0.0, "No double-counted PV")
+	m.step()
+	check_balance(m)
+	m.set_local_aux_route("AUX-GEO", "PV")
+	check(_local(m, "AUX-DG").route == "OFF" and m.readings().solar_target == "AUX-GEO", "PV selector exclusive")
+	m.set_local_aux_route("AUX-DG", "AUX-01")
+	m.set_auxiliary_setting("aux_mode", "MANUAL")
+	m.set_auxiliary_setting("aux_output_a", false)
+	m.set_auxiliary_setting("aux_output_b", false)
+	near(m.readings().auxiliary.recovery_kw, 1.0, "Independent recovery converter")
+	near(m.readings().auxiliary.charge_kw, 0.0, "No self recharge")
+	m.step()
+	check_balance(m)
+	m.set_local_aux_route("AUX-CTRL", "OFF")
+	m.set_local_aux_energy("AUX-CTRL", 0.000001)
+	m.step()
+	check(not m.readings().control_powered, "Protected control reserve exhaustion reported")
+	check_balance(m)

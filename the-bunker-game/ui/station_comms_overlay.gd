@@ -8,6 +8,7 @@ var palette_id := "amber"
 var start_point := Vector2.ZERO
 var link_status: int = State.Status.NO_TELEMETRY
 var fault_intensity := 1.0
+var label_intensity := 1.0
 var outage_text := ""
 var relay_verified := false
 
@@ -30,16 +31,17 @@ func set_link_status(value: int) -> void:
 		link_status = value
 		queue_redraw()
 
-func set_fault_intensity(value: float) -> void:
-	if not is_equal_approx(fault_intensity, value):
-		fault_intensity = value
+func set_fault_intensity(route_value: float, label_value: float) -> void:
+	if not is_equal_approx(fault_intensity, route_value) or not is_equal_approx(label_intensity, label_value):
+		fault_intensity = route_value
+		label_intensity = label_value
 		if link_status == State.Status.FAULT:
 			queue_redraw()
 
 # Only the lost-link label pulses. Keep the outage duration, endpoint
 # and auxiliary relay annotation continuously legible.
 func link_label_color(ink: Color) -> Color:
-	return Color(ink, fault_intensity) if link_status == State.Status.FAULT else ink
+	return Color(ink, label_intensity) if link_status == State.Status.FAULT else ink
 
 func _draw() -> void:
 	var ink := Palettes.color(palette_id, "muted")

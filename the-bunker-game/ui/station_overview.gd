@@ -10,6 +10,8 @@ const FAULT_BRIGHT_SECONDS := 0.5
 const FAULT_DECAY_SECONDS := 0.22
 const FAULT_RISE_SECONDS := 0.06
 const FAULT_AFTERGLOW := 0.24
+const FAULT_ROUTE_PHASE_LEAD := 0.30
+const FAULT_LABEL_PHASE_LEAD := 0.15
 const CAPTIONS = ["ELECTRICAL POWER", "EXTERNAL COMMS", "HABITAT / ENVIRONMENT", "TECHNICAL SYSTEMS", "RESEARCH SYSTEMS", "STORAGE SYSTEMS"]
 
 var _palette: String
@@ -157,7 +159,7 @@ func refresh(state: StationState) -> void:
 	_diagram.set_fault_details(state.comms_outage_seconds() if _comms_fault_active else -1,
 		_comms_fault_active and state.hf_link.is_linked())
 
-# The overview owns one presentation phase for the route and register text.
+# One presentation clock with fixed phase offsets for the three fault indicators.
 # Simulation refreshes do not restart it; non-fault states require no processing.
 func _set_comms_fault_active(active: bool) -> void:
 	if active == _comms_fault_active:
@@ -172,24 +174,30 @@ func _set_comms_fault_active(active: bool) -> void:
 	else:
 		reading.remove_theme_color_override("font_outline_color")
 		reading.remove_theme_constant_override("outline_size")
-	_apply_fault_intensity(1.0)
+	_apply_fault_intensity(1.0, 1.0, 1.0)
 
 func _process(delta: float) -> void:
 	if not _comms_fault_active:
 		return
 	_fault_phase = fmod(_fault_phase + delta, FAULT_BLINK_PERIOD)
-	var intensity := 1.0
-	if _fault_phase >= FAULT_BLINK_PERIOD - FAULT_RISE_SECONDS:
-		var rise := (_fault_phase - (FAULT_BLINK_PERIOD - FAULT_RISE_SECONDS)) / FAULT_RISE_SECONDS
-		intensity = lerpf(FAULT_AFTERGLOW, 1.0, smoothstep(0.0, 1.0, rise))
-	elif _fault_phase >= FAULT_BRIGHT_SECONDS:
-		var decay := clampf((_fault_phase - FAULT_BRIGHT_SECONDS) / FAULT_DECAY_SECONDS, 0.0, 1.0)
-		intensity = lerpf(FAULT_AFTERGLOW, 1.0, (1.0 - decay) * (1.0 - decay))
-	_apply_fault_intensity(intensity)
+	_apply_fault_intensity(_fault_wave(_fault_phase),
+		_fault_wave(_fault_phase + FAULT_ROUTE_PHASE_LEAD),
+		_fault_wave(_fault_phase + FAULT_LABEL_PHASE_LEAD))
 
-func _apply_fault_intensity(intensity: float) -> void:
-	# Alpha preserves register layout and keeps the line, cross and text in phase.
+func _fault_wave(phase: float) -> float:
+	phase = fposmod(phase, FAULT_BLINK_PERIOD)
+	var intensity := 1.0
+	if phase >= FAULT_BLINK_PERIOD - FAULT_RISE_SECONDS:
+		var rise := (phase - (FAULT_BLINK_PERIOD - FAULT_RISE_SECONDS)) / FAULT_RISE_SECONDS
+		intensity = lerpf(FAULT_AFTERGLOW, 1.0, smoothstep(0.0, 1.0, rise))
+	elif phase >= FAULT_BRIGHT_SECONDS:
+		var decay := clampf((phase - FAULT_BRIGHT_SECONDS) / FAULT_DECAY_SECONDS, 0.0, 1.0)
+		intensity = lerpf(FAULT_AFTERGLOW, 1.0, (1.0 - decay) * (1.0 - decay))
+	return intensity
+
+func _apply_fault_intensity(register_intensity: float, route_intensity: float, label_intensity: float) -> void:
+	# Preserve layout; fixed phase offsets avoid drift and simultaneous fading.
 	var reading := _readings[COMMS_INDEX]
-	if not is_equal_approx(reading.self_modulate.a, intensity):
-		reading.self_modulate = Color(1, 1, 1, intensity)
-	_diagram.set_fault_intensity(intensity)
+	if not is_equal_approx(reading.self_modulate.a, register_intensity):
+		reading.self_modulate = Color(1, 1, 1, register_intensity)
+	_diagram.set_fault_intensity(route_intensity, label_intensity)

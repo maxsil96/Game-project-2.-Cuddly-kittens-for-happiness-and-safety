@@ -44,9 +44,9 @@ func set_fault_details(outage_seconds: int, relay_verified: bool) -> void:
 	if is_instance_valid(_overlay):
 		_overlay.set_fault_details(outage_seconds, relay_verified)
 
-func set_fault_intensity(value: float) -> void:
+func set_fault_intensity(route_value: float, label_value: float) -> void:
 	if is_instance_valid(_overlay):
-		_overlay.set_fault_intensity(value)
+		_overlay.set_fault_intensity(route_value, label_value)
 
 func _draw() -> void:
 	if _scale_factor <= 0.0:

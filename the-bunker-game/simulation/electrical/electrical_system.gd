@@ -143,8 +143,8 @@ func set_feeder_bus(id: String, bus: String) -> bool:
 	_solve()
 	return true
 
-func _consumer(id: String, feeder: String, requested: float, minimum: float, priority: int, residual: bool = false) -> Dictionary:
-	return {"id": id, "feeder_id": feeder, "requested_kw": requested, "minimum_kw": minimum,
+func _consumer(id: String, feeder: String, requested: float, minimum: float, priority: int, residual: bool = false, description: String = "") -> Dictionary:
+	return {"id": id, "description": description if not description.is_empty() else ("UNMODELED STATION LOAD" if residual else id), "feeder_id": feeder, "requested_kw": requested, "minimum_kw": minimum,
 		"priority": priority, "delivered_kw": 0.0, "unserved_kw": requested,
 		"supply_status": "OFF", "residual": residual}
 
@@ -155,7 +155,7 @@ func _valid_request(requested: float, minimum: float) -> bool:
 # transfer its nominal share out of RESIDUAL atomically (not a second load).
 # A genuinely new/additional consumer may use zero replacement.
 func register_consumer(id: String, feeder: String, requested: float, minimum: float = 0.0,
-		priority: int = 1, replace_residual_kw: float = 0.0) -> bool:
+		priority: int = 1, replace_residual_kw: float = 0.0, description: String = "") -> bool:
 	var residual := _find(_consumers, "RESIDUAL")
 	if id.strip_edges().is_empty() or id != id.strip_edges() or not _find(_consumers, id).is_empty():
 		return false
@@ -164,7 +164,7 @@ func register_consumer(id: String, feeder: String, requested: float, minimum: fl
 	if not is_finite(replace_residual_kw) or replace_residual_kw < 0.0 or replace_residual_kw > residual.requested_kw:
 		return false
 	residual.requested_kw -= replace_residual_kw
-	_consumers.append(_consumer(id, feeder, requested, minimum, priority))
+	_consumers.append(_consumer(id, feeder, requested, minimum, priority, false, description))
 	_solve()
 	return true
 

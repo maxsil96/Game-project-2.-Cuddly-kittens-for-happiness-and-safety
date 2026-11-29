@@ -157,12 +157,12 @@ func _make_fields() -> Array[Dictionary]:
 	else:
 		var bank := _record(selected_source)
 		if not bank.is_empty():
-			result.append(_field(bank.id, "reserve_pct", "RESERVE", 100.0, 5.0, "%"))
-			result.append(_field(bank.id, "target_pct", "TARGET", 100.0, 5.0, "%"))
-			result.append(_field(bank.id, "charge_limit_kw", "CHARGE LIMIT", bank.max_charge_kw, 1.0))
-			result.append(_field(bank.id, "discharge_limit_kw", "EXPORT LIMIT", bank.max_discharge_kw, 5.0))
-			result.append(_field(bank.id, "geo_charge", "GEO CHARGE", 1.0, 1.0, ""))
-			result.append(_field(bank.id, "diesel_charge", "DIESEL CHARGE", 1.0, 1.0, ""))
+			result.append(_field(bank.id, "reserve_pct", "MIN. RESERVE", 100.0, 5.0, "%"))
+			result.append(_field(bank.id, "target_pct", "CHARGE TARGET", 100.0, 5.0, "%"))
+			result.append(_field(bank.id, "charge_limit_kw", "MAX. INPUT", bank.max_charge_kw, 1.0))
+			result.append(_field(bank.id, "discharge_limit_kw", "MAX. OUTPUT", bank.max_discharge_kw, 5.0))
+			result.append(_field(bank.id, "geo_charge", "ALLOW GEO CHG", 1.0, 1.0, ""))
+			result.append(_field(bank.id, "diesel_charge", "ALLOW DG CHG", 1.0, 1.0, ""))
 	return result
 
 func refresh(snapshot: Dictionary) -> void:
@@ -202,9 +202,7 @@ func _build_sources() -> void:
 		select.custom_minimum_size.y = 36
 		var meter := EnergyMeter.new(palette_id)
 		stack.add_child(meter)
-		var up := _button(row, "↑", _move.bind(id, -1), 28)
-		var down := _button(row, "↓", _move.bind(id, 1), 28)
-		_source_rows[id] = {"row": row, "grip": grip, "select": select, "up": up, "down": down, "meter": meter}
+		_source_rows[id] = {"row": row, "grip": grip, "select": select, "meter": meter}
 
 func _source_grip(event: InputEvent, id: String) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -445,8 +443,6 @@ func _sync() -> void:
 		row.select.text = "%02d %s\n%.1f / %.1f kW" % [n + 1, NAMES[id], output, available]
 		row.meter.update_values(output / available if available > 0.000001 else 0.0)
 		_select_style(row, id == selected_source)
-		row.up.disabled = n == 0
-		row.down.disabled = n == _snapshot.source_order.size() - 1
 	_settings_title.text = NAMES[selected_source] + " / LIMITS"
 	if selected_source in ["BAT-A", "BAT-B"]:
 		var bank := _record(selected_source)

@@ -292,7 +292,30 @@ func _run() -> void:
 	# Exercise the electrical instrument through actual navigation and model changes.
 	app.shell.buttons[0].pressed.emit()
 	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")
-	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].command == "GEO" and app.shell.buttons[5].command == "DISTRIB." and app.shell.buttons[6].disabled, "Subsystem navigation and inactive slots")
+	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].command == "GEO" and app.shell.buttons[5].command == "DISTRIB." and app.shell.buttons[6].command == "POWER MGT", "Subsystem navigation and power management")
+	app._dispatch(6)
+	check(app.page == "power_management" and app._power_management.selected_source == "geothermal", "Management navigation")
+	app._dispatch(8)
+	check(app.station_session.state.electrical.readings().generators[0].output_limit_kw == 55.0, "MFD decrease generator limit")
+	app._dispatch(9)
+	check(app.station_session.state.electrical.readings().generators[0].output_limit_kw == 60.0, "Restore limit")
+	app._power_management._source_rows["BAT-A"].select.pressed.emit()
+	check(app._power_management.selected_source == "BAT-A", "Pointer selects primary battery")
+	app._power_management._field_rows[0].plus.pressed.emit()
+	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 5.0, "Pointer reserve adjustment")
+	app._dispatch(8)
+	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 0.0, "MFD same setting command")
+	app._dispatch(2)
+	check(app.station_session.state.electrical.readings().source_order[0] == "BAT-A", "MFD reorder")
+	app._power_management._source_rows["BAT-A"].down.pressed.emit()
+	check(app.station_session.state.electrical.readings().source_order[0] == "geothermal", "Pointer reorder restores default")
+	app._power_management._field_rows[5].toggle.pressed.emit()
+	check(app.station_session.state.electrical.readings().banks[0].diesel_charge, "Pointer charge policy")
+	app._dispatch(6)
+	check(not app.station_session.state.electrical.readings().banks[0].diesel_charge, "MFD charge toggle")
+	app._dispatch(7)
+	check(app.page == "electrical", "Management back")
+	await process_frame
 	var model = app.station_session.state.electrical
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw

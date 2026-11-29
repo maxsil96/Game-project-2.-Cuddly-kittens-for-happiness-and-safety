@@ -394,7 +394,7 @@ func _sync_local() -> void:
 		var button: Button = _policy_buttons[policy]
 		button.disabled = source == "A+B"
 		_selected(button, selected.begins_with(policy + "-") or (source == "A+B" and policy == "REC"))
-	var changed := not _pending_route.is_empty() and _pending_route != local.route
+	var changed: bool = not _pending_route.is_empty() and _pending_route != local.route
 	_route_state.text = "CURRENT: " + ROUTE_CAPTIONS[local.route] + ("  >  " + ROUTE_CAPTIONS[selected] if changed else "")
 	_apply_button.disabled = not changed
 	_cancel_button.disabled = not changed

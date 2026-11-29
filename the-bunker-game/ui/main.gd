@@ -415,14 +415,8 @@ func _balance_heading() -> String:
 func _draw_balance_header() -> void:
 	if not is_instance_valid(_balance_header) or _balance_snapshot.is_empty():
 		return
-	var layout: Vector2 = ElectricalOverview.HEADER_SIZE
-	var factor := minf(_balance_header.size.x / layout.x, _balance_header.size.y / layout.y)
-	if factor <= 0.0:
-		return
-	_balance_header.draw_set_transform((_balance_header.size - layout * factor) * Vector2(1.0, 0.5), 0.0, Vector2.ONE * factor)
 	ElectricalOverview.draw_header(_balance_header, preferences.palette, _balance_heading(),
 		_balance_snapshot, _balance_axes, _balance_states)
-	_balance_header.draw_set_transform(Vector2.ZERO)
 
 func _refresh_balance_header() -> void:
 	if not is_instance_valid(_balance_header):

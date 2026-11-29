@@ -236,7 +236,7 @@ func _draw() -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0 or _snapshot.is_empty():
 		return
-	draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
+	draw_set_transform(canvas_origin(factor), 0.0, Vector2.ONE * factor)
 	_font = get_theme_default_font()
 	_ink = Palettes.color(palette_id, "text_bright")
 	_accent = Palettes.color(palette_id, "accent")
@@ -461,11 +461,16 @@ func _draw_detail() -> void:
 	_draw_button(_page_rect(-1), "< PREV", "page:prev", false, _can_page(-1))
 	_draw_button(_page_rect(1), "NEXT >", "page:next", false, _can_page(1))
 
+func canvas_origin(factor: float) -> Vector2:
+	# Preserve the left edge of the register when height limits its scale.
+	# Drawing and input share this origin.
+	return Vector2(0.0, (size.y - CANVAS.y * factor) * 0.5)
+
 func _canvas_point(pos: Vector2) -> Vector2:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
 		return Vector2(-1, -1)
-	return (pos - (size - CANVAS * factor) * 0.5) / factor
+	return (pos - canvas_origin(factor)) / factor
 
 func _pointer_target(pos: Vector2) -> String:
 	var v := _canvas_point(pos)

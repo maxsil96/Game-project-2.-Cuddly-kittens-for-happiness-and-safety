@@ -26,6 +26,92 @@ var _local_reading: Label
 var _local_bar: ProgressBar
 var _local_help: Label
 var _control_powered := true
+var _route_graph: Control
+var _routing_snapshot: Dictionary = {}
+
+# Selected reserve wiring instrument. Solid active paths show measured input,
+# outlined configured paths show zero flow, dotted paths are unselected.
+class RouteGraph extends Control:
+	signal source_selected(source: String)
+	const SOURCES := ["A", "B", "PV", "AUX-01"]
+	var palette: String
+	var local: Dictionary = {}
+	var snapshot: Dictionary = {}
+	var pending := ""
+	var font: Font
+	var pressed_source := ""
+	func _init(id: String) -> void:
+		palette = id
+		font = Palettes.technical_font()
+		custom_minimum_size.y = 124
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		resized.connect(queue_redraw)
+	func update_readings(record: Dictionary, readings: Dictionary, preview: String) -> void:
+		local = record
+		snapshot = readings
+		pending = preview
+		queue_redraw()
+	func _source_rect(i: int) -> Rect2:
+		return Rect2(2, 4 + i * 30, 70, 24)
+	func _source_at(pos: Vector2) -> String:
+		for i in range(SOURCES.size()):
+			if _source_rect(i).has_point(pos):
+				return SOURCES[i]
+		return ""
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			var source := _source_at(event.position)
+			if event.pressed:
+				pressed_source = source
+			elif not source.is_empty() and source == pressed_source:
+				source_selected.emit(source)
+				pressed_source = ""
+			else:
+				pressed_source = ""
+			accept_event()
+	func _configured(source: String, route: String) -> bool:
+		if source in ["A", "B"]:
+			return route == "PROTECTED" or route == "AUTO-" + source or route == "REC-" + source
+		return route == source
+	func _input_kw(source: String) -> float:
+		if source in ["A", "B"]:
+			return local.ac_inputs[source]
+		return local.dc_charge_kw if local.route == source else 0.0
+	func _draw() -> void:
+		if local.is_empty() or size.x < 190:
+			return
+		var ink := Palettes.color(palette, "text_bright")
+		var accent := Palettes.color(palette, "accent")
+		var dim := Palettes.color(palette, "muted")
+		var border := Palettes.color(palette, "border")
+		var destination := Rect2(size.x - 92, 40, 90, 44)
+		for i in range(SOURCES.size()):
+			var source: String = SOURCES[i]
+			var rect := _source_rect(i)
+			var kw := _input_kw(source)
+			var configured := _configured(source, local.route)
+			var preview := not pending.is_empty() and _configured(source, pending)
+			var color := accent if kw > 0.000001 else (ink if configured else border)
+			var a := Vector2(rect.end.x, rect.get_center().y)
+			var elbow := Vector2(84 + i * 7, a.y)
+			var terminal := Vector2(destination.position.x, 46 + i * 10)
+			var points := PackedVector2Array([a, elbow, Vector2(elbow.x, terminal.y), terminal])
+			if configured:
+				draw_polyline(points, color, 2.0 if kw > 0.000001 else 1.0)
+			else:
+				for n in range(points.size() - 1):
+					draw_dashed_line(points[n], points[n + 1], dim if preview else border, 1.0, 4.0)
+			draw_rect(rect, Palettes.color(palette, "active_bg" if configured else "panel_alt"))
+			draw_rect(rect, accent if preview or configured else border, false)
+			draw_string(font, rect.position + Vector2(5, 15), "BUS " + source if source in ["A", "B"] else source, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
+			if configured:
+				draw_string(font, Vector2(112, a.y - 3), "%.3f" % kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, color)
+			if kw > 0.000001:
+				draw_colored_polygon(PackedVector2Array([terminal, terminal + Vector2(-5, -3), terminal + Vector2(-5, 3)]), accent)
+		draw_rect(destination, Palettes.color(palette, "panel_alt"))
+		draw_rect(destination, accent, false)
+		draw_string(font, destination.position + Vector2(5, 16), local.id, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
+		draw_string(font, destination.position + Vector2(5, 33), "%.0f%% SOC" % (local.soc * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
 var palette_id: String
 var _aux: Dictionary = {}
 var _title: Label
@@ -116,6 +202,12 @@ func _build_local_view() -> void:
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.custom_minimum_size.y = 65
 		_local_rows[id] = row
+		row.custom_minimum_size.y = 49
+		row.add_theme_font_size_override("font_size", 12)
+	_label(left, "INPUT PATHS [kW] / SELECT SOURCE", 11, "accent")
+	_route_graph = RouteGraph.new(palette_id)
+	left.add_child(_route_graph)
+	_route_graph.source_selected.connect(_preview_source)
 	var right := _panel(_local_body, 1.3)
 	_local_title = _label(right, "", 16, "accent")
 	_local_bar = ProgressBar.new()
@@ -141,6 +233,10 @@ func _build_local_view() -> void:
 	_local_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_local_help.custom_minimum_size.y = 45
 	_local_body.hide()
+
+func inspect_local(id: String) -> void:
+	_select_local(id)
+	_show_local(true)
 
 func _show_local(enabled: bool) -> void:
 	_local_view = enabled
@@ -170,6 +266,19 @@ func _available_routes() -> Array:
 	if _local_id == "AUX-CTRL":
 		result.append(Config.CTRL_ROUTE)
 	return result
+
+func _preview_source(source: String) -> void:
+	var local := _local_record()
+	if local.is_empty():
+		return
+	if source in ["A", "B"]:
+		# An AC source can have multiple policies; preview only, never
+		# silently substitute recovery charging for automatic charging.
+		_pending_route = local.route if local.route in ["AUTO-" + source, "REC-" + source, "PROTECTED"] else "AUTO-" + source
+	else:
+		_pending_route = source
+	_sync_local()
+	slots_changed.emit()
 
 func _route_help(route: String) -> String:
 	match route:
@@ -210,7 +319,8 @@ func _sync_local() -> void:
 		button.visible = route in _available_routes()
 		_selected(button, route == selected)
 		button.text = ROUTE_CAPTIONS[route] + (" *" if route == local.route else "")
-	_local_help.text = ("SELECTED: " + selected + " / APPLY TO ROUTE. " if not _pending_route.is_empty() else "") + _route_help(selected)
+	_local_help.text = ("PREVIEW " + selected + " / SELECT ROUTE TO APPLY. " if not _pending_route.is_empty() else "") + _route_help(selected)
+	_route_graph.update_readings(local, _routing_snapshot, _pending_route)
 
 func _apply_route(route: String) -> void:
 	_pending_route = ""
@@ -271,6 +381,7 @@ func _selected(button: Button, active: bool) -> void:
 	button.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if active else "panel", "accent" if active else "border"))
 
 func refresh(snapshot: Dictionary) -> void:
+	_routing_snapshot = snapshot
 	var next: Dictionary = snapshot.auxiliary
 	var local_changed: bool = _locals != snapshot.local_auxiliary or _control_powered != snapshot.control_powered
 	_locals = snapshot.local_auxiliary

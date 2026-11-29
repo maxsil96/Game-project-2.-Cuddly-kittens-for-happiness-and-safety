@@ -371,6 +371,25 @@ func _run() -> void:
 		app._diagnostics_page._newer.pressed.emit()
 		check(app._diagnostics_page._page == 0, "Pointer newer events")
 	check(diag_before == app.station_session.state.electrical.readings(), "Diagnostics navigation nonmutating")
+	# Produce a real recorded transition with an existing equipment destination.
+	app.station_session.electrical_command("local_aux_route", "AUX-DG", "OFF")
+	app.station_session.electrical_command("local_aux_route", "AUX-DG", "AUTO-B")
+	var diag_page = app._diagnostics_page
+	var link_row := -1
+	for i in range(diag_page._row_targets.size()):
+		if diag_page._row_targets[i] == "AUX-DG":
+			link_row = i
+			break
+	check(link_row >= 0, "Auxiliary route event provides direct link")
+	if link_row >= 0:
+		var link_before: Dictionary = model.readings()
+		diag_page._rows[link_row].pressed.emit()
+		check(app.page == "auxiliary" and app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-DG", "Event opens exact local reserve")
+		_right_click()
+		check(app.page == "diagnostics" and app._diagnostics_page.selected_target() == "AUX-DG" and link_before == model.readings(), "Event return retains selection without mutation")
+		app._dispatch(4)
+		check(app.page == "auxiliary", "Native inspect opens selected event")
+		app._dispatch(7)
 	app._dispatch(7)
 	await process_frame
 	_click_schematic(app._electrical_overview, Vector2(230, 25))
@@ -398,6 +417,11 @@ func _run() -> void:
 	check(app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-CTRL", "MFD local reserve tab")
 	check(app._auxiliary_page._local_record().route == "PROTECTED" and app._auxiliary_page._route_buttons["PROTECTED"].visible, "Protected route default and accessible")
 	check(app._auxiliary_page._local_reading.text.contains("NET") and app._auxiliary_page._local_reading.text.contains("CHARGE:"), "Local reserve net and charging diagnostics")
+	var graph_before: Dictionary = model.readings()
+	check(app._auxiliary_page._route_graph.local.id == "AUX-CTRL" and app._auxiliary_page._route_graph._configured("A", "PROTECTED") and app._auxiliary_page._route_graph._configured("B", "PROTECTED"), "Protected graph has two configured paths")
+	app._auxiliary_page._route_graph.source_selected.emit("PV")
+	check(app._auxiliary_page._pending_route == "PV" and graph_before == model.readings(), "Graph source preview does not route")
+	app._auxiliary_page._route_buttons["PROTECTED"].pressed.emit()
 	app._auxiliary_page._route_buttons["OFF"].pressed.emit()
 	app._dispatch(3)
 	check(app._auxiliary_page._pending_route == "PROTECTED", "MFD previews protected dual input")

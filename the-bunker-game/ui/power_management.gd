@@ -185,7 +185,12 @@ func _build_sources() -> void:
 	for id in _snapshot.source_order:
 		var row := HBoxContainer.new()
 		_order_list.add_child(row)
-		var grip := _button(row, "⠿", func() -> void: pass, 25)
+		var grip := _label(row, "⠿", 16, "muted")
+		grip.custom_minimum_size.x = 25
+		grip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		grip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		grip.mouse_filter = Control.MOUSE_FILTER_STOP
+		grip.mouse_default_cursor_shape = Control.CURSOR_MOVE
 		grip.tooltip_text = "Drag to reorder dispatch"
 		grip.gui_input.connect(_source_grip.bind(id))
 		var stack := VBoxContainer.new()
@@ -223,11 +228,21 @@ func _input(event: InputEvent) -> void:
 			_sync_drop_preview()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		var source := _drag_source
-		var anchor := _drop_source if _dragging_source else ""
+		var anchor := ""
+		if _dragging_source:
+			var point := get_global_mouse_position()
+			for id in _source_rows:
+				if id != source and _source_rows[id].row.get_global_rect().has_point(point):
+					anchor = id
+					break
 		cancel_source_drag()
 		if not anchor.is_empty():
 			_drop_order(source, anchor)
 		get_viewport().set_input_as_handled()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and not _drag_source.is_empty():
+		cancel_source_drag()
 
 func _sync_drop_preview() -> void:
 	for id in _source_rows:

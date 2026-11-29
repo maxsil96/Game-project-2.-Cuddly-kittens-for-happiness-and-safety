@@ -41,6 +41,9 @@ var _communications_commands: Dictionary = {}
 var _distribution_target := ""
 var _distribution_direct := false
 var _overview_selection := ""
+var _diagnostic_return := false
+var _diagnostic_position := Vector2i(0, -1)
+var _aux_inspection := ""
 var _feeder_selections: Dictionary = {}
 var _distribution_commands: Dictionary = {}
 var _control_section := "geo"
@@ -118,6 +121,14 @@ func _dispatch(slot: int) -> void:
 		_dispatch_distribution(slot)
 		shell.flash(slot)
 		return
+	if action in ["diag_select_prev", "diag_select_next", "diag_inspect"]:
+		if is_instance_valid(_diagnostics_page):
+			if action == "diag_inspect":
+				_diagnostics_page.inspect_selected()
+			else:
+				_diagnostics_page.move_selection(-1 if action == "diag_select_prev" else 1)
+		shell.flash(slot)
+		return
 	if action == "diag_prev" or action == "diag_next":
 		if is_instance_valid(_diagnostics_page):
 			_diagnostics_page.change_page(-1 if action == "diag_prev" else 1)
@@ -163,8 +174,7 @@ func _dispatch(slot: int) -> void:
 			page = "auxiliary"
 			_render()
 		"electrical":
-			page = "electrical"
-			_render()
+			_return_to_electrical()
 		"home":
 			page = "home"
 			_render()
@@ -251,7 +261,11 @@ func _render() -> void:
 		_diagnostics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_diagnostics_page)
 		_diagnostics_page.pages_changed.connect(_update_diagnostic_slots)
+		_diagnostics_page.inspect_requested.connect(_inspect_diagnostic_target)
 		_refresh_overview()
+		if _diagnostic_position.y >= 0:
+			_diagnostics_page.restore_position(_diagnostic_position.x, _diagnostic_position.y)
+			_diagnostic_position = Vector2i(0, -1)
 		_update_diagnostic_slots()
 		_update_status()
 		return
@@ -297,6 +311,9 @@ func _render() -> void:
 		_auxiliary_page.slots_changed.connect(_update_auxiliary_slots)
 		_auxiliary_page.command_requested.connect(_auxiliary_command)
 		_auxiliary_page.refresh(station_session.state.electrical.readings())
+		if not _aux_inspection.is_empty():
+			_auxiliary_page.inspect_local(_aux_inspection)
+			_aux_inspection = ""
 		_update_auxiliary_slots()
 		_update_status()
 		return
@@ -380,6 +397,37 @@ func _refresh_overview() -> void:
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
 		_update_satellite_data_slots()
 
+func _return_to_electrical() -> void:
+	if _diagnostic_return:
+		_diagnostic_return = false
+		page = "diagnostics"
+	else:
+		page = "electrical"
+	_render()
+
+func _inspect_diagnostic_target(target: String) -> void:
+	if page != "diagnostics" or not DiagnosticsPage.inspectable(target):
+		return
+	_diagnostic_position = Vector2i(_diagnostics_page._page, _diagnostics_page._selected_sequence)
+	_diagnostic_return = true
+	if target.begins_with("FDR-"):
+		_distribution_direct = true
+		_open_distribution(target)
+	elif target.begins_with("AUX-"):
+		_aux_inspection = "" if target == "AUX-01" else target
+		page = "auxiliary"
+		_render()
+	elif target == "BT-01":
+		_open_electrical_controls("switchgear", target)
+	elif target.begins_with("GT-"):
+		_open_electrical_controls("geo", target)
+	elif target.begins_with("DG-"):
+		_open_electrical_controls("diesel", target)
+	elif target.begins_with("BAT-"):
+		_open_electrical_controls("storage", target)
+	else:
+		_open_electrical_controls("solar", target)
+
 func _update_diagnostic_slots() -> void:
 	if not is_instance_valid(_diagnostics_page):
 		return
@@ -389,6 +437,11 @@ func _update_diagnostic_slots() -> void:
 		_bind(captions, 0, "NEWER", "diag_prev")
 	if _diagnostics_page.can_page(1):
 		_bind(captions, 1, "OLDER", "diag_next")
+	if _diagnostics_page._row_targets.any(func(target: String) -> bool: return not target.is_empty()):
+		_bind(captions, 2, "PREV EVT", "diag_select_prev")
+		_bind(captions, 3, "NEXT EVT", "diag_select_next")
+	if not _diagnostics_page.selected_target().is_empty():
+		_bind(captions, 4, "INSPECT", "diag_inspect")
 	_bind(captions, 7, "BACK", "electrical")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 
@@ -490,8 +543,7 @@ func _dispatch_distribution(slot: int) -> void:
 			elif not _distribution_target.is_empty() and not _distribution_direct:
 				_open_distribution("")
 			else:
-				page = "electrical"
-				_render()
+				_return_to_electrical()
 		"select":
 			_distribution.select_consumer(command.target)
 		"assign":

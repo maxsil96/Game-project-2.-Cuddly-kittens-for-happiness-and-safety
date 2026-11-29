@@ -27,6 +27,8 @@ var _background: ColorRect
 var _alert_rule: ColorRect
 var _palette := "amber"
 var _generation: Array[int] = [0,0,0,0,0,0,0,0,0,0]
+var _binding_generation := 0
+var _pointer_presses: Dictionary = {}
 
 func _ready() -> void:
 	_background = ColorRect.new()
@@ -131,9 +133,24 @@ func _ready() -> void:
 
 func _new_button(slot: int) -> Softkey:
 	var button := Softkey.new()
-	button.pressed.connect(func() -> void: slot_pressed.emit(slot))
+	button.button_down.connect(func() -> void: _pointer_presses[slot] = _binding_generation)
+	button.button_up.connect(func() -> void: _clear_pointer_press.call_deferred(slot, _pointer_presses.get(slot, -1)))
+	button.pressed.connect(func() -> void: _activate_pointer_slot(slot))
 	buttons.append(button)
 	return button
+
+# A release after navigation or a mode change must never activate the
+# replacement command at the same physical position.
+func invalidate_pointer_presses() -> void:
+	_binding_generation += 1
+
+func _activate_pointer_slot(slot: int) -> void:
+	if _pointer_presses.get(slot, _binding_generation) == _binding_generation:
+		slot_pressed.emit(slot)
+
+func _clear_pointer_press(slot: int, generation: int) -> void:
+	if _pointer_presses.get(slot, -1) == generation:
+		_pointer_presses.erase(slot)
 
 func apply_palette(id: String) -> void:
 	_palette = id

@@ -137,6 +137,7 @@ func _set_contextual_mode(enabled: bool) -> void:
 	if _contextual_mode == enabled:
 		return
 	_contextual_mode = enabled
+	shell.invalidate_pointer_presses()
 	_menu_context.clear()
 	shell.close_context_menu()
 	_apply_softkey_layout()
@@ -409,6 +410,7 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	shell.invalidate_pointer_presses()
 	_menu_context.clear()
 	shell.close_context_menu()
 	_cancel_navigation_previews()

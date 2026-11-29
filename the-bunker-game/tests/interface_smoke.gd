@@ -1221,8 +1221,12 @@ func _test_subsystem_navigation() -> void:
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Electrical workspace remains independent")
 	app.shell.mode_button.pressed.emit()
 	check(app._contextual_mode and app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Contextual mode preserves instrument and selection")
+	app.shell.buttons[0].button_down.emit()
 	app.shell.mode_button.pressed.emit()
 	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Return to subsystem mode")
+	app.shell.buttons[0].pressed.emit()
+	app.shell.buttons[0].button_up.emit()
+	check(app.page == "electrical_control", "A held contextual tile cannot activate replacement MAIN shortcut on release")
 	app._dispatch(1)
 	check(app.page == "electrical", "Active subsystem returns to overview")
 	app._dispatch(2)
@@ -1279,6 +1283,13 @@ func _test_subsystem_navigation() -> void:
 	app.preferences.keyboard_compatibility = true
 	app._input(alias)
 	check(app.page == "home", "MAIN globally accessible with enabled regular alias")
+	app.shell.alert_bar.open_requested.emit("communications.antenna/SAT-02/ICE")
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Alert destination overrides saved COMMS overview in subsystem mode")
+	app._dispatch(1)
+	app._dispatch(2)
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Alert destination becomes remembered COMMS workspace")
+	app._dispatch(7)
+	check(app.page == "communications", "BACK from alert inspection follows fixed parent in subsystem mode")
 	app.queue_free()
 	await process_frame
 

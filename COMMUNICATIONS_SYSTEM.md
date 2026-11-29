@@ -16,7 +16,7 @@ Follow [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md), [SETTING_BRIEF.md](SETTING_
 | SAT-01/02 | Mechanically tracking satellite terminals | 0.40 kW | 5/6 |
 | HF-01 | Long-range terrestrial transceiver | 0.12 kW | 7 |
 | VHF-01 | Regional transceiver; local electronics/POST only so far | 0.08 kW | 8 |
-| HTG-01/02 | Independent satellite antenna heating | 0/1/3 kW | 9/10 |
+| HTG-01/02 | Independent satellite antenna heating | OFF 0 / ANTI-ICE 1 / DE-ICE 3 kW | 9/10 |
 
 All default to FDR-01; feeder assignments and priorities are configurable through electrical distribution. Six electronics consumers replace 5 kW of the provisional 100 kW demand, leaving 95 kW residual. Heater demand is additional, not another residual deduction; initial ANTI-ICE on both brings station demand to 102 kW. Ratings describe electrical supply, not RF output; separate drive or radio-mode loads only when meaningful.
 
@@ -44,7 +44,7 @@ The known direct endpoint is RLY-01 on fictional channel A; B has no modeled emi
 
 The numerical RF model uses nominal received levels -92 dBm locally/-94 dBm remotely, independent path-loss modifiers and nominal -108 dBm noise. Local carrier detection requires 3 dB SNR; two-way data requires 6 dB both ways and compatible, responding equipment. Acquisition requires three consecutive successful seconds within 12 s; supervision checks each second. Only ready tuned receivers provide observations. Do not expose hidden uplink SNR or remote conditions.
 
-The direct QUERY service permits one outstanding request and transfers actual UTF-8 request/reply bytes at 16–96 B/s per direction (SNR-dependent) with a two-second modeled transit. Reports acknowledge a request ID and include observed relay service information, source and timestamps. The relay begins with working beacon/receiver but no upstream route; service uptime advances independently of local connection, starting at zero for this scenario. Direct status is independent of network forwarding. Loss of local readiness interrupts immediately; signal or remote-response loss interrupts on the next observation. Only complete replies replace the retained report.
+The direct QUERY service permits one outstanding request and transfers actual UTF-8 request/reply bytes at 16–96 B/s per direction (SNR-dependent) with a two-second modeled transit. The endpoint generates its reply from its state when the request arrives; reports acknowledge the request ID and retain source, issue/receipt times and relay service information. The relay begins with working beacon/receiver but no upstream route; service uptime advances independently of local connection, starting at zero for this scenario. Direct status is independent of network forwarding. Loss of local readiness interrupts immediately; signal or remote-response loss interrupts on the next observation. Only complete replies replace the retained report.
 
 ### Satellite tracking, contacts and heating
 
@@ -56,15 +56,13 @@ Station-owned `station_environment.gd` supplies temperature (initially -12 °C) 
 
 | Heating / ice parameter | Current provisional value |
 | --- | --- |
-| OFF / ANTI-ICE / DE-ICE | Continuous requests in ascending power order (ratings above) |
-| Initial heater modes | Both ANTI-ICE |
 | Initial SAT-01/02 ice fraction | 0.80 / 0.35 |
 | Accumulation at or below freezing | 0.002 × precipitation intensity per second |
 | Melt | 0.002 per delivered kW per second; additional 0.001 per second above freezing |
 | Mechanical interlock | Engage at 2% ice; release at effectively zero |
 | RF ice loss | None through 55%, rising to 28 dB at full ice |
 
-Heating operates independently of electronics, with actual delivered power governing recovery. RF can recover before mechanical movement is permitted. A failed drive is distinct from ice. Motion uses interval-start readiness and interlock; ice evolves from actual interval heater supply; end-of-interval observation reflects resulting position and ice. No retroactive movement from thawing. Ice/position telemetry requires initialized electronics; independent heater demand and delivery remain visible. Heater preparation creates a real power/time trade-off: prioritize one dish or risk missing a pass. Thermostatic regulation and further exposure effects are future options.
+Heater modes are continuous requests, independent of terminal electronics; actual delivered power governs recovery. RF can recover before mechanical movement is permitted. A failed drive is distinct from ice. Motion uses interval-start readiness and interlock; ice evolves from actual interval heater supply; end-of-interval observation reflects resulting position and ice. No retroactive movement from thawing. Ice/position telemetry requires initialized electronics; independent heater demand and delivery remain visible. Heater preparation creates a real power/time trade-off: prioritize one dish or risk missing a pass. Thermostatic regulation and further exposure effects are future options.
 
 During predicted visibility, alignment attenuation is 3 dB/degree of modeled angular error (cap 45 dB), plus ice loss, against nominal -76 dBm signal and -100 dBm noise. Carrier requires 6 dB SNR and emitting beacon; LOCKED requires three consecutive seconds at >=10 dB SNR and <=2.5° pointing error. LOCKED is not a registered two-way session. Loss of supply removes live receiver/antenna telemetry.
 
@@ -121,7 +119,7 @@ KNOWN, PREDICTED, REACHABLE, NO ROUTE, NO REPLY, STALE and reported FAULT are di
 
 ## Station-wide alerts
 
-Follow ALERT_SYSTEM.md for framework, severity and lifecycle. Current communications conditions are observed local POST failures (caution per failed check) and observed satellite ice interlocks (caution per terminal). A current PASS clears its corresponding failure; power loss, repeat POST or an aborted later check retains the previous unresolved observation as stale. Ice interlocks clear only upon confirmed release; lost telemetry retains stale evidence. Normal external outage is a separate station-owned advisory. Auxiliary connections do not clear it.
+Follow ALERT_SYSTEM.md for framework, severity and lifecycle. Current communications conditions are observed local POST failures (caution with stable ID per failed check) and observed satellite ice interlocks (caution per terminal, using initialized RF telemetry and interlock hysteresis). A current PASS clears its corresponding failure; power loss, repeat POST or an aborted later check retains the previous unresolved observation as stale. Ice interlocks clear only upon confirmed release; lost telemetry retains stale evidence. Normal external outage is a separate station-owned advisory. Auxiliary connections do not clear it.
 
 Routine contact gaps, unauthorized/unreachable destinations, ordinary failed probes, deliberate shutdown and initialization are not global alerts. Query failure belongs in command feedback. Future loss of important subscribed services may warrant a service-specific alert; received environmental warnings belong to their consuming service, not routing. Loss of the carrying link does not by itself clear a received warning. No new global network conditions are approved for implementation at this stage.
 
@@ -147,7 +145,7 @@ Potential annunciators: EQUIPMENT (observed local health/readiness), CONNECTIVIT
 
 Routine operations should be available from COMMS without mandatory navigation through detail instruments: start/stop, rack assignment, satellite target, TRACK/HOLD and heater modes, HF channel, connect/drop, transfer progress and convenient HF query/satellite transfer actions. Full POST results and restart policy, detailed signal/sky plots, transfer records and eventual maintenance can reside in deeper inspection instruments. A dedicated equipment/POST page is a candidate; exact hierarchy and which controls fit directly remain implementation-design decisions. Retain HF LINK, SAT CTRL, SAT DATA and NETWORK functionality and hierarchical BACK unless an agreed replacement covers it.
 
-Pointer-first interaction is authoritative under DESIGN_PRINCIPLES.md. Native MFD prev/next selection and contextual controls, additional command register/MORE or menus as necessary, provide all meaningful readings and operations without a pointer. Do not constrain composition to the seven bottom slots or invent features to fill slots. Both paths use existing session commands. Keep selection, command acceptance and completion distinct; validate availability from current state. Respect the permanent alert strip and right rail; apply the acceptance criteria below.
+Pointer-first interaction is authoritative under DESIGN_PRINCIPLES.md. Native MFD prev/next selection and contextual controls, additional command register/MORE or menus as necessary, provide all meaningful readings and operations without a pointer. Do not require a virtual cursor, constrain composition to seven bottom slots or invent features to fill slots. Hover must not be the only way to obtain meaningful readings. Both paths use existing session commands. Keep selection, command acceptance and completion distinct; validate availability from current state. Respect the permanent alert strip and right rail; apply the acceptance criteria below.
 
 ### Artwork and live overlays — agreed direction, contract to finalize
 
@@ -157,7 +155,7 @@ The SVG source should carry authoritative metadata/geometry for ice overlays, RF
 
 ### NETWORK — functional placeholder, later graphical pass
 
-Retain the routed network and existing map functionality while COMMS is redesigned. The agreed visual direction for a later pass is a not-to-scale oblique ground schematic with modest Meridian illustration (reuse the exact MAIN production SVG), compact remote glyphs, and smaller upper-right orbital region with AOS/LOS and actual session indications. Show known potential connections, authorized edges and verified routes; selected-item register exposes evidence, preference, predicted window, report/service status. Distinguish glyph type, observed status and selection by geometry, labels and line patterns as well as palette. RWR-inspired geometric economy, not military semantics. Support pointer selection/inspection and equivalent MFD access; future zoom/pan/focus as the graph grows. Final symbols and layout are not approved. Do not conflate local equipment overview with external topology or imply precise geography.
+Retain the routed network and existing map functionality while COMMS is redesigned. The agreed visual direction for a later pass is a not-to-scale oblique ground schematic with modest Meridian illustration (reuse the exact MAIN production SVG), compact remote glyphs, and smaller upper-right orbital region with AOS/LOS and actual session indications. Show known potential connections, authorized edges, verified and interrupted routes; selected-item register exposes evidence, preference, predicted window, report/service status. Future detailed node/service inspection may open from the map. Distinguish glyph type, observed status and selection by geometry, labels and line patterns as well as palette. RWR-inspired geometric economy, not military semantics. Support pointer selection/inspection and equivalent MFD access; future zoom/pan/focus as the graph grows. Final symbols and layout are not approved. Do not conflate local equipment overview with external topology or imply precise geography.
 
 MAIN's normal-link illustration represents end-to-end service, not a localized physical fault. Eventually derive its outage counter from observed normal-service history. Use shared reference artwork and visual standards rather than duplicating the reference descriptions here.
 
@@ -171,7 +169,7 @@ MAIN's normal-link illustration represents end-to-end service, not a localized p
 
 **Maintenance and narrative:** distinguish recovery (restart/reconfigure), workaround (redundancy/reduced service), and physical repair (future shared station system with time/resources). No special repair currency, arbitrary remote repair or leaving the unified interface. Degradation should allow partial operation and consequential prioritization. Immediate repair should not always be rational; prolonged operation with faulty equipment may be preferable to spending scarce time/resources. Potential faults include controller/modem failure, degraded amplifier, jammed drive, sensor failure, interference and stale configuration; distinguish observed faults from hidden causes. Develop external events and indirect evidence without prematurely defining the threat; tune operating effort and pressure through playtesting.
 
-Open decisions include precise geography, satellite/radio specifications and balance, diagnostic/maintenance mechanics, rack capacity/failover, future service provisioning and normal-service restoration. Time, pause, persistence and cross-system ownership are governed by ARCHITECTURE.md. Establish acceptance criteria before each major slice; avoid a speculative universal equipment framework.
+Open decisions include precise geography, satellite/radio specifications and balance, diagnostic/maintenance mechanics, rack capacity/failover, future service provisioning and normal-service restoration. Time, pause, persistence and cross-system ownership are governed by ARCHITECTURE.md. Establish acceptance criteria before each major slice; do not resolve material open decisions through implementation assumptions or introduce a speculative universal equipment framework.
 
 ## Verification
 

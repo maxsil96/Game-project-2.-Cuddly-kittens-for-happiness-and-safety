@@ -33,7 +33,8 @@ func _init() -> void:
 	for spec in Config.LOCAL_AUX_SPECS:
 		var local: Dictionary = spec.duplicate(true)
 		local.merge({"stored_kwh": local.capacity_kwh, "efficiency": Config.AUX_EFFICIENCY,
-			"ac_charge_kw": 0.0, "dc_charge_kw": 0.0, "load_kw": 0.0, "requested_kw": 0.0})
+			"ac_charge_kw": 0.0, "ac_inputs": {"A": 0.0, "B": 0.0},
+			"dc_charge_kw": 0.0, "load_kw": 0.0, "requested_kw": 0.0, "charge_reason": ""})
 		_local_aux.append(local)
 	for index in range(3):
 		_generators.append(_generator("GT-%02d" % (index + 1), "geothermal", "A", Config.GEO_KW, index < 2))
@@ -395,7 +396,7 @@ func _refresh_aux_episode() -> void:
 
 func set_local_aux_route(id: String, route: String) -> bool:
 	var local := _find(_local_aux, id)
-	if local.is_empty() or route not in Config.LOCAL_AUX_ROUTES:
+	if local.is_empty() or (route not in Config.LOCAL_AUX_ROUTES and not (id == "AUX-CTRL" and route == Config.CTRL_ROUTE)):
 		return false
 	if route == "PV":
 		return set_solar_target(id)
@@ -425,7 +426,9 @@ func _local_charge_room(local: Dictionary) -> float:
 func _prepare_local_aux() -> void:
 	for local in _local_aux:
 		local.ac_charge_kw = 0.0
+		local.ac_inputs = {"A": 0.0, "B": 0.0}
 		local.dc_charge_kw = 0.0
+		local.charge_reason = ""
 		local.load_kw = 0.0
 		local.requested_kw = 0.0
 	var ctrl := _find(_local_aux, "AUX-CTRL")
@@ -443,32 +446,56 @@ func _prepare_local_aux() -> void:
 		local.requested_kw += kw
 		local.load_kw += kw
 
+# Recovery loads use the same two-bus feasibility envelope as feeders.
+# Separate isolated AC inputs do not create an additional bus tie.
+func _add_local_ac(local: Dictionary, bus: String, kw: float) -> void:
+	local.ac_inputs[bus] += kw
+	local.ac_charge_kw += kw
+
+func _recovery_input(local: Dictionary, bus: String, limit: float, capacity: Dictionary, served: Dictionary, aux_capacity: float, tie_limit: float) -> void:
+	var room := maxf(0.0, minf(capacity[bus] + (aux_capacity if _aux.outputs[bus] else 0.0) + tie_limit - served[bus],
+		capacity.A + capacity.B + aux_capacity - served.A - served.B))
+	var kw := minf(limit, minf(room, _local_charge_room(local)))
+	_add_local_ac(local, bus, kw)
+	served[bus] += kw
+
 func _allocate_recovery(aux_capacity: float) -> void:
-	# Explicit AC recovery is a dedicated charger load after facility service.
-	# Unlike routine charging it may use storage and normal dispatch priorities.
+	# Recovery is allocated after facility service, with CTRL first among
+	# these recovery loads. Main storage and active AUX-01 may contribute.
 	var capacity := _source_capacity()
 	var served := {"A": 0.0, "B": 0.0}
 	for feeder in _feeders:
 		served[feeder.bus] += feeder.served_kw
 	var tie_limit: float = _network.tie_capacity_kw if _network.tie_closed else 0.0
 	for local in _local_aux:
-		if local.route not in ["REC-A", "REC-B"]:
+		if local.route == Config.CTRL_ROUTE:
+			# Aim for equal input contributions when feasible, then use
+			# either live path for the remainder. One shared charge limit.
+			var half := _local_charge_room(local) * 0.5
+			for bus in Network.BUSES:
+				_recovery_input(local, bus, half, capacity, served, aux_capacity, tie_limit)
+			for bus in Network.BUSES:
+				_recovery_input(local, bus, _local_charge_room(local), capacity, served, aux_capacity, tie_limit)
+		elif local.route in ["REC-A", "REC-B"]:
+			_recovery_input(local, local.route.right(1), _local_charge_room(local), capacity, served, aux_capacity, tie_limit)
+		else:
 			continue
-		var bus: String = local.route.right(1)
-		var room := maxf(0.0, minf(capacity[bus] + (aux_capacity if _aux.outputs[bus] else 0.0) + tie_limit - served[bus],
-			capacity.A + capacity.B + aux_capacity - served.A - served.B))
-		local.ac_charge_kw = minf(room, _local_charge_room(local))
-		served[bus] += local.ac_charge_kw
+		local.charge_reason = "AC CAPACITY" if _local_charge_room(local) > EPS else "INPUT SATISFIED"
 
 func _charge_local_aux() -> void:
 	for local in _local_aux:
 		if local.route in ["AUTO-A", "AUTO-B"]:
 			var bus: String = local.route.right(1)
+			if _local_charge_room(local) <= EPS:
+				local.charge_reason = "INPUT SATISFIED"
+				continue
 			if _island_exporting(bus):
+				local.charge_reason = "STORAGE EXPORT"
 				continue
 			for kind in ["geothermal", "diesel"]:
 				for source in [bus, "B" if bus == "A" else "A"]:
-					local.ac_charge_kw += _dispatch_group(kind, source, bus, _local_charge_room(local))
+					_add_local_ac(local, bus, _dispatch_group(kind, source, bus, _local_charge_room(local)))
+			local.charge_reason = "NO SURPLUS" if _local_charge_room(local) > EPS else "INPUT SATISFIED"
 		elif local.route == "AUX-01" and _aux.mode == "MANUAL":
 			# Dedicated isolated recovery converter shares the station buffer's
 			# output ceiling and stored energy, even with AC ports open.
@@ -476,12 +503,18 @@ func _charge_local_aux() -> void:
 			var room := maxf(0.0, available - _aux.output_kw.A - _aux.output_kw.B - _aux.recovery_kw)
 			local.dc_charge_kw = minf(room, _local_charge_room(local))
 			_aux.recovery_kw += local.dc_charge_kw
+			local.charge_reason = "BUFFER CAPACITY" if _local_charge_room(local) > EPS else "INPUT SATISFIED"
+		elif local.route == "AUX-01":
+			local.charge_reason = "BUFFER NOT MANUAL"
+		elif local.route == "PV":
+			local.charge_reason = "PV CAPACITY" if _local_charge_room(local) > EPS else "INPUT SATISFIED"
+		elif local.route == "OFF":
+			local.charge_reason = "ROUTE OFF"
 
 func _local_ac_charge(bus: String) -> float:
 	var total := 0.0
 	for local in _local_aux:
-		if local.route in ["AUTO-" + bus, "REC-" + bus]:
-			total += float(local.ac_charge_kw)
+		total += float(local.ac_inputs[bus])
 	return total
 
 func _reserve_energy(bank: Dictionary) -> float:
@@ -944,7 +977,23 @@ func readings() -> Dictionary:
 	for local in locals:
 		local.soc = local.stored_kwh / local.capacity_kwh
 		local.storage_power_kw = _local_storage_power(local)
-		local.status = "EMPTY" if local.stored_kwh <= EPS else ("SUPPLYING" if local.load_kw > EPS else ("CHARGING" if local.storage_power_kw > EPS else "READY"))
+		if local.storage_power_kw > EPS:
+			local.status = "CHARGING"
+		elif local.stored_kwh <= EPS:
+			local.status = "EMPTY"
+		elif local.storage_power_kw < -EPS:
+			local.status = "DISCHARGING"
+		elif local.load_kw > EPS:
+			local.status = "MAINTAINING"
+		else:
+			local.status = "READY"
+		# Distinguish charging policy from net energy state. A limited
+		# input may still charge, or may merely reduce local depletion.
+		var input: float = local.ac_charge_kw + local.dc_charge_kw
+		if local.charge_reason == "INPUT SATISFIED":
+			local.charge_reason = "CHARGER LIMIT" if input >= local.max_charge_kw - EPS else ("INPUT ACTIVE" if input > EPS else "FULL")
+		elif input > EPS:
+			local.charge_reason = "LIMITED / " + local.charge_reason
 	return {"generators": generators, "panels": panels, "banks": banks, "auxiliary": aux,
 		"local_auxiliary": locals, "control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
 		"source_order": _source_order.duplicate(),

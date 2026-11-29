@@ -7,6 +7,9 @@ const MODES := ["AUTO", "MANUAL", "STANDBY", "ISOLATED"]
 const FEEDS := ["A", "B", "OFF"]
 const Config = preload("res://simulation/electrical/electrical_config.gd")
 const ROUTES := Config.LOCAL_AUX_ROUTES
+const ROUTE_CAPTIONS := {"AUTO-A": "AUTO / BUS A", "AUTO-B": "AUTO / BUS B",
+	"REC-A": "RECOVERY / A", "REC-B": "RECOVERY / B", "PV": "SOLAR DC",
+	"AUX-01": "AUX-01 DC", "OFF": "OFF", "PROTECTED": "PROTECTED / A+B"}
 const LOCAL_NAMES := {"AUX-CTRL": "PROTECTED CONTROLS", "AUX-DG": "DIESEL STARTER", "AUX-GEO": "GEOTHERMAL STARTUP"}
 var _local_view := false
 var _locals: Array = []
@@ -129,11 +132,10 @@ func _build_local_view() -> void:
 	routes.add_theme_constant_override("h_separation", 6)
 	routes.add_theme_constant_override("v_separation", 4)
 	right.add_child(routes)
-	for route in ROUTES:
-		var caption: String = {"AUTO-A": "AUTO / BUS A", "AUTO-B": "AUTO / BUS B",
-			"REC-A": "RECOVERY / A", "REC-B": "RECOVERY / B",
-			"PV": "SOLAR DC", "AUX-01": "AUX-01 DC", "OFF": "OFF"}[route]
-		_route_buttons[route] = _button(routes, caption, _apply_route.bind(route))
+	var all_routes := ROUTES.duplicate()
+	all_routes.append(Config.CTRL_ROUTE)
+	for route in all_routes:
+		_route_buttons[route] = _button(routes, ROUTE_CAPTIONS[route], _apply_route.bind(route))
 		_route_buttons[route].custom_minimum_size.y = 27
 	_local_help = _label(right, "", 12, "muted")
 	_local_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -163,8 +165,16 @@ func _select_local(id: String) -> void:
 	_sync_local()
 	slots_changed.emit()
 
+func _available_routes() -> Array:
+	var result := ROUTES.duplicate()
+	if _local_id == "AUX-CTRL":
+		result.append(Config.CTRL_ROUTE)
+	return result
+
 func _route_help(route: String) -> String:
 	match route:
+		"PROTECTED":
+			return "Redundant A/B recovery inputs share 0.25 kW. Can use batteries or active AUX-01; facility demand is allocated first."
 		"AUTO-A", "AUTO-B":
 			return "Recharge from spare generation on the selected bus. Does not intentionally drain main storage."
 		"REC-A", "REC-B":
@@ -190,17 +200,16 @@ func _sync_local() -> void:
 	var control := ""
 	if _local_id == "AUX-CTRL":
 		control = "\nCONTROL SUPPLY: " + ("POWERED" if _control_powered else "INSUFFICIENT")
-	_local_reading.text = "%.3f / %.2f kWh   %.1f%%\nAC %.2f kW  DC %.2f kW  LOAD %.2f / %.2f kW%s\nROUTE: %s" % [
-		local.stored_kwh, local.capacity_kwh, local.soc * 100.0, local.ac_charge_kw,
-		local.dc_charge_kw, local.load_kw, local.requested_kw, control, local.route]
+	_local_reading.text = "%.3f / %.2f kWh   %.1f%%  /  %s\nAC A %.3f  B %.3f  DC %.3f kW\nLOAD %.2f / %.2f kW   NET %+.3f kW\nCHARGE: %s%s" % [
+		local.stored_kwh, local.capacity_kwh, local.soc * 100.0, local.status,
+		local.ac_inputs.A, local.ac_inputs.B, local.dc_charge_kw, local.load_kw, local.requested_kw,
+		local.storage_power_kw, local.charge_reason, control]
 	var selected: String = local.route if _pending_route.is_empty() else _pending_route
-	for route in ROUTES:
+	for route in _route_buttons:
 		var button: Button = _route_buttons[route]
+		button.visible = route in _available_routes()
 		_selected(button, route == selected)
-		var base: String = {"AUTO-A": "AUTO / BUS A", "AUTO-B": "AUTO / BUS B",
-			"REC-A": "RECOVERY / A", "REC-B": "RECOVERY / B",
-			"PV": "SOLAR DC", "AUX-01": "AUX-01 DC", "OFF": "OFF"}[route]
-		button.text = base + (" *" if route == local.route else "")
+		button.text = ROUTE_CAPTIONS[route] + (" *" if route == local.route else "")
 	_local_help.text = ("SELECTED: " + selected + " / APPLY TO ROUTE. " if not _pending_route.is_empty() else "") + _route_help(selected)
 
 func _apply_route(route: String) -> void:
@@ -212,7 +221,8 @@ func _apply_route(route: String) -> void:
 func _cycle_route(direction: int) -> void:
 	var local := _local_record()
 	var route: String = local.route if _pending_route.is_empty() else _pending_route
-	_pending_route = ROUTES[posmod(ROUTES.find(route) + direction, ROUTES.size())]
+	var choices := _available_routes()
+	_pending_route = choices[posmod(choices.find(route) + direction, choices.size())]
 	_sync_local()
 	slots_changed.emit()
 

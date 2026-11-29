@@ -83,6 +83,8 @@ func check_balance(model: Electrical) -> void:
 	for local in r.local_auxiliary:
 		check(local.stored_kwh >= 0.0 and local.stored_kwh <= local.capacity_kwh, "Local AUX energy bounds")
 		check(local.ac_charge_kw + local.dc_charge_kw <= local.max_charge_kw + 0.00001, "Local charger bound")
+		near(local.ac_inputs.A + local.ac_inputs.B, local.ac_charge_kw, "Local AC inputs sum once")
+		check(local.ac_inputs.A >= 0.0 and local.ac_inputs.B >= 0.0, "Local input nonnegative")
 		check(local.load_kw <= local.max_output_kw + 0.00001, "Local output bound")
 		var forecast: float = local.stored_kwh + local.storage_power_kw / 3600.0
 		check(forecast >= -0.00001 and forecast <= local.capacity_kwh + 0.00001, "Local energy forecast")
@@ -298,6 +300,7 @@ func _run() -> void:
 	_test_power_management()
 	_test_auxiliary()
 	_test_local_auxiliary()
+	_test_protected_control()
 	# Repeated mixed states exercise conservation and per-bus balance.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
@@ -543,6 +546,9 @@ func _test_power_management() -> void:
 
 func _test_auxiliary() -> void:
 	var m := Electrical.new()
+	# Isolate the control charger in exact buffer-only fixtures; dual-bus
+	# recovery is covered separately and in mixed-state tests below.
+	m.set_local_aux_route("AUX-CTRL", "OFF")
 	var r := m.readings()
 	check(r.auxiliary.mode == "AUTO" and r.auxiliary.status == "ARMED", "Initial AUX armed")
 	near(r.auxiliary.stored_kwh, 3.0, "Initial AUX full")
@@ -585,6 +591,7 @@ func _test_auxiliary() -> void:
 
 	# Both isolated buses share one store and rating, not two 150 kW sources.
 	m = Electrical.new()
+	m.set_local_aux_route("AUX-CTRL", "OFF")
 	m.set_auxiliary_setting("aux_mode", "MANUAL")
 	m.set_solar_factor(0.0)
 	m.set_connected("BAT-A", false)
@@ -704,6 +711,7 @@ func _test_local_auxiliary() -> void:
 
 	# Explicit charging can draw from main batteries even with generators down.
 	m = Electrical.new()
+	m.set_local_aux_route("AUX-CTRL", "OFF")
 	m.set_auxiliary_setting("aux_mode", "ISOLATED")
 	m.set_geothermal_factor(0.0)
 	m.set_solar_factor(0.0)
@@ -738,3 +746,54 @@ func _test_local_auxiliary() -> void:
 	m.step()
 	check(not m.readings().control_powered, "Protected control reserve exhaustion reported")
 	check_balance(m)
+
+func _test_protected_control() -> void:
+	var m := Electrical.new()
+	var ctrl := _local(m, "AUX-CTRL")
+	check(ctrl.route == "PROTECTED", "Protected dual-input mode defaults on")
+	check(ctrl.status == "MAINTAINING", "Full control UPS maintains net storage")
+	near(ctrl.ac_charge_kw, 0.1 / (0.95 * 0.95), "Control maintenance includes conversion losses")
+	check(not m.set_local_aux_route("AUX-GEO", "PROTECTED") and not m.set_local_aux_route("AUX-DG", "PROTECTED"), "Protected mode only for control supply")
+	m.set_auxiliary_setting("aux_mode", "ISOLATED")
+	m.set_solar_factor(0.0)
+	m.set_local_aux_route("AUX-GEO", "AUTO-A")
+	m.set_generator_running_for_scenario("GT-02", false)
+	check(m.set_generator_running("GT-02", true), "Concurrent startup with battery supplement")
+	m.set_local_aux_energy("AUX-CTRL", 0.5)
+	ctrl = _local(m, "AUX-CTRL")
+	near(ctrl.ac_inputs.A, 0.25, "Protected charger draws from A including battery supply")
+	near(ctrl.ac_inputs.B, 0.0, "Dead B cannot contribute")
+	check(ctrl.status == "CHARGING" and ctrl.storage_power_kw > 0.0, "Control charges during geothermal startup")
+	check(_local(m, "AUX-GEO").charge_reason == "STORAGE EXPORT" and _local(m, "AUX-GEO").status == "DISCHARGING", "Ordinary AUTO inhibited explicitly")
+	m.set_connected("BAT-B", true)
+	ctrl = _local(m, "AUX-CTRL")
+	near(ctrl.ac_inputs.A, 0.125, "Shared charge from A")
+	near(ctrl.ac_inputs.B, 0.125, "Shared charge from B")
+	near(m.readings().tie.power_kw, 0.0, "Independent charger inputs do not join buses")
+	near(m.readings().buses.A.local_charge_kw, 0.125, "A charger bus sink")
+	near(m.readings().buses.B.local_charge_kw, 0.125, "B charger bus sink")
+	check_balance(m)
+	m.step()
+	check_balance(m)
+	m.set_connected("BAT-A", false)
+	m.set_geothermal_factor(0.0)
+	ctrl = _local(m, "AUX-CTRL")
+	near(ctrl.ac_inputs.B, 0.25, "B takes over when A is lost")
+	near(ctrl.ac_inputs.A, 0.0, "No input from dead A")
+	m.set_connected("BAT-B", false)
+	ctrl = _local(m, "AUX-CTRL")
+	check(ctrl.charge_reason == "AC CAPACITY" and ctrl.status == "DISCHARGING", "Blackout drains protected reserve")
+	m.set_auxiliary_setting("aux_mode", "MANUAL")
+	m.set_consumer_request("RESIDUAL", 150.0)
+	ctrl = _local(m, "AUX-CTRL")
+	near(ctrl.ac_charge_kw, 0.0, "Fully loaded buffer has no residual charger capacity")
+	m.set_consumer_request("RESIDUAL", 149.9)
+	ctrl = _local(m, "AUX-CTRL")
+	near(ctrl.ac_charge_kw, 0.1, "Dual inputs share remaining AUX capacity")
+	check(ctrl.status == "DISCHARGING", "Partial charging can still deplete storage")
+	check_balance(m)
+	m.step()
+	check_balance(m)
+	m.set_consumer_request("RESIDUAL", 0.0)
+	m.set_local_aux_route("AUX-CTRL", "OFF")
+	check(_local(m, "AUX-CTRL").charge_reason == "ROUTE OFF", "Off route explicit")

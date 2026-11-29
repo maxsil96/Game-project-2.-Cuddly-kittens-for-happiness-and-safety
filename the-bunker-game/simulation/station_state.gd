@@ -8,6 +8,7 @@ const SCENARIO_EPOCH := "2026-02-09T08:00:00"
 const SCENARIO_START_SECONDS := 3 * 86400
 const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 
+const Alerts = preload("res://simulation/station_alerts.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
@@ -15,6 +16,9 @@ const HFLink = preload("res://simulation/communications/hf_link.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
 
+var alerts := Alerts.new()
+# Explicit source collectors owned by station composition; no global registry.
+var _alert_sources: Dictionary = {}
 var electrical := Electrical.new()
 var electrical_diagnostics := ElectricalDiagnostics.new()
 var communications := Communications.new()
@@ -75,6 +79,29 @@ func refresh_communications_power() -> void:
 	_refresh_hf_local()
 	_refresh_satellite_local()
 	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
+	_refresh_alerts()
+
+# Collectors return complete current condition arrays from their owning domain.
+# Register only at a coherent model boundary; sample once immediately.
+func register_alert_source(source: String, collector: Callable) -> bool:
+	if not Alerts.valid_source(source) or _alert_sources.has(source) or not collector.is_valid():
+		return false
+	var conditions: Variant = collector.call()
+	if not conditions is Array or not alerts.replace_source_conditions(source, conditions, scenario_seconds()):
+		return false
+	_alert_sources[source] = collector
+	return true
+
+func _refresh_alerts() -> void:
+	for source in _alert_sources:
+		var collector: Callable = _alert_sources[source]
+		if not collector.is_valid():
+			push_error("Invalid alert collector: " + String(source))
+			continue
+		var conditions: Variant = collector.call()
+		if not conditions is Array or not alerts.replace_source_conditions(source, conditions, scenario_seconds()):
+			# A failed submission is not evidence of recovery.
+			push_error("Invalid alert conditions: " + String(source))
 
 func electrical_report() -> Dictionary:
 	return ElectricalDiagnostics.summarize(electrical.readings())

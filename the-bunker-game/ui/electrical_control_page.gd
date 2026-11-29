@@ -2,6 +2,7 @@ extends VBoxContainer
 ## Equipment register and selected-device instrument. Emits selection changes;
 ## commands are explicit requests dispatched by the main MFD controller.
 signal selection_changed
+signal related_requested(action: String, target: String)
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const TITLES := {"geo": "GEOTHERMAL GENERATION", "diesel": "EMERGENCY DIESEL",
@@ -18,8 +19,9 @@ var _detail: Label
 var _selected_title: Label
 var _status: Label
 var _result: Label
-var _summary: Label
 var _instructions: Label
+var _related_aux: Button
+var _related_policy: Button
 
 func _init(id: String, category: String, selection: String = "") -> void:
 	palette_id = id
@@ -28,10 +30,6 @@ func _init(id: String, category: String, selection: String = "") -> void:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 8)
-	_label(self, TITLES[section], 24, "text_bright")
-	_label(self, "ELECTRICAL / EQUIPMENT CONTROL", 12, "accent")
-	var line := HSeparator.new()
-	add_child(line)
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -47,7 +45,6 @@ func _ready() -> void:
 	_register = VBoxContainer.new()
 	_register.add_theme_constant_override("separation", 6)
 	list.add_child(_register)
-	_summary = _label(list, "", 13, "muted")
 	var right := PanelContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_stretch_ratio = 1.35
@@ -62,7 +59,24 @@ func _ready() -> void:
 	_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_instructions = _label(detail, "", 12, "muted")
 	_instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if section in ["geo", "diesel", "storage"]:
+		var links := HBoxContainer.new()
+		detail.add_child(links)
+		if section in ["geo", "diesel"]:
+			_related_aux = _related_button(links, "START RESERVE >", "related_aux")
+		_related_policy = _related_button(links, "POWER MGT >", "related_policy")
 	_result = _label(self, "COMMAND CHANNEL READY", 14, "muted")
+
+func _related_button(parent: Control, caption: String, action: String) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.focus_mode = Control.FOCUS_NONE
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size.y = 28
+	button.add_theme_font_size_override("font_size", 12)
+	button.pressed.connect(func() -> void: related_requested.emit(action, selected_id))
+	parent.add_child(button)
+	return button
 
 func _label(parent: Control, value: String, font_size: int, role: String) -> Label:
 	var label := Label.new()
@@ -89,6 +103,11 @@ func refresh(snapshot: Dictionary) -> void:
 				_devices.append(bank)
 		"switchgear":
 			_devices.append(snapshot.tie)
+			for bus in ["A", "B"]:
+				var record: Dictionary = snapshot.buses[bus].duplicate()
+				record.id = "BUS-" + bus
+				record.bus = bus
+				_devices.append(record)
 	if _device().is_empty() and not _devices.is_empty():
 		selected_id = _devices[0].id
 	_sync_rows()
@@ -153,6 +172,8 @@ func _sync_rows() -> void:
 func _row_status(d: Dictionary) -> String:
 	if d.id == "BT-01":
 		return "CLOSED" if d.closed else "OPEN"
+	if String(d.id).begins_with("BUS-"):
+		return "%s / %.1f kW" % ["LIVE" if d.energized else "DEAD", d.served_kw]
 	if d.id == "PV-CTRL":
 		return d.target if not d.target.is_empty() else "OFF"
 	if section == "storage":
@@ -219,21 +240,41 @@ func _update_detail() -> void:
 				"RESERVE/TARGET  %.0f / %.0f%%" % [d.reserve_pct, d.target_pct]]
 			guidance = "POWER MGT adjusts reserve, target, limits and AC charging permission. PV can feed an isolated bank."
 		"switchgear":
-			lines = ["TERMINALS       %s / %s" % [d.from, d.to],
-				"CONTACT         %s" % _row_status(d),
-				"TRANSFER        %+7.1f kW" % d.power_kw,
-				"RATED TRANSFER  %7.1f kW" % d.capacity_kw,
-				"BUS A           %s" % ("LIVE" if _snapshot.buses.A.energized else "DEAD"),
-				"BUS B           %s" % ("LIVE" if _snapshot.buses.B.energized else "DEAD")]
-			guidance = "Positive transfer is A to B. Opening the tie isolates the two buses."
+			if d.id == "BT-01":
+				lines = ["TERMINALS       %s / %s" % [d.from, d.to],
+					"CONTACT         %s" % _row_status(d),
+					"TRANSFER        %+7.1f kW" % d.power_kw,
+					"RATED TRANSFER  %7.1f kW" % d.capacity_kw,
+					"BUS A           %s" % ("LIVE" if _snapshot.buses.A.energized else "DEAD"),
+					"BUS B           %s" % ("LIVE" if _snapshot.buses.B.energized else "DEAD")]
+				guidance = "Positive transfer is A to B. Opening the tie isolates the two buses."
+			else:
+				lines = ["GEN OUT/AVAIL/INST   %.1f / %.1f / %.0f kW" % [d.generation_kw, d.available_generation_kw, d.installed_generation_kw],
+					"DEL / REQ / UNMET    %.1f / %.1f / %.1f kW" % [d.served_kw, d.demand_kw, d.unserved_kw],
+					"AC SPARE LOCAL/REACH %.1f / %.1f kW" % [d.generation_headroom_kw, d.accessible_generation_headroom_kw],
+					"TIE NET IMPORT      %+7.1f kW" % d.import_kw,
+					"BAT IN / OUT        %.1f / %.1f kW" % [d.battery_charge_kw, d.battery_discharge_kw],
+					"AUX IN / OUT        %.1f / %.1f kW" % [d.aux_charge_kw, d.aux_discharge_kw],
+					"LOCAL RESERVE IN    %.2f kW" % d.local_charge_kw,
+					"GEN  " + _bus_members("generators", d.bus),
+					"BAT  " + _bus_members("banks", d.bus),
+					"FDR  " + _bus_members("feeders", d.bus)]
+				guidance = "CL/OP = installed contact state. Reachable spare includes remaining tie capacity; it is not additive across buses."
 	_detail.text = "\n".join(PackedStringArray(lines))
 	_instructions.text = guidance
-	_summary.text = "\nDEMAND / SERVED\n%.1f / %.1f kW\nUNSERVED %.1f kW" % [_snapshot.demand_kw, _snapshot.served_kw, _snapshot.unserved_kw]
-	_summary.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _snapshot.unserved_kw > 0.000001 else "muted"))
 	var warning: bool = d.get("status", "") in ["FAULT", "FUEL EMPTY", "ABORTED"] or d.get("derated", false)
+	if String(d.id).begins_with("BUS-"):
+		warning = not d.energized or d.unserved_kw > 0.000001
 	if d.has("health"):
 		warning = warning or d.health < 1.0
 	_status.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if warning else "accent"))
+
+func _bus_members(group: String, bus: String) -> String:
+	var members: Array[String] = []
+	for record in _snapshot[group]:
+		if record.bus == bus:
+			members.append(record.id + "/" + ("CL" if record.connected else "OP"))
+	return " ".join(members) if not members.is_empty() else "--"
 
 # Explicit target values, never implicit toggles executed against mutable state.
 func command_slots() -> Dictionary:
@@ -247,13 +288,17 @@ func command_slots() -> Dictionary:
 	if section in ["geo", "diesel"]:
 		var active: bool = d.running or d.startup_remaining > 0
 		slots[2] = _command("ABORT" if d.startup_remaining > 0 else ("STOP" if d.running else "START"), "stop" if active else "start")
+	if section in ["geo", "diesel"]:
+		slots[8] = _command("START AUX", "related_aux")
+	if section in ["geo", "diesel", "storage"]:
+		slots[9] = _command("POWER MGT", "related_policy")
 	if d.id == "PV-CTRL":
 		slots[4] = _command("TO BAT-A", "solar_a")
 		slots[5] = _command("TO BAT-B", "solar_b")
 		slots[6] = _command("DC OFF", "solar_off")
 	elif d.id == "BT-01":
 		slots[3] = _command("OPEN TIE" if d.closed else "CLOSE TIE", "open" if d.closed else "close")
-	else:
+	elif not String(d.id).begins_with("BUS-"):
 		slots[3] = _command("OPEN" if d.connected else "CLOSE", "open" if d.connected else "close")
 	return slots
 

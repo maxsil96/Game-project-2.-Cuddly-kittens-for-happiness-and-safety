@@ -801,6 +801,13 @@ func _test_protected_control() -> void:
 
 func _test_atomic_reorder() -> void:
 	var m := Electrical.new()
+	check(m.reorder_source("diesel", "geothermal"), "Atomic source reorder")
+	check(m.readings().source_order == ["diesel", "geothermal", "BAT-A", "BAT-B"], "Final dispatch order")
+	var source_before := m.readings()
+	check(not m.reorder_source("diesel", "diesel") and not m.reorder_source("diesel", "missing"), "Invalid source drop rejected")
+	check(source_before == m.readings(), "Invalid source drop nonmutating")
+	check(m.reorder_source("diesel", "BAT-B"), "Restore source order")
+	check(m.readings().banks[1].available_export_kw == 0.0, "Isolated bank available export zero")
 	check(m.reorder_priority("FDR-04", "FDR-01", true), "Feeder rank drop")
 	check(m.readings().feeders[3].priority == 1 and m.readings().feeders[0].priority == 2, "Atomic feeder rank normalization")
 	check(m.register_consumer("DROP-A", "FDR-01", 0.0, 0.0, 2), "Drop fixture A")

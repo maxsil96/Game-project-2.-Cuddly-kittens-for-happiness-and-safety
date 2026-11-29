@@ -49,6 +49,10 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 			if target == "AUX-01":
 				accepted = model.set_auxiliary_setting(action, value)
 			reason = "INVALID AUXILIARY CONFIGURATION"
+		"reorder_source":
+			if value is String:
+				accepted = model.reorder_source(target, value)
+			reason = "INVALID SOURCE DROP"
 		"move_source":
 			if value is int:
 				accepted = model.move_source(target, value)

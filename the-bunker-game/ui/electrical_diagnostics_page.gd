@@ -1,18 +1,27 @@
 extends VBoxContainer
 ## Read-only assessment and event history. Paging is presentation state.
 signal pages_changed
+signal inspect_requested(target: String)
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const State = preload("res://simulation/station_state.gd")
 const ROWS := 6
 var palette_id: String
 var _page := 0
+var _offset := 0
 var _report: Dictionary = {}
 var _events: Array = []
 var _axes: Dictionary = {}
 var _metrics: Label
-var _issues: Label
-var _rows: Array[Label] = []
+var _findings: Array = []
+var _finding_id := ""
+var _finding_button: Button
+var _finding_next: Button
+var _finding_previous: Button
+var _finding_index: Label
+var _rows: Array[Button] = []
+var _selected_sequence := -1
+var _row_targets: Array[String] = []
 var _page_label: Label
 var _newer: Button
 var _older: Button
@@ -22,7 +31,6 @@ func _init(id: String) -> void:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
-	_label(self, "ELECTRICAL DIAGNOSTICS", 24, "text_bright")
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 12)
@@ -40,15 +48,28 @@ func _ready() -> void:
 		_axes[axis] = {"value": value, "detail": detail}
 	_label(left, "// RESERVE REGISTER", 14, "accent")
 	_metrics = _label(left, "", 12, "text_bright")
-	_issues = _label(left, "", 11, "muted")
-	_issues.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(left, "// CURRENT FINDINGS", 13, "accent")
+	_finding_button = _button(left, "", inspect_finding)
+	_finding_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_finding_button.custom_minimum_size.y = 38
+	var finding_nav := HBoxContainer.new()
+	left.add_child(finding_nav)
+	_finding_previous = _button(finding_nav, "<", cycle_finding.bind(-1))
+	_finding_previous.tooltip_text = "Previous current finding"
+	_finding_index = _label(finding_nav, "", 12, "muted")
+	_finding_index.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_finding_index.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finding_next = _button(finding_nav, ">", cycle_finding.bind(1))
+	_finding_next.tooltip_text = "Next current finding"
 	var right := _panel(body, 1.3)
 	_label(right, "// DETECTED EVENTS / NEWEST FIRST", 14, "accent")
 	for i in range(ROWS):
-		var row := _label(right, "", 12, "text")
+		var row := _button(right, "", _inspect_row.bind(i))
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.custom_minimum_size.y = 39
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_rows.append(row)
+		_row_targets.append("")
 	var nav := HBoxContainer.new()
 	right.add_child(nav)
 	_newer = _button(nav, "< NEWER", change_page.bind(-1))
@@ -95,43 +116,185 @@ func refresh(report: Dictionary, events: Array) -> void:
 		row.value.text = "[%s] %s" % [Diagnostics.glyph(item.severity), item.state]
 		row.value.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if item.severity > 0 else "accent"))
 		row.detail.text = item.detail if axis != "resilience" else "Normal supply and recovery readiness"
-	_metrics.text = "GEN SHORTFALL     %.1f kW\nA CONNECTED       %.1f kWh\nB CONNECTED       %.1f kWh\nA / B ISOLATED    %.1f / %.1f kWh\nALTERNATE CAND.   %d\nCTRL / BUFFER     %.0f / %.0f%%\nDIESEL FUEL       %.0f%%" % [
+	_metrics.text = "GEN SHORTFALL     %.1f kW\nA / B CONNECTED   %.1f / %.1f kWh\nA / B ISOLATED    %.1f / %.1f kWh\nALTERNATE CAND.   %d\nCTRL / BUFFER     %.0f / %.0f%%\nDIESEL FUEL       %.0f%%" % [
 		report.generation_shortfall_kw, report.usable_kwh.A, report.usable_kwh.B,
 		report.isolated_kwh.A, report.isolated_kwh.B, report.alternate_count,
 		report.control_soc * 100.0, report.buffer_soc * 100.0, report.fuel_pct]
-	_issues.text = "NO RESILIENCE RESTRICTIONS" if report.issues.is_empty() else " / ".join(report.issues)
+	if _findings != report.findings or _finding_button.text.is_empty():
+		_findings = report.findings
+		_sync_findings()
 	if events != _events or _page_label.text.is_empty():
+		var anchor: Dictionary = _event_at(0) if _offset > 0 else {}
 		_events = events
-		_page = mini(_page, _last_page())
+		if anchor.is_empty():
+			_set_offset(0)
+		else:
+			_restore_anchor(int(anchor.sequence))
 		_sync_events()
 
-func _last_page() -> int:
-	return maxi(0, ceili(float(_events.size()) / ROWS) - 1)
+func _finding_position() -> int:
+	for i in range(_findings.size()):
+		if _findings[i].id == _finding_id:
+			return i
+	return -1
+
+func _sync_findings() -> void:
+	var index := _finding_position()
+	if _findings.is_empty():
+		_finding_id = ""
+		_finding_button.text = "NO CURRENT FINDINGS"
+		_finding_button.disabled = true
+		_finding_button.tooltip_text = ""
+		_finding_index.text = "00 / 00"
+	else:
+		if index < 0:
+			index = 0
+		var finding: Dictionary = _findings[index]
+		_finding_id = finding.id
+		var link := inspectable(finding.target)
+		_finding_button.text = "[%s] %s%s\n%s" % [Diagnostics.glyph(finding.severity), finding.target,
+			"  >" if link else "", finding.caption]
+		_finding_button.disabled = not link
+		_finding_button.tooltip_text = "Inspect " + finding.target if link else "Station-level finding"
+		var color := Palettes.color(palette_id, "warning" if finding.severity > 0 else "text")
+		_finding_button.add_theme_color_override("font_color", color)
+		_finding_button.add_theme_color_override("font_disabled_color", color)
+		_finding_index.text = "%02d / %02d" % [index + 1, _findings.size()]
+	_finding_previous.disabled = _findings.size() < 2
+	_finding_next.disabled = _findings.size() < 2
+	pages_changed.emit()
+
+func finding_count() -> int:
+	return _findings.size()
+
+func cycle_finding(direction: int) -> void:
+	if _findings.size() < 2:
+		return
+	_finding_id = _findings[posmod(_finding_position() + direction, _findings.size())].id
+	_sync_findings()
+
+func selected_finding_target() -> String:
+	var index := _finding_position()
+	if index >= 0 and inspectable(_findings[index].target):
+		return _findings[index].target
+	return ""
+
+func inspect_finding() -> void:
+	var target := selected_finding_target()
+	if not target.is_empty():
+		inspect_requested.emit(target)
+
+func _set_offset(offset: int) -> void:
+	_offset = clampi(offset, 0, maxi(0, _events.size() - 1))
+	_page = floori(float(_offset) / ROWS)
+
+func _sequence_offset(sequence: int) -> int:
+	for i in range(_events.size()):
+		if _events[i].sequence == sequence:
+			return _events.size() - 1 - i
+	return -1
+
+func _restore_anchor(sequence: int) -> void:
+	var offset := _sequence_offset(sequence)
+	# If the anchored event aged out, show the oldest retained window.
+	_set_offset(offset if offset >= 0 else maxi(0, _events.size() - ROWS))
 
 func can_page(direction: int) -> bool:
-	return _page + direction >= 0 and _page + direction <= _last_page()
+	return _offset > 0 if direction < 0 else _offset + ROWS < _events.size()
 
 func change_page(direction: int) -> void:
 	if can_page(direction):
-		_page += direction
+		_set_offset(_offset + direction * ROWS)
+		_selected_sequence = -1
 		_sync_events()
+
+func position() -> Dictionary:
+	var anchor := _event_at(0)
+	return {"anchor": int(anchor.get("sequence", -1)), "selection": _selected_sequence, "offset": _offset, "finding": _finding_id}
+
+# Only installed targets with an existing detailed instrument are links.
+static func inspectable(target: String) -> bool:
+	return target.begins_with("GT-") or target.begins_with("DG-") or target.begins_with("BAT-") or target.begins_with("PV-") or target.begins_with("FDR-") or target in ["AUX-01", "AUX-CTRL", "AUX-DG", "AUX-GEO", "BT-01", "BUS-A", "BUS-B"]
+
+func _event_at(row: int) -> Dictionary:
+	var index := _events.size() - 1 - _offset - row
+	return _events[index] if index >= 0 and index < _events.size() else {}
+
+func selected_target() -> String:
+	for i in range(ROWS):
+		var event := _event_at(i)
+		if not event.is_empty() and event.sequence == _selected_sequence and inspectable(event.target):
+			return event.target
+	return ""
+
+func move_selection(direction: int) -> void:
+	var choices: Array[int] = []
+	for i in range(ROWS):
+		var event := _event_at(i)
+		if not event.is_empty() and inspectable(event.target):
+			choices.append(event.sequence)
+	if choices.is_empty():
+		return
+	var index := choices.find(_selected_sequence)
+	_selected_sequence = choices[0 if index < 0 else posmod(index + direction, choices.size())]
+	_sync_events()
+
+func inspect_selected() -> void:
+	var target := selected_target()
+	if not target.is_empty():
+		inspect_requested.emit(target)
+
+func _inspect_row(i: int) -> void:
+	var event := _event_at(i)
+	if not event.is_empty() and inspectable(event.target):
+		_selected_sequence = event.sequence
+		inspect_requested.emit(event.target)
+
+func restore_position(saved: Dictionary) -> void:
+	_finding_id = saved.get("finding", "")
+	_sync_findings()
+	_selected_sequence = int(saved.get("selection", -1))
+	var anchor: int = saved.get("anchor", -1)
+	if anchor >= 0:
+		_restore_anchor(anchor)
+	else:
+		_set_offset(int(saved.get("offset", 0)))
+	# A retained selected event must remain accessible on return.
+	var selected_offset := _sequence_offset(_selected_sequence)
+	if selected_offset >= 0 and (selected_offset < _offset or selected_offset >= _offset + ROWS):
+		_set_offset(selected_offset)
+	_sync_events()
 
 func _sync_events() -> void:
 	var epoch := Time.get_unix_time_from_datetime_string(State.SCENARIO_EPOCH)
 	for i in range(ROWS):
 		var row := _rows[i]
-		var index := _events.size() - 1 - _page * ROWS - i
+		var index := _events.size() - 1 - _offset - i
 		if index < 0:
 			row.text = "NO OBSERVED TRANSITIONS" if i == 0 and _events.is_empty() else ""
-			row.add_theme_color_override("font_color", Palettes.color(palette_id, "muted"))
+			row.disabled = true
+			_row_targets[i] = ""
+			row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "muted"))
 			continue
 		var event: Dictionary = _events[index]
 		var stamp := Time.get_datetime_dict_from_unix_time(epoch + int(event.scenario_seconds))
 		row.text = "%02d-%02d %02d:%02d:%02d  [%s] %s / %s\n    %s > %s" % [
 			stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second,
 			Diagnostics.glyph(event.severity), event.target, event.channel, event.previous, event.value]
-		row.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if event.severity > 0 else "text"))
-	_page_label.text = "%02d / %02d" % [_page + 1, _last_page() + 1]
+		var link := inspectable(event.target)
+		_row_targets[i] = event.target if link else ""
+		row.disabled = not link
+		var color := Palettes.color(palette_id, "warning" if event.severity > 0 else "text")
+		row.add_theme_color_override("font_color", color)
+		row.add_theme_color_override("font_disabled_color", color)
+		row.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if event.sequence == _selected_sequence else "panel", "accent" if event.sequence == _selected_sequence else "border"))
+		row.tooltip_text = "Inspect " + event.target if link else "System-level observation"
+		if link:
+			row.text += "  >"
+	if selected_target().is_empty():
+		_selected_sequence = -1
+	_page_label.text = "%03d–%03d / %03d%s" % [0 if _events.is_empty() else _offset + 1,
+		mini(_offset + ROWS, _events.size()), _events.size(), " LIVE" if _offset == 0 else ""]
 	_newer.disabled = not can_page(-1)
 	_older.disabled = not can_page(1)
 	pages_changed.emit()

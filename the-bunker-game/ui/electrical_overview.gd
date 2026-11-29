@@ -6,6 +6,11 @@ const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const CANVAS := Vector2(960, 450)
 const EPS := 0.000001
+const HEADER_SIZE := Vector2(960, 38)
+const POWER_START := 522.0
+const DIAGNOSTIC_GAP := 8.0
+const DIAGNOSTIC_RECT := Rect2(POWER_START - DIAGNOSTIC_GAP - 270.0, 1, 270, 34)
+const DIAGNOSTIC_NAMES := ["SERVICE", "CONDITION", "RESILIENCE"]
 const BUS_Y := 166.0
 const A_END := 445.0
 const B_START := 515.0
@@ -153,50 +158,111 @@ func _draw() -> void:
 	_frame = Palettes.color(palette_id, "border")
 	_warn = Palettes.color(palette_id, "warning")
 	_bg = Palettes.color(palette_id, "background")
-	_text(Vector2(12, 27), "ELECTRICAL", 24, _ink)
-	_line(Vector2(8, 52), Vector2(952, 52), _frame)
 	if _readings.is_empty():
+		_text(Vector2(12, 27), "ELECTRICAL", 24, _ink)
+		_line(Vector2(8, 52), Vector2(952, 52), _frame)
 		_text(Vector2(8, 80), "NO TELEMETRY", 15, _warn)
 		draw_set_transform(Vector2.ZERO)
 		return
+	# The common top strip is anchored independently of the height-fitted
+	# schematic, so page transitions cannot shift its title or annunciators.
 	_draw_balance()
+	draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	_draw_network()
-	if selected_id.is_empty():
-		_draw_register()
-	else:
+	_draw_register()
+	if not selected_id.is_empty():
 		_draw_context()
 	_draw_command_strip()
 	_draw_selection()
 	draw_set_transform(Vector2.ZERO)
 
+# Shared station balance presentation: quantities stay distinct from equipment output.
+static func balance_metrics(r: Dictionary) -> Array[Dictionary]:
+	return [
+		{"label": "AC OUT / AVAIL", "value": "%.1f / %.1f kW" % [r.ac_generation_kw, r.ac_available_kw], "role": "text_bright"},
+		{"label": "DEL / DEMAND", "value": "%.1f / %.1f kW" % [r.served_kw, r.demand_kw], "role": "warning" if r.unserved_kw > EPS else "accent"},
+		{"label": "UNSERVED", "value": "%.1f kW" % r.unserved_kw, "role": "warning" if r.unserved_kw > EPS else "muted"}]
+
+# Draw the same header in overview coordinates and in the standalone detail
+# strip. The caller supplies the scale; no simulation or navigation lives here.
+static func header_scale(width: float) -> float:
+	return minf(1.0, width / HEADER_SIZE.x)
+
+static func header_right_shift(width: float) -> float:
+	return maxf(0.0, width - HEADER_SIZE.x)
+
+static func diagnostic_rect(width: float) -> Rect2:
+	var rect := DIAGNOSTIC_RECT
+	rect.position.x += header_right_shift(width)
+	return rect
+
+static func draw_header(canvas: Control, palette: String, heading: String, r: Dictionary,
+		axes: Array, states: Array, hot: bool = false) -> void:
+	var factor := header_scale(canvas.size.x)
+	if factor <= 0.0:
+		return
+	# The title stays left; the annunciator and power columns form one
+	# right-anchored instrument with a fixed gap between them.
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
+	var extra_width := header_right_shift(canvas.size.x)
+	var diag_rect := diagnostic_rect(canvas.size.x)
+	var font: Font = canvas.get_theme_default_font()
+	var ink := Palettes.color(palette, "text_bright")
+	var dim := Palettes.color(palette, "muted")
+	var frame := Palettes.color(palette, "border")
+	var accent := Palettes.color(palette, "accent")
+	var warning := Palettes.color(palette, "warning")
+	canvas.draw_string(font, Vector2(0, 17), heading, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ink)
+	canvas.draw_string(font, Vector2(0, 32), "INSTALLED AC %.0f kW" % r.ac_installed_kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, dim)
+
+	# Three separate annunciator windows, with actual state text rather than
+	# glyphs alone. The overview's whole register remains an inspection link.
+	canvas.draw_rect(diag_rect, accent if hot else frame, false)
+	var cell_width: float = diag_rect.size.x / DIAGNOSTIC_NAMES.size()
+	for i in range(DIAGNOSTIC_NAMES.size()):
+		var x: float = diag_rect.position.x + i * cell_width
+		var severity: int = axes[i] if i < axes.size() else -1
+		var state: String = states[i] if i < states.size() else "NO DATA"
+		var role_color: Color = dim if severity < 0 else (warning if severity > 0 else accent)
+		if i > 0:
+			canvas.draw_line(Vector2(x, diag_rect.position.y), Vector2(x, diag_rect.end.y), frame)
+		canvas.draw_rect(Rect2(x + 5, 17, 13, 13), role_color, false)
+		var glyph: String = "-" if severity < 0 else Diagnostics.glyph(severity)
+		var glyph_width := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		canvas.draw_string(font, Vector2(x + 11.5 - glyph_width * 0.5, 28), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, role_color)
+		canvas.draw_string(font, Vector2(x + 5, 13), DIAGNOSTIC_NAMES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dim)
+		canvas.draw_string(font, Vector2(x + 23, 28), state, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, role_color)
+
+	# Compact right-aligned readings. Keep actual AC generation and facility
+	# delivery separate, and never omit the station-wide requested demand.
+	var metrics := balance_metrics(r)
+	var starts := [POWER_START, 684.0, 847.0]
+	var ends := [678.0, 841.0, 950.0]
+	for i in range(metrics.size()):
+		var metric: Dictionary = metrics[i]
+		var x: float = starts[i] + extra_width
+		var right: float = ends[i] + extra_width
+		var caption: String = metric.label
+		var value: String = metric.value
+		var caption_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		var value_width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
+		canvas.draw_string(font, Vector2(right - caption_width, 12), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dim)
+		canvas.draw_string(font, Vector2(right - value_width, 30), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Palettes.color(palette, metric.role))
+	canvas.draw_line(Vector2(0, HEADER_SIZE.y - 1), Vector2(HEADER_SIZE.x + extra_width, HEADER_SIZE.y - 1), frame)
+	canvas.draw_set_transform(Vector2.ZERO)
+
 func _draw_balance() -> void:
-	var r := _readings
-	_text(Vector2(12, 44), "INSTALLED AC %.0f kW" % r.ac_installed_kw, 11, _dim)
-	var hot := _hover_target == "diagnostics"
-	draw_rect(Rect2(186, 7, 88, 39), _accent if hot else _frame, false)
-	_center(230, 19, "DIAG >", 11, _ink)
-	for i in range(_diag_axes.size()):
-		var severity: int = _diag_axes[i]
-		_center(201 + i * 29, 30, ["SVC", "COND", "RES"][i], 8, _dim)
-		_center(201 + i * 29, 43, Diagnostics.glyph(severity), 12, _warn if severity > 0 else _accent)
-	# Station-level readings sit above the topology, not in another equipment register.
-	var metrics := [
-		{"x": 295.0, "label": "AC OUT / AVAILABLE [kW]", "value": "%.1f / %.1f" % [r.ac_generation_kw, r.ac_available_kw], "color": _ink},
-		{"x": 550.0, "label": "DELIVERED / DEMAND [kW]", "value": "%.1f / %.1f" % [r.served_kw, r.demand_kw], "color": _warn if r.unserved_kw > EPS else _accent},
-		{"x": 790.0, "label": "UNSERVED", "value": "%.1f kW" % r.unserved_kw, "color": _warn if r.unserved_kw > EPS else _dim}]
-	for metric in metrics:
-		var x: float = metric.x
-		_line(Vector2(x - 14, 8), Vector2(x - 14, 45), _frame)
-		_text(Vector2(x, 15), metric.label, 11, _dim)
-		_text(Vector2(x, 39), metric.value, 20, metric.color)
+	draw_header(self, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states,
+		_hover_target == "diagnostics")
 
 func _draw_network() -> void:
 	var buses: Dictionary = _readings.buses
 	# Buses are layout rails; device positions are grouped by reported bus.
 	_line(Vector2(28, BUS_Y), Vector2(A_END, BUS_Y), _bus_ink("A"), 3)
 	_line(Vector2(B_START, BUS_Y), Vector2(B_END, BUS_Y), _bus_ink("B"), 3)
-	_right(Vector2(A_END - 5, 155), "A / LIVE" if buses.A.energized else "A / DEAD", 13, _bus_ink("A"))
-	_text(Vector2(B_START + 5, 155), "B / LIVE" if buses.B.energized else "B / DEAD", 13, _bus_ink("B"))
+	_right(Vector2(A_END - 5, 155), "A / LIVE >" if buses.A.energized else "A / DEAD >", 13, _bus_ink("A"))
+	_text(Vector2(B_START + 5, 155), "B / LIVE >" if buses.B.energized else "B / DEAD >", 13, _bus_ink("B"))
 	_draw_tie(_readings.tie)
 
 	# Group label and upper rule without obscuring installed paths.
@@ -293,7 +359,9 @@ func _hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
-	regions.append(_region(Rect2(186, 7, 88, 39), "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
+	regions.append(_region(diagnostic_rect(size.x), "diagnostics", "POWER", "inspect_diagnostics", "INSPECT DIAGNOSTICS / SERVICE, CONDITION AND RESILIENCE"))
+	regions.append(_region(Rect2(346, 139, 99, 26), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / INSPECT COMPOSITION"))
+	regions.append(_region(Rect2(515, 139, 99, 26), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / INSPECT COMPOSITION"))
 	regions.append(_body_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01"))
 	for item in _generator_layout():
 		var unit: Dictionary = item.record
@@ -334,7 +402,12 @@ func _target_at(local_point: Vector2) -> Dictionary:
 		return {}
 	var virtual_point := (local_point - (size - CANVAS * factor) * 0.5) / factor
 	for region in _hit_regions():
-		if region.rect.has_point(virtual_point):
+		# Header hit testing uses the same independent top-left transform
+		# as the shared renderer, not the fitted schematic transform.
+		if region.key == "diagnostics":
+			if region.rect.has_point(local_point / header_scale(size.x)):
+				return region
+		elif region.rect.has_point(virtual_point):
 			return region
 	return {}
 
@@ -429,7 +502,7 @@ func _context_actions() -> Array[Dictionary]:
 	var actions := _equipment_actions(selected_id)
 	for index in range(actions.size()):
 		var action: Dictionary = actions[index]
-		result.append(_region(Rect2(620, 324 + index * 30, 195, 26), "ctx:" + action.key,
+		result.append(_region(Rect2(620, 360 + index * 28, 195, 24), "ctx:" + action.key,
 			selected_id, action.action, action.caption))
 	return result
 
@@ -437,11 +510,9 @@ func _draw_context() -> void:
 	var record := _selected_record()
 	if record.is_empty():
 		return
-	_line(Vector2(160, 306), Vector2(355, 306), _frame)
-	_line(Vector2(620, 306), Vector2(815, 306), _frame)
-	_text(Vector2(160, 322), "SELECTED / " + selected_id, 13, _accent)
-	_text(Vector2(620, 319), "OPERATOR COMMANDS", 11, _dim)
-	_text(Vector2(620, 402), "CLICK EMPTY SPACE TO DESELECT", 10, _dim)
+	_line(Vector2(160, 354), Vector2(355, 354), _frame)
+	_line(Vector2(620, 354), Vector2(815, 354), _frame)
+	_text(Vector2(160, 366), "SELECTED / " + selected_id, 11, _accent)
 	var lines: Array[String] = []
 	if selected_id.begins_with("GT-") or selected_id.begins_with("DG-"):
 		var condition := Diagnostics.equipment_condition(record, _readings.geothermal_factor if record.kind == "geothermal" else 1.0)
@@ -467,16 +538,16 @@ func _draw_context() -> void:
 			"%.2f / %.2f kW" % [record.output_kw, record.available_kw],
 			Diagnostics.equipment_condition(record)]
 	for i in range(lines.size()):
-		_text(Vector2(160, 343 + 19 * i), lines[i], 12, _ink)
+		_text(Vector2(160, 378 + 12 * i), lines[i], 10, _ink)
 	for action in _context_actions():
 		var rect: Rect2 = action.rect
 		draw_rect(rect, _accent if _hover_target == action.key else _frame, false, 1.3)
 		_center(rect.get_center().x, rect.get_center().y + 4, action.hint, 12, _ink)
-	_text(Vector2(160, 264), "DEL/REQ kW", 11, _dim)
-	_right(Vector2(815, 264), "DEL/REQ kW", 11, _dim)
 
 func _draw_selection() -> void:
 	for region in _hit_regions():
+		if region.key == "diagnostics":
+			continue # The shared renderer draws its own hover outline.
 		if region.action == "select_equipment" and region.target == selected_id:
 			draw_rect(region.rect, _accent, false, 2.0)
 		elif not selected_id.is_empty() and region.target == selected_id and region.action in ["open", "close"] and not String(region.key).begins_with("ctx:"):
@@ -735,16 +806,20 @@ func _add_flow(routes: Array[Dictionary], id: String, a: Vector2, b: Vector2, si
 
 func _draw_register() -> void:
 	# One local register per bus, grouped with its own branch bays.
-	_draw_bus_register("A", 160.0)
-	_draw_bus_register("B", 620.0)
+	_draw_bus_register("A", 160.0, not selected_id.is_empty())
+	_draw_bus_register("B", 620.0, not selected_id.is_empty())
 	_text(Vector2(160, 264), "DEL/REQ kW", 11, _dim)
 	_right(Vector2(815, 264), "DEL/REQ kW", 11, _dim)
 
-func _draw_bus_register(bus: String, x: float) -> void:
+func _draw_bus_register(bus: String, x: float, compact: bool) -> void:
 	var info: Dictionary = _readings.buses[bus]
 	var state_color := _warn if info.unserved_kw > EPS else _bus_ink(bus)
 	_line(Vector2(x, 306), Vector2(x + 195, 306), _frame)
-	_text(Vector2(x, 322), "BUS " + bus + "  [kW]", 13, _ink)
+	_text(Vector2(x, 320 if compact else 322), "BUS " + bus + "  [kW]", 13, _ink)
+	if compact:
+		_text(Vector2(x, 334), "GEN %.1f  SPARE %.1f" % [info.generation_kw, info.generation_headroom_kw], 11, _ink)
+		_text(Vector2(x, 348), "D/R %.1f/%.1f  U %.1f" % [info.served_kw, info.demand_kw, info.unserved_kw], 11, state_color)
+		return
 	_text(Vector2(x, 344), "GENERATED", 11, _dim)
 	_right(Vector2(x + 195, 344), "%.1f" % info.generation_kw, 14, _ink)
 	_text(Vector2(x, 365), "DEL / REQ", 11, _dim)

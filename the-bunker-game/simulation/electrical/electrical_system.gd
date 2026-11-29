@@ -143,8 +143,8 @@ func set_feeder_bus(id: String, bus: String) -> bool:
 	_solve()
 	return true
 
-func _consumer(id: String, feeder: String, requested: float, minimum: float, priority: int, residual: bool = false) -> Dictionary:
-	return {"id": id, "feeder_id": feeder, "requested_kw": requested, "minimum_kw": minimum,
+func _consumer(id: String, feeder: String, requested: float, minimum: float, priority: int, residual: bool = false, description: String = "") -> Dictionary:
+	return {"id": id, "description": description if not description.is_empty() else ("UNMODELED STATION LOAD" if residual else id), "feeder_id": feeder, "requested_kw": requested, "minimum_kw": minimum,
 		"priority": priority, "delivered_kw": 0.0, "unserved_kw": requested,
 		"supply_status": "OFF", "residual": residual}
 
@@ -155,7 +155,7 @@ func _valid_request(requested: float, minimum: float) -> bool:
 # transfer its nominal share out of RESIDUAL atomically (not a second load).
 # A genuinely new/additional consumer may use zero replacement.
 func register_consumer(id: String, feeder: String, requested: float, minimum: float = 0.0,
-		priority: int = 1, replace_residual_kw: float = 0.0) -> bool:
+		priority: int = 1, replace_residual_kw: float = 0.0, description: String = "") -> bool:
 	var residual := _find(_consumers, "RESIDUAL")
 	if id.strip_edges().is_empty() or id != id.strip_edges() or not _find(_consumers, id).is_empty():
 		return false
@@ -164,7 +164,7 @@ func register_consumer(id: String, feeder: String, requested: float, minimum: fl
 	if not is_finite(replace_residual_kw) or replace_residual_kw < 0.0 or replace_residual_kw > residual.requested_kw:
 		return false
 	residual.requested_kw -= replace_residual_kw
-	_consumers.append(_consumer(id, feeder, requested, minimum, priority))
+	_consumers.append(_consumer(id, feeder, requested, minimum, priority, false, description))
 	_solve()
 	return true
 
@@ -281,6 +281,16 @@ func set_source_order(order: Array) -> bool:
 	_source_order = order.duplicate()
 	_solve()
 	return true
+
+func reorder_source(id: String, anchor: String) -> bool:
+	var order := _source_order.duplicate()
+	var source := order.find(id)
+	var destination := order.find(anchor)
+	if source < 0 or destination < 0 or source == destination:
+		return false
+	order.remove_at(source)
+	order.insert(destination, id)
+	return set_source_order(order)
 
 func move_source(id: String, direction: int) -> bool:
 	var index := _source_order.find(id)
@@ -997,6 +1007,7 @@ func readings() -> Dictionary:
 		bank.reserve_kwh = _reserve_energy(bank)
 		bank.target_kwh = _target_energy(bank)
 		bank.usable_kwh = maxf(0.0, bank.stored_kwh - bank.reserve_kwh)
+		bank.available_export_kw = _discharge_capacity(bank)
 		bank.status = "CHARGING" if bank.storage_power_kw > EPS else ("DISCHARGING" if bank.storage_power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
 	var aux := _aux.duplicate(true)
 	aux.soc = aux.stored_kwh / aux.capacity_kwh

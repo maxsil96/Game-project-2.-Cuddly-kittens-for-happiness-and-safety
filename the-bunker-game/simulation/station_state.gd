@@ -42,7 +42,7 @@ func _init() -> void:
 	var priority := 3
 	for request in _power_requests():
 		var registered := electrical.register_consumer(request.id, "FDR-01",
-			request.requested_kw, request.minimum_kw, priority, request.nominal_kw)
+			request.requested_kw, request.minimum_kw, priority, request.nominal_kw, request.description)
 		assert(registered, "Invalid installed communications consumer")
 		priority += 1
 	refresh_communications_power()

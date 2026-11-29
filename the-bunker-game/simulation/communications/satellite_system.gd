@@ -33,7 +33,7 @@ func _find(id: String) -> Dictionary:
 func heater_requests() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for unit in _units:
-		result.append({"id": unit.heater_id, "requested_kw": HEATER_MODES[unit.heater_mode],
+		result.append({"id": unit.heater_id, "description": unit.id + " HEATER", "requested_kw": HEATER_MODES[unit.heater_mode],
 			"minimum_kw": 0.0, "nominal_kw": 0.0})
 	return result
 

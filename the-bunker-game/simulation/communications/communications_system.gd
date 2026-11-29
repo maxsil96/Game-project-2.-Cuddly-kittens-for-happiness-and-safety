@@ -165,7 +165,8 @@ func requests() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for unit in _equipment:
 		var demand: float = unit.rated_kw if unit.power_requested else 0.0
-		result.append({"id": unit.id, "requested_kw": demand, "minimum_kw": demand,
+		var description: String = {"rack": "NETWORK PROCESSOR", "satellite": "SATELLITE TERMINAL", "hf": "HF TRANSCEIVER", "vhf": "VHF TRANSCEIVER"}.get(unit.kind, unit.id)
+		result.append({"id": unit.id, "description": description, "requested_kw": demand, "minimum_kw": demand,
 			"nominal_kw": unit.rated_kw})
 	return result
 

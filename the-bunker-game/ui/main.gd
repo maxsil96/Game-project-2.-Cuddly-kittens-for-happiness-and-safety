@@ -84,6 +84,7 @@ var _contextual_mode := false
 var _rendered_page := ""
 var _workspaces: Dictionary = {}
 var _resume_context: Dictionary = {}
+var _menu_context: Array = []
 
 func _ready() -> void:
 	var error: Error = preferences.load_settings()
@@ -96,7 +97,8 @@ func _ready() -> void:
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.slot_pressed.connect(_dispatch)
-	shell.context_command_requested.connect(_dispatch_context)
+	shell.command_menu.about_to_popup.connect(_capture_menu_context)
+	shell.context_command_requested.connect(_dispatch_menu_context)
 	shell.softkey_mode_requested.connect(func() -> void: _set_contextual_mode(not _contextual_mode))
 	shell.alert_bar.open_requested.connect(_open_alerts_from_bar)
 	if not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless":
@@ -135,6 +137,7 @@ func _set_contextual_mode(enabled: bool) -> void:
 	if _contextual_mode == enabled:
 		return
 	_contextual_mode = enabled
+	_menu_context.clear()
 	shell.close_context_menu()
 	_apply_softkey_layout()
 
@@ -151,6 +154,50 @@ func _apply_softkey_layout() -> void:
 		active_slot = SUBSYSTEM_PAGES.find(_subsystem_for(page))
 	shell.configure_slots(captions, preferences.keyboard_compatibility, active_slot)
 	shell.configure_context_controls(_context_captions, _contextual_mode)
+
+# A popup item describes a particular command and target at the time it opens.
+# Equal captions do not imply equal commands (e.g. OPEN on another battery).
+func _menu_context_signature() -> Array:
+	var detail: Array = []
+	match page:
+		"electrical_control":
+			detail = [_electrical_controls.section, _electrical_controls.selected_id, _control_commands]
+		"distribution":
+			detail = [_distribution.feeder_id, _distribution.selected_id, _distribution.assigning, _distribution_commands]
+		"power_management":
+			detail = [_power_management.selected_source, _power_management.selected_field, _power_management.coarse_adjustment, _power_commands]
+		"auxiliary":
+			detail = [_auxiliary_page._local_view, _auxiliary_page._local_id, _auxiliary_page._pending_route, _aux_commands]
+		"diagnostics":
+			detail = [_diagnostics_page.position(), _diagnostics_page.selected_target(), _diagnostics_page.selected_finding_target()]
+		"communications", "equipment":
+			detail = [_communications.selected_id, _communications_commands]
+			if _communications is CommunicationsOverview:
+				detail.append((_communications as CommunicationsOverview)._assignment)
+		"hf_link":
+			detail = [_hf_commands]
+		"satellite":
+			detail = [_satellite.terminal_id, _satellite_commands]
+		"satellite_data":
+			detail = [_satellite_data.terminal_id, _satellite_data_commands]
+		"network":
+			detail = [_network.selection_kind, _network.selected_id, _network_commands]
+		"alerts":
+			detail = [_alert_register.selected_key()]
+			if _alert_register._index >= 0:
+				detail.append(_alert_register._records[_alert_register._index].get("destination", {}))
+	return [page, _actions.duplicate(), _context_captions.duplicate(), detail.duplicate(true)]
+
+func _capture_menu_context() -> void:
+	_menu_context = _menu_context_signature() if not _contextual_mode else []
+
+func _dispatch_menu_context(slot: int) -> void:
+	var accepted := not _contextual_mode and slot >= 0 and slot < 7 and not _menu_context.is_empty() and _menu_context == _menu_context_signature()
+	_menu_context.clear()
+	if accepted:
+		_dispatch_context(slot)
+	else:
+		shell.close_context_menu()
 
 func _remember_workspace() -> void:
 	if _rendered_page.is_empty():
@@ -239,6 +286,13 @@ func _dispatch_context(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	# MAIN's retained pointer shortcuts are also subsystem switches in SYS.
+	if not _contextual_mode and page == "home":
+		var destination := "alerts" if action == "alert_open" else action
+		if destination in SUBSYSTEM_PAGES and not destination.is_empty():
+			_switch_subsystem(destination)
+			_flash_context(slot)
+			return
 	# All three input routes use the same cancellation and parent navigation.
 	if slot == 7 and shell.buttons[7].command in ["BACK", "CANCEL"]:
 		if _cancel_active_drag():
@@ -355,8 +409,9 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	_menu_context.clear()
 	shell.close_context_menu()
-	_cancel_active_drag()
+	_cancel_navigation_previews()
 	_remember_workspace()
 	var resume: Dictionary = _resume_context
 	_resume_context = {}
@@ -718,6 +773,19 @@ func _cancel_active_drag() -> bool:
 	if is_instance_valid(_power_management) and _power_management.cancel_preview():
 		return true
 	return false
+
+# Leaving an instrument cancels its pending interactions before detaching it.
+# Unlike BACK/CANCEL, an explicit navigation still completes on this activation.
+func _cancel_navigation_previews() -> void:
+	_cancel_active_drag()
+	if is_instance_valid(_distribution) and _distribution.assigning:
+		_distribution.set_assigning(false)
+	if is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
+		_auxiliary_page._cancel_preview()
+	if is_instance_valid(_communications) and _communications is CommunicationsOverview:
+		var overview := _communications as CommunicationsOverview
+		if not overview._assignment.is_empty():
+			overview._cancel_assignment()
 
 func _navigate_parent() -> void:
 	if page == "distribution" and not _distribution_target.is_empty():

@@ -553,24 +553,26 @@ class EquipmentDiagram extends Control:
 
 	func _meter(rect: Rect2, value: float, reserve: float = -1.0, target: float = -1.0) -> void:
 		draw_rect(rect, Palettes.color(palette, "background"))
-		var step := rect.size.x / 24.0
-		for i in range(24):
-			var cell := Rect2(rect.position + Vector2(i * step + 1, 2), Vector2(maxf(0, step - 2), rect.size.y - 4))
-			draw_rect(cell, border, false)
-			var fraction := clampf(value * 24.0 - i, 0.0, 1.0)
-			if fraction > 0:
+		# Inset solid segments leave the heavier frame visually independent.
+		var inner := rect.grow(-5.0)
+		var step := inner.size.x / 18.0
+		for i in range(18):
+			var cell := Rect2(inner.position + Vector2(i * step + 1.0, 0), Vector2(maxf(0.0, step - 2.0), inner.size.y))
+			draw_rect(cell, Palettes.color(palette, "panel_alt"))
+			var fraction := clampf(value * 18.0 - i, 0.0, 1.0)
+			if fraction > 0.0:
 				draw_rect(Rect2(cell.position, Vector2(cell.size.x * fraction, cell.size.y)), accent)
-		if reserve >= 0:
-			var limit := clampf(reserve, 0.0, 1.0) * rect.size.x
+		if reserve > 0.0:
+			var limit := clampf(reserve, 0.0, 1.0) * inner.size.x
 			for i in range(ceili(limit / 7.0)):
 				var x := float(i) * 7.0
-				var length := minf(minf(10.0, limit - x), rect.size.y)
-				draw_line(rect.position + Vector2(x, rect.size.y), rect.position + Vector2(x + length, rect.size.y - length), warn)
-			draw_line(rect.position + Vector2(limit, 0), rect.position + Vector2(limit, rect.size.y), warn, 2)
+				var length := minf(minf(10.0, limit - x), inner.size.y)
+				draw_line(inner.position + Vector2(x, inner.size.y), inner.position + Vector2(x + length, inner.size.y - length), warn)
+			draw_line(inner.position + Vector2(limit, 0), inner.position + Vector2(limit, inner.size.y), warn, 2)
 		if target >= 0:
-			var x := rect.position.x + clampf(target, 0.0, 1.0) * rect.size.x
-			draw_line(Vector2(x, rect.position.y - 5), Vector2(x, rect.end.y + 5), ink, 2)
-		draw_rect(rect, border, false)
+			var x := inner.position.x + clampf(target, 0.0, 1.0) * inner.size.x
+			draw_line(Vector2(x, inner.position.y - 2), Vector2(x, inner.end.y + 2), ink, 2)
+		draw_rect(rect, Palettes.color(palette, "border_bright"), false, 2.0)
 
 	func _kw(value: float) -> String:
 		return "%.0f W" % (value * 1000.0) if absf(value) < 1.0 else "%.2f kW" % value

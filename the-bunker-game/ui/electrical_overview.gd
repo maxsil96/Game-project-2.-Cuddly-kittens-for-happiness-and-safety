@@ -263,12 +263,10 @@ func _draw_network() -> void:
 	# Buses are layout rails; device positions are grouped by reported bus.
 	_line(Vector2(28, BUS_Y), Vector2(A_END, BUS_Y), _bus_ink("A"), 3)
 	_line(Vector2(B_START, BUS_Y), Vector2(B_END, BUS_Y), _bus_ink("B"), 3)
-	_right(Vector2(A_END - 5, 155), "A / LIVE >" if buses.A.energized else "A / DEAD >", 13, _bus_ink("A"))
-	_text(Vector2(B_START + 5, 155), "B / LIVE >" if buses.B.energized else "B / DEAD >", 13, _bus_ink("B"))
+	_draw_bus_label("A", buses.A.energized)
+	_draw_bus_label("B", buses.B.energized)
 	_draw_tie(_readings.tie)
 
-	# Group label and upper rule without obscuring installed paths.
-	_line(Vector2(40, 73), Vector2(344, 73), _frame)
 	for item in _generator_layout():
 		_draw_generator(item.record, item.x)
 	_draw_fuel()
@@ -281,6 +279,18 @@ func _draw_network() -> void:
 	for bank in _readings.banks:
 		_draw_bank(bank, _bank_x(bank.id))
 	_draw_solar()
+
+# Keep bus labels in the clear space between the auxiliary taps and tie.
+func _bus_label_rect(bus: String) -> Rect2:
+	return Rect2(397.0 if bus == "A" else 516.0, 120.0, 48.0, 42.0)
+
+func _draw_bus_label(bus: String, live: bool) -> void:
+	var rect := _bus_label_rect(bus)
+	var hot := _hover_target == "BUS-" + bus + "/readings"
+	if hot:
+		draw_rect(rect, _frame, false)
+	_center(rect.get_center().x, 136, "BUS " + bus, 12, _ink if hot else _bus_ink(bus))
+	_center(rect.get_center().x, 153, "LIVE" if live else "DEAD", 12, _bus_ink(bus))
 
 # Two independent converter routes meet the storage symbol, not each other
 # electrically. Actual AC transfer follows the reported per-port net flow.
@@ -400,8 +410,8 @@ func _hit_regions() -> Array[Dictionary]:
 		return regions
 	regions.append_array(_inspection_links())
 	regions.append(_region(diagnostic_rect(size.x), "diagnostics", "POWER", "inspect_diagnostics", "INSPECT DIAGNOSTICS / SERVICE, CONDITION AND RESILIENCE"))
-	regions.append(_region(Rect2(346, 139, 99, 26), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / INSPECT COMPOSITION"))
-	regions.append(_region(Rect2(515, 139, 99, 26), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / INSPECT COMPOSITION"))
+	regions.append(_region(_bus_label_rect("A"), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / INSPECT COMPOSITION"))
+	regions.append(_region(_bus_label_rect("B"), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / INSPECT COMPOSITION"))
 	regions.append(_body_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01"))
 	for item in _generator_layout():
 		var unit: Dictionary = item.record

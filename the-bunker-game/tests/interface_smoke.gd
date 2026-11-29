@@ -993,7 +993,7 @@ func _run() -> void:
 	check(app._electrical_controls.selected_id == "BUS-B" and bus_before == model.readings(), "Second bus inspection is nonmutating")
 	app._dispatch(7)
 	await process_frame
-	_click_schematic(app._electrical_overview, Vector2(390, 153))
+	_click_schematic(app._electrical_overview, Vector2(421, 141))
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BUS-A" and bus_before == model.readings(), "Pointer opens bus instrument without operating contact")
 	app._dispatch(0)
 	check(app._electrical_controls.selected_id == "BT-01", "Native returns to tie from bus")

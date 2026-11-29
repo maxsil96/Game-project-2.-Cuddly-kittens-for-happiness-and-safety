@@ -763,6 +763,11 @@ func _run() -> void:
 	var before_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(160, 226))
 	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Feeder body inspects directly")
+	await process_frame
+	_click_balance(app)
+	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from feeder")
+	_right_click()
+	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Back restores feeder inspection")
 	check(before_inspect == model.readings(), "Feeder inspection does not switch")
 	_right_click(Vector2(300, 200))
 	check(app.page == "electrical" and app._electrical_overview.selected_id.is_empty() and before_inspect == model.readings(), "Direct inspection returns to overview without redundant context")
@@ -831,12 +836,37 @@ func _run() -> void:
 	check(app._electrical_controls.selected_id == "GT-02" and before_row == model.readings(), "Register selection uses same selection path without operating")
 	app._dispatch(8)
 	check(app.page == "auxiliary" and app._auxiliary_page._local_id == "AUX-GEO" and app._auxiliary_page._local_view, "Generator startup reserve shortcut")
+	await process_frame
+	_click_balance(app)
+	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from auxiliary shortcut")
+	await process_frame
+	var current_diag = app._diagnostics_page
+	_click_balance(app)
+	check(app._diagnostics_page == current_diag, "Clicking annunciator on diagnostics preserves current instrument")
+	# Inspect a linked device and use its annunciator to return without recursion.
+	app._inspect_diagnostic_target("BAT-A")
+	check(app.page == "electrical_control", "Diagnostic link opens storage")
+	await process_frame
+	_click_balance(app)
+	check(app.page == "diagnostics", "Annunciator on diagnostic-linked equipment returns to existing diagnostics visit")
+	_right_click()
+	check(app.page == "auxiliary" and app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-GEO", "Diagnostic back restores auxiliary selection and related return")
 	app._dispatch(7)
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-02", "Related reserve returns to selected generator")
 	app._electrical_controls._related_policy.pressed.emit()
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal" and app._power_management._fields[app._power_management.selected_field].id == "GT-02", "Generator power policy shortcut")
+	await process_frame
+	_click_balance(app)
+	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from management")
+	app._dispatch(7)
+	check(app.page == "power_management" and app._power_management._fields[app._power_management.selected_field].id == "GT-02", "Back restores management field")
 	app._dispatch(7)
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-02" and before_row == model.readings(), "Related management return is nonmutating")
+	await process_frame
+	_click_balance(app)
+	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from control")
+	_right_click()
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-02", "Back restores equipment selection")
 	_right_click(Vector2(300, 200))
 	check(app.page == "electrical" and before_row == model.readings(), "Right-click from control returns to network without operating equipment")
 	app._dispatch(4)
@@ -1064,6 +1094,16 @@ func _click_schematic(schematic: Control, point: Vector2) -> void:
 	schematic._gui_input(event)
 	event.pressed = false
 	schematic._gui_input(event)
+
+func _click_balance(app: Control) -> void:
+	var header: Control = app._balance_header
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = ElectricalOverview.diagnostic_rect(header.size.x).get_center() * ElectricalOverview.header_scale(header.size.x)
+	event.pressed = true
+	header.gui_input.emit(event)
+	event.pressed = false
+	header.gui_input.emit(event)
 
 # Feed the real viewport input path rather than invoking the dispatcher directly.
 func _right_button(pressed: bool, position: Vector2 = Vector2(50, 550)) -> void:

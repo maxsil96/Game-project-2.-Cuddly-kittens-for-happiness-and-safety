@@ -1131,7 +1131,10 @@ func _test_compact_shell_layout() -> void:
 			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Unused alert strip does not capture input")
 			check(shell._alert_rule.color == Palettes.color(palette, "border"), "Alert separator follows palette")
 			check(first.size.y >= 32.0 and first.size.y <= 45.0, "Compact softkey height")
-			check(is_equal_approx(first.end.y, viewport_size.y - 5.0) and is_equal_approx(last.end.x, viewport_size.x - 8.0), "Bottom edge and horizontal alignment unchanged")
+			# HBox distributes whole logical pixels at fractional expanded widths.
+			var horizontal_error := absf(last.end.x - (viewport_size.x - 8.0))
+			var horizontal_tolerance := 0.001 if is_equal_approx(viewport_size.x, 1024.0) else 1.0
+			check(is_equal_approx(first.end.y, viewport_size.y - 5.0) and horizontal_error <= horizontal_tolerance, "Bottom edge and horizontal alignment unchanged (error %.3f px)" % horizontal_error)
 			check(shell.heading.get_global_rect().end.y <= first.position.y and shell.status.get_global_rect().end.y <= first.position.y, "Heading and command feedback clear of softkeys")
 			for slot in range(7):
 				var rect: Rect2 = shell.buttons[slot].get_global_rect()

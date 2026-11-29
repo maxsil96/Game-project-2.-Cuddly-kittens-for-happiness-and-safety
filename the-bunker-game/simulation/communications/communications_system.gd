@@ -10,6 +10,19 @@ const EQUIPMENT := [
 	{"id": "VHF-01", "kind": "vhf", "rated_kw": 0.08},
 ]
 const EPS := 0.0000001
+# Provisional durations, in whole simulation seconds. Local electronics only.
+const COMMON_TESTS := [
+	{"id": "controller", "label": "CONTROLLER SELF TEST", "seconds": 2, "critical": true},
+	{"id": "memory", "label": "MEMORY SELF TEST", "seconds": 2, "critical": true},
+	{"id": "interface", "label": "LOCAL INTERFACE TEST", "seconds": 2, "critical": true},
+]
+const KIND_TESTS := {
+	"rack": [{"id": "storage", "label": "LOCAL STORAGE TEST", "seconds": 3, "critical": true}],
+	"satellite": [{"id": "modem", "label": "MODEM SELF TEST", "seconds": 3, "critical": true},
+		{"id": "drive", "label": "DRIVE CONTROLLER TEST", "seconds": 4, "critical": false}],
+	"hf": [{"id": "receiver", "label": "RECEIVER SELF TEST", "seconds": 3, "critical": true}],
+	"vhf": [{"id": "receiver", "label": "RECEIVER SELF TEST", "seconds": 3, "critical": true}],
+}
 
 var _equipment: Array[Dictionary] = []
 
@@ -22,6 +35,23 @@ func _init() -> void:
 		unit["powered_seconds"] = 0
 		unit["last_interval_kw"] = 0.0
 		unit["last_interval_powered"] = false
+		unit["run_requested"] = false
+		unit["auto_restart"] = true
+		unit["operation_state"] = "UNPOWERED"
+		unit["test_index"] = 0
+		unit["test_elapsed"] = 0
+		unit["sequence_elapsed"] = 0
+		unit["sequence_total"] = 0
+		unit["tests_current"] = false
+		unit["tests"] = []
+		unit["component_health"] = {}
+		var specs: Array = COMMON_TESTS + KIND_TESTS[unit.kind]
+		for test_spec in specs:
+			var test: Dictionary = test_spec.duplicate(true)
+			test["result"] = "NOT RUN"
+			unit.tests.append(test)
+			unit.component_health[test.id] = true
+			unit.sequence_total += test.seconds
 		_equipment.append(unit)
 
 func _find(id: String) -> Dictionary:
@@ -30,13 +60,101 @@ func _find(id: String) -> Dictionary:
 			return unit
 	return {}
 
-# Model input; not yet an installed operator command or startup procedure.
+# Model input for electrical intent; does not by itself request startup.
 func set_power_intent(id: String, enabled: bool) -> bool:
 	var unit := _find(id)
 	if unit.is_empty():
 		return false
 	unit.power_requested = enabled
+	if not enabled:
+		unit.run_requested = false
 	return true
+
+# Equipment commands validate intent independently of the electrical feeder.
+func request_start(id: String) -> bool:
+	var unit := _find(id)
+	if unit.is_empty() or unit.run_requested:
+		return false
+	unit.power_requested = true
+	unit.run_requested = true
+	return true
+
+func request_stop(id: String) -> bool:
+	var unit := _find(id)
+	if unit.is_empty() or not unit.power_requested:
+		return false
+	return set_power_intent(id, false)
+
+func request_post(id: String) -> bool:
+	var unit := _find(id)
+	if unit.is_empty() or unit.power_state != "POWERED" or not unit.operation_state in ["READY", "DEGRADED", "FAULT"]:
+		return false
+	_begin_post(unit)
+	return true
+
+func set_auto_restart(id: String, enabled: bool) -> bool:
+	var unit := _find(id)
+	if unit.is_empty() or unit.auto_restart == enabled:
+		return false
+	unit.auto_restart = enabled
+	# Manual policy cancels an outstanding automatic restart.
+	if not enabled and unit.operation_state == "UNPOWERED" and unit.run_requested:
+		unit.run_requested = false
+	return true
+
+# Scenario/test input only. Detected on the next local POST.
+func set_component_health(id: String, component: String, healthy: bool) -> bool:
+	var unit := _find(id)
+	if unit.is_empty() or not unit.component_health.has(component):
+		return false
+	unit.component_health[component] = healthy
+	return true
+
+func _begin_post(unit: Dictionary) -> void:
+	unit.operation_state = "INITIALIZING"
+	unit.tests_current = false
+	unit.test_index = 0
+	unit.test_elapsed = 0
+	unit.sequence_elapsed = 0
+	for test in unit.tests:
+		test.result = "PENDING"
+	unit.tests[0].result = "RUNNING"
+
+func _interrupt_post(unit: Dictionary) -> void:
+	if unit.operation_state == "INITIALIZING":
+		for test in unit.tests:
+			if test.result == "RUNNING":
+				test.result = "INTERRUPTED"
+			elif test.result == "PENDING":
+				test.result = "NOT RUN"
+	unit.tests_current = false
+
+func _advance_post(unit: Dictionary) -> void:
+	if unit.operation_state != "INITIALIZING":
+		return
+	var test: Dictionary = unit.tests[unit.test_index]
+	unit.test_elapsed += 1
+	unit.sequence_elapsed += 1
+	if unit.test_elapsed < test.seconds:
+		return
+	test.result = "PASS" if unit.component_health[test.id] else "FAIL"
+	unit.test_index += 1
+	unit.test_elapsed = 0
+	if test.result == "FAIL" and test.critical:
+		for remaining in unit.tests:
+			if remaining.result == "PENDING":
+				remaining.result = "NOT RUN"
+		unit.operation_state = "FAULT"
+		unit.tests_current = true
+		return
+	if unit.test_index < unit.tests.size():
+		unit.tests[unit.test_index].result = "RUNNING"
+		return
+	unit.operation_state = "READY"
+	for completed in unit.tests:
+		if completed.result == "FAIL":
+			unit.operation_state = "DEGRADED"
+	unit.tests_current = true
 
 # Collect binary electronics demand. Heating and variable radio modes are not yet modeled.
 func requests() -> Array[Dictionary]:
@@ -55,12 +173,23 @@ func refresh_supply(allocation: Dictionary) -> void:
 	for unit in _equipment:
 		var delivered: float = allocation.get(unit.id, 0.0)
 		unit.delivered_kw = delivered
+		var was_powered: bool = unit.power_state == "POWERED"
 		if not unit.power_requested:
+			_interrupt_post(unit)
 			unit.power_state = "OFF"
-		elif _is_powered(unit, delivered):
-			unit.power_state = "POWERED"
-		else:
+			unit.operation_state = "OFF"
+		elif not _is_powered(unit, delivered):
+			_interrupt_post(unit)
 			unit.power_state = "UNPOWERED"
+			unit.operation_state = "UNPOWERED"
+			if was_powered and not unit.auto_restart:
+				unit.run_requested = false
+		else:
+			unit.power_state = "POWERED"
+			if not unit.run_requested:
+				unit.operation_state = "NEED START"
+			elif unit.operation_state in ["OFF", "UNPOWERED", "NEED START"]:
+				_begin_post(unit)
 
 # Called exactly once per elapsed whole second with the allocation used by electrical.step().
 func advance_interval(allocation: Dictionary) -> void:
@@ -70,9 +199,20 @@ func advance_interval(allocation: Dictionary) -> void:
 		unit.last_interval_powered = _is_powered(unit, delivered)
 		if unit.last_interval_powered:
 			unit.powered_seconds += 1
+			_advance_post(unit)
+
+# Instrument telemetry excludes latent scenario health flags.
+func _reading(unit: Dictionary) -> Dictionary:
+	var snapshot := unit.duplicate(true)
+	snapshot.erase("component_health")
+	return snapshot
 
 func equipment_reading(id: String) -> Dictionary:
-	return _find(id).duplicate(true)
+	var unit := _find(id)
+	return {} if unit.is_empty() else _reading(unit)
 
 func readings() -> Array[Dictionary]:
-	return _equipment.duplicate(true)
+	var result: Array[Dictionary] = []
+	for unit in _equipment:
+		result.append(_reading(unit))
+	return result

@@ -57,7 +57,7 @@ func refresh_communications_power() -> void:
 	_collect_communications_requests()
 	communications.refresh_supply(_communications_allocation())
 
-# Model input for integration tests and future equipment-control boundary.
+# Model input for integration tests; operator startup uses the command boundary.
 func set_communications_power(id: String, enabled: bool) -> bool:
 	if not communications.set_power_intent(id, enabled):
 		return false
@@ -73,6 +73,7 @@ func advance(seconds: float) -> void:
 			# step() integrates the current solution, then forecasts the next one.
 			# Preserve the allocation before stepping to give both models the same interval.
 			var allocation := _communications_allocation()
+			communications.refresh_supply(allocation)
 			electrical.step()
 			communications.advance_interval(allocation)
 			_stepped_seconds += 1

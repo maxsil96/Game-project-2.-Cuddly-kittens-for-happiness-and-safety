@@ -59,3 +59,22 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 		readings_changed.emit()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
 	return {"accepted": accepted, "message": message}
+
+# Installed communications controls. Scenario component health is not exposed.
+func communications_command(action: String, target: String) -> Dictionary:
+	var model = state.communications
+	var accepted := false
+	match action:
+		"start":
+			accepted = model.request_start(target)
+		"stop":
+			accepted = model.request_stop(target)
+		"post":
+			accepted = model.request_post(target)
+		"restart_auto", "restart_manual":
+			accepted = model.set_auto_restart(target, action == "restart_auto")
+	if accepted:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: INVALID STATE OR COMMAND"]
+	return {"accepted": accepted, "message": message}

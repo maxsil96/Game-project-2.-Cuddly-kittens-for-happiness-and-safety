@@ -61,7 +61,7 @@ func _run() -> void:
 	for slot in range(10):
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
 		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
-	check(app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
+	check(app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
 	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
 	app.station_session.set_physics_process(false)
@@ -128,6 +128,30 @@ func _run() -> void:
 	check(app.page == "home", "Back dispatch")
 	check(is_instance_valid(app._overview), "Overview recreated")
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Fault retained after navigation")
+	# Communications startup progresses independently of the visible page.
+	var comm_key := InputEventKey.new()
+	comm_key.keycode = KEY_F16
+	comm_key.pressed = true
+	app._input(comm_key)
+	check(app.page == "communications" and app._communications.selected_id == "NET-01", "Native COMMS navigation")
+	check(app.shell.buttons[2].command == "START" and app.shell.buttons[4].disabled, "Startup command availability")
+	app._dispatch(2)
+	check(app._communications._status.text.contains("INITIALIZING") and app._communications._result.text.contains("ACCEPTED"), "Startup command and status")
+	app._dispatch(7)
+	app.station_session.advance(9.0)
+	app._dispatch(1)
+	check(app._communications._status.text.contains("READY") and app.shell.buttons[4].command == "POST", "Startup advances off-page")
+	app._communications._rows["SAT-02"].pressed.emit()
+	check(app._communications.selected_id == "SAT-02" and app.shell.buttons[2].command == "START", "Pointer register selection")
+	app._dispatch(0)
+	check(app._communications.selected_id == "SAT-01", "Native selection")
+	for id in Palettes.IDS:
+		app.preferences.palette = id
+		app._render()
+		check(app._communications.palette_id == id and app._communications.selected_id == "SAT-01", "Communications palette and selection")
+	app.preferences.palette = "spacecraft_blue"
+	app._render()
+	app._dispatch(7)
 	# Exercise the electrical instrument through actual navigation and model changes.
 	app.shell.buttons[0].pressed.emit()
 	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")

@@ -9,6 +9,7 @@ const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const ElectricalControls = preload("res://ui/electrical_control_page.gd")
 const Distribution = preload("res://ui/electrical_distribution.gd")
+const CommunicationsPage = preload("res://ui/communications_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -17,6 +18,9 @@ var _overview: Overview
 var _electrical_overview: ElectricalOverview
 var _electrical_controls: ElectricalControls
 var _distribution: Distribution
+var _communications: CommunicationsPage
+var _communications_selection := ""
+var _communications_commands: Dictionary = {}
 var _distribution_target := ""
 var _distribution_commands: Dictionary = {}
 var _control_section := "geo"
@@ -61,6 +65,10 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
+	if action == "communications_command":
+		_dispatch_communications(slot)
+		shell.flash(slot)
+		return
 	if action == "distribution_command":
 		_dispatch_distribution(slot)
 		shell.flash(slot)
@@ -76,6 +84,9 @@ func _dispatch(slot: int) -> void:
 	match action:
 		"settings":
 			page = "settings"
+			_render()
+		"communications":
+			page = "communications"
 			_render()
 		"distribution":
 			_open_distribution("")
@@ -108,6 +119,8 @@ func _render() -> void:
 	_electrical_overview = null
 	_electrical_controls = null
 	_distribution = null
+	_communications = null
+	_communications_commands.clear()
 	_distribution_commands.clear()
 	_control_commands.clear()
 	for child in shell.content.get_children():
@@ -141,6 +154,15 @@ func _render() -> void:
 		_bind(captions, 4, "SWITCHGEAR", "section:switchgear")
 		_bind(captions, 5, "DISTRIB.", "distribution")
 		_bind(captions, 7, "BACK", "home")
+	elif page == "communications":
+		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS"
+		_communications = CommunicationsPage.new(preferences.palette, _communications_selection)
+		_communications.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_communications)
+		_communications.selection_changed.connect(_update_communications_slots)
+		_refresh_overview()
+		_update_status()
+		return
 	elif page == "distribution":
 		shell.heading.text = "MFD // DISTRIBUTION"
 		_distribution = Distribution.new(preferences.palette, _distribution_target)
@@ -169,6 +191,7 @@ func _render() -> void:
 		shell.content.add_child(_overview)
 		_refresh_overview()
 		_bind(captions, 0, "ELECTRICAL", "electrical")
+		_bind(captions, 1, "COMMS", "communications")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
@@ -184,6 +207,9 @@ func _refresh_overview() -> void:
 		_update_control_slots()
 	if is_instance_valid(_distribution):
 		_distribution.refresh(station_session.state.electrical.readings())
+	if is_instance_valid(_communications):
+		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings())
+		_update_communications_slots()
 
 func _open_distribution(target: String) -> void:
 	_distribution_target = target
@@ -347,3 +373,28 @@ func _apply_resolution() -> void:
 		if window.size != requested:
 			_resolution_notice += " (DISPLAY LIMIT)"
 	_update_status()
+
+func _update_communications_slots() -> void:
+	if not is_instance_valid(_communications):
+		return
+	_communications_selection = _communications.selected_id
+	var commands := _communications.command_slots()
+	if commands == _communications_commands and _actions[7] == "home":
+		return
+	_communications_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "communications_command")
+	_bind(captions, 7, "BACK", "home")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _dispatch_communications(slot: int) -> void:
+	if not is_instance_valid(_communications) or not _communications_commands.has(slot):
+		return
+	var command: Dictionary = _communications_commands[slot]
+	if command.action in ["prev", "next"]:
+		_communications.cycle_selection(-1 if command.action == "prev" else 1)
+		return
+	var result := station_session.communications_command(command.action, command.target)
+	_communications.show_result(result)

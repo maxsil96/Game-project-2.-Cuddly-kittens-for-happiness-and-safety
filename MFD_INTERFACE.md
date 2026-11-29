@@ -47,7 +47,7 @@ The controller owns the active screen and command table. Both keyboard and point
 
 ## Configuration
 
-MAIN: ELECTRICAL on bottom-left (F15/F1); CONFIG on bottom-right (F21/F7) or middle-right (F23/F9).
+MAIN: ELECTRICAL on bottom-left (F15/F1); COMMS on bottom position 2 (F16/F2); CONFIG on bottom-right (F21/F7) or middle-right (F23/F9).
 ELECTRICAL: bottom positions 1–6 open GEO, DIESEL, SOLAR, STORAGE, SWITCHGEAR and DISTRIB. Pointer interaction directly operates the selected machine or contact without leaving the overview: generators start/stop independently of feeder open/close; tie, battery, load and PV contacts switch; either solar branch selects that bank or disconnects if already selected. Hover highlights the specific control; a matching press/release executes the requested command and the overview displays its outcome. The PV controller body is a passive indicator; feeder bodies open their distribution instruments. Detailed controls and bus reassignment use the MFD subsystem pages. Top-right BACK returns to MAIN.
 Electrical control pages: bottom positions 1–2 select previous/next equipment (or select a register row by pointer), position 3 starts/stops generators, position 4 opens/closes contacts, position 5 routes solar to BAT-A, positions 6–7 route solar to BAT-B or OFF when the controller is selected. Unavailable actions remain inactive. BACK returns to ELECTRICAL. Command acceptance/rejection is displayed separately from equipment state.
 CONFIG: bottom positions 1, 2, 3 cycle the palette, resolution, and keyboard compatibility. Top-right BACK returns to MAIN. Settings apply immediately and save. Native keys always work; when regular mode is disabled, re-enable it with a mouse/touch or native F17.
@@ -55,6 +55,10 @@ CONFIG: bottom positions 1, 2, 3 cycle the palette, resolution, and keyboard com
 Four palette choices: PHOSPHOR GREEN, TERMINAL AMBER (default), SPACECRAFT BLUE, AVIONICS WHITE. Defaults: 1024 × 600, regular keyboard aliases enabled. Resolution choices are 1024 × 600, 1366 × 768 and 2560 × 1440. The selected resolution is a requested window client size, not a change to OS display mode. If it equals the physical screen size, use fullscreen for hardware alignment. Otherwise use a centered window; if it cannot fit, reduce it to fit and report the limitation while preserving the saved selection. Internal logical scaling remains independent of this setting.
 
 When running embedded in the Godot editor, the editor owns window geometry. Resolution selections still cycle and persist, but native window size, position, mode and minimum size are not changed. The status bar explicitly indicates that the selected resolution is saved for standalone execution. For actual window-resolution testing, disable Embed Game on Next Play in the editor's Game view, or run an exported build.
+
+## Communications navigation
+
+COMMS shows the installed electronics register and selected unit power, local operation state and POST checks. Bottom 1–2 PREV/NEXT select equipment (pointer register rows also select); 3 START requests startup, 4 STOP removes power intent, 5 POST reruns local diagnostics when eligible, 6 MANUAL/AUTO selects the alternate power-restoration policy. Right-top BACK returns to MAIN. Inapplicable commands are inactive. The model owns initialization and test outcomes, including interruption and stale records; switching pages does not interrupt operation. See [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md) for scope.
 
 ## Distribution navigation
 

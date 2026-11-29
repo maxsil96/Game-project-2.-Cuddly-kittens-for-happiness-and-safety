@@ -210,7 +210,7 @@ At each whole second, station state collects communications and heater requests,
 
 The live overview shows actual topology, equipment condition/operation, contacts, directional flow, generation/availability, consumer balance, reserves and fuel. Equipment bodies inspect/select rather than directly operate machinery; dedicated controls request validated commands and display outcomes. Shared station balance and diagnostic annunciators, read-only bus composition, equipment controls, power management, distribution, auxiliary routing and diagnostic inspection are implemented.
 
-All meaningful readings and commands must remain accessible through native MFD controls as well as pointer-first interaction. Detailed navigation, selection, softkey assignments and preview behavior belong to [MFD_INTERFACE.md](MFD_INTERFACE.md); visual conventions belong to [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md). Animated traces are presentation of reported nonzero flow, not physical current measurements; speed is decorative rather than magnitude. Do not display fake telemetry or add controls for unimplemented machinery.
+All meaningful readings, commands and navigation must have a pointer-accessible path, including on-screen softkeys. Retain useful physical controls; complete native MFD-only operation is not required. Detailed navigation, selection, softkey assignments and preview behavior belong to [MFD_INTERFACE.md](MFD_INTERFACE.md); visual conventions belong to [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md). Animated traces are presentation of reported nonzero flow, not physical current measurements; speed is decorative rather than magnitude. Do not display fake telemetry or add controls for unimplemented machinery.
 
 ## Remaining development
 

@@ -34,6 +34,7 @@ var selected_id := ""
 var _hover_target := ""
 var _pressed: Dictionary = {}
 var _blank_pressed := false
+var _double_inspect := false
 var _command_result := ""
 var _command_accepted := true
 
@@ -324,13 +325,34 @@ func _draw_command_strip() -> void:
 	var hint := _hover_hint()
 	var result := _command_result if not _command_result.is_empty() else "COMMAND READY"
 	var result_color := _warn if not _command_accepted else (_accent if not _command_result.is_empty() else _dim)
-	# Keep the latest outcome visible; show a contextual action only in the
-	# remaining space. No permanent legend competes with the real result.
+	# Keep the command outcome at left, navigation in the middle, and the
+	# rejection reason (or optional contextual hint) at right.
+	var reason := ""
+	var rejection := result.find("REJECTED: ")
+	if rejection >= 0:
+		reason = result.substr(rejection + 10)
+		result = result.substr(0, rejection + 8)
 	_text(Vector2(12, 440), result, 12, result_color)
-	var left_width := _font.get_string_size(result, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-	var hint_width := _font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-	if not hint.is_empty() and left_width + hint_width + 40.0 < 936.0:
-		_right(Vector2(948, 440), hint, 12, _ink)
+	if not reason.is_empty():
+		_draw_footer_reason(reason)
+	elif not hint.is_empty() and _font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x <= 268.0:
+		_right(Vector2(948, 440), hint, 11, _ink)
+
+func _draw_footer_reason(reason: String) -> void:
+	# Preserve full rejection details without letting them overlap navigation.
+	var lines: Array[String] = []
+	var line := ""
+	for word in reason.split(" ", false):
+		var next := word if line.is_empty() else line + " " + word
+		if not line.is_empty() and _font.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > 268.0:
+			lines.append(line)
+			line = word
+		else:
+			line = next
+	if not line.is_empty():
+		lines.append(line)
+	for i in range(lines.size()):
+		_right(Vector2(948, 440 if lines.size() == 1 else 433 + 12 * i), lines[i], 11, _warn)
 
 func _hover_hint() -> String:
 	for region in _hit_regions():
@@ -353,16 +375,15 @@ func _body_region(rect: Rect2, key: String, id: String) -> Dictionary:
 	var actions := _equipment_actions(id)
 	if actions.size() == 1 and actions[0].action == "inspect_selected":
 		return _region(rect, key, id, "inspect_selected", id + " / INSPECT")
-	return _region(rect, key, id, "select_equipment", id + " / SELECT EQUIPMENT")
+	return _region(rect, key, id, "select_equipment", id + " / SELECT / DOUBLE-CLICK TO INSPECT")
 
 func _inspection_links() -> Array[Dictionary]:
 	return [
-		_region(Rect2(40, 54, 304, 19), "nav:geo", "GT-01", "inspect_selected", "GEOTHERMAL / THREE TRAINS >"),
-		_region(Rect2(760, 54, 160, 19), "nav:diesel", "DG-01", "inspect_selected", "DIESEL >"),
-		_region(Rect2(600, 42, 144, 23), "nav:policy", "", "inspect_power_management", "POWER MGT >"),
-		_region(Rect2(446, 119, 68, 18), "nav:tie", "BT-01", "inspect_selected", "BT-01 >"),
-		_region(Rect2(160, 253, 115, 19), "nav:distribution_a", "", "inspect_distribution", "DIST / D/R kW >"),
-		_region(Rect2(690, 253, 125, 19), "nav:distribution_b", "", "inspect_distribution", "DIST / D/R kW >")]
+		_region(Rect2(85, 47, 214, 20), "nav:geo", "GT-01", "inspect_selected", "GEOTHERMAL MANAGEMENT >"),
+		_region(Rect2(746, 47, 108, 20), "nav:diesel", "DG-01", "inspect_selected", "DIESEL >"),
+		_region(Rect2(285, 426, 122, 21), "nav:policy", "", "inspect_power_management", "POWER MGT >"),
+		_region(Rect2(413, 426, 132, 21), "nav:distribution", "", "inspect_distribution", "DISTRIBUTION >"),
+		_region(Rect2(551, 426, 124, 21), "nav:tie", "BT-01", "inspect_selected", "SWITCHGEAR >")]
 
 func _draw_inspection_links() -> void:
 	for link in _inspection_links():
@@ -390,7 +411,7 @@ func _hit_regions() -> Array[Dictionary]:
 		var load: Dictionary = item.record
 		regions.append(_contact(Rect2(item.x - 30, 166, 60, 39), load.id + "/contact", load.id, load.connected))
 		regions.append(_body_region(Rect2(item.x - 35, 205, 70, 48), load.id + "/body", load.id))
-	regions.append(_contact(Rect2(446, 137, 68, 59), "BT-01/contact", "BT-01", _readings.tie.closed))
+	regions.append(_contact(Rect2(446, 119, 68, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
 		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.connected))
@@ -444,14 +465,17 @@ func _gui_input(event: InputEvent) -> void:
 		if event.pressed:
 			_pressed = target
 			_blank_pressed = target.is_empty()
+			_double_inspect = event.double_click and target.get("action") == "select_equipment" and String(target.get("key", "")).ends_with("/machine") and target.get("target") == selected_id
 			accept_event()
 			return
 		# Release must still be over the same control with the same requested
 		# action; dragging or a changed state must not trigger a different command.
 		var execute := not target.is_empty() and target == _pressed
 		var clear := _blank_pressed and target.is_empty()
+		var double_inspect := _double_inspect
 		_pressed = {}
 		_blank_pressed = false
+		_double_inspect = false
 		if clear:
 			select_equipment("")
 			accept_event()
@@ -460,6 +484,9 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 			if target.action == "select_equipment":
 				select_equipment(target.target)
+				if double_inspect:
+					command_requested.emit("inspect_selected", target.target)
+					return
 			else:
 				if target.action == "inspect_selected" and not String(target.key).begins_with("ctx:"):
 					# A direct shortcut must not leave a stale context panel on return.
@@ -478,6 +505,7 @@ func _clear_hover() -> void:
 	_hover_target = ""
 	_pressed = {}
 	_blank_pressed = false
+	_double_inspect = false
 	tooltip_text = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	queue_redraw()
@@ -639,6 +667,7 @@ func _draw_tie(tie: Dictionary) -> void:
 	var x1 := A_END
 	var x2 := B_START
 	var cy := BUS_Y
+	_center(480, 132, tie.id, 12, _ink)
 	_center(480, 145, "CLOSED" if tie.closed else "OPEN", 10, _accent if tie.closed else _dim)
 	_horizontal_switch(x1, x2, cy, tie.closed, _bus_ink(tie.from), _bus_ink(tie.to))
 	_center(480, 184, "%+.1f kW" % tie.power_kw, 11, _accent if absf(tie.power_kw) > EPS else _dim)
@@ -826,6 +855,8 @@ func _draw_register() -> void:
 	# One local register per bus, grouped with its own branch bays.
 	_draw_bus_register("A", 160.0, not selected_id.is_empty())
 	_draw_bus_register("B", 620.0, not selected_id.is_empty())
+	_text(Vector2(160, 264), "DEL/REQ kW", 11, _dim)
+	_right(Vector2(815, 264), "DEL/REQ kW", 11, _dim)
 
 func _draw_bus_register(bus: String, x: float, compact: bool) -> void:
 	var info: Dictionary = _readings.buses[bus]

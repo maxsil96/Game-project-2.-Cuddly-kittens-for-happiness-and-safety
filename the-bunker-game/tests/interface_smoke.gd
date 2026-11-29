@@ -1177,7 +1177,19 @@ func _test_electrical_pointer_access() -> void:
 	app._dispatch(1)
 	await process_frame
 	var before: Dictionary = app.station_session.state.electrical.readings()
-	_click_schematic(app._electrical_overview, Vector2(192, 64))
+	for unit in [{"id": "GT-01", "x": 80}, {"id": "GT-02", "x": 192}, {"id": "GT-03", "x": 304}, {"id": "DG-01", "x": 800}]:
+		var point := Vector2(unit.x, 109)
+		_click_schematic(app._electrical_overview, point)
+		check(app.page == "electrical" and app._electrical_overview.selected_id == unit.id, "Single click selects generator")
+		_click_schematic(app._electrical_overview, point, true)
+		check(app.page == "electrical_control" and app._electrical_controls.selected_id == unit.id and app.station_session.state.electrical.readings() == before, "Double-click inspects exact generator without operation")
+		app._dispatch(7)
+		await process_frame
+	_click_schematic(app._electrical_overview, Vector2(800, 57))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "DG-01", "Centered diesel management entry")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(192, 57))
 	check(app.page == "electrical_control" and app._control_section == "geo", "Direct geothermal group entry in SYS")
 	var controls = app._electrical_controls
 	controls.select_device("GT-03")
@@ -1194,18 +1206,18 @@ func _test_electrical_pointer_access() -> void:
 	check(app.station_session.state.electrical.readings().generators[2].startup_remaining == 0, "Direct generator abort in SYS")
 	app._dispatch(7)
 	await process_frame
-	_click_schematic(app._electrical_overview, Vector2(480, 128))
-	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BT-01" and not app.station_session.state.electrical.readings().tie.closed, "Tie label inspects without switching")
+	_click_schematic(app._electrical_overview, Vector2(613, 436))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BT-01" and not app.station_session.state.electrical.readings().tie.closed, "Switchgear footer inspects tie without switching")
 	app._electrical_controls._operation_buttons[3].button_down.emit()
 	app._electrical_controls._operation_buttons[3].pressed.emit()
 	check(app.station_session.state.electrical.readings().tie.closed, "Direct detail contact in SYS")
 	app._dispatch(7)
 	await process_frame
-	_click_schematic(app._electrical_overview, Vector2(672, 53))
+	_click_schematic(app._electrical_overview, Vector2(346, 436))
 	check(app.page == "power_management", "Direct power management entry in SYS")
 	app._dispatch(7)
 	await process_frame
-	_click_schematic(app._electrical_overview, Vector2(220, 262))
+	_click_schematic(app._electrical_overview, Vector2(479, 436))
 	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Direct distribution selector entry in SYS")
 	await process_frame
 	_click_schematic(app._distribution, Vector2(200, 137))
@@ -1400,7 +1412,7 @@ func _wheel_distribution(instrument: Control, point: Vector2, button: int) -> vo
 	event.pressed = true
 	instrument._gui_input(event)
 
-func _click_schematic(schematic: Control, point: Vector2) -> void:
+func _click_schematic(schematic: Control, point: Vector2, double_click: bool = false) -> void:
 	var scale := minf(schematic.size.x / 960.0, schematic.size.y / 450.0)
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
@@ -1409,8 +1421,10 @@ func _click_schematic(schematic: Control, point: Vector2) -> void:
 		origin = schematic.canvas_origin(scale)
 	event.position = origin + point * scale
 	event.pressed = true
+	event.double_click = double_click
 	schematic._gui_input(event)
 	event.pressed = false
+	event.double_click = false
 	schematic._gui_input(event)
 
 func _click_balance(app: Control) -> void:

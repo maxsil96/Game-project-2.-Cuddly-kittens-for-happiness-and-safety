@@ -124,8 +124,23 @@ func _run() -> void:
 	check(not app.preferences.keyboard_compatibility, "Toggle keyboard through dispatch")
 	app._dispatch(9)
 	check(app.page == "settings", "Inactive slot does nothing")
-	app._dispatch(7)
-	check(app.page == "home", "Back dispatch")
+	var settings_palette: String = app.preferences.palette
+	var settings_resolution: int = app.preferences.resolution_index
+	var active_tile: Vector2 = app.shell.buttons[0].get_global_rect().get_center()
+	_right_button(false, active_tile)
+	check(app.page == "settings", "Right release alone does nothing")
+	_right_button(true, active_tile)
+	check(app.page == "home", "Right press invokes BACK with keyboard compatibility disabled")
+	_right_button(false, active_tile)
+	check(app.page == "home" and app.preferences.palette == settings_palette and app.preferences.resolution_index == settings_resolution, "Right release and overlapping active tile do not execute commands")
+	_right_click(active_tile)
+	check(app.page == "home" and app.shell.buttons[7].disabled, "Right-click on MAIN is inactive")
+	app.shell.buttons[6].pressed.emit()
+	var back_key := InputEventKey.new()
+	back_key.keycode = KEY_F24
+	back_key.pressed = true
+	app._input(back_key)
+	check(app.page == "home", "Native BACK remains available")
 	check(is_instance_valid(app._overview), "Overview recreated")
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Fault retained after navigation")
 	# Communications startup progresses independently of the visible page.
@@ -167,7 +182,8 @@ func _run() -> void:
 	check(app.shell.buttons[2].command == "CONNECT", "Configured ready local equipment permits acquisition")
 	app._dispatch(2)
 	check(app._hf_link._headline.text.contains("ACQUIRING") and app.shell.buttons[0].disabled, "Acquisition and protected configuration visible")
-	app._dispatch(7)
+	_right_click()
+	check(app.page == "communications", "Right-click backs out of HF link")
 	check(app._communications._rows["HF-01"].text.contains("ACQUIRING") and app._communications._hf_activity.text.contains("ACQUIRE"), "COMMS reports active acquisition")
 	app.station_session.advance(3.0)
 	check(app._communications._rows["HF-01"].text.contains("READY") and app._communications._rows["HF-01"].text.contains("LINKED"), "COMMS updates local and link states independently")
@@ -196,7 +212,8 @@ func _run() -> void:
 	check(app._hf_link._headline.text.contains("IDLE") and app._hf_link._report.text.contains("NO ROUTE"), "Disconnect retains report")
 	app._dispatch(7)
 	check(app._communications._rows["HF-01"].text.contains("IDLE") and app._communications._hf_activity.text.contains("OPERATOR DISCONNECT"), "COMMS reports disconnect")
-	app._dispatch(7)
+	_right_click()
+	check(app.page == "home", "Right-click backs out of COMMS")
 	# Exercise the electrical instrument through actual navigation and model changes.
 	app.shell.buttons[0].pressed.emit()
 	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")
@@ -317,8 +334,8 @@ func _run() -> void:
 		await process_frame
 		app._electrical_overview.queue_redraw()
 		await process_frame
-	app._dispatch(7)
-	check(app.page == "home" and app._overview._readings[0].text == "FAULT DETECTED", "Return to MAIN reflects actual deficit")
+	_right_click(Vector2(300, 200))
+	check(app.page == "home" and app._overview._readings[0].text == "FAULT DETECTED", "Right-click from electrical overview reflects actual deficit")
 	# Native input remains active when regular aliases are disabled.
 	var key := InputEventKey.new()
 	key.keycode = KEY_F15
@@ -390,9 +407,10 @@ func _run() -> void:
 	_click_schematic(schematic, Vector2(160, 226))
 	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Feeder body opens dedicated instrument")
 	check(before_inspect == model.readings(), "Feeder inspection does not switch")
-	app._dispatch(7)
-	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Back from direct entry reaches selector")
-	app._dispatch(7)
+	_right_click(Vector2(300, 200))
+	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Right-click from direct entry reaches selector")
+	_right_click(Vector2(300, 200))
+	check(app.page == "electrical" and before_inspect == model.readings(), "Right-click from selector returns to electrical without switching")
 	schematic = app._electrical_overview
 	await process_frame
 	# All 16 assignments: each feeder has distinct, reachable contact/body targets.
@@ -453,8 +471,8 @@ func _run() -> void:
 	var before_row: Dictionary = model.readings()
 	app._electrical_controls._rows["GT-02"].pressed.emit()
 	check(app._electrical_controls.selected_id == "GT-02" and before_row == model.readings(), "Register selection uses same selection path without operating")
-	app._dispatch(7)
-	check(app.page == "electrical", "Control back returns to network")
+	_right_click(Vector2(300, 200))
+	check(app.page == "electrical" and before_row == model.readings(), "Right-click from control returns to network without operating equipment")
 	app._dispatch(4)
 	check(app._electrical_controls.selected_id == "BT-01", "Switchgear menu selects tie")
 	app._dispatch(3)
@@ -490,8 +508,11 @@ func _run() -> void:
 	app._dispatch(4)
 	check(app._distribution.assigning and app.shell.buttons[0].disabled, "Assignment mode excludes current feeder")
 	var before_cancel: Dictionary = model.readings()
-	app._dispatch(7)
-	check(not app._distribution.assigning and before_cancel == model.readings(), "Cancel assignment non-mutating")
+	check(app.shell.buttons[7].command == "CANCEL", "Contextual CANCEL displayed")
+	_right_button(true, Vector2(300, 200))
+	check(app.page == "distribution" and not app._distribution.assigning and app._distribution.feeder_id == "FDR-01" and app._distribution.selected_id == "TEST-C", "Right press cancels assignment and preserves selection")
+	_right_button(false, Vector2(300, 200))
+	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01" and before_cancel == model.readings(), "Right release does not back out further or mutate assignment")
 	app._dispatch(4)
 	app._dispatch(3)
 	check(app._distribution.feeder_id == "FDR-04" and app._distribution.selected_id == "TEST-C" and model.consumer_reading("TEST-C").feeder_id == "FDR-04", "Assign follows selected consumer")
@@ -556,6 +577,11 @@ func _run() -> void:
 	check(app._electrical_controls._result.text.contains("REJECTED"), "Unavailable start reports rejection")
 	app._dispatch(7)
 	app._dispatch(7)
+	app.preferences.keyboard_compatibility = true
+	app._render()
+	app._dispatch(6)
+	_right_click()
+	check(app.page == "home", "Right-click BACK also works with keyboard compatibility enabled")
 	await create_timer(0.2).timeout
 	app.queue_free()
 	await process_frame
@@ -581,3 +607,16 @@ func _click_schematic(schematic: Control, point: Vector2) -> void:
 	schematic._gui_input(event)
 	event.pressed = false
 	schematic._gui_input(event)
+
+# Feed the real viewport input path rather than invoking the dispatcher directly.
+func _right_button(pressed: bool, position: Vector2 = Vector2(50, 550)) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = pressed
+	event.position = position
+	event.global_position = position
+	root.push_input(event, true)
+
+func _right_click(position: Vector2 = Vector2(50, 550)) -> void:
+	_right_button(true, position)
+	_right_button(false, position)

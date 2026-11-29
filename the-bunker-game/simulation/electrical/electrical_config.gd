@@ -29,3 +29,17 @@ const AUX_CHARGE_KW := 10.0
 const AUX_EFFICIENCY := 0.95
 const AUX_AUTO_SECONDS := 30
 const AUX_MAX_AUTO_SECONDS := 120
+
+# Provisional local energy stores and startup loads. Replace the startup
+# sequences with equipment-specific behavior when detailed machinery exists.
+const LOCAL_AUX_SPECS := [
+	{"id": "AUX-CTRL", "capacity_kwh": 1.0, "max_output_kw": 0.25, "max_charge_kw": 0.25, "route": "PROTECTED"},
+	{"id": "AUX-DG", "capacity_kwh": 0.5, "max_output_kw": 10.0, "max_charge_kw": 1.0, "route": "AUTO-B"},
+	{"id": "AUX-GEO", "capacity_kwh": 2.0, "max_output_kw": 15.0, "max_charge_kw": 2.0, "route": "AUTO-A"}]
+const LOCAL_AUX_ROUTES := ["AUTO-A", "AUTO-B", "REC-A", "REC-B", "PV", "AUX-01", "OFF"]
+const CTRL_ROUTE := "PROTECTED"
+const CTRL_LOAD_KW := 0.1
+const GEO_START_KW := 8.0
+const GEO_START_SECONDS := 30
+const DIESEL_START_KW := 10.0
+const DIESEL_START_SECONDS := 5

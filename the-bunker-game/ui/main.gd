@@ -354,10 +354,10 @@ func _update_auxiliary_slots() -> void:
 	_bind(captions, 7, "BACK", "electrical")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 
-func _auxiliary_command(action: String, value: Variant) -> void:
+func _auxiliary_command(action: String, target: String, value: Variant) -> void:
 	if page != "auxiliary" or not is_instance_valid(_auxiliary_page):
 		return
-	var result := station_session.electrical_command(action, "AUX-01", value)
+	var result := station_session.electrical_command(action, target, value)
 	_auxiliary_page.show_result(result)
 
 func _update_power_slots() -> void:

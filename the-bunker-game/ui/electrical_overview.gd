@@ -75,15 +75,15 @@ func _static_signature(r: Dictionary) -> Array:
 		_flow_sign(r.tie.power_kw)]
 	var aux: Dictionary = r.auxiliary
 	key.append([aux.mode, aux.status, "%.0f/%.1f/%.1f/%.1f" % [aux.soc * 100.0, aux.output_kw.A, aux.output_kw.B, aux.charge_kw],
-		aux.outputs.A, aux.outputs.B, aux.charge_feed, aux.remaining_seconds,
+		aux.outputs.A, aux.outputs.B, aux.charge_feed, aux.remaining_seconds, "%.1f" % aux.recovery_kw,
 		_flow_sign(aux.output_kw.A - (aux.charge_kw if aux.charge_feed == "A" else 0.0)),
 		_flow_sign(aux.output_kw.B - (aux.charge_kw if aux.charge_feed == "B" else 0.0))])
 	for bus in ["A", "B"]:
 		var info: Dictionary = r.buses[bus]
 		key.append([info.energized, "%.1f/%.1f/%.1f/%.1f/%.1f" % [info.generation_kw,
-			info.demand_kw, info.served_kw, info.generation_headroom_kw, info.unserved_kw], info.unserved_kw > EPS])
+			info.demand_kw, info.served_kw, info.generation_headroom_kw, info.unserved_kw], info.unserved_kw > EPS, "%.2f" % info.local_charge_kw])
 	for unit in r.generators:
-		key.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated,
+		key.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated, unit.startup_remaining,
 			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS])
 	for load in r.feeders:
 		key.append([load.id, load.bus, load.connected, _feeder_value(load), load.priority,
@@ -106,7 +106,8 @@ func _motion_signature(r: Dictionary) -> Array:
 	# actual flow or equipment state.
 	var key: Array = [r.buses.A.energized, r.buses.B.energized, r.tie.closed,
 		r.tie.from, r.tie.to, r.tie.power_kw, r.solar_target, r.solar_output_kw]
-	key.append([r.auxiliary.output_kw.A, r.auxiliary.output_kw.B, r.auxiliary.charge_kw, r.auxiliary.charge_feed])
+	key.append([r.auxiliary.output_kw.A, r.auxiliary.output_kw.B, r.auxiliary.charge_kw, r.auxiliary.charge_feed,
+		r.buses.A.local_charge_kw, r.buses.B.local_charge_kw])
 	for unit in r.generators:
 		key.append([unit.id, unit.bus, unit.running, unit.status, unit.derated, unit.connected, unit.output_kw])
 	for load in r.feeders:
@@ -213,7 +214,16 @@ func _draw_auxiliary() -> void:
 	draw_rect(Rect2(406, 61, 148, 44), ink, false, 1.0)
 	_center(480, 75, "AUX-01  %.0f%%" % (aux.soc * 100.0), 12, ink)
 	_center(480, 88, "%s / %s" % [aux.mode, aux.status], 10, ink)
-	_center(480, 100, "%+.1f kW" % (aux.output_kw.A + aux.output_kw.B - aux.charge_kw), 10, ink)
+	_center(480, 100, "%+.1f kW" % (aux.output_kw.A + aux.output_kw.B + aux.recovery_kw - aux.charge_kw), 10, ink)
+	for bus in ["A", "B"]:
+		var x := 390.0 if bus == "A" else 570.0
+		var charge: float = _readings.buses[bus].local_charge_kw
+		var charge_ink := _accent if charge > EPS else _dim
+		_center(x, 105, "LOC", 9, charge_ink)
+		_line(Vector2(x, 111), Vector2(x, BUS_Y), charge_ink)
+		draw_circle(Vector2(x, BUS_Y), 2.0, charge_ink)
+		if charge > EPS:
+			_arrow(Vector2(x, 133), Vector2.UP, charge_ink)
 
 func _draw_command_strip() -> void:
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
@@ -250,7 +260,7 @@ func _hit_regions() -> Array[Dictionary]:
 	regions.append(_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01", "inspect_aux", "AUX-01 / INSPECT AUXILIARY SUPPLY"))
 	for item in _generator_layout():
 		var unit: Dictionary = item.record
-		var action := "stop" if unit.running else "start"
+		var action := "stop" if unit.running or unit.startup_remaining > 0 else "start"
 		regions.append(_region(Rect2(item.x - 40, 80, 80, 65), unit.id + "/machine", unit.id,
 			action, unit.id + " / " + action.to_upper() + " GENERATOR"))
 		regions.append(_contact(Rect2(item.x - 22, 145, 44, 21), unit.id + "/feeder", unit.id, unit.connected))
@@ -364,7 +374,7 @@ func _load_layout() -> Array[Dictionary]:
 
 func _draw_generator(unit: Dictionary, x: float) -> void:
 	var faulty: bool = unit.status == "FAULT" or unit.status == "FUEL EMPTY"
-	var status_ink := _warn if faulty or unit.derated else (_accent if unit.running else _dim)
+	var status_ink := _warn if faulty or unit.derated else (_accent if unit.running or unit.startup_remaining > 0 else _dim)
 	var source_ink := _accent if unit.available_kw > EPS else _dim
 	_center(x, 87, unit.id, 15, _ink)
 	draw_arc(Vector2(x, 109), 13, 0.0, TAU, 32, status_ink, 1.7, true)
@@ -375,7 +385,8 @@ func _draw_generator(unit: Dictionary, x: float) -> void:
 		draw_polyline(wave, status_ink, 1.2, true)
 	else:
 		_center(x, 113, "G", 11, status_ink)
-	_center(x, 133, "RUN / DERATE" if unit.running and unit.derated and not faulty else unit.status, 11, status_ink)
+	var state_caption: String = "START %ds" % unit.startup_remaining if unit.startup_remaining > 0 else ("RUN / DERATE" if unit.running and unit.derated and not faulty else unit.status)
+	_center(x, 133, state_caption, 11, status_ink)
 	_center(x, 145, "%.1f/%.1f" % [unit.output_kw, unit.available_kw], 12, _ink)
 	_vertical_switch(x, 147, BUS_Y, unit.connected, source_ink, _bus_ink(unit.bus))
 	if unit.output_kw > EPS:
@@ -463,10 +474,12 @@ func _draw_solar() -> void:
 		if bank.solar_charge_kw > EPS:
 			_arrow(Vector2((end + center) * 0.5 + (18.0 if end > center else -18.0), 265), Vector2.RIGHT if end > center else Vector2.LEFT, _accent)
 		_center((end + center) * 0.5, 292, "%.2f kW DC" % bank.solar_charge_kw if selected else "DC OPEN", 11, c)
-	_line(Vector2(center, 274), Vector2(center, 294), dc_ink)
+	var bank_target: bool = _readings.solar_target in ["BAT-A", "BAT-B"]
+	_line(Vector2(center, 274), Vector2(center, 294), dc_ink if bank_target else _dim)
 	draw_rect(Rect2(center - 57, 294, 114, 23), _bg)
 	draw_rect(Rect2(center - 57, 294, 114, 23), dc_ink, false)
-	_center(center, 308, "PV %.2f kW" % _readings.solar_output_kw, 12, dc_ink)
+	var local_pv: bool = _readings.solar_target.begins_with("AUX-")
+	_center(center, 308, "PV > " + _readings.solar_target if local_pv else "PV %.2f kW" % _readings.solar_output_kw, 11 if local_pv else 12, dc_ink)
 	_line(Vector2(center, 317), Vector2(center, 326), dc_ink)
 	_line(Vector2(center - 82, 326), Vector2(center + 82, 326), dc_ink)
 	for i in range(_readings.panels.size()):
@@ -535,6 +548,12 @@ func _effect_geometry() -> Dictionary:
 			_add_flow(routes, "AUX-01/" + bus + "/DC", Vector2(edge, 92), Vector2(x, 92), flow)
 			_add_flow(routes, "AUX-01/" + bus + "/AC", Vector2(x, 92), Vector2(x, BUS_Y), flow)
 			taps[bus].append({"x": x, "kw": flow})
+	for bus in ["A", "B"]:
+		var x := 390.0 if bus == "A" else 570.0
+		var charge: float = _readings.buses[bus].local_charge_kw
+		if charge > EPS:
+			_add_flow(routes, "LOCAL-AUX/" + bus, Vector2(x, BUS_Y), Vector2(x, 111), charge)
+			taps[bus].append({"x": x, "kw": -charge})
 	var tie: Dictionary = _readings.tie
 	if tie.closed and absf(tie.power_kw) > EPS:
 		_add_flow(routes, tie.id, Vector2(A_END, BUS_Y), Vector2(B_START, BUS_Y), tie.power_kw)
@@ -559,7 +578,8 @@ func _effect_geometry() -> Dictionary:
 			pulses.append({"kind": "rect", "rect": Rect2(x - 19, 348, 38, 24)})
 	if _readings.solar_output_kw > EPS:
 		_add_flow(routes, "PV/INPUT", Vector2(SOLAR_X, 326), Vector2(SOLAR_X, 317), _readings.solar_output_kw)
-		_add_flow(routes, "PV/OUTPUT", Vector2(SOLAR_X, 294), Vector2(SOLAR_X, 274), _readings.solar_output_kw)
+		if _readings.solar_target in ["BAT-A", "BAT-B"]:
+			_add_flow(routes, "PV/OUTPUT", Vector2(SOLAR_X, 294), Vector2(SOLAR_X, 274), _readings.solar_output_kw)
 		pulses.append({"kind": "rect", "rect": Rect2(SOLAR_X - 57, 294, 114, 23)})
 	return {"routes": routes, "pulses": pulses}
 

@@ -22,8 +22,6 @@ var preferences = Preferences.new()
 var shell: Shell
 var station_session: Session
 var _alert_register: AlertRegister
-var _alert_origin: Dictionary = {}
-var _alert_inspection_page := ""
 var _alert_selection := ""
 var _overview: Overview
 var _balance_header: Control
@@ -49,21 +47,24 @@ var _hf_commands: Dictionary = {}
 var _communications_selection := ""
 var _communications_commands: Dictionary = {}
 var _distribution_target := ""
-var _distribution_direct := false
 var _overview_selection := ""
-var _diagnostic_return := false
-var _diagnostic_origin: Dictionary = {}
 var _balance_hot := false
 var _balance_pressed := false
 var _diagnostic_position: Dictionary = {}
 var _aux_inspection := ""
 var _policy_inspection := ""
-var _related_return: Dictionary = {}
 var _feeder_selections: Dictionary = {}
 var _distribution_commands: Dictionary = {}
 var _control_section := "geo"
 var _control_selection := ""
 var _control_commands: Dictionary = {}
+# Instrument ownership, not visit history. Feeder detail shares the
+# distribution page script but has the selector as its immediate parent.
+const PARENTS := {"alerts": "home", "settings": "home", "electrical": "home",
+	"communications": "home", "diagnostics": "electrical", "auxiliary": "electrical",
+	"power_management": "electrical", "electrical_control": "electrical",
+	"distribution": "electrical", "hf_link": "communications",
+	"satellite": "communications", "satellite_data": "satellite"}
 var page := "home"
 var _notice := ""
 var _resolution_notice := ""
@@ -93,10 +94,6 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		get_viewport().set_input_as_handled()
 		if event.pressed and is_instance_valid(shell):
-			if is_instance_valid(_distribution) and _distribution.cancel_drag():
-				return
-			if is_instance_valid(_power_management) and _power_management.cancel_source_drag():
-				return
 			var back := shell.buttons[7]
 			if not back.disabled and back.command in ["BACK", "CANCEL"]:
 				_dispatch(7)
@@ -117,10 +114,16 @@ func _dispatch(slot: int) -> void:
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
-	if slot == 7 and shell.buttons[7].command == "BACK" and not _alert_inspection_page.is_empty() and page == _alert_inspection_page and not _diagnostic_return and _related_return.is_empty():
-		_return_to_alert_register()
-		shell.flash(slot)
-		return
+	# All three input routes use the same cancellation and parent navigation.
+	if slot == 7 and shell.buttons[7].command in ["BACK", "CANCEL"]:
+		if _cancel_active_drag():
+			shell.flash(slot)
+			return
+		if shell.buttons[7].command == "BACK":
+			_navigate_parent()
+			shell.flash(slot)
+			return
+		# CANCEL remains a page-owned operation (assignment or route preview).
 	if action.begins_with("alert_"):
 		_dispatch_alert(action)
 		shell.flash(slot)
@@ -190,7 +193,6 @@ func _dispatch(slot: int) -> void:
 			page = "communications"
 			_render()
 		"distribution":
-			_distribution_direct = false
 			_open_distribution("")
 		"power_management":
 			page = "power_management"
@@ -201,7 +203,8 @@ func _dispatch(slot: int) -> void:
 			page = "auxiliary"
 			_render()
 		"electrical":
-			_return_to_electrical()
+			page = "electrical"
+			_render()
 		"home":
 			page = "home"
 			_render()
@@ -223,6 +226,12 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	_cancel_active_drag()
+	# Reading positions belong to their instruments, not a return stack.
+	if is_instance_valid(_alert_register):
+		_alert_selection = _alert_register.selected_key()
+	if is_instance_valid(_diagnostics_page):
+		_diagnostic_position = _diagnostics_page.position()
 	if is_instance_valid(_electrical_overview):
 		_overview_selection = _electrical_overview.selected_id
 	if is_instance_valid(_distribution) and not _distribution.feeder_id.is_empty():
@@ -418,8 +427,6 @@ func _render() -> void:
 		_bind(captions, 3, "ALERTS", "alert_open")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
-		if _alert_inspection_page == "home":
-			_bind(captions, 7, "BACK", "alert_back")
 	shell.configure_slots(captions, preferences.keyboard_compatibility)
 	_update_status()
 
@@ -538,38 +545,23 @@ func _refresh_overview() -> void:
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
 		_update_satellite_data_slots()
 
-# Capture committed navigation context, never drag/assignment/route previews.
-func _capture_alert_origin() -> Dictionary:
-	var origin := {"page": page, "section": _control_section, "equipment": _control_selection,
-		"feeder": _distribution_target, "direct": _distribution_direct, "overview": _overview_selection,
-		"comms": _communications_selection, "diag_return": _diagnostic_return,
-		"diag_origin": _diagnostic_origin.duplicate(true), "diag_position": _diagnostic_position.duplicate(true),
-		"related": _related_return.duplicate(true)}
-	if is_instance_valid(_electrical_overview):
-		origin.overview = _electrical_overview.selected_id
-	if is_instance_valid(_diagnostics_page):
-		origin.diag_position = _diagnostics_page.position()
-	if is_instance_valid(_electrical_controls):
-		origin.equipment = _electrical_controls.selected_id
-	if is_instance_valid(_distribution):
-		origin.consumer = _distribution.selected_id
-		_distribution.cancel_drag()
-	if is_instance_valid(_auxiliary_page):
-		origin.local = _auxiliary_page._local_id if _auxiliary_page._local_view else ""
-	if is_instance_valid(_power_management):
-		origin.source = _power_management.selected_source
-		origin.field = _power_management.selected_field
-		origin.coarse = _power_management.coarse_adjustment
-		_power_management.cancel_source_drag()
-	return origin
+# Cancel only uncommitted pointer drags; never issue equipment commands.
+func _cancel_active_drag() -> bool:
+	if is_instance_valid(_distribution) and _distribution.cancel_drag():
+		return true
+	if is_instance_valid(_power_management) and _power_management.cancel_preview():
+		return true
+	return false
 
-func _reset_alert_visit_navigation() -> void:
-	_diagnostic_return = false
-	_diagnostic_origin.clear()
-	_diagnostic_position.clear()
-	_related_return.clear()
-	_aux_inspection = ""
-	_policy_inspection = ""
+func _navigate_parent() -> void:
+	if page == "distribution" and not _distribution_target.is_empty():
+		_open_distribution("")
+		return
+	var parent: String = PARENTS.get(page, "")
+	if parent.is_empty():
+		return
+	page = parent
+	_render()
 
 func _open_alerts_from_bar(key: String) -> void:
 	_open_alert_register(key)
@@ -577,54 +569,11 @@ func _open_alerts_from_bar(key: String) -> void:
 		_alert_register.inspect()
 
 func _open_alert_register(key: String = "") -> void:
-	if page == "alerts":
-		if not key.is_empty():
-			_alert_register.select_key(key)
-		return
-	if _alert_origin.is_empty():
-		_alert_origin = _capture_alert_origin()
-		_alert_selection = ""
-	else:
-		# Reopening from an inspection returns to the same alert visit.
-		_capture_alert_origin() # Cancel active drag before destroying its page.
-	_alert_inspection_page = ""
-	_reset_alert_visit_navigation()
-	if not key.is_empty():
-		_alert_selection = key
-	page = "alerts"
-	_render()
-
-func _return_to_alert_register() -> void:
-	_open_alert_register()
-
-func _close_alert_register() -> void:
-	if _alert_origin.is_empty():
-		page = "home"
+	if page != "alerts":
+		page = "alerts"
 		_render()
-		return
-	var origin := _alert_origin.duplicate(true)
-	_alert_origin.clear()
-	_alert_inspection_page = ""
-	_reset_alert_visit_navigation()
-	_control_section = origin.section
-	_control_selection = origin.equipment
-	_distribution_target = origin.feeder
-	_distribution_direct = origin.direct
-	_overview_selection = origin.overview
-	_communications_selection = origin.comms
-	_diagnostic_return = origin.diag_return
-	_diagnostic_origin = origin.diag_origin
-	_diagnostic_position = origin.diag_position
-	_related_return = origin.related
-	_aux_inspection = origin.get("local", "")
-	page = origin.page
-	_render()
-	if is_instance_valid(_distribution):
-		_distribution.select_consumer(origin.get("consumer", ""))
-	if is_instance_valid(_power_management):
-		_power_management.coarse_adjustment = origin.get("coarse", false)
-		_power_management.select_source(origin.get("source", "geothermal"))
-		_power_management.select_field(origin.get("field", 0))
+	if not key.is_empty():
+		_alert_register.select_key(key)
 
 func _update_alert_slots() -> void:
 	if page != "alerts" or not is_instance_valid(_alert_register):
@@ -662,7 +611,6 @@ func _dispatch_alert(action: String) -> void:
 		"alert_detail_up": _alert_register.scroll_detail(-1)
 		"alert_detail_down": _alert_register.scroll_detail(1)
 		"alert_inspect": _alert_register.inspect()
-		"alert_back": _close_alert_register()
 
 # Resolve logical routes against actual installed equipment, not arbitrary
 # page names or a guessed target. Extend here when a new instrument exists.
@@ -704,7 +652,6 @@ func _inspect_alert_destination(destination: Dictionary) -> void:
 	if page != "alerts" or not _valid_alert_destination(destination):
 		return
 	_alert_selection = _alert_register.selected_key()
-	_reset_alert_visit_navigation()
 	var system: String = destination.system
 	var instrument: String = destination.instrument
 	var target: String = destination.get("equipment", "")
@@ -725,83 +672,21 @@ func _inspect_alert_destination(destination: Dictionary) -> void:
 	else:
 		page = "home"
 		_render()
-	_alert_inspection_page = page
-	if page == "home":
-		_render() # Home gains contextual BACK only for this inspection visit.
 
 func _open_diagnostics() -> void:
 	if page == "diagnostics":
-		return # Already on the requested instrument; preserve its reading position.
-	if page == "electrical":
-		_diagnostic_origin.clear()
-	elif _diagnostic_return:
-		# A diagnostic-linked instrument (or its related shortcut) returns
-		# directly to the existing diagnostic visit, not a recursive new visit.
-		_diagnostic_return = false
-		_related_return.clear()
-	else:
-		_diagnostic_origin = {"page": page, "related": _related_return.duplicate(),
-			"section": _control_section, "equipment": _control_selection,
-			"feeder": _distribution_target, "direct": _distribution_direct}
-		if is_instance_valid(_electrical_controls):
-			_diagnostic_origin.equipment = _electrical_controls.selected_id
-		if is_instance_valid(_auxiliary_page):
-			_diagnostic_origin.local = _auxiliary_page._local_id if _auxiliary_page._local_view else ""
-		if is_instance_valid(_power_management):
-			_diagnostic_origin.source = _power_management.selected_source
-			_diagnostic_origin.field = _power_management.selected_field
-			_diagnostic_origin.coarse = _power_management.coarse_adjustment
-		if is_instance_valid(_distribution):
-			_diagnostic_origin.consumer = _distribution.selected_id
-		_related_return.clear()
+		return
 	page = "diagnostics"
-	_render()
-
-func _restore_diagnostic_origin() -> void:
-	var origin := _diagnostic_origin.duplicate()
-	_diagnostic_origin.clear()
-	_related_return = origin.related
-	_control_section = origin.section
-	_control_selection = origin.equipment
-	_distribution_target = origin.feeder
-	_distribution_direct = origin.direct
-	_aux_inspection = origin.get("local", "")
-	page = origin.page
-	_render()
-	if is_instance_valid(_power_management):
-		_power_management.coarse_adjustment = origin.get("coarse", false)
-		_power_management.select_source(origin.get("source", "geothermal"))
-		_power_management.select_field(origin.get("field", 0))
-	if is_instance_valid(_distribution):
-		_distribution.select_consumer(origin.get("consumer", ""))
-
-func _return_to_electrical() -> void:
-	if page == "diagnostics" and not _diagnostic_origin.is_empty():
-		_restore_diagnostic_origin()
-		return
-	if not _related_return.is_empty():
-		var origin := _related_return.duplicate()
-		_related_return.clear()
-		_open_electrical_controls(origin.section, origin.target)
-		return
-	if _diagnostic_return:
-		_diagnostic_return = false
-		page = "diagnostics"
-	else:
-		page = "electrical"
 	_render()
 
 func _inspect_diagnostic_target(target: String) -> void:
 	if page != "diagnostics" or not DiagnosticsPage.inspectable(target):
 		return
-	_diagnostic_position = _diagnostics_page.position()
-	_diagnostic_return = true
 	_open_electrical_target(target)
 
 # Shared equipment routing, independent of the initiating register.
 func _open_electrical_target(target: String) -> void:
 	if target.begins_with("FDR-"):
-		_distribution_direct = true
 		_open_distribution(target)
 	elif target.begins_with("AUX-"):
 		_aux_inspection = "" if target == "AUX-01" else target
@@ -935,10 +820,8 @@ func _dispatch_distribution(slot: int) -> void:
 		"back":
 			if _distribution.assigning:
 				_distribution.set_assigning(false)
-			elif not _distribution_target.is_empty() and not _distribution_direct:
-				_open_distribution("")
 			else:
-				_return_to_electrical()
+				_navigate_parent()
 		"select":
 			_distribution.select_consumer(command.target)
 		"assign":
@@ -975,22 +858,7 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):
 		return
 	if action == "inspect_selected":
-		if target.begins_with("FDR-"):
-			_distribution_direct = true
-			_open_distribution(target)
-		elif target == "AUX-01":
-			page = "auxiliary"
-			_render()
-		elif target in ["BUS-A", "BUS-B"]:
-			_open_electrical_controls("switchgear", target)
-		elif target.begins_with("GT-"):
-			_open_electrical_controls("geo", target)
-		elif target.begins_with("DG-"):
-			_open_electrical_controls("diesel", target)
-		elif target.begins_with("BAT-"):
-			_open_electrical_controls("storage", target)
-		else:
-			_open_electrical_controls("solar", target)
+		_open_electrical_target(target)
 		return
 	if action == "inspect_diagnostics":
 		_open_diagnostics()
@@ -1005,7 +873,6 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 func _open_related_equipment(action: String, target: String) -> void:
 	if page != "electrical_control" or not is_instance_valid(_electrical_controls):
 		return
-	_related_return = {"section": _control_section, "target": target}
 	if action == "related_aux":
 		_aux_inspection = "AUX-GEO" if _control_section == "geo" else "AUX-DG"
 		page = "auxiliary"
@@ -1013,7 +880,6 @@ func _open_related_equipment(action: String, target: String) -> void:
 		_policy_inspection = target
 		page = "power_management"
 	else:
-		_related_return.clear()
 		return
 	_render()
 

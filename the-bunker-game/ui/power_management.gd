@@ -259,6 +259,17 @@ func cancel_source_drag() -> bool:
 	_sync_drop_preview()
 	return true
 
+# BACK/CANCEL cancels a source drag or a pending slider edit in place.
+func cancel_preview() -> bool:
+	var cancelled := cancel_source_drag()
+	for row in _field_rows:
+		if row.get("dragging", false):
+			row.dragging = false
+			cancelled = true
+	if cancelled:
+		_sync()
+	return cancelled
+
 func _drop_order(source: String, anchor: String) -> void:
 	if source == anchor or source not in _snapshot.source_order or anchor not in _snapshot.source_order:
 		return
@@ -321,8 +332,9 @@ func _drag_start(i: int) -> void:
 
 func _drag_end(changed: bool, i: int) -> void:
 	var row := _field_rows[i]
+	var was_dragging: bool = row.dragging
 	row.dragging = false
-	if changed:
+	if changed and was_dragging:
 		_submit(i, row.slider.value)
 	else:
 		_sync()

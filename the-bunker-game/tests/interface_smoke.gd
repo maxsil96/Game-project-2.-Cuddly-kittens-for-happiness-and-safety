@@ -370,8 +370,13 @@ func _run() -> void:
 	target_row.slider.value = 80.0
 	app._refresh_overview()
 	check(is_equal_approx(app._power_management._policy_meter.target, 0.8) and app.station_session.state.electrical.readings().banks[0].target_pct == 100.0, "Target preview survives refresh without commit")
-	app._power_management._drag_end(false, 1)
-	check(is_equal_approx(app._power_management._policy_meter.target, 1.0) and target_row.slider.value == 100.0, "Cancelled preview restores committed target")
+	var native_cancel := InputEventKey.new()
+	native_cancel.keycode = KEY_F24
+	native_cancel.pressed = true
+	app._input(native_cancel)
+	check(app.page == "power_management" and is_equal_approx(app._power_management._policy_meter.target, 1.0) and target_row.slider.value == 100.0, "Native BACK cancels slider preview in place")
+	app._power_management._drag_end(true, 1)
+	check(app.station_session.state.electrical.readings().banks[0].target_pct == 100.0, "Late slider release cannot commit cancelled preview")
 	app._dispatch(2)
 	check(app.station_session.state.electrical.readings().source_order[0] == "BAT-A", "MFD reorder")
 	app._power_management._drop_order("BAT-A", "geothermal")
@@ -401,7 +406,9 @@ func _run() -> void:
 		app._dispatch(6)
 		check(app.page == "auxiliary" and not app._auxiliary_page._local_view, "Native finding inspection opens buffer")
 		_right_click()
-		check(app.page == "diagnostics" and app._diagnostics_page.selected_finding_target() == "AUX-01" and diag_before == ux_model.readings(), "Finding return retains selection without operation")
+		check(app.page == "electrical" and diag_before == ux_model.readings(), "Finding inspection BACK follows electrical parent")
+		app._dispatch(9)
+		check(app._diagnostics_page.selected_finding_target() == "AUX-01", "Reopened diagnostics retains finding selection")
 	if app._diagnostics_page.can_page(1):
 		app._dispatch(1)
 		check(app._diagnostics_page._page == 1, "MFD older events")
@@ -444,10 +451,13 @@ func _run() -> void:
 		diag_page._rows[link_row].pressed.emit()
 		check(app.page == "auxiliary" and app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-DG", "Event opens exact local reserve")
 		_right_click()
-		check(app.page == "diagnostics" and app._diagnostics_page.selected_target() == "AUX-DG" and link_before == ux_model.readings(), "Event return retains selection without mutation")
+		check(app.page == "electrical" and link_before == ux_model.readings(), "Event inspection BACK follows electrical parent")
+		app._dispatch(9)
+		check(app._diagnostics_page.selected_target() == "AUX-DG", "Reopened diagnostics retains event selection")
 		app._dispatch(4)
 		check(app.page == "auxiliary", "Native inspect opens selected event")
 		app._dispatch(7)
+		app._dispatch(9)
 	app._dispatch(7)
 	await process_frame
 	var header_hit := InputEventMouseButton.new()
@@ -771,10 +781,13 @@ func _run() -> void:
 	_click_balance(app)
 	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from feeder")
 	_right_click()
-	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Back restores feeder inspection")
+	check(app.page == "electrical", "Diagnostics BACK follows electrical parent")
 	check(before_inspect == model.readings(), "Feeder inspection does not switch")
+	app._dispatch_schematic_command("inspect_selected", "FDR-01")
 	_right_click(Vector2(300, 200))
-	check(app.page == "electrical" and app._electrical_overview.selected_id.is_empty() and before_inspect == model.readings(), "Direct inspection returns to overview without redundant context")
+	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Direct feeder BACK goes to selector")
+	app._dispatch(7)
+	check(app.page == "electrical" and app._electrical_overview.selected_id.is_empty() and before_inspect == model.readings(), "Selector BACK returns to electrical without mutation")
 	schematic = app._electrical_overview
 	await process_frame
 	# All 16 assignments: each feeder has distinct, reachable contact/body targets.
@@ -847,32 +860,36 @@ func _run() -> void:
 	var current_diag = app._diagnostics_page
 	_click_balance(app)
 	check(app._diagnostics_page == current_diag, "Clicking annunciator on diagnostics preserves current instrument")
-	# Inspect a linked device and use its annunciator to return without recursion.
+	# Diagnostic and related equipment shortcuts all follow the same parents.
 	app._inspect_diagnostic_target("BAT-A")
-	check(app.page == "electrical_control", "Diagnostic link opens storage")
-	await process_frame
-	_click_balance(app)
-	check(app.page == "diagnostics", "Annunciator on diagnostic-linked equipment returns to existing diagnostics visit")
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Diagnostic link opens storage")
 	_right_click()
-	check(app.page == "auxiliary" and app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-GEO", "Diagnostic back restores auxiliary selection and related return")
+	check(app.page == "electrical", "Diagnostic-linked storage BACK follows parent")
+	app._dispatch(0)
+	app._electrical_controls.select_device("GT-02")
+	app._dispatch(8)
 	app._dispatch(7)
-	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-02", "Related reserve returns to selected generator")
+	check(app.page == "electrical", "Related reserve BACK follows parent")
+	app._dispatch(0)
+	app._electrical_controls.select_device("GT-02")
 	app._electrical_controls._related_policy.pressed.emit()
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal" and app._power_management._fields[app._power_management.selected_field].id == "GT-02", "Generator power policy shortcut")
 	await process_frame
 	_click_balance(app)
 	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from management")
 	app._dispatch(7)
-	check(app.page == "power_management" and app._power_management._fields[app._power_management.selected_field].id == "GT-02", "Back restores management field")
+	check(app.page == "electrical", "Diagnostics from management BACK follows parent")
+	app._dispatch(0)
+	app._electrical_controls.select_device("GT-02")
+	app._electrical_controls._related_policy.pressed.emit()
 	app._dispatch(7)
-	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-02" and before_row == model.readings(), "Related management return is nonmutating")
+	check(app.page == "electrical" and before_row == model.readings(), "Related management BACK is nonmutating")
+	app._dispatch(0)
 	await process_frame
 	_click_balance(app)
 	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from control")
 	_right_click()
-	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-02", "Back restores equipment selection")
-	_right_click(Vector2(300, 200))
-	check(app.page == "electrical" and before_row == model.readings(), "Right-click from control returns to network without operating equipment")
+	check(app.page == "electrical" and before_row == model.readings(), "Diagnostics BACK is independent of origin")
 	app._dispatch(4)
 	check(app._electrical_controls.selected_id == "BT-01", "Switchgear menu selects tie")
 	var bus_before: Dictionary = model.readings()
@@ -981,6 +998,16 @@ func _run() -> void:
 	var before_drag_cancel: Dictionary = model.readings()
 	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(500, 212), true)
 	check(before_drag_cancel == model.readings() and app.page == "distribution", "Right-click cancels drag without navigation")
+	app._distribution._drag_id = "TEST-P00"
+	app._distribution._drag_kind = "consumer"
+	app._distribution._drag_active = true
+	app._input(native_cancel)
+	check(app.page == "distribution" and app._distribution._drag_id.is_empty() and before_drag_cancel == model.readings(), "F24 cancels active feeder drag in place")
+	app._distribution._drag_id = "TEST-P00"
+	app._distribution._drag_kind = "consumer"
+	app._distribution._drag_active = true
+	app.shell.buttons[7].pressed.emit()
+	check(app.page == "distribution" and app._distribution._drag_id.is_empty() and before_drag_cancel == model.readings(), "On-screen BACK cancels active feeder drag in place")
 	for i in range(7):
 		app._dispatch(1)
 	check(app._distribution.selected_id == "TEST-P07" and app._distribution._first_row() == 6 and app.shell.buttons[1].disabled, "Softkey navigation reaches second page and stops at boundary")
@@ -1176,7 +1203,7 @@ func _test_alert_instruments() -> void:
 	bar.open_requested.emit("communications.antenna/SAT-02/ICE")
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Real observed ice links to correct antenna")
 	app._dispatch(7)
-	check(app.page == "alerts" and app._alert_register.selected_key() == "communications.antenna/SAT-02/ICE", "Real antenna inspection restores alert")
+	check(app.page == "communications" and app._communications.selected_id == "SAT-02", "Real antenna inspection BACK follows COMMS parent")
 	app._dispatch(7)
 	check(app.page == "home", "Real alert visit returns to MAIN")
 	# Isolate synthetic presentation fixtures from the installed production
@@ -1207,16 +1234,19 @@ func _test_alert_instruments() -> void:
 	app._dispatch(2)
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Alert inspection targets exact installed battery")
 	_right_click()
-	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "Inspection back restores alert selection")
+	check(app.page == "electrical", "Alert inspection BACK follows electrical parent")
 	app._dispatch(7)
-	check(app.page == "home" and state.electrical.readings() == power_before, "Return restores origin without equipment command")
+	check(app.page == "home" and state.electrical.readings() == power_before, "Parent navigation does not issue equipment command")
 	app._dispatch(0)
 	app._dispatch(9)
 	var position: Dictionary = app._diagnostics_page.position()
 	bar.open_requested.emit("")
 	check(app.page == "alerts", "Persistent bar opens over diagnostics")
 	app._dispatch(7)
-	check(app.page == "diagnostics" and app._diagnostics_page.position() == position, "Diagnostic origin restored")
+	check(app.page == "home", "ALERTS BACK always returns to MAIN")
+	app._dispatch(0)
+	app._dispatch(9)
+	check(app._diagnostics_page.position() == position, "Explicit diagnostics revisit preserves reading position")
 	app._dispatch(7)
 	var hit: Rect2 = bar._hits[0].rect
 	var event := InputEventMouseButton.new()
@@ -1228,7 +1258,9 @@ func _test_alert_instruments() -> void:
 	bar._gui_input(event)
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Pointer alert shortcut")
 	app._dispatch(7)
-	check(app.page == "alerts", "Pointer shortcut returns to register")
+	check(app.page == "electrical", "Pointer shortcut BACK follows parent")
+	bar.open_requested.emit("")
+	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "Explicit alert register revisit retains selection")
 	conditions[0].observation = Alerts.Observation.STALE
 	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Stale test condition")
 	app._refresh_overview()
@@ -1246,7 +1278,7 @@ func _test_alert_instruments() -> void:
 	app._refresh_overview()
 	check(bar._items.is_empty() and app._alert_register.selected_key().is_empty(), "Empty collection shown")
 	app._dispatch(7)
-	check(app.page == "electrical", "Original electrical screen restored")
+	check(app.page == "home", "Alert register BACK always follows MAIN parent")
 	for palette in Palettes.IDS:
 		app.preferences.palette = palette
 		app._render()

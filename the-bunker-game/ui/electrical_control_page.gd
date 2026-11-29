@@ -177,14 +177,21 @@ func _update_detail() -> void:
 				lines.append("PLANT CAPACITY  %7.1f%%" % (_snapshot.geothermal_factor * 100.0))
 			else:
 				lines.append("FUEL             %.1f / %.0f L" % [_snapshot.fuel_l, _snapshot.fuel_capacity_l])
-			guidance = "Operation and feeder connection are independent. Start/stop is separate from close/open."
+			for local in _snapshot.local_auxiliary:
+				if local.id == d.startup_supply:
+					lines.append("START RESERVE   %s / %.3f kWh" % [local.id, local.stored_kwh])
+			if d.startup_remaining > 0:
+				lines.append("STARTUP         %d / %d s REMAINING" % [d.startup_remaining, d.startup_total])
+			elif not d.startup_result.is_empty():
+				lines.append("LAST START      " + d.startup_result)
+			guidance = "Startup uses local auxiliary energy. Feeder connection is independent. AUX POWER configures charging routes."
 		"solar":
 			if d.id == "PV-CTRL":
 				lines = ["CHARGE TARGET   %s" % _row_status(d),
 					"AVAILABLE       %7.2f kW" % _snapshot.solar_available_kw,
 					"DELIVERED       %7.2f kW" % _snapshot.solar_output_kw,
 					"CURTAILED       %7.2f kW" % _snapshot.solar_curtailed_kw]
-				guidance = "Select one battery bank or disconnect the DC charging route. AC isolation does not prevent solar charging."
+				guidance = "Select a main battery or disconnect the DC route here. AUX POWER / LOCAL RESERVES selects local auxiliary PV destinations."
 			else:
 				lines = ["DC CONTACT      %s" % ("CLOSED" if d.connected else "OPEN"),
 					"RATED OUTPUT    %7.2f kW" % d.rated_kw,
@@ -227,7 +234,8 @@ func command_slots() -> Dictionary:
 		slots[0] = {"caption": "PREV", "action": "prev"}
 		slots[1] = {"caption": "NEXT", "action": "next"}
 	if section in ["geo", "diesel"]:
-		slots[2] = _command("STOP" if d.running else "START", "stop" if d.running else "start")
+		var active: bool = d.running or d.startup_remaining > 0
+		slots[2] = _command("ABORT" if d.startup_remaining > 0 else ("STOP" if d.running else "START"), "stop" if active else "start")
 	if d.id == "PV-CTRL":
 		slots[4] = _command("TO BAT-A", "solar_a")
 		slots[5] = _command("TO BAT-B", "solar_b")

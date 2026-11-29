@@ -1,10 +1,28 @@
 extends VBoxContainer
 ## Station buffer instrument. All energy, mode and routing live in the model.
 signal slots_changed
-signal command_requested(action: String, value: Variant)
+signal command_requested(action: String, target: String, value: Variant)
 const Palettes = preload("res://ui/palettes.gd")
 const MODES := ["AUTO", "MANUAL", "STANDBY", "ISOLATED"]
 const FEEDS := ["A", "B", "OFF"]
+const Config = preload("res://simulation/electrical/electrical_config.gd")
+const ROUTES := Config.LOCAL_AUX_ROUTES
+const LOCAL_NAMES := {"AUX-CTRL": "PROTECTED CONTROLS", "AUX-DG": "DIESEL STARTER", "AUX-GEO": "GEOTHERMAL STARTUP"}
+var _local_view := false
+var _locals: Array = []
+var _local_id := "AUX-CTRL"
+var _pending_route := ""
+var _buffer_body: HBoxContainer
+var _local_body: HBoxContainer
+var _buffer_tab: Button
+var _local_tab: Button
+var _local_rows: Dictionary = {}
+var _route_buttons: Dictionary = {}
+var _local_title: Label
+var _local_reading: Label
+var _local_bar: ProgressBar
+var _local_help: Label
+var _control_powered := true
 var palette_id: String
 var _aux: Dictionary = {}
 var _title: Label
@@ -26,9 +44,17 @@ func _init(id: String) -> void:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
-	_title = _label(self, "AUXILIARY POWER / AUX-01", 24, "text_bright")
+	var header := HBoxContainer.new()
+	add_child(header)
+	_title = _label(header, "AUXILIARY POWER", 24, "text_bright")
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_buffer_tab = _button(header, "BUFFER", _show_local.bind(false))
+	_buffer_tab.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_local_tab = _button(header, "LOCAL RESERVES", _show_local.bind(true))
+	_local_tab.size_flags_horizontal = Control.SIZE_SHRINK_END
 	add_child(HSeparator.new())
 	var body := HBoxContainer.new()
+	_buffer_body = body
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 12)
 	add_child(body)
@@ -72,7 +98,123 @@ func _ready() -> void:
 	_help = _label(right, "", 12, "muted")
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_help.custom_minimum_size.y = 45
+	_build_local_view()
 	_result = _label(self, "COMMAND READY", 13, "muted")
+
+func _build_local_view() -> void:
+	_local_body = HBoxContainer.new()
+	_local_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_local_body.add_theme_constant_override("separation", 12)
+	add_child(_local_body)
+	var left := _panel(_local_body, 0.9)
+	_label(left, "LOCAL ENERGY STORES", 15, "accent")
+	for id in ["AUX-CTRL", "AUX-DG", "AUX-GEO"]:
+		var row := _button(left, "", _select_local.bind(id))
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.custom_minimum_size.y = 65
+		_local_rows[id] = row
+	var right := _panel(_local_body, 1.3)
+	_local_title = _label(right, "", 16, "accent")
+	_local_bar = ProgressBar.new()
+	_local_bar.max_value = 100.0
+	_local_bar.show_percentage = false
+	_local_bar.custom_minimum_size.y = 18
+	_local_bar.add_theme_stylebox_override("background", Palettes.style(palette_id, "background", "border"))
+	_local_bar.add_theme_stylebox_override("fill", Palettes.style(palette_id, "active_bg", "accent"))
+	right.add_child(_local_bar)
+	_local_reading = _label(right, "", 13, "text_bright")
+	_label(right, "SELECT CHARGING PATH", 14, "accent")
+	var routes := GridContainer.new()
+	routes.columns = 2
+	routes.add_theme_constant_override("h_separation", 6)
+	routes.add_theme_constant_override("v_separation", 4)
+	right.add_child(routes)
+	for route in ROUTES:
+		var caption: String = {"AUTO-A": "AUTO / BUS A", "AUTO-B": "AUTO / BUS B",
+			"REC-A": "RECOVERY / A", "REC-B": "RECOVERY / B",
+			"PV": "SOLAR DC", "AUX-01": "AUX-01 DC", "OFF": "OFF"}[route]
+		_route_buttons[route] = _button(routes, caption, _apply_route.bind(route))
+		_route_buttons[route].custom_minimum_size.y = 27
+	_local_help = _label(right, "", 12, "muted")
+	_local_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_local_help.custom_minimum_size.y = 45
+	_local_body.hide()
+
+func _show_local(enabled: bool) -> void:
+	_local_view = enabled
+	_buffer_body.visible = not enabled
+	_local_body.visible = enabled
+	_selected(_buffer_tab, not enabled)
+	_selected(_local_tab, enabled)
+	_sync_local()
+	slots_changed.emit()
+
+func _local_record() -> Dictionary:
+	for local in _locals:
+		if local.id == _local_id:
+			return local
+	return {}
+
+func _select_local(id: String) -> void:
+	if id not in LOCAL_NAMES:
+		return
+	_local_id = id
+	_pending_route = ""
+	_sync_local()
+	slots_changed.emit()
+
+func _route_help(route: String) -> String:
+	match route:
+		"AUTO-A", "AUTO-B":
+			return "Recharge from spare generation on the selected bus. Does not intentionally drain main storage."
+		"REC-A", "REC-B":
+			return "Deliberate recovery load on the selected bus after facility loads. May discharge main batteries."
+		"PV":
+			return "Route the sole solar controller to this reserve. Disconnects the previous PV destination."
+		"AUX-01":
+			return "Use the station buffer's independent DC recovery converter. Requires AUX-01 in MANUAL."
+		_:
+			return "Disconnect charging input. The local reserve continues supplying its own loads."
+
+func _sync_local() -> void:
+	var local := _local_record()
+	if local.is_empty():
+		return
+	for record in _locals:
+		var button: Button = _local_rows[record.id]
+		button.text = "%s / %s\n%.2f / %.2f kWh   %s\n%s" % [record.id, LOCAL_NAMES[record.id],
+			record.stored_kwh, record.capacity_kwh, record.status, record.route]
+		_selected(button, record.id == _local_id)
+	_local_title.text = _local_id + " / " + LOCAL_NAMES[_local_id]
+	_local_bar.value = local.soc * 100.0
+	var control := ""
+	if _local_id == "AUX-CTRL":
+		control = "\nCONTROL SUPPLY: " + ("POWERED" if _control_powered else "INSUFFICIENT")
+	_local_reading.text = "%.3f / %.2f kWh   %.1f%%\nAC %.2f kW  DC %.2f kW  LOAD %.2f / %.2f kW%s\nROUTE: %s" % [
+		local.stored_kwh, local.capacity_kwh, local.soc * 100.0, local.ac_charge_kw,
+		local.dc_charge_kw, local.load_kw, local.requested_kw, control, local.route]
+	var selected: String = local.route if _pending_route.is_empty() else _pending_route
+	for route in ROUTES:
+		var button: Button = _route_buttons[route]
+		_selected(button, route == selected)
+		var base: String = {"AUTO-A": "AUTO / BUS A", "AUTO-B": "AUTO / BUS B",
+			"REC-A": "RECOVERY / A", "REC-B": "RECOVERY / B",
+			"PV": "SOLAR DC", "AUX-01": "AUX-01 DC", "OFF": "OFF"}[route]
+		button.text = base + (" *" if route == local.route else "")
+	_local_help.text = ("SELECTED: " + selected + " / APPLY TO ROUTE. " if not _pending_route.is_empty() else "") + _route_help(selected)
+
+func _apply_route(route: String) -> void:
+	_pending_route = ""
+	command_requested.emit("local_aux_route", _local_id, route)
+	_sync_local()
+	slots_changed.emit()
+
+func _cycle_route(direction: int) -> void:
+	var local := _local_record()
+	var route: String = local.route if _pending_route.is_empty() else _pending_route
+	_pending_route = ROUTES[posmod(ROUTES.find(route) + direction, ROUTES.size())]
+	_sync_local()
+	slots_changed.emit()
 
 func _panel(parent: Control, ratio: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
@@ -104,7 +246,7 @@ func _button(parent: Control, value: String, callback: Callable) -> Button:
 	return button
 
 func _request(action: String, value: Variant) -> void:
-	command_requested.emit(action, value)
+	command_requested.emit(action, "AUX-01", value)
 
 func _toggle_port(bus: String) -> void:
 	_request("aux_output_a" if bus == "A" else "aux_output_b", not _aux.outputs[bus])
@@ -120,20 +262,29 @@ func _selected(button: Button, active: bool) -> void:
 
 func refresh(snapshot: Dictionary) -> void:
 	var next: Dictionary = snapshot.auxiliary
+	var local_changed: bool = _locals != snapshot.local_auxiliary or _control_powered != snapshot.control_powered
+	_locals = snapshot.local_auxiliary
+	_control_powered = snapshot.control_powered
+	if local_changed:
+		_sync_local()
 	if next == _aux:
+		if local_changed:
+			slots_changed.emit()
 		return
 	_aux = next
+	_selected(_buffer_tab, not _local_view)
+	_selected(_local_tab, _local_view)
 	_energy.text = "%.2f / %.2f kWh" % [_aux.stored_kwh, _aux.capacity_kwh]
 	_bar.value = _aux.soc * 100.0
 	_mode_reading.text = "%s / %s" % [_aux.mode, _aux.status]
 	_mode_reading.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _aux.status in ["TIMEOUT", "EMPTY"] else "accent"))
-	var total: float = _aux.output_kw.A + _aux.output_kw.B
+	var total: float = _aux.output_kw.A + _aux.output_kw.B + _aux.recovery_kw
 	var endurance := "--"
 	if total > 0.000001:
 		var seconds := floori(_aux.stored_kwh * _aux.efficiency / total * 3600.0)
 		endurance = "%d m %02d s" % [floori(float(seconds) / 60.0), seconds % 60]
-	_flows.text = "OUTPUT A      %7.1f kW\nOUTPUT B      %7.1f kW\nTOTAL / MAX   %.1f / %.0f kW\nAC CHARGE     %7.1f kW\nNET STORED    %+7.1f kW\nNORMAL DEFICIT %6.1f kW\nENERGY TIME   %s\nAUTO LEFT     %d s" % [
-		_aux.output_kw.A, _aux.output_kw.B, total, _aux.max_output_kw,
+	_flows.text = "OUTPUT A      %7.1f kW\nOUTPUT B      %7.1f kW\nRECOVERY DC   %7.1f kW\nTOTAL / MAX   %.1f / %.0f kW\nAC CHARGE     %7.1f kW\nNET STORED    %+7.1f kW\nNORMAL DEFICIT %6.1f kW\nENERGY TIME   %s\nAUTO LEFT     %d s" % [
+		_aux.output_kw.A, _aux.output_kw.B, _aux.recovery_kw, total, _aux.max_output_kw,
 		_aux.charge_kw, _aux.storage_power_kw, _aux.normal_deficit_kw, endurance, _aux.remaining_seconds]
 	for mode in MODES:
 		_selected(_modes[mode], mode == _aux.mode)
@@ -162,31 +313,56 @@ func command_slots() -> Dictionary:
 	var slots := {}
 	if _aux.is_empty():
 		return slots
-	for i in range(MODES.size()):
-		if MODES[i] != _aux.mode:
-			slots[i] = {"caption": MODES[i]}
+	if _local_view:
+		slots[0] = {"caption": "PREV AUX"}
+		slots[1] = {"caption": "NEXT AUX"}
+		slots[2] = {"caption": "PREV ROUTE"}
+		slots[3] = {"caption": "NEXT ROUTE"}
+		if not _pending_route.is_empty() and _pending_route != _local_record().route:
+			slots[4] = {"caption": "APPLY"}
+		slots[8] = {"caption": "BUFFER"}
+		return slots
+	slots[0] = {"caption": "MODE " + MODES[(MODES.find(_aux.mode) + 1) % MODES.size()]}
+	if _aux.auto_seconds > 1:
+		slots[1] = {"caption": "LESS"}
+	if _aux.auto_seconds < 120:
+		slots[2] = {"caption": "MORE"}
 	if _aux.mode != "ISOLATED":
+		slots[3] = {"caption": "ISOLATE"}
 		slots[4] = {"caption": "A OFF" if _aux.outputs.A else "A ON"}
 		slots[5] = {"caption": "B OFF" if _aux.outputs.B else "B ON"}
 		slots[6] = {"caption": "CHG " + FEEDS[(FEEDS.find(_aux.charge_feed) + 1) % FEEDS.size()]}
-	if _aux.auto_seconds > 1:
-		slots[8] = {"caption": "LESS"}
-	if _aux.auto_seconds < 120:
-		slots[9] = {"caption": "MORE"}
+	slots[8] = {"caption": "LOCAL AUX"}
 	return slots
 
 func execute_slot(slot: int) -> void:
 	if not command_slots().has(slot):
 		return
+	if _local_view:
+		match slot:
+			0, 1:
+				var ids := ["AUX-CTRL", "AUX-DG", "AUX-GEO"]
+				_select_local(ids[posmod(ids.find(_local_id) + (-1 if slot == 0 else 1), ids.size())])
+			2, 3:
+				_cycle_route(-1 if slot == 2 else 1)
+			4:
+				_apply_route(_pending_route)
+			8:
+				_show_local(false)
+		return
 	match slot:
-		0, 1, 2, 3:
-			_request("aux_mode", MODES[slot])
+		0:
+			_request("aux_mode", MODES[(MODES.find(_aux.mode) + 1) % MODES.size()])
+		1, 2:
+			_adjust_timeout(-1 if slot == 1 else 1)
+		3:
+			_request("aux_mode", "ISOLATED")
 		4, 5:
 			_toggle_port("A" if slot == 4 else "B")
 		6:
 			_request("aux_charge_feed", FEEDS[(FEEDS.find(_aux.charge_feed) + 1) % FEEDS.size()])
-		8, 9:
-			_adjust_timeout(-1 if slot == 8 else 1)
+		8:
+			_show_local(true)
 
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message

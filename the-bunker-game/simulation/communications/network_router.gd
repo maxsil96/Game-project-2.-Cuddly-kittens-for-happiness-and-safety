@@ -65,6 +65,7 @@ func _invalidate_local() -> void:
 			if evidence.outcome == "REACHABLE" and not _known_path_valid(evidence.path):
 				# Reauthorization or a later pass cannot resurrect old evidence.
 				evidence.outcome = "INTERRUPTED"
+				evidence.outcome_at = _now
 	for uplink in _pending.keys():
 		if not _known_path_valid(_pending[uplink].path):
 			_finish(uplink, "INTERRUPTED")
@@ -204,12 +205,12 @@ func request_status(id: String) -> bool:
 	if not _records.has(id) or not _can_query(id):
 		return false
 	_query_notices.erase(id)
+	_manual.erase(id)
 	var path := _best(id, "STATUS", true, true, true)
 	if not _target_busy(id) and not path.is_empty():
 		_begin(id, path, "STATUS")
 	else:
 		_queries.append(id)
-		_manual.erase(id)
 	return true
 
 func _begin(id: String, path: Dictionary, kind: String) -> void:
@@ -316,6 +317,13 @@ func _schedule_auto() -> void:
 	# older attempts, exploring untested alternatives without displacing evidence.
 	# Bounded by the number of free physical uplinks.
 	while true:
+		var free_link := false
+		for link in _uplinks:
+			if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id):
+				free_link = true
+				break
+		if not free_link:
+			return
 		var selected := ""
 		var best: Dictionary = {}
 		var best_urgent := false

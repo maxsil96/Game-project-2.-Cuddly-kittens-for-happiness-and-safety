@@ -36,6 +36,10 @@ func _run() -> void:
 	_test_satellite_data()
 	_test_network()
 	_test_remote_dish()
+	_test_parallel_routes()
+	_test_route_evidence()
+	_test_shared_route_capacity()
+	_test_route_scheduling()
 	check(state.external_comms_status == State.Status.FAULT, "Initial communications fault")
 	check(state.power_status == State.Status.NOMINAL, "Initial power condition")
 	check(state.habitat_status == State.Status.NO_TELEMETRY, "Unknown telemetry")
@@ -698,3 +702,143 @@ func _test_remote_dish() -> void:
 	var copy: Dictionary = router.readings()
 	copy.nodes["WX-01"].definition.dishes = 99
 	check(router.readings().nodes["WX-01"].definition.dishes == 1, "Detached directory readings")
+
+# Lightweight link fixtures are deliberately independent of real antenna
+# mechanics; integration of actual sessions is covered by _test_network.
+func _test_router(world):
+	return preload("res://simulation/communications/network_router.gd").new(world)
+
+func _test_world():
+	return preload("res://simulation/communications/external_infrastructure.gd").new()
+
+func _fixture_link(id: String, target: String, rate: int, remaining: int = -1) -> Dictionary:
+	return {"id": id, "target": target, "linked": true, "configured": true,
+		"state": "LINKED", "rate": rate, "busy": false, "remaining": remaining}
+
+func _test_parallel_routes() -> void:
+	var world = _test_world()
+	var router = _test_router(world)
+	var links: Array[Dictionary] = [_fixture_link("HF-01","RLY-01",48),
+		_fixture_link("SAT-01","ORB-01",32768,100)]
+	var start := 259200 + 230
+	router.refresh_local(start, links)
+	router.authorize("S01", true)
+	router.prefer("WX-01", "SAT-01")
+	check(router.request_verify("WX-01"), "Manual satellite verification accepted")
+	router.advance_interval(start + 1, links)
+	check(router.readings().pending.size() == 2, "Independent uplinks schedule concurrent probes")
+	links[1].busy = true
+	for i in range(2, 9):
+		router.advance_interval(start + i, links)
+	var snapshot: Dictionary = router.readings()
+	check(snapshot.nodes["RLY-01"].status == "REACHABLE", "HF verifies while native SAT transfer occupies other rack")
+	var paused := false
+	for transaction in snapshot.pending:
+		if transaction.uplink == "SAT-01" and transaction.target == "WX-01":
+			paused = transaction.bytes == 0 and transaction.phase == "TX"
+	check(paused, "Busy uplink cannot spend routed bytes")
+	links[1].busy = false
+	for i in range(9, 19):
+		router.advance_interval(start + i, links)
+	check(router.readings().nodes["WX-01"].status == "REACHABLE", "Paused satellite exchange resumes independently")
+
+func _test_route_evidence() -> void:
+	var world = _test_world()
+	var router = _test_router(world)
+	var links: Array[Dictionary] = [_fixture_link("HF-01","RLY-01",48),
+		_fixture_link("SAT-01","ORB-01",32768,100)]
+	links[1].busy = true
+	world.set_edge_enabled("T01", true)
+	var start := 259200 + 230
+	router.refresh_local(start, links)
+	for edge in ["T01","T03","S01"]:
+		router.authorize(edge, true)
+	# Start the HF route first, with the satellite application occupying its link.
+	check(router.request_verify("WX-01"), "Initial HF path request")
+	for i in range(1, 12):
+		router.advance_interval(start + i, links)
+	var node: Dictionary = router.readings().nodes["WX-01"]
+	check(node.status == "REACHABLE" and node.path.get("uplink","") == "HF-01", "HF route has independent verification")
+	world.set_dishes("WX-01", 0)
+	links[1].busy = false
+	router.refresh_local(start + 11, links)
+	router.prefer("WX-01","SAT-01")
+	check(router.request_verify("WX-01"), "Preferred alternative can be tested while HF works")
+	var failed := false
+	for i in range(12, 35):
+		router.advance_interval(start + i, links)
+		# Inspect only the attempted-path record, not hidden world truth.
+		for evidence in router._records["WX-01"].evidence.values():
+			if evidence.path.uplink == "SAT-01" and evidence.outcome == "NO REPLY":
+				failed = true
+		if failed:
+			break
+	check(failed, "Preferred satellite alternative receives no reply")
+	node = router.readings().nodes["WX-01"]
+	check(node.status == "REACHABLE" and node.path.get("uplink","") == "HF-01" and node.can_query, "Failed alternative does not erase working HF evidence")
+	router.authorize("T01", false)
+	check(router.readings().nodes["WX-01"].status != "REACHABLE", "Revocation invalidates affected evidence immediately")
+	router.authorize("T01", true)
+	check(router.readings().nodes["WX-01"].status != "REACHABLE", "Reauthorization cannot resurrect old verification")
+
+func _test_shared_route_capacity() -> void:
+	var world = _test_world()
+	var router = _test_router(world)
+	var links: Array[Dictionary] = [_fixture_link("SAT-01","ORB-02",32768,130),
+		_fixture_link("SAT-02","ORB-02",32768,130)]
+	world.set_edge_enabled("T01", true)
+	var start := 259200 + 315
+	router.refresh_local(start, links)
+	for edge in ["S02","T02","T01","T03"]:
+		router.authorize(edge,true)
+	router.prefer("RLY-01","SAT-01")
+	router.prefer("WX-01","SAT-02")
+	# Isolated capacity fixture starts equal-latency exchanges together to
+	# force simultaneous RX. Operator verification is exercised separately.
+	var a: Dictionary = router._best("RLY-01","STATUS")
+	var b: Dictionary = router._best("WX-01","STATUS")
+	check(a.get("uplink","") == "SAT-01" and b.get("uplink","") == "SAT-02", "Independent routes share remote terrestrial edge")
+	check("T02" in a.get("edges",[]) and "T02" in b.get("edges",[]), "Common bottleneck in both paths")
+	if a.is_empty() or b.is_empty():
+		return
+	router._begin("RLY-01",a,"STATUS")
+	router._begin("WX-01",b,"STATUS")
+	var saturated := false
+	for i in range(1, 21):
+		router.advance_interval(start + i,links)
+		var snapshot: Dictionary = router.readings()
+		var used: Dictionary = snapshot.edge_bytes_last_interval
+		for edge in used:
+			check(int(used[edge]) <= int(snapshot.edges[edge].rate), "Shared edge aggregate byte budget " + edge)
+		saturated = saturated or int(used["T02"]) == 128
+	check(saturated, "Concurrent replies exercise the common 128 B/s limit")
+	check(router.readings().nodes["RLY-01"].report.get("source","") == "RLY-01", "First shared-path reply completes")
+	check(router.readings().nodes["WX-01"].report.get("source","") == "WX-01", "Second shared-path reply completes")
+
+func _test_route_scheduling() -> void:
+	var world = _test_world()
+	var router = _test_router(world)
+	var links: Array[Dictionary] = [_fixture_link("SAT-01","ORB-01",8192,100),
+		_fixture_link("SAT-02","ORB-01",32768,100)]
+	var start := 259200 + 230
+	router.refresh_local(start,links)
+	check(router.readings().nodes["ORB-01"].candidate.get("uplink","") == "SAT-02", "Capacity tie-break preserves full satellite bandwidth")
+	router.authorize("S01",true)
+	router.refresh_local(259200 + 353,links)
+	check(not router.readings().nodes["WX-01"].candidate.is_empty(), "Short predicted window is still a known opportunity")
+	check(not router.request_verify("WX-01"), "Do not begin verification too close to remote LOS")
+	router.advance_interval(259200 + 354,links)
+	for transaction in router.readings().pending:
+		check(transaction.target != "WX-01", "Automatic probe respects remaining contact window")
+
+	# A busy local channel must age evidence without fabricating NO REPLY.
+	router = _test_router(world)
+	links = [_fixture_link("HF-01","RLY-01",48)]
+	router.refresh_local(start,links)
+	for i in range(1, 8):
+		router.advance_interval(start+i,links)
+	check(router.readings().nodes["RLY-01"].status == "REACHABLE", "Initial direct route verified")
+	links[0].busy = true
+	for i in range(8, 65):
+		router.advance_interval(start+i,links)
+	check(router.readings().nodes["RLY-01"].status == "STALE", "Local scheduling delay ages evidence without failed reply")

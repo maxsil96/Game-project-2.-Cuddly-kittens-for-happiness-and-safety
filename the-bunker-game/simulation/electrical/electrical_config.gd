@@ -21,3 +21,11 @@ const INITIAL_SOLAR_FACTOR := 0.2
 
 # Operator-configurable default dispatch; charging is independent.
 const DEFAULT_SOURCE_ORDER := ["geothermal", "BAT-A", "BAT-B", "diesel"]
+
+# Short-duration station buffer, independent of normal dispatch.
+const AUX_KWH := 3.0
+const AUX_OUTPUT_KW := 150.0
+const AUX_CHARGE_KW := 10.0
+const AUX_EFFICIENCY := 0.95
+const AUX_AUTO_SECONDS := 30
+const AUX_MAX_AUTO_SECONDS := 120

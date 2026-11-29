@@ -73,6 +73,11 @@ func _static_signature(r: Dictionary) -> Array:
 		_bar_fraction(r.fuel_l / r.fuel_capacity_l), r.fuel_l / r.fuel_capacity_l > 0.1,
 		r.tie.id, r.tie.from, r.tie.to, r.tie.closed, "%+.1f" % r.tie.power_kw,
 		_flow_sign(r.tie.power_kw)]
+	var aux: Dictionary = r.auxiliary
+	key.append([aux.mode, aux.status, "%.0f/%.1f/%.1f/%.1f" % [aux.soc * 100.0, aux.output_kw.A, aux.output_kw.B, aux.charge_kw],
+		aux.outputs.A, aux.outputs.B, aux.charge_feed, aux.remaining_seconds,
+		_flow_sign(aux.output_kw.A - (aux.charge_kw if aux.charge_feed == "A" else 0.0)),
+		_flow_sign(aux.output_kw.B - (aux.charge_kw if aux.charge_feed == "B" else 0.0))])
 	for bus in ["A", "B"]:
 		var info: Dictionary = r.buses[bus]
 		key.append([info.energized, "%.1f/%.1f/%.1f/%.1f/%.1f" % [info.generation_kw,
@@ -101,6 +106,7 @@ func _motion_signature(r: Dictionary) -> Array:
 	# actual flow or equipment state.
 	var key: Array = [r.buses.A.energized, r.buses.B.energized, r.tie.closed,
 		r.tie.from, r.tie.to, r.tie.power_kw, r.solar_target, r.solar_output_kw]
+	key.append([r.auxiliary.output_kw.A, r.auxiliary.output_kw.B, r.auxiliary.charge_kw, r.auxiliary.charge_feed])
 	for unit in r.generators:
 		key.append([unit.id, unit.bus, unit.running, unit.status, unit.derated, unit.connected, unit.output_kw])
 	for load in r.feeders:
@@ -170,6 +176,7 @@ func _draw_network() -> void:
 	for item in _generator_layout():
 		_draw_generator(item.record, item.x)
 	_draw_fuel()
+	_draw_auxiliary()
 
 	# Feeder transfers change the actual tapped rail, not just the text.
 	for item in _load_layout():
@@ -178,6 +185,35 @@ func _draw_network() -> void:
 	for bank in _readings.banks:
 		_draw_bank(bank, _bank_x(bank.id))
 	_draw_solar()
+
+# Two independent converter routes meet the storage symbol, not each other
+# electrically. Actual AC transfer follows the reported per-port net flow.
+func _draw_auxiliary() -> void:
+	var aux: Dictionary = _readings.auxiliary
+	for bus in ["A", "B"]:
+		var x := 366.0 if bus == "A" else 586.0
+		var edge := 406.0 if bus == "A" else 554.0
+		var flow: float = aux.output_kw[bus] - (aux.charge_kw if aux.charge_feed == bus else 0.0)
+		var ink := _accent if absf(flow) > EPS else _dim
+		_line(Vector2(edge, 92), Vector2(x, 92), ink)
+		_line(Vector2(x, 92), Vector2(x, 132), ink)
+		# Charge and export use this installed converter path. Indicate
+		# effective isolation, not a second electrical bus tie.
+		var connected: bool = aux.mode != "ISOLATED" and (aux.outputs[bus] or aux.charge_feed == bus)
+		_vertical_switch(x, 132, BUS_Y, connected, ink, _bus_ink(bus) if connected else _dim)
+		draw_circle(Vector2(x, BUS_Y), 2.4, ink)
+		# Small converter marks make the two paths distinct from the bus tie.
+		draw_rect(Rect2(x - 8, 112, 16, 14), _bg)
+		draw_rect(Rect2(x - 8, 112, 16, 14), ink, false, 1.0)
+		_line(Vector2(x - 5, 123), Vector2(x + 5, 115), ink)
+		if absf(flow) > EPS:
+			_arrow(Vector2(x, 105), Vector2(0, 1 if flow > 0.0 else -1), ink)
+	var ink := _warn if aux.status in ["EMPTY", "TIMEOUT"] else (_accent if aux.status == "SUPPLYING" else _ink)
+	draw_rect(Rect2(406, 61, 148, 44), _bg)
+	draw_rect(Rect2(406, 61, 148, 44), ink, false, 1.0)
+	_center(480, 75, "AUX-01  %.0f%%" % (aux.soc * 100.0), 12, ink)
+	_center(480, 88, "%s / %s" % [aux.mode, aux.status], 10, ink)
+	_center(480, 100, "%+.1f kW" % (aux.output_kw.A + aux.output_kw.B - aux.charge_kw), 10, ink)
 
 func _draw_command_strip() -> void:
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
@@ -211,6 +247,7 @@ func _hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
+	regions.append(_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01", "inspect_aux", "AUX-01 / INSPECT AUXILIARY SUPPLY"))
 	for item in _generator_layout():
 		var unit: Dictionary = item.record
 		var action := "stop" if unit.running else "start"
@@ -489,6 +526,15 @@ func _effect_geometry() -> Dictionary:
 		if _readings.solar_target == bank.id and bank.solar_charge_kw > EPS:
 			var terminal := x + (32.0 if x < SOLAR_X else -32.0)
 			_add_flow(routes, bank.id + "/DC", Vector2(SOLAR_X, 274), Vector2(terminal, 274), bank.solar_charge_kw)
+	var aux: Dictionary = _readings.auxiliary
+	for bus in ["A", "B"]:
+		var x := 366.0 if bus == "A" else 586.0
+		var edge := 406.0 if bus == "A" else 554.0
+		var flow: float = aux.output_kw[bus] - (aux.charge_kw if aux.charge_feed == bus else 0.0)
+		if absf(flow) > EPS:
+			_add_flow(routes, "AUX-01/" + bus + "/DC", Vector2(edge, 92), Vector2(x, 92), flow)
+			_add_flow(routes, "AUX-01/" + bus + "/AC", Vector2(x, 92), Vector2(x, BUS_Y), flow)
+			taps[bus].append({"x": x, "kw": flow})
 	var tie: Dictionary = _readings.tie
 	if tie.closed and absf(tie.power_kw) > EPS:
 		_add_flow(routes, tie.id, Vector2(A_END, BUS_Y), Vector2(B_START, BUS_Y), tie.power_kw)

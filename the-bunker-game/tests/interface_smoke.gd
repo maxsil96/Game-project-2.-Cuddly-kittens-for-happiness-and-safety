@@ -69,6 +69,7 @@ func _run() -> void:
 	for unit in app.station_session.state.communications.readings():
 		check(unit.operation_state == "READY", "New game equipment starts ready")
 	# Explicit cold fixture for the existing startup/navigation regressions.
+	app.station_session.electrical_command("aux_mode", "AUX-01", "ISOLATED")
 	for unit in app.station_session.state.communications.readings():
 		app.station_session.state.set_communications_power(unit.id, false)
 		app.station_session.state.set_communications_power(unit.id, true)
@@ -345,7 +346,42 @@ func _run() -> void:
 	check(not app.station_session.state.electrical.readings().banks[0].diesel_charge, "MFD charge toggle")
 	app._dispatch(7)
 	check(app.page == "electrical", "Management back")
+	check(app.shell.buttons[8].command == "AUX POWER", "Auxiliary side softkey")
+	app._dispatch(8)
+	check(app.page == "auxiliary" and app._auxiliary_page._aux.mode == "ISOLATED", "Auxiliary page displays live fixture state")
+	app._auxiliary_page._modes["MANUAL"].pressed.emit()
+	check(app.station_session.state.electrical.readings().auxiliary.mode == "MANUAL", "Pointer manual mode")
+	app._dispatch(4)
+	check(not app.station_session.state.electrical.readings().auxiliary.outputs.A, "MFD A port isolation")
+	app._auxiliary_page._ports["A"].pressed.emit()
+	check(app.station_session.state.electrical.readings().auxiliary.outputs.A, "Pointer restores A port")
+	app._dispatch(6)
+	check(app.station_session.state.electrical.readings().auxiliary.charge_feed == "B", "MFD charge feed")
+	app._auxiliary_page._feeds["A"].pressed.emit()
+	app._dispatch(9)
+	check(app.station_session.state.electrical.readings().auxiliary.auto_seconds == 31, "MFD timeout adjustment")
+	app._auxiliary_page._less.pressed.emit()
+	check(app.station_session.state.electrical.readings().auxiliary.auto_seconds == 30, "Pointer timeout adjustment")
+	app._dispatch(3)
+	check(app._auxiliary_page._aux.mode == "ISOLATED" and app.shell.buttons[4].disabled, "Isolation inhibits ports")
+	app._dispatch(7)
+	check(app.page == "electrical", "Auxiliary back")
 	await process_frame
+	check(app._electrical_overview._hit_regions().any(func(region: Dictionary) -> bool: return region.action == "inspect_aux"), "Auxiliary schematic inspection target")
+	# Exercise live routes, restore normal supply before isolating AUX.
+	var aux_model = app.station_session.state.electrical
+	aux_model.set_auxiliary_setting("aux_mode", "MANUAL")
+	aux_model.set_geothermal_factor(0.0)
+	aux_model.set_connected("BAT-A", false)
+	app._refresh_overview()
+	var aux_route := _route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC")
+	check(not aux_route.is_empty() and aux_route.from.y < aux_route.to.y, "Live AUX output flows toward A")
+	check(not _has_route(app._electrical_overview._effects.geometry.routes, "BT-01"), "AUX does not invent tie motion")
+	aux_model.set_geothermal_factor(1.0)
+	aux_model.set_connected("BAT-A", true)
+	aux_model.set_auxiliary_setting("aux_mode", "ISOLATED")
+	app._refresh_overview()
+	check(not _has_route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC"), "Isolated AUX has no flow")
 	var model = app.station_session.state.electrical
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw

@@ -24,6 +24,10 @@ Follow [ARCHITECTURE.md](ARCHITECTURE.md) when designing or changing subsystem b
 
 Consult [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md) when developing generation, storage, distribution, electrical dependencies or their instruments. Follow the simulation-first contract in ARCHITECTURE.md for all gameplay systems.
 
+## Communications system
+
+Consult [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md) when developing communications equipment, external relay networks, remote services or their instruments. Distinguish implemented behavior from the agreed working design.
+
 ## MFD interface
 
 Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, native input mapping, interface architecture and settings behavior before changing game UI or input handling.

@@ -258,11 +258,10 @@ func _run() -> void:
 	app._satellite._terminal_box.pressed.emit()
 	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-01", "Satellite box opens data instrument")
 	check(app._satellite_data._path.text.contains("NET-01") and app.shell.buttons[2].disabled, "Assign rack but wait for carrier")
-	var until_pass: int = 259200 + 185 - app.station_session.state.scenario_seconds()
+	# The cold fixture spent earlier UI tests with heaters off. Allow
+	# actual thawing and slewing, leaving enough contact time for data tests.
+	var until_pass: int = 259200 + 310 - app.station_session.state.scenario_seconds()
 	app.station_session.advance(float(until_pass))
-	# Heating began after previous HF tests, so allow time for the initial
-	# dish to finish thawing and settle on the already visible target.
-	app.station_session.advance(70.0)
 	check(app.shell.buttons[2].command == "CONNECT", "Carrier lock permits data registration")
 	app._dispatch(2)
 	check(app._satellite_data._headline.text.contains("REGISTERING"), "Timed registration displayed")

@@ -52,6 +52,15 @@ func _ready() -> void:
 	_apply_resolution()
 
 func _input(event: InputEvent) -> void:
+	# Right-click is a pointer alias for the contextual top-right softkey.
+	# Consume both edges before GUI controls receive them; dispatch only on press.
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		get_viewport().set_input_as_handled()
+		if event.pressed and is_instance_valid(shell):
+			var back := shell.buttons[7]
+			if not back.disabled and back.command in ["BACK", "CANCEL"]:
+				_dispatch(7)
+		return
 	if not event is InputEventKey:
 		return
 	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:

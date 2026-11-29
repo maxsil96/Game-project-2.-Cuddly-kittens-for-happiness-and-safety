@@ -21,6 +21,8 @@ The player operates machinery through a diegetic unified display. MFD buttons ar
 
 The right rail is deliberately in descending native key order. Compatibility mode adds F1–F10 in physical reading order; it never removes native keys. Modified chords and key echo do not activate commands. Labels show the active regular/native key hints.
 
+Right-click anywhere inside the game viewport is an alias for the active top-right BACK or CANCEL softkey (slot 7), independent of keyboard compatibility. The controller consumes the right-button press and release before page controls receive them, dispatching only on press. On MAIN or any screen without an active BACK/CANCEL caption, right-click does nothing. Future pages should use the top-right slot for contextual back/cancel navigation; right-click must not invoke unrelated commands.
+
 ## Layout
 
 Logical base viewport: 1024 × 600, canvas_items stretch with expand. The lower bar is anchored to the bottom, 102 logical px high, seven equal-width horizontal slots with 5 px gaps. The right rail is independently anchored to the middle of the right edge: 23 × 69 logical px tiles, 99 px center pitch, 2 px right margin, captions rotated −90°. These are reference-derived starting dimensions, not immutable art specifications. Leave the rail clear of content; the workspace reserves 38 logical px at right and 116 at bottom. At 1024 × 600 native fullscreen these dimensions match the reference defaults, not necessarily the owner's calibrated hardware offsets. Actual chassis alignment must be verified on hardware. Other resolutions scale/expand the layout, without hardcoding screen coordinates for individual game modules.
@@ -30,7 +32,7 @@ Logical base viewport: 1024 × 600, canvas_items stretch with expand. The lower 
 All paths below are relative to the Godot project directory, the-bunker-game/.
 
 - main.tscn: launchable Control scene; no external dependencies.
-- ui/main.gd: navigation, per-page slot-to-command assignments, keyboard dispatch, settings changes, and window mode/size. The MAIN station overview, ELECTRICAL, electrical subsystem controls and CONFIG pages exist at this stage.
+- ui/main.gd: navigation, per-page slot-to-command assignments, shared keyboard and right-click dispatch, settings changes, and window mode/size. The MAIN station overview, ELECTRICAL, electrical subsystem controls and CONFIG pages exist at this stage.
 - ui/electrical_overview.gd: live electrical single-line and power register; consumes detached telemetry and emits explicit operator-command requests from scaled, independently identified machine and contact hit regions.
 - ui/electrical_distribution.gd: live feeder selector and detail instrument; emits navigation and contextual command descriptions, with selection and assignment state separate from model state.
 - ui/electrical_control_page.gd: shared subsystem equipment register, selected-unit telemetry, explicit command captions and command outcomes; the controller dispatches through the session's restricted electrical command interface.
@@ -72,7 +74,7 @@ Priority moves normalize the relevant order atomically; selection is maintained 
 
 ## Verification
 
-Open the project in the Godot editor and run the main scene. Verify all pages and all active/inactive slots, all palettes, all resolution selections on each target display, regular keyboard on/off, native F15–F24 in both modes, mouse/touch, press feedback, and saved settings after restart. Check that no contents clip at 1024 × 600 and compare rail centers against the actual bezel. Test with the desktop MFD configured to release its grabs. Do not claim hardware validation from desktop or headless checks.
+Open the project in the Godot editor and run the main scene. Verify all pages and all active/inactive slots, all palettes, all resolution selections on each target display, regular keyboard on/off, native F15–F24 in both modes, mouse/touch, right-click BACK/CANCEL (including assignment cancellation without a second navigation on release), press feedback, and saved settings after restart. Check that no contents clip at 1024 × 600 and compare rail centers against the actual bezel. Test with the desktop MFD configured to release its grabs. Do not claim hardware validation from desktop or headless checks.
 
 Headless smoke test (from the repository root):
 ```sh

@@ -202,7 +202,7 @@ Potential failure modes include interrupted supply, controller or modem faults, 
 
 ## Operator instruments
 
-Follow the native seven-bottom/three-right MFD softkey contract and the palette, layout and input conventions in [MFD_INTERFACE.md](MFD_INTERFACE.md). All essential operations must be possible through physical softkeys; pointer and touch interaction are optional shortcuts. The unified interface must remain legible at the 1024 × 600 minimum target, with larger resolutions allowed to make appropriate use of additional space.
+Follow the native seven-bottom/three-right MFD softkey contract and the palette, layout and input conventions in [MFD_INTERFACE.md](MFD_INTERFACE.md). Design the primary instruments for direct pointer interaction combined with contextual softkeys. All gameplay operations, meaningful readings and navigation paths must also be accessible using physical MFD buttons alone, with simpler selection or additional menus where needed. The unified interface must remain legible at the 1024 × 600 minimum target, with larger resolutions allowed to make appropriate use of additional space.
 
 Proposed instrument roles (not fixed pages or slot assignments):
 

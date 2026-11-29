@@ -35,3 +35,17 @@ Where fictional extrapolation is necessary, preserve internal consistency and te
 Equipment operation should ideally serve a compelling purpose beyond routine maintenance.
 
 An independently evolving threat or challenge should create meaningful pressure and consequences for the operator's decisions.
+
+## 6. Pointer-first interaction with complete MFD fallback
+
+The intended gameplay experience combines mouse or trackball interaction with contextual MFD softkeys.
+
+Design instruments primarily for intuitive, efficient and visually coherent interaction using this combination. Direct interaction with equipment, schematics, maps, registers and other graphical elements is encouraged.
+
+The entire game must remain playable using only the physical MFD buttons, without requiring a pointer, touchscreen or conventional keyboard.
+
+Functional equivalence is required; interaction equivalence is not. MFD-only operation may rely on additional menus, sequential selection, simplified representations and less convenient interaction sequences. These alternatives must remain reliable and understandable, but need not receive the same degree of visual refinement as the primary interface.
+
+Do not compromise the sophistication, composition or usability of the primary interface merely to accommodate MFD-only operation.
+
+Both interaction methods must provide access to the same gameplay capabilities and meaningful information, operating through the same underlying systems and command rules.

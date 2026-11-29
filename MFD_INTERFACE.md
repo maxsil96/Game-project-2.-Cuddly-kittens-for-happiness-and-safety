@@ -4,7 +4,15 @@
 
 The game is a standalone Godot application. The DFCD-MFD desktop program is a physical-hardware reference only; the game's graphical direction is independent (see [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md)); do not import its Python/Qt code, use IPC, or depend on its installation. The owner already configured that program to release grabs and hide its overlay for selected applications. No handover code belongs in this game.
 
-The player operates machinery through a diegetic unified display. MFD buttons are fixed physical positions whose captions and commands change with the current screen. Empty slots do nothing. Mouse/touch and keyboard activation must dispatch the same command, and the control arrangement remains consistent on all supported displays. Do not invent simulation features simply to fill empty slots.
+The player operates machinery through a diegetic unified display. MFD buttons are fixed physical positions whose captions and commands change with the current screen. Empty slots do nothing. Activation of the same softkey by pointer, touch or keyboard must dispatch the same command, and the physical slot arrangement remains consistent on all supported displays. Do not invent simulation features simply to fill empty slots.
+
+## Interaction priority and fallback
+
+Follow the pointer-first principle in [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md). Design the primary instrument around direct mouse/trackball interaction combined with contextual softkeys, rather than constraining its controls or graphical composition to ten physical buttons.
+
+Provide a complete path using native MFD buttons alone for every gameplay command, selection, configuration, meaningful reading and navigation action, including confirmation and cancellation. Additional menus, sequential selection, pagination or simplified registers are acceptable. Information conveyed by hover, tooltips or pointer selection must also be available through a button-accessible path where it matters to gameplay. Reuse primary controls and views where practical; do not create a separate input mode or duplicate equipment logic merely to satisfy the fallback. Both routes use the existing navigation architecture and validated equipment commands.
+
+## Physical key mapping
 
 | Slot (zero-based) | Position | Native | Optional regular keyboard |
 |---:|---|---|---|
@@ -78,7 +86,7 @@ Priority moves normalize the relevant order atomically; selection is maintained 
 
 ## Verification
 
-Open the project in the Godot editor and run the main scene. Verify all pages and all active/inactive slots, all palettes, all resolution selections on each target display, regular keyboard on/off, native F15–F24 in both modes, mouse/touch, right-click BACK/CANCEL (including assignment cancellation without a second navigation on release), press feedback, and saved settings after restart. Check that no contents clip at 1024 × 600 and compare rail centers against the actual bezel. Test with the desktop MFD configured to release its grabs. Do not claim hardware validation from desktop or headless checks.
+Open the project in the Godot editor and run the main scene. Verify all pages and all active/inactive slots, all palettes, all resolution selections on each target display, regular keyboard on/off, native F15–F24 in both modes, mouse/touch, right-click BACK/CANCEL (including assignment cancellation without a second navigation on release), press feedback, and saved settings after restart. For new or changed interactions, verify the primary pointer-plus-softkey workflow for clarity and convenience, then complete the corresponding workflows using native MFD buttons alone, including access to meaningful information, confirmation, cancellation and return paths. Neither a pointer nor regular keyboard aliases should be necessary for the fallback. Check that no contents clip at 1024 × 600 and compare rail centers against the actual bezel. Test with the desktop MFD configured to release its grabs. Do not claim hardware validation from desktop or headless checks.
 
 Headless smoke test (from the repository root):
 ```sh

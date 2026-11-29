@@ -191,6 +191,40 @@ func _run() -> void:
 	check(app.page == "equipment" and app.shell.buttons[4].command == "POST", "Full POST remains in equipment inspection")
 	_right_click()
 	check(app.page == "communications" and app._communications.selected_id == "NET-01", "Equipment inspection BACK retains selection")
+	await process_frame
+	var comms = app._communications
+	for i in range(3):
+		var left: Button = comms._rows[comms.ANTENNAS[i]]
+		var right: Button = comms._rows[comms.ANTENNAS[i+1]]
+		check(left.position.x+left.size.x < right.position.x, "Antenna status panels have separate bays")
+	for id in comms.ANTENNAS:
+		var row: Button = comms._rows[id]
+		check(is_equal_approx(row.size.x, comms.ANTENNA_STATUS_WIDTH), "Consistent antenna status width")
+	for id in comms.RACKS:
+		var row: Button = comms._rows[id]
+		var power: Button = comms._controls[id+"/power"]
+		check(is_equal_approx(row.position.x, power.position.x) and is_equal_approx(row.size.x, power.size.x), "Rack controls form an aligned stack")
+		var art: Rect2 = comms._fitted_art(id)
+		var body: PackedVector2Array = comms._region(id, "selection_region")
+		var body_left := art.end.x
+		for point in body:
+			body_left = minf(body_left, point.x)
+		check(row.position.x+row.size.x < body_left and power.position.x+power.size.x < body_left, "Rack stack clears its artwork")
+	var blank: Vector2 = comms._canvas.get_global_transform_with_canvas() * Vector2(475, 80)
+	_comms_click(blank)
+	check(comms.selected_id.is_empty() and comms._detail_title.text == "NO EQUIPMENT SELECTED" and not comms._hf_detail.visible and not comms._sat_detail.visible, "Blank workspace clears selection and contextual telemetry")
+	app._refresh_overview()
+	check(comms.selected_id.is_empty() and app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[8].disabled, "Deselect survives refresh, native selection and NETWORK remain available")
+	app._dispatch(1)
+	check(comms.selected_id == "NET-01", "Native NEXT from deselection selects first unit")
+	for id in ["SAT-01", "SAT-02"]:
+		comms = app._communications
+		await process_frame
+		var dish: Vector2 = comms._canvas.get_global_transform_with_canvas() * comms._anchor(id, "rf_origin")
+		_comms_click(dish, true)
+		check(app.page == "satellite" and app._satellite.terminal_id == id, "Dish double-click opens matching SAT CTRL")
+		app._dispatch(7)
+		check(app.page == "communications" and app._communications.selected_id == id, "SAT CTRL BACK preserves double-click selection")
 	app._communications._rows["SAT-02"].pressed.emit()
 	check(app._communications.selected_id == "SAT-02" and app.shell.buttons[2].command == "START", "Pointer equipment selection")
 	app._dispatch(4)
@@ -198,11 +232,11 @@ func _run() -> void:
 	_right_click()
 	check(app.page == "communications" and app.shell.buttons[7].command == "BACK" and app.station_session.state.satellites.data_session("SAT-02").rack.is_empty(), "Assignment cancel does not alter configuration")
 	app._dispatch(9)
-	check(app.shell.buttons[4].command == "OFF" and app.shell.buttons[6].command == "DE-ICE", "Native satellite preparation bank")
+	check(app.shell.buttons[4].disabled and app.shell.buttons[5].command == "ANTI-ICE" and app.shell.buttons[6].command == "DE-ICE", "Native satellite preparation bank")
 	app._dispatch(6)
 	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].heater_mode == "DE-ICE", "Native heater command uses session while electronics off")
-	app._dispatch(5)
-	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].heater_mode == "ANTI-ICE", "Restore initial heater mode")
+	app._dispatch(4)
+	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].heater_mode == "OFF", "Restore cold fixture heater mode")
 	app._dispatch(0)
 	check(app._communications.selected_id == "SAT-01", "Native selection")
 	for id in Palettes.IDS:
@@ -1269,6 +1303,18 @@ func _test_main_layout() -> void:
 	await process_frame
 
 # Feed the real viewport input path rather than invoking the dispatcher directly.
+func _comms_click(position: Vector2, double_click: bool = false) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = true
+	event.double_click = double_click
+	event.position = position
+	event.global_position = position
+	root.push_input(event, true)
+	event.pressed = false
+	event.double_click = false
+	root.push_input(event, true)
+
 func _right_button(pressed: bool, position: Vector2 = Vector2(50, 550)) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_RIGHT

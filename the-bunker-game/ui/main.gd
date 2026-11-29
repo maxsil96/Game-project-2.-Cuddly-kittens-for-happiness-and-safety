@@ -1033,6 +1033,12 @@ func _dispatch_comms_pointer(command: Dictionary) -> void:
 		return
 	var result: Dictionary
 	match command.domain:
+		"navigation":
+			if page == "communications" and command.action == "satellite" and command.target in ["SAT-01", "SAT-02"]:
+				_communications_selection = command.target
+				page = "satellite"
+				_render()
+			return
 		"equipment":
 			result = station_session.communications_command(command.action, command.target)
 		"hf":

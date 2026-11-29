@@ -11,6 +11,9 @@ const ART := {
 const CANVAS := Vector2(960, 450)
 const ANTENNAS := ["SAT-01", "SAT-02", "HF-01", "VHF-01"]
 const RACKS := ["NET-01", "NET-02"]
+const COLUMN_WIDTH := 240.0
+const ANTENNA_STATUS_WIDTH := 196.0
+const RACK_STACK_WIDTH := 86.0
 var _holder: Control
 var _canvas: Control
 var _controls: Dictionary = {}
@@ -18,6 +21,7 @@ var _heat_labels: Dictionary = {}
 var _predictions: Array = []
 var _network_snapshot: Dictionary = {}
 var _assignment := ""
+var _explicitly_deselected := false
 var _bank := 0
 var _active_exchanges := 0
 var _exchange_label: Label
@@ -31,6 +35,7 @@ func _ready() -> void:
 	_holder.add_child(_canvas)
 	_canvas.draw.connect(_draw_diagram)
 	_canvas.gui_input.connect(_diagram_input)
+	_holder.gui_input.connect(_blank_workspace_input)
 	_holder.resized.connect(_fit_canvas)
 	_fit_canvas()
 	_register = VBoxContainer.new()
@@ -65,23 +70,26 @@ func _ready() -> void:
 	for id in ANTENNAS:
 		var x := float(ANTENNAS.find(id)) * 240.0
 		if id.begins_with("SAT"):
-			for i in range(3):
-				_make_button(id, ["off", "anti", "deice"][i], Rect2(x+20+i*67, 43, 65, 23))
+			_make_button_row(id, ["off", "anti", "deice"], 43, 64)
 			_heat_labels[id] = _placed_label(Rect2(x+16, 67, 208, 14), 11, "text")
 			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			for i in range(4):
-				_make_button(id, ["target", "track", "connect", "power"][i], Rect2(x+12+i*55, 241, 53, 23))
-			for i in range(3):
-				_make_button(id, ["assign", "download", "upload"][i], Rect2(x+12+i*73, 266, 71, 23))
+			_make_button_row(id, ["target", "track", "connect", "power"], 241, 46)
+			_make_button_row(id, ["assign", "download", "upload"], 266, 62)
 		elif id == "HF-01":
-			for i in range(4):
-				_make_button(id, ["channel", "connect", "power", "assign"][i], Rect2(x+12+i*55, 241, 53, 23))
-			_make_button(id, "query", Rect2(x+80, 266, 80, 23))
+			_make_button_row(id, ["channel", "connect", "power", "assign"], 241, 46)
+			_make_button_row(id, ["query"], 266, 80)
 		else:
-			_make_button(id, "power", Rect2(x+80, 241, 80, 23))
+			_make_button_row(id, ["power"], 241, 80)
 	for id in RACKS:
-		var x := float(RACKS.find(id))*240.0
-		_make_button(id, "power", Rect2(x+158, 389, 76, 23))
+		var x := float(RACKS.find(id))*COLUMN_WIDTH
+		_make_button(id, "power", Rect2(x+8, 395, RACK_STACK_WIDTH, 23))
+
+func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
+	var gap := 4.0
+	var width := keys.size()*button_width + (keys.size()-1)*gap
+	var left := ANTENNAS.find(id)*COLUMN_WIDTH + (COLUMN_WIDTH-width)*0.5
+	for i in range(keys.size()):
+		_make_button(id, keys[i], Rect2(left+i*(button_width+gap), y, button_width, 23))
 
 func _fit_canvas() -> void:
 	var factor := minf(_holder.size.x / CANVAS.x, _holder.size.y / CANVAS.y)
@@ -107,11 +115,26 @@ func _detail_group() -> VBoxContainer:
 	_canvas.add_child(group)
 	return group
 
+# The shared theme has 8 px horizontal padding on each side. Compact
+# local controls use smaller margins so captions cannot expand their bays.
+func _compact_button(b: Button) -> void:
+	b.clip_text = true
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var style: StyleBox = b.get_theme_stylebox(state)
+		if style.content_margin_left != 3.0 or style.content_margin_top != 2.0:
+			var compact := style.duplicate() as StyleBox
+			compact.content_margin_left = 3.0
+			compact.content_margin_right = 3.0
+			compact.content_margin_top = 2.0
+			compact.content_margin_bottom = 2.0
+			b.add_theme_stylebox_override(state, compact)
+
 func _make_button(id: String, key: String, rect: Rect2) -> void:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 10)
 	_canvas.add_child(b)
+	_compact_button(b)
 	b.position = rect.position
 	b.size = rect.size
 	b.pressed.connect(_pointer_command.bind(b))
@@ -162,6 +185,8 @@ func _sync_rows() -> void:
 			row.add_theme_font_size_override("font_size", 11)
 			row.alignment = HORIZONTAL_ALIGNMENT_CENTER
 			row.custom_minimum_size = Vector2.ZERO
+		# The parent register replaces the normal style when selection changes.
+		_compact_button(row)
 		var link := "--"
 		if id == "HF-01":
 			link = _link_status()
@@ -173,15 +198,15 @@ func _sync_rows() -> void:
 			if not sat.target.is_empty():
 				link = str(sat.target) + " / " + link
 		if id in ANTENNAS:
-			row.position = Vector2(12+240*ANTENNAS.find(id), 204)
-			row.size = Vector2(216, 35)
 			row.text = "%s / %s\n%s" % [id, unit.operation_state, "LOCAL ONLY" if id == "VHF-01" else link]
+			row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 204)
+			row.size = Vector2(ANTENNA_STATUS_WIDTH, 35)
 		else:
-			row.position = Vector2(158+240*RACKS.find(id), 340)
-			row.size = Vector2(77, 46)
 			row.add_theme_font_size_override("font_size", 10)
 			var owner := _rack_owner(id)
 			row.text = "%s\n%s\n%s" % [id, unit.operation_state, "FREE" if owner.is_empty() and unit.operation_state == "READY" else (owner if not owner.is_empty() else "UNAVAILABLE")]
+			row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
+			row.size = Vector2(RACK_STACK_WIDTH, 52)
 		row.tooltip_text = row.text
 	_update_buttons()
 	var total := 0.0
@@ -197,6 +222,14 @@ func _sync_rows() -> void:
 	_canvas.queue_redraw()
 
 func _update_detail() -> void:
+	if selected_id.is_empty():
+		_detail_title.text = "NO EQUIPMENT SELECTED"
+		_status.text = ""
+		_power.text = ""
+		_power.tooltip_text = ""
+		_hf_detail.hide()
+		_sat_detail.hide()
+		return
 	super._update_detail()
 	for group in [_hf_detail, _sat_detail]:
 		for child in group.get_children():
@@ -260,7 +293,7 @@ func _kind(id: String) -> String:
 
 func _art_rect(id: String) -> Rect2:
 	if id in RACKS:
-		return Rect2(56+240*RACKS.find(id), 317, 128, 128)
+		return Rect2(76+240*RACKS.find(id), 317, 128, 128)
 	return Rect2(52+240*ANTENNAS.find(id), 77, 136, 136)
 
 func _fitted_art(id: String) -> Rect2:
@@ -295,8 +328,38 @@ func _diagram_input(event: InputEvent) -> void:
 					_assign_to(id)
 			else:
 				select_device(id)
+				if event.double_click and id.begins_with("SAT"):
+					_canvas.accept_event()
+					command_requested.emit({"domain": "navigation", "action": "satellite", "target": id})
+					return
 			_canvas.accept_event()
 			return
+	_deselect()
+	_canvas.accept_event()
+
+func _blank_workspace_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		_deselect()
+		_holder.accept_event()
+
+func _deselect() -> void:
+	if not _assignment.is_empty():
+		_cancel_assignment()
+	_explicitly_deselected = true
+	_bank = 0
+	selected_id = ""
+	_sync_rows()
+	_update_detail()
+	selection_changed.emit()
+
+func _select_default_on_refresh() -> bool:
+	return not _explicitly_deselected
+
+func cycle_selection(direction: int) -> void:
+	if selected_id.is_empty() and not _devices.is_empty():
+		select_device(_devices[0 if direction > 0 else _devices.size()-1].id)
+	else:
+		super.cycle_selection(direction)
 
 func select_device(id: String) -> void:
 	if not _assignment.is_empty():
@@ -305,6 +368,7 @@ func select_device(id: String) -> void:
 		return
 	if id != selected_id:
 		_bank = 0
+	_explicitly_deselected = false
 	super.select_device(id)
 
 func execute_command(cmd: Dictionary) -> void:
@@ -343,7 +407,7 @@ func command_slots() -> Dictionary:
 		return {0: {"caption":"NET-01", "action":"assign_to", "value":"NET-01"}, 1: {"caption":"NET-02", "action":"assign_to", "value":"NET-02"}, 7: {"caption":"CANCEL", "action":"cancel"}}
 	var slots := super.command_slots()
 	if selected_id.is_empty():
-		return slots
+		return {0: {"caption":"PREV", "action":"prev"}, 1: {"caption":"NEXT", "action":"next"}, 8: {"caption":"NETWORK", "action":"network"}}
 	slots.erase(4)
 	slots.erase(5)
 	slots[5] = {"caption": "EQUIP", "action": "equipment"}

@@ -116,10 +116,13 @@ func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary,
 	_consumers.clear()
 	for consumer in electrical.consumers:
 		_consumers[consumer.id] = consumer
-	if _device().is_empty() and not _devices.is_empty():
+	if _device().is_empty() and not _devices.is_empty() and _select_default_on_refresh():
 		selected_id = _devices[0].id
 	_sync_rows()
 	_update_detail()
+
+func _select_default_on_refresh() -> bool:
+	return true
 
 func _device() -> Dictionary:
 	for unit in _devices:

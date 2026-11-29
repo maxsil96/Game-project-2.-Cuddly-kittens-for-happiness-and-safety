@@ -1,0 +1,229 @@
+extends RefCounted
+## First terrestrial link: one configured HF terminal, assigned processing rack,
+## and an independently evolving automated relay. Values are fictional presets.
+const RELAY_ID := "RLY-01"
+const RELAY_CHANNEL := "A"
+const CARRIER_SNR_DB := 3.0
+const DATA_SNR_DB := 6.0
+const ACQUIRE_SECONDS := 3
+const TIMEOUT_SECONDS := 12
+const REPLY_DELAY_SECONDS := 2
+
+# Scenario inputs, not directly visible to local instruments. The external node
+# can continue emitting and accepting requests while Meridian is offline.
+var _relay_beacon := true
+var _relay_receiver := true
+var _relay_upstream := false
+var _relay_online_seconds := 0
+var _rx_loss_db := 0.0
+var _tx_loss_db := 0.0
+var _noise_dbm := -108.0
+
+# Configured local state and observed link state.
+var _channel := ""
+var _rack := ""
+var _hf_ready := false
+var _rack_ready := false
+var _state := "IDLE"
+var _reason := "NOT CONFIGURED"
+var _acquire_elapsed := 0
+var _handshake_seconds := 0
+var _last_verified_at := -1
+var _measurement: Dictionary = {}
+
+# One outstanding request; retain the most recent successfully received report.
+var _transfer := "IDLE"
+var _request_id := 0
+var _request_bytes := 0
+var _sent_bytes := 0
+var _response_bytes := 0
+var _received_bytes := 0
+var _wait_seconds := 0
+var _pending_reply: Dictionary = {}
+var _last_report: Dictionary = {}
+
+func active() -> bool:
+	return _state in ["ACQUIRING", "LINKED"]
+
+func _transferring() -> bool:
+	return _transfer in ["TX REQUEST", "WAIT REPLY", "RX RESPONSE"]
+
+# Scenario/test inputs only. Link-local propagation inputs can later be supplied
+# by shared environment/world models; no general weather model is implied.
+func set_relay_condition(beacon: bool, receiver: bool, upstream: bool) -> void:
+	_relay_beacon = beacon
+	_relay_receiver = receiver
+	_relay_upstream = upstream
+
+func set_path_conditions(rx_loss_db: float, tx_loss_db: float, noise_dbm: float) -> bool:
+	if not is_finite(rx_loss_db) or not is_finite(tx_loss_db) or not is_finite(noise_dbm):
+		return false
+	if rx_loss_db < 0.0 or tx_loss_db < 0.0 or noise_dbm < -150.0 or noise_dbm > -30.0:
+		return false
+	_rx_loss_db = rx_loss_db
+	_tx_loss_db = tx_loss_db
+	_noise_dbm = noise_dbm
+	return true
+
+func configure_channel(channel: String) -> bool:
+	if active() or not channel in ["A", "B"] or channel == _channel:
+		return false
+	_channel = channel
+	_measurement.clear()
+	_state = "IDLE"
+	_reason = "PRESET SELECTED"
+	return true
+
+func configure_rack(rack: String) -> bool:
+	if active() or not rack in ["NET-01", "NET-02"] or rack == _rack:
+		return false
+	_rack = rack
+	# The station refreshes the readiness of the newly selected rack.
+	_rack_ready = false
+	_state = "IDLE"
+	_reason = "PROCESSOR ASSIGNED"
+	return true
+
+# Supply/POST changes invalidate local capability immediately but do not
+# integrate acquisition, radio observations, transmission or endpoint time.
+func refresh_local(hf_ready: bool, rack_ready: bool) -> void:
+	_hf_ready = hf_ready
+	_rack_ready = rack_ready and not _rack.is_empty()
+	if not _hf_ready:
+		_measurement.clear()
+	if active() and (not _hf_ready or not _rack_ready):
+		_drop("LOCAL EQUIPMENT UNAVAILABLE", "LOST")
+
+func can_connect() -> bool:
+	return not active() and _hf_ready and _rack_ready and not _channel.is_empty()
+
+func request_connect() -> bool:
+	if not can_connect():
+		return false
+	_state = "ACQUIRING"
+	_reason = "AWAITING TWO-WAY HANDSHAKE"
+	_acquire_elapsed = 0
+	_handshake_seconds = 0
+	return true
+
+func request_disconnect() -> bool:
+	if not active():
+		return false
+	_drop("OPERATOR DISCONNECT", "IDLE")
+	return true
+
+func can_query() -> bool:
+	return _state == "LINKED" and not _transferring()
+
+func request_status() -> bool:
+	if not can_query():
+		return false
+	_request_id += 1
+	_request_bytes = ("STATUS %06d" % _request_id).to_utf8_buffer().size()
+	_sent_bytes = 0
+	_response_bytes = 0
+	_received_bytes = 0
+	_wait_seconds = 0
+	_pending_reply.clear()
+	_transfer = "TX REQUEST"
+	return true
+
+func _drop(reason: String, state: String) -> void:
+	_state = state
+	_reason = reason
+	if _transferring():
+		_transfer = "INTERRUPTED"
+	_pending_reply.clear()
+
+func _rate_bytes_per_second(snr: float) -> int:
+	if snr < DATA_SNR_DB:
+		return 0
+	return clampi(floori(16.0 + (snr - DATA_SNR_DB) * 4.0), 16, 96)
+
+# Called only from station stepping. The observation is the selected receiver's
+# measurement, not a copy of the remote node or hidden uplink conditions.
+func _observe(scenario_time: int) -> void:
+	_measurement.clear()
+	if not _hf_ready or _channel.is_empty():
+		return
+	var strength := -92.0 - _rx_loss_db
+	var snr := strength - _noise_dbm
+	var carrier := _relay_beacon and _channel == RELAY_CHANNEL and snr >= CARRIER_SNR_DB
+	_measurement = {"observed_at": scenario_time, "noise_dbm": _noise_dbm,
+		"carrier": carrier, "signal_dbm": strength if carrier else null,
+		"snr_db": snr if carrier else null}
+
+func _two_way() -> bool:
+	return _hf_ready and _rack_ready and _relay_receiver and _measurement.get("carrier", false) and float(_measurement.snr_db) >= DATA_SNR_DB and _uplink_snr() >= DATA_SNR_DB
+
+func _uplink_snr() -> float:
+	# Remote receiver is modeled separately from the local receiver.
+	return -94.0 - _tx_loss_db - (-108.0)
+
+# The remote reply is constructed only after the request is transmitted and
+# reaches the endpoint. Its request ID acknowledges the actual local request.
+func _relay_status_reply(scenario_time: int) -> Dictionary:
+	var payload := "RLY-01 / STATUS ACK %06d\nUPSTREAM: %s\nSERVICE UPTIME: %d s" % [
+		_request_id, "AVAILABLE" if _relay_upstream else "NO ROUTE", _relay_online_seconds]
+	return {"source": RELAY_ID, "request_id": _request_id, "issued_at": scenario_time,
+		"text": payload, "bytes": payload.to_utf8_buffer().size()}
+
+func _advance_transfer(scenario_time: int) -> void:
+	match _transfer:
+		"TX REQUEST":
+			_sent_bytes = mini(_request_bytes, _sent_bytes + _rate_bytes_per_second(_uplink_snr()))
+			if _sent_bytes == _request_bytes:
+				_transfer = "WAIT REPLY"
+		"WAIT REPLY":
+			_wait_seconds += 1
+			if _wait_seconds == 1:
+				_pending_reply = _relay_status_reply(scenario_time)
+			if _wait_seconds >= REPLY_DELAY_SECONDS:
+				_response_bytes = _pending_reply.bytes
+				_transfer = "RX RESPONSE"
+		"RX RESPONSE":
+			_received_bytes = mini(_response_bytes, _received_bytes + _rate_bytes_per_second(float(_measurement.snr_db)))
+			if _received_bytes == _response_bytes:
+				_last_report = _pending_reply.duplicate(true)
+				_last_report["received_at"] = scenario_time
+				_pending_reply.clear()
+				_transfer = "ACKNOWLEDGED"
+
+# One whole elapsed interval, with local capability captured before POST
+# progresses for the same interval. The endpoint evolves even with no local link.
+func advance_interval(scenario_time: int) -> void:
+	if _relay_receiver:
+		_relay_online_seconds += 1
+	else:
+		_relay_online_seconds = 0
+	_observe(scenario_time)
+	if _state == "ACQUIRING":
+		_acquire_elapsed += 1
+		if _two_way():
+			_handshake_seconds += 1
+			if _handshake_seconds >= ACQUIRE_SECONDS:
+				_state = "LINKED"
+				_reason = "TWO-WAY HANDSHAKE VERIFIED"
+				_last_verified_at = scenario_time
+		else:
+			_handshake_seconds = 0
+		if _state == "ACQUIRING" and _acquire_elapsed >= TIMEOUT_SECONDS:
+			_drop("NO REPLY" if _measurement.get("carrier", false) else "NO CARRIER", "FAILED")
+	elif _state == "LINKED":
+		if not _two_way():
+			_drop("REPLY LOST" if _measurement.get("carrier", false) else "CARRIER LOST", "LOST")
+			return
+		# Small periodic control exchange abstracts link supervision.
+		_last_verified_at = scenario_time
+		_advance_transfer(scenario_time)
+
+func readings() -> Dictionary:
+	return {"relay_id": RELAY_ID, "directory_channel": RELAY_CHANNEL,
+		"channel": _channel, "rack": _rack, "hf_ready": _hf_ready, "rack_ready": _rack_ready,
+		"state": _state, "reason": _reason, "active": active(), "can_connect": can_connect(),
+		"can_query": can_query(), "acquire_elapsed": _acquire_elapsed, "acquire_timeout": TIMEOUT_SECONDS,
+		"handshake_seconds": _handshake_seconds, "handshake_required": ACQUIRE_SECONDS,
+		"last_verified_at": _last_verified_at, "measurement": _measurement.duplicate(true),
+		"transfer": _transfer, "request_id": _request_id, "request_bytes": _request_bytes,
+		"sent_bytes": _sent_bytes, "response_bytes": _response_bytes, "received_bytes": _received_bytes,
+		"last_report": _last_report.duplicate(true)}

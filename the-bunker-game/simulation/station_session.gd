@@ -78,3 +78,24 @@ func communications_command(action: String, target: String) -> Dictionary:
 		readings_changed.emit()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: INVALID STATE OR COMMAND"]
 	return {"accepted": accepted, "message": message}
+
+# Installed HF controls. Remote/path scenario setters are not exposed.
+func hf_command(action: String, value: String = "") -> Dictionary:
+	var model = state.hf_link
+	var accepted := false
+	match action:
+		"channel":
+			accepted = model.configure_channel(value)
+		"rack":
+			accepted = model.configure_rack(value)
+		"connect":
+			accepted = model.request_connect()
+		"disconnect":
+			accepted = model.request_disconnect()
+		"query":
+			accepted = model.request_status()
+	if accepted:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	return {"accepted": accepted, "message": "HF-01 / %s / %s" % [action.to_upper(),
+		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}

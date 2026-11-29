@@ -216,3 +216,8 @@ func readings() -> Array[Dictionary]:
 	for unit in _equipment:
 		result.append(_reading(unit))
 	return result
+
+# Focused dependency query; a local POST pass is required for the first HF slice.
+func is_ready(id: String) -> bool:
+	var unit := _find(id)
+	return not unit.is_empty() and unit.power_state == "POWERED" and unit.operation_state == "READY"

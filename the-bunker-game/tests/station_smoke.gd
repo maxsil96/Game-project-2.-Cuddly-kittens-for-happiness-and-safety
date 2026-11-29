@@ -249,6 +249,8 @@ func _test_satellites() -> void:
 	first = sats.readings(state.scenario_seconds()).units["SAT-01"]
 	check(first.ice <= 0.000001 and not first.ice_interlock, "Fully thawed releases interlock")
 	check(session.satellite_command("heater", "SAT-01", "ANTI-ICE").accepted, "Maintain anti-icing")
+	check(session.satellite_command("target", "SAT-02", "ORB-02").accepted and session.satellite_command("track", "SAT-02").accepted, "Configure independent second target")
+	check(session.satellite_command("heater", "SAT-02", "DE-ICE").accepted, "Thaw second dish")
 	session.advance(12.0)
 	first = sats.readings(state.scenario_seconds()).units["SAT-01"]
 	check(first.prediction.visible and first.contact == "LOCKED" and first.motion == "TRACK", "Acquire moving contact after thaw and preposition")
@@ -274,4 +276,11 @@ func _test_satellites() -> void:
 	check(state.environment.set_conditions(5.0, 0.0), "Change shared weather")
 	session.advance(20.0)
 	check(is_equal_approx(electrical.consumer_reading("HTG-01").delivered_kw, 3.0), "Heater stays powered with terminal stopped")
+	session.advance(160.0)
+	var second: Dictionary = sats.readings(state.scenario_seconds()).units["SAT-02"]
+	check(second.contact == "LOCKED" and second.target == "ORB-02" and not second.ice_interlock, "Independent second dish acquires its own pass")
+	check(sats.readings(state.scenario_seconds()).units["SAT-01"].contact == "NO RX", "Other terminal remains stopped")
+	var to_end: int = int(second.prediction.end) - state.scenario_seconds()
+	session.advance(float(to_end))
+	check(sats.readings(state.scenario_seconds()).units["SAT-02"].contact == "WAIT PASS", "Scheduled LOS removes carrier lock")
 	session.free()

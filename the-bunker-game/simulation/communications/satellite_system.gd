@@ -48,7 +48,7 @@ func select_target(id: String, target: String) -> bool:
 	unit.target = target
 	unit.lock_seconds = 0
 	unit.measurement = {}
-	unit.contact = "NO RX" if not unit.rf_ready else "SEARCH"
+	unit.contact = "NO RX" if not unit.rf_ready else "TUNED"
 	return true
 
 func set_tracking(id: String, enabled: bool) -> bool:

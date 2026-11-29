@@ -79,6 +79,48 @@ For a replaceable asset, record its path, dimensions, color/transparency convent
 - No labels, background grid, connection paths, colored status or fault symbols in the asset. The game tints the illustration with the active palette's bright-text role. In the overview, a shared virtual canvas places the illustration and its separately drawn communications overlay using the same scale and origin.
 - Verify a replacement by opening it in Godot and checking the anchor, palette tint, legibility and bounds at the base 1024 × 600 layout. No code change is needed when the contract is preserved.
 
+### Communications equipment assets — proposed v1 integration contract
+
+Production directory: `the-bunker-game/assets/illustrations/comms/` (Godot: `res://assets/illustrations/comms/`). Use the following four replaceable SVGs; the paired terminals/racks share artwork, not state.
+
+| File | Instances | Required semantic geometry |
+| --- | --- | --- |
+| `comms_satellite.svg` | SAT-01/02 | data_port, rf_origin, rf_axis, ice_region, drive_region |
+| `comms_hf.svg` | HF-01 | data_port, rf_origin |
+| `comms_vhf.svg` | VHF-01 | rf_origin |
+| `comms_processor.svg` | NET-01/02 | data_port |
+
+- Use a transparent canvas, white monochrome linework, consistent elevated technical perspective and self-contained SVG paths/shapes. Prefer a 512 × 512 canvas with `viewBox="0 0 512 512"`; other positive dimensions/aspect ratios are permitted if declared explicitly, with a zero-origin viewBox and matching intrinsic aspect ratio. Keep artwork legible at its intended small display size. Do not bake in equipment IDs, status, color, connections, ice, RF cones, controls or telemetry.
+- Embed exactly one SVG `<metadata id="meridian-comms">` element as a direct child of the root SVG. Its text content is UTF-8 JSON (ordinary XML-escaped text or CDATA). This is the authoritative semantic geometry; do not maintain a separately authored coordinate file. Artwork editors must preserve it when saving.
+- Schema v1: top-level `version` (integer 1), `kind` (one of satellite, hf, vhf, processor), `anchors` (object mapping names to points), `regions` (object mapping names to polygon arrays). Both objects are present, even if empty. Points are finite numeric `[x, y]` pairs in root viewBox units, x right, y down. All coordinates are within the viewBox, inclusive. Flatten any editor group transforms when recording coordinates. Polygons contain at least three distinct vertices, nonzero area, no self-intersections; closure is implicit. Multiple regions may be added in a later schema if needed.
+- `data_port`: logical connection endpoint on/near the equipment edge, preferably bottom on terminals and top on racks; does not represent a physical cable. `rf_origin`: projected radiating origin. `rf_axis`: a second point defining the direction from rf_origin, not a vector; it must differ from rf_origin. Required for directional satellite dishes, optional for HF/VHF when a meaningful projected direction exists. RF graphics for other antennas need not be cones.
+- `ice_region`: polygon approximating the dish surface for scalar icing visualization, not a spatial sensor map. `drive_region`: polygon around the mechanical drive for observed interlock/fault indication. Optional `status_anchor` point locates an annotation; optional `selection_region` polygon provides a tighter equipment-body hit area. If absent, the instrument uses its own layout-defined annotation/body rectangle. Controls remain separate layout hit regions. No artwork metadata defines commands, state, severity, timings or hidden simulation conditions.
+
+Illustrative satellite metadata (coordinates are examples, not required anchor locations):
+
+```xml
+<metadata id="meridian-comms"><![CDATA[
+{
+  "version": 1,
+  "kind": "satellite",
+  "anchors": {
+    "data_port": [256, 464],
+    "rf_origin": [310, 148],
+    "rf_axis": [390, 72],
+    "status_anchor": [420, 320]
+  },
+  "regions": {
+    "ice_region": [[98,132],[218,103],[341,196],[280,273],[140,240]],
+    "drive_region": [[210,280],[290,280],[290,380],[210,380]]
+  }
+}
+]]></metadata>
+```
+
+Integration requirements (loader/extractor not implemented yet): validate the schema, expected kind, required roles and geometry before accepting production assets. Unknown optional roles may be ignored; unsupported versions, malformed metadata and missing required roles must produce a clear asset-specific diagnostic, not guessed overlay locations. The SVG remains authoritative whether metadata is extracted at asset preparation or parsed from exported source. Prefer generated companion data if needed for reliable Godot exports; generated data must be reproducible and checked for agreement with the SVG. Choose extraction mechanism during implementation, and verify on Windows and ARM64 exports. Apply the exact same viewBox-to-destination transform (including aspect-fit offsets) to artwork, anchors, polygons and artwork hit regions. Load/cache once per asset, not every frame. Keep Godot import metadata in version control; do not commit the cache.
+
+The instrument owns all live effects and their observation gating; see COMMUNICATIONS_SYSTEM.md. Missing telemetry must not reveal hidden ice or faults. Fixed-art RF direction is symbolic, not measured pointing; articulated geometry is outside v1. Verify metadata alignment, replacement behavior, palette tint and readability at 1024 × 600 before approving artwork. The contract is proposed on the working PR and may be refined with the asset workshop before implementation.
+
 ## Implementation and review
 
 Apply the direction incrementally to shared themes, typography, instrumentation and individual pages. Favor reusable visual components when they solve actual recurring needs, without imposing a speculative universal UI framework. Keep rendering and interface behavior separate from simulation ownership as described in [ARCHITECTURE.md](ARCHITECTURE.md).

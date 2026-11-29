@@ -630,12 +630,16 @@ func _outline(poly: PackedVector2Array, ink: Color, dashed: bool = false) -> voi
 	else:
 		_canvas.draw_polyline(poly,ink,1.4,true)
 
+func _status_point(id: String) -> Vector2:
+	var anchors: Dictionary = ArtGeometry.GEOMETRY[_kind(id)].anchors
+	return _anchor(id,"status_anchor") if anchors.has("status_anchor") else _fitted_art(id).position + Vector2(_fitted_art(id).size.x*0.75,16)
+
 func _draw_mechanical(id: String, s: Dictionary) -> void:
 	var band := _ice_band(s.get("ice"))
 	for segment in _hatches(id,band):
 		_canvas.draw_polyline(segment,Color(_ink("warning"),0.8),1.0,true)
 	var drive := _region(id,"drive_region")
-	var at := _anchor(id,"status_anchor")
+	var at := _status_point(id)
 	if s.ice_interlock == true:
 		_outline(drive,_ink("warning"),true)
 		_text_at(at+Vector2(0,16),"LOCK",10,"warning")
@@ -648,6 +652,11 @@ func _draw_mechanical(id: String, s: Dictionary) -> void:
 	elif s.get("azimuth_deg") != null:
 		if s.motion in ["SLEW","PREPOSITION"]:
 			_text_at(at+Vector2(0,16),">> MOV",10,"accent")
+			# Symbolic activity advances with observed whole-second motion, not a fake pointing angle.
+			var phase := posmod(_scenario_now,3)
+			for i in range(3):
+				var mark := at + Vector2(i*7,21)
+				_canvas.draw_line(mark,mark+Vector2(4,0),_ink("accent" if i == phase else "border"),1.5)
 		elif s.motion == "TRACK":
 			_text_at(at+Vector2(0,16),"TRK",10,"accent")
 		elif s.motion == "HOLD":
@@ -655,7 +664,7 @@ func _draw_mechanical(id: String, s: Dictionary) -> void:
 
 func _draw_equipment_state(unit: Dictionary) -> void:
 	var id: String = unit.id
-	var at := _anchor(id,"status_anchor")
+	var at := _status_point(id)
 	var role := "muted"
 	var label := ""
 	match unit.operation_state:
@@ -711,11 +720,12 @@ func _draw_rf(id: String, measurement: Dictionary) -> void:
 			var forward := d if tx else -d
 			_canvas.draw_polyline(PackedVector2Array([mid-forward*3.0+side*width,mid,mid-forward*3.0-side*width]),_ink("text_bright"),1.4,true)
 	if tx or rx:
-		_text_at(origin+Vector2(-14,-12),"TX" if tx else "RX",10,"text_bright")
+		_text_at(origin+Vector2(-14,-12),"TX/RX" if tx and rx else ("TX" if tx else "RX"),10,"text_bright")
 
 func _draw_diagram() -> void:
 	var frame := _ink("border")
 	var bright := _ink("text_bright")
+	var muted := _ink("muted")
 	var accent := _ink("accent")
 	_text_at(Vector2(8, 17), "COMMUNICATIONS", 19, "text_bright")
 	_canvas.draw_line(Vector2(0,38), Vector2(960,38), frame)
@@ -776,7 +786,7 @@ func _draw_diagram() -> void:
 		elif id in RACKS:
 			for terminal in _traffic_pulses:
 				if _traffic_pulses[terminal].rack == id:
-					var at := _anchor(id,"status_anchor")
+					var at := _status_point(id)
 					_text_at(at+Vector2(0,15),"I/O",10,"accent")
 					break
 		if id == selected_id or (not _assignment.is_empty() and id in RACKS):

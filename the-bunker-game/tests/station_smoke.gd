@@ -906,6 +906,10 @@ func _test_routed_reply_timing() -> void:
 				world.set_edge_enabled("T01",false)
 			router.advance_interval(start+i,links)
 			var snapshot: Dictionary = router.readings()
+			var activity: Dictionary = router.interval_bytes().get("HF-01", {})
+			check(activity.get("rx",0) == 0, "Failed remote hop never invents local RX")
+			if i == 1:
+				check(activity.get("tx",0) == snapshot.pending[0].total, "Failed remote hop still records actual local TX")
 			check(snapshot.nodes["RLY-02"].status != "NO REPLY", "No premature timeout at interval %d (failure %d)" % [i,failure_second])
 			if i == 1:
 				check(snapshot.pending[0].phase == "TRANSIT" and snapshot.pending[0].bytes == snapshot.pending[0].total, "Local request completes even if remote hop fails")

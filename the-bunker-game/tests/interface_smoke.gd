@@ -58,6 +58,7 @@ func _run() -> void:
 	await _test_main_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
+	await _test_comms_live_indications()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -1551,3 +1552,48 @@ func _test_alert_instruments() -> void:
 		check(bar.palette_id == palette, "Persistent alert palette")
 	app.queue_free()
 	await process_frame
+
+func _test_comms_live_indications() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	var comms = app._communications
+	check(comms._ice_band(null) == 0 and comms._ice_band(0.049) == 0 and comms._ice_band(0.05) == 1 and comms._ice_band(1.0) == 5, "Observed icing hatch starts at five percent")
+	check(not comms._hatches("SAT-01",1).is_empty() and comms._hatches("SAT-01",5).size() > comms._hatches("SAT-01",1).size(), "Clipped hatch density increases")
+	check(comms._pulse_count(0) == 0 and comms._pulse_count(1) == 1 and comms._pulse_count(1000000) == 3, "Bounded pulse count")
+	var path: Dictionary = comms._logical_path("HF-01","NET-01")
+	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
+	comms._controls["HF-01/channel"].pressed.emit()
+	comms._controls["HF-01/assign"].pressed.emit()
+	comms._rows["NET-01"].pressed.emit()
+	comms._controls["HF-01/connect"].pressed.emit()
+	app.station_session.advance(3.0)
+	check(app.station_session.state.hf_link.is_linked(), "Direct SYS controls establish HF session")
+	comms._controls["HF-01/query"].pressed.emit()
+	app.station_session.advance(1.0)
+	check(comms._traffic_pulses.has("HF-01") and comms._traffic_pulses.get("HF-01",{}).get("tx",0)>0, "New measured native TX interval starts pulses")
+	comms._process(0.2)
+	var age: float = comms._traffic_age
+	app._refresh_overview()
+	check(is_equal_approx(comms._traffic_age,age), "Repeated refresh does not replay pulse")
+	app._dispatch(1)
+	app._dispatch(2)
+	comms = app._communications
+	check(comms._traffic_pulses.is_empty() and not comms.is_processing(), "Resumed COMMS does not replay prior traffic")
+	app.station_session.advance(1.0)
+	check(comms._traffic_pulses.is_empty(), "Native waiting interval has no data pulse")
+	for i in range(8):
+		app.station_session.advance(1.0)
+		if comms._traffic_pulses.get("HF-01",{}).get("rx",0)>0:
+			break
+	check(comms._traffic_pulses.get("HF-01",{}).get("rx",0)>0, "Measured RX starts reverse pulses")
+	comms._process(1.0)
+	check(comms._traffic_pulses.is_empty() and not comms.is_processing(), "Effects expire and stop processing")
+	app._refresh_overview()
+	check(comms._traffic_pulses.is_empty(), "Expired interval cannot restart")
+	comms._controls["HF-01/connect"].pressed.emit()
+	check(not app.station_session.state.hf_link.active() and comms._traffic_pulses.is_empty(), "Disconnect removes traffic effects")
+	app.free()

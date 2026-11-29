@@ -176,7 +176,7 @@ The overview consumes the snapshot using the existing readings refresh boundary.
 - Interface tests: correct path direction and selection, current vs stale/no telemetry, real POST/drive/ice states, VHF without fictional activity, bounded effects and no replay on navigation or repeated refresh. Test direct pointer commands and cancellation in default SYS mode, retained CTX shortcuts, and preserve shared workspace ownership.
 - Local rendered verification: all palettes, 1024 × 600, configured/active/idle paths and concurrent transfers, overlays aligned to supplied art, no obscured controls or misleading activity. Verify low-end performance on target hardware before claiming it.
 
-Further pointer refinement (data-port assignment gestures, direct EQUIP/HF inspection and information register expansion) can follow organically under the revised pointer-first policy. Preserve existing access until equivalent direct interaction is available; no standalone MFD migration. Comprehensive communications diagnostics, NETWORK redesign, new RF/remote services and articulated graphics remain outside this iteration.
+The first implementation uses five cached hatch bands, up to three path chevrons per direction and a provisional 0.82-second effect lifetime. Rendered readability and actual target performance remain to be verified. Further pointer refinement (data-port assignment gestures, direct EQUIP/HF inspection and information register expansion) can follow organically under the revised pointer-first policy. Preserve existing access until equivalent direct interaction is available; no standalone MFD migration. Comprehensive communications diagnostics, NETWORK redesign, new RF/remote services and articulated graphics remain outside this iteration.
 
 ### NETWORK — functional placeholder, later graphical pass
 
@@ -186,7 +186,7 @@ MAIN's normal-link illustration represents end-to-end service, not a localized p
 
 ## Remaining development
 
-**Next: COMMS live indications and transfer visualization**, proposed above, building on the implemented graphical overview. Refine direct interaction and the information register in subsequent passes. NETWORK graphical refinement and new remote services belong to separate subsequent PRs.
+**Current: COMMS live indications and transfer visualization**, described above, building on the implemented graphical overview. Refine direct interaction and the information register in subsequent passes. NETWORK graphical refinement and new remote services belong to separate subsequent PRs.
 
 **Remote services:** weather observations, forecasts and environmental alert subscriptions are the first planned substantial services. Establish access and explicitly configure polling/subscriptions, then receive and process updates autonomously when paths permit. Source, observation/issue time, reception time and validity matter independently of connectivity. A storm warning can enable preparation (e.g. heat dishes before freezing conditions); the storm occurs whether or not the report is received. Delay, missed messages, inaccurate forecasts and stale data should have meaningful consequences. Other subsystems consume the same evidence rather than inventing their own. Later consider remote records/directories, scientific exchange, discovery through signals and records, and compatible remote controls only with established authority/capability.
 

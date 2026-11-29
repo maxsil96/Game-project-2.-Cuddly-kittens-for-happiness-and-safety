@@ -7,6 +7,7 @@ const Shell = preload("res://ui/mfd_shell.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const State = preload("res://simulation/station_state.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
+const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 var failures := 0
 
@@ -53,6 +54,7 @@ func _run() -> void:
 	for id in Palettes.IDS:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
+	await _test_main_layout()
 	await _test_alert_instruments()
 	var app = Scene.instantiate()
 	root.add_child(app)
@@ -89,29 +91,42 @@ func _run() -> void:
 	check(app._overview._diagram._overlay.start_point.is_equal_approx(Diagram.ART_RECT.position + Diagram.ART_RECT.size * (Diagram.ART_COMMS_ANCHOR / Diagram.ART_SIZE)), "Overlay anchor follows asset contract")
 	check(app._overview._diagram._overlay.link_status == State.Status.FAULT, "Overlay fault state")
 	check(app._overview.is_processing(), "Fault animation active")
-	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0), "Fault starts bright")
-	app._overview._process(0.61)
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0) and is_equal_approx(app._overview._diagram._overlay.label_intensity, 1.0), "All indicators start bright")
+	var fault_overlay = app._overview._diagram._overlay
+	app._overview._process(0.31)
+	check(fault_overlay.fault_intensity > 0.24 and fault_overlay.fault_intensity < 1.0, "Route decays first")
+	check(is_equal_approx(fault_overlay.label_intensity, 1.0) and is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0), "Other indicators still bright")
+	app._overview._process(0.15)
+	check(is_equal_approx(fault_overlay.fault_intensity, 0.24) and fault_overlay.label_intensity > 0.24 and fault_overlay.label_intensity < 1.0, "LINK LOST decays 150 ms later")
+	check(is_equal_approx(fault_overlay.link_label_color(Color.WHITE).a, fault_overlay.label_intensity), "Label uses independent phase")
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0), "Register still bright")
+	app._overview._process(0.15)
 	var decay_alpha: float = app._overview._readings[1].self_modulate.a
-	check(decay_alpha > 0.24 and decay_alpha < 1.0, "Phosphor decays gradually")
-	check(is_equal_approx(decay_alpha, app._overview._diagram._overlay.fault_intensity), "Decay synchronized")
+	check(decay_alpha > 0.24 and decay_alpha < 1.0, "Register decays last")
+	check(is_equal_approx(fault_overlay.fault_intensity, 0.24) and is_equal_approx(fault_overlay.label_intensity, 0.24), "Residual glow retained")
+	var prior_phase: float = app._overview._fault_phase
 	app._refresh_overview()
-	check(is_equal_approx(app._overview._readings[1].self_modulate.a, decay_alpha), "Refresh preserves blink phase")
+	check(is_equal_approx(app._overview._fault_phase, prior_phase) and is_equal_approx(app._overview._readings[1].self_modulate.a, decay_alpha) and is_equal_approx(fault_overlay.fault_intensity, 0.24) and is_equal_approx(fault_overlay.label_intensity, 0.24), "Refresh preserves staggered phases")
 	app._overview._process(0.19)
-	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 0.24) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 0.24), "Residual glow remains synchronized")
+	check(is_equal_approx(fault_overlay.fault_intensity, 1.0) and fault_overlay.label_intensity > 0.24 and fault_overlay.label_intensity < 1.0 and is_equal_approx(app._overview._readings[1].self_modulate.a, 0.24), "Staggered reillumination")
 	app._overview._process(0.17)
 	var rise_alpha: float = app._overview._readings[1].self_modulate.a
-	check(rise_alpha > 0.24 and rise_alpha < 1.0 and is_equal_approx(rise_alpha, app._overview._diagram._overlay.fault_intensity), "Short smooth reillumination")
+	check(rise_alpha > 0.24 and rise_alpha < 1.0 and is_equal_approx(fault_overlay.fault_intensity, 1.0) and is_equal_approx(fault_overlay.label_intensity, 1.0), "Register reilluminates last")
 	app._overview._process(0.08)
-	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0), "Next cycle returns bright")
+	check(is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(fault_overlay.fault_intensity, 1.0) and is_equal_approx(fault_overlay.label_intensity, 1.0), "Next cycle returns bright")
 	app._overview._process(0.75)
 	app.station_session.state.external_comms_status = State.Status.NOMINAL
 	app._refresh_overview()
 	check(app._overview._readings[1].text == "NOMINAL" and app._overview._diagram.link_status == State.Status.NOMINAL, "Updated reading and diagram agree")
 	check(app._overview._diagram._overlay.link_status == State.Status.NOMINAL, "Overlay nominal state")
-	check(not app._overview.is_processing() and is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0), "Nominal restores steady display")
+	check(app._overview._diagram._overlay.outage_text.is_empty(), "Nominal link has no outage timer")
+	check(app._overview._diagram._overlay.link_label_color(Color.WHITE) == Color.WHITE, "Nominal link label steady")
+	check(not app._overview.is_processing() and is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0) and is_equal_approx(app._overview._diagram._overlay.label_intensity, 1.0), "Nominal restores steady display")
 	app.station_session.state.external_comms_status = State.Status.NO_TELEMETRY
 	app._refresh_overview()
 	check(app._overview._diagram._overlay.link_status == State.Status.NO_TELEMETRY, "Overlay unknown state")
+	check(app._overview._diagram._overlay.outage_text.is_empty(), "Unknown link has no asserted outage duration")
+	check(app._overview._diagram._overlay.link_label_color(Color.WHITE) == Color.WHITE, "Unknown link label steady")
 	check(not app._overview.is_processing(), "Unknown does not blink")
 	app.station_session.state.external_comms_status = State.Status.FAULT
 	app._refresh_overview()
@@ -220,7 +235,7 @@ func _run() -> void:
 	app._dispatch(7)
 	check(app._communications._hf_activity.text.contains("ACKNOWLEDGED") and app._communications._hf_record.text.contains("REPORT"), "COMMS shows completed transfer and report age")
 	app._dispatch(7)
-	check(app._overview._fault_text.text.contains("RLY-01 LINK VERIFIED") and app._overview._readings[1].text == "FAULT DETECTED", "MAIN distinguishes relay from normal service")
+	check(app._overview._diagram._overlay.relay_verified and app._overview._readings[1].text == "FAULT DETECTED", "MAIN diagram distinguishes relay from normal service")
 	app._dispatch(1)
 	app._dispatch(6)
 	app._dispatch(2)
@@ -1174,6 +1189,42 @@ func _test_compact_shell_layout() -> void:
 				var rail: Rect2 = shell.buttons[index + 7].get_global_rect()
 				check(rail.size.is_equal_approx(Vector2(23, 69)) and is_equal_approx(rail.end.x, viewport_size.x - 2.0), "Right rail geometry unchanged")
 				check(is_equal_approx(rail.position.y, viewport_size.y * 0.5 - 133.5 + index * 99.0), "Right rail pitch unchanged")
+	shell.queue_free()
+	await process_frame
+
+# Standalone overview in the real shared shell at each expanded aspect ratio.
+func _test_main_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	var state := State.new()
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			var overview := Overview.new(palette)
+			overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(overview)
+			overview.refresh(state)
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = overview._workspace.get_global_rect()
+			var register: Rect2 = overview._register.get_parent().get_global_rect()
+			var graphic: Rect2 = overview._diagram.get_global_rect()
+			var content: Rect2 = shell.content.get_global_rect()
+			check(overview.get_child_count() == 3, "MAIN has header, rule and workspace only")
+			check(not overview._clock.text.contains("\n") and overview._clock.text.contains("STATION TIME"), "Station date and time on one row")
+			check(absf(register.size.x / (workspace.size.x - 10.0) - 1.0 / 3.0) <= 0.025, "Register uses approximately one third of MAIN workspace")
+			check(absf(workspace.end.y - content.end.y) <= 1.0 and workspace.position.y < content.position.y + 60.0, "Expanded MAIN workspace fills reclaimed vertical space")
+			check(graphic.end.x <= register.position.x and graphic.end.y <= content.end.y + 1.0, "Graphic clear of register and MFD")
+			check(overview._diagram._scale_factor >= 1.3, "Shared station drawing scaled up at target aspect ratios")
+			check(overview._summary.get_minimum_size().x <= overview._summary.size.x + 1.0, "Status counts fit compact register")
+			for reading in overview._readings:
+				check(reading.get_global_rect().end.x <= register.end.x + 1.0, "Full state reading fits compact register")
+			check(overview._diagram._overlay.outage_text == "03 D 00 H 00 M", "Initial outage duration in drawing")
+			overview._diagram.set_fault_details(3 * 86400 + 2 * 3600 + 60, true)
+			check(overview._diagram._overlay.outage_text == "03 D 02 H 01 M" and overview._diagram._overlay.relay_verified, "Outage detail formatting and relay status")
+			shell.content.remove_child(overview)
+			overview.queue_free()
 	shell.queue_free()
 	await process_frame
 

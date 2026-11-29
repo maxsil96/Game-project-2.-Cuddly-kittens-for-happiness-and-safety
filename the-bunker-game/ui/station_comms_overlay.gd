@@ -8,17 +8,40 @@ var palette_id := "amber"
 var start_point := Vector2.ZERO
 var link_status: int = State.Status.NO_TELEMETRY
 var fault_intensity := 1.0
+var label_intensity := 1.0
+var outage_text := ""
+var relay_verified := false
+
+# Preserve the existing minute-resolution station outage observation.
+# Only visible text changes invalidate this part of the overlay.
+func set_fault_details(outage_seconds: int, verified: bool) -> void:
+	var next := ""
+	if outage_seconds >= 0:
+		var days := floori(float(outage_seconds) / 86400.0)
+		var hours := floori(float(outage_seconds % 86400) / 3600.0)
+		var minutes := floori(float(outage_seconds % 3600) / 60.0)
+		next = "%02d D %02d H %02d M" % [days, hours, minutes]
+	if next != outage_text or verified != relay_verified:
+		outage_text = next
+		relay_verified = verified
+		queue_redraw()
 
 func set_link_status(value: int) -> void:
 	if link_status != value:
 		link_status = value
 		queue_redraw()
 
-func set_fault_intensity(value: float) -> void:
-	if not is_equal_approx(fault_intensity, value):
-		fault_intensity = value
+func set_fault_intensity(route_value: float, label_value: float) -> void:
+	if not is_equal_approx(fault_intensity, route_value) or not is_equal_approx(label_intensity, label_value):
+		fault_intensity = route_value
+		label_intensity = label_value
 		if link_status == State.Status.FAULT:
 			queue_redraw()
+
+# Only the lost-link label pulses. Keep the outage duration, endpoint
+# and auxiliary relay annotation continuously legible.
+func link_label_color(ink: Color) -> Color:
+	return Color(ink, label_intensity) if link_status == State.Status.FAULT else ink
 
 func _draw() -> void:
 	var ink := Palettes.color(palette_id, "muted")
@@ -62,8 +85,11 @@ func _draw() -> void:
 	draw_polyline(diamond, ink, 1.5, true)
 	draw_rect(Rect2(center - Vector2(4, 4), Vector2(8, 8)), ink, false, 1)
 	draw_string(font, Vector2(246, center.y + 34), "EXTERNAL NETWORK", HORIZONTAL_ALIGNMENT_CENTER, 172, 11, Palettes.color(palette_id, "muted"))
-	draw_string(font, Vector2(246, center.y + 56), label, HORIZONTAL_ALIGNMENT_CENTER, 172, 15, ink)
-	draw_string(font, Vector2(246, center.y + 73), "END-TO-END STATUS", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, Palettes.color(palette_id, "muted"))
+	draw_string(font, Vector2(246, center.y + 56), label, HORIZONTAL_ALIGNMENT_CENTER, 172, 15, link_label_color(ink))
+	if link_status == State.Status.FAULT:
+		draw_string(font, Vector2(246, center.y + 73), outage_text, HORIZONTAL_ALIGNMENT_CENTER, 172, 11, ink)
+		if relay_verified:
+			draw_string(font, Vector2(246, center.y + 90), "RLY-01 LINK VERIFIED", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, Palettes.color(palette_id, "accent"))
 
 func _draw_broken_route(from: Vector2, cross: Vector2, bend: Vector2, terminal: Vector2, ink: Color, width: float) -> void:
 	_dashes(from, cross - Vector2(11, 0), ink, width)

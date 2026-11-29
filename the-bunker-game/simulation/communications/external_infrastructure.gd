@@ -122,6 +122,7 @@ func status_payload(id: String, sequence: int, now: int) -> Dictionary:
 		return {}
 	var unit: Dictionary = _nodes[id]
 	return {"source": id, "sequence": sequence, "issued_at": now,
+		"equipment": {"functioning_sat_terminals": int(unit.dishes), "forwarding": bool(unit.forward)},
 		"text": "%s / STATUS ACK %06d\nSERVICE: RESPONDING\nFUNCTIONING SAT TERMINALS: %d\nFORWARDING: %s" % [
 			id, sequence, unit.dishes, "ENABLED" if unit.forward else "DISABLED"]}
 

@@ -4,6 +4,8 @@ extends RefCounted
 const VERIFY_PERIOD := 15
 const EVIDENCE_TTL := 45
 const REPLY_TIMEOUT := 12
+# Provisional validity for on-demand equipment status, not a forecast TTL.
+const STATUS_REPORT_TTL := 300
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var _world: Infrastructure
 var _directory: Dictionary
@@ -224,7 +226,8 @@ func _begin(id: String, path: Dictionary, kind: String) -> void:
 	_pending[path.uplink] = {"target": id, "kind": kind, "path": path.duplicate(true),
 		"sequence": _sequence, "phase": "TX", "bytes": 0,
 		"total": ("%s %06d" % [kind, _sequence]).to_utf8_buffer().size(),
-		"wait": 0, "failed": false, "report": {}}
+		"started_at": _now, "transit_seconds": 0, "reply_wait_seconds": 0,
+		"request_lost": false, "reply_lost": false, "report": {}}
 
 func _finish(uplink: String, outcome: String) -> void:
 	var transaction: Dictionary = _pending[uplink]
@@ -241,6 +244,7 @@ func _finish(uplink: String, outcome: String) -> void:
 		if transaction.kind == "STATUS":
 			record.report = transaction.report.duplicate(true)
 			record.report["received_at"] = _now
+			record.report["valid_until"] = int(record.report.issued_at) + STATUS_REPORT_TTL
 	elif outcome == "NO REPLY":
 		# Only the attempted path failed. Never diagnose its intermediate hop.
 		evidence.retry_at = _now + VERIFY_PERIOD
@@ -248,43 +252,68 @@ func _finish(uplink: String, outcome: String) -> void:
 
 # All routed directions share the same byte budget on each remote edge.
 # Only TX/RX spend capacity; abstract round-trip transit itself is latency.
+func _byte_opportunity(path: Dictionary, local: Dictionary, budgets: Dictionary) -> int:
+	var count: int = local.rate
+	for edge in path.edges:
+		count = mini(count, int(budgets[edge]))
+	return count
+
+func _spend(path: Dictionary, budgets: Dictionary, count: int) -> void:
+	for edge in path.edges:
+		budgets[edge] -= count
+
 func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 	var transaction: Dictionary = _pending[uplink]
 	var path: Dictionary = transaction.path
 	var local := _local_link(uplink, path.nodes[0])
+	var actual := _actual(path)
+	if transaction.phase == "TRANSIT":
+		if transaction.transit_seconds < int(path.latency):
+			transaction.request_lost = transaction.request_lost or not actual
+		else:
+			transaction.reply_lost = transaction.reply_lost or not actual
+		# Propagation continues while the local processor is busy.
+		transaction.transit_seconds += 1
+		if transaction.transit_seconds == int(path.latency) and not transaction.request_lost:
+			transaction.report = _world.status_payload(transaction.target, transaction.sequence, _now)
+			transaction.reply_lost = transaction.report.is_empty()
+		if transaction.transit_seconds >= int(path.latency) * 2:
+			transaction.phase = "WAIT REPLY"
+		return
+	# An arriving reply can be lost even during local contention. The
+	# observation deadline, however, only counts eligible receive intervals.
+	if transaction.phase in ["WAIT REPLY", "RX"]:
+		transaction.reply_lost = transaction.reply_lost or not actual
 	if local.get("busy", true) or int(local.get("rate", 0)) <= 0:
 		return
-	if not _actual(path):
-		transaction.failed = true
-	if transaction.failed:
-		# Retain the existing timeout semantics pending the separate timing review.
-		transaction.wait += 1
-		if transaction.wait >= REPLY_TIMEOUT:
-			_finish(uplink, "NO REPLY")
+	var opportunity := _byte_opportunity(path, local, budgets)
+	if opportunity <= 0:
 		return
-	if transaction.phase == "TRANSIT":
-		transaction.wait += 1
-		if transaction.wait >= int(path.latency) * 2:
-			var report := _world.status_payload(transaction.target, transaction.sequence, _now)
-			transaction.report = report
-			transaction.total = int(report.text.to_utf8_buffer().size()) if transaction.kind == "STATUS" else ("ACK %06d" % transaction.sequence).to_utf8_buffer().size()
-			transaction.bytes = 0
-			transaction.phase = "RX"
-		return
-	var count := mini(int(local.rate), int(transaction.total) - int(transaction.bytes))
-	for edge in path.edges:
-		count = mini(count, int(budgets[edge]))
-	if count <= 0:
-		return
-	for edge in path.edges:
-		budgets[edge] -= count
-	transaction.bytes += count
-	if transaction.bytes == transaction.total:
-		if transaction.phase == "TX":
-			transaction.phase = "TRANSIT"
-			transaction.wait = 0
-		elif transaction.phase == "RX":
-			_finish(uplink, "REACHABLE")
+	match transaction.phase:
+		"TX":
+			# Local transmission remains observable if a remote hop drops it.
+			var count := mini(opportunity, int(transaction.total) - int(transaction.bytes))
+			_spend(path, budgets, count)
+			transaction.bytes += count
+			transaction.request_lost = transaction.request_lost or not actual
+			if transaction.bytes == transaction.total:
+				transaction.phase = "TRANSIT"
+		"WAIT REPLY", "RX":
+			if transaction.request_lost or transaction.reply_lost or transaction.report.is_empty():
+				transaction.reply_wait_seconds += 1
+				if transaction.reply_wait_seconds >= REPLY_TIMEOUT:
+					_finish(uplink, "NO REPLY")
+				return
+			if transaction.phase == "WAIT REPLY":
+				transaction.phase = "RX"
+				transaction.total = int(transaction.report.text.to_utf8_buffer().size()) if transaction.kind == "STATUS" else ("ACK %06d" % transaction.sequence).to_utf8_buffer().size()
+				transaction.bytes = 0
+			var count := mini(opportunity, int(transaction.total) - int(transaction.bytes))
+			_spend(path, budgets, count)
+			transaction.bytes += count
+			transaction.reply_wait_seconds = 0
+			if transaction.bytes == transaction.total:
+				_finish(uplink, "REACHABLE")
 
 func _schedule_manual() -> void:
 	# Requests stay queued while the path is busy, but cancel when no suitable
@@ -292,7 +321,8 @@ func _schedule_manual() -> void:
 	for id in _queries.duplicate():
 		if _best(id, "STATUS", true, false, true).is_empty():
 			_queries.erase(id)
-			_query_notices[id] = "%s / QUEUED QUERY CANCELLED: NO VERIFIED ROUTE OR WINDOW" % id
+			var expired := not _best(id, "STATUS", true).is_empty()
+			_query_notices[id] = "%s / QUERY %s" % [id, "EXPIRED: INSUFFICIENT WINDOW" if expired else "INTERRUPTED: NO VERIFIED ROUTE"]
 			continue
 		var path := _best(id, "STATUS", true, true, true)
 		if not path.is_empty():
@@ -301,7 +331,8 @@ func _schedule_manual() -> void:
 	for id in _manual.duplicate():
 		if _best(id, "VERIFY", false, false, true, true).is_empty():
 			_manual.erase(id)
-			_query_notices[id] = "%s / VERIFY CANCELLED: NO PATH OR WINDOW" % id
+			var expired := not _best(id, "VERIFY").is_empty()
+			_query_notices[id] = "%s / VERIFY %s" % [id, "EXPIRED OR DEFERRED" if expired else "INTERRUPTED: NO PATH"]
 			continue
 		var path := _best(id, "VERIFY", false, true, true, true)
 		if not path.is_empty():
@@ -380,6 +411,25 @@ func _remaining(path: Dictionary) -> int:
 			remaining = time_left if remaining < 0 else mini(remaining, time_left)
 	return remaining
 
+func _route_observations(id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for evidence in _records[id].evidence.values():
+		var observed: Dictionary = evidence.duplicate(true)
+		if observed.outcome == "REACHABLE" and _now - int(observed.verified_at) > EVIDENCE_TTL:
+			observed.outcome = "STALE"
+		observed["locally_valid"] = _known_path_valid(observed.path)
+		if observed.locally_valid:
+			observed.path.rate = _capacity(observed.path)
+		result.append(observed)
+	return result
+
+func _status_observation(record: Dictionary) -> Dictionary:
+	if record.report.is_empty():
+		return {"quality": "UNKNOWN", "report": {}}
+	var report: Dictionary = record.report.duplicate(true)
+	return {"quality": "CURRENT" if _now < int(report.valid_until) else "STALE",
+		"report": report}
+
 func readings() -> Dictionary:
 	var nodes := {}
 	for id in _records:
@@ -409,9 +459,12 @@ func readings() -> Dictionary:
 			status = "NO REPLY"
 		elif not record.evidence.is_empty() and latest >= 0:
 			status = "NO ROUTE"
+		var observation := _status_observation(record)
 		nodes[id] = {"definition": _directory.nodes[id].duplicate(true), "status": status,
 			"verified_at": latest, "path": verified_path, "candidate": candidate,
 			"report": record.report.duplicate(true), "preferred": _preferred.get(id, ""),
+			"route_observations": _route_observations(id), "equipment_observation": observation,
+			"services": {"STATUS": {"configuration": "ON DEMAND", "data_quality": observation.quality}},
 			"can_verify": _can_verify(id), "can_query": _can_query(id),
 			"remaining": _remaining(verified_path if status == "REACHABLE" else candidate)}
 	var edges := {}
@@ -425,8 +478,10 @@ func readings() -> Dictionary:
 	for uplink in _pending:
 		var transaction: Dictionary = _pending[uplink]
 		var row := {"uplink": uplink}
-		for key in ["target", "kind", "sequence", "phase", "bytes", "total"]:
+		for key in ["target", "kind", "sequence", "phase", "bytes", "total", "reply_wait_seconds"]:
 			row[key] = transaction[key]
+		row["elapsed_seconds"] = _now - int(transaction.started_at)
+		row["transit_seconds"] = mini(int(transaction.transit_seconds), int(transaction.path.latency) * 2)
 		progress.append(row)
 	# No pending remote payload or latent fault flag reaches presentation.
 	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),

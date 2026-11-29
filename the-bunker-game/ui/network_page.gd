@@ -322,7 +322,10 @@ func _refresh_selection() -> void:
 	var activity := PackedStringArray()
 	for transaction in pending:
 		if transaction.target == selected_id or transaction.uplink == selected_id:
-			activity.append("%s %s / %s %d/%d B" % [transaction.uplink,transaction.kind,transaction.phase,transaction.bytes,transaction.total])
+			var progress := "%d/%d B" % [transaction.bytes,transaction.total]
+			if transaction.phase == "WAIT REPLY":
+				progress = "%d s" % transaction.reply_wait_seconds
+			activity.append("%s %s / %s %s" % [transaction.uplink,transaction.kind,transaction.phase,progress])
 	if activity.is_empty() and not pending.is_empty():
 		activity.append("NETWORK / %d ACTIVE EXCHANGES" % pending.size())
 	if not _snapshot.queued_queries.is_empty():
@@ -363,7 +366,7 @@ func _refresh_selection() -> void:
 		var age := "--" if node.verified_at < 0 else "%d s ago" % maxi(0,now-int(node.verified_at))
 		_record.text = "LAST VERIFIED %s" % age
 		if not node.report.is_empty():
-			_record.text += " / REPORT %d s AGO\n%s\nISS %s / RX %s" % [maxi(0,now-int(node.report.received_at)),node.report.text.replace("\n"," / "),_stamp(node.report.issued_at),_stamp(node.report.received_at)]
+			_record.text += " / REPORT %s %d s AGO\n%s\nISS %s / RX %s" % [node.equipment_observation.quality,maxi(0,now-int(node.report.received_at)),node.report.text.replace("\n"," / "),_stamp(node.report.issued_at),_stamp(node.report.received_at)]
 		else:
 			_record.text += "\nNO STATUS REPORT RECEIVED"
 

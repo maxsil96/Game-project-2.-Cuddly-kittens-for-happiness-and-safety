@@ -36,16 +36,12 @@ Equipment operation should ideally serve a compelling purpose beyond routine mai
 
 An independently evolving threat or challenge should create meaningful pressure and consequences for the operator's decisions.
 
-## 6. Pointer-first interaction with complete MFD fallback
+## 6. Pointer-first interaction with complementary physical controls
 
-The intended gameplay experience combines mouse or trackball interaction with contextual MFD softkeys.
+The intended gameplay experience is pointer-first, using a mouse, trackball or touchscreen, complemented by physical MFD softkeys.
 
-Design instruments primarily for intuitive, efficient and visually coherent interaction using this combination. Direct interaction with equipment, schematics, maps, registers and other graphical elements is encouraged.
+Design instruments for intuitive, efficient and visually coherent direct interaction with equipment, schematics, maps, registers and other graphical elements. All essential gameplay operations, navigation and meaningful information must be accessible through the pointer interface, including on-screen softkeys.
 
-The entire game must remain playable using only the physical MFD buttons, without requiring a pointer, touchscreen or conventional keyboard.
+The MFD provides rapid access to major subsystems and useful contextual commands. Complete gameplay or navigation using only physical MFD buttons is not a requirement. Preserve useful physical controls without constraining instrument design or simulation complexity to provide a complete button-only alternative.
 
-Functional equivalence is required; interaction equivalence is not. MFD-only operation may rely on additional menus, sequential selection, simplified representations and less convenient interaction sequences. These alternatives must remain reliable and understandable, but need not receive the same degree of visual refinement as the primary interface.
-
-Do not compromise the sophistication, composition or usability of the primary interface merely to accommodate MFD-only operation.
-
-Both interaction methods must provide access to the same gameplay capabilities and meaningful information, operating through the same underlying systems and command rules.
+Pointer and physical controls that perform the same operation must use the same underlying systems and validated command rules. Physical controls should improve operational efficiency, immersion and convenience.

@@ -346,9 +346,19 @@ func _run() -> void:
 	app._power_management._drag_start(0)
 	reserve_row.slider.value = 17.0
 	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 0.0, "Slider preview nonmutating")
+	check(is_equal_approx(app._power_management._policy_meter.reserve, 0.17), "Reserve meter previews slider")
+	app._refresh_overview()
+	check(is_equal_approx(app._power_management._policy_meter.reserve, 0.17), "Mixed slider and toggle rows refresh during drag")
 	app._power_management._drag_end(true, 0)
 	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 17.0, "Slider commit")
 	app.station_session.electrical_command("reserve_pct", "BAT-A", 0.0)
+	var target_row: Dictionary = app._power_management._field_rows[1]
+	app._power_management._drag_start(1)
+	target_row.slider.value = 80.0
+	app._refresh_overview()
+	check(is_equal_approx(app._power_management._policy_meter.target, 0.8) and app.station_session.state.electrical.readings().banks[0].target_pct == 100.0, "Target preview survives refresh without commit")
+	app._power_management._drag_end(false, 1)
+	check(is_equal_approx(app._power_management._policy_meter.target, 1.0) and target_row.slider.value == 100.0, "Cancelled preview restores committed target")
 	app._dispatch(2)
 	check(app.station_session.state.electrical.readings().source_order[0] == "BAT-A", "MFD reorder")
 	app._power_management._source_rows["BAT-A"].down.pressed.emit()

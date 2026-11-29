@@ -307,6 +307,7 @@ func command_slots() -> Dictionary:
 		slots[6] = _command("HF LINK", "hf_link")
 	elif _sat_snapshot.has(selected_id):
 		slots[6] = _command("SAT CTRL", "satellite")
+	slots[8] = _command("NETWORK", "network")
 	return slots
 
 func _command(caption: String, action: String) -> Dictionary:

@@ -16,6 +16,7 @@ var _registration := 0
 var _elapsed := 0
 var _verified_at := -1
 var _rate := 0
+var _network_rate := 0
 var _transfer := "IDLE"
 var _direction := ""
 var _sequence := 0
@@ -130,6 +131,7 @@ func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contac
 			state = "LINKED"
 			reason = "TWO-WAY SESSION VERIFIED"
 			_verified_at = now
+			_network_rate = mini(_throughput(up), _throughput(down))
 		elif _elapsed >= REGISTER_TIMEOUT:
 			_drop("FAILED", "NO REGISTRATION REPLY")
 		return
@@ -137,6 +139,7 @@ func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contac
 		_drop("LOST", "REMOTE REPLY LOST")
 		return
 	_verified_at = now
+	_network_rate = mini(_throughput(up), _throughput(down))
 	_rate = _throughput(up if _direction == "UPLOAD" and transferring() else down)
 	match _transfer:
 		"REQUEST":
@@ -175,3 +178,6 @@ func readings() -> Dictionary:
 		"verified_at": _verified_at, "rate_bps": _rate, "transfer": _transfer,
 		"direction": _direction, "sequence": _sequence, "bytes": _bytes, "total": _total,
 		"last_download": _last_download.duplicate(true), "last_upload": _last_upload.duplicate(true)}
+
+func network_rate() -> int:
+	return _network_rate if state == "LINKED" else 0

@@ -12,12 +12,13 @@ const EL_SPEED := 3.0
 const LOCK_SECONDS := 3
 const EPS := 0.0000001
 
-var contacts := Contacts.new()
+var contacts: Contacts
 var _units: Array[Dictionary] = []
 var _data: Dictionary = {}
 var _observed_ice_locks: Dictionary = {}
 
-func _init() -> void:
+func _init(infrastructure = null) -> void:
+	contacts = Contacts.new(infrastructure)
 	for i in range(IDS.size()):
 		_data[IDS[i]] = DataSession.new()
 		_units.append({"id": IDS[i], "heater_id": "HTG-0%d" % (i + 1),
@@ -206,3 +207,15 @@ func alert_conditions() -> Array[Dictionary]:
 			"destination": {"system": "communications", "instrument": "satellite", "equipment": id},
 			"observation": Alerts.Observation.CONFIRMED if unit.rf_ready else Alerts.Observation.STALE})
 	return result
+
+func network_uplinks(now: int) -> Array[Dictionary]:
+	var links: Array[Dictionary] = []
+	for unit in _units:
+		var data = _data[unit.id]
+		var linked: bool = data.state == "LINKED"
+		var rate: int = data.network_rate()
+		var prediction := contacts.prediction(unit.target, now)
+		var remaining: int = prediction.get("seconds_remaining", 0)
+		links.append({"id": unit.id, "target": unit.target, "linked": linked,
+			"state": data.state, "rate": rate, "remaining": remaining, "busy": data.transferring(), "configured": not unit.target.is_empty() and not data.rack.is_empty()})
+	return links

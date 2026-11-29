@@ -15,6 +15,8 @@ const Communications = preload("res://simulation/communications/communications_s
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
+const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
+const NetworkRouter = preload("res://simulation/communications/network_router.gd")
 
 var alerts := Alerts.new()
 # Explicit source collectors owned by station composition; no global registry.
@@ -22,9 +24,11 @@ var _alert_sources: Dictionary = {}
 var electrical := Electrical.new()
 var electrical_diagnostics := ElectricalDiagnostics.new()
 var communications := Communications.new()
-var hf_link := HFLink.new()
+var external_world := Infrastructure.new()
+var hf_link := HFLink.new(external_world)
 var environment := StationEnvironment.new()
-var satellites := Satellites.new()
+var satellites := Satellites.new(external_world)
+var network := NetworkRouter.new(external_world)
 var power_status: Status:
 	get:
 		return Status.NOMINAL if electrical.all_demand_served() else Status.FAULT
@@ -98,8 +102,14 @@ func refresh_communications_power() -> void:
 	# Recompute availability after any interrupted reservation is released.
 	_refresh_hf_local()
 	_refresh_satellite_local()
+	network.refresh_local(scenario_seconds(), network_uplinks(scenario_seconds()))
 	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
 	_refresh_alerts()
+
+func network_uplinks(now: int) -> Array[Dictionary]:
+	var links: Array[Dictionary] = [hf_link.network_uplink()]
+	links.append_array(satellites.network_uplinks(now))
+	return links
 
 # Collectors return complete current condition arrays from their owning domain.
 # Register only at a coherent model boundary; sample once immediately.
@@ -172,8 +182,15 @@ func advance(seconds: float) -> void:
 			electrical.step()
 			# Link tasks use equipment readiness during this interval, not readiness
 			# newly achieved by POST at its end.
+			var start_links := network_uplinks(scenario_seconds())
+			external_world.advance_interval()
 			hf_link.advance_interval(scenario_seconds() + 1)
 			satellites.advance_interval(scenario_seconds() + 1, environment.conditions(), allocation)
+			var end_links := network_uplinks(scenario_seconds() + 1)
+			# A native transfer that finished this second already used its interval.
+			for i in range(end_links.size()):
+				end_links[i].busy = end_links[i].busy or start_links[i].busy
+			network.advance_interval(scenario_seconds() + 1, end_links)
 			communications.advance_interval(allocation)
 			_stepped_seconds += 1
 			refresh_communications_power()

@@ -526,7 +526,6 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):
 		return
 	if action == "inspect_selected":
-		_overview_selection = target
 		if target.begins_with("FDR-"):
 			_distribution_direct = true
 			_open_distribution(target)

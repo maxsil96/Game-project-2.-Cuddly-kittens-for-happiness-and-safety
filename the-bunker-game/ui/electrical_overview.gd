@@ -28,6 +28,7 @@ var _effects: FlowEffects
 var selected_id := ""
 var _hover_target := ""
 var _pressed: Dictionary = {}
+var _blank_pressed := false
 var _command_result := ""
 var _command_accepted := true
 
@@ -280,30 +281,36 @@ func _contact(rect: Rect2, key: String, target: String, closed: bool) -> Diction
 	var action := "open" if closed else "close"
 	return _region(rect, key, target, action, target + " / " + action.to_upper() + " CONTACT")
 
+# A body is a shortcut when inspection is its sole contextual action.
+# The same action list controls both body routing and the contextual panel.
+func _body_region(rect: Rect2, key: String, id: String) -> Dictionary:
+	var actions := _equipment_actions(id)
+	if actions.size() == 1 and actions[0].action == "inspect_selected":
+		return _region(rect, key, id, "inspect_selected", id + " / INSPECT")
+	return _region(rect, key, id, "select_equipment", id + " / SELECT EQUIPMENT")
+
 func _hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
 	regions.append(_region(Rect2(186, 7, 88, 39), "diagnostics", "POWER", "inspect_diagnostics", "POWER / SERVICE, CONDITION AND RESILIENCE"))
-	regions.append(_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01", "select_equipment", "AUX-01 / SELECT STATION BUFFER"))
+	regions.append(_body_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01"))
 	for item in _generator_layout():
 		var unit: Dictionary = item.record
-		regions.append(_region(Rect2(item.x - 40, 80, 80, 65), unit.id + "/machine", unit.id,
-			"select_equipment", unit.id + " / SELECT GENERATOR"))
+		regions.append(_body_region(Rect2(item.x - 40, 80, 80, 65), unit.id + "/machine", unit.id))
 		regions.append(_contact(Rect2(item.x - 22, 145, 44, 21), unit.id + "/feeder", unit.id, unit.connected))
 	for item in _load_layout():
 		var load: Dictionary = item.record
 		regions.append(_contact(Rect2(item.x - 30, 166, 60, 39), load.id + "/contact", load.id, load.connected))
-		regions.append(_region(Rect2(item.x - 35, 205, 70, 48), load.id + "/body", load.id,
-			"select_equipment", load.id + " / SELECT FEEDER"))
+		regions.append(_body_region(Rect2(item.x - 35, 205, 70, 48), load.id + "/body", load.id))
 	regions.append(_contact(Rect2(446, 119, 68, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
 		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.connected))
-		regions.append(_region(Rect2(x - 45, 242, 90, 143), bank.id + "/AC-body", bank.id, "select_equipment", bank.id + " / SELECT STORAGE"))
+		regions.append(_body_region(Rect2(x - 45, 242, 90, 143), bank.id + "/AC-body", bank.id))
 	# Each selector contact independently chooses its bank; clicking the
 	# selected branch opens it. The controller body selects its instrument.
-	regions.append(_region(Rect2(SOLAR_X - 57, 294, 114, 23), "PV-CTRL/body", "PV-CTRL", "select_equipment", "PV-CTRL / SELECT ROUTER"))
+	regions.append(_body_region(Rect2(SOLAR_X - 57, 294, 114, 23), "PV-CTRL/body", "PV-CTRL"))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
 		var terminal := x + (32.0 if x < SOLAR_X else -32.0)
@@ -316,7 +323,7 @@ func _hit_regions() -> Array[Dictionary]:
 		var panel: Dictionary = _readings.panels[i]
 		var x := SOLAR_X + (i - 1) * 82.0
 		regions.append(_contact(Rect2(x - 22, 326, 44, 22), panel.id + "/DC", panel.id, panel.connected))
-		regions.append(_region(Rect2(x - 34, 348, 68, 66), panel.id + "/body", panel.id, "select_equipment", panel.id + " / SELECT PANEL"))
+		regions.append(_body_region(Rect2(x - 34, 348, 68, 66), panel.id + "/body", panel.id))
 	for item in _context_actions():
 		regions.append(item)
 	return regions
@@ -344,20 +351,27 @@ func _gui_input(event: InputEvent) -> void:
 		var target := _target_at(event.position)
 		if event.pressed:
 			_pressed = target
-			if not target.is_empty():
-				accept_event()
+			_blank_pressed = target.is_empty()
+			accept_event()
 			return
 		# Release must still be over the same control with the same requested
 		# action; dragging or a changed state must not trigger a different command.
 		var execute := not target.is_empty() and target == _pressed
+		var clear := _blank_pressed and target.is_empty()
 		_pressed = {}
+		_blank_pressed = false
+		if clear:
+			select_equipment("")
+			accept_event()
+			return
 		if execute:
 			accept_event()
 			if target.action == "select_equipment":
 				select_equipment(target.target)
-			elif target.action == "clear_selection":
-				select_equipment("")
 			else:
+				if target.action == "inspect_selected" and not String(target.key).begins_with("ctx:"):
+					# A direct shortcut must not leave a stale context panel on return.
+					select_equipment("")
 				command_requested.emit(target.action, target.target)
 			# The command synchronously refreshes telemetry through the session.
 			var updated := _target_at(event.position)
@@ -371,6 +385,7 @@ func show_result(result: Dictionary) -> void:
 func _clear_hover() -> void:
 	_hover_target = ""
 	_pressed = {}
+	_blank_pressed = false
 	tooltip_text = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	queue_redraw()
@@ -380,34 +395,42 @@ func select_equipment(id: String) -> void:
 	queue_redraw()
 
 func _selected_record() -> Dictionary:
-	if _readings.is_empty() or selected_id.is_empty():
+	return _equipment_record(selected_id)
+
+func _equipment_record(id: String) -> Dictionary:
+	if _readings.is_empty() or id.is_empty():
 		return {}
 	for group in ["generators", "banks", "feeders", "panels"]:
 		for record in _readings[group]:
-			if record.id == selected_id:
+			if record.id == id:
 				return record
-	if selected_id == "AUX-01":
+	if id == "AUX-01":
 		return _readings.auxiliary
-	if selected_id == "PV-CTRL":
+	if id == "PV-CTRL":
 		return {"id": "PV-CTRL"}
 	return {}
 
-func _context_actions() -> Array[Dictionary]:
+# Only meaningful actions not already directly exposed on the schematic.
+# Add future contextual commands here; inspection shortcuts adapt automatically.
+func _equipment_actions(id: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	var record := _selected_record()
+	var record := _equipment_record(id)
 	if record.is_empty():
 		return result
-	var y := 324.0
-	if selected_id.begins_with("GT-") or selected_id.begins_with("DG-"):
+	if record.has("running") and record.has("startup_remaining"):
 		var active: bool = record.running or record.startup_remaining > 0
 		var caption := "ABORT START" if record.startup_remaining > 0 else ("STOP" if record.running else "START")
-		result.append(_region(Rect2(620, y, 195, 26), "ctx:operate", selected_id, "stop" if active else "start", caption))
-	elif record.has("connected"):
-		result.append(_region(Rect2(620, y, 195, 26), "ctx:operate", selected_id, "open" if record.connected else "close", "OPEN CONTACT" if record.connected else "CLOSE CONTACT"))
-	else:
-		y = 294.0
-	result.append(_region(Rect2(620, y + 30, 195, 26), "ctx:inspect", selected_id, "inspect_selected", "INSPECT >"))
-	result.append(_region(Rect2(620, y + 60, 195, 26), "ctx:clear", selected_id, "clear_selection", "CLEAR SELECTION"))
+		result.append({"key": "operate", "action": "stop" if active else "start", "caption": caption})
+	result.append({"key": "inspect", "action": "inspect_selected", "caption": "INSPECT >"})
+	return result
+
+func _context_actions() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var actions := _equipment_actions(selected_id)
+	for index in range(actions.size()):
+		var action: Dictionary = actions[index]
+		result.append(_region(Rect2(620, 324 + index * 30, 195, 26), "ctx:" + action.key,
+			selected_id, action.action, action.caption))
 	return result
 
 func _draw_context() -> void:
@@ -418,6 +441,7 @@ func _draw_context() -> void:
 	_line(Vector2(620, 306), Vector2(815, 306), _frame)
 	_text(Vector2(160, 322), "SELECTED / " + selected_id, 13, _accent)
 	_text(Vector2(620, 319), "OPERATOR COMMANDS", 11, _dim)
+	_text(Vector2(620, 402), "CLICK EMPTY SPACE TO DESELECT", 10, _dim)
 	var lines: Array[String] = []
 	if selected_id.begins_with("GT-") or selected_id.begins_with("DG-"):
 		var condition := Diagnostics.equipment_condition(record, _readings.geothermal_factor if record.kind == "geothermal" else 1.0)

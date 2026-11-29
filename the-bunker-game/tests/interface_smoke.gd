@@ -410,7 +410,7 @@ func _run() -> void:
 	app._dispatch(7)
 	check(app.page == "electrical", "Auxiliary back")
 	await process_frame
-	check(app._electrical_overview._hit_regions().any(func(region: Dictionary) -> bool: return region.action == "select_equipment" and region.target == "AUX-01"), "Auxiliary schematic selection target")
+	check(app._electrical_overview._hit_regions().any(func(region: Dictionary) -> bool: return region.action == "inspect_selected" and region.target == "AUX-01"), "Auxiliary schematic direct inspection target")
 	# Exercise live routes, restore normal supply before isolating AUX.
 	var aux_model = app.station_session.state.electrical
 	aux_model.set_auxiliary_setting("aux_mode", "MANUAL")
@@ -578,6 +578,16 @@ func _run() -> void:
 	click.pressed = false
 	schematic._gui_input(click)
 	check(app.page == "electrical" and schematic.selected_id == "GT-03" and before_select == model.readings(), "Body selects without operating")
+	check(schematic._context_actions().size() == 2, "Only meaningful contextual commands")
+	_click_schematic(schematic, Vector2(20, 410))
+	check(schematic.selected_id.is_empty() and before_select == model.readings(), "Blank click clears selection without operation")
+	_click_schematic(schematic, Vector2(304, 109))
+	_click_schematic(schematic, Vector2(710, 367))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-03", "Context inspect selects generator detail")
+	_right_click()
+	check(app.page == "electrical" and app._electrical_overview.selected_id == "GT-03" and before_select == model.readings(), "Context inspection preserves selection")
+	schematic = app._electrical_overview
+	await process_frame
 	_click_schematic(schematic, Vector2(710, 337))
 	check(model.readings().generators[2].status == "STARTING" and not model.readings().generators[2].connected, "Explicit context startup")
 	app.station_session.advance(30.0)
@@ -603,14 +613,23 @@ func _run() -> void:
 	_click_schematic(schematic, Vector2(800, 156))
 	_click_schematic(schematic, Vector2(710, 337))
 	check(not model.readings().generators[3].connected and not model.readings().generators[3].running, "Direct diesel shutdown")
+	var before_battery_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(885, 274))
-	check(schematic.selected_id == "BAT-B" and not model.readings().banks[1].connected, "Battery body selects only")
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B" and before_battery_inspect == model.readings(), "Battery body inspects directly without switching")
+	_right_click()
+	schematic = app._electrical_overview
+	await process_frame
+	check(schematic.selected_id.is_empty(), "Direct inspection leaves no redundant context")
 	_click_schematic(schematic, Vector2(885, 204))
 	check(model.readings().banks[1].connected, "Direct battery connection")
 	_click_schematic(schematic, Vector2(885, 204))
 	check(not model.readings().banks[1].connected, "Direct battery isolation")
+	var before_panel_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(398, 360))
-	check(schematic.selected_id == model.readings().panels[0].id and model.readings().panels[0].connected, "Panel body selects only")
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == model.readings().panels[0].id and before_panel_inspect == model.readings(), "Panel body inspects directly")
+	_right_click()
+	schematic = app._electrical_overview
+	await process_frame
 	_click_schematic(schematic, Vector2(398, 337))
 	check(not model.readings().panels[0].connected, "Direct panel isolation")
 	_click_schematic(schematic, Vector2(398, 337))
@@ -628,12 +647,10 @@ func _run() -> void:
 	check(model.readings().feeders[0].connected, "Direct feeder reconnect")
 	var before_inspect: Dictionary = model.readings()
 	_click_schematic(schematic, Vector2(160, 226))
-	check(schematic.selected_id == "FDR-01" and app.page == "electrical" and before_inspect == model.readings(), "Feeder body selects only")
-	_click_schematic(schematic, Vector2(710, 367))
-	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Inspect opens selected feeder")
+	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Feeder body inspects directly")
 	check(before_inspect == model.readings(), "Feeder inspection does not switch")
 	_right_click(Vector2(300, 200))
-	check(app.page == "electrical" and app._electrical_overview.selected_id == "FDR-01" and before_inspect == model.readings(), "Direct inspection returns to originating overview selection")
+	check(app.page == "electrical" and app._electrical_overview.selected_id.is_empty() and before_inspect == model.readings(), "Direct inspection returns to overview without redundant context")
 	schematic = app._electrical_overview
 	await process_frame
 	# All 16 assignments: each feeder has distinct, reachable contact/body targets.
@@ -652,7 +669,7 @@ func _run() -> void:
 			var origin: Vector2 = (schematic.size - schematic.CANVAS * factor) * 0.5
 			var contact: Dictionary = schematic._target_at(origin + Vector2(item.x, 190) * factor)
 			var body: Dictionary = schematic._target_at(origin + Vector2(item.x, 226) * factor)
-			check(contact.get("target") == target and body.get("target") == target and body.get("action") == "select_equipment", "Distinct feeder controls in assignment " + str(mask))
+			check(contact.get("target") == target and body.get("target") == target and body.get("action") == "inspect_selected", "Distinct feeder controls in assignment " + str(mask))
 			seen.append(target)
 		check(seen.size() == 4, "All four feeder controls visible")
 	for feeder in model.readings().feeders:

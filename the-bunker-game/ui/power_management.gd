@@ -7,6 +7,7 @@ const NAMES := {"geothermal": "GEOTHERMAL", "BAT-A": "PRIMARY BATTERY", "BAT-B":
 var palette_id: String
 var selected_source := "geothermal"
 var selected_field := 0
+var coarse_adjustment := false
 var _snapshot: Dictionary = {}
 var _source_rows: Dictionary = {}
 var _field_rows: Array[Dictionary] = []
@@ -15,6 +16,7 @@ var _order_list: VBoxContainer
 var _settings_list: VBoxContainer
 var _settings_title: Label
 var _source_info: Label
+var _setting_help: Label
 var _summary: Label
 var _result: Label
 
@@ -43,8 +45,10 @@ func _ready() -> void:
 	_settings_list = VBoxContainer.new()
 	_settings_list.add_theme_constant_override("separation", 5)
 	right.add_child(_settings_list)
-	note = _label(right, "AC charging is independent of dispatch.", 11, "muted")
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_setting_help = _label(right, "", 12, "muted")
+	_setting_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Reserve room for the longest explanation without shifting controls.
+	_setting_help.custom_minimum_size.y = 45
 	_result = _label(self, "COMMAND READY", 13, "muted")
 
 func _panel(parent: Control, ratio: float) -> VBoxContainer:
@@ -155,6 +159,7 @@ func _build_fields() -> void:
 			slider.min_value = 0.0
 			slider.max_value = f.max
 			slider.step = 1.0
+			_style_slider(slider)
 			row.add_child(slider)
 			var plus := _button(row, "+", _adjust.bind(i, 1), 32)
 			var value := _label(row, "", 13, "text_bright")
@@ -164,6 +169,20 @@ func _build_fields() -> void:
 			slider.drag_started.connect(_drag_start.bind(i))
 			slider.drag_ended.connect(_drag_end.bind(i))
 			slider.value_changed.connect(_slider_preview.bind(i))
+
+func _style_slider(slider: HSlider) -> void:
+	for part in ["slider", "grabber_area", "grabber_area_highlight"]:
+		var track := StyleBoxFlat.new()
+		track.bg_color = Palettes.color(palette_id, "panel_alt" if part == "slider" else "border_bright")
+		track.border_color = Palettes.color(palette_id, "border")
+		track.set_border_width_all(1)
+		track.content_margin_top = 3
+		track.content_margin_bottom = 3
+		slider.add_theme_stylebox_override(part, track)
+	for part in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		var image := Image.create_empty(10, 20, false, Image.FORMAT_RGBA8)
+		image.fill(Palettes.color(palette_id, "text_bright" if part == "grabber_highlight" else ("muted" if part == "grabber_disabled" else "accent")))
+		slider.add_theme_icon_override(part, ImageTexture.create_from_image(image))
 
 func _drag_start(i: int) -> void:
 	_field_rows[i].dragging = true
@@ -186,6 +205,24 @@ func _bounds(f: Dictionary) -> Vector2:
 	return Vector2(record.reserve_pct if f.key == "target_pct" else 0.0,
 		record.target_pct if f.key == "reserve_pct" else f.max)
 
+func _help_text(f: Dictionary) -> String:
+	match f.key:
+		"reserve_pct":
+			return "Protects this percentage of stored energy from discharge. Solar can still supply the inverter at the reserve."
+		"target_pct":
+			return "Charging stops at this charge level. Lowering the target does not discard energy already stored."
+		"charge_limit_kw":
+			return "Maximum combined AC and solar input to this bank. Lower it to restrict charging power."
+		"discharge_limit_kw":
+			return "Maximum AC power this bank can supply, including solar pass-through. Set to 0 to inhibit export."
+		"geo_charge":
+			return "Allows spare geothermal output to charge this bank. Does not change dispatch priority or solar charging."
+		"diesel_charge":
+			return "Allows spare diesel output to charge this bank at the cost of fuel. Does not start the generator."
+		"output_limit_kw":
+			return "%s: caps available electrical output. A zero limit does not stop the generator." % f.id
+	return ""
+
 func _field_value(i: int) -> Variant:
 	var f := _fields[i]
 	return _record(f.id)[f.key]
@@ -201,7 +238,8 @@ func _toggle(i: int) -> void:
 func _adjust(i: int, direction: int) -> void:
 	var f := _fields[i]
 	var bounds := _bounds(f)
-	_submit(i, clampf(float(_field_value(i)) + direction * f.step, bounds.x, bounds.y))
+	var step_size: float = f.step if coarse_adjustment else 1.0
+	_submit(i, clampf(float(_field_value(i)) + direction * step_size, bounds.x, bounds.y))
 
 func _move(id: String, direction: int) -> void:
 	select_source(id)
@@ -251,6 +289,9 @@ func _sync() -> void:
 		_source_info.text = "%s / %.1f%% SOC / %.1f kWh ABOVE RESERVE" % [bank.id, bank.soc * 100.0, bank.usable_kwh]
 	else:
 		_source_info.text = "OUTPUT LIMITS [kW]"
+	if coarse_adjustment:
+		_source_info.text += " / COARSE"
+	_setting_help.text = _help_text(_fields[selected_field]) if not _fields.is_empty() else ""
 	for i in range(_fields.size()):
 		var row := _field_rows[i]
 		var f := _fields[i]
@@ -262,6 +303,7 @@ func _sync() -> void:
 			var bounds := _bounds(f)
 			row.slider.min_value = bounds.x
 			row.slider.max_value = bounds.y
+			row.slider.editable = bounds.y > bounds.x
 			row.slider.set_value_no_signal(float(value))
 			row.value.text = "%.0f %s" % [value, f.unit]
 			row.minus.disabled = float(value) <= bounds.x
@@ -286,6 +328,7 @@ func command_slots() -> Dictionary:
 		if f.unit.is_empty():
 			slots[6] = {"caption": "DISABLE" if _field_value(selected_field) else "ENABLE"}
 		else:
+			slots[6] = {"caption": "FINE STEP" if coarse_adjustment else "COARSE STEP"}
 			var bounds := _bounds(f)
 			var value := float(_field_value(selected_field))
 			if value > bounds.x:
@@ -306,7 +349,11 @@ func execute_slot(slot: int) -> void:
 		4, 5:
 			select_field(selected_field + (-1 if slot == 4 else 1))
 		6:
-			_toggle(selected_field)
+			if _fields[selected_field].unit.is_empty():
+				_toggle(selected_field)
+			else:
+				coarse_adjustment = not coarse_adjustment
+				_sync()
 		8, 9:
 			_adjust(selected_field, -1 if slot == 8 else 1)
 

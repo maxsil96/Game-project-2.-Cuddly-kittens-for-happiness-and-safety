@@ -346,7 +346,28 @@ func _run() -> void:
 	check(not app.station_session.state.electrical.readings().banks[0].diesel_charge, "MFD charge toggle")
 	app._dispatch(7)
 	check(app.page == "electrical", "Management back")
+	check(app.shell.buttons[8].command == "AUX POWER", "Auxiliary side softkey")
+	app._dispatch(8)
+	check(app.page == "auxiliary" and app._auxiliary_page._aux.mode == "ISOLATED", "Auxiliary page displays live fixture state")
+	app._auxiliary_page._modes["MANUAL"].pressed.emit()
+	check(app.station_session.state.electrical.readings().auxiliary.mode == "MANUAL", "Pointer manual mode")
+	app._dispatch(4)
+	check(not app.station_session.state.electrical.readings().auxiliary.outputs.A, "MFD A port isolation")
+	app._auxiliary_page._ports["A"].pressed.emit()
+	check(app.station_session.state.electrical.readings().auxiliary.outputs.A, "Pointer restores A port")
+	app._dispatch(6)
+	check(app.station_session.state.electrical.readings().auxiliary.charge_feed == "B", "MFD charge feed")
+	app._auxiliary_page._feeds["A"].pressed.emit()
+	app._dispatch(9)
+	check(app.station_session.state.electrical.readings().auxiliary.auto_seconds == 31, "MFD timeout adjustment")
+	app._auxiliary_page._less.pressed.emit()
+	check(app.station_session.state.electrical.readings().auxiliary.auto_seconds == 30, "Pointer timeout adjustment")
+	app._dispatch(3)
+	check(app._auxiliary_page._aux.mode == "ISOLATED" and app.shell.buttons[4].disabled, "Isolation inhibits ports")
+	app._dispatch(7)
+	check(app.page == "electrical", "Auxiliary back")
 	await process_frame
+	check(app._electrical_overview._hit_regions().any(func(region: Dictionary) -> bool: return region.action == "inspect_aux"), "Auxiliary schematic inspection target")
 	var model = app.station_session.state.electrical
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw

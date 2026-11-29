@@ -10,6 +10,7 @@ const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const ElectricalControls = preload("res://ui/electrical_control_page.gd")
 const Distribution = preload("res://ui/electrical_distribution.gd")
 const PowerManagement = preload("res://ui/power_management.gd")
+const AuxiliaryPage = preload("res://ui/auxiliary_page.gd")
 const CommunicationsPage = preload("res://ui/communications_page.gd")
 const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
@@ -23,6 +24,8 @@ var _electrical_overview: ElectricalOverview
 var _electrical_controls: ElectricalControls
 var _distribution: Distribution
 var _power_management: PowerManagement
+var _auxiliary_page: AuxiliaryPage
+var _aux_commands: Dictionary = {}
 var _power_commands: Dictionary = {}
 var _communications: CommunicationsPage
 var _hf_link: HFLinkPage
@@ -106,6 +109,11 @@ func _dispatch(slot: int) -> void:
 		_dispatch_distribution(slot)
 		shell.flash(slot)
 		return
+	if action == "aux_command":
+		if is_instance_valid(_auxiliary_page) and _aux_commands.has(slot):
+			_auxiliary_page.execute_slot(slot)
+		shell.flash(slot)
+		return
 	if action == "power_command":
 		_dispatch_power_management(slot)
 		shell.flash(slot)
@@ -132,6 +140,9 @@ func _dispatch(slot: int) -> void:
 			_open_distribution("")
 		"power_management":
 			page = "power_management"
+			_render()
+		"auxiliary":
+			page = "auxiliary"
 			_render()
 		"electrical":
 			page = "electrical"
@@ -163,6 +174,8 @@ func _render() -> void:
 	_electrical_controls = null
 	_distribution = null
 	_power_management = null
+	_auxiliary_page = null
+	_aux_commands.clear()
 	_power_commands.clear()
 	_communications = null
 	_hf_link = null
@@ -205,6 +218,7 @@ func _render() -> void:
 		_bind(captions, 4, "SWITCHGEAR", "section:switchgear")
 		_bind(captions, 5, "DISTRIB.", "distribution")
 		_bind(captions, 6, "POWER MGT", "power_management")
+		_bind(captions, 8, "AUX POWER", "auxiliary")
 		_bind(captions, 7, "BACK", "home")
 	elif page == "communications":
 		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS"
@@ -238,6 +252,17 @@ func _render() -> void:
 		_satellite_data.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite_data)
 		_refresh_overview()
+		_update_status()
+		return
+	elif page == "auxiliary":
+		shell.heading.text = "MFD // AUXILIARY POWER"
+		_auxiliary_page = AuxiliaryPage.new(preferences.palette)
+		_auxiliary_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_auxiliary_page)
+		_auxiliary_page.slots_changed.connect(_update_auxiliary_slots)
+		_auxiliary_page.command_requested.connect(_auxiliary_command)
+		_auxiliary_page.refresh(station_session.state.electrical.readings())
+		_update_auxiliary_slots()
 		_update_status()
 		return
 	elif page == "power_management":
@@ -297,6 +322,8 @@ func _refresh_overview() -> void:
 		_distribution.refresh(station_session.state.electrical.readings())
 	if is_instance_valid(_power_management):
 		_power_management.refresh(station_session.state.electrical.readings())
+	if is_instance_valid(_auxiliary_page):
+		_auxiliary_page.refresh(station_session.state.electrical.readings())
 	if is_instance_valid(_communications):
 		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings(),
 			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),
@@ -312,6 +339,26 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_satellite_data):
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
 		_update_satellite_data_slots()
+
+func _update_auxiliary_slots() -> void:
+	if not is_instance_valid(_auxiliary_page):
+		return
+	var commands := _auxiliary_page.command_slots()
+	if commands == _aux_commands and _actions[7] == "electrical":
+		return
+	_aux_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "aux_command")
+	_bind(captions, 7, "BACK", "electrical")
+	shell.configure_slots(captions, preferences.keyboard_compatibility)
+
+func _auxiliary_command(action: String, value: Variant) -> void:
+	if page != "auxiliary" or not is_instance_valid(_auxiliary_page):
+		return
+	var result := station_session.electrical_command(action, "AUX-01", value)
+	_auxiliary_page.show_result(result)
 
 func _update_power_slots() -> void:
 	if not is_instance_valid(_power_management):
@@ -418,6 +465,10 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 		return
 	if action == "inspect_feeder":
 		_open_distribution(target)
+		return
+	if action == "inspect_aux":
+		page = "auxiliary"
+		_render()
 		return
 	var result := station_session.electrical_command(action, target)
 	_electrical_overview.show_result(result)

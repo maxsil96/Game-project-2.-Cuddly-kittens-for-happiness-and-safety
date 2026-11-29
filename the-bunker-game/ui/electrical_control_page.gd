@@ -625,8 +625,8 @@ class EquipmentDiagram extends Control:
 		_center(240, 238, "TARGET " + ("OFF" if readings.solar_target.is_empty() else readings.solar_target) + (" / AUX POWER" if local else ""), 12, accent)
 		# The displayed DC destinations are mutually exclusive; OFF is a
 		# command, not a physical circuit. Only the selected branch connects.
-		for i in [0, 2]:
-			var x := 80.0 + i * 160.0
+		for i: int in [0, 2]:
+			var x: float = 80.0 + i * 160.0
 			var target: String = "BAT-A" if i == 0 else "BAT-B"
 			var active: bool = readings.solar_target == target
 			var color := accent if active and readings.solar_output_kw > 0.000001 else dim

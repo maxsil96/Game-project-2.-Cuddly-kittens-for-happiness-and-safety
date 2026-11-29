@@ -36,6 +36,11 @@ func set_fault_intensity(value: float) -> void:
 		if link_status == State.Status.FAULT:
 			queue_redraw()
 
+# Only the lost-link label pulses. Keep the outage duration, endpoint
+# and auxiliary relay annotation continuously legible.
+func link_label_color(ink: Color) -> Color:
+	return Color(ink, fault_intensity) if link_status == State.Status.FAULT else ink
+
 func _draw() -> void:
 	var ink := Palettes.color(palette_id, "muted")
 	var bg := Palettes.color(palette_id, "background")
@@ -78,16 +83,11 @@ func _draw() -> void:
 	draw_polyline(diamond, ink, 1.5, true)
 	draw_rect(Rect2(center - Vector2(4, 4), Vector2(8, 8)), ink, false, 1)
 	draw_string(font, Vector2(246, center.y + 34), "EXTERNAL NETWORK", HORIZONTAL_ALIGNMENT_CENTER, 172, 11, Palettes.color(palette_id, "muted"))
-	draw_string(font, Vector2(246, center.y + 56), label, HORIZONTAL_ALIGNMENT_CENTER, 172, 15, ink)
-	var dim := Palettes.color(palette_id, "muted")
+	draw_string(font, Vector2(246, center.y + 56), label, HORIZONTAL_ALIGNMENT_CENTER, 172, 15, link_label_color(ink))
 	if link_status == State.Status.FAULT:
 		draw_string(font, Vector2(246, center.y + 73), outage_text, HORIZONTAL_ALIGNMENT_CENTER, 172, 11, ink)
-		draw_string(font, Vector2(246, center.y + 89), "CAUSE UNDETERMINED", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, dim)
-		draw_string(font, Vector2(246, center.y + 104), "END-TO-END STATUS", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, dim)
 		if relay_verified:
-			draw_string(font, Vector2(246, center.y + 124), "RLY-01 LINK VERIFIED", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, Palettes.color(palette_id, "accent"))
-	else:
-		draw_string(font, Vector2(246, center.y + 73), "END-TO-END STATUS", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, dim)
+			draw_string(font, Vector2(246, center.y + 90), "RLY-01 LINK VERIFIED", HORIZONTAL_ALIGNMENT_CENTER, 172, 10, Palettes.color(palette_id, "accent"))
 
 func _draw_broken_route(from: Vector2, cross: Vector2, bend: Vector2, terminal: Vector2, ink: Color, width: float) -> void:
 	_dashes(from, cross - Vector2(11, 0), ink, width)

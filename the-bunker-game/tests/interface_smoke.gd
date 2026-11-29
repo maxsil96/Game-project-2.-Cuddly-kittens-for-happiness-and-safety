@@ -96,6 +96,7 @@ func _run() -> void:
 	var decay_alpha: float = app._overview._readings[1].self_modulate.a
 	check(decay_alpha > 0.24 and decay_alpha < 1.0, "Phosphor decays gradually")
 	check(is_equal_approx(decay_alpha, app._overview._diagram._overlay.fault_intensity), "Decay synchronized")
+	check(is_equal_approx(app._overview._diagram._overlay.link_label_color(Color.WHITE).a, decay_alpha), "LINK LOST text shares fault pulse")
 	app._refresh_overview()
 	check(is_equal_approx(app._overview._readings[1].self_modulate.a, decay_alpha), "Refresh preserves blink phase")
 	app._overview._process(0.19)
@@ -111,11 +112,13 @@ func _run() -> void:
 	check(app._overview._readings[1].text == "NOMINAL" and app._overview._diagram.link_status == State.Status.NOMINAL, "Updated reading and diagram agree")
 	check(app._overview._diagram._overlay.link_status == State.Status.NOMINAL, "Overlay nominal state")
 	check(app._overview._diagram._overlay.outage_text.is_empty(), "Nominal link has no outage timer")
+	check(app._overview._diagram._overlay.link_label_color(Color.WHITE) == Color.WHITE, "Nominal link label steady")
 	check(not app._overview.is_processing() and is_equal_approx(app._overview._readings[1].self_modulate.a, 1.0) and is_equal_approx(app._overview._diagram._overlay.fault_intensity, 1.0), "Nominal restores steady display")
 	app.station_session.state.external_comms_status = State.Status.NO_TELEMETRY
 	app._refresh_overview()
 	check(app._overview._diagram._overlay.link_status == State.Status.NO_TELEMETRY, "Overlay unknown state")
 	check(app._overview._diagram._overlay.outage_text.is_empty(), "Unknown link has no asserted outage duration")
+	check(app._overview._diagram._overlay.link_label_color(Color.WHITE) == Color.WHITE, "Unknown link label steady")
 	check(not app._overview.is_processing(), "Unknown does not blink")
 	app.station_session.state.external_comms_status = State.Status.FAULT
 	app._refresh_overview()

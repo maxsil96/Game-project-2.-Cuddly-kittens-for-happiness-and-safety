@@ -54,12 +54,10 @@ func _draw() -> void:
 	draw_set_transform(_origin, 0.0, Vector2.ONE * _scale_factor)
 	var ink := Palettes.color(palette_id, "text_bright")
 	var frame := Palettes.color(palette_id, "border")
-	var dim := Palettes.color(palette_id, "muted")
 	var font := get_theme_default_font()
 	for x in range(20, 420, 20):
 		for y in range(20, 230, 20):
 			draw_rect(Rect2(x, y, 1, 1), frame)
 	draw_texture_rect(EXTERIOR, ART_RECT, false, ink)
 	draw_string(font, Vector2(16, 238), State.STATION_NAME, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)
-	draw_string(font, Vector2(16, 253), "INSTALLATION SYMBOL / NOT TO SCALE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, dim)
 	draw_set_transform(Vector2.ZERO)

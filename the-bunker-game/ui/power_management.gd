@@ -19,7 +19,7 @@ var _source_info: Label
 var _setting_help: Label
 var _summary: Label
 var _result: Label
-var _policy_meter: Control
+var _policy_meter: EnergyMeter
 var _drag_source := ""
 var _drop_source := ""
 var _drag_start_position := Vector2.ZERO
@@ -209,7 +209,7 @@ func _build_sources() -> void:
 func _source_grip(event: InputEvent, id: String) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		_drag_source = id
-		_drag_start_position = get_global_mouse_position()
+		_drag_start_position = _source_rows[id].grip.get_global_transform_with_canvas() * event.position
 		_dragging_source = false
 		_drop_source = ""
 
@@ -217,12 +217,12 @@ func _input(event: InputEvent) -> void:
 	if _drag_source.is_empty():
 		return
 	if event is InputEventMouseMotion:
-		var point := get_global_mouse_position()
+		var point := event.position
 		_dragging_source = _dragging_source or point.distance_to(_drag_start_position) > 6.0
 		if _dragging_source:
 			_drop_source = ""
 			for id in _source_rows:
-				if id != _drag_source and _source_rows[id].row.get_global_rect().has_point(point):
+				if id != _drag_source and _row_contains(id, point):
 					_drop_source = id
 					break
 			_sync_drop_preview()
@@ -230,15 +230,19 @@ func _input(event: InputEvent) -> void:
 		var source := _drag_source
 		var anchor := ""
 		if _dragging_source:
-			var point := get_global_mouse_position()
+			var point := event.position
 			for id in _source_rows:
-				if id != source and _source_rows[id].row.get_global_rect().has_point(point):
+				if id != source and _row_contains(id, point):
 					anchor = id
 					break
 		cancel_source_drag()
 		if not anchor.is_empty():
 			_drop_order(source, anchor)
 		get_viewport().set_input_as_handled()
+
+func _row_contains(id: String, point: Vector2) -> bool:
+	var row: Control = _source_rows[id].row
+	return Rect2(Vector2.ZERO, row.size).has_point(row.get_global_transform_with_canvas().affine_inverse() * point)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and not _drag_source.is_empty():
@@ -438,7 +442,15 @@ func _sync() -> void:
 		var bank := _record(selected_source)
 		_source_info.text = "SOC %.1f%% / USABLE %.1f kWh   RES %.0f%% / TGT %.0f%%" % [bank.soc * 100.0, bank.usable_kwh, bank.reserve_pct, bank.target_pct]
 		_policy_meter.show()
-		_policy_meter.update_values(bank.soc, bank.reserve_pct / 100.0, bank.target_pct / 100.0)
+		var reserve: float = bank.reserve_pct
+		var target: float = bank.target_pct
+		for i in range(_fields.size()):
+			if _field_rows[i].dragging:
+				if _fields[i].key == "reserve_pct":
+					reserve = _field_rows[i].slider.value
+				elif _fields[i].key == "target_pct":
+					target = _field_rows[i].slider.value
+		_policy_meter.update_values(bank.soc, reserve / 100.0, target / 100.0)
 		_policy_meter.tooltip_text = "Hatched = protected reserve; bright marker = charge target; fill = actual state of charge."
 	else:
 		_source_info.text = "OUTPUT LIMITS [kW]"

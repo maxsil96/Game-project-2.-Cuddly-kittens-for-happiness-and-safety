@@ -26,7 +26,7 @@ var _local_reading: Label
 var _local_bar: ProgressBar
 var _local_help: Label
 var _control_powered := true
-var _route_graph: Control
+var _route_graph: RouteGraph
 var _routing_snapshot: Dictionary = {}
 
 # Selected reserve wiring instrument. Solid active paths show measured input,
@@ -77,6 +77,14 @@ class RouteGraph extends Control:
 		if source in ["A", "B"]:
 			return local.ac_inputs[source]
 		return local.dc_charge_kw if local.route == source else 0.0
+	func _source_state(source: String) -> String:
+		if snapshot.is_empty():
+			return "--"
+		if source in ["A", "B"]:
+			return "LIVE" if snapshot.buses[source].energized else "DEAD"
+		if source == "PV":
+			return "INPUT" if snapshot.solar_available_kw > 0.000001 else "NO INPUT"
+		return snapshot.auxiliary.mode
 	func _draw() -> void:
 		if local.is_empty() or size.x < 190:
 			return
@@ -103,7 +111,8 @@ class RouteGraph extends Control:
 					draw_dashed_line(points[n], points[n + 1], dim if preview else border, 1.0, 4.0)
 			draw_rect(rect, Palettes.color(palette, "active_bg" if configured else "panel_alt"))
 			draw_rect(rect, accent if preview or configured else border, false)
-			draw_string(font, rect.position + Vector2(5, 15), "BUS " + source if source in ["A", "B"] else source, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
+			draw_string(font, rect.position + Vector2(5, 10), "BUS " + source if source in ["A", "B"] else source, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
+			draw_string(font, rect.position + Vector2(5, 21), _source_state(source), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, dim)
 			if configured:
 				draw_string(font, Vector2(112, a.y - 3), "%.3f" % kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, color)
 			if kw > 0.000001:
@@ -388,6 +397,8 @@ func refresh(snapshot: Dictionary) -> void:
 	_control_powered = snapshot.control_powered
 	if local_changed:
 		_sync_local()
+	elif _local_view:
+		_route_graph.update_readings(_local_record(), _routing_snapshot, _pending_route)
 	if next == _aux:
 		if local_changed:
 			slots_changed.emit()

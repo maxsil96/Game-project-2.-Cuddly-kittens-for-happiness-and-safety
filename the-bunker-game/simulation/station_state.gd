@@ -1,44 +1,93 @@
 extends RefCounted
-## Session clock and authoritative subsystem instances.
+## Shared simulation timeline and authoritative subsystem instances.
 enum Status { NOMINAL, FAULT, NO_TELEMETRY }
 
 const STATION_NAME := "MERIDIAN STATION"
-# Provisional scenario start, interpreted as station-local calendar time.
-const START_DATETIME := "2026-02-12T08:00:00"
+# Scenario-local epoch, three days before the playable start.
+const SCENARIO_EPOCH := "2026-02-09T08:00:00"
+const SCENARIO_START_SECONDS := 3 * 86400
 const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
+const Communications = preload("res://simulation/communications/communications_system.gd")
 
 var electrical := Electrical.new()
+var communications := Communications.new()
 var power_status: Status:
 	get:
 		return Status.NOMINAL if electrical.all_demand_served() else Status.FAULT
+# External service remains a scenario observation until real links are implemented.
 var external_comms_status: Status = Status.FAULT
 var habitat_status: Status = Status.NO_TELEMETRY
 var technical_status: Status = Status.NO_TELEMETRY
 var research_status: Status = Status.NO_TELEMETRY
 var storage_status: Status = Status.NO_TELEMETRY
 
-var _start_unix: int
+var _epoch_unix: int
 var _elapsed: float = 0.0
+var _stepped_seconds: int = 0
 
 func _init() -> void:
-	_start_unix = Time.get_unix_time_from_datetime_string(START_DATETIME)
+	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
+	# Preserve the 100 kW initial station budget. Assignment and priority remain
+	# ordinary electrical configuration, not communications-owned state.
+	var priority := 3
+	for request in communications.requests():
+		var registered := electrical.register_consumer(request.id, "FDR-01",
+			request.requested_kw, request.minimum_kw, priority, request.nominal_kw)
+		assert(registered, "Invalid installed communications consumer")
+		priority += 1
+	refresh_communications_power()
+
+func _collect_communications_requests() -> void:
+	for request in communications.requests():
+		var current := electrical.consumer_reading(request.id)
+		if current.requested_kw != request.requested_kw or current.minimum_kw != request.minimum_kw:
+			var accepted := electrical.set_consumer_request(request.id, request.requested_kw, request.minimum_kw)
+			assert(accepted, "Invalid communications power request")
+
+func _communications_allocation() -> Dictionary:
+	var allocation := {}
+	for request in communications.requests():
+		allocation[request.id] = electrical.consumer_reading(request.id).delivered_kw
+	return allocation
+
+# Commands re-solve without integrating time. Publish a coherent current supply.
+func refresh_communications_power() -> void:
+	_collect_communications_requests()
+	communications.refresh_supply(_communications_allocation())
+
+# Model input for integration tests and future equipment-control boundary.
+func set_communications_power(id: String, enabled: bool) -> bool:
+	if not communications.set_power_intent(id, enabled):
+		return false
+	refresh_communications_power()
+	return true
 
 func advance(seconds: float) -> void:
 	if is_finite(seconds) and seconds > 0.0:
-		var previous := elapsed_seconds()
 		_elapsed += seconds
-		# One electrical step per whole simulated second; no dependency on frames.
-		for tick in range(previous, elapsed_seconds()):
+		var target := floori(_elapsed + 0.000001)
+		while _stepped_seconds < target:
+			_collect_communications_requests()
+			# step() integrates the current solution, then forecasts the next one.
+			# Preserve the allocation before stepping to give both models the same interval.
+			var allocation := _communications_allocation()
 			electrical.step()
+			communications.advance_interval(allocation)
+			_stepped_seconds += 1
+			refresh_communications_power()
 
+# Playable elapsed time; existing callers retain their semantics.
 func elapsed_seconds() -> int:
-	return floori(_elapsed + 0.000001)
+	return _stepped_seconds
+
+func scenario_seconds() -> int:
+	return SCENARIO_START_SECONDS + elapsed_seconds()
 
 func station_datetime() -> Dictionary:
-	return Time.get_datetime_dict_from_unix_time(_start_unix + elapsed_seconds())
+	return Time.get_datetime_dict_from_unix_time(_epoch_unix + scenario_seconds())
 
 func comms_outage_seconds() -> int:
-	# Initial continuous outage only; repair/reconnection behavior is not modeled.
+	# Initial outage only; actual service restoration is not yet modeled.
 	return INITIAL_COMMS_OUTAGE_SECONDS + elapsed_seconds()

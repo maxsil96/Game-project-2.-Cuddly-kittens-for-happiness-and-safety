@@ -55,6 +55,7 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 				accepted = model.set_solar_target(destination)
 			reason = "INVALID CHARGE CONTROLLER OR DESTINATION"
 	if accepted:
+		state.refresh_communications_power()
 		readings_changed.emit()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
 	return {"accepted": accepted, "message": message}

@@ -43,6 +43,8 @@ var _epoch_unix: int
 var _elapsed: float = 0.0
 var _stepped_seconds: int = 0
 var _external_outage_observed := false
+# Latest completed whole-second observation; commands never rewrite it.
+var _comms_traffic: Dictionary = {"interval_end": -1, "uplinks": {}}
 
 func _init() -> void:
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
@@ -183,6 +185,9 @@ func advance(seconds: float) -> void:
 			# Link tasks use equipment readiness during this interval, not readiness
 			# newly achieved by POST at its end.
 			var start_links := network_uplinks(scenario_seconds())
+			var racks := {"HF-01": hf_link.assigned_rack()}
+			for id in Satellites.IDS:
+				racks[id] = satellites.data_session(id).rack
 			external_world.advance_interval()
 			hf_link.advance_interval(scenario_seconds() + 1)
 			satellites.advance_interval(scenario_seconds() + 1, environment.conditions(), allocation)
@@ -191,9 +196,23 @@ func advance(seconds: float) -> void:
 			for i in range(end_links.size()):
 				end_links[i].busy = end_links[i].busy or start_links[i].busy
 			network.advance_interval(scenario_seconds() + 1, end_links)
+			_capture_comms_traffic(scenario_seconds() + 1, racks)
 			communications.advance_interval(allocation)
 			_stepped_seconds += 1
 			refresh_communications_power()
+
+func _capture_comms_traffic(now: int, racks: Dictionary) -> void:
+	var routed := network.interval_bytes()
+	var uplinks := {}
+	for id in racks:
+		var native: Dictionary = hf_link.interval_bytes() if id == "HF-01" else satellites.data_session(id).interval_bytes()
+		var route: Dictionary = routed.get(id, {})
+		uplinks[id] = {"rack": racks[id], "native_tx": native.tx, "native_rx": native.rx,
+			"routed_tx": route.get("tx", 0), "routed_rx": route.get("rx", 0)}
+	_comms_traffic = {"interval_end": now, "uplinks": uplinks}
+
+func communications_traffic() -> Dictionary:
+	return _comms_traffic.duplicate(true)
 
 # Playable elapsed time; existing callers retain their semantics.
 func elapsed_seconds() -> int:

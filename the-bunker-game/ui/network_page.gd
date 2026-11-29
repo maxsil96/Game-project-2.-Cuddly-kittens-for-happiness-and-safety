@@ -318,12 +318,19 @@ func _stamp(seconds: int) -> String:
 func _refresh_selection() -> void:
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id)
 	var now: int = _snapshot.now
-	var pending: Dictionary = _snapshot.pending
-	_activity.text = "AUTO VERIFICATION / IDLE" if pending.is_empty() else "%s %s / %s / %d/%d B" % [pending.kind,pending.target,pending.phase,pending.bytes,pending.total]
-	if not _snapshot.queued_query.is_empty():
-		_activity.text += " / QUEUED " + _snapshot.queued_query
-	elif pending.is_empty() and not _snapshot.query_notice.is_empty():
-		_activity.text = _snapshot.query_notice
+	var pending: Array = _snapshot.pending
+	var activity := PackedStringArray()
+	for transaction in pending:
+		if transaction.target == selected_id or transaction.uplink == selected_id:
+			activity.append("%s %s / %s %d/%d B" % [transaction.uplink,transaction.kind,transaction.phase,transaction.bytes,transaction.total])
+	if activity.is_empty() and not pending.is_empty():
+		activity.append("NETWORK / %d ACTIVE EXCHANGES" % pending.size())
+	if not _snapshot.queued_queries.is_empty():
+		activity.append("QUEUED %d" % _snapshot.queued_queries.size())
+	if _snapshot.query_notices.has(selected_id):
+		activity.append(_snapshot.query_notices[selected_id])
+	_activity.text = "AUTO VERIFICATION / IDLE" if activity.is_empty() else " / ".join(activity)
+	_activity.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
 		_title.text = "%s / %s <-> %s" % [selected_id,edge.a,edge.b]

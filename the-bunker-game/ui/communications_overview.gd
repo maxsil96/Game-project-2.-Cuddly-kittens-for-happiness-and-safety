@@ -93,10 +93,10 @@ func _ready() -> void:
 	_sat_observation = _label(_sat_detail, "", 10, "text")
 	_rack_detail = _placed_label(Rect2(494, 359, 256, 38), 10, "text")
 	_hint = _placed_label(Rect2(494, 397, 256, 13), 10, "muted")
-	_exchange_label = _placed_label(Rect2(760, 319, 190, 14), 10, "accent")
+	_exchange_label = _placed_label(Rect2(760, 317, 190, 13), 10, "accent")
 	for i in range(4):
-		_exchange_rows.append(_placed_label(Rect2(760, 333+i*25, 190, 12), 10, "text_bright"))
-		_exchange_phases.append(_placed_label(Rect2(760, 345+i*25, 190, 12), 10, "text"))
+		_exchange_rows.append(_placed_label(Rect2(760, 331+i*26, 190, 13), 10, "text_bright"))
+		_exchange_phases.append(_placed_label(Rect2(760, 344+i*26, 190, 13), 10, "text"))
 	_result = _placed_label(Rect2(494, 438, 452, 12), 10, "muted")
 	_choice_menu = PopupMenu.new()
 	add_child(_choice_menu)
@@ -114,10 +114,10 @@ func _ready() -> void:
 			_make_button_row(id, ["off", "anti", "deice"], 43, 64)
 			_heat_labels[id] = _placed_label(Rect2(x+16, 67, 208, 14), 11, "text")
 			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			_make_button_row(id, ["target", "track", "connect", "power"], 253, 46)
+			_make_button_row(id, ["target", "track", "connect", "power"], 253, 50)
 			_make_button_row(id, ["assign", "download", "upload"], 278, 62)
 		elif id == "HF-01":
-			_make_button_row(id, ["channel", "connect", "power", "assign"], 253, 46)
+			_make_button_row(id, ["channel", "connect", "power", "assign"], 253, 50)
 			_make_button_row(id, ["query"], 278, 80)
 		else:
 			_make_button_row(id, ["power"], 253, 80)
@@ -234,6 +234,8 @@ func _choose_value(index: int) -> void:
 		return
 	var id := _choice_source
 	var key := _choice_key
+	if id != selected_id:
+		return
 	var current: String = _hf_snapshot.channel if key == "channel" else _sat_snapshot[id].target
 	if current != _choice_original or _uplink_data(id).get("active",false) or (key == "target" and _sat_snapshot[id].track_requested):
 		return
@@ -381,9 +383,9 @@ func _update_detail() -> void:
 	_rack_detail.text = ""
 	_hint.text = ""
 	_hint.hide()
-	for key in ["inspect","detail","equip"]:
-		_register_button(key,"","",false)
 	if selected_id.is_empty():
+		for key in ["inspect","detail","equip"]:
+			_register_button(key,"","",false)
 		_detail_title.text = "NO EQUIPMENT SELECTED"
 		_status.text = ""
 		_power.text = ""
@@ -408,7 +410,11 @@ func _update_detail() -> void:
 		_hint.show()
 		_register_button("inspect","UNASSIGN","unassign",not _assignment_original.is_empty(),"local")
 		_register_button("detail","CANCEL","cancel",true,"local")
+		_register_button("equip","","",false)
 		return
+	if selected_id not in UPLINKS:
+		_register_button("inspect","","",false)
+		_register_button("detail","","",false)
 	if selected_id in RACKS:
 		var configured: Array[String] = []
 		for id in UPLINKS:
@@ -426,6 +432,7 @@ func _update_detail() -> void:
 		if obs.get("carrier",false):
 			_hf_signal.text = "RX %.1f dBm / %.1f dB" % [obs.signal_dbm,obs.snr_db]
 		_register_button("inspect","HF LINK","hf_link",true)
+		_register_button("detail","","",false)
 	elif _sat_snapshot.has(selected_id):
 		var sat: Dictionary = _sat_snapshot[selected_id]
 		var data: Dictionary = sat.data
@@ -485,14 +492,14 @@ func _update_buttons() -> void:
 			_heat_labels[id].text = "%s %.1f / %.1f kW" % [s.heater_mode, s.heater_kw, s.heater_requested_kw]
 			_button(id,"target",s.target if not s.target.is_empty() else "ORB --","local","choose_target",s.target,not s.track_requested and not data.active and not _predictions.is_empty())
 			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty())
-			_button(id, "connect", "DROP" if data.active else "CONN", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect)
+			_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect)
 			_button(id, "assign", data.rack if not data.rack.is_empty() else "NO NET", "local", "assign", data.rack, not data.active)
 			_button(id, "download", "GET EPH", "data", "download", "", data.can_transfer)
 			_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer)
 		elif id == "HF-01":
 			var h := _hf_snapshot
 			_button(id,"channel","CH "+(h.channel if not h.channel.is_empty() else "--"),"local","choose_channel",h.channel,not h.active)
-			_button(id, "connect", "DROP" if h.active else "CONN", "hf", "disconnect" if h.active else "connect", "", h.active or h.can_connect)
+			_button(id, "connect", "DROP" if h.active else "CONNECT", "hf", "disconnect" if h.active else "connect", "", h.active or h.can_connect)
 			_button(id, "assign", h.rack if not h.rack.is_empty() else "NO NET", "local", "assign", h.rack, not h.active)
 			_button(id, "query", "QUERY", "hf", "query", "", h.can_query)
 		if id in UPLINKS:

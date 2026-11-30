@@ -2575,6 +2575,7 @@ func _test_long_range_overview() -> void:
 	await process_frame
 	var comms = app._communications
 	check(comms._coupled() and comms._rows["SAT-01"].text.contains("TX") and comms._rows["SAT-02"].text.contains("RX"), "COMMS identifies coupled roles")
+	check(comms._traffic_ids() == ["HF-01", "SAT-LR"] and comms._traffic_ids().get_typed_builtin() == TYPE_STRING, "Coupled traffic identity list is a typed string array")
 	check(comms._uplink_data("SAT-01").rack.is_empty() and comms._uplink_data("SAT-02").rack.is_empty(), "Dormant LEO routing suppressed")
 	check(comms._controls["SAT-01/assign"].visible and not comms._controls["SAT-02/assign"].visible and comms._controls["SAT-02/connect"].text == "SAT DATA", "One paired command bank")
 	_comms_button(comms._controls["SAT-02/port"])
@@ -2610,5 +2611,6 @@ func _test_long_range_overview() -> void:
 	_comms_button(comms._controls["SAT-01/track"])
 	session.satellite_command("mode", "SAT-01", "STANDARD")
 	check(not comms._coupled() and comms._controls["SAT-02/assign"].visible and comms._uplink_data("SAT-01").rack == "NET-02", "STANDARD restores separate routing and controls")
+	check(comms._traffic_ids() == ["SAT-01", "SAT-02", "HF-01"] and comms._traffic_ids().get_typed_builtin() == TYPE_STRING, "Standard traffic identity list is a typed string array")
 	app.queue_free()
 	await process_frame

@@ -994,7 +994,10 @@ func _uplink_data(id: String) -> Dictionary:
 	return _hf_snapshot if id == "HF-01" else _sat_snapshot.get(id, {}).get("data", {})
 
 func _traffic_ids() -> Array[String]:
-	var ids: Array[String] = ["HF-01", "SAT-LR"] if _coupled() else ["SAT-01", "SAT-02", "HF-01"]
+	# Conditional array literals are untyped in GDScript; populate a typed
+	# array explicitly to keep the runtime return contract valid.
+	var ids: Array[String] = []
+	ids.assign(["HF-01", "SAT-LR"] if _coupled() else ["SAT-01", "SAT-02", "HF-01"])
 	return ids
 
 # One logical traffic sample, projected onto the physical roles only at draw time.

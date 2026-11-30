@@ -71,6 +71,7 @@ func _ready() -> void:
 	_register.hide()
 	_canvas.add_child(_register)
 	_summary = _placed_label(Rect2(8, 19, 230, 17), 11, "muted")
+	_make_button("catalogue", "open", Rect2(845, 40, 108, 23))
 	_detail_title = _placed_label(Rect2(494, 319, 256, 14), 12, "text_bright")
 	_status = _placed_label(Rect2(494, 333, 256, 13), 10, "accent")
 	_power = _placed_label(Rect2(494, 346, 256, 13), 10, "text")
@@ -604,6 +605,7 @@ func _update_detail() -> void:
 				child.tooltip_text = child.text
 
 func _update_buttons() -> void:
+	_set_control(_controls["catalogue/open"], "CATALOGUE", {"domain":"navigation", "action":"catalogue", "target":selected_id, "value":""}, not _preview_active())
 	for unit in _devices:
 		var id: String = unit.id
 		var stopping: bool = unit.run_requested
@@ -616,7 +618,9 @@ func _update_buttons() -> void:
 				var mode: String = ["OFF", "ANTI-ICE", "DE-ICE"][i]
 				_button(id, ["off", "anti", "deice"][i], mode, "satellite", "heater", mode, mode != s.heater_mode)
 			_heat_labels[id].text = "%s %.1f / %.1f kW" % [s.heater_mode, s.heater_kw, s.heater_requested_kw]
-			_button(id,"target",s.target if not s.target.is_empty() else "ORB --","local","choose_target",s.target,not s.track_requested and not data.active and not _predictions.is_empty())
+			# Retain the timing fixture's compact target selector until test migration.
+			var expanded: bool = not _predictions.is_empty() and _predictions[0].has("orbital_id")
+			_button(id,"target","CAT" if expanded else (s.target if not s.target.is_empty() else "ORB --"),"navigation" if expanded else "local","catalogue" if expanded else "choose_target",s.target,expanded or (not s.track_requested and not data.active and not _predictions.is_empty()))
 			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty(), [s.target])
 			_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect, link_binding)
 			_button(id, "assign", data.rack if not data.rack.is_empty() else "NO NET", "local", "assign", data.rack, not data.active)
@@ -862,7 +866,7 @@ func command_slots() -> Dictionary:
 		return choices
 	var slots := super.command_slots()
 	if selected_id.is_empty():
-		return {0: {"caption":"PREV", "action":"prev"}, 1: {"caption":"NEXT", "action":"next"}, 8: {"caption":"NETWORK", "action":"network"}}
+		return {0: {"caption":"PREV", "action":"prev"}, 1: {"caption":"NEXT", "action":"next"}, 6: {"caption":"CATALOGUE", "action":"catalogue"}, 8: {"caption":"NETWORK", "action":"network"}}
 	slots.erase(4)
 	slots.erase(5)
 	slots[5] = {"caption": "EQUIP", "action": "equipment"}
@@ -896,6 +900,10 @@ func _native_control(slots: Dictionary, slot: int, key: String) -> void:
 		elif key == "channel":
 			cmd = {"caption":"SET "+("B" if _hf_snapshot.channel == "A" else "A"),"domain":"hf","action":"channel","target":selected_id,"value":"B" if _hf_snapshot.channel == "A" else "A"}
 		elif key == "target":
+		if not _predictions.is_empty() and _predictions[0].has("orbital_id"):
+			cmd = {"caption":"CATALOGUE","domain":"navigation","action":"catalogue","target":selected_id,"value":""}
+			slots[slot] = cmd
+			return
 			var targets: Array[String] = []
 			for prediction in _predictions:
 				targets.append(prediction.id)

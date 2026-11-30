@@ -2397,5 +2397,20 @@ func _test_production_orbital_instruments() -> void:
 	page.execute_command(page._command("", "target_apply", "LEO-020"))
 	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].target == "LEO-020", "Expanded target uses normal command boundary")
 	check(page._smart_ids[0] == "LEO-020" and not page._sky.trajectory.is_empty(), "Configured target pinned with predicted trace")
+	page._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
+	check(app.page == "catalogue" and app._catalogue._ids.size() == 20 and app._catalogue.selected_id == "LEO-020", "Catalogue opens with antenna context and all known entries")
+	var catalogue = app._catalogue
+	catalogue.select_id("LEO-010")
+	check(catalogue._detail.text.contains("WX-01") and not catalogue._forecast.windows.is_empty(), "Known record and forecast accessible")
+	catalogue.assign("SAT-01")
+	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-01"].target == "LEO-010", "Catalogue assignment uses normal command")
+	app.station_session.satellite_command("track", "SAT-01")
+	catalogue.select_id("LEO-017")
+	check(catalogue.assignment_binding("SAT-01").is_empty(), "Catalogue respects tracking lockout")
+	_right_click()
+	check(app.page == "communications", "Catalogue BACK returns to COMMS")
+	_comms_button(app._communications._controls["catalogue/open"])
+	check(app.page == "catalogue", "COMMS catalogue pointer access")
 	app.queue_free()
 	await process_frame

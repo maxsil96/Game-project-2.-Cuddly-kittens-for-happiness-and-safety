@@ -292,18 +292,11 @@ HEO provides an orbital bridge rather than an unrestricted high-capacity ground 
 
 Initial coverage experiments belong to the standalone development prototype, not the production game. Record reproducible inputs and results with that work; do not treat sampled geometric coverage as a radio-service guarantee. The constellation size, two-HEO concept and mask values are design targets subject to prototype and gameplay balancing. Keep regression fixtures deterministic; do not weaken existing station/interface checks merely because campaign contact timing changes. Use Godot 4.7.2 and the existing verification workflow.
 
-### Expanded satellite instruments — discussion draft
+### Expanded satellite instruments — initial implementation
 
-The live 20-LEO catalogue is the input to this UI refinement. Retain the existing command boundaries, known versus observed distinctions, and the 1024 × 600 primary layout. No new RF, orbital, discovery or HEO mechanics are required for this pass.
+SAT CTRL keeps a permanent five-row smart contact register: configured target pinned, currently visible contacts ordered by longest remaining time, then closest AOS, with identity tie-breaks. Preview freezes row identities and held controls are bound to their target; selected/pending sky markers remain distinct. The sky shows smart entries and a bounded sampled prediction trace of the configured or pending pass, plus the same directional terrain horizon used by the orbital model (blue hatching in amber) and dashed 10° antenna floor. The existing explicit target/rack preview and telemetry remain, with the right-hand overlay temporarily replacing telemetry during preview. Final spacing, register capacity and marker collision behavior are subject to local testing.
 
-Design questions to settle before implementation:
-- SAT CTRL: how to divide the workspace between the sky plot, contact register and measured antenna/receiver readings; which contacts and predicted trajectories to display by default.
-- Terrain: distinguish the directional terrain horizon from the antenna elevation floor; show blocked geometry only as prediction, not observed carrier.
-- Target browsing: keep all known entries accessible, prioritize useful upcoming contacts without reordering a held selection, and retain explicit preview/apply/cancel.
-- COMMS overview and SAT DATA: identify only necessary changes for the larger directory and ephemeris records; avoid duplicating a complete orbital instrument.
-- NETWORK: retain the existing functional placeholder unless a small compatibility correction is required; consider the larger graphical redesign separately.
-
-These are discussion topics, not finalized layout decisions. Validate pointer access, softkey behavior, palette contrast, stale-command handling and layout at the primary resolution before merge.
+The CATALOGUE instrument is independently accessible from COMMS and SAT CTRL, even with no powered dishes. It shows the full known directory in stable pages of eight, known orbital parameters and compatible sites, current/next predicted AOS/LOS and a twelve-hour clipped local-contact timeline. It never consults actual world records. Assignment to either SAT terminal uses the existing target command and obeys HOLD/DROP lockouts; no automatic tracking. Selected entry and held assignments use identity/revision bindings. No discovery, HEO operation, actual RF data, or full NETWORK redesign is introduced. COMMS has a direct CATALOGUE button and the expanded constellation's per-dish CAT control opens it with the configured target selected. The old explicit fixture path is retained pending test cleanup.
 
 ## Remaining development
 

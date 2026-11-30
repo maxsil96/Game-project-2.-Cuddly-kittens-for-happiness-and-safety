@@ -221,7 +221,7 @@ func _navigation_strip(active: String) -> void:
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation",4)
 	add_child(nav)
-	for item in [["COMMS","communications"],["SAT CTRL","satellite"],["SAT DATA","satellite_data"]]:
+	for item in [["COMMS","communications"],["SAT CTRL","satellite"],["SAT DATA","satellite_data"],["CATALOGUE","catalogue"]]:
 		var button := Button.new()
 		button.text = item[0]
 		button.focus_mode = Control.FOCUS_NONE
@@ -718,6 +718,7 @@ func command_slots() -> Dictionary:
 	if _unit.heater_mode != "DE-ICE":
 		slots[5] = _command("DE-ICE", "heater", "DE-ICE")
 	slots[6] = _command("SAT DATA", "data", "")
+	slots[9] = _command("CATALOGUE", "catalogue", "")
 	if not _unit.data.active:
 		slots[8] = _command("NET", "rack", "NET-02" if _unit.data.rack == "NET-01" else "NET-01")
 	return slots

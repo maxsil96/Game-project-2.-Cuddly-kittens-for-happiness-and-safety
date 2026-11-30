@@ -2390,9 +2390,12 @@ func _test_production_orbital_instruments() -> void:
 	check(app.page == "satellite" and app._satellite._directory().size() == 20, "Live SAT CTRL opens the 20-entry directory")
 	var page = app._satellite
 	check(page._passes.text.split("\n").size() <= 3, "Live contact summary remains bounded")
+	check(page._smart_ids.size() == 5 and page._smart_ids[0] == "LEO-017" and page._smart_ids[1] == "LEO-010", "Smart register ranks nearest opening contacts")
+	check(page._sky.show_terrain, "Live terrain horizon is visible")
 	page._open_target("LEO-020")
 	check(page._candidate == "LEO-020" and page._choice_page == 9, "Last live target can be selected in paged register")
 	page.execute_command(page._command("", "target_apply", "LEO-020"))
 	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].target == "LEO-020", "Expanded target uses normal command boundary")
+	check(page._smart_ids[0] == "LEO-020" and not page._sky.trajectory.is_empty(), "Configured target pinned with predicted trace")
 	app.queue_free()
 	await process_frame

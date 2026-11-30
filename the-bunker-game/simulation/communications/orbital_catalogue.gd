@@ -189,3 +189,25 @@ func pointing_at(id: String, now: int) -> Dictionary:
 	if not _records.has(id):
 		return {}
 	return Geometry.pointing(_records[id], now, Geometry.MERIDIAN, Baseline.SCENARIO_PHASE_OFFSET)
+
+# Bounded forecast in absolute scenario time, clipped to the requested horizon.
+func local_forecast(id: String, now: int, horizon: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not _records.has(id) or horizon <= 0:
+		return result
+	var limit := now + mini(horizon, Geometry.CYCLE_SECONDS)
+	var cursor := now
+	while cursor < limit:
+		var contact := contact_at(_records[id].windows, cursor, Baseline.SCENARIO_PHASE_OFFSET)
+		if not contact.has_contact:
+			break
+		if contact.continuous:
+			result.append({"start": cursor, "end": limit})
+			break
+		var start := maxi(cursor, int(contact.start))
+		var end := mini(limit, int(contact.end))
+		if start >= limit or end <= start:
+			break
+		result.append({"start": start, "end": end})
+		cursor = end
+	return result

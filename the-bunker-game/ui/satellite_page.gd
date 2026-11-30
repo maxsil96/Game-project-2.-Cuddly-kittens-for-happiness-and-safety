@@ -9,6 +9,10 @@ signal slots_changed
 class SkyPlot extends Control:
 	signal target_requested(id: String)
 	const Colors = preload("res://ui/palettes.gd")
+	const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
+	var register_ids: Array[String] = []
+	var trajectory: Array[Dictionary] = []
+	var show_terrain := false
 	var palette_id := "amber"
 	var unit: Dictionary = {}
 	var predictions: Array[Dictionary] = []
@@ -33,7 +37,7 @@ class SkyPlot extends Control:
 		queue_redraw()
 
 	func _show_contact(contact: Dictionary) -> bool:
-		return predictions.size() <= 2 or contact.visible or int(contact.seconds_to_start) <= 300 or contact.id == unit.get("target", "") or contact.id == pending
+		return contact.id in register_ids or contact.id == unit.get("target", "") or contact.id == pending
 
 	func _point(azimuth: float, elevation: float, center: Vector2, radius: float) -> Vector2:
 		var a := deg_to_rad(azimuth)
@@ -73,6 +77,21 @@ class SkyPlot extends Control:
 		var accent := Colors.color(palette_id, "accent")
 		var bright := Colors.color(palette_id, "text_bright")
 		var font := get_theme_default_font()
+		# Separate directional terrain from the circular antenna floor.
+		if show_terrain:
+			var terrain_color := Color("#69b9ec") if palette_id == "amber" else Colors.color(palette_id, "alert_advisory")
+			var horizon := PackedVector2Array()
+			for az in range(0, 361, 3):
+				var angle := float(az)
+				var elevation := maxf(float(Geometry.MERIDIAN.floor_deg), Geometry.terrain_horizon(angle))
+				var inner := _point(angle, elevation, center, radius)
+				horizon.append(inner)
+				if elevation > float(Geometry.MERIDIAN.floor_deg) + 0.1 and az % 6 == 0:
+					draw_line(_point(angle - 3.0, float(Geometry.MERIDIAN.floor_deg), center, radius), inner, Color(terrain_color, 0.65), 1.0, true)
+			draw_polyline(horizon, terrain_color, 1.0, true)
+			var floor_radius := radius * (90.0 - float(Geometry.MERIDIAN.floor_deg)) / 90.0
+			for i in range(48):
+				draw_arc(center, floor_radius, TAU * float(i) / 48.0, TAU * (float(i) + 0.55) / 48.0, 3, muted, 1.0, true)
 		for elevation in [0.0, 30.0, 60.0]:
 			var ring: float = radius * (90.0 - float(elevation)) / 90.0
 			draw_arc(center,ring,0,TAU,64,border,1.0,true)
@@ -83,6 +102,12 @@ class SkyPlot extends Control:
 		draw_string(font, center + Vector2(radius + 7, 5), "E", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
 		draw_string(font, center + Vector2(-5, radius + 17), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
 		draw_string(font, center + Vector2(-radius - 17, 5), "W", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
+		for i in range(1, trajectory.size()):
+			if i % 2 == 1:
+				var a: Dictionary = trajectory[i - 1]
+				var b: Dictionary = trajectory[i]
+				draw_line(_point(a.azimuth_deg, a.elevation_deg, center, radius),
+					_point(b.azimuth_deg, b.elevation_deg, center, radius), accent, 1.1, true)
 		for contact in predictions:
 			if not _show_contact(contact):
 				continue
@@ -146,6 +171,12 @@ var _prev: Button
 var _next: Button
 var _track_button: Button
 var _heat_buttons: Array[Button] = []
+const SMART_ROWS := 5
+var _smart_ids: Array[String] = []
+var _smart_rows: Array[Button] = []
+var _smart_heading: Label
+var _forecast: Callable
+var _now := 0
 
 func _init(palette: String, id: String) -> void:
 	palette_id = palette
@@ -247,6 +278,17 @@ func _ready() -> void:
 	left.add_child(_sky)
 	_sky.target_requested.connect(_sky_target)
 	_passes = _label(left, "", 11, "text")
+	_passes.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var register := _panel(body, 0.72)
+	_smart_heading = _label(register, "// CONTACT REGISTER", 12, "accent")
+	for i in range(SMART_ROWS):
+		var row := _control(register)
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.custom_minimum_size = Vector2(158, 25)
+		_smart_rows.append(row)
+	var register_space := Control.new()
+	register_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	register.add_child(register_space)
 	var right := _panel(body, 1.1)
 	_normal_readings = right
 	_label(right, "// TRACK CONTROL", 13, "accent")
@@ -441,6 +483,8 @@ func _pick_target(id: String) -> void:
 
 func execute_command(cmd: Dictionary) -> void:
 	match cmd.action:
+		"smart_pick":
+			_sky_target(cmd.value)
 		"target_pick":
 			_pick_target(cmd.value)
 		"target_page":
@@ -462,9 +506,65 @@ func execute_command(cmd: Dictionary) -> void:
 			if not _preview_active():
 				command_requested.emit(cmd)
 
+# Pin configured target, prioritize visible duration and closest AOS.
+static func smart_ids(predictions: Array[Dictionary], target: String, limit: int = SMART_ROWS) -> Array[String]:
+	var sorted := predictions.duplicate()
+	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a.id == b.id:
+			return false
+		if a.id == target or b.id == target:
+			return a.id == target
+		if a.visible != b.visible:
+			return a.visible
+		var at: int = a.seconds_remaining if a.visible else a.seconds_to_start
+		var bt: int = b.seconds_remaining if b.visible else b.seconds_to_start
+		if at == bt:
+			return String(a.id) < String(b.id)
+		return at > bt if a.visible else at < bt)
+	var result: Array[String] = []
+	for contact in sorted.slice(0, limit):
+		result.append(String(contact.id))
+	return result
+
+func _refresh_smart() -> void:
+	if not _target_preview:
+		_smart_ids = smart_ids(_predictions, _unit.target)
+	var visible := 0
+	var by_id := {}
+	for contact in _predictions:
+		by_id[contact.id] = contact
+		if contact.visible:
+			visible += 1
+	_smart_heading.text = "CONTACTS %02d/%02d" % [visible, _predictions.size()]
+	for i in range(_smart_rows.size()):
+		var row := _smart_rows[i]
+		var id: String = _smart_ids[i] if i < _smart_ids.size() else ""
+		var contact: Dictionary = by_id.get(id, {})
+		if contact.is_empty():
+			_set_button(row, "--", "smart_pick", "", false)
+			continue
+		var mark := "*" if id == _unit.target else (">" if id == _candidate else " ")
+		var timing := _duration(contact.seconds_remaining if contact.visible else contact.seconds_to_start)
+		_set_button(row, "%s%s %s %s" % [mark, id, "LOS" if contact.visible else "AOS", timing],
+			"smart_pick", id, _target_allowed() and not _rack_preview)
+		var style := Palettes.style(palette_id, "active_bg" if id == _unit.target or id == _candidate else "panel", "accent" if id == _unit.target or id == _candidate else "border")
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
+		style.content_margin_left = 3
+		style.content_margin_right = 3
+		row.add_theme_stylebox_override("normal", style)
+	_sky.register_ids = _smart_ids.duplicate()
+	_sky.show_terrain = not _predictions.is_empty() and _predictions[0].has("orbital_id")
+	_sky.trajectory.clear()
+	var target: String = _candidate if _target_preview and not _candidate.is_empty() else _unit.target
+	if _forecast.is_valid() and not target.is_empty():
+		_sky.trajectory.assign(_forecast.call(target, _now))
+	_sky.queue_redraw()
+
 func _update_controls() -> void:
 	if _unit.is_empty():
 		return
+	_refresh_smart()
 	_sky.set_selection(_target_allowed() and not _rack_preview,_candidate if _target_preview else "",_preview_generation)
 	_orb_box.disabled = not _target_allowed() or _preview_active()
 	_rack_box.disabled = _unit.data.active or _preview_active()
@@ -527,7 +627,9 @@ func _refresh_path(operation: String) -> void:
 	_remote_wire.text = "<-->" if data.state == "LINKED" else ("<---" if _unit.measurement.get("carrier", false) else "- - ")
 	_remote_wire.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if data.state == "LINKED" or _unit.measurement.get("carrier", false) else "muted"))
 
-func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionary = {}) -> void:
+func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionary = {}, now: int = 0, forecast: Callable = Callable()) -> void:
+	_now = now
+	_forecast = forecast
 	_rack_conditions = rack_conditions
 	_unit = snapshot.units[terminal_id]
 	_predictions.assign(snapshot.predictions)
@@ -543,7 +645,7 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 	for contact in contacts.slice(0, 3):
 		rows.append("%s   %s %s" % [contact.id, "LOS IN" if contact.visible else "AOS IN",
 			_duration(contact.seconds_remaining if contact.visible else contact.seconds_to_start)])
-	_passes.text = "\n".join(rows)
+	_passes.text = "\n".join(rows) if contacts.size() <= 2 else "/// TERRAIN   -- EL LIMIT"
 	_headline.text = "%s / %s / %s   DATA %s" % [terminal_id, _unit.contact, _unit.motion, _unit.data.state]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _unit.motion in ["ICE LOCK", "DRIVE FAULT", "NO CONTROL"] else "text_bright"))
 	_target.text = "TARGET %s / %s" % [_unit.target if not _unit.target.is_empty() else "--", "AUTO TRACK" if _unit.track_requested else "HOLD"]

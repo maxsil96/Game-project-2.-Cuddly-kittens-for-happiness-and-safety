@@ -36,6 +36,7 @@ func _update_targets() -> void:
 # Station-owned membership transaction only; published service is independent.
 func replace_known_catalogue(candidate: Catalogue) -> void:
 	_known = candidate
+	_track_cache.clear()
 	_update_targets()
 
 func targets() -> Array[String]:
@@ -151,3 +152,48 @@ func accept_upload(destination: String, terminal: String, sequence: int, payload
 
 func uploaded_record(destination: String, terminal: String) -> Dictionary:
 	return world.uploaded_record(destination, terminal)
+
+# Presentation receives only the known record, not actual world definitions.
+func catalogue_record(id: String, now: int) -> Dictionary:
+	if _known == null:
+		return {}
+	var object_id := _known.object_id(id)
+	var definition := _known.definition(object_id)
+	if definition.is_empty():
+		return {}
+	var geometry = preload("res://simulation/communications/orbital_geometry.gd")
+	var axis: float = geometry.semi_major_axis(int(definition.rev))
+	var sites: Array[String] = []
+	for site in _known.remote_sites():
+		if object_id in _known.remote_ids(site):
+			sites.append(site)
+	return {"id": id, "designation": definition.designation, "class": "LEO",
+		"altitude_km": axis - geometry.EARTH_RADIUS_KM,
+		"period_seconds": float(geometry.CYCLE_SECONDS) / int(definition.rev),
+		"inclination": definition.inclination, "eccentricity": definition.eccentricity,
+		"raan": definition.raan, "periapsis": definition.periapsis, "phase": definition.phase,
+		"sites": sites, "windows": _known.local_forecast(object_id, now, 43200)}
+
+var _track_cache: Dictionary = {}
+
+func pass_track(id: String, now: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if _known == null:
+		return result
+	var prediction := prediction(id, now)
+	if prediction.is_empty():
+		return result
+	var key := [id, prediction.start, prediction.end]
+	if _track_cache.get("key", []) == key:
+		result.assign(_track_cache.points.duplicate(true))
+		return result
+	var start: int = prediction.start
+	var end: int = prediction.end
+	var step := maxi(5, ceili(float(end - start) / 96.0))
+	for t in range(start, end, step):
+		var point := _known.pointing_at(prediction.orbital_id, t)
+		result.append({"azimuth_deg": point.azimuth_deg, "elevation_deg": point.elevation_deg})
+	var last := _known.pointing_at(prediction.orbital_id, end - 1)
+	result.append({"azimuth_deg": last.azimuth_deg, "elevation_deg": last.elevation_deg})
+	_track_cache = {"key": key, "points": result.duplicate(true)}
+	return result

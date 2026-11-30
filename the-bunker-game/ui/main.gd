@@ -813,7 +813,8 @@ func _refresh_overview() -> void:
 		_update_hf_slots()
 	if is_instance_valid(_satellite):
 		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()),
-			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state,_comms_rack_conditions(_satellite.terminal_id))
+			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state,_comms_rack_conditions(_satellite.terminal_id),
+			station_session.state.scenario_seconds(), station_session.state.satellites.contacts.pass_track)
 		_update_satellite_slots()
 	if is_instance_valid(_satellite_data):
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds(),_comms_rack_conditions(_satellite_data.terminal_id),station_session.state.communications_traffic())

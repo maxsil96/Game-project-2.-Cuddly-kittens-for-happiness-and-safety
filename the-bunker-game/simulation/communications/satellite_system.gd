@@ -81,6 +81,10 @@ func mode_change_blocker() -> String:
 func set_mode(id: String, mode: String) -> bool:
 	if id not in IDS or mode not in [STANDARD, LONG_RANGE] or mode == _mode or not mode_change_blocker().is_empty():
 		return false
+	if mode == LONG_RANGE:
+		var common_rack: String = _data[IDS[0]].rack
+		if not common_rack.is_empty() and common_rack == _data[IDS[1]].rack:
+			_long_range_data.configure_rack(common_rack)
 	_mode = mode
 	_long_range_tracking = false
 	for unit in _units:

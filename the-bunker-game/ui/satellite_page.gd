@@ -20,6 +20,8 @@ class SkyPlot extends Control:
 	var pending := ""
 	var selectable := false
 	var long_range := false
+	var show_leo := true
+	var leo_ids: Array[String] = []
 	var _held := ""
 	var _generation := 0
 
@@ -39,6 +41,8 @@ class SkyPlot extends Control:
 		queue_redraw()
 
 	func _show_contact(contact: Dictionary) -> bool:
+		if long_range and not contact.get("long_range", false):
+			return show_leo and contact.id in leo_ids
 		return contact.get("long_range", false) or contact.id in register_ids or contact.id == unit.get("target", "") or contact.id == pending
 
 	func _radius() -> float:
@@ -167,6 +171,8 @@ var _long_range := false
 var _mode_button: Button
 var _mode_status: Label
 var _role_button: Button
+var _leo_toggle: Button
+var show_leo := true
 var _partner: Label
 var _headline: Label
 var _rack_box: Button
@@ -325,6 +331,8 @@ func _ready() -> void:
 	_partner = _label(register, "", 11, "muted")
 	_partner.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_role_button = _control(register)
+	_leo_toggle = _control(register)
+	_leo_toggle.hide()
 	_smart_status = _label(register, "", 11, "text_bright")
 	var target_actions := HBoxContainer.new()
 	target_actions.add_theme_constant_override("separation", 3)
@@ -523,6 +531,12 @@ func _pick_target(id: String) -> void:
 
 func execute_command(cmd: Dictionary) -> void:
 	match cmd.action:
+		"leo_overlay":
+			if _long_range:
+				show_leo = cmd.value == "ON"
+				_sky.show_leo = show_leo
+				_update_leo_toggle()
+				_sky.queue_redraw()
 		"smart_pick":
 			if _target_preview:
 				_pick_target(cmd.value)
@@ -609,6 +623,11 @@ func _refresh_smart() -> void:
 		_sky.trajectory.assign(_forecast.call(target, _now))
 	_sky.queue_redraw()
 
+func _update_leo_toggle() -> void:
+	_leo_toggle.visible = _long_range
+	_set_button(_leo_toggle, "LEO DISPLAY: ON" if show_leo else "LEO DISPLAY: OFF", "leo_overlay", "OFF" if show_leo else "ON", _long_range)
+	_leo_toggle.tooltip_text = "Show or hide secondary LEO predictions; only HEO targets are selectable in LONG RANGE."
+
 func _update_controls() -> void:
 	if _unit.is_empty():
 		return
@@ -618,6 +637,7 @@ func _update_controls() -> void:
 	_mode_status.tooltip_text = blocker
 	_set_button(_mode_button, ("SET STANDARD" if _long_range else "SET LONG RANGE") if blocker.is_empty() else blocker, "mode", "STANDARD" if _long_range else "LONG RANGE", not _preview_active() and blocker.is_empty())
 	_mode_button.tooltip_text = "Reconfigure both satellite terminals. Both must be held and disconnected."
+	_update_leo_toggle()
 	_role_button.visible = _long_range
 	_partner.visible = _long_range
 	if _long_range:
@@ -689,9 +709,14 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 		_partner.text = "%s %s / %s" % [other_id, other.role, other.contact]
 		_partner.tooltip_text = "%s / %s" % [_partner.text, other.motion]
 	_predictions.clear()
+	var leo_predictions: Array[Dictionary] = []
 	for prediction in snapshot.predictions:
 		if bool(prediction.get("long_range", false)) == _long_range:
 			_predictions.append(prediction)
+		if _long_range and not prediction.get("long_range", false):
+			leo_predictions.append(prediction)
+	_sky.leo_ids = smart_ids(leo_predictions, "")
+	_sky.show_leo = show_leo
 	_sky.long_range = _long_range
 	if was_long_range != _long_range or (_long_range and previous_tx != _pair.tx):
 		_preview_generation += 1

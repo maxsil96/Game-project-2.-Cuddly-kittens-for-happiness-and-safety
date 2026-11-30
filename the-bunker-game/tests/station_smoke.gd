@@ -43,6 +43,7 @@ func _run() -> void:
 	_test_orbital_remote_contacts()
 	_test_live_orbital_constellation()
 	_test_long_range_configuration()
+	_test_long_range_rack_inheritance()
 	_test_long_range_session()
 	_test_long_range_router()
 	_test_orbital_router_revision()
@@ -1512,3 +1513,24 @@ func _test_long_range_router() -> void:
 	world.set_edge_enabled("X01", true)
 	router.refresh_local(now, [])
 	check(router.readings().pending.is_empty() and router.readings().nodes["WX-01"].candidate.is_empty(), "Local uplink withdrawal interrupts transactions")
+
+func _test_long_range_rack_inheritance() -> void:
+	var session := Session.new()
+	var state := session.state
+	var model := state.satellites
+	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted and session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Both ordinary dishes configured on the same processor")
+	var now := state.scenario_seconds()
+	var traffic := state.communications_traffic()
+	check(session.satellite_command("mode", "SAT-02", "LONG RANGE").accepted and model.long_range_session().rack == "NET-01", "Mode entry inherits common processor")
+	check(not model.reserves_rack("NET-01") and not model.long_range_session().active(), "Inheritance does not connect or reserve")
+	session.satellite_data_command("rack", "SAT-01", "NET-02")
+	session.satellite_command("mode", "SAT-01", "STANDARD")
+	check(model.data_session("SAT-01").rack == "NET-01" and model.data_session("SAT-02").rack == "NET-01", "Ordinary assignments preserved")
+	session.satellite_command("mode", "SAT-01", "LONG RANGE")
+	check(model.long_range_session().rack == "NET-01", "Matching ordinary racks override remembered shared rack on entry")
+	session.satellite_command("mode", "SAT-01", "STANDARD")
+	session.satellite_data_command("rack", "SAT-02", "NET-02")
+	session.satellite_command("mode", "SAT-02", "LONG RANGE")
+	check(model.long_range_session().rack == "NET-01", "Different ordinary assignments retain previous shared configuration")
+	check(state.scenario_seconds() == now and state.communications_traffic() == traffic, "Rack inheritance does not advance time or traffic")
+	session.free()

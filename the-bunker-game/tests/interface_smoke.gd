@@ -2499,6 +2499,26 @@ func _test_long_range_instruments() -> void:
 	check(page._long_range and page._sky.long_range and page._directory().size() == 2, "Coupled mode restricts selectable targets to HEO")
 	check(page._mode_status.text.contains("LONG RANGE") and page._role_button.visible and page._partner.text.contains("SAT-01"), "Pair mode and other dish status visible")
 	check(page._smart_ids.size() == 2 and not page._smart_rows[2].visible, "HEO register reuses compact contact selection")
+	check(page._leo_toggle.visible and page._sky.show_leo and page._sky.leo_ids.size() == 5, "Secondary LEO predictions visible by default in LONG RANGE")
+	var leo: Dictionary = {}
+	for contact in page._sky.predictions:
+		if contact.id in page._sky.leo_ids:
+			leo = contact
+			break
+	check(not leo.is_empty() and page._sky._show_contact(leo), "Ranked LEO appears on coupled sky plot")
+	var marker: Vector2 = page._sky._point(leo.azimuth_deg, leo.elevation_deg, page._sky.size * 0.5, page._sky._radius())
+	check(not page._sky._hit(marker).begins_with("LEO-"), "LEO overlay does not allow LEO selection")
+	_comms_button(page._leo_toggle)
+	check(not page._sky._show_contact(leo) and page._directory().size() == 2, "Hide LEO overlay without altering HEO directory")
+	page._nav_buttons["SAT-01"].pressed.emit()
+	await process_frame
+	page = app._satellite
+	check(not page._sky.show_leo, "LEO display preference retained across terminal inspection")
+	page._nav_buttons["SAT-02"].pressed.emit()
+	await process_frame
+	page = app._satellite
+	_comms_button(page._leo_toggle)
+	check(page._sky.show_leo, "Restore secondary LEO display")
 	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
 	check(page._candidate == "HEO-001" and page._unit.target.is_empty(), "HEO preview does not configure either dish")
 	_comms_button(page._smart_apply)

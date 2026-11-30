@@ -54,6 +54,7 @@ var _network_selection := "MERIDIAN"
 var _network_commands: Dictionary = {}
 var _satellite_data_commands: Dictionary = {}
 var _satellite_commands: Dictionary = {}
+var _satellite_show_leo := true
 var _hf_commands: Dictionary = {}
 var _communications_selection := ""
 var _communications_commands: Dictionary = {}
@@ -260,6 +261,7 @@ func _remember_workspace() -> void:
 			position["bank"] = (_communications as CommunicationsOverview)._bank
 	if is_instance_valid(_satellite):
 		position["selection"] = _satellite.terminal_id
+		_satellite_show_leo = _satellite.show_leo
 	if is_instance_valid(_satellite_data):
 		position["selection"] = _satellite_data.terminal_id
 	if is_instance_valid(_catalogue):
@@ -627,6 +629,7 @@ func _render() -> void:
 	elif page == "satellite":
 		shell.heading.text = "MFD // SATELLITE TRACK CONTROL"
 		_satellite = SatellitePage.new(preferences.palette, _communications_selection)
+		_satellite.show_leo = _satellite_show_leo
 		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite)
 		_satellite.shortcut_requested.connect(_dispatch_context)

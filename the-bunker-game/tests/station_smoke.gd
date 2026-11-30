@@ -1393,7 +1393,7 @@ func _test_long_range_session() -> void:
 		if not data.transferring():
 			break
 		session.advance(1.0)
-		var traffic := state.communications_traffic().uplinks
+		var traffic: Dictionary = state.communications_traffic().uplinks
 		bytes += int(traffic["SAT-LR"].native_tx)
 		check(traffic["SAT-01"].native_tx == 0 and traffic["SAT-02"].native_tx == 0 and traffic["SAT-LR"].routed_tx == 0 and traffic["SAT-LR"].routed_rx == 0, "Native priority includes final interval; shared traffic counted exactly once")
 	check(bytes == total and data.readings().transfer == "ACKNOWLEDGED", "Shared actual upload bytes and acknowledgment")

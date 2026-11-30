@@ -34,6 +34,7 @@ func _run() -> void:
 	_test_alert_collectors_read_only()
 	_test_electrical_diagnostics()
 	_test_auxiliary_ride_through()
+	_test_atomic_communications_requests()
 	_test_communications()
 	_test_startup()
 	_test_hf_link()
@@ -444,6 +445,50 @@ func _test_auxiliary_ride_through() -> void:
 	check(station.electrical.readings().auxiliary.remaining_seconds == 0, "AUX timeout follows station timeline")
 	check(station.communications.equipment_reading("HF-01").power_state == "UNPOWERED", "Dependent equipment loses power when AUX times out")
 	check(station.communications.equipment_reading("HF-01").powered_seconds == 30, "All buffered intervals credited once")
+
+func _expired_aux_fixture() -> Session:
+	var session := Session.new()
+	var state = session.state
+	check(session.communications_command("stop", "NET-02").accepted, "Start fixture with one powered rack")
+	for id in ["BAT-A", "BAT-B"]:
+		check(state.electrical.set_connected(id, false), "Isolate main battery " + id)
+	check(state.electrical.set_power_setting("GT-02", "output_limit_kw", 39.0), "Limit normal supply to 99 kW")
+	state.refresh_communications_power()
+	session.advance(30.0)
+	return session
+
+func _test_atomic_communications_requests() -> void:
+	var session := _expired_aux_fixture()
+	var state = session.state
+	var before: Dictionary = state.electrical.readings()
+	var clock: int = state.scenario_seconds()
+	check(before.demand_kw == 100.0 and is_equal_approx(before.auxiliary.normal_deficit_kw, 1.0) and before.auxiliary.episode and before.auxiliary.remaining_seconds == 0, "100 kW demand exhausts AUTO during the 1 kW normal deficit")
+	check(state.communications.set_power_intent("NET-01", false) and state.communications.set_power_intent("NET-02", true), "Stage an equal-demand rack swap at one boundary")
+	state.refresh_communications_power()
+	var after: Dictionary = state.electrical.readings()
+	check(after.demand_kw == before.demand_kw and is_equal_approx(after.auxiliary.normal_deficit_kw, before.auxiliary.normal_deficit_kw), "The completed rack swap preserves the shortage")
+	check(after.auxiliary.episode and after.auxiliary.remaining_seconds == 0 and is_equal_approx(after.served_kw, 99.0), "ELEC-001 no intermediate recovery rearms expired AUTO")
+	check(state.electrical.consumer_reading("NET-01").requested_kw == 0.0 and state.electrical.consumer_reading("NET-02").requested_kw == 2.0, "Both rack requests are committed")
+	check(state.scenario_seconds() == clock and after.auxiliary.stored_kwh == before.auxiliary.stored_kwh and after.last_interval == before.last_interval, "Batch refresh preserves time, storage and the elapsed-interval audit")
+
+	var stop := {"id": "NET-01", "requested_kw": 0.0, "minimum_kw": 0.0}
+	var start := {"id": "NET-02", "requested_kw": 2.0, "minimum_kw": 2.0}
+	for batch in [[stop, start], [start, stop]]:
+		var control := _expired_aux_fixture()
+		check(control.state.electrical.set_consumer_requests(batch), "Apply a complete rack demand vector")
+		check(control.state.electrical.readings() == after, "Both batch orders match the station allocation and AUX state")
+		control.free()
+
+	var updates := [0]
+	session.readings_changed.connect(func() -> void: updates[0] += 1)
+	check(session.communications_command("stop", "NET-02").accepted, "Remove the remaining rack through an operator command")
+	var recovered: Dictionary = state.electrical.readings()
+	check(not recovered.auxiliary.episode and is_zero_approx(recovered.auxiliary.normal_deficit_kw) and updates[0] == 1, "A separately published normal recovery ends the episode immediately")
+	check(session.communications_command("start", "NET-01").accepted, "Start a rack after recovery")
+	var rearmed: Dictionary = state.electrical.readings()
+	check(rearmed.auxiliary.remaining_seconds == 30 and is_equal_approx(rearmed.served_kw, 100.0) and updates[0] == 2, "A new deficit after recovery legitimately rearms AUTO")
+	check(state.scenario_seconds() == clock and rearmed.auxiliary.stored_kwh == after.auxiliary.stored_kwh, "Individual operator commands publish without elapsed time or storage use")
+	session.free()
 
 func _test_electrical_diagnostics() -> void:
 	var state := State.new()

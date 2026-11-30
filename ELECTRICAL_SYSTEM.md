@@ -199,12 +199,14 @@ Follow the cross-system power contract in [ARCHITECTURE.md](ARCHITECTURE.md). Th
 The focused model interface consists of:
 
 - `register_consumer(id, feeder, requested, minimum, priority, replace_residual_kw, description)`: validate and register a stable consumer with an explicit residual replacement.
-- `set_consumer_request(id, requested, minimum)` and `consumer_reading(id)`: update demand and obtain actual allocated supply.
+- `set_consumer_request(id, requested, minimum)` updates one consumer through the same validation as a batch.
+- `set_consumer_requests(requests)` validates an array of records with `id`, `requested_kw` and `minimum_kw`, then commits all changed values and solves once. IDs must be unique and registered. Any invalid entry rejects the entire batch. Empty and unchanged batches succeed without solving.
+- `consumer_reading(id)` returns a detached consumer reading, including its actual allocated supply.
 - `readings()`: detached electrical telemetry, including feeders, consumers, equipment and interval audit.
 
 Feeder/consumer configuration uses validated model methods: `set_feeder_bus`, `assign_consumer`, `set_feeder_priority`, `set_consumer_priority`, `move_priority` and `reorder_priority`. Operator commands enter through `station_session.electrical_command(action, target, value)`: start/stop, contacts, isolated feeder transfer, assignment/priority, solar routes, source order, power policy, buffer settings and local reserve routes. Accepted requests re-solve and refresh dependent equipment without advancing elapsed time; rejected commands return a reason without altering state. Scenario resource, condition and demand setters are not player commands.
 
-At each whole second, station state collects communications and heater requests, retains the resolved interval allocation, advances electrical accounting and dependent equipment with that same interval supply, then refreshes requests and publishes coherent next-interval readings. Demand changes caused by equipment evolution affect the next allocation. Never advance time twice through a dependency or grant retroactive service after a completed startup.
+At each whole second, station state submits communications and heater requests together, retains the resolved interval allocation, advances electrical accounting and dependent equipment with that same interval supply, then refreshes requests and publishes coherent next-interval readings. AUX AUTO evaluates the normal deficit only after the whole batch has been applied. Demand changes caused by equipment evolution affect the next allocation. Never advance time twice through a dependency or grant retroactive service after a completed startup.
 
 ### Instrument contract
 

@@ -60,6 +60,7 @@ func _run() -> void:
 	await _test_subsystem_navigation()
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
+	await _test_comms_operator_interaction()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -1759,3 +1760,77 @@ func _test_comms_live_indications() -> void:
 	check(not app.station_session.state.hf_link.active() and comms._traffic_pulses.is_empty(), "Disconnect removes traffic effects")
 	app.free()
 
+
+func _comms_button(button: Button) -> void:
+	button.button_down.emit()
+	button.pressed.emit()
+
+func _test_comms_operator_interaction() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	var comms = app._communications
+	await process_frame
+	var state = app.station_session.state
+	var hf = state.hf_link
+	var sat = state.satellites.data_session("SAT-01")
+	var now: int = state.scenario_seconds()
+	_comms_button(comms._controls["SAT-01/port"])
+	check(comms._assignment == "SAT-01" and sat.rack.is_empty(), "Source port opens nonmutating routing preview")
+	_comms_button(comms._controls["NET-01/port"])
+	check(sat.rack == "NET-01" and comms._assignment.is_empty(), "Destination port commits one configured route")
+	_comms_button(comms._controls["SAT-01/assign"])
+	check(comms._controls["NET-01/port"].disabled and comms._controls["register/inspect"].text == "UNASSIGN", "Current destination cannot be assigned again; explicit clear available")
+	_comms_button(comms._controls["register/detail"])
+	check(sat.rack == "NET-01" and comms._assignment.is_empty(), "Pointer cancel preserves route")
+	_comms_button(comms._controls["SAT-01/port"])
+	comms._controls["NET-02/port"].button_down.emit()
+	_right_click()
+	comms._controls["NET-02/port"].pressed.emit()
+	check(sat.rack == "NET-01", "Cancelled held destination cannot commit")
+	_comms_button(comms._controls["SAT-01/port"])
+	_comms_button(comms._controls["register/inspect"])
+	check(sat.rack.is_empty() and state.scenario_seconds() == now and comms._assignment.is_empty(), "Explicit pointer unassignment clears route without advancing time")
+	_comms_button(comms._controls["SAT-01/target"])
+	check(comms._controls["SAT-01/target"].text == "ORB --", "Opening target choices does not mutate configuration")
+	var orbit_index: int = comms._choice_values.find("ORB-02")
+	comms._choice_menu.id_pressed.emit(orbit_index)
+	comms._choice_menu.hide()
+	check(comms._controls["SAT-01/target"].text == "ORB-02" and state.satellites.readings(now).units["SAT-01"].target == "ORB-02", "Target field displays committed orbital identity")
+	_comms_button(comms._controls["SAT-01/track"])
+	check(comms._controls["SAT-01/target"].disabled and comms._rows["SAT-01"].text.contains("AUTO"), "Tracking intent visible and target protected")
+	_comms_button(comms._controls["SAT-01/track"])
+	check(not comms._controls["SAT-01/target"].disabled, "HOLD enables target selection")
+	_comms_button(comms._controls["HF-01/channel"])
+	comms._choice_menu.id_pressed.emit(0)
+	comms._choice_menu.hide()
+	check(hf.readings().channel == "A" and comms._controls["HF-01/channel"].text == "CH A", "HF field displays configured channel")
+	_comms_button(comms._controls["HF-01/port"])
+	_comms_button(comms._controls["NET-01/port"])
+	_comms_button(comms._controls["HF-01/connect"])
+	app.station_session.advance(3.0)
+	check(hf.active() and comms._controls["HF-01/port"].disabled and comms._controls["HF-01/assign"].disabled, "Active reservation locks routing changes")
+	_comms_button(comms._controls["HF-01/connect"])
+	comms.select_device("NET-01")
+	check(comms._rack_detail.text.contains("OWNER: NONE") and comms._rack_detail.text.contains("HF-01"), "Rack register distinguishes configured terminals from active owner")
+	for terminal in comms.UPLINKS:
+		for rack in comms.RACKS:
+			var path: Dictionary = comms._logical_path(terminal,rack)
+			var points: PackedVector2Array = path.points
+			var row: Button = comms._rows[terminal]
+			check(row.position.y-points[1].y >= 8.0, "Upper route clears antenna status panel")
+	comms.select_device("HF-01")
+	await process_frame
+	check(comms._hf_detail.position.x+comms._hf_detail.size.x <= comms._exchange_label.position.x and comms._hf_detail.position.y+comms._hf_detail.size.y <= comms._controls["register/inspect"].position.y, "Equipment detail stays outside exchange and inspection controls")
+	_comms_button(comms._controls["register/inspect"])
+	check(app.page == "hf_link", "Direct HF inspection from register")
+	_right_click()
+	comms = app._communications
+	comms.select_device("NET-02")
+	_comms_button(comms._controls["register/equip"])
+	check(app.page == "equipment" and app._communications.selected_id == "NET-02", "Exact rack equipment inspection")
+	app.queue_free()
+	await process_frame

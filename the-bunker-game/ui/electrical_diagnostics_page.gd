@@ -35,7 +35,7 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 12)
 	add_child(body)
 	var left := _panel(body, 1.0)
-	_label(left, "// SYSTEM ASSESSMENT", 14, "accent")
+	_label(left, "// ELECTRICAL ASSESSMENT", 14, "accent")
 	for axis in ["service", "condition", "resilience"]:
 		var row := HBoxContainer.new()
 		left.add_child(row)
@@ -57,6 +57,12 @@ func _ready() -> void:
 	_finding_list.custom_minimum_size.y = 56
 	_finding_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_finding_list.add_theme_font_size_override("font_size", 12)
+	_finding_list.add_theme_stylebox_override("panel", Palettes.style(palette_id, "background", "border"))
+	_finding_list.add_theme_stylebox_override("selected", Palettes.style(palette_id, "active_bg", "accent"))
+	_finding_list.add_theme_stylebox_override("selected_focus", Palettes.style(palette_id, "active_bg", "accent"))
+	_finding_list.add_theme_color_override("font_selected_color", Palettes.color(palette_id, "text_bright"))
+	_finding_list.auto_height = false
+	_finding_list.tooltip_text = "Local electrical findings, not the station-wide alert register."
 	_finding_list.item_selected.connect(_select_finding_row)
 	left.add_child(_finding_list)
 	_finding_button = _button(left, "", inspect_finding)
@@ -68,6 +74,7 @@ func _ready() -> void:
 		var row := _button(right, "", _inspect_row.bind(i))
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.custom_minimum_size.y = 39
+		row.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_rows.append(row)
 		_row_targets.append("")
@@ -79,7 +86,7 @@ func _ready() -> void:
 	_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_page_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_older = _button(nav, "OLDER >", change_page.bind(1))
-	_label(self, "OBSERVED TRANSITIONS / STATION TIME / LAST 128 EVENTS", 11, "muted")
+	_label(self, "LOCAL DIAGNOSTICS / + NOMINAL   ! ADVISORY   X CRITICAL / HISTORY: 128 OBSERVED TRANSITIONS", 11, "muted")
 
 func _panel(parent: Control, ratio: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
@@ -115,7 +122,7 @@ func refresh(report: Dictionary, events: Array) -> void:
 		var item: Dictionary = report[axis]
 		var row: Dictionary = _axes[axis]
 		row.value.text = "[%s] %s" % [Diagnostics.glyph(item.severity), item.state]
-		row.value.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if item.severity > 0 else "accent"))
+		row.value.add_theme_color_override("font_color", _severity_color(int(item.severity), "accent"))
 		row.detail.text = item.detail if axis != "resilience" else "Normal supply and recovery readiness"
 	_metrics.text = "GEN SHORTFALL     %.1f kW\nA / B CONNECTED   %.1f / %.1f kWh\nA / B ISOLATED    %.1f / %.1f kWh\nALTERNATE CAND.   %d\nCTRL / BUFFER     %.0f / %.0f%%\nDIESEL FUEL       %.0f%%" % [
 		report.generation_shortfall_kw, report.usable_kwh.A, report.usable_kwh.B,
@@ -134,6 +141,9 @@ func refresh(report: Dictionary, events: Array) -> void:
 			_restore_anchor(int(anchor.sequence))
 		_sync_events()
 
+func _severity_color(severity: int, nominal: String = "text") -> Color:
+	return Palettes.color(palette_id, "alert_warning" if severity >= 2 else ("alert_caution" if severity == 1 else nominal))
+
 func _finding_position() -> int:
 	for i in range(_findings.size()):
 		if _findings[i].id == _finding_id:
@@ -143,9 +153,11 @@ func _finding_position() -> int:
 func _rebuild_finding_list() -> void:
 	_finding_list.clear()
 	for finding in _findings:
-		var i := _finding_list.add_item("[%s] %s / %s" % [Diagnostics.glyph(finding.severity), finding.target, finding.caption])
+		var caption := "[%s] %s / %s" % [Diagnostics.glyph(finding.severity), finding.target, finding.caption]
+		var i := _finding_list.add_item(caption)
+		_finding_list.set_item_tooltip(i, caption)
 		_finding_list.set_item_metadata(i, finding.id)
-		_finding_list.set_item_custom_fg_color(i, Palettes.color(palette_id, "warning" if finding.severity > 0 else "text"))
+		_finding_list.set_item_custom_fg_color(i, _severity_color(int(finding.severity)))
 
 func _select_finding_row(index: int) -> void:
 	if index < 0 or index >= _finding_list.item_count:
@@ -173,7 +185,7 @@ func _sync_findings() -> void:
 			"  >" if link else "", finding.caption]
 		_finding_button.disabled = not link
 		_finding_button.tooltip_text = "Inspect " + finding.target if link else "Station-level finding"
-		var color := Palettes.color(palette_id, "warning" if finding.severity > 0 else "text")
+		var color := _severity_color(int(finding.severity))
 		_finding_button.add_theme_color_override("font_color", color)
 		_finding_button.add_theme_color_override("font_disabled_color", color)
 		_finding_index.text = "%02d / %02d" % [index + 1, _findings.size()]
@@ -288,6 +300,7 @@ func _sync_events() -> void:
 		if index < 0:
 			row.text = "NO OBSERVED TRANSITIONS" if i == 0 and _events.is_empty() else ""
 			row.disabled = true
+			row.tooltip_text = ""
 			_row_targets[i] = ""
 			row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "muted"))
 			continue
@@ -299,11 +312,11 @@ func _sync_events() -> void:
 		var link := inspectable(event.target)
 		_row_targets[i] = event.target if link else ""
 		row.disabled = not link
-		var color := Palettes.color(palette_id, "warning" if event.severity > 0 else "text")
+		var color := _severity_color(int(event.severity))
 		row.add_theme_color_override("font_color", color)
 		row.add_theme_color_override("font_disabled_color", color)
 		row.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if event.sequence == _selected_sequence else "panel", "accent" if event.sequence == _selected_sequence else "border"))
-		row.tooltip_text = "Inspect " + event.target if link else "System-level observation"
+		row.tooltip_text = row.text + ("\nInspect " + event.target if link else "\nSystem-level observation")
 		if link:
 			row.text += "  >"
 	if selected_target().is_empty():

@@ -24,6 +24,8 @@ var _drop_source := ""
 var _drag_start_position := Vector2.ZERO
 var _dragging_source := false
 var _drag_note: Label
+var _source_up: Button
+var _source_down: Button
 
 # One compact palette-aware gauge, with actual fill and distinct policy markers.
 class EnergyMeter extends Control:
@@ -44,34 +46,34 @@ class EnergyMeter extends Control:
 		target = goal
 		queue_redraw()
 	func _draw() -> void:
-		var width := maxf(0.0, size.x - 2.0)
-		var height := maxf(0.0, size.y - 2.0)
-		var border := Palettes.color(palette, "border")
+		var rect := Rect2(Vector2.ZERO, size)
+		var policy := reserve >= 0.0 or target >= 0.0
+		var inset := 4.0 if policy else 2.0
+		var inner := rect.grow(-inset)
+		if not inner.has_area() or inner.size.x <= 0.0 or inner.size.y <= 0.0:
+			return
 		var accent := Palettes.color(palette, "accent")
 		var warning := Palettes.color(palette, "warning")
-		draw_rect(Rect2(Vector2.ZERO, size), Palettes.color(palette, "background"))
-		var cells := 32
-		var step := width / cells
+		draw_rect(rect, Palettes.color(palette, "background"))
+		var cells := 18
+		var step := inner.size.x / cells
 		for i in range(cells):
 			var fill := clampf(fraction * cells - i, 0.0, 1.0)
-			var cell := Rect2(1.0 + i * step, 1.0, maxf(0.0, step - 2.0), height)
+			var cell := Rect2(inner.position + Vector2(i * step + 1.0, 0), Vector2(maxf(0.0, step - 2.0), inner.size.y))
 			draw_rect(cell, Palettes.color(palette, "panel_alt"))
 			if fill > 0.0:
-				draw_rect(Rect2(cell.position, Vector2(cell.size.x * fill, height)), accent)
-		if reserve >= 0.0:
-			var x := 1.0 + clampf(reserve, 0.0, 1.0) * width
-			# Diagonal hatching identifies the protected region even without hue.
-			for n in range(ceili(x / 6.0)):
-				var left := 1.0 + n * 6.0
-				var right := minf(x, left + height)
-				if right > left:
-					draw_line(Vector2(left, height + 1.0), Vector2(right, height + 1.0 - (right - left)), warning, 1.0)
-			draw_line(Vector2(x, 0), Vector2(x, size.y), warning, 2.0)
+				draw_rect(Rect2(cell.position, Vector2(cell.size.x * fill, cell.size.y)), accent)
+		if reserve > 0.0:
+			var limit := clampf(reserve, 0.0, 1.0) * inner.size.x
+			for n in range(ceili(limit / 7.0)):
+				var x := float(n) * 7.0
+				var length := minf(minf(10.0, limit - x), inner.size.y)
+				draw_line(inner.position + Vector2(x, inner.size.y), inner.position + Vector2(x + length, inner.size.y - length), warning)
+			draw_line(inner.position + Vector2(limit, 0), inner.position + Vector2(limit, inner.size.y), warning, 2.0)
 		if target >= 0.0:
-			var x := 1.0 + clampf(target, 0.0, 1.0) * width
-			draw_line(Vector2(x, 0), Vector2(x, size.y), Palettes.color(palette, "text_bright"), 2.0)
-			draw_colored_polygon(PackedVector2Array([Vector2(x - 4, 0), Vector2(x + 4, 0), Vector2(x, 5)]), Palettes.color(palette, "text_bright"))
-		draw_rect(Rect2(Vector2.ZERO, size), border, false)
+			var x := inner.position.x + clampf(target, 0.0, 1.0) * inner.size.x
+			draw_line(Vector2(x, inner.position.y - 2), Vector2(x, inner.end.y + 2), Palettes.color(palette, "text_bright"), 2.0)
+		draw_rect(rect, Palettes.color(palette, "border_bright" if policy else "border"), false, 2.0 if policy else 1.0)
 
 func _init(id: String) -> void:
 	palette_id = id
@@ -83,13 +85,19 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 12)
 	add_child(body)
 	var left := _panel(body, 0.9)
-	_label(left, "DISPATCH ORDER", 15, "accent")
+	_label(left, "DISPATCH ORDER / FIRST TO LAST", 14, "accent")
 	_order_list = VBoxContainer.new()
 	_order_list.add_theme_constant_override("separation", 6)
 	left.add_child(_order_list)
+	var ordering := HBoxContainer.new()
+	left.add_child(ordering)
+	_source_up = _button(ordering, "MOVE UP", _move_selected.bind(-1))
+	_source_down = _button(ordering, "MOVE DOWN", _move_selected.bind(1))
+	_source_up.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_source_down.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_drag_note = _label(left, "DRAG GRIP / RELEASE TO REORDER", 11, "muted")
 	_drag_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var note := _label(left, "Output / available kW. Priority respects installed supply paths.", 11, "muted")
+	var note := _label(left, "Actual output / available export [kW]. Supply paths constrain dispatch.", 11, "muted")
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var right := _panel(body, 1.3)
 	_settings_title = _label(right, "", 15, "accent")
@@ -248,7 +256,7 @@ func _sync_drop_preview() -> void:
 		var hot: bool = id == _drop_source
 		row.grip.text = "v" if hot and _snapshot.source_order.find(_drag_source) < _snapshot.source_order.find(id) else ("^" if hot else "⠿")
 		row.grip.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if hot else "muted"))
-	_drag_note.text = ("DROP %s > %s" % [_drag_source, _drop_source]) if not _drop_source.is_empty() else "DRAG GRIP / RELEASE TO REORDER"
+	_drag_note.text = ("MOVE %s %s %s" % [_drag_source, "AFTER" if _snapshot.source_order.find(_drag_source) < _snapshot.source_order.find(_drop_source) else "BEFORE", _drop_source]) if not _drop_source.is_empty() else "DRAG GRIP / RELEASE TO REORDER"
 
 func cancel_source_drag() -> bool:
 	if _drag_source.is_empty():
@@ -287,12 +295,13 @@ func _build_fields() -> void:
 		_settings_list.add_child(row)
 		var select := _button(row, f.label, select_field.bind(i), 145)
 		select.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		select.tooltip_text = _help_text(f)
 		if f.unit.is_empty():
 			var toggle := _button(row, "", _toggle.bind(i))
 			toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_field_rows.append({"select": select, "toggle": toggle})
 		else:
-			var minus := _button(row, "−", _adjust.bind(i, -1), 32)
+			var minus := _button(row, "−", _adjust.bind(i, -1, false), 32)
 			var slider := HSlider.new()
 			slider.focus_mode = Control.FOCUS_NONE
 			slider.scrollable = false
@@ -303,7 +312,7 @@ func _build_fields() -> void:
 			slider.step = 1.0
 			_style_slider(slider)
 			row.add_child(slider)
-			var plus := _button(row, "+", _adjust.bind(i, 1), 32)
+			var plus := _button(row, "+", _adjust.bind(i, 1, false), 32)
 			var value := _label(row, "", 13, "text_bright")
 			value.custom_minimum_size.x = 82
 			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -383,11 +392,16 @@ func _submit(i: int, value: Variant) -> void:
 func _toggle(i: int) -> void:
 	_submit(i, not bool(_field_value(i)))
 
-func _adjust(i: int, direction: int) -> void:
+func _adjust(i: int, direction: int, use_context_step: bool = true) -> void:
 	var f := _fields[i]
 	var bounds := _bounds(f)
-	var step_size: float = f.step if coarse_adjustment else 1.0
+	var step_size: float = f.step if use_context_step and coarse_adjustment else 1.0
 	_submit(i, clampf(float(_field_value(i)) + direction * step_size, bounds.x, bounds.y))
+
+func _move_selected(direction: int) -> void:
+	var rank: int = _snapshot.source_order.find(selected_source)
+	if rank >= 0 and rank + direction >= 0 and rank + direction < _snapshot.source_order.size():
+		_move(selected_source, direction)
 
 func _move(id: String, direction: int) -> void:
 	select_source(id)
@@ -449,7 +463,10 @@ func _sync() -> void:
 		row.select.text = "%02d %s\n%.1f / %.1f kW" % [n + 1, NAMES[id], output, available]
 		row.meter.update_values(output / available if available > 0.000001 else 0.0)
 		_select_style(row, id == selected_source)
-	_settings_title.text = NAMES[selected_source] + " / LIMITS"
+	var rank: int = _snapshot.source_order.find(selected_source)
+	_source_up.disabled = rank <= 0
+	_source_down.disabled = rank < 0 or rank >= _snapshot.source_order.size() - 1
+	_settings_title.text = NAMES[selected_source] + " / CONFIGURED LIMITS"
 	if selected_source in ["BAT-A", "BAT-B"]:
 		var bank := _record(selected_source)
 		_source_info.text = "SOC %.1f%% / USABLE %.1f kWh   RES %.0f%% / TGT %.0f%%" % [bank.soc * 100.0, bank.usable_kwh, bank.reserve_pct, bank.target_pct]
@@ -475,7 +492,7 @@ func _sync() -> void:
 		_source_info.text = "OUTPUT LIMITS [kW]"
 		_policy_meter.hide()
 	if coarse_adjustment:
-		_source_info.text += " / COARSE"
+		_source_info.text += " / KEY STEP: COARSE"
 	_setting_help.text = _help_text(_fields[selected_field]) if not _fields.is_empty() else ""
 	for i in range(_fields.size()):
 		var row := _field_rows[i]

@@ -61,6 +61,7 @@ func _run() -> void:
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
 	await _test_comms_operator_interaction()
+	await _test_satellite_instrument_navigation()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -1852,5 +1853,66 @@ func _test_comms_operator_interaction() -> void:
 	comms.select_device("NET-02")
 	_comms_button(comms._controls["register/equip"])
 	check(app.page == "equipment" and app._communications.selected_id == "NET-02", "Exact rack equipment inspection")
+	app.queue_free()
+	await process_frame
+
+func _test_satellite_instrument_navigation() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	app._communications.select_device("SAT-01")
+	_comms_button(app._communications._controls["register/inspect"])
+	var page = app._satellite
+	await process_frame
+	var state = app.station_session.state
+	var now: int = state.scenario_seconds()
+	var sky = page._sky
+	var radius := maxf(1.0,minf(sky.size.x,sky.size.y)*0.5-27.0)
+	var contact: Dictionary = sky.predictions[0]
+	var point: Vector2 = sky._point(contact.azimuth_deg,contact.elevation_deg,sky.size*0.5,radius)
+	var hit: String = sky._hit(point)
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.position = point
+	down.pressed = true
+	sky._gui_input(down)
+	var up := down.duplicate() as InputEventMouseButton
+	up.pressed = false
+	sky._gui_input(up)
+	check(page._target_preview and state.satellites.readings(now).units["SAT-01"].target.is_empty(), "Sky marker opens preview without changing target")
+	if hit == "AMBIGUOUS":
+		check(page._candidate.is_empty(), "Overlapping sky markers require explicit choice")
+	else:
+		check(page._candidate == contact.id, "Sky marker click selects matching candidate")
+	_comms_button(page._target_rows[1])
+	check(page._candidate == "ORB-02", "Contact register can select alternative target")
+	app._set_contextual_mode(true)
+	check(page._target_preview and page._candidate == "ORB-02" and app.shell.buttons[7].command == "CANCEL", "Mode change preserves target preview")
+	_right_click()
+	check(app.page == "satellite" and not page._target_preview, "Right-click cancels preview in place")
+	app._set_contextual_mode(false)
+	page._orb_box.pressed.emit()
+	_comms_button(page._target_rows[0])
+	_comms_button(page._apply)
+	check(state.satellites.readings(now).units["SAT-01"].target == "ORB-01", "Apply commits selected target")
+	_comms_button(page._track_button)
+	check(state.satellites.readings(now).units["SAT-01"].track_requested and not page._sky.selectable, "Direct tracking inhibits sky target selection")
+	_comms_button(page._heat_buttons[2])
+	check(state.satellites.readings(now).units["SAT-01"].heater_mode == "DE-ICE", "Direct heater operation in SYS")
+	page._nav_buttons["satellite_data"].pressed.emit()
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-01", "SAT CTRL to SAT DATA preserves terminal")
+	app._satellite_data._nav_buttons["SAT-02"].pressed.emit()
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "Terminal switch stays on data instrument")
+	app._satellite_data._nav_buttons["satellite"].pressed.emit()
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Data to control preserves terminal")
+	page = app._satellite
+	page._orb_box.pressed.emit()
+	_comms_button(page._target_rows[0])
+	page._nav_buttons["communications"].pressed.emit()
+	check(app.page == "communications" and app._communications.selected_id == "SAT-02" and state.satellites.readings(now).units["SAT-02"].target.is_empty(), "Explicit COMMS jump preserves terminal and discards preview")
+	check(state.scenario_seconds() == now, "Navigation and configuration do not advance time")
 	app.queue_free()
 	await process_frame

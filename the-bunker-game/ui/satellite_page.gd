@@ -90,6 +90,7 @@ class SkyPlot extends Control:
 
 var palette_id: String
 var terminal_id: String
+var _nav_buttons: Dictionary = {}
 var _unit: Dictionary = {}
 var _headline: Label
 var _rack_box: Button
@@ -176,6 +177,7 @@ func _navigation_strip(active: String) -> void:
 		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
 		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
 		button.pressed.connect(_navigate.bind(str(item[1]),terminal_id))
+		_nav_buttons[item[1]] = button
 		nav.add_child(button)
 	nav.add_child(VSeparator.new())
 	for id in ["SAT-01","SAT-02"]:
@@ -187,6 +189,7 @@ func _navigation_strip(active: String) -> void:
 		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
 		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
 		button.pressed.connect(_navigate.bind(active,id))
+		_nav_buttons[id] = button
 		nav.add_child(button)
 
 func _navigate(instrument: String, id: String) -> void:
@@ -221,6 +224,7 @@ func _ready() -> void:
 	left.add_child(_sky)
 	_sky.target_requested.connect(_sky_target)
 	_label(left, "DOT PASS / RING NEXT AOS / CROSSHAIR DISH", 10, "muted")
+	_label(left, "OUTER RING TARGET / FRAME PENDING", 10, "muted")
 	_passes = _label(left, "", 11, "text")
 	_choice_status = _label(left,"",11,"accent")
 	_choice_status.hide()
@@ -345,6 +349,7 @@ func cancel_preview() -> bool:
 	_original_target = ""
 	_choice_ids.clear()
 	_choice_page = 0
+	_sky._held = ""
 	_preview_generation += 1
 	_update_controls()
 	slots_changed.emit()
@@ -459,7 +464,11 @@ func refresh(snapshot: Dictionary, operation: String) -> void:
 	_passes.text = "\n".join(rows)
 	_headline.text = "%s / %s / %s   DATA %s" % [terminal_id, _unit.contact, _unit.motion, _unit.data.state]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _unit.motion in ["ICE LOCK", "DRIVE FAULT", "NO CONTROL"] else "text_bright"))
-	_target.text = "TARGET %s   AUTO TRACK %s" % [_unit.target if not _unit.target.is_empty() else "--", "ON" if _unit.track_requested else "HOLD"]
+	_target.text = "TARGET %s / %s" % [_unit.target if not _unit.target.is_empty() else "--", "AUTO TRACK" if _unit.track_requested else "HOLD"]
+	if _unit.data.active:
+		_target.text += " / DROP FIRST"
+	elif _unit.track_requested:
+		_target.text += " / HOLD FIRST"
 	var prediction: Dictionary = _unit.prediction
 	var actual := "AZ / EL     -- / --"
 	if _unit.azimuth_deg != null:
@@ -472,7 +481,7 @@ func refresh(snapshot: Dictionary, operation: String) -> void:
 	if obs.is_empty():
 		_receiver.text = "NO CURRENT RF OBSERVATION"
 	elif obs.carrier:
-		_receiver.text = "CARRIER   %.1f dBm / SNR %.1f dB\nLOCK      %d/3 s (RX ONLY)" % [obs.signal_dbm, obs.snr_db, _unit.lock_seconds]
+		_receiver.text = "RX %.1f dBm / NOISE %.1f dBm\nSNR %.1f dB / LOCK %d/3 s" % [obs.signal_dbm,obs.noise_dbm,obs.snr_db,_unit.lock_seconds]
 	else:
 		_receiver.text = "NO CARRIER / NOISE %.1f dBm" % obs.noise_dbm
 	_heater.text = "%s / %s\nSUPPLY %.2f / %.2f kW" % [_unit.heater_id, _unit.heater_mode, _unit.heater_kw, _unit.heater_requested_kw]

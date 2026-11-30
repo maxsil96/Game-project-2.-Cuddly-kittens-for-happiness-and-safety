@@ -4,6 +4,7 @@ const Palettes = preload("res://ui/palettes.gd")
 signal navigation_requested(instrument: String, terminal: String)
 var palette_id: String
 var terminal_id: String
+var _nav_buttons: Dictionary = {}
 var _unit: Dictionary = {}
 var _headline: Label
 var _path: Label
@@ -51,6 +52,7 @@ func _navigation_strip(active: String) -> void:
 		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
 		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
 		button.pressed.connect(_navigate.bind(str(item[1]),terminal_id))
+		_nav_buttons[item[1]] = button
 		nav.add_child(button)
 	nav.add_child(VSeparator.new())
 	for id in ["SAT-01","SAT-02"]:
@@ -62,6 +64,7 @@ func _navigation_strip(active: String) -> void:
 		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
 		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
 		button.pressed.connect(_navigate.bind(active,id))
+		_nav_buttons[id] = button
 		nav.add_child(button)
 
 func _navigate(instrument: String, id: String) -> void:

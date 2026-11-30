@@ -42,7 +42,7 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 	var nodes: Dictionary = NODES.duplicate(true)
 	var edges: Dictionary = EDGES.duplicate(true)
 	if scenario_fixture != null:
-		return scenario_fixture.augment_directory({"nodes": nodes, "edges": edges})
+		return scenario_fixture.call("augment_directory", {"nodes": nodes, "edges": edges})
 	if catalogue == null:
 		return {"nodes": nodes, "edges": edges}
 	for id in catalogue.ids():

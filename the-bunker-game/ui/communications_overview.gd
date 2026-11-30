@@ -900,10 +900,10 @@ func _native_control(slots: Dictionary, slot: int, key: String) -> void:
 		elif key == "channel":
 			cmd = {"caption":"SET "+("B" if _hf_snapshot.channel == "A" else "A"),"domain":"hf","action":"channel","target":selected_id,"value":"B" if _hf_snapshot.channel == "A" else "A"}
 		elif key == "target":
-		if not _predictions.is_empty() and _predictions[0].has("orbital_id"):
-			cmd = {"caption":"CATALOGUE","domain":"navigation","action":"catalogue","target":selected_id,"value":""}
-			slots[slot] = cmd
-			return
+			if not _predictions.is_empty() and _predictions[0].has("orbital_id"):
+				cmd = {"caption":"CATALOGUE","domain":"navigation","action":"catalogue","target":selected_id,"value":""}
+				slots[slot] = cmd
+				return
 			var targets: Array[String] = []
 			for prediction in _predictions:
 				targets.append(prediction.id)

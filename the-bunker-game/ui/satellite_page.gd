@@ -553,6 +553,8 @@ func _refresh_smart() -> void:
 		style.content_margin_left = 3
 		style.content_margin_right = 3
 		row.add_theme_stylebox_override("normal", style)
+		row.add_theme_stylebox_override("disabled", style)
+		row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "text" if id != _unit.target else "text_bright"))
 	_sky.register_ids = _smart_ids.duplicate()
 	_sky.show_terrain = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 	_sky.trajectory.clear()

@@ -3,6 +3,7 @@ extends RefCounted
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var world: Infrastructure
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
 var _known: Catalogue
 var _published: Catalogue
 var _targets: Array[String] = []
@@ -13,7 +14,7 @@ func _init(infrastructure: Infrastructure = null, known: Catalogue = null, scena
 	_scenario_fixture = scenario_fixture
 	_known = known if known != null or scenario_fixture != null else Catalogue.new()
 	if _scenario_fixture != null:
-		_targets.assign(_scenario_fixture.targets())
+		_targets.assign(_scenario_fixture.call("targets"))
 	else:
 		# Initial independently provisioned remote public ephemeris service.
 		_published = Catalogue.new()
@@ -66,7 +67,7 @@ func beacon_available(id: String) -> bool:
 
 func prediction(id: String, now: int) -> Dictionary:
 	if _scenario_fixture != null:
-		return _scenario_fixture.prediction(id, now)
+		return _scenario_fixture.call("prediction", id, now)
 	return _orbital_prediction(_known, id, now) if id in _targets else {}
 
 func predictions(now: int) -> Array[Dictionary]:
@@ -131,15 +132,14 @@ func catalogue_record(id: String, now: int) -> Dictionary:
 	var definition := _known.definition(object_id)
 	if definition.is_empty():
 		return {}
-	var geometry = preload("res://simulation/communications/orbital_geometry.gd")
-	var axis: float = geometry.semi_major_axis(int(definition.rev))
+	var axis := Geometry.semi_major_axis(int(definition.rev))
 	var sites: Array[String] = []
 	for site in _known.remote_sites():
 		if object_id in _known.remote_ids(site):
 			sites.append(site)
 	return {"id": id, "designation": definition.designation, "class": "LEO",
-		"altitude_km": axis - geometry.EARTH_RADIUS_KM,
-		"period_seconds": float(geometry.CYCLE_SECONDS) / int(definition.rev),
+		"altitude_km": axis - Geometry.EARTH_RADIUS_KM,
+		"period_seconds": float(Geometry.CYCLE_SECONDS) / int(definition.rev),
 		"inclination": definition.inclination, "eccentricity": definition.eccentricity,
 		"raan": definition.raan, "periapsis": definition.periapsis, "phase": definition.phase,
 		"sites": sites, "windows": _known.local_forecast(object_id, now, 43200)}

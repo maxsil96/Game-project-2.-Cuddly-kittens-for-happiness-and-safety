@@ -67,12 +67,12 @@ func _button(parent: Control, caption: String) -> CommandButton:
 	button.clip_text = true
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size", 12)
+	parent.add_child(button)
 	for role in ["normal", "hover", "pressed", "disabled"]:
 		var style := button.get_theme_stylebox(role).duplicate() as StyleBox
 		style.content_margin_top = 2
 		style.content_margin_bottom = 2
 		button.add_theme_stylebox_override(role, style)
-	parent.add_child(button)
 	return button
 
 func _panel(parent: Control, ratio: float) -> VBoxContainer:

@@ -7,6 +7,7 @@ const STATION_NAME := "MERIDIAN STATION"
 const SCENARIO_EPOCH := "2026-02-09T08:00:00"
 const SCENARIO_START_SECONDS := 3 * 86400
 const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
+const ELECTRONICS_ALERT_SOURCE := "communications.electronics"
 
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
@@ -42,7 +43,7 @@ var storage_status: Status = Status.NO_TELEMETRY
 var _epoch_unix: int
 var _elapsed: float = 0.0
 var _stepped_seconds: int = 0
-var _external_outage_observed := false
+var _external_outage_observation: Variant = null
 # Latest completed whole-second observation; commands never rewrite it.
 var _comms_traffic: Dictionary = {"interval_end": -1, "uplinks": {}}
 
@@ -59,22 +60,28 @@ func _init() -> void:
 	refresh_communications_power()
 	# Register after the initial coherent observation, not before supply settles.
 	var electrical_registered := register_alert_source("electrical", electrical_diagnostics.alert_conditions)
-	var electronics_registered := register_alert_source("communications.electronics", communications.alert_conditions)
+	var electronics_registered := register_alert_source(ELECTRONICS_ALERT_SOURCE, communications.alert_conditions)
 	var antennas_registered := register_alert_source("communications.antenna", satellites.alert_conditions)
 	var station_registered := register_alert_source("station", _station_alert_conditions)
 	assert(electrical_registered and electronics_registered and antennas_registered and station_registered, "Invalid installed alert source")
 
+func _observe_external_comms() -> void:
+	match external_comms_status:
+		Status.FAULT:
+			_external_outage_observation = Alerts.Observation.CONFIRMED
+		Status.NOMINAL:
+			_external_outage_observation = null
+		Status.NO_TELEMETRY:
+			if _external_outage_observation != null:
+				_external_outage_observation = Alerts.Observation.STALE
+
 func _station_alert_conditions() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if external_comms_status == Status.FAULT:
-		_external_outage_observed = true
-	elif external_comms_status == Status.NOMINAL:
-		_external_outage_observed = false
-	if _external_outage_observed:
+	if _external_outage_observation != null:
 		result.append({"id": "EXTERNAL_COMMS", "severity": Alerts.Severity.ADVISORY,
 			"caption": "EXTERNAL COMMS LOST", "description": "Normal external communications service is unavailable. Auxiliary link verification does not restore normal service.",
 			"destination": {"system": "communications", "instrument": "overview"},
-			"observation": Alerts.Observation.STALE if external_comms_status == Status.NO_TELEMETRY else Alerts.Observation.CONFIRMED})
+			"observation": _external_outage_observation})
 	return result
 
 func _power_requests() -> Array[Dictionary]:
@@ -106,6 +113,8 @@ func refresh_communications_power() -> void:
 	_refresh_satellite_local()
 	network.refresh_local(scenario_seconds(), network_uplinks(scenario_seconds()))
 	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
+	satellites.observe_alerts()
+	_observe_external_comms()
 	_refresh_alerts()
 
 func network_uplinks(now: int) -> Array[Dictionary]:
@@ -126,14 +135,17 @@ func register_alert_source(source: String, collector: Callable) -> bool:
 
 func _refresh_alerts() -> void:
 	for source in _alert_sources:
-		var collector: Callable = _alert_sources[source]
-		if not collector.is_valid():
-			push_error("Invalid alert collector: " + String(source))
-			continue
-		var conditions: Variant = collector.call()
-		if not conditions is Array or not alerts.replace_source_conditions(source, conditions, scenario_seconds()):
-			# A failed submission is not evidence of recovery.
-			push_error("Invalid alert conditions: " + String(source))
+		_reconcile_alert_source(source)
+
+func _reconcile_alert_source(source: String) -> void:
+	var collector: Callable = _alert_sources[source]
+	if not collector.is_valid():
+		push_error("Invalid alert collector: " + source)
+		return
+	var conditions: Variant = collector.call()
+	if not conditions is Array or not alerts.replace_source_conditions(source, conditions, scenario_seconds()):
+		# A failed submission is not evidence of recovery.
+		push_error("Invalid alert conditions: " + source)
 
 func electrical_report() -> Dictionary:
 	return ElectricalDiagnostics.summarize(electrical.readings())
@@ -172,7 +184,7 @@ func advance(seconds: float) -> void:
 		# Capture direct scenario inputs only at a whole-second boundary,
 		# not on every fractional frame. Commands already refresh explicitly.
 		if _stepped_seconds < target:
-			electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
+			electrical_diagnostics.observe_history(electrical.readings(), scenario_seconds())
 		while _stepped_seconds < target:
 			_collect_communications_requests()
 			# step() integrates the current solution, then forecasts the next one.
@@ -197,8 +209,12 @@ func advance(seconds: float) -> void:
 				end_links[i].busy = end_links[i].busy or start_links[i].busy
 			network.advance_interval(scenario_seconds() + 1, end_links)
 			_capture_comms_traffic(scenario_seconds() + 1, racks)
-			communications.advance_interval(allocation)
+			var post_failure_observed := communications.advance_interval(allocation)
 			_stepped_seconds += 1
+			# Establish observed failures before the next allocation can make
+			# them stale. The session publishes only after both reconciliations.
+			if post_failure_observed and _alert_sources.has(ELECTRONICS_ALERT_SOURCE):
+				_reconcile_alert_source(ELECTRONICS_ALERT_SOURCE)
 			refresh_communications_power()
 
 func _capture_comms_traffic(now: int, racks: Dictionary) -> void:

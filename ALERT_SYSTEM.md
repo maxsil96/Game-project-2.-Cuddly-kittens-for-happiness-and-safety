@@ -31,7 +31,7 @@ Use persistence and hysteresis where appropriate to avoid chattering. Do not ale
 
 `simulation/station_alerts.gd` exposes `Severity.ADVISORY`, `CAUTION`, `WARNING` in increasing order, and `Observation.CONFIRMED` and `STALE`. Station state owns one instance per session.
 
-Register an explicit read-only collector in station composition with `register_alert_source(source, collector)`. Source names are stable nonempty trimmed strings without slashes. The collector returns the complete current array of alert dictionaries belonging to that source; it does not modify simulation state. Registration samples once immediately at a coherent boundary, then the station samples after each completed simulated second and accepted command during coordinated refresh, before the session emits `readings_changed`. No UI-driven or fractional-frame sampling.
+Register an explicit read-only collector in station composition with `register_alert_source(source, collector)`. Source names are stable nonempty trimmed strings without slashes. The owning domain records evidence and updates hysteresis during its observation step. The collector returns detached current conditions without changing evidence or policy state. Registration reconciles once at a coherent boundary. Subsequent whole-second and accepted-command updates reconcile after observation and before the session emits `readings_changed`. UI reads and fractional frames do not sample evidence.
 
 A representative producer record (illustrative formatting):
 
@@ -62,6 +62,8 @@ The framework's `replace_source_conditions(source, conditions, scenario_seconds)
 - Loss of telemetry is not proof of recovery. The source must explicitly retain an unresolved previously observed condition with STALE observation until evidence supports clearing or confirming it again. A stale record uses the same complete record schema; the framework preserves its prior confirmed details, severity and timestamps, and rejects stale records for previously unknown IDs. It does not discover hidden faults or infer which observations became stale.
 
 Only observable conditions should be submitted. Use available equipment readings (including confirmed POST findings), not latent scenario health or unavailable sensor values. A verified auxiliary communications link does not imply restoration of normal external service.
+
+When a powered interval produces a POST failure, station state reconciles that evidence at the interval-end timestamp before refreshing supply for the next interval. The regular boundary reconciliation then applies the resulting availability. If supply is lost, a new failure is published as stale with the time of the completed check. A completed passing check clears its prior failure. The session emits only the reconciled result after the refresh.
 
 ### Readings and lifecycle
 

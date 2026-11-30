@@ -2,6 +2,8 @@ extends SceneTree
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
+const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
+const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
 var notifications := 0
 
@@ -28,6 +30,8 @@ func _run() -> void:
 	_test_alert_framework()
 	_test_alert_boundaries()
 	_test_production_alerts()
+	_test_post_at_power_loss()
+	_test_alert_collectors_read_only()
 	_test_electrical_diagnostics()
 	_test_auxiliary_ride_through()
 	_test_communications()
@@ -668,6 +672,86 @@ func _test_production_alerts() -> void:
 	session.advance(240.0)
 	check(_find_alert(session.state, "communications.antenna/SAT-01/ICE").is_empty(), "Observed thaw clears ice interlock")
 	session.free()
+
+func _set_hf_battery_runtime(state: State, seconds: float) -> void:
+	var request: float = state.electrical.consumer_reading("HF-01").requested_kw
+	var energy := request * seconds / 3600.0 / ElectricalConfig.BATTERY_EFFICIENCY
+	check(state.electrical.set_battery_energy("BAT-A", energy), "Set HF-only battery runtime")
+
+func _hf_post_power_fixture(seconds: float) -> Session:
+	var session := Session.new()
+	var state = session.state
+	for unit in state.communications.readings():
+		if unit.id != "HF-01":
+			session.communications_command("stop", unit.id)
+	for id in ["SAT-01", "SAT-02"]:
+		state.satellites.set_heater(id, "OFF")
+	state.electrical.set_consumer_request("RESIDUAL", 0.0)
+	state.electrical.set_solar_factor(0.0)
+	state.electrical.set_auxiliary_setting("aux_mode", "ISOLATED")
+	state.electrical.set_local_aux_route("AUX-CTRL", "OFF")
+	for id in ["GT-01", "GT-02"]:
+		state.electrical.set_generator_running_for_scenario(id, false)
+	_set_hf_battery_runtime(state, seconds)
+	state.refresh_communications_power()
+	state.communications.set_component_health("HF-01", "receiver", false)
+	check(session.communications_command("post", "HF-01").accepted, "Start POST on HF-only battery supply")
+	return session
+
+func _test_post_at_power_loss() -> void:
+	var session := _hf_post_power_fixture(9.0)
+	var state = session.state
+	session.advance(8.0)
+	check(_find_alert(state, HF_RECEIVER_ALERT).is_empty(), "POST alert waits for the receiver result")
+	var published: Array[int] = []
+	session.readings_changed.connect(func() -> void:
+		published.append(_find_alert(state, HF_RECEIVER_ALERT).get("observation", -1)))
+	session.advance(1.0)
+	var hf: Dictionary = state.communications.equipment_reading("HF-01")
+	var alert := _find_alert(state, HF_RECEIVER_ALERT)
+	check(hf.last_interval_powered and hf.power_state == "UNPOWERED" and hf.tests[-1].result == "FAIL", "Receiver test completed on the final powered second")
+	check(published == [Alerts.Observation.STALE] and alert.get("last_confirmed_at") == state.scenario_seconds() and alert.get("raised_at") == state.scenario_seconds(), "ALERT-001 publishes only the stale view of the new boundary failure")
+	session.advance(1.0)
+	check(_find_alert(state, HF_RECEIVER_ALERT) == alert, "Unpowered follow-up preserves failure and observation time")
+	session.free()
+
+	session = _hf_post_power_fixture(10.0)
+	state = session.state
+	session.advance(9.0)
+	check(_find_alert(state, HF_RECEIVER_ALERT).get("observation") == Alerts.Observation.CONFIRMED, "One extra powered second leaves the failure current")
+	state.communications.set_component_health("HF-01", "receiver", true)
+	_set_hf_battery_runtime(state, 9.0)
+	check(session.communications_command("post", "HF-01").accepted, "Start healthy receiver retest")
+	check(_find_alert(state, HF_RECEIVER_ALERT).get("observation") == Alerts.Observation.STALE, "Retest preserves the unresolved prior failure")
+	session.advance(9.0)
+	hf = state.communications.equipment_reading("HF-01")
+	check(hf.last_interval_powered and hf.power_state == "UNPOWERED" and hf.tests[-1].result == "PASS", "Receiver retest passed on the final powered second")
+	check(_find_alert(state, HF_RECEIVER_ALERT).is_empty(), "ALERT-001 completed pass clears the previous failure despite power loss")
+	session.free()
+
+func _test_alert_collectors_read_only() -> void:
+	for read_between_samples in [false, true]:
+		var state := State.new()
+		var observer = state.electrical_diagnostics
+		state.electrical.set_battery_energy("BAT-A", 24.0)
+		observer.observe(state.electrical.readings(), state.scenario_seconds())
+		if read_between_samples:
+			var conditions: Array[Dictionary] = observer.alert_conditions()
+			for condition in conditions:
+				if condition.id == "BAT-A/RESERVE":
+					condition.destination.clear()
+			check(observer.alert_conditions().any(func(condition: Dictionary) -> bool: return condition.id == "BAT-A/RESERVE" and not condition.destination.is_empty()), "Electrical alert collection is detached")
+		state.electrical.set_battery_energy("BAT-A", 27.0)
+		observer.observe(state.electrical.readings(), state.scenario_seconds() + 1)
+		check(observer.alert_conditions().any(func(condition: Dictionary) -> bool: return condition.id == "BAT-A/RESERVE"), "ALERT-003 sampled reserve hysteresis is independent of intervening reads")
+
+	var station := State.new()
+	station.external_comms_status = State.Status.NOMINAL
+	var pending := station._station_alert_conditions()
+	check(pending.size() == 1, "A collector call leaves the last observed outage in place until sampling")
+	station.external_comms_status = State.Status.NO_TELEMETRY
+	station.refresh_communications_power()
+	check(_find_alert(station, "station/EXTERNAL_COMMS").get("observation") == Alerts.Observation.STALE, "ALERT-003 reading during an unsampled change cannot clear the outage")
 
 func _test_network() -> void:
 	var session := Session.new()

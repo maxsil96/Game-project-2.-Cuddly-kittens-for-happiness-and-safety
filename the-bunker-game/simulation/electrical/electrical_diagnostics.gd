@@ -10,9 +10,7 @@ const CRITICAL := 0.10
 var _previous: Dictionary = {}
 var _events: Array[Dictionary] = []
 var _sequence := 0
-var _alert_report: Dictionary = {}
-var _alert_banks: Array = []
-var _alert_control_powered := true
+var _active_alerts: Array[Dictionary] = []
 var _reserve_active: Dictionary = {}
 
 static func _band(fraction: float) -> String:
@@ -204,10 +202,17 @@ func _observations(r: Dictionary, report: Dictionary) -> Dictionary:
 
 func observe(r: Dictionary, scenario_seconds: int) -> void:
 	# Use the same assessment for history and the electrical alert policy.
-	_alert_report = summarize(r)
-	_alert_banks = r.banks
-	_alert_control_powered = r.control_powered
-	var next := _observations(r, _alert_report)
+	var report := summarize(r)
+	_record_history(r, report, scenario_seconds)
+	_active_alerts = _assess_alerts(r, report)
+
+# Scenario inputs can be recorded before stepping. Alerts observe only the
+# coherent published supply, so this sample leaves reserve hysteresis alone.
+func observe_history(r: Dictionary, scenario_seconds: int) -> void:
+	_record_history(r, summarize(r), scenario_seconds)
+
+func _record_history(r: Dictionary, report: Dictionary, scenario_seconds: int) -> void:
+	var next := _observations(r, report)
 	# Initial snapshot is not an invented history.
 	if not _previous.is_empty():
 		for key in next:
@@ -230,14 +235,15 @@ static func _alert(id: String, target: String, severity: int, caption: String, d
 	return {"id": id, "equipment_id": target, "severity": severity, "caption": caption,
 		"description": description, "destination": {"system": "electrical", "instrument": instrument, "equipment": equipment}}
 
+func alert_conditions() -> Array[Dictionary]:
+	return _active_alerts.duplicate(true)
+
 # Domain policy, separate from the pure assessment and its event history.
 # Hysteresis is alert-specific; the local findings retain their existing bands.
-func alert_conditions() -> Array[Dictionary]:
+func _assess_alerts(r: Dictionary, report: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if _alert_report.is_empty():
-		return result
 	var normal_deficit := false
-	for finding in _alert_report.findings:
+	for finding in report.findings:
 		var target: String = finding.target
 		var code: String = finding.id
 		if code == "AUX-01/NORMAL_SUPPLY":
@@ -247,13 +253,13 @@ func alert_conditions() -> Array[Dictionary]:
 			result.append(_alert(code, target, Alerts.Severity.CAUTION, target + " " + String(finding.caption),
 				"Generator condition reported by electrical diagnostics: " + String(finding.caption) + ".", instrument, target))
 	# One service warning, not a second warning for each affected feeder.
-	if float(_alert_report.connected_deficit_kw) > EPS:
+	if float(report.connected_deficit_kw) > EPS:
 		result.append(_alert("POWER/SUPPLY", "POWER", Alerts.Severity.WARNING, "POWER DEFICIT",
 			"Connected station load is not fully served. Inspect electrical diagnostics for affected feeders.", "diagnostics", ""))
 	elif normal_deficit:
 		result.append(_alert("POWER/SUPPLY", "POWER", Alerts.Severity.WARNING, "NORMAL SUPPLY DEFICIT",
 			"Normal supply is insufficient; auxiliary support is covering or attempting to cover the deficit.", "auxiliary", "AUX-01"))
-	for bank in _alert_banks:
+	for bank in r.banks:
 		var id: String = bank.id
 		var fraction: float = bank.usable_kwh / bank.capacity_kwh
 		var threshold := LOW + RESERVE_HYSTERESIS if _reserve_active.get(id, false) else LOW
@@ -262,14 +268,14 @@ func alert_conditions() -> Array[Dictionary]:
 		if low:
 			result.append(_alert(id + "/RESERVE", id, Alerts.Severity.CAUTION, id + " USABLE RESERVE LOW",
 				"Energy above the configured reserve is low. Inspect storage and power policy; stored charge is not necessarily usable export.", "storage", id))
-	var ctrl_soc: float = _alert_report.control_soc
+	var ctrl_soc: float = report.control_soc
 	var prior: int = int(_reserve_active.get("AUX-CTRL", 0))
-	var critical := not _alert_control_powered or ctrl_soc <= (CRITICAL + RESERVE_HYSTERESIS if prior == Alerts.Severity.WARNING else CRITICAL)
+	var critical: bool = not r.control_powered or ctrl_soc <= (CRITICAL + RESERVE_HYSTERESIS if prior == Alerts.Severity.WARNING else CRITICAL)
 	var low_ctrl := ctrl_soc <= (LOW + RESERVE_HYSTERESIS if prior != 0 else LOW)
 	var severity := Alerts.Severity.WARNING if critical else (Alerts.Severity.CAUTION if low_ctrl else 0)
 	_reserve_active["AUX-CTRL"] = severity
 	if severity != 0:
-		var caption := "AUX-CTRL SUPPLY LOST" if not _alert_control_powered else ("AUX-CTRL RESERVE CRITICAL" if critical else "AUX-CTRL RESERVE LOW")
+		var caption := "AUX-CTRL SUPPLY LOST" if not r.control_powered else ("AUX-CTRL RESERVE CRITICAL" if critical else "AUX-CTRL RESERVE LOW")
 		result.append(_alert("AUX-CTRL/RESERVE", "AUX-CTRL", severity, caption,
 			"Protected operator control supply or stored reserve is below its operational margin.", "auxiliary", "AUX-CTRL"))
 	return result

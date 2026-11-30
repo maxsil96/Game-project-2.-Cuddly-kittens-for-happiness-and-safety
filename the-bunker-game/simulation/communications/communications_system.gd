@@ -136,32 +136,35 @@ func _interrupt_post(unit: Dictionary) -> void:
 				test.result = "NOT RUN"
 	unit.tests_current = false
 
-func _advance_post(unit: Dictionary) -> void:
+func _advance_post(unit: Dictionary) -> bool:
 	if unit.operation_state != "INITIALIZING":
-		return
+		return false
 	var test: Dictionary = unit.tests[unit.test_index]
 	unit.test_elapsed += 1
 	unit.sequence_elapsed += 1
 	if unit.test_elapsed < test.seconds:
-		return
+		return false
 	test.result = "PASS" if unit.component_health[test.id] else "FAIL"
+	var failed: bool = test.result == "FAIL"
+	_record_post_result(unit.id, test)
 	unit.test_index += 1
 	unit.test_elapsed = 0
-	if test.result == "FAIL" and test.critical:
+	if failed and test.critical:
 		for remaining in unit.tests:
 			if remaining.result == "PENDING":
 				remaining.result = "NOT RUN"
 		unit.operation_state = "FAULT"
 		unit.tests_current = true
-		return
+		return true
 	if unit.test_index < unit.tests.size():
 		unit.tests[unit.test_index].result = "RUNNING"
-		return
+		return failed
 	unit.operation_state = "READY"
 	for completed in unit.tests:
 		if completed.result == "FAIL":
 			unit.operation_state = "DEGRADED"
 	unit.tests_current = true
+	return failed
 
 # Collect binary electronics demand. Heating and variable radio modes are not yet modeled.
 func requests() -> Array[Dictionary]:
@@ -200,14 +203,18 @@ func refresh_supply(allocation: Dictionary) -> void:
 				_begin_post(unit)
 
 # Called exactly once per elapsed whole second with the allocation used by electrical.step().
-func advance_interval(allocation: Dictionary) -> void:
+# Returns whether a new failing result needs reconciliation before supply changes.
+func advance_interval(allocation: Dictionary) -> bool:
+	var post_failure_observed := false
 	for unit in _equipment:
 		var delivered: float = allocation.get(unit.id, 0.0)
 		unit.last_interval_kw = delivered
 		unit.last_interval_powered = _is_powered(unit, delivered)
 		if unit.last_interval_powered:
 			unit.powered_seconds += 1
-			_advance_post(unit)
+			if _advance_post(unit):
+				post_failure_observed = true
+	return post_failure_observed
 
 # Instrument telemetry excludes latent scenario health flags.
 func _reading(unit: Dictionary) -> Dictionary:
@@ -235,23 +242,25 @@ func is_satellite_rf_ready(id: String) -> bool:
 	var unit := _find(id)
 	return not unit.is_empty() and unit.kind == "satellite" and unit.power_state == "POWERED" and unit.operation_state in ["READY", "DEGRADED"]
 
-# Use only reported POST outcomes, never component_health. A later aborted
-# POST cannot establish recovery of a check it did not run.
+# A completed check updates the evidence while its elapsed interval is still
+# powered. An interrupted sequence does not erase results from completed checks.
+func _record_post_result(id: String, test: Dictionary) -> void:
+	var key := id + "/POST/" + String(test.id)
+	if test.result == "PASS":
+		_post_alerts.erase(key)
+	else:
+		_post_alerts[key] = {"id": key, "equipment_id": id, "severity": Alerts.Severity.CAUTION,
+			"caption": id + " " + String(test.id).to_upper() + " POST FAIL",
+			"description": String(test.label) + " reported FAIL. " + ("Critical local test; equipment operation unavailable." if test.critical else "Noncritical local test; equipment capability degraded."),
+			"destination": {"system": "communications", "instrument": "equipment", "equipment": id}}
+
 func alert_conditions() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for unit in _equipment:
 		var id: String = unit.id
-		var current: bool = unit.power_state == "POWERED" and unit.tests_current
+		var current: bool = unit.power_state == "POWERED" and (unit.tests_current or unit.operation_state == "INITIALIZING")
 		for test in unit.tests:
 			var key := id + "/POST/" + String(test.id)
-			if current and test.result == "PASS":
-				_post_alerts.erase(key)
-				continue
-			if current and test.result == "FAIL":
-				_post_alerts[key] = {"id": key, "equipment_id": id, "severity": Alerts.Severity.CAUTION,
-					"caption": id + " " + String(test.id).to_upper() + " POST FAIL",
-					"description": String(test.label) + " reported FAIL. " + ("Critical local test; equipment operation unavailable." if test.critical else "Noncritical local test; equipment capability degraded."),
-					"destination": {"system": "communications", "instrument": "equipment", "equipment": id}}
 			if _post_alerts.has(key):
 				var record: Dictionary = _post_alerts[key].duplicate(true)
 				record.observation = Alerts.Observation.CONFIRMED if current and test.result == "FAIL" else Alerts.Observation.STALE

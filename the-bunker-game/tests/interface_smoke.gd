@@ -2394,6 +2394,15 @@ func _test_production_orbital_instruments() -> void:
 	check(page._passes.text.split("\n").size() <= 3, "Live contact summary remains bounded")
 	check(page._smart_ids.size() == 5 and page._smart_ids[0] == "LEO-017" and page._smart_ids[1] == "LEO-010", "Smart register ranks nearest opening contacts")
 	check(page._sky.show_terrain, "Live terrain horizon is visible")
+	check(page._sky.predictions.size() == 22 and page._directory().size() == 20, "HEO display does not change ordinary selectable targets")
+	check(page._sky.heo_trajectories.size() == 2 and not page._sky.heo_trajectories["HEO-001"].is_empty() and not page._sky.heo_trajectories["HEO-002"].is_empty(), "Both known HEOs display bounded pass traces")
+	for contact in page._sky.predictions:
+		if not contact.get("long_range", false):
+			continue
+		check(page._sky._show_contact(contact), "HEO remains visible outside smart register")
+		var radius := maxf(1.0, minf(page._sky.size.x, page._sky.size.y) * 0.5 - 27.0)
+		var marker: Vector2 = page._sky._point(contact.azimuth_deg, contact.elevation_deg, page._sky.size * 0.5, radius)
+		check(not page._sky._hit(marker).begins_with("HEO-"), "HEO markers cannot initiate ordinary dish selection")
 	_comms_button(page._smart_rows[0])
 	check(page._candidate == "LEO-017" and not page._selection_overlay.visible and page._normal_readings.modulate.a == 1.0, "Smart contact preview keeps tracking panel visible")
 	page._smart_apply.button_down.emit()

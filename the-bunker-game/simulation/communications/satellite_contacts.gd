@@ -163,8 +163,9 @@ func pass_track(id: String, now: int) -> Array[Dictionary]:
 	if prediction.is_empty():
 		return result
 	var key := [id, prediction.start, prediction.end]
-	if _track_cache.get("key", []) == key:
-		result.assign(_track_cache.points.duplicate(true))
+	var cached: Dictionary = _track_cache.get(id, {})
+	if cached.get("key", []) == key:
+		result.assign(cached.points.duplicate(true))
 		return result
 	var start: int = prediction.start
 	var end: int = prediction.end
@@ -174,5 +175,5 @@ func pass_track(id: String, now: int) -> Array[Dictionary]:
 		result.append({"azimuth_deg": point.azimuth_deg, "elevation_deg": point.elevation_deg})
 	var last := _known.pointing_at(prediction.orbital_id, end - 1)
 	result.append({"azimuth_deg": last.azimuth_deg, "elevation_deg": last.elevation_deg})
-	_track_cache = {"key": key, "points": result.duplicate(true)}
+	_track_cache[id] = {"key": key, "points": result.duplicate(true)}
 	return result

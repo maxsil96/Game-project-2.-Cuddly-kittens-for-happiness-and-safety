@@ -12,6 +12,7 @@ class SkyPlot extends Control:
 	const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
 	var register_ids: Array[String] = []
 	var trajectory: Array[Dictionary] = []
+	var heo_trajectories: Dictionary = {}
 	var show_terrain := false
 	var palette_id := "amber"
 	var unit: Dictionary = {}
@@ -37,7 +38,7 @@ class SkyPlot extends Control:
 		queue_redraw()
 
 	func _show_contact(contact: Dictionary) -> bool:
-		return contact.id in register_ids or contact.id == unit.get("target", "") or contact.id == pending
+		return contact.get("long_range", false) or contact.id in register_ids or contact.id == unit.get("target", "") or contact.id == pending
 
 	func _point(azimuth: float, elevation: float, center: Vector2, radius: float) -> Vector2:
 		var a := deg_to_rad(azimuth)
@@ -49,7 +50,7 @@ class SkyPlot extends Control:
 		var radius := maxf(1.0,minf(size.x,size.y)*0.5-27.0)
 		var hits: Array[String] = []
 		for contact in predictions:
-			if not _show_contact(contact):
+			if contact.get("long_range", false) or not _show_contact(contact):
 				continue
 			var p := _point(contact.azimuth_deg,contact.elevation_deg,size*0.5,radius)
 			if p.distance_to(point) <= 13.0:
@@ -102,6 +103,13 @@ class SkyPlot extends Control:
 		draw_string(font, center + Vector2(radius + 7, 5), "E", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
 		draw_string(font, center + Vector2(-5, radius + 17), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
 		draw_string(font, center + Vector2(-radius - 17, 5), "W", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
+		# Thin dotted HEO pass traces remain secondary to the selected LEO track.
+		for points in heo_trajectories.values():
+			for i in range(1, points.size(), 3):
+				var a: Dictionary = points[i - 1]
+				var b: Dictionary = points[i]
+				draw_line(_point(a.azimuth_deg, a.elevation_deg, center, radius),
+					_point(b.azimuth_deg, b.elevation_deg, center, radius), muted, 1.0, true)
 		for i in range(1, trajectory.size()):
 			if i % 2 == 1:
 				var a: Dictionary = trajectory[i - 1]
@@ -113,7 +121,15 @@ class SkyPlot extends Control:
 				continue
 			var p := _point(contact.azimuth_deg, contact.elevation_deg, center, radius)
 			var color := accent if contact.id == unit.get("target", "") else muted
-			if contact.visible:
+			if contact.get("long_range", false):
+				# Larger diamond: HEO class is readable without relying on palette.
+				var diamond := PackedVector2Array([p + Vector2(0, -8), p + Vector2(8, 0), p + Vector2(0, 8), p + Vector2(-8, 0)])
+				color = bright if contact.visible else muted
+				if contact.visible:
+					draw_colored_polygon(diamond, color)
+				diamond.append(diamond[0])
+				draw_polyline(diamond, color, 1.5, true)
+			elif contact.visible:
 				draw_circle(p, 4.0, color)
 			else:
 				draw_arc(p, 5.0, 0, TAU, 12, color, 1.0, true)
@@ -121,9 +137,9 @@ class SkyPlot extends Control:
 				draw_arc(p,9,0,TAU,24,accent,1.2,true)
 			if contact.id == pending:
 				draw_rect(Rect2(p-Vector2(12,12),Vector2(24,24)),bright,false,1.0)
-			var label_pos := p + Vector2(8, -5)
+			var label_pos := p + Vector2(10, -5)
 			if p.x > center.x:
-				label_pos.x = p.x - 59.0
+				label_pos.x = p.x - 62.0
 			draw_string(font, label_pos, contact.id, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
 		if unit.get("azimuth_deg") != null and unit.get("elevation_deg") != null:
 			var actual := _point(unit.azimuth_deg, unit.elevation_deg, center, radius)
@@ -552,8 +568,13 @@ func _refresh_smart() -> void:
 	_set_button(_smart_apply,"APPLY","target_apply",_candidate,_target_preview and _preview_valid() and not _candidate.is_empty() and _candidate != _original_target)
 	_set_button(_smart_cancel,"CANCEL","cancel","",_target_preview)
 	_sky.register_ids = _smart_ids.duplicate()
-	_sky.show_terrain = not _predictions.is_empty() and _predictions[0].has("orbital_id")
+	_sky.show_terrain = not _sky.predictions.is_empty() and _sky.predictions[0].has("orbital_id")
 	_sky.trajectory.clear()
+	_sky.heo_trajectories.clear()
+	if _forecast.is_valid():
+		for contact in _sky.predictions:
+			if contact.get("long_range", false):
+				_sky.heo_trajectories[contact.id] = _forecast.call(contact.id, _now)
 	var target: String = _candidate if _target_preview and not _candidate.is_empty() else _unit.target
 	if _forecast.is_valid() and not target.is_empty():
 		_sky.trajectory.assign(_forecast.call(target, _now))
@@ -624,7 +645,7 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 		if not prediction.get("long_range", false):
 			_predictions.append(prediction)
 	_refresh_path(operation)
-	_sky.refresh(_unit, _predictions)
+	_sky.refresh(_unit, snapshot.predictions)
 	var rows: Array[String] = []
 	var contacts: Array = _predictions.duplicate()
 	if contacts.size() > 2:
@@ -636,6 +657,10 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 		rows.append("%s   %s %s" % [contact.id, "LOS IN" if contact.visible else "AOS IN",
 			_duration(contact.seconds_remaining if contact.visible else contact.seconds_to_start)])
 	_passes.text = "\n".join(rows) if contacts.size() <= 2 else "/// TERRAIN   -- EL LIMIT"
+	for contact in _sky.predictions:
+		if contact.get("long_range", false):
+			_passes.text += "\nDIAMOND: HEO / PREDICTION ONLY"
+			break
 	_headline.text = "%s / %s / %s   DATA %s" % [terminal_id, _unit.contact, _unit.motion, _unit.data.state]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _unit.motion in ["ICE LOCK", "DRIVE FAULT", "NO CONTROL"] else "text_bright"))
 	_target.text = "TARGET %s / %s" % [_unit.target if not _unit.target.is_empty() else "--", "AUTO TRACK" if _unit.track_requested else "HOLD"]

@@ -598,6 +598,8 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary]) -> 
 	for field in SAVE_FIELDS:
 		if not snapshot.has(field) or typeof(snapshot[field]) != typeof(candidate.get(field)):
 			return false
+	if not candidate._valid_saved_links(links):
+		return false
 	# Object-free Variant decoding may return ordinary Arrays. Check element
 	# types before assigning to the typed arrays owned by the router.
 	for queue_name in ["_manual", "_queries"]:
@@ -627,6 +629,25 @@ static func _saved_rate_limit(uplink: String) -> int:
 		"SAT-LR": return 1024
 		"SAT-01", "SAT-02": return 32768
 	return 0
+
+func _valid_saved_links(links: Array[Dictionary]) -> bool:
+	var seen := {}
+	for link in links:
+		if link.get("id") not in SAVE_UPLINKS or seen.has(link.id) or not link.get("target") is String or not link.get("state") is String:
+			return false
+		for field in ["linked", "busy", "configured"]:
+			if not link.get(field) is bool:
+				return false
+		if not link.get("rate") is int or link.rate < 0 or link.rate > _saved_rate_limit(link.id):
+			return false
+		if link.has("remaining") and (not link.remaining is int or link.remaining < -1):
+			return false
+		if link.get("latency", 1) != (2 if link.id == "SAT-LR" else 1):
+			return false
+		if link.linked and (link.state != "LINKED" or not link.configured or not _directory.nodes.has(link.target) or link.rate <= 0):
+			return false
+		seen[link.id] = true
+	return true
 
 func _valid_saved_path(path: Variant, target: String) -> bool:
 	if not path is Dictionary or path.size() != 5 or path.get("uplink") not in SAVE_UPLINKS or not path.get("nodes") is Array or not path.get("edges") is Array or not path.get("rate") is int or not path.get("latency") is int:
@@ -739,7 +760,7 @@ func _valid_saved_state() -> bool:
 		return false
 	# Historic records for withdrawn known nodes survive, but the live graph
 	# must never gain an undisclosed actual node through save restoration.
-	var historical := Infrastructure.directory_for(Catalogue.new(), _scenario_fixture)
+	var historical: Dictionary = _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
 	for id in _directory.nodes:
 		if not _records.has(id):
 			return false

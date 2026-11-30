@@ -46,6 +46,7 @@ func _run() -> void:
 	_test_native_transfer_persistence()
 	_test_router_persistence()
 	_test_catalogue_persistence()
+	_test_withdrawn_router_report_persistence()
 	_check_satellite_snapshot(state, TimingFixture.new())
 	_test_alert_framework()
 	_test_alert_boundaries()
@@ -1868,3 +1869,36 @@ func _test_catalogue_persistence() -> void:
 	var pristine := State.new()
 	var baseline := pristine.export_catalogue_state()
 	check(not pristine.restore_catalogue_state(bad) and pristine.export_catalogue_state() == baseline, "Reject incompatible actual catalogue")
+
+func _test_withdrawn_router_report_persistence() -> void:
+	var world := Infrastructure.new(OrbitCatalogue.new(true))
+	var known := OrbitCatalogue.new()
+	var router := NetworkRouter.new(world, known)
+	var links: Array[Dictionary] = [_fixture_link("SAT-02", "LEO-010", 32768, 330)]
+	var now := 259450
+	router.refresh_local(now, links)
+	check(router.request_verify("LEO-010"), "Verify direct known satellite")
+	for i in range(8):
+		now += 1
+		router.advance_interval(now, links)
+	check(router.request_status("LEO-010"), "Query known satellite report")
+	for i in range(8):
+		now += 1
+		router.advance_interval(now, links)
+	var received: Dictionary = router.readings().nodes["LEO-010"].report
+	check(not received.is_empty(), "Receive report before catalogue withdrawal")
+	var subset := known.ids()
+	subset.erase("orbital-010")
+	var revised := OrbitCatalogue.new(false, subset)
+	router.replace_known_catalogue(revised, now)
+	var no_links: Array[Dictionary] = []
+	router.refresh_local(now, no_links)
+	router.reconcile_queued_after_revision()
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+	var restored := NetworkRouter.new(world, revised)
+	check(restored.restore_state(snapshot, now, no_links) and restored.export_state() == snapshot, "Restore historical record of withdrawn known satellite")
+	check(not restored.readings().nodes.has("LEO-010"), "Historical report does not disclose withdrawn node")
+	restored.replace_known_catalogue(known, now)
+	restored.refresh_local(now, links)
+	var node: Dictionary = restored.readings().nodes["LEO-010"]
+	check(node.report == received and node.route_observations.is_empty() and node.status != "REACHABLE", "Reintroduced node retains report but requires fresh verification")

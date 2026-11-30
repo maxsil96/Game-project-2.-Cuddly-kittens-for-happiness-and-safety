@@ -200,13 +200,13 @@ The focused model interface consists of:
 
 Operator commands enter through `StationSession.electrical_command(action, target, value)` for installed controls: generator start/stop, contacts, isolated feeder bus transfer, assignment/priority, PV routing, source order, power policy and auxiliary settings/routes. Model validation is authoritative; acceptance refreshes dependent equipment without advancing time, rejection reports a reason without changing state. Scenario condition, resource and demand setters are not player commands.
 
-The station's coordinated interval and dependency refresh are specified in [ARCHITECTURE.md](ARCHITECTURE.md#coordinated-whole-second-interval-implemented). In particular, AUX AUTO evaluates connected demand only after the entire request batch has been applied; intermediate demand edits must not trigger fictitious interruption episodes.
+The station's coordinated interval and dependency refresh are specified in [ARCHITECTURE.md](ARCHITECTURE.md#coordinated-whole-second-interval-implemented). In particular, AUX AUTO evaluates the normal-only connected-load deficit only after the complete demand batch across participating consumers has been applied; intermediate demand edits must not trigger fictitious interruption episodes.
 
 ### Instrument contract
 
 The live overview shows actual topology, equipment condition/operation, contacts, directional flow, generation/availability, consumer balance, reserves and fuel. Equipment bodies inspect/select rather than directly operate machinery; dedicated controls request validated commands and display outcomes. Shared station balance and diagnostic annunciators, read-only bus composition, equipment controls, power management, distribution, auxiliary routing and diagnostic inspection are implemented.
 
-Follow [MFD_INTERFACE.md](MFD_INTERFACE.md) for pointer-first interaction, physical shortcuts, navigation and previews; [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) owns shared graphics conventions. Animated traces represent reported nonzero flow, with decorative rather than magnitude-dependent speed; they are not current measurements.
+Follow [MFD_INTERFACE.md](MFD_INTERFACE.md) for pointer-first interaction, physical shortcuts, navigation and previews; [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) owns shared graphics conventions. Animated traces represent reported nonzero flow, with decorative rather than magnitude-dependent speed; they are not current measurements. Do not expose controls for unimplemented machinery or invent equipment telemetry.
 
 ## Remaining development
 

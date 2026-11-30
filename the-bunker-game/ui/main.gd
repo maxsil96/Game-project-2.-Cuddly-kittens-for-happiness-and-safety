@@ -91,7 +91,8 @@ func _ready() -> void:
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		_notice = "PREFERENCES UNREADABLE — DEFAULTS LOADED"
-	station_session = Session.new()
+	if station_session == null:
+		station_session = Session.new()
 	add_child(station_session)
 	station_session.readings_changed.connect(_refresh_overview)
 	shell = Shell.new()

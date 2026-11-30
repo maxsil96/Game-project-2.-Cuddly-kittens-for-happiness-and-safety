@@ -32,6 +32,9 @@ class SkyPlot extends Control:
 		predictions = passes
 		queue_redraw()
 
+	func _show_contact(contact: Dictionary) -> bool:
+		return predictions.size() <= 2 or contact.visible or int(contact.seconds_to_start) <= 300 or contact.id == unit.get("target", "") or contact.id == pending
+
 	func _point(azimuth: float, elevation: float, center: Vector2, radius: float) -> Vector2:
 		var a := deg_to_rad(azimuth)
 		return center + Vector2(sin(a), -cos(a)) * radius * (90.0 - elevation) / 90.0
@@ -42,6 +45,8 @@ class SkyPlot extends Control:
 		var radius := maxf(1.0,minf(size.x,size.y)*0.5-27.0)
 		var hits: Array[String] = []
 		for contact in predictions:
+			if not _show_contact(contact):
+				continue
 			var p := _point(contact.azimuth_deg,contact.elevation_deg,size*0.5,radius)
 			if p.distance_to(point) <= 13.0:
 				hits.append(str(contact.id))
@@ -79,6 +84,8 @@ class SkyPlot extends Control:
 		draw_string(font, center + Vector2(-5, radius + 17), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
 		draw_string(font, center + Vector2(-radius - 17, 5), "W", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
 		for contact in predictions:
+			if not _show_contact(contact):
+				continue
 			var p := _point(contact.azimuth_deg, contact.elevation_deg, center, radius)
 			var color := accent if contact.id == unit.get("target", "") else muted
 			if contact.visible:
@@ -527,7 +534,13 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 	_refresh_path(operation)
 	_sky.refresh(_unit, snapshot.predictions)
 	var rows: Array[String] = []
-	for contact in snapshot.predictions:
+	var contacts: Array = snapshot.predictions.duplicate()
+	if contacts.size() > 2:
+		contacts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if a.visible != b.visible:
+				return a.visible
+			return int(a.seconds_remaining if a.visible else a.seconds_to_start) < int(b.seconds_remaining if b.visible else b.seconds_to_start))
+	for contact in contacts.slice(0, 3):
 		rows.append("%s   %s %s" % [contact.id, "LOS IN" if contact.visible else "AOS IN",
 			_duration(contact.seconds_remaining if contact.visible else contact.seconds_to_start)])
 	_passes.text = "\n".join(rows)

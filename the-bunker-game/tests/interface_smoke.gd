@@ -6,6 +6,7 @@ const Scene = preload("res://main.tscn")
 const Shell = preload("res://ui/mfd_shell.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const State = preload("res://simulation/station_state.gd")
+const Session = preload("res://simulation/station_session.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const Overview = preload("res://ui/station_overview.gd")
@@ -69,6 +70,7 @@ func _run() -> void:
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.preferences.path = path
@@ -1208,6 +1210,7 @@ func _run() -> void:
 
 func _test_electrical_pointer_access() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -1331,6 +1334,7 @@ func _test_electrical_pointer_access() -> void:
 
 func _test_subsystem_navigation() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -1456,6 +1460,7 @@ func _test_subsystem_navigation() -> void:
 
 func _test_shared_softkey_holds() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	app.station_session.set_physics_process(false)
 	app._open_electrical_controls("geo", "GT-01")
@@ -1549,6 +1554,7 @@ func _test_shared_softkey_holds() -> void:
 
 func _test_auxiliary_apply_hold() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	app.station_session.set_physics_process(false)
 	app.page = "auxiliary"
@@ -1576,6 +1582,7 @@ func _test_auxiliary_apply_hold() -> void:
 
 func _test_alert_inspection_hold() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	var session = app.station_session
 	session.set_physics_process(false)
@@ -1600,6 +1607,7 @@ func _test_alert_inspection_hold() -> void:
 
 func _test_satellite_command_holds() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	var session = app.station_session
 	session.set_physics_process(false)
@@ -1683,6 +1691,7 @@ func _test_satellite_command_holds() -> void:
 
 func _test_comms_command_holds() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	var session = app.station_session
 	session.set_physics_process(false)
@@ -1865,7 +1874,7 @@ func _test_compact_shell_layout() -> void:
 func _test_main_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
-	var state := State.new()
+	var state := State.new(true)
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
 		for palette in Palettes.IDS:
@@ -1940,6 +1949,7 @@ func _right_click(position: Vector2 = Vector2(50, 550)) -> void:
 
 func _test_alert_instruments() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app._set_contextual_mode(true)
@@ -2038,6 +2048,7 @@ func _test_alert_instruments() -> void:
 
 func _test_comms_live_indications() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2098,6 +2109,7 @@ func _comms_button(button: Button) -> void:
 
 func _test_comms_operator_interaction() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2184,6 +2196,7 @@ func _test_comms_operator_interaction() -> void:
 
 func _test_satellite_instrument_navigation() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2288,6 +2301,7 @@ func _test_satellite_instrument_navigation() -> void:
 
 func _test_hf_instrument() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)

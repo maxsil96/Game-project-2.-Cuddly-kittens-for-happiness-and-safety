@@ -36,6 +36,9 @@ class NetworkMap extends Control:
 		var definition: Dictionary = snapshot.nodes[id].definition
 		var p: Vector2 = definition.position
 		if definition.kind == "ORBITAL":
+			if definition.has("orbital_id"):
+				var serial := int(String(definition.orbital_id).get_slice("-", 1)) - 1
+				return Vector2(32.0 + float(serial) * 47.0, 43.0)
 			return Vector2(p.x * 960.0, 43.0)
 		return Vector2(65.0 + p.x * 880.0, 95.0 + p.y * 260.0)
 
@@ -108,9 +111,13 @@ class NetworkMap extends Control:
 			var t := float(i) / 10.0
 			draw_line(GROUND[0].lerp(GROUND[3], t), GROUND[1].lerp(GROUND[2], t), border, 0.6, true)
 			draw_line(GROUND[0].lerp(GROUND[1], t), GROUND[3].lerp(GROUND[2], t), border, 0.6, true)
-		draw_polyline(PackedVector2Array([Vector2(580, 6),Vector2(950,6),Vector2(950,96),Vector2(580,96)]), border, 1)
-		_label(Vector2(586, 19), "// ORBITAL CONTACTS / PREDICTED", muted, 11)
-		_label(Vector2(12, 20), "GROUND NETWORK / NTS", muted, 13)
+		if predictions.size() > 2:
+			draw_rect(Rect2(7, 5, 946, 79), border, false, 1.0)
+			_label(Vector2(14, 19), "// LEO DIRECTORY / GEOMETRIC CONTACTS", muted, 11)
+		else:
+			draw_polyline(PackedVector2Array([Vector2(580, 6),Vector2(950,6),Vector2(950,96),Vector2(580,96)]), border, 1)
+			_label(Vector2(586, 19), "// ORBITAL CONTACTS / PREDICTED", muted, 11)
+			_label(Vector2(12, 20), "GROUND NETWORK / NTS", muted, 13)
 		var active_edges := {}
 		var active_uplinks := {}
 		var selected_path: Dictionary = {}
@@ -135,8 +142,9 @@ class NetworkMap extends Control:
 			else:
 				_dash(a, b, ink, 2.2 if is_selected else 1.2, 8.0 if edge.authorized else 3.0)
 			var mid := (a + b) * 0.5
-			draw_rect(Rect2(mid - Vector2(17, 9), Vector2(34,18)), fill)
-			_label(mid + Vector2(-13,4), id, ink, 11)
+			if not edge.has("orbital_id") or is_selected or active_edges.has(id):
+				draw_rect(Rect2(mid - Vector2(17, 9), Vector2(34,18)), fill)
+				_label(mid + Vector2(-13,4), id, ink, 11)
 		for link in snapshot.uplinks:
 			if not link.configured or not snapshot.nodes.has(link.target):
 				continue
@@ -165,6 +173,17 @@ class NetworkMap extends Control:
 			var p := _point(id)
 			var orbital: bool = node.definition.kind == "ORBITAL"
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
+			if orbital and node.definition.has("orbital_id"):
+				var prediction: Dictionary = predictions.get(id, {})
+				var selected_here: bool = selection_kind == "node" and selection_id == id
+				var lit: bool = prediction.get("visible", false) or node.status == "REACHABLE"
+				draw_rect(Rect2(p - Vector2(8, 8), Vector2(16, 16)), ink if lit else fill)
+				draw_rect(Rect2(p - Vector2(8, 8), Vector2(16, 16)), ink, false, 1.2)
+				if selected_here:
+					_brackets(p, 14.0, bright)
+				_hit_nodes[id] = Rect2(p - Vector2(21, 14), Vector2(42, 43))
+				_label(p + Vector2(-15, 21), id.right(3), ink, 11)
+				continue
 			_glyph(node.definition.kind, p, ink, fill)
 			if node.status == "REACHABLE":
 				draw_arc(p, 21 if not orbital else 35, 0, TAU, 40, ink, 1.2, true)

@@ -3,7 +3,10 @@ extends Node
 signal readings_changed
 const StationState = preload("res://simulation/station_state.gd")
 
-var state := StationState.new()
+var state: StationState
+
+func _init(legacy_contact_fixture: bool = false) -> void:
+	state = StationState.new(legacy_contact_fixture)
 
 func _physics_process(delta: float) -> void:
 	advance(delta)

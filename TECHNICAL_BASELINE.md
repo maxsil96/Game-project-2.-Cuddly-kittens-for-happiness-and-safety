@@ -36,6 +36,18 @@ Raise substantial compatibility or performance trade-offs with the owner before 
 
 No fixed performance budget, frame-rate target or requirement to maintain separate editions has been established.
 
+## Distribution — future verification
+
+Audit PLAT-001 identified incomplete export configuration, not demonstrated platform incompatibility. Before distribution, establish reproducible Windows x86-64 and Linux ARM64 presets with matching engine templates and explicit out-of-tree output paths. Verify actual builds, Compatibility rendering, MFD input and performance on the intended platforms. A successful Linux host resource-pack run does not establish ARM64 or Windows operation.
+
+## Historical audit evidence
+
+The [30 November 2026 audit report](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/1691b40e788a912094e81e09d145b8b66a5f97cb/Meridian-Station-Technical-Audit.md) reviewed `be3e368` and remains on branch `archive/audit-2026-11-30`. Remediation PRs #45–48 are included in the immutable [v0.1.2.1 release](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/releases/tag/v0.1.2.1) at `197205d`, with `Meridian-Station-Audit-Archive.zip` attached.
+
+Reuse relevant investigations, benchmark workloads and rendered captures for major changes; see INDEX.md and evidence/README.md in the archive. The runner targets the original audited commit. Adapt the baseline, fixtures and expected outcomes for newer code: some probes count reproduction of old defects as success. The merged smoke regressions cover the corrections. Do not turn all archived experiments into routine CI checks.
+
+Archived headless Linux x86-64 profiles and endurance results provide comparative evidence under matching workloads and environments, not frame times, performance budgets or evidence of cyberdeck performance.
+
 ## Continuous integration
 
 The workflow runs only on pushes to main, normally after a PR merge. On Ubuntu Linux it checks the COMMS geometry and runs the geometry validator regressions before installing the SHA-256-verified Godot 4.7.2 stable release. It then imports the project and runs the station, electrical and interface smoke tests. Nonzero exit status, missing smoke success summaries or reported engine/script errors fail the job. Superseded runs for the same ref are canceled. Keep the engine pin and checksum in sync. See the [Godot smoke tests workflow](.github/workflows/godot-smoke.yml).

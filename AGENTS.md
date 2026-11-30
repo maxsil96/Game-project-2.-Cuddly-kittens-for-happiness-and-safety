@@ -16,6 +16,8 @@ Consult [SETTING_BRIEF.md](SETTING_BRIEF.md) for the current working world, faci
 
 Consult [TECHNICAL_BASELINE.md](TECHNICAL_BASELINE.md) when making engine, platform, interface layout or performance decisions. Discuss material low-end compatibility trade-offs with the owner rather than silently restricting the main game.
 
+Consult [historical audit evidence](TECHNICAL_BASELINE.md#historical-audit-evidence) selectively for substantial related changes and milestone reviews. The linked report and immutable release are historical evidence, not current requirements or authorization to implement deferred findings. Do not load or rerun the full audit for routine work.
+
 ## Architecture
 
 Follow [ARCHITECTURE.md](ARCHITECTURE.md) when designing or changing subsystem boundaries, state ownership, simulation timing or inter-system communication. Keep the architecture proportional to implemented features.
@@ -68,12 +70,12 @@ Report what was actually implemented, what was verified, what remains incomplete
 
 ## Documentation discipline
 
-Maintain a concise, accurate and current body of documentation that enables future developers and agents to understand the game and continue development without relying on previous conversations.
+Maintain concise, accurate and current documentation so development can resume from the repository without previous conversations or handover transcripts. Start or resume work from current code, tests and relevant authoritative documents, not presumed conversation memory.
 
 - Document established game design decisions, technical architecture, system interactions, important interfaces, development requirements and non-obvious constraints. Preserve the reasoning behind consequential decisions where it remains relevant.
-- Document durable knowledge rather than routine development activity. Use Git history, commit messages and pull request descriptions for historical implementation records.
+- Document durable knowledge rather than routine development activity. Use Git history, commit messages and pull request descriptions for historical implementation records and temporary work status.
 - Prefer updating existing authoritative documents over creating new ones. Maintain one authoritative source for each subject and reference it rather than duplicating its contents.
-- Update documentation alongside changes that materially affect its accuracy. Routine implementation changes do not require documentation unless they alter something worth documenting.
+- Record consequential decisions, changed contracts and unresolved constraints in their owning documents alongside the relevant PR. Routine implementation changes do not require documentation unless they alter something worth documenting.
 - Consolidate or remove redundant, obsolete and superseded material while preserving knowledge that remains relevant.
 - Create new documents only when there is a clear, lasting need that cannot reasonably be met by existing documentation. Avoid premature documentation structures, routine handoff files, per-version documents and unnecessary reports.
 - Explain what the code does, how systems interact and why important decisions were made. Avoid reproducing implementation details that are readily understood from the source code itself.

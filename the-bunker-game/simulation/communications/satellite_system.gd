@@ -26,7 +26,12 @@ var _mode := STANDARD
 var _long_range_target := ""
 var _long_range_tracking := false
 var _long_range_tx := "SAT-01"
-var _long_range_data := DataSession.new()
+var _long_range_data := DataSession.new(true)
+const HEO_REFERENCE_KM := 40000.0
+const HEO_NOISE_DBM := -110.0
+const HEO_RX_REFERENCE_DBM := -90.0
+const HEO_TX_REFERENCE_SNR := 17.0
+const HEO_POINTING_LIMIT := 2.5
 
 func _init(infrastructure = null, known = null, scenario_fixture: RefCounted = null) -> void:
 	contacts = Contacts.new(infrastructure, known, scenario_fixture)
@@ -84,12 +89,14 @@ func set_long_range_tx(id: String, transmitter: String) -> bool:
 	return true
 
 # Separate shared configuration/session, never alias the two ordinary sessions.
-# This slice permits rack configuration only; RF/data acquisition follows.
+
 func long_range_session() -> RefCounted:
 	return _long_range_data
 
-func configure_long_range_rack(id: String, rack: String) -> bool:
-	return id in IDS and long_range_active() and _long_range_data.configure_rack(rack)
+func operator_data_session(id: String) -> RefCounted:
+	if id not in IDS:
+		return null
+	return _long_range_data if long_range_active() else _data[id]
 
 func long_range_readings() -> Dictionary:
 	return {"mode": _mode, "target": _long_range_target, "track_requested": _long_range_tracking,
@@ -226,9 +233,10 @@ func _observe(unit: Dictionary, prediction: Dictionary, actual: Dictionary, now:
 		unit.contact = "UNCONFIGURED"
 		unit.lock_seconds = 0
 		return
-	if not unit.rf_ready or long_range_active():
-		# Do not reuse the short-range LEO RF model for HEO. Paired motion
-		# is implemented; long-range RF observations follow in the next slice.
+	if long_range_active():
+		_observe_long_range(unit, prediction, actual, now)
+		return
+	if not unit.rf_ready:
 		unit.contact = "NO RX"
 		unit.lock_seconds = 0
 		return
@@ -256,6 +264,66 @@ func _observe(unit: Dictionary, prediction: Dictionary, actual: Dictionary, now:
 		unit.lock_seconds = 0
 		unit.contact = "CARRIER" if carrier else "SEARCH"
 
+# Separate effective link budgets at the reference range. These are
+# provisional installed narrow-band RF characteristics, not measured hardware.
+static func long_range_loss_db(range_km: float) -> float:
+	return 20.0 * log(maxf(1.0, range_km) / HEO_REFERENCE_KM) / log(10.0)
+
+func _long_range_local_ready(unit: Dictionary) -> bool:
+	return long_range_active() and _long_range_tracking and unit.rf_ready and unit.drive_ready and not unit.ice_interlock
+
+func _observe_long_range(unit: Dictionary, prediction: Dictionary, actual: Dictionary, now: int) -> void:
+	unit.measurement = {}
+	if not unit.rf_ready:
+		unit.contact = "NO CONTROL"
+		unit.lock_seconds = 0
+		return
+	if prediction.is_empty() or not prediction.visible:
+		unit.contact = "WAIT PASS"
+		unit.lock_seconds = 0
+		return
+	if unit.id == _long_range_tx:
+		# TX has local pointing/readiness only, not a fictional remote SNR reading.
+		unit.lock_seconds = 0
+		unit.contact = "TX READY" if _long_range_local_ready(unit) and _pointing_error(unit, prediction) <= HEO_POINTING_LIMIT else "TX INHIBITED"
+		return
+	var carrier := false
+	var signal_dbm := 0.0
+	var snr := 0.0
+	var error := 180.0
+	if not actual.is_empty() and actual.visible:
+		error = _pointing_error(unit, actual)
+		var ice_loss := 28.0 * clampf((float(unit.ice) - RF_ICE_THRESHOLD) / (1.0 - RF_ICE_THRESHOLD), 0.0, 1.0)
+		signal_dbm = HEO_RX_REFERENCE_DBM - long_range_loss_db(actual.range_km) - minf(45.0, error * 3.0) - ice_loss
+		snr = signal_dbm - HEO_NOISE_DBM
+		carrier = contacts.beacon_available(_long_range_target) and snr >= 4.0
+	unit.measurement = {"observed_at": now, "carrier": carrier, "noise_dbm": HEO_NOISE_DBM,
+		"signal_dbm": signal_dbm if carrier else null, "snr_db": snr if carrier else null}
+	if carrier and snr >= DataSession.LONG_MIN_SNR and error <= HEO_POINTING_LIMIT and _long_range_local_ready(unit):
+		unit.lock_seconds = mini(int(unit.lock_seconds) + 1, LOCK_SECONDS)
+		unit.contact = "LOCKED" if unit.lock_seconds == LOCK_SECONDS else "ACQUIRING"
+	else:
+		unit.lock_seconds = 0
+		unit.contact = "CARRIER" if carrier else "SEARCH"
+
+func _long_range_receiver() -> Dictionary:
+	return _find(IDS[1] if _long_range_tx == IDS[0] else IDS[0])
+
+func _advance_long_range(now: int) -> void:
+	var tx := _find(_long_range_tx)
+	var rx := _long_range_receiver()
+	var prediction := contacts.prediction(_long_range_target, now)
+	var actual := contacts.actual_prediction(_long_range_target, now)
+	var locked: bool = _long_range_local_ready(tx) and _long_range_local_ready(rx) and tx.contact == "TX READY" and rx.contact == "LOCKED"
+	var down: float = float(rx.measurement.snr_db) if locked else 0.0
+	var up := -100.0
+	if locked and not actual.is_empty() and actual.visible:
+		var error := _pointing_error(tx, actual)
+		up = HEO_TX_REFERENCE_SNR - long_range_loss_db(actual.range_km) - minf(45.0, error * 3.0) - contacts.world.uplink_loss(_long_range_target)
+		if error > HEO_POINTING_LIMIT:
+			up = -100.0
+	_long_range_data.advance_observed_interval(now, LONG_RANGE_ID, prediction, contacts, locked, up, down)
+
 # Motion uses interval-start interlock/readiness; heating and observations are
 # resolved at the end. A newly thawed drive cannot move retroactively.
 func advance_interval(now: int, weather: Dictionary, allocation: Dictionary) -> void:
@@ -269,6 +337,8 @@ func advance_interval(now: int, weather: Dictionary, allocation: Dictionary) -> 
 		# and retained reports survive. Advance only to clear interval bytes.
 		_data[unit.id].advance_interval(now, unit, prediction if not long_range_active() else {}, contacts)
 		_refresh_motion(unit)
+	if long_range_active():
+		_advance_long_range(now)
 
 func readings(now: int) -> Dictionary:
 	var result := {}
@@ -301,9 +371,11 @@ func refresh_data_local(id: String, rack_ready: bool, rack_free: bool) -> void:
 		unit.contact == "LOCKED" and not long_range_active(), rack_ready, rack_free)
 
 func refresh_long_range_local(rack_ready: bool, rack_free: bool) -> void:
-	# A shared rack can be configured and inspected, but there is no RF
-	# acquisition or registration in this slice.
-	_long_range_data.refresh_local(_long_range_target, false, false, rack_ready, rack_free)
+	var tx := _find(_long_range_tx)
+	var rx := _long_range_receiver()
+	var ready := _long_range_local_ready(tx) and _long_range_local_ready(rx)
+	var locked: bool = tx.contact == "TX READY" and rx.contact == "LOCKED"
+	_long_range_data.refresh_local(_long_range_target, ready, locked, rack_ready, rack_free)
 
 func reserves_rack(rack: String, except_id: String = "") -> bool:
 	if except_id != LONG_RANGE_ID and _long_range_data.active() and _long_range_data.rack == rack:

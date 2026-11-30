@@ -43,6 +43,7 @@ func _run() -> void:
 	_test_orbital_remote_contacts()
 	_test_live_orbital_constellation()
 	_test_long_range_configuration()
+	_test_long_range_session()
 	_test_orbital_router_revision()
 	_test_communications()
 	_test_startup()
@@ -1286,7 +1287,7 @@ func _test_live_orbital_constellation() -> void:
 	check(not state.satellites.reserves_rack("NET-01") and state.satellites.data_session("SAT-02").rack == "NET-01", "Withdrawal releases reservation without erasing rack configuration")
 	session.free()
 
-# Paired controls are owned by the simulation; no UI or long-range RF model is required.
+# Paired controls are owned by the simulation, independently of the UI.
 func _test_long_range_configuration() -> void:
 	var session := Session.new()
 	var state := session.state
@@ -1319,7 +1320,7 @@ func _test_long_range_configuration() -> void:
 	check(snap.long_range.data.rack == "NET-01" and snap.long_range.data.rack_ready and not model.reserves_rack("NET-01"), "Inactive shared rack is configured but not reserved")
 	check(model.data_session("SAT-01").rack == "NET-01" and model.data_session("SAT-02").rack == "NET-02" and model.long_range_session() != model.data_session("SAT-01"), "Ordinary rack configurations remain independent")
 	check(snap.units["SAT-01"].target == "HEO-001" and snap.units["SAT-02"].target == "HEO-001" and snap.units["SAT-01"].role == "RX" and snap.units["SAT-02"].role == "TX", "Shared target and swapped roles reflected on both dishes")
-	check(not session.satellite_data_command("connect", "SAT-01").accepted and not session.satellite_data_command("connect", "SAT-02").accepted, "Coupled mode cannot start duplicate ordinary sessions or unsupported HEO RF session")
+	check(not session.satellite_data_command("connect", "SAT-01").accepted and not session.satellite_data_command("connect", "SAT-02").accepted, "Coupled mode cannot connect before both dishes acquire readiness")
 	check(state.scenario_seconds() == now and state.communications_traffic() == traffic and is_equal_approx(float(state.electrical.readings().demand_kw), demand), "Configuration commands neither advance time/traffic nor invent additional power demand")
 	check(session.satellite_command("track", "SAT-01").accepted, "TRACK from either dish commands the pair")
 	check(not session.satellite_command("target", "SAT-02", "HEO-002").accepted and not session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Shared tracking inhibits target or mode changes")
@@ -1329,7 +1330,7 @@ func _test_long_range_configuration() -> void:
 	check(after.units["SAT-01"].track_requested and after.units["SAT-02"].track_requested, "Both dishes receive shared tracking intent")
 	check(after.units["SAT-01"].ice_interlock and after.units["SAT-01"].azimuth_deg == before.units["SAT-01"].azimuth_deg and after.units["SAT-01"].elevation_deg == before.units["SAT-01"].elevation_deg, "Iced dish remains mechanically inhibited")
 	check(after.units["SAT-02"].azimuth_deg != before.units["SAT-02"].azimuth_deg or after.units["SAT-02"].elevation_deg != before.units["SAT-02"].elevation_deg, "Healthy dish moves independently under shared intent")
-	check(after.units["SAT-01"].measurement.is_empty() and after.units["SAT-02"].measurement.is_empty() and not after.long_range.data.can_connect, "No fabricated HEO RF or registration")
+	check(after.units["SAT-02"].measurement.is_empty() and not after.long_range.data.can_connect, "TX has no fictitious receiver reading; iced RX inhibits registration")
 	for link in model.network_uplinks(state.scenario_seconds()):
 		check(not link.linked and not link.configured and link.state == "COUPLED", "No ordinary uplink during coupled operation")
 	check(session.satellite_command("hold", "SAT-02").accepted and session.satellite_command("mode", "SAT-01", "STANDARD").accepted, "Shared HOLD and explicit exit")
@@ -1349,6 +1350,61 @@ func _test_long_range_configuration() -> void:
 	snap = model.readings(revision_time)
 	check(snap.units["SAT-01"].target.is_empty() and snap.units["SAT-02"].target == "LEO-010", "Withdrawn dormant LEO target is not restored")
 	check(state.scenario_seconds() == revision_time and revision_time == start + 182, "Mode and membership transitions advance no time")
+	session.free()
+
+# Exercise actual paired HEO acquisition through the station command boundary.
+func _test_long_range_session() -> void:
+	var session := Session.new()
+	var state := session.state
+	var model := state.satellites
+	var data = model.long_range_session()
+	check(model.long_range_loss_db(40000.0) == 0.0 and absf(model.long_range_loss_db(20000.0) + 6.020599913) < 0.000001, "Range-dependent HEO reference loss")
+	check(session.satellite_command("mode", "SAT-01", "LONG RANGE").accepted, "Enter long range")
+	check(session.satellite_command("target", "SAT-01", "HEO-001").accepted, "Select visible HEO")
+	check(session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Shared rack configuration")
+	check(session.satellite_command("track", "SAT-02").accepted, "Shared tracking")
+	check(not session.satellite_data_command("connect", "SAT-02").accepted, "Iced TX and unacquired RX inhibit connect")
+	state.environment.set_conditions(5.0, 0.0)
+	session.satellite_command("heater", "SAT-01", "DE-ICE")
+	session.advance(180.0)
+	var snapshot := model.readings(state.scenario_seconds())
+	check(snapshot.units["SAT-01"].contact == "TX READY" and snapshot.units["SAT-01"].measurement.is_empty(), "TX local readiness, no remote measurement")
+	check(snapshot.units["SAT-02"].contact == "LOCKED" and snapshot.units["SAT-02"].measurement.carrier and snapshot.long_range.data.can_connect, "Actual HEO downlink and local TX ready")
+	check(session.hf_command("channel", "B").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "HF reserves configured shared rack first")
+	check(not session.satellite_data_command("connect", "SAT-01").accepted and not data.rack_free, "HF contention inhibits shared acquisition")
+	check(session.hf_command("disconnect").accepted, "Release HF rack")
+	check(session.satellite_data_command("connect", "SAT-02").accepted and model.reserves_rack("NET-01"), "Shared registration reserves one rack")
+	check(not session.satellite_data_command("connect", "SAT-01").accepted and not session.satellite_command("tx", "SAT-01", "SAT-02").accepted, "No second session or active role swap")
+	check(not session.hf_command("connect").accepted, "Shared reservation blocks HF")
+	session.advance(4.0)
+	check(data.state == "REGISTERING", "Long-range registration is not instantaneous")
+	session.advance(1.0)
+	check(data.state == "LINKED" and data.network_rate() >= 128 and data.network_rate() <= 1024, "Shared two-way registration and bounded long-range capacity")
+	check(session.satellite_data_command("upload", "SAT-01").accepted, "Request shared native upload")
+	var total: int = data.readings().total
+	var bytes := 0
+	for i in range(120):
+		if not data.transferring():
+			break
+		session.advance(1.0)
+		var traffic := state.communications_traffic().uplinks
+		bytes += int(traffic["SAT-LR"].native_tx)
+		check(traffic["SAT-01"].native_tx == 0 and traffic["SAT-02"].native_tx == 0, "Shared traffic counted exactly once")
+	check(bytes == total and data.readings().transfer == "ACKNOWLEDGED", "Shared actual upload bytes and acknowledgment")
+	var delivered := state.external_world.uploaded_record("HEO-001", "SAT-LR")
+	check(delivered.get("payload", PackedByteArray()).size() == total, "Remote receives one shared upload")
+	state.external_world.set_receiver("HEO-001", false)
+	session.advance(1.0)
+	check(data.state == "LOST" and not model.reserves_rack("NET-01") and model.readings(state.scenario_seconds()).units["SAT-02"].measurement.carrier, "Remote receiver failure loses session but not beacon")
+	state.external_world.set_receiver("HEO-001", true)
+	check(session.satellite_data_command("connect", "SAT-01").accepted, "Explicit reacquisition")
+	session.advance(5.0)
+	check(data.state == "LINKED", "Re-established shared connection")
+	check(state.set_communications_power("SAT-01", false), "Stop participating TX")
+	check(data.state == "LOST" and not data.can_connect() and not model.reserves_rack("NET-01"), "Either dish power loss interrupts shared session immediately")
+	check(not session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Exit still requires HOLD")
+	check(session.satellite_command("hold", "SAT-01").accepted and session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Return to independent mode")
+	check(not model.data_session("SAT-01").active() and not model.data_session("SAT-02").active() and data.readings().last_upload.bytes == total, "Ordinary sessions remain idle; shared records retained")
 	session.free()
 
 # Direct router fixture exercises a verified path and in-flight request without

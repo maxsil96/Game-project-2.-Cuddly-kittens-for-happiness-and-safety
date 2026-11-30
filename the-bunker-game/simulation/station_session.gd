@@ -148,14 +148,9 @@ func satellite_command(action: String, target: String, value: String = "") -> Di
 
 # Satellite data commands use observed local readiness and reserved rack state.
 func satellite_data_command(action: String, target: String, value: String = "") -> Dictionary:
-	var model = state.satellites.data_session(target)
+	var model = state.satellites.operator_data_session(target)
 	var accepted := false
-	if model != null and state.satellites.long_range_active():
-		# Pair mode excludes independent data commands. Shared rack is the
-		# only data-side command implemented until the long-range RF slice.
-		if action == "rack":
-			accepted = state.satellites.configure_long_range_rack(target, value)
-	elif model != null:
+	if model != null:
 		match action:
 			"rack":
 				accepted = model.configure_rack(value)

@@ -227,7 +227,9 @@ func advance(seconds: float) -> void:
 			var start_links := network_uplinks(scenario_seconds())
 			var racks := {"HF-01": hf_link.assigned_rack()}
 			for id in Satellites.IDS:
-				racks[id] = satellites.data_session(id).rack
+				racks[id] = satellites.data_session(id).rack if not satellites.long_range_active() else ""
+			if satellites.long_range_active():
+				racks[Satellites.LONG_RANGE_ID] = satellites.long_range_session().rack
 			external_world.advance_interval()
 			hf_link.advance_interval(scenario_seconds() + 1)
 			satellites.advance_interval(scenario_seconds() + 1, environment.conditions(), allocation)
@@ -249,7 +251,13 @@ func _capture_comms_traffic(now: int, racks: Dictionary) -> void:
 	var routed := network.interval_bytes()
 	var uplinks := {}
 	for id in racks:
-		var native: Dictionary = hf_link.interval_bytes() if id == "HF-01" else satellites.data_session(id).interval_bytes()
+		var native: Dictionary
+		if id == "HF-01":
+			native = hf_link.interval_bytes()
+		elif id == Satellites.LONG_RANGE_ID:
+			native = satellites.long_range_session().interval_bytes()
+		else:
+			native = satellites.data_session(id).interval_bytes()
 		var route: Dictionary = routed.get(id, {})
 		uplinks[id] = {"rack": racks[id], "native_tx": native.tx, "native_rx": native.rx,
 			"routed_tx": route.get("tx", 0), "routed_rx": route.get("rx", 0)}

@@ -3,6 +3,9 @@ extends RefCounted
 const REGISTER_SECONDS := 3
 const REGISTER_TIMEOUT := 8
 const MIN_SNR := 12.0
+const LONG_REGISTER_SECONDS := 5
+const LONG_REGISTER_TIMEOUT := 12
+const LONG_MIN_SNR := 8.0
 
 var rack := ""
 var rack_ready := false
@@ -30,6 +33,11 @@ var _download_bytes := PackedByteArray()
 var _last_upload: Dictionary = {}
 var _interval_tx := 0
 var _interval_rx := 0
+var _long_range := false
+var _phase_wait := 0
+
+func _init(long_range: bool = false) -> void:
+	_long_range = long_range
 
 func active() -> bool:
 	return state in ["REGISTERING", "LINKED"]
@@ -86,6 +94,7 @@ func _drop(next: String, why: String) -> void:
 	if transferring():
 		_transfer = "INTERRUPTED"
 	_payload = PackedByteArray()
+	_phase_wait = 0
 
 func can_transfer() -> bool:
 	return state == "LINKED" and not transferring()
@@ -95,6 +104,7 @@ func request_download() -> bool:
 		return false
 	_begin("DOWNLOAD")
 	_transfer = "REQUEST"
+	_phase_wait = 2 if _long_range else 1
 	return true
 
 func request_upload(payload: PackedByteArray, now: int) -> bool:
@@ -117,6 +127,8 @@ func _begin(direction: String) -> void:
 	_payload = PackedByteArray()
 
 func _throughput(snr: float) -> int:
+	if _long_range:
+		return clampi(floori(128.0 + (snr - LONG_MIN_SNR) * 64.0), 128, 1024)
 	return clampi(floori(8192.0 + (snr - MIN_SNR) * 2048.0), 8192, 32768)
 
 func _observe_capacity(now: int, up: float, down: float) -> void:
@@ -130,6 +142,13 @@ func _native_rate() -> int:
 # The endpoint and local observations are evaluated once per elapsed interval.
 # The last second at LOS does not deliver bytes: the link is no longer observed.
 func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contacts) -> void:
+	var locked: bool = unit.contact == "LOCKED"
+	var down: float = float(unit.measurement.get("snr_db", 0.0)) if locked else 0.0
+	advance_observed_interval(now, unit.id, prediction, contacts, locked, contacts.uplink_snr(_target, down), down)
+
+# Shared HEO calls the same transfer lifecycle with independently evaluated
+# TX and RX quality. These internal values are not remote telemetry.
+func advance_observed_interval(now: int, endpoint: String, prediction: Dictionary, contacts, locked: bool, up: float, down: float) -> void:
 	_interval_tx = 0
 	_interval_rx = 0
 	if not active():
@@ -137,20 +156,19 @@ func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contac
 	if prediction.is_empty() or not prediction.visible:
 		_drop("LOST", "END OF CONTACT")
 		return
-	if unit.contact != "LOCKED":
-		_drop("LOST", "CARRIER LOCK LOST")
+	if not locked:
+		_drop("LOST", "LOCAL RF LOCK LOST" if _long_range else "CARRIER LOCK LOST")
 		return
-	var down: float = unit.measurement.snr_db
-	var up: float = contacts.uplink_snr(_target, down)
-	var two_way: bool = contacts.receiver_available(_target) and down >= MIN_SNR and up >= MIN_SNR
+	var threshold := LONG_MIN_SNR if _long_range else MIN_SNR
+	var two_way: bool = contacts.receiver_available(_target) and down >= threshold and up >= threshold
 	if state == "REGISTERING":
 		_elapsed += 1
 		_registration = _registration + 1 if two_way else 0
-		if _registration >= REGISTER_SECONDS:
+		if _registration >= (LONG_REGISTER_SECONDS if _long_range else REGISTER_SECONDS):
 			state = "LINKED"
 			reason = "TWO-WAY SESSION VERIFIED"
 			_observe_capacity(now, up, down)
-		elif _elapsed >= REGISTER_TIMEOUT:
+		elif _elapsed >= (LONG_REGISTER_TIMEOUT if _long_range else REGISTER_TIMEOUT):
 			_drop("FAILED", "NO REGISTRATION REPLY")
 		return
 	if not two_way:
@@ -159,6 +177,9 @@ func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contac
 	_observe_capacity(now, up, down)
 	match _transfer:
 		"REQUEST":
+			_phase_wait -= 1
+			if _phase_wait > 0:
+				return
 			# Remote service builds actual forecast records, not fictitious observed history.
 			var archive: Dictionary = contacts.ephemeris_archive(_target, now)
 			_payload = archive.payload
@@ -175,14 +196,18 @@ func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contac
 				_interval_rx += _bytes - before
 			if _bytes == _total:
 				if _direction == "UPLOAD":
-					contacts.accept_upload(_target, unit.id, _sequence, _payload, now)
+					contacts.accept_upload(_target, endpoint, _sequence, _payload, now)
 				else:
 					_download_bytes = _payload.duplicate()
 					_last_download = {"source": _target, "sequence": _sequence, "bytes": _total,
 						"rows": _rows, "issued_at": _issued_at, "received_at": now,
 						"preview": _download_bytes.get_string_from_utf8().get_slice("\n", 1)}
 				_transfer = "WAIT ACK"
+				_phase_wait = 2 if _long_range else 1
 		"WAIT ACK":
+			_phase_wait -= 1
+			if _phase_wait > 0:
+				return
 			if _direction == "UPLOAD":
 				_last_upload = {"destination": _target, "sequence": _sequence, "bytes": _total,
 					"issued_at": _issued_at, "acknowledged_at": now}
@@ -199,7 +224,8 @@ func readings() -> Dictionary:
 	return {"rack": rack, "rack_ready": rack_ready, "rack_free": rack_free,
 		"state": state, "reason": reason, "active": active(), "can_connect": can_connect(),
 		"can_transfer": can_transfer(), "registration": _registration, "elapsed": _elapsed,
-		"verified_at": _verified_at, "rate_bps": _native_rate(), "transfer": _transfer,
+		"verified_at": _verified_at, "rate_bps": _native_rate(), "uplink_bps": _uplink_rate, "downlink_bps": _downlink_rate,
+		"registration_required": LONG_REGISTER_SECONDS if _long_range else REGISTER_SECONDS, "transfer": _transfer,
 		"direction": _direction, "sequence": _sequence, "bytes": _bytes, "total": _total,
 		"last_download": _last_download.duplicate(true), "last_upload": _last_upload.duplicate(true)}
 

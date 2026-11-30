@@ -26,6 +26,7 @@ var _dragging_source := false
 var _drag_note: Label
 var _source_up: Button
 var _source_down: Button
+var _order_press: Dictionary = {}
 
 # One compact palette-aware gauge, with actual fill and distinct policy markers.
 class EnergyMeter extends Control:
@@ -93,6 +94,8 @@ func _ready() -> void:
 	left.add_child(ordering)
 	_source_up = _button(ordering, "MOVE UP", _move_selected.bind(-1))
 	_source_down = _button(ordering, "MOVE DOWN", _move_selected.bind(1))
+	_source_up.button_down.connect(_capture_order_move.bind(-1))
+	_source_down.button_down.connect(_capture_order_move.bind(1))
 	_source_up.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_source_down.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_drag_note = _label(left, "DRAG GRIP / RELEASE TO REORDER", 11, "muted")
@@ -270,6 +273,9 @@ func cancel_source_drag() -> bool:
 # BACK/CANCEL cancels a source drag or a pending slider edit in place.
 func cancel_preview() -> bool:
 	var cancelled := cancel_source_drag()
+	if not _order_press.is_empty():
+		_order_press.clear()
+		cancelled = true
 	for row in _field_rows:
 		if row.get("dragging", false):
 			row.dragging = false
@@ -398,10 +404,21 @@ func _adjust(i: int, direction: int, use_context_step: bool = true) -> void:
 	var step_size: float = f.step if use_context_step and coarse_adjustment else 1.0
 	_submit(i, clampf(float(_field_value(i)) + direction * step_size, bounds.x, bounds.y))
 
-func _move_selected(direction: int) -> void:
+func _order_move(direction: int) -> Dictionary:
 	var rank: int = _snapshot.source_order.find(selected_source)
-	if rank >= 0 and rank + direction >= 0 and rank + direction < _snapshot.source_order.size():
-		_move(selected_source, direction)
+	var adjacent: int = rank + direction
+	if rank < 0 or adjacent < 0 or adjacent >= _snapshot.source_order.size():
+		return {}
+	return {"source": selected_source, "anchor": _snapshot.source_order[adjacent], "direction": direction}
+
+func _capture_order_move(direction: int) -> void:
+	_order_press = _order_move(direction)
+
+func _move_selected(direction: int) -> void:
+	var captured: Dictionary = _order_press
+	_order_press = {}
+	if not captured.is_empty() and captured == _order_move(direction):
+		_move(captured.source, direction)
 
 func _move(id: String, direction: int) -> void:
 	select_source(id)
@@ -420,6 +437,7 @@ func inspect_equipment(id: String) -> void:
 func select_source(id: String) -> void:
 	if id not in _snapshot.source_order or id == selected_source:
 		return
+	_order_press.clear()
 	selected_source = id
 	selected_field = 0
 	_build_fields()

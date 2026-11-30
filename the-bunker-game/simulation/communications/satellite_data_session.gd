@@ -38,7 +38,7 @@ func transferring() -> bool:
 	return _transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]
 
 func configure_rack(id: String) -> bool:
-	if active() or not id in ["NET-01", "NET-02"] or rack == id:
+	if active() or not id in ["", "NET-01", "NET-02"] or rack == id:
 		return false
 	rack = id
 	rack_ready = false

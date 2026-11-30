@@ -78,13 +78,13 @@ func configure_channel(channel: String) -> bool:
 	return true
 
 func configure_rack(rack: String) -> bool:
-	if active() or not rack in ["NET-01", "NET-02"] or rack == _rack:
+	if active() or not rack in ["", "NET-01", "NET-02"] or rack == _rack:
 		return false
 	_rack = rack
 	# The station refreshes the readiness of the newly selected rack.
 	_rack_ready = false
 	_state = "IDLE"
-	_reason = "PROCESSOR ASSIGNED"
+	_reason = "PROCESSOR UNASSIGNED" if rack.is_empty() else "PROCESSOR ASSIGNED"
 	return true
 
 # Supply/POST changes invalidate local capability immediately but do not

@@ -11,6 +11,7 @@ const Environment = preload("res://simulation/station_environment.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
+const Satellites = preload("res://simulation/communications/satellite_system.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
@@ -504,12 +505,14 @@ func _test_satellite_data() -> void:
 	check(data.readings().total > 100000 and data.readings().bytes == 0, "Actual remote archive byte count, no instantaneous receipt")
 	session.advance(1.0)
 	check(data.readings().bytes > 0 and data.readings().bytes < data.readings().total, "Elapsed bandwidth-limited transfer")
+	_check_satellite_snapshot(state, TimingFixture.new())
 	var download_sample: Dictionary = state.communications_traffic().uplinks["SAT-01"]
 	check(download_sample.rack == "NET-01" and download_sample.native_rx == data.readings().bytes and download_sample.native_tx == 0 and download_sample.routed_tx == 0 and download_sample.routed_rx == 0, "Satellite download chunk and native priority")
 	session.advance(60.0)
 	var report: Dictionary = data.readings().last_download
 	check(data.readings().transfer == "ACKNOWLEDGED" and report.get("rows", 0) > 9000, "Archive acknowledged")
 	check(data.downloaded_payload().size() == report.get("bytes", -1), "Received archive is retained actual data")
+	_check_satellite_snapshot(state, TimingFixture.new())
 	check(data.downloaded_payload().get_string_from_utf8().begins_with("source,scenario_s,target"), "Received CSV contents")
 	check(data.readings().rate_bps > data.network_rate(), "Downlink has more capacity than uplink in the fixture")
 	check(session.satellite_data_command("upload", "SAT-01").accepted, "Upload actual station diagnostics")
@@ -1475,6 +1478,7 @@ func _test_long_range_session() -> void:
 	check(not session.hf_command("connect").accepted, "Shared reservation blocks HF")
 	session.advance(4.0)
 	check(data.state == "REGISTERING", "Long-range registration is not instantaneous")
+	_check_satellite_snapshot(state)
 	session.advance(1.0)
 	check(data.state == "LINKED" and data.network_rate() >= 128 and data.network_rate() <= 1024, "Shared two-way registration and bounded long-range capacity")
 	var links := model.network_uplinks(state.scenario_seconds())
@@ -1490,6 +1494,8 @@ func _test_long_range_session() -> void:
 		session.advance(1.0)
 		var traffic: Dictionary = state.communications_traffic().uplinks
 		bytes += int(traffic["SAT-LR"].native_tx)
+		if data.readings().transfer == "WAIT ACK":
+			_check_satellite_snapshot(state)
 		check(traffic["SAT-01"].native_tx == 0 and traffic["SAT-02"].native_tx == 0 and traffic["SAT-LR"].routed_tx == 0 and traffic["SAT-LR"].routed_rx == 0, "Native priority includes final interval; shared traffic counted exactly once")
 	check(bytes == total and data.readings().transfer == "ACKNOWLEDGED", "Shared actual upload bytes and acknowledgment")
 	var delivered := state.external_world.uploaded_record("HEO-001", "SAT-LR")
@@ -1518,6 +1524,7 @@ func _test_long_range_session() -> void:
 	check(not session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Exit still requires HOLD")
 	check(session.satellite_command("hold", "SAT-01").accepted and session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Return to independent mode")
 	check(not model.data_session("SAT-01").active() and not model.data_session("SAT-02").active() and data.readings().last_upload.bytes == total, "Ordinary sessions remain idle; shared records retained")
+	_check_satellite_snapshot(state)
 	session.free()
 
 # Direct router fixture exercises a verified path and in-flight request without
@@ -1712,3 +1719,29 @@ func _test_comms_owner_persistence() -> void:
 		if hf.readings().transfer == "RX RESPONSE":
 			check(hf_copy.restore_state(bytes_to_var(var_to_bytes(hf.export_state())), now), "Restore HF during receive")
 	check(hf_copy.readings().transfer == "ACKNOWLEDGED" and hf_copy.readings().last_report == hf.readings().last_report, "HF acknowledgment preserved")
+
+# Copy the actual world before restoring its local antenna/session owners.
+# Exercise real production and deterministic timing fixtures without advancing
+# the live model or duplicating the full station restore pipeline prematurely.
+func _check_satellite_snapshot(state: State, fixture: RefCounted = null) -> void:
+	var now := state.scenario_seconds()
+	var world := Infrastructure.new(state.actual_orbits, fixture)
+	check(world.restore_state(bytes_to_var(var_to_bytes(state.external_world.export_state())), now, state.elapsed_seconds()), "Restore remote world for satellite snapshot")
+	var restored := Satellites.new(world, state.known_orbits, fixture)
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(state.satellites.export_state()))
+	check(restored.restore_state(snapshot, now), "Restore coherent antenna and native session snapshot")
+	check(restored.export_state() == snapshot and restored.readings(now) == state.satellites.readings(now), "Satellite state and observations round trip exactly")
+	var before := restored.export_state()
+	var invalid := snapshot.duplicate(true)
+	invalid.units["SAT-01"].ice = 2.0
+	check(not restored.restore_state(invalid, now) and restored.export_state() == before, "Reject invalid mechanical state atomically")
+	invalid = snapshot.duplicate(true)
+	invalid.long_range_session["_bytes"] = invalid.long_range_session["_total"] + 1
+	check(not restored.restore_state(invalid, now) and restored.export_state() == before, "Reject invalid shared transfer offset atomically")
+	if snapshot.long_range_session["_transfer"] == "WAIT ACK" and snapshot.long_range_session["_direction"] == "UPLOAD":
+		var original_remote := world.export_state()
+		var without_receipt := original_remote.duplicate(true)
+		without_receipt.uploads.erase(snapshot.long_range_target + "/SAT-LR")
+		check(world.restore_state(without_receipt, now, state.elapsed_seconds()), "Fixture removes remote receipt")
+		check(not restored.restore_state(snapshot, now) and restored.export_state() == before, "Reject WAIT ACK without remote delivery")
+		check(world.restore_state(original_remote, now, state.elapsed_seconds()), "Restore remote receipt")

@@ -330,7 +330,7 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 	var data: Dictionary = _unit.data
 	_headline.text = "%s / %s / %s" % [terminal_id, data.state, data.reason]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if data.state in ["LOST", "FAILED"] else "text_bright"))
-	var rack_status := "UNASSIGNED" if data.rack.is_empty() else ("NOT READY" if not data.rack_ready else (("IN USE" if data.active else "AVAILABLE") if data.rack_free else "RESERVED ELSEWHERE"))
+	var rack_status := "UNASSIGNED" if data.rack.is_empty() else ("NOT READY" if not data.rack_ready else ("IN USE" if data.active else ("AVAILABLE" if data.rack_free else "RESERVED ELSEWHERE")))
 	_path.text = _rack_name(data.rack)+"\n"+rack_status
 	_terminal_box.text = terminal_id+"\n"+_unit.contact
 	_orb_box.text = (_unit.target if not _unit.target.is_empty() else "NO TARGET")+"\n"+("VERIFIED" if data.state == "LINKED" else "UNVERIFIED")
@@ -364,7 +364,7 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 	if uploaded.is_empty():
 		_upload.text = "NO ACKNOWLEDGED UPLOAD"
 	else:
-		_upload.text = "%s / REQ %06d\n%d B ACCEPTED\nISSUED %s\nACK    %s" % [uploaded.destination, uploaded.sequence, uploaded.bytes, _stamp(uploaded.issued_at), _stamp(uploaded.acknowledged_at)]
+		_upload.text = "%s / REQ %06d\n%d B ACCEPTED\nISSUED %s\nACK    %s\nAGE    %d s" % [uploaded.destination, uploaded.sequence, uploaded.bytes, _stamp(uploaded.issued_at), _stamp(uploaded.acknowledged_at),maxi(0,now-int(uploaded.acknowledged_at))]
 	if _rack_preview and not _rack_valid():
 		cancel_preview()
 	_update_controls()

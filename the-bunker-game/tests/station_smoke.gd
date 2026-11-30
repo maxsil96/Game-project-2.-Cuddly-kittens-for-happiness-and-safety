@@ -311,7 +311,9 @@ func _test_satellites() -> void:
 	check(session.satellite_command("heater", "SAT-01", "ANTI-ICE").accepted, "Maintain anti-icing")
 	check(session.satellite_command("target", "SAT-02", "ORB-02").accepted and session.satellite_command("track", "SAT-02").accepted, "Configure independent second target")
 	check(session.satellite_command("heater", "SAT-02", "DE-ICE").accepted, "Thaw second dish")
-	session.advance(12.0)
+	# Earlier AOS means ORB-01 has moved farther by the time the first dish thaws.
+	# Allow the actual bounded drive to catch up and complete the three-second lock.
+	session.advance(25.0)
 	first = sats.readings(state.scenario_seconds()).units["SAT-01"]
 	check(first.prediction.visible and first.contact == "LOCKED" and first.motion == "TRACK", "Acquire moving contact after thaw and preposition")
 	check(state.external_comms_status == State.Status.FAULT, "Carrier lock is not restored normal service")

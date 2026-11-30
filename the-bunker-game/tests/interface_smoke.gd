@@ -1728,6 +1728,8 @@ func _test_comms_live_indications() -> void:
 	app._set_contextual_mode(false)
 	app._dispatch(2)
 	var comms = app._communications
+	if comms.palette_id == "amber":
+		check(comms._ice_hatch_color().is_equal_approx(Color.html("#69b9ec")), "Amber icing uses blue hatch ink")
 	check(comms._ice_band(null) == 0 and comms._ice_band(0.049) == 0 and comms._ice_band(0.05) == 1 and comms._ice_band(1.0) == 5, "Observed icing hatch starts at five percent")
 	check(not comms._hatches("SAT-01",1).is_empty() and comms._hatches("SAT-01",5).size() > comms._hatches("SAT-01",1).size(), "Clipped hatch density increases")
 	check(comms._pulse_count(0) == 0 and comms._pulse_count(1) == 1 and comms._pulse_count(1000000) == 3, "Bounded pulse count")
@@ -1906,6 +1908,12 @@ func _test_satellite_instrument_navigation() -> void:
 		check(page._candidate == contact.id, "Sky marker click selects matching candidate")
 	_comms_button(page._target_rows[1])
 	check(page._candidate == "ORB-02", "Contact register can select alternative target")
+	if hit != "AMBIGUOUS":
+		sky._gui_input(down)
+		_comms_button(page._target_rows[0])
+		sky._gui_input(up)
+		check(page._target_preview and state.satellites.readings(now).units["SAT-01"].target.is_empty(), "Changing candidate invalidates a held sky click")
+		_comms_button(page._target_rows[1])
 	app._set_contextual_mode(true)
 	check(page._target_preview and page._candidate == "ORB-02" and app.shell.buttons[7].command == "CANCEL", "Mode change preserves target preview")
 	_right_click()
@@ -2024,6 +2032,7 @@ func _test_hf_instrument() -> void:
 	check(page._report.text.contains("NO ROUTE"), "Complete report received")
 	_comms_button(page._connect_button)
 	check(not hf.active() and page._report.text.contains("NO ROUTE"), "Disconnect retains report")
+	await process_frame
 	var readings: Array = page._meters.values.duplicate()
 	var meter_rect: Rect2 = page._meters.get_global_rect()
 	_comms_button(page._channel_button)

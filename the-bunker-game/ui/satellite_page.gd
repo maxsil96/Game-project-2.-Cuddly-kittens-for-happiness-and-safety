@@ -15,8 +15,19 @@ class SkyPlot extends Control:
 	var pending := ""
 	var selectable := false
 	var _held := ""
+	var _generation := 0
+
+	func set_selection(enabled: bool, candidate: String, generation: int) -> void:
+		if not enabled or generation != _generation or candidate != pending:
+			_held = ""
+		_generation = generation
+		selectable = enabled
+		pending = candidate
+		queue_redraw()
 
 	func refresh(terminal: Dictionary, passes: Array[Dictionary]) -> void:
+		if terminal.get("target","") != unit.get("target","") or terminal.get("track_requested",false) != unit.get("track_requested",false) or terminal.get("data",{}).get("active",false) != unit.get("data",{}).get("active",false):
+			_held = ""
 		unit = terminal
 		predictions = passes
 		queue_redraw()
@@ -444,9 +455,7 @@ func execute_command(cmd: Dictionary) -> void:
 func _update_controls() -> void:
 	if _unit.is_empty():
 		return
-	_sky.selectable = _target_allowed() and not _rack_preview
-	_sky.pending = _candidate if _target_preview else ""
-	_sky.queue_redraw()
+	_sky.set_selection(_target_allowed() and not _rack_preview,_candidate if _target_preview else "",_preview_generation)
 	_orb_box.disabled = not _target_allowed() or _preview_active()
 	_rack_box.disabled = _unit.data.active or _preview_active()
 	_set_button(_track_button,"HOLD" if _unit.track_requested else "TRACK","hold" if _unit.track_requested else "track","",not _preview_active() and not _unit.target.is_empty())
@@ -496,14 +505,14 @@ func _update_controls() -> void:
 
 func _refresh_path(operation: String) -> void:
 	var data: Dictionary = _unit.data
-	var rack_status := "UNASSIGNED" if data.rack.is_empty() else ("NOT READY" if not data.rack_ready else ("RESERVED" if not data.rack_free else ("IN USE" if data.active else "AVAILABLE")))
+	var rack_status := "UNASSIGNED" if data.rack.is_empty() else ("NOT READY" if not data.rack_ready else ("IN USE" if data.active else ("AVAILABLE" if data.rack_free else "RESERVED ELSEWHERE")))
 	_rack_box.disabled = data.active
 	_path_status(_rack_box, data.rack if not data.rack.is_empty() else "NET --", rack_status, "accent" if data.rack_ready and data.rack_free else ("muted" if data.rack.is_empty() else "warning"))
 	_path_status(_terminal_box, terminal_id, operation, "accent" if operation == "READY" else ("warning" if operation in ["DEGRADED", "FAULT", "UNPOWERED"] else "muted"))
 	_orb_box.disabled = _unit.track_requested or data.active
 	var contact_status: String = data.state if data.state in ["REGISTERING", "LINKED"] else _unit.contact
 	_path_status(_orb_box, _unit.target if not _unit.target.is_empty() else "ORB --", contact_status, "accent" if contact_status in ["LOCKED", "LINKED", "REGISTERING", "ACQUIRING", "CARRIER"] else "muted")
-	_local_wire.text = "----" if data.rack_ready and data.rack_free and _unit.rf_ready else "- - "
+	_local_wire.text = "----" if data.active else ("- - " if not data.rack.is_empty() else "  --")
 	_local_wire.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if data.active else "muted"))
 	_remote_wire.text = "<-->" if data.state == "LINKED" else ("<---" if _unit.measurement.get("carrier", false) else "- - ")
 	_remote_wire.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if data.state == "LINKED" or _unit.measurement.get("carrier", false) else "muted"))

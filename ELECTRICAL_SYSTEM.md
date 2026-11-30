@@ -229,7 +229,7 @@ Other established directions and open decisions:
 - Meaningful equipment degradation, fault, maintenance and recovery; physical rewiring and operator access remain to be designed.
 - Other real facility consumers and dependencies, including heating, ventilation and research; geothermal waste heat as a possible later heating source.
 - Optional strict capacity reservation, restoration delays, hysteresis, manual shedding or automation policies are exploratory, not current allocation rules.
-- Control-loss consequences, detailed inverter/PV startup, policy presets and session saving remain unresolved or unimplemented.
+- Control-loss consequences, detailed inverter/PV startup and policy presets remain unresolved or unimplemented.
 
 Retain the existing two-bus/four-feeder power abstraction unless a concrete gameplay requirement warrants changing it. Tune provisional ratings against actual station demand and desired gameplay timescale, not illustrative endurance figures treated as specifications.
 

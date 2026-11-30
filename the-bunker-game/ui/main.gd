@@ -175,6 +175,8 @@ func _menu_context_signature() -> Array:
 			detail = [_communications.selected_id, _communications_commands]
 			if _communications is CommunicationsOverview:
 				detail.append((_communications as CommunicationsOverview)._assignment)
+				detail.append((_communications as CommunicationsOverview)._choice_source)
+				detail.append((_communications as CommunicationsOverview)._choice_candidate)
 		"hf_link":
 			detail = [_hf_commands]
 		"satellite":
@@ -790,6 +792,8 @@ func _cancel_navigation_previews() -> void:
 		var overview := _communications as CommunicationsOverview
 		if not overview._assignment.is_empty():
 			overview._cancel_assignment()
+		if not overview._choice_source.is_empty():
+			overview._cancel_choice()
 
 func _navigate_parent() -> void:
 	if page == "distribution" and not _distribution_target.is_empty():

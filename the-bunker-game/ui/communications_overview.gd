@@ -27,11 +27,14 @@ var _network_snapshot: Dictionary = {}
 var _assignment := ""
 var _assignment_original := ""
 var _assignment_generation := 0
-var _choice_menu: PopupMenu
+const CHOICES_PER_PAGE := 2
 var _choice_source := ""
 var _choice_key := ""
 var _choice_original := ""
 var _choice_values: Array[String] = []
+var _choice_candidate := ""
+var _choice_page := 0
+var _choice_page_label: Label
 var _exchange_rows: Array[Label] = []
 var _exchange_phases: Array[Label] = []
 var _sat_observation: Label
@@ -98,9 +101,16 @@ func _ready() -> void:
 		_exchange_rows.append(_placed_label(Rect2(760, 331+i*26, 190, 13), 10, "text_bright"))
 		_exchange_phases.append(_placed_label(Rect2(760, 344+i*26, 190, 13), 10, "text"))
 	_result = _placed_label(Rect2(494, 438, 452, 12), 10, "muted")
-	_choice_menu = PopupMenu.new()
-	add_child(_choice_menu)
-	_choice_menu.id_pressed.connect(_choose_value)
+	for i in range(CHOICES_PER_PAGE):
+		_make_button("choice","row"+str(i),Rect2(494,359+i*22,256,20))
+		_controls["choice/row"+str(i)].hide()
+	_make_button("choice","prev",Rect2(494,403,52,15))
+	_make_button("choice","next",Rect2(698,403,52,15))
+	_controls["choice/prev"].hide()
+	_controls["choice/next"].hide()
+	_choice_page_label = _placed_label(Rect2(550,403,144,15),10,"muted")
+	_choice_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_choice_page_label.hide()
 	for i in range(3):
 		_make_button("register", ["inspect", "detail", "equip"][i], Rect2(494+i*85, 419, 81, 18))
 		_controls["register/"+["inspect","detail","equip"][i]].hide()
@@ -193,7 +203,7 @@ func _pointer_command(b: Button) -> void:
 		b.remove_meta("held_command")
 	if b.disabled or not b.visible or cmd.is_empty() or cmd != b.get_meta("command", {}) or b.get_meta("held_generation", -1) != _assignment_generation:
 		return
-	if cmd.action not in ["assign_to","cancel","unassign"] and cmd.target in ANTENNAS + RACKS:
+	if cmd.action not in ["assign_to","cancel","unassign","choice_pick","choice_apply","choice_page"] and cmd.target in ANTENNAS + RACKS:
 		select_device(cmd.target)
 	execute_command(cmd)
 
@@ -205,44 +215,144 @@ func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool) ->
 
 func _button(id: String, key: String, caption: String, domain: String, action: String, value: String, enabled: bool) -> void:
 	var b: Button = _controls[id + "/" + key]
-	_set_control(b,caption,{"domain":domain,"action":action,"target":id,"value":value},enabled and _assignment.is_empty())
+	_set_control(b,caption,{"domain":domain,"action":action,"target":id,"value":value},enabled and not _preview_active())
 	b.tooltip_text = caption + " / " + id
 
-func _choose_setting(id: String, key: String) -> void:
+func _preview_active() -> bool:
+	return not _assignment.is_empty() or not _choice_source.is_empty()
+
+func _choice_options(key: String) -> Array[String]:
+	var values: Array[String] = []
+	if key == "channel":
+		values.assign(["A","B"])
+	elif key == "target":
+		for prediction in _predictions:
+			values.append(str(prediction.id))
+	return values
+
+func _setting_value(id: String, key: String) -> String:
+	if key == "channel":
+		return str(_hf_snapshot.get("channel",""))
+	return str(_sat_snapshot.get(id,{}).get("target",""))
+
+func _setting_available(id: String, key: String) -> bool:
+	if (key == "channel" and id != "HF-01") or (key == "target" and not _sat_snapshot.has(id)) or key not in ["target","channel"]:
+		return false
 	var data := _uplink_data(id)
-	if data.get("active",false) or (key == "target" and _sat_snapshot[id].track_requested):
+	return not data.is_empty() and not data.get("active",false) and (key != "target" or not _sat_snapshot[id].track_requested)
+
+func _choice_valid() -> bool:
+	return not _choice_source.is_empty() and selected_id == _choice_source and _setting_available(_choice_source,_choice_key) and _setting_value(_choice_source,_choice_key) == _choice_original and _choice_options(_choice_key) == _choice_values
+
+func _choose_setting(id: String, key: String) -> void:
+	if _preview_active() or not _setting_available(id,key):
 		return
+	var values := _choice_options(key)
+	if values.is_empty():
+		return
+	select_device(id)
 	_choice_source = id
 	_choice_key = key
-	_choice_original = str(_hf_snapshot.channel if key == "channel" else _sat_snapshot[id].target)
-	_choice_values.clear()
-	if key == "channel":
-		_choice_values.assign(["A","B"])
-	else:
-		for prediction in _predictions:
-			_choice_values.append(str(prediction.id))
-	_choice_menu.clear()
-	for i in range(_choice_values.size()):
-		var value := _choice_values[i]
-		_choice_menu.add_item(value + ("  / CURRENT" if value == _choice_original else ""),i)
-		_choice_menu.set_item_disabled(i,value == _choice_original)
-	var button: Button = _controls[id+"/"+key]
-	_choice_menu.popup(Rect2i(Vector2i(button.get_screen_position()+Vector2(0,button.size.y)),Vector2i(150,0)))
+	_choice_original = _setting_value(id,key)
+	_choice_candidate = _choice_original
+	_choice_values = values
+	_choice_page = maxi(0,_choice_values.find(_choice_original))/CHOICES_PER_PAGE
+	_assignment_generation += 1
+	_sync_rows()
+	_update_detail()
+	selection_changed.emit()
 
-func _choose_value(index: int) -> void:
-	if index < 0 or index >= _choice_values.size() or not _assignment.is_empty():
+func _clear_choice() -> void:
+	_choice_source = ""
+	_choice_key = ""
+	_choice_original = ""
+	_choice_candidate = ""
+	_choice_values.clear()
+	_choice_page = 0
+	_assignment_generation += 1
+
+func _cancel_choice() -> void:
+	if _choice_source.is_empty():
+		return
+	_clear_choice()
+	_sync_rows()
+	_update_detail()
+	selection_changed.emit()
+
+func _pick_choice(value: String) -> void:
+	if not _choice_valid() or value not in _choice_values:
+		return
+	if value != _choice_candidate:
+		_choice_candidate = value
+		_assignment_generation += 1
+		_update_detail()
+		selection_changed.emit()
+
+func _change_choice_page(value: String) -> void:
+	if not _choice_valid():
+		return
+	var page_count := ceili(float(_choice_values.size())/CHOICES_PER_PAGE)
+	var next := clampi(value.to_int(),0,page_count-1)
+	if next != _choice_page:
+		_choice_page = next
+		_assignment_generation += 1
+		_update_detail()
+		selection_changed.emit()
+
+func _apply_choice(value: String) -> void:
+	if not _choice_valid() or value != _choice_candidate or value == _choice_original or value not in _choice_values:
 		return
 	var id := _choice_source
 	var key := _choice_key
-	if id != selected_id:
-		return
-	var current: String = _hf_snapshot.channel if key == "channel" else _sat_snapshot[id].target
-	if current != _choice_original or _uplink_data(id).get("active",false) or (key == "target" and _sat_snapshot[id].track_requested):
-		return
-	var value := _choice_values[index]
-	if value == current:
-		return
+	_cancel_choice()
 	command_requested.emit({"domain":"hf" if key == "channel" else "satellite","action":key,"target":id,"value":value})
+
+func _choice_row_text(value: String) -> String:
+	var prefix := "> " if value == _choice_candidate else "  "
+	var identity := ("CH "+value) if _choice_key == "channel" else value
+	var current := " *" if value == _choice_original else "  "
+	if _choice_key == "target":
+		for prediction in _predictions:
+			if prediction.id == value:
+				var seconds: int = prediction.seconds_remaining if prediction.visible else prediction.seconds_to_start
+				return "%s%-8s%s  %s %02d:%02d" % [prefix,identity,current,"PRED LOS" if prediction.visible else "PRED AOS",seconds/60,seconds%60]
+	return prefix+identity+current+(" / CURRENT PRESET" if value == _choice_original else "")
+
+func _update_choice_register() -> void:
+	_hf_detail.hide()
+	_sat_detail.hide()
+	_detail_title.text = _choice_source+" / "+("TARGET SELECT" if _choice_key == "target" else "CHANNEL SELECT")
+	_status.text = "CURRENT: "+(_choice_original if not _choice_original.is_empty() else "--")
+	_status.add_theme_color_override("font_color",_ink("accent"))
+	_power.text = "PENDING: "+(_choice_candidate if not _choice_candidate.is_empty() else "--")+"  (* CURRENT)"
+	for i in range(CHOICES_PER_PAGE):
+		var b: Button = _controls["choice/row"+str(i)]
+		var index := _choice_page*CHOICES_PER_PAGE+i
+		b.visible = index < _choice_values.size()
+		if not b.visible:
+			continue
+		var value := _choice_values[index]
+		_set_control(b,_choice_row_text(value),{"domain":"local","action":"choice_pick","target":_choice_source,"value":value},true)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var chosen := value == _choice_candidate
+		b.add_theme_stylebox_override("normal",Palettes.style(palette_id,"active_bg" if chosen else "panel","accent" if chosen else "border"))
+		_compact_button(b)
+	var pages := ceili(float(_choice_values.size())/CHOICES_PER_PAGE)
+	for key in ["prev","next"]:
+		var b: Button = _controls["choice/"+key]
+		var dest := _choice_page+(-1 if key == "prev" else 1)
+		b.visible = pages > 1
+		_set_control(b,"PREV" if key == "prev" else "NEXT",{"domain":"local","action":"choice_page","target":_choice_source,"value":str(dest)},dest >= 0 and dest < pages)
+	_choice_page_label.visible = pages > 1
+	_choice_page_label.text = "PAGE %d / %d" % [_choice_page+1,pages]
+	_register_button("inspect","APPLY","choice_apply",not _choice_candidate.is_empty() and _choice_candidate != _choice_original,"local",_choice_candidate)
+	_register_button("detail","CANCEL","cancel",true,"local")
+	_register_button("equip","","",false)
+
+func _hide_choice_register() -> void:
+	for key in ["row0","row1","prev","next"]:
+		_controls["choice/"+key].hide()
+	_choice_page_label.hide()
 
 func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int, satellite: Dictionary) -> void:
 	_predictions = satellite.predictions
@@ -288,6 +398,8 @@ func _byte_progress(bytes: int, total: int) -> String:
 	return " %d/%dB" % [bytes,total]
 
 func _sync_rows() -> void:
+	if not _choice_source.is_empty() and not _choice_valid():
+		_clear_choice()
 	if not _assignment.is_empty() and not _assignment_valid():
 		_assignment = ""
 		_assignment_original = ""
@@ -331,7 +443,7 @@ func _sync_rows() -> void:
 			row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
 			row.size = Vector2(RACK_STACK_WIDTH, 52)
 		row.tooltip_text = row.text
-		row.disabled = not _assignment.is_empty() and (id not in RACKS or id == _assignment_original)
+		row.disabled = not _choice_source.is_empty() or (not _assignment.is_empty() and (id not in RACKS or id == _assignment_original))
 	_update_buttons()
 	var total := 0.0
 	var supplied := 0.0
@@ -374,15 +486,19 @@ func _rack_condition(id: String) -> String:
 			return "FREE" if unit.operation_state == "READY" else str(unit.operation_state)
 	return "NOT READY"
 
-func _register_button(key: String, caption: String, action: String, enabled: bool, domain: String = "navigation") -> void:
+func _register_button(key: String, caption: String, action: String, enabled: bool, domain: String = "navigation", value: String = "") -> void:
 	var b: Button = _controls["register/"+key]
 	b.visible = not caption.is_empty()
-	_set_control(b,caption,{"domain":domain,"action":action,"target":selected_id,"value":""},enabled)
+	_set_control(b,caption,{"domain":domain,"action":action,"target":selected_id,"value":value},enabled)
 
 func _update_detail() -> void:
 	_rack_detail.text = ""
 	_hint.text = ""
 	_hint.hide()
+	if not _choice_source.is_empty():
+		_update_choice_register()
+		return
+	_hide_choice_register()
 	if selected_id.is_empty():
 		for key in ["inspect","detail","equip"]:
 			_register_button(key,"","",false)
@@ -505,7 +621,7 @@ func _update_buttons() -> void:
 		if id in UPLINKS:
 			var data := _uplink_data(id)
 			var port: Button = _controls[id+"/port"]
-			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack","")},_assignment.is_empty() and not data.get("active",false))
+			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack","")},not _preview_active() and not data.get("active",false))
 			var source_style := Palettes.style(palette_id,"active_bg" if id == _assignment else "background","accent" if id == _assignment else "border")
 			port.add_theme_stylebox_override("disabled",source_style)
 			_compact_button(port)
@@ -513,7 +629,7 @@ func _update_buttons() -> void:
 		elif id in RACKS:
 			var port: Button = _controls[id+"/port"]
 			var routing := not _assignment.is_empty()
-			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},not routing or id != _assignment_original)
+			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
 			port.add_theme_stylebox_override("normal",Palettes.style(palette_id,"active_bg" if routing and id != _assignment_original else "panel","accent" if routing and id != _assignment_original else "border"))
 			_compact_button(port)
 			port.tooltip_text = id+" / "+_rack_condition(id)
@@ -585,6 +701,11 @@ func _diagram_input(event: InputEvent) -> void:
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var id := _body_at(event.position)
+	if not _choice_source.is_empty():
+		if event.pressed and id.is_empty():
+			_cancel_choice()
+		_canvas.accept_event()
+		return
 	if not _assignment.is_empty():
 		if event.pressed:
 			_held_body = id
@@ -611,7 +732,10 @@ func _diagram_input(event: InputEvent) -> void:
 
 func _blank_workspace_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		_deselect()
+		if not _choice_source.is_empty():
+			_cancel_choice()
+		else:
+			_deselect()
 		_holder.accept_event()
 
 func _deselect() -> void:
@@ -634,7 +758,7 @@ func cycle_selection(direction: int) -> void:
 		super.cycle_selection(direction)
 
 func select_device(id: String) -> void:
-	if not _assignment.is_empty():
+	if _preview_active():
 		return
 	if id != selected_id:
 		_bank = 0
@@ -653,7 +777,7 @@ func execute_command(cmd: Dictionary) -> void:
 			selection_changed.emit()
 		"assign":
 			var id: String = cmd.target
-			if id not in UPLINKS or not _assignment.is_empty() or _uplink_data(id).get("active",false):
+			if id not in UPLINKS or _preview_active() or _uplink_data(id).get("active",false):
 				return
 			select_device(id)
 			_assignment = id
@@ -667,7 +791,16 @@ func execute_command(cmd: Dictionary) -> void:
 		"unassign":
 			_assign_to("")
 		"cancel":
-			_cancel_assignment()
+			if not _choice_source.is_empty():
+				_cancel_choice()
+			else:
+				_cancel_assignment()
+		"choice_pick":
+			_pick_choice(cmd.value)
+		"choice_apply":
+			_apply_choice(cmd.value)
+		"choice_page":
+			_change_choice_page(cmd.value)
 		"choose_target","choose_channel":
 			_choose_setting(cmd.target,"target" if cmd.action == "choose_target" else "channel")
 		"select":
@@ -691,6 +824,20 @@ func _cancel_assignment() -> void:
 	selection_changed.emit()
 
 func command_slots() -> Dictionary:
+	if not _choice_source.is_empty():
+		var slots := {7: {"caption":"CANCEL","action":"cancel"}}
+		for i in range(CHOICES_PER_PAGE):
+			var index := _choice_page*CHOICES_PER_PAGE+i
+			if index < _choice_values.size():
+				var value := _choice_values[index]
+				slots[i] = {"caption":("CH "+value) if _choice_key == "channel" else value,"domain":"local","action":"choice_pick","target":_choice_source,"value":value}
+		if not _choice_candidate.is_empty() and _choice_candidate != _choice_original:
+			slots[2] = {"caption":"APPLY","domain":"local","action":"choice_apply","target":_choice_source,"value":_choice_candidate}
+		if _choice_page > 0:
+			slots[3] = {"caption":"PREV PG","domain":"local","action":"choice_page","target":_choice_source,"value":str(_choice_page-1)}
+		if (_choice_page+1)*CHOICES_PER_PAGE < _choice_values.size():
+			slots[4] = {"caption":"NEXT PG","domain":"local","action":"choice_page","target":_choice_source,"value":str(_choice_page+1)}
+		return slots
 	if not _assignment.is_empty():
 		var choices := {7: {"caption":"CANCEL","action":"cancel"}}
 		for i in range(RACKS.size()):

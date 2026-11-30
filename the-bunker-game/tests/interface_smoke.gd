@@ -2424,17 +2424,28 @@ func _test_production_orbital_instruments() -> void:
 	app._catalogue.select_id("LEO-020")
 	app._catalogue.assign("SAT-02")
 	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].target == "LEO-020", "Full catalogue assigns a distant target")
-	_comms_button(app._catalogue._data_links["SAT-01"])
+	check(app._catalogue.terminal_id == "SAT-02" and app._catalogue._nav_buttons["SAT-02"].disabled, "Catalogue inherits incoming terminal")
+	app._catalogue._nav_buttons["satellite_data"].button_down.emit()
+	_comms_button(app._catalogue._nav_buttons["SAT-01"])
+	app._catalogue._nav_buttons["satellite_data"].pressed.emit()
+	check(app.page == "catalogue" and app._catalogue.terminal_id == "SAT-01" and app._catalogue.selected_id == "LEO-020", "Terminal switch preserves orbital selection and invalidates held navigation")
+	_comms_button(app._catalogue._nav_buttons["satellite_data"])
 	await process_frame
-	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-01", "Catalogue opens SAT-01 DATA directly")
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-01", "Catalogue opens selected SAT-01 DATA")
 	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
 	await process_frame
-	_comms_button(app._catalogue._data_links["SAT-02"])
+	_comms_button(app._catalogue._nav_buttons["satellite"])
 	await process_frame
-	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "Catalogue opens SAT-02 DATA directly")
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Catalogue opens selected SAT-01 CTRL")
+	app._satellite._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
+	_comms_button(app._catalogue._nav_buttons["SAT-02"])
+	_comms_button(app._catalogue._nav_buttons["satellite_data"])
+	await process_frame
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "Catalogue opens selected SAT-02 DATA")
 	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
 	await process_frame
-	app._catalogue_control("SAT-02", app._catalogue)
+	_comms_button(app._catalogue._nav_buttons["satellite"])
 	await process_frame
 	page = app._satellite
 	check(page._smart_ids[0] == "LEO-020" and not page._sky.trajectory.is_empty(), "Configured target pinned with predicted trace")

@@ -30,6 +30,7 @@ class Forecast extends Control:
 			draw_rect(Rect2(x, 12, maxf(1.0, length), 13), ink)
 
 var selected_id := ""
+var terminal_id := "SAT-01"
 var _page := 0
 var _palette: String
 var _ids: Array[String] = []
@@ -46,13 +47,14 @@ var _contact: Label
 var _forecast: Forecast
 var _result: Label
 var _assignments: Dictionary = {}
-var _data_links: Dictionary = {}
+var _nav_buttons: Dictionary = {}
 var _prev: CommandButton
 var _next: CommandButton
 
-func _init(palette: String, initial: String) -> void:
+func _init(palette: String, initial: String, terminal: String = "SAT-01") -> void:
 	_palette = palette
 	selected_id = initial
+	terminal_id = terminal if terminal in ["SAT-01", "SAT-02"] else "SAT-01"
 
 func _label(parent: Control, caption: String, font_size: int, role: String = "text") -> Label:
 	var label := Label.new()
@@ -87,27 +89,52 @@ func _panel(parent: Control, ratio: float) -> VBoxContainer:
 	panel.add_child(stack)
 	return stack
 
-func _request_control(terminal: String) -> void:
-	control_requested.emit(terminal)
+func _request_control() -> void:
+	control_requested.emit(terminal_id)
 
-func _request_data(terminal: String) -> void:
-	data_requested.emit(terminal)
+func _request_data() -> void:
+	data_requested.emit(terminal_id)
+
+func _select_terminal(terminal: String) -> void:
+	if terminal not in ["SAT-01", "SAT-02"] or terminal == terminal_id:
+		return
+	terminal_id = terminal
+	_update_navigation()
+	selection_changed.emit()
+
+func _update_navigation() -> void:
+	for id in ["SAT-01", "SAT-02"]:
+		var button: CommandButton = _nav_buttons[id]
+		button.disabled = id == terminal_id
+		button.set_command_binding([] if button.disabled else ["terminal", id])
+	_nav_buttons["satellite"].set_command_binding(["control", terminal_id])
+	_nav_buttons["satellite_data"].set_command_binding(["data", terminal_id])
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 4)
 	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 4)
 	add_child(nav)
-	var comms := _button(nav, "COMMS")
-	comms.set_command_binding(["comms"])
-	comms.command_pressed.connect(func() -> void: overview_requested.emit())
+	for item in [["COMMS", "communications"], ["SAT CTRL", "satellite"], ["SAT DATA", "satellite_data"], ["CATALOGUE", "catalogue"]]:
+		var button := _button(nav, item[0])
+		button.disabled = item[1] == "catalogue"
+		button.add_theme_stylebox_override("disabled", Palettes.style(_palette, "active_bg", "accent"))
+		button.add_theme_color_override("font_disabled_color", Palettes.color(_palette, "text_bright"))
+		_nav_buttons[item[1]] = button
+	_nav_buttons["communications"].set_command_binding(["comms"])
+	_nav_buttons["communications"].command_pressed.connect(func() -> void: overview_requested.emit())
+	_nav_buttons["satellite"].command_pressed.connect(_request_control)
+	_nav_buttons["satellite_data"].command_pressed.connect(_request_data)
+	nav.add_child(VSeparator.new())
 	for terminal in ["SAT-01", "SAT-02"]:
-		var control := _button(nav, terminal + " CTRL")
-		control.set_command_binding(["control", terminal])
-		control.command_pressed.connect(_request_control.bind(terminal))
-		var data := _button(nav, terminal + " DATA")
-		data.set_command_binding(["data", terminal])
-		data.command_pressed.connect(_request_data.bind(terminal))
-		_data_links[terminal] = data
+		var button := _button(nav, terminal)
+		button.clip_text = false
+		button.size_flags_horizontal = Control.SIZE_FILL
+		button.add_theme_stylebox_override("disabled", Palettes.style(_palette, "active_bg", "accent"))
+		button.add_theme_color_override("font_disabled_color", Palettes.color(_palette, "text_bright"))
+		button.command_pressed.connect(_select_terminal.bind(terminal))
+		_nav_buttons[terminal] = button
+	_update_navigation()
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(body)

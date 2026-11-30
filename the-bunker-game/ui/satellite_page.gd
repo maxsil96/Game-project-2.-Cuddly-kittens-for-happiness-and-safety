@@ -40,6 +40,13 @@ class SkyPlot extends Control:
 	func _show_contact(contact: Dictionary) -> bool:
 		return contact.get("long_range", false) or contact.id in register_ids or contact.id == unit.get("target", "") or contact.id == pending
 
+	func _radius() -> float:
+		return maxf(1.0, minf(size.x, size.y) * 0.5 - 20.0)
+
+	func _marker_caption(contact: Dictionary) -> String:
+		var id: String = contact.id
+		return id.get_slice("-", 1) if contact.has("orbital_id") else id
+
 	func _point(azimuth: float, elevation: float, center: Vector2, radius: float) -> Vector2:
 		var a := deg_to_rad(azimuth)
 		return center + Vector2(sin(a), -cos(a)) * radius * (90.0 - elevation) / 90.0
@@ -47,7 +54,7 @@ class SkyPlot extends Control:
 	# Resolve only unambiguous hits on predicted markers, never the measured
 	# dish crosshair. Overlap opens the contact register for explicit disambiguation.
 	func _hit(point: Vector2) -> String:
-		var radius := maxf(1.0,minf(size.x,size.y)*0.5-27.0)
+		var radius := _radius()
 		var hits: Array[String] = []
 		for contact in predictions:
 			if contact.get("long_range", false) or not _show_contact(contact):
@@ -71,7 +78,7 @@ class SkyPlot extends Control:
 		accept_event()
 
 	func _draw() -> void:
-		var radius := maxf(1.0, minf(size.x, size.y) * 0.5 - 27.0)
+		var radius := _radius()
 		var center := size * 0.5
 		var border := Colors.color(palette_id, "border")
 		var muted := Colors.color(palette_id, "muted")
@@ -137,10 +144,13 @@ class SkyPlot extends Control:
 				draw_arc(p,9,0,TAU,24,accent,1.2,true)
 			if contact.id == pending:
 				draw_rect(Rect2(p-Vector2(12,12),Vector2(24,24)),bright,false,1.0)
-			var label_pos := p + Vector2(10, -5)
+			var caption := _marker_caption(contact)
+			var label_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			var gap := 10.0 if contact.get("long_range", false) else 7.0
+			var label_pos := p + Vector2(gap, -5)
 			if p.x > center.x:
-				label_pos.x = p.x - 62.0
-			draw_string(font, label_pos, contact.id, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
+				label_pos.x = p.x - gap - label_width
+			draw_string(font, label_pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
 		if unit.get("azimuth_deg") != null and unit.get("elevation_deg") != null:
 			var actual := _point(unit.azimuth_deg, unit.elevation_deg, center, radius)
 			draw_rect(Rect2(actual - Vector2(6, 6), Vector2(12, 12)), bright, false, 2.0)
@@ -267,7 +277,6 @@ func _navigate(instrument: String, id: String) -> void:
 func _ready() -> void:
 	add_theme_constant_override("separation", 3)
 	_navigation_strip("satellite")
-	_headline = _label(self, "", 16, "text_bright")
 	var path := HBoxContainer.new()
 	path.add_theme_constant_override("separation", 3)
 	add_child(path)
@@ -284,16 +293,13 @@ func _ready() -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 10)
 	add_child(body)
-	var left := _panel(body, 1.0)
-	_label(left, "// PREDICTED SKY CONTACTS", 13, "accent")
+	var left := _panel(body, 1.45)
 	_sky = SkyPlot.new()
 	_sky.palette_id = palette_id
-	_sky.custom_minimum_size = Vector2(220, 155)
+	_sky.custom_minimum_size = Vector2(250, 155)
 	_sky.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(_sky)
 	_sky.target_requested.connect(_sky_target)
-	_passes = _label(left, "", 11, "text")
-	_passes.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var register := _panel(body, 0.72)
 	_smart_heading = _label(register, "// CONTACT REGISTER", 12, "accent")
 	for i in range(SMART_ROWS):
@@ -301,6 +307,8 @@ func _ready() -> void:
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.custom_minimum_size = Vector2(158, 25)
 		_smart_rows.append(row)
+	_passes = _label(register, "", 11, "muted")
+	_passes.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var register_space := Control.new()
 	register_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	register.add_child(register_space)
@@ -336,7 +344,14 @@ func _ready() -> void:
 	_ice_bar.add_theme_stylebox_override("fill", Palettes.style(palette_id, "active_bg", "accent"))
 	right.add_child(_ice_bar)
 	_build_target_register(right.get_parent())
-	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
+	var footer := HBoxContainer.new()
+	add_child(footer)
+	_headline = _label(footer, "", 13, "text_bright")
+	_headline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_headline.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	footer.add_child(VSeparator.new())
+	_result = _label(footer, "COMMAND CHANNEL READY", 13, "muted")
+	_result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 # A plain overlay contributes no minimum size. The normal readout stack
@@ -656,10 +671,10 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 	for contact in contacts.slice(0, 3):
 		rows.append("%s   %s %s" % [contact.id, "LOS IN" if contact.visible else "AOS IN",
 			_duration(contact.seconds_remaining if contact.visible else contact.seconds_to_start)])
-	_passes.text = "\n".join(rows) if contacts.size() <= 2 else "/// TERRAIN   -- EL LIMIT"
+	_passes.text = "\n".join(rows) if contacts.size() <= 2 else "/// TERRAIN / -- 10° FLOOR"
 	for contact in _sky.predictions:
 		if contact.get("long_range", false):
-			_passes.text += "\nDIAMOND: HEO / PREDICTION ONLY"
+			_passes.text += "\nCIRCLE LEO / DIAMOND HEO\nHEO PREDICTION ONLY"
 			break
 	_headline.text = "%s / %s / %s   DATA %s" % [terminal_id, _unit.contact, _unit.motion, _unit.data.state]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _unit.motion in ["ICE LOCK", "DRIVE FAULT", "NO CONTROL"] else "text_bright"))

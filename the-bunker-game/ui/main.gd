@@ -597,6 +597,7 @@ func _render() -> void:
 		_catalogue.assignment_requested.connect(_catalogue_assign.bind(_catalogue))
 		_catalogue.overview_requested.connect(_catalogue_overview.bind(_catalogue))
 		_catalogue.control_requested.connect(_catalogue_control.bind(_catalogue))
+		_catalogue.data_requested.connect(_catalogue_control.bind(_catalogue, "satellite_data"))
 		_refresh_overview()
 		_update_status()
 		return
@@ -1557,8 +1558,8 @@ func _catalogue_overview(source: CataloguePage) -> void:
 		page = "communications"
 		_render()
 
-func _catalogue_control(terminal: String, source: CataloguePage) -> void:
-	if page == "catalogue" and source == _catalogue and terminal in ["SAT-01", "SAT-02"]:
+func _catalogue_control(terminal: String, source: CataloguePage, instrument: String = "satellite") -> void:
+	if page == "catalogue" and source == _catalogue and terminal in ["SAT-01", "SAT-02"] and instrument in ["satellite", "satellite_data"]:
 		_communications_selection = terminal
-		page = "satellite"
+		page = instrument
 		_render()

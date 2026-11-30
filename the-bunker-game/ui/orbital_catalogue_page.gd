@@ -4,6 +4,7 @@ signal selection_changed
 signal assignment_requested(terminal: String, target: String)
 signal overview_requested
 signal control_requested(terminal: String)
+signal data_requested(terminal: String)
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const PAGE_SIZE := 12
@@ -45,6 +46,7 @@ var _contact: Label
 var _forecast: Forecast
 var _result: Label
 var _assignments: Dictionary = {}
+var _data_links: Dictionary = {}
 var _prev: CommandButton
 var _next: CommandButton
 
@@ -88,6 +90,9 @@ func _panel(parent: Control, ratio: float) -> VBoxContainer:
 func _request_control(terminal: String) -> void:
 	control_requested.emit(terminal)
 
+func _request_data(terminal: String) -> void:
+	data_requested.emit(terminal)
+
 func _ready() -> void:
 	add_theme_constant_override("separation", 4)
 	var nav := HBoxContainer.new()
@@ -99,6 +104,10 @@ func _ready() -> void:
 		var control := _button(nav, terminal + " CTRL")
 		control.set_command_binding(["control", terminal])
 		control.command_pressed.connect(_request_control.bind(terminal))
+		var data := _button(nav, terminal + " DATA")
+		data.set_command_binding(["data", terminal])
+		data.command_pressed.connect(_request_data.bind(terminal))
+		_data_links[terminal] = data
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(body)

@@ -2217,7 +2217,7 @@ func _test_satellite_instrument_navigation() -> void:
 	var state = app.station_session.state
 	var now: int = state.scenario_seconds()
 	var sky = page._sky
-	var radius := maxf(1.0,minf(sky.size.x,sky.size.y)*0.5-27.0)
+	var radius: float = sky._radius()
 	var contact: Dictionary = sky.predictions[0]
 	var point: Vector2 = sky._point(contact.azimuth_deg,contact.elevation_deg,sky.size*0.5,radius)
 	var hit: String = sky._hit(point)
@@ -2397,10 +2397,11 @@ func _test_production_orbital_instruments() -> void:
 	check(page._sky.predictions.size() == 22 and page._directory().size() == 20, "HEO display does not change ordinary selectable targets")
 	check(page._sky.heo_trajectories.size() == 2 and not page._sky.heo_trajectories["HEO-001"].is_empty() and not page._sky.heo_trajectories["HEO-002"].is_empty(), "Both known HEOs display bounded pass traces")
 	for contact in page._sky.predictions:
+		check(page._sky._marker_caption(contact) == String(contact.id).right(3), "Orbital sky marker shows numeric designation only")
 		if not contact.get("long_range", false):
 			continue
 		check(page._sky._show_contact(contact), "HEO remains visible outside smart register")
-		var radius := maxf(1.0, minf(page._sky.size.x, page._sky.size.y) * 0.5 - 27.0)
+		var radius: float = page._sky._radius()
 		var marker: Vector2 = page._sky._point(contact.azimuth_deg, contact.elevation_deg, page._sky.size * 0.5, radius)
 		check(not page._sky._hit(marker).begins_with("HEO-"), "HEO markers cannot initiate ordinary dish selection")
 	_comms_button(page._smart_rows[0])
@@ -2423,6 +2424,16 @@ func _test_production_orbital_instruments() -> void:
 	app._catalogue.select_id("LEO-020")
 	app._catalogue.assign("SAT-02")
 	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].target == "LEO-020", "Full catalogue assigns a distant target")
+	_comms_button(app._catalogue._data_links["SAT-01"])
+	await process_frame
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-01", "Catalogue opens SAT-01 DATA directly")
+	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
+	_comms_button(app._catalogue._data_links["SAT-02"])
+	await process_frame
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "Catalogue opens SAT-02 DATA directly")
+	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
 	app._catalogue_control("SAT-02", app._catalogue)
 	await process_frame
 	page = app._satellite

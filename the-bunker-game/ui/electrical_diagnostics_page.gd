@@ -68,6 +68,7 @@ func _ready() -> void:
 	_finding_button = _button(left, "", inspect_finding)
 	_finding_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_finding_button.custom_minimum_size.y = 38
+	_finding_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var right := _panel(body, 1.3)
 	_label(right, "// DETECTED EVENTS / NEWEST FIRST", 14, "accent")
 	for i in range(ROWS):
@@ -124,9 +125,9 @@ func refresh(report: Dictionary, events: Array) -> void:
 		row.value.text = "[%s] %s" % [Diagnostics.glyph(item.severity), item.state]
 		row.value.add_theme_color_override("font_color", _severity_color(int(item.severity), "accent"))
 		row.detail.text = item.detail if axis != "resilience" else "Normal supply and recovery readiness"
-	_metrics.text = "GEN SHORTFALL     %.1f kW\nA / B CONNECTED   %.1f / %.1f kWh\nA / B ISOLATED    %.1f / %.1f kWh\nALTERNATE CAND.   %d\nCTRL / BUFFER     %.0f / %.0f%%\nDIESEL FUEL       %.0f%%" % [
-		report.generation_shortfall_kw, report.usable_kwh.A, report.usable_kwh.B,
-		report.isolated_kwh.A, report.isolated_kwh.B, report.alternate_count,
+	_metrics.text = "GEN SHORT %.1f kW   ALTERNATES %d\nCONNECTED A/B  %.1f / %.1f kWh\nISOLATED A/B   %.1f / %.1f kWh\nCTRL %.0f%%  BUFFER %.0f%%  FUEL %.0f%%" % [
+		report.generation_shortfall_kw, report.alternate_count, report.usable_kwh.A, report.usable_kwh.B,
+		report.isolated_kwh.A, report.isolated_kwh.B,
 		report.control_soc * 100.0, report.buffer_soc * 100.0, report.fuel_pct]
 	if _findings != report.findings or _finding_button.text.is_empty():
 		_findings = report.findings
@@ -184,7 +185,7 @@ func _sync_findings() -> void:
 		_finding_button.text = "[%s] %s%s\n%s" % [Diagnostics.glyph(finding.severity), finding.target,
 			"  >" if link else "", finding.caption]
 		_finding_button.disabled = not link
-		_finding_button.tooltip_text = "Inspect " + finding.target if link else "Station-level finding"
+		_finding_button.tooltip_text = finding.caption + ("\nInspect " + finding.target if link else "\nStation-level finding")
 		var color := _severity_color(int(finding.severity))
 		_finding_button.add_theme_color_override("font_color", color)
 		_finding_button.add_theme_color_override("font_disabled_color", color)

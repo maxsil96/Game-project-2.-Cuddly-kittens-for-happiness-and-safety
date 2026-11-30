@@ -1238,6 +1238,20 @@ func _test_electrical_pointer_access() -> void:
 	_click_schematic(app._distribution, Vector2(640, 83))
 	_right_click()
 	check(not app._distribution.assigning and app._distribution.selected_id == consumer, "Cancel assignment preview")
+	var dist = app._distribution
+	var contact_event := InputEventMouseButton.new()
+	contact_event.button_index = MOUSE_BUTTON_LEFT
+	var dist_scale: float = minf(dist.size.x / 960.0, dist.size.y / 450.0)
+	contact_event.position = dist.canvas_origin(dist_scale) + Vector2(158, 159) * dist_scale
+	contact_event.pressed = true
+	dist._gui_input(contact_event)
+	var initially_connected: bool = app.station_session.state.electrical.readings().feeders[0].connected
+	app.station_session.electrical_command("open" if initially_connected else "close", "FDR-01")
+	var changed_contact: Dictionary = app.station_session.state.electrical.readings()
+	contact_event.pressed = false
+	dist._gui_input(contact_event)
+	check(app.station_session.state.electrical.readings() == changed_contact, "Held contact cannot reverse a changed state")
+	app.station_session.electrical_command("close" if initially_connected else "open", "FDR-01")
 	app._dispatch(1)
 	await process_frame
 	_click_schematic(app._electrical_overview, Vector2(480, 306))

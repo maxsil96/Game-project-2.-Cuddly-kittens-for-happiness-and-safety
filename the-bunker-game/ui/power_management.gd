@@ -491,8 +491,6 @@ func _sync() -> void:
 	else:
 		_source_info.text = "OUTPUT LIMITS [kW]"
 		_policy_meter.hide()
-	if coarse_adjustment:
-		_source_info.text += " / KEY STEP: COARSE"
 	_setting_help.text = _help_text(_fields[selected_field]) if not _fields.is_empty() else ""
 	for i in range(_fields.size()):
 		var row := _field_rows[i]

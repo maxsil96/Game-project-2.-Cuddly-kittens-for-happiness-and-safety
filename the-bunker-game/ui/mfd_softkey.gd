@@ -1,4 +1,4 @@
-extends Button
+extends "res://ui/command_button.gd"
 ## Draws a dedicated station command tile while retaining BaseButton input behavior.
 const Palettes = preload("res://ui/palettes.gd")
 

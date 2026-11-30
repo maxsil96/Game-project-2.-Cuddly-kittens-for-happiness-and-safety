@@ -398,11 +398,14 @@ func _submit(i: int, value: Variant) -> void:
 func _toggle(i: int) -> void:
 	_submit(i, not bool(_field_value(i)))
 
-func _adjust(i: int, direction: int, use_context_step: bool = true) -> void:
+func _adjusted_value(i: int, direction: int, use_context_step: bool = true) -> float:
 	var f := _fields[i]
 	var bounds := _bounds(f)
 	var step_size: float = f.step if use_context_step and coarse_adjustment else 1.0
-	_submit(i, clampf(float(_field_value(i)) + direction * step_size, bounds.x, bounds.y))
+	return clampf(float(_field_value(i)) + direction * step_size, bounds.x, bounds.y)
+
+func _adjust(i: int, direction: int, use_context_step: bool = true) -> void:
+	_submit(i, _adjusted_value(i, direction, use_context_step))
 
 func _order_move(direction: int) -> Dictionary:
 	var rank: int = _snapshot.source_order.find(selected_source)
@@ -532,27 +535,27 @@ func command_slots() -> Dictionary:
 	var slots := {}
 	var n: int = _snapshot.source_order.find(selected_source)
 	if n > 0:
-		slots[0] = {"caption": "PREV SRC"}
-		slots[2] = {"caption": "SRC UP"}
+		slots[0] = {"caption": "PREV SRC", "target": _snapshot.source_order[n - 1]}
+		slots[2] = {"caption": "SRC UP", "binding": _order_move(-1)}
 	if n < _snapshot.source_order.size() - 1:
-		slots[1] = {"caption": "NEXT SRC"}
-		slots[3] = {"caption": "SRC DOWN"}
+		slots[1] = {"caption": "NEXT SRC", "target": _snapshot.source_order[n + 1]}
+		slots[3] = {"caption": "SRC DOWN", "binding": _order_move(1)}
 	if selected_field > 0:
-		slots[4] = {"caption": "PREV OPT"}
+		slots[4] = {"caption": "PREV OPT", "binding": [selected_source, selected_field - 1]}
 	if selected_field < _fields.size() - 1:
-		slots[5] = {"caption": "NEXT OPT"}
+		slots[5] = {"caption": "NEXT OPT", "binding": [selected_source, selected_field + 1]}
 	if not _fields.is_empty():
 		var f := _fields[selected_field]
 		if f.unit.is_empty():
-			slots[6] = {"caption": "DISABLE" if _field_value(selected_field) else "ENABLE"}
+			slots[6] = {"caption": "DISABLE" if _field_value(selected_field) else "ENABLE", "binding": [f.id, f.key]}
 		else:
-			slots[6] = {"caption": "FINE STEP" if coarse_adjustment else "COARSE STEP"}
+			slots[6] = {"caption": "FINE STEP" if coarse_adjustment else "COARSE STEP", "binding": [f.id, f.key]}
 			var bounds := _bounds(f)
 			var value := float(_field_value(selected_field))
 			if value > bounds.x:
-				slots[8] = {"caption": "LESS"}
+				slots[8] = {"caption": "LESS", "binding": [f.id, f.key, coarse_adjustment, _adjusted_value(selected_field, -1)]}
 			if value < bounds.y:
-				slots[9] = {"caption": "MORE"}
+				slots[9] = {"caption": "MORE", "binding": [f.id, f.key, coarse_adjustment, _adjusted_value(selected_field, 1)]}
 	return slots
 
 func execute_slot(slot: int) -> void:

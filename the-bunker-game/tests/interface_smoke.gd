@@ -58,6 +58,11 @@ func _run() -> void:
 	await _test_main_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
+	await _test_shared_softkey_holds()
+	await _test_auxiliary_apply_hold()
+	await _test_alert_inspection_hold()
+	await _test_satellite_command_holds()
+	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
 	await _test_comms_operator_interaction()
@@ -148,7 +153,7 @@ func _run() -> void:
 	var previous_clock: String = app._overview._clock.text
 	app.station_session.advance(1.0)
 	check(app._overview._clock.text != previous_clock, "Clock updates without rebuilding page")
-	app.shell.buttons[6].pressed.emit()
+	_tap_button_signals(app.shell.buttons[6])
 	check(app.page == "settings", "Pointer settings dispatch")
 	var before_settings: int = app.station_session.state.elapsed_seconds()
 	var stored_before_settings: float = app.station_session.state.electrical.readings().banks[0].stored_kwh
@@ -174,7 +179,7 @@ func _run() -> void:
 	check(app.page == "home" and app.preferences.palette == settings_palette and app.preferences.resolution_index == settings_resolution, "Right release and overlapping active tile do not execute commands")
 	_right_click(active_tile)
 	check(app.page == "home" and app.shell.buttons[7].disabled, "Right-click on MAIN is inactive")
-	app.shell.buttons[6].pressed.emit()
+	_tap_button_signals(app.shell.buttons[6])
 	var back_key := InputEventKey.new()
 	back_key.keycode = KEY_F24
 	back_key.pressed = true
@@ -403,7 +408,7 @@ func _run() -> void:
 	check(app.page == "communications", "Network right-click back")
 	app._dispatch(7)
 	# Exercise the electrical instrument through actual navigation and model changes.
-	app.shell.buttons[0].pressed.emit()
+	_tap_button_signals(app.shell.buttons[0])
 	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")
 	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].command == "GEO" and app.shell.buttons[5].command == "DISTRIB." and app.shell.buttons[6].command == "POWER MGT", "Subsystem navigation and power management")
 	app._dispatch(6)
@@ -634,7 +639,7 @@ func _run() -> void:
 	app._dispatch(7)
 	check(app.shell.buttons[7].command == "BACK" and graph_before == ux_model.readings(), "Native cancel restores BACK and leaves route unchanged")
 	app._auxiliary_page._source_buttons["OFF"].pressed.emit()
-	app._auxiliary_page._apply_button.pressed.emit()
+	_tap_button_signals(app._auxiliary_page._apply_button)
 	app._dispatch(3)
 	check(app._auxiliary_page._pending_route == "PROTECTED", "MFD previews protected dual input")
 	app._dispatch(4)
@@ -648,11 +653,11 @@ func _run() -> void:
 	app._dispatch(4)
 	check(app._auxiliary_page._local_record().route == "REC-A", "MFD confirms route")
 	app._auxiliary_page._source_buttons["PV"].pressed.emit()
-	app._auxiliary_page._apply_button.pressed.emit()
+	_tap_button_signals(app._auxiliary_page._apply_button)
 	check(app.station_session.state.electrical.readings().solar_target == "AUX-DG", "Pointer selects exclusive PV route")
 	app._auxiliary_page._source_buttons["B"].pressed.emit()
 	app._auxiliary_page._policy_buttons["AUTO"].pressed.emit()
-	app._auxiliary_page._apply_button.pressed.emit()
+	_tap_button_signals(app._auxiliary_page._apply_button)
 	app.station_session.electrical_command("solar_a", "PV-CTRL")
 	app._auxiliary_page._local_rows["AUX-GEO"].pressed.emit()
 	check(app._auxiliary_page._local_id == "AUX-GEO", "Pointer reserve selection")
@@ -1131,7 +1136,7 @@ func _run() -> void:
 	app._distribution._drag_id = "TEST-P00"
 	app._distribution._drag_kind = "consumer"
 	app._distribution._drag_active = true
-	app.shell.buttons[7].pressed.emit()
+	_tap_button_signals(app.shell.buttons[7])
 	check(app.page == "distribution" and app._distribution._drag_id.is_empty() and before_drag_cancel == model.readings(), "On-screen BACK cancels active feeder drag in place")
 	for i in range(7):
 		app._dispatch(1)
@@ -1335,7 +1340,7 @@ func _test_subsystem_navigation() -> void:
 		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
 	check(app.shell.buttons[0].subsystem_active and app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active and unused slots disabled")
 	var before: Dictionary = app.station_session.state.electrical.readings()
-	app.shell.buttons[1].pressed.emit()
+	_tap_button_signals(app.shell.buttons[1])
 	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
 	# Independent instrument menu uses context slot 3, never the global ALERTS key.
 	app.shell.command_menu.about_to_popup.emit()
@@ -1380,8 +1385,8 @@ func _test_subsystem_navigation() -> void:
 	app.shell.buttons[0].button_down.emit()
 	app.shell.mode_button.pressed.emit()
 	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Return to subsystem mode")
-	app.shell.buttons[0].pressed.emit()
 	app.shell.buttons[0].button_up.emit()
+	app.shell.buttons[0].pressed.emit()
 	check(app.page == "electrical_control", "A held contextual tile cannot activate replacement MAIN shortcut on release")
 	app._dispatch(1)
 	check(app.page == "electrical", "Active subsystem returns to overview")
@@ -1446,6 +1451,299 @@ func _test_subsystem_navigation() -> void:
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Alert destination becomes remembered COMMS workspace")
 	app._dispatch(7)
 	check(app.page == "communications", "BACK from alert inspection follows fixed parent in subsystem mode")
+	app.queue_free()
+	await process_frame
+
+func _test_shared_softkey_holds() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	app._open_electrical_controls("geo", "GT-01")
+	app._set_contextual_mode(true)
+	await process_frame
+	await process_frame
+	var model = app.station_session.state.electrical
+	var before: Dictionary = model.readings()
+	var open_tile: Button = app.shell.buttons[3]
+	var point := open_tile.get_global_rect().get_center()
+	_left_button(point, true)
+	check(open_tile.button_pressed, "Viewport captures the shared OPEN press")
+	_press_native(KEY_F16)
+	check(app._electrical_controls.selected_id == "GT-02" and open_tile.command == "OPEN", "F16 rebinds OPEN with the same caption")
+	_left_button(point, false)
+	check(model.readings() == before, "UI-001 release cannot open the replacement generator")
+	app.station_session.electrical_command("close", "GT-02")
+
+	_left_button(point, true)
+	_press_native(KEY_F15)
+	_press_native(KEY_F16)
+	_left_button(point, false)
+	check(model.readings() == before, "UI-001 returning to the first binding does not restore the canceled press")
+	app.station_session.electrical_command("close", "GT-02")
+
+	# Changing the START/STOP slot or refreshing live readings must leave OPEN usable.
+	var notifications := [0]
+	app.station_session.readings_changed.connect(func() -> void: notifications[0] += 1)
+	_left_button(point, true)
+	check(app.station_session.electrical_command("stop", "GT-02").accepted and app.shell.buttons[2].command == "START", "Change an independent command while OPEN is held")
+	app.station_session.advance(1.0)
+	var notified: int = notifications[0]
+	_left_button(point, false)
+	check(not model.readings().generators[1].connected and model.readings().generators[0].connected and notifications[0] == notified + 1, "An unchanged OPEN issues exactly one command after refresh")
+
+	app._open_electrical_controls("geo", "GT-01")
+	await process_frame
+	await process_frame
+	point = app.shell.buttons[1].get_global_rect().get_center()
+	_comms_click(point)
+	check(app._electrical_controls.selected_id == "GT-02", "First NEXT click selects GT-02")
+	_left_button(point, true)
+	await process_frame
+	_left_button(point, false)
+	check(app._electrical_controls.selected_id == "GT-03", "Older release cleanup preserves a later valid NEXT press")
+	_comms_click(point)
+	_left_button(point, true)
+	await process_frame
+	_press_native(KEY_F24)
+	check(app.page == "electrical" and app.shell.buttons[1].command == "DIESEL", "BACK replaces NEXT during the second press")
+	_left_button(point, false)
+	check(app.page == "electrical", "UI-001 rapid repeat cannot release into the replacement page")
+
+	app.page = "power_management"
+	app._render()
+	app._set_contextual_mode(false)
+	await process_frame
+	await process_frame
+	point = app.shell.buttons[8].get_global_rect().get_center()
+	before = model.readings()
+	check(app.shell.buttons[8].command == "LESS", "Default SYS side rail has a numeric adjustment")
+	_left_button(point, true)
+	app._power_management.select_field(1)
+	check(app.shell.buttons[8].command == "LESS", "Another field has the same LESS caption")
+	_left_button(point, false)
+	check(model.readings() == before, "UI-001 SYS LESS cannot change the replacement field")
+
+	var session = app.station_session
+	check(session.hf_command("channel", "B").accepted, "Select the unreceivable HF channel")
+	check(session.hf_command("rack", "NET-01").accepted, "Configure a ready HF processor")
+	check(session.hf_command("connect").accepted, "Start timed HF acquisition")
+	session.advance(11.0)
+	app.page = "hf_link"
+	app._render()
+	app._set_contextual_mode(true)
+	await process_frame
+	await process_frame
+	point = app.shell.buttons[2].get_global_rect().get_center()
+	check(app.shell.buttons[2].command == "DROP", "HF acquisition exposes DROP before timeout")
+	_left_button(point, true)
+	session.advance(1.0)
+	check(app.shell.buttons[2].command == "CONNECT" and session.state.hf_link.readings().state == "FAILED", "Elapsed timeout replaces DROP with CONNECT")
+	_left_button(point, false)
+	check(session.state.hf_link.readings().state == "FAILED", "UI-001 expired DROP cannot restart HF on release")
+	if session.state.hf_link.readings().state == "ACQUIRING":
+		session.hf_command("disconnect")
+	_comms_click(point)
+	check(session.state.hf_link.readings().state == "ACQUIRING", "A fresh CONNECT click still starts HF")
+	app.queue_free()
+	await process_frame
+
+func _test_auxiliary_apply_hold() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	app.page = "auxiliary"
+	app._render()
+	app._set_contextual_mode(true)
+	var auxiliary = app._auxiliary_page
+	auxiliary.inspect_local("AUX-DG")
+	await process_frame
+	await process_frame
+	_comms_click(auxiliary._source_buttons["PV"].get_global_rect().get_center())
+	await process_frame
+	var point: Vector2 = auxiliary._apply_button.get_global_rect().get_center()
+	var before: Dictionary = app.station_session.state.electrical.readings()
+	check(auxiliary._pending_route == "PV", "AUX-DG has a pending PV route")
+	_left_button(point, true)
+	_press_native(KEY_F18)
+	await process_frame
+	check(auxiliary._pending_route == "AUX-01" and auxiliary._apply_button.get_global_rect().has_point(point), "Native NEXT ROUTE changes the candidate under held APPLY ROUTE")
+	_left_button(point, false)
+	check(app.station_session.state.electrical.readings() == before, "UI-002 releasing held APPLY cannot commit a replacement route")
+	_comms_click(auxiliary._apply_button.get_global_rect().get_center())
+	check(auxiliary._local_record().route == "AUX-01" and auxiliary._pending_route.is_empty(), "Fresh APPLY commits the displayed candidate")
+	app.queue_free()
+	await process_frame
+
+func _test_alert_inspection_hold() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	var session = app.station_session
+	session.set_physics_process(false)
+	check(session.state.environment.set_conditions(4.0, 0.0), "Set warm fixture weather")
+	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "Thaw the initially interlocked antenna")
+	session.advance(114.0)
+	app._open_alert_register()
+	await process_frame
+	await process_frame
+	var register = app._alert_register
+	var point: Vector2 = register._inspect.get_global_rect().get_center()
+	check(register.selected_key() == "communications.antenna/SAT-01/ICE", "The antenna condition is selected before thaw")
+	_left_button(point, true)
+	session.advance(1.0)
+	check(register.selected_key() == "station/EXTERNAL_COMMS" and not register._inspect.disabled, "Thaw clears the selected alert while another inspection remains available")
+	_left_button(point, false)
+	check(app.page == "alerts", "ALERT-002 release cannot inspect a replacement alert")
+	_comms_click(point)
+	check(app.page == "communications", "A fresh INSPECT follows the selected alert destination")
+	app.queue_free()
+	await process_frame
+
+func _test_satellite_command_holds() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	var session = app.station_session
+	session.set_physics_process(false)
+	var satellites = session.state.satellites
+	var data = satellites.data_session("SAT-01")
+	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted, "Configure the first orbital target")
+	app._communications_selection = "SAT-01"
+	app.page = "satellite"
+	app._render()
+	app._set_contextual_mode(true)
+	await process_frame
+	await process_frame
+	var antenna = app._satellite
+	var track_tile: Button = app.shell.buttons[2]
+	var point := track_tile.get_global_rect().get_center()
+	_left_button(point, true)
+	check(track_tile.button_pressed, "Viewport captures SAT CTRL TRACK")
+	_press_native(KEY_F16)
+	check(antenna._unit.target == "ORB-02" and track_tile.command == "TRACK", "Native ORB-02 keeps TRACK available with its original caption")
+	_left_button(point, false)
+	check(not antenna._unit.track_requested, "UI-001 held SAT CTRL TRACK cannot start tracking the replacement orbit")
+	if antenna._unit.track_requested:
+		session.satellite_command("hold", "SAT-01")
+
+	point = antenna._track_button.get_global_rect().get_center()
+	_left_button(point, true)
+	check(antenna._track_button.button_pressed, "Viewport captures the direct TRACK button")
+	_press_native(KEY_F15)
+	_press_native(KEY_F16)
+	check(antenna._unit.target == "ORB-02", "Native target changes return to the original orbit before release")
+	_left_button(point, false)
+	check(not antenna._unit.track_requested, "UI-001 target round trip cancels direct TRACK")
+	if antenna._unit.track_requested:
+		session.satellite_command("hold", "SAT-01")
+	_press_native(KEY_F15)
+	point = track_tile.get_global_rect().get_center()
+	_left_button(point, true)
+	_press_native(KEY_F23)
+	check(data.rack == "NET-01", "Native processor assignment leaves the orbital target in place")
+	session.advance(1.0)
+	_left_button(point, false)
+	check(antenna._unit.track_requested and antenna._unit.target == "ORB-01", "TRACK survives an unrelated processor assignment and telemetry refresh")
+	if not antenna._unit.track_requested:
+		session.satellite_command("track", "SAT-01")
+	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "Prepare carrier acquisition")
+	session.advance(185.0)
+	_press_native(KEY_F21)
+	await process_frame
+	await process_frame
+	check(app.page == "satellite_data" and data.can_connect(), "SAT DATA has carrier lock and a ready processor")
+	var connect_tile: Button = app.shell.buttons[2]
+	point = connect_tile.get_global_rect().get_center()
+	_left_button(point, true)
+	check(connect_tile.button_pressed, "Viewport captures SAT DATA CONNECT")
+	_press_native(KEY_F16)
+	check(data.rack == "NET-02" and connect_tile.command == "CONNECT", "Native NET-02 preserves CONNECT eligibility")
+	_left_button(point, false)
+	check(not data.active(), "UI-001 held SAT DATA CONNECT cannot register on a replacement processor")
+	if data.active():
+		session.satellite_data_command("disconnect", "SAT-01")
+
+	var connect_button: Button = app._satellite_data._session_button
+	point = connect_button.get_global_rect().get_center()
+	_left_button(point, true)
+	check(connect_button.button_pressed, "Viewport captures the direct CONNECT button")
+	_press_native(KEY_F15)
+	check(data.rack == "NET-01" and not connect_button.disabled, "Native NET-01 keeps direct CONNECT enabled")
+	_left_button(point, false)
+	check(not data.active(), "UI-001 direct SAT DATA CONNECT rejects a replacement processor")
+	if data.active():
+		session.satellite_data_command("disconnect", "SAT-01")
+	_left_button(point, true)
+	check(session.satellite_command("heater", "SAT-01", "ANTI-ICE").accepted, "Change a heater setting without changing the connection path")
+	session.advance(1.0)
+	_left_button(point, false)
+	check(data.readings().state == "REGISTERING" and data.rack == "NET-01", "Direct CONNECT survives unrelated heater and telemetry changes")
+	app.queue_free()
+	await process_frame
+
+func _test_comms_command_holds() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	var session = app.station_session
+	session.set_physics_process(false)
+	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted, "Configure COMMS tracking target")
+	app._communications_selection = "SAT-01"
+	app.page = "communications"
+	app._render()
+	app._set_contextual_mode(true)
+	await process_frame
+	await process_frame
+	var comms = app._communications
+	_press_native(KEY_F22)
+	var tile: Button = app.shell.buttons[3]
+	var point := tile.get_global_rect().get_center()
+	_left_button(point, true)
+	check(tile.button_pressed and tile.command == "TRACK", "Viewport captures COMMS TRACK on its contextual bank")
+	_press_native(KEY_F17)
+	check(comms._sat_snapshot["SAT-01"].target == "ORB-02" and tile.command == "TRACK", "Native COMMS target cycling preserves the TRACK caption")
+	_left_button(point, false)
+	check(not comms._sat_snapshot["SAT-01"].track_requested, "UI-001 COMMS TRACK cannot operate a replacement orbit")
+	if comms._sat_snapshot["SAT-01"].track_requested:
+		session.satellite_command("hold", "SAT-01")
+	_press_native(KEY_F17)
+	_left_button(point, true)
+	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Assign a rack while COMMS TRACK is held")
+	session.advance(1.0)
+	_left_button(point, false)
+	check(comms._sat_snapshot["SAT-01"].track_requested, "COMMS TRACK survives an unrelated rack assignment and readings refresh")
+	if not comms._sat_snapshot["SAT-01"].track_requested:
+		session.satellite_command("track", "SAT-01")
+	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "De-ice for the COMMS connection fixture")
+	session.advance(185.0)
+	var data = session.state.satellites.data_session("SAT-01")
+	var connect_button: Button = comms._controls["SAT-01/connect"]
+	point = connect_button.get_global_rect().get_center()
+	_left_button(point, true)
+	check(connect_button.button_pressed and data.can_connect(), "Viewport captures direct COMMS satellite CONNECT")
+	check(session.satellite_data_command("rack", "SAT-01", "NET-02").accepted and data.can_connect(), "Replace the COMMS connection processor without changing the instrument")
+	_left_button(point, false)
+	check(not data.active(), "UI-001 COMMS satellite CONNECT cannot register on the replacement processor")
+	if data.active():
+		session.satellite_data_command("disconnect", "SAT-01")
+	_comms_click(point)
+	check(data.readings().state == "REGISTERING" and data.rack == "NET-02", "A fresh COMMS CONNECT uses the displayed processor")
+
+	var hf = session.state.hf_link
+	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted, "Configure HF on a free processor")
+	comms.select_device("HF-01")
+	_press_native(KEY_F22)
+	point = tile.get_global_rect().get_center()
+	_left_button(point, true)
+	check(tile.button_pressed and tile.command == "CONNECT", "Viewport captures COMMS HF CONNECT")
+	_press_native(KEY_F17)
+	check(hf.readings().channel == "B" and tile.command == "CONNECT", "Native HF channel change preserves CONNECT eligibility")
+	_left_button(point, false)
+	check(not hf.active(), "UI-001 COMMS HF CONNECT cannot use a replacement channel")
+	if hf.active():
+		session.hf_command("disconnect")
+	_left_button(point, true)
+	check(session.satellite_command("heater", "SAT-01", "ANTI-ICE").accepted, "Change unrelated satellite configuration during HF hold")
+	session.advance(1.0)
+	_left_button(point, false)
+	check(hf.active() and hf.readings().channel == "B", "COMMS HF CONNECT survives unrelated satellite and telemetry changes")
 	app.queue_free()
 	await process_frame
 
@@ -1599,16 +1897,32 @@ func _test_main_layout() -> void:
 
 # Feed the real viewport input path rather than invoking the dispatcher directly.
 func _comms_click(position: Vector2, double_click: bool = false) -> void:
+	_left_button(position, true, double_click)
+	_left_button(position, false)
+
+func _left_button(position: Vector2, pressed: bool, double_click: bool = false) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
-	event.pressed = true
+	event.pressed = pressed
 	event.double_click = double_click
 	event.position = position
 	event.global_position = position
 	root.push_input(event, true)
-	event.pressed = false
-	event.double_click = false
+
+func _press_native(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
 	root.push_input(event, true)
+	event.pressed = false
+	root.push_input(event, true)
+
+# Synchronous activation in the existing controller tests. Held-input tests
+# use actual viewport events and also exercise the native GUI signal order.
+func _tap_button_signals(button: Button) -> void:
+	button.button_down.emit()
+	button.button_up.emit()
+	button.pressed.emit()
 
 func _right_button(pressed: bool, position: Vector2 = Vector2(50, 550)) -> void:
 	var event := InputEventMouseButton.new()

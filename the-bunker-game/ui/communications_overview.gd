@@ -208,14 +208,19 @@ func _pointer_command(b: Button) -> void:
 	execute_command(cmd)
 
 func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool) -> void:
+	if b.has_meta("held_command") and (not enabled or b.get_meta("held_command") != cmd):
+		b.remove_meta("held_command")
 	b.text = caption
 	b.disabled = not enabled
 	b.set_meta("command",cmd)
 	b.tooltip_text = caption
 
-func _button(id: String, key: String, caption: String, domain: String, action: String, value: String, enabled: bool) -> void:
+func _button(id: String, key: String, caption: String, domain: String, action: String, value: String, enabled: bool, binding: Array = []) -> void:
 	var b: Button = _controls[id + "/" + key]
-	_set_control(b,caption,{"domain":domain,"action":action,"target":id,"value":value},enabled and not _preview_active())
+	var command := {"domain": domain, "action": action, "target": id, "value": value}
+	if not binding.is_empty():
+		command["binding"] = binding
+	_set_control(b, caption, command, enabled and not _preview_active())
 	b.tooltip_text = caption + " / " + id
 
 func _preview_active() -> bool:
@@ -606,22 +611,24 @@ func _update_buttons() -> void:
 		if _sat_snapshot.has(id):
 			var s: Dictionary = _sat_snapshot[id]
 			var data: Dictionary = s.data
+			var link_binding := [s.target, data.rack]
 			for i in range(3):
 				var mode: String = ["OFF", "ANTI-ICE", "DE-ICE"][i]
 				_button(id, ["off", "anti", "deice"][i], mode, "satellite", "heater", mode, mode != s.heater_mode)
 			_heat_labels[id].text = "%s %.1f / %.1f kW" % [s.heater_mode, s.heater_kw, s.heater_requested_kw]
 			_button(id,"target",s.target if not s.target.is_empty() else "ORB --","local","choose_target",s.target,not s.track_requested and not data.active and not _predictions.is_empty())
-			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty())
-			_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect)
+			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty(), [s.target])
+			_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect, link_binding)
 			_button(id, "assign", data.rack if not data.rack.is_empty() else "NO NET", "local", "assign", data.rack, not data.active)
-			_button(id, "download", "GET EPH", "data", "download", "", data.can_transfer)
-			_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer)
+			_button(id, "download", "GET EPH", "data", "download", "", data.can_transfer, link_binding)
+			_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer, link_binding)
 		elif id == "HF-01":
 			var h := _hf_snapshot
+			var link_binding := [h.channel, h.rack]
 			_button(id,"channel","CH "+(h.channel if not h.channel.is_empty() else "--"),"local","choose_channel",h.channel,not h.active)
-			_button(id, "connect", "DROP" if h.active else "CONNECT", "hf", "disconnect" if h.active else "connect", "", h.active or h.can_connect)
+			_button(id, "connect", "DROP" if h.active else "CONNECT", "hf", "disconnect" if h.active else "connect", "", h.active or h.can_connect, link_binding)
 			_button(id, "assign", h.rack if not h.rack.is_empty() else "NO NET", "local", "assign", h.rack, not h.active)
-			_button(id, "query", "QUERY", "hf", "query", "", h.can_query)
+			_button(id, "query", "QUERY", "hf", "query", "", h.can_query, link_binding)
 		if id in UPLINKS:
 			var data := _uplink_data(id)
 			var port: Button = _controls[id+"/port"]
@@ -826,6 +833,9 @@ func _cancel_assignment() -> void:
 	_sync_rows()
 	_update_detail()
 	selection_changed.emit()
+
+func command_context() -> Array:
+	return [_assignment, _choice_source, _choice_key, _bank]
 
 func command_slots() -> Dictionary:
 	if not _choice_source.is_empty():

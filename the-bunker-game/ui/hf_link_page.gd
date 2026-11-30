@@ -497,6 +497,9 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 		cancel_preview()
 	_update_controls()
 
+func command_context() -> Array:
+	return [_choice_key, _original, _snapshot.get("channel", ""), _snapshot.get("rack", "")]
+
 func command_slots() -> Dictionary:
 	var slots := {}
 	if _snapshot.is_empty():

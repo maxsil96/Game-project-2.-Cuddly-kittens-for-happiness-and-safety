@@ -241,3 +241,7 @@ After importing Godot, from the repository root:
 
 - `godot --headless --path the-bunker-game --script res://tests/electrical_smoke.gd`
 - Station and interface smoke tests are part of the existing CI workflow; see [TECHNICAL_BASELINE.md](TECHNICAL_BASELINE.md) for the verification policy.
+
+### Save-state boundary
+
+The electrical owner exports mutable equipment configuration, resources, startup progress, consumer requests and assignment, AUX interruption state and the last completed interval accounting. Installed definitions remain outside the snapshot; the receiving model must have the same registered consumer identities. Restore validates a detached candidate and rebuilds the next-interval forecast without advancing time or accepting a changed startup/AUTO latch. The diagnostic observer separately restores coherent previous observations, bounded event history, sequence and reserve hysteresis. Full station persistence is not exposed until all participating owners and cross-system restoration are implemented. See [ARCHITECTURE.md](ARCHITECTURE.md).

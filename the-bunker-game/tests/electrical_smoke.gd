@@ -2,6 +2,7 @@ extends SceneTree
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const Session = preload("res://simulation/station_session.gd")
 const State = preload("res://simulation/station_state.gd")
+const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -102,6 +103,7 @@ func _without_aux() -> Electrical:
 	return model
 
 func _run() -> void:
+	_test_electrical_persistence()
 	_test_atomic_reorder()
 	_test_consumer_request_batch_validation()
 	var m := _without_aux()
@@ -847,3 +849,54 @@ func _test_atomic_reorder() -> void:
 	check(not m.reorder_priority("DROP-B", "DROP-C", false) and not m.reorder_priority("DROP-B", "DROP-B", false), "Invalid cross-group and same-row drops")
 	check(before == m.readings(), "Rejected drops nonmutating")
 	check_balance(m)
+
+func _test_electrical_persistence() -> void:
+	var model := Electrical.new()
+	var diagnostics := Diagnostics.new()
+	check(model.register_consumer("TEST-LOAD", "FDR-01", 2.0, 1.0, 3, 0.0, "Test load"), "Persistence fixture installs consumer")
+	diagnostics.observe(model.readings(), 100)
+	check(model.set_battery_energy("BAT-A", 20.0), "Persistence fixture low reserve")
+	diagnostics.observe(model.readings(), 100)
+	check(model.set_battery_energy("BAT-A", 27.0), "Persistence fixture hysteresis recovery band")
+	check(model.set_connected("BAT-A", false), "Persistence fixture isolates bank")
+	check(model.set_equipment_health("GT-02", 0.0), "Persistence fixture deficit")
+	check(model.set_generator_running("DG-01", true), "Persistence fixture active startup")
+	check(model.set_local_aux_route("AUX-GEO", "PV"), "Persistence fixture solar recovery route")
+	check(model.set_source_order(["diesel", "BAT-B", "geothermal", "BAT-A"]), "Persistence fixture dispatch policy")
+	for i in range(3):
+		model.step()
+		diagnostics.observe(model.readings(), 101 + i)
+	var before := model.readings()
+	check(before.generators[3].startup_remaining == 2 and before.auxiliary.remaining_seconds > 0, "Save while startup and AUX AUTO are active")
+	check(diagnostics.export_state().reserve_active["BAT-A"], "Save retains hysteresis latch above low threshold")
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(model.export_state()))
+	var history_snapshot: Dictionary = bytes_to_var(var_to_bytes(diagnostics.export_state()))
+	var restored := Electrical.new()
+	check(not restored.restore_state(snapshot), "Unknown installed consumer rejects restore")
+	check(restored.register_consumer("TEST-LOAD", "FDR-01", 2.0, 1.0, 3, 0.0, "Test load"), "Restore fixture installs same consumer")
+	check(restored.restore_state(snapshot), "Restore electrical owner state")
+	check(restored.readings() == before and restored.export_state() == snapshot, "Rebuild forecast without spending energy or rearming AUTO")
+	var observer := Diagnostics.new()
+	check(observer.restore_state(history_snapshot, restored.readings(), 103), "Restore diagnostic history and hysteresis")
+	check(observer.export_state() == history_snapshot, "Diagnostic state preserved without artificial observations")
+	var bad := snapshot.duplicate(true)
+	bad.banks["BAT-A"].stored_kwh = 101.0
+	check(not restored.restore_state(bad) and restored.readings() == before, "Invalid battery energy rejected atomically")
+	bad = snapshot.duplicate(true)
+	bad.consumers["TEST-LOAD"].feeder_id = "FDR-99"
+	check(not restored.restore_state(bad) and restored.readings() == before, "Invalid feeder rejected atomically")
+	bad = snapshot.duplicate(true)
+	bad.aux.episode = false
+	check(not restored.restore_state(bad) and restored.readings() == before, "Invalid AUTO episode rejected")
+	var invalid_history := history_snapshot.duplicate(true)
+	invalid_history.events[-1].scenario_seconds = 104
+	check(not observer.restore_state(invalid_history, restored.readings(), 103) and observer.export_state() == history_snapshot, "Future history rejected atomically")
+	# Evolve well beyond the saved startup completion and AUTO expiry.
+	for i in range(45):
+		model.step()
+		restored.step()
+		diagnostics.observe(model.readings(), 104 + i)
+		observer.observe(restored.readings(), 104 + i)
+		check(model.readings() == restored.readings(), "Restored electrical continuation matches at +%d" % (i + 1))
+		check(diagnostics.export_state() == observer.export_state(), "Restored observer continuation matches at +%d" % (i + 1))
+	check_balance(restored)

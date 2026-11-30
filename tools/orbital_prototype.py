@@ -33,7 +33,8 @@ def terrain(az):
     return 6 + 20*np.exp(-0.69*(d/50)**4) + 2*np.exp(-(east/35)**2)
 
 
-def pointing(orbit, time):
+def pointing(orbit, time, observer=(LAT, LON, HEIGHT)):
+    latitude, longitude, height = observer
     t = np.remainder(np.asarray(time, dtype=float), CYCLE)
     m = np.remainder(2*np.pi*orbit.rev*t/CYCLE + np.deg2rad(orbit.phase), 2*np.pi)
     e = orbit.eccentricity
@@ -46,21 +47,21 @@ def pointing(orbit, time):
     u = x*np.cos(arg)-y*np.sin(arg)
     v = x*np.sin(arg)+y*np.cos(arg)
     # Earth-fixed observer basis in inertial coordinates.
-    lon = np.deg2rad(LON)+2*np.pi*4*t/CYCLE
-    lat = np.deg2rad(LAT)
+    lon = np.deg2rad(longitude)+2*np.pi*4*t/CYCLE
+    lat = np.deg2rad(latitude)
     X = u*np.cos(node)-v*np.cos(inc)*np.sin(node)
     Y = u*np.sin(node)+v*np.cos(inc)*np.cos(node)
     Z = v*np.sin(inc)
     east = -np.sin(lon)*X+np.cos(lon)*Y
     north = -np.sin(lat)*(np.cos(lon)*X+np.sin(lon)*Y)+np.cos(lat)*Z
-    up = np.cos(lat)*(np.cos(lon)*X+np.sin(lon)*Y)+np.sin(lat)*Z-R-HEIGHT
+    up = np.cos(lat)*(np.cos(lon)*X+np.sin(lon)*Y)+np.sin(lat)*Z-R-height
     az = np.degrees(np.arctan2(east,north)) % 360
     el = np.degrees(np.arctan2(up,np.hypot(east,north)))
     return az,el,np.sqrt(east*east+north*north+up*up)
 
 
-def visible(orbit, t, masked=True):
-    az,el,_ = pointing(orbit,t)
+def visible(orbit, t, masked=True, observer=(LAT, LON, HEIGHT)):
+    az,el,_ = pointing(orbit,t,observer)
     return el >= (np.maximum(FLOOR,terrain(az)) if masked else FLOOR)
 
 

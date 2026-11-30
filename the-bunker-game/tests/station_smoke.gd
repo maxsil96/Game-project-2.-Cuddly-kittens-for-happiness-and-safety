@@ -6,6 +6,8 @@ const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogu
 const OrbitBaseline = preload("res://simulation/communications/orbital_baseline.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
+const SaveStore = preload("res://persistence/save_store.gd")
+const Environment = preload("res://simulation/station_environment.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
@@ -32,6 +34,7 @@ func _run() -> void:
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_session_time_control()
+	_test_save_transport_and_observations()
 	_test_alert_framework()
 	_test_alert_boundaries()
 	_test_production_alerts()
@@ -121,6 +124,68 @@ func _test_session_time_control() -> void:
 	check(fast.state.satellites.readings(fast.state.scenario_seconds()) == reference.satellites.readings(reference.scenario_seconds()), "5x preserves satellite progression")
 	check(fast.state.alerts.readings() == reference.alerts.readings(), "5x preserves alert evidence")
 	fast.free()
+
+func _test_save_transport_and_observations() -> void:
+	var directory := "user://save_store_test_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	var path := store.slot_path(1)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var environment := Environment.new()
+	check(environment.set_conditions(-23.5, 0.75), "Save fixture weather")
+	var alert := Alerts.new()
+	var condition := {"id": "TEST", "severity": Alerts.Severity.WARNING, "caption": "TEST",
+		"description": "Test observation", "destination": {"system": "electrical", "instrument": "geo", "equipment": "GT-01"}}
+	check(alert.replace_source_conditions("test", [condition], 10), "Save fixture observed condition")
+	condition["observation"] = Alerts.Observation.STALE
+	check(alert.replace_source_conditions("test", [condition], 12), "Save fixture stale condition")
+	check(alert.replace_source_conditions("empty", [], 12), "Empty source reconciliation clock")
+	var snapshot := {"environment": environment.export_state(), "alerts": alert.export_state(),
+		"payload_fixture": PackedByteArray([0, 1, 128, 255]), "integer_fixture": 9007199254740993}
+	var data := SaveStore.envelope("transport-test", 12, snapshot)
+	check(store.write_slot(1, data).ok, "Write versioned save transport")
+	var loaded := store.read_slot(1)
+	check(loaded.ok and loaded.get("data", {}) == data, "File round trip preserves integers, bytes and observations")
+	var restored_environment := Environment.new()
+	var restored_alerts := Alerts.new()
+	if loaded.ok:
+		check(restored_environment.restore_state(loaded.data.state.environment) and restored_environment.conditions() == environment.conditions(), "Environment restore retains inputs")
+		check(restored_alerts.restore_state(loaded.data.state.alerts, 12) and restored_alerts.readings() == alert.readings(), "Restore stale alert evidence without sampling")
+		check(not restored_alerts.replace_source_conditions("empty", [], 11), "Empty source reconciliation time survives restore")
+		var invalid: Dictionary = loaded.data.state.alerts.duplicate(true)
+		invalid.sources.test.TEST.raised_at = 99
+		check(not restored_alerts.restore_state(invalid, 12) and restored_alerts.readings() == alert.readings(), "Invalid alert timestamp leaves owner unchanged")
+		check(not restored_environment.restore_state({"temperature_c": -20.0, "freezing_precipitation": 2.0}) and restored_environment.conditions() == environment.conditions(), "Invalid environment restore is atomic")
+	var replacement := data.duplicate(true)
+	replacement.playable_seconds = 13
+	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
+	var unsupported := replacement.duplicate(true)
+	unsupported.format_version = 999
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Unsupported version cannot replace prior file")
+	var object_data := replacement.duplicate(true)
+	object_data.state["invalid"] = environment
+	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
+	check(not store.write_slot(0, data).ok and not store.read_slot(6).ok, "Invalid slots rejected")
+	check(store.write_slot(1, replacement, true).ok and store.read_slot(1).get("data", {}) == replacement, "Explicit overwrite replaces verified file")
+	var file := FileAccess.open(path, FileAccess.READ_WRITE)
+	if file != null:
+		file.seek(SaveStore.HEADER_BYTES)
+		var original := file.get_8()
+		file.seek(SaveStore.HEADER_BYTES)
+		file.store_8(original ^ 1)
+		file.close()
+		check(not store.read_slot(1).ok, "Corrupt payload rejected")
+	else:
+		check(false, "Open save for corruption fixture")
+	file = FileAccess.open(path, FileAccess.WRITE)
+	if file != null:
+		file.store_32(SaveStore.MAGIC)
+		file.close()
+		check(not store.read_slot(1).ok, "Truncated file rejected")
+	else:
+		check(false, "Open save for truncation fixture")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
 
 # Explicit cold fixture preserves independent startup and heater-off regression cases.
 func _cold_fixture(station) -> void:
@@ -1419,7 +1484,7 @@ func _test_long_range_session() -> void:
 		if not data.transferring():
 			break
 		session.advance(1.0)
-		var traffic := state.communications_traffic().uplinks
+		var traffic: Dictionary = state.communications_traffic().uplinks
 		bytes += int(traffic["SAT-LR"].native_tx)
 		check(traffic["SAT-01"].native_tx == 0 and traffic["SAT-02"].native_tx == 0 and traffic["SAT-LR"].routed_tx == 0 and traffic["SAT-LR"].routed_rx == 0, "Native priority includes final interval; shared traffic counted exactly once")
 	check(bytes == total and data.readings().transfer == "ACKNOWLEDGED", "Shared actual upload bytes and acknowledgment")

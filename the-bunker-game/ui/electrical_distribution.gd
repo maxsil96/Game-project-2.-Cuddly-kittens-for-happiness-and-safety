@@ -246,7 +246,10 @@ func _draw() -> void:
 	_active = Palettes.color(palette_id, "active_bg")
 	_panel = Palettes.color(palette_id, "panel")
 	_text(12, 26, "POWER DISTRIBUTION" if feeder_id.is_empty() else feeder_id + " / FEEDER CONTROL", 24, _ink)
-	_text(12, 46, "SELECT DESTINATION / " + selected_id if assigning else "CONSUMER ALLOCATION / OPPORTUNISTIC", 12, _accent)
+	_text(12, 46, "ASSIGN " + selected_id + " / FROM " + feeder_id if assigning else "CONSUMER ALLOCATION / OPPORTUNISTIC", 12, _accent)
+	if assigning:
+		_draw_button(Rect2(800, 18, 148, 30), "CANCEL", "cancel_assignment")
+		_right(782, 38, "CLICK DESTINATION TO APPLY", 12, _muted)
 	if not feeder_id.is_empty() and not assigning:
 		_draw_feeder_tabs()
 	_line(Vector2(12, 56), Vector2(948, 56), _border)
@@ -276,6 +279,9 @@ func _draw_feeder_tabs() -> void:
 	for i in range(fixed.size()):
 		var id: String = fixed[i].id
 		_draw_button(_tab_rect(i), id, "feeder:" + id, id == feeder_id, id != feeder_id)
+		if _drag_active and _drag_kind == "consumer" and id != feeder_id:
+			var rect := _tab_rect(i)
+			_line(rect.position + Vector2(3, 2), rect.position + Vector2(rect.size.x - 3, 2), _accent, 2.0)
 
 func _page_rect(direction: int) -> Rect2:
 	return Rect2(732 if direction < 0 else 842, 375, 106, 27)
@@ -333,7 +339,7 @@ func _draw_drop_preview() -> void:
 	_text(12, 414, caption, 11, _accent)
 
 func _draw_selector() -> void:
-	_text(22, 85, "FEEDER / ORDER" if assigning else "FEEDER / DRAG TO REORDER", 12, _muted)
+	_text(22, 85, "DESTINATION / PRIORITY" if assigning else "PRIORITY / HIGHEST FIRST", 12, _muted)
 	_text(218, 85, "SOURCE / CONTACT", 13, _muted)
 	_text(450, 85, "DELIVERY / RATING", 13, _muted)
 	_right(935, 85, "SUPPLIED / DEMAND [kW]", 13, _muted)
@@ -344,12 +350,16 @@ func _draw_selector() -> void:
 		var y := r.position.y
 		var state := _state(f)
 		var c := _warn if f.unserved_kw > EPS else (_accent if state == "LIVE" else _muted)
-		draw_rect(r, _active if assigning and f.id == feeder_id else _panel)
-		draw_rect(r, _accent if _hover == "feeder:" + f.id else _border, false)
+		var current: bool = assigning and f.id == feeder_id
+		var hot: bool = _hover == "feeder:" + f.id
+		draw_rect(r, _active if hot else _panel)
+		draw_rect(r, _accent if hot else _border, false, 2.0 if hot else 1.0)
+		if not assigning and _drag_active and _drag_id == f.id:
+			draw_rect(r, _muted, false, 2.0)
 		if not assigning:
 			_grip(Rect2(16, y, 22, r.size.y))
-		_text(43 if not assigning else 24, y + 25, f.id, 20, _ink)
-		_text(43 if not assigning else 24, y + 48, "ORDER %02d" % (_index(_feeders, f.id) + 1), 12, _muted)
+		_text(43 if not assigning else 24, y + 25, "%02d / %s" % [_index(_feeders, f.id) + 1, f.id], 18, _muted if current else _ink)
+		_text(43 if not assigning else 24, y + 48, ("CURRENT / LOCKED" if current else "ASSIGN HERE >") if assigning else "PRIORITY", 11, _muted if current or not hot else _accent)
 		_line(Vector2(218, y + 15), Vector2(364, y + 15), _accent if _snapshot.buses[f.bus].energized else _muted, 2)
 		_line(Vector2(291, y + 15), Vector2(291, y + 25), c)
 		_line(Vector2(291, y + 25), Vector2(291 if f.connected else 301, y + 38), c)
@@ -366,8 +376,6 @@ func _draw_selector() -> void:
 			if consumer.feeder_id == f.id:
 				count += 1
 		_right(935, y + 50, "%d CONSUMERS" % count, 12, _muted)
-		if assigning and f.id == feeder_id:
-			_text(115, y + 48, "CURRENT", 11, _ink)
 
 func _first_row() -> int:
 	return maxi(0, floori(float(_index(_members, selected_id)) / ROWS) * ROWS)
@@ -410,7 +418,7 @@ func _draw_detail() -> void:
 	draw_circle(Vector2(158, 168), 2.5, c)
 	_line(Vector2(158, 151), Vector2(158 if f.connected else 172, 168), c, 2)
 	_line(Vector2(158, 168), Vector2(158, 180), c)
-	if _hover == "contact":
+	if _hover.begins_with("contact:"):
 		draw_rect(_feeder_contact_rect(), _ink, false)
 	draw_rect(Rect2(96, 180, 124, 38), c, false)
 	_text(107, 204, f.id, 19, _ink)
@@ -431,7 +439,8 @@ func _draw_detail() -> void:
 	_text(24, 355, "UNSERVED", 13, _muted)
 	_right(290, 355, "%.1f kW" % f.unserved_kw, 14, c)
 	_bar(Rect2(24, 372, 266, 15), f.served_kw, f.demand_kw, f.capacity_kw)
-	_text(320, 86, "// CONSUMER REGISTER / PRIORITY ORDER", 13, _accent)
+	_text(320, 86, "// PRIORITY / TOP FIRST", 13, _accent)
+	_draw_button(Rect2(570, 70, 142, 26), "REASSIGN >", "assign:" + selected_id, false, not _selected().is_empty())
 	_right(948, 86, "REQUEST / MIN / DELIVERED", 12, _muted)
 	var start := _first_row()
 	for i in range(mini(ROWS, _members.size() - start)):
@@ -441,9 +450,12 @@ func _draw_detail() -> void:
 		var selected: bool = item.id == selected_id
 		var color := _warn if item.unserved_kw > EPS else _ink
 		draw_rect(r, _active if selected else _panel)
-		draw_rect(r, _accent if selected or _hover == "consumer:" + item.id else _border, false)
+		draw_rect(r, _accent if selected or _hover == "consumer:" + item.id else _border, false, 2.0 if selected else 1.0)
+		if _drag_active and _drag_id == item.id:
+			draw_rect(r, _muted, false, 2.0)
 		_grip(Rect2(324, y, 20, r.size.y))
-		_text(350, y + 16, "%02d %s" % [start + i + 1, String(item.id).left(30)], 14, _ink)
+		_text(350, y + 16, "%02d" % (start + i + 1), 14, _accent)
+		_text(380, y + 16, String(item.id).left(27), 14, _ink)
 		var description: String = item.get("description", item.id)
 		_text(350, y + 33, (description + " / " + item.supply_status).left(47), 11, color)
 		_right(940, y + 16, "%s / %s / %s" % [consumer_power(item.requested_kw), consumer_power(item.minimum_kw), consumer_power(item.delivered_kw)], 13, color)
@@ -457,7 +469,7 @@ func _draw_detail() -> void:
 	var page_count := maxi(1, ceili(float(_members.size()) / ROWS))
 	var page_number := floori(float(start) / ROWS) + 1
 	_text(320, 386, "PAGE %02d / %02d   |   %d CONSUMERS" % [page_number, page_count, _members.size()], 12, _muted)
-	_text(320, 402, "WHEEL: PAGE / DRAG GRIP TO REORDER OR ASSIGN", 11, _muted)
+	_text(320, 402, "DRAG GRIP: REORDER / DROP ON FEEDER TAB TO ASSIGN", 11, _muted)
 	_draw_button(_page_rect(-1), "< PREV", "page:prev", false, _can_page(-1))
 	_draw_button(_page_rect(1), "NEXT >", "page:next", false, _can_page(1))
 
@@ -475,6 +487,8 @@ func _canvas_point(pos: Vector2) -> Vector2:
 func _pointer_target(pos: Vector2) -> String:
 	var v := _canvas_point(pos)
 	if feeder_id.is_empty() or assigning:
+		if assigning and Rect2(800, 18, 148, 30).has_point(v):
+			return "cancel_assignment"
 		var fixed := _selector_rows()
 		for i in range(fixed.size()):
 			if _selector_rect(i).has_point(v) and (not assigning or fixed[i].id != feeder_id):
@@ -483,7 +497,7 @@ func _pointer_target(pos: Vector2) -> String:
 		var f := _feeder()
 		if not f.is_empty():
 			if _feeder_contact_rect().has_point(v):
-				return "contact"
+				return "contact:" + ("open" if f.connected else "close")
 			for bus in ["A", "B"]:
 				if not f.connected and f.bus != bus and _bus_selector_rect(bus).has_point(v):
 					return "bus:" + bus
@@ -491,6 +505,8 @@ func _pointer_target(pos: Vector2) -> String:
 		for i in range(fixed.size()):
 			if _tab_rect(i).has_point(v) and fixed[i].id != feeder_id:
 				return "feeder:" + fixed[i].id
+		if Rect2(570, 70, 142, 26).has_point(v) and not _selected().is_empty():
+			return "assign:" + selected_id
 		if _page_rect(-1).has_point(v) and _can_page(-1):
 			return "page:prev"
 		if _page_rect(1).has_point(v) and _can_page(1):
@@ -583,15 +599,18 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 		if target.begins_with("feeder:"):
 			navigation_requested.emit(target.trim_prefix("feeder:"))
+		elif target.begins_with("assign:"):
+			set_assigning(true)
+		elif target == "cancel_assignment":
+			set_assigning(false)
 		elif target == "page:prev":
 			_page(-1)
 		elif target == "page:next":
 			_page(1)
 		elif target.begins_with("consumer:"):
 			select_consumer(target.trim_prefix("consumer:"))
-		elif target == "contact":
-			var f := _feeder()
-			pointer_command.emit("open" if f.connected else "close", feeder_id, null)
+		elif target.begins_with("contact:"):
+			pointer_command.emit(target.trim_prefix("contact:"), feeder_id, null)
 		elif target.begins_with("bus:"):
 			pointer_command.emit("bus_a" if target == "bus:A" else "bus_b", feeder_id, null)
 		_hover = _pointer_target(event.position)

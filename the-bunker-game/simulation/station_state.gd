@@ -18,6 +18,7 @@ const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 const NetworkRouter = preload("res://simulation/communications/network_router.gd")
+const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 
 var alerts := Alerts.new()
 # Explicit source collectors owned by station composition; no global registry.
@@ -25,11 +26,13 @@ var _alert_sources: Dictionary = {}
 var electrical := Electrical.new()
 var electrical_diagnostics := ElectricalDiagnostics.new()
 var communications := Communications.new()
-var external_world := Infrastructure.new()
-var hf_link := HFLink.new(external_world)
+var actual_orbits: OrbitCatalogue
+var known_orbits: OrbitCatalogue
+var external_world: Infrastructure
+var hf_link: HFLink
 var environment := StationEnvironment.new()
-var satellites := Satellites.new(external_world)
-var network := NetworkRouter.new(external_world)
+var satellites: Satellites
+var network: NetworkRouter
 var power_status: Status:
 	get:
 		return Status.NOMINAL if electrical.all_demand_served() else Status.FAULT
@@ -48,6 +51,10 @@ var _external_outage_observation: Variant = null
 var _comms_traffic: Dictionary = {"interval_end": -1, "uplinks": {}}
 
 func _init() -> void:
+	external_world = Infrastructure.new()
+	hf_link = HFLink.new(external_world)
+	satellites = Satellites.new(external_world)
+	network = NetworkRouter.new(external_world)
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
 	# Preserve the 100 kW base budget; initial anti-icing adds 2 kW. Assignment and priority remain
 	# ordinary electrical configuration, not communications-owned state.

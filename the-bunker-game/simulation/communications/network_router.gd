@@ -8,6 +8,8 @@ const REPLY_TIMEOUT := 12
 const STATUS_REPORT_TTL := 300
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var _world: Infrastructure
+const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+var _known_catalogue: Catalogue
 var _directory: Dictionary
 var _authorized: Dictionary = {}
 var _uplinks: Array[Dictionary] = []
@@ -25,11 +27,18 @@ var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
 
-func _init(world: Infrastructure) -> void:
+func _init(world: Infrastructure, known_catalogue: Catalogue = null) -> void:
 	_world = world
-	_directory = world.directory()
+	_known_catalogue = known_catalogue
+	_directory = Infrastructure.directory_for(_known_catalogue)
 	for id in _directory.nodes:
 		_records[id] = {"evidence": {}, "report": {}}
+
+func _predicted_remaining(id: String, now: int) -> int:
+	return Infrastructure.remaining_for(_directory.edges.get(id, {}), _known_catalogue, now)
+
+func _predicted_edge(id: String, now: int) -> bool:
+	return _predicted_remaining(id, now) != 0
 
 func authorize(id: String, enabled: bool) -> bool:
 	if not _directory.edges.has(id) or _authorized.get(id, false) == enabled:
@@ -59,7 +68,7 @@ func _known_path_valid(path: Dictionary) -> bool:
 	if path.is_empty() or _local_link(path.uplink, path.nodes[0]).is_empty():
 		return false
 	for edge in path.edges:
-		if not _authorized.get(edge, false) or not _world.predicted_edge(edge, _now):
+		if not _authorized.get(edge, false) or not _predicted_edge(edge, _now):
 			return false
 	return true
 
@@ -101,7 +110,7 @@ func _paths(target: String) -> Array[Dictionary]:
 		if not _directory.nodes[tail].forward:
 			continue
 		for id in _directory.edges:
-			if not _authorized.get(id, false) or not _world.predicted_edge(id, _now):
+			if not _authorized.get(id, false) or not _predicted_edge(id, _now):
 				continue
 			var edge: Dictionary = _directory.edges[id]
 			var next: String = edge.b if edge.a == tail else (edge.a if edge.b == tail else "")
@@ -420,7 +429,7 @@ func _remaining(path: Dictionary) -> int:
 	var link := _local_link(path.uplink, path.nodes[0])
 	var remaining: int = link.get("remaining", -1)
 	for edge in path.edges:
-		var time_left := _world.predicted_remaining(edge, _now)
+		var time_left := _predicted_remaining(edge, _now)
 		if time_left >= 0:
 			remaining = time_left if remaining < 0 else mini(remaining, time_left)
 	return remaining
@@ -485,8 +494,8 @@ func readings() -> Dictionary:
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id].duplicate(true)
 		edge["authorized"] = _authorized.get(id, false)
-		edge["predicted"] = _world.predicted_edge(id, _now)
-		edge["remaining"] = _world.predicted_remaining(id, _now)
+		edge["predicted"] = _predicted_edge(id, _now)
+		edge["remaining"] = _predicted_remaining(id, _now)
 		edges[id] = edge
 	var progress: Array[Dictionary] = []
 	for uplink in _pending:

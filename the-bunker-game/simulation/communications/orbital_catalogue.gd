@@ -159,3 +159,17 @@ func simultaneous_contact(id: String, site: String, now: int) -> Dictionary:
 		else:
 			remaining = mini(int(local.seconds_remaining), int(remote.seconds_remaining))
 	return {"id": id, "site": site, "visible": visible, "seconds_remaining": remaining}
+
+# Fixed initial protocol identities. A future display rename must not change
+# this alias or the stable internal object ID.
+func protocol_id(id: String) -> String:
+	if not _records.has(id):
+		return ""
+	var serial := int(id.get_slice("-", 1))
+	return "LEO-%03d" % serial if serial <= 20 else "HEO-%03d" % (serial - 20)
+
+func object_id(protocol: String) -> String:
+	for id in _records:
+		if protocol_id(id) == protocol:
+			return String(id)
+	return ""

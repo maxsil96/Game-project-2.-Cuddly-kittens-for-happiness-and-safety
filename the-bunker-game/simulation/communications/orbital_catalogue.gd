@@ -1,0 +1,101 @@
+extends RefCounted
+## Initial immutable catalogue instances, not yet connected to station state.
+## The station-known instance is independently constructed from an explicit
+## scenario list, never from a live world's readings. No discovery/revision
+## command exists until router evidence and active exchanges can be reconciled.
+const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
+const Baseline = preload("res://simulation/communications/orbital_baseline.gd")
+
+var _records: Dictionary = {}
+
+func _init(world_catalogue: bool = false) -> void:
+	var ids: Array = Baseline.RECORDS.keys() if world_catalogue else Baseline.KNOWN_IDS
+	for id in ids:
+		var record: Dictionary = Baseline.RECORDS[id].duplicate(true)
+		assert(Geometry.valid_elements(record) and valid_windows(record.windows), "Invalid baked orbital record: " + String(id))
+		_records[id] = record
+
+func ids() -> Array[String]:
+	var result: Array[String] = []
+	for id in _records:
+		result.append(String(id))
+	result.sort()
+	return result
+
+func definition(id: String) -> Dictionary:
+	if not _records.has(id):
+		return {}
+	var record: Dictionary = _records[id].duplicate(true)
+	record.erase("windows")
+	record["id"] = id
+	return record
+
+# Canonical non-overlapping half-open cycle intervals. A seam-crossing interval
+# starts in the cycle and ends beyond it. Full-cycle visibility is special.
+static func valid_windows(windows: Array) -> bool:
+	var cycle := Geometry.CYCLE_SECONDS
+	var previous_end := -1
+	for item in windows:
+		if not item is Array or item.size() != 2 or not item[0] is int or not item[1] is int:
+			return false
+		var start: int = item[0]
+		var end: int = item[1]
+		if start < 0 or start >= cycle or end <= start or end > start + cycle or start <= previous_end:
+			return false
+		if end - start == cycle and (start != 0 or windows.size() != 1):
+			return false
+		previous_end = end
+	if not windows.is_empty() and previous_end >= cycle + int(windows[0][0]):
+		return windows.size() == 1 and windows[0] == [0, cycle]
+	return true
+
+# Caller supplies validated windows. Return absolute scenario times, never
+# confuse phase with game time. Continuous/no-contact cases have no fake LOS/AOS.
+static func contact_at(windows: Array, now: int, offset: int = 0) -> Dictionary:
+	var result := {"visible": false, "has_contact": not windows.is_empty(), "continuous": false,
+		"start": null, "end": null, "seconds_to_start": null, "seconds_remaining": 0}
+	if windows.is_empty():
+		return result
+	var cycle := Geometry.CYCLE_SECONDS
+	if windows.size() == 1 and windows[0] == [0, cycle]:
+		result.visible = true
+		result.continuous = true
+		result.seconds_to_start = 0
+		result.seconds_remaining = null
+		return result
+	var phase := Geometry.cycle_phase(now, offset)
+	for shift in [-cycle, 0, cycle]:
+		for item in windows:
+			var start: int = int(item[0]) + int(shift)
+			var end: int = int(item[1]) + int(shift)
+			if end <= phase:
+				continue
+			result.visible = start <= phase
+			result.start = now + start - phase
+			result.end = now + end - phase
+			result.seconds_to_start = maxi(0, start - phase)
+			result.seconds_remaining = end - phase if result.visible else 0
+			return result
+	return result
+
+func prediction(id: String, now: int) -> Dictionary:
+	if not _records.has(id):
+		return {}
+	var record: Dictionary = _records[id]
+	var prediction := contact_at(record.windows, now, Baseline.SCENARIO_PHASE_OFFSET)
+	prediction["id"] = id
+	prediction["designation"] = record.designation
+	var current := Geometry.pointing(record, now, Geometry.MERIDIAN, Baseline.SCENARIO_PHASE_OFFSET)
+	prediction["current_pointing"] = current
+	# Predicted marker, not actual observed antenna/radio state.
+	var marker: Dictionary = current.duplicate(true)
+	if not prediction.visible and prediction.has_contact:
+		marker = Geometry.pointing(record, int(prediction.start), Geometry.MERIDIAN, Baseline.SCENARIO_PHASE_OFFSET)
+	prediction["marker"] = marker if prediction.has_contact else {}
+	return prediction
+
+func predictions(now: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in ids():
+		result.append(prediction(id, now))
+	return result

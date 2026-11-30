@@ -1,5 +1,8 @@
 extends SceneTree
 const State = preload("res://simulation/station_state.gd")
+const OrbitGeometry = preload("res://simulation/communications/orbital_geometry.gd")
+const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const OrbitBaseline = preload("res://simulation/communications/orbital_baseline.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
@@ -35,6 +38,7 @@ func _run() -> void:
 	_test_electrical_diagnostics()
 	_test_auxiliary_ride_through()
 	_test_atomic_communications_requests()
+	_test_orbital_foundation()
 	_test_communications()
 	_test_startup()
 	_test_hf_link()
@@ -1102,3 +1106,62 @@ func _test_network_report_freshness() -> void:
 	check(node.report == report and node.services.STATUS.configuration == "ON DEMAND", "Status report preserved; no invented subscription")
 	node.equipment_observation.report.equipment.functioning_sat_terminals = 99
 	check(router.readings().nodes["RLY-01"].report == report, "Observation snapshot detached")
+
+# Offline candidate parity and discrete half-open contact semantics. The live
+# station still runs the original two-target fixture until integration.
+func _test_orbital_foundation() -> void:
+	var known := OrbitCatalogue.new()
+	var world := OrbitCatalogue.new(true)
+	check(known.ids().size() == 20 and world.ids().size() == 22, "Independent initial orbital catalogues")
+	check(known.definition("orbital-021").is_empty() and known.prediction("orbital-021", 259200).is_empty(), "Known directory cannot expose hidden HEO")
+	check(world.definition("orbital-021").designation == "HEO-001", "Actual HEO definition exists")
+	var detached := known.definition("orbital-017")
+	detached.phase = 0.0
+	check(known.definition("orbital-017").phase != 0.0 and world.definition("orbital-017").phase == known.definition("orbital-017").phase, "Detached initial definitions")
+	var start := 259200
+	var first := known.prediction("orbital-017", start)
+	check(not first.visible and first.seconds_to_start == 45 and first.start == start + 45 and first.end == start + 494, "Prototype opening AOS/LOS")
+	check(absf(float(first.current_pointing.azimuth_deg) - 207.2606932243) < 0.000001 and absf(float(first.current_pointing.elevation_deg) - 18.2987534963) < 0.000001 and absf(float(first.current_pointing.range_km) - 1833.50903009) < 0.00001, "LEO pointing agrees with Python reference")
+	check(absf(float(first.marker.azimuth_deg) - 213.7346579022) < 0.000001 and first.marker.visible, "Next AOS marker is not current pointing")
+	check(known.prediction("orbital-017", start + 45).visible and not known.prediction("orbital-017", start + 494).visible, "AOS inclusive; LOS exclusive")
+	check(known.prediction("orbital-010", start).seconds_to_start == 96, "Second opening contact")
+	var heo := world.prediction("orbital-021", start)
+	check(heo.visible and absf(float(heo.current_pointing.elevation_deg) - 60.3769762622) < 0.000001 and absf(float(heo.current_pointing.range_km) - 40263.167251814) < 0.00001, "HEO reference pointing")
+	check(world.definition("orbital-022").phase - world.definition("orbital-021").phase == 180.0 and world.definition("orbital-022").rev == world.definition("orbital-021").rev, "Fixed HEO phase separation")
+	var cycle := OrbitGeometry.CYCLE_SECONDS
+	var seam: Array = [[cycle - 10, cycle + 20]]
+	check(OrbitCatalogue.valid_windows(seam), "Accept wrapped contact")
+	var across := OrbitCatalogue.contact_at(seam, 5)
+	check(across.visible and across.start == -10 and across.end == 20 and across.seconds_remaining == 15, "Contact from previous cycle crosses seam")
+	check(not OrbitCatalogue.contact_at(seam, 20).visible and OrbitCatalogue.contact_at(seam, 20).start == cycle - 10, "Wrapped LOS and next AOS")
+	check(OrbitCatalogue.contact_at([], 0).start == null and not OrbitCatalogue.contact_at([], 0).has_contact, "No contact does not invent AOS")
+	var continuous := OrbitCatalogue.contact_at([[0, cycle]], 123)
+	check(continuous.continuous and continuous.visible and continuous.end == null and continuous.seconds_remaining == null, "Continuous contact does not invent LOS")
+	check(not OrbitCatalogue.valid_windows([[0, 20], [10, 30]]) and not OrbitCatalogue.valid_windows([[0, 20], [cycle-10, cycle+10]]), "Reject overlap including seam")
+	check(is_equal_approx(OrbitGeometry.terrain_horizon(0.0), OrbitGeometry.terrain_horizon(360.0)) and OrbitGeometry.terrain_horizon(180.0) > 25.9, "Circular terrain and southern ridge")
+	var circular := {"rev": 57, "inclination": 0.0, "eccentricity": 0.0, "raan": 0.0, "periapsis": 0.0, "phase": 0.0}
+	var equator := {"latitude": 0.0, "longitude": 0.0, "height_km": 0.0, "floor_deg": 10.0}
+	var overhead := OrbitGeometry.pointing(circular, 0, equator)
+	check(overhead.visible and not overhead.azimuth_valid and is_equal_approx(float(overhead.elevation_deg), 90.0) and absf(float(overhead.range_km) - (OrbitGeometry.semi_major_axis(57) - OrbitGeometry.EARTH_RADIUS_KM)) < 0.000001, "Equatorial zenith and independent range")
+	circular.eccentricity = 0.99
+	check(not OrbitGeometry.valid_elements(circular) and OrbitGeometry.position_at(circular, 0).is_empty(), "Reject Earth-intersecting orbit")
+	var window_count := 0
+	for id in world.ids():
+		var record: Dictionary = OrbitBaseline.RECORDS[id]
+		var windows: Array = record.windows
+		window_count += windows.size()
+		for interval in windows:
+			var aos: int = int(interval[0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			var los: int = int(interval[1]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			# Python-baked boundaries agree with independently evaluated GDScript geometry.
+			var before_aos := OrbitGeometry.pointing(record, aos - 1, OrbitGeometry.MERIDIAN, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+			var at_aos := OrbitGeometry.pointing(record, aos, OrbitGeometry.MERIDIAN, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+			var before_los := OrbitGeometry.pointing(record, los - 1, OrbitGeometry.MERIDIAN, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+			var at_los := OrbitGeometry.pointing(record, los, OrbitGeometry.MERIDIAN, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+			check(not before_aos.visible and at_aos.visible and before_los.visible and not at_los.visible, "Baked boundary parity " + id + "/" + str(aos))
+		for t in [0, 12345, cycle - 1]:
+			var now: int = int(t)
+			var a := world.prediction(id, now)
+			var b := world.prediction(id, now + 10000 * cycle)
+			check(a.current_pointing == b.current_pointing and a.visible == b.visible and a.seconds_to_start == b.seconds_to_start and a.seconds_remaining == b.seconds_remaining, "Geometry repeats at long time " + id)
+	check(window_count == 834, "All retained local intervals installed")

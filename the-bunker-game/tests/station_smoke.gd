@@ -47,6 +47,7 @@ func _run() -> void:
 	_test_router_persistence()
 	_test_catalogue_persistence()
 	_test_withdrawn_router_report_persistence()
+	_test_station_persistence()
 	_check_satellite_snapshot(state, TimingFixture.new())
 	_test_alert_framework()
 	_test_alert_boundaries()
@@ -1902,3 +1903,63 @@ func _test_withdrawn_router_report_persistence() -> void:
 	restored.refresh_local(now, links)
 	var node: Dictionary = restored.readings().nodes["LEO-010"]
 	check(node.report == received and node.route_observations.is_empty() and node.status != "REACHABLE", "Reintroduced node retains report but requires fresh verification")
+
+func _test_station_persistence() -> void:
+	var directory := "user://station_save_test_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	for slot in [1, 2, 3]:
+		if FileAccess.file_exists(store.slot_path(slot)):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))
+	var live := Session.new()
+	var baseline := live.state.export_state()
+	check(not live.save_game(1, false, store).ok and not live.load_game(1, store).ok, "Save/load require CONFIG pause")
+	live.set_config_paused(true)
+	check(live.save_game(1, false, store).ok, "Save complete initial station")
+	var old_state := live.state
+	check(live.load_game(1, store).ok and live.state != old_state and live.state.export_state() == baseline, "Initial station file swaps complete state")
+	live.set_config_paused(false)
+	check(live.hf_command("channel", "A").accepted and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Station save fixture HF connection")
+	live.advance(3.0)
+	check(live.hf_command("query").accepted, "Station save fixture native query")
+	live.advance(2.375)
+	check(live.state.hf_link.readings().transfer == "WAIT REPLY", "Save with pending reply and fractional clock")
+	check(live.state.communications.set_component_health("SAT-01", "drive", false), "Latent fault remains undetected")
+	check(live.communications_command("post", "SAT-02").accepted, "Save during another equipment POST")
+	var ids := live.state.known_orbits.ids()
+	ids.erase("orbital-010")
+	check(live.state.revise_known_orbits(ids), "Save after known catalogue withdrawal")
+	live.set_config_paused(true)
+	check(live.set_time_rate(5), "Select 5x before loading")
+	var snapshot := live.state.export_state()
+	check(live.save_game(2, false, store).ok, "Save complete active station")
+	check(not live.save_game(2, false, store).ok, "Station save requires explicit overwrite")
+	var signals_seen: Array[int] = []
+	live.readings_changed.connect(func() -> void: signals_seen.append(live.state.elapsed_seconds()))
+	var original := live.state
+	var invalid := snapshot.duplicate(true)
+	invalid.communications.units["HF-01"].delivered_kw = 0.0
+	check(store.write_slot(3, SaveStore.envelope(State.SAVE_SCENARIO_ID, live.state.elapsed_seconds(), invalid)).ok, "Structurally valid incompatible file fixture")
+	check(not live.load_game(3, store).ok and live.state == original and live.state.export_state() == snapshot and signals_seen.is_empty(), "Invalid owner load leaves live station and notifications intact")
+	invalid = snapshot.duplicate(true)
+	invalid.electrical.consumers["HTG-01"].requested_kw = 0.0
+	check(store.write_slot(3, SaveStore.envelope(State.SAVE_SCENARIO_ID, live.state.elapsed_seconds(), invalid), true).ok, "Inconsistent demand file fixture")
+	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Cross-owner mismatch cannot replace live station")
+	check(store.write_slot(3, SaveStore.envelope(State.SAVE_SCENARIO_ID, live.state.elapsed_seconds() + 1, snapshot), true).ok, "Wrong metadata fixture")
+	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Mismatched metadata cannot replace live station")
+	check(live.load_game(2, store).ok, "Complete active station restoration")
+	check(live.state != original and live.state.export_state() == snapshot and signals_seen == [5], "One coherent publication after successful load")
+	check(live.is_config_paused() and live.time_rate() == 5, "Load preserves CONFIG pause and selected speed")
+	live.advance_realtime(1.0)
+	check(live.state.export_state() == snapshot, "Paused load cannot advance time")
+	live.set_config_paused(false)
+	# Compare fraction crossing, pending reply, POST and router evolution.
+	for delta in [0.5, 0.125, 1.0, 3.0, 9.0, 15.0]:
+		original.advance(delta)
+		live.advance(delta)
+		check(live.state.export_state() == original.export_state(), "Complete restored continuation matches at +%s" % str(delta))
+	check(live.state.hf_link.readings().transfer == "ACKNOWLEDGED", "Restored pending HF exchange completes")
+	check(live.state.communications.equipment_reading("SAT-02").operation_state == "READY", "Restored POST completes")
+	live.free()
+	for slot in [1, 2, 3]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))

@@ -1,6 +1,6 @@
 extends RefCounted
 ## Versioned save-file transport. Owner schemas and live-state replacement are
-## separate responsibilities. No gameplay call site until all owners restore.
+## separate responsibilities. StationSession owns the paused save/load boundary.
 const FORMAT_VERSION := 1
 const MAGIC := 0x4D535631
 const HEADER_BYTES := 40 # magic, payload size, SHA-256 digest

@@ -2,6 +2,7 @@ extends Node
 ## Owns session lifetime and advances simulation independently of the UI.
 signal readings_changed
 const StationState = preload("res://simulation/station_state.gd")
+const SaveStore = preload("res://persistence/save_store.gd")
 
 var state: StationState
 var _config_paused := false
@@ -42,6 +43,48 @@ func advance(delta: float) -> void:
 	state.advance(delta)
 	if state.elapsed_seconds() != previous:
 		readings_changed.emit()
+
+# Session file operations are allowed only at the paused application boundary.
+# The same session node and its signal connections survive a successful load.
+func save_game(slot: int, overwrite: bool = false, store: SaveStore = null) -> Dictionary:
+	if not _config_paused:
+		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE SAVING"}
+	if state.actual_orbits == null:
+		return {"ok": false, "error": "TEST SCENARIO CANNOT BE SAVED"}
+	var snapshot := state.export_state()
+	if not SaveStore.valid_data(snapshot):
+		return {"ok": false, "error": "INVALID STATION SAVE DATA"}
+	# Do not create a file we already know cannot be restored.
+	var candidate := StationState.new()
+	var problem := candidate.restore_candidate(snapshot)
+	if not problem.is_empty():
+		return {"ok": false, "error": problem}
+	var destination := store if store != null else SaveStore.new()
+	return destination.write_slot(slot, SaveStore.envelope(StationState.SAVE_SCENARIO_ID, state.elapsed_seconds(), snapshot), overwrite)
+
+func load_game(slot: int, store: SaveStore = null) -> Dictionary:
+	if not _config_paused:
+		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE LOADING"}
+	if state.actual_orbits == null:
+		return {"ok": false, "error": "TEST SCENARIO CANNOT LOAD GAMEPLAY FILES"}
+	var source := store if store != null else SaveStore.new()
+	var result := source.read_slot(slot)
+	if not result.ok:
+		return result
+	var data: Dictionary = result.data
+	if data.scenario_id != StationState.SAVE_SCENARIO_ID:
+		return {"ok": false, "error": "INCOMPATIBLE SCENARIO"}
+	var candidate := StationState.new()
+	var problem := candidate.restore_candidate(data.state)
+	if not problem.is_empty():
+		return {"ok": false, "error": problem}
+	if candidate.elapsed_seconds() != data.playable_seconds:
+		return {"ok": false, "error": "INCONSISTENT SAVE METADATA"}
+	state = candidate
+	# CONFIG stays paused; the current session speed and preferences are
+	# application choices, not authoritative simulation data.
+	readings_changed.emit()
+	return {"ok": true}
 
 # Operator-facing boundary: only installed-equipment operations are exposed.
 # Scenario/health/resource setters are deliberately not reachable here.

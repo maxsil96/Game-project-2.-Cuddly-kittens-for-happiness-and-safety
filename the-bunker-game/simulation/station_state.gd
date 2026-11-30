@@ -307,3 +307,185 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 	known_orbits = candidate
 	known_orbit_revision = snapshot.revision
 	return true
+
+# The save format identifies the fixed installed scenario. Fixture sessions
+# may exercise this owner interface, but are not supported gameplay files.
+const SAVE_SCENARIO_ID := "meridian-baseline-v1"
+const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts"]
+
+func export_state() -> Dictionary:
+	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
+		"status": {"external_comms": int(external_comms_status), "habitat": int(habitat_status),
+			"technical": int(technical_status), "research": int(research_status), "storage": int(storage_status),
+			"outage_observation": _external_outage_observation},
+		"traffic": _comms_traffic.duplicate(true),
+		"catalogue": export_catalogue_state(), "environment": environment.export_state(),
+		"electrical": electrical.export_state(), "electrical_diagnostics": electrical_diagnostics.export_state(),
+		"communications": communications.export_state(), "external_world": external_world.export_state(),
+		"hf_link": hf_link.export_state(), "satellites": satellites.export_state(),
+		"network": network.export_state(), "alerts": alerts.export_state()}
+
+# Only call on a newly constructed, detached candidate. Failure can leave
+# this candidate partially restored; discard it. Never call on live state.
+# Empty error string means the entire station is coherent and may be adopted.
+func restore_candidate(snapshot: Dictionary) -> String:
+	if snapshot.size() != SAVE_OWNER_KEYS.size() + 3 or _elapsed != 0.0 or _stepped_seconds != 0:
+		return "INVALID STATION SNAPSHOT"
+	for key in SAVE_OWNER_KEYS + ["clock", "status", "traffic"]:
+		if not snapshot.get(key) is Dictionary:
+			return "INVALID STATION OWNER: " + key
+	var clock: Dictionary = snapshot.clock
+	if clock.size() != 2 or not clock.get("elapsed") is float or not clock.get("stepped_seconds") is int:
+		return "INVALID CLOCK"
+	# Bound conversion to the exact integer range of the floating clock.
+	if not is_finite(clock.elapsed) or clock.elapsed < 0.0 or clock.elapsed > 9007199254740000.0 or clock.stepped_seconds < 0 or floori(clock.elapsed + 0.000001) != clock.stepped_seconds:
+		return "INCONSISTENT CLOCK"
+	var statuses: Dictionary = snapshot.status
+	if statuses.size() != 6:
+		return "INVALID STATION STATUS"
+	for field in ["external_comms", "habitat", "technical", "research", "storage"]:
+		if not statuses.get(field) is int or statuses[field] not in [Status.NOMINAL, Status.FAULT, Status.NO_TELEMETRY]:
+			return "INVALID STATION STATUS"
+	if not statuses.has("outage_observation"):
+		return "MISSING OUTAGE OBSERVATION"
+	var observation: Variant = statuses.outage_observation
+	if observation != null and (not observation is int or observation not in [Alerts.Observation.CONFIRMED, Alerts.Observation.STALE]):
+		return "INVALID OUTAGE OBSERVATION"
+	match statuses.external_comms:
+		Status.NOMINAL:
+			if observation != null:
+				return "INCONSISTENT OUTAGE OBSERVATION"
+		Status.FAULT:
+			if observation != Alerts.Observation.CONFIRMED:
+				return "INCONSISTENT OUTAGE OBSERVATION"
+		Status.NO_TELEMETRY:
+			if observation != null and observation != Alerts.Observation.STALE:
+				return "INCONSISTENT OUTAGE OBSERVATION"
+	if not restore_catalogue_state(snapshot.catalogue):
+		return "INCOMPATIBLE ORBITAL CATALOGUE"
+	_elapsed = clock.elapsed
+	_stepped_seconds = clock.stepped_seconds
+	external_comms_status = statuses.external_comms as Status
+	habitat_status = statuses.habitat as Status
+	technical_status = statuses.technical as Status
+	research_status = statuses.research as Status
+	storage_status = statuses.storage as Status
+	_external_outage_observation = observation
+	var now := scenario_seconds()
+	if not environment.restore_state(snapshot.environment):
+		return "INVALID ENVIRONMENT"
+	if not electrical.restore_state(snapshot.electrical):
+		return "INVALID ELECTRICAL STATE"
+	if not communications.restore_state(snapshot.communications, elapsed_seconds()):
+		return "INVALID COMMUNICATIONS ELECTRONICS"
+	if not external_world.restore_state(snapshot.external_world, now, elapsed_seconds()):
+		return "INVALID EXTERNAL WORLD"
+	if not hf_link.restore_state(snapshot.hf_link, now):
+		return "INVALID HF LINK"
+	if not satellites.restore_state(snapshot.satellites, now):
+		return "INVALID SATELLITE STATE"
+	if not _validate_restored_supply():
+		return "INCONSISTENT SUPPLY OR LOCAL READINESS"
+	if not network.restore_state(snapshot.network, now, network_uplinks(now)):
+		return "INVALID NETWORK STATE"
+	if not electrical_diagnostics.restore_state(snapshot.electrical_diagnostics, electrical.readings(), now):
+		return "INVALID ELECTRICAL DIAGNOSTICS"
+	if not alerts.restore_state(snapshot.alerts, now) or not _validate_restored_alerts():
+		return "INCONSISTENT ALERT EVIDENCE"
+	if not _validate_restored_traffic(snapshot.traffic):
+		return "INVALID LAST TRAFFIC SAMPLE"
+	_comms_traffic = snapshot.traffic.duplicate(true)
+	if export_state() != snapshot:
+		return "STATION SNAPSHOT CHANGED DURING RESTORE"
+	return ""
+
+# Verify that a zero-time dependency reconciliation would leave all saved
+# owner state unchanged. This runs only on the detached candidate, never
+# the live session, and does not observe alerts or remote RF conditions.
+func _validate_restored_supply() -> bool:
+	for request in _power_requests():
+		var consumer := electrical.consumer_reading(request.id)
+		if consumer.is_empty() or consumer.requested_kw != request.requested_kw or consumer.minimum_kw != request.minimum_kw:
+			return false
+	if hf_link.active() and satellites.reserves_rack(hf_link.assigned_rack()):
+		return false
+	var electronics_before := communications.export_state()
+	var hf_before := hf_link.export_state()
+	var satellites_before := satellites.export_state()
+	communications.refresh_supply(_communications_allocation())
+	_refresh_hf_local()
+	_refresh_satellite_local()
+	_refresh_hf_local()
+	_refresh_satellite_local()
+	return communications.export_state() == electronics_before and hf_link.export_state() == hf_before and satellites.export_state() == satellites_before
+
+# Reconciliation of a throwaway alert manager must be idempotent, including
+# clocks for sources with no conditions. Do not publish a new observation.
+func _validate_restored_alerts() -> bool:
+	var snapshot := alerts.export_state()
+	if snapshot.sources.size() != _alert_sources.size():
+		return false
+	var checker := Alerts.new()
+	if not checker.restore_state(snapshot, scenario_seconds()):
+		return false
+	for source in _alert_sources:
+		if not snapshot.sources.has(source) or snapshot.source_times.get(source) != scenario_seconds():
+			return false
+		var collector: Callable = _alert_sources[source]
+		var conditions: Variant = collector.call()
+		if not conditions is Array or not checker.replace_source_conditions(source, conditions, scenario_seconds()):
+			return false
+		# STALE reconciliation retains prior details; verify the identity and
+		# fixed route/description against the owner's retained condition too.
+		for condition in conditions:
+			var record: Dictionary = snapshot.sources[source].get(condition.id, {})
+			if record.is_empty() or record.severity != condition.severity or record.caption != condition.caption or record.description != condition.description or record.equipment_id != condition.get("equipment_id", ""):
+				return false
+			var route: Dictionary = condition.get("destination", {})
+			var normalized := {} if route.is_empty() else {"system": route.system, "instrument": route.instrument, "equipment": route.get("equipment", "")}
+			if record.destination != normalized:
+				return false
+	return checker.export_state() == snapshot
+
+# Last-interval traffic has interval-start rack assignments and may include
+# a formerly active mode. Do not rebuild it from current rack assignments.
+func _validate_restored_traffic(sample: Dictionary) -> bool:
+	if sample.size() != 2 or not sample.get("interval_end") is int or not sample.get("uplinks") is Dictionary:
+		return false
+	var rows: Dictionary = sample.uplinks
+	if elapsed_seconds() == 0:
+		return sample.interval_end == -1 and rows.is_empty()
+	if sample.interval_end != scenario_seconds() or rows.size() not in [3, 4]:
+		return false
+	for id in ["HF-01", "SAT-01", "SAT-02"]:
+		if not rows.has(id):
+			return false
+	var routed := network.interval_bytes()
+	for id in routed:
+		if not rows.has(id):
+			return false
+	for id in rows:
+		if id not in ["HF-01", "SAT-01", "SAT-02", Satellites.LONG_RANGE_ID]:
+			return false
+		var row: Variant = rows[id]
+		if not row is Dictionary or row.size() != 5 or row.get("rack") not in ["", "NET-01", "NET-02"]:
+			return false
+		for field in ["native_tx", "native_rx", "routed_tx", "routed_rx"]:
+			if not row.get(field) is int or row[field] < 0:
+				return false
+		var native: Dictionary
+		if id == "HF-01":
+			native = hf_link.interval_bytes()
+		elif id == Satellites.LONG_RANGE_ID:
+			native = satellites.long_range_session().interval_bytes()
+		else:
+			native = satellites.data_session(id).interval_bytes()
+		var routed_sample: Dictionary = routed.get(id, {})
+		if row.native_tx != native.tx or row.native_rx != native.rx or row.routed_tx != routed_sample.get("tx", 0) or row.routed_rx != routed_sample.get("rx", 0):
+			return false
+		if row.rack.is_empty() and row.native_tx + row.native_rx + row.routed_tx + row.routed_rx != 0:
+			return false
+		if rows.has(Satellites.LONG_RANGE_ID) and id in Satellites.IDS and (not row.rack.is_empty() or row.native_tx + row.native_rx + row.routed_tx + row.routed_rx != 0):
+			return false
+	return true

@@ -442,7 +442,7 @@ func _sync_rows() -> void:
 			row.text = "%s\n%s\n%s" % [id, unit.operation_state, condition]
 			row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
 			row.size = Vector2(RACK_STACK_WIDTH, 52)
-		row.tooltip_text = row.text
+		row.tooltip_text = row.text + ("\nOPEN SAT CTRL" if id.begins_with("SAT") else ("\nOPEN HF LINK" if id == "HF-01" else "\nOPEN EQUIP"))
 		row.disabled = not _choice_source.is_empty() or (not _assignment.is_empty() and (id not in RACKS or id == _assignment_original))
 	_update_buttons()
 	var total := 0.0
@@ -463,17 +463,21 @@ func _capture_row(id: String, row: Button) -> void:
 	row.set_meta("held_rack", id)
 
 func _row_pressed(id: String, row: Button) -> void:
-	if not _assignment.is_empty():
-		if not row.disabled and row.get_meta("held_generation",-1) == _assignment_generation and row.get_meta("held_source","") == _assignment and row.get_meta("held_rack","") == id:
-			_assign_to(id)
-	else:
-		# Selection is nonmutating, but a release from an old routing preview
-		# must not accidentally become an ordinary selection.
-		if row.get_meta("held_source","").is_empty():
-			select_device(id)
+	var held_source: String = row.get_meta("held_source","")
+	var matching_press: bool = row.get_meta("held_generation",-1) == _assignment_generation and row.get_meta("held_rack","") == id
 	for key in ["held_source","held_generation","held_rack"]:
 		if row.has_meta(key):
 			row.remove_meta(key)
+	if row.disabled or not _choice_source.is_empty():
+		return
+	if not _assignment.is_empty():
+		if matching_press and held_source == _assignment:
+			_assign_to(id)
+	elif held_source.is_empty():
+		if matching_press:
+			select_device(id)
+			var action := "satellite" if id.begins_with("SAT") else ("hf_link" if id == "HF-01" else "equipment")
+			command_requested.emit({"domain":"navigation","action":action,"target":id})
 
 func _rack_condition(id: String) -> String:
 	if id.is_empty():
@@ -1078,10 +1082,13 @@ func _status_point(id: String) -> Vector2:
 	var anchors: Dictionary = ArtGeometry.GEOMETRY[_kind(id)].anchors
 	return _anchor(id,"status_anchor") if anchors.has("status_anchor") else _fitted_art(id).position + Vector2(_fitted_art(id).size.x*0.75,16)
 
+func _ice_hatch_color() -> Color:
+	return Color.html("#69b9ec") if palette_id == "amber" else _ink("warning")
+
 func _draw_mechanical(id: String, s: Dictionary) -> void:
 	var band := _ice_band(s.get("ice"))
 	for segment in _hatches(id,band):
-		_canvas.draw_polyline(segment,Color(_ink("warning"),0.8),1.0,true)
+		_canvas.draw_polyline(segment,Color(_ice_hatch_color(),0.8),1.0,true)
 	var drive := _region(id,"drive_region")
 	var at := _status_point(id)
 	if s.ice_interlock == true:

@@ -4,7 +4,7 @@ const PERIOD := 7200
 const TARGETS := ["ORB-01", "ORB-02"]
 const PASSES := {
 	"ORB-01": [
-		{"start": 180, "duration": 180, "az_start": 40.0, "az_end": 210.0, "peak": 65.0},
+		{"start": 15, "duration": 345, "az_start": 40.0, "az_end": 210.0, "peak": 65.0},
 		{"start": 3300, "duration": 200, "az_start": 300.0, "az_end": 120.0, "peak": 48.0}],
 	"ORB-02": [
 		{"start": 270, "duration": 200, "az_start": 280.0, "az_end": 100.0, "peak": 72.0},

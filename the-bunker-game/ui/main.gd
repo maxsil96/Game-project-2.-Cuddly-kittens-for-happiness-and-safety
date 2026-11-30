@@ -178,11 +178,11 @@ func _menu_context_signature() -> Array:
 				detail.append((_communications as CommunicationsOverview)._choice_source)
 				detail.append((_communications as CommunicationsOverview)._choice_candidate)
 		"hf_link":
-			detail = [_hf_commands]
+			detail = [_hf_commands,_hf_link._choice_key,_hf_link._candidate]
 		"satellite":
-			detail = [_satellite.terminal_id, _satellite_commands]
+			detail = [_satellite.terminal_id, _satellite_commands, _satellite._target_preview, _satellite._rack_preview, _satellite._candidate]
 		"satellite_data":
-			detail = [_satellite_data.terminal_id, _satellite_data_commands]
+			detail = [_satellite_data.terminal_id, _satellite_data_commands,_satellite_data._rack_preview,_satellite_data._pending_rack]
 		"network":
 			detail = [_network.selection_kind, _network.selected_id, _network_commands]
 		"alerts":
@@ -557,6 +557,9 @@ func _render() -> void:
 		_hf_link = HFLinkPage.new(preferences.palette)
 		_hf_link.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_hf_link)
+		_hf_link.command_requested.connect(_hf_pointer_command.bind(_hf_link))
+		_hf_link.overview_requested.connect(_hf_overview_requested.bind(_hf_link))
+		_hf_link.slots_changed.connect(_update_hf_slots)
 		_refresh_overview()
 		_update_status()
 		return
@@ -566,6 +569,9 @@ func _render() -> void:
 		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite)
 		_satellite.shortcut_requested.connect(_dispatch_context)
+		_satellite.navigation_requested.connect(_navigate_satellite_instrument.bind(_satellite))
+		_satellite.command_requested.connect(_satellite_pointer_command.bind(_satellite))
+		_satellite.slots_changed.connect(_update_satellite_slots)
 		_refresh_overview()
 		_update_status()
 		return
@@ -574,6 +580,9 @@ func _render() -> void:
 		_satellite_data = SatelliteDataPage.new(preferences.palette, _communications_selection)
 		_satellite_data.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite_data)
+		_satellite_data.navigation_requested.connect(_navigate_satellite_instrument.bind(_satellite_data))
+		_satellite_data.command_requested.connect(_satellite_data_pointer_command.bind(_satellite_data))
+		_satellite_data.slots_changed.connect(_update_satellite_data_slots)
 		_refresh_overview()
 		_update_status()
 		return
@@ -728,6 +737,20 @@ func _refresh_balance_header() -> void:
 		_balance_signature = signature
 		_balance_header.queue_redraw()
 
+func _comms_rack_conditions(terminal: String) -> Dictionary:
+	var state = station_session.state
+	var conditions := {}
+	for rack in ["NET-01","NET-02"]:
+		var owner := ""
+		if state.hf_link.active() and state.hf_link.assigned_rack() == rack:
+			owner = "HF-01"
+		for id in ["SAT-01","SAT-02"]:
+			var session = state.satellites.data_session(id)
+			if session.active() and session.rack == rack:
+				owner = id
+		conditions[rack] = "NOT READY" if not state.communications.is_ready(rack) else ("FREE" if owner.is_empty() else ("RESERVED HERE" if owner == terminal else "USED BY "+owner))
+	return conditions
+
 func _refresh_overview() -> void:
 	var active_alerts := station_session.state.alerts.readings()
 	shell.alert_bar.refresh(active_alerts)
@@ -759,14 +782,14 @@ func _refresh_overview() -> void:
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
 		_update_communications_slots()
 	if is_instance_valid(_hf_link):
-		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
+		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),_comms_rack_conditions("HF-01"),station_session.state.communications_traffic())
 		_update_hf_slots()
 	if is_instance_valid(_satellite):
 		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()),
-			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state)
+			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state,_comms_rack_conditions(_satellite.terminal_id))
 		_update_satellite_slots()
 	if is_instance_valid(_satellite_data):
-		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
+		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds(),_comms_rack_conditions(_satellite_data.terminal_id),station_session.state.communications_traffic())
 		_update_satellite_data_slots()
 	if is_instance_valid(_network):
 		_network.refresh(station_session.state.network.readings(), station_session.state.satellites.contacts.predictions(station_session.state.scenario_seconds()))
@@ -788,6 +811,12 @@ func _cancel_navigation_previews() -> void:
 		_distribution.set_assigning(false)
 	if is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
 		_auxiliary_page._cancel_preview()
+	if is_instance_valid(_hf_link):
+		_hf_link.cancel_preview()
+	if is_instance_valid(_satellite):
+		_satellite.cancel_preview()
+	if is_instance_valid(_satellite_data):
+		_satellite_data.cancel_preview()
 	if is_instance_valid(_communications) and _communications is CommunicationsOverview:
 		var overview := _communications as CommunicationsOverview
 		if not overview._assignment.is_empty():
@@ -1287,35 +1316,48 @@ func _update_hf_slots() -> void:
 	if not is_instance_valid(_hf_link):
 		return
 	var commands := _hf_link.command_slots()
-	if commands == _hf_commands and _actions[7] == "communications":
+	if commands == _hf_commands and _actions[7] == ("hf_command" if commands.has(7) else "communications"):
 		return
 	_hf_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "hf_command")
-	_bind(captions, 7, "BACK", "communications")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "communications")
 	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_hf(slot: int) -> void:
 	if not is_instance_valid(_hf_link) or not _hf_commands.has(slot):
 		return
-	var command: Dictionary = _hf_commands[slot]
+	_hf_link.execute_command(_hf_commands[slot])
+
+func _hf_pointer_command(command: Dictionary, source: HFLinkPage) -> void:
+	if page != "hf_link" or not is_instance_valid(_hf_link) or source != _hf_link or not source._choice_key.is_empty():
+		return
 	var result := station_session.hf_command(command.action, command.value)
 	_hf_link.show_result(result)
+
+func _hf_overview_requested(source: HFLinkPage) -> void:
+	if page != "hf_link" or not is_instance_valid(_hf_link) or source != _hf_link:
+		return
+	_communications_selection = "HF-01"
+	page = "communications"
+	_render()
 
 func _update_satellite_slots() -> void:
 	if not is_instance_valid(_satellite):
 		return
 	var commands := _satellite.command_slots()
-	if commands == _satellite_commands and _actions[7] == "communications":
+	if commands == _satellite_commands and _actions[7] == ("satellite_command" if commands.has(7) else "communications"):
 		return
 	_satellite_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "satellite_command")
-	_bind(captions, 7, "BACK", "communications")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "communications")
 	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_satellite(slot: int) -> void:
@@ -1323,8 +1365,23 @@ func _dispatch_satellite(slot: int) -> void:
 		return
 	var command: Dictionary = _satellite_commands[slot]
 	if command.action == "data":
-		page = "satellite_data"
-		_render()
+		_navigate_satellite_instrument("satellite_data",_satellite.terminal_id,_satellite)
+		return
+	_satellite.execute_command(command)
+
+func _navigate_satellite_instrument(instrument: String, id: String, source: Control) -> void:
+	if not ((page == "satellite" and source == _satellite) or (page == "satellite_data" and source == _satellite_data)):
+		return
+	if instrument not in ["communications","satellite","satellite_data"] or id not in ["SAT-01","SAT-02"]:
+		return
+	if page == instrument and id == _communications_selection:
+		return
+	_communications_selection = id
+	page = instrument
+	_render()
+
+func _satellite_pointer_command(command: Dictionary, source: SatellitePage) -> void:
+	if page != "satellite" or not is_instance_valid(_satellite) or source != _satellite or source._preview_active():
 		return
 	var result: Dictionary
 	if command.action == "rack":
@@ -1337,20 +1394,25 @@ func _update_satellite_data_slots() -> void:
 	if not is_instance_valid(_satellite_data):
 		return
 	var commands := _satellite_data.command_slots()
-	if commands == _satellite_data_commands and _actions[7] == "satellite":
+	if commands == _satellite_data_commands and _actions[7] == ("satellite_data_command" if commands.has(7) else "satellite"):
 		return
 	_satellite_data_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "satellite_data_command")
-	_bind(captions, 7, "BACK", "satellite")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "satellite")
 	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_satellite_data(slot: int) -> void:
 	if not is_instance_valid(_satellite_data) or not _satellite_data_commands.has(slot):
 		return
-	var command: Dictionary = _satellite_data_commands[slot]
+	_satellite_data.execute_command(_satellite_data_commands[slot])
+
+func _satellite_data_pointer_command(command: Dictionary, source: SatelliteDataPage) -> void:
+	if page != "satellite_data" or not is_instance_valid(_satellite_data) or source != _satellite_data or source._rack_preview:
+		return
 	var result := station_session.satellite_data_command(command.action, _satellite_data.terminal_id, command.value)
 	_satellite_data.show_result(result)
 

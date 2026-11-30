@@ -142,6 +142,10 @@ func _native_rate() -> int:
 # The endpoint and local observations are evaluated once per elapsed interval.
 # The last second at LOS does not deliver bytes: the link is no longer observed.
 func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contacts) -> void:
+	if not active():
+		_interval_tx = 0
+		_interval_rx = 0
+		return
 	var locked: bool = unit.contact == "LOCKED"
 	var down: float = float(unit.measurement.get("snr_db", 0.0)) if locked else 0.0
 	advance_observed_interval(now, unit.id, prediction, contacts, locked, contacts.uplink_snr(_target, down), down)

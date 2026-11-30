@@ -101,7 +101,6 @@ func set_long_range_tx(id: String, transmitter: String) -> bool:
 	return true
 
 # Separate shared configuration/session, never alias the two ordinary sessions.
-
 func long_range_session() -> RefCounted:
 	return _long_range_data
 
@@ -322,11 +321,9 @@ func _observe_long_range(unit: Dictionary, prediction: Dictionary, actual: Dicti
 func _long_range_receiver() -> Dictionary:
 	return _find(IDS[1] if _long_range_tx == IDS[0] else IDS[0])
 
-func _advance_long_range(now: int) -> void:
+func _advance_long_range(now: int, prediction: Dictionary, actual: Dictionary) -> void:
 	var tx := _find(_long_range_tx)
 	var rx := _long_range_receiver()
-	var prediction := contacts.prediction(_long_range_target, now)
-	var actual := contacts.actual_prediction(_long_range_target, now)
 	var locked: bool = _long_range_local_ready(tx) and _long_range_local_ready(rx) and tx.contact == "TX READY" and rx.contact == "LOCKED"
 	var down: float = float(rx.measurement.snr_db) if locked else 0.0
 	var up := -100.0
@@ -340,18 +337,22 @@ func _advance_long_range(now: int) -> void:
 # Motion uses interval-start interlock/readiness; heating and observations are
 # resolved at the end. A newly thawed drive cannot move retroactively.
 func advance_interval(now: int, weather: Dictionary, allocation: Dictionary) -> void:
+	var coupled := long_range_active()
+	var shared_prediction := contacts.prediction(_long_range_target, now) if coupled else {}
+	var shared_actual := contacts.actual_prediction(_long_range_target, now) if coupled else {}
 	for unit in _units:
 		var target := _active_target(unit)
-		var prediction := contacts.prediction(target, now)
+		var prediction := shared_prediction if coupled else contacts.prediction(target, now)
+		var actual := shared_actual if coupled else contacts.actual_prediction(target, now)
 		_advance_dish(unit, prediction)
 		_advance_ice(unit, weather, allocation.get(unit.heater_id, 0.0))
-		_observe(unit, prediction, contacts.actual_prediction(target, now), now)
+		_observe(unit, prediction, actual, now)
 		# Ordinary sessions stay inactive in coupled mode; their configuration
 		# and retained reports survive. Advance only to clear interval bytes.
-		_data[unit.id].advance_interval(now, unit, prediction if not long_range_active() else {}, contacts)
+		_data[unit.id].advance_interval(now, unit, prediction if not coupled else {}, contacts)
 		_refresh_motion(unit)
-	if long_range_active():
-		_advance_long_range(now)
+	if coupled:
+		_advance_long_range(now, shared_prediction, shared_actual)
 
 func readings(now: int) -> Dictionary:
 	var result := {}

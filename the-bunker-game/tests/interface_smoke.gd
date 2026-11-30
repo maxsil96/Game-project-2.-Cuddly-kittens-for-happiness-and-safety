@@ -2506,10 +2506,11 @@ func _test_long_range_instruments() -> void:
 			leo = contact
 			break
 	check(not leo.is_empty() and page._sky._show_contact(leo), "Ranked LEO appears on coupled sky plot")
-	var marker: Vector2 = page._sky._point(leo.azimuth_deg, leo.elevation_deg, page._sky.size * 0.5, page._sky._radius())
-	check(not page._sky._hit(marker).begins_with("LEO-"), "LEO overlay does not allow LEO selection")
+	if not leo.is_empty():
+		var marker: Vector2 = page._sky._point(leo.azimuth_deg, leo.elevation_deg, page._sky.size * 0.5, page._sky._radius())
+		check(not page._sky._hit(marker).begins_with("LEO-"), "LEO overlay does not allow LEO selection")
 	_comms_button(page._leo_toggle)
-	check(not page._sky._show_contact(leo) and page._directory().size() == 2, "Hide LEO overlay without altering HEO directory")
+	check(not leo.is_empty() and not page._sky._show_contact(leo) and page._directory().size() == 2, "Hide LEO overlay without altering HEO directory")
 	page._nav_buttons["SAT-01"].pressed.emit()
 	await process_frame
 	page = app._satellite

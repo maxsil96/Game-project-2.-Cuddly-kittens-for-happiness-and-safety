@@ -301,6 +301,10 @@ HEO provides an orbital bridge rather than an unrestricted high-capacity ground 
 
 Initial coverage experiments belong to the standalone development prototype, not the production game. Record reproducible inputs and results with that work; do not treat sampled geometric coverage as a radio-service guarantee. The constellation size, two-HEO concept and mask values are design targets subject to prototype and gameplay balancing. Keep regression fixtures deterministic; do not weaken existing station/interface checks merely because campaign contact timing changes. Use Godot 4.7.2 and the existing verification workflow.
 
+## Persistence
+
+Owner-level snapshots preserve electronics intent, hidden health and retained POST evidence; HF exchange phases, measurements and pending replies; actual external conditions and accepted upload records; and both ordinary and shared satellite session state, including mechanical ice/position truth, independent configuration, partial payloads and retained reports. Restore against the installed actual world and known catalogue; a pending upload ACK requires matching remote delivery, while retained reports may reference a withdrawn known target. Restore does not sample RF, move dishes, rerun POST or transmit bytes. Full station persistence and the player-facing save/load interface remain pending; see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Remaining development
 
 **Next: production verification and final regression review**, then NETWORK graphical refinement and new remote services. Geometry, known catalogue, sparse crosslinks, paired configuration/motion, native long-range RF/session mechanics, adaptive SAT instruments, coupled COMMS schematic and routed SAT-LR are in place; discovery remains later work.

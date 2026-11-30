@@ -281,7 +281,7 @@ func _valid_saved_record(record: Dictionary, now: int, download: bool) -> bool:
 	if record.issued_at < 0 or record.issued_at > record[end_time] or record[end_time] > now:
 		return false
 	if download:
-		return record.get("rows") is int and record.rows >= 0 and record.get("preview") is String and record.bytes == _download_bytes.size()
+		return record.get("rows") is int and record.rows >= 0 and record.get("preview") is String and record.bytes == _download_bytes.size() and record.preview == _download_bytes.get_string_from_utf8().get_slice("\n", 1)
 	return true
 
 func _valid_saved_state(now: int) -> bool:

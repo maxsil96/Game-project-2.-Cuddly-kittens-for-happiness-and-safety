@@ -12,6 +12,8 @@ const Communications = preload("res://simulation/communications/communications_s
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
+const DataSession = preload("res://simulation/communications/satellite_data_session.gd")
+const SatelliteContacts = preload("res://simulation/communications/satellite_contacts.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
@@ -40,6 +42,8 @@ func _run() -> void:
 	_test_session_time_control()
 	_test_save_transport_and_observations()
 	_test_comms_owner_persistence()
+	_test_native_transfer_persistence()
+	_check_satellite_snapshot(state, TimingFixture.new())
 	_test_alert_framework()
 	_test_alert_boundaries()
 	_test_production_alerts()
@@ -1745,3 +1749,56 @@ func _check_satellite_snapshot(state: State, fixture: RefCounted = null) -> void
 		check(world.restore_state(without_receipt, now, state.elapsed_seconds()), "Fixture removes remote receipt")
 		check(not restored.restore_state(snapshot, now) and restored.export_state() == before, "Reject WAIT ACK without remote delivery")
 		check(world.restore_state(original_remote, now, state.elapsed_seconds()), "Restore remote receipt")
+
+func _test_native_transfer_persistence() -> void:
+	for shared in [false, true]:
+		var known := OrbitCatalogue.new()
+		var world := Infrastructure.new(OrbitCatalogue.new(true))
+		var world_copy := Infrastructure.new(OrbitCatalogue.new(true))
+		var contacts := SatelliteContacts.new(world, known)
+		var contacts_copy := SatelliteContacts.new(world_copy, known)
+		var target := "HEO-001" if shared else "LEO-017"
+		var endpoint := "SAT-LR" if shared else "SAT-01"
+		var original := DataSession.new(shared)
+		var restored := DataSession.new(shared)
+		var required := DataSession.LONG_REGISTER_SECONDS if shared else DataSession.REGISTER_SECONDS
+		var quality := DataSession.LONG_MIN_SNR if shared else DataSession.MIN_SNR
+		check(original.configure_rack("NET-01"), "Native persistence fixture configures rack")
+		original.refresh_local(target, true, true, true, true)
+		check(original.connect_session(), "Native persistence fixture begins registration")
+		var now := 100
+		for i in range(required):
+			now += 1
+			original.advance_observed_interval(now, endpoint, {"visible": true}, contacts, true, quality, quality)
+		check(original.state == "LINKED", "Native fixture verified")
+		var payload := PackedByteArray()
+		payload.resize(300 if shared else 20000)
+		payload.fill(71)
+		payload[0] = 128
+		payload[-1] = 255
+		check(original.request_upload(payload, now), "Native upload starts")
+		now += 1
+		original.advance_observed_interval(now, endpoint, {"visible": true}, contacts, true, quality, quality)
+		check(original.readings().bytes > 0 and original.readings().bytes < payload.size(), "Native snapshot is mid-transfer")
+		check(world_copy.restore_state(bytes_to_var(var_to_bytes(world.export_state())), now, now), "Native fixture world restore")
+		var snapshot: Dictionary = bytes_to_var(var_to_bytes(original.export_state()))
+		check(restored.restore_state(snapshot, now) and restored.export_state() == snapshot, "Native partial transfer round trip")
+		var wrong_mode := DataSession.new(not shared)
+		check(not wrong_mode.restore_state(snapshot, now), "Reject a native session snapshot of the other mode")
+		var saw_delivery := false
+		var received_at := -1
+		for i in range(8):
+			now += 1
+			original.advance_observed_interval(now, endpoint, {"visible": true}, contacts, true, quality, quality)
+			restored.advance_observed_interval(now, endpoint, {"visible": true}, contacts_copy, true, quality, quality)
+			check(restored.export_state() == original.export_state() and world_copy.export_state() == world.export_state(), "Native transfer continuation matches original")
+			if original.readings().transfer == "WAIT ACK" and not saw_delivery:
+				saw_delivery = true
+				var received := world.uploaded_record(target, endpoint)
+				received_at = received.get("received_at", -1)
+				check(received.get("payload") == payload and original.readings().last_upload.is_empty(), "Remote receipt precedes local acknowledgment")
+				check(world_copy.restore_state(bytes_to_var(var_to_bytes(world.export_state())), now, now), "Restore remote receipt before ACK")
+				check(restored.restore_state(bytes_to_var(var_to_bytes(original.export_state())), now), "Restore session awaiting ACK")
+		check(saw_delivery and received_at >= 0 and restored.readings().transfer == "ACKNOWLEDGED", "Both native modes continue through acknowledgment")
+		check(world_copy.uploaded_record(target, endpoint).get("received_at") == received_at, "Restore never redelivers accepted upload")
+		check(restored.readings().last_upload.bytes == payload.size(), "Acknowledgment preserves actual payload length")

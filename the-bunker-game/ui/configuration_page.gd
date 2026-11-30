@@ -122,7 +122,9 @@ func _slot_details(info: Dictionary) -> String:
 		return info.get("error", "UNREADABLE SAVE")
 	var elapsed: int = info.playable_seconds
 	var epoch := Time.get_unix_time_from_datetime_string(StationState.SCENARIO_EPOCH)
-	return "Saved %s UTC | Station %s | +%s" % [_calendar(info.saved_at), _calendar(epoch + StationState.SCENARIO_START_SECONDS + elapsed), _duration(elapsed)]
+	var start := epoch + StationState.SCENARIO_START_SECONDS
+	var station_date := _calendar(start + elapsed) if elapsed <= 253402300799 - start else "DATE OUT OF RANGE"
+	return "Saved %s UTC | Station %s | +%s" % [_calendar(info.saved_at), station_date, _duration(elapsed)]
 
 func _build_session() -> void:
 	var selected: int = _session_view.selected
@@ -152,7 +154,10 @@ func _build_session() -> void:
 		details.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if entry.status == "INVALID" else "muted"))
 		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		details.custom_minimum_size.x = 475
+		# Keep the slot selector compact and give metadata the rest of the row.
+		var selector := row.get_child(0) as Button
+		selector.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		selector.custom_minimum_size.x = 114
 		row.add_child(details)
 	var feedback: String = _session_view.get("feedback", "")
 	if not feedback.is_empty():

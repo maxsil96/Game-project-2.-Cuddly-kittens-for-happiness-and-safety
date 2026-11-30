@@ -7,6 +7,7 @@ const Preferences = preload("res://ui/preferences.gd")
 const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
+const StationState = preload("res://simulation/station_state.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
@@ -1309,6 +1310,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			if value is int and page == "settings" and _session_view_open and _session_confirmation.is_empty() and value >= 1 and value <= SaveStore.SLOT_COUNT:
 				_save_slot = value
 				_session_feedback = ""
+				_session_failed = false
 				_render()
 
 func _configuration_action(action: String) -> void:
@@ -1352,7 +1354,7 @@ func _open_session_view() -> void:
 	if page != "settings" or _quit_confirmation or _session_view_open:
 		return
 	_session_view_open = true
-	_session_slots = _save_store.slot_register(station_session.state.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
 	_render()
 
 func _cancel_session() -> void:
@@ -1360,7 +1362,7 @@ func _cancel_session() -> void:
 		return
 	if not _session_confirmation.is_empty():
 		_session_confirmation = ""
-		_session_slots = _save_store.slot_register(station_session.state.SAVE_SCENARIO_ID)
+		_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
 	else:
 		_clear_session_view()
 	_render()
@@ -1369,7 +1371,7 @@ func _request_session_operation(operation: String) -> void:
 	if page != "settings" or not _session_view_open or not _session_confirmation.is_empty():
 		return
 	# Refresh the selected slot before offering a destructive confirmation.
-	_session_slots = _save_store.slot_register(station_session.state.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
 	var info: Dictionary = _session_slots[_save_slot - 1]
 	_session_feedback = ""
 	if operation == "save":
@@ -1377,14 +1379,18 @@ func _request_session_operation(operation: String) -> void:
 			_execute_session_operation("save")
 			return
 		_session_confirmation = "overwrite"
-	elif operation == "load" and info.status == "AVAILABLE":
-		_session_confirmation = "load"
+	elif operation == "load":
+		if info.status == "AVAILABLE":
+			_session_confirmation = "load"
+		else:
+			_session_failed = true
+			_session_feedback = "LOAD UNAVAILABLE / " + str(info.get("error", "EMPTY SLOT"))
 	_render()
 
 func _confirm_session() -> void:
 	if page != "settings" or not _session_view_open or _session_confirmation.is_empty():
 		return
-	var current := _save_store.slot_register(station_session.state.SAVE_SCENARIO_ID)
+	var current := _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
 	var previous: Dictionary = _session_slots[_save_slot - 1]
 	var operation := _session_confirmation
 	_session_confirmation = ""
@@ -1406,7 +1412,7 @@ func _execute_session_operation(operation: String) -> void:
 		result = station_session.save_game(_save_slot, operation == "overwrite", _save_store)
 	_session_failed = not result.ok
 	_session_feedback = ("SLOT %02d / %s" % [_save_slot, "LOADED" if operation == "load" else "SAVED"]) if result.ok else "%s FAILED / %s" % ["LOAD" if operation == "load" else "SAVE", result.error]
-	_session_slots = _save_store.slot_register(station_session.state.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
 	_render()
 
 func _open_save_folder() -> void:

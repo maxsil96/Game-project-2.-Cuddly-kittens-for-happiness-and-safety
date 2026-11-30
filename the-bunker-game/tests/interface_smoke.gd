@@ -1895,6 +1895,27 @@ func _test_configuration_layout() -> void:
 			check(shell.time_status.get_global_rect().end.x <= shell.status.get_global_rect().position.x, "Time indicator does not overlap status")
 			shell.content.remove_child(config)
 			config.queue_free()
+			var slots: Array[Dictionary] = [
+				{"slot": 1, "status": "AVAILABLE", "saved_at": 1796036400, "playable_seconds": 128937},
+				{"slot": 2, "status": "INVALID", "error": "UNSUPPORTED SAVE VERSION"},
+				{"slot": 3, "status": "EMPTY"},
+				{"slot": 4, "status": "AVAILABLE", "saved_at": 1796036400, "playable_seconds": 34},
+				{"slot": 5, "status": "EMPTY"}]
+			for confirming in ["", "overwrite", "load"]:
+				var register := ConfigurationPage.new(palette, 0, true, 5, false, {"slots": slots,
+					"selected": 1, "confirming": confirming, "feedback": "LOAD FAILED / INCONSISTENT SUPPLY OR LOCAL READINESS", "failed": true})
+				shell.content.add_child(register)
+				await process_frame
+				await process_frame
+				workspace = shell.content.get_global_rect()
+				for child in register.find_children("*", "Button", true, false):
+					var button := child as Button
+					check(workspace.encloses(button.get_global_rect()), "Session register button fits workspace: " + button.text)
+				for child in register.find_children("*", "Label", true, false):
+					var label := child as Label
+					check(workspace.encloses(label.get_global_rect()), "Session register label fits workspace")
+				shell.content.remove_child(register)
+				register.queue_free()
 	shell.queue_free()
 	await process_frame
 
@@ -1920,6 +1941,24 @@ func _test_save_load_interface() -> void:
 	check(_press_config_button(app, "SAVE") and app._session_confirmation == "overwrite", "Occupied slot prompts overwrite")
 	app._dispatch(7)
 	check(app._session_view_open and app._session_confirmation.is_empty(), "BACK cancels overwrite in place")
+	var damaged := FileAccess.open(store.slot_path(3), FileAccess.WRITE)
+	if damaged != null:
+		damaged.store_32(0)
+		damaged.close()
+	_press_config_button(app, "SLOT 03")
+	check(_press_config_button(app, "SAVE") and app._session_confirmation == "overwrite", "Damaged occupied file still requires overwrite consent")
+	_press_config_button(app, "CONFIRM OVERWRITE")
+	check(store.slot_register(State.SAVE_SCENARIO_ID)[2].status == "AVAILABLE", "Explicit overwrite replaces damaged file")
+	check(store.write_slot(4, SaveStore.envelope("wrong-scenario", 0, snapshot)).ok, "Incompatible file fixture")
+	_press_config_button(app, "SLOT 04")
+	# Refresh the cached register by reopening it; external copies are
+	# rechecked before operation and at confirmation.
+	_press_config_button(app, "BACK TO CONFIG")
+	_press_config_button(app, "SAVE / LOAD")
+	_press_config_button(app, "SLOT 04")
+	check(app._session_slots[3].status == "INVALID", "Incompatible save shown in register")
+	_press_config_button(app, "LOAD")
+	check(app._session_confirmation.is_empty(), "Incompatible slot cannot request load")
 	app._dispatch(7)
 	check(not app._session_view_open and app.page == "settings", "BACK from slots returns to CONFIG")
 	_press_config_button(app, "5×")
@@ -1941,14 +1980,27 @@ func _test_save_load_interface() -> void:
 	for child in app.shell.content.find_children("*", "Button", true, false):
 		if child.text == "CONFIRM LOAD":
 			stale_button = child
-	stale_button.button_down.emit()
+	check(stale_button != null, "Held load confirmation button exists")
+	if stale_button != null:
+		stale_button.button_down.emit()
 	app._dispatch(0)
-	stale_button.button_up.emit()
-	stale_button.pressed.emit()
+	if stale_button != null:
+		stale_button.button_up.emit()
+		stale_button.pressed.emit()
 	check(app.station_session.state.export_state() == before and not app._session_view_open, "Abandoned held load confirmation cannot activate")
 	app._dispatch(6)
 	_press_config_button(app, "SAVE / LOAD")
 	_press_config_button(app, "SLOT 02")
+	_press_config_button(app, "LOAD")
+	var wrong: Dictionary = snapshot.duplicate(true)
+	wrong.clock.elapsed = 1.0
+	check(store.write_slot(2, SaveStore.envelope(State.SAVE_SCENARIO_ID, 0, wrong), true).ok, "External slot replacement during confirmation")
+	_press_config_button(app, "CONFIRM LOAD")
+	check(app.station_session.state.export_state() == before and app._session_feedback.contains("SLOT CHANGED"), "Changed slot invalidates old confirmation")
+	_press_config_button(app, "LOAD")
+	_press_config_button(app, "CONFIRM LOAD")
+	check(app.station_session.state.export_state() == before and app._session_failed, "Rejected load preserves live state and reports failure")
+	check(store.write_slot(2, SaveStore.envelope(State.SAVE_SCENARIO_ID, 0, snapshot), true).ok, "Restore valid fixture")
 	_press_config_button(app, "LOAD")
 	_press_config_button(app, "CONFIRM LOAD")
 	check(app.station_session.state.export_state() == snapshot and app.station_session.is_config_paused() and app.station_session.time_rate() == 5, "Load restores station without changing pause or speed")

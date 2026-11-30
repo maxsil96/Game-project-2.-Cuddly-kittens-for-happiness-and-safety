@@ -528,7 +528,7 @@ func _render() -> void:
 		if page == "communications":
 			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
 			comms_overview._explicitly_deselected = resume.get("deselected", false)
-			comms_overview.command_requested.connect(_dispatch_comms_pointer)
+			comms_overview.command_requested.connect(_dispatch_comms_pointer.bind(comms_overview))
 			_communications = comms_overview
 		else:
 			_communications = CommunicationsPage.new(preferences.palette, _communications_selection)
@@ -1248,21 +1248,23 @@ func _dispatch_communications(slot: int) -> void:
 		page = command.action
 		_render()
 		return
-	if _communications is CommunicationsOverview and (command.has("domain") or command.action in ["assign_to", "cancel", "more"]):
+	if _communications is CommunicationsOverview and (command.has("domain") or command.action in ["assign_to", "unassign", "cancel", "more"]):
 		(_communications as CommunicationsOverview).execute_command(command)
 		return
 	var result := station_session.communications_command(command.action, command.target)
 	_communications.show_result(result)
 
-func _dispatch_comms_pointer(command: Dictionary) -> void:
-	if not is_instance_valid(_communications):
+func _dispatch_comms_pointer(command: Dictionary, source: CommunicationsOverview) -> void:
+	if page != "communications" or not is_instance_valid(_communications) or source != _communications:
 		return
 	var result: Dictionary
 	match command.domain:
 		"navigation":
-			if page == "communications" and command.action == "satellite" and command.target in ["SAT-01", "SAT-02"]:
-				_communications_selection = command.target
-				page = "satellite"
+			var target: String = command.target
+			var action: String = command.action
+			if (action in ["satellite","satellite_data"] and target in ["SAT-01","SAT-02"]) or (action == "hf_link" and target == "HF-01") or (action == "equipment" and not station_session.state.communications.equipment_reading(target).is_empty()):
+				_communications_selection = target
+				page = action
 				_render()
 			return
 		"equipment":

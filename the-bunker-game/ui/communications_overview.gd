@@ -25,6 +25,16 @@ var _heat_labels: Dictionary = {}
 var _predictions: Array = []
 var _network_snapshot: Dictionary = {}
 var _assignment := ""
+var _assignment_original := ""
+var _assignment_generation := 0
+var _choice_menu: PopupMenu
+var _choice_source := ""
+var _choice_key := ""
+var _choice_original := ""
+var _choice_values: Array[String] = []
+var _exchange_rows: Array[Label] = []
+var _rack_detail: Label
+var _hint: Label
 var _explicitly_deselected := false
 var _bank := 0
 var _active_exchanges := 0
@@ -56,9 +66,9 @@ func _ready() -> void:
 	_register.hide()
 	_canvas.add_child(_register)
 	_summary = _placed_label(Rect2(8, 19, 230, 17), 11, "muted")
-	_detail_title = _placed_label(Rect2(494, 307, 452, 19), 15, "text_bright")
-	_status = _placed_label(Rect2(494, 326, 452, 15), 12, "accent")
-	_power = _placed_label(Rect2(494, 341, 452, 15), 11, "text")
+	_detail_title = _placed_label(Rect2(494, 319, 256, 14), 12, "text_bright")
+	_status = _placed_label(Rect2(494, 333, 256, 13), 10, "accent")
+	_power = _placed_label(Rect2(494, 346, 256, 13), 10, "text")
 	# The original full POST instrument is retained as the EQUIP detail page.
 	var hidden := VBoxContainer.new()
 	hidden.hide()
@@ -69,17 +79,30 @@ func _ready() -> void:
 	for i in range(5):
 		_check_rows.append(_label(hidden, "", 11, "text"))
 	_hf_detail = _detail_group()
-	_hf_status = _label(_hf_detail, "", 11, "text_bright")
-	_hf_config = _label(_hf_detail, "", 11, "text")
-	_hf_signal = _label(_hf_detail, "", 11, "text")
-	_hf_activity = _label(_hf_detail, "", 11, "text")
-	_hf_record = _label(_hf_detail, "", 11, "muted")
+	_hf_status = _label(_hf_detail, "", 10, "text_bright")
+	_hf_config = _label(_hf_detail, "", 10, "text")
+	_hf_signal = _label(_hf_detail, "", 10, "text")
+	_hf_activity = _label(_hf_detail, "", 10, "text")
+	_hf_record = _label(_hf_detail, "", 10, "muted")
 	_sat_detail = _detail_group()
-	_sat_status = _label(_sat_detail, "", 11, "text_bright")
-	_sat_heat = _label(_sat_detail, "", 11, "text")
-	_sat_pass = _label(_sat_detail, "", 11, "text")
-	_exchange_label = _placed_label(Rect2(494, 418, 452, 15), 11, "accent")
-	_result = _placed_label(Rect2(494, 433, 452, 15), 11, "muted")
+	_sat_status = _label(_sat_detail, "", 10, "text_bright")
+	_sat_heat = _label(_sat_detail, "", 10, "text")
+	_sat_pass = _label(_sat_detail, "", 10, "text")
+	_rack_detail = _placed_label(Rect2(494, 359, 256, 38), 10, "text")
+	_hint = _placed_label(Rect2(494, 397, 256, 13), 10, "muted")
+	_exchange_label = _placed_label(Rect2(760, 319, 190, 14), 10, "accent")
+	for i in range(4):
+		_exchange_rows.append(_placed_label(Rect2(760, 334+i*25, 190, 25), 10, "text"))
+	_result = _placed_label(Rect2(494, 438, 452, 12), 10, "muted")
+	_choice_menu = PopupMenu.new()
+	add_child(_choice_menu)
+	_choice_menu.id_pressed.connect(_choose_value)
+	for i in range(3):
+		_make_button("register", ["inspect", "detail", "equip"][i], Rect2(494+i*85, 419, 81, 18))
+		_controls["register/"+["inspect","detail","equip"][i]].hide()
+	for id in UPLINKS + RACKS:
+		var at := _anchor(id,"data_port")
+		_make_button(id, "port", Rect2(at-Vector2(9,9),Vector2(18,18)))
 	_result.text = "COMMAND CHANNEL READY"
 	for id in ANTENNAS:
 		var x := float(ANTENNAS.find(id)) * 240.0
@@ -87,13 +110,13 @@ func _ready() -> void:
 			_make_button_row(id, ["off", "anti", "deice"], 43, 64)
 			_heat_labels[id] = _placed_label(Rect2(x+16, 67, 208, 14), 11, "text")
 			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			_make_button_row(id, ["target", "track", "connect", "power"], 241, 46)
-			_make_button_row(id, ["assign", "download", "upload"], 266, 62)
+			_make_button_row(id, ["target", "track", "connect", "power"], 253, 46)
+			_make_button_row(id, ["assign", "download", "upload"], 278, 62)
 		elif id == "HF-01":
-			_make_button_row(id, ["channel", "connect", "power", "assign"], 241, 46)
-			_make_button_row(id, ["query"], 266, 80)
+			_make_button_row(id, ["channel", "connect", "power", "assign"], 253, 46)
+			_make_button_row(id, ["query"], 278, 80)
 		else:
-			_make_button_row(id, ["power"], 241, 80)
+			_make_button_row(id, ["power"], 253, 80)
 	for id in RACKS:
 		var x := float(RACKS.find(id))*COLUMN_WIDTH
 		_make_button(id, "power", Rect2(x+8, 395, RACK_STACK_WIDTH, 23))
@@ -122,8 +145,9 @@ func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 
 func _detail_group() -> VBoxContainer:
 	var group := VBoxContainer.new()
-	group.position = Vector2(494, 356)
-	group.size = Vector2(452, 62)
+	group.position = Vector2(494, 359)
+	group.size = Vector2(256, 60)
+	group.clip_contents = true
 	group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	group.add_theme_constant_override("separation", 0)
 	_canvas.add_child(group)
@@ -151,22 +175,67 @@ func _make_button(id: String, key: String, rect: Rect2) -> void:
 	_compact_button(b)
 	b.position = rect.position
 	b.size = rect.size
+	b.button_down.connect(_capture_command.bind(b))
 	b.pressed.connect(_pointer_command.bind(b))
 	_controls[id + "/" + key] = b
 
+func _capture_command(b: Button) -> void:
+	b.set_meta("held_command", b.get_meta("command", {}).duplicate(true))
+	b.set_meta("held_generation", _assignment_generation)
+
 func _pointer_command(b: Button) -> void:
-	if not b.disabled:
-		var cmd: Dictionary = b.get_meta("command", {})
-		if not cmd.is_empty():
-			select_device(cmd.target)
-			execute_command(cmd)
+	var cmd: Dictionary = b.get_meta("held_command", {})
+	b.remove_meta("held_command")
+	if b.disabled or not b.visible or cmd.is_empty() or cmd != b.get_meta("command", {}) or b.get_meta("held_generation", -1) != _assignment_generation:
+		return
+	if cmd.action not in ["assign_to","cancel","unassign"] and cmd.target in ANTENNAS + RACKS:
+		select_device(cmd.target)
+	execute_command(cmd)
+
+func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool) -> void:
+	b.text = caption
+	b.disabled = not enabled
+	b.set_meta("command",cmd)
+	b.tooltip_text = caption
 
 func _button(id: String, key: String, caption: String, domain: String, action: String, value: String, enabled: bool) -> void:
 	var b: Button = _controls[id + "/" + key]
-	b.text = caption
-	b.disabled = not enabled or not _assignment.is_empty()
-	b.set_meta("command", {"domain": domain, "action": action, "target": id, "value": value})
+	_set_control(b,caption,{"domain":domain,"action":action,"target":id,"value":value},enabled and _assignment.is_empty())
 	b.tooltip_text = caption + " / " + id
+
+func _choose_setting(id: String, key: String) -> void:
+	var data := _uplink_data(id)
+	if data.get("active",false) or (key == "target" and _sat_snapshot[id].track_requested):
+		return
+	_choice_source = id
+	_choice_key = key
+	_choice_original = str(_hf_snapshot.channel if key == "channel" else _sat_snapshot[id].target)
+	_choice_values.clear()
+	if key == "channel":
+		_choice_values.assign(["A","B"])
+	else:
+		for prediction in _predictions:
+			_choice_values.append(str(prediction.id))
+	_choice_menu.clear()
+	for i in range(_choice_values.size()):
+		var value := _choice_values[i]
+		_choice_menu.add_item(value + ("  / CURRENT" if value == _choice_original else ""),i)
+		_choice_menu.set_item_disabled(i,value == _choice_original)
+	var button: Button = _controls[id+"/"+key]
+	_choice_menu.popup(Rect2i(Vector2i(button.get_screen_position()+Vector2(0,button.size.y)),Vector2i(150,0)))
+
+func _choose_value(index: int) -> void:
+	if index < 0 or index >= _choice_values.size() or not _assignment.is_empty():
+		return
+	var id := _choice_source
+	var key := _choice_key
+	var current: String = _hf_snapshot.channel if key == "channel" else _sat_snapshot[id].target
+	if current != _choice_original or _uplink_data(id).get("active",false) or (key == "target" and _sat_snapshot[id].track_requested):
+		return
+	var value := _choice_values[index]
+	if value == current:
+		return
+	command_requested.emit({"domain":"hf" if key == "channel" else "satellite","action":key,"target":id,"value":value})
 
 func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int, satellite: Dictionary) -> void:
 	_predictions = satellite.predictions
@@ -177,25 +246,50 @@ func refresh_network(snapshot: Dictionary) -> void:
 	_network_snapshot = snapshot
 	var active: Array[String] = []
 	if _hf_snapshot.get("transfer", "") in ["TX REQUEST", "WAIT REPLY", "RX RESPONSE"]:
-		active.append("HF " + str(_hf_snapshot.transfer))
-	for id in _sat_snapshot:
+		var h := _hf_snapshot
+		var progress := ""
+		if h.transfer == "TX REQUEST":
+			progress = " %d/%dB" % [h.sent_bytes,h.request_bytes]
+		elif h.transfer == "RX RESPONSE":
+			progress = " %d/%dB" % [h.received_bytes,h.response_bytes]
+		active.append("HF-01 / STATUS\n"+str(h.transfer)+progress)
+	for id in UPLINKS:
+		if not _sat_snapshot.has(id):
+			continue
 		var data: Dictionary = _sat_snapshot[id].data
 		if data.transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]:
-			active.append(id + " " + str(data.transfer))
+			var progress := _byte_progress(data.bytes,data.total)
+			active.append(id+" / "+str(data.direction)+"\n"+str(data.transfer)+progress)
 	for txn in snapshot.get("pending", []):
-		active.append(str(txn.uplink) + " " + str(txn.kind) + " " + str(txn.phase))
+		var progress := _byte_progress(txn.bytes,txn.total) if txn.phase in ["TX","RX"] else ""
+		active.append(str(txn.uplink)+" / "+str(txn.target)+" "+str(txn.kind)+"\n"+str(txn.phase)+progress)
 	_active_exchanges = active.size()
-	_exchange_label.text = "EXCHANGES: " + ("NONE" if active.is_empty() else " / ".join(active))
-	_exchange_label.tooltip_text = _exchange_label.text
+	_exchange_label.text = "EXCHANGES / %02d" % _active_exchanges
+	for i in range(_exchange_rows.size()):
+		_exchange_rows[i].text = active[i] if i < active.size() else ("NONE" if i == 0 else "")
+		_exchange_rows[i].tooltip_text = _exchange_rows[i].text
 	_canvas.queue_redraw()
 
+func _byte_progress(bytes: int, total: int) -> String:
+	if total <= 0:
+		return ""
+	if total >= 1024:
+		return " %.1f/%.1f KiB" % [bytes/1024.0,total/1024.0]
+	return " %d/%dB" % [bytes,total]
+
 func _sync_rows() -> void:
+	if not _assignment.is_empty() and not _assignment_valid():
+		_assignment = ""
+		_assignment_generation += 1
 	super._sync_rows()
 	for unit in _devices:
 		var id: String = unit.id
 		var row: Button = _rows[id]
 		if row.get_parent() != _canvas:
 			row.reparent(_canvas, false)
+			row.pressed.disconnect(select_device.bind(id))
+			row.button_down.connect(_capture_row.bind(id,row))
+			row.pressed.connect(_row_pressed.bind(id,row))
 			row.add_theme_font_size_override("font_size", 11)
 			row.alignment = HORIZONTAL_ALIGNMENT_CENTER
 			row.custom_minimum_size = Vector2.ZERO
@@ -210,10 +304,10 @@ func _sync_rows() -> void:
 			var sat: Dictionary = _sat_snapshot[id]
 			link = str(sat.data.state) if sat.data.state != "IDLE" else str(sat.contact)
 			if not sat.target.is_empty():
-				link = str(sat.target) + " / " + link
+				link = str(sat.target) + " / " + ("AUTO" if sat.track_requested else "HOLD") + " / " + link
 		if id in ANTENNAS:
 			row.text = "%s / %s\n%s" % [id, unit.operation_state, "LOCAL ONLY" if id == "VHF-01" else link]
-			row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 204)
+			row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 216)
 			row.size = Vector2(ANTENNA_STATUS_WIDTH, 35)
 		else:
 			row.add_theme_font_size_override("font_size", 10)
@@ -222,6 +316,7 @@ func _sync_rows() -> void:
 			row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
 			row.size = Vector2(RACK_STACK_WIDTH, 52)
 		row.tooltip_text = row.text
+		row.disabled = not _assignment.is_empty() and (id not in RACKS or id == _assignment_original)
 	_update_buttons()
 	var total := 0.0
 	var supplied := 0.0
@@ -235,28 +330,111 @@ func _sync_rows() -> void:
 	_summary.text = "SUPPLY %.2f / %.2f kW" % [supplied, total]
 	_canvas.queue_redraw()
 
+func _capture_row(id: String, row: Button) -> void:
+	row.set_meta("held_generation", _assignment_generation)
+	row.set_meta("held_source", _assignment)
+	row.set_meta("held_rack", id)
+
+func _row_pressed(id: String, row: Button) -> void:
+	if not _assignment.is_empty():
+		if not row.disabled and row.get_meta("held_generation",-1) == _assignment_generation and row.get_meta("held_source","") == _assignment and row.get_meta("held_rack","") == id:
+			_assign_to(id)
+	else:
+		# Selection is nonmutating, but a release from an old routing preview
+		# must not accidentally become an ordinary selection.
+		if row.get_meta("held_source","").is_empty():
+			select_device(id)
+	row.remove_meta("held_source")
+	row.remove_meta("held_generation")
+	row.remove_meta("held_rack")
+
+func _rack_condition(id: String) -> String:
+	if id.is_empty():
+		return "UNASSIGNED"
+	var owner := _rack_owner(id)
+	if not owner.is_empty():
+		return "USED BY "+owner
+	for unit in _devices:
+		if unit.id == id:
+			return "FREE" if unit.operation_state == "READY" else str(unit.operation_state)
+	return "NOT READY"
+
+func _register_button(key: String, caption: String, action: String, enabled: bool, domain: String = "navigation") -> void:
+	var b: Button = _controls["register/"+key]
+	b.visible = not caption.is_empty()
+	_set_control(b,caption,{"domain":domain,"action":action,"target":selected_id,"value":""},enabled)
+
 func _update_detail() -> void:
+	_rack_detail.text = ""
+	_hint.text = ""
+	for key in ["inspect","detail","equip"]:
+		_register_button(key,"","",false)
 	if selected_id.is_empty():
 		_detail_title.text = "NO EQUIPMENT SELECTED"
 		_status.text = ""
 		_power.text = ""
-		_power.tooltip_text = ""
 		_hf_detail.hide()
 		_sat_detail.hide()
 		return
 	super._update_detail()
-	for group in [_hf_detail, _sat_detail]:
+	var unit := _device()
+	if unit.is_empty():
+		return
+	var supply: Dictionary = _consumers.get(selected_id,{})
+	_detail_title.text = selected_id + " / " + ("PROCESSOR" if selected_id in RACKS else ("SAT TERMINAL" if selected_id.begins_with("SAT") else "RADIO"))
+	_power.text = "%s  %.2f/%.2f kW / %s" % [supply.get("feeder_id","--"),unit.delivered_kw,supply.get("requested_kw",0.0),"AUTO" if unit.auto_restart else "MANUAL"]
+	if not _assignment.is_empty():
+		_hf_detail.hide()
+		_sat_detail.hide()
+		_detail_title.text = "ROUTE / "+_assignment
+		_status.text = "CURRENT: "+(_assignment_original if not _assignment_original.is_empty() else "UNASSIGNED")
+		_power.text = "SELECT PROCESSOR PORT OR ROW"
+		_rack_detail.text = "NET-01 / "+_rack_condition("NET-01")+"\nNET-02 / "+_rack_condition("NET-02")
+		_hint.text = "CONFIGURATION ONLY / NO RESERVATION"
+		_register_button("inspect","UNASSIGN","unassign",not _assignment_original.is_empty(),"local")
+		_register_button("detail","CANCEL","cancel",true,"local")
+		return
+	if selected_id in RACKS:
+		var configured: Array[String] = []
+		for id in UPLINKS:
+			if _uplink_data(id).get("rack","") == selected_id:
+				configured.append(id)
+		_rack_detail.text = "OWNER: "+(_rack_owner(selected_id) if not _rack_owner(selected_id).is_empty() else "NONE")+"\nCONFIG: "+(", ".join(configured) if not configured.is_empty() else "NONE")
+	elif selected_id == "HF-01":
+		var h := _hf_snapshot
+		_hf_config.text = "CH "+(h.channel if not h.channel.is_empty() else "--")+" / "+(h.rack if not h.rack.is_empty() else "NET --")+" / "+_rack_condition(h.rack)
+		var obs: Dictionary = h.measurement
+		if obs.get("carrier",false):
+			_hf_signal.text = "RX %.1f dBm / %.1f dB" % [obs.signal_dbm,obs.snr_db]
+		_register_button("inspect","HF LINK","hf_link",true)
+	elif _sat_snapshot.has(selected_id):
+		var sat: Dictionary = _sat_snapshot[selected_id]
+		var data: Dictionary = sat.data
+		_sat_status.text = (sat.target if not sat.target.is_empty() else "ORB --")+" / "+sat.motion+" / "+sat.contact
+		_sat_heat.text = "HEAT %.2f/%.2f kW / ICE %s" % [sat.heater_kw,sat.heater_requested_kw,"--" if sat.ice == null else "%.1f%%" % (float(sat.ice)*100.0)]
+		_sat_pass.text = (data.rack if not data.rack.is_empty() else "NET --")+" / "+_rack_condition(data.rack)+" / "+data.state
+		_hint.text = "DROP FIRST" if data.active else ("HOLD FIRST TO CHANGE TARGET" if sat.track_requested else "")
+		_register_button("inspect","SAT CTRL","satellite",true)
+		_register_button("detail","SAT DATA","satellite_data",true)
+	if selected_id in UPLINKS:
+		var data := _uplink_data(selected_id)
+		if not data.get("active",false) and not data.get("can_connect",false):
+			if data.get("rack","").is_empty():
+				_hint.text = "CONNECT: ASSIGN PROCESSOR"
+			elif not data.get("rack_ready",false):
+				_hint.text = "CONNECT: PROCESSOR NOT READY"
+			elif not data.get("rack_free",false):
+				_hint.text = "CONNECT: PROCESSOR RESERVED"
+			elif selected_id == "HF-01":
+				_hint.text = "CONNECT: CHECK RADIO / PRESET"
+			else:
+				_hint.text = "CONNECT: CARRIER LOCK REQUIRED"
+	_register_button("equip","EQUIP","equipment",true)
+	for group in [_hf_detail,_sat_detail]:
 		for child in group.get_children():
 			if child is Label:
 				child.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 				child.tooltip_text = child.text
-	_power.tooltip_text = _power.text
-	if _sat_snapshot.has(selected_id):
-		var data: Dictionary = _sat_snapshot[selected_id].data
-		if data.transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]:
-			_sat_pass.text = "DATA %s / %s" % [data.direction, data.transfer]
-			if data.total > 0:
-				_sat_pass.text += " %d/%d B" % [data.bytes, data.total]
 
 func _update_buttons() -> void:
 	for unit in _devices:
@@ -270,24 +448,35 @@ func _update_buttons() -> void:
 				var mode: String = ["OFF", "ANTI-ICE", "DE-ICE"][i]
 				_button(id, ["off", "anti", "deice"][i], mode, "satellite", "heater", mode, mode != s.heater_mode)
 			_heat_labels[id].text = "%s %.1f / %.1f kW" % [s.heater_mode, s.heater_kw, s.heater_requested_kw]
-			var target := ""
-			var targets: Array[String] = []
-			for prediction in _predictions:
-				targets.append(prediction.id)
-			if not targets.is_empty():
-				target = targets[posmod(targets.find(s.target)+1, targets.size())]
-			_button(id, "target", target if not target.is_empty() else "TARGET", "satellite", "target", target, not target.is_empty() and target != s.target and not s.track_requested and not data.active)
+			_button(id,"target",s.target if not s.target.is_empty() else "ORB --","local","choose_target",s.target,not s.track_requested and not data.active and not _predictions.is_empty())
 			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty())
 			_button(id, "connect", "DROP" if data.active else "CONN", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect)
-			_button(id, "assign", "ASSIGN", "local", "assign", "", not data.active)
+			_button(id, "assign", data.rack if not data.rack.is_empty() else "NET --", "local", "assign", data.rack, not data.active)
 			_button(id, "download", "GET EPH", "data", "download", "", data.can_transfer)
 			_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer)
 		elif id == "HF-01":
 			var h := _hf_snapshot
-			_button(id, "channel", "CH " + ("B" if h.channel == "A" else "A"), "hf", "channel", "B" if h.channel == "A" else "A", not h.active)
+			_button(id,"channel","CH "+(h.channel if not h.channel.is_empty() else "--"),"local","choose_channel",h.channel,not h.active)
 			_button(id, "connect", "DROP" if h.active else "CONN", "hf", "disconnect" if h.active else "connect", "", h.active or h.can_connect)
-			_button(id, "assign", "ASSIGN", "local", "assign", "", not h.active)
+			_button(id, "assign", h.rack if not h.rack.is_empty() else "NET --", "local", "assign", h.rack, not h.active)
 			_button(id, "query", "QUERY", "hf", "query", "", h.can_query)
+		if id in UPLINKS:
+			var data := _uplink_data(id)
+			var port: Button = _controls[id+"/port"]
+			_set_control(port,"P",{"domain":"local","action":"assign","target":id,"value":data.get("rack","")},_assignment.is_empty() and not data.get("active",false))
+			port.tooltip_text = "PROCESSOR ROUTING / "+id
+		elif id in RACKS:
+			var port: Button = _controls[id+"/port"]
+			var routing := not _assignment.is_empty()
+			_set_control(port,"P",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},not routing or id != _assignment_original)
+			port.tooltip_text = id+" / "+_rack_condition(id)
+		if _sat_snapshot.has(id):
+			for i in range(3):
+				var heater: Button = _controls[id+"/"+["off","anti","deice"][i]]
+				var chosen: bool = _sat_snapshot[id].heater_mode == ["OFF","ANTI-ICE","DE-ICE"][i]
+				var style := Palettes.style(palette_id,"active_bg" if chosen else "background","accent" if chosen else "border")
+				heater.add_theme_stylebox_override("disabled",style)
+				_compact_button(heater)
 
 func _rack_owner(id: String) -> String:
 	if _hf_snapshot.get("active", false) and _hf_snapshot.get("rack", "") == id:
@@ -307,7 +496,7 @@ func _kind(id: String) -> String:
 
 func _art_rect(id: String) -> Rect2:
 	if id in RACKS:
-		return Rect2(76+240*RACKS.find(id), 317, 128, 128)
+		return Rect2(76+240*RACKS.find(id), 322, 128, 128)
 	return Rect2(52+240*ANTENNAS.find(id), 77, 136, 136)
 
 func _fitted_art(id: String) -> Rect2:
@@ -335,24 +524,42 @@ func _region(id: String, role: String) -> PackedVector2Array:
 	var cached: PackedVector2Array = _region_cache[key]
 	return cached.duplicate()
 
-func _diagram_input(event: InputEvent) -> void:
-	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
-		return
+func _body_at(point: Vector2) -> String:
 	for id in ANTENNAS + RACKS:
-		var poly := _region(id, "selection_region")
-		if (not poly.is_empty() and Geometry2D.is_point_in_polygon(event.position, poly)) or (poly.is_empty() and _fitted_art(id).has_point(event.position)):
-			if not _assignment.is_empty():
-				if id in RACKS:
-					_assign_to(id)
-			else:
-				select_device(id)
-				if event.double_click and id.begins_with("SAT"):
-					_canvas.accept_event()
-					command_requested.emit({"domain": "navigation", "action": "satellite", "target": id})
-					return
+		var poly := _region(id,"selection_region")
+		if (not poly.is_empty() and Geometry2D.is_point_in_polygon(point,poly)) or (poly.is_empty() and _fitted_art(id).has_point(point)):
+			return id
+	return ""
+
+var _held_body := ""
+var _held_body_generation := -1
+
+func _diagram_input(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var id := _body_at(event.position)
+	if not _assignment.is_empty():
+		if event.pressed:
+			_held_body = id
+			_held_body_generation = _assignment_generation
+			if id.is_empty():
+				_deselect()
+		elif id in RACKS and id == _held_body and _held_body_generation == _assignment_generation:
+			_assign_to(id)
+		_canvas.accept_event()
+		return
+	if not event.pressed:
+		_held_body = ""
+		return
+	if id.is_empty():
+		_deselect()
+	else:
+		select_device(id)
+		if event.double_click:
+			var action := "satellite" if id.begins_with("SAT") else ("hf_link" if id == "HF-01" else "equipment")
 			_canvas.accept_event()
+			command_requested.emit({"domain":"navigation","action":action,"target":id})
 			return
-	_deselect()
 	_canvas.accept_event()
 
 func _blank_workspace_input(event: InputEvent) -> void:
@@ -381,13 +588,15 @@ func cycle_selection(direction: int) -> void:
 
 func select_device(id: String) -> void:
 	if not _assignment.is_empty():
-		if id in RACKS:
-			_assign_to(id)
 		return
 	if id != selected_id:
 		_bank = 0
 	_explicitly_deselected = false
 	super.select_device(id)
+
+func _assignment_valid() -> bool:
+	var data := _uplink_data(_assignment)
+	return _assignment in UPLINKS and not data.is_empty() and not data.get("active",false) and data.get("rack","") == _assignment_original
 
 func execute_command(cmd: Dictionary) -> void:
 	match cmd.action:
@@ -396,33 +605,53 @@ func execute_command(cmd: Dictionary) -> void:
 			_canvas.queue_redraw()
 			selection_changed.emit()
 		"assign":
-			_assignment = cmd.target
-			_update_buttons()
-			_canvas.queue_redraw()
+			var id: String = cmd.target
+			if id not in UPLINKS or not _assignment.is_empty() or _uplink_data(id).get("active",false):
+				return
+			select_device(id)
+			_assignment = id
+			_assignment_original = _uplink_data(id).get("rack","")
+			_assignment_generation += 1
+			_sync_rows()
+			_update_detail()
 			selection_changed.emit()
 		"assign_to":
 			_assign_to(cmd.value)
+		"unassign":
+			_assign_to("")
 		"cancel":
 			_cancel_assignment()
+		"choose_target","choose_channel":
+			_choose_setting(cmd.target,"target" if cmd.action == "choose_target" else "channel")
+		"select":
+			select_device(cmd.target)
 		_:
 			command_requested.emit(cmd)
 
 func _assign_to(rack: String) -> void:
-	if _assignment.is_empty():
+	if _assignment.is_empty() or not _assignment_valid() or rack == _assignment_original or (not rack.is_empty() and rack not in RACKS):
 		return
 	var terminal := _assignment
 	_cancel_assignment()
-	command_requested.emit({"domain": "hf" if terminal == "HF-01" else "data", "action": "rack", "target": terminal, "value": rack})
+	command_requested.emit({"domain":"hf" if terminal == "HF-01" else "data","action":"rack","target":terminal,"value":rack})
 
 func _cancel_assignment() -> void:
 	_assignment = ""
-	_update_buttons()
-	_canvas.queue_redraw()
+	_assignment_original = ""
+	_assignment_generation += 1
+	_sync_rows()
+	_update_detail()
 	selection_changed.emit()
 
 func command_slots() -> Dictionary:
 	if not _assignment.is_empty():
-		return {0: {"caption":"NET-01", "action":"assign_to", "value":"NET-01"}, 1: {"caption":"NET-02", "action":"assign_to", "value":"NET-02"}, 7: {"caption":"CANCEL", "action":"cancel"}}
+		var choices := {7: {"caption":"CANCEL","action":"cancel"}}
+		for i in range(RACKS.size()):
+			if RACKS[i] != _assignment_original:
+				choices[i] = {"caption":RACKS[i],"action":"assign_to","value":RACKS[i]}
+		if not _assignment_original.is_empty():
+			choices[2] = {"caption":"UNASSIGN","action":"unassign"}
+		return choices
 	var slots := super.command_slots()
 	if selected_id.is_empty():
 		return {0: {"caption":"PREV", "action":"prev"}, 1: {"caption":"NEXT", "action":"next"}, 8: {"caption":"NETWORK", "action":"network"}}
@@ -454,6 +683,20 @@ func _native_control(slots: Dictionary, slot: int, key: String) -> void:
 	if b != null and not b.disabled:
 		var cmd: Dictionary = b.get_meta("command").duplicate()
 		cmd["caption"] = b.text
+		if key == "assign":
+			cmd["caption"] = "ASSIGN"
+		elif key == "channel":
+			cmd = {"caption":"SET "+("B" if _hf_snapshot.channel == "A" else "A"),"domain":"hf","action":"channel","target":selected_id,"value":"B" if _hf_snapshot.channel == "A" else "A"}
+		elif key == "target":
+			var targets: Array[String] = []
+			for prediction in _predictions:
+				targets.append(prediction.id)
+			if targets.is_empty():
+				return
+			var target := targets[posmod(targets.find(_sat_snapshot[selected_id].target)+1,targets.size())]
+			if target == _sat_snapshot[selected_id].target:
+				return
+			cmd = {"caption":"SET "+target,"domain":"satellite","action":"target","target":selected_id,"value":target}
 		slots[slot] = cmd
 
 func _ink(role: String) -> Color:
@@ -530,8 +773,8 @@ func _logical_path(id: String, rack: String) -> Dictionary:
 		var gutter := float(column)*COLUMN_WIDTH + 7.0
 		if id == "HF-01":
 			gutter = 477.0
-		var lane := 294.0+float(column)*9.0
-		var points := PackedVector2Array([a, Vector2(a.x,201), Vector2(gutter,201), Vector2(gutter,lane), Vector2(b.x,lane), b])
+		var lane := 307.0+float(column)*6.0
+		var points := PackedVector2Array([a, Vector2(a.x,205), Vector2(gutter,205), Vector2(gutter,lane), Vector2(b.x,lane), b])
 		var length := 0.0
 		for i in range(points.size()-1):
 			length += points[i].distance_to(points[i+1])
@@ -789,12 +1032,14 @@ func _draw_diagram() -> void:
 					var at := _status_point(id)
 					_text_at(at+Vector2(0,15),"I/O",10,"accent")
 					break
-		if id == selected_id or (not _assignment.is_empty() and id in RACKS):
+		if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
 			var poly := _region(id,"selection_region")
 			if not poly.is_empty():
 				poly.append(poly[0])
 				_canvas.draw_polyline(poly,accent,1.3,true)
-	_canvas.draw_rect(Rect2(486,291,470,158),frame,false)
-	_text_at(Vector2(494,303), "INFORMATION REGISTER / " + ["OPS", "PREP" if selected_id.begins_with("SAT") else "LINK", "DATA"][_bank], 10, "muted")
+	_canvas.draw_rect(Rect2(486,305,470,145),frame,false)
+	_canvas.draw_line(Vector2(754,318),Vector2(754,435),frame)
+	_canvas.draw_line(Vector2(486,437),Vector2(956,437),frame)
+	_text_at(Vector2(494,316),"INFORMATION REGISTER",10,"muted")
 	if not _assignment.is_empty():
-		_text_at(Vector2(8,310),"ASSIGN "+_assignment+" / SELECT RACK OR CANCEL",11,"accent")
+		_text_at(Vector2(8,335),"ROUTE "+_assignment+" / SELECT RACK",11,"accent")

@@ -1971,6 +1971,7 @@ func _test_hf_instrument() -> void:
 	app._dispatch(2)
 	_comms_button(app._communications._rows["HF-01"])
 	var page = app._hf_link
+	await process_frame
 	var state = app.station_session.state
 	var hf = state.hf_link
 	var now: int = state.scenario_seconds()
@@ -1983,7 +1984,17 @@ func _test_hf_instrument() -> void:
 	_comms_button(page._channel_button)
 	_comms_button(page._choice_rows[0])
 	_comms_button(page._apply)
-	_comms_button(page._rack_button)
+	var path = page._path
+	var point: Vector2 = path._origin()+path.RACK_RECT.get_center()*path._scale_factor()
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = point
+	press.pressed = true
+	path._gui_input(press)
+	var release := press.duplicate() as InputEventMouseButton
+	release.pressed = false
+	path._gui_input(release)
+	check(page._choice_key == "rack" and page._register.visible, "Upper processor block opens same register")
 	_comms_button(page._choice_rows[0])
 	_comms_button(page._apply)
 	check(hf.readings().channel == "A" and hf.assigned_rack() == "NET-01", "Pointer applies channel and processor")
@@ -2000,7 +2011,10 @@ func _test_hf_instrument() -> void:
 	_comms_button(page._choice_rows[0])
 	_comms_button(page._apply)
 	_comms_button(page._connect_button)
-	check(hf.active() and page._channel_button.disabled and page._rack_button.disabled and page._query_button.disabled, "Acquisition locks configuration and query")
+	check(hf.active() and page._channel_button.disabled and page._rack_button.disabled and page._query_button.disabled and not path.rack_selectable, "Acquisition locks configuration and query")
+	path._gui_input(press)
+	path._gui_input(release)
+	check(page._choice_key.is_empty(), "Upper processor block respects active lockout")
 	app.station_session.advance(3.0)
 	check(hf.is_linked() and page._meters.values[0] != null and page._meters.values[1] != null and page._meters.values[2] != null, "Receiver meters display observed scalars")
 	_comms_button(page._query_button)
@@ -2010,8 +2024,13 @@ func _test_hf_instrument() -> void:
 	check(page._report.text.contains("NO ROUTE"), "Complete report received")
 	_comms_button(page._connect_button)
 	check(not hf.active() and page._report.text.contains("NO ROUTE"), "Disconnect retains report")
+	var readings: Array = page._meters.values.duplicate()
+	var meter_rect: Rect2 = page._meters.get_global_rect()
 	_comms_button(page._channel_button)
 	_comms_button(page._choice_rows[1])
+	await process_frame
+	check(page._normal.modulate.a == 0.0 and page._register.visible and page._meters.get_global_rect().is_equal_approx(meter_rect), "Right-hand register preserves receiver geometry")
+	check(page._meters.values == readings and page._signal.text.begins_with("CH A") and hf.readings().channel == "A", "Pending channel does not retune receiver")
 	page.overview_requested.emit()
 	check(app.page == "communications" and app._communications.selected_id == "HF-01" and hf.readings().channel == "A", "Direct overview navigation cancels pending channel")
 	_comms_button(app._communications._rows["HF-01"])

@@ -6,9 +6,56 @@ signal slots_changed
 signal overview_requested
 
 class LinkPath extends Control:
+	signal rack_requested
+	const PATH_SIZE := Vector2(900,52)
+	const RACK_RECT := Rect2(10,4,205,44)
 	const Colors = preload("res://ui/palettes.gd")
 	var palette_id := "amber"
 	var snapshot: Dictionary = {}
+	var rack_selectable := false
+	var _held := false
+	var _held_generation := -1
+	var generation := 0
+	var _hovered := false
+
+	func _scale_factor() -> float:
+		return minf(size.x/PATH_SIZE.x,size.y/PATH_SIZE.y)
+
+	func _origin() -> Vector2:
+		return (size-PATH_SIZE*_scale_factor())*0.5
+
+	func _rack_hit(point: Vector2) -> bool:
+		var factor := _scale_factor()
+		return factor > 0.0 and RACK_RECT.has_point((point-_origin())/factor)
+
+	func set_rack_access(enabled: bool, revision: int) -> void:
+		if generation != revision or not enabled:
+			_held = false
+		generation = revision
+		rack_selectable = enabled
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if enabled and _hovered else Control.CURSOR_ARROW
+		queue_redraw()
+
+	func _get_tooltip(at_position: Vector2) -> String:
+		if _rack_hit(at_position):
+			return "Open processor selection" if rack_selectable else "Processor selection unavailable"
+		return ""
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			_hovered = _rack_hit(event.position)
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if rack_selectable and _hovered else Control.CURSOR_ARROW
+			queue_redraw()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_held = rack_selectable and _rack_hit(event.position)
+				_held_generation = generation
+			else:
+				var activate := _held and rack_selectable and _held_generation == generation and _rack_hit(event.position)
+				_held = false
+				if activate:
+					rack_requested.emit()
+			accept_event()
 
 	func refresh(value: Dictionary) -> void:
 		snapshot = value
@@ -17,8 +64,8 @@ class LinkPath extends Control:
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
-		var scale_factor := minf(size.x / 900.0, size.y / 64.0)
-		var origin := (size - Vector2(900, 64) * scale_factor) * 0.5
+		var scale_factor := _scale_factor()
+		var origin := _origin()
 		draw_set_transform(origin, 0.0, Vector2.ONE * scale_factor)
 		var bright := Colors.color(palette_id, "text_bright")
 		var muted := Colors.color(palette_id, "muted")
@@ -30,32 +77,33 @@ class LinkPath extends Control:
 		var names := [rack_name, "HF-01", snapshot.relay_id]
 		var subtitles := ["UNASSIGNED" if snapshot.rack.is_empty() else ("NOT READY" if not snapshot.rack_ready else ("RESERVED HERE" if snapshot.active else ("FREE" if snapshot.rack_free else "USED ELSEWHERE"))),
 			"READY" if snapshot.hf_ready else "NOT READY", "VERIFIED" if snapshot.state == "LINKED" else "DIRECTORY ENTRY"]
-		var boxes := [Rect2(10, 6, 205, 52), Rect2(348, 6, 205, 52), Rect2(685, 6, 205, 52)]
+		var boxes := [RACK_RECT, Rect2(348,4,205,44), Rect2(685,4,205,44)]
 		for i in range(boxes.size()):
 			var rect: Rect2 = boxes[i]
 			var line_color := accent if (i == 0 and snapshot.rack_ready) or (i == 1 and snapshot.hf_ready) or (i == 2 and snapshot.state == "LINKED") else border
-			draw_rect(rect, Colors.color(palette_id, "panel"))
-			draw_rect(rect, line_color, false, 1.5)
-			draw_string(font, rect.position + Vector2(0, 21), names[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 18, bright)
-			draw_string(font, rect.position + Vector2(0, 39), subtitles[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 12, muted)
+			var hot: bool = i == 0 and rack_selectable and _hovered and _rack_hit(get_local_mouse_position())
+			draw_rect(rect, Colors.color(palette_id, "panel_alt" if hot else "panel"))
+			draw_rect(rect, accent if hot else line_color, false, 1.5)
+			draw_string(font, rect.position + Vector2(0, 18), names[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 16, bright)
+			draw_string(font, rect.position + Vector2(0, 34), subtitles[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 11, muted)
 		if snapshot.active:
-			draw_line(Vector2(215,34),Vector2(348,34),accent,2.0)
+			draw_line(Vector2(215,28),Vector2(348,28),accent,2.0)
 		elif not snapshot.rack.is_empty():
-			draw_dashed_line(Vector2(215,34),Vector2(348,34),muted,1.5,6.0)
+			draw_dashed_line(Vector2(215,28),Vector2(348,28),muted,1.5,6.0)
 		var carrier: bool = snapshot.measurement.get("carrier", false)
 		var path_color := accent if snapshot.state == "LINKED" or carrier else muted
 		if snapshot.state == "LINKED":
-			draw_line(Vector2(553, 34), Vector2(685, 34), path_color, 2.0)
-			draw_polyline(PackedVector2Array([Vector2(672, 29), Vector2(682, 34), Vector2(672, 39)]), path_color, 1.5)
-			draw_polyline(PackedVector2Array([Vector2(566, 29), Vector2(556, 34), Vector2(566, 39)]), path_color, 1.5)
+			draw_line(Vector2(553, 28), Vector2(685, 28), path_color, 2.0)
+			draw_polyline(PackedVector2Array([Vector2(672, 23), Vector2(682, 28), Vector2(672, 33)]), path_color, 1.5)
+			draw_polyline(PackedVector2Array([Vector2(566, 23), Vector2(556, 28), Vector2(566, 33)]), path_color, 1.5)
 		else:
 			for x in range(555, 683, 12):
-				draw_line(Vector2(x, 34), Vector2(mini(x + 6, 683), 34), path_color, 1.5)
+				draw_line(Vector2(x, 28), Vector2(mini(x + 6, 683), 28), path_color, 1.5)
 		if carrier and snapshot.state != "LINKED":
-			draw_polyline(PackedVector2Array([Vector2(566,29),Vector2(556,34),Vector2(566,39)]),path_color,1.5)
+			draw_polyline(PackedVector2Array([Vector2(566,23),Vector2(556,28),Vector2(566,33)]),path_color,1.5)
 		var caption := "2-WAY VERIFIED" if snapshot.state == "LINKED" else ("CARRIER" if carrier else ("NO OBSERVATION" if snapshot.measurement.is_empty() else "NO CARRIER"))
-		draw_string(font, Vector2(553, 21), caption, HORIZONTAL_ALIGNMENT_CENTER, 132, 10, path_color if snapshot.state != "LOST" else warning)
-		draw_string(font, Vector2(215, 21), "RESERVED" if snapshot.active else ("CONFIGURED" if not snapshot.rack.is_empty() else "NO ROUTE"), HORIZONTAL_ALIGNMENT_CENTER, 133, 10, muted)
+		draw_string(font, Vector2(553, 16), caption, HORIZONTAL_ALIGNMENT_CENTER, 132, 10, path_color if snapshot.state != "LOST" else warning)
+		draw_string(font, Vector2(215, 16), "RESERVED" if snapshot.active else ("CONFIGURED" if not snapshot.rack.is_empty() else "NO ROUTE"), HORIZONTAL_ALIGNMENT_CENTER, 133, 10, muted)
 		draw_set_transform(Vector2.ZERO)
 
 # Fixed-scale scalar instruments, not a spectrum or reconstructed RF waveform.
@@ -168,15 +216,15 @@ func _ready() -> void:
 	_headline.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_path = LinkPath.new()
 	_path.palette_id = palette_id
-	_path.custom_minimum_size.y = 64
+	_path.custom_minimum_size.y = 52
 	add_child(_path)
+	_path.rack_requested.connect(_open_choice.bind("rack"))
 	add_child(HSeparator.new())
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 10)
 	add_child(body)
 	var left := _panel(body, 1.0)
-	_normal = left
 	_label(left, "// LINK CONFIGURATION", 12, "accent")
 	var config := HBoxContainer.new()
 	left.add_child(config)
@@ -195,8 +243,8 @@ func _ready() -> void:
 	_connect_button = _button(left)
 	_inhibitor = _label(left,"",10,"muted")
 	_inhibitor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_build_register(left.get_parent())
 	var right := _panel(body, 1.15)
+	_normal = right
 	_label(right, "// DATA EXCHANGE / STATUS QUERY", 13, "accent")
 	_transfer = _label(right, "", 12, "text_bright")
 	_transfer_progress = ProgressBar.new()
@@ -219,6 +267,7 @@ func _ready() -> void:
 	_report = _label(scroll, "", 12, "text")
 	_report.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_report.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_register(right.get_parent())
 	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
@@ -348,6 +397,7 @@ func _update_controls() -> void:
 	if _snapshot.is_empty():
 		return
 	var preview := not _choice_key.is_empty()
+	_path.set_rack_access(not preview and not _snapshot.active,_generation)
 	_set_button(_channel_button,"CH "+(_snapshot.channel if not _snapshot.channel.is_empty() else "--"),"choose","channel",not preview and not _snapshot.active)
 	_set_button(_rack_button,_snapshot.rack if not _snapshot.rack.is_empty() else "NO NET","choose","rack",not preview and not _snapshot.active)
 	_set_button(_connect_button,"DROP SESSION" if _snapshot.active else "CONNECT","disconnect" if _snapshot.active else "connect","",not preview and (_snapshot.active or _snapshot.can_connect))
@@ -366,7 +416,7 @@ func _update_controls() -> void:
 			reason = "PROCESSOR NOT READY"
 		elif not _snapshot.rack_free:
 			reason = "PROCESSOR RESERVED ELSEWHERE"
-	_inhibitor.text = reason
+	_inhibitor.text = "APPLY OR CANCEL CONFIGURATION" if preview else reason
 	_query_status.text = "FINISH CONFIGURATION" if preview else ("LINK REQUIRED" if _snapshot.state != "LINKED" else ("EXCHANGE IN PROGRESS" if not _snapshot.can_query else ""))
 	_normal.modulate.a = 0.0 if preview else 1.0
 	_register.visible = preview
@@ -410,7 +460,8 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if snapshot.state in ["FAILED", "LOST"] else "text_bright"))
 	_config.text = "DIRECTORY %s / CH %s\nHF %s / NET %s" % [snapshot.relay_id,snapshot.directory_channel,"READY" if snapshot.hf_ready else "NOT READY",str(_rack_conditions.get(snapshot.rack,"UNASSIGNED"))]
 	var obs: Dictionary = snapshot.measurement
-	_signal.text = "NO CURRENT OBSERVATION" if obs.is_empty() else ("RX CARRIER DETECTED" if obs.carrier else "NO CARRIER DETECTED")
+	var tuned: String = snapshot.channel if not snapshot.channel.is_empty() else "--"
+	_signal.text = "CH "+tuned+" / "+("NO CURRENT OBSERVATION" if obs.is_empty() else ("RX CARRIER DETECTED" if obs.carrier else "NO CARRIER DETECTED"))
 	_meters.refresh(obs)
 	if snapshot.state == "ACQUIRING":
 		_acquisition.text = "ACQUIRE %d/%d s\nVERIFY %d/%d s" % [snapshot.acquire_elapsed,snapshot.acquire_timeout,snapshot.handshake_seconds,snapshot.handshake_required]

@@ -72,6 +72,7 @@ func _run() -> void:
 	await _test_hf_instrument()
 	await _test_production_orbital_instruments()
 	await _test_long_range_instruments()
+	await _test_long_range_overview()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -2555,5 +2556,59 @@ func _test_long_range_instruments() -> void:
 	_comms_button(page._mode_button)
 	check(not page._long_range and page._directory().size() == 20 and page._unit.target == "LEO-010", "Return to independent mode restores dormant target")
 	check(not model.data_session("SAT-01").active() and not model.data_session("SAT-02").active(), "No ordinary session auto-start")
+	app.queue_free()
+	await process_frame
+
+func _test_long_range_overview() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._set_contextual_mode(false)
+	var session = app.station_session
+	var state = session.state
+	var model = state.satellites
+	session.satellite_data_command("rack", "SAT-01", "NET-02")
+	session.satellite_command("mode", "SAT-01", "LONG RANGE")
+	session.satellite_command("target", "SAT-01", "HEO-001")
+	app._dispatch(2)
+	await process_frame
+	var comms = app._communications
+	check(comms._coupled() and comms._rows["SAT-01"].text.contains("TX") and comms._rows["SAT-02"].text.contains("RX"), "COMMS identifies coupled roles")
+	check(comms._uplink_data("SAT-01").rack.is_empty() and comms._uplink_data("SAT-02").rack.is_empty(), "Dormant LEO routing suppressed")
+	check(comms._controls["SAT-01/assign"].visible and not comms._controls["SAT-02/assign"].visible and comms._controls["SAT-02/connect"].text == "SAT DATA", "One paired command bank")
+	_comms_button(comms._controls["SAT-02/port"])
+	check(comms._assignment == "SAT-02" and comms._detail_title.text.contains("SAT-LR"), "Either physical port previews shared processor")
+	_comms_button(comms._controls["NET-01/port"])
+	check(model.long_range_session().rack == "NET-01" and model.data_session("SAT-01").rack == "NET-02", "Shared route commits without changing dormant assignment")
+	_comms_button(comms._controls["SAT-01/assign"])
+	session.satellite_command("tx", "SAT-01", "SAT-02")
+	check(comms._assignment.is_empty() and comms._rows["SAT-01"].text.contains("RX") and comms._rows["SAT-02"].text.contains("TX"), "Role swap cancels held shared assignment")
+	check(comms._uplink_data("SAT-01").rack == "NET-01" and comms._uplink_data("SAT-02").rack == "NET-01", "Both paths converge on one configured rack")
+	state.environment.set_conditions(5.0, 0.0)
+	session.satellite_command("heater", "SAT-01", "DE-ICE")
+	_comms_button(comms._controls["SAT-01/track"])
+	session.advance(180.0)
+	check(not comms._controls["SAT-01/connect"].disabled, "Pair readiness enables COMMS connect")
+	_comms_button(comms._controls["SAT-01/connect"])
+	session.advance(5.0)
+	check(model.long_range_session().state == "LINKED" and comms._rack_owner("NET-01") == "SAT-LR", "One shared reservation")
+	comms.select_device("NET-01")
+	check(comms._rack_detail.text.contains("CONFIG: SAT-LR") and not comms._rack_detail.text.contains("SAT-01"), "Processor lists shared configuration once")
+	_comms_button(comms._controls["SAT-01/upload"])
+	session.advance(1.0)
+	var tx: Dictionary = comms._terminal_pulse("SAT-02")
+	var rx: Dictionary = comms._terminal_pulse("SAT-01")
+	check(comms._traffic_pulses.has("SAT-LR") and not comms._traffic_pulses.has("SAT-02") and tx.get("tx", 0) > 0 and tx.get("rx", 0) == 0 and rx.get("tx", 0) == 0, "One actual TX sample projected only onto assigned transmitting dish")
+	# Presentation-only RX observation fixture: validate projection without
+	# downloading the multi-megabyte archive in an interface test.
+	var next_interval: int = state.communications_traffic().interval_end + 1
+	comms.refresh_live({"interval_end": next_interval, "uplinks": {"SAT-LR": {"rack": "NET-01", "native_tx": 0, "native_rx": 19}}}, [])
+	check(comms._terminal_pulse("SAT-01").get("rx", 0) == 19 and comms._terminal_pulse("SAT-02").get("rx", 0) == 0, "RX sample follows the swapped receiving role")
+	_comms_button(comms._controls["SAT-01/connect"])
+	check(comms._traffic_pulses.is_empty() and comms._rack_owner("NET-01").is_empty(), "DROP immediately removes traffic effects and releases rack")
+	_comms_button(comms._controls["SAT-01/track"])
+	session.satellite_command("mode", "SAT-01", "STANDARD")
+	check(not comms._coupled() and comms._controls["SAT-02/assign"].visible and comms._uplink_data("SAT-01").rack == "NET-02", "STANDARD restores separate routing and controls")
 	app.queue_free()
 	await process_frame

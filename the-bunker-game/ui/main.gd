@@ -178,7 +178,7 @@ func _menu_context_signature() -> Array:
 				detail.append((_communications as CommunicationsOverview)._choice_source)
 				detail.append((_communications as CommunicationsOverview)._choice_candidate)
 		"hf_link":
-			detail = [_hf_commands]
+			detail = [_hf_commands,_hf_link._choice_key,_hf_link._candidate]
 		"satellite":
 			detail = [_satellite.terminal_id, _satellite_commands, _satellite._target_preview, _satellite._rack_preview, _satellite._candidate]
 		"satellite_data":
@@ -557,6 +557,9 @@ func _render() -> void:
 		_hf_link = HFLinkPage.new(preferences.palette)
 		_hf_link.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_hf_link)
+		_hf_link.command_requested.connect(_hf_pointer_command.bind(_hf_link))
+		_hf_link.overview_requested.connect(_hf_overview_requested.bind(_hf_link))
+		_hf_link.slots_changed.connect(_update_hf_slots)
 		_refresh_overview()
 		_update_status()
 		return
@@ -779,7 +782,7 @@ func _refresh_overview() -> void:
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
 		_update_communications_slots()
 	if is_instance_valid(_hf_link):
-		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds())
+		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),_comms_rack_conditions("HF-01"),station_session.state.communications_traffic())
 		_update_hf_slots()
 	if is_instance_valid(_satellite):
 		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()),
@@ -808,6 +811,8 @@ func _cancel_navigation_previews() -> void:
 		_distribution.set_assigning(false)
 	if is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
 		_auxiliary_page._cancel_preview()
+	if is_instance_valid(_hf_link):
+		_hf_link.cancel_preview()
 	if is_instance_valid(_satellite):
 		_satellite.cancel_preview()
 	if is_instance_valid(_satellite_data):
@@ -1311,22 +1316,34 @@ func _update_hf_slots() -> void:
 	if not is_instance_valid(_hf_link):
 		return
 	var commands := _hf_link.command_slots()
-	if commands == _hf_commands and _actions[7] == "communications":
+	if commands == _hf_commands and _actions[7] == ("hf_command" if commands.has(7) else "communications"):
 		return
 	_hf_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "hf_command")
-	_bind(captions, 7, "BACK", "communications")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "communications")
 	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_hf(slot: int) -> void:
 	if not is_instance_valid(_hf_link) or not _hf_commands.has(slot):
 		return
-	var command: Dictionary = _hf_commands[slot]
+	_hf_link.execute_command(_hf_commands[slot])
+
+func _hf_pointer_command(command: Dictionary, source: HFLinkPage) -> void:
+	if page != "hf_link" or not is_instance_valid(_hf_link) or source != _hf_link or not source._choice_key.is_empty():
+		return
 	var result := station_session.hf_command(command.action, command.value)
 	_hf_link.show_result(result)
+
+func _hf_overview_requested(source: HFLinkPage) -> void:
+	if page != "hf_link" or not is_instance_valid(_hf_link) or source != _hf_link:
+		return
+	_communications_selection = "HF-01"
+	page = "communications"
+	_render()
 
 func _update_satellite_slots() -> void:
 	if not is_instance_valid(_satellite):

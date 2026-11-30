@@ -40,6 +40,14 @@ Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, na
 
 Consult [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) and its linked reference images when designing or substantially changing game graphics, UI, typography, color, instrumentation or visual effects. Preserve the established MFD hardware contract and distinguish working visual conventions from finalized implementation decisions.
 
+## Technical audit and continuity
+
+The [30 November 2026 technical audit](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/1691b40e788a912094e81e09d145b8b66a5f97cb/Meridian-Station-Technical-Audit.md) reviewed commit `be3e368`. Remediation PRs #45–48 are included in the immutable [v0.1.2.1 baseline and evidence archive](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/releases/tag/v0.1.2.1) at `197205d`. The report also remains on branch `archive/audit-2026-11-30`. Treat it as historical evidence, not current implementation authority or a list of defects still open.
+
+Consult relevant findings and reusable investigations when undertaking substantial related changes or milestone reviews; do not load the entire report or rerun the full audit for routine development. Remaining engineering considerations are recorded in the existing subsystem references, not authorized implementation tasks.
+
+Start or resume work from the current repository, not presumed conversation memory. Record consequential decisions, changed contracts and unresolved constraints in their owning documents as part of the relevant PR; use PR descriptions for temporary work status. A replacement development chat must be able to continue from these sources without the previous chat or a handover transcript.
+
 ## Critical collaboration
 
 The owner explicitly encourages constructive criticism and independent technical judgment. Do not agree with a proposal merely because the owner suggested it.

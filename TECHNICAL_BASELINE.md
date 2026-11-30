@@ -36,6 +36,18 @@ Raise substantial compatibility or performance trade-offs with the owner before 
 
 No fixed performance budget, frame-rate target or requirement to maintain separate editions has been established.
 
+## Distribution — future verification
+
+Audit PLAT-001 identified incomplete export configuration, not demonstrated platform incompatibility. Before distribution, establish reproducible Windows x86-64 and Linux ARM64 presets with matching engine templates and explicit out-of-tree output paths. Verify actual builds, Compatibility rendering, MFD input and performance on the intended platforms. A successful Linux host resource-pack run does not establish ARM64 or Windows operation.
+
+## Historical audit evidence
+
+The immutable [v0.1.2.1 release](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/releases/tag/v0.1.2.1) retains `Meridian-Station-Audit-Archive.zip`, including the index, original report, evidence runner, diagnostic fixtures, benchmark logs and rendered captures. The [readable report](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/1691b40e788a912094e81e09d145b8b66a5f97cb/Meridian-Station-Technical-Audit.md) concerns pre-remediation `be3e368`, not the released `197205d` code.
+
+For major changes, reuse relevant investigation scripts and comparative workloads instead of reconstructing the audit. See the archive's INDEX.md and evidence/README.md. The original runner intentionally checks out the audited commit; adapt fixtures, baseline and expected outcomes for newer code. Some probes count reproduction of the original defect as success; the merged smoke regressions test the corrected behavior. Do not treat all archived experiments as required CI checks.
+
+Historical headless median timings on the Linux x86-64 audit host include electrical step 0.106 ms, nominal station step 0.958 ms, active HF/SAT station step 1.175 ms, COMMS refresh 2.519 ms and COMMS construction 18.483 ms. Use comparable workloads and environments before interpreting differences. These are not frame times, performance budgets or evidence of cyberdeck performance. The archive retains more detailed profiles, endurance results and routing scaling data; profile actual workloads before optimizing.
+
 ## Continuous integration
 
 The workflow runs only on pushes to main, normally after a PR merge. On Ubuntu Linux it checks the COMMS geometry and runs the geometry validator regressions before installing the SHA-256-verified Godot 4.7.2 stable release. It then imports the project and runs the station, electrical and interface smoke tests. Nonzero exit status, missing smoke success summaries or reported engine/script errors fail the job. Superseded runs for the same ref are canceled. Keep the engine pin and checksum in sync. See the [Godot smoke tests workflow](.github/workflows/godot-smoke.yml).

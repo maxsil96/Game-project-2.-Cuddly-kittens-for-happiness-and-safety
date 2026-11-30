@@ -1,4 +1,5 @@
 extends SceneTree
+const TimingFixture = preload("res://tests/orbital_timing_fixture.gd")
 const State = preload("res://simulation/station_state.gd")
 const OrbitGeometry = preload("res://simulation/communications/orbital_geometry.gd")
 const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
@@ -19,7 +20,7 @@ func check(condition: bool, message: String) -> void:
 		push_error(message)
 
 func _run() -> void:
-	var state := State.new(true)
+	var state := State.new(TimingFixture.new())
 	check(state.station_datetime().day == 12 and state.station_datetime().hour == 8, "Scenario begins on 12 February at 08:00")
 	check(state.scenario_seconds() == 259200 and state.elapsed_seconds() == 0, "One timeline starts at T+72h / playable zero")
 	check(is_equal_approx(state.electrical.readings().demand_kw, 102.0), "Initial anti-icing adds two kW")
@@ -68,7 +69,7 @@ func _run() -> void:
 	state.advance(57600.0 - 1.0)
 	check(state.station_datetime().day == 13 and state.station_datetime().hour == 0, "Calendar day rollover")
 	check(state.comms_outage_seconds() == 259200 + 57600, "Outage ages with station time")
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	root.add_child(session)
 	session.set_physics_process(false)
 	session.readings_changed.connect(func() -> void: notifications += 1)
@@ -103,7 +104,7 @@ func _cold_fixture(station) -> void:
 	station.refresh_communications_power()
 
 func _test_communications() -> void:
-	var station := State.new(true)
+	var station := State.new(TimingFixture.new())
 	_cold_fixture(station)
 	var model = station.electrical
 	var comms = station.communications
@@ -149,7 +150,7 @@ func _test_communications() -> void:
 	check(not hf.last_interval_powered and hf.powered_seconds == 2, "Unpowered interval does not advance supplied time")
 
 func _test_startup() -> void:
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
@@ -194,7 +195,7 @@ func _test_startup() -> void:
 	session.free()
 
 func _test_hf_link() -> void:
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
@@ -281,7 +282,7 @@ func _test_hf_link() -> void:
 	session.free()
 
 func _test_satellites() -> void:
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
@@ -360,7 +361,7 @@ func _test_satellites() -> void:
 	session.free()
 
 func _test_satellite_data() -> void:
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	root.add_child(session)
 	session.set_physics_process(false)
 	var state = session.state
@@ -452,7 +453,7 @@ func _test_satellite_data() -> void:
 	session.free()
 
 func _test_auxiliary_ride_through() -> void:
-	var station := State.new(true)
+	var station := State.new(TimingFixture.new())
 	station.electrical.set_solar_factor(0.0)
 	station.electrical.set_connected("BAT-A", false)
 	station.electrical.set_geothermal_factor(0.0)
@@ -464,7 +465,7 @@ func _test_auxiliary_ride_through() -> void:
 	check(station.communications.equipment_reading("HF-01").powered_seconds == 30, "All buffered intervals credited once")
 
 func _expired_aux_fixture() -> Session:
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	var state = session.state
 	check(session.communications_command("stop", "NET-02").accepted, "Start fixture with one powered rack")
 	for id in ["BAT-A", "BAT-B"]:
@@ -508,7 +509,7 @@ func _test_atomic_communications_requests() -> void:
 	session.free()
 
 func _test_electrical_diagnostics() -> void:
-	var state := State.new(true)
+	var state := State.new(TimingFixture.new())
 	var model = state.electrical
 	var report := state.electrical_report()
 	check(report.service.state == "SERVED" and report.condition.state == "HEALTHY" and report.resilience.state == "NOMINAL", "Initial electrical axes")
@@ -605,7 +606,7 @@ func _test_alert_framework() -> void:
 	check(manager.replace_source_conditions("alpha", [], 16) and manager.replace_source_conditions("beta", [], 16) and manager.readings().is_empty(), "All conditions resolved")
 
 func _test_alert_boundaries() -> void:
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	var state = session.state
 	var fixture := {"calls": 0, "conditions": [_alert_condition("TEST", Alerts.Severity.CAUTION)]}
 	var collector := func() -> Array:
@@ -630,7 +631,7 @@ func _test_alert_boundaries() -> void:
 	fixture.conditions = []
 	session.advance(1.0)
 	check(fixture.calls == 6 and _find_alert(state, "synthetic/TEST").is_empty() and observed.severity == 0, "Resolved condition clears before tick notification")
-	var independent := State.new(true)
+	var independent := State.new(TimingFixture.new())
 	check(_find_alert(independent, "synthetic/TEST").is_empty(), "No alert state shared between station instances")
 	session.free()
 
@@ -641,7 +642,7 @@ func _find_alert(state: State, key: String) -> Dictionary:
 	return {}
 
 func _test_production_alerts() -> void:
-	var state := State.new(true)
+	var state := State.new(TimingFixture.new())
 	var model = state.electrical
 	var outage := _find_alert(state, "station/EXTERNAL_COMMS")
 	check(outage.get("severity") == Alerts.Severity.ADVISORY and outage.get("raised_at") == state.scenario_seconds(), "Known external outage reported at first observation")
@@ -653,7 +654,7 @@ func _test_production_alerts() -> void:
 	check(_find_alert(state, "electrical/POWER/SUPPLY").is_empty(), "Intentional isolated load alone does not raise supply warning")
 	model.set_connected("FDR-01", true)
 	state.refresh_communications_power()
-	var deficit_state := State.new(true)
+	var deficit_state := State.new(TimingFixture.new())
 	deficit_state.electrical.set_solar_factor(0.0)
 	deficit_state.electrical.set_connected("BAT-A", false)
 	deficit_state.electrical.set_geothermal_factor(0.0)
@@ -711,7 +712,7 @@ func _test_production_alerts() -> void:
 	# Power loss suppresses telemetry, not previously observed ice.
 	state.set_communications_power("SAT-01", false)
 	check(_find_alert(state, "communications.antenna/SAT-01/ICE").get("observation") == Alerts.Observation.STALE, "Ice retained stale when terminal off")
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	var comms = session.state.communications
 	var post_key := "communications.electronics/SAT-01/POST/drive"
 	comms.set_component_health("SAT-01", "drive", false)
@@ -741,7 +742,7 @@ func _set_hf_battery_runtime(state: State, seconds: float) -> void:
 	check(state.electrical.set_battery_energy("BAT-A", energy), "Set HF-only battery runtime")
 
 func _hf_post_power_fixture(seconds: float) -> Session:
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	var state = session.state
 	for unit in state.communications.readings():
 		if unit.id != "HF-01":
@@ -793,7 +794,7 @@ func _test_post_at_power_loss() -> void:
 
 func _test_alert_collectors_read_only() -> void:
 	for read_between_samples in [false, true]:
-		var state := State.new(true)
+		var state := State.new(TimingFixture.new())
 		var observer = state.electrical_diagnostics
 		state.electrical.set_battery_energy("BAT-A", 24.0)
 		observer.observe(state.electrical.readings(), state.scenario_seconds())
@@ -807,7 +808,7 @@ func _test_alert_collectors_read_only() -> void:
 		observer.observe(state.electrical.readings(), state.scenario_seconds() + 1)
 		check(observer.alert_conditions().any(func(condition: Dictionary) -> bool: return condition.id == "BAT-A/RESERVE"), "ALERT-003 sampled reserve hysteresis is independent of intervening reads")
 
-	var station := State.new(true)
+	var station := State.new(TimingFixture.new())
 	station.external_comms_status = State.Status.NOMINAL
 	var pending := station._station_alert_conditions()
 	check(pending.size() == 1, "A collector call leaves the last observed outage in place until sampling")
@@ -816,7 +817,7 @@ func _test_alert_collectors_read_only() -> void:
 	check(_find_alert(station, "station/EXTERNAL_COMMS").get("observation") == Alerts.Observation.STALE, "ALERT-003 reading during an unsampled change cannot clear the outage")
 
 func _test_network() -> void:
-	var session := Session.new(true)
+	var session := Session.new(TimingFixture.new())
 	root.add_child(session)
 	session.set_physics_process(false)
 	var state = session.state
@@ -875,8 +876,8 @@ func _test_network() -> void:
 
 # Isolated routing fixture with a verified uplink to test remote-only conditions.
 func _test_remote_dish() -> void:
-	var world = preload("res://simulation/communications/external_infrastructure.gd").new()
-	var router = preload("res://simulation/communications/network_router.gd").new(world)
+	var world = preload("res://simulation/communications/external_infrastructure.gd").new(null, TimingFixture.new())
+	var router = preload("res://simulation/communications/network_router.gd").new(world, null, TimingFixture.new())
 	var links: Array[Dictionary] = [{"id":"SAT-01","target":"ORB-01","linked":true,"configured":true,"state":"LINKED","rate":32768,"busy":false,"remaining":100}]
 	router.refresh_local(259200 + 215, links)
 	router.authorize("S01", true)
@@ -899,10 +900,10 @@ func _test_remote_dish() -> void:
 # Lightweight link fixtures are deliberately independent of real antenna
 # mechanics; integration of actual sessions is covered by _test_network.
 func _test_router(world):
-	return preload("res://simulation/communications/network_router.gd").new(world)
+	return preload("res://simulation/communications/network_router.gd").new(world, null, TimingFixture.new())
 
 func _test_world():
-	return preload("res://simulation/communications/external_infrastructure.gd").new()
+	return preload("res://simulation/communications/external_infrastructure.gd").new(null, TimingFixture.new())
 
 func _fixture_link(id: String, target: String, rate: int, remaining: int = -1) -> Dictionary:
 	return {"id": id, "target": target, "linked": true, "configured": true,

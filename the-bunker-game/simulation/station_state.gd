@@ -51,15 +51,15 @@ var _external_outage_observation: Variant = null
 # Latest completed whole-second observation; commands never rewrite it.
 var _comms_traffic: Dictionary = {"interval_end": -1, "uplinks": {}}
 
-# Legacy schedule is an explicit test fixture, never a player configuration.
-func _init(legacy_contact_fixture: bool = false) -> void:
-	if not legacy_contact_fixture:
+# Production composition by default; tests may inject deterministic scenarios.
+func _init(scenario_fixture: RefCounted = null) -> void:
+	if scenario_fixture == null:
 		actual_orbits = OrbitCatalogue.new(true)
 		known_orbits = OrbitCatalogue.new()
-	external_world = Infrastructure.new(actual_orbits)
+	external_world = Infrastructure.new(actual_orbits, scenario_fixture)
 	hf_link = HFLink.new(external_world)
-	satellites = Satellites.new(external_world, known_orbits)
-	network = NetworkRouter.new(external_world, known_orbits)
+	satellites = Satellites.new(external_world, known_orbits, scenario_fixture)
+	network = NetworkRouter.new(external_world, known_orbits, scenario_fixture)
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
 	# Preserve the 100 kW base budget; initial anti-icing adds 2 kW. Assignment and priority remain
 	# ordinary electrical configuration, not communications-owned state.

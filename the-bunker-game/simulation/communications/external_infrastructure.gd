@@ -5,8 +5,6 @@ const NODES := {
 	"RLY-02": {"kind": "RELAY", "position": Vector2(0.47, 0.27), "dishes": 0, "forward": true},
 	"RLY-03": {"kind": "RELAY", "position": Vector2(0.68, 0.65), "dishes": 1, "forward": true},
 	"WX-01": {"kind": "WEATHER", "position": Vector2(0.82, 0.37), "dishes": 1, "forward": false},
-	"ORB-01": {"kind": "ORBITAL", "position": Vector2(0.70, 0.13), "dishes": 0, "forward": true},
-	"ORB-02": {"kind": "ORBITAL", "position": Vector2(0.90, 0.13), "dishes": 0, "forward": true},
 }
 # Bidirectional compatible potential links. Remote contact schedules use the
 # same scenario-clock cycle as the local orbital directory.
@@ -14,12 +12,10 @@ const EDGES := {
 	"T01": {"a": "RLY-01", "b": "RLY-02", "rate": 80, "latency": 1, "windows": []},
 	"T02": {"a": "RLY-02", "b": "RLY-03", "rate": 128, "latency": 1, "windows": []},
 	"T03": {"a": "RLY-02", "b": "WX-01", "rate": 256, "latency": 1, "windows": []},
-	"S01": {"a": "ORB-01", "b": "WX-01", "rate": 16384, "latency": 1, "windows": [[230, 355], [3370, 3560]]},
-	"S02": {"a": "ORB-02", "b": "RLY-03", "rate": 16384, "latency": 1, "windows": [[315, 505], [4170, 4370]]},
 }
-const PERIOD := 7200
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 var orbital_catalogue: Catalogue
+var _scenario_fixture: RefCounted
 var _definitions: Dictionary
 var _edge_definitions: Dictionary
 var _nodes: Dictionary = {}
@@ -27,10 +23,11 @@ var _edges: Dictionary = {}
 var _relay_seconds := 0
 var _uploads: Dictionary = {}
 
-# Null catalogue is the explicit legacy schedule fixture used by tests.
-func _init(catalogue: Catalogue = null) -> void:
-	orbital_catalogue = catalogue
-	var definitions := directory_for(catalogue)
+# Optional explicit scenario fixture is injected by regression tests only.
+func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
+	_scenario_fixture = scenario_fixture
+	orbital_catalogue = catalogue if catalogue != null or scenario_fixture != null else Catalogue.new(true)
+	var definitions := directory_for(orbital_catalogue, scenario_fixture)
 	_definitions = definitions.nodes
 	_edge_definitions = definitions.edges
 	for id in _definitions:
@@ -41,15 +38,13 @@ func _init(catalogue: Catalogue = null) -> void:
 
 # Initial scenario topology from the supplied catalogue, independent of world
 # equipment state. The router calls this with the station-known catalogue.
-static func directory_for(catalogue: Catalogue = null) -> Dictionary:
+static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> Dictionary:
 	var nodes: Dictionary = NODES.duplicate(true)
 	var edges: Dictionary = EDGES.duplicate(true)
+	if scenario_fixture != null:
+		return scenario_fixture.augment_directory({"nodes": nodes, "edges": edges})
 	if catalogue == null:
 		return {"nodes": nodes, "edges": edges}
-	nodes.erase("ORB-01")
-	nodes.erase("ORB-02")
-	edges.erase("S01")
-	edges.erase("S02")
 	for id in catalogue.ids():
 		var key := catalogue.protocol_id(id)
 		var serial := int(id.get_slice("-", 1)) - 1
@@ -136,7 +131,12 @@ static func remaining_for(edge: Dictionary, catalogue: Catalogue, now: int) -> i
 	var windows: Array = edge.windows
 	if windows.is_empty():
 		return -1
-	var phase := posmod(now, PERIOD)
+	# Explicit scenario schedules declare their own cycle. No scripted
+	# orbital period or fixture identity is part of production geometry.
+	var period: int = edge.get("period", 0)
+	if period <= 0:
+		return 0
+	var phase := posmod(now, period)
 	for window in windows:
 		if phase >= int(window[0]) and phase < int(window[1]):
 			return int(window[1]) - phase

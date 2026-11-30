@@ -27,10 +27,10 @@ var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
 
-func _init(world: Infrastructure, known_catalogue: Catalogue = null) -> void:
+func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
 	_world = world
-	_known_catalogue = known_catalogue
-	_directory = Infrastructure.directory_for(_known_catalogue)
+	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
+	_directory = Infrastructure.directory_for(_known_catalogue, scenario_fixture)
 	for id in _directory.nodes:
 		_records[id] = {"evidence": {}, "report": {}}
 

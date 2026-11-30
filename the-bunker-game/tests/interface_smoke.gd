@@ -9,6 +9,7 @@ const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
+const SaveStore = preload("res://persistence/save_store.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const Overview = preload("res://ui/station_overview.gd")
@@ -59,6 +60,7 @@ func _run() -> void:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
 	await _test_configuration_layout()
+	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
@@ -1895,6 +1897,71 @@ func _test_configuration_layout() -> void:
 			config.queue_free()
 	shell.queue_free()
 	await process_frame
+
+func _test_save_load_interface() -> void:
+	var directory := "user://interface_saves_test_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	for slot in range(1, SaveStore.SLOT_COUNT + 1):
+		if FileAccess.file_exists(store.slot_path(slot)):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))
+	var app = Scene.instantiate()
+	app._save_store = store
+	app.station_session = Session.new()
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	check(_press_config_button(app, "SAVE / LOAD"), "Open save slot instrument in SYS")
+	check(app._session_view_open and app.station_session.is_config_paused(), "Save register remains paused")
+	var snapshot: Dictionary = app.station_session.state.export_state()
+	check(_press_config_button(app, "SLOT 02") and _press_config_button(app, "SAVE"), "Save selected empty slot through pointer")
+	check(store.slot_register(State.SAVE_SCENARIO_ID)[1].status == "AVAILABLE", "Slot register reports saved file")
+	check(app._session_feedback.contains("SAVED"), "Save success feedback")
+	check(_press_config_button(app, "SAVE") and app._session_confirmation == "overwrite", "Occupied slot prompts overwrite")
+	app._dispatch(7)
+	check(app._session_view_open and app._session_confirmation.is_empty(), "BACK cancels overwrite in place")
+	app._dispatch(7)
+	check(not app._session_view_open and app.page == "settings", "BACK from slots returns to CONFIG")
+	_press_config_button(app, "5×")
+	_press_config_button(app, "EXIT CONFIG / MAIN")
+	app.station_session.advance(2.0)
+	app._dispatch(1)
+	app.shell.command_menu.about_to_popup.emit()
+	app.shell.command_menu.get_popup().id_pressed.emit(3)
+	app._dispatch(6)
+	_press_config_button(app, "SAVE / LOAD")
+	_press_config_button(app, "SLOT 02")
+	var before: Dictionary = app.station_session.state.export_state()
+	_press_config_button(app, "LOAD")
+	check(app._session_confirmation == "load", "Load requires confirmation")
+	_press_config_button(app, "CANCEL")
+	check(app.station_session.state.export_state() == before, "Cancelled load leaves state intact")
+	_press_config_button(app, "LOAD")
+	var stale_button: Button
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		if child.text == "CONFIRM LOAD":
+			stale_button = child
+	stale_button.button_down.emit()
+	app._dispatch(0)
+	stale_button.button_up.emit()
+	stale_button.pressed.emit()
+	check(app.station_session.state.export_state() == before and not app._session_view_open, "Abandoned held load confirmation cannot activate")
+	app._dispatch(6)
+	_press_config_button(app, "SAVE / LOAD")
+	_press_config_button(app, "SLOT 02")
+	_press_config_button(app, "LOAD")
+	_press_config_button(app, "CONFIRM LOAD")
+	check(app.station_session.state.export_state() == snapshot and app.station_session.is_config_paused() and app.station_session.time_rate() == 5, "Load restores station without changing pause or speed")
+	check(app._session_feedback.contains("LOADED") and not app._workspaces.has("electrical"), "Successful load clears old workspaces")
+	_press_config_button(app, "BACK TO CONFIG")
+	app._dispatch(1)
+	check(app.page == "electrical", "Loaded session resumes subsystem overview")
+	app.queue_free()
+	await process_frame
+	for slot in range(1, SaveStore.SLOT_COUNT + 1):
+		if FileAccess.file_exists(store.slot_path(slot)):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
 
 func _test_compact_shell_layout() -> void:
 	var shell := Shell.new()

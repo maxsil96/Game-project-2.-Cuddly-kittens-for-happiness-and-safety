@@ -13,6 +13,37 @@ var _directory: String
 func _init(directory: String = DEFAULT_DIRECTORY) -> void:
 	_directory = directory
 
+func absolute_directory() -> String:
+	return ProjectSettings.globalize_path(_directory)
+
+func ensure_directory() -> Error:
+	return DirAccess.make_dir_recursive_absolute(absolute_directory())
+
+# Register metadata only. AVAILABLE means a valid compatible envelope;
+# complete owner consistency is checked at the actual load boundary.
+func slot_register(scenario_id: String) -> Array[Dictionary]:
+	var slots: Array[Dictionary] = []
+	for slot in range(1, SLOT_COUNT + 1):
+		var path := slot_path(slot)
+		var info := {"slot": slot, "status": "EMPTY"}
+		if FileAccess.file_exists(path):
+			var result := read_slot(slot)
+			info["modified_at"] = FileAccess.get_modified_time(path)
+			if not result.ok:
+				info["status"] = "INVALID"
+				info["error"] = result.error
+			elif result.data.scenario_id != scenario_id:
+				info["status"] = "INVALID"
+				info["error"] = "INCOMPATIBLE SCENARIO"
+				info["fingerprint"] = result.fingerprint
+			else:
+				info["status"] = "AVAILABLE"
+				info["saved_at"] = result.data.saved_at
+				info["playable_seconds"] = result.data.playable_seconds
+				info["fingerprint"] = result.fingerprint
+		slots.append(info)
+	return slots
+
 func slot_path(slot: int) -> String:
 	if slot < 1 or slot > SLOT_COUNT:
 		return ""
@@ -87,7 +118,7 @@ func write_slot(slot: int, data: Dictionary, overwrite: bool = false) -> Diction
 	var digest := _digest(payload)
 	if digest.size() != 32:
 		return _failure("CHECKSUM FAILED")
-	var error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_directory))
+	var error := ensure_directory()
 	if error != OK:
 		return _failure("SAVE DIRECTORY: " + error_string(error))
 	var temporary := path + ".tmp_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -147,4 +178,4 @@ func _read_path(path: String) -> Dictionary:
 	var problem := _validate(data)
 	if not problem.is_empty():
 		return _failure(problem)
-	return {"ok": true, "data": data}
+	return {"ok": true, "data": data, "fingerprint": digest.hex_encode()}

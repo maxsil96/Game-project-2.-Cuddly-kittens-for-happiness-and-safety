@@ -6,15 +6,15 @@ This is the current working setting for the bunker game, not a finalized lore bi
 
 ## World and opening situation
 
-The game takes place in an alternate-history 2020s, in a remote and inhospitable polar location. The proposed setting is now inland East Antarctica rather than the Arctic (site and coordinates below are provisional until reviewed). The institutional ownership and wider political circumstances remain deliberately unspecified. The setting is not conceived as post-apocalyptic.
+The game takes place in an alternate-history 2020s, at a remote and inhospitable inland site in East Antarctica. The site and reference coordinates below are the agreed working setting. The institutional ownership and wider political circumstances remain deliberately unspecified. The setting is not conceived as post-apocalyptic.
 
 The player is the lone professional operator of a largely autonomous research station and scientific repository. They are stationed there as part of their job. The game begins several days after communications with the outside world have been cut. An unclear external threat exists, may grow in severity and may attempt to enter the facility. Its nature, origin and relationship to the communications failure are undecided.
 
 The intended atmosphere is one of isolation, uncertainty and mounting pressure, rather than immediate catastrophe.
 
-## Meridian site and surrounding terrain — proposed
+## Meridian site and surrounding terrain
 
-Use a fictional inland site in Dronning Maud Land, in the vicinity of the Sør Rondane mountain region. Working simulation coordinates are 72.200° S, 21.500° E, with a nominal antenna reference elevation of 1,400 m above mean sea level. These are scenario-design inputs, not a surveyed real building site or a claim about the terrain at that exact point. No connection to an actual research station or national ownership is implied.
+Meridian occupies a fictional inland site in Dronning Maud Land, in the vicinity of the Sør Rondane mountain region. Working simulation coordinates are 72.200° S, 21.500° E, with a nominal antenna reference elevation of 1,400 m above mean sea level. These are scenario-design inputs, not a surveyed real building site or a claim about the terrain at that exact point. No connection to an actual research station or national ownership is implied.
 
 The facility stands on a broad, exposed bedrock bench at the edge of an ice-covered upland. Open snowfields and descending ice extend northward; a substantial rocky ridge/nunatak complex rises to the southeast and south, with lower ridges toward the southwest and east. A local ridge relief of roughly 1,000–1,400 m at several kilometres distance makes elevated blocked horizon sectors plausible. The silhouette, distances and relief are conceptual; no physical 3D terrain, elevation map, movement system or surveyed horizon is required. The initial gameplay effect is a static directional antenna horizon mask on the satellite sky plot (see [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md#orbital-constellation-and-contact-model--planned)). Terrain does not introduce unrelated power, weather or movement mechanics in this phase.
 
@@ -51,7 +51,7 @@ The station should feel like a hardened scientific outpost rather than an overtl
 
 ## Open design questions
 
-- Confirm the proposed Antarctic site, terrain silhouette, institutional ownership, research mission and repository contents.
+- Institutional ownership, research mission and repository contents; refine the conceptual terrain if gameplay balancing warrants it.
 - Cause of lost communications, nature of the external threat and its development over time.
 - Final facility layout, machinery, autonomous routines and operator responsibilities.
 - Initial gameplay loop, progression and the justification for any later defensive capabilities.

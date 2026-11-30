@@ -8,6 +8,9 @@ const Session = preload("res://simulation/station_session.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Environment = preload("res://simulation/station_environment.gd")
+const Communications = preload("res://simulation/communications/communications_system.gd")
+const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
+const HFLink = preload("res://simulation/communications/hf_link.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
@@ -35,6 +38,7 @@ func _run() -> void:
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_session_time_control()
 	_test_save_transport_and_observations()
+	_test_comms_owner_persistence()
 	_test_alert_framework()
 	_test_alert_boundaries()
 	_test_production_alerts()
@@ -1625,3 +1629,75 @@ func _test_long_range_rack_inheritance() -> void:
 	check(model.long_range_session().rack == "NET-01", "Different ordinary assignments retain previous shared configuration")
 	check(state.scenario_seconds() == now and state.communications_traffic() == traffic, "Rack inheritance does not advance time or traffic")
 	session.free()
+
+func _test_comms_owner_persistence() -> void:
+	var electronics := Communications.new()
+	var supply := {}
+	for request in electronics.requests():
+		supply[request.id] = request.requested_kw
+	electronics.refresh_supply(supply)
+	check(electronics.set_component_health("HF-01", "receiver", false), "Persistence fixture latent HF fault")
+	check(electronics.request_post("HF-01"), "Persistence fixture HF POST")
+	for i in range(7):
+		electronics.advance_interval(supply)
+	check(electronics.equipment_reading("HF-01").operation_state == "INITIALIZING", "Save midway through POST")
+	var restored := Communications.new()
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(electronics.export_state()))
+	check(restored.restore_state(snapshot, 7) and restored.readings() == electronics.readings() and restored.alert_conditions() == electronics.alert_conditions(), "Restore latent health and partial POST")
+	var invalid := snapshot.duplicate(true)
+	invalid.units["HF-01"].test_index = 99
+	check(not restored.restore_state(invalid, 7) and restored.export_state() == snapshot, "Reject invalid POST position atomically")
+	for i in range(2):
+		electronics.advance_interval(supply)
+		restored.advance_interval(supply)
+	check(restored.export_state() == electronics.export_state() and restored.equipment_reading("HF-01").operation_state == "FAULT", "Resumed POST detects latent fault at same interval")
+	check(not restored.alert_conditions().is_empty(), "Retained POST evidence")
+	supply["HF-01"] = 0.0
+	electronics.refresh_supply(supply)
+	restored.refresh_supply(supply)
+	snapshot = bytes_to_var(var_to_bytes(electronics.export_state()))
+	check(restored.restore_state(snapshot, 9) and restored.alert_conditions() == electronics.alert_conditions(), "Restore stale POST evidence after loss of power")
+	check(restored.alert_conditions()[0].observation == Alerts.Observation.STALE, "Restoration does not invent a fresh observation")
+	supply["HF-01"] = 0.12
+	electronics.refresh_supply(supply)
+	restored.refresh_supply(supply)
+	snapshot = bytes_to_var(var_to_bytes(electronics.export_state()))
+	check(restored.restore_state(snapshot, 9) and restored.export_state() == electronics.export_state(), "Restore restarted POST with retained failure")
+	var world := Infrastructure.new(null, TimingFixture.new())
+	var world_copy := Infrastructure.new(null, TimingFixture.new())
+	var hf := HFLink.new(world)
+	var hf_copy := HFLink.new(world_copy)
+	world.set_relay_condition(true, true, true)
+	check(hf.configure_channel("A") and hf.configure_rack("NET-01"), "HF persistence fixture configuration")
+	hf.refresh_local(true, true)
+	check(hf.request_connect(), "HF persistence fixture connects")
+	for i in range(3):
+		world.advance_interval()
+		hf.advance_interval(i + 1)
+	check(hf.is_linked() and hf.request_status(), "HF persistence fixture requests report")
+	world.advance_interval()
+	hf.advance_interval(4)
+	world.advance_interval()
+	hf.advance_interval(5)
+	check(hf.readings().transfer == "WAIT REPLY", "Save with pending remote HF reply")
+	world.accept_upload("RLY-01", "SAT-LR", 2, PackedByteArray([0, 128, 255]), 5)
+	var remote: Dictionary = bytes_to_var(var_to_bytes(world.export_state()))
+	check(world_copy.restore_state(remote, 5, 5) and world_copy.export_state() == remote, "Remote conditions, uptime and accepted payload restored")
+	var bad_world := remote.duplicate(true)
+	bad_world.nodes["RLY-01"].dishes = 99
+	check(not world_copy.restore_state(bad_world, 5, 5) and world_copy.export_state() == remote, "Invalid remote equipment rejected atomically")
+	var link: Dictionary = bytes_to_var(var_to_bytes(hf.export_state()))
+	check(hf_copy.restore_state(link, 5) and hf_copy.export_state() == link, "HF pending response and counters restored exactly")
+	var bad_link := link.duplicate(true)
+	bad_link["_wait_seconds"] = 99
+	check(not hf_copy.restore_state(bad_link, 5) and hf_copy.export_state() == link, "Invalid HF exchange phase rejected atomically")
+	for now in range(6, 15):
+		world.advance_interval()
+		world_copy.advance_interval()
+		hf.advance_interval(now)
+		hf_copy.advance_interval(now)
+		check(hf_copy.export_state() == hf.export_state(), "Resumed HF report progression at %d" % now)
+		check(world_copy.export_state() == world.export_state(), "Restored relay progression at %d" % now)
+		if hf.readings().transfer == "RX RESPONSE":
+			check(hf_copy.restore_state(bytes_to_var(var_to_bytes(hf.export_state())), now), "Restore HF during receive")
+	check(hf_copy.readings().transfer == "ACKNOWLEDGED" and hf_copy.readings().last_report == hf.readings().last_report, "HF acknowledgment preserved")

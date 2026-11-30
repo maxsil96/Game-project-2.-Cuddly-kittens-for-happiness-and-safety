@@ -266,3 +266,139 @@ func alert_conditions() -> Array[Dictionary]:
 				record.observation = Alerts.Observation.CONFIRMED if current and test.result == "FAIL" else Alerts.Observation.STALE
 				result.append(record)
 	return result
+
+# The installed test definitions remain static. Save observed results and
+# hidden component condition independently: a fault need not yet be detected.
+const SAVE_FIELDS := ["power_requested", "delivered_kw", "power_state", "powered_seconds",
+	"last_interval_kw", "last_interval_powered", "run_requested", "auto_restart",
+	"operation_state", "test_index", "test_elapsed", "sequence_elapsed", "tests_current"]
+
+func export_state() -> Dictionary:
+	var units := {}
+	for unit in _equipment:
+		var record := {}
+		for field in SAVE_FIELDS:
+			record[field] = unit[field]
+		var results := {}
+		for test in unit.tests:
+			results[test.id] = test.result
+		record["results"] = results
+		record["component_health"] = unit.component_health.duplicate(true)
+		units[unit.id] = record
+	return {"units": units, "post_alerts": _post_alerts.duplicate(true)}
+
+func restore_state(snapshot: Dictionary, playable_seconds: int) -> bool:
+	if playable_seconds < 0 or snapshot.size() != 2 or not snapshot.get("units") is Dictionary or not snapshot.get("post_alerts") is Dictionary:
+		return false
+	var candidate = get_script().new()
+	if not candidate._restore_units(snapshot.units, playable_seconds):
+		return false
+	# A retained failure may predate an interrupted or restarted POST. Rebuild
+	# its fixed caption/route from the installed check, not today's health.
+	var evidence: Dictionary = snapshot.post_alerts
+	for unit in candidate._equipment:
+		for test in unit.tests:
+			var key: String = unit.id + "/POST/" + test.id
+			if test.result == "FAIL" and not evidence.has(key):
+				return false
+			if evidence.has(key):
+				if test.result == "PASS":
+					return false
+				var failed: Dictionary = test.duplicate()
+				failed.result = "FAIL"
+				candidate._record_post_result(unit.id, failed)
+	if candidate._post_alerts != evidence:
+		return false
+	_equipment = candidate._equipment
+	_post_alerts = candidate._post_alerts
+	return true
+
+func _restore_units(units: Dictionary, playable_seconds: int) -> bool:
+	if units.size() != _equipment.size():
+		return false
+	for unit in _equipment:
+		var record: Variant = units.get(unit.id)
+		if not record is Dictionary or record.size() != SAVE_FIELDS.size() + 2:
+			return false
+		for field in SAVE_FIELDS:
+			if not record.has(field) or typeof(record[field]) != typeof(unit[field]):
+				return false
+			if record[field] is float and not is_finite(record[field]):
+				return false
+			unit[field] = record[field]
+		var results: Variant = record.get("results")
+		var health: Variant = record.get("component_health")
+		if not results is Dictionary or not health is Dictionary or results.size() != unit.tests.size() or health.size() != unit.tests.size():
+			return false
+		for test in unit.tests:
+			var result: Variant = results.get(test.id)
+			if not result is String or result not in ["PASS", "FAIL", "RUNNING", "PENDING", "INTERRUPTED", "NOT RUN"] or not health.get(test.id) is bool:
+				return false
+			test.result = result
+			unit.component_health[test.id] = health[test.id]
+		if not _valid_saved_unit(unit, playable_seconds):
+			return false
+	return true
+
+func _valid_saved_unit(unit: Dictionary, playable_seconds: int) -> bool:
+	if unit.delivered_kw < 0.0 or unit.delivered_kw > unit.rated_kw + EPS or unit.last_interval_kw < 0.0 or unit.last_interval_kw > unit.rated_kw + EPS:
+		return false
+	if unit.powered_seconds < 0 or unit.powered_seconds > playable_seconds:
+		return false
+	if unit.last_interval_powered and (unit.last_interval_kw + EPS < unit.rated_kw or unit.powered_seconds == 0):
+		return false
+	if unit.run_requested and not unit.power_requested:
+		return false
+	var expected_power := "OFF" if not unit.power_requested else ("POWERED" if _is_powered(unit, unit.delivered_kw) else "UNPOWERED")
+	if unit.power_state != expected_power:
+		return false
+	if expected_power != "POWERED":
+		if unit.operation_state != expected_power or unit.tests_current:
+			return false
+	elif not unit.run_requested:
+		if unit.operation_state != "NEED START" or unit.tests_current:
+			return false
+	elif unit.operation_state not in ["INITIALIZING", "READY", "DEGRADED", "FAULT"]:
+		return false
+	if unit.test_index < 0 or unit.test_index > unit.tests.size() or unit.test_elapsed < 0:
+		return false
+	var completed_seconds := 0
+	var critical_failure := false
+	var any_failure := false
+	for i in range(unit.tests.size()):
+		var test: Dictionary = unit.tests[i]
+		if i < unit.test_index:
+			if test.result not in ["PASS", "FAIL"] or critical_failure:
+				return false
+			completed_seconds += int(test.seconds)
+			if test.result == "FAIL":
+				any_failure = true
+				critical_failure = test.critical
+		elif i == unit.test_index and test.result in ["RUNNING", "INTERRUPTED"]:
+			if unit.test_elapsed >= test.seconds or critical_failure:
+				return false
+		elif test.result not in ["PENDING", "NOT RUN"]:
+			return false
+	if unit.sequence_elapsed != completed_seconds + unit.test_elapsed or unit.sequence_elapsed > unit.sequence_total:
+		return false
+	if unit.test_index == unit.tests.size() and unit.test_elapsed != 0:
+		return false
+	if unit.operation_state == "INITIALIZING":
+		if unit.tests_current or unit.test_index >= unit.tests.size() or critical_failure or unit.tests[unit.test_index].result != "RUNNING":
+			return false
+		for i in range(unit.test_index + 1, unit.tests.size()):
+			if unit.tests[i].result != "PENDING":
+				return false
+	else:
+		for test in unit.tests:
+			if test.result in ["RUNNING", "PENDING"]:
+				return false
+		if unit.operation_state in ["READY", "DEGRADED", "FAULT"]:
+			if not unit.tests_current or unit.test_elapsed != 0:
+				return false
+			if unit.operation_state == "FAULT":
+				if not critical_failure:
+					return false
+			elif unit.test_index != unit.tests.size() or critical_failure or (unit.operation_state == "DEGRADED") != any_failure:
+				return false
+	return true

@@ -47,13 +47,7 @@ Reconfiguration means operating installed, compatible and rated paths, not arbit
 
 ## Electrical simulation and accounting
 
-The station owns the electrical model and advances it independently of the active MFD page. Paths in this document are relative to the Godot project directory.
-
-- `simulation/electrical/electrical_config.gd`: provisional ratings, defaults and fixed step duration.
-- `electrical_network.gd` in the same directory: two buses, tie state, signed transfer and remaining directional headroom.
-- `electrical_system.gd`: installed equipment, connectivity, requests, dispatch, charging, energy accounting, validated model inputs and detached telemetry.
-- `electrical_diagnostics.gd`: read-only current assessment and bounded observed transition history.
-- `simulation/station_state.gd` and `station_session.gd`: subsystem coordination, elapsed time and the restricted operator-command boundary.
+The electrical owner (`simulation/electrical/electrical_system.gd`) solves supply, integrates energy and exposes validated commands and detached readings. `electrical_config.gd` defines installed ratings and defaults; `electrical_network.gd` implements the two-bus tie. The diagnostic observer is separate (see below). Station composition and time ownership are defined in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ### Solve order and elapsed time
 
@@ -194,7 +188,7 @@ Initial electrical alerts: a single POWER/SUPPLY warning for connected unserved 
 
 ## Integration and command boundaries
 
-Follow the cross-system power contract in [ARCHITECTURE.md](ARCHITECTURE.md). The electrical domain owns topology, consumer assignments, priorities and allocated power; each dependent subsystem owns operating state, requested/minimum power and physical response to actual delivery. Do not infer consumer power from bus energization or global service status. Equipment-specific startup demand and surges, operating thresholds, interruption consequences and local reserve use belong to the relevant machinery model, not the general electrical allocation solver. The electrical domain still accounts for actual power and stored energy on installed paths.
+Follow the [cross-system power contract](ARCHITECTURE.md#cross-system-electrical-power-contract--model-interface-implemented). Equipment-specific startup demand, surges, thresholds, interruption consequences and local reserve use belong to the machinery owner; electrical allocation accounts for actual power and energy on installed paths.
 
 The focused model interface consists of:
 
@@ -204,19 +198,19 @@ The focused model interface consists of:
 - `consumer_reading(id)` returns a detached consumer reading, including its actual allocated supply.
 - `readings()`: detached electrical telemetry, including feeders, consumers, equipment and interval audit.
 
-Feeder/consumer configuration uses validated model methods: `set_feeder_bus`, `assign_consumer`, `set_feeder_priority`, `set_consumer_priority`, `move_priority` and `reorder_priority`. Operator commands enter through `station_session.electrical_command(action, target, value)`: start/stop, contacts, isolated feeder transfer, assignment/priority, solar routes, source order, power policy, buffer settings and local reserve routes. Accepted requests re-solve and refresh dependent equipment without advancing elapsed time; rejected commands return a reason without altering state. Scenario resource, condition and demand setters are not player commands.
+Operator commands enter through `StationSession.electrical_command(action, target, value)` for installed controls: generator start/stop, contacts, isolated feeder bus transfer, assignment/priority, PV routing, source order, power policy and auxiliary settings/routes. Model validation is authoritative; acceptance refreshes dependent equipment without advancing time, rejection reports a reason without changing state. Scenario condition, resource and demand setters are not player commands.
 
-At each whole second, station state submits communications and heater requests together, retains the resolved interval allocation, advances electrical accounting and dependent equipment with that same interval supply, then refreshes requests and publishes coherent next-interval readings. AUX AUTO evaluates the normal deficit only after the whole batch has been applied. Demand changes caused by equipment evolution affect the next allocation. Never advance time twice through a dependency or grant retroactive service after a completed startup.
+The station's coordinated interval and dependency refresh are specified in [ARCHITECTURE.md](ARCHITECTURE.md#coordinated-whole-second-interval-implemented). In particular, AUX AUTO evaluates the normal-only connected-load deficit only after the complete demand batch across participating consumers has been applied; intermediate demand edits must not trigger fictitious interruption episodes.
 
 ### Instrument contract
 
 The live overview shows actual topology, equipment condition/operation, contacts, directional flow, generation/availability, consumer balance, reserves and fuel. Equipment bodies inspect/select rather than directly operate machinery; dedicated controls request validated commands and display outcomes. Shared station balance and diagnostic annunciators, read-only bus composition, equipment controls, power management, distribution, auxiliary routing and diagnostic inspection are implemented.
 
-All meaningful readings, commands and navigation must have a pointer-accessible path, including on-screen softkeys. Retain useful physical controls; complete native MFD-only operation is not required. Detailed navigation, selection, softkey assignments and preview behavior belong to [MFD_INTERFACE.md](MFD_INTERFACE.md); visual conventions belong to [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md). Animated traces are presentation of reported nonzero flow, not physical current measurements; speed is decorative rather than magnitude. Do not display fake telemetry or add controls for unimplemented machinery.
+Follow [MFD_INTERFACE.md](MFD_INTERFACE.md) for pointer-first interaction, physical shortcuts, navigation and previews; [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) owns shared graphics conventions. Animated traces represent reported nonzero flow, with decorative rather than magnitude-dependent speed; they are not current measurements. Do not expose controls for unimplemented machinery or invent equipment telemetry.
 
 ## Remaining development
 
-**Stage 04 — detailed geothermal ORC plant:** three parallel turbine-generator trains and shared heat exchange, circulation and heat rejection. Machinery owns operating intent, readiness, startup/shutdown, achievable output, condition and auxiliary requests; the electrical network retains installed connections and dispatch. Advance machinery using actual elapsed-interval generator loading and auxiliary allocation, then publish next-interval limits. Migrate the provisional geothermal operating state, startup/interlocks and achievable-output calculation to the machinery model rather than introduce a competing owner. Retain the network topology, feeder feasibility solver, dispatch policy, storage and auxiliary energy accounting, conservation audit, and validated operator-command boundary; extend their interfaces only as actual machinery dependencies require. Distinguish stopped, held, starting, running, tripped and degraded operation. Support degraded configurations and diagnostic observations; maintenance requests follow the future shared maintenance system. Exact components, interlocks, numerical values and graphical asset contract require further design. Candidate variables include working-fluid/thermal conditions, shaft speed, bearings and circulation. Do not introduce a speculative universal equipment framework.
+**Next machinery development — detailed geothermal ORC plant:** migrate provisional geothermal operating state, startup/interlocks and achievable output into a machinery owner for the three parallel trains and shared plant. Machinery owns intent, readiness, startup/shutdown, achievable output, condition and auxiliary requests; electrical retains installed connections, dispatch, feeder feasibility, storage/auxiliary energy accounting and conservation. Advance machinery using actual interval generator loading and auxiliary allocation, then publish next-interval limits. Extend interfaces only for concrete dependencies; preserve the validated command boundary. Distinguish stopped, held, starting, running, tripped and degraded operation; support degraded configurations and observed diagnostics. Maintenance requests follow the future shared maintenance system. Exact components, interlocks, ratings and graphical asset contract need design; candidate variables include working-fluid/thermal conditions, shaft speed, bearings and circulation. No speculative universal equipment framework.
 
 Apply the same ownership and interval contract to detailed diesel machinery, including fuel and startup state as appropriate. Resolve circular black-start dependencies through explicit timing or an agreed startup contract; diagnostics should consume owner facts rather than reconstruct interlocks independently. Preserve atomic demand batches when integrating several dynamic consumers.
 
@@ -229,13 +223,13 @@ Other established directions and open decisions:
 - Meaningful equipment degradation, fault, maintenance and recovery; physical rewiring and operator access remain to be designed.
 - Other real facility consumers and dependencies, including heating, ventilation and research; geothermal waste heat as a possible later heating source.
 - Optional strict capacity reservation, restoration delays, hysteresis, manual shedding or automation policies are exploratory, not current allocation rules.
-- Control-loss consequences, detailed inverter/PV startup, policy presets and session saving remain unresolved or unimplemented.
+- Control-loss consequences, detailed inverter/PV startup and policy presets remain unresolved or unimplemented.
 
 Retain the existing two-bus/four-feeder power abstraction unless a concrete gameplay requirement warrants changing it. Tune provisional ratings against actual station demand and desired gameplay timescale, not illustrative endurance figures treated as specifications.
 
 ## Persistence
 
-The electrical owner exports mutable equipment configuration, resources, startup progress, consumer requests and assignment, AUX interruption state and the last completed interval accounting. Installed definitions remain outside the snapshot; the receiving model must have the same registered consumer identities. Restore validates a detached candidate and rebuilds the next-interval forecast without advancing time or accepting a changed startup/AUTO latch. The diagnostic observer separately restores coherent previous observations, bounded event history, sequence and reserve hysteresis. StationSession integrates these snapshots through a detached candidate, with runtime verification pending. See [ARCHITECTURE.md](ARCHITECTURE.md).
+The electrical owner persists mutable equipment configuration, resources, startup progress, consumer requests/assignments, AUX interruption state and last completed interval accounting. Installed definitions remain outside the snapshot; restore requires the same registered consumer identities. Validate a detached candidate and rebuild the forecast without advancing time or changing startup/AUTO latches. The diagnostic observer separately preserves prior observations, bounded history, sequence and reserve hysteresis. See [ARCHITECTURE.md](ARCHITECTURE.md#persistence-and-developer-tools) for session validation, compatibility and verification.
 
 ## Verification
 

@@ -21,7 +21,8 @@ func _run() -> void:
 	for unit in state.communications.readings():
 		check(unit.operation_state == "READY" and unit.run_requested and unit.tests_current and unit.powered_seconds == 0, "Initial prestarted equipment " + unit.id)
 	var initial_sats: Dictionary = state.satellites.readings(state.scenario_seconds())
-	check(is_equal_approx(initial_sats.units["SAT-01"].ice, 0.8) and is_equal_approx(initial_sats.units["SAT-02"].ice, 0.35), "Initial ice unchanged")
+	check(is_equal_approx(initial_sats.units["SAT-01"].ice, 0.8) and is_zero_approx(initial_sats.units["SAT-02"].ice), "Initial SAT-01 iced, SAT-02 clear")
+	check(initial_sats.units["SAT-01"].ice_interlock and not initial_sats.units["SAT-02"].ice_interlock, "Initial interlocks match observed icing")
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_alert_framework()
@@ -278,9 +279,11 @@ func _test_satellites() -> void:
 	var start: int = state.scenario_seconds()
 	var snapshot: Dictionary = sats.readings(start)
 	check(snapshot.units["SAT-01"].ice == null, "Uninitialized antenna has no ice telemetry")
-	check(snapshot.predictions[0].seconds_to_start == 180 and snapshot.predictions[1].seconds_to_start == 270, "Scenario-timed distinct upcoming passes")
+	check(snapshot.predictions[0].seconds_to_start == 15 and snapshot.predictions[1].seconds_to_start == 270, "Scenario-timed distinct upcoming passes")
+	check(not sats.contacts.prediction("ORB-01", start + 14).visible and sats.contacts.prediction("ORB-01", start + 15).visible, "Earlier first AOS")
+	check(sats.contacts.prediction("ORB-01", start + 15).end == start + 360, "First pass preserves LOS and overlap")
 	check(sats.contacts.prediction("ORB-01", start + 360).start == start + 3300, "Pass end advances to next window")
-	check(sats.contacts.prediction("ORB-01", start + 3500).start == start + 7380, "Successive contact intervals vary")
+	check(sats.contacts.prediction("ORB-01", start + 3500).start == start + 7215, "Successive contact intervals vary")
 	check(not session.satellite_command("target", "HF-01", "ORB-01").accepted, "Reject wrong terminal")
 	check(not session.satellite_command("target", "SAT-01", "UNKNOWN").accepted, "Reject unknown target")
 	check(not session.satellite_command("track", "SAT-01").accepted, "Tracking needs assigned target")
@@ -574,7 +577,7 @@ func _test_production_alerts() -> void:
 	var model = state.electrical
 	var outage := _find_alert(state, "station/EXTERNAL_COMMS")
 	check(outage.get("severity") == Alerts.Severity.ADVISORY and outage.get("raised_at") == state.scenario_seconds(), "Known external outage reported at first observation")
-	check(_find_alert(state, "communications.antenna/SAT-01/ICE").get("severity") == Alerts.Severity.CAUTION and _find_alert(state, "communications.antenna/SAT-02/ICE").get("severity") == Alerts.Severity.CAUTION, "Initial observed icing")
+	check(_find_alert(state, "communications.antenna/SAT-01/ICE").get("severity") == Alerts.Severity.CAUTION and _find_alert(state, "communications.antenna/SAT-02/ICE").is_empty(), "Initial observed icing only on SAT-01")
 	check(_find_alert(state, "electrical/POWER/SUPPLY").is_empty(), "Served normal demand no warning")
 	# Deliberate feeder isolation is not a connected-load supply deficit.
 	model.set_connected("FDR-01", false)

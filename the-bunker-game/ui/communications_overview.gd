@@ -1082,10 +1082,13 @@ func _status_point(id: String) -> Vector2:
 	var anchors: Dictionary = ArtGeometry.GEOMETRY[_kind(id)].anchors
 	return _anchor(id,"status_anchor") if anchors.has("status_anchor") else _fitted_art(id).position + Vector2(_fitted_art(id).size.x*0.75,16)
 
+func _ice_hatch_color() -> Color:
+	return Color.html("#69b9ec") if palette_id == "amber" else _ink("warning")
+
 func _draw_mechanical(id: String, s: Dictionary) -> void:
 	var band := _ice_band(s.get("ice"))
 	for segment in _hatches(id,band):
-		_canvas.draw_polyline(segment,Color(_ink("warning"),0.8),1.0,true)
+		_canvas.draw_polyline(segment,Color(_ice_hatch_color(),0.8),1.0,true)
 	var drive := _region(id,"drive_region")
 	var at := _status_point(id)
 	if s.ice_interlock == true:

@@ -1438,11 +1438,11 @@ func _test_subsystem_navigation() -> void:
 	app.preferences.keyboard_compatibility = true
 	app._input(alias)
 	check(app.page == "home", "MAIN globally accessible with enabled regular alias")
-	app.shell.alert_bar.open_requested.emit("communications.antenna/SAT-02/ICE")
-	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Alert destination overrides saved COMMS overview in subsystem mode")
+	app.shell.alert_bar.open_requested.emit("communications.antenna/SAT-01/ICE")
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Alert destination overrides saved COMMS overview in subsystem mode")
 	app._dispatch(1)
 	app._dispatch(2)
-	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Alert destination becomes remembered COMMS workspace")
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Alert destination becomes remembered COMMS workspace")
 	app._dispatch(7)
 	check(app.page == "communications", "BACK from alert inspection follows fixed parent in subsystem mode")
 	app.queue_free()
@@ -1632,10 +1632,11 @@ func _test_alert_instruments() -> void:
 	var state = app.station_session.state
 	var bar = app.shell.alert_bar
 	check(bar._items.any(func(item: Dictionary) -> bool: return item.key == "station/EXTERNAL_COMMS"), "Real initial outage visible")
-	bar.open_requested.emit("communications.antenna/SAT-02/ICE")
-	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Real observed ice links to correct antenna")
+	check(not bar._items.any(func(item: Dictionary) -> bool: return item.key == "communications.antenna/SAT-02/ICE"), "Initially clear SAT-02 has no ice alert")
+	bar.open_requested.emit("communications.antenna/SAT-01/ICE")
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Real observed ice links to correct antenna")
 	app._dispatch(7)
-	check(app.page == "communications" and app._communications.selected_id == "SAT-02", "Real antenna inspection BACK follows COMMS parent")
+	check(app.page == "communications" and app._communications.selected_id == "SAT-01", "Real antenna inspection BACK follows COMMS parent")
 	app._dispatch(7)
 	check(app.page == "home", "Real alert visit returns to MAIN")
 	# Isolate synthetic presentation fixtures from the installed production

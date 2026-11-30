@@ -15,7 +15,7 @@ const EPS := 0.0000001
 var contacts: Contacts
 var _units: Array[Dictionary] = []
 var _data: Dictionary = {}
-var _observed_ice_locks: Dictionary = {}
+var _ice_alert_observations: Dictionary = {}
 
 func _init(infrastructure = null) -> void:
 	contacts = Contacts.new(infrastructure)
@@ -194,18 +194,24 @@ func reserves_rack(rack: String, except_id: String = "") -> bool:
 
 # Share the same observation gate as readings(): no ice telemetry without
 # initialized RF electronics. Existing mechanical interlock provides hysteresis.
-func alert_conditions() -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
+func observe_alerts() -> void:
 	for unit in _units:
 		var id: String = unit.id
 		if unit.rf_ready:
-			_observed_ice_locks[id] = bool(unit.ice_interlock)
-		if not _observed_ice_locks.get(id, false):
-			continue
+			if unit.ice_interlock:
+				_ice_alert_observations[id] = Alerts.Observation.CONFIRMED
+			else:
+				_ice_alert_observations.erase(id)
+		elif _ice_alert_observations.has(id):
+			_ice_alert_observations[id] = Alerts.Observation.STALE
+
+func alert_conditions() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id: String in _ice_alert_observations:
 		result.append({"id": id + "/ICE", "equipment_id": id, "severity": Alerts.Severity.CAUTION,
 			"caption": id + " ICE INTERLOCK", "description": "Observed antenna icing inhibits dish motion. Inspect heater supply and ice telemetry.",
 			"destination": {"system": "communications", "instrument": "satellite", "equipment": id},
-			"observation": Alerts.Observation.CONFIRMED if unit.rf_ready else Alerts.Observation.STALE})
+			"observation": _ice_alert_observations[id]})
 	return result
 
 func network_uplinks(now: int) -> Array[Dictionary]:

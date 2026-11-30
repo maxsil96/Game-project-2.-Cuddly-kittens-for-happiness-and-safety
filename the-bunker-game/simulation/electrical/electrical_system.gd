@@ -169,15 +169,38 @@ func register_consumer(id: String, feeder: String, requested: float, minimum: fl
 	return true
 
 func set_consumer_request(id: String, requested: float, minimum: float = 0.0) -> bool:
-	var consumer := _find(_consumers, id)
-	if consumer.is_empty() or not _valid_request(requested, minimum):
-		return false
-	# Residual is a proportional unmodeled scenario budget, not equipment.
-	if consumer.residual and minimum != 0.0:
-		return false
-	consumer.requested_kw = requested
-	consumer.minimum_kw = minimum
-	_solve()
+	return set_consumer_requests([{"id": id, "requested_kw": requested, "minimum_kw": minimum}])
+
+# Stage the entire demand update before the solver observes any change.
+func set_consumer_requests(requests: Array) -> bool:
+	var seen := {}
+	var changes: Array[Dictionary] = []
+	for request in requests:
+		if not request is Dictionary:
+			return false
+		var id: Variant = request.get("id")
+		var requested: Variant = request.get("requested_kw")
+		var minimum: Variant = request.get("minimum_kw")
+		if not id is String or seen.has(id):
+			return false
+		if typeof(requested) not in [TYPE_INT, TYPE_FLOAT] or typeof(minimum) not in [TYPE_INT, TYPE_FLOAT]:
+			return false
+		var requested_kw := float(requested)
+		var minimum_kw := float(minimum)
+		var consumer := _find(_consumers, id)
+		if consumer.is_empty() or not _valid_request(requested_kw, minimum_kw):
+			return false
+		# Residual is a proportional unmodeled scenario budget.
+		if consumer.residual and minimum_kw != 0.0:
+			return false
+		seen[id] = true
+		if consumer.requested_kw != requested_kw or consumer.minimum_kw != minimum_kw:
+			changes.append({"consumer": consumer, "requested_kw": requested_kw, "minimum_kw": minimum_kw})
+	for change in changes:
+		change.consumer.requested_kw = change.requested_kw
+		change.consumer.minimum_kw = change.minimum_kw
+	if not changes.is_empty():
+		_solve()
 	return true
 
 func consumer_reading(id: String) -> Dictionary:

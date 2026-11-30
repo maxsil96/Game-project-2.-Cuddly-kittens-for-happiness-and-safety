@@ -103,6 +103,7 @@ func _without_aux() -> Electrical:
 
 func _run() -> void:
 	_test_atomic_reorder()
+	_test_consumer_request_batch_validation()
 	var m := _without_aux()
 	var r := m.readings()
 	check(r.generators.size() == 4 and r.panels.size() == 3 and r.banks.size() == 2, "Nine generation/storage units")
@@ -363,6 +364,33 @@ func _run() -> void:
 	await process_frame
 	print("Electrical smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+func _test_consumer_request_batch_validation() -> void:
+	var model := Electrical.new()
+	check(model.register_consumer("TEST", "FDR-01", 2.0), "Register batch test consumer")
+	var before := model.readings()
+	var update := {"id": "TEST", "requested_kw": 4, "minimum_kw": 2.0}
+	var invalid_entries := [
+		null,
+		{"id": "UNKNOWN", "requested_kw": 2.0, "minimum_kw": 0.0},
+		{"id": "TEST", "requested_kw": 3.0, "minimum_kw": 1.0},
+		{"id": "RESIDUAL", "requested_kw": NAN, "minimum_kw": 0.0},
+		{"id": "RESIDUAL", "requested_kw": 1.0, "minimum_kw": 2.0},
+		{"id": "RESIDUAL", "requested_kw": 5.0, "minimum_kw": 1.0},
+		{"id": "RESIDUAL", "requested_kw": "5.0", "minimum_kw": 0.0},
+		{"id": "RESIDUAL", "requested_kw": 5.0},
+	]
+	for invalid in invalid_entries:
+		check(not model.set_consumer_requests([update, invalid]), "Reject invalid batch member %s" % str(invalid))
+		check(model.readings() == before, "Invalid member leaves the entire preceding demand update unapplied")
+	check(model.set_consumer_requests([]) and model.readings() == before, "Empty batch is a successful no-op")
+	check(model.set_consumer_requests([update]), "A valid batch accepts numeric integers and floats")
+	var consumer := model.consumer_reading("TEST")
+	near(consumer.requested_kw, 4.0, "Batch publishes requested demand")
+	near(consumer.minimum_kw, 2.0, "Batch publishes minimum demand")
+	near(consumer.delivered_kw, 4.0, "Batch publishes solved allocation")
+	var after := model.readings()
+	check(model.set_consumer_requests([update]) and model.readings() == after, "An unchanged batch preserves the published state")
 
 func _test_distribution() -> void:
 	var model := _without_aux()

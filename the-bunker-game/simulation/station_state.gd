@@ -90,11 +90,8 @@ func _power_requests() -> Array[Dictionary]:
 	return requests
 
 func _collect_communications_requests() -> void:
-	for request in _power_requests():
-		var current := electrical.consumer_reading(request.id)
-		if current.requested_kw != request.requested_kw or current.minimum_kw != request.minimum_kw:
-			var accepted := electrical.set_consumer_request(request.id, request.requested_kw, request.minimum_kw)
-			assert(accepted, "Invalid communications power request")
+	var accepted := electrical.set_consumer_requests(_power_requests())
+	assert(accepted, "Invalid communications power requests")
 
 func _communications_allocation() -> Dictionary:
 	var allocation := {}

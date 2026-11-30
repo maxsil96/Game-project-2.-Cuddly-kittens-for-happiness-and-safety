@@ -61,6 +61,8 @@ func _run() -> void:
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
+	await _test_satellite_command_holds()
+	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
 	await _test_comms_operator_interaction()
@@ -1593,6 +1595,155 @@ func _test_alert_inspection_hold() -> void:
 	check(app.page == "alerts", "ALERT-002 release cannot inspect a replacement alert")
 	_comms_click(point)
 	check(app.page == "communications", "A fresh INSPECT follows the selected alert destination")
+	app.queue_free()
+	await process_frame
+
+func _test_satellite_command_holds() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	var session = app.station_session
+	session.set_physics_process(false)
+	var satellites = session.state.satellites
+	var data = satellites.data_session("SAT-01")
+	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted, "Configure the first orbital target")
+	app._communications_selection = "SAT-01"
+	app.page = "satellite"
+	app._render()
+	app._set_contextual_mode(true)
+	await process_frame
+	await process_frame
+	var antenna = app._satellite
+	var track_tile: Button = app.shell.buttons[2]
+	var point := track_tile.get_global_rect().get_center()
+	_left_button(point, true)
+	check(track_tile.button_pressed, "Viewport captures SAT CTRL TRACK")
+	_press_native(KEY_F16)
+	check(antenna._unit.target == "ORB-02" and track_tile.command == "TRACK", "Native ORB-02 keeps TRACK available with its original caption")
+	_left_button(point, false)
+	check(not antenna._unit.track_requested, "UI-001 held SAT CTRL TRACK cannot start tracking the replacement orbit")
+	if antenna._unit.track_requested:
+		session.satellite_command("hold", "SAT-01")
+
+	point = antenna._track_button.get_global_rect().get_center()
+	_left_button(point, true)
+	check(antenna._track_button.button_pressed, "Viewport captures the direct TRACK button")
+	_press_native(KEY_F15)
+	_press_native(KEY_F16)
+	check(antenna._unit.target == "ORB-02", "Native target changes return to the original orbit before release")
+	_left_button(point, false)
+	check(not antenna._unit.track_requested, "UI-001 target round trip cancels direct TRACK")
+	if antenna._unit.track_requested:
+		session.satellite_command("hold", "SAT-01")
+	_press_native(KEY_F15)
+	point = track_tile.get_global_rect().get_center()
+	_left_button(point, true)
+	_press_native(KEY_F23)
+	check(data.rack == "NET-01", "Native processor assignment leaves the orbital target in place")
+	session.advance(1.0)
+	_left_button(point, false)
+	check(antenna._unit.track_requested and antenna._unit.target == "ORB-01", "TRACK survives an unrelated processor assignment and telemetry refresh")
+	if not antenna._unit.track_requested:
+		session.satellite_command("track", "SAT-01")
+	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "Prepare carrier acquisition")
+	session.advance(185.0)
+	_press_native(KEY_F21)
+	await process_frame
+	await process_frame
+	check(app.page == "satellite_data" and data.can_connect(), "SAT DATA has carrier lock and a ready processor")
+	var connect_tile: Button = app.shell.buttons[2]
+	point = connect_tile.get_global_rect().get_center()
+	_left_button(point, true)
+	check(connect_tile.button_pressed, "Viewport captures SAT DATA CONNECT")
+	_press_native(KEY_F16)
+	check(data.rack == "NET-02" and connect_tile.command == "CONNECT", "Native NET-02 preserves CONNECT eligibility")
+	_left_button(point, false)
+	check(not data.active(), "UI-001 held SAT DATA CONNECT cannot register on a replacement processor")
+	if data.active():
+		session.satellite_data_command("disconnect", "SAT-01")
+
+	var connect_button: Button = app._satellite_data._session_button
+	point = connect_button.get_global_rect().get_center()
+	_left_button(point, true)
+	check(connect_button.button_pressed, "Viewport captures the direct CONNECT button")
+	_press_native(KEY_F15)
+	check(data.rack == "NET-01" and not connect_button.disabled, "Native NET-01 keeps direct CONNECT enabled")
+	_left_button(point, false)
+	check(not data.active(), "UI-001 direct SAT DATA CONNECT rejects a replacement processor")
+	if data.active():
+		session.satellite_data_command("disconnect", "SAT-01")
+	_left_button(point, true)
+	check(session.satellite_command("heater", "SAT-01", "ANTI-ICE").accepted, "Change a heater setting without changing the connection path")
+	session.advance(1.0)
+	_left_button(point, false)
+	check(data.readings().state == "REGISTERING" and data.rack == "NET-01", "Direct CONNECT survives unrelated heater and telemetry changes")
+	app.queue_free()
+	await process_frame
+
+func _test_comms_command_holds() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	var session = app.station_session
+	session.set_physics_process(false)
+	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted, "Configure COMMS tracking target")
+	app._communications_selection = "SAT-01"
+	app.page = "communications"
+	app._render()
+	app._set_contextual_mode(true)
+	await process_frame
+	await process_frame
+	var comms = app._communications
+	_press_native(KEY_F22)
+	var tile: Button = app.shell.buttons[3]
+	var point := tile.get_global_rect().get_center()
+	_left_button(point, true)
+	check(tile.button_pressed and tile.command == "TRACK", "Viewport captures COMMS TRACK on its contextual bank")
+	_press_native(KEY_F17)
+	check(comms._sat_snapshot["SAT-01"].target == "ORB-02" and tile.command == "TRACK", "Native COMMS target cycling preserves the TRACK caption")
+	_left_button(point, false)
+	check(not comms._sat_snapshot["SAT-01"].track_requested, "UI-001 COMMS TRACK cannot operate a replacement orbit")
+	if comms._sat_snapshot["SAT-01"].track_requested:
+		session.satellite_command("hold", "SAT-01")
+	_press_native(KEY_F17)
+	_left_button(point, true)
+	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Assign a rack while COMMS TRACK is held")
+	session.advance(1.0)
+	_left_button(point, false)
+	check(comms._sat_snapshot["SAT-01"].track_requested, "COMMS TRACK survives an unrelated rack assignment and readings refresh")
+	if not comms._sat_snapshot["SAT-01"].track_requested:
+		session.satellite_command("track", "SAT-01")
+	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "De-ice for the COMMS connection fixture")
+	session.advance(185.0)
+	var data = session.state.satellites.data_session("SAT-01")
+	var connect_button: Button = comms._controls["SAT-01/connect"]
+	point = connect_button.get_global_rect().get_center()
+	_left_button(point, true)
+	check(connect_button.button_pressed and data.can_connect(), "Viewport captures direct COMMS satellite CONNECT")
+	check(session.satellite_data_command("rack", "SAT-01", "NET-02").accepted and data.can_connect(), "Replace the COMMS connection processor without changing the instrument")
+	_left_button(point, false)
+	check(not data.active(), "UI-001 COMMS satellite CONNECT cannot register on the replacement processor")
+	if data.active():
+		session.satellite_data_command("disconnect", "SAT-01")
+	_comms_click(point)
+	check(data.readings().state == "REGISTERING" and data.rack == "NET-02", "A fresh COMMS CONNECT uses the displayed processor")
+
+	var hf = session.state.hf_link
+	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted, "Configure HF on a free processor")
+	comms.select_device("HF-01")
+	_press_native(KEY_F22)
+	point = tile.get_global_rect().get_center()
+	_left_button(point, true)
+	check(tile.button_pressed and tile.command == "CONNECT", "Viewport captures COMMS HF CONNECT")
+	_press_native(KEY_F17)
+	check(hf.readings().channel == "B" and tile.command == "CONNECT", "Native HF channel change preserves CONNECT eligibility")
+	_left_button(point, false)
+	check(not hf.active(), "UI-001 COMMS HF CONNECT cannot use a replacement channel")
+	if hf.active():
+		session.hf_command("disconnect")
+	_left_button(point, true)
+	check(session.satellite_command("heater", "SAT-01", "ANTI-ICE").accepted, "Change unrelated satellite configuration during HF hold")
+	session.advance(1.0)
+	_left_button(point, false)
+	check(hf.active() and hf.readings().channel == "B", "COMMS HF CONNECT survives unrelated satellite and telemetry changes")
 	app.queue_free()
 	await process_frame
 

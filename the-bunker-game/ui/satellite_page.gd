@@ -337,9 +337,12 @@ func _release_control(button: Button) -> void:
 	execute_command(cmd)
 
 func _set_button(button: Button, caption: String, action: String, value: String, enabled: bool) -> void:
+	var command := _command("", action, value)
+	if button.has_meta("held") and (not enabled or button.get_meta("held") != command):
+		button.remove_meta("held")
 	button.text = caption
 	button.disabled = not enabled
-	button.set_meta("command",_command("",action,value))
+	button.set_meta("command", command)
 
 func _preview_active() -> bool:
 	return _target_preview or _rack_preview
@@ -605,7 +608,10 @@ func command_slots() -> Dictionary:
 	return slots
 
 func _command(caption: String, action: String, value: String) -> Dictionary:
-	return {"caption": caption, "action": action, "value": value}
+	var command := {"caption": caption, "action": action, "value": value}
+	if action in ["track", "hold"]:
+		command["binding"] = [_unit.target]
+	return command
 
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message

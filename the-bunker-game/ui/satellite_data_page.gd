@@ -198,9 +198,12 @@ func _release(b: Button) -> void:
 	execute_command(command)
 
 func _set_button(b: Button, caption: String, action: String, value: String, enabled: bool) -> void:
+	var command := _command("", action, value)
+	if b.has_meta("held") and (not enabled or b.get_meta("held") != command):
+		b.remove_meta("held")
 	b.text = caption
 	b.disabled = not enabled
-	b.set_meta("command",_command("",action,value))
+	b.set_meta("command", command)
 
 func _build_rack_register(panel: Control) -> void:
 	_rack_register = Control.new()
@@ -398,7 +401,10 @@ func command_slots() -> Dictionary:
 	return slots
 
 func _command(caption: String, action: String, value: String = "") -> Dictionary:
-	return {"caption": caption, "action": action, "value": value}
+	var command := {"caption": caption, "action": action, "value": value}
+	if action in ["connect", "disconnect", "download", "upload"]:
+		command["binding"] = [_unit.target, _unit.data.rack]
+	return command
 
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message

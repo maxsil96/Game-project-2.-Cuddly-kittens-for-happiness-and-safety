@@ -279,3 +279,75 @@ func _assess_alerts(r: Dictionary, report: Dictionary) -> Array[Dictionary]:
 		result.append(_alert("AUX-CTRL/RESERVE", "AUX-CTRL", severity, caption,
 			"Protected operator control supply or stored reserve is below its operational margin.", "auxiliary", "AUX-CTRL"))
 	return result
+
+# Persist the observer independently of the equipment. Neither importing nor
+# reading this snapshot creates a new detection or advances hysteresis.
+func export_state() -> Dictionary:
+	return {"previous": _previous.duplicate(true), "events": _events.duplicate(true),
+		"sequence": _sequence, "active_alerts": _active_alerts.duplicate(true),
+		"reserve_active": _reserve_active.duplicate(true)}
+
+static func _valid_observation(item: Variant, key: String, expected: Dictionary) -> bool:
+	if not item is Dictionary or not item.get("target") is String or not item.get("channel") is String or not item.get("value") is String:
+		return false
+	return item.target + "/" + item.channel == key and expected.has(key) and item.get("severity") is int and item.severity == severity_for(item.value)
+
+# Station-level callers supply the already restored electrical forecast and
+# the saved scenario clock. No live observer is touched until validation ends.
+func restore_state(snapshot: Dictionary, electrical_readings: Dictionary, scenario_seconds: int) -> bool:
+	if snapshot.size() != 5 or scenario_seconds < 0:
+		return false
+	if not snapshot.get("previous") is Dictionary or not snapshot.get("events") is Array or not snapshot.get("sequence") is int or not snapshot.get("active_alerts") is Array or not snapshot.get("reserve_active") is Dictionary:
+		return false
+	var previous: Dictionary = snapshot.previous
+	var events: Array = snapshot.events
+	var sequence: int = snapshot.sequence
+	var reserve: Dictionary = snapshot.reserve_active
+	var active: Array = snapshot.active_alerts
+	var report := summarize(electrical_readings)
+	var expected := _observations(electrical_readings, report)
+	if sequence < 0 or events.size() > HISTORY_LIMIT or events.size() != mini(sequence, HISTORY_LIMIT):
+		return false
+	# A station save occurs after observation of a coherent forecast.
+	if previous != expected:
+		return false
+	var last_time := -1
+	var next_sequence := sequence - events.size() + 1
+	for event in events:
+		if not event is Dictionary or event.size() != 7:
+			return false
+		if not event.get("target") is String or not event.get("channel") is String:
+			return false
+		if not _valid_observation(event, event.target + "/" + event.channel, expected):
+			return false
+		if not event.get("previous") is String or event.previous == event.value:
+			return false
+		if not event.get("sequence") is int or event.sequence != next_sequence or not event.get("scenario_seconds") is int:
+			return false
+		if event.scenario_seconds < last_time or event.scenario_seconds < 0 or event.scenario_seconds > scenario_seconds:
+			return false
+		last_time = event.scenario_seconds
+		next_sequence += 1
+	if reserve.size() != 3 or not reserve.get("BAT-A") is bool or not reserve.get("BAT-B") is bool or not reserve.get("AUX-CTRL") is int or reserve["AUX-CTRL"] not in [0, Alerts.Severity.CAUTION, Alerts.Severity.WARNING]:
+		return false
+	var validator := Alerts.new()
+	if not validator.replace_source_conditions("electrical", active, scenario_seconds):
+		return false
+	# Check consistency with the saved hysteresis latch on a throwaway observer,
+	# not by observing the restored live instance.
+	var candidate = get_script().new()
+	candidate._reserve_active = reserve.duplicate(true)
+	if candidate._assess_alerts(electrical_readings, report) != active or candidate._reserve_active != reserve:
+		return false
+	var restored_events: Array[Dictionary] = []
+	for event in events:
+		restored_events.append(event.duplicate(true))
+	var restored_active: Array[Dictionary] = []
+	for condition in active:
+		restored_active.append(condition.duplicate(true))
+	_previous = previous.duplicate(true)
+	_events = restored_events
+	_sequence = sequence
+	_active_alerts = restored_active
+	_reserve_active = reserve.duplicate(true)
+	return true

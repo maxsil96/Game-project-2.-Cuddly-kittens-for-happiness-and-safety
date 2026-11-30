@@ -441,3 +441,158 @@ func network_uplinks(now: int) -> Array[Dictionary]:
 		links.append({"id": unit.id, "target": unit.target, "linked": linked,
 			"state": data.state, "rate": rate, "remaining": remaining, "busy": data.transferring(), "configured": not unit.target.is_empty() and not data.rack.is_empty()})
 	return links
+
+# Persist the mechanical truth even when the instrument cannot observe it.
+# Ordinary and shared sessions retain their own independent configuration.
+const SAVE_UNIT_FIELDS := ["heater_mode", "heater_kw", "ice", "ice_interlock",
+	"rf_ready", "drive_ready", "target", "track_requested", "azimuth_deg",
+	"elevation_deg", "motion", "contact", "lock_seconds", "measurement"]
+
+func export_state() -> Dictionary:
+	var units := {}
+	var sessions := {}
+	for unit in _units:
+		var record := {}
+		for field in SAVE_UNIT_FIELDS:
+			record[field] = unit[field]
+		units[unit.id] = record.duplicate(true)
+		sessions[unit.id] = _data[unit.id].export_state()
+	return {"units": units, "sessions": sessions, "ice_alerts": _ice_alert_observations.duplicate(true),
+		"mode": _mode, "long_range_target": _long_range_target,
+		"long_range_tracking": _long_range_tracking, "long_range_tx": _long_range_tx,
+		"long_range_session": _long_range_data.export_state()}
+
+# The receiving owner is constructed using the already restored known
+# catalogue and actual world. No motion, RF observation or transfer is run.
+func restore_state(snapshot: Dictionary, now: int) -> bool:
+	if now < 0 or snapshot.size() != 8 or not snapshot.get("units") is Dictionary or not snapshot.get("sessions") is Dictionary or not snapshot.get("ice_alerts") is Dictionary or not snapshot.get("long_range_session") is Dictionary:
+		return false
+	if snapshot.get("mode") not in [STANDARD, LONG_RANGE] or not snapshot.get("long_range_target") is String or not snapshot.get("long_range_tracking") is bool or snapshot.get("long_range_tx") not in IDS:
+		return false
+	if not snapshot.long_range_target.is_empty() and not contacts.long_range_target(snapshot.long_range_target):
+		return false
+	if snapshot.long_range_tracking and (snapshot.mode != LONG_RANGE or snapshot.long_range_target.is_empty()):
+		return false
+	if snapshot.units.size() != IDS.size() or snapshot.sessions.size() != IDS.size():
+		return false
+	var staged_units: Array[Dictionary] = _units.duplicate(true)
+	var staged_sessions := {}
+	var staged_shared := DataSession.new(true)
+	if not staged_shared.restore_state(snapshot.long_range_session, now):
+		return false
+	if staged_shared._target != snapshot.long_range_target or (staged_shared.active() and snapshot.mode != LONG_RANGE):
+		return false
+	var reservations: Array[String] = []
+	if staged_shared.active():
+		reservations.append(staged_shared.rack)
+	for unit in staged_units:
+		var record: Variant = snapshot.units.get(unit.id)
+		if not record is Dictionary or record.size() != SAVE_UNIT_FIELDS.size():
+			return false
+		for field in SAVE_UNIT_FIELDS:
+			if not record.has(field) or typeof(record[field]) != typeof(unit[field]):
+				return false
+			unit[field] = record[field]
+		if not _valid_saved_unit(unit, snapshot.mode, snapshot.long_range_target, snapshot.long_range_tx, now):
+			return false
+		if snapshot.mode == LONG_RANGE and unit.track_requested:
+			return false
+		var saved_session: Variant = snapshot.sessions.get(unit.id)
+		if not saved_session is Dictionary:
+			return false
+		var session := DataSession.new()
+		if not session.restore_state(saved_session, now) or session._target != unit.target:
+			return false
+		if session._rf_ready != (unit.rf_ready and snapshot.mode == STANDARD) or session._carrier_locked != (unit.contact == "LOCKED" and snapshot.mode == STANDARD):
+			return false
+		if session.active():
+			if snapshot.mode != STANDARD or session.rack in reservations:
+				return false
+			reservations.append(session.rack)
+		staged_sessions[unit.id] = session
+	var tx: Dictionary = staged_units[0] if snapshot.long_range_tx == IDS[0] else staged_units[1]
+	var rx: Dictionary = staged_units[1] if snapshot.long_range_tx == IDS[0] else staged_units[0]
+	var shared_ready: bool = snapshot.mode == LONG_RANGE and snapshot.long_range_tracking and tx.rf_ready and tx.drive_ready and not tx.ice_interlock and rx.rf_ready and rx.drive_ready and not rx.ice_interlock
+	if staged_shared._rf_ready != shared_ready or staged_shared._carrier_locked != (tx.contact == "TX READY" and rx.contact == "LOCKED"):
+		return false
+	var ice_alerts: Dictionary = snapshot.ice_alerts
+	for id in ice_alerts:
+		if id not in IDS or not ice_alerts[id] is int or ice_alerts[id] not in [Alerts.Observation.CONFIRMED, Alerts.Observation.STALE]:
+			return false
+	for unit in staged_units:
+		if unit.rf_ready:
+			if unit.ice_interlock:
+				if ice_alerts.get(unit.id) != Alerts.Observation.CONFIRMED:
+					return false
+			elif ice_alerts.has(unit.id):
+				return false
+		elif ice_alerts.has(unit.id) and ice_alerts[unit.id] != Alerts.Observation.STALE:
+			return false
+	for id in IDS:
+		if not _valid_saved_endpoint(staged_sessions[id], id, now):
+			return false
+	if not _valid_saved_endpoint(staged_shared, LONG_RANGE_ID, now):
+		return false
+	_units = staged_units.duplicate(true)
+	_data = staged_sessions
+	_long_range_data = staged_shared
+	_mode = snapshot.mode
+	_long_range_target = snapshot.long_range_target
+	_long_range_tracking = snapshot.long_range_tracking
+	_long_range_tx = snapshot.long_range_tx
+	_ice_alert_observations = ice_alerts.duplicate(true)
+	return true
+
+func _valid_saved_endpoint(session: DataSession, id: String, now: int) -> bool:
+	var world_directory: Dictionary = contacts.world.directory().nodes
+	# Retained reports can refer to a target withdrawn from the known
+	# catalogue. Check the actual installed endpoint, not today's knowledge.
+	for record in [session._last_download, session._last_upload]:
+		if not record.is_empty():
+			var target: String = record.get("source", record.get("destination", ""))
+			if not world_directory.has(target) or (id == LONG_RANGE_ID) != target.begins_with("HEO-"):
+				return false
+	if session._transfer == "WAIT ACK" and session._direction == "UPLOAD":
+		var remote := contacts.world.uploaded_record(session._target, id)
+		if remote.get("sequence") != session._sequence or remote.get("payload") != session._payload or not remote.get("received_at") is int or remote.received_at < session._issued_at or remote.received_at > now:
+			return false
+	return true
+
+func _valid_saved_unit(unit: Dictionary, mode: String, shared_target: String, transmitter: String, now: int) -> bool:
+	if not HEATER_MODES.has(unit.heater_mode) or not is_finite(unit.heater_kw) or unit.heater_kw < 0.0 or unit.heater_kw > HEATER_MODES[unit.heater_mode] + EPS:
+		return false
+	if not is_finite(unit.ice) or unit.ice < 0.0 or unit.ice > 1.0 or (unit.ice >= ICE_LOCK_THRESHOLD and not unit.ice_interlock) or (unit.ice <= EPS and unit.ice_interlock):
+		return false
+	if not is_finite(unit.azimuth_deg) or unit.azimuth_deg < 0.0 or unit.azimuth_deg >= 360.0 or not is_finite(unit.elevation_deg) or unit.elevation_deg < -90.0 or unit.elevation_deg > 90.0:
+		return false
+	if (not unit.target.is_empty() and not contacts.ordinary_target(unit.target)) or (unit.track_requested and unit.target.is_empty()) or (unit.drive_ready and not unit.rf_ready):
+		return false
+	var target: String = shared_target if mode == LONG_RANGE else unit.target
+	if unit.motion not in ["NO CONTROL", "HOLD", "DRIVE FAULT", "ICE LOCK", "SLEW", "TRACK", "PREPOSITION"] or unit.contact not in ["UNCONFIGURED", "TUNED", "NO RX", "NO CONTROL", "WAIT PASS", "SEARCH", "CARRIER", "ACQUIRING", "LOCKED", "TX READY", "TX INHIBITED"]:
+		return false
+	if (target.is_empty() != (unit.contact == "UNCONFIGURED")) or unit.lock_seconds < 0 or unit.lock_seconds > LOCK_SECONDS:
+		return false
+	if (unit.contact == "LOCKED") != (unit.lock_seconds == LOCK_SECONDS):
+		return false
+	if unit.contact == "ACQUIRING":
+		if unit.lock_seconds <= 0 or unit.lock_seconds >= LOCK_SECONDS:
+			return false
+	elif unit.contact != "LOCKED" and unit.lock_seconds != 0:
+		return false
+	var tx: bool = mode == LONG_RANGE and unit.id == transmitter
+	if unit.contact in ["TX READY", "TX INHIBITED"] and not tx:
+		return false
+	var measurement: Dictionary = unit.measurement
+	if not measurement.is_empty():
+		if tx or not unit.rf_ready or target.is_empty() or measurement.size() != 5 or not measurement.get("observed_at") is int or measurement.observed_at < 0 or measurement.observed_at > now:
+			return false
+		if not measurement.get("noise_dbm") is float or measurement.noise_dbm != (HEO_NOISE_DBM if mode == LONG_RANGE else -100.0) or not measurement.get("carrier") is bool:
+			return false
+		if measurement.carrier:
+			if not measurement.get("signal_dbm") is float or not measurement.get("snr_db") is float or not is_finite(measurement.signal_dbm) or not is_finite(measurement.snr_db) or not is_equal_approx(measurement.signal_dbm - measurement.noise_dbm, measurement.snr_db):
+				return false
+		elif not measurement.has("signal_dbm") or not measurement.has("snr_db") or measurement.signal_dbm != null or measurement.snr_db != null:
+			return false
+	if unit.contact in ["LOCKED", "ACQUIRING", "CARRIER"] and not measurement.get("carrier", false):
+		return false
+	return true

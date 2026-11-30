@@ -1073,3 +1073,181 @@ func readings() -> Dictionary:
 		"served_kw": _buses.A.served_kw + _buses.B.served_kw,
 		"unserved_kw": _buses.A.unserved_kw + _buses.B.unserved_kw,
 		"last_interval": _last_interval.duplicate(true)}
+
+# Persist owner inputs, operation progress and last completed accounting.
+# Installed ratings and the next-interval forecast are reconstructed, never
+# accepted as independent values from the save file.
+const SAVE_GENERATOR_FIELDS := ["running", "connected", "health", "output_limit_kw", "startup_remaining", "startup_result"]
+const SAVE_PANEL_FIELDS := ["health", "connected"]
+const SAVE_BANK_FIELDS := ["connected", "stored_kwh", "charge_limit_kw", "discharge_limit_kw", "reserve_pct", "target_pct", "geo_charge", "diesel_charge"]
+const SAVE_FEEDER_FIELDS := ["bus", "connected", "priority"]
+const SAVE_CONSUMER_FIELDS := ["feeder_id", "requested_kw", "minimum_kw", "priority"]
+const SAVE_LOCAL_FIELDS := ["stored_kwh", "route"]
+const SAVE_AUX_FIELDS := ["stored_kwh", "mode", "outputs", "charge_feed", "auto_seconds", "remaining_seconds", "episode"]
+const SAVE_INTERVAL_FIELDS := ["generation_kwh", "solar_kwh", "served_kwh", "storage_delta_kwh", "conversion_loss_kwh", "fuel_used_l", "aux_input_kwh", "aux_output_kwh", "local_load_kwh", "balance_error_kwh"]
+
+static func _save_fields(record: Dictionary, fields: Array) -> Dictionary:
+	var result := {}
+	for field in fields:
+		result[field] = record[field]
+	return result.duplicate(true)
+
+static func _save_rows(records: Array[Dictionary], fields: Array) -> Dictionary:
+	var result := {}
+	for record in records:
+		result[record.id] = _save_fields(record, fields)
+	return result
+
+func export_state() -> Dictionary:
+	return {"generators": _save_rows(_generators, SAVE_GENERATOR_FIELDS),
+		"panels": _save_rows(_panels, SAVE_PANEL_FIELDS),
+		"banks": _save_rows(_banks, SAVE_BANK_FIELDS),
+		"feeders": _save_rows(_feeders, SAVE_FEEDER_FIELDS),
+		"consumers": _save_rows(_consumers, SAVE_CONSUMER_FIELDS),
+		"local_aux": _save_rows(_local_aux, SAVE_LOCAL_FIELDS),
+		"aux": _save_fields(_aux, SAVE_AUX_FIELDS),
+		"tie_closed": _network.tie_closed, "geo_factor": _geo_factor,
+		"solar_factor": _solar_factor, "solar_target": _solar_target,
+		"fuel_l": _fuel_l, "source_order": _source_order.duplicate(),
+		"last_interval": _last_interval.duplicate(true)}
+
+static func _save_bounded(value: Variant, lower: float, upper: float) -> bool:
+	return typeof(value) in [TYPE_FLOAT, TYPE_INT] and is_finite(float(value)) and float(value) >= lower and float(value) <= upper
+
+# Match the explicit schema against the installed records, not arbitrary IDs
+# or extra fields. Apply only to detached records before any solve.
+static func _restore_fields(record: Dictionary, fields: Array, data: Variant) -> bool:
+	if not data is Dictionary or data.size() != fields.size():
+		return false
+	for field in fields:
+		if not data.has(field) or typeof(data[field]) != typeof(record[field]):
+			return false
+		if data[field] is float and not is_finite(data[field]):
+			return false
+	record.merge(data.duplicate(true), true)
+	return true
+
+static func _restore_rows(records: Array[Dictionary], fields: Array, data: Variant) -> bool:
+	if not data is Dictionary or data.size() != records.size():
+		return false
+	for record in records:
+		if not _restore_fields(record, fields, data.get(record.id)):
+			return false
+	return true
+
+# The receiving model must already have the intended installed consumer
+# registry. On failure it is untouched. Rebuilding the forecast on a detached
+# candidate must not rearm AUX AUTO or change a saved operation's progress.
+func restore_state(snapshot: Dictionary) -> bool:
+	if snapshot.size() != 14:
+		return false
+	if not snapshot.get("tie_closed") is bool or not _save_bounded(snapshot.get("geo_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("solar_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("fuel_l"), 0.0, Config.FUEL_CAPACITY_L):
+		return false
+	if not snapshot.get("solar_target") is String or not snapshot.get("source_order") is Array or not snapshot.get("last_interval") is Dictionary:
+		return false
+	var order: Array = snapshot.source_order
+	if order.size() != Config.DEFAULT_SOURCE_ORDER.size():
+		return false
+	for id in Config.DEFAULT_SOURCE_ORDER:
+		if order.count(id) != 1:
+			return false
+	var interval: Dictionary = snapshot.last_interval
+	if not interval.is_empty():
+		if interval.size() != SAVE_INTERVAL_FIELDS.size():
+			return false
+		for field in SAVE_INTERVAL_FIELDS:
+			var value: Variant = interval.get(field)
+			if not value is float or not is_finite(value):
+				return false
+			if field not in ["storage_delta_kwh", "balance_error_kwh"] and value < 0.0:
+				return false
+
+	var candidate = get_script().new()
+	# Only registered consumer definitions vary from the fixed constructor.
+	candidate._consumers = _consumers.duplicate(true)
+	if not _restore_rows(candidate._generators, SAVE_GENERATOR_FIELDS, snapshot.get("generators")) or not _restore_rows(candidate._panels, SAVE_PANEL_FIELDS, snapshot.get("panels")) or not _restore_rows(candidate._banks, SAVE_BANK_FIELDS, snapshot.get("banks")):
+		return false
+	if not _restore_rows(candidate._feeders, SAVE_FEEDER_FIELDS, snapshot.get("feeders")) or not _restore_rows(candidate._consumers, SAVE_CONSUMER_FIELDS, snapshot.get("consumers")) or not _restore_rows(candidate._local_aux, SAVE_LOCAL_FIELDS, snapshot.get("local_aux")):
+		return false
+	if not _restore_fields(candidate._aux, SAVE_AUX_FIELDS, snapshot.get("aux")):
+		return false
+	candidate._network.tie_closed = snapshot.tie_closed
+	candidate._geo_factor = float(snapshot.geo_factor)
+	candidate._solar_factor = float(snapshot.solar_factor)
+	candidate._fuel_l = float(snapshot.fuel_l)
+	candidate._solar_target = snapshot.solar_target
+	candidate._source_order = order.duplicate()
+	candidate._last_interval = interval.duplicate(true)
+	if not candidate._valid_restored_inputs():
+		return false
+	candidate._solve()
+	if candidate.export_state() != snapshot:
+		return false
+	_generators = candidate._generators
+	_panels = candidate._panels
+	_banks = candidate._banks
+	_feeders = candidate._feeders
+	_consumers = candidate._consumers
+	_local_aux = candidate._local_aux
+	_aux = candidate._aux
+	_network = candidate._network
+	_buses = candidate._buses
+	_geo_factor = candidate._geo_factor
+	_solar_factor = candidate._solar_factor
+	_fuel_l = candidate._fuel_l
+	_solar_target = candidate._solar_target
+	_source_order = candidate._source_order
+	_last_interval = candidate._last_interval
+	return true
+
+func _valid_restored_inputs() -> bool:
+	var starting_kinds: Array = []
+	for unit in _generators:
+		if not _valid_factor(unit.health) or not _save_bounded(unit.output_limit_kw, 0.0, unit.rated_kw):
+			return false
+		if unit.startup_remaining < 0 or unit.startup_remaining > _startup_seconds(unit) or unit.startup_result not in ["", "IN PROGRESS", "COMPLETE", "CANCELLED", "ABORTED / INTERLOCK"]:
+			return false
+		if unit.startup_remaining > 0:
+			if unit.running or unit.kind in starting_kinds or unit.startup_result != "IN PROGRESS":
+				return false
+			starting_kinds.append(unit.kind)
+		elif unit.startup_result == "IN PROGRESS":
+			return false
+		if unit.running and (unit.health == 0.0 or (unit.kind == "diesel" and _fuel_l <= EPS)):
+			return false
+	for panel in _panels:
+		if not _valid_factor(panel.health):
+			return false
+	for bank in _banks:
+		if not _save_bounded(bank.stored_kwh, 0.0, bank.capacity_kwh) or not _save_bounded(bank.charge_limit_kw, 0.0, bank.max_charge_kw) or not _save_bounded(bank.discharge_limit_kw, 0.0, bank.max_discharge_kw):
+			return false
+		if not _save_bounded(bank.reserve_pct, 0.0, 100.0) or not _save_bounded(bank.target_pct, bank.reserve_pct, 100.0):
+			return false
+	for feeder in _feeders:
+		if feeder.bus not in Network.BUSES or feeder.priority < 1:
+			return false
+	var demand := 0.0
+	for consumer in _consumers:
+		if _find(_feeders, consumer.feeder_id).is_empty() or consumer.priority < 1 or not _valid_request(consumer.requested_kw, consumer.minimum_kw) or (consumer.residual and consumer.minimum_kw != 0.0):
+			return false
+		demand += consumer.requested_kw
+	if not is_finite(demand):
+		return false
+	if not _save_bounded(_aux.stored_kwh, 0.0, _aux.capacity_kwh) or _aux.mode not in ["AUTO", "MANUAL", "STANDBY", "ISOLATED"] or _aux.charge_feed not in ["A", "B", "OFF"]:
+		return false
+	if _aux.outputs.size() != 2 or not _aux.outputs.get("A") is bool or not _aux.outputs.get("B") is bool:
+		return false
+	if _aux.auto_seconds < 1 or _aux.auto_seconds > Config.AUX_MAX_AUTO_SECONDS or _aux.remaining_seconds < 0 or _aux.remaining_seconds > _aux.auto_seconds:
+		return false
+	if _aux.remaining_seconds > 0 and (_aux.mode != "AUTO" or not _aux.episode):
+		return false
+	if not _solar_target.is_empty() and _find(_banks, _solar_target).is_empty() and _find(_local_aux, _solar_target).is_empty():
+		return false
+	for local in _local_aux:
+		if not _save_bounded(local.stored_kwh, 0.0, local.capacity_kwh):
+			return false
+		if local.route not in Config.LOCAL_AUX_ROUTES and not (local.id == "AUX-CTRL" and local.route == Config.CTRL_ROUTE):
+			return false
+		if (local.route == "PV") != (local.id == _solar_target):
+			return false
+	return true

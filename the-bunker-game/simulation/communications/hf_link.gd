@@ -252,3 +252,99 @@ func network_uplink() -> Dictionary:
 	var rate := _network_rate if is_linked() else 0
 	return {"id": "HF-01", "target": RELAY_ID, "linked": is_linked(), "state": _state,
 		"rate": rate, "busy": _transferring(), "configured": _channel == RELAY_CHANNEL and not _rack.is_empty()}
+
+# Store the actual exchange phase, pending reply and local observations.
+# World conditions belong to the independently restored infrastructure.
+const SAVE_FIELDS := ["_rx_loss_db", "_tx_loss_db", "_noise_dbm", "_channel", "_rack",
+	"_hf_ready", "_rack_ready", "_rack_free", "_state", "_reason", "_acquire_elapsed",
+	"_handshake_seconds", "_last_verified_at", "_network_rate", "_measurement", "_transfer",
+	"_request_id", "_request_bytes", "_sent_bytes", "_response_bytes", "_received_bytes",
+	"_wait_seconds", "_pending_reply", "_last_report", "_interval_tx", "_interval_rx"]
+
+func export_state() -> Dictionary:
+	var snapshot := {}
+	for field in SAVE_FIELDS:
+		snapshot[field] = get(field)
+	return snapshot.duplicate(true)
+
+func restore_state(snapshot: Dictionary, scenario_seconds: int) -> bool:
+	if scenario_seconds < 0 or snapshot.size() != SAVE_FIELDS.size():
+		return false
+	var candidate = get_script().new(world)
+	for field in SAVE_FIELDS:
+		if not snapshot.has(field) or typeof(snapshot[field]) != typeof(candidate.get(field)):
+			return false
+		candidate.set(field, snapshot[field])
+	if not candidate._valid_saved_state(scenario_seconds):
+		return false
+	var detached: Dictionary = snapshot.duplicate(true)
+	for field in SAVE_FIELDS:
+		set(field, detached[field])
+	return true
+
+static func _valid_saved_report(record: Dictionary, now: int, received: bool, max_id: int) -> bool:
+	if record.is_empty():
+		return true
+	if record.size() != (6 if received else 5) or record.get("source") != RELAY_ID or not record.get("request_id") is int or not record.get("issued_at") is int or not record.get("text") is String or not record.get("bytes") is int:
+		return false
+	if record.request_id < 1 or record.request_id > max_id or record.issued_at < 0 or record.issued_at > now or record.bytes <= 0 or record.bytes != record.text.to_utf8_buffer().size():
+		return false
+	return not received or (record.get("received_at") is int and record.received_at >= record.issued_at and record.received_at <= now)
+
+func _valid_saved_state(now: int) -> bool:
+	if not is_finite(_rx_loss_db) or not is_finite(_tx_loss_db) or not is_finite(_noise_dbm) or _rx_loss_db < 0.0 or _tx_loss_db < 0.0 or _noise_dbm < -150.0 or _noise_dbm > -30.0:
+		return false
+	if _channel not in ["", "A", "B"] or _rack not in ["", "NET-01", "NET-02"] or (_rack.is_empty() and _rack_ready):
+		return false
+	if _state not in ["IDLE", "ACQUIRING", "LINKED", "FAILED", "LOST"] or _reason.is_empty():
+		return false
+	if _acquire_elapsed < 0 or _acquire_elapsed > TIMEOUT_SECONDS or _handshake_seconds < 0 or _handshake_seconds > ACQUIRE_SECONDS or _handshake_seconds > _acquire_elapsed or _last_verified_at < -1 or _last_verified_at > now:
+		return false
+	if _network_rate < 0 or _network_rate > 96:
+		return false
+	if active() and (not _hf_ready or not _rack_ready or _channel.is_empty()):
+		return false
+	if _state == "ACQUIRING" and (_acquire_elapsed >= TIMEOUT_SECONDS or _handshake_seconds >= ACQUIRE_SECONDS):
+		return false
+	if _state == "LINKED" and (_handshake_seconds != ACQUIRE_SECONDS or _last_verified_at < 0 or _network_rate < 16):
+		return false
+	if not _measurement.is_empty():
+		if not _hf_ready or _channel.is_empty() or _measurement.size() != 5 or not _measurement.get("observed_at") is int or not _measurement.get("noise_dbm") is float or not _measurement.get("carrier") is bool:
+			return false
+		if _measurement.observed_at < 0 or _measurement.observed_at > now or not is_finite(_measurement.noise_dbm) or _measurement.noise_dbm < -150.0 or _measurement.noise_dbm > -30.0:
+			return false
+		if _measurement.carrier:
+			if _channel != RELAY_CHANNEL or not _measurement.get("signal_dbm") is float or not _measurement.get("snr_db") is float or not is_finite(_measurement.signal_dbm) or not is_finite(_measurement.snr_db) or _measurement.snr_db < CARRIER_SNR_DB:
+				return false
+			if not is_equal_approx(_measurement.signal_dbm - _measurement.noise_dbm, _measurement.snr_db):
+				return false
+		elif not _measurement.has("signal_dbm") or not _measurement.has("snr_db") or _measurement.signal_dbm != null or _measurement.snr_db != null:
+			return false
+	if _state == "LINKED" and (not _measurement.get("carrier", false) or _measurement.observed_at != _last_verified_at):
+		return false
+	if _transfer not in ["IDLE", "TX REQUEST", "WAIT REPLY", "RX RESPONSE", "ACKNOWLEDGED", "INTERRUPTED"] or (_transferring() and _state != "LINKED"):
+		return false
+	if _request_id < 0 or _request_bytes < 0 or _sent_bytes < 0 or _sent_bytes > _request_bytes or _response_bytes < 0 or _received_bytes < 0 or _received_bytes > _response_bytes or _wait_seconds < 0 or _wait_seconds > REPLY_DELAY_SECONDS:
+		return false
+	if _interval_tx < 0 or _interval_tx > 96 or _interval_rx < 0 or _interval_rx > 96:
+		return false
+	if not _valid_saved_report(_pending_reply, now, false, _request_id) or not _valid_saved_report(_last_report, now, true, _request_id):
+		return false
+	if _request_id == 0:
+		return _transfer == "IDLE" and _request_bytes == 0 and _response_bytes == 0 and _wait_seconds == 0 and _pending_reply.is_empty() and _last_report.is_empty()
+	if _request_bytes != ("STATUS %06d" % _request_id).to_utf8_buffer().size() or _transfer == "IDLE":
+		return false
+	if not _pending_reply.is_empty() and _pending_reply.request_id != _request_id:
+		return false
+	match _transfer:
+		"TX REQUEST":
+			return _sent_bytes < _request_bytes and _response_bytes == 0 and _wait_seconds == 0 and _pending_reply.is_empty()
+		"WAIT REPLY":
+			return _sent_bytes == _request_bytes and _response_bytes == 0 and _wait_seconds < REPLY_DELAY_SECONDS and (_pending_reply.is_empty() == (_wait_seconds == 0))
+		"RX RESPONSE":
+			return _sent_bytes == _request_bytes and _wait_seconds == REPLY_DELAY_SECONDS and not _pending_reply.is_empty() and _response_bytes == _pending_reply.bytes and _received_bytes < _response_bytes
+		"ACKNOWLEDGED":
+			return _sent_bytes == _request_bytes and _received_bytes == _response_bytes and _pending_reply.is_empty() and not _last_report.is_empty() and _last_report.request_id == _request_id and _last_report.bytes == _response_bytes
+		"INTERRUPTED":
+			return _pending_reply.is_empty()
+	return false

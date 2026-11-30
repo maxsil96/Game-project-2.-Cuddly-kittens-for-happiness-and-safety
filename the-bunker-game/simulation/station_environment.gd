@@ -14,3 +14,12 @@ func set_conditions(temperature_c: float, freezing_precipitation: float) -> bool
 
 func conditions() -> Dictionary:
 	return {"temperature_c": _temperature_c, "freezing_precipitation": _freezing_precipitation}
+
+# The environment owns its scenario inputs; restore is all-or-nothing.
+func export_state() -> Dictionary:
+	return conditions()
+
+func restore_state(snapshot: Dictionary) -> bool:
+	if snapshot.size() != 2 or not snapshot.get("temperature_c") is float or not snapshot.get("freezing_precipitation") is float:
+		return false
+	return set_conditions(snapshot.temperature_c, snapshot.freezing_precipitation)

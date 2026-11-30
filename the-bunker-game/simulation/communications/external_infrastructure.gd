@@ -188,3 +188,47 @@ func accept_upload(destination: String, terminal: String, sequence: int, payload
 
 func uploaded_record(destination: String, terminal: String) -> Dictionary:
 	return _uploads.get(destination + "/" + terminal, {}).duplicate(true)
+
+# Static topology and orbital definitions come from the scenario. Preserve
+# remote conditions and accepted upload records even without local ACK.
+func export_state() -> Dictionary:
+	return {"nodes": _nodes.duplicate(true), "edges": _edges.duplicate(true),
+		"relay_seconds": _relay_seconds, "uploads": _uploads.duplicate(true)}
+
+func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds: int) -> bool:
+	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 4 or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
+		return false
+	if snapshot.relay_seconds < 0 or snapshot.relay_seconds > playable_seconds:
+		return false
+	var nodes: Dictionary = snapshot.nodes
+	var edges: Dictionary = snapshot.edges
+	var uploads: Dictionary = snapshot.uploads
+	if nodes.size() != _definitions.size() or edges.size() != _edge_definitions.size():
+		return false
+	for id in _definitions:
+		var node: Variant = nodes.get(id)
+		if not node is Dictionary or node.size() != 6:
+			return false
+		for field in ["online", "beacon", "receiver", "forward"]:
+			if not node.get(field) is bool:
+				return false
+		if node.forward != _definitions[id].forward or not node.get("dishes") is int or node.dishes < 0 or node.dishes > _definitions[id].dishes:
+			return false
+		if not node.get("loss") is float or not is_finite(node.loss) or node.loss < 0.0:
+			return false
+	for id in _edge_definitions:
+		if not edges.get(id) is bool:
+			return false
+	for key in uploads:
+		if not key is String or key.get_slice_count("/") != 2 or not nodes.has(key.get_slice("/", 0)) or key.get_slice("/", 1) not in ["SAT-01", "SAT-02", "SAT-LR"]:
+			return false
+		var record: Variant = uploads[key]
+		if not record is Dictionary or record.size() != 3 or not record.get("sequence") is int or record.sequence < 1 or not record.get("received_at") is int or record.received_at < 0 or record.received_at > scenario_seconds:
+			return false
+		if not record.get("payload") is PackedByteArray or record.payload.is_empty():
+			return false
+	_nodes = nodes.duplicate(true)
+	_edges = edges.duplicate(true)
+	_relay_seconds = snapshot.relay_seconds
+	_uploads = uploads.duplicate(true)
+	return true

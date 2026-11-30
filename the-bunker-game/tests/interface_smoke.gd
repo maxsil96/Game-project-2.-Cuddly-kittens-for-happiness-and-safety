@@ -5,9 +5,11 @@ const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
 const Shell = preload("res://ui/mfd_shell.gd")
+const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
+const SaveStore = preload("res://persistence/save_store.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const Overview = preload("res://ui/station_overview.gd")
@@ -57,6 +59,8 @@ func _run() -> void:
 	for id in Palettes.IDS:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
+	await _test_configuration_layout()
+	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
@@ -164,8 +168,17 @@ func _run() -> void:
 	var before_settings: int = app.station_session.state.elapsed_seconds()
 	var stored_before_settings: float = app.station_session.state.electrical.readings().banks[0].stored_kwh
 	app.station_session.advance(60.0)
-	check(app.station_session.state.elapsed_seconds() == before_settings + 60, "Station continues while settings open")
-	check(app.station_session.state.electrical.readings().banks[0].stored_kwh > stored_before_settings, "Electrical storage progresses while settings open")
+	check(app.station_session.is_config_paused() and app.station_session.state.elapsed_seconds() == before_settings, "CONFIG freezes station time")
+	check(app.station_session.state.electrical.readings().banks[0].stored_kwh == stored_before_settings, "CONFIG freezes energy accounting")
+	check(_press_config_button(app, "QUIT GAME"), "Direct quit button exists")
+	check(app._quit_confirmation and app.station_session.is_config_paused() and app.shell.buttons[7].command == "CANCEL", "Quit confirmation is paused")
+	app._dispatch(7)
+	check(app.page == "settings" and not app._quit_confirmation and app.station_session.is_config_paused(), "BACK cancels quit in place")
+	check(_press_config_button(app, "5×"), "Direct 5x button exists")
+	check(app.station_session.time_rate() == 5 and app.shell.time_status.text.contains("PAUSED"), "Select 5x while paused")
+	app.station_session.advance_realtime(1.0)
+	check(app.station_session.state.elapsed_seconds() == before_settings, "5x does not bypass CONFIG pause")
+	app._select_time_rate(1)
 	app._dispatch(0)
 	check(app.preferences.palette == "spacecraft_blue", "Cycle palette through dispatch")
 	app._dispatch(1)
@@ -183,6 +196,10 @@ func _run() -> void:
 	check(app.page == "home", "Right press invokes BACK with keyboard compatibility disabled")
 	_right_button(false, active_tile)
 	check(app.page == "home" and app.preferences.palette == settings_palette and app.preferences.resolution_index == settings_resolution, "Right release and overlapping active tile do not execute commands")
+	check(not app.station_session.is_config_paused(), "BACK resumes simulation")
+	# Preserve the elapsed fixture used by the remaining subsystem tests.
+	app.station_session.advance(60.0)
+	check(app.station_session.state.elapsed_seconds() == before_settings + 60 and app.station_session.state.electrical.readings().banks[0].stored_kwh > stored_before_settings, "Energy and time progress after leaving CONFIG")
 	_right_click(active_tile)
 	check(app.page == "home" and app.shell.buttons[7].disabled, "Right-click on MAIN is inactive")
 	_tap_button_signals(app.shell.buttons[6])
@@ -1452,6 +1469,14 @@ func _test_subsystem_navigation() -> void:
 	app.preferences.keyboard_compatibility = true
 	app._input(alias)
 	check(app.page == "home", "MAIN globally accessible with enabled regular alias")
+	check(not app.station_session.is_config_paused(), "Global subsystem navigation resumes time")
+	app._dispatch(6)
+	check(_press_config_button(app, "5×"), "Select 5x in subsystem mode")
+	check(_press_config_button(app, "EXIT CONFIG / MAIN"), "Direct exit CONFIG button exists")
+	check(app.page == "home" and app.shell.time_status.text == "TIME 5×", "Direct exit CONFIG resumes selected speed")
+	var speed_before: int = app.station_session.state.elapsed_seconds()
+	app.station_session.advance_realtime(1.0)
+	check(app.station_session.state.elapsed_seconds() == speed_before + 5, "5x advances five whole steps per real second")
 	app.shell.alert_bar.open_requested.emit("communications.antenna/SAT-01/ICE")
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Alert destination overrides saved COMMS overview in subsystem mode")
 	app._dispatch(1)
@@ -1835,6 +1860,158 @@ func _click_balance(app: Control) -> void:
 
 # Exercise the actual shared container geometry independently of the headless
 # window size. The two logical aspect ratios cover all three target displays.
+func _press_config_button(app: Control, caption: String) -> bool:
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		var button := child as Button
+		if button != null and button.text == caption:
+			_tap_button_signals(button)
+			return true
+	return false
+
+func _test_configuration_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	shell.heading.text = "MFD // CONFIGURATION"
+	shell.time_status.text = "PAUSED / 5×"
+	shell.time_status.show()
+	shell.status.text = "PREFERENCES SAVED"
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG", "BACK", "", ""]
+	var contexts: Array[String] = ["PALETTE", "RESOLUTION", "KEYBOARD", "TIME 1X", "", "", "", "BACK", "", ""]
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			shell.configure_slots(captions, true, 6)
+			shell.configure_context_controls(contexts, false)
+			var config := ConfigurationPage.new(palette, 0, true, 5)
+			shell.content.add_child(config)
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			for child in config.find_children("*", "Button", true, false):
+				var button := child as Button
+				check(workspace.encloses(button.get_global_rect()), "CONFIG choice fits workspace: " + button.text)
+			check(shell.time_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "Time indicator clears bottom softkeys")
+			check(shell.time_status.get_global_rect().end.x <= shell.status.get_global_rect().position.x, "Time indicator does not overlap status")
+			shell.content.remove_child(config)
+			config.queue_free()
+			var slots: Array[Dictionary] = [
+				{"slot": 1, "status": "AVAILABLE", "saved_at": 1796036400, "playable_seconds": 128937},
+				{"slot": 2, "status": "INVALID", "error": "UNSUPPORTED SAVE VERSION"},
+				{"slot": 3, "status": "EMPTY"},
+				{"slot": 4, "status": "AVAILABLE", "saved_at": 1796036400, "playable_seconds": 34},
+				{"slot": 5, "status": "EMPTY"}]
+			for confirming in ["", "overwrite", "load"]:
+				var register := ConfigurationPage.new(palette, 0, true, 5, false, {"slots": slots,
+					"selected": 1, "confirming": confirming, "feedback": "LOAD FAILED / INCONSISTENT SUPPLY OR LOCAL READINESS", "failed": true})
+				shell.content.add_child(register)
+				await process_frame
+				await process_frame
+				workspace = shell.content.get_global_rect()
+				for child in register.find_children("*", "Button", true, false):
+					var button := child as Button
+					check(workspace.encloses(button.get_global_rect()), "Session register button fits workspace: " + button.text)
+				for child in register.find_children("*", "Label", true, false):
+					var label := child as Label
+					check(workspace.encloses(label.get_global_rect()), "Session register label fits workspace")
+				shell.content.remove_child(register)
+				register.queue_free()
+	shell.queue_free()
+	await process_frame
+
+func _test_save_load_interface() -> void:
+	var directory := "user://interface_saves_test_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	for slot in range(1, SaveStore.SLOT_COUNT + 1):
+		if FileAccess.file_exists(store.slot_path(slot)):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))
+	var app = Scene.instantiate()
+	app._save_store = store
+	app.station_session = Session.new()
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	check(_press_config_button(app, "SAVE / LOAD"), "Open save slot instrument in SYS")
+	check(app._session_view_open and app.station_session.is_config_paused(), "Save register remains paused")
+	var snapshot: Dictionary = app.station_session.state.export_state()
+	check(_press_config_button(app, "SLOT 02") and _press_config_button(app, "SAVE"), "Save selected empty slot through pointer")
+	check(store.slot_register(State.SAVE_SCENARIO_ID)[1].status == "AVAILABLE", "Slot register reports saved file")
+	check(app._session_feedback.contains("SAVED"), "Save success feedback")
+	check(_press_config_button(app, "SAVE") and app._session_confirmation == "overwrite", "Occupied slot prompts overwrite")
+	app._dispatch(7)
+	check(app._session_view_open and app._session_confirmation.is_empty(), "BACK cancels overwrite in place")
+	var damaged := FileAccess.open(store.slot_path(3), FileAccess.WRITE)
+	if damaged != null:
+		damaged.store_32(0)
+		damaged.close()
+	_press_config_button(app, "SLOT 03")
+	check(_press_config_button(app, "SAVE") and app._session_confirmation == "overwrite", "Damaged occupied file still requires overwrite consent")
+	_press_config_button(app, "CONFIRM OVERWRITE")
+	check(store.slot_register(State.SAVE_SCENARIO_ID)[2].status == "AVAILABLE", "Explicit overwrite replaces damaged file")
+	check(store.write_slot(4, SaveStore.envelope("wrong-scenario", 0, snapshot)).ok, "Incompatible file fixture")
+	_press_config_button(app, "SLOT 04")
+	check(_press_config_button(app, "REFRESH"), "Refresh register after external copy")
+	check(app._save_slot == 4, "Refresh retains selected slot")
+	check(app._session_slots[3].status == "INVALID", "Incompatible save shown in register")
+	_press_config_button(app, "LOAD")
+	check(app._session_confirmation.is_empty(), "Incompatible slot cannot request load")
+	app._dispatch(7)
+	check(not app._session_view_open and app.page == "settings", "BACK from slots returns to CONFIG")
+	_press_config_button(app, "5×")
+	_press_config_button(app, "EXIT CONFIG / MAIN")
+	app.station_session.advance(2.0)
+	app._dispatch(1)
+	app.shell.command_menu.about_to_popup.emit()
+	app.shell.command_menu.get_popup().id_pressed.emit(3)
+	app._dispatch(6)
+	_press_config_button(app, "SAVE / LOAD")
+	_press_config_button(app, "SLOT 02")
+	var before: Dictionary = app.station_session.state.export_state()
+	_press_config_button(app, "LOAD")
+	check(app._session_confirmation == "load", "Load requires confirmation")
+	_press_config_button(app, "CANCEL")
+	check(app.station_session.state.export_state() == before, "Cancelled load leaves state intact")
+	_press_config_button(app, "LOAD")
+	var stale_button: Button
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		if child.text == "CONFIRM LOAD":
+			stale_button = child
+	check(stale_button != null, "Held load confirmation button exists")
+	if stale_button != null:
+		stale_button.button_down.emit()
+	app._dispatch(0)
+	if stale_button != null:
+		stale_button.button_up.emit()
+		stale_button.pressed.emit()
+	check(app.station_session.state.export_state() == before and not app._session_view_open, "Abandoned held load confirmation cannot activate")
+	app._dispatch(6)
+	_press_config_button(app, "SAVE / LOAD")
+	_press_config_button(app, "SLOT 02")
+	_press_config_button(app, "LOAD")
+	var wrong: Dictionary = snapshot.duplicate(true)
+	wrong.clock.elapsed = 1.0
+	check(store.write_slot(2, SaveStore.envelope(State.SAVE_SCENARIO_ID, 0, wrong), true).ok, "External slot replacement during confirmation")
+	_press_config_button(app, "CONFIRM LOAD")
+	check(app.station_session.state.export_state() == before and app._session_feedback.contains("SLOT CHANGED"), "Changed slot invalidates old confirmation")
+	_press_config_button(app, "LOAD")
+	_press_config_button(app, "CONFIRM LOAD")
+	check(app.station_session.state.export_state() == before and app._session_failed, "Rejected load preserves live state and reports failure")
+	check(store.write_slot(2, SaveStore.envelope(State.SAVE_SCENARIO_ID, 0, snapshot), true).ok, "Restore valid fixture")
+	_press_config_button(app, "LOAD")
+	_press_config_button(app, "CONFIRM LOAD")
+	check(app.station_session.state.export_state() == snapshot and app.station_session.is_config_paused() and app.station_session.time_rate() == 5, "Load restores station without changing pause or speed")
+	check(app._session_feedback.contains("LOADED") and not app._workspaces.has("electrical"), "Successful load clears old workspaces")
+	_press_config_button(app, "BACK TO CONFIG")
+	app._dispatch(1)
+	check(app.page == "electrical", "Loaded session resumes subsystem overview")
+	app.queue_free()
+	await process_frame
+	for slot in range(1, SaveStore.SLOT_COUNT + 1):
+		if FileAccess.file_exists(store.slot_path(slot)):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
 func _test_compact_shell_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)

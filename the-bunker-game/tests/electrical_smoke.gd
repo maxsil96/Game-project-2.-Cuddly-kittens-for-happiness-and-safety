@@ -851,6 +851,10 @@ func _test_atomic_reorder() -> void:
 	check_balance(m)
 
 func _test_electrical_persistence() -> void:
+	var pristine := Electrical.new()
+	var pristine_copy := Electrical.new()
+	var initial: Dictionary = bytes_to_var(var_to_bytes(pristine.export_state()))
+	check(pristine_copy.restore_state(initial) and pristine_copy.readings() == pristine.readings(), "Restore initial state before any accounting interval")
 	var model := Electrical.new()
 	var diagnostics := Diagnostics.new()
 	check(model.register_consumer("TEST-LOAD", "FDR-01", 2.0, 1.0, 3, 0.0, "Test load"), "Persistence fixture installs consumer")
@@ -900,3 +904,11 @@ func _test_electrical_persistence() -> void:
 		check(model.readings() == restored.readings(), "Restored electrical continuation matches at +%d" % (i + 1))
 		check(diagnostics.export_state() == observer.export_state(), "Restored observer continuation matches at +%d" % (i + 1))
 	check_balance(restored)
+	var timeout := restored.readings()
+	check(timeout.auxiliary.episode and timeout.auxiliary.remaining_seconds == 0, "Continuation reaches exhausted AUTO window")
+	var timeout_snapshot: Dictionary = bytes_to_var(var_to_bytes(restored.export_state()))
+	check(restored.restore_state(timeout_snapshot) and restored.readings() == timeout, "Restoring timed-out AUTO does not rearm the window")
+	var invalid_reserve := observer.export_state()
+	invalid_reserve.reserve_active["AUX-CTRL"] = 99
+	var observation_before := observer.export_state()
+	check(not observer.restore_state(invalid_reserve, restored.readings(), 148) and observer.export_state() == observation_before, "Invalid hysteresis latch leaves observer unchanged")

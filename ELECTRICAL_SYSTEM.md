@@ -233,6 +233,10 @@ Other established directions and open decisions:
 
 Retain the existing two-bus/four-feeder power abstraction unless a concrete gameplay requirement warrants changing it. Tune provisional ratings against actual station demand and desired gameplay timescale, not illustrative endurance figures treated as specifications.
 
+## Persistence
+
+The electrical owner exports mutable equipment configuration, resources, startup progress, consumer requests and assignment, AUX interruption state and the last completed interval accounting. Installed definitions remain outside the snapshot; the receiving model must have the same registered consumer identities. Restore validates a detached candidate and rebuilds the next-interval forecast without advancing time or accepting a changed startup/AUTO latch. The diagnostic observer separately restores coherent previous observations, bounded event history, sequence and reserve hysteresis. Full station persistence is not exposed until all participating owners and cross-system restoration are implemented. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Verification
 
 Retain headless electrical regression coverage for connection/isolation, tie and feeder limits, competing priorities across the tie, rejection of infeasible high-priority demand without residual allocation, restoration, source reallocation, variable requests, loss of individual generators and shared geothermal availability, reserve policy, charging paths, energy conservation, fuel and storage bounds, auxiliary ride-through/recovery, startup interlocks and diagnostics. Verify per-bus, feeder and consumer balances and absence of double counting, including alternative source routing. Include station integration tests for consistent elapsed-interval allocations and command refresh without time advancement. Verify that active page does not affect simulation progression, and that real UI commands/readings match the model. Check native and pointer interaction, all palettes and 1024 × 600 readability separately from headless tests.
@@ -241,7 +245,3 @@ After importing Godot, from the repository root:
 
 - `godot --headless --path the-bunker-game --script res://tests/electrical_smoke.gd`
 - Station and interface smoke tests are part of the existing CI workflow; see [TECHNICAL_BASELINE.md](TECHNICAL_BASELINE.md) for the verification policy.
-
-### Save-state boundary
-
-The electrical owner exports mutable equipment configuration, resources, startup progress, consumer requests and assignment, AUX interruption state and the last completed interval accounting. Installed definitions remain outside the snapshot; the receiving model must have the same registered consumer identities. Restore validates a detached candidate and rebuilds the next-interval forecast without advancing time or accepting a changed startup/AUTO latch. The diagnostic observer separately restores coherent previous observations, bounded event history, sequence and reserve hysteresis. Full station persistence is not exposed until all participating owners and cross-system restoration are implemented. See [ARCHITECTURE.md](ARCHITECTURE.md).

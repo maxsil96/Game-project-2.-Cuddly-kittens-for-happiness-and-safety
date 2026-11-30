@@ -23,6 +23,7 @@ var _canvas: Control
 var _controls: Dictionary = {}
 var _heat_labels: Dictionary = {}
 var _predictions: Array = []
+var _shared_sat: Dictionary = {}
 var _network_snapshot: Dictionary = {}
 var _assignment := ""
 var _assignment_original := ""
@@ -242,6 +243,8 @@ func _setting_value(id: String, key: String) -> String:
 	return str(_sat_snapshot.get(id,{}).get("target",""))
 
 func _setting_available(id: String, key: String) -> bool:
+	if _coupled() and key == "target":
+		return false
 	if (key == "channel" and id != "HF-01") or (key == "target" and not _sat_snapshot.has(id)) or key not in ["target","channel"]:
 		return false
 	var data := _uplink_data(id)
@@ -362,8 +365,25 @@ func _hide_choice_register() -> void:
 
 func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int, satellite: Dictionary) -> void:
 	_predictions = satellite.predictions
-	super.refresh(devices, electrical, hf, scenario_now, satellite)
+	_shared_sat = satellite.get("long_range", {})
+	var local := satellite
+	if _coupled():
+		# The ordinary schematic cannot depict the pair yet. Suppress dormant
+		# per-dish routing and expose shared status separately, never duplicate it.
+		local = satellite.duplicate(true)
+		for id in local.units:
+			var view: Dictionary = local.units[id].data
+			view.rack = ""
+			view.state = "COUPLED"
+			view.active = false
+			view.can_connect = false
+			view.can_transfer = false
+			view.transfer = "IDLE"
+	super.refresh(devices, electrical, hf, scenario_now, local)
 	_canvas.queue_redraw()
+
+func _coupled() -> bool:
+	return _shared_sat.get("mode", "STANDARD") == "LONG RANGE"
 
 func refresh_network(snapshot: Dictionary) -> void:
 	_network_snapshot = snapshot
@@ -383,6 +403,10 @@ func refresh_network(snapshot: Dictionary) -> void:
 		if data.transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]:
 			var progress := _byte_progress(data.bytes,data.total)
 			active.append(id+" / "+str(data.direction)+"\n"+str(data.transfer)+progress)
+	if _coupled():
+		var shared: Dictionary = _shared_sat.data
+		if shared.transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]:
+			active.append("SAT-LR / "+str(shared.direction)+"\n"+str(shared.transfer)+_byte_progress(shared.bytes,shared.total))
 	for txn in snapshot.get("pending", []):
 		var progress := _byte_progress(txn.bytes,txn.total) if txn.phase in ["TX","RX"] else ""
 		active.append(str(txn.uplink)+" / "+str(txn.target)+" "+str(txn.kind)+"\n"+str(txn.phase)+progress)
@@ -546,6 +570,8 @@ func _update_detail() -> void:
 		for id in UPLINKS:
 			if _uplink_data(id).get("rack","") == selected_id:
 				configured.append(id)
+		if _coupled() and _shared_sat.data.rack == selected_id:
+			configured.append("SAT-LR")
 		_rack_detail.text = "OWNER: "+(_rack_owner(selected_id) if not _rack_owner(selected_id).is_empty() else "NONE")+"\nCONFIG: "+(", ".join(configured) if not configured.is_empty() else "NONE")
 	elif selected_id == "HF-01":
 		var h := _hf_snapshot
@@ -561,7 +587,7 @@ func _update_detail() -> void:
 		_register_button("detail","","",false)
 	elif _sat_snapshot.has(selected_id):
 		var sat: Dictionary = _sat_snapshot[selected_id]
-		var data: Dictionary = sat.data
+		var data: Dictionary = _shared_sat.data if _coupled() else sat.data
 		_sat_status.text = (sat.target if not sat.target.is_empty() else "ORB --")+" / "+sat.motion+" / "+sat.contact
 		_sat_heat.text = "HEAT %.2f/%.2f kW / ICE %s" % [sat.heater_kw,sat.heater_requested_kw,"--" if sat.ice == null else "%.1f%%" % (float(sat.ice)*100.0)]
 		_sat_observation.text = _sat_pass.text
@@ -597,6 +623,13 @@ func _update_detail() -> void:
 				_sat_pass.text = (data.rack if not data.rack.is_empty() else "NO NET")+" / "+blocked
 		elif selected_id == "HF-01" and data.get("active",false):
 			_status.text += " / DROP FIRST"
+	if _coupled() and _sat_snapshot.has(selected_id):
+		var shared: Dictionary = _shared_sat.data
+		var sat: Dictionary = _sat_snapshot[selected_id]
+		_sat_status.text = "LONG RANGE / " + String(sat.role) + " / " + String(sat.contact)
+		_sat_pass.text = "SAT-LR / " + (shared.rack if not shared.rack.is_empty() else "NO NET") + " / " + String(shared.state)
+		_hint.text = "PAIR CONTROLS IN SAT CTRL / DATA"
+		_hint.show()
 	_register_button("equip","EQUIP","equipment",true)
 	for group in [_hf_detail,_sat_detail]:
 		for child in group.get_children():
@@ -613,7 +646,7 @@ func _update_buttons() -> void:
 		if _sat_snapshot.has(id):
 			var s: Dictionary = _sat_snapshot[id]
 			var data: Dictionary = s.data
-			var link_binding := [s.target, data.rack]
+			var link_binding := [s.target, data.rack, _coupled()]
 			for i in range(3):
 				var mode: String = ["OFF", "ANTI-ICE", "DE-ICE"][i]
 				_button(id, ["off", "anti", "deice"][i], mode, "satellite", "heater", mode, mode != s.heater_mode)
@@ -621,9 +654,9 @@ func _update_buttons() -> void:
 			# Retain the timing fixture's compact target selector until test migration.
 			var expanded: bool = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 			_button(id,"target","CAT" if expanded else (s.target if not s.target.is_empty() else "ORB --"),"navigation" if expanded else "local","catalogue" if expanded else "choose_target",s.target,expanded or (not s.track_requested and not data.active and not _predictions.is_empty()))
-			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty(), [s.target])
+			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not _coupled() and not s.target.is_empty(), [s.target, _coupled()])
 			_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect, link_binding)
-			_button(id, "assign", data.rack if not data.rack.is_empty() else "NO NET", "local", "assign", data.rack, not data.active)
+			_button(id, "assign", "PAIR" if _coupled() else (data.rack if not data.rack.is_empty() else "NO NET"), "local", "assign", data.rack, not _coupled() and not data.active)
 			_button(id, "download", "GET EPH", "data", "download", "", data.can_transfer, link_binding)
 			_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer, link_binding)
 		elif id == "HF-01":
@@ -636,7 +669,7 @@ func _update_buttons() -> void:
 		if id in UPLINKS:
 			var data := _uplink_data(id)
 			var port: Button = _controls[id+"/port"]
-			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack","")},not _preview_active() and not data.get("active",false))
+			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack","")},not _preview_active() and not data.get("active",false) and (id == "HF-01" or not _coupled()))
 			var source_style := Palettes.style(palette_id,"active_bg" if id == _assignment else "background","accent" if id == _assignment else "border")
 			port.add_theme_stylebox_override("disabled",source_style)
 			_compact_button(port)
@@ -657,6 +690,8 @@ func _update_buttons() -> void:
 				_compact_button(heater)
 
 func _rack_owner(id: String) -> String:
+	if _coupled() and _shared_sat.data.active and _shared_sat.data.rack == id:
+		return "SAT-LR"
 	if _hf_snapshot.get("active", false) and _hf_snapshot.get("rack", "") == id:
 		return "HF-01"
 	for terminal in _sat_snapshot:
@@ -782,7 +817,7 @@ func select_device(id: String) -> void:
 
 func _assignment_valid() -> bool:
 	var data := _uplink_data(_assignment)
-	return _assignment in UPLINKS and not data.is_empty() and not data.get("active",false) and data.get("rack","") == _assignment_original
+	return _assignment in UPLINKS and (_assignment == "HF-01" or not _coupled()) and not data.is_empty() and not data.get("active",false) and data.get("rack","") == _assignment_original
 
 func execute_command(cmd: Dictionary) -> void:
 	match cmd.action:
@@ -792,7 +827,7 @@ func execute_command(cmd: Dictionary) -> void:
 			selection_changed.emit()
 		"assign":
 			var id: String = cmd.target
-			if id not in UPLINKS or _preview_active() or _uplink_data(id).get("active",false):
+			if id not in UPLINKS or (_coupled() and id != "HF-01") or _preview_active() or _uplink_data(id).get("active",false):
 				return
 			select_device(id)
 			_assignment = id

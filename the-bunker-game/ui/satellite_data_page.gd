@@ -8,6 +8,8 @@ var palette_id: String
 var terminal_id: String
 var _nav_buttons: Dictionary = {}
 var _unit: Dictionary = {}
+var _pair: Dictionary = {}
+var _long_range := false
 var _headline: Label
 var _path: Button
 var _terminal_box: Button
@@ -293,6 +295,8 @@ func _update_controls() -> void:
 			reason = "PROCESSOR NOT READY"
 		elif not data.rack_free:
 			reason = "PROCESSOR RESERVED ELSEWHERE"
+		elif _long_range:
+			reason = "CHECK BOTH DISHES IN SAT CTRL"
 		elif not _unit.rf_ready:
 			reason = "TERMINAL NOT READY"
 		else:
@@ -329,32 +333,46 @@ func _stamp(seconds: int) -> String:
 
 func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, traffic: Dictionary = {}) -> void:
 	_rack_conditions = rack_conditions
-	_unit = snapshot.units[terminal_id]
+	var was_long_range := _long_range
+	var previous_tx: String = _pair.get("tx", "")
+	_pair = snapshot.get("long_range", {})
+	_long_range = _pair.get("mode", "STANDARD") == "LONG RANGE"
+	_unit = snapshot.units[terminal_id].duplicate(true)
+	if _long_range:
+		_unit.data = _pair.data
+	if was_long_range != _long_range or (_long_range and previous_tx != _pair.tx):
+		_generation += 1
+		if _rack_preview:
+			cancel_preview()
 	var data: Dictionary = _unit.data
-	_headline.text = "%s / %s / %s" % [terminal_id, data.state, data.reason]
+	_headline.text = "%s / %s / %s" % ["SAT-LR / LONG RANGE" if _long_range else terminal_id, data.state, data.reason]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if data.state in ["LOST", "FAILED"] else "text_bright"))
 	var rack_status := "UNASSIGNED" if data.rack.is_empty() else ("NOT READY" if not data.rack_ready else ("IN USE" if data.active else ("AVAILABLE" if data.rack_free else "RESERVED ELSEWHERE")))
 	_path.text = _rack_name(data.rack)+"\n"+rack_status
-	_terminal_box.text = terminal_id+"\n"+_unit.contact
+	_terminal_box.text = ("SAT-LR / " + terminal_id + " " + String(_unit.role) if _long_range else terminal_id)+"\n"+_unit.contact
 	_orb_box.text = (_unit.target if not _unit.target.is_empty() else "NO TARGET")+"\n"+("VERIFIED" if data.state == "LINKED" else "UNVERIFIED")
 	_local_wire.text = "----" if data.active else ("- - " if not data.rack.is_empty() else "  --")
 	_local_wire.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if data.active else "muted"))
 	_remote_wire.text = "<-->" if data.state == "LINKED" else ("<---" if _unit.measurement.get("carrier",false) else "- - ")
 	_remote_wire.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if data.state == "LINKED" or _unit.measurement.get("carrier",false) else "muted"))
 	_status.text = "PROCESSOR  %s\nCARRIER    %s" % [rack_status, _unit.contact]
+	if _long_range:
+		_status.text = "PROCESSOR  %s\nTX %s / %s\nRX %s / %s" % [rack_status, _pair.tx, snapshot.units[_pair.tx].contact, _pair.rx, snapshot.units[_pair.rx].contact]
 	if data.state == "REGISTERING":
-		_status.text += "\nREGISTER   %d/3 s   TIMEOUT %d/8 s" % [data.registration, data.elapsed]
+		_status.text += "\nREGISTER   %d/%d s   TIMEOUT %d/%d s" % [data.registration, data.get("registration_required", 3), data.elapsed, data.get("registration_timeout", 8)]
 	else:
 		_status.text += "\nVERIFIED   %s" % _stamp(data.verified_at)
 	var prediction: Dictionary = _unit.prediction
 	_contact.text = "NO TARGET SELECTED" if prediction.is_empty() else ("PREDICTED LOS IN %d s" % prediction.seconds_remaining if prediction.visible else "PREDICTED AOS IN %d s" % prediction.seconds_to_start)
 	_rate.text = "CAPACITY   %.1f KiB/s" % (float(data.rate_bps) / 1024.0) if data.state == "LINKED" and data.rate_bps > 0 else "CAPACITY   --"
+	if _long_range and data.state == "LINKED":
+		_rate.text = "CAPACITY TX %d / RX %d B/s" % [data.uplink_bps, data.downlink_bps]
 	var total: String = str(data.total) if data.total > 0 else "--"
 	_transfer.text = "%s / %s\nREQ %06d   %d / %s B" % [data.direction if not data.direction.is_empty() else "DATA", data.transfer, data.sequence, data.bytes, total]
 	_progress.visible = data.total > 0
 	_progress.max_value = maxi(1, data.total)
 	_progress.value = data.bytes
-	var interval: Dictionary = traffic.get("uplinks",{}).get(terminal_id,{})
+	var interval: Dictionary = traffic.get("uplinks",{}).get("SAT-LR" if _long_range else terminal_id,{})
 	_traffic.text = "LAST INTERVAL / --\nNATIVE TX -- / RX --\nROUTED TX -- / RX --"
 	if int(traffic.get("interval_end",-1)) >= 0 and not data.rack.is_empty() and interval.get("rack","") == data.rack:
 		_traffic.text = "LAST INTERVAL / %s\nNATIVE TX %d B / RX %d B\nROUTED TX %d B / RX %d B" % [_stamp(int(traffic.interval_end)),int(interval.get("native_tx",0)),int(interval.get("native_rx",0)),int(interval.get("routed_tx",0)),int(interval.get("routed_rx",0))]
@@ -402,8 +420,15 @@ func command_slots() -> Dictionary:
 
 func _command(caption: String, action: String, value: String = "") -> Dictionary:
 	var command := {"caption": caption, "action": action, "value": value}
+	var binding: Array = [_long_range]
+	if _long_range:
+		binding.append(_pair.get("tx", ""))
 	if action in ["connect", "disconnect", "download", "upload"]:
-		command["binding"] = [_unit.target, _unit.data.rack]
+		binding.append(_unit.get("target", ""))
+		binding.append(_unit.get("data", {}).get("rack", ""))
+	elif action in ["rack", "rack_pick", "rack_apply"]:
+		binding.append(_unit.get("data", {}).get("rack", ""))
+	command["binding"] = binding
 	return command
 
 func show_result(result: Dictionary) -> void:

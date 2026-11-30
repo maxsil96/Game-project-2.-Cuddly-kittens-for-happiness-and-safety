@@ -225,7 +225,8 @@ func readings() -> Dictionary:
 		"state": state, "reason": reason, "active": active(), "can_connect": can_connect(),
 		"can_transfer": can_transfer(), "registration": _registration, "elapsed": _elapsed,
 		"verified_at": _verified_at, "rate_bps": _native_rate(), "uplink_bps": _uplink_rate, "downlink_bps": _downlink_rate,
-		"registration_required": LONG_REGISTER_SECONDS if _long_range else REGISTER_SECONDS, "transfer": _transfer,
+		"registration_required": LONG_REGISTER_SECONDS if _long_range else REGISTER_SECONDS,
+		"registration_timeout": LONG_REGISTER_TIMEOUT if _long_range else REGISTER_TIMEOUT, "transfer": _transfer,
 		"direction": _direction, "sequence": _sequence, "bytes": _bytes, "total": _total,
 		"last_download": _last_download.duplicate(true), "last_upload": _last_upload.duplicate(true)}
 

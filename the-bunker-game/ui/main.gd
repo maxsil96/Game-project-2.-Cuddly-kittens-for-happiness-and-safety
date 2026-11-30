@@ -809,7 +809,13 @@ func _comms_rack_conditions(terminal: String) -> Dictionary:
 			var session = state.satellites.data_session(id)
 			if session.active() and session.rack == rack:
 				owner = id
-		conditions[rack] = "NOT READY" if not state.communications.is_ready(rack) else ("FREE" if owner.is_empty() else ("RESERVED HERE" if owner == terminal else "USED BY "+owner))
+		var shared = state.satellites.long_range_session()
+		if shared.active() and shared.rack == rack:
+			owner = "SAT-LR"
+		var local_owner := terminal
+		if state.satellites.long_range_active() and terminal in ["SAT-01", "SAT-02"]:
+			local_owner = "SAT-LR"
+		conditions[rack] = "NOT READY" if not state.communications.is_ready(rack) else ("FREE" if owner.is_empty() else ("RESERVED HERE" if owner == local_owner else "USED BY "+owner))
 	return conditions
 
 func _refresh_overview() -> void:

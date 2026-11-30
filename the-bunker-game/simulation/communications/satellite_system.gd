@@ -65,14 +65,22 @@ func _clear_observation(unit: Dictionary) -> void:
 
 # The mode is owned by the pair, never by an individual dish. No time, motion,
 # automatic TRACK or connection is introduced by this atomic command.
-func set_mode(id: String, mode: String) -> bool:
-	if id not in IDS or mode not in [STANDARD, LONG_RANGE] or mode == _mode:
-		return false
-	if _long_range_tracking or _long_range_data.active():
-		return false
+func mode_change_blocker() -> String:
+	if _long_range_data.active():
+		return "DROP SHARED SESSION"
+	for id in IDS:
+		if _data[id].active():
+			return "DROP " + id
+	if _long_range_tracking:
+		return "HOLD PAIR"
 	for unit in _units:
-		if unit.track_requested or _data[unit.id].active():
-			return false
+		if unit.track_requested:
+			return "HOLD " + String(unit.id)
+	return ""
+
+func set_mode(id: String, mode: String) -> bool:
+	if id not in IDS or mode not in [STANDARD, LONG_RANGE] or mode == _mode or not mode_change_blocker().is_empty():
+		return false
 	_mode = mode
 	_long_range_tracking = false
 	for unit in _units:
@@ -101,7 +109,8 @@ func operator_data_session(id: String) -> RefCounted:
 func long_range_readings() -> Dictionary:
 	return {"mode": _mode, "target": _long_range_target, "track_requested": _long_range_tracking,
 		"tx": _long_range_tx, "rx": IDS[1] if _long_range_tx == IDS[0] else IDS[0],
-		"data": _long_range_data.readings()}
+		"data": _long_range_data.readings(), "mode_blocker": mode_change_blocker(),
+		"can_swap": long_range_active() and not _long_range_data.active()}
 
 func heater_requests() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []

@@ -19,6 +19,7 @@ class SkyPlot extends Control:
 	var predictions: Array[Dictionary] = []
 	var pending := ""
 	var selectable := false
+	var long_range := false
 	var _held := ""
 	var _generation := 0
 
@@ -57,7 +58,7 @@ class SkyPlot extends Control:
 		var radius := _radius()
 		var hits: Array[String] = []
 		for contact in predictions:
-			if contact.get("long_range", false) or not _show_contact(contact):
+			if bool(contact.get("long_range", false)) != long_range or not _show_contact(contact):
 				continue
 			var p := _point(contact.azimuth_deg,contact.elevation_deg,size*0.5,radius)
 			if p.distance_to(point) <= 13.0:
@@ -141,7 +142,7 @@ class SkyPlot extends Control:
 			else:
 				draw_arc(p, 5.0, 0, TAU, 12, color, 1.0, true)
 			if contact.id == unit.get("target",""):
-				draw_arc(p,9,0,TAU,24,accent,1.2,true)
+				draw_arc(p,12 if contact.get("long_range", false) else 9,0,TAU,24,accent,1.2,true)
 			if contact.id == pending:
 				draw_rect(Rect2(p-Vector2(12,12),Vector2(24,24)),bright,false,1.0)
 			var caption := _marker_caption(contact)
@@ -161,6 +162,12 @@ var palette_id: String
 var terminal_id: String
 var _nav_buttons: Dictionary = {}
 var _unit: Dictionary = {}
+var _pair: Dictionary = {}
+var _long_range := false
+var _mode_button: Button
+var _mode_status: Label
+var _role_button: Button
+var _partner: Label
 var _headline: Label
 var _rack_box: Button
 var _terminal_box: Button
@@ -312,6 +319,12 @@ func _ready() -> void:
 	var register_space := Control.new()
 	register_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	register.add_child(register_space)
+	_mode_status = _label(register, "", 11, "text_bright")
+	_mode_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_mode_button = _control(register)
+	_partner = _label(register, "", 11, "muted")
+	_partner.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_role_button = _control(register)
 	_smart_status = _label(register, "", 11, "text_bright")
 	var target_actions := HBoxContainer.new()
 	target_actions.add_theme_constant_override("separation", 3)
@@ -559,11 +572,12 @@ func _refresh_smart() -> void:
 		by_id[contact.id] = contact
 		if contact.visible:
 			visible += 1
-	_smart_heading.text = "CONTACTS %02d/%02d" % [visible, _predictions.size()]
+	_smart_heading.text = ("HEO " if _long_range else "") + ("CONTACTS %02d/%02d" % [visible, _predictions.size()])
 	for i in range(_smart_rows.size()):
 		var row := _smart_rows[i]
 		var id: String = _smart_ids[i] if i < _smart_ids.size() else ""
 		var contact: Dictionary = by_id.get(id, {})
+		row.visible = not _long_range or i < _smart_ids.size()
 		if contact.is_empty():
 			_set_button(row, "--", "smart_pick", "", false)
 			continue
@@ -588,7 +602,7 @@ func _refresh_smart() -> void:
 	_sky.heo_trajectories.clear()
 	if _forecast.is_valid():
 		for contact in _sky.predictions:
-			if contact.get("long_range", false):
+			if contact.get("long_range", false) and contact.id != (_candidate if _target_preview and not _candidate.is_empty() else _unit.target):
 				_sky.heo_trajectories[contact.id] = _forecast.call(contact.id, _now)
 	var target: String = _candidate if _target_preview and not _candidate.is_empty() else _unit.target
 	if _forecast.is_valid() and not target.is_empty():
@@ -599,6 +613,15 @@ func _update_controls() -> void:
 	if _unit.is_empty():
 		return
 	_refresh_smart()
+	_mode_status.text = "MODE: " + ("LONG RANGE" if _long_range else "STANDARD")
+	var blocker: String = _pair.get("mode_blocker", "")
+	_mode_status.tooltip_text = blocker
+	_set_button(_mode_button, ("SET STANDARD" if _long_range else "SET LONG RANGE") if blocker.is_empty() else blocker, "mode", "STANDARD" if _long_range else "LONG RANGE", not _preview_active() and blocker.is_empty())
+	_mode_button.tooltip_text = "Reconfigure both satellite terminals. Both must be held and disconnected."
+	_role_button.visible = _long_range
+	_partner.visible = _long_range
+	if _long_range:
+		_set_button(_role_button, "SWAP TX / RX", "tx", String(_pair.rx), not _preview_active() and bool(_pair.can_swap))
 	_sky.set_selection(_target_allowed() and not _rack_preview,_candidate if _target_preview else "",_preview_generation)
 	_orb_box.disabled = not _target_allowed() or _preview_active()
 	_rack_box.disabled = _unit.data.active or _preview_active()
@@ -641,7 +664,7 @@ func _refresh_path(operation: String) -> void:
 	var rack_status := "UNASSIGNED" if data.rack.is_empty() else ("NOT READY" if not data.rack_ready else ("IN USE" if data.active else ("AVAILABLE" if data.rack_free else "RESERVED ELSEWHERE")))
 	_rack_box.disabled = data.active
 	_path_status(_rack_box, data.rack if not data.rack.is_empty() else "NET --", rack_status, "accent" if data.rack_ready and data.rack_free else ("muted" if data.rack.is_empty() else "warning"))
-	_path_status(_terminal_box, terminal_id, operation, "accent" if operation == "READY" else ("warning" if operation in ["DEGRADED", "FAULT", "UNPOWERED"] else "muted"))
+	_path_status(_terminal_box, terminal_id + (" / " + String(_unit.role) if _long_range else ""), operation, "accent" if operation == "READY" else ("warning" if operation in ["DEGRADED", "FAULT", "UNPOWERED"] else "muted"))
 	_orb_box.disabled = _unit.track_requested or data.active
 	var contact_status: String = data.state if data.state in ["REGISTERING", "LINKED"] else _unit.contact
 	_path_status(_orb_box, _unit.target if not _unit.target.is_empty() else "ORB --", contact_status, "accent" if contact_status in ["LOCKED", "LINKED", "REGISTERING", "ACQUIRING", "CARRIER"] else "muted")
@@ -654,11 +677,27 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 	_now = now
 	_forecast = forecast
 	_rack_conditions = rack_conditions
-	_unit = snapshot.units[terminal_id]
+	var was_long_range := _long_range
+	var previous_tx: String = _pair.get("tx", "")
+	_pair = snapshot.get("long_range", {})
+	_long_range = _pair.get("mode", "STANDARD") == "LONG RANGE"
+	_unit = snapshot.units[terminal_id].duplicate(true)
+	if _long_range:
+		_unit.data = _pair.data
+		var other_id := "SAT-02" if terminal_id == "SAT-01" else "SAT-01"
+		var other: Dictionary = snapshot.units[other_id]
+		_partner.text = "%s %s / %s" % [other_id, other.role, other.contact]
+		_partner.tooltip_text = "%s / %s" % [_partner.text, other.motion]
 	_predictions.clear()
 	for prediction in snapshot.predictions:
-		if not prediction.get("long_range", false):
+		if bool(prediction.get("long_range", false)) == _long_range:
 			_predictions.append(prediction)
+	_sky.long_range = _long_range
+	if was_long_range != _long_range or (_long_range and previous_tx != _pair.tx):
+		_preview_generation += 1
+		_sky._held = ""
+		if _preview_active():
+			cancel_preview()
 	_refresh_path(operation)
 	_sky.refresh(_unit, snapshot.predictions)
 	var rows: Array[String] = []
@@ -674,11 +713,11 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 	_passes.text = "\n".join(rows) if contacts.size() <= 2 else "/// TERRAIN / -- 10° FLOOR"
 	for contact in _sky.predictions:
 		if contact.get("long_range", false):
-			_passes.text += "\nCIRCLE LEO / DIAMOND HEO\nHEO PREDICTION ONLY"
+			_passes.text += "\nDIAMOND HEO / CIRCLE LEO" if _long_range else "\nCIRCLE LEO / DIAMOND HEO\nHEO PREDICTION ONLY"
 			break
-	_headline.text = "%s / %s / %s   DATA %s" % [terminal_id, _unit.contact, _unit.motion, _unit.data.state]
+	_headline.text = "%s / %s / %s   DATA %s" % [terminal_id + (" " + String(_unit.role) if _long_range else ""), _unit.contact, _unit.motion, _unit.data.state]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _unit.motion in ["ICE LOCK", "DRIVE FAULT", "NO CONTROL"] else "text_bright"))
-	_target.text = "TARGET %s / %s" % [_unit.target if not _unit.target.is_empty() else "--", "AUTO TRACK" if _unit.track_requested else "HOLD"]
+	_target.text = "%s %s / %s" % ["PAIR" if _long_range else "TARGET", _unit.target if not _unit.target.is_empty() else "--", "AUTO TRACK" if _unit.track_requested else "HOLD"]
 	if _unit.data.active:
 		_target.text += " / DROP FIRST"
 	elif _unit.track_requested:
@@ -692,7 +731,9 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 		predicted = "%s   %06.1f / %05.1f deg" % ["TRACK POS" if prediction.visible else "NEXT AOS ", prediction.azimuth_deg, prediction.elevation_deg]
 	_orientation.text = actual + "\n" + predicted
 	var obs: Dictionary = _unit.measurement
-	if obs.is_empty():
+	if _long_range and _unit.role == "TX":
+		_receiver.text = "TX / " + String(_unit.contact) + "\nNO RX MEASUREMENT"
+	elif obs.is_empty():
 		_receiver.text = "NO CURRENT RF OBSERVATION"
 	elif obs.carrier:
 		_receiver.text = "RX %.1f dBm / NOISE %.1f dBm\nSNR %.1f dB / LOCK %d/3 s" % [obs.signal_dbm,obs.noise_dbm,obs.snr_db,_unit.lock_seconds]
@@ -749,8 +790,18 @@ func command_slots() -> Dictionary:
 
 func _command(caption: String, action: String, value: String) -> Dictionary:
 	var command := {"caption": caption, "action": action, "value": value}
-	if action in ["track", "hold"]:
-		command["binding"] = [_unit.target]
+	# Include ownership context in held controls, even when a rack/target
+	# caption happens to be identical across mode or role changes.
+	var binding: Array = [_long_range]
+	if _long_range:
+		binding.append(_pair.get("tx", ""))
+	if action in ["track", "hold", "target", "smart_pick"] or (action in ["target_pick", "target_apply"] and not _rack_preview):
+		binding.append(_unit.get("target", ""))
+	elif action == "rack" or (action in ["target_pick", "target_apply"] and _rack_preview):
+		binding.append(_unit.get("data", {}).get("rack", ""))
+	elif action == "heater":
+		binding = [terminal_id, _unit.get("heater_mode", "")]
+	command["binding"] = binding
 	return command
 
 func show_result(result: Dictionary) -> void:

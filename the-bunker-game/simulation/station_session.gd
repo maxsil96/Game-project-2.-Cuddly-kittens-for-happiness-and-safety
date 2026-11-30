@@ -46,7 +46,7 @@ func advance(delta: float) -> void:
 
 # Session file operations are allowed only at the paused application boundary.
 # The same session node and its signal connections survive a successful load.
-func save_game(slot: int, overwrite: bool = false, store: SaveStore = null) -> Dictionary:
+func save_game(slot: int, overwrite: bool = false, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
 	if not _config_paused:
 		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE SAVING"}
 	if state.actual_orbits == null:
@@ -60,15 +60,15 @@ func save_game(slot: int, overwrite: bool = false, store: SaveStore = null) -> D
 	if not problem.is_empty():
 		return {"ok": false, "error": problem}
 	var destination := store if store != null else SaveStore.new()
-	return destination.write_slot(slot, SaveStore.envelope(StationState.SAVE_SCENARIO_ID, state.elapsed_seconds(), snapshot), overwrite)
+	return destination.write_slot(slot, SaveStore.envelope(StationState.SAVE_SCENARIO_ID, state.elapsed_seconds(), snapshot), overwrite, expected_identity)
 
-func load_game(slot: int, store: SaveStore = null) -> Dictionary:
+func load_game(slot: int, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
 	if not _config_paused:
 		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE LOADING"}
 	if state.actual_orbits == null:
 		return {"ok": false, "error": "TEST SCENARIO CANNOT LOAD GAMEPLAY FILES"}
 	var source := store if store != null else SaveStore.new()
-	var result := source.read_slot(slot)
+	var result := source.read_slot(slot, expected_identity)
 	if not result.ok:
 		return result
 	var data: Dictionary = result.data
@@ -84,7 +84,7 @@ func load_game(slot: int, store: SaveStore = null) -> Dictionary:
 	# CONFIG stays paused; the current session speed and preferences are
 	# application choices, not authoritative simulation data.
 	readings_changed.emit()
-	return {"ok": true}
+	return {"ok": true, "recovered": result.recovered}
 
 # Operator-facing boundary: only installed-equipment operations are exposed.
 # Scenario/health/resource setters are deliberately not reachable here.

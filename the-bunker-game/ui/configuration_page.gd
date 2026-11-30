@@ -124,7 +124,8 @@ func _slot_details(info: Dictionary) -> String:
 	var epoch := Time.get_unix_time_from_datetime_string(StationState.SCENARIO_EPOCH)
 	var start := epoch + StationState.SCENARIO_START_SECONDS
 	var station_date := _calendar(start + elapsed) if elapsed <= 253402300799 - start else "DATE OUT OF RANGE"
-	return "Saved %s UTC | Station %s | +%s" % [_calendar(info.saved_at), station_date, _duration(elapsed)]
+	var prefix := "RECOVERY / " if info.get("recovered", false) else ""
+	return prefix + "Saved %s UTC | Station %s | +%s" % [_calendar(info.saved_at), station_date, _duration(elapsed)]
 
 func _build_session() -> void:
 	var selected: int = _session_view.selected
@@ -169,5 +170,6 @@ func _build_session() -> void:
 	add_child(actions)
 	_action(actions, "SAVE", "save_slot")
 	_action(actions, "LOAD", "load_slot", info.status == "AVAILABLE")
+	_action(actions, "REFRESH", "refresh_slots")
 	_action(actions, "OPEN SAVE FOLDER", "open_save_folder")
 	_action(actions, "BACK TO CONFIG", "close_session")

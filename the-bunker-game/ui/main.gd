@@ -1335,6 +1335,8 @@ func _configuration_action(action: String) -> void:
 			_confirm_session()
 		"open_save_folder":
 			_open_save_folder()
+		"refresh_slots":
+			_refresh_save_slots()
 
 func _session_view_data() -> Dictionary:
 	if not _session_view_open:
@@ -1376,7 +1378,7 @@ func _request_session_operation(operation: String) -> void:
 	_session_feedback = ""
 	if operation == "save":
 		if info.status == "EMPTY":
-			_execute_session_operation("save")
+			_execute_session_operation("save", info.identity)
 			return
 		_session_confirmation = "overwrite"
 	elif operation == "load":
@@ -1400,19 +1402,31 @@ func _confirm_session() -> void:
 		_session_feedback = "SLOT CHANGED — REVIEW BEFORE CONFIRMING AGAIN"
 		_render()
 		return
-	_execute_session_operation(operation)
+	_execute_session_operation(operation, previous.identity)
 
-func _execute_session_operation(operation: String) -> void:
+func _execute_session_operation(operation: String, expected_identity: Dictionary) -> void:
 	var result: Dictionary
 	if operation == "load":
-		result = station_session.load_game(_save_slot, _save_store)
+		result = station_session.load_game(_save_slot, _save_store, expected_identity)
 		if result.ok:
 			_reset_loaded_workspaces()
 	else:
-		result = station_session.save_game(_save_slot, operation == "overwrite", _save_store)
+		result = station_session.save_game(_save_slot, operation == "overwrite", _save_store, expected_identity)
 	_session_failed = not result.ok
 	_session_feedback = ("SLOT %02d / %s" % [_save_slot, "LOADED" if operation == "load" else "SAVED"]) if result.ok else "%s FAILED / %s" % ["LOAD" if operation == "load" else "SAVE", result.error]
+	if result.ok and result.get("recovered", false):
+		_session_feedback += " / RECOVERY COPY"
+	if result.ok and result.get("backup_retained", false):
+		_session_feedback += " / BACKUP RETAINED"
 	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_render()
+
+func _refresh_save_slots() -> void:
+	if page != "settings" or not _session_view_open or not _session_confirmation.is_empty():
+		return
+	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_feedback = "SLOT REGISTER REFRESHED"
+	_session_failed = false
 	_render()
 
 func _open_save_folder() -> void:

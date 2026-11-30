@@ -630,6 +630,7 @@ func _render() -> void:
 		shell.content.add_child(_electrical_controls)
 		_electrical_controls.selection_changed.connect(_update_control_slots)
 		_electrical_controls.related_requested.connect(_open_related_equipment)
+		_electrical_controls.command_requested.connect(_dispatch_control_command.bind(_electrical_controls))
 		_electrical_controls.refresh(station_session.state.electrical.readings())
 		_update_control_slots()
 		_update_status()
@@ -1100,6 +1101,13 @@ func _dispatch_schematic_command(action: String, target: String) -> void:
 	if action == "inspect_diagnostics":
 		_open_diagnostics()
 		return
+	if action == "inspect_distribution":
+		_open_distribution("")
+		return
+	if action == "inspect_power_management":
+		page = "power_management"
+		_render()
+		return
 	if action == "inspect_aux":
 		page = "auxiliary"
 		_render()
@@ -1129,6 +1137,13 @@ func _dispatch_electrical_control(slot: int) -> void:
 		return
 	if command.action in ["related_aux", "related_policy"]:
 		_open_related_equipment(command.action, command.target)
+		return
+	_dispatch_control_command(command, _electrical_controls)
+
+func _dispatch_control_command(command: Dictionary, source: ElectricalControls) -> void:
+	if page != "electrical_control" or not is_instance_valid(_electrical_controls) or source != _electrical_controls:
+		return
+	if command not in _electrical_controls.command_slots().values() or not command.has("target"):
 		return
 	var result := station_session.electrical_command(command.action, command.target)
 	_electrical_controls.show_result(result)

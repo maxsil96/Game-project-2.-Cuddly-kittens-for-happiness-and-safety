@@ -58,6 +58,7 @@ func _run() -> void:
 	await _test_main_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
+	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
 	var app = Scene.instantiate()
 	root.add_child(app)
@@ -443,7 +444,9 @@ func _run() -> void:
 	app._power_management._source_rows["diesel"].select.pressed.emit()
 	check(app._power_management._setting_help.text.begins_with("DG-01:"), "Diesel limit help")
 	app._power_management._source_rows["BAT-A"].select.pressed.emit()
+	app._power_management.coarse_adjustment = true
 	app._power_management._field_rows[0].plus.pressed.emit()
+	app._power_management.coarse_adjustment = false
 	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 1.0, "Pointer reserve adjustment")
 	app._dispatch(8)
 	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 0.0, "MFD same setting command")
@@ -472,6 +475,22 @@ func _run() -> void:
 	check(app.station_session.state.electrical.readings().banks[0].target_pct == 100.0, "Late slider release cannot commit cancelled preview")
 	app._dispatch(2)
 	check(app.station_session.state.electrical.readings().source_order[0] == "BAT-A", "MFD reorder")
+	var before_held_order: Dictionary = app.station_session.state.electrical.readings()
+	app._power_management._source_down.button_down.emit()
+	app._power_management.select_source("geothermal")
+	app._power_management._source_down.pressed.emit()
+	check(app.station_session.state.electrical.readings() == before_held_order, "Held move cannot act on newly selected source")
+	app._power_management.select_source("BAT-A")
+	app._power_management._source_down.button_down.emit()
+	check(app._power_management.cancel_preview(), "Cancel held source move")
+	app._power_management._source_down.pressed.emit()
+	check(app.station_session.state.electrical.readings() == before_held_order, "Cancelled source move cannot commit")
+	app._power_management._source_down.button_down.emit()
+	app._power_management._source_down.pressed.emit()
+	check(app.station_session.state.electrical.readings().source_order[0] == "geothermal", "Direct move down restores dispatch order")
+	app._power_management._source_up.button_down.emit()
+	app._power_management._source_up.pressed.emit()
+	check(app.station_session.state.electrical.readings().source_order[0] == "BAT-A" and app._power_management._source_up.disabled, "Direct move up honors order boundary")
 	app._power_management._drop_order("BAT-A", "geothermal")
 	check(app.station_session.state.electrical.readings().source_order[0] == "geothermal", "Pointer reorder restores default")
 	app._power_management._field_rows[5].toggle.pressed.emit()
@@ -993,7 +1012,7 @@ func _run() -> void:
 	check(app._electrical_controls.selected_id == "BUS-B" and bus_before == model.readings(), "Second bus inspection is nonmutating")
 	app._dispatch(7)
 	await process_frame
-	_click_schematic(app._electrical_overview, Vector2(390, 153))
+	_click_schematic(app._electrical_overview, Vector2(421, 141))
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BUS-A" and bus_before == model.readings(), "Pointer opens bus instrument without operating contact")
 	app._dispatch(0)
 	check(app._electrical_controls.selected_id == "BT-01", "Native returns to tie from bus")
@@ -1169,6 +1188,129 @@ func _run() -> void:
 	print("Interface smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
 
+func _test_electrical_pointer_access() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._dispatch(1)
+	await process_frame
+	var before: Dictionary = app.station_session.state.electrical.readings()
+	for unit in [{"id": "GT-01", "x": 80}, {"id": "GT-02", "x": 192}, {"id": "GT-03", "x": 304}, {"id": "DG-01", "x": 800}]:
+		var point := Vector2(unit.x, 109)
+		_click_schematic(app._electrical_overview, point)
+		check(app.page == "electrical" and app._electrical_overview.selected_id == unit.id, "Single click selects generator")
+		_click_schematic(app._electrical_overview, point, true)
+		check(app.page == "electrical_control" and app._electrical_controls.selected_id == unit.id and app.station_session.state.electrical.readings() == before, "Double-click inspects exact generator without operation")
+		app._dispatch(7)
+		await process_frame
+	_click_schematic(app._electrical_overview, Vector2(800, 57))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "DG-01", "Centered diesel management entry")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(192, 57))
+	check(app.page == "electrical_control" and app._control_section == "geo", "Direct geothermal group entry in SYS")
+	var controls = app._electrical_controls
+	controls.select_device("GT-03")
+	controls._operation_buttons[2].button_down.emit()
+	controls.select_device("GT-01")
+	controls._operation_buttons[2].pressed.emit()
+	check(app.station_session.state.electrical.readings() == before, "Held operation cannot act on newly selected generator")
+	controls.select_device("GT-03")
+	controls._operation_buttons[2].button_down.emit()
+	controls._operation_buttons[2].pressed.emit()
+	check(app.station_session.state.electrical.readings().generators[2].startup_remaining > 0, "Direct generator start in SYS")
+	controls._operation_buttons[2].button_down.emit()
+	controls._operation_buttons[2].pressed.emit()
+	check(app.station_session.state.electrical.readings().generators[2].startup_remaining == 0, "Direct generator abort in SYS")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(613, 436))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BT-01" and not app.station_session.state.electrical.readings().tie.closed, "Switchgear footer inspects tie without switching")
+	await process_frame
+	_click_equipment_diagram(app._electrical_controls._diagram, Vector2(240, 119))
+	check(app.station_session.state.electrical.readings().tie.closed, "Direct detail contact in SYS")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(346, 436))
+	check(app.page == "power_management", "Direct power management entry in SYS")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(479, 436))
+	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Direct distribution selector entry in SYS")
+	await process_frame
+	_click_schematic(app._distribution, Vector2(200, 137))
+	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Direct feeder row entry")
+	await process_frame
+	var consumer: String = app._distribution.selected_id
+	var before_assignment: Dictionary = app.station_session.state.electrical.readings()
+	_click_schematic(app._distribution, Vector2(640, 83))
+	check(app._distribution.assigning and app.station_session.state.electrical.readings() == before_assignment, "Direct assignment preview is nonmutating")
+	_click_schematic(app._distribution, Vector2(874, 33))
+	check(not app._distribution.assigning and app.station_session.state.electrical.readings() == before_assignment, "Pointer CANCEL preserves allocation")
+	_click_schematic(app._distribution, Vector2(640, 83))
+	_right_click()
+	check(not app._distribution.assigning and app._distribution.selected_id == consumer, "Cancel assignment preview")
+	var dist = app._distribution
+	var contact_event := InputEventMouseButton.new()
+	contact_event.button_index = MOUSE_BUTTON_LEFT
+	var dist_scale: float = minf(dist.size.x / 960.0, dist.size.y / 450.0)
+	contact_event.position = dist.canvas_origin(dist_scale) + Vector2(158, 159) * dist_scale
+	contact_event.pressed = true
+	dist._gui_input(contact_event)
+	var initially_connected: bool = app.station_session.state.electrical.readings().feeders[0].connected
+	app.station_session.electrical_command("open" if initially_connected else "close", "FDR-01")
+	var changed_contact: Dictionary = app.station_session.state.electrical.readings()
+	contact_event.pressed = false
+	dist._gui_input(contact_event)
+	check(app.station_session.state.electrical.readings() == changed_contact, "Held contact cannot reverse a changed state")
+	app.station_session.electrical_command("close" if initially_connected else "open", "FDR-01")
+	app._dispatch(1)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(480, 306))
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "PV-CTRL", "Direct PV controller entry")
+	await process_frame
+	_click_equipment_diagram(app._electrical_controls._diagram, Vector2(400, 305))
+	check(app.station_session.state.electrical.readings().solar_target == "BAT-B", "Direct solar routing in SYS")
+	_click_equipment_diagram(app._electrical_controls._diagram, Vector2(80, 76))
+	check(app._electrical_controls.selected_id == "PV-01", "Panel graphic selects equipment")
+	var panel_before: bool = app.station_session.state.electrical.readings().panels[0].connected
+	_click_equipment_diagram(app._electrical_controls._diagram, Vector2(80, 136))
+	check(app.station_session.state.electrical.readings().panels[0].connected != panel_before, "Panel graphic contact operates independently")
+	app._dispatch(7)
+	await process_frame
+	_click_schematic(app._electrical_overview, Vector2(885, 274))
+	await process_frame
+	var storage = app._electrical_controls._diagram
+	var bank_before: bool = app.station_session.state.electrical.readings().banks[0].connected
+	_click_equipment_diagram(storage, Vector2(122, 159))
+	check(app._electrical_controls.selected_id == "BAT-A" and app.station_session.state.electrical.readings().banks[0].connected == bank_before, "Battery graphic inspection is nonmutating")
+	_click_equipment_diagram(storage, Vector2(122, 77))
+	check(app.station_session.state.electrical.readings().banks[0].connected != bank_before, "Battery AC contact operates independently")
+	var after_contact: Dictionary = app.station_session.state.electrical.readings()
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = storage._origin() + Vector2(122, 77) * storage._scale()
+	press.pressed = true
+	storage._gui_input(press)
+	press.position = storage._origin() + Vector2(357, 77) * storage._scale()
+	press.pressed = false
+	storage._gui_input(press)
+	check(app.station_session.state.electrical.readings() == after_contact, "Cross-bank drag cannot operate another contact")
+	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Electrical pointer operations preserve SYS")
+	app.station_session.state.electrical.set_geothermal_factor(0.0)
+	app._refresh_overview()
+	app._dispatch(7)
+	await process_frame
+	app._dispatch(9)
+	var diagnostics = app._diagnostics_page
+	check(diagnostics._finding_list.item_count == diagnostics.finding_count() and diagnostics.finding_count() > 1, "Current findings have direct rows in SYS")
+	if diagnostics.finding_count() > 1:
+		diagnostics._finding_list.item_selected.emit(1)
+		check(diagnostics.position().finding == diagnostics._finding_list.get_item_metadata(1), "Finding row selects stable identity")
+	app.queue_free()
+	await process_frame
+
 func _test_subsystem_navigation() -> void:
 	var app = Scene.instantiate()
 	root.add_child(app)
@@ -1331,7 +1473,16 @@ func _wheel_distribution(instrument: Control, point: Vector2, button: int) -> vo
 	event.pressed = true
 	instrument._gui_input(event)
 
-func _click_schematic(schematic: Control, point: Vector2) -> void:
+func _click_equipment_diagram(diagram: Control, point: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = diagram._origin() + point * diagram._scale()
+	event.pressed = true
+	diagram._gui_input(event)
+	event.pressed = false
+	diagram._gui_input(event)
+
+func _click_schematic(schematic: Control, point: Vector2, double_click: bool = false) -> void:
 	var scale := minf(schematic.size.x / 960.0, schematic.size.y / 450.0)
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
@@ -1340,8 +1491,10 @@ func _click_schematic(schematic: Control, point: Vector2) -> void:
 		origin = schematic.canvas_origin(scale)
 	event.position = origin + point * scale
 	event.pressed = true
+	event.double_click = double_click
 	schematic._gui_input(event)
 	event.pressed = false
+	event.double_click = false
 	schematic._gui_input(event)
 
 func _click_balance(app: Control) -> void:
@@ -1597,3 +1750,4 @@ func _test_comms_live_indications() -> void:
 	comms._controls["HF-01/connect"].pressed.emit()
 	check(not app.station_session.state.hf_link.active() and comms._traffic_pulses.is_empty(), "Disconnect removes traffic effects")
 	app.free()
+

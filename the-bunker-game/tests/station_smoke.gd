@@ -210,7 +210,7 @@ func _test_hf_link() -> void:
 	check(link.readings().state == "ACQUIRING", "Handshake requires elapsed intervals")
 	session.advance(1.0)
 	check(link.readings().state == "LINKED" and link.readings().last_verified_at == session.state.scenario_seconds(), "Two-way handshake verified")
-	check(not session.hf_command("channel", "B").accepted and not session.hf_command("rack", "NET-02").accepted, "Active link configuration protected")
+	check(not session.hf_command("channel", "B").accepted and not session.hf_command("rack", "NET-02").accepted and not session.hf_command("rack", "").accepted, "Active link configuration protected")
 	check(session.state.external_comms_status == State.Status.FAULT, "Local relay does not restore normal external service")
 	check(session.hf_command("query").accepted and link.readings().last_report.is_empty(), "Status request not delivered on command")
 	check(not session.hf_command("query").accepted, "Only one outstanding request")
@@ -249,6 +249,9 @@ func _test_hf_link() -> void:
 	check(link.readings().state == "LOST" and link.readings().transfer == "INTERRUPTED" and link.readings().last_report == report, "Immediate interruption preserves previous report")
 	check(link.readings().measurement.carrier, "Local radio can still observe carrier without rack")
 	check(not session.hf_command("connect").accepted, "Stopped rack prevents link")
+	var before_clear: int = session.state.scenario_seconds()
+	check(session.hf_command("rack", "").accepted and link.readings().rack.is_empty() and link.readings().channel == "A" and link.readings().measurement.carrier and link.readings().last_report == report, "HF clear preserves channel, reception and records")
+	check(not session.hf_command("rack", "").accepted and session.state.scenario_seconds() == before_clear, "Repeated clear rejected; configuration does not advance time")
 	check(session.hf_command("rack", "NET-02").accepted and session.communications_command("start", "NET-02").accepted, "Explicit reassignment to redundant rack")
 	session.advance(9.0)
 	check(session.hf_command("connect").accepted, "Acquire with alternative rack")
@@ -402,8 +405,14 @@ func _test_satellite_data() -> void:
 	check(session.satellite_data_command("connect", "SAT-02").accepted, "Independent simultaneous session")
 	session.advance(3.0)
 	check(second.state == "LINKED" and data.state == "LINKED", "Both satellites linked")
+	check(not session.satellite_data_command("rack", "SAT-01", "").accepted and not session.satellite_data_command("rack", "SAT-02", "").accepted, "Active satellite assignment cannot be removed")
 	check(session.communications_command("stop", "NET-02").accepted, "Stop second processor")
 	check(second.state == "LOST" and data.state == "LINKED", "Independent failure")
+	var before_clear: Dictionary = sats.readings(state.scenario_seconds()).units["SAT-02"]
+	check(session.satellite_data_command("rack", "SAT-02", "").accepted and second.rack.is_empty() and not second.can_connect(), "Inactive satellite assignment can be removed")
+	var after_clear: Dictionary = sats.readings(state.scenario_seconds()).units["SAT-02"]
+	check(after_clear.target == before_clear.target and after_clear.track_requested == before_clear.track_requested and after_clear.heater_mode == before_clear.heater_mode and after_clear.measurement == before_clear.measurement and data.state == "LINKED", "Clear preserves dish operation and other active session")
+	check(not session.satellite_data_command("rack", "SAT-02", "").accepted, "Repeated satellite clear rejected")
 	var end: int = sats.readings(state.scenario_seconds()).units["SAT-01"].prediction.end
 	session.advance(float(end - state.scenario_seconds() - 2))
 	check(session.satellite_data_command("download", "SAT-01").accepted, "Late transfer request")

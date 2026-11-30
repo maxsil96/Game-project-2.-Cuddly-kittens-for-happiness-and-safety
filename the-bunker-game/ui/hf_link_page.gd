@@ -17,8 +17,8 @@ class LinkPath extends Control:
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
-		var scale_factor := minf(size.x / 900.0, size.y / 90.0)
-		var origin := (size - Vector2(900, 90) * scale_factor) * 0.5
+		var scale_factor := minf(size.x / 900.0, size.y / 64.0)
+		var origin := (size - Vector2(900, 64) * scale_factor) * 0.5
 		draw_set_transform(origin, 0.0, Vector2.ONE * scale_factor)
 		var bright := Colors.color(palette_id, "text_bright")
 		var muted := Colors.color(palette_id, "muted")
@@ -30,30 +30,32 @@ class LinkPath extends Control:
 		var names := [rack_name, "HF-01", snapshot.relay_id]
 		var subtitles := ["UNASSIGNED" if snapshot.rack.is_empty() else ("NOT READY" if not snapshot.rack_ready else ("RESERVED HERE" if snapshot.active else ("FREE" if snapshot.rack_free else "USED ELSEWHERE"))),
 			"READY" if snapshot.hf_ready else "NOT READY", "VERIFIED" if snapshot.state == "LINKED" else "DIRECTORY ENTRY"]
-		var boxes := [Rect2(10, 21, 205, 57), Rect2(348, 21, 205, 57), Rect2(685, 21, 205, 57)]
+		var boxes := [Rect2(10, 6, 205, 52), Rect2(348, 6, 205, 52), Rect2(685, 6, 205, 52)]
 		for i in range(boxes.size()):
 			var rect: Rect2 = boxes[i]
 			var line_color := accent if (i == 0 and snapshot.rack_ready) or (i == 1 and snapshot.hf_ready) or (i == 2 and snapshot.state == "LINKED") else border
 			draw_rect(rect, Colors.color(palette_id, "panel"))
 			draw_rect(rect, line_color, false, 1.5)
-			draw_string(font, rect.position + Vector2(0, 22), names[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 18, bright)
-			draw_string(font, rect.position + Vector2(0, 42), subtitles[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 12, muted)
+			draw_string(font, rect.position + Vector2(0, 21), names[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 18, bright)
+			draw_string(font, rect.position + Vector2(0, 39), subtitles[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 12, muted)
 		if snapshot.active:
-			draw_line(Vector2(215,49),Vector2(348,49),accent,2.0)
+			draw_line(Vector2(215,34),Vector2(348,34),accent,2.0)
 		elif not snapshot.rack.is_empty():
-			draw_dashed_line(Vector2(215,49),Vector2(348,49),muted,1.5,6.0)
+			draw_dashed_line(Vector2(215,34),Vector2(348,34),muted,1.5,6.0)
 		var carrier: bool = snapshot.measurement.get("carrier", false)
 		var path_color := accent if snapshot.state == "LINKED" or carrier else muted
 		if snapshot.state == "LINKED":
-			draw_line(Vector2(553, 49), Vector2(685, 49), path_color, 2.0)
-			draw_polyline(PackedVector2Array([Vector2(672, 44), Vector2(682, 49), Vector2(672, 54)]), path_color, 1.5)
-			draw_polyline(PackedVector2Array([Vector2(566, 44), Vector2(556, 49), Vector2(566, 54)]), path_color, 1.5)
+			draw_line(Vector2(553, 34), Vector2(685, 34), path_color, 2.0)
+			draw_polyline(PackedVector2Array([Vector2(672, 29), Vector2(682, 34), Vector2(672, 39)]), path_color, 1.5)
+			draw_polyline(PackedVector2Array([Vector2(566, 29), Vector2(556, 34), Vector2(566, 39)]), path_color, 1.5)
 		else:
 			for x in range(555, 683, 12):
-				draw_line(Vector2(x, 49), Vector2(mini(x + 6, 683), 49), path_color, 1.5)
+				draw_line(Vector2(x, 34), Vector2(mini(x + 6, 683), 34), path_color, 1.5)
+		if carrier and snapshot.state != "LINKED":
+			draw_polyline(PackedVector2Array([Vector2(566,29),Vector2(556,34),Vector2(566,39)]),path_color,1.5)
 		var caption := "2-WAY VERIFIED" if snapshot.state == "LINKED" else ("CARRIER" if carrier else ("NO OBSERVATION" if snapshot.measurement.is_empty() else "NO CARRIER"))
-		draw_string(font, Vector2(553, 36), caption, HORIZONTAL_ALIGNMENT_CENTER, 132, 10, path_color if snapshot.state != "LOST" else warning)
-		draw_string(font, Vector2(215, 36), "RESERVED" if snapshot.active else ("CONFIGURED" if not snapshot.rack.is_empty() else "NO ROUTE"), HORIZONTAL_ALIGNMENT_CENTER, 133, 10, muted)
+		draw_string(font, Vector2(553, 21), caption, HORIZONTAL_ALIGNMENT_CENTER, 132, 10, path_color if snapshot.state != "LOST" else warning)
+		draw_string(font, Vector2(215, 21), "RESERVED" if snapshot.active else ("CONFIGURED" if not snapshot.rack.is_empty() else "NO ROUTE"), HORIZONTAL_ALIGNMENT_CENTER, 133, 10, muted)
 		draw_set_transform(Vector2.ZERO)
 
 # Fixed-scale scalar instruments, not a spectrum or reconstructed RF waveform.
@@ -115,6 +117,7 @@ var _rack_button: Button
 var _connect_button: Button
 var _query_button: Button
 var _inhibitor: Label
+var _query_status: Label
 var _traffic: Label
 var _normal: VBoxContainer
 var _register: Control
@@ -204,6 +207,8 @@ func _ready() -> void:
 	right.add_child(_transfer_progress)
 	_traffic = _label(right,"",11,"text")
 	_query_button = _button(right)
+	_query_status = _label(right,"",10,"muted")
+	_query_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	right.add_child(HSeparator.new())
 	_report_header = _label(right, "", 13, "accent")
 	var scroll := ScrollContainer.new()
@@ -362,6 +367,7 @@ func _update_controls() -> void:
 		elif not _snapshot.rack_free:
 			reason = "PROCESSOR RESERVED ELSEWHERE"
 	_inhibitor.text = reason
+	_query_status.text = "FINISH CONFIGURATION" if preview else ("LINK REQUIRED" if _snapshot.state != "LINKED" else ("EXCHANGE IN PROGRESS" if not _snapshot.can_query else ""))
 	_normal.modulate.a = 0.0 if preview else 1.0
 	_register.visible = preview
 	if not preview:

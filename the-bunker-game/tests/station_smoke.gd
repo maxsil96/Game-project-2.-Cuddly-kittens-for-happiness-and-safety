@@ -39,6 +39,7 @@ func _run() -> void:
 	_test_auxiliary_ride_through()
 	_test_atomic_communications_requests()
 	_test_orbital_foundation()
+	_test_orbital_remote_contacts()
 	_test_communications()
 	_test_startup()
 	_test_hf_link()
@@ -1165,3 +1166,44 @@ func _test_orbital_foundation() -> void:
 			var b := world.prediction(id, now + 10000 * cycle)
 			check(a.current_pointing == b.current_pointing and a.visible == b.visible and a.seconds_to_start == b.seconds_to_start and a.seconds_remaining == b.seconds_remaining, "Geometry repeats at long time " + id)
 	check(window_count == 834, "All retained local intervals installed")
+
+func _test_orbital_remote_contacts() -> void:
+	var known := OrbitCatalogue.new()
+	var world := OrbitCatalogue.new(true)
+	var start := 259200
+	var cycle := OrbitGeometry.CYCLE_SECONDS
+	check(known.remote_sites() == ["RLY-03", "WX-01"], "Two provisional remote observers")
+	check(known.remote_ids("WX-01").size() == 15 and known.remote_ids("RLY-03").size() == 15, "Thirty candidate compatible edges")
+	check(known.remote_contact("orbital-014", "WX-01", start).is_empty() and known.remote_contact("orbital-021", "WX-01", start).is_empty() and world.remote_contact("orbital-021", "WX-01", start).is_empty(), "No incompatible or HEO ground edge")
+	check(known.remote_contact("orbital-010", "INVALID", start).is_empty() and known.remote_observer("INVALID").is_empty(), "Reject unknown remote observer")
+	var detached := known.remote_observer("WX-01")
+	detached.latitude = 0.0
+	check(known.remote_observer("WX-01").latitude == -70.8 and world.remote_observer("WX-01").latitude == -70.8, "Detached observer definitions")
+	var wx := known.remote_contact("orbital-010", "WX-01", start + 249)
+	check(not wx.visible and wx.start == start + 250 and wx.end == start + 722, "Remote WX AOS independent of local contact")
+	check(known.prediction("orbital-010", start + 249).visible and not known.simultaneous_contact("orbital-010", "WX-01", start + 249).visible, "Local visibility alone insufficient")
+	var overlap := known.simultaneous_contact("orbital-010", "WX-01", start + 250)
+	check(overlap.visible and overlap.seconds_remaining == 330, "WX route ends at earlier local LOS")
+	check(not known.simultaneous_contact("orbital-010", "WX-01", start + 580).visible and known.remote_contact("orbital-010", "WX-01", start + 580).visible, "Remote visibility can outlast local LOS")
+	var relay := known.simultaneous_contact("orbital-016", "RLY-03", start + 376)
+	check(relay.visible and relay.seconds_remaining == 276, "Relay route ends at earlier remote LOS")
+	check(not known.simultaneous_contact("orbital-016", "RLY-03", start + 652).visible and known.prediction("orbital-016", start + 652).visible, "Remote LOS ends route without ending local contact")
+	var remote_count := 0
+	for site in known.remote_sites():
+		var observer := known.remote_observer(site)
+		for id in known.remote_ids(site):
+			var record: Dictionary = OrbitBaseline.RECORDS[id]
+			var windows: Array = OrbitBaseline.REMOTE_SITES[site].windows[id]
+			remote_count += windows.size()
+			for interval in windows:
+				var aos: int = int(interval[0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+				var los: int = int(interval[1]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+				var before_aos := OrbitGeometry.pointing(record, aos - 1, observer, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+				var at_aos := OrbitGeometry.pointing(record, aos, observer, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+				var before_los := OrbitGeometry.pointing(record, los - 1, observer, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+				var at_los := OrbitGeometry.pointing(record, los, observer, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+				check(not before_aos.visible and at_aos.visible and before_los.visible and not at_los.visible, "Remote baked boundary parity " + site + "/" + id + "/" + str(aos))
+				var reading := known.remote_contact(id, site, aos)
+				var repeated := known.remote_contact(id, site, aos + 10000 * cycle)
+				check(reading.visible and repeated.visible and reading.seconds_remaining == repeated.seconds_remaining and repeated.start - reading.start == 10000 * cycle, "Remote repeat parity " + site + "/" + id)
+	check(remote_count == 1309, "All retained compatible remote intervals installed")

@@ -1,4 +1,4 @@
-"""Regenerate the production local contact baseline from the retained prototype.
+"""Regenerate production local and provisional remote contacts from the retained prototype.
 Requires NumPy; run from repository root:
   python3 tools/generate_orbital_baseline.py [--check]
 No search, network access or production simulation required.
@@ -13,6 +13,11 @@ import orbital_refinement as r
 
 OUTPUT = Path(__file__).resolve().parents[1] / "the-bunker-game/simulation/communications/orbital_baseline.gd"
 FIELDS = ("inclination", "eccentricity", "raan", "periapsis", "phase")
+# Freeze the tested compatible topology; regeneration must not re-optimize it.
+REMOTE_COMPATIBLE = {
+    "WX-01": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 19, 20],
+    "RLY-03": [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 15, 16, 17, 18],
+}
 
 
 def compact(value):
@@ -35,6 +40,17 @@ def render():
         fields.extend(f'"{k}": {getattr(orbit, k):.12f}' for k in FIELDS)
         fields.append('"windows": ' + compact(p.baked_windows(p.visible(orbit, t))))
         lines.append(f'\t"{id_}": {{' + ", ".join(fields) + "},")
+    lines += ["}", "", "## Provisional remote observers and compatible LEO contacts only.",
+              "const REMOTE_SITES := {"]
+    for site, compatible in REMOTE_COMPATIBLE.items():
+        latitude, longitude, height = r.SITES[site]
+        observer = dict(latitude=latitude, longitude=longitude, height_km=height,
+                        floor_deg=int(p.FLOOR), terrain=False)
+        lines += [f'\t"{site}": {{', f'\t\t"observer": {compact(observer)},', '\t\t"windows": {']
+        for i in compatible:
+            windows = p.baked_windows(p.visible(orbits[i-1], t, False, r.SITES[site]))
+            lines.append(f'\t\t\t"{ids[i-1]}": {compact(windows)},')
+        lines += ["\t\t},", "\t},"]
     return "\n".join(lines + ["}"]) + "\n"
 
 

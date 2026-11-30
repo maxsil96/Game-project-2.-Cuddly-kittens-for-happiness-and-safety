@@ -7,6 +7,7 @@ const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
 const Baseline = preload("res://simulation/communications/orbital_baseline.gd")
 
 var _records: Dictionary = {}
+var _remote: Dictionary = {}
 
 func _init(world_catalogue: bool = false) -> void:
 	var ids: Array = Baseline.RECORDS.keys() if world_catalogue else Baseline.KNOWN_IDS
@@ -14,6 +15,16 @@ func _init(world_catalogue: bool = false) -> void:
 		var record: Dictionary = Baseline.RECORDS[id].duplicate(true)
 		assert(Geometry.valid_elements(record) and valid_windows(record.windows), "Invalid baked orbital record: " + String(id))
 		_records[id] = record
+	# Each catalogue owns detached compatible contact records, never live world data.
+	for site in Baseline.REMOTE_SITES:
+		var source: Dictionary = Baseline.REMOTE_SITES[site]
+		assert(Geometry.valid_observer(source.observer), "Invalid remote observer: " + String(site))
+		var entries: Dictionary = {}
+		for id in source.windows:
+			assert(Baseline.RECORDS.has(id) and valid_windows(source.windows[id]), "Invalid remote contact: " + String(site) + "/" + String(id))
+			if _records.has(id):
+				entries[id] = source.windows[id].duplicate(true)
+		_remote[site] = {"observer": source.observer.duplicate(true), "windows": entries}
 
 func ids() -> Array[String]:
 	var result: Array[String] = []
@@ -99,3 +110,52 @@ func predictions(now: int) -> Array[Dictionary]:
 	for id in ids():
 		result.append(prediction(id, now))
 	return result
+
+# Remote ground geometry is independent of Meridian's local horizon. An absent
+# compatible edge is not a prediction of blackout; it is not a route candidate.
+func remote_sites() -> Array[String]:
+	var result: Array[String] = []
+	for site in _remote:
+		result.append(String(site))
+	result.sort()
+	return result
+
+func remote_observer(site: String) -> Dictionary:
+	if not _remote.has(site):
+		return {}
+	return _remote[site].observer.duplicate(true)
+
+func remote_ids(site: String) -> Array[String]:
+	var result: Array[String] = []
+	if _remote.has(site):
+		for id in _remote[site].windows:
+			result.append(String(id))
+	result.sort()
+	return result
+
+func remote_contact(id: String, site: String, now: int) -> Dictionary:
+	if not _records.has(id) or not _remote.has(site) or not _remote[site].windows.has(id):
+		return {}
+	var reading := contact_at(_remote[site].windows[id], now, Baseline.SCENARIO_PHASE_OFFSET)
+	reading["id"] = id
+	reading["site"] = site
+	return reading
+
+# Current simultaneous geometric opportunity only. This is not authorization,
+# verification, receiver readiness or a guarantee of available service.
+# No fabricated future intersection AOS when the two individual windows differ.
+func simultaneous_contact(id: String, site: String, now: int) -> Dictionary:
+	var remote := remote_contact(id, site, now)
+	if remote.is_empty():
+		return {}
+	var local := contact_at(_records[id].windows, now, Baseline.SCENARIO_PHASE_OFFSET)
+	var visible: bool = local.visible and remote.visible
+	var remaining: Variant = 0
+	if visible:
+		if local.continuous:
+			remaining = remote.seconds_remaining
+		elif remote.continuous:
+			remaining = local.seconds_remaining
+		else:
+			remaining = mini(int(local.seconds_remaining), int(remote.seconds_remaining))
+	return {"id": id, "site": site, "visible": visible, "seconds_remaining": remaining}

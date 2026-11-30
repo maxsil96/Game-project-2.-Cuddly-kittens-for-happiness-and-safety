@@ -7,7 +7,7 @@ const OrbitBaseline = preload("res://simulation/communications/orbital_baseline.
 const Session = preload("res://simulation/station_session.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
-const Environment = preload("res://simulation/station_environment.gd")
+const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
@@ -157,7 +157,7 @@ func _test_save_transport_and_observations() -> void:
 	var path := store.slot_path(1)
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	var environment := Environment.new()
+	var environment := StationEnvironment.new()
 	check(environment.set_conditions(-23.5, 0.75), "Save fixture weather")
 	var alert := Alerts.new()
 	var condition := {"id": "TEST", "severity": Alerts.Severity.WARNING, "caption": "TEST",
@@ -172,7 +172,7 @@ func _test_save_transport_and_observations() -> void:
 	check(store.write_slot(1, data).ok, "Write versioned save transport")
 	var loaded := store.read_slot(1)
 	check(loaded.ok and loaded.get("data", {}) == data, "File round trip preserves integers, bytes and observations")
-	var restored_environment := Environment.new()
+	var restored_environment := StationEnvironment.new()
 	var restored_alerts := Alerts.new()
 	if loaded.ok:
 		check(restored_environment.restore_state(loaded.data.state.environment) and restored_environment.conditions() == environment.conditions(), "Environment restore retains inputs")

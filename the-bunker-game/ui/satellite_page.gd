@@ -44,7 +44,7 @@ class SkyPlot extends Control:
 		return center + Vector2(sin(a), -cos(a)) * radius * (90.0 - elevation) / 90.0
 
 	# Resolve only unambiguous hits on predicted markers, never the measured
-	# dish crosshair. Overlap opens the catalogue for explicit disambiguation.
+	# dish crosshair. Overlap opens the contact register for explicit disambiguation.
 	func _hit(point: Vector2) -> String:
 		var radius := maxf(1.0,minf(size.x,size.y)*0.5-27.0)
 		var hits: Array[String] = []
@@ -157,24 +157,23 @@ var _rack_conditions: Dictionary = {}
 var _choice_heading: Label
 var _original_target := ""
 var _candidate := ""
-var _choice_page := 0
 var _choice_ids: Array[String] = []
 var _preview_generation := 0
 var _target_rows: Array[Button] = []
 var _normal_readings: VBoxContainer
 var _selection_overlay: Control
 var _choice_status: Label
-var _choice_controls: HBoxContainer
 var _apply: Button
 var _cancel: Button
-var _prev: Button
-var _next: Button
 var _track_button: Button
 var _heat_buttons: Array[Button] = []
 const SMART_ROWS := 5
 var _smart_ids: Array[String] = []
 var _smart_rows: Array[Button] = []
 var _smart_heading: Label
+var _smart_status: Label
+var _smart_apply: Button
+var _smart_cancel: Button
 var _forecast: Callable
 var _now := 0
 
@@ -289,6 +288,12 @@ func _ready() -> void:
 	var register_space := Control.new()
 	register_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	register.add_child(register_space)
+	_smart_status = _label(register, "", 11, "text_bright")
+	var target_actions := HBoxContainer.new()
+	target_actions.add_theme_constant_override("separation", 3)
+	register.add_child(target_actions)
+	_smart_apply = _control(target_actions)
+	_smart_cancel = _control(target_actions)
 	var right := _panel(body, 1.1)
 	_normal_readings = right
 	_label(right, "// TRACK CONTROL", 13, "accent")
@@ -319,8 +324,8 @@ func _ready() -> void:
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 # A plain overlay contributes no minimum size. The normal readout stack
-# stays in the layout (transparent and its controls disabled during selection),
-# so opening the register cannot resize or shift the sky plot.
+# stays in the layout (transparent and its controls disabled during rack selection),
+# so opening the processor register cannot resize or shift the sky plot.
 func _build_target_register(panel: Control) -> void:
 	_selection_overlay = Control.new()
 	_selection_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -329,7 +334,7 @@ func _build_target_register(panel: Control) -> void:
 	stack.add_theme_constant_override("separation",4)
 	_selection_overlay.add_child(stack)
 	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_choice_heading = _label(stack,"// ORBITAL TARGET SELECT",13,"accent")
+	_choice_heading = _label(stack,"// PROCESSOR SELECT",13,"accent")
 	_choice_status = _label(stack,"",12,"text_bright")
 	stack.add_child(HSeparator.new())
 	for i in range(3):
@@ -337,11 +342,6 @@ func _build_target_register(panel: Control) -> void:
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.custom_minimum_size.y = 25
 		_target_rows.append(row)
-	_choice_controls = HBoxContainer.new()
-	_choice_controls.add_theme_constant_override("separation",3)
-	stack.add_child(_choice_controls)
-	_prev = _control(_choice_controls)
-	_next = _control(_choice_controls)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(spacer)
@@ -406,7 +406,6 @@ func _open_rack() -> void:
 	_choice_ids.assign(["NET-01","NET-02","UNASSIGNED"])
 	_original_target = _unit.data.rack if not _unit.data.rack.is_empty() else "UNASSIGNED"
 	_candidate = _original_target
-	_choice_page = 0
 	_preview_generation += 1
 	_update_controls()
 	slots_changed.emit()
@@ -451,7 +450,6 @@ func _open_target(id: String) -> void:
 	_target_preview = true
 	_original_target = _unit.target
 	_candidate = id if id in _choice_ids else _original_target
-	_choice_page = floori(float(maxi(0,_choice_ids.find(_candidate)))/2.0)
 	_preview_generation += 1
 	_update_controls()
 	slots_changed.emit()
@@ -464,7 +462,6 @@ func cancel_preview() -> bool:
 	_candidate = ""
 	_original_target = ""
 	_choice_ids.clear()
-	_choice_page = 0
 	_sky._held = ""
 	_preview_generation += 1
 	_update_controls()
@@ -476,7 +473,6 @@ func _pick_target(id: String) -> void:
 		return
 	if _candidate != id:
 		_candidate = id
-		_choice_page = 0 if _rack_preview else floori(float(_choice_ids.find(id))/2.0)
 		_preview_generation += 1
 		_update_controls()
 		slots_changed.emit()
@@ -484,15 +480,12 @@ func _pick_target(id: String) -> void:
 func execute_command(cmd: Dictionary) -> void:
 	match cmd.action:
 		"smart_pick":
-			_sky_target(cmd.value)
+			if _target_preview:
+				_pick_target(cmd.value)
+			else:
+				_open_target(cmd.value)
 		"target_pick":
 			_pick_target(cmd.value)
-		"target_page":
-			if _target_preview and _preview_valid():
-				_choice_page = clampi(int(cmd.value),0,ceili(float(_choice_ids.size())/2.0)-1)
-				_preview_generation += 1
-				_update_controls()
-				slots_changed.emit()
 		"target_apply":
 			if _preview_valid() and cmd.value == _candidate and _candidate in _choice_ids and _candidate != _original_target:
 				var chosen := _candidate
@@ -555,6 +548,9 @@ func _refresh_smart() -> void:
 		row.add_theme_stylebox_override("normal", style)
 		row.add_theme_stylebox_override("disabled", style)
 		row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "text" if id != _unit.target else "text_bright"))
+	_smart_status.text = "PENDING %s" % (_candidate if not _candidate.is_empty() else "--") if _target_preview else ("DROP FIRST" if _unit.data.active else ("HOLD FIRST" if _unit.track_requested else "SELECT CONTACT"))
+	_set_button(_smart_apply,"APPLY","target_apply",_candidate,_target_preview and _preview_valid() and not _candidate.is_empty() and _candidate != _original_target)
+	_set_button(_smart_cancel,"CANCEL","cancel","",_target_preview)
 	_sky.register_ids = _smart_ids.duplicate()
 	_sky.show_terrain = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 	_sky.trajectory.clear()
@@ -581,36 +577,25 @@ func _update_controls() -> void:
 		style.content_margin_bottom = 2
 		b.add_theme_stylebox_override("disabled",style)
 		b.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright" if chosen else "muted"))
-	_normal_readings.modulate.a = 0.0 if _preview_active() else 1.0
-	_selection_overlay.visible = _preview_active()
-	if not _preview_active():
+	_normal_readings.modulate.a = 0.0 if _rack_preview else 1.0
+	_selection_overlay.visible = _rack_preview
+	if not _rack_preview:
 		return
-	_choice_heading.text = "// PROCESSOR SELECT" if _rack_preview else "// ORBITAL TARGET SELECT"
 	_choice_status.text = "CURRENT %s\nPENDING %s" % [_original_target if not _original_target.is_empty() else "--",_candidate if not _candidate.is_empty() else "--"]
 	for i in range(_target_rows.size()):
-		var index := _choice_page*2+i
 		var row := _target_rows[i]
-		row.visible = index < _choice_ids.size() and (_rack_preview or i < 2)
+		row.visible = i < _choice_ids.size()
 		if not row.visible:
 			continue
-		var id := _choice_ids[index]
+		var id := _choice_ids[i]
 		var caption := id
 		if _rack_preview and id != "UNASSIGNED":
 			caption += " / "+str(_rack_conditions.get(id,"--"))
-		for prediction in _predictions:
-			if prediction.id == id:
-				caption += " / PRED "+("LOS " if prediction.visible else "AOS ")+_duration(prediction.seconds_remaining if prediction.visible else prediction.seconds_to_start)
 		_set_button(row,("> " if id == _candidate else "  ")+caption+(" *" if id == _original_target else ""),"target_pick",id,true)
 		var style := Palettes.style(palette_id,"active_bg" if id == _candidate else "panel","accent" if id == _candidate else "border")
 		style.content_margin_top = 2
 		style.content_margin_bottom = 2
 		row.add_theme_stylebox_override("normal",style)
-	var pages := 1 if _rack_preview else ceili(float(_choice_ids.size())/2.0)
-	_choice_controls.visible = pages > 1
-	_prev.visible = pages > 1
-	_next.visible = pages > 1
-	_set_button(_prev,"PREV","target_page",str(_choice_page-1),_choice_page>0)
-	_set_button(_next,"NEXT","target_page",str(_choice_page+1),_choice_page+1<pages)
 	_set_button(_apply,"APPLY","target_apply",_candidate,not _candidate.is_empty() and _candidate != _original_target)
 	_set_button(_cancel,"CANCEL","cancel","",true)
 
@@ -695,16 +680,10 @@ func command_slots() -> Dictionary:
 		return slots
 	if _target_preview:
 		slots[7] = _command("CANCEL","cancel","")
-		for i in range(2):
-			var index := _choice_page*2+i
-			if index < _choice_ids.size():
-				slots[i] = _command(_choice_ids[index],"target_pick",_choice_ids[index])
+		for i in range(_smart_ids.size()):
+			slots[i] = _command(_smart_ids[i],"target_pick",_smart_ids[i])
 		if not _candidate.is_empty() and _candidate != _original_target:
-			slots[2] = _command("APPLY","target_apply",_candidate)
-		if _choice_page > 0:
-			slots[3] = _command("PREV PG","target_page",str(_choice_page-1))
-		if (_choice_page+1)*2 < _choice_ids.size():
-			slots[4] = _command("NEXT PG","target_page",str(_choice_page+1))
+			slots[5 if _smart_ids.size() > 2 else 2] = _command("APPLY","target_apply",_candidate)
 		return slots
 	if not _unit.track_requested and not _unit.data.active:
 		var ids := _directory()

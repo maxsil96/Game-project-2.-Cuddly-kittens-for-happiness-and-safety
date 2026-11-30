@@ -105,11 +105,13 @@ func _ready() -> void:
 	_path.custom_minimum_size = Vector2(130,40)
 	_path.pressed.disconnect(_release.bind(_path))
 	_path.pressed.connect(_open_rack)
+	_path.tooltip_text = "Open processor selection register"
 	_local_wire = _label(path,"---",13,"muted")
 	_terminal_box = _button(path)
 	_terminal_box.custom_minimum_size = Vector2(130,40)
 	_terminal_box.pressed.disconnect(_release.bind(_terminal_box))
 	_terminal_box.pressed.connect(_navigate.bind("satellite",terminal_id))
+	_terminal_box.tooltip_text = "Open SAT CTRL"
 	_remote_wire = _label(path,"---",13,"muted")
 	var orbit_panel := PanelContainer.new()
 	orbit_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -350,7 +352,7 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 	_progress.max_value = maxi(1, data.total)
 	_progress.value = data.bytes
 	var interval: Dictionary = traffic.get("uplinks",{}).get(terminal_id,{})
-	_traffic.text = "LAST INTERVAL / --"
+	_traffic.text = "LAST INTERVAL / --\nNATIVE TX -- / RX --\nROUTED TX -- / RX --"
 	if int(traffic.get("interval_end",-1)) >= 0 and not data.rack.is_empty() and interval.get("rack","") == data.rack:
 		_traffic.text = "LAST INTERVAL / %s\nNATIVE TX %d B / RX %d B\nROUTED TX %d B / RX %d B" % [_stamp(int(traffic.interval_end)),int(interval.get("native_tx",0)),int(interval.get("native_rx",0)),int(interval.get("routed_tx",0)),int(interval.get("routed_rx",0))]
 	var received: Dictionary = data.last_download

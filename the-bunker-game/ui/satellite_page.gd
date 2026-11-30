@@ -207,7 +207,7 @@ func _ready() -> void:
 	var path := HBoxContainer.new()
 	path.add_theme_constant_override("separation", 3)
 	add_child(path)
-	_rack_box = _path_box(path, "Change processing rack (NET softkey). Drop active session first.")
+	_rack_box = _path_box(path, "Open processor selection register. Drop active session first.")
 	_rack_box.pressed.connect(_open_rack)
 	_local_wire = _label(path, "----", 14, "muted")
 	_terminal_box = _path_box(path, "Open satellite data terminal")
@@ -423,7 +423,7 @@ func execute_command(cmd: Dictionary) -> void:
 		"target_pick":
 			_pick_target(cmd.value)
 		"target_page":
-			if _preview_valid():
+			if _target_preview and _preview_valid():
 				_choice_page = clampi(int(cmd.value),0,ceili(float(_choice_ids.size())/2.0)-1)
 				_preview_generation += 1
 				_update_controls()

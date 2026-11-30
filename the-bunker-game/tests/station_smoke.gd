@@ -1730,9 +1730,14 @@ func _test_comms_owner_persistence() -> void:
 	check(hf_copy.readings().transfer == "ACKNOWLEDGED" and hf_copy.readings().last_report == hf.readings().last_report, "HF acknowledgment preserved")
 
 # Copy the actual world before restoring its local antenna/session owners.
-# Exercise real production and deterministic timing fixtures without advancing
-# the live model or duplicating the full station restore pipeline prematurely.
+# Exercise both the complete station and the satellite owner using real
+# production and deterministic timing fixtures without advancing the live model.
 func _check_satellite_snapshot(state: State, fixture: RefCounted = null) -> void:
+	var complete: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var station_copy := State.new(fixture)
+	var problem := station_copy.restore_candidate(complete)
+	check(problem.is_empty(), "Full satellite-operation station restore: " + problem)
+	check(station_copy.export_state() == complete, "Whole station satellite-operation round trip")
 	var now := state.scenario_seconds()
 	var world := Infrastructure.new(state.actual_orbits, fixture)
 	check(world.restore_state(bytes_to_var(var_to_bytes(state.external_world.export_state())), now, state.elapsed_seconds()), "Restore remote world for satellite snapshot")
@@ -1946,6 +1951,12 @@ func _test_station_persistence() -> void:
 	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Cross-owner mismatch cannot replace live station")
 	check(store.write_slot(3, SaveStore.envelope(State.SAVE_SCENARIO_ID, live.state.elapsed_seconds() + 1, snapshot), true).ok, "Wrong metadata fixture")
 	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Mismatched metadata cannot replace live station")
+	check(store.write_slot(3, SaveStore.envelope("wrong-scenario", live.state.elapsed_seconds(), snapshot), true).ok, "Incompatible scenario file fixture")
+	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Wrong scenario cannot replace live station")
+	invalid = snapshot.duplicate(true)
+	invalid.traffic.interval_end -= 1
+	check(store.write_slot(3, SaveStore.envelope(State.SAVE_SCENARIO_ID, live.state.elapsed_seconds(), invalid), true).ok, "Invalid last traffic sample fixture")
+	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Invalid historical traffic cannot replace live station")
 	check(live.load_game(2, store).ok, "Complete active station restoration")
 	check(live.state != original and live.state.export_state() == snapshot and signals_seen == [5], "One coherent publication after successful load")
 	check(live.is_config_paused() and live.time_rate() == 5, "Load preserves CONFIG pause and selected speed")
@@ -1959,6 +1970,10 @@ func _test_station_persistence() -> void:
 		check(live.state.export_state() == original.export_state(), "Complete restored continuation matches at +%s" % str(delta))
 	check(live.state.hf_link.readings().transfer == "ACKNOWLEDGED", "Restored pending HF exchange completes")
 	check(live.state.communications.equipment_reading("SAT-02").operation_state == "READY", "Restored POST completes")
+	live.set_config_paused(true)
+	var replacement := live.state.export_state()
+	check(live.save_game(2, true, store).ok, "Overwrite complete session file")
+	check(live.load_game(2, store).ok and live.state.export_state() == replacement, "Overwritten session restores latest state")
 	live.free()
 	for slot in [1, 2, 3]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))

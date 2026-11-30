@@ -108,6 +108,9 @@ func write_slot(slot: int, data: Dictionary, overwrite: bool = false) -> Diction
 	if not verified.ok:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary))
 		return verified
+	if verified.data != data:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary))
+		return _failure("SAVE ROUND TRIP CHANGED DATA")
 	if FileAccess.file_exists(path) and not overwrite:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary))
 		return _failure("OVERWRITE CONFIRMATION REQUIRED")

@@ -235,7 +235,7 @@ Retain the existing two-bus/four-feeder power abstraction unless a concrete game
 
 ## Persistence
 
-The electrical owner exports mutable equipment configuration, resources, startup progress, consumer requests and assignment, AUX interruption state and the last completed interval accounting. Installed definitions remain outside the snapshot; the receiving model must have the same registered consumer identities. Restore validates a detached candidate and rebuilds the next-interval forecast without advancing time or accepting a changed startup/AUTO latch. The diagnostic observer separately restores coherent previous observations, bounded event history, sequence and reserve hysteresis. Full station persistence is not exposed until all participating owners and cross-system restoration are implemented. See [ARCHITECTURE.md](ARCHITECTURE.md).
+The electrical owner exports mutable equipment configuration, resources, startup progress, consumer requests and assignment, AUX interruption state and the last completed interval accounting. Installed definitions remain outside the snapshot; the receiving model must have the same registered consumer identities. Restore validates a detached candidate and rebuilds the next-interval forecast without advancing time or accepting a changed startup/AUTO latch. The diagnostic observer separately restores coherent previous observations, bounded event history, sequence and reserve hysteresis. StationSession integrates these snapshots through a detached candidate, with the player-facing save/load interface and runtime verification pending. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Verification
 

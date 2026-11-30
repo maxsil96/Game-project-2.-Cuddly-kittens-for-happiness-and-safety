@@ -112,7 +112,7 @@ Solar availability depends on panel contact, health and the explicit irradiance 
 
 ### Main-bank policy
 
-Each bank independently sets charge and AC export limits (0 to hardware rating), protected reserve and charge target (0–100%, reserve ≤ target), and permissions for geothermal and diesel AC charging. Defaults are hardware limits, reserve 0%, target 100%, geothermal enabled and diesel inhibited. Policy is session state; presets and session save persistence remain future work.
+Each bank independently sets charge and AC export limits (0 to hardware rating), protected reserve and charge target (0–100%, reserve ≤ target), and permissions for geothermal and diesel AC charging. Defaults are hardware limits, reserve 0%, target 100%, geothermal enabled and diesel inhibited. Policy is persisted with the session; reusable policy presets remain future work.
 
 Lowering a target does not discard stored energy. Raising reserve above stored energy inhibits cell discharge without creating energy. AC isolation blocks AC charge/export but not independent DC solar input. PV can support the connected inverter at or below reserve, including an empty bank, and offset export at or above target. PV input is curtailed only as required by input limits and permitted net storage gain. AC and PV share the input limit; AC export has its own limit.
 

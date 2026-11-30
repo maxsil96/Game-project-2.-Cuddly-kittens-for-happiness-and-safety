@@ -20,6 +20,14 @@ const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
 var notifications := 0
 
+class FailingSaveStore extends SaveStore:
+	var fail_install := false
+	var fail_preserve := false
+	func _move_to_empty(source: String, destination: String) -> Error:
+		if (fail_install and destination.ends_with(".sav")) or (fail_preserve and destination.ends_with(".bak")):
+			return ERR_CANT_CREATE
+		return super._move_to_empty(source, destination)
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -42,6 +50,7 @@ func _run() -> void:
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_session_time_control()
 	_test_save_transport_and_observations()
+	_test_save_recovery()
 	_test_comms_owner_persistence()
 	_test_native_transfer_persistence()
 	_test_router_persistence()
@@ -1853,13 +1862,30 @@ func _test_router_persistence() -> void:
 	# timeout counter without producing an early failure or new report.
 	world.set_edge_enabled("T01", false)
 	world_copy.set_edge_enabled("T01", false)
-	for i in range(30):
+	var saw_wait := false
+	var failed_at := -1
+	var retry_at := -1
+	var saw_retry := false
+	for i in range(90):
 		now += 1
 		router.advance_interval(now, links)
 		restored.advance_interval(now, links)
 		check(restored.export_state() == router.export_state(), "Hidden remote failure continuation")
 		var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+		for transaction in snapshot["_pending"].values():
+			if transaction.target == "RLY-02" and transaction.reply_wait_seconds > 0:
+				saw_wait = true
+		for evidence in snapshot["_records"]["RLY-02"].evidence.values():
+			if evidence.outcome == "NO REPLY" and failed_at < 0:
+				failed_at = evidence.outcome_at
+				retry_at = evidence.retry_at
+			if failed_at >= 0 and evidence.attempt_at > failed_at:
+				check(evidence.attempt_at >= retry_at, "Retry cannot occur before cooldown")
+				saw_retry = true
 		check(restored.restore_state(snapshot, now, links), "Restore route failure and retry evidence")
+		if saw_wait and failed_at >= 0 and saw_retry:
+			break
+	check(saw_wait and failed_at >= 0 and saw_retry, "Fixture reaches partial timeout, NO REPLY and subsequent retry")
 
 func _test_catalogue_persistence() -> void:
 	var original := State.new()
@@ -1977,4 +2003,64 @@ func _test_station_persistence() -> void:
 	live.free()
 	for slot in [1, 2, 3]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
+func _test_save_recovery() -> void:
+	var directory := "user://save_recovery_test_%d" % OS.get_process_id()
+	var store := FailingSaveStore.new(directory)
+	var path := store.slot_path(1)
+	var backup := path + ".bak"
+	for file_path in [path, backup]:
+		if FileAccess.file_exists(file_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
+	var original := SaveStore.envelope("recovery-test", 1, {"value": 1})
+	var replacement := SaveStore.envelope("recovery-test", 2, {"value": 2})
+	check(store.write_slot(1, original).ok, "Recovery fixture writes initial slot")
+	var identity: Dictionary = store.slot_register("recovery-test")[0].identity
+	store.fail_preserve = true
+	check(not store.write_slot(1, replacement, true, identity).ok, "Inject failure preserving old file")
+	check(store.read_slot(1).get("data", {}) == original and FileAccess.file_exists(path), "Preservation failure leaves primary intact")
+	store.fail_preserve = false
+	store.fail_install = true
+	check(not store.write_slot(1, replacement, true, identity).ok, "Inject failure installing replacement after preservation")
+	check(not FileAccess.file_exists(path) and FileAccess.file_exists(backup), "Previous file survives failed installation")
+	var reopened := SaveStore.new(directory)
+	var info: Dictionary = reopened.slot_register("recovery-test")[0]
+	check(info.status == "AVAILABLE" and info.get("recovered", false), "Fresh store explicitly offers recovery copy")
+	var recovered := reopened.read_slot(1, info.identity)
+	check(recovered.ok and recovered.get("data", {}) == original and recovered.get("recovered", false), "Recover exact previous file after restart")
+	check(not reopened.write_slot(1, replacement).ok, "Recovery-only slot still requires overwrite consent")
+	check(not reopened.write_slot(1, replacement, true, identity).ok, "Old confirmation invalid after file moved to backup")
+	# Simulate a damaged primary left alongside a valid recovery copy.
+	var damaged := FileAccess.open(path, FileAccess.WRITE)
+	if damaged != null:
+		damaged.store_32(0)
+		damaged.close()
+	else:
+		check(false, "Create damaged primary fixture")
+	info = reopened.slot_register("recovery-test")[0]
+	check(info.get("recovered", false), "Damaged primary does not conceal recovery")
+	check(not store.write_slot(1, replacement, true, info.identity).ok and reopened.read_slot(1).get("data", {}) == original, "Second failed replacement keeps valid backup")
+	info = reopened.slot_register("recovery-test")[0]
+	store.fail_install = false
+	check(store.write_slot(1, replacement, true, info.identity).ok, "Retry succeeds using recovered slot")
+	check(reopened.read_slot(1).get("data", {}) == replacement and not FileAccess.file_exists(backup), "Verified replacement clears recovery backup")
+	# Both valid and invalid files participate in content identity checks.
+	identity = reopened.slot_register("recovery-test")[0].identity
+	check(reopened.write_slot(1, original, true).ok, "External valid slot change")
+	check(not reopened.read_slot(1, identity).ok and not reopened.write_slot(1, replacement, true, identity).ok, "Read and write reject stale identity at file boundary")
+	damaged = FileAccess.open(path, FileAccess.WRITE)
+	if damaged != null:
+		damaged.store_32(0)
+		damaged.close()
+	identity = reopened.slot_register("recovery-test")[0].identity
+	damaged = FileAccess.open(path, FileAccess.WRITE)
+	if damaged != null:
+		damaged.store_32(1)
+		damaged.close()
+	check(reopened.slot_register("recovery-test")[0].identity != identity, "Same-size corrupt file change has distinct identity")
+	check(not reopened.write_slot(1, replacement, true, identity).ok, "Changed corrupt file cannot be overwritten by stale confirmation")
+	for file_path in [path, backup]:
+		if FileAccess.file_exists(file_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))

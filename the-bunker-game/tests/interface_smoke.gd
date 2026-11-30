@@ -1951,11 +1951,8 @@ func _test_save_load_interface() -> void:
 	check(store.slot_register(State.SAVE_SCENARIO_ID)[2].status == "AVAILABLE", "Explicit overwrite replaces damaged file")
 	check(store.write_slot(4, SaveStore.envelope("wrong-scenario", 0, snapshot)).ok, "Incompatible file fixture")
 	_press_config_button(app, "SLOT 04")
-	# Refresh the cached register by reopening it; external copies are
-	# rechecked before operation and at confirmation.
-	_press_config_button(app, "BACK TO CONFIG")
-	_press_config_button(app, "SAVE / LOAD")
-	_press_config_button(app, "SLOT 04")
+	check(_press_config_button(app, "REFRESH"), "Refresh register after external copy")
+	check(app._save_slot == 4, "Refresh retains selected slot")
 	check(app._session_slots[3].status == "INVALID", "Incompatible save shown in register")
 	_press_config_button(app, "LOAD")
 	check(app._session_confirmation.is_empty(), "Incompatible slot cannot request load")

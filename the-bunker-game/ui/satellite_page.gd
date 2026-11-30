@@ -115,6 +115,8 @@ var _choice_page := 0
 var _choice_ids: Array[String] = []
 var _preview_generation := 0
 var _target_rows: Array[Button] = []
+var _normal_readings: VBoxContainer
+var _selection_overlay: Control
 var _choice_status: Label
 var _choice_controls: HBoxContainer
 var _apply: Button
@@ -223,25 +225,9 @@ func _ready() -> void:
 	_sky.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(_sky)
 	_sky.target_requested.connect(_sky_target)
-	_label(left, "DOT PASS / RING NEXT AOS / CROSSHAIR DISH", 10, "muted")
-	_label(left, "OUTER RING TARGET / FRAME PENDING", 10, "muted")
 	_passes = _label(left, "", 11, "text")
-	_choice_status = _label(left,"",11,"accent")
-	_choice_status.hide()
-	for i in range(2):
-		var row := _control(left)
-		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		row.hide()
-		_target_rows.append(row)
-	_choice_controls = HBoxContainer.new()
-	_choice_controls.add_theme_constant_override("separation",3)
-	left.add_child(_choice_controls)
-	_prev = _control(_choice_controls)
-	_next = _control(_choice_controls)
-	_apply = _control(_choice_controls)
-	_cancel = _control(_choice_controls)
-	_choice_controls.hide()
 	var right := _panel(body, 1.1)
+	_normal_readings = right
 	_label(right, "// TRACK CONTROL", 13, "accent")
 	_target = _label(right, "", 12, "text_bright")
 	_orientation = _label(right, "", 12, "text")
@@ -265,8 +251,43 @@ func _ready() -> void:
 	_ice_bar.add_theme_stylebox_override("background", Palettes.style(palette_id, "panel_alt", "border"))
 	_ice_bar.add_theme_stylebox_override("fill", Palettes.style(palette_id, "active_bg", "accent"))
 	right.add_child(_ice_bar)
+	_build_target_register(right.get_parent())
 	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+# A plain overlay contributes no minimum size. The normal readout stack
+# stays in the layout (transparent and its controls disabled during selection),
+# so opening the register cannot resize or shift the sky plot.
+func _build_target_register(panel: Control) -> void:
+	_selection_overlay = Control.new()
+	_selection_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_child(_selection_overlay)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation",4)
+	_selection_overlay.add_child(stack)
+	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_label(stack,"// ORBITAL TARGET SELECT",13,"accent")
+	_choice_status = _label(stack,"",12,"text_bright")
+	stack.add_child(HSeparator.new())
+	for i in range(2):
+		var row := _control(stack)
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.custom_minimum_size.y = 25
+		_target_rows.append(row)
+	_choice_controls = HBoxContainer.new()
+	_choice_controls.add_theme_constant_override("separation",3)
+	stack.add_child(_choice_controls)
+	_prev = _control(_choice_controls)
+	_next = _control(_choice_controls)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.add_child(spacer)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation",4)
+	stack.add_child(actions)
+	_apply = _control(actions)
+	_cancel = _control(actions)
+	_selection_overlay.hide()
 
 func _duration(seconds: int) -> String:
 	return "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
@@ -297,7 +318,7 @@ func _release_control(button: Button) -> void:
 	var cmd: Dictionary = button.get_meta("held",{})
 	if button.has_meta("held"):
 		button.remove_meta("held")
-	if not button.visible or button.disabled or cmd.is_empty() or cmd != button.get_meta("command",{}) or button.get_meta("generation",-1) != _preview_generation:
+	if not button.is_visible_in_tree() or button.disabled or cmd.is_empty() or cmd != button.get_meta("command",{}) or button.get_meta("generation",-1) != _preview_generation:
 		return
 	execute_command(cmd)
 
@@ -325,7 +346,13 @@ func _sky_target(id: String) -> void:
 	if not _target_preview:
 		_open_target(id)
 	elif not id.is_empty():
-		_pick_target(id)
+		if id == _candidate and _preview_valid():
+			if id == _original_target:
+				cancel_preview()
+			else:
+				execute_command(_command("","target_apply",id))
+		else:
+			_pick_target(id)
 
 func _open_target(id: String) -> void:
 	if not _target_allowed() or _target_preview:
@@ -405,14 +432,11 @@ func _update_controls() -> void:
 		style.content_margin_bottom = 2
 		b.add_theme_stylebox_override("disabled",style)
 		b.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright" if chosen else "muted"))
-	_passes.visible = not _target_preview
-	_choice_status.visible = _target_preview
-	_choice_controls.visible = _target_preview
+	_normal_readings.modulate.a = 0.0 if _target_preview else 1.0
+	_selection_overlay.visible = _target_preview
 	if not _target_preview:
-		for row in _target_rows:
-			row.hide()
 		return
-	_choice_status.text = "CURRENT %s / PENDING %s" % [_original_target if not _original_target.is_empty() else "--",_candidate if not _candidate.is_empty() else "--"]
+	_choice_status.text = "CURRENT %s\nPENDING %s" % [_original_target if not _original_target.is_empty() else "--",_candidate if not _candidate.is_empty() else "--"]
 	for i in range(_target_rows.size()):
 		var index := _choice_page*2+i
 		var row := _target_rows[i]
@@ -430,6 +454,7 @@ func _update_controls() -> void:
 		style.content_margin_bottom = 2
 		row.add_theme_stylebox_override("normal",style)
 	var pages := ceili(float(_choice_ids.size())/2.0)
+	_choice_controls.visible = pages > 1
 	_prev.visible = pages > 1
 	_next.visible = pages > 1
 	_set_button(_prev,"PREV","target_page",str(_choice_page-1),_choice_page>0)

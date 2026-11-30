@@ -232,8 +232,10 @@ func _run() -> void:
 		check(app.page == "satellite" and app._satellite.terminal_id == id, "Dish double-click opens matching SAT CTRL")
 		app._dispatch(7)
 		check(app.page == "communications" and app._communications.selected_id == id, "SAT CTRL BACK preserves double-click selection")
-	app._communications._rows["SAT-02"].pressed.emit()
-	check(app._communications.selected_id == "SAT-02" and app.shell.buttons[2].command == "START", "Pointer equipment selection")
+	_comms_button(app._communications._rows["SAT-02"])
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Dish status button opens matching SAT CTRL")
+	_right_click()
+	check(app._communications.selected_id == "SAT-02" and app.shell.buttons[2].command == "START", "Return retains selected equipment")
 	app._dispatch(4)
 	check(app.shell.buttons[7].command == "CANCEL", "Native assignment preview")
 	_right_click()
@@ -302,7 +304,7 @@ func _run() -> void:
 	check(app.page == "home", "Right-click backs out of COMMS")
 	# Satellite predictions and independent heating are available before startup.
 	app._dispatch(1)
-	app._communications._rows["SAT-01"].pressed.emit()
+	app._communications.select_device("SAT-01")
 	check(app._communications._sat_detail.visible and app.shell.buttons[6].command == "SAT CTRL", "Selected satellite detail and command")
 	app._dispatch(6)
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Satellite control opens selected terminal")
@@ -1874,6 +1876,7 @@ func _test_satellite_instrument_navigation() -> void:
 	var contact: Dictionary = sky.predictions[0]
 	var point: Vector2 = sky._point(contact.azimuth_deg,contact.elevation_deg,sky.size*0.5,radius)
 	var hit: String = sky._hit(point)
+	var original_sky_rect: Rect2 = sky.get_global_rect()
 	var down := InputEventMouseButton.new()
 	down.button_index = MOUSE_BUTTON_LEFT
 	down.position = point
@@ -1883,6 +1886,8 @@ func _test_satellite_instrument_navigation() -> void:
 	up.pressed = false
 	sky._gui_input(up)
 	check(page._target_preview and state.satellites.readings(now).units["SAT-01"].target.is_empty(), "Sky marker opens preview without changing target")
+	await process_frame
+	check(sky.get_global_rect().is_equal_approx(original_sky_rect) and page._passes.visible, "Target register keeps sky geometry and contact timings stable")
 	if hit == "AMBIGUOUS":
 		check(page._candidate.is_empty(), "Overlapping sky markers require explicit choice")
 	else:
@@ -1894,10 +1899,18 @@ func _test_satellite_instrument_navigation() -> void:
 	_right_click()
 	check(app.page == "satellite" and not page._target_preview, "Right-click cancels preview in place")
 	app._set_contextual_mode(false)
-	page._orb_box.pressed.emit()
-	_comms_button(page._target_rows[0])
-	_comms_button(page._apply)
-	check(state.satellites.readings(now).units["SAT-01"].target == "ORB-01", "Apply commits selected target")
+	if hit != "AMBIGUOUS":
+		sky._gui_input(down)
+		sky._gui_input(up)
+		check(page._target_preview and page._candidate == contact.id, "First marker click previews")
+		sky._gui_input(down)
+		sky._gui_input(up)
+		check(not page._target_preview and state.satellites.readings(now).units["SAT-01"].target == contact.id, "Second click confirms same predicted marker")
+	else:
+		page._orb_box.pressed.emit()
+		_comms_button(page._target_rows[0])
+		_comms_button(page._apply)
+	check(state.satellites.readings(now).units["SAT-01"].target == "ORB-01", "Apply or repeated marker click commits selected target")
 	_comms_button(page._track_button)
 	check(state.satellites.readings(now).units["SAT-01"].track_requested and not page._sky.selectable, "Direct tracking inhibits sky target selection")
 	_comms_button(page._heat_buttons[2])

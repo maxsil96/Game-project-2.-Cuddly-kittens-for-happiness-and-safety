@@ -279,3 +279,31 @@ func station_datetime() -> Dictionary:
 func comms_outage_seconds() -> int:
 	# Initial outage only; actual service restoration is not yet modeled.
 	return INITIAL_COMMS_OUTAGE_SECONDS + elapsed_seconds()
+
+# The current fixed orbital baseline is immutable. Persist membership and
+# revision, not cached geometry. This helper is used only while composing
+# a detached station candidate, before restoring its satellite/router owners.
+func export_catalogue_state() -> Dictionary:
+	return {"actual_ids": actual_orbits.ids() if actual_orbits != null else [],
+		"known_ids": known_orbits.ids() if known_orbits != null else [],
+		"revision": known_orbit_revision}
+
+func restore_catalogue_state(snapshot: Dictionary) -> bool:
+	if snapshot.size() != 3 or not snapshot.get("actual_ids") is Array or not snapshot.get("known_ids") is Array or not snapshot.get("revision") is int or snapshot.revision < 0:
+		return false
+	if actual_orbits == null or known_orbits == null:
+		return actual_orbits == null and known_orbits == null and snapshot.actual_ids.is_empty() and snapshot.known_ids.is_empty() and snapshot.revision == 0
+	if snapshot.actual_ids != actual_orbits.ids() or not OrbitCatalogue.valid_known_ids(snapshot.known_ids):
+		return false
+	var candidate := OrbitCatalogue.new(false, snapshot.known_ids)
+	if candidate.ids() != snapshot.known_ids or (snapshot.revision == 0 and candidate.ids() != OrbitCatalogue.new().ids()):
+		return false
+	# Rebuild only on the fresh station before owner restoration. A live
+	# membership revision must still use revise_known_orbits().
+	if _elapsed != 0.0 or _stepped_seconds != 0 or known_orbit_revision != 0:
+		return false
+	satellites.replace_known_catalogue(candidate)
+	network.replace_known_catalogue(candidate, scenario_seconds())
+	known_orbits = candidate
+	known_orbit_revision = snapshot.revision
+	return true

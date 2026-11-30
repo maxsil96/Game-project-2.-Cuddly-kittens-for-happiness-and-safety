@@ -14,6 +14,7 @@ const HFLink = preload("res://simulation/communications/hf_link.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
 const DataSession = preload("res://simulation/communications/satellite_data_session.gd")
 const SatelliteContacts = preload("res://simulation/communications/satellite_contacts.gd")
+const NetworkRouter = preload("res://simulation/communications/network_router.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
@@ -43,6 +44,8 @@ func _run() -> void:
 	_test_save_transport_and_observations()
 	_test_comms_owner_persistence()
 	_test_native_transfer_persistence()
+	_test_router_persistence()
+	_test_catalogue_persistence()
 	_check_satellite_snapshot(state, TimingFixture.new())
 	_test_alert_framework()
 	_test_alert_boundaries()
@@ -1802,3 +1805,66 @@ func _test_native_transfer_persistence() -> void:
 		check(saw_delivery and received_at >= 0 and restored.readings().transfer == "ACKNOWLEDGED", "Both native modes continue through acknowledgment")
 		check(world_copy.uploaded_record(target, endpoint).get("received_at") == received_at, "Restore never redelivers accepted upload")
 		check(restored.readings().last_upload.bytes == payload.size(), "Acknowledgment preserves actual payload length")
+
+func _test_router_persistence() -> void:
+	var world := Infrastructure.new(null, TimingFixture.new())
+	var world_copy := Infrastructure.new(null, TimingFixture.new())
+	var router := NetworkRouter.new(world, null, TimingFixture.new())
+	var restored := NetworkRouter.new(world_copy, null, TimingFixture.new())
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 16)]
+	var now := 259200
+	world.set_edge_enabled("T01", true)
+	world_copy.set_edge_enabled("T01", true)
+	router.refresh_local(now, links)
+	check(router.authorize("T01", true), "Persistence fixture authorizes relay edge")
+	check(router.request_verify("RLY-02"), "Persistence fixture queues verification")
+	now += 1
+	router.advance_interval(now, links)
+	var phases := {}
+	for i in range(25):
+		var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+		check(restored.restore_state(snapshot, now, links), "Router owner round trip at %d" % now)
+		check(restored.export_state() == snapshot and restored.readings() == router.readings(), "Router restores observation and scheduler state")
+		for transaction in snapshot["_pending"].values():
+			phases[transaction.phase] = true
+		var invalid := snapshot.duplicate(true)
+		invalid["_rotation"] = 99
+		check(not restored.restore_state(invalid, now, links) and restored.export_state() == snapshot, "Reject invalid rotation atomically")
+		if not snapshot["_pending"].is_empty():
+			invalid = snapshot.duplicate(true)
+			var key: String = invalid["_pending"].keys()[0]
+			invalid["_pending"][key].bytes = invalid["_pending"][key].total + 1
+			check(not restored.restore_state(invalid, now, links) and restored.export_state() == snapshot, "Reject invalid transaction offset atomically")
+		now += 1
+		router.advance_interval(now, links)
+		restored.advance_interval(now, links)
+		check(restored.export_state() == router.export_state(), "Router continuation preserves ordered scheduling")
+		if router.readings().nodes["RLY-02"].can_query:
+			check(router.request_status("RLY-02") == restored.request_status("RLY-02"), "Same queued status acceptance")
+	check(phases.has("TX") and phases.has("TRANSIT") and phases.has("WAIT REPLY") and phases.has("RX"), "Exercise all pending phases")
+	# Hide a remote fault during an active request; continue after a saved
+	# timeout counter without producing an early failure or new report.
+	world.set_edge_enabled("T01", false)
+	world_copy.set_edge_enabled("T01", false)
+	for i in range(30):
+		now += 1
+		router.advance_interval(now, links)
+		restored.advance_interval(now, links)
+		check(restored.export_state() == router.export_state(), "Hidden remote failure continuation")
+		var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+		check(restored.restore_state(snapshot, now, links), "Restore route failure and retry evidence")
+
+func _test_catalogue_persistence() -> void:
+	var original := State.new()
+	var ids := original.known_orbits.ids()
+	ids.erase("orbital-010")
+	check(original.revise_known_orbits(ids), "Persistence fixture withdraws known orbit")
+	var candidate := State.new()
+	var saved := original.export_catalogue_state()
+	check(candidate.restore_catalogue_state(saved) and candidate.export_catalogue_state() == saved, "Restore known membership and revision independently of actual catalogue")
+	check(candidate.actual_orbits.ids() == original.actual_orbits.ids() and not candidate.satellites.contacts.targets().has("LEO-010"), "Actual catalogue remains intact while known target withdrawn")
+	var bad := saved.duplicate(true)
+	bad.actual_ids.clear()
+	var pristine := State.new()
+	var baseline := pristine.export_catalogue_state()
+	check(not pristine.restore_catalogue_state(bad) and pristine.export_catalogue_state() == baseline, "Reject incompatible actual catalogue")

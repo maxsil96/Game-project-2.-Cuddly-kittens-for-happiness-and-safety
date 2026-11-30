@@ -188,6 +188,7 @@ func _test_hf_link() -> void:
 	var link = session.state.hf_link
 	var initial: Dictionary = link.readings()
 	check(initial.channel.is_empty() and initial.rack.is_empty() and initial.measurement.is_empty(), "HF begins unconfigured and unobserved")
+	check(session.state.communications_traffic().interval_end == -1, "No initial traffic interval")
 	check(not session.hf_command("connect").accepted and not session.hf_command("query").accepted, "Reject unconfigured acquisition and query")
 	check(not session.hf_command("channel", "INVALID").accepted and not session.hf_command("rack", "SAT-01").accepted, "Reject invalid HF configuration")
 	check(session.hf_command("channel", "B").accepted and session.hf_command("rack", "NET-01").accepted, "Configure explicit channel and processor")
@@ -215,10 +216,26 @@ func _test_hf_link() -> void:
 	check(not session.hf_command("query").accepted, "Only one outstanding request")
 	session.advance(1.0)
 	check(link.readings().transfer == "WAIT REPLY" and link.readings().sent_bytes == link.readings().request_bytes, "Request bytes transmitted before reply")
+	var traffic: Dictionary = session.state.communications_traffic()
+	var tx: Dictionary = traffic.uplinks["HF-01"]
+	check(traffic.interval_end == session.state.scenario_seconds() and tx.rack == "NET-01" and tx.native_tx == link.readings().request_bytes and tx.native_rx == 0 and tx.routed_tx == 0 and tx.routed_rx == 0, "HF final request chunk and native priority")
+	session.state.refresh_communications_power()
+	check(session.state.communications_traffic() == traffic, "Zero-time refresh retains traffic observation")
+	traffic.uplinks["HF-01"].native_tx = -1
+	check(session.state.communications_traffic().uplinks["HF-01"].native_tx > 0, "Traffic snapshot detached")
 	session.advance(1.0)
 	check(link.readings().last_report.is_empty(), "Remote generation is not local reception")
-	session.advance(10.0)
+	var waiting: Dictionary = session.state.communications_traffic().uplinks["HF-01"]
+	check(waiting.native_tx == 0 and waiting.native_rx == 0 and waiting.routed_tx == 0 and waiting.routed_rx == 0, "Waiting is not byte activity")
+	var received := 0
+	for i in range(10):
+		session.advance(1.0)
+		var sample: Dictionary = session.state.communications_traffic().uplinks["HF-01"]
+		received += int(sample.native_rx)
+		if sample.native_rx > 0:
+			check(sample.routed_tx == 0 and sample.routed_rx == 0, "Native HF RX retains interval priority")
 	var report: Dictionary = link.readings().last_report
+	check(received == report.get("bytes", -1), "HF RX sample includes completed response")
 	check(link.readings().transfer == "ACKNOWLEDGED" and report.get("source") == "RLY-01", "Actual reply received and acknowledged")
 	check(report.get("request_id") == link.readings().request_id and report.get("bytes") == link.readings().received_bytes, "Acknowledgment ID and byte count match")
 	check(report.get("text", "").contains("NO ROUTE") and int(report.get("received_at", 0)) > int(report.get("issued_at", 0)), "Remote report reflects endpoint and timestamps")
@@ -362,13 +379,18 @@ func _test_satellite_data() -> void:
 	check(data.readings().total > 100000 and data.readings().bytes == 0, "Actual remote archive byte count, no instantaneous receipt")
 	session.advance(1.0)
 	check(data.readings().bytes > 0 and data.readings().bytes < data.readings().total, "Elapsed bandwidth-limited transfer")
+	var download_sample: Dictionary = state.communications_traffic().uplinks["SAT-01"]
+	check(download_sample.rack == "NET-01" and download_sample.native_rx == data.readings().bytes and download_sample.native_tx == 0 and download_sample.routed_tx == 0 and download_sample.routed_rx == 0, "Satellite download chunk and native priority")
 	session.advance(60.0)
 	var report: Dictionary = data.readings().last_download
 	check(data.readings().transfer == "ACKNOWLEDGED" and report.get("rows", 0) > 9000, "Archive acknowledged")
 	check(data.downloaded_payload().size() == report.get("bytes", -1), "Received archive is retained actual data")
 	check(data.downloaded_payload().get_string_from_utf8().begins_with("source,scenario_s,target"), "Received CSV contents")
 	check(session.satellite_data_command("upload", "SAT-01").accepted, "Upload actual station diagnostics")
-	session.advance(8.0)
+	session.advance(1.0)
+	var upload_sample: Dictionary = state.communications_traffic().uplinks["SAT-01"]
+	check(upload_sample.native_tx > 0 and upload_sample.native_rx == 0 and upload_sample.routed_tx == 0 and upload_sample.routed_rx == 0, "Satellite upload observation")
+	session.advance(7.0)
 	var uploaded: Dictionary = sats.contacts.uploaded_record("ORB-01", "SAT-01")
 	check(data.readings().transfer == "ACKNOWLEDGED" and not uploaded.is_empty(), "Remote stores upload and acknowledges")
 	check(uploaded.payload.get_string_from_utf8().contains("MERIDIAN STATION"), "Actual diagnostic payload")
@@ -387,6 +409,8 @@ func _test_satellite_data() -> void:
 	check(session.satellite_data_command("download", "SAT-01").accepted, "Late transfer request")
 	session.advance(2.0)
 	check(data.state == "LOST" and data.readings().transfer == "INTERRUPTED", "Contact end interrupts unfinished transfer")
+	var loss: Dictionary = state.communications_traffic().uplinks["SAT-01"]
+	check(loss.native_tx == 0 and loss.native_rx == 0 and loss.routed_tx == 0 and loss.routed_rx == 0, "LOS interval contains no bytes")
 	check(data.readings().last_download == report, "Prior completed archive retained")
 	check(state.external_comms_status == State.Status.FAULT, "Auxiliary satellite session does not restore normal network")
 	session.free()
@@ -643,7 +667,14 @@ func _test_network() -> void:
 	session.hf_command("rack", "NET-01")
 	session.hf_command("connect")
 	session.advance(3.0)
-	session.advance(12.0)
+	var routed_tx := 0
+	var routed_rx := 0
+	for i in range(12):
+		session.advance(1.0)
+		var sample: Dictionary = state.communications_traffic().uplinks["HF-01"]
+		routed_tx += int(sample.routed_tx)
+		routed_rx += int(sample.routed_rx)
+	check(routed_tx > 0 and routed_rx > 0, "Automatic routed TX and RX observed including completed reply")
 	check(net.readings().nodes["RLY-01"].status == "REACHABLE", "Direct HF verified automatically")
 	state.external_world.set_edge_enabled("T01", true)
 	check(net.readings().nodes["RLY-02"].candidate.is_empty(), "Actual edge does not authorize route")
@@ -875,6 +906,10 @@ func _test_routed_reply_timing() -> void:
 				world.set_edge_enabled("T01",false)
 			router.advance_interval(start+i,links)
 			var snapshot: Dictionary = router.readings()
+			var activity: Dictionary = router.interval_bytes().get("HF-01", {})
+			check(activity.get("rx",0) == 0, "Failed remote hop never invents local RX")
+			if i == 1:
+				check(activity.get("tx",0) == snapshot.pending[0].total, "Failed remote hop still records actual local TX")
 			check(snapshot.nodes["RLY-02"].status != "NO REPLY", "No premature timeout at interval %d (failure %d)" % [i,failure_second])
 			if i == 1:
 				check(snapshot.pending[0].phase == "TRANSIT" and snapshot.pending[0].bytes == snapshot.pending[0].total, "Local request completes even if remote hop fails")

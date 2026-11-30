@@ -44,6 +44,8 @@ var _received_bytes := 0
 var _wait_seconds := 0
 var _pending_reply: Dictionary = {}
 var _last_report: Dictionary = {}
+var _interval_tx := 0
+var _interval_rx := 0
 
 func active() -> bool:
 	return _state in ["ACQUIRING", "LINKED"]
@@ -173,7 +175,9 @@ func _relay_status_reply(scenario_time: int) -> Dictionary:
 func _advance_transfer(scenario_time: int) -> void:
 	match _transfer:
 		"TX REQUEST":
+			var before := _sent_bytes
 			_sent_bytes = mini(_request_bytes, _sent_bytes + _rate_bytes_per_second(_uplink_snr()))
+			_interval_tx += _sent_bytes - before
 			if _sent_bytes == _request_bytes:
 				_transfer = "WAIT REPLY"
 		"WAIT REPLY":
@@ -184,7 +188,9 @@ func _advance_transfer(scenario_time: int) -> void:
 				_response_bytes = _pending_reply.bytes
 				_transfer = "RX RESPONSE"
 		"RX RESPONSE":
+			var before := _received_bytes
 			_received_bytes = mini(_response_bytes, _received_bytes + _rate_bytes_per_second(float(_measurement.snr_db)))
+			_interval_rx += _received_bytes - before
 			if _received_bytes == _response_bytes:
 				_last_report = _pending_reply.duplicate(true)
 				_last_report["received_at"] = scenario_time
@@ -194,6 +200,8 @@ func _advance_transfer(scenario_time: int) -> void:
 # One whole elapsed interval, with local capability captured before POST
 # progresses for the same interval. The endpoint evolves even with no local link.
 func advance_interval(scenario_time: int) -> void:
+	_interval_tx = 0
+	_interval_rx = 0
 	_observe(scenario_time)
 	if _state == "ACQUIRING":
 		_acquire_elapsed += 1
@@ -216,6 +224,9 @@ func advance_interval(scenario_time: int) -> void:
 		_last_verified_at = scenario_time
 		_update_network_rate()
 		_advance_transfer(scenario_time)
+
+func interval_bytes() -> Dictionary:
+	return {"tx": _interval_tx, "rx": _interval_rx}
 
 func readings() -> Dictionary:
 	return {"relay_id": RELAY_ID, "directory_channel": RELAY_CHANNEL,

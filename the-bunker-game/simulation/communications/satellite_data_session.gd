@@ -28,6 +28,8 @@ var _rows := 0
 var _last_download: Dictionary = {}
 var _download_bytes := PackedByteArray()
 var _last_upload: Dictionary = {}
+var _interval_tx := 0
+var _interval_rx := 0
 
 func active() -> bool:
 	return state in ["REGISTERING", "LINKED"]
@@ -113,6 +115,8 @@ func _throughput(snr: float) -> int:
 # The endpoint and local observations are evaluated once per elapsed interval.
 # The last second at LOS does not deliver bytes: the link is no longer observed.
 func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contacts) -> void:
+	_interval_tx = 0
+	_interval_rx = 0
 	if not active():
 		return
 	if prediction.is_empty() or not prediction.visible:
@@ -151,7 +155,12 @@ func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contac
 			_total = _payload.size()
 			_transfer = "TRANSFER"
 		"TRANSFER":
+			var before := _bytes
 			_bytes = mini(_total, _bytes + _rate)
+			if _direction == "UPLOAD":
+				_interval_tx += _bytes - before
+			else:
+				_interval_rx += _bytes - before
 			if _bytes == _total:
 				if _direction == "UPLOAD":
 					contacts.accept_upload(_target, unit.id, _sequence, _payload, now)
@@ -170,6 +179,9 @@ func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contac
 
 func downloaded_payload() -> PackedByteArray:
 	return _download_bytes.duplicate()
+
+func interval_bytes() -> Dictionary:
+	return {"tx": _interval_tx, "rx": _interval_rx}
 
 func readings() -> Dictionary:
 	return {"rack": rack, "rack_ready": rack_ready, "rack_free": rack_free,

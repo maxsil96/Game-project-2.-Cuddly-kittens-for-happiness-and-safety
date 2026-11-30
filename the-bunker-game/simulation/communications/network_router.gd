@@ -23,6 +23,7 @@ var _queries: Array[String] = []
 var _query_notices: Dictionary = {}
 var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
+var _interval_uplink_bytes: Dictionary = {}
 
 func _init(world: Infrastructure) -> void:
 	_world = world
@@ -295,6 +296,7 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 			var count := mini(opportunity, int(transaction.total) - int(transaction.bytes))
 			_spend(path, budgets, count)
 			transaction.bytes += count
+			_record_interval_bytes(uplink, "tx", count)
 			transaction.request_lost = transaction.request_lost or not actual
 			if transaction.bytes == transaction.total:
 				transaction.phase = "TRANSIT"
@@ -311,6 +313,7 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 			var count := mini(opportunity, int(transaction.total) - int(transaction.bytes))
 			_spend(path, budgets, count)
 			transaction.bytes += count
+			_record_interval_bytes(uplink, "rx", count)
 			transaction.reply_wait_seconds = 0
 			if transaction.bytes == transaction.total:
 				_finish(uplink, "REACHABLE")
@@ -375,7 +378,18 @@ func _schedule_auto() -> void:
 			return
 		_begin(selected, best, "VERIFY")
 
+func _record_interval_bytes(uplink: String, direction: String, count: int) -> void:
+	if count <= 0:
+		return
+	if not _interval_uplink_bytes.has(uplink):
+		_interval_uplink_bytes[uplink] = {"tx": 0, "rx": 0}
+	_interval_uplink_bytes[uplink][direction] += count
+
+func interval_bytes() -> Dictionary:
+	return _interval_uplink_bytes.duplicate(true)
+
 func advance_interval(now: int, links: Array[Dictionary]) -> void:
+	_interval_uplink_bytes.clear()
 	refresh_local(now, links)
 	var budgets := {}
 	for edge in _directory.edges:

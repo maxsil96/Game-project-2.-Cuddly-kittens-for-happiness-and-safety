@@ -79,7 +79,7 @@ For a replaceable asset, record its path, dimensions, color/transparency convent
 - No labels, background grid, connection paths, colored status or fault symbols in the asset. The game tints the illustration with the active palette's bright-text role. In the overview, a shared virtual canvas places the illustration and its separately drawn communications overlay using the same scale and origin.
 - Verify a replacement by opening it in Godot and checking the anchor, palette tint, legibility and bounds at the base 1024 × 600 layout. No code change is needed when the contract is preserved.
 
-### Communications equipment assets — proposed v1 integration contract
+### Communications equipment assets — v1 integration contract
 
 Production directory: `the-bunker-game/assets/illustrations/` (Godot: `res://assets/illustrations/`). Use the following four replaceable SVGs; the paired terminals/racks share artwork, not state.
 
@@ -117,9 +117,9 @@ Illustrative satellite metadata (coordinates are examples, not required anchor l
 ]]></metadata>
 ```
 
-Integration: the four initial 256 × 256 SVGs use this format. `python tools/generate_comms_geometry.py` validates their metadata and regenerates `the-bunker-game/ui/comms_asset_geometry.gd`; `--check` verifies agreement without writing. Regenerate after any geometry change and commit the generated file with the artwork. The SVG remains authoritative. The generated script avoids relying on raw SVG source availability in exported games; Windows and ARM64 export verification remains pending. Unknown optional roles may be ignored; malformed metadata and missing required roles must be rejected with an asset-specific diagnostic. Apply the exact same viewBox-to-destination transform (including aspect-fit offsets) to artwork, anchors, polygons and artwork hit regions. Load/cache once per asset, not every frame. Keep Godot import metadata in version control; do not commit the cache.
+The four installed 256 × 256 SVGs use this format. Run `python3 tools/generate_comms_geometry.py` after any geometry change and commit the generated `the-bunker-game/ui/comms_asset_geometry.gd` with the artwork. The SVG remains authoritative. The `--check` option verifies agreement without writing and runs in main CI. The generated script avoids relying on raw SVG source availability in exported games. Windows and ARM64 export verification remains pending. The validator names the asset when it rejects malformed metadata or missing required roles. Unknown optional roles may be ignored. Apply the exact same viewBox-to-destination transform (including aspect-fit offsets) to artwork, anchors, polygons and artwork hit regions. Cache geometry once per asset. Track Godot import metadata in version control and keep the local cache out of Git.
 
-The instrument owns all live effects and their observation gating; see COMMUNICATIONS_SYSTEM.md. Missing telemetry must not reveal hidden ice or faults. Fixed-art RF direction is symbolic, not measured pointing; articulated geometry is outside v1. Verify metadata alignment, replacement behavior, palette tint and readability at 1024 × 600 before approving artwork. The contract is proposed on the working PR and may be refined with the asset workshop before implementation.
+The instrument owns all live effects and their observation gating. Missing telemetry must not reveal hidden ice or faults. Fixed-art RF direction is symbolic. Articulated geometry is outside v1. Verify metadata alignment, replacement behavior, palette tint and readability at 1024 × 600 before approving artwork. See COMMUNICATIONS_SYSTEM.md.
 
 ## Implementation and review
 

@@ -15,8 +15,8 @@ var _carrier_locked := false
 var _registration := 0
 var _elapsed := 0
 var _verified_at := -1
-var _rate := 0
-var _network_rate := 0
+var _uplink_rate := 0
+var _downlink_rate := 0
 var _transfer := "IDLE"
 var _direction := ""
 var _sequence := 0
@@ -63,7 +63,6 @@ func connect_session() -> bool:
 	reason = "AWAITING REMOTE REGISTRATION"
 	_registration = 0
 	_elapsed = 0
-	_rate = 0
 	return true
 
 func disconnect_session() -> bool:
@@ -75,7 +74,8 @@ func disconnect_session() -> bool:
 func _drop(next: String, why: String) -> void:
 	state = next
 	reason = why
-	_rate = 0
+	_uplink_rate = 0
+	_downlink_rate = 0
 	if transferring():
 		_transfer = "INTERRUPTED"
 	_payload = PackedByteArray()
@@ -112,6 +112,14 @@ func _begin(direction: String) -> void:
 func _throughput(snr: float) -> int:
 	return clampi(floori(8192.0 + (snr - MIN_SNR) * 2048.0), 8192, 32768)
 
+func _observe_capacity(now: int, up: float, down: float) -> void:
+	_verified_at = now
+	_uplink_rate = _throughput(up)
+	_downlink_rate = _throughput(down)
+
+func _native_rate() -> int:
+	return _uplink_rate if _direction == "UPLOAD" and transferring() else _downlink_rate
+
 # The endpoint and local observations are evaluated once per elapsed interval.
 # The last second at LOS does not deliver bytes: the link is no longer observed.
 func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contacts) -> void:
@@ -134,17 +142,14 @@ func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contac
 		if _registration >= REGISTER_SECONDS:
 			state = "LINKED"
 			reason = "TWO-WAY SESSION VERIFIED"
-			_verified_at = now
-			_network_rate = mini(_throughput(up), _throughput(down))
+			_observe_capacity(now, up, down)
 		elif _elapsed >= REGISTER_TIMEOUT:
 			_drop("FAILED", "NO REGISTRATION REPLY")
 		return
 	if not two_way:
 		_drop("LOST", "REMOTE REPLY LOST")
 		return
-	_verified_at = now
-	_network_rate = mini(_throughput(up), _throughput(down))
-	_rate = _throughput(up if _direction == "UPLOAD" and transferring() else down)
+	_observe_capacity(now, up, down)
 	match _transfer:
 		"REQUEST":
 			# Remote service builds actual forecast records, not fictitious observed history.
@@ -156,7 +161,7 @@ func advance_interval(now: int, unit: Dictionary, prediction: Dictionary, contac
 			_transfer = "TRANSFER"
 		"TRANSFER":
 			var before := _bytes
-			_bytes = mini(_total, _bytes + _rate)
+			_bytes = mini(_total, _bytes + _native_rate())
 			if _direction == "UPLOAD":
 				_interval_tx += _bytes - before
 			else:
@@ -187,9 +192,9 @@ func readings() -> Dictionary:
 	return {"rack": rack, "rack_ready": rack_ready, "rack_free": rack_free,
 		"state": state, "reason": reason, "active": active(), "can_connect": can_connect(),
 		"can_transfer": can_transfer(), "registration": _registration, "elapsed": _elapsed,
-		"verified_at": _verified_at, "rate_bps": _rate, "transfer": _transfer,
+		"verified_at": _verified_at, "rate_bps": _native_rate(), "transfer": _transfer,
 		"direction": _direction, "sequence": _sequence, "bytes": _bytes, "total": _total,
 		"last_download": _last_download.duplicate(true), "last_upload": _last_upload.duplicate(true)}
 
 func network_rate() -> int:
-	return _network_rate if state == "LINKED" else 0
+	return mini(_uplink_rate, _downlink_rate)

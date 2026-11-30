@@ -4,8 +4,11 @@ const Shell = preload("res://ui/mfd_shell.gd")
 const AlertRegister = preload("res://ui/alert_register.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
+const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
+const StationState = preload("res://simulation/station_state.gd")
+const SaveStore = preload("res://persistence/save_store.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const DiagnosticsPage = preload("res://ui/electrical_diagnostics_page.gd")
@@ -92,6 +95,14 @@ var _workspaces: Dictionary = {}
 var _resume_context: Dictionary = {}
 var _context_bindings: Array[Array] = []
 var _menu_context: Array = []
+var _quit_confirmation := false
+var _save_store := SaveStore.new()
+var _session_view_open := false
+var _save_slot := 1
+var _session_confirmation := ""
+var _session_slots: Array[Dictionary] = []
+var _session_feedback := ""
+var _session_failed := false
 
 func _ready() -> void:
 	var error: Error = preferences.load_settings()
@@ -452,6 +463,14 @@ func _dispatch_context(slot: int) -> void:
 		"keyboard":
 			preferences.keyboard_compatibility = not preferences.keyboard_compatibility
 			_save_and_render()
+		"time_rate":
+			_select_time_rate(5 if station_session.time_rate() == 1 else 1)
+		"cancel_quit":
+			_cancel_quit()
+		"cancel_session":
+			_cancel_session()
+		"session":
+			_open_session_view()
 	_flash_context(slot)
 
 func _save_and_render() -> void:
@@ -460,6 +479,10 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	station_session.set_config_paused(page == "settings")
+	if page != "settings":
+		_quit_confirmation = false
+		_clear_session_view()
 	shell.invalidate_pointer_presses()
 	_menu_context.clear()
 	shell.close_context_menu()
@@ -533,16 +556,23 @@ func _render() -> void:
 		return
 	elif page == "settings":
 		shell.heading.text = "MFD // CONFIGURATION"
-		_add_label("DISPLAY CONFIGURATION", 26, "text_bright")
-		_add_setting("DISPLAY PALETTE", Palettes.NAMES[Palettes.IDS.find(preferences.palette)], 0)
-		_add_setting("SCREEN RESOLUTION", preferences.resolution_caption(), 1)
-		_add_setting("REGULAR KEYBOARD", "F1–F10 ENABLED" if preferences.keyboard_compatibility else "F15–F24 ONLY", 2)
-		_add_label("Select a setting to cycle it. Changes save immediately.", 15, "muted")
-		_add_label("Native MFD keys remain active in both keyboard modes.", 14, "muted")
-		_bind(captions, 0, "PALETTE", "palette")
-		_bind(captions, 1, "RESOLUTION", "resolution")
-		_bind(captions, 2, "KEYBOARD", "keyboard")
-		_bind(captions, 7, "BACK", "home")
+		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
+			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data())
+		configuration.setting_requested.connect(_configuration_setting)
+		configuration.action_requested.connect(_configuration_action)
+		shell.content.add_child(configuration)
+		if _quit_confirmation:
+			_bind(captions, 7, "CANCEL", "cancel_quit")
+		elif _session_view_open:
+			_bind(captions, 7, "CANCEL", "cancel_session")
+		else:
+			# Retain the existing optional contextual setting shortcuts.
+			_bind(captions, 0, "PALETTE", "palette")
+			_bind(captions, 1, "RESOLUTION", "resolution")
+			_bind(captions, 2, "KEYBOARD", "keyboard")
+			_bind(captions, 3, "TIME 5X" if station_session.time_rate() == 1 else "TIME 1X", "time_rate")
+			_bind(captions, 4, "SAVE/LOAD", "session")
+			_bind(captions, 7, "BACK", "home")
 	elif page == "electrical":
 		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
 		_electrical_overview = ElectricalOverview.new(preferences.palette)
@@ -1262,37 +1292,221 @@ func _bind(captions: Array[String], slot: int, caption: String, action: String) 
 	captions[slot] = caption
 	_actions[slot] = action
 
-func _add_label(value: String, font_size: int, role: String) -> void:
-	var label := Label.new()
-	label.text = value
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", Palettes.color(preferences.palette, role))
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	shell.content.add_child(label)
+func _configuration_setting(kind: String, value: Variant) -> void:
+	match kind:
+		"palette":
+			if value is String:
+				_select_palette(value)
+		"resolution":
+			if value is int:
+				_select_resolution(value)
+		"keyboard":
+			if value is bool:
+				_select_keyboard(value)
+		"time_rate":
+			if value is int:
+				_select_time_rate(value)
+		"save_slot":
+			if value is int and page == "settings" and _session_view_open and _session_confirmation.is_empty() and value >= 1 and value <= SaveStore.SLOT_COUNT:
+				_save_slot = value
+				_session_feedback = ""
+				_session_failed = false
+				_render()
 
-func _add_setting(caption: String, value: String, context_slot: int) -> void:
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size.y = 64
-	shell.content.add_child(panel)
-	var row := HBoxContainer.new()
-	panel.add_child(row)
-	var title := Label.new()
-	title.text = caption
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(title)
-	var reading := Label.new()
-	reading.text = value
-	reading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	reading.add_theme_color_override("font_color", Palettes.color(preferences.palette, "text_bright"))
-	reading.add_theme_font_size_override("font_size", 18)
-	row.add_child(reading)
-	var change := Button.new()
-	change.text = "CHANGE"
-	change.focus_mode = Control.FOCUS_NONE
-	change.pressed.connect(func() -> void: _dispatch_context(context_slot))
-	row.add_child(change)
+func _configuration_action(action: String) -> void:
+	match action:
+		"exit":
+			_exit_config()
+		"quit":
+			_request_quit()
+		"cancel_quit":
+			_cancel_quit()
+		"confirm_quit":
+			_confirm_quit()
+		"session":
+			_open_session_view()
+		"close_session", "cancel_session_confirmation":
+			_cancel_session()
+		"save_slot":
+			_request_session_operation("save")
+		"load_slot":
+			_request_session_operation("load")
+		"confirm_session":
+			_confirm_session()
+		"open_save_folder":
+			_open_save_folder()
+		"refresh_slots":
+			_refresh_save_slots()
+
+func _session_view_data() -> Dictionary:
+	if not _session_view_open:
+		return {}
+	return {"selected": _save_slot, "slots": _session_slots,
+		"confirming": _session_confirmation, "feedback": _session_feedback, "failed": _session_failed}
+
+func _clear_session_view() -> void:
+	_session_view_open = false
+	_session_confirmation = ""
+	_session_slots.clear()
+	_session_feedback = ""
+	_session_failed = false
+	_save_slot = 1
+
+func _open_session_view() -> void:
+	if page != "settings" or _quit_confirmation or _session_view_open:
+		return
+	_session_view_open = true
+	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_render()
+
+func _cancel_session() -> void:
+	if page != "settings" or not _session_view_open:
+		return
+	if not _session_confirmation.is_empty():
+		_session_confirmation = ""
+		_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	else:
+		_clear_session_view()
+	_render()
+
+func _request_session_operation(operation: String) -> void:
+	if page != "settings" or not _session_view_open or not _session_confirmation.is_empty():
+		return
+	# Refresh the selected slot before offering a destructive confirmation.
+	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	var info: Dictionary = _session_slots[_save_slot - 1]
+	_session_feedback = ""
+	if operation == "save":
+		if info.status == "EMPTY":
+			_execute_session_operation("save", info.identity)
+			return
+		_session_confirmation = "overwrite"
+	elif operation == "load":
+		if info.status == "AVAILABLE":
+			_session_confirmation = "load"
+		else:
+			_session_failed = true
+			_session_feedback = "LOAD UNAVAILABLE / " + str(info.get("error", "EMPTY SLOT"))
+	_render()
+
+func _confirm_session() -> void:
+	if page != "settings" or not _session_view_open or _session_confirmation.is_empty():
+		return
+	var current := _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	var previous: Dictionary = _session_slots[_save_slot - 1]
+	var operation := _session_confirmation
+	_session_confirmation = ""
+	if current[_save_slot - 1] != previous:
+		_session_slots = current
+		_session_failed = true
+		_session_feedback = "SLOT CHANGED — REVIEW BEFORE CONFIRMING AGAIN"
+		_render()
+		return
+	_execute_session_operation(operation, previous.identity)
+
+func _execute_session_operation(operation: String, expected_identity: Dictionary) -> void:
+	var result: Dictionary
+	if operation == "load":
+		result = station_session.load_game(_save_slot, _save_store, expected_identity)
+		if result.ok:
+			_reset_loaded_workspaces()
+	else:
+		result = station_session.save_game(_save_slot, operation == "overwrite", _save_store, expected_identity)
+	_session_failed = not result.ok
+	_session_feedback = ("SLOT %02d / %s" % [_save_slot, "LOADED" if operation == "load" else "SAVED"]) if result.ok else "%s FAILED / %s" % ["LOAD" if operation == "load" else "SAVE", result.error]
+	if result.ok and result.get("recovered", false):
+		_session_feedback += " / RECOVERY COPY"
+	if result.ok and result.get("backup_retained", false):
+		_session_feedback += " / BACKUP RETAINED"
+	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_render()
+
+func _refresh_save_slots() -> void:
+	if page != "settings" or not _session_view_open or not _session_confirmation.is_empty():
+		return
+	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_feedback = "SLOT REGISTER REFRESHED"
+	_session_failed = false
+	_render()
+
+func _open_save_folder() -> void:
+	if page != "settings" or not _session_view_open or not _session_confirmation.is_empty():
+		return
+	var error := _save_store.ensure_directory()
+	if error == OK:
+		error = OS.shell_open(_save_store.absolute_directory())
+	_session_failed = error != OK
+	_session_feedback = "SAVE FOLDER OPEN REQUESTED" if error == OK else "OPEN FOLDER FAILED / " + error_string(error)
+	_render()
+
+# Loaded world state does not inherit equipment selections or previews from
+# the old session. CONFIG and application preferences remain in effect.
+func _reset_loaded_workspaces() -> void:
+	_workspaces.clear()
+	_resume_context.clear()
+	_rendered_page = ""
+	_alert_selection = ""
+	_overview_selection = ""
+	_diagnostic_position.clear()
+	_aux_inspection = ""
+	_policy_inspection = ""
+	_feeder_selections.clear()
+	_distribution_target = ""
+	_control_section = "geo"
+	_control_selection = ""
+	_communications_selection = ""
+	_catalogue_selection = ""
+	_catalogue_terminal = "SAT-01"
+	_satellite_show_leo = true
+	_network_kind = "node"
+	_network_selection = "MERIDIAN"
+
+func _select_palette(id: String) -> void:
+	if page != "settings" or _quit_confirmation or _session_view_open or id not in Palettes.IDS or preferences.palette == id:
+		return
+	preferences.palette = id
+	_save_and_render()
+
+func _select_resolution(index: int) -> void:
+	if page != "settings" or _quit_confirmation or _session_view_open or index < 0 or index >= Preferences.RESOLUTIONS.size() or preferences.resolution_index == index:
+		return
+	preferences.resolution_index = index
+	_save_and_render()
+	_apply_resolution()
+
+func _select_keyboard(enabled: bool) -> void:
+	if page != "settings" or _quit_confirmation or _session_view_open or preferences.keyboard_compatibility == enabled:
+		return
+	preferences.keyboard_compatibility = enabled
+	_save_and_render()
+
+func _select_time_rate(rate: int) -> void:
+	if page != "settings" or _quit_confirmation or _session_view_open:
+		return
+	if station_session.set_time_rate(rate):
+		_render()
+
+func _exit_config() -> void:
+	if page == "settings" and not _quit_confirmation and not _session_view_open:
+		_navigate_parent()
+
+func _request_quit() -> void:
+	if page == "settings" and not _quit_confirmation and not _session_view_open:
+		_quit_confirmation = true
+		_render()
+
+func _cancel_quit() -> void:
+	if page == "settings" and _quit_confirmation:
+		_quit_confirmation = false
+		_render()
+
+func _confirm_quit() -> void:
+	if page == "settings" and _quit_confirmation:
+		get_tree().quit()
 
 func _update_status() -> void:
+	shell.time_status.text = "PAUSED / %d×" % station_session.time_rate() if station_session.is_config_paused() else "TIME %d×" % station_session.time_rate()
+	shell.time_status.show()
 	shell.status.text = " | ".join(PackedStringArray([_notice, _resolution_notice])) if not _notice.is_empty() and not _resolution_notice.is_empty() else _notice + _resolution_notice
 
 func _apply_resolution() -> void:

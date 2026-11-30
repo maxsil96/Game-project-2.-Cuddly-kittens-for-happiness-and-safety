@@ -6,10 +6,30 @@ const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogu
 const OrbitBaseline = preload("res://simulation/communications/orbital_baseline.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
+const SaveStore = preload("res://persistence/save_store.gd")
+const StationEnvironment = preload("res://simulation/station_environment.gd")
+const Communications = preload("res://simulation/communications/communications_system.gd")
+const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
+const HFLink = preload("res://simulation/communications/hf_link.gd")
+const Satellites = preload("res://simulation/communications/satellite_system.gd")
+const DataSession = preload("res://simulation/communications/satellite_data_session.gd")
+const SatelliteContacts = preload("res://simulation/communications/satellite_contacts.gd")
+const NetworkRouter = preload("res://simulation/communications/network_router.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
 var notifications := 0
+
+class FailingSaveStore extends SaveStore:
+	var fail_install := false
+	var fail_preserve := false
+	func _init(directory: String) -> void:
+		super(directory)
+
+	func _move_to_empty(source: String, destination: String) -> Error:
+		if (fail_install and destination.ends_with(".sav")) or (fail_preserve and destination.ends_with(".bak")):
+			return ERR_CANT_CREATE
+		return super._move_to_empty(source, destination)
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -31,6 +51,16 @@ func _run() -> void:
 	check(initial_sats.units["SAT-01"].ice_interlock and not initial_sats.units["SAT-02"].ice_interlock, "Initial interlocks match observed icing")
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
+	_test_session_time_control()
+	_test_save_transport_and_observations()
+	_test_save_recovery()
+	_test_comms_owner_persistence()
+	_test_native_transfer_persistence()
+	_test_router_persistence()
+	_test_catalogue_persistence()
+	_test_withdrawn_router_report_persistence()
+	_test_station_persistence()
+	_check_satellite_snapshot(state, TimingFixture.new())
 	_test_alert_framework()
 	_test_alert_boundaries()
 	_test_production_alerts()
@@ -95,6 +125,93 @@ func _run() -> void:
 	await process_frame
 	print("Station smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+func _test_session_time_control() -> void:
+	var fast := Session.new(TimingFixture.new())
+	var reference := State.new(TimingFixture.new())
+	fast.advance_realtime(0.5)
+	reference.advance(0.5)
+	fast.set_config_paused(true)
+	fast.advance_realtime(60.0)
+	fast.advance(60.0)
+	check(fast.state.elapsed_seconds() == 0, "Pause discards real elapsed time without consuming fractional progress")
+	check(fast.set_time_rate(5) and not fast.set_time_rate(25) and fast.time_rate() == 5, "Only approved time multipliers accepted")
+	fast.set_config_paused(false)
+	fast.advance_realtime(0.1)
+	reference.advance(0.5)
+	check(fast.state.elapsed_seconds() == 1, "Resume preserves fraction across speed change")
+	for i in range(10):
+		fast.advance_realtime(1.0)
+		for j in range(5):
+			reference.advance(1.0)
+	check(fast.state.elapsed_seconds() == reference.elapsed_seconds(), "5x reaches same station time as sequential stepping")
+	check(fast.state.electrical.readings() == reference.electrical.readings(), "5x preserves electrical accounting")
+	check(fast.state.communications.readings() == reference.communications.readings(), "5x preserves electronics progression")
+	check(fast.state.satellites.readings(fast.state.scenario_seconds()) == reference.satellites.readings(reference.scenario_seconds()), "5x preserves satellite progression")
+	check(fast.state.alerts.readings() == reference.alerts.readings(), "5x preserves alert evidence")
+	fast.free()
+
+func _test_save_transport_and_observations() -> void:
+	var directory := "user://save_store_test_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	var path := store.slot_path(1)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var environment := StationEnvironment.new()
+	check(environment.set_conditions(-23.5, 0.75), "Save fixture weather")
+	var alert := Alerts.new()
+	var condition := {"id": "TEST", "severity": Alerts.Severity.WARNING, "caption": "TEST",
+		"description": "Test observation", "destination": {"system": "electrical", "instrument": "geo", "equipment": "GT-01"}}
+	check(alert.replace_source_conditions("test", [condition], 10), "Save fixture observed condition")
+	condition["observation"] = Alerts.Observation.STALE
+	check(alert.replace_source_conditions("test", [condition], 12), "Save fixture stale condition")
+	check(alert.replace_source_conditions("empty", [], 12), "Empty source reconciliation clock")
+	var snapshot := {"environment": environment.export_state(), "alerts": alert.export_state(),
+		"payload_fixture": PackedByteArray([0, 1, 128, 255]), "integer_fixture": 9007199254740993}
+	var data := SaveStore.envelope("transport-test", 12, snapshot)
+	check(store.write_slot(1, data).ok, "Write versioned save transport")
+	var loaded := store.read_slot(1)
+	check(loaded.ok and loaded.get("data", {}) == data, "File round trip preserves integers, bytes and observations")
+	var restored_environment := StationEnvironment.new()
+	var restored_alerts := Alerts.new()
+	if loaded.ok:
+		check(restored_environment.restore_state(loaded.data.state.environment) and restored_environment.conditions() == environment.conditions(), "Environment restore retains inputs")
+		check(restored_alerts.restore_state(loaded.data.state.alerts, 12) and restored_alerts.readings() == alert.readings(), "Restore stale alert evidence without sampling")
+		check(not restored_alerts.replace_source_conditions("empty", [], 11), "Empty source reconciliation time survives restore")
+		var invalid: Dictionary = loaded.data.state.alerts.duplicate(true)
+		invalid.sources.test.TEST.raised_at = 99
+		check(not restored_alerts.restore_state(invalid, 12) and restored_alerts.readings() == alert.readings(), "Invalid alert timestamp leaves owner unchanged")
+		check(not restored_environment.restore_state({"temperature_c": -20.0, "freezing_precipitation": 2.0}) and restored_environment.conditions() == environment.conditions(), "Invalid environment restore is atomic")
+	var replacement := data.duplicate(true)
+	replacement.playable_seconds = 13
+	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
+	var unsupported := replacement.duplicate(true)
+	unsupported.format_version = 999
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Unsupported version cannot replace prior file")
+	var object_data := replacement.duplicate(true)
+	object_data.state["invalid"] = environment
+	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
+	check(not store.write_slot(0, data).ok and not store.read_slot(6).ok, "Invalid slots rejected")
+	check(store.write_slot(1, replacement, true).ok and store.read_slot(1).get("data", {}) == replacement, "Explicit overwrite replaces verified file")
+	var file := FileAccess.open(path, FileAccess.READ_WRITE)
+	if file != null:
+		file.seek(SaveStore.HEADER_BYTES)
+		var original := file.get_8()
+		file.seek(SaveStore.HEADER_BYTES)
+		file.store_8(original ^ 1)
+		file.close()
+		check(not store.read_slot(1).ok, "Corrupt payload rejected")
+	else:
+		check(false, "Open save for corruption fixture")
+	file = FileAccess.open(path, FileAccess.WRITE)
+	if file != null:
+		file.store_32(SaveStore.MAGIC)
+		file.close()
+		check(not store.read_slot(1).ok, "Truncated file rejected")
+	else:
+		check(false, "Open save for truncation fixture")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
 
 # Explicit cold fixture preserves independent startup and heater-off regression cases.
 func _cold_fixture(station) -> void:
@@ -409,12 +526,14 @@ func _test_satellite_data() -> void:
 	check(data.readings().total > 100000 and data.readings().bytes == 0, "Actual remote archive byte count, no instantaneous receipt")
 	session.advance(1.0)
 	check(data.readings().bytes > 0 and data.readings().bytes < data.readings().total, "Elapsed bandwidth-limited transfer")
+	_check_satellite_snapshot(state, TimingFixture.new())
 	var download_sample: Dictionary = state.communications_traffic().uplinks["SAT-01"]
 	check(download_sample.rack == "NET-01" and download_sample.native_rx == data.readings().bytes and download_sample.native_tx == 0 and download_sample.routed_tx == 0 and download_sample.routed_rx == 0, "Satellite download chunk and native priority")
 	session.advance(60.0)
 	var report: Dictionary = data.readings().last_download
 	check(data.readings().transfer == "ACKNOWLEDGED" and report.get("rows", 0) > 9000, "Archive acknowledged")
 	check(data.downloaded_payload().size() == report.get("bytes", -1), "Received archive is retained actual data")
+	_check_satellite_snapshot(state, TimingFixture.new())
 	check(data.downloaded_payload().get_string_from_utf8().begins_with("source,scenario_s,target"), "Received CSV contents")
 	check(data.readings().rate_bps > data.network_rate(), "Downlink has more capacity than uplink in the fixture")
 	check(session.satellite_data_command("upload", "SAT-01").accepted, "Upload actual station diagnostics")
@@ -1380,6 +1499,7 @@ func _test_long_range_session() -> void:
 	check(not session.hf_command("connect").accepted, "Shared reservation blocks HF")
 	session.advance(4.0)
 	check(data.state == "REGISTERING", "Long-range registration is not instantaneous")
+	_check_satellite_snapshot(state)
 	session.advance(1.0)
 	check(data.state == "LINKED" and data.network_rate() >= 128 and data.network_rate() <= 1024, "Shared two-way registration and bounded long-range capacity")
 	var links := model.network_uplinks(state.scenario_seconds())
@@ -1395,6 +1515,8 @@ func _test_long_range_session() -> void:
 		session.advance(1.0)
 		var traffic: Dictionary = state.communications_traffic().uplinks
 		bytes += int(traffic["SAT-LR"].native_tx)
+		if data.readings().transfer == "WAIT ACK":
+			_check_satellite_snapshot(state)
 		check(traffic["SAT-01"].native_tx == 0 and traffic["SAT-02"].native_tx == 0 and traffic["SAT-LR"].routed_tx == 0 and traffic["SAT-LR"].routed_rx == 0, "Native priority includes final interval; shared traffic counted exactly once")
 	check(bytes == total and data.readings().transfer == "ACKNOWLEDGED", "Shared actual upload bytes and acknowledgment")
 	var delivered := state.external_world.uploaded_record("HEO-001", "SAT-LR")
@@ -1423,6 +1545,7 @@ func _test_long_range_session() -> void:
 	check(not session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Exit still requires HOLD")
 	check(session.satellite_command("hold", "SAT-01").accepted and session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Return to independent mode")
 	check(not model.data_session("SAT-01").active() and not model.data_session("SAT-02").active() and data.readings().last_upload.bytes == total, "Ordinary sessions remain idle; shared records retained")
+	_check_satellite_snapshot(state)
 	session.free()
 
 # Direct router fixture exercises a verified path and in-flight request without
@@ -1534,3 +1657,419 @@ func _test_long_range_rack_inheritance() -> void:
 	check(model.long_range_session().rack == "NET-01", "Different ordinary assignments retain previous shared configuration")
 	check(state.scenario_seconds() == now and state.communications_traffic() == traffic, "Rack inheritance does not advance time or traffic")
 	session.free()
+
+func _test_comms_owner_persistence() -> void:
+	var electronics := Communications.new()
+	var supply := {}
+	for request in electronics.requests():
+		supply[request.id] = request.requested_kw
+	electronics.refresh_supply(supply)
+	check(electronics.set_component_health("HF-01", "receiver", false), "Persistence fixture latent HF fault")
+	check(electronics.request_post("HF-01"), "Persistence fixture HF POST")
+	for i in range(7):
+		electronics.advance_interval(supply)
+	check(electronics.equipment_reading("HF-01").operation_state == "INITIALIZING", "Save midway through POST")
+	var restored := Communications.new()
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(electronics.export_state()))
+	check(restored.restore_state(snapshot, 7) and restored.readings() == electronics.readings() and restored.alert_conditions() == electronics.alert_conditions(), "Restore latent health and partial POST")
+	var invalid := snapshot.duplicate(true)
+	invalid.units["HF-01"].test_index = 99
+	check(not restored.restore_state(invalid, 7) and restored.export_state() == snapshot, "Reject invalid POST position atomically")
+	for i in range(2):
+		electronics.advance_interval(supply)
+		restored.advance_interval(supply)
+	check(restored.export_state() == electronics.export_state() and restored.equipment_reading("HF-01").operation_state == "FAULT", "Resumed POST detects latent fault at same interval")
+	check(not restored.alert_conditions().is_empty(), "Retained POST evidence")
+	supply["HF-01"] = 0.0
+	electronics.refresh_supply(supply)
+	restored.refresh_supply(supply)
+	snapshot = bytes_to_var(var_to_bytes(electronics.export_state()))
+	check(restored.restore_state(snapshot, 9) and restored.alert_conditions() == electronics.alert_conditions(), "Restore stale POST evidence after loss of power")
+	check(restored.alert_conditions()[0].observation == Alerts.Observation.STALE, "Restoration does not invent a fresh observation")
+	supply["HF-01"] = 0.12
+	electronics.refresh_supply(supply)
+	restored.refresh_supply(supply)
+	snapshot = bytes_to_var(var_to_bytes(electronics.export_state()))
+	check(restored.restore_state(snapshot, 9) and restored.export_state() == electronics.export_state(), "Restore restarted POST with retained failure")
+	electronics.advance_interval(supply)
+	restored.advance_interval(supply)
+	supply["HF-01"] = 0.0
+	electronics.refresh_supply(supply)
+	restored.refresh_supply(supply)
+	snapshot = bytes_to_var(var_to_bytes(electronics.export_state()))
+	check(restored.restore_state(snapshot, 10) and restored.export_state() == electronics.export_state(), "Restore interrupted partial check and stale prior failure")
+	invalid = snapshot.duplicate(true)
+	invalid.units["HF-01"].results.controller = "NOT RUN"
+	check(not restored.restore_state(invalid, 10) and restored.export_state() == snapshot, "Reject missing interrupted check")
+	var world := Infrastructure.new(null, TimingFixture.new())
+	var world_copy := Infrastructure.new(null, TimingFixture.new())
+	var hf := HFLink.new(world)
+	var hf_copy := HFLink.new(world_copy)
+	world.set_relay_condition(true, true, true)
+	check(hf.configure_channel("A") and hf.configure_rack("NET-01"), "HF persistence fixture configuration")
+	hf.refresh_local(true, true)
+	check(hf.request_connect(), "HF persistence fixture connects")
+	for i in range(3):
+		world.advance_interval()
+		hf.advance_interval(i + 1)
+	check(hf.is_linked() and hf.request_status(), "HF persistence fixture requests report")
+	world.advance_interval()
+	hf.advance_interval(4)
+	world.advance_interval()
+	hf.advance_interval(5)
+	check(hf.readings().transfer == "WAIT REPLY", "Save with pending remote HF reply")
+	world.accept_upload("ORB-01", "SAT-01", 2, PackedByteArray([0, 128, 255]), 5)
+	var remote: Dictionary = bytes_to_var(var_to_bytes(world.export_state()))
+	check(world_copy.restore_state(remote, 5, 5) and world_copy.export_state() == remote, "Remote conditions, uptime and accepted payload restored")
+	check(world_copy.uploaded_record("ORB-01", "SAT-01").get("payload") == PackedByteArray([0, 128, 255]), "Remote received binary payload retained independently of local session")
+	var bad_world := remote.duplicate(true)
+	bad_world.nodes["RLY-01"].dishes = 99
+	check(not world_copy.restore_state(bad_world, 5, 5) and world_copy.export_state() == remote, "Invalid remote equipment rejected atomically")
+	var link: Dictionary = bytes_to_var(var_to_bytes(hf.export_state()))
+	check(hf_copy.restore_state(link, 5) and hf_copy.export_state() == link, "HF pending response and counters restored exactly")
+	var bad_link := link.duplicate(true)
+	bad_link["_wait_seconds"] = 99
+	check(not hf_copy.restore_state(bad_link, 5) and hf_copy.export_state() == link, "Invalid HF exchange phase rejected atomically")
+	for now in range(6, 15):
+		world.advance_interval()
+		world_copy.advance_interval()
+		hf.advance_interval(now)
+		hf_copy.advance_interval(now)
+		check(hf_copy.export_state() == hf.export_state(), "Resumed HF report progression at %d" % now)
+		check(world_copy.export_state() == world.export_state(), "Restored relay progression at %d" % now)
+		if hf.readings().transfer == "RX RESPONSE":
+			check(hf_copy.restore_state(bytes_to_var(var_to_bytes(hf.export_state())), now), "Restore HF during receive")
+	check(hf_copy.readings().transfer == "ACKNOWLEDGED" and hf_copy.readings().last_report == hf.readings().last_report, "HF acknowledgment preserved")
+
+# Copy the actual world before restoring its local antenna/session owners.
+# Exercise both the complete station and the satellite owner using real
+# production and deterministic timing fixtures without advancing the live model.
+func _check_satellite_snapshot(state: State, fixture: RefCounted = null) -> void:
+	var complete: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var station_copy := State.new(fixture)
+	var problem := station_copy.restore_candidate(complete)
+	check(problem.is_empty(), "Full satellite-operation station restore: " + problem)
+	check(station_copy.export_state() == complete, "Whole station satellite-operation round trip")
+	var now := state.scenario_seconds()
+	var world := Infrastructure.new(state.actual_orbits, fixture)
+	check(world.restore_state(bytes_to_var(var_to_bytes(state.external_world.export_state())), now, state.elapsed_seconds()), "Restore remote world for satellite snapshot")
+	var restored := Satellites.new(world, state.known_orbits, fixture)
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(state.satellites.export_state()))
+	check(restored.restore_state(snapshot, now), "Restore coherent antenna and native session snapshot")
+	check(restored.export_state() == snapshot and restored.readings(now) == state.satellites.readings(now), "Satellite state and observations round trip exactly")
+	var before := restored.export_state()
+	var invalid := snapshot.duplicate(true)
+	invalid.units["SAT-01"].ice = 2.0
+	check(not restored.restore_state(invalid, now) and restored.export_state() == before, "Reject invalid mechanical state atomically")
+	invalid = snapshot.duplicate(true)
+	invalid.long_range_session["_bytes"] = invalid.long_range_session["_total"] + 1
+	check(not restored.restore_state(invalid, now) and restored.export_state() == before, "Reject invalid shared transfer offset atomically")
+	if snapshot.long_range_session["_transfer"] == "WAIT ACK" and snapshot.long_range_session["_direction"] == "UPLOAD":
+		var original_remote := world.export_state()
+		var without_receipt := original_remote.duplicate(true)
+		without_receipt.uploads.erase(snapshot.long_range_target + "/SAT-LR")
+		check(world.restore_state(without_receipt, now, state.elapsed_seconds()), "Fixture removes remote receipt")
+		check(not restored.restore_state(snapshot, now) and restored.export_state() == before, "Reject WAIT ACK without remote delivery")
+		check(world.restore_state(original_remote, now, state.elapsed_seconds()), "Restore remote receipt")
+
+func _test_native_transfer_persistence() -> void:
+	for shared in [false, true]:
+		var known := OrbitCatalogue.new()
+		var world := Infrastructure.new(OrbitCatalogue.new(true))
+		var world_copy := Infrastructure.new(OrbitCatalogue.new(true))
+		var contacts := SatelliteContacts.new(world, known)
+		var contacts_copy := SatelliteContacts.new(world_copy, known)
+		var target := "HEO-001" if shared else "LEO-017"
+		var endpoint := "SAT-LR" if shared else "SAT-01"
+		var original := DataSession.new(shared)
+		var restored := DataSession.new(shared)
+		var required := DataSession.LONG_REGISTER_SECONDS if shared else DataSession.REGISTER_SECONDS
+		var quality := DataSession.LONG_MIN_SNR if shared else DataSession.MIN_SNR
+		check(original.configure_rack("NET-01"), "Native persistence fixture configures rack")
+		original.refresh_local(target, true, true, true, true)
+		check(original.connect_session(), "Native persistence fixture begins registration")
+		var now := 100
+		for i in range(required):
+			now += 1
+			original.advance_observed_interval(now, endpoint, {"visible": true}, contacts, true, quality, quality)
+		check(original.state == "LINKED", "Native fixture verified")
+		var payload := PackedByteArray()
+		payload.resize(300 if shared else 20000)
+		payload.fill(71)
+		payload[0] = 128
+		payload[-1] = 255
+		check(original.request_upload(payload, now), "Native upload starts")
+		now += 1
+		original.advance_observed_interval(now, endpoint, {"visible": true}, contacts, true, quality, quality)
+		check(original.readings().bytes > 0 and original.readings().bytes < payload.size(), "Native snapshot is mid-transfer")
+		check(world_copy.restore_state(bytes_to_var(var_to_bytes(world.export_state())), now, now), "Native fixture world restore")
+		var snapshot: Dictionary = bytes_to_var(var_to_bytes(original.export_state()))
+		check(restored.restore_state(snapshot, now) and restored.export_state() == snapshot, "Native partial transfer round trip")
+		var wrong_mode := DataSession.new(not shared)
+		check(not wrong_mode.restore_state(snapshot, now), "Reject a native session snapshot of the other mode")
+		var saw_delivery := false
+		var received_at := -1
+		for i in range(8):
+			now += 1
+			original.advance_observed_interval(now, endpoint, {"visible": true}, contacts, true, quality, quality)
+			restored.advance_observed_interval(now, endpoint, {"visible": true}, contacts_copy, true, quality, quality)
+			check(restored.export_state() == original.export_state() and world_copy.export_state() == world.export_state(), "Native transfer continuation matches original")
+			if original.readings().transfer == "WAIT ACK" and not saw_delivery:
+				saw_delivery = true
+				var received := world.uploaded_record(target, endpoint)
+				received_at = received.get("received_at", -1)
+				check(received.get("payload") == payload and original.readings().last_upload.is_empty(), "Remote receipt precedes local acknowledgment")
+				check(world_copy.restore_state(bytes_to_var(var_to_bytes(world.export_state())), now, now), "Restore remote receipt before ACK")
+				check(restored.restore_state(bytes_to_var(var_to_bytes(original.export_state())), now), "Restore session awaiting ACK")
+		check(saw_delivery and received_at >= 0 and restored.readings().transfer == "ACKNOWLEDGED", "Both native modes continue through acknowledgment")
+		check(world_copy.uploaded_record(target, endpoint).get("received_at") == received_at, "Restore never redelivers accepted upload")
+		check(restored.readings().last_upload.bytes == payload.size(), "Acknowledgment preserves actual payload length")
+
+func _test_router_persistence() -> void:
+	var world := Infrastructure.new(null, TimingFixture.new())
+	var world_copy := Infrastructure.new(null, TimingFixture.new())
+	var router := NetworkRouter.new(world, null, TimingFixture.new())
+	var restored := NetworkRouter.new(world_copy, null, TimingFixture.new())
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 16)]
+	var now := 259200
+	world.set_edge_enabled("T01", true)
+	world_copy.set_edge_enabled("T01", true)
+	router.refresh_local(now, links)
+	check(router.authorize("T01", true), "Persistence fixture authorizes relay edge")
+	check(router.request_verify("RLY-02"), "Persistence fixture queues verification")
+	now += 1
+	router.advance_interval(now, links)
+	var phases := {}
+	for i in range(25):
+		var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+		check(restored.restore_state(snapshot, now, links), "Router owner round trip at %d" % now)
+		check(restored.export_state() == snapshot and restored.readings() == router.readings(), "Router restores observation and scheduler state")
+		for transaction in snapshot["_pending"].values():
+			phases[transaction.phase] = true
+		var invalid := snapshot.duplicate(true)
+		invalid["_rotation"] = 99
+		check(not restored.restore_state(invalid, now, links) and restored.export_state() == snapshot, "Reject invalid rotation atomically")
+		if not snapshot["_pending"].is_empty():
+			invalid = snapshot.duplicate(true)
+			var key: String = invalid["_pending"].keys()[0]
+			invalid["_pending"][key].bytes = invalid["_pending"][key].total + 1
+			check(not restored.restore_state(invalid, now, links) and restored.export_state() == snapshot, "Reject invalid transaction offset atomically")
+		now += 1
+		router.advance_interval(now, links)
+		restored.advance_interval(now, links)
+		check(restored.export_state() == router.export_state(), "Router continuation preserves ordered scheduling")
+		if router.readings().nodes["RLY-02"].can_query:
+			check(router.request_status("RLY-02") == restored.request_status("RLY-02"), "Same queued status acceptance")
+	check(phases.has("TX") and phases.has("TRANSIT") and phases.has("WAIT REPLY") and phases.has("RX"), "Exercise all pending phases")
+	# Hide a remote fault during an active request; continue after a saved
+	# timeout counter without producing an early failure or new report.
+	world.set_edge_enabled("T01", false)
+	world_copy.set_edge_enabled("T01", false)
+	var saw_wait := false
+	var failed_at := -1
+	var retry_at := -1
+	var saw_retry := false
+	for i in range(90):
+		now += 1
+		router.advance_interval(now, links)
+		restored.advance_interval(now, links)
+		check(restored.export_state() == router.export_state(), "Hidden remote failure continuation")
+		var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+		for transaction in snapshot["_pending"].values():
+			if transaction.target == "RLY-02" and transaction.reply_wait_seconds > 0:
+				saw_wait = true
+		for evidence in snapshot["_records"]["RLY-02"].evidence.values():
+			if evidence.outcome == "NO REPLY" and failed_at < 0:
+				failed_at = evidence.outcome_at
+				retry_at = evidence.retry_at
+			if failed_at >= 0 and evidence.attempt_at > failed_at:
+				check(evidence.attempt_at >= retry_at, "Retry cannot occur before cooldown")
+				saw_retry = true
+		check(restored.restore_state(snapshot, now, links), "Restore route failure and retry evidence")
+		if saw_wait and failed_at >= 0 and saw_retry:
+			break
+	check(saw_wait and failed_at >= 0 and saw_retry, "Fixture reaches partial timeout, NO REPLY and subsequent retry")
+
+func _test_catalogue_persistence() -> void:
+	var original := State.new()
+	var ids := original.known_orbits.ids()
+	ids.erase("orbital-010")
+	check(original.revise_known_orbits(ids), "Persistence fixture withdraws known orbit")
+	var candidate := State.new()
+	var saved := original.export_catalogue_state()
+	check(candidate.restore_catalogue_state(saved) and candidate.export_catalogue_state() == saved, "Restore known membership and revision independently of actual catalogue")
+	check(candidate.actual_orbits.ids() == original.actual_orbits.ids() and not candidate.satellites.contacts.targets().has("LEO-010"), "Actual catalogue remains intact while known target withdrawn")
+	var bad := saved.duplicate(true)
+	bad.actual_ids.clear()
+	var pristine := State.new()
+	var baseline := pristine.export_catalogue_state()
+	check(not pristine.restore_catalogue_state(bad) and pristine.export_catalogue_state() == baseline, "Reject incompatible actual catalogue")
+
+func _test_withdrawn_router_report_persistence() -> void:
+	var world := Infrastructure.new(OrbitCatalogue.new(true))
+	var known := OrbitCatalogue.new()
+	var router := NetworkRouter.new(world, known)
+	var links: Array[Dictionary] = [_fixture_link("SAT-02", "LEO-010", 32768, 330)]
+	var now := 259450
+	router.refresh_local(now, links)
+	check(router.request_verify("LEO-010"), "Verify direct known satellite")
+	for i in range(8):
+		now += 1
+		router.advance_interval(now, links)
+	check(router.request_status("LEO-010"), "Query known satellite report")
+	for i in range(8):
+		now += 1
+		router.advance_interval(now, links)
+	var received: Dictionary = router.readings().nodes["LEO-010"].report
+	check(not received.is_empty(), "Receive report before catalogue withdrawal")
+	var subset := known.ids()
+	subset.erase("orbital-010")
+	var revised := OrbitCatalogue.new(false, subset)
+	router.replace_known_catalogue(revised, now)
+	var no_links: Array[Dictionary] = []
+	router.refresh_local(now, no_links)
+	router.reconcile_queued_after_revision()
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+	var restored := NetworkRouter.new(world, revised)
+	check(restored.restore_state(snapshot, now, no_links) and restored.export_state() == snapshot, "Restore historical record of withdrawn known satellite")
+	check(not restored.readings().nodes.has("LEO-010"), "Historical report does not disclose withdrawn node")
+	restored.replace_known_catalogue(known, now)
+	restored.refresh_local(now, links)
+	var node: Dictionary = restored.readings().nodes["LEO-010"]
+	check(node.report == received and node.route_observations.is_empty() and node.status != "REACHABLE", "Reintroduced node retains report but requires fresh verification")
+
+func _test_station_persistence() -> void:
+	var directory := "user://station_save_test_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	for slot in [1, 2, 3]:
+		if FileAccess.file_exists(store.slot_path(slot)):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))
+	var live := Session.new()
+	var baseline := live.state.export_state()
+	check(not live.save_game(1, false, store).ok and not live.load_game(1, store).ok, "Save/load require CONFIG pause")
+	live.set_config_paused(true)
+	check(live.save_game(1, false, store).ok, "Save complete initial station")
+	var old_state := live.state
+	check(live.load_game(1, store).ok and live.state != old_state and live.state.export_state() == baseline, "Initial station file swaps complete state")
+	live.set_config_paused(false)
+	check(live.hf_command("channel", "A").accepted and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Station save fixture HF connection")
+	live.advance(3.0)
+	check(live.hf_command("query").accepted, "Station save fixture native query")
+	live.advance(2.375)
+	check(live.state.hf_link.readings().transfer == "WAIT REPLY", "Save with pending reply and fractional clock")
+	check(live.state.communications.set_component_health("SAT-01", "drive", false), "Latent fault remains undetected")
+	check(live.communications_command("post", "SAT-02").accepted, "Save during another equipment POST")
+	var ids := live.state.known_orbits.ids()
+	ids.erase("orbital-010")
+	check(live.state.revise_known_orbits(ids), "Save after known catalogue withdrawal")
+	live.set_config_paused(true)
+	check(live.set_time_rate(5), "Select 5x before loading")
+	var snapshot := live.state.export_state()
+	check(live.save_game(2, false, store).ok, "Save complete active station")
+	check(not live.save_game(2, false, store).ok, "Station save requires explicit overwrite")
+	var signals_seen: Array[int] = []
+	live.readings_changed.connect(func() -> void: signals_seen.append(live.state.elapsed_seconds()))
+	var original := live.state
+	var invalid := snapshot.duplicate(true)
+	invalid.communications.units["HF-01"].delivered_kw = 0.0
+	check(store.write_slot(3, SaveStore.envelope(State.SAVE_SCENARIO_ID, live.state.elapsed_seconds(), invalid)).ok, "Structurally valid incompatible file fixture")
+	check(not live.load_game(3, store).ok and live.state == original and live.state.export_state() == snapshot and signals_seen.is_empty(), "Invalid owner load leaves live station and notifications intact")
+	invalid = snapshot.duplicate(true)
+	invalid.electrical.consumers["HTG-01"].requested_kw = 0.0
+	check(store.write_slot(3, SaveStore.envelope(State.SAVE_SCENARIO_ID, live.state.elapsed_seconds(), invalid), true).ok, "Inconsistent demand file fixture")
+	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Cross-owner mismatch cannot replace live station")
+	check(store.write_slot(3, SaveStore.envelope(State.SAVE_SCENARIO_ID, live.state.elapsed_seconds() + 1, snapshot), true).ok, "Wrong metadata fixture")
+	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Mismatched metadata cannot replace live station")
+	check(store.write_slot(3, SaveStore.envelope("wrong-scenario", live.state.elapsed_seconds(), snapshot), true).ok, "Incompatible scenario file fixture")
+	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Wrong scenario cannot replace live station")
+	invalid = snapshot.duplicate(true)
+	invalid.traffic.interval_end -= 1
+	check(store.write_slot(3, SaveStore.envelope(State.SAVE_SCENARIO_ID, live.state.elapsed_seconds(), invalid), true).ok, "Invalid last traffic sample fixture")
+	check(not live.load_game(3, store).ok and live.state == original and signals_seen.is_empty(), "Invalid historical traffic cannot replace live station")
+	check(live.load_game(2, store).ok, "Complete active station restoration")
+	check(live.state != original and live.state.export_state() == snapshot and signals_seen == [5], "One coherent publication after successful load")
+	check(live.is_config_paused() and live.time_rate() == 5, "Load preserves CONFIG pause and selected speed")
+	live.advance_realtime(1.0)
+	check(live.state.export_state() == snapshot, "Paused load cannot advance time")
+	live.set_config_paused(false)
+	# Compare fraction crossing, pending reply, POST and router evolution.
+	for delta in [0.5, 0.125, 1.0, 3.0, 9.0, 15.0]:
+		original.advance(delta)
+		live.advance(delta)
+		check(live.state.export_state() == original.export_state(), "Complete restored continuation matches at +%s" % str(delta))
+	check(live.state.hf_link.readings().transfer == "ACKNOWLEDGED", "Restored pending HF exchange completes")
+	check(live.state.communications.equipment_reading("SAT-02").operation_state == "READY", "Restored POST completes")
+	live.set_config_paused(true)
+	var replacement := live.state.export_state()
+	check(live.save_game(2, true, store).ok, "Overwrite complete session file")
+	check(live.load_game(2, store).ok and live.state.export_state() == replacement, "Overwritten session restores latest state")
+	live.free()
+	for slot in [1, 2, 3]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(store.slot_path(slot)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
+func _test_save_recovery() -> void:
+	var directory := "user://save_recovery_test_%d" % OS.get_process_id()
+	var store := FailingSaveStore.new(directory)
+	var path := store.slot_path(1)
+	var backup := path + ".bak"
+	for file_path in [path, backup]:
+		if FileAccess.file_exists(file_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
+	var original := SaveStore.envelope("recovery-test", 1, {"value": 1})
+	var replacement := SaveStore.envelope("recovery-test", 2, {"value": 2})
+	check(store.write_slot(1, original).ok, "Recovery fixture writes initial slot")
+	var identity: Dictionary = store.slot_register("recovery-test")[0].identity
+	store.fail_preserve = true
+	check(not store.write_slot(1, replacement, true, identity).ok, "Inject failure preserving old file")
+	check(store.read_slot(1).get("data", {}) == original and FileAccess.file_exists(path), "Preservation failure leaves primary intact")
+	store.fail_preserve = false
+	store.fail_install = true
+	check(not store.write_slot(1, replacement, true, identity).ok, "Inject failure installing replacement after preservation")
+	check(not FileAccess.file_exists(path) and FileAccess.file_exists(backup), "Previous file survives failed installation")
+	var reopened := SaveStore.new(directory)
+	var info: Dictionary = reopened.slot_register("recovery-test")[0]
+	check(info.status == "AVAILABLE" and info.get("recovered", false), "Fresh store explicitly offers recovery copy")
+	var recovered := reopened.read_slot(1, info.identity)
+	check(recovered.ok and recovered.get("data", {}) == original and recovered.get("recovered", false), "Recover exact previous file after restart")
+	check(not reopened.write_slot(1, replacement).ok, "Recovery-only slot still requires overwrite consent")
+	check(not reopened.write_slot(1, replacement, true, identity).ok, "Old confirmation invalid after file moved to backup")
+	# Simulate a damaged primary left alongside a valid recovery copy.
+	var damaged := FileAccess.open(path, FileAccess.WRITE)
+	if damaged != null:
+		damaged.store_32(0)
+		damaged.close()
+	else:
+		check(false, "Create damaged primary fixture")
+	info = reopened.slot_register("recovery-test")[0]
+	check(info.get("recovered", false), "Damaged primary does not conceal recovery")
+	check(not store.write_slot(1, replacement, true, info.identity).ok and reopened.read_slot(1).get("data", {}) == original, "Second failed replacement keeps valid backup")
+	info = reopened.slot_register("recovery-test")[0]
+	store.fail_install = false
+	check(store.write_slot(1, replacement, true, info.identity).ok, "Retry succeeds using recovered slot")
+	check(reopened.read_slot(1).get("data", {}) == replacement and not FileAccess.file_exists(backup), "Verified replacement clears recovery backup")
+	# Simulate interruption after installing a good primary but before
+	# removing the previous file. The primary is authoritative in this case.
+	check(reopened.write_slot(2, original).ok, "Leftover backup fixture")
+	check(DirAccess.rename_absolute(ProjectSettings.globalize_path(reopened.slot_path(2)), ProjectSettings.globalize_path(backup)) == OK, "Simulate retained backup")
+	check(reopened.read_slot(1).get("data", {}) == replacement and not reopened.read_slot(1).get("recovered", true), "Verified primary takes precedence over leftover backup")
+	check(reopened.write_slot(1, replacement, true).ok and not FileAccess.file_exists(backup), "Next successful overwrite cleans up leftover backup")
+	# Both valid and invalid files participate in content identity checks.
+	identity = reopened.slot_register("recovery-test")[0].identity
+	check(reopened.write_slot(1, original, true).ok, "External valid slot change")
+	check(not reopened.read_slot(1, identity).ok and not reopened.write_slot(1, replacement, true, identity).ok, "Read and write reject stale identity at file boundary")
+	damaged = FileAccess.open(path, FileAccess.WRITE)
+	if damaged != null:
+		damaged.store_32(0)
+		damaged.close()
+	identity = reopened.slot_register("recovery-test")[0].identity
+	damaged = FileAccess.open(path, FileAccess.WRITE)
+	if damaged != null:
+		damaged.store_32(1)
+		damaged.close()
+	check(reopened.slot_register("recovery-test")[0].identity != identity, "Same-size corrupt file change has distinct identity")
+	check(not reopened.write_slot(1, replacement, true, identity).ok, "Changed corrupt file cannot be overwritten by stale confirmation")
+	for file_path in [path, backup]:
+		if FileAccess.file_exists(file_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))

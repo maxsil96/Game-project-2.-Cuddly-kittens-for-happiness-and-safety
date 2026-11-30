@@ -81,3 +81,53 @@ func readings() -> Array[Dictionary]:
 			return a.raised_at < b.raised_at
 		return String(a.key) < String(b.key))
 	return result
+
+# Lifecycle timestamps and source reconciliation clocks are authoritative
+# observations, not reconstructed from the current equipment condition.
+func export_state() -> Dictionary:
+	return {"sources": _sources.duplicate(true), "source_times": _source_times.duplicate(true)}
+
+func restore_state(snapshot: Dictionary, scenario_seconds: int) -> bool:
+	if scenario_seconds < 0 or snapshot.size() != 2 or not snapshot.get("sources") is Dictionary or not snapshot.get("source_times") is Dictionary:
+		return false
+	var sources: Dictionary = snapshot.sources
+	var times: Dictionary = snapshot.source_times
+	if sources.size() != times.size():
+		return false
+	for source in sources:
+		if not source is String or not valid_source(source) or not sources[source] is Dictionary:
+			return false
+		var clock: Variant = times.get(source)
+		if not clock is int or clock < 0 or clock > scenario_seconds:
+			return false
+		for id in sources[source]:
+			var record: Variant = sources[source][id]
+			if not id is String or not _nonempty_string(id) or id != id.strip_edges() or not record is Dictionary or record.size() != 12:
+				return false
+			if record.get("id") != id or record.get("source") != source or record.get("key") != source + "/" + id:
+				return false
+			var severity: Variant = record.get("severity")
+			var observation: Variant = record.get("observation")
+			if not severity is int or severity < Severity.ADVISORY or severity > Severity.WARNING:
+				return false
+			if not observation is int or observation not in [Observation.CONFIRMED, Observation.STALE]:
+				return false
+			if not _nonempty_string(record.get("caption")) or not _nonempty_string(record.get("description")) or not record.get("equipment_id") is String:
+				return false
+			var destination: Variant = record.get("destination")
+			if not destination is Dictionary:
+				return false
+			if not destination.is_empty() and (destination.size() != 3 or not _nonempty_string(destination.get("system")) or not _nonempty_string(destination.get("instrument")) or not destination.get("equipment") is String):
+				return false
+			var raised: Variant = record.get("raised_at")
+			var changed: Variant = record.get("severity_changed_at")
+			var confirmed: Variant = record.get("last_confirmed_at")
+			if not raised is int or not changed is int or not confirmed is int:
+				return false
+			if raised < 0 or raised > changed or changed > confirmed or confirmed > clock:
+				return false
+			if observation == Observation.CONFIRMED and confirmed != clock:
+				return false
+	_sources = sources.duplicate(true)
+	_source_times = times.duplicate(true)
+	return true

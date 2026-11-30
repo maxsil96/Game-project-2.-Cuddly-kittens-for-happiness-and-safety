@@ -10,6 +10,7 @@ const Infrastructure = preload("res://simulation/communications/external_infrast
 var _world: Infrastructure
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 var _known_catalogue: Catalogue
+var _scenario_fixture: RefCounted
 var _directory: Dictionary
 var _authorized: Dictionary = {}
 var _uplinks: Array[Dictionary] = []
@@ -29,6 +30,7 @@ var _interval_uplink_bytes: Dictionary = {}
 
 func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
 	_world = world
+	_scenario_fixture = scenario_fixture
 	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
 	_directory = Infrastructure.directory_for(_known_catalogue, scenario_fixture)
 	for id in _directory.nodes:
@@ -573,3 +575,240 @@ func readings() -> Dictionary:
 		"pending": progress, "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
+
+# Directory geometry is reconstructed from the station-owned catalogue.
+# The router owns the ordered queues, observation records and exchange state.
+const SAVE_FIELDS := ["_authorized", "_uplinks", "_records", "_pending", "_sequence",
+	"_now", "_preferred", "_manual", "_queries", "_query_notices", "_rotation",
+	"_last_edge_bytes", "_interval_uplink_bytes"]
+const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR"]
+
+func export_state() -> Dictionary:
+	var snapshot := {}
+	for field in SAVE_FIELDS:
+		snapshot[field] = get(field)
+	return snapshot.duplicate(true)
+
+# The caller supplies links derived from already restored local owners.
+# Validate without running refresh_local(), scheduling or actual exchanges.
+func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary]) -> bool:
+	if now < 0 or snapshot.size() != SAVE_FIELDS.size() or snapshot.get("_now") != now or snapshot.get("_uplinks") != links:
+		return false
+	var candidate = get_script().new(_world, _known_catalogue, _scenario_fixture)
+	for field in SAVE_FIELDS:
+		if not snapshot.has(field) or typeof(snapshot[field]) != typeof(candidate.get(field)):
+			return false
+	if not candidate._valid_saved_links(links):
+		return false
+	# Object-free Variant decoding may return ordinary Arrays. Check element
+	# types before assigning to the typed arrays owned by the router.
+	for queue_name in ["_manual", "_queries"]:
+		for item in snapshot[queue_name]:
+			if not item is String:
+				return false
+	var detached := snapshot.duplicate(true)
+	candidate._uplinks.assign(links.duplicate(true))
+	candidate._manual.assign(detached["_manual"])
+	candidate._queries.assign(detached["_queries"])
+	for field in SAVE_FIELDS:
+		if field not in ["_uplinks", "_manual", "_queries"]:
+			candidate.set(field, detached[field])
+	if not candidate._valid_saved_state():
+		return false
+	_uplinks = candidate._uplinks
+	_manual = candidate._manual
+	_queries = candidate._queries
+	for field in SAVE_FIELDS:
+		if field not in ["_uplinks", "_manual", "_queries"]:
+			set(field, candidate.get(field))
+	return true
+
+static func _saved_rate_limit(uplink: String) -> int:
+	match uplink:
+		"HF-01": return 96
+		"SAT-LR": return 1024
+		"SAT-01", "SAT-02": return 32768
+	return 0
+
+func _valid_saved_links(links: Array[Dictionary]) -> bool:
+	var seen := {}
+	for link in links:
+		if link.get("id") not in SAVE_UPLINKS or seen.has(link.id) or not link.get("target") is String or not link.get("state") is String:
+			return false
+		for field in ["linked", "busy", "configured"]:
+			if not link.get(field) is bool:
+				return false
+		if not link.get("rate") is int or link.rate < 0 or link.rate > _saved_rate_limit(link.id):
+			return false
+		if link.has("remaining") and (not link.remaining is int or link.remaining < -1):
+			return false
+		if link.get("latency", 1) != (2 if link.id == "SAT-LR" else 1):
+			return false
+		if link.linked and (link.state != "LINKED" or not link.configured or not _directory.nodes.has(link.target) or link.rate <= 0):
+			return false
+		seen[link.id] = true
+	return true
+
+func _valid_saved_path(path: Variant, target: String) -> bool:
+	if not path is Dictionary or path.size() != 5 or path.get("uplink") not in SAVE_UPLINKS or not path.get("nodes") is Array or not path.get("edges") is Array or not path.get("rate") is int or not path.get("latency") is int:
+		return false
+	if path.nodes.is_empty() or path.nodes.size() != path.edges.size() + 1 or path.nodes[-1] != target:
+		return false
+	var seen := {}
+	var latency := 2 if path.uplink == "SAT-LR" else 1
+	var rate := _saved_rate_limit(path.uplink)
+	for i in range(path.nodes.size()):
+		var node: Variant = path.nodes[i]
+		if not node is String or not _directory.nodes.has(node) or seen.has(node):
+			return false
+		seen[node] = true
+		if i >= path.edges.size():
+			continue
+		var edge_id: Variant = path.edges[i]
+		if not edge_id is String or not _directory.edges.has(edge_id) or not _directory.nodes[node].forward:
+			return false
+		var edge: Dictionary = _directory.edges[edge_id]
+		var next: Variant = path.nodes[i + 1]
+		if not ((edge.a == node and edge.b == next) or (edge.b == node and edge.a == next)):
+			return false
+		latency += int(edge.latency)
+		rate = mini(rate, int(edge.rate))
+	return path.latency == latency and path.rate > 0 and path.rate <= rate
+
+func _valid_saved_report(report: Variant, target: String, received: bool, definitions: Dictionary) -> bool:
+	if not report is Dictionary:
+		return false
+	if report.is_empty():
+		return true
+	if report.size() != (7 if received else 5) or report.get("source") != target or not report.get("sequence") is int or report.sequence < 1 or report.sequence > _sequence:
+		return false
+	if not report.get("issued_at") is int or report.issued_at < 0 or report.issued_at > _now or not report.get("text") is String or not report.get("equipment") is Dictionary:
+		return false
+	var equipment: Dictionary = report.equipment
+	if equipment.size() != 2 or not equipment.get("functioning_sat_terminals") is int or equipment.functioning_sat_terminals < 0 or equipment.functioning_sat_terminals > definitions[target].dishes or not equipment.get("forwarding") is bool or equipment.forwarding != definitions[target].forward:
+		return false
+	# Validate against retained reported values, never today's remote truth.
+	var text := "%s / STATUS ACK %06d\nSERVICE: RESPONDING\nFUNCTIONING SAT TERMINALS: %d\nFORWARDING: %s" % [target, report.sequence, equipment.functioning_sat_terminals, "ENABLED" if equipment.forwarding else "DISABLED"]
+	if report.text != text:
+		return false
+	return not received or (report.get("received_at") is int and report.received_at >= report.issued_at and report.received_at <= _now and report.get("valid_until") is int and report.valid_until == report.issued_at + STATUS_REPORT_TTL)
+
+func _valid_saved_evidence(evidence: Variant, key: Variant, target: String) -> bool:
+	if not key is String or not evidence is Dictionary or evidence.size() != 6 or not _valid_saved_path(evidence.get("path"), target) or _key(evidence.path) != key:
+		return false
+	for field in ["verified_at", "attempt_at", "outcome_at", "retry_at"]:
+		if not evidence.get(field) is int or evidence[field] < -1:
+			return false
+	if evidence.attempt_at < 0 or evidence.attempt_at > _now or evidence.verified_at > evidence.outcome_at or evidence.outcome_at > _now or evidence.retry_at > _now + VERIFY_PERIOD:
+		return false
+	if evidence.get("outcome") not in ["KNOWN", "REACHABLE", "NO REPLY", "INTERRUPTED"]:
+		return false
+	match evidence.outcome:
+		"KNOWN":
+			return evidence.verified_at == -1 and evidence.outcome_at == -1 and evidence.retry_at == -1
+		"REACHABLE":
+			return evidence.verified_at >= 0 and evidence.verified_at == evidence.outcome_at and evidence.retry_at == -1 and _known_path_valid(evidence.path)
+		"NO REPLY":
+			return evidence.outcome_at >= 0 and evidence.retry_at == evidence.outcome_at + VERIFY_PERIOD
+		"INTERRUPTED":
+			return evidence.outcome_at >= 0
+	return false
+
+func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
+	if uplink not in SAVE_UPLINKS or not transaction is Dictionary or transaction.size() != 13:
+		return false
+	if not transaction.get("target") is String or not _directory.nodes.has(transaction.target) or not _valid_saved_path(transaction.get("path"), transaction.target) or transaction.path.uplink != uplink or not _known_path_valid(transaction.path):
+		return false
+	if transaction.get("kind") not in ["VERIFY", "STATUS"] or transaction.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"]:
+		return false
+	for field in ["sequence", "bytes", "total", "started_at", "transit_seconds", "reply_wait_seconds"]:
+		if not transaction.get(field) is int or transaction[field] < 0:
+			return false
+	if transaction.sequence < 1 or transaction.sequence > _sequence or transaction.started_at > _now or transaction.total <= 0 or transaction.bytes > transaction.total or transaction.reply_wait_seconds >= REPLY_TIMEOUT:
+		return false
+	if not transaction.get("request_lost") is bool or not transaction.get("reply_lost") is bool or not _valid_saved_report(transaction.get("report"), transaction.target, false, _directory.nodes):
+		return false
+	var evidence := _evidence(transaction.target, transaction.path)
+	if evidence.is_empty() or evidence.attempt_at != transaction.started_at:
+		return false
+	var latency: int = transaction.path.latency
+	var transit: int = transaction.transit_seconds
+	var request_size := ("%s %06d" % [transaction.kind, transaction.sequence]).to_utf8_buffer().size()
+	var report: Dictionary = transaction.report
+	if transit > latency * 2 or transit > _now - transaction.started_at or (transaction.request_lost and not report.is_empty()):
+		return false
+	if not report.is_empty() and (report.sequence != transaction.sequence or report.issued_at <= transaction.started_at or transit < latency):
+		return false
+	if transit >= latency and not transaction.request_lost and not transaction.reply_lost and report.is_empty():
+		return false
+	match transaction.phase:
+		"TX":
+			return transaction.total == request_size and transaction.bytes < transaction.total and transit == 0 and transaction.reply_wait_seconds == 0 and report.is_empty() and not transaction.reply_lost
+		"TRANSIT":
+			return transaction.total == request_size and transaction.bytes == transaction.total and transit < latency * 2 and transaction.reply_wait_seconds == 0
+		"WAIT REPLY":
+			return transaction.total == request_size and transaction.bytes == transaction.total and transit == latency * 2
+		"RX":
+			if report.is_empty() or transaction.request_lost or transit != latency * 2 or transaction.bytes >= transaction.total:
+				return false
+			var reply_size: int = report.text.to_utf8_buffer().size() if transaction.kind == "STATUS" else ("ACK %06d" % transaction.sequence).to_utf8_buffer().size()
+			return transaction.total == reply_size
+	return false
+
+func _valid_saved_state() -> bool:
+	if _now < 0 or _sequence < 0 or _rotation < 0 or _rotation >= SAVE_UPLINKS.size():
+		return false
+	# Historic records for withdrawn known nodes survive, but the live graph
+	# must never gain an undisclosed actual node through save restoration.
+	var historical: Dictionary = _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	for id in _directory.nodes:
+		if not _records.has(id):
+			return false
+	for id in _records:
+		if not historical.nodes.has(id):
+			return false
+		var record: Variant = _records[id]
+		if not record is Dictionary or record.size() != 2 or not record.get("evidence") is Dictionary or not _valid_saved_report(record.get("report"), id, true, historical.nodes):
+			return false
+		if not _directory.nodes.has(id) and not record.evidence.is_empty():
+			return false
+		for key in record.evidence:
+			if not _valid_saved_evidence(record.evidence[key], key, id):
+				return false
+	for id in _authorized:
+		if not _directory.edges.has(id) or not _authorized[id] is bool:
+			return false
+	for id in _preferred:
+		if not _directory.nodes.has(id) or _preferred[id] not in ["", "HF-01", "SAT-01", "SAT-02", "SAT-LR"]:
+			return false
+	for queue in [_manual, _queries]:
+		var seen := {}
+		for id in queue:
+			if not _directory.nodes.has(id) or seen.has(id):
+				return false
+			seen[id] = true
+	for id in _query_notices:
+		if not _directory.nodes.has(id) or not _query_notices[id] is String or not _query_notices[id].begins_with(id + " / "):
+			return false
+	var sequences := {}
+	var status_targets := {}
+	for uplink in _pending:
+		var transaction: Variant = _pending[uplink]
+		if not _valid_saved_pending(uplink, transaction) or sequences.has(transaction.sequence):
+			return false
+		sequences[transaction.sequence] = true
+		if transaction.kind == "STATUS":
+			if status_targets.has(transaction.target) or transaction.target in _queries:
+				return false
+			status_targets[transaction.target] = true
+	# Last-interval counts may predate a zero-time catalogue or mode change.
+	for edge in _last_edge_bytes:
+		if not historical.edges.has(edge) or not _last_edge_bytes[edge] is int or _last_edge_bytes[edge] < 0 or _last_edge_bytes[edge] > historical.edges[edge].rate:
+			return false
+	for uplink in _interval_uplink_bytes:
+		if uplink not in SAVE_UPLINKS:
+			return false
+		var count: Variant = _interval_uplink_bytes[uplink]
+		if not count is Dictionary or count.size() != 2 or not count.get("tx") is int or not count.get("rx") is int or count.tx < 0 or count.rx < 0 or count.tx + count.rx > _saved_rate_limit(uplink):
+			return false
+	return true

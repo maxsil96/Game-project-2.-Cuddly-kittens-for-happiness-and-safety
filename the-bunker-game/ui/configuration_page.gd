@@ -1,0 +1,175 @@
+extends VBoxContainer
+## Application presentation only. The controller owns preferences, session
+## timing, confirmation state and navigation.
+signal setting_requested(kind: String, value: Variant)
+signal action_requested(action: String)
+
+const Palettes = preload("res://ui/palettes.gd")
+const Preferences = preload("res://ui/preferences.gd")
+const CommandButton = preload("res://ui/command_button.gd")
+const StationState = preload("res://simulation/station_state.gd")
+var palette_id: String
+var _resolution_index: int
+var _keyboard_compatibility: bool
+var _time_rate: int
+var _confirming_quit: bool
+var _session_view: Dictionary
+
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}) -> void:
+	palette_id = palette
+	_resolution_index = resolution_index
+	_keyboard_compatibility = keyboard_compatibility
+	_time_rate = time_rate
+	_confirming_quit = confirming_quit
+	_session_view = session_view.duplicate(true)
+
+func _ready() -> void:
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_theme_constant_override("separation", 12)
+	if _confirming_quit:
+		_build_quit()
+	elif not _session_view.is_empty():
+		_build_session()
+	else:
+		_build_configuration()
+
+func _label(caption: String, font_size: int, role: String) -> void:
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", Palettes.color(palette_id, role))
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(label)
+
+func _button(parent: Control, caption: String, callback: Callable, selected: bool = false, enabled: bool = true) -> void:
+	var button := CommandButton.new()
+	button.text = caption
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size.y = 34
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if selected:
+		button.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg", "accent"))
+	button.disabled = not enabled
+	button.set_command_binding([caption])
+	button.command_pressed.connect(callback)
+	parent.add_child(button)
+
+func _setting(parent: Control, caption: String, kind: String, value: Variant, selected: bool) -> void:
+	_button(parent, caption, func() -> void: setting_requested.emit(kind, value), selected)
+
+func _action(parent: Control, caption: String, action: String, enabled: bool = true) -> void:
+	_button(parent, caption, func() -> void: action_requested.emit(action), false, enabled)
+
+func _row(caption: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var title := Label.new()
+	title.text = caption
+	title.custom_minimum_size.x = 195
+	title.add_theme_color_override("font_color", Palettes.color(palette_id, "muted"))
+	row.add_child(title)
+	add_child(row)
+	return row
+
+func _build_configuration() -> void:
+	_label("SYSTEM CONFIGURATION", 25, "text_bright")
+	_label("SIMULATION PAUSED // Changes to interface preferences save immediately.", 14, "accent")
+	var palette_row := _row("DISPLAY PALETTE")
+	for i in range(Palettes.IDS.size()):
+		_setting(palette_row, Palettes.NAMES[i], "palette", Palettes.IDS[i], palette_id == Palettes.IDS[i])
+	var resolution_row := _row("SCREEN RESOLUTION")
+	for i in range(Preferences.RESOLUTIONS.size()):
+		var dimensions: Vector2i = Preferences.RESOLUTIONS[i]
+		_setting(resolution_row, "%d × %d" % [dimensions.x, dimensions.y], "resolution", i, _resolution_index == i)
+	var keyboard_row := _row("F1–F10 ALIASES")
+	_setting(keyboard_row, "ENABLED", "keyboard", true, _keyboard_compatibility)
+	_setting(keyboard_row, "DISABLED", "keyboard", false, not _keyboard_compatibility)
+	var speed_row := _row("SIMULATION SPEED")
+	_setting(speed_row, "1×", "time_rate", 1, _time_rate == 1)
+	_setting(speed_row, "5×", "time_rate", 5, _time_rate == 5)
+	_label("Native MFD keys remain enabled. Selected simulation speed takes effect when leaving CONFIG.", 13, "muted")
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(spacer)
+	var actions := HBoxContainer.new()
+	add_child(actions)
+	_action(actions, "SAVE / LOAD", "session")
+	_action(actions, "EXIT CONFIG / MAIN", "exit")
+	_action(actions, "QUIT GAME", "quit")
+
+func _build_quit() -> void:
+	_label("QUIT GAME?", 25, "text_bright")
+	_label("The current session will end. Unsaved progress will be lost.", 16, "warning")
+	_label("Simulation remains paused until you leave CONFIG.", 14, "muted")
+	var row := HBoxContainer.new()
+	add_child(row)
+	_action(row, "CANCEL", "cancel_quit")
+	_action(row, "CONFIRM QUIT", "confirm_quit")
+
+static func _calendar(seconds: int) -> String:
+	# Presentation bound only; avoid asking Time to format out-of-range dates.
+	if seconds < 0 or seconds > 253402300799:
+		return "DATE OUT OF RANGE"
+	return Time.get_datetime_string_from_unix_time(seconds, true)
+
+static func _duration(seconds: int) -> String:
+	return "%dd %02dh %02dm %02ds" % [floori(float(seconds) / 86400.0), floori(float(seconds % 86400) / 3600.0), floori(float(seconds % 3600) / 60.0), seconds % 60]
+
+func _slot_details(info: Dictionary) -> String:
+	if info.get("status") == "EMPTY":
+		return "EMPTY SLOT"
+	if info.get("status") != "AVAILABLE":
+		return info.get("error", "UNREADABLE SAVE")
+	var elapsed: int = info.playable_seconds
+	var epoch := Time.get_unix_time_from_datetime_string(StationState.SCENARIO_EPOCH)
+	var start := epoch + StationState.SCENARIO_START_SECONDS
+	var station_date := _calendar(start + elapsed) if elapsed <= 253402300799 - start else "DATE OUT OF RANGE"
+	var prefix := "RECOVERY / " if info.get("recovered", false) else ""
+	return prefix + "Saved %s UTC | Station %s | +%s" % [_calendar(info.saved_at), station_date, _duration(elapsed)]
+
+func _build_session() -> void:
+	var selected: int = _session_view.selected
+	var confirming: String = _session_view.confirming
+	var slots: Array = _session_view.slots
+	var info: Dictionary = slots[selected - 1]
+	_label("SESSION / SAVE & LOAD", 25, "text_bright")
+	_label("SIMULATION PAUSED // Five local save slots", 14, "accent")
+	if not confirming.is_empty():
+		_label(("REPLACE SAVE" if confirming == "overwrite" else "LOAD GAME") + " / SLOT %02d?" % selected, 20, "warning")
+		_label(_slot_details(info), 14, "muted")
+		_label("The existing file will be replaced." if confirming == "overwrite" else "The current station will be replaced. Unsaved progress will be lost.", 16, "text_bright")
+		var confirm_row := HBoxContainer.new()
+		add_child(confirm_row)
+		_action(confirm_row, "CANCEL", "cancel_session_confirmation")
+		_action(confirm_row, "CONFIRM OVERWRITE" if confirming == "overwrite" else "CONFIRM LOAD", "confirm_session")
+		return
+	for entry in slots:
+		var slot: int = entry.slot
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		add_child(row)
+		_button(row, "SLOT %02d" % slot, func() -> void: setting_requested.emit("save_slot", slot), selected == slot)
+		var details := Label.new()
+		details.text = _slot_details(entry)
+		details.add_theme_font_size_override("font_size", 12)
+		details.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if entry.status == "INVALID" else "muted"))
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		# Keep the slot selector compact and give metadata the rest of the row.
+		var selector := row.get_child(0) as Button
+		selector.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		selector.custom_minimum_size.x = 114
+		row.add_child(details)
+	var feedback: String = _session_view.get("feedback", "")
+	if not feedback.is_empty():
+		_label(feedback, 14, "warning" if _session_view.get("failed", false) else "accent")
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(spacer)
+	var actions := HBoxContainer.new()
+	add_child(actions)
+	_action(actions, "SAVE", "save_slot")
+	_action(actions, "LOAD", "load_slot", info.status == "AVAILABLE")
+	_action(actions, "REFRESH", "refresh_slots")
+	_action(actions, "OPEN SAVE FOLDER", "open_save_folder")
+	_action(actions, "BACK TO CONFIG", "close_session")

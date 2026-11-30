@@ -236,3 +236,107 @@ func readings() -> Dictionary:
 
 func network_rate() -> int:
 	return mini(_uplink_rate, _downlink_rate)
+
+# The session owns its native protocol, not the antenna or remote endpoint.
+# Explicit fields include the bytes already accepted remotely but not yet ACKed.
+const SAVE_FIELDS := ["rack", "rack_ready", "rack_free", "state", "reason",
+	"_target", "_rf_ready", "_carrier_locked", "_registration", "_elapsed",
+	"_verified_at", "_uplink_rate", "_downlink_rate", "_transfer", "_direction",
+	"_sequence", "_bytes", "_total", "_payload", "_issued_at", "_rows",
+	"_last_download", "_download_bytes", "_last_upload", "_interval_tx",
+	"_interval_rx", "_long_range", "_phase_wait"]
+
+func export_state() -> Dictionary:
+	var snapshot := {}
+	for field in SAVE_FIELDS:
+		snapshot[field] = get(field)
+	return snapshot.duplicate(true)
+
+func restore_state(snapshot: Dictionary, now: int) -> bool:
+	if now < 0 or snapshot.size() != SAVE_FIELDS.size():
+		return false
+	var candidate = get_script().new(_long_range)
+	for field in SAVE_FIELDS:
+		if not snapshot.has(field) or typeof(snapshot[field]) != typeof(candidate.get(field)):
+			return false
+		candidate.set(field, snapshot[field])
+	if candidate._long_range != _long_range or not candidate._valid_saved_state(now):
+		return false
+	var detached := snapshot.duplicate(true)
+	for field in SAVE_FIELDS:
+		set(field, detached[field])
+	return true
+
+func _valid_saved_record(record: Dictionary, now: int, download: bool) -> bool:
+	if record.is_empty():
+		return true
+	var endpoint := "source" if download else "destination"
+	var end_time := "received_at" if download else "acknowledged_at"
+	if record.size() != (7 if download else 5) or not record.get(endpoint) is String or record[endpoint].is_empty():
+		return false
+	if not record.get("sequence") is int or record.sequence < 1 or record.sequence > _sequence:
+		return false
+	if not record.get("bytes") is int or record.bytes <= 0 or not record.get("issued_at") is int or not record.get(end_time) is int:
+		return false
+	if record.issued_at < 0 or record.issued_at > record[end_time] or record[end_time] > now:
+		return false
+	if download:
+		return record.get("rows") is int and record.rows >= 0 and record.get("preview") is String and record.bytes == _download_bytes.size() and record.preview == _download_bytes.get_string_from_utf8().get_slice("\n", 1)
+	return true
+
+func _valid_saved_state(now: int) -> bool:
+	var required := LONG_REGISTER_SECONDS if _long_range else REGISTER_SECONDS
+	var timeout := LONG_REGISTER_TIMEOUT if _long_range else REGISTER_TIMEOUT
+	var min_rate := 128 if _long_range else 8192
+	var max_rate := 1024 if _long_range else 32768
+	var max_wait := 2 if _long_range else 1
+	if rack not in ["", "NET-01", "NET-02"] or (rack.is_empty() and rack_ready):
+		return false
+	if state not in ["IDLE", "REGISTERING", "LINKED", "FAILED", "LOST"] or reason.is_empty():
+		return false
+	if _elapsed < 0 or _elapsed > timeout or _registration < 0 or _registration > required or _registration > _elapsed or _verified_at < -1 or _verified_at > now:
+		return false
+	if active() and (not _rf_ready or not rack_ready or not rack_free or _target.is_empty()):
+		return false
+	if state == "REGISTERING" and (_elapsed >= timeout or _registration >= required):
+		return false
+	if state == "LINKED":
+		if _registration != required or _verified_at < 0 or _uplink_rate < min_rate or _uplink_rate > max_rate or _downlink_rate < min_rate or _downlink_rate > max_rate:
+			return false
+	elif _uplink_rate != 0 or _downlink_rate != 0:
+		return false
+	# Carrier loss may precede the next timed link observation. Do not
+	# synthesize a LOST transition merely because a saved carrier is absent.
+	if _transfer not in ["IDLE", "REQUEST", "TRANSFER", "WAIT ACK", "ACKNOWLEDGED", "INTERRUPTED"] or (transferring() and state != "LINKED"):
+		return false
+	if _sequence < 0 or _bytes < 0 or _total < 0 or _bytes > _total or _rows < 0 or _issued_at < -1 or _issued_at > now or _phase_wait < 0 or _phase_wait > max_wait:
+		return false
+	if _interval_tx < 0 or _interval_tx > max_rate or _interval_rx < 0 or _interval_rx > max_rate or (_interval_tx > 0 and _interval_rx > 0):
+		return false
+	if not _valid_saved_record(_last_download, now, true) or not _valid_saved_record(_last_upload, now, false):
+		return false
+	if _last_download.is_empty() != _download_bytes.is_empty():
+		return false
+	if _sequence == 0:
+		return _transfer == "IDLE" and _direction.is_empty() and _total == 0 and _issued_at == -1 and _rows == 0 and _phase_wait == 0 and _payload.is_empty() and _last_download.is_empty() and _last_upload.is_empty()
+	if _direction not in ["UPLOAD", "DOWNLOAD"] or _transfer == "IDLE" or (_direction == "UPLOAD" and _rows != 0):
+		return false
+	match _transfer:
+		"REQUEST":
+			return _direction == "DOWNLOAD" and _total == 0 and _issued_at == -1 and _rows == 0 and _phase_wait > 0 and _payload.is_empty()
+		"TRANSFER":
+			return _total > 0 and _bytes < _total and _payload.size() == _total and _issued_at >= 0 and _phase_wait == 0
+		"WAIT ACK":
+			if _total <= 0 or _bytes != _total or _payload.size() != _total or _issued_at < 0 or _phase_wait <= 0:
+				return false
+			if _direction == "DOWNLOAD":
+				return _last_download.get("sequence") == _sequence and _last_download.get("source") == _target and _last_download.get("issued_at") == _issued_at and _last_download.get("rows") == _rows and _payload == _download_bytes
+			return true
+		"ACKNOWLEDGED":
+			if _total <= 0 or _bytes != _total or not _payload.is_empty() or _phase_wait != 0 or _issued_at < 0:
+				return false
+			var record := _last_download if _direction == "DOWNLOAD" else _last_upload
+			return record.get("sequence") == _sequence and record.get("bytes") == _total and record.get("issued_at") == _issued_at
+		"INTERRUPTED":
+			return _payload.is_empty() and _phase_wait == 0 and (_issued_at >= 0 or (_direction == "DOWNLOAD" and _total == 0))
+	return false

@@ -100,3 +100,21 @@ static func pointing(elements: Dictionary, scenario_seconds: int, observer: Dict
 	return {"azimuth_deg": azimuth, "azimuth_valid": azimuth_valid, "elevation_deg": elevation,
 		"range_km": sqrt(horizontal * horizontal + up * up), "terrain_horizon_deg": terrain,
 		"effective_horizon_deg": horizon, "visible": elevation >= horizon}
+
+# Segment closest approach to spherical Earth; no endpoint-only visibility test.
+static func crosslink_visible(a: Dictionary, b: Dictionary, now: int, offset: int = 0) -> bool:
+	var first := position_at(a, now, offset)
+	var second := position_at(b, now, offset)
+	if first.is_empty() or second.is_empty():
+		return false
+	var dx := second[0] - first[0]
+	var dy := second[1] - first[1]
+	var dz := second[2] - first[2]
+	var length_sq := dx * dx + dy * dy + dz * dz
+	if length_sq <= 0.0:
+		return false
+	var q := clampf(-(first[0] * dx + first[1] * dy + first[2] * dz) / length_sq, 0.0, 1.0)
+	var x := first[0] + q * dx
+	var y := first[1] + q * dy
+	var z := first[2] + q * dz
+	return x * x + y * y + z * z >= EARTH_RADIUS_KM * EARTH_RADIUS_KM

@@ -17,7 +17,7 @@ func _init(infrastructure: Infrastructure = null, known: Catalogue = null, scena
 		_targets.assign(_scenario_fixture.call("targets"))
 	else:
 		# Initial independently provisioned remote public ephemeris service.
-		_published = Catalogue.new()
+		_published = Catalogue.new(false, Catalogue.Baseline.PUBLISHED_IDS)
 		_update_targets()
 
 func _update_targets() -> void:
@@ -34,17 +34,22 @@ func replace_known_catalogue(candidate: Catalogue) -> void:
 func targets() -> Array[String]:
 	return _targets.duplicate()
 
+func ordinary_target(id: String) -> bool:
+	return id in _targets and not id.begins_with("HEO-")
+
+func long_range_target(id: String) -> bool:
+	return id in _targets and id.begins_with("HEO-")
+
 func _orbital_prediction(catalogue: Catalogue, id: String, now: int) -> Dictionary:
 	if catalogue == null:
 		return {}
 	var object_id := catalogue.object_id(id)
 	var contact := catalogue.prediction(object_id, now)
 	if contact.is_empty() or not contact.has_contact or contact.continuous:
-		# This first live constellation consists exclusively of intermittent LEOs.
-		# No unsupported long-range or no-window target is exposed to the terminal.
+		# The current baked LEO/HEO records are intermittent. Do not invent a finite LOS for continuous contacts.
 		return {}
 	var marker: Dictionary = contact.marker
-	return {"id": id, "orbital_id": object_id, "designation": contact.designation,
+	return {"id": id, "orbital_id": object_id, "designation": contact.designation, "long_range": id.begins_with("HEO-"),
 		"start": contact.start, "end": contact.end, "visible": contact.visible,
 		"azimuth_deg": marker.azimuth_deg, "azimuth_valid": marker.azimuth_valid,
 		"elevation_deg": marker.elevation_deg, "range_km": marker.range_km,
@@ -137,12 +142,19 @@ func catalogue_record(id: String, now: int) -> Dictionary:
 	for site in _known.remote_sites():
 		if object_id in _known.remote_ids(site):
 			sites.append(site)
-	return {"id": id, "designation": definition.designation, "class": "LEO",
+	var peers: Array[String] = []
+	for edge in _known.crosslink_ids():
+		var pair := _known.crosslink_definition(edge)
+		if pair.a == object_id:
+			peers.append(_known.protocol_id(pair.b))
+		elif pair.b == object_id:
+			peers.append(_known.protocol_id(pair.a))
+	return {"id": id, "designation": definition.designation, "class": "HEO" if id.begins_with("HEO-") else "LEO",
 		"altitude_km": axis - Geometry.EARTH_RADIUS_KM,
 		"period_seconds": float(Geometry.CYCLE_SECONDS) / int(definition.rev),
 		"inclination": definition.inclination, "eccentricity": definition.eccentricity,
 		"raan": definition.raan, "periapsis": definition.periapsis, "phase": definition.phase,
-		"sites": sites, "windows": _known.local_forecast(object_id, now, 43200)}
+		"sites": sites, "peers": peers, "windows": _known.local_forecast(object_id, now, 43200)}
 
 var _track_cache: Dictionary = {}
 
@@ -154,8 +166,9 @@ func pass_track(id: String, now: int) -> Array[Dictionary]:
 	if prediction.is_empty():
 		return result
 	var key := [id, prediction.start, prediction.end]
-	if _track_cache.get("key", []) == key:
-		result.assign(_track_cache.points.duplicate(true))
+	var cached: Dictionary = _track_cache.get(id, {})
+	if cached.get("key", []) == key:
+		result.assign(cached.points.duplicate(true))
 		return result
 	var start: int = prediction.start
 	var end: int = prediction.end
@@ -165,5 +178,5 @@ func pass_track(id: String, now: int) -> Array[Dictionary]:
 		result.append({"azimuth_deg": point.azimuth_deg, "elevation_deg": point.elevation_deg})
 	var last := _known.pointing_at(prediction.orbital_id, end - 1)
 	result.append({"azimuth_deg": last.azimuth_deg, "elevation_deg": last.elevation_deg})
-	_track_cache = {"key": key, "points": result.duplicate(true)}
+	_track_cache[id] = {"key": key, "points": result.duplicate(true)}
 	return result

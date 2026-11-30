@@ -47,12 +47,14 @@ var _satellite_data: SatelliteDataPage
 var _network: NetworkPage
 var _catalogue: CataloguePage
 var _catalogue_selection := ""
+var _catalogue_terminal := "SAT-01"
 var _catalogue_commands: Dictionary = {}
 var _network_kind := "node"
 var _network_selection := "MERIDIAN"
 var _network_commands: Dictionary = {}
 var _satellite_data_commands: Dictionary = {}
 var _satellite_commands: Dictionary = {}
+var _satellite_show_leo := true
 var _hf_commands: Dictionary = {}
 var _communications_selection := ""
 var _communications_commands: Dictionary = {}
@@ -259,11 +261,13 @@ func _remember_workspace() -> void:
 			position["bank"] = (_communications as CommunicationsOverview)._bank
 	if is_instance_valid(_satellite):
 		position["selection"] = _satellite.terminal_id
+		_satellite_show_leo = _satellite.show_leo
 	if is_instance_valid(_satellite_data):
 		position["selection"] = _satellite_data.terminal_id
 	if is_instance_valid(_catalogue):
 		_catalogue_selection = _catalogue.selected_id
 		position["selection"] = _catalogue_selection
+		position["terminal"] = _catalogue.terminal_id
 	if is_instance_valid(_network):
 		position["kind"] = _network.selection_kind
 		position["selection"] = _network.selected_id
@@ -298,6 +302,7 @@ func _switch_subsystem(destination: String) -> void:
 				_communications_selection = ""
 		"catalogue":
 			_catalogue_selection = position.get("selection", _catalogue_selection)
+			_catalogue_terminal = position.get("terminal", _catalogue_terminal)
 		"network":
 			_network_kind = position.get("kind", "node")
 			_network_selection = position.get("selection", "MERIDIAN")
@@ -590,13 +595,14 @@ func _render() -> void:
 		return
 	elif page == "catalogue":
 		shell.heading.text = "MFD // ORBITAL CATALOGUE"
-		_catalogue = CataloguePage.new(preferences.palette, _catalogue_selection)
+		_catalogue = CataloguePage.new(preferences.palette, _catalogue_selection, _catalogue_terminal)
 		_catalogue.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_catalogue)
 		_catalogue.selection_changed.connect(_update_catalogue_slots)
 		_catalogue.assignment_requested.connect(_catalogue_assign.bind(_catalogue))
 		_catalogue.overview_requested.connect(_catalogue_overview.bind(_catalogue))
 		_catalogue.control_requested.connect(_catalogue_control.bind(_catalogue))
+		_catalogue.data_requested.connect(_catalogue_control.bind(_catalogue, "satellite_data"))
 		_refresh_overview()
 		_update_status()
 		return
@@ -623,6 +629,7 @@ func _render() -> void:
 	elif page == "satellite":
 		shell.heading.text = "MFD // SATELLITE TRACK CONTROL"
 		_satellite = SatellitePage.new(preferences.palette, _communications_selection)
+		_satellite.show_leo = _satellite_show_leo
 		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite)
 		_satellite.shortcut_requested.connect(_dispatch_context)
@@ -805,7 +812,13 @@ func _comms_rack_conditions(terminal: String) -> Dictionary:
 			var session = state.satellites.data_session(id)
 			if session.active() and session.rack == rack:
 				owner = id
-		conditions[rack] = "NOT READY" if not state.communications.is_ready(rack) else ("FREE" if owner.is_empty() else ("RESERVED HERE" if owner == terminal else "USED BY "+owner))
+		var shared = state.satellites.long_range_session()
+		if shared.active() and shared.rack == rack:
+			owner = "SAT-LR"
+		var local_owner := terminal
+		if state.satellites.long_range_active() and terminal in ["SAT-01", "SAT-02"]:
+			local_owner = "SAT-LR"
+		conditions[rack] = "NOT READY" if not state.communications.is_ready(rack) else ("FREE" if owner.is_empty() else ("RESERVED HERE" if owner == local_owner else "USED BY "+owner))
 	return conditions
 
 func _refresh_overview() -> void:
@@ -1523,6 +1536,7 @@ func _dispatch_network(slot: int) -> void:
 
 func _open_catalogue(terminal: String = "") -> void:
 	if terminal in ["SAT-01", "SAT-02"]:
+		_catalogue_terminal = terminal
 		_communications_selection = terminal
 		var unit: Dictionary = station_session.state.satellites.readings(station_session.state.scenario_seconds()).units[terminal]
 		if not unit.target.is_empty():
@@ -1534,6 +1548,7 @@ func _update_catalogue_slots() -> void:
 	if page != "catalogue" or not is_instance_valid(_catalogue):
 		return
 	_catalogue_selection = _catalogue.selected_id
+	_catalogue_terminal = _catalogue.terminal_id
 	var commands := _catalogue.command_slots()
 	if commands == _catalogue_commands and _actions[7] == "communications":
 		_sync_softkey_bindings()
@@ -1557,8 +1572,8 @@ func _catalogue_overview(source: CataloguePage) -> void:
 		page = "communications"
 		_render()
 
-func _catalogue_control(terminal: String, source: CataloguePage) -> void:
-	if page == "catalogue" and source == _catalogue and terminal in ["SAT-01", "SAT-02"]:
+func _catalogue_control(terminal: String, source: CataloguePage, instrument: String = "satellite") -> void:
+	if page == "catalogue" and source == _catalogue and terminal in ["SAT-01", "SAT-02"] and instrument in ["satellite", "satellite_data"]:
 		_communications_selection = terminal
-		page = "satellite"
+		page = instrument
 		_render()

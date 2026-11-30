@@ -6,6 +6,7 @@ const Baseline = preload("res://simulation/communications/orbital_baseline.gd")
 
 var _records: Dictionary = {}
 var _remote: Dictionary = {}
+var _crosslinks: Dictionary = {}
 
 # The station validates membership before constructing a replacement.
 static func valid_known_ids(ids: Array) -> bool:
@@ -35,6 +36,11 @@ func _init(world_catalogue: bool = false, known_ids: Variant = null) -> void:
 			if _records.has(id):
 				entries[id] = source.windows[id].duplicate(true)
 		_remote[site] = {"observer": source.observer.duplicate(true), "windows": entries}
+	for edge in Baseline.CROSSLINKS:
+		var entry: Dictionary = Baseline.CROSSLINKS[edge]
+		assert(Baseline.RECORDS.has(entry.a) and Baseline.RECORDS.has(entry.b) and valid_windows(entry.windows), "Invalid orbital crosslink: " + String(edge))
+		if _records.has(entry.a) and _records.has(entry.b):
+			_crosslinks[edge] = entry.duplicate(true)
 
 func ids() -> Array[String]:
 	var result: Array[String] = []
@@ -169,6 +175,31 @@ func simultaneous_contact(id: String, site: String, now: int) -> Dictionary:
 		else:
 			remaining = mini(int(local.seconds_remaining), int(remote.seconds_remaining))
 	return {"id": id, "site": site, "visible": visible, "seconds_remaining": remaining}
+
+# Detached compatible endpoints and independent predicted contact windows.
+func crosslink_ids() -> Array[String]:
+	var result: Array[String] = []
+	for id in _crosslinks:
+		result.append(String(id))
+	result.sort()
+	return result
+
+func crosslink_definition(id: String) -> Dictionary:
+	if not _crosslinks.has(id):
+		return {}
+	var record: Dictionary = _crosslinks[id]
+	return {"a": record.a, "b": record.b}
+
+func crosslink_contact(id: String, now: int) -> Dictionary:
+	if not _crosslinks.has(id):
+		return {}
+	return contact_at(_crosslinks[id].windows, now, Baseline.SCENARIO_PHASE_OFFSET)
+
+func crosslink_visible(id: String, now: int) -> bool:
+	if not _crosslinks.has(id):
+		return false
+	var record: Dictionary = _crosslinks[id]
+	return Geometry.crosslink_visible(_records[record.a], _records[record.b], now, Baseline.SCENARIO_PHASE_OFFSET)
 
 # Fixed initial protocol identities. A future display rename must not change
 # this alias or the stable internal object ID.

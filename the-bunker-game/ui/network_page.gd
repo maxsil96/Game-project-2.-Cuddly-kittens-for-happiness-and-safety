@@ -38,7 +38,7 @@ class NetworkMap extends Control:
 		if definition.kind == "ORBITAL":
 			if definition.has("orbital_id"):
 				var serial := int(String(definition.orbital_id).get_slice("-", 1)) - 1
-				return Vector2(32.0 + float(serial) * 47.0, 43.0)
+				return Vector2(30.0 + float(serial) * 42.8, 43.0)
 			return Vector2(p.x * 960.0, 43.0)
 		return Vector2(65.0 + p.x * 880.0, 95.0 + p.y * 260.0)
 
@@ -113,7 +113,7 @@ class NetworkMap extends Control:
 			draw_line(GROUND[0].lerp(GROUND[1], t), GROUND[3].lerp(GROUND[2], t), border, 0.6, true)
 		if predictions.size() > 2:
 			draw_rect(Rect2(7, 5, 946, 79), border, false, 1.0)
-			_label(Vector2(14, 19), "// LEO DIRECTORY / GEOMETRIC CONTACTS", muted, 11)
+			_label(Vector2(14, 19), "// ORBITAL DIRECTORY / GEOMETRIC CONTACTS", muted, 11)
 		else:
 			draw_polyline(PackedVector2Array([Vector2(580, 6),Vector2(950,6),Vector2(950,96),Vector2(580,96)]), border, 1)
 			_label(Vector2(586, 19), "// ORBITAL CONTACTS / PREDICTED", muted, 11)
@@ -142,7 +142,7 @@ class NetworkMap extends Control:
 			else:
 				_dash(a, b, ink, 2.2 if is_selected else 1.2, 8.0 if edge.authorized else 3.0)
 			var mid := (a + b) * 0.5
-			if not edge.has("orbital_id") or is_selected or active_edges.has(id):
+			if (not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or active_edges.has(id):
 				draw_rect(Rect2(mid - Vector2(17, 9), Vector2(34,18)), fill)
 				_label(mid + Vector2(-13,4), id, ink, 11)
 		for link in snapshot.uplinks:
@@ -150,7 +150,7 @@ class NetworkMap extends Control:
 				continue
 			var a := _point("MERIDIAN")
 			var b := _point(link.target)
-			var offset := Vector2(0, 0) if link.id == "HF-01" else Vector2(0, -7 if link.id == "SAT-01" else 7)
+			var offset := Vector2(0, 0) if link.id == "HF-01" or link.id == "SAT-LR" else Vector2(0, -7 if link.id == "SAT-01" else 7)
 			a += offset
 			b += offset
 			_hit_uplinks[link.id] = [a,b]
@@ -181,8 +181,8 @@ class NetworkMap extends Control:
 				draw_rect(Rect2(p - Vector2(8, 8), Vector2(16, 16)), ink, false, 1.2)
 				if selected_here:
 					_brackets(p, 14.0, bright)
-				_hit_nodes[id] = Rect2(p - Vector2(21, 14), Vector2(42, 43))
-				_label(p + Vector2(-15, 21), id.right(3), ink, 11)
+				_hit_nodes[id] = Rect2(p - Vector2(20, 14), Vector2(40, 43))
+				_label(p + Vector2(-15, 21), ("H" + id.right(2)) if node.definition.get("orbit_class", "") == "HEO" else id.right(3), ink, 11)
 				continue
 			_glyph(node.definition.kind, p, ink, fill)
 			if node.status == "REACHABLE":
@@ -365,6 +365,8 @@ func _refresh_selection() -> void:
 			if link.id == selected_id:
 				_title.text = "%s / %s" % [link.id,link.target]
 				_detail.text = "%s / CAPACITY %d B/s" % [link.state,link.rate]
+				if link.id == "SAT-LR":
+					_detail.text += "\nPAIRED SAT-01/02 / HOP %d s" % int(link.get("latency", 2))
 				_record.text = "APPLICATION TRANSFER ACTIVE" if link.busy else "NO ACTIVE APPLICATION TRANSFER"
 	elif selected_id == "MERIDIAN":
 		_title.text = "MERIDIAN / LOCAL UPLINK REGISTER"
@@ -375,7 +377,7 @@ func _refresh_selection() -> void:
 		_record.text = "Normal external service is separate.\nSelect a known node or connection."
 	else:
 		var node: Dictionary = _snapshot.nodes[selected_id]
-		_title.text = "%s / %s / %s" % [selected_id,node.definition.kind,node.status]
+		_title.text = "%s / %s / %s" % [selected_id,node.definition.get("orbit_class", node.definition.kind),node.status]
 		var path: Dictionary = node.path if node.status == "REACHABLE" else node.candidate
 		var route := "NO AUTHORIZED CANDIDATE"
 		if not path.is_empty():
@@ -407,9 +409,11 @@ func command_slots() -> Dictionary:
 			slots[3] = {"caption":"VERIFY","action":"verify","target":selected_id}
 		if node.can_query:
 			slots[4] = {"caption":"QUERY","action":"query","target":selected_id}
-		var choices := ["","HF-01","SAT-01","SAT-02"]
+		var choices := [""]
+		for link in _snapshot.uplinks:
+			choices.append(link.id)
 		var next: String = choices[posmod(choices.find(node.preferred)+1,choices.size())]
-		slots[5] = {"caption":"PREFER","action":"prefer","target":selected_id,"value":next}
+		slots[5] = {"caption":"PREFER","action":"prefer","target":selected_id,"value":next,"binding":[node.preferred, choices]}
 	return slots
 
 func show_result(result: Dictionary) -> void:

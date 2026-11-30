@@ -42,6 +42,10 @@ func _run() -> void:
 	_test_orbital_foundation()
 	_test_orbital_remote_contacts()
 	_test_live_orbital_constellation()
+	_test_long_range_configuration()
+	_test_long_range_rack_inheritance()
+	_test_long_range_session()
+	_test_long_range_router()
 	_test_orbital_router_revision()
 	_test_communications()
 	_test_startup()
@@ -1116,8 +1120,10 @@ func _test_network_report_freshness() -> void:
 func _test_orbital_foundation() -> void:
 	var known := OrbitCatalogue.new()
 	var world := OrbitCatalogue.new(true)
-	check(known.ids().size() == 20 and world.ids().size() == 22, "Independent initial orbital catalogues")
-	check(known.definition("orbital-021").is_empty() and known.prediction("orbital-021", 259200).is_empty(), "Known directory cannot expose hidden HEO")
+	check(known.ids().size() == 22 and world.ids().size() == 22, "Independent initial orbital catalogues")
+	var leo_only := OrbitCatalogue.new(false, OrbitBaseline.PUBLISHED_IDS)
+	check(leo_only.definition("orbital-021").is_empty() and leo_only.prediction("orbital-021", 259200).is_empty(), "LEO-only independently provisioned directory cannot expose HEO")
+	check(known.definition("orbital-021").designation == "HEO-001", "Development known directory includes HEO")
 	check(world.definition("orbital-021").designation == "HEO-001", "Actual HEO definition exists")
 	var detached := known.definition("orbital-017")
 	detached.phase = 0.0
@@ -1210,17 +1216,38 @@ func _test_orbital_remote_contacts() -> void:
 				var repeated := known.remote_contact(id, site, aos + 10000 * cycle)
 				check(reading.visible and repeated.visible and reading.seconds_remaining == repeated.seconds_remaining and repeated.start - reading.start == 10000 * cycle, "Remote repeat parity " + site + "/" + id)
 	check(remote_count == 1309, "All retained compatible remote intervals installed")
+	check(known.crosslink_ids() == ["X01", "X02", "X03", "X04"], "Sparse compatible orbital crosslinks")
+	check(OrbitCatalogue.new(false, OrbitBaseline.PUBLISHED_IDS).crosslink_ids().is_empty(), "No hidden crosslinks when HEO is unknown")
+	var crosslink_count := 0
+	for id in known.crosslink_ids():
+		var windows: Array = OrbitBaseline.CROSSLINKS[id].windows
+		crosslink_count += windows.size()
+		for interval in windows:
+			var aos: int = int(interval[0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			var los: int = int(interval[1]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			check(not world.crosslink_visible(id, aos - 1) and world.crosslink_visible(id, aos) and world.crosslink_visible(id, los - 1) and not world.crosslink_visible(id, los), "Crosslink Earth obstruction boundary " + id + "/" + str(aos))
+			var reading := known.crosslink_contact(id, aos)
+			var repeated := known.crosslink_contact(id, aos + 10000 * cycle)
+			check(reading.visible and repeated.visible and reading.seconds_remaining == repeated.seconds_remaining, "Crosslink repeats at long time " + id)
+	check(crosslink_count == 230, "All four crosslink interval sets installed")
 
 func _test_live_orbital_constellation() -> void:
 	var session := Session.new()
 	var state := session.state
 	var start := state.scenario_seconds()
 	var snapshot := state.satellites.readings(start)
-	check(snapshot.predictions.size() == 20 and state.actual_orbits.ids().size() == 22, "Production composes expanded constellation")
+	check(snapshot.predictions.size() == 22 and state.actual_orbits.ids().size() == 22, "Production composes expanded constellation")
 	check(snapshot.predictions[0].id == "LEO-001" and state.satellites.contacts.prediction("LEO-017", start).seconds_to_start == 45, "Production uses refined opening")
 	var directory := state.network.readings()
-	check(directory.nodes.size() == 24 and directory.edges.size() == 33 and not directory.nodes.has("HEO-001") and not directory.nodes.has("ORB-01"), "Known production topology excludes hidden and legacy targets")
-	check(not session.satellite_command("target", "SAT-02", "HEO-001").accepted and not session.satellite_command("target", "SAT-02", "ORB-01").accepted, "Reject hidden and legacy target commands")
+	check(directory.nodes.size() == 26 and directory.edges.size() == 37 and directory.nodes.has("HEO-001") and directory.nodes.has("HEO-002") and not directory.nodes.has("ORB-01"), "Known topology includes HEO and four crosslinks without legacy targets")
+	check(not session.satellite_command("target", "SAT-02", "HEO-001").accepted and not session.satellite_command("target", "SAT-02", "ORB-01").accepted, "Reject ordinary single-dish HEO and legacy target commands")
+	var crosslink_now: int = int(OrbitBaseline.CROSSLINKS["X01"].windows[0][0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+	check(state.external_world.edge_available("X01", crosslink_now), "Actual compatible crosslink is usable during geometry window")
+	state.external_world.set_edge_enabled("X01", false)
+	state.network.refresh_local(crosslink_now, [])
+	check(state.network.readings().edges["X01"].predicted and not state.external_world.edge_available("X01", crosslink_now), "Crosslink fault remains distinct from known prediction")
+	state.external_world.set_edge_enabled("X01", true)
+	state.network.refresh_local(start, state.network_uplinks(start))
 	check(session.satellite_command("target", "SAT-02", "LEO-010").accepted, "Configure production satellite")
 	check(session.satellite_command("track", "SAT-02").accepted and session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Configure production tracking and rack")
 	check(state.external_world.set_edge_enabled("S10W", false), "Actual world edge can fail independently")
@@ -1250,16 +1277,152 @@ func _test_live_orbital_constellation() -> void:
 	ids.erase("orbital-010")
 	var time := state.scenario_seconds()
 	var traffic := state.network.interval_bytes()
-	check(not state.revise_known_orbits(["orbital-021"]) and state.known_orbits.ids() == original_ids and state.known_orbit_revision == 0, "Reject hidden unsupported HEO membership atomically")
+	check(not state.revise_known_orbits(["orbital-999"]) and state.known_orbits.ids() == original_ids and state.known_orbit_revision == 0, "Reject unsupported membership atomically")
 	check(state.revise_known_orbits(ids) and state.known_orbit_revision == 1, "Withdraw one known LEO through owner transaction")
 	var withdrawn := state.satellites.readings(time)
-	check(withdrawn.predictions.size() == 19 and withdrawn.units["SAT-02"].target.is_empty() and not withdrawn.units["SAT-02"].track_requested and state.satellites.data_session("SAT-02").state == "LOST", "Withdraw target, lock and native session together")
-	check(not state.network.readings().edges.has("S10W") and not state.network.readings().nodes.has("LEO-010") and state.actual_orbits.ids().size() == 22 and state.external_world.beacon_available("LEO-010"), "Known withdrawal does not alter world or leak retired node")
+	check(withdrawn.predictions.size() == 21 and withdrawn.units["SAT-02"].target.is_empty() and not withdrawn.units["SAT-02"].track_requested and state.satellites.data_session("SAT-02").state == "LOST", "Withdraw target, lock and native session together")
+	check(not state.network.readings().edges.has("S10W") and not state.network.readings().edges.has("X03") and not state.network.readings().nodes.has("LEO-010") and state.actual_orbits.ids().size() == 22 and state.external_world.beacon_available("LEO-010"), "Known withdrawal does not alter world or leak retired node")
 	check(state.scenario_seconds() == time and state.network.interval_bytes() == traffic, "Revision advances no time or bytes")
 	check(state.revise_known_orbits(original_ids) and state.known_orbit_revision == 2, "Restore published LEO membership")
 	var restored := state.network.readings()
-	check(restored.edges.has("S10W") and not restored.edges["S10W"].authorized and restored.nodes["LEO-010"].route_observations.is_empty(), "Reintroduction cannot resurrect authorization or evidence")
+	check(restored.edges.has("S10W") and restored.edges.has("X03") and not restored.edges["X03"].authorized and not restored.edges["S10W"].authorized and restored.nodes["LEO-010"].route_observations.is_empty(), "Reintroduction cannot resurrect authorization or evidence")
 	check(not state.satellites.reserves_rack("NET-01") and state.satellites.data_session("SAT-02").rack == "NET-01", "Withdrawal releases reservation without erasing rack configuration")
+	session.free()
+
+# Paired controls are owned by the simulation, independently of the UI.
+func _test_long_range_configuration() -> void:
+	var session := Session.new()
+	var state := session.state
+	var model := state.satellites
+	var start := state.scenario_seconds()
+	check(model.long_range_readings().mode == "STANDARD", "Ordinary satellite mode at startup")
+	check(not session.satellite_command("mode", "HF-01", "LONG RANGE").accepted and not session.satellite_command("mode", "SAT-01", "INVALID").accepted, "Reject invalid mode commands")
+	check(not session.satellite_command("tx", "SAT-01", "SAT-02").accepted, "No shared role configuration in standard mode")
+	check(session.satellite_command("target", "SAT-01", "LEO-017").accepted and session.satellite_command("target", "SAT-02", "LEO-010").accepted, "Configure independent LEO targets")
+	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted and session.satellite_data_command("rack", "SAT-02", "NET-02").accepted, "Configure independent LEO racks")
+	check(session.satellite_command("track", "SAT-02").accepted, "Track LEO before mode transition")
+	check(not session.satellite_command("mode", "SAT-01", "LONG RANGE").accepted, "Mode transition requires both dishes held")
+	session.advance(180.0)
+	check(session.satellite_data_command("connect", "SAT-02").accepted, "Begin LEO registration")
+	check(session.satellite_command("hold", "SAT-02").accepted, "Hold tracking while session active")
+	check(not session.satellite_command("mode", "SAT-01", "LONG RANGE").accepted, "Mode transition requires DROP even when both held")
+	check(session.satellite_data_command("disconnect", "SAT-02").accepted, "Drop LEO session")
+	var now := state.scenario_seconds()
+	var traffic := state.communications_traffic()
+	var demand: float = state.electrical.readings().demand_kw
+	check(session.satellite_command("mode", "SAT-02", "LONG RANGE").accepted, "Either dish requests pair mode")
+	var snap := model.readings(now)
+	check(snap.long_range.mode == "LONG RANGE" and snap.units["SAT-01"].role == "TX" and snap.units["SAT-02"].role == "RX", "Shared mode and initial TX/RX roles")
+	check(snap.units["SAT-01"].target.is_empty() and snap.units["SAT-02"].target.is_empty() and not snap.units["SAT-01"].track_requested and not snap.units["SAT-02"].track_requested, "Mode entry does not select or track a target")
+	check(not session.satellite_command("target", "SAT-01", "LEO-017").accepted and not session.satellite_command("target", "SAT-02", "HEO-999").accepted, "Reject LEO or unknown target in long-range mode")
+	check(session.satellite_command("target", "SAT-02", "HEO-001").accepted, "Configure one shared HEO target")
+	check(session.satellite_command("tx", "SAT-01", "SAT-02").accepted and not session.satellite_command("tx", "SAT-01", "HF-01").accepted, "Swap roles atomically")
+	check(session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Configure one shared rack")
+	snap = model.readings(now)
+	check(snap.long_range.data.rack == "NET-01" and snap.long_range.data.rack_ready and not model.reserves_rack("NET-01"), "Inactive shared rack is configured but not reserved")
+	check(model.data_session("SAT-01").rack == "NET-01" and model.data_session("SAT-02").rack == "NET-02" and model.long_range_session() != model.data_session("SAT-01"), "Ordinary rack configurations remain independent")
+	check(snap.units["SAT-01"].target == "HEO-001" and snap.units["SAT-02"].target == "HEO-001" and snap.units["SAT-01"].role == "RX" and snap.units["SAT-02"].role == "TX", "Shared target and swapped roles reflected on both dishes")
+	check(not session.satellite_data_command("connect", "SAT-01").accepted and not session.satellite_data_command("connect", "SAT-02").accepted, "Coupled mode cannot connect before both dishes acquire readiness")
+	check(state.scenario_seconds() == now and state.communications_traffic() == traffic and is_equal_approx(float(state.electrical.readings().demand_kw), demand), "Configuration commands neither advance time/traffic nor invent additional power demand")
+	check(session.satellite_command("track", "SAT-01").accepted, "TRACK from either dish commands the pair")
+	check(not session.satellite_command("target", "SAT-02", "HEO-002").accepted and not session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Shared tracking inhibits target or mode changes")
+	var before := model.readings(now)
+	session.advance(2.0)
+	var after := model.readings(state.scenario_seconds())
+	check(after.units["SAT-01"].track_requested and after.units["SAT-02"].track_requested, "Both dishes receive shared tracking intent")
+	check(after.units["SAT-01"].ice_interlock and after.units["SAT-01"].azimuth_deg == before.units["SAT-01"].azimuth_deg and after.units["SAT-01"].elevation_deg == before.units["SAT-01"].elevation_deg, "Iced dish remains mechanically inhibited")
+	check(after.units["SAT-02"].azimuth_deg != before.units["SAT-02"].azimuth_deg or after.units["SAT-02"].elevation_deg != before.units["SAT-02"].elevation_deg, "Healthy dish moves independently under shared intent")
+	check(after.units["SAT-02"].measurement.is_empty() and not after.long_range.data.can_connect, "TX has no fictitious receiver reading; iced RX inhibits registration")
+	var coupled_links := model.network_uplinks(state.scenario_seconds())
+	check(coupled_links.size() == 1 and coupled_links[0].id == "SAT-LR" and coupled_links[0].configured and not coupled_links[0].linked and coupled_links[0].rate == 0, "Only configured shared uplink exists during coupled operation")
+	check(session.satellite_command("hold", "SAT-02").accepted and session.satellite_command("mode", "SAT-01", "STANDARD").accepted, "Shared HOLD and explicit exit")
+	snap = model.readings(state.scenario_seconds())
+	check(snap.units["SAT-01"].target == "LEO-017" and snap.units["SAT-02"].target == "LEO-010" and not snap.units["SAT-01"].track_requested and not snap.units["SAT-02"].track_requested, "Exit restores LEO configuration without automatic tracking")
+	check(snap.units["SAT-01"].data.rack == "NET-01" and snap.units["SAT-02"].data.rack == "NET-02" and not snap.units["SAT-02"].data.active, "Exit restores rack configuration without reconnecting")
+	check(session.satellite_command("mode", "SAT-02", "LONG RANGE").accepted and model.long_range_readings().target == "HEO-001", "Retain shared HEO configuration for explicit reentry")
+	check(session.satellite_command("track", "SAT-02").accepted, "Resume shared tracking explicitly")
+	var ids := state.known_orbits.ids()
+	ids.erase("orbital-021")
+	ids.erase("orbital-017")
+	var revision_time := state.scenario_seconds()
+	check(state.revise_known_orbits(ids), "Withdraw shared target and dormant LEO target")
+	snap = model.readings(revision_time)
+	check(snap.long_range.target.is_empty() and not snap.long_range.track_requested and snap.units["SAT-01"].target.is_empty() and snap.units["SAT-02"].target.is_empty(), "Shared target withdrawal holds both dishes")
+	check(session.satellite_command("mode", "SAT-01", "STANDARD").accepted, "Return to ordinary mode after withdrawal")
+	snap = model.readings(revision_time)
+	check(snap.units["SAT-01"].target.is_empty() and snap.units["SAT-02"].target == "LEO-010", "Withdrawn dormant LEO target is not restored")
+	check(state.scenario_seconds() == revision_time and revision_time == start + 182, "Mode and membership transitions advance no time")
+	session.free()
+
+# Exercise actual paired HEO acquisition through the station command boundary.
+func _test_long_range_session() -> void:
+	var session := Session.new()
+	var state := session.state
+	var model := state.satellites
+	var data = model.long_range_session()
+	check(model.long_range_loss_db(40000.0) == 0.0 and absf(model.long_range_loss_db(20000.0) + 6.020599913) < 0.000001, "Range-dependent HEO reference loss")
+	check(session.satellite_command("mode", "SAT-01", "LONG RANGE").accepted, "Enter long range")
+	check(session.satellite_command("target", "SAT-01", "HEO-001").accepted, "Select visible HEO")
+	check(session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Shared rack configuration")
+	check(session.satellite_command("track", "SAT-02").accepted, "Shared tracking")
+	check(not session.satellite_data_command("connect", "SAT-02").accepted, "Iced TX and unacquired RX inhibit connect")
+	state.environment.set_conditions(5.0, 0.0)
+	session.satellite_command("heater", "SAT-01", "DE-ICE")
+	session.advance(180.0)
+	var snapshot := model.readings(state.scenario_seconds())
+	check(snapshot.units["SAT-01"].contact == "TX READY" and snapshot.units["SAT-01"].measurement.is_empty(), "TX local readiness, no remote measurement")
+	check(snapshot.units["SAT-02"].contact == "LOCKED" and snapshot.units["SAT-02"].measurement.carrier and snapshot.long_range.data.can_connect, "Actual HEO downlink and local TX ready")
+	check(session.hf_command("channel", "B").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "HF reserves configured shared rack first")
+	check(not session.satellite_data_command("connect", "SAT-01").accepted and not data.rack_free, "HF contention inhibits shared acquisition")
+	check(session.hf_command("disconnect").accepted, "Release HF rack")
+	check(session.satellite_data_command("connect", "SAT-02").accepted and model.reserves_rack("NET-01"), "Shared registration reserves one rack")
+	check(not session.satellite_data_command("connect", "SAT-01").accepted and not session.satellite_command("tx", "SAT-01", "SAT-02").accepted, "No second session or active role swap")
+	check(not session.hf_command("connect").accepted, "Shared reservation blocks HF")
+	session.advance(4.0)
+	check(data.state == "REGISTERING", "Long-range registration is not instantaneous")
+	session.advance(1.0)
+	check(data.state == "LINKED" and data.network_rate() >= 128 and data.network_rate() <= 1024, "Shared two-way registration and bounded long-range capacity")
+	var links := model.network_uplinks(state.scenario_seconds())
+	check(links.size() == 1 and links[0].id == "SAT-LR" and links[0].linked and links[0].rate == data.network_rate() and links[0].latency == 2, "Verified session exposes one logical routed uplink")
+	check(session.network_command("authorize", "X01").accepted and session.network_command("prefer", "LEO-001", "SAT-LR").accepted, "Authorize and prefer shared HEO crosslink")
+	check(session.network_command("verify", "LEO-001").accepted, "Live HEO crosslink verification accepted")
+	check(session.satellite_data_command("upload", "SAT-01").accepted, "Request shared native upload")
+	var total: int = data.readings().total
+	var bytes := 0
+	for i in range(120):
+		if not data.transferring():
+			break
+		session.advance(1.0)
+		var traffic := state.communications_traffic().uplinks
+		bytes += int(traffic["SAT-LR"].native_tx)
+		check(traffic["SAT-01"].native_tx == 0 and traffic["SAT-02"].native_tx == 0 and traffic["SAT-LR"].routed_tx == 0 and traffic["SAT-LR"].routed_rx == 0, "Native priority includes final interval; shared traffic counted exactly once")
+	check(bytes == total and data.readings().transfer == "ACKNOWLEDGED", "Shared actual upload bytes and acknowledgment")
+	var delivered := state.external_world.uploaded_record("HEO-001", "SAT-LR")
+	check(delivered.get("payload", PackedByteArray()).size() == total, "Remote receives one shared upload")
+	var routed_tx := 0
+	var routed_rx := 0
+	for step in range(35):
+		session.advance(1.0)
+		var sample: Dictionary = state.communications_traffic().uplinks["SAT-LR"]
+		routed_tx += int(sample.routed_tx)
+		routed_rx += int(sample.routed_rx)
+		if state.network.readings().nodes["LEO-001"].status == "REACHABLE":
+			break
+	var route: Dictionary = state.network.readings().nodes["LEO-001"]
+	check(route.status == "REACHABLE" and route.path.uplink == "SAT-LR" and route.path.edges == ["X01"] and routed_tx > 0 and routed_rx > 0, "Live station verifies HEO crosslink after native transfer")
+	state.external_world.set_receiver("HEO-001", false)
+	session.advance(1.0)
+	check(data.state == "LOST" and not model.reserves_rack("NET-01") and model.readings(state.scenario_seconds()).units["SAT-02"].measurement.carrier, "Remote receiver failure loses session but not beacon")
+	check(state.network.readings().nodes["LEO-001"].status != "REACHABLE" and state.network.readings().pending.is_empty(), "Shared session loss retires routed evidence and interrupts pending traffic")
+	state.external_world.set_receiver("HEO-001", true)
+	check(session.satellite_data_command("connect", "SAT-01").accepted, "Explicit reacquisition")
+	session.advance(5.0)
+	check(data.state == "LINKED", "Re-established shared connection")
+	check(state.set_communications_power("SAT-01", false), "Stop participating TX")
+	check(data.state == "LOST" and not data.can_connect() and not model.reserves_rack("NET-01"), "Either dish power loss interrupts shared session immediately")
+	check(not session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Exit still requires HOLD")
+	check(session.satellite_command("hold", "SAT-01").accepted and session.satellite_command("mode", "SAT-02", "STANDARD").accepted, "Return to independent mode")
+	check(not model.data_session("SAT-01").active() and not model.data_session("SAT-02").active() and data.readings().last_upload.bytes == total, "Ordinary sessions remain idle; shared records retained")
 	session.free()
 
 # Direct router fixture exercises a verified path and in-flight request without
@@ -1290,3 +1453,84 @@ func _test_orbital_router_revision() -> void:
 	router.replace_known_catalogue(known, now + 12)
 	router.refresh_local(now + 12, links)
 	check(not router.readings().edges["S10W"].authorized and router.readings().nodes["WX-01"].status != "REACHABLE", "Restoration requires fresh authorization and verification")
+
+# Actual production crosslink and remote ground geometry at the first WX window.
+# Supply an explicitly verified local-link fixture to isolate router timing.
+func _test_long_range_router() -> void:
+	var world := preload("res://simulation/communications/external_infrastructure.gd").new(OrbitCatalogue.new(true))
+	var known := OrbitCatalogue.new()
+	var router := preload("res://simulation/communications/network_router.gd").new(world, known)
+	var now := 259200 + 727
+	var link := _fixture_link("SAT-LR", "HEO-001", 1024, 1000)
+	link["latency"] = 2
+	var links: Array[Dictionary] = [link]
+	router.refresh_local(now, links)
+	check(world.edge_available("X01", now) and world.edge_available("S01W", now), "Opening HEO/LEO/WX overlap uses actual production windows")
+	check(router.authorize("X01", true) and router.authorize("S01W", true) and router.prefer("WX-01", "SAT-LR"), "Authorize both hops and shared preference")
+	var candidate: Dictionary = router.readings().nodes["WX-01"].candidate
+	check(candidate.get("uplink", "") == "SAT-LR" and candidate.get("nodes", []) == ["HEO-001", "LEO-001", "WX-01"] and candidate.get("edges", []) == ["X01", "S01W"], "HEO bridge uses exact authorized path")
+	check(candidate.get("rate", 0) == 512 and candidate.get("latency", 0) == 4, "Crosslink bottleneck and additive hop delay")
+	check(router.request_verify("WX-01"), "Queue HEO bridge verification")
+	for step in range(12):
+		now += 1
+		router.advance_interval(now, links)
+	var verified: Dictionary = router.readings().nodes["WX-01"]
+	check(verified.status == "REACHABLE", "Real crosslink and ground hop verified")
+	link.busy = true
+	router.refresh_local(now, links)
+	check(router.request_status("WX-01"), "Verified query can wait for native exchange")
+	for step in range(3):
+		now += 1
+		router.advance_interval(now, links)
+		check(router.interval_bytes().is_empty(), "Native busy state inhibits routed bytes")
+	link.busy = false
+	var tx := 0
+	var rx := 0
+	for step in range(35):
+		now += 1
+		router.advance_interval(now, links)
+		var sample: Dictionary = router.interval_bytes().get("SAT-LR", {})
+		tx += int(sample.get("tx", 0))
+		rx += int(sample.get("rx", 0))
+		check(int(router.readings().edge_bytes_last_interval.get("X01", 0)) <= 512, "Crosslink capacity bounded")
+		if not router.readings().nodes["WX-01"].report.is_empty():
+			break
+	var received: Dictionary = router.readings().nodes["WX-01"]
+	check(received.report.get("source", "") == "WX-01" and tx > 0 and rx > 0, "Actual remote report and directional SAT-LR bytes")
+	check(router.authorize("X01", false), "Revoke shared path")
+	check(router.readings().nodes["WX-01"].status != "REACHABLE" and router.readings().nodes["WX-01"].candidate.is_empty(), "Revocation invalidates route but retains report")
+	check(not router.readings().nodes["WX-01"].report.is_empty(), "Received evidence persists independently")
+	check(router.authorize("X01", true), "Restore permission")
+	world.set_edge_enabled("X01", false)
+	check(router.readings().edges["X01"].predicted and not world.edge_available("X01", now), "Hidden crosslink failure is not exposed as forecast")
+	check(router.request_verify("WX-01"), "Fresh verification required after reauthorization")
+	for step in range(45):
+		now += 1
+		router.advance_interval(now, links)
+		if router.readings().nodes["WX-01"].status == "NO REPLY":
+			break
+	check(router.readings().nodes["WX-01"].status == "NO REPLY", "Actual failure discovered only by exchange")
+	world.set_edge_enabled("X01", true)
+	router.refresh_local(now, [])
+	check(router.readings().pending.is_empty() and router.readings().nodes["WX-01"].candidate.is_empty(), "Local uplink withdrawal interrupts transactions")
+
+func _test_long_range_rack_inheritance() -> void:
+	var session := Session.new()
+	var state := session.state
+	var model := state.satellites
+	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted and session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Both ordinary dishes configured on the same processor")
+	var now := state.scenario_seconds()
+	var traffic := state.communications_traffic()
+	check(session.satellite_command("mode", "SAT-02", "LONG RANGE").accepted and model.long_range_session().rack == "NET-01", "Mode entry inherits common processor")
+	check(not model.reserves_rack("NET-01") and not model.long_range_session().active(), "Inheritance does not connect or reserve")
+	session.satellite_data_command("rack", "SAT-01", "NET-02")
+	session.satellite_command("mode", "SAT-01", "STANDARD")
+	check(model.data_session("SAT-01").rack == "NET-01" and model.data_session("SAT-02").rack == "NET-01", "Ordinary assignments preserved")
+	session.satellite_command("mode", "SAT-01", "LONG RANGE")
+	check(model.long_range_session().rack == "NET-01", "Matching ordinary racks override remembered shared rack on entry")
+	session.satellite_command("mode", "SAT-01", "STANDARD")
+	session.satellite_data_command("rack", "SAT-02", "NET-02")
+	session.satellite_command("mode", "SAT-02", "LONG RANGE")
+	check(model.long_range_session().rack == "NET-01", "Different ordinary assignments retain previous shared configuration")
+	check(state.scenario_seconds() == now and state.communications_traffic() == traffic, "Rack inheritance does not advance time or traffic")
+	session.free()

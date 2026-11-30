@@ -71,6 +71,8 @@ func _run() -> void:
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
 	await _test_production_orbital_instruments()
+	await _test_long_range_instruments()
+	await _test_long_range_overview()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -2217,7 +2219,7 @@ func _test_satellite_instrument_navigation() -> void:
 	var state = app.station_session.state
 	var now: int = state.scenario_seconds()
 	var sky = page._sky
-	var radius := maxf(1.0,minf(sky.size.x,sky.size.y)*0.5-27.0)
+	var radius: float = sky._radius()
 	var contact: Dictionary = sky.predictions[0]
 	var point: Vector2 = sky._point(contact.azimuth_deg,contact.elevation_deg,sky.size*0.5,radius)
 	var hit: String = sky._hit(point)
@@ -2394,6 +2396,16 @@ func _test_production_orbital_instruments() -> void:
 	check(page._passes.text.split("\n").size() <= 3, "Live contact summary remains bounded")
 	check(page._smart_ids.size() == 5 and page._smart_ids[0] == "LEO-017" and page._smart_ids[1] == "LEO-010", "Smart register ranks nearest opening contacts")
 	check(page._sky.show_terrain, "Live terrain horizon is visible")
+	check(page._sky.predictions.size() == 22 and page._directory().size() == 20, "HEO display does not change ordinary selectable targets")
+	check(page._sky.heo_trajectories.size() == 2 and not page._sky.heo_trajectories["HEO-001"].is_empty() and not page._sky.heo_trajectories["HEO-002"].is_empty(), "Both known HEOs display bounded pass traces")
+	for contact in page._sky.predictions:
+		check(page._sky._marker_caption(contact) == String(contact.id).right(3), "Orbital sky marker shows numeric designation only")
+		if not contact.get("long_range", false):
+			continue
+		check(page._sky._show_contact(contact), "HEO remains visible outside smart register")
+		var radius: float = page._sky._radius()
+		var marker: Vector2 = page._sky._point(contact.azimuth_deg, contact.elevation_deg, page._sky.size * 0.5, radius)
+		check(not page._sky._hit(marker).begins_with("HEO-"), "HEO markers cannot initiate ordinary dish selection")
 	_comms_button(page._smart_rows[0])
 	check(page._candidate == "LEO-017" and not page._selection_overlay.visible and page._normal_readings.modulate.a == 1.0, "Smart contact preview keeps tracking panel visible")
 	page._smart_apply.button_down.emit()
@@ -2410,11 +2422,32 @@ func _test_production_orbital_instruments() -> void:
 	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "SAT DATA preserves terminal")
 	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
 	await process_frame
-	check(app.page == "catalogue" and app._catalogue._ids.size() == 20 and app._catalogue.selected_id == "LEO-017", "SAT DATA catalogue shortcut preserves configured target")
+	check(app.page == "catalogue" and app._catalogue._ids.size() == 22 and app._catalogue.selected_id == "LEO-017", "SAT DATA catalogue shortcut preserves configured target")
 	app._catalogue.select_id("LEO-020")
 	app._catalogue.assign("SAT-02")
 	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].target == "LEO-020", "Full catalogue assigns a distant target")
-	app._catalogue_control("SAT-02", app._catalogue)
+	check(app._catalogue.terminal_id == "SAT-02" and app._catalogue._nav_buttons["SAT-02"].disabled, "Catalogue inherits incoming terminal")
+	app._catalogue._nav_buttons["satellite_data"].button_down.emit()
+	_comms_button(app._catalogue._nav_buttons["SAT-01"])
+	app._catalogue._nav_buttons["satellite_data"].pressed.emit()
+	check(app.page == "catalogue" and app._catalogue.terminal_id == "SAT-01" and app._catalogue.selected_id == "LEO-020", "Terminal switch preserves orbital selection and invalidates held navigation")
+	_comms_button(app._catalogue._nav_buttons["satellite_data"])
+	await process_frame
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-01", "Catalogue opens selected SAT-01 DATA")
+	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
+	_comms_button(app._catalogue._nav_buttons["satellite"])
+	await process_frame
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Catalogue opens selected SAT-01 CTRL")
+	app._satellite._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
+	_comms_button(app._catalogue._nav_buttons["SAT-02"])
+	_comms_button(app._catalogue._nav_buttons["satellite_data"])
+	await process_frame
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "Catalogue opens selected SAT-02 DATA")
+	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
+	_comms_button(app._catalogue._nav_buttons["satellite"])
 	await process_frame
 	page = app._satellite
 	check(page._smart_ids[0] == "LEO-020" and not page._sky.trajectory.is_empty(), "Configured target pinned with predicted trace")
@@ -2423,12 +2456,13 @@ func _test_production_orbital_instruments() -> void:
 	check(app._catalogue.selected_id == "LEO-020", "SAT CTRL catalogue shortcut preserves configured target")
 	var catalogue = app._catalogue
 	check(catalogue._rows.size() == 12 and catalogue._page_count() == 2, "Catalogue fills twelve rows across two pages")
-	catalogue.select_id("LEO-001")
-	check(catalogue._prev.disabled and not catalogue._next.disabled and catalogue._rows[11].text.contains("LEO-012"), "First catalogue page exposes twelve entries")
+	catalogue.select_id("HEO-001")
+	check(catalogue._detail.text.contains("HEO") and catalogue._detail.text.contains("LEO-014") and catalogue.assignment_binding("SAT-01").is_empty() and catalogue._assignments["SAT-01"].text.contains("LONG RANGE"), "Known HEO record and crosslinks visible without ordinary dish assignment")
+	check(catalogue._prev.disabled and not catalogue._next.disabled and catalogue._rows[11].text.contains("LEO-010"), "First catalogue page exposes twelve entries")
 	_comms_button(catalogue._next)
-	check(catalogue.selected_id == "LEO-013" and catalogue._rows[7].text.contains("LEO-020") and catalogue._rows[8].disabled and catalogue._next.disabled, "Next page exposes remaining eight entries without wrapping")
+	check(catalogue.selected_id == "LEO-011" and catalogue._rows[9].text.contains("LEO-020") and catalogue._rows[10].disabled and catalogue._next.disabled, "Next page exposes remaining ten entries without wrapping")
 	_comms_button(catalogue._prev)
-	check(catalogue.selected_id == "LEO-001" and catalogue._prev.disabled, "Previous page restores first entry")
+	check(catalogue.selected_id == "HEO-001" and catalogue._prev.disabled, "Previous page restores first entry")
 	catalogue.select_id("LEO-010")
 	check(catalogue._detail.text.contains("WX-01") and not catalogue._forecast.windows.is_empty(), "Known record and forecast accessible")
 	catalogue.assign("SAT-01")
@@ -2440,5 +2474,179 @@ func _test_production_orbital_instruments() -> void:
 	check(app.page == "communications", "Catalogue BACK returns to COMMS")
 	_comms_button(app._communications._controls["catalogue/open"])
 	check(app.page == "catalogue", "COMMS catalogue pointer access")
+	app.queue_free()
+	await process_frame
+
+# Pointer workflow uses the same validated pair commands as contextual controls.
+func _test_long_range_instruments() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	_comms_button(app._communications._rows["SAT-02"])
+	await process_frame
+	var page = app._satellite
+	var state = app.station_session.state
+	var model = state.satellites
+	check(page._mode_status.text == "MODE: STANDARD" and not page._mode_button.disabled, "Standard mode selector available")
+	app.station_session.satellite_command("target", "SAT-01", "LEO-010")
+	app.station_session.satellite_command("track", "SAT-01")
+	check(page._mode_button.disabled and page._mode_button.text == "HOLD SAT-01", "Mode control reports other dish inhibitor")
+	app.station_session.satellite_command("hold", "SAT-01")
+	_comms_button(page._mode_button)
+	check(page._long_range and page._sky.long_range and page._directory().size() == 2, "Coupled mode restricts selectable targets to HEO")
+	check(page._mode_status.text.contains("LONG RANGE") and page._role_button.visible and page._partner.text.contains("SAT-01"), "Pair mode and other dish status visible")
+	check(page._smart_ids.size() == 2 and not page._smart_rows[2].visible, "HEO register reuses compact contact selection")
+	check(page._leo_toggle.visible and page._sky.show_leo and page._sky.leo_ids.size() == 5, "Secondary LEO predictions visible by default in LONG RANGE")
+	var leo: Dictionary = {}
+	for contact in page._sky.predictions:
+		if contact.id in page._sky.leo_ids:
+			leo = contact
+			break
+	check(not leo.is_empty() and page._sky._show_contact(leo), "Ranked LEO appears on coupled sky plot")
+	if not leo.is_empty():
+		var marker: Vector2 = page._sky._point(leo.azimuth_deg, leo.elevation_deg, page._sky.size * 0.5, page._sky._radius())
+		check(not page._sky._hit(marker).begins_with("LEO-"), "LEO overlay does not allow LEO selection")
+	_comms_button(page._leo_toggle)
+	check(not leo.is_empty() and not page._sky._show_contact(leo) and page._directory().size() == 2, "Hide LEO overlay without altering HEO directory")
+	page._nav_buttons["SAT-01"].pressed.emit()
+	await process_frame
+	page = app._satellite
+	check(not page._sky.show_leo, "LEO display preference retained across terminal inspection")
+	page._nav_buttons["SAT-02"].pressed.emit()
+	await process_frame
+	page = app._satellite
+	_comms_button(page._leo_toggle)
+	check(page._sky.show_leo, "Restore secondary LEO display")
+	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
+	check(page._candidate == "HEO-001" and page._unit.target.is_empty(), "HEO preview does not configure either dish")
+	_comms_button(page._smart_apply)
+	check(page._unit.target == "HEO-001" and model.readings(state.scenario_seconds()).units["SAT-01"].target == "HEO-001", "One shared target applied")
+	check(not page._sky.trajectory.is_empty(), "Selected HEO pass traced")
+	_comms_button(page._role_button)
+	check(page._unit.role == "TX" and page._receiver.text.contains("NO RX MEASUREMENT"), "Role swap updates selected dish inspection")
+	_comms_button(page._role_button)
+	check(page._unit.role == "RX", "Role restored")
+	page._rack_box.pressed.emit()
+	_comms_button(page._target_rows[0])
+	_comms_button(page._apply)
+	check(page._unit.data.rack == "NET-01" and model.long_range_session().rack == "NET-01" and model.data_session("SAT-02").rack.is_empty(), "CTRL assigns shared rather than ordinary processor")
+	page._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
+	var catalogue = app._catalogue
+	catalogue.select_id("LEO-020")
+	check(catalogue.assignment_binding("SAT-02").is_empty(), "Cannot assign ordinary target to coupled dishes")
+	catalogue.select_id("HEO-002")
+	check(not catalogue.assignment_binding("SAT-02").is_empty() and not catalogue._assignments["SAT-01"].visible, "Catalogue offers one pair assignment")
+	_comms_button(catalogue._assignments["SAT-02"])
+	check(model.long_range_readings().target == "HEO-002", "Catalogue applies shared target")
+	_comms_button(catalogue._nav_buttons["satellite"])
+	await process_frame
+	page = app._satellite
+	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
+	_comms_button(page._smart_apply)
+	_comms_button(page._track_button)
+	check(page._mode_button.disabled and page._unit.track_requested, "Shared tracking inhibits mode switch")
+	page._nav_buttons["satellite_data"].pressed.emit()
+	await process_frame
+	var data_page = app._satellite_data
+	check(data_page._long_range and data_page._headline.text.contains("SAT-LR") and data_page._status.text.contains("TX SAT-01") and data_page._status.text.contains("RX SAT-02"), "Shared DATA lists both participating dishes")
+	check(data_page._session_button.disabled, "No connect until pair is ready")
+	state.environment.set_conditions(5.0, 0.0)
+	app.station_session.satellite_command("heater", "SAT-01", "DE-ICE")
+	app.station_session.advance(180.0)
+	check(not data_page._session_button.disabled, "Actual paired acquisition enables CONNECT")
+	_comms_button(data_page._session_button)
+	check(data_page._status.text.contains("/5 s") and data_page._status.text.contains("/12 s"), "Long-range registration timings displayed")
+	app.station_session.advance(5.0)
+	check(data_page._unit.data.state == "LINKED" and data_page._rate.text.contains("B/s"), "Shared link reports directional byte rates")
+	data_page._nav_buttons["SAT-01"].pressed.emit()
+	await process_frame
+	data_page = app._satellite_data
+	check(data_page.terminal_id == "SAT-01" and data_page._unit.data.state == "LINKED" and data_page._path.text.contains("NET-01"), "Other DATA terminal inspects the same session")
+	_comms_button(data_page._send_button)
+	app.station_session.advance(1.0)
+	check(data_page._traffic.text.contains("NATIVE TX ") and data_page._unit.data.bytes > 0, "DATA reads SAT-LR traffic")
+	_comms_button(data_page._session_button)
+	data_page._nav_buttons["satellite"].pressed.emit()
+	await process_frame
+	page = app._satellite
+	_comms_button(page._track_button)
+	_comms_button(page._mode_button)
+	check(not page._long_range and page._directory().size() == 20 and page._unit.target == "LEO-010", "Return to independent mode restores dormant target")
+	check(not model.data_session("SAT-01").active() and not model.data_session("SAT-02").active(), "No ordinary session auto-start")
+	app.queue_free()
+	await process_frame
+
+func _test_long_range_overview() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._set_contextual_mode(false)
+	var session = app.station_session
+	var state = session.state
+	var model = state.satellites
+	session.satellite_data_command("rack", "SAT-01", "NET-02")
+	session.satellite_command("mode", "SAT-01", "LONG RANGE")
+	session.satellite_command("target", "SAT-01", "HEO-001")
+	app._dispatch(2)
+	await process_frame
+	var comms = app._communications
+	check(comms._coupled() and comms._rows["SAT-01"].text.contains("TX") and comms._rows["SAT-02"].text.contains("RX"), "COMMS identifies coupled roles")
+	check(comms._traffic_ids() == ["HF-01", "SAT-LR"] and comms._traffic_ids().get_typed_builtin() == TYPE_STRING, "Coupled traffic identity list is a typed string array")
+	check(comms._uplink_data("SAT-01").rack.is_empty() and comms._uplink_data("SAT-02").rack.is_empty(), "Dormant LEO routing suppressed")
+	check(comms._controls["SAT-01/assign"].visible and not comms._controls["SAT-02/assign"].visible and comms._controls["SAT-02/connect"].text == "SAT DATA", "One paired command bank")
+	_comms_button(comms._controls["SAT-02/port"])
+	check(comms._assignment == "SAT-02" and comms._detail_title.text.contains("SAT-LR"), "Either physical port previews shared processor")
+	_comms_button(comms._controls["NET-01/port"])
+	check(model.long_range_session().rack == "NET-01" and model.data_session("SAT-01").rack == "NET-02", "Shared route commits without changing dormant assignment")
+	_comms_button(comms._controls["SAT-01/assign"])
+	session.satellite_command("tx", "SAT-01", "SAT-02")
+	check(comms._assignment.is_empty() and comms._rows["SAT-01"].text.contains("RX") and comms._rows["SAT-02"].text.contains("TX"), "Role swap cancels held shared assignment")
+	check(comms._uplink_data("SAT-01").rack == "NET-01" and comms._uplink_data("SAT-02").rack == "NET-01", "Both paths converge on one configured rack")
+	state.environment.set_conditions(5.0, 0.0)
+	session.satellite_command("heater", "SAT-01", "DE-ICE")
+	_comms_button(comms._controls["SAT-01/track"])
+	session.advance(180.0)
+	check(not comms._controls["SAT-01/connect"].disabled, "Pair readiness enables COMMS connect")
+	_comms_button(comms._controls["SAT-01/connect"])
+	session.advance(5.0)
+	check(model.long_range_session().state == "LINKED" and comms._rack_owner("NET-01") == "SAT-LR", "One shared reservation")
+	# NETWORK uses the same validated logical link rather than two physical dishes.
+	app._set_contextual_mode(true)
+	app._dispatch(8)
+	await process_frame
+	check(app.page == "network" and app._network._ids("uplink") == ["SAT-LR"], "NETWORK lists the configured shared uplink once")
+	app._network.select_item("uplink", "SAT-LR")
+	check(app._network._detail.text.contains("PAIRED SAT-01/02") and app._network._title.text.contains("HEO-001"), "Shared link inspection")
+	app._network.select_item("node", "HEO-001")
+	check(app._network.command_slots()[5].value == "HF-01", "Coupled preference cycles AUTO to HF")
+	app.station_session.network_command("prefer", "HEO-001", "HF-01")
+	check(app._network.command_slots()[5].value == "SAT-LR", "Coupled preference includes SAT-LR rather than individual dishes")
+	_right_click()
+	await process_frame
+	app._set_contextual_mode(false)
+	comms = app._communications
+	comms.select_device("NET-01")
+	check(comms._rack_detail.text.contains("CONFIG: SAT-LR") and not comms._rack_detail.text.contains("SAT-01"), "Processor lists shared configuration once")
+	_comms_button(comms._controls["SAT-01/upload"])
+	session.advance(1.0)
+	var tx: Dictionary = comms._terminal_pulse("SAT-02")
+	var rx: Dictionary = comms._terminal_pulse("SAT-01")
+	check(comms._traffic_pulses.has("SAT-LR") and not comms._traffic_pulses.has("SAT-02") and tx.get("tx", 0) > 0 and tx.get("rx", 0) == 0 and rx.get("tx", 0) == 0, "One actual TX sample projected only onto assigned transmitting dish")
+	# Presentation-only RX observation fixture: validate projection without
+	# downloading the multi-megabyte archive in an interface test.
+	var next_interval: int = state.communications_traffic().interval_end + 1
+	comms.refresh_live({"interval_end": next_interval, "uplinks": {"SAT-LR": {"rack": "NET-01", "native_tx": 0, "native_rx": 19}}}, [])
+	check(comms._terminal_pulse("SAT-01").get("rx", 0) == 19 and comms._terminal_pulse("SAT-02").get("rx", 0) == 0, "RX sample follows the swapped receiving role")
+	_comms_button(comms._controls["SAT-01/connect"])
+	check(comms._traffic_pulses.is_empty() and comms._rack_owner("NET-01").is_empty(), "DROP immediately removes traffic effects and releases rack")
+	_comms_button(comms._controls["SAT-01/track"])
+	session.satellite_command("mode", "SAT-01", "STANDARD")
+	check(not comms._coupled() and comms._controls["SAT-02/assign"].visible and comms._uplink_data("SAT-01").rack == "NET-02", "STANDARD restores separate routing and controls")
+	check(comms._traffic_ids() == ["SAT-01", "SAT-02", "HF-01"] and comms._traffic_ids().get_typed_builtin() == TYPE_STRING, "Standard traffic identity list is a typed string array")
 	app.queue_free()
 	await process_frame

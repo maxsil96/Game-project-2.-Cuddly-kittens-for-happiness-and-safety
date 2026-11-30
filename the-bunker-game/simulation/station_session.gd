@@ -136,6 +136,10 @@ func satellite_command(action: String, target: String, value: String = "") -> Di
 			accepted = state.satellites.set_tracking(target, action == "track")
 		"heater":
 			accepted = state.satellites.set_heater(target, value)
+		"mode":
+			accepted = state.satellites.set_mode(target, value)
+		"tx":
+			accepted = state.satellites.set_long_range_tx(target, value)
 	if accepted:
 		state.refresh_communications_power()
 		readings_changed.emit()
@@ -144,7 +148,7 @@ func satellite_command(action: String, target: String, value: String = "") -> Di
 
 # Satellite data commands use observed local readiness and reserved rack state.
 func satellite_data_command(action: String, target: String, value: String = "") -> Dictionary:
-	var model = state.satellites.data_session(target)
+	var model = state.satellites.operator_data_session(target)
 	var accepted := false
 	if model != null:
 		match action:

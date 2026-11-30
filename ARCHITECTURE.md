@@ -62,7 +62,7 @@ Station state owns the electrical diagnostic observer and bounded event history.
 
 ### Station-wide alerts
 
-Station state owns a shared active alert framework and reconciles explicit subsystem condition collectors at coherent simulation boundaries. Owners update evidence and hysteresis during observation; collectors return detached conditions without changing state. Each source owns its diagnostic logic, alert policy and observable conditions; the framework handles only active records, lifecycle and ordering. Subsystem diagnostics and event history remain independent. See [ALERT_SYSTEM.md](ALERT_SYSTEM.md) for the producer contract, lifecycle and operator-facing design.
+Station state owns a shared active alert framework and reconciles conditions returned by explicit subsystem collectors at coherent simulation boundaries. Owners update evidence and hysteresis during observation; collectors return detached conditions without changing state. Each source owns its diagnostic logic, alert policy and observable conditions; the framework handles only active records, lifecycle and ordering. Subsystem diagnostics and event history remain independent. See [ALERT_SYSTEM.md](ALERT_SYSTEM.md) for the producer contract, lifecycle and operator-facing design.
 
 ## Time and testing
 
@@ -74,13 +74,13 @@ Prefer models that can be instantiated, stepped and tested without a graphical s
 
 Begin with straightforward single-threaded execution. Profile actual workloads before introducing concurrency, caches or fidelity changes. Discuss material performance and compatibility compromises with the owner.
 
-### Persistence and developer tools — future work
+If accelerated time is introduced, use bounded batches of the existing ordered simulation steps to keep the UI responsive; preserve elapsed-time accounting and deterministic update order. The audit found synchronous long advances block the calling thread, not a need for a general scheduler or concurrency.
+
+## Persistence and developer tools — future work
 
 The current owner-based models and stable IDs support persistence without a generic framework (audit SAVE-001). When saving is implemented, define a coherent snapshot boundary and a validated, versioned schema. Serialize authoritative state through each owner, not public readings: include fractional time, scenario inputs and hidden conditions, energy/fuel and machinery timers, control intent, pending POST and exchanges, byte offsets and payloads, delivery/acknowledgment state, routing evidence and retry clocks, retained local/remote records, and historical diagnostic/alert evidence needed for continuity. Restore into a detached candidate station before ticking or publishing, deliberately rebuild derived allocations and reservations, then replace the session only after validation. Define whether the last interval's traffic sample survives restoration. Test corrupt data, invalid IDs and bounds, and continuous-versus-restored execution for every supported active operation. The save format and supported operations remain design decisions.
 
 For future developer tools, use validated owner inputs and explicit station transactions; distinguish scenario truth from observed telemetry. Group simultaneous demand edits atomically, and respect timed observation and POST rather than instantly revealing changed latent conditions. Keep developer operations separate from normal player commands. Record reproducible scenario inputs and provide explicit pause/step semantics when those tools are designed.
-
-If accelerated time is introduced, use bounded batches of the existing ordered simulation steps to keep the UI responsive; preserve elapsed-time accounting and deterministic update order. The audit found synchronous long advances block the calling thread, not a need for a general scheduler or concurrency.
 
 ## Godot organization
 

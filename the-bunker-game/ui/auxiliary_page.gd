@@ -3,6 +3,7 @@ extends VBoxContainer
 signal slots_changed
 signal command_requested(action: String, target: String, value: Variant)
 const Palettes = preload("res://ui/palettes.gd")
+const CommandButton = preload("res://ui/command_button.gd")
 const MODES := ["AUTO", "MANUAL", "STANDBY", "ISOLATED"]
 const FEEDS := ["A", "B", "OFF"]
 const Config = preload("res://simulation/electrical/electrical_config.gd")
@@ -24,7 +25,7 @@ var _source_buttons: Dictionary = {}
 var _policy_buttons: Dictionary = {}
 var _policy_row: HBoxContainer
 var _route_state: Label
-var _apply_button: Button
+var _apply_button: CommandButton
 var _cancel_button: Button
 var _local_title: Label
 var _local_reading: Label
@@ -257,7 +258,7 @@ func _build_local_view() -> void:
 	_route_state = _label(right, "", 12, "text_bright")
 	var commands := HBoxContainer.new()
 	right.add_child(commands)
-	_apply_button = _button(commands, "APPLY ROUTE", _commit_preview)
+	_apply_button = _button(commands, "APPLY ROUTE", _commit_preview, true) as CommandButton
 	_apply_button.custom_minimum_size.y = 26
 	_cancel_button = _button(commands, "CANCEL", _cancel_preview)
 	_cancel_button.custom_minimum_size.y = 26
@@ -343,8 +344,13 @@ func _cancel_preview() -> void:
 	slots_changed.emit()
 
 func _commit_preview() -> void:
-	if not _pending_route.is_empty():
+	if not _confirmation_binding(_local_record()).is_empty():
 		_apply_route(_pending_route)
+
+func _confirmation_binding(local: Dictionary) -> Array:
+	if not _local_view or local.is_empty() or _pending_route.is_empty() or _pending_route == local.route:
+		return []
+	return [_local_id, local.route, _pending_route]
 
 func _route_help(route: String) -> String:
 	match route:
@@ -395,8 +401,10 @@ func _sync_local() -> void:
 		var button: Button = _policy_buttons[policy]
 		button.disabled = source == "A+B"
 		_selected(button, selected.begins_with(policy + "-") or (source == "A+B" and policy == "REC"))
-	var changed: bool = not _pending_route.is_empty() and _pending_route != local.route
+	var binding := _confirmation_binding(local)
+	var changed := not binding.is_empty()
 	_route_state.text = "CURRENT: " + ROUTE_CAPTIONS[local.route] + ("  >  " + ROUTE_CAPTIONS[selected] if changed else "")
+	_apply_button.set_command_binding(binding)
 	_apply_button.disabled = not changed
 	_cancel_button.disabled = not changed
 	_local_help.text = _route_help(selected)
@@ -432,14 +440,17 @@ func _label(parent: Control, value: String, font_size: int, role: String) -> Lab
 	parent.add_child(label)
 	return label
 
-func _button(parent: Control, value: String, callback: Callable) -> Button:
-	var button := Button.new()
+func _button(parent: Control, value: String, callback: Callable, guarded := false) -> Button:
+	var button: Button = CommandButton.new() if guarded else Button.new()
 	button.text = value
 	button.focus_mode = Control.FOCUS_NONE
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size.y = 32
 	button.add_theme_font_size_override("font_size", 13)
-	button.pressed.connect(callback)
+	if button is CommandButton:
+		(button as CommandButton).command_pressed.connect(callback)
+	else:
+		button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
 
@@ -515,20 +526,23 @@ func command_slots() -> Dictionary:
 	if _aux.is_empty():
 		return slots
 	if _local_view:
-		slots[0] = {"caption": "PREV AUX"}
-		slots[1] = {"caption": "NEXT AUX"}
-		slots[2] = {"caption": "PREV ROUTE"}
-		slots[3] = {"caption": "NEXT ROUTE"}
-		if not _pending_route.is_empty() and _pending_route != _local_record().route:
-			slots[4] = {"caption": "APPLY"}
-			slots[7] = {"caption": "CANCEL"}
+		var local := _local_record()
+		var route_context := [_local_id, local.route, _pending_route]
+		slots[0] = {"caption": "PREV AUX", "binding": _local_id}
+		slots[1] = {"caption": "NEXT AUX", "binding": _local_id}
+		slots[2] = {"caption": "PREV ROUTE", "binding": route_context}
+		slots[3] = {"caption": "NEXT ROUTE", "binding": route_context}
+		var binding := _confirmation_binding(local)
+		if not binding.is_empty():
+			slots[4] = {"caption": "APPLY", "binding": binding}
+			slots[7] = {"caption": "CANCEL", "binding": binding}
 		slots[8] = {"caption": "BUFFER"}
 		return slots
 	slots[0] = {"caption": "MODE " + MODES[(MODES.find(_aux.mode) + 1) % MODES.size()]}
 	if _aux.auto_seconds > 1:
-		slots[1] = {"caption": "LESS"}
+		slots[1] = {"caption": "LESS", "value": _aux.auto_seconds - 1}
 	if _aux.auto_seconds < 120:
-		slots[2] = {"caption": "MORE"}
+		slots[2] = {"caption": "MORE", "value": _aux.auto_seconds + 1}
 	if _aux.mode != "ISOLATED":
 		slots[3] = {"caption": "ISOLATE"}
 		slots[4] = {"caption": "A OFF" if _aux.outputs.A else "A ON"}
@@ -548,7 +562,7 @@ func execute_slot(slot: int) -> void:
 			2, 3:
 				_cycle_route(-1 if slot == 2 else 1)
 			4:
-				_apply_route(_pending_route)
+				_commit_preview()
 			7:
 				_cancel_preview()
 			8:

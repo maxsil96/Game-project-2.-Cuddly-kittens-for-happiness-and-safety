@@ -827,6 +827,9 @@ func _cancel_assignment() -> void:
 	_update_detail()
 	selection_changed.emit()
 
+func command_context() -> Array:
+	return [_assignment, _choice_source, _choice_key, _bank]
+
 func command_slots() -> Dictionary:
 	if not _choice_source.is_empty():
 		var slots := {7: {"caption":"CANCEL","action":"cancel"}}

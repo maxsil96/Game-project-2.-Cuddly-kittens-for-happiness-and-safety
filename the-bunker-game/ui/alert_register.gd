@@ -5,6 +5,7 @@ signal inspect_requested(destination: Dictionary)
 const Bar = preload("res://ui/alert_bar.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Palettes = preload("res://ui/palettes.gd")
+const CommandButton = preload("res://ui/command_button.gd")
 const ROWS := 6
 const State = preload("res://simulation/station_state.gd")
 var palette_id: String
@@ -15,7 +16,7 @@ var _rows: Array[Button] = []
 var _summary: Label
 var _detail: Label
 var _scroll: ScrollContainer
-var _inspect: Button
+var _inspect: CommandButton
 var _prev: Button
 var _next: Button
 var _can_inspect: Callable
@@ -48,7 +49,11 @@ func _ready() -> void:
 	add_child(navigation)
 	_prev = _button(navigation, "PREV PAGE", func() -> void: change_page(-1))
 	_next = _button(navigation, "NEXT PAGE", func() -> void: change_page(1))
-	_inspect = _button(navigation, "INSPECT", inspect)
+	_inspect = CommandButton.new()
+	_inspect.text = "INSPECT"
+	_inspect.focus_mode = Control.FOCUS_NONE
+	_inspect.command_pressed.connect(inspect)
+	navigation.add_child(_inspect)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -130,6 +135,12 @@ func _choose_row(row: int) -> void:
 func can_inspect() -> bool:
 	return _index >= 0 and _can_inspect.is_valid() and _can_inspect.call(_records[_index].destination)
 
+func inspection_binding() -> Array:
+	if not can_inspect():
+		return []
+	var record := _records[_index]
+	return [record.key, record.raised_at, record.destination]
+
 func inspect() -> void:
 	if can_inspect():
 		inspect_requested.emit(_records[_index].destination.duplicate(true))
@@ -167,7 +178,9 @@ func _sync() -> void:
 		button.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if i == _index else "panel", "accent" if i == _index else "border"))
 	_prev.disabled = not can_page(-1)
 	_next.disabled = not can_page(1)
-	_inspect.disabled = not can_inspect()
+	var binding := inspection_binding()
+	_inspect.set_command_binding(binding)
+	_inspect.disabled = binding.is_empty()
 	if _index < 0:
 		_detail.text = "NO ACTIVE ALERTS"
 	else:

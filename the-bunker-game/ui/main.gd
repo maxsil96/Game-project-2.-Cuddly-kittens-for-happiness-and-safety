@@ -84,6 +84,7 @@ var _contextual_mode := false
 var _rendered_page := ""
 var _workspaces: Dictionary = {}
 var _resume_context: Dictionary = {}
+var _context_bindings: Array[Array] = []
 var _menu_context: Array = []
 
 func _ready() -> void:
@@ -153,49 +154,74 @@ func _apply_softkey_layout() -> void:
 		for i in range(7):
 			captions[i] = SUBSYSTEM_CAPTIONS[i]
 		active_slot = SUBSYSTEM_PAGES.find(_subsystem_for(page))
+	_sync_softkey_bindings()
 	shell.configure_slots(captions, preferences.keyboard_compatibility, active_slot)
 	shell.configure_context_controls(_context_captions, _contextual_mode)
 
-# A popup item describes a particular command and target at the time it opens.
-# Equal captions do not imply equal commands (e.g. OPEN on another battery).
-func _menu_context_signature() -> Array:
-	var detail: Array = []
-	match page:
-		"electrical_control":
-			detail = [_electrical_controls.section, _electrical_controls.selected_id, _control_commands]
-		"distribution":
-			detail = [_distribution.feeder_id, _distribution.selected_id, _distribution.assigning, _distribution_commands]
-		"power_management":
-			detail = [_power_management.selected_source, _power_management.selected_field, _power_management.coarse_adjustment, _power_commands]
-		"auxiliary":
-			detail = [_auxiliary_page._local_view, _auxiliary_page._local_id, _auxiliary_page._pending_route, _aux_commands]
-		"diagnostics":
-			detail = [_diagnostics_page.position(), _diagnostics_page.selected_target(), _diagnostics_page.selected_finding_target()]
-		"communications", "equipment":
-			detail = [_communications.selected_id, _communications_commands]
+# Tiles and CMDS use the same context. Keep each tile's identity independent of
+# unrelated slots so a readings refresh can leave an unchanged command held.
+func _sync_softkey_bindings() -> void:
+	_context_bindings.clear()
+	for slot in range(10):
+		var binding := _context_binding(slot)
+		_context_bindings.append(binding)
+		if not _contextual_mode and slot < 7:
+			var destination: String = SUBSYSTEM_PAGES[slot]
+			binding = [] if destination.is_empty() else ["subsystem", destination]
+		shell.buttons[slot].set_command_binding(binding)
+	if not _menu_context.is_empty() and _menu_context != _context_bindings.slice(0, 7):
+		_menu_context.clear()
+		shell.close_context_menu()
+
+func _context_binding(slot: int) -> Array:
+	var action := _actions[slot]
+	if action.is_empty() or _context_captions[slot].is_empty():
+		return []
+	return [page, action, _context_captions[slot], _command_context(slot, action)]
+
+func _command_context(slot: int, action: String) -> Variant:
+	match action:
+		"control":
+			return [_control_commands[slot], _electrical_controls.selected_id]
+		"distribution_command":
+			var command: Dictionary = _distribution_commands[slot]
+			if command.action in ["assign", "destination"]:
+				return [command, _distribution.selected_id]
+			return command
+		"power_command":
+			return _power_commands[slot]
+		"aux_command":
+			return _aux_commands[slot]
+		"diag_inspect":
+			return _diagnostics_page.selected_target()
+		"diag_finding_inspect":
+			return _diagnostics_page.selected_finding_target()
+		"diag_prev", "diag_next", "diag_select_prev", "diag_select_next", "diag_finding_next":
+			return _diagnostics_page.position()
+		"communications_command":
+			var command: Dictionary = _communications_commands[slot]
 			if _communications is CommunicationsOverview:
-				detail.append((_communications as CommunicationsOverview)._assignment)
-				detail.append((_communications as CommunicationsOverview)._choice_source)
-				detail.append((_communications as CommunicationsOverview)._choice_candidate)
-		"hf_link":
-			detail = [_hf_commands,_hf_link._choice_key,_hf_link._candidate]
-		"satellite":
-			detail = [_satellite.terminal_id, _satellite_commands, _satellite._target_preview, _satellite._rack_preview, _satellite._candidate]
-		"satellite_data":
-			detail = [_satellite_data.terminal_id, _satellite_data_commands,_satellite_data._rack_preview,_satellite_data._pending_rack]
-		"network":
-			detail = [_network.selection_kind, _network.selected_id, _network_commands]
-		"alerts":
-			detail = [_alert_register.selected_key()]
-			if _alert_register._index >= 0:
-				detail.append(_alert_register._records[_alert_register._index].get("destination", {}))
-	return [page, _actions.duplicate(), _context_captions.duplicate(), detail.duplicate(true)]
+				return [command, _communications.selected_id, (_communications as CommunicationsOverview).command_context()]
+			return [command, _communications.selected_id]
+		"hf_command":
+			return [_hf_commands[slot], _hf_link.command_context()]
+		"satellite_command":
+			return [_satellite_commands[slot], _satellite.terminal_id]
+		"satellite_data_command":
+			return [_satellite_data_commands[slot], _satellite_data.terminal_id]
+		"network_command":
+			return [_network_commands[slot], _network.selection_kind, _network.selected_id]
+		"alert_inspect":
+			return _alert_register.inspection_binding()
+		"alert_prev", "alert_next", "alert_page_prev", "alert_page_next", "alert_detail_up", "alert_detail_down":
+			return _alert_register.selected_key()
+	return null
 
 func _capture_menu_context() -> void:
-	_menu_context = _menu_context_signature() if not _contextual_mode else []
+	_menu_context = _context_bindings.slice(0, 7).duplicate(true) if not _contextual_mode else []
 
 func _dispatch_menu_context(slot: int) -> void:
-	var accepted := not _contextual_mode and slot >= 0 and slot < 7 and not _menu_context.is_empty() and _menu_context == _menu_context_signature()
+	var accepted := not _contextual_mode and slot >= 0 and slot < 7 and _menu_context == _context_bindings.slice(0, 7)
 	_menu_context.clear()
 	if accepted:
 		_dispatch_context(slot)
@@ -1050,6 +1076,7 @@ func _update_distribution_slots() -> void:
 		return
 	var commands := _distribution.command_slots()
 	if commands == _distribution_commands and _actions[7] == "distribution_command":
+		_sync_softkey_bindings()
 		return
 	_distribution_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
@@ -1116,6 +1143,7 @@ func _update_control_slots() -> void:
 	var commands := _electrical_controls.command_slots()
 	# Do not reconfigure unchanged softkeys on every simulation tick.
 	if commands == _control_commands and _actions[7] == "electrical":
+		_sync_softkey_bindings()
 		return
 	_control_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
@@ -1260,6 +1288,7 @@ func _update_communications_slots() -> void:
 	_communications_selection = _communications.selected_id
 	var commands := _communications.command_slots()
 	if commands == _communications_commands and (_actions[7] in ["home", "communications", "communications_command"]):
+		_sync_softkey_bindings()
 		return
 	_communications_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
@@ -1317,6 +1346,7 @@ func _update_hf_slots() -> void:
 		return
 	var commands := _hf_link.command_slots()
 	if commands == _hf_commands and _actions[7] == ("hf_command" if commands.has(7) else "communications"):
+		_sync_softkey_bindings()
 		return
 	_hf_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
@@ -1423,6 +1453,7 @@ func _update_network_slots() -> void:
 	_network_selection = _network.selected_id
 	var commands := _network.command_slots()
 	if commands == _network_commands and _actions[7] == "communications":
+		_sync_softkey_bindings()
 		return
 	_network_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]

@@ -87,6 +87,18 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 	# No new transaction, service request, or byte accounting here.
 	_invalidate_local()
 
+# Evaluate queued intent only after the station has refreshed local reservations
+# and links. Cancel invalid requests without starting exchanges or spending time.
+func reconcile_queued_after_revision() -> void:
+	for id in _queries.duplicate():
+		if _best(id, "STATUS", true, false, true).is_empty():
+			_queries.erase(id)
+			_query_notices[id] = "%s / QUERY INTERRUPTED: DIRECTORY REVISION" % id
+	for id in _manual.duplicate():
+		if _best(id, "VERIFY", false, false, true, true).is_empty():
+			_manual.erase(id)
+			_query_notices[id] = "%s / VERIFY INTERRUPTED: DIRECTORY REVISION" % id
+
 func authorize(id: String, enabled: bool) -> bool:
 	if not _directory.edges.has(id) or _authorized.get(id, false) == enabled:
 		return false

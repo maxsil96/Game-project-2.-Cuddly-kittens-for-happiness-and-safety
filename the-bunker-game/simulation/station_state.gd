@@ -28,6 +28,7 @@ var electrical_diagnostics := ElectricalDiagnostics.new()
 var communications := Communications.new()
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
+var known_orbit_revision := 0
 var external_world: Infrastructure
 var hf_link: HFLink
 var environment := StationEnvironment.new()
@@ -137,7 +138,9 @@ func revise_known_orbits(ids: Array) -> bool:
 	satellites.replace_known_catalogue(candidate)
 	network.replace_known_catalogue(candidate, scenario_seconds())
 	known_orbits = candidate
+	known_orbit_revision += 1
 	refresh_communications_power()
+	network.reconcile_queued_after_revision()
 	return true
 
 func network_uplinks(now: int) -> Array[Dictionary]:

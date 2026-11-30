@@ -42,11 +42,11 @@ Audit PLAT-001 identified incomplete export configuration, not demonstrated plat
 
 ## Historical audit evidence
 
-The immutable [v0.1.2.1 release](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/releases/tag/v0.1.2.1) retains `Meridian-Station-Audit-Archive.zip`, including the index, original report, evidence runner, diagnostic fixtures, benchmark logs and rendered captures. The [readable report](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/1691b40e788a912094e81e09d145b8b66a5f97cb/Meridian-Station-Technical-Audit.md) concerns pre-remediation `be3e368`, not the released `197205d` code.
+The [30 November 2026 audit report](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/1691b40e788a912094e81e09d145b8b66a5f97cb/Meridian-Station-Technical-Audit.md) reviewed `be3e368` and remains on branch `archive/audit-2026-11-30`. Remediation PRs #45–48 are included in the immutable [v0.1.2.1 release](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/releases/tag/v0.1.2.1) at `197205d`, with `Meridian-Station-Audit-Archive.zip` attached.
 
-For major changes, reuse relevant investigation scripts and comparative workloads instead of reconstructing the audit. See the archive's INDEX.md and evidence/README.md. The original runner intentionally checks out the audited commit; adapt fixtures, baseline and expected outcomes for newer code. Some probes count reproduction of the original defect as success; the merged smoke regressions test the corrected behavior. Do not treat all archived experiments as required CI checks.
+Reuse relevant investigations, benchmark workloads and rendered captures for major changes; see INDEX.md and evidence/README.md in the archive. The runner targets the original audited commit. Adapt the baseline, fixtures and expected outcomes for newer code: some probes count reproduction of old defects as success. The merged smoke regressions cover the corrections. Do not turn all archived experiments into routine CI checks.
 
-Historical headless median timings on the Linux x86-64 audit host include electrical step 0.106 ms, nominal station step 0.958 ms, active HF/SAT station step 1.175 ms, COMMS refresh 2.519 ms and COMMS construction 18.483 ms. Use comparable workloads and environments before interpreting differences. These are not frame times, performance budgets or evidence of cyberdeck performance. The archive retains more detailed profiles, endurance results and routing scaling data; profile actual workloads before optimizing.
+Archived headless Linux x86-64 profiles and endurance results provide comparative evidence under matching workloads and environments, not frame times, performance budgets or evidence of cyberdeck performance.
 
 ## Continuous integration
 

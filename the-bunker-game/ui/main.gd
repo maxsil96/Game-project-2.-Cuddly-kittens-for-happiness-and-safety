@@ -182,7 +182,7 @@ func _menu_context_signature() -> Array:
 		"satellite":
 			detail = [_satellite.terminal_id, _satellite_commands, _satellite._target_preview, _satellite._rack_preview, _satellite._candidate]
 		"satellite_data":
-			detail = [_satellite_data.terminal_id, _satellite_data_commands]
+			detail = [_satellite_data.terminal_id, _satellite_data_commands,_satellite_data._rack_preview,_satellite_data._pending_rack]
 		"network":
 			detail = [_network.selection_kind, _network.selected_id, _network_commands]
 		"alerts":
@@ -578,6 +578,8 @@ func _render() -> void:
 		_satellite_data.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite_data)
 		_satellite_data.navigation_requested.connect(_navigate_satellite_instrument.bind(_satellite_data))
+		_satellite_data.command_requested.connect(_satellite_data_pointer_command.bind(_satellite_data))
+		_satellite_data.slots_changed.connect(_update_satellite_data_slots)
 		_refresh_overview()
 		_update_status()
 		return
@@ -784,7 +786,7 @@ func _refresh_overview() -> void:
 			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state,_comms_rack_conditions(_satellite.terminal_id))
 		_update_satellite_slots()
 	if is_instance_valid(_satellite_data):
-		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
+		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds(),_comms_rack_conditions(_satellite_data.terminal_id),station_session.state.communications_traffic())
 		_update_satellite_data_slots()
 	if is_instance_valid(_network):
 		_network.refresh(station_session.state.network.readings(), station_session.state.satellites.contacts.predictions(station_session.state.scenario_seconds()))
@@ -808,6 +810,8 @@ func _cancel_navigation_previews() -> void:
 		_auxiliary_page._cancel_preview()
 	if is_instance_valid(_satellite):
 		_satellite.cancel_preview()
+	if is_instance_valid(_satellite_data):
+		_satellite_data.cancel_preview()
 	if is_instance_valid(_communications) and _communications is CommunicationsOverview:
 		var overview := _communications as CommunicationsOverview
 		if not overview._assignment.is_empty():
@@ -1373,20 +1377,25 @@ func _update_satellite_data_slots() -> void:
 	if not is_instance_valid(_satellite_data):
 		return
 	var commands := _satellite_data.command_slots()
-	if commands == _satellite_data_commands and _actions[7] == "satellite":
+	if commands == _satellite_data_commands and _actions[7] == ("satellite_data_command" if commands.has(7) else "satellite"):
 		return
 	_satellite_data_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "satellite_data_command")
-	_bind(captions, 7, "BACK", "satellite")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "satellite")
 	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_satellite_data(slot: int) -> void:
 	if not is_instance_valid(_satellite_data) or not _satellite_data_commands.has(slot):
 		return
-	var command: Dictionary = _satellite_data_commands[slot]
+	_satellite_data.execute_command(_satellite_data_commands[slot])
+
+func _satellite_data_pointer_command(command: Dictionary, source: SatelliteDataPage) -> void:
+	if page != "satellite_data" or not is_instance_valid(_satellite_data) or source != _satellite_data or source._rack_preview:
+		return
 	var result := station_session.satellite_data_command(command.action, _satellite_data.terminal_id, command.value)
 	_satellite_data.show_result(result)
 

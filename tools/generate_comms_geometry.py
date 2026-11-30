@@ -26,18 +26,36 @@ def intersects(a, b, c, d):
 
 def extract(kind):
     path = ART / f"comms_{kind}.svg"
-    root = ET.parse(path).getroot()
+
     def require(condition, message):
         if not condition:
             raise ValueError(f"{path.name}: {message}")
+
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as error:
+        raise ValueError(f"{path.name}: invalid SVG XML: {error}") from error
+    except OSError as error:
+        raise ValueError(f"{path.name}: could not read SVG: {error.strerror}") from error
     require(root.tag == NS+"svg", "expected SVG")
-    x, y, w, h = map(float, root.attrib["viewBox"].split())
+    try:
+        x, y, w, h = map(float, root.get("viewBox", "").split())
+    except ValueError as error:
+        raise ValueError(f"{path.name}: viewBox must contain four numbers") from error
     require(x == y == 0 and w > 0 and h > 0 and math.isfinite(w) and math.isfinite(h), "invalid viewBox")
-    iw, ih = (float(root.attrib[k].removesuffix("px")) for k in ("width", "height"))
-    require(iw > 0 and ih > 0 and math.isclose(iw*h, ih*w), "intrinsic aspect ratio mismatch")
+    try:
+        iw, ih = (float(root.get(k, "").removesuffix("px")) for k in ("width", "height"))
+    except ValueError as error:
+        raise ValueError(f"{path.name}: width and height must be numeric dimensions") from error
+    require(0 < iw < math.inf and 0 < ih < math.inf, "invalid intrinsic dimensions")
+    require(math.isclose(iw / ih, w / h), "intrinsic aspect ratio mismatch")
     markers = [m for m in root.findall(NS+"metadata") if m.attrib.get("id") == "meridian-comms"]
     require(len(markers) == 1, "expected one meridian-comms metadata element")
-    m = json.loads(markers[0].text)
+    try:
+        m = json.loads(markers[0].text or "")
+    except ValueError as error:
+        raise ValueError(f"{path.name}: invalid meridian-comms JSON: {error}") from error
+    require(isinstance(m, dict), "meridian-comms metadata must be a JSON object")
     require(type(m.get("version")) is int and m["version"] == 1 and m.get("kind") == kind, "invalid version or kind")
     anchors, regions = m.get("anchors"), m.get("regions")
     require(isinstance(anchors, dict) and isinstance(regions, dict), "missing anchors or regions")
@@ -73,7 +91,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    data = normalize({kind:extract(kind) for kind in REQUIRED})
+    try:
+        data = normalize({kind:extract(kind) for kind in REQUIRED})
+    except ValueError as error:
+        parser.exit(1, f"{error}\n")
     result = "# Generated from the four SVG metadata elements. Run tools/generate_comms_geometry.py after editing artwork.\nextends RefCounted\n\nconst GEOMETRY := " + json.dumps(data, indent="\t", ensure_ascii=False) + "\n"
     if args.check:
         if OUTPUT.read_text(encoding="utf-8") != result:

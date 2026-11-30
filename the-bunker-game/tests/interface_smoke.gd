@@ -1676,6 +1676,8 @@ func _test_satellite_command_holds() -> void:
 	session.advance(1.0)
 	_left_button(point, false)
 	check(data.readings().state == "REGISTERING" and data.rack == "NET-01", "Direct CONNECT survives unrelated heater and telemetry changes")
+	session.advance(3.0)
+	check(data.readings().state == "LINKED" and app._satellite_data._rate.text.ends_with("KiB/s"), "COMMS-001 SAT DATA displays capacity as soon as registration completes")
 	app.queue_free()
 	await process_frame
 

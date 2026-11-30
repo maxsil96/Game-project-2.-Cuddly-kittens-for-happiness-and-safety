@@ -4,7 +4,7 @@ This document records the intended development environment, target platforms and
 
 ## Engine and platforms
 
-- Game engine: Godot. The current project declares Godot 4.7 features, uses the GL Compatibility renderer and is implemented in GDScript. The exact editor patch/build version is not yet recorded; these are current implementation choices, not immutable constraints.
+- Game engine. The project declares Godot 4.7 features, uses the GL Compatibility renderer and is implemented in GDScript. The regression baseline pins Godot 4.7.2 stable. Individual editor builds are unrecorded.
 - Primary desktop target: Windows, x86-64.
 - Low-end target: the owner's DFCD cyberdeck, running Debian Linux on ARM64.
 
@@ -38,6 +38,6 @@ No fixed performance budget, frame-rate target or requirement to maintain separa
 
 ## Continuous integration
 
-The [Godot smoke tests workflow](.github/workflows/godot-smoke.yml) runs only on pushes to main (normally completed PR merges), not on feature-branch pushes, PR updates or manual dispatches. CI therefore checks the merged baseline, not a pre-merge gate. Test locally before merging. It uses one Ubuntu Linux runner and a pinned Godot 4.7.2 stable release, with SHA-256 verification of the official engine download. It imports the project before running the station, electrical and interface smoke tests. Nonzero exit status, missing success summaries or reported engine/script errors fail the job; superseded runs for the same ref are canceled. Keep the pinned engine and checksum in sync when changing the tested version.
+The workflow runs only on pushes to main, normally after a PR merge. On Ubuntu Linux it checks the COMMS geometry and runs the geometry validator regressions before installing the SHA-256-verified Godot 4.7.2 stable release. It then imports the project and runs the station, electrical and interface smoke tests. Nonzero exit status, missing smoke success summaries or reported engine/script errors fail the job. Superseded runs for the same ref are canceled. Keep the engine pin and checksum in sync. See the [Godot smoke tests workflow](.github/workflows/godot-smoke.yml).
 
-CI is a headless regression check, not a graphical, Windows-export or cyberdeck hardware validation. The exact local editor build remains unrecorded. Review failures in the Actions job logs; run the same scripts locally after importing the project if needed. Keep generated script UID and asset import metadata in Git, not the .godot cache.
+Before merging, run `python3 tools/generate_comms_geometry.py --check` and `python3 -m unittest discover -s tools -p 'test_generate_comms_geometry.py'` from the repository root, then import the project and run the three Godot smoke scripts. CI covers headless Linux regressions. Graphical, Windows-export and cyberdeck hardware validation are separate. Keep generated script UIDs and asset import metadata in Git and keep the `.godot` cache out of it.

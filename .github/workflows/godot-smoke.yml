@@ -21,6 +21,12 @@ jobs:
       GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
     steps:
       - uses: actions/checkout@v4
+      - name: Validate COMMS geometry
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/generate_comms_geometry.py --check
+          python3 -m unittest discover -s tools -p 'test_generate_comms_geometry.py'
       - name: Install pinned Godot release
         shell: bash
         run: |

@@ -4,7 +4,7 @@
 
 The station alerts draw the operator's attention to currently warranted abnormal conditions across systems, regardless of which instrument is open. They are diegetic station instrumentation, not transient notifications, a chronological event log, or a general diagnostic program.
 
-**Current implementation:** the compact MFD layout, shared framework, persistent alert bar and active register are implemented, with the shared framework and instrument regression tests passing on main. Initial production sources are registered for electrical diagnostics, communications POST and antenna observations, and the station's normal external communications status. Stage 4 regression tests are added; runtime verification pending. Further conditions and balancing remain the responsibility of their respective domains.
+The compact MFD layout, shared alert framework, persistent alert bar and active register are implemented. Station and interface smoke suites cover the integration with electrical diagnostics, communications POST, antenna observations and normal external communications status. Further conditions and balancing remain the responsibility of their respective domains.
 
 ## Ownership and boundaries
 
@@ -79,7 +79,7 @@ The full active alert register exposes all conditions, severity, origin, detecti
 
 ## Initial integration and extension
 
-Initial sources: `electrical` consumes the existing electrical assessments and reserve readings (see [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md)); `communications.electronics` reports observed POST failures and `communications.antenna` reports observed ice interlocks (see [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md)); `station` reports the known normal external communications outage as an advisory, stale if its status becomes unknown, cleared only on confirmed normal service. The existing scenario initializes with this outage and both antenna ice interlocks. No alternate-link success implies normal-service restoration.
+The `electrical` source consumes electrical assessments and reserve readings. The `communications.electronics` source reports observed POST failures and `communications.antenna` reports observed ice interlocks. The `station` source reports the known normal external communications outage as an advisory. That advisory becomes stale if the status is unknown and clears only on confirmed normal service. The scenario starts with the outage and an ice interlock on SAT-01. SAT-02 starts clear of its ice interlock. See [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md) and [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md).
 
 When introducing a subsystem or extending an existing one, document its substantive alert conditions and recovery criteria in its own system specification. Register its collector at the station boundary and test raise, escalation, de-escalation, clearing and unobservable states without modifying the shared manager. Do not duplicate domain rules here.
 

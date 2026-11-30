@@ -418,11 +418,16 @@ func alert_conditions() -> Array[Dictionary]:
 
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = []
+	if long_range_active():
+		var prediction := contacts.prediction(_long_range_target, now)
+		var linked := _long_range_data.state == "LINKED"
+		links.append({"id": LONG_RANGE_ID, "target": _long_range_target, "linked": linked,
+			"state": _long_range_data.state, "rate": _long_range_data.network_rate() if linked else 0,
+			"remaining": prediction.get("seconds_remaining", 0), "busy": _long_range_data.transferring(),
+			"configured": not _long_range_target.is_empty() and not _long_range_data.rack.is_empty(),
+			"latency": 2})
+		return links
 	for unit in _units:
-		if long_range_active():
-			links.append({"id": unit.id, "target": "", "linked": false, "state": "COUPLED",
-				"rate": 0, "remaining": 0, "busy": false, "configured": false})
-			continue
 		var data = _data[unit.id]
 		var linked: bool = data.state == "LINKED"
 		var rate: int = data.network_rate()

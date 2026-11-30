@@ -2594,6 +2594,21 @@ func _test_long_range_overview() -> void:
 	_comms_button(comms._controls["SAT-01/connect"])
 	session.advance(5.0)
 	check(model.long_range_session().state == "LINKED" and comms._rack_owner("NET-01") == "SAT-LR", "One shared reservation")
+	# NETWORK uses the same validated logical link rather than two physical dishes.
+	app._set_contextual_mode(true)
+	app._dispatch(8)
+	await process_frame
+	check(app.page == "network" and app._network._ids("uplink") == ["SAT-LR"], "NETWORK lists the configured shared uplink once")
+	app._network.select_item("uplink", "SAT-LR")
+	check(app._network._detail.text.contains("PAIRED SAT-01/02") and app._network._title.text.contains("HEO-001"), "Shared link inspection")
+	app._network.select_item("node", "HEO-001")
+	check(app._network.command_slots()[5].value == "HF-01", "Coupled preference cycles AUTO to HF")
+	app.station_session.network_command("prefer", "HEO-001", "HF-01")
+	check(app._network.command_slots()[5].value == "SAT-LR", "Coupled preference includes SAT-LR rather than individual dishes")
+	_right_click()
+	await process_frame
+	app._set_contextual_mode(false)
+	comms = app._communications
 	comms.select_device("NET-01")
 	check(comms._rack_detail.text.contains("CONFIG: SAT-LR") and not comms._rack_detail.text.contains("SAT-01"), "Processor lists shared configuration once")
 	_comms_button(comms._controls["SAT-01/upload"])

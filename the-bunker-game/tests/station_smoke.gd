@@ -44,6 +44,7 @@ func _run() -> void:
 	_test_live_orbital_constellation()
 	_test_long_range_configuration()
 	_test_long_range_session()
+	_test_long_range_router()
 	_test_orbital_router_revision()
 	_test_communications()
 	_test_startup()
@@ -1331,8 +1332,8 @@ func _test_long_range_configuration() -> void:
 	check(after.units["SAT-01"].ice_interlock and after.units["SAT-01"].azimuth_deg == before.units["SAT-01"].azimuth_deg and after.units["SAT-01"].elevation_deg == before.units["SAT-01"].elevation_deg, "Iced dish remains mechanically inhibited")
 	check(after.units["SAT-02"].azimuth_deg != before.units["SAT-02"].azimuth_deg or after.units["SAT-02"].elevation_deg != before.units["SAT-02"].elevation_deg, "Healthy dish moves independently under shared intent")
 	check(after.units["SAT-02"].measurement.is_empty() and not after.long_range.data.can_connect, "TX has no fictitious receiver reading; iced RX inhibits registration")
-	for link in model.network_uplinks(state.scenario_seconds()):
-		check(not link.linked and not link.configured and link.state == "COUPLED", "No ordinary uplink during coupled operation")
+	var coupled_links := model.network_uplinks(state.scenario_seconds())
+	check(coupled_links.size() == 1 and coupled_links[0].id == "SAT-LR" and coupled_links[0].configured and not coupled_links[0].linked and coupled_links[0].rate == 0, "Only configured shared uplink exists during coupled operation")
 	check(session.satellite_command("hold", "SAT-02").accepted and session.satellite_command("mode", "SAT-01", "STANDARD").accepted, "Shared HOLD and explicit exit")
 	snap = model.readings(state.scenario_seconds())
 	check(snap.units["SAT-01"].target == "LEO-017" and snap.units["SAT-02"].target == "LEO-010" and not snap.units["SAT-01"].track_requested and not snap.units["SAT-02"].track_requested, "Exit restores LEO configuration without automatic tracking")
@@ -1380,6 +1381,10 @@ func _test_long_range_session() -> void:
 	check(data.state == "REGISTERING", "Long-range registration is not instantaneous")
 	session.advance(1.0)
 	check(data.state == "LINKED" and data.network_rate() >= 128 and data.network_rate() <= 1024, "Shared two-way registration and bounded long-range capacity")
+	var links := model.network_uplinks(state.scenario_seconds())
+	check(links.size() == 1 and links[0].id == "SAT-LR" and links[0].linked and links[0].rate == data.network_rate() and links[0].latency == 2, "Verified session exposes one logical routed uplink")
+	check(session.network_command("authorize", "X01").accepted and session.network_command("prefer", "LEO-001", "SAT-LR").accepted, "Authorize and prefer shared HEO crosslink")
+	check(session.network_command("verify", "LEO-001").accepted, "Live HEO crosslink verification accepted")
 	check(session.satellite_data_command("upload", "SAT-01").accepted, "Request shared native upload")
 	var total: int = data.readings().total
 	var bytes := 0
@@ -1389,13 +1394,25 @@ func _test_long_range_session() -> void:
 		session.advance(1.0)
 		var traffic := state.communications_traffic().uplinks
 		bytes += int(traffic["SAT-LR"].native_tx)
-		check(traffic["SAT-01"].native_tx == 0 and traffic["SAT-02"].native_tx == 0, "Shared traffic counted exactly once")
+		check(traffic["SAT-01"].native_tx == 0 and traffic["SAT-02"].native_tx == 0 and traffic["SAT-LR"].routed_tx == 0 and traffic["SAT-LR"].routed_rx == 0, "Native priority includes final interval; shared traffic counted exactly once")
 	check(bytes == total and data.readings().transfer == "ACKNOWLEDGED", "Shared actual upload bytes and acknowledgment")
 	var delivered := state.external_world.uploaded_record("HEO-001", "SAT-LR")
 	check(delivered.get("payload", PackedByteArray()).size() == total, "Remote receives one shared upload")
+	var routed_tx := 0
+	var routed_rx := 0
+	for step in range(35):
+		session.advance(1.0)
+		var sample: Dictionary = state.communications_traffic().uplinks["SAT-LR"]
+		routed_tx += int(sample.routed_tx)
+		routed_rx += int(sample.routed_rx)
+		if state.network.readings().nodes["LEO-001"].status == "REACHABLE":
+			break
+	var route: Dictionary = state.network.readings().nodes["LEO-001"]
+	check(route.status == "REACHABLE" and route.path.uplink == "SAT-LR" and route.path.edges == ["X01"] and routed_tx > 0 and routed_rx > 0, "Live station verifies HEO crosslink after native transfer")
 	state.external_world.set_receiver("HEO-001", false)
 	session.advance(1.0)
 	check(data.state == "LOST" and not model.reserves_rack("NET-01") and model.readings(state.scenario_seconds()).units["SAT-02"].measurement.carrier, "Remote receiver failure loses session but not beacon")
+	check(state.network.readings().nodes["LEO-001"].status != "REACHABLE" and state.network.readings().pending.is_empty(), "Shared session loss retires routed evidence and interrupts pending traffic")
 	state.external_world.set_receiver("HEO-001", true)
 	check(session.satellite_data_command("connect", "SAT-01").accepted, "Explicit reacquisition")
 	session.advance(5.0)
@@ -1435,3 +1452,63 @@ func _test_orbital_router_revision() -> void:
 	router.replace_known_catalogue(known, now + 12)
 	router.refresh_local(now + 12, links)
 	check(not router.readings().edges["S10W"].authorized and router.readings().nodes["WX-01"].status != "REACHABLE", "Restoration requires fresh authorization and verification")
+
+# Actual production crosslink and remote ground geometry at the first WX window.
+# Supply an explicitly verified local-link fixture to isolate router timing.
+func _test_long_range_router() -> void:
+	var world := preload("res://simulation/communications/external_infrastructure.gd").new(OrbitCatalogue.new(true))
+	var known := OrbitCatalogue.new()
+	var router := preload("res://simulation/communications/network_router.gd").new(world, known)
+	var now := 259200 + 727
+	var link := _fixture_link("SAT-LR", "HEO-001", 1024, 1000)
+	link["latency"] = 2
+	var links: Array[Dictionary] = [link]
+	router.refresh_local(now, links)
+	check(world.edge_available("X01", now) and world.edge_available("S01W", now), "Opening HEO/LEO/WX overlap uses actual production windows")
+	check(router.authorize("X01", true) and router.authorize("S01W", true) and router.prefer("WX-01", "SAT-LR"), "Authorize both hops and shared preference")
+	var candidate: Dictionary = router.readings().nodes["WX-01"].candidate
+	check(candidate.get("uplink", "") == "SAT-LR" and candidate.get("nodes", []) == ["HEO-001", "LEO-001", "WX-01"] and candidate.get("edges", []) == ["X01", "S01W"], "HEO bridge uses exact authorized path")
+	check(candidate.get("rate", 0) == 512 and candidate.get("latency", 0) == 4, "Crosslink bottleneck and additive hop delay")
+	check(router.request_verify("WX-01"), "Queue HEO bridge verification")
+	for step in range(12):
+		now += 1
+		router.advance_interval(now, links)
+	var verified: Dictionary = router.readings().nodes["WX-01"]
+	check(verified.status == "REACHABLE", "Real crosslink and ground hop verified")
+	link.busy = true
+	router.refresh_local(now, links)
+	check(router.request_status("WX-01"), "Verified query can wait for native exchange")
+	for step in range(3):
+		now += 1
+		router.advance_interval(now, links)
+		check(router.interval_bytes().is_empty(), "Native busy state inhibits routed bytes")
+	link.busy = false
+	var tx := 0
+	var rx := 0
+	for step in range(35):
+		now += 1
+		router.advance_interval(now, links)
+		var sample: Dictionary = router.interval_bytes().get("SAT-LR", {})
+		tx += int(sample.get("tx", 0))
+		rx += int(sample.get("rx", 0))
+		check(int(router.readings().edge_bytes_last_interval.get("X01", 0)) <= 512, "Crosslink capacity bounded")
+		if not router.readings().nodes["WX-01"].report.is_empty():
+			break
+	var received: Dictionary = router.readings().nodes["WX-01"]
+	check(received.report.get("source", "") == "WX-01" and tx > 0 and rx > 0, "Actual remote report and directional SAT-LR bytes")
+	check(router.authorize("X01", false), "Revoke shared path")
+	check(router.readings().nodes["WX-01"].status != "REACHABLE" and router.readings().nodes["WX-01"].candidate.is_empty(), "Revocation invalidates route but retains report")
+	check(not router.readings().nodes["WX-01"].report.is_empty(), "Received evidence persists independently")
+	check(router.authorize("X01", true), "Restore permission")
+	world.set_edge_enabled("X01", false)
+	check(router.readings().edges["X01"].predicted and not world.edge_available("X01", now), "Hidden crosslink failure is not exposed as forecast")
+	check(router.request_verify("WX-01"), "Fresh verification required after reauthorization")
+	for step in range(45):
+		now += 1
+		router.advance_interval(now, links)
+		if router.readings().nodes["WX-01"].status == "NO REPLY":
+			break
+	check(router.readings().nodes["WX-01"].status == "NO REPLY", "Actual failure discovered only by exchange")
+	world.set_edge_enabled("X01", true)
+	router.refresh_local(now, [])
+	check(router.readings().pending.is_empty() and router.readings().nodes["WX-01"].candidate.is_empty(), "Local uplink withdrawal interrupts transactions")

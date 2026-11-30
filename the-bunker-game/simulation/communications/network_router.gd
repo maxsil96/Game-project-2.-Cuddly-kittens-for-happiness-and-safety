@@ -107,7 +107,7 @@ func authorize(id: String, enabled: bool) -> bool:
 	return true
 
 func prefer(id: String, uplink: String) -> bool:
-	if not _directory.nodes.has(id) or not uplink in ["", "HF-01", "SAT-01", "SAT-02"] or _preferred.get(id, "") == uplink:
+	if not _directory.nodes.has(id) or not uplink in ["", "HF-01", "SAT-01", "SAT-02", "SAT-LR"] or _preferred.get(id, "") == uplink:
 		return false
 	_preferred[id] = uplink
 	return true
@@ -162,7 +162,7 @@ func _paths(target: String) -> Array[Dictionary]:
 	for link in _uplinks:
 		if link.linked and int(link.rate) > 0 and _directory.nodes.has(link.target):
 			queue.append({"uplink": link.id, "nodes": [link.target], "edges": [],
-				"rate": int(link.rate), "latency": 1})
+				"rate": int(link.rate), "latency": int(link.get("latency", 1))})
 	while not queue.is_empty():
 		var path: Dictionary = queue.pop_front()
 		var tail: String = path.nodes[-1]

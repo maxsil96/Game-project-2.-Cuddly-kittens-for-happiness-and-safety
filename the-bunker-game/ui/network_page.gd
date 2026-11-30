@@ -150,7 +150,7 @@ class NetworkMap extends Control:
 				continue
 			var a := _point("MERIDIAN")
 			var b := _point(link.target)
-			var offset := Vector2(0, 0) if link.id == "HF-01" else Vector2(0, -7 if link.id == "SAT-01" else 7)
+			var offset := Vector2(0, 0) if link.id == "HF-01" or link.id == "SAT-LR" else Vector2(0, -7 if link.id == "SAT-01" else 7)
 			a += offset
 			b += offset
 			_hit_uplinks[link.id] = [a,b]
@@ -365,6 +365,8 @@ func _refresh_selection() -> void:
 			if link.id == selected_id:
 				_title.text = "%s / %s" % [link.id,link.target]
 				_detail.text = "%s / CAPACITY %d B/s" % [link.state,link.rate]
+				if link.id == "SAT-LR":
+					_detail.text += "\nPAIRED SAT-01/02 / HOP %d s" % int(link.get("latency", 2))
 				_record.text = "APPLICATION TRANSFER ACTIVE" if link.busy else "NO ACTIVE APPLICATION TRANSFER"
 	elif selected_id == "MERIDIAN":
 		_title.text = "MERIDIAN / LOCAL UPLINK REGISTER"
@@ -407,9 +409,11 @@ func command_slots() -> Dictionary:
 			slots[3] = {"caption":"VERIFY","action":"verify","target":selected_id}
 		if node.can_query:
 			slots[4] = {"caption":"QUERY","action":"query","target":selected_id}
-		var choices := ["","HF-01","SAT-01","SAT-02"]
+		var choices := [""]
+		for link in _snapshot.uplinks:
+			choices.append(link.id)
 		var next: String = choices[posmod(choices.find(node.preferred)+1,choices.size())]
-		slots[5] = {"caption":"PREFER","action":"prefer","target":selected_id,"value":next}
+		slots[5] = {"caption":"PREFER","action":"prefer","target":selected_id,"value":next,"binding":[node.preferred, choices]}
 	return slots
 
 func show_result(result: Dictionary) -> void:

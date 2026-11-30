@@ -65,6 +65,13 @@ func connect_session() -> bool:
 	_elapsed = 0
 	return true
 
+# Directory withdrawal is not an operator disconnect. Retained records survive.
+func invalidate_target() -> void:
+	if active():
+		_drop("LOST", "DIRECTORY WITHDRAWAL")
+	_target = ""
+	_carrier_locked = false
+
 func disconnect_session() -> bool:
 	if not active():
 		return false

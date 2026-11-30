@@ -18,20 +18,54 @@ const EDGES := {
 	"S02": {"a": "ORB-02", "b": "RLY-03", "rate": 16384, "latency": 1, "windows": [[315, 505], [4170, 4370]]},
 }
 const PERIOD := 7200
+const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+var orbital_catalogue: Catalogue
+var _definitions: Dictionary
+var _edge_definitions: Dictionary
 var _nodes: Dictionary = {}
 var _edges: Dictionary = {}
 var _relay_seconds := 0
 var _uploads: Dictionary = {}
 
-func _init() -> void:
-	for id in NODES:
+# Null catalogue is the explicit legacy schedule fixture used by tests.
+func _init(catalogue: Catalogue = null) -> void:
+	orbital_catalogue = catalogue
+	var definitions := directory_for(catalogue)
+	_definitions = definitions.nodes
+	_edge_definitions = definitions.edges
+	for id in _definitions:
 		_nodes[id] = {"online": true, "beacon": true, "receiver": true,
-			"forward": NODES[id].forward, "dishes": NODES[id].dishes, "loss": 0.0}
-	for id in EDGES:
+			"forward": _definitions[id].forward, "dishes": _definitions[id].dishes, "loss": 0.0}
+	for id in _edge_definitions:
 		_edges[id] = id != "T01"
 
+# Initial scenario topology from the supplied catalogue, independent of world
+# equipment state. The router calls this with the station-known catalogue.
+static func directory_for(catalogue: Catalogue = null) -> Dictionary:
+	var nodes: Dictionary = NODES.duplicate(true)
+	var edges: Dictionary = EDGES.duplicate(true)
+	if catalogue == null:
+		return {"nodes": nodes, "edges": edges}
+	nodes.erase("ORB-01")
+	nodes.erase("ORB-02")
+	edges.erase("S01")
+	edges.erase("S02")
+	for id in catalogue.ids():
+		var key := catalogue.protocol_id(id)
+		var serial := int(id.get_slice("-", 1)) - 1
+		nodes[key] = {"kind": "ORBITAL", "position": Vector2(0.65 + float(serial % 5) * 0.075, 0.0),
+			"dishes": 0, "forward": true, "orbital_id": id, "designation": catalogue.definition(id).designation}
+	for site in catalogue.remote_sites():
+		for id in catalogue.remote_ids(site):
+			var key := catalogue.protocol_id(id)
+			var edge_id := "S%02d%s" % [int(id.get_slice("-", 1)), "W" if site == "WX-01" else "R"]
+			edges[edge_id] = {"a": key, "b": site, "rate": 16384, "latency": 1,
+				"orbital_id": id, "site": site, "windows": []}
+	return {"nodes": nodes, "edges": edges}
+
+# Retained for explicit developer fixtures, not a source of known predictions.
 func directory() -> Dictionary:
-	return {"nodes": NODES.duplicate(true), "edges": EDGES.duplicate(true)}
+	return {"nodes": _definitions.duplicate(true), "edges": _edge_definitions.duplicate(true)}
 
 func set_node_online(id: String, online: bool) -> bool:
 	if not _nodes.has(id):
@@ -40,7 +74,7 @@ func set_node_online(id: String, online: bool) -> bool:
 	return true
 
 func set_dishes(id: String, count: int) -> bool:
-	if not _nodes.has(id) or count < 0 or count > int(NODES[id].dishes):
+	if not _nodes.has(id) or count < 0 or count > int(_definitions[id].dishes):
 		return false
 	_nodes[id].dishes = count
 	return true
@@ -87,15 +121,19 @@ func relay_uptime() -> int:
 func relay_upstream() -> bool:
 	return _edges["T01"] and receiver_available("RLY-02")
 
-# Public schedule information. This does not reveal remote equipment state.
-func predicted_edge(id: String, now: int) -> bool:
-	return predicted_remaining(id, now) != 0
-
-# -1 means unscheduled (persistent), zero means outside a predicted window.
-func predicted_remaining(id: String, now: int) -> int:
-	if not EDGES.has(id):
+# Pure predicted remaining time from the supplied catalogue and definition.
+# -1 = persistent/continuous, 0 = unavailable at this scenario second.
+static func remaining_for(edge: Dictionary, catalogue: Catalogue, now: int) -> int:
+	if edge.is_empty():
 		return 0
-	var windows: Array = EDGES[id].windows
+	if edge.has("orbital_id"):
+		if catalogue == null:
+			return 0
+		var reading := catalogue.remote_contact(edge.orbital_id, edge.site, now)
+		if reading.is_empty() or not reading.visible:
+			return 0
+		return -1 if reading.continuous else int(reading.seconds_remaining)
+	var windows: Array = edge.windows
 	if windows.is_empty():
 		return -1
 	var phase := posmod(now, PERIOD)
@@ -104,13 +142,20 @@ func predicted_remaining(id: String, now: int) -> int:
 			return int(window[1]) - phase
 	return 0
 
+# Actual geometry, not exposed to the known route planner.
+func predicted_remaining(id: String, now: int) -> int:
+	return remaining_for(_edge_definitions.get(id, {}), orbital_catalogue, now)
+
+func predicted_edge(id: String, now: int) -> bool:
+	return predicted_remaining(id, now) != 0
+
 func edge_available(id: String, now: int) -> bool:
 	if not predicted_edge(id, now) or not _edges.get(id, false):
 		return false
-	var edge: Dictionary = EDGES[id]
+	var edge: Dictionary = _edge_definitions[id]
 	if not receiver_available(edge.a) or not receiver_available(edge.b):
 		return false
-	if not edge.windows.is_empty():
+	if edge.has("orbital_id") or not edge.windows.is_empty():
 		return int(_nodes[edge.b].dishes) > 0 and beacon_available(edge.a)
 	return true
 

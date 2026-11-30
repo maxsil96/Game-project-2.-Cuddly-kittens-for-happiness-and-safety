@@ -18,6 +18,7 @@ const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 const NetworkRouter = preload("res://simulation/communications/network_router.gd")
+const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 
 var alerts := Alerts.new()
 # Explicit source collectors owned by station composition; no global registry.
@@ -25,11 +26,14 @@ var _alert_sources: Dictionary = {}
 var electrical := Electrical.new()
 var electrical_diagnostics := ElectricalDiagnostics.new()
 var communications := Communications.new()
-var external_world := Infrastructure.new()
-var hf_link := HFLink.new(external_world)
+var actual_orbits: OrbitCatalogue
+var known_orbits: OrbitCatalogue
+var known_orbit_revision := 0
+var external_world: Infrastructure
+var hf_link: HFLink
 var environment := StationEnvironment.new()
-var satellites := Satellites.new(external_world)
-var network := NetworkRouter.new(external_world)
+var satellites: Satellites
+var network: NetworkRouter
 var power_status: Status:
 	get:
 		return Status.NOMINAL if electrical.all_demand_served() else Status.FAULT
@@ -47,7 +51,15 @@ var _external_outage_observation: Variant = null
 # Latest completed whole-second observation; commands never rewrite it.
 var _comms_traffic: Dictionary = {"interval_end": -1, "uplinks": {}}
 
-func _init() -> void:
+# Legacy schedule is an explicit test fixture, never a player configuration.
+func _init(legacy_contact_fixture: bool = false) -> void:
+	if not legacy_contact_fixture:
+		actual_orbits = OrbitCatalogue.new(true)
+		known_orbits = OrbitCatalogue.new()
+	external_world = Infrastructure.new(actual_orbits)
+	hf_link = HFLink.new(external_world)
+	satellites = Satellites.new(external_world, known_orbits)
+	network = NetworkRouter.new(external_world, known_orbits)
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
 	# Preserve the 100 kW base budget; initial anti-icing adds 2 kW. Assignment and priority remain
 	# ordinary electrical configuration, not communications-owned state.
@@ -113,6 +125,23 @@ func refresh_communications_power() -> void:
 	satellites.observe_alerts()
 	_observe_external_comms()
 	_refresh_alerts()
+
+# Scenario/developer transaction, not an operator command. Only membership of
+# the fixed published LEO baseline is supported; ephemeris edits/discovery later.
+func revise_known_orbits(ids: Array) -> bool:
+	if known_orbits == null or not OrbitCatalogue.valid_known_ids(ids):
+		return false
+	var candidate := OrbitCatalogue.new(false, ids)
+	if candidate.ids() == known_orbits.ids():
+		return false
+	# Candidate validated and detached before any owner mutation.
+	satellites.replace_known_catalogue(candidate)
+	network.replace_known_catalogue(candidate, scenario_seconds())
+	known_orbits = candidate
+	known_orbit_revision += 1
+	refresh_communications_power()
+	network.reconcile_queued_after_revision()
+	return true
 
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]

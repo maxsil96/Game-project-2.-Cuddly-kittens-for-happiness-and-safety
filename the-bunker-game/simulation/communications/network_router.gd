@@ -8,6 +8,8 @@ const REPLY_TIMEOUT := 12
 const STATUS_REPORT_TTL := 300
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var _world: Infrastructure
+const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+var _known_catalogue: Catalogue
 var _directory: Dictionary
 var _authorized: Dictionary = {}
 var _uplinks: Array[Dictionary] = []
@@ -25,11 +27,77 @@ var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
 
-func _init(world: Infrastructure) -> void:
+func _init(world: Infrastructure, known_catalogue: Catalogue = null) -> void:
 	_world = world
-	_directory = world.directory()
+	_known_catalogue = known_catalogue
+	_directory = Infrastructure.directory_for(_known_catalogue)
 	for id in _directory.nodes:
 		_records[id] = {"evidence": {}, "report": {}}
+
+func _predicted_remaining(id: String, now: int) -> int:
+	return Infrastructure.remaining_for(_directory.edges.get(id, {}), _known_catalogue, now)
+
+func _predicted_edge(id: String, now: int) -> bool:
+	return _predicted_remaining(id, now) != 0
+
+func _path_survives_membership(path: Dictionary, directory: Dictionary) -> bool:
+	for id in path.nodes:
+		if not directory.nodes.has(id):
+			return false
+	for id in path.edges:
+		if not directory.edges.has(id):
+			return false
+	return true
+
+# Fixed-baseline membership revision, not arbitrary geometry/identity edits.
+# Called by the station before it publishes the coherent replacement.
+func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
+	var replacement := Infrastructure.directory_for(candidate)
+	_now = now
+	for uplink in _pending.keys():
+		if not _path_survives_membership(_pending[uplink].path, replacement):
+			_finish(uplink, "INTERRUPTED")
+	# Preserve received reports, retire path evidence referring to withdrawn
+	# identities. Reintroduction must not revive evidence or authorization.
+	for id in _directory.nodes:
+		var evidence: Dictionary = _records[id].evidence
+		for key in evidence.keys():
+			if not _path_survives_membership(evidence[key].path, replacement):
+				evidence.erase(key)
+	for id in _authorized.keys():
+		if not replacement.edges.has(id):
+			_authorized.erase(id)
+	for id in _preferred.keys():
+		if not replacement.nodes.has(id):
+			_preferred.erase(id)
+	for id in _manual.duplicate():
+		if not replacement.nodes.has(id):
+			_manual.erase(id)
+	for id in _queries.duplicate():
+		if not replacement.nodes.has(id):
+			_queries.erase(id)
+	for id in _query_notices.keys():
+		if not replacement.nodes.has(id):
+			_query_notices.erase(id)
+	for id in replacement.nodes:
+		if not _records.has(id):
+			_records[id] = {"evidence": {}, "report": {}}
+	_known_catalogue = candidate
+	_directory = replacement
+	# No new transaction, service request, or byte accounting here.
+	_invalidate_local()
+
+# Evaluate queued intent only after the station has refreshed local reservations
+# and links. Cancel invalid requests without starting exchanges or spending time.
+func reconcile_queued_after_revision() -> void:
+	for id in _queries.duplicate():
+		if _best(id, "STATUS", true, false, true).is_empty():
+			_queries.erase(id)
+			_query_notices[id] = "%s / QUERY INTERRUPTED: DIRECTORY REVISION" % id
+	for id in _manual.duplicate():
+		if _best(id, "VERIFY", false, false, true, true).is_empty():
+			_manual.erase(id)
+			_query_notices[id] = "%s / VERIFY INTERRUPTED: DIRECTORY REVISION" % id
 
 func authorize(id: String, enabled: bool) -> bool:
 	if not _directory.edges.has(id) or _authorized.get(id, false) == enabled:
@@ -39,7 +107,7 @@ func authorize(id: String, enabled: bool) -> bool:
 	return true
 
 func prefer(id: String, uplink: String) -> bool:
-	if not _records.has(id) or not uplink in ["", "HF-01", "SAT-01", "SAT-02"] or _preferred.get(id, "") == uplink:
+	if not _directory.nodes.has(id) or not uplink in ["", "HF-01", "SAT-01", "SAT-02"] or _preferred.get(id, "") == uplink:
 		return false
 	_preferred[id] = uplink
 	return true
@@ -58,13 +126,16 @@ func _local_link(id: String, target: String) -> Dictionary:
 func _known_path_valid(path: Dictionary) -> bool:
 	if path.is_empty() or _local_link(path.uplink, path.nodes[0]).is_empty():
 		return false
+	for id in path.nodes:
+		if not _directory.nodes.has(id):
+			return false
 	for edge in path.edges:
-		if not _authorized.get(edge, false) or not _world.predicted_edge(edge, _now):
+		if not _authorized.get(edge, false) or not _predicted_edge(edge, _now):
 			return false
 	return true
 
 func _invalidate_local() -> void:
-	for id in _records:
+	for id in _directory.nodes:
 		for evidence in _records[id].evidence.values():
 			if evidence.outcome == "REACHABLE" and not _known_path_valid(evidence.path):
 				# Reauthorization or a later pass cannot resurrect old evidence.
@@ -101,7 +172,7 @@ func _paths(target: String) -> Array[Dictionary]:
 		if not _directory.nodes[tail].forward:
 			continue
 		for id in _directory.edges:
-			if not _authorized.get(id, false) or not _world.predicted_edge(id, _now):
+			if not _authorized.get(id, false) or not _predicted_edge(id, _now):
 				continue
 			var edge: Dictionary = _directory.edges[id]
 			var next: String = edge.b if edge.a == tail else (edge.a if edge.b == tail else "")
@@ -199,13 +270,13 @@ func _can_query(id: String) -> bool:
 	return not _best(id, "STATUS", true, false, true).is_empty()
 
 func request_verify(id: String) -> bool:
-	if not _records.has(id) or not _can_verify(id):
+	if not _directory.nodes.has(id) or not _can_verify(id):
 		return false
 	_manual.append(id)
 	return true
 
 func request_status(id: String) -> bool:
-	if not _records.has(id) or not _can_query(id):
+	if not _directory.nodes.has(id) or not _can_query(id):
 		return false
 	_query_notices.erase(id)
 	_manual.erase(id)
@@ -358,7 +429,7 @@ func _schedule_auto() -> void:
 		var best: Dictionary = {}
 		var best_urgent := false
 		var best_order := 0
-		for id in _records:
+		for id in _directory.nodes:
 			for path in _paths(id):
 				if not _available(path) or not _fits(path, "VERIFY") or _cooldown(id, path):
 					continue
@@ -420,7 +491,7 @@ func _remaining(path: Dictionary) -> int:
 	var link := _local_link(path.uplink, path.nodes[0])
 	var remaining: int = link.get("remaining", -1)
 	for edge in path.edges:
-		var time_left := _world.predicted_remaining(edge, _now)
+		var time_left := _predicted_remaining(edge, _now)
 		if time_left >= 0:
 			remaining = time_left if remaining < 0 else mini(remaining, time_left)
 	return remaining
@@ -446,7 +517,7 @@ func _status_observation(record: Dictionary) -> Dictionary:
 
 func readings() -> Dictionary:
 	var nodes := {}
-	for id in _records:
+	for id in _directory.nodes:
 		var record: Dictionary = _records[id]
 		var candidate := _best(id)
 		var verified_path := _best(id, "VERIFY", true)
@@ -485,8 +556,8 @@ func readings() -> Dictionary:
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id].duplicate(true)
 		edge["authorized"] = _authorized.get(id, false)
-		edge["predicted"] = _world.predicted_edge(id, _now)
-		edge["remaining"] = _world.predicted_remaining(id, _now)
+		edge["predicted"] = _predicted_edge(id, _now)
+		edge["remaining"] = _predicted_remaining(id, _now)
 		edges[id] = edge
 	var progress: Array[Dictionary] = []
 	for uplink in _pending:

@@ -1,5 +1,6 @@
 extends RefCounted
-## Station-local predicted pass ephemerides. Fictional schedule, not orbital physics.
+## Station-known pass predictions, actual RF geometry and public ephemeris service.
+## Scripted schedule constants are retained for explicit regression fixtures.
 const PERIOD := 7200
 const TARGETS := ["ORB-01", "ORB-02"]
 const PASSES := {
@@ -12,18 +13,68 @@ const PASSES := {
 }
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var world: Infrastructure
+const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+var _known: Catalogue
+var _published: Catalogue
+var _targets: Array[String] = []
 
-func _init(infrastructure: Infrastructure = null) -> void:
+func _init(infrastructure: Infrastructure = null, known: Catalogue = null) -> void:
 	world = infrastructure if infrastructure != null else Infrastructure.new()
+	_known = known
+	if _known == null:
+		_targets.assign(TARGETS)
+	else:
+		# Initial independently provisioned remote public ephemeris service.
+		_published = Catalogue.new()
+		_update_targets()
+
+func _update_targets() -> void:
+	_targets.clear()
+	for id in _known.ids():
+		_targets.append(_known.protocol_id(id))
+
+# Station-owned membership transaction only; published service is independent.
+func replace_known_catalogue(candidate: Catalogue) -> void:
+	_known = candidate
+	_update_targets()
+
+func targets() -> Array[String]:
+	return _targets.duplicate()
+
+func _orbital_prediction(catalogue: Catalogue, id: String, now: int) -> Dictionary:
+	if catalogue == null:
+		return {}
+	var object_id := catalogue.object_id(id)
+	var contact := catalogue.prediction(object_id, now)
+	if contact.is_empty() or not contact.has_contact or contact.continuous:
+		# This first live constellation consists exclusively of intermittent LEOs.
+		# No unsupported long-range or no-window target is exposed to the terminal.
+		return {}
+	var marker: Dictionary = contact.marker
+	return {"id": id, "orbital_id": object_id, "designation": contact.designation,
+		"start": contact.start, "end": contact.end, "visible": contact.visible,
+		"azimuth_deg": marker.azimuth_deg, "azimuth_valid": marker.azimuth_valid,
+		"elevation_deg": marker.elevation_deg, "range_km": marker.range_km,
+		"seconds_to_start": contact.seconds_to_start, "seconds_remaining": contact.seconds_remaining}
+
+func actual_prediction(id: String, now: int) -> Dictionary:
+	if _known == null:
+		return prediction(id, now)
+	# Actual current direction, never a future marker. Not returned to the UI.
+	var catalogue := world.orbital_catalogue
+	# At integer-second boundaries actual geometry is evaluated directly.
+	return catalogue.pointing_at(catalogue.object_id(id), now)
 
 # Scenario input: a predicted contact is not evidence of an emitting endpoint.
 func set_beacon(id: String, enabled: bool) -> bool:
-	return id in TARGETS and world.set_beacon(id, enabled)
+	return id in _targets and world.set_beacon(id, enabled)
 
 func beacon_available(id: String) -> bool:
-	return id in TARGETS and world.beacon_available(id)
+	return id in _targets and world.beacon_available(id)
 
 func prediction(id: String, now: int) -> Dictionary:
+	if _known != null:
+		return _orbital_prediction(_known, id, now) if id in _targets else {}
 	if not PASSES.has(id):
 		return {}
 	var cycle_start := now - posmod(now, PERIOD)
@@ -49,16 +100,16 @@ func prediction(id: String, now: int) -> Dictionary:
 
 func predictions(now: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	for id in TARGETS:
+	for id in _targets:
 		result.append(prediction(id, now))
 	return result
 
 # Remote receive capability and asymmetric propagation are scenario conditions.
 func set_receiver(id: String, enabled: bool, loss_db: float = 0.0) -> bool:
-	return id in TARGETS and world.set_receiver(id, enabled, loss_db)
+	return id in _targets and world.set_receiver(id, enabled, loss_db)
 
 func receiver_available(id: String) -> bool:
-	return id in TARGETS and world.receiver_available(id)
+	return id in _targets and world.receiver_available(id)
 
 func uplink_snr(id: String, downlink_snr: float) -> float:
 	return downlink_snr - 3.0 - world.uplink_loss(id)
@@ -68,17 +119,29 @@ func uplink_snr(id: String, downlink_snr: float) -> float:
 func ephemeris_archive(source: String, now: int) -> Dictionary:
 	var lines := PackedStringArray(["source,scenario_s,target,az_deg,el_deg"])
 	var rows := 0
-	for id in TARGETS:
+	var archive_ids: Array[String] = _targets.duplicate()
+	if _published != null:
+		archive_ids.clear()
+		for object_id in _published.ids():
+			archive_ids.append(_published.protocol_id(object_id))
+	for id in archive_ids:
 		var time := now
 		var limit := now + 86400
+		var object_id := _published.object_id(id) if _published != null else ""
 		while time < limit:
-			var pass_info := prediction(id, time)
+			var pass_info := prediction(id, time) if _published == null else _orbital_prediction(_published, id, time)
+			if pass_info.is_empty():
+				break
 			if not pass_info.visible:
-				time = pass_info.start
+				time = int(pass_info.start)
 				continue
-			lines.append("%s,%d,%s,%.2f,%.2f" % [source, time, id, pass_info.azimuth_deg, pass_info.elevation_deg])
-			rows += 1
-			time += 1
+			# One window search per pass, not per sample. Keep the 1 s CSV contract.
+			var end := mini(limit, int(pass_info.end))
+			while time < end:
+				var point := prediction(id, time) if _published == null else _published.pointing_at(object_id, time)
+				lines.append("%s,%d,%s,%.2f,%.2f" % [source, time, id, point.azimuth_deg, point.elevation_deg])
+				rows += 1
+				time += 1
 	return {"payload": ("\n".join(lines) + "\n").to_utf8_buffer(), "rows": rows}
 
 # The actual received upload is stored at the remote endpoint before its

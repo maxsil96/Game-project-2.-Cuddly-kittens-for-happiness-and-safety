@@ -17,8 +17,8 @@ var _units: Array[Dictionary] = []
 var _data: Dictionary = {}
 var _ice_alert_observations: Dictionary = {}
 
-func _init(infrastructure = null) -> void:
-	contacts = Contacts.new(infrastructure)
+func _init(infrastructure = null, known = null) -> void:
+	contacts = Contacts.new(infrastructure, known)
 	for i in range(IDS.size()):
 		_data[IDS[i]] = DataSession.new()
 		_units.append({"id": IDS[i], "heater_id": "HTG-0%d" % (i + 1),
@@ -49,13 +49,28 @@ func set_heater(id: String, mode: String) -> bool:
 
 func select_target(id: String, target: String) -> bool:
 	var unit := _find(id)
-	if unit.is_empty() or not target in Contacts.TARGETS or unit.target == target or unit.track_requested or _data[id].active():
+	if unit.is_empty() or not target in contacts.targets() or unit.target == target or unit.track_requested or _data[id].active():
 		return false
 	unit.target = target
 	unit.lock_seconds = 0
 	unit.measurement = {}
 	unit.contact = "NO RX" if not unit.rf_ready else "TUNED"
 	return true
+
+# Only called during the station's validated membership transaction.
+func replace_known_catalogue(candidate) -> void:
+	contacts.replace_known_catalogue(candidate)
+	var known := contacts.targets()
+	for unit in _units:
+		if unit.target.is_empty() or unit.target in known:
+			continue
+		_data[unit.id].invalidate_target()
+		unit.target = ""
+		unit.track_requested = false
+		unit.lock_seconds = 0
+		unit.measurement = {}
+		unit.contact = "UNCONFIGURED"
+		_refresh_motion(unit)
 
 func set_tracking(id: String, enabled: bool) -> bool:
 	var unit := _find(id)
@@ -110,18 +125,20 @@ func _advance_dish(unit: Dictionary, prediction: Dictionary) -> void:
 	_refresh_motion(unit)
 	if not unit.rf_ready or not unit.drive_ready or not unit.track_requested or unit.ice_interlock or prediction.is_empty():
 		return
-	var az_delta := _angle_error(unit.azimuth_deg, prediction.azimuth_deg)
+	var az_delta := _angle_error(unit.azimuth_deg, prediction.azimuth_deg) if prediction.get("azimuth_valid", true) else 0.0
 	unit.azimuth_deg = fposmod(float(unit.azimuth_deg) + clampf(az_delta, -AZ_SPEED, AZ_SPEED), 360.0)
 	unit.elevation_deg = move_toward(unit.elevation_deg, prediction.elevation_deg, EL_SPEED)
 	var error := _pointing_error(unit, prediction)
 	unit.motion = "SLEW" if error > 0.1 else ("TRACK" if prediction.visible else "PREPOSITION")
 
 func _pointing_error(unit: Dictionary, prediction: Dictionary) -> float:
-	var az_delta := _angle_error(unit.azimuth_deg, prediction.azimuth_deg)
-	# Local angular approximation, sufficient for this scheduled contact model.
-	return Vector2(az_delta * cos(deg_to_rad(prediction.elevation_deg)), float(unit.elevation_deg) - float(prediction.elevation_deg)).length()
+	# Actual angular separation on the unit sphere; well-defined at zenith.
+	var az_delta := deg_to_rad(_angle_error(unit.azimuth_deg, prediction.azimuth_deg))
+	var a := deg_to_rad(float(unit.elevation_deg))
+	var b := deg_to_rad(float(prediction.elevation_deg))
+	return rad_to_deg(acos(clampf(sin(a) * sin(b) + cos(a) * cos(b) * cos(az_delta), -1.0, 1.0)))
 
-func _observe(unit: Dictionary, prediction: Dictionary, now: int) -> void:
+func _observe(unit: Dictionary, prediction: Dictionary, actual: Dictionary, now: int) -> void:
 	unit.measurement = {}
 	if unit.target.is_empty():
 		unit.contact = "UNCONFIGURED"
@@ -135,7 +152,13 @@ func _observe(unit: Dictionary, prediction: Dictionary, now: int) -> void:
 		unit.contact = "WAIT PASS"
 		unit.lock_seconds = 0
 		return
-	var error := _pointing_error(unit, prediction)
+	if actual.is_empty() or not actual.visible:
+		unit.contact = "SEARCH"
+		unit.lock_seconds = 0
+		unit.measurement = {"observed_at": now, "carrier": false, "noise_dbm": -100.0,
+			"signal_dbm": null, "snr_db": null}
+		return
+	var error := _pointing_error(unit, actual)
 	var ice_loss := 28.0 * clampf((float(unit.ice) - RF_ICE_THRESHOLD) / (1.0 - RF_ICE_THRESHOLD), 0.0, 1.0)
 	var strength := -76.0 - minf(45.0, error * 3.0) - ice_loss
 	var snr := strength - (-100.0)
@@ -156,7 +179,7 @@ func advance_interval(now: int, weather: Dictionary, allocation: Dictionary) -> 
 		var prediction := contacts.prediction(unit.target, now)
 		_advance_dish(unit, prediction)
 		_advance_ice(unit, weather, allocation.get(unit.heater_id, 0.0))
-		_observe(unit, prediction, now)
+		_observe(unit, prediction, contacts.actual_prediction(unit.target, now), now)
 		_data[unit.id].advance_interval(now, unit, prediction, contacts)
 		_refresh_motion(unit)
 

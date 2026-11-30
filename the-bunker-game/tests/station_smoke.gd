@@ -1,5 +1,8 @@
 extends SceneTree
 const State = preload("res://simulation/station_state.gd")
+const OrbitGeometry = preload("res://simulation/communications/orbital_geometry.gd")
+const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const OrbitBaseline = preload("res://simulation/communications/orbital_baseline.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
@@ -16,7 +19,7 @@ func check(condition: bool, message: String) -> void:
 		push_error(message)
 
 func _run() -> void:
-	var state := State.new()
+	var state := State.new(true)
 	check(state.station_datetime().day == 12 and state.station_datetime().hour == 8, "Scenario begins on 12 February at 08:00")
 	check(state.scenario_seconds() == 259200 and state.elapsed_seconds() == 0, "One timeline starts at T+72h / playable zero")
 	check(is_equal_approx(state.electrical.readings().demand_kw, 102.0), "Initial anti-icing adds two kW")
@@ -35,6 +38,10 @@ func _run() -> void:
 	_test_electrical_diagnostics()
 	_test_auxiliary_ride_through()
 	_test_atomic_communications_requests()
+	_test_orbital_foundation()
+	_test_orbital_remote_contacts()
+	_test_live_orbital_constellation()
+	_test_orbital_router_revision()
 	_test_communications()
 	_test_startup()
 	_test_hf_link()
@@ -61,7 +68,7 @@ func _run() -> void:
 	state.advance(57600.0 - 1.0)
 	check(state.station_datetime().day == 13 and state.station_datetime().hour == 0, "Calendar day rollover")
 	check(state.comms_outage_seconds() == 259200 + 57600, "Outage ages with station time")
-	var session := Session.new()
+	var session := Session.new(true)
 	root.add_child(session)
 	session.set_physics_process(false)
 	session.readings_changed.connect(func() -> void: notifications += 1)
@@ -96,7 +103,7 @@ func _cold_fixture(station) -> void:
 	station.refresh_communications_power()
 
 func _test_communications() -> void:
-	var station := State.new()
+	var station := State.new(true)
 	_cold_fixture(station)
 	var model = station.electrical
 	var comms = station.communications
@@ -142,7 +149,7 @@ func _test_communications() -> void:
 	check(not hf.last_interval_powered and hf.powered_seconds == 2, "Unpowered interval does not advance supplied time")
 
 func _test_startup() -> void:
-	var session := Session.new()
+	var session := Session.new(true)
 	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
@@ -187,7 +194,7 @@ func _test_startup() -> void:
 	session.free()
 
 func _test_hf_link() -> void:
-	var session := Session.new()
+	var session := Session.new(true)
 	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
@@ -274,7 +281,7 @@ func _test_hf_link() -> void:
 	session.free()
 
 func _test_satellites() -> void:
-	var session := Session.new()
+	var session := Session.new(true)
 	_cold_fixture(session.state)
 	root.add_child(session)
 	session.set_physics_process(false)
@@ -353,7 +360,7 @@ func _test_satellites() -> void:
 	session.free()
 
 func _test_satellite_data() -> void:
-	var session := Session.new()
+	var session := Session.new(true)
 	root.add_child(session)
 	session.set_physics_process(false)
 	var state = session.state
@@ -445,7 +452,7 @@ func _test_satellite_data() -> void:
 	session.free()
 
 func _test_auxiliary_ride_through() -> void:
-	var station := State.new()
+	var station := State.new(true)
 	station.electrical.set_solar_factor(0.0)
 	station.electrical.set_connected("BAT-A", false)
 	station.electrical.set_geothermal_factor(0.0)
@@ -457,7 +464,7 @@ func _test_auxiliary_ride_through() -> void:
 	check(station.communications.equipment_reading("HF-01").powered_seconds == 30, "All buffered intervals credited once")
 
 func _expired_aux_fixture() -> Session:
-	var session := Session.new()
+	var session := Session.new(true)
 	var state = session.state
 	check(session.communications_command("stop", "NET-02").accepted, "Start fixture with one powered rack")
 	for id in ["BAT-A", "BAT-B"]:
@@ -501,7 +508,7 @@ func _test_atomic_communications_requests() -> void:
 	session.free()
 
 func _test_electrical_diagnostics() -> void:
-	var state := State.new()
+	var state := State.new(true)
 	var model = state.electrical
 	var report := state.electrical_report()
 	check(report.service.state == "SERVED" and report.condition.state == "HEALTHY" and report.resilience.state == "NOMINAL", "Initial electrical axes")
@@ -598,7 +605,7 @@ func _test_alert_framework() -> void:
 	check(manager.replace_source_conditions("alpha", [], 16) and manager.replace_source_conditions("beta", [], 16) and manager.readings().is_empty(), "All conditions resolved")
 
 func _test_alert_boundaries() -> void:
-	var session := Session.new()
+	var session := Session.new(true)
 	var state = session.state
 	var fixture := {"calls": 0, "conditions": [_alert_condition("TEST", Alerts.Severity.CAUTION)]}
 	var collector := func() -> Array:
@@ -623,7 +630,7 @@ func _test_alert_boundaries() -> void:
 	fixture.conditions = []
 	session.advance(1.0)
 	check(fixture.calls == 6 and _find_alert(state, "synthetic/TEST").is_empty() and observed.severity == 0, "Resolved condition clears before tick notification")
-	var independent := State.new()
+	var independent := State.new(true)
 	check(_find_alert(independent, "synthetic/TEST").is_empty(), "No alert state shared between station instances")
 	session.free()
 
@@ -634,7 +641,7 @@ func _find_alert(state: State, key: String) -> Dictionary:
 	return {}
 
 func _test_production_alerts() -> void:
-	var state := State.new()
+	var state := State.new(true)
 	var model = state.electrical
 	var outage := _find_alert(state, "station/EXTERNAL_COMMS")
 	check(outage.get("severity") == Alerts.Severity.ADVISORY and outage.get("raised_at") == state.scenario_seconds(), "Known external outage reported at first observation")
@@ -646,7 +653,7 @@ func _test_production_alerts() -> void:
 	check(_find_alert(state, "electrical/POWER/SUPPLY").is_empty(), "Intentional isolated load alone does not raise supply warning")
 	model.set_connected("FDR-01", true)
 	state.refresh_communications_power()
-	var deficit_state := State.new()
+	var deficit_state := State.new(true)
 	deficit_state.electrical.set_solar_factor(0.0)
 	deficit_state.electrical.set_connected("BAT-A", false)
 	deficit_state.electrical.set_geothermal_factor(0.0)
@@ -704,7 +711,7 @@ func _test_production_alerts() -> void:
 	# Power loss suppresses telemetry, not previously observed ice.
 	state.set_communications_power("SAT-01", false)
 	check(_find_alert(state, "communications.antenna/SAT-01/ICE").get("observation") == Alerts.Observation.STALE, "Ice retained stale when terminal off")
-	var session := Session.new()
+	var session := Session.new(true)
 	var comms = session.state.communications
 	var post_key := "communications.electronics/SAT-01/POST/drive"
 	comms.set_component_health("SAT-01", "drive", false)
@@ -734,7 +741,7 @@ func _set_hf_battery_runtime(state: State, seconds: float) -> void:
 	check(state.electrical.set_battery_energy("BAT-A", energy), "Set HF-only battery runtime")
 
 func _hf_post_power_fixture(seconds: float) -> Session:
-	var session := Session.new()
+	var session := Session.new(true)
 	var state = session.state
 	for unit in state.communications.readings():
 		if unit.id != "HF-01":
@@ -786,7 +793,7 @@ func _test_post_at_power_loss() -> void:
 
 func _test_alert_collectors_read_only() -> void:
 	for read_between_samples in [false, true]:
-		var state := State.new()
+		var state := State.new(true)
 		var observer = state.electrical_diagnostics
 		state.electrical.set_battery_energy("BAT-A", 24.0)
 		observer.observe(state.electrical.readings(), state.scenario_seconds())
@@ -800,7 +807,7 @@ func _test_alert_collectors_read_only() -> void:
 		observer.observe(state.electrical.readings(), state.scenario_seconds() + 1)
 		check(observer.alert_conditions().any(func(condition: Dictionary) -> bool: return condition.id == "BAT-A/RESERVE"), "ALERT-003 sampled reserve hysteresis is independent of intervening reads")
 
-	var station := State.new()
+	var station := State.new(true)
 	station.external_comms_status = State.Status.NOMINAL
 	var pending := station._station_alert_conditions()
 	check(pending.size() == 1, "A collector call leaves the last observed outage in place until sampling")
@@ -809,7 +816,7 @@ func _test_alert_collectors_read_only() -> void:
 	check(_find_alert(station, "station/EXTERNAL_COMMS").get("observation") == Alerts.Observation.STALE, "ALERT-003 reading during an unsampled change cannot clear the outage")
 
 func _test_network() -> void:
-	var session := Session.new()
+	var session := Session.new(true)
 	root.add_child(session)
 	session.set_physics_process(false)
 	var state = session.state
@@ -1102,3 +1109,183 @@ func _test_network_report_freshness() -> void:
 	check(node.report == report and node.services.STATUS.configuration == "ON DEMAND", "Status report preserved; no invented subscription")
 	node.equipment_observation.report.equipment.functioning_sat_terminals = 99
 	check(router.readings().nodes["RLY-01"].report == report, "Observation snapshot detached")
+
+# Offline candidate parity and discrete half-open contact semantics. The live
+# station still runs the original two-target fixture until integration.
+func _test_orbital_foundation() -> void:
+	var known := OrbitCatalogue.new()
+	var world := OrbitCatalogue.new(true)
+	check(known.ids().size() == 20 and world.ids().size() == 22, "Independent initial orbital catalogues")
+	check(known.definition("orbital-021").is_empty() and known.prediction("orbital-021", 259200).is_empty(), "Known directory cannot expose hidden HEO")
+	check(world.definition("orbital-021").designation == "HEO-001", "Actual HEO definition exists")
+	var detached := known.definition("orbital-017")
+	detached.phase = 0.0
+	check(known.definition("orbital-017").phase != 0.0 and world.definition("orbital-017").phase == known.definition("orbital-017").phase, "Detached initial definitions")
+	var start := 259200
+	var first := known.prediction("orbital-017", start)
+	check(not first.visible and first.seconds_to_start == 45 and first.start == start + 45 and first.end == start + 494, "Prototype opening AOS/LOS")
+	check(absf(float(first.current_pointing.azimuth_deg) - 207.2606932243) < 0.000001 and absf(float(first.current_pointing.elevation_deg) - 18.2987534963) < 0.000001 and absf(float(first.current_pointing.range_km) - 1833.50903009) < 0.00001, "LEO pointing agrees with Python reference")
+	check(absf(float(first.marker.azimuth_deg) - 213.7346579022) < 0.000001 and first.marker.visible, "Next AOS marker is not current pointing")
+	check(known.prediction("orbital-017", start + 45).visible and not known.prediction("orbital-017", start + 494).visible, "AOS inclusive; LOS exclusive")
+	check(known.prediction("orbital-010", start).seconds_to_start == 96, "Second opening contact")
+	var heo := world.prediction("orbital-021", start)
+	check(heo.visible and absf(float(heo.current_pointing.elevation_deg) - 60.3769762622) < 0.000001 and absf(float(heo.current_pointing.range_km) - 40263.167251814) < 0.00001, "HEO reference pointing")
+	check(world.definition("orbital-022").phase - world.definition("orbital-021").phase == 180.0 and world.definition("orbital-022").rev == world.definition("orbital-021").rev, "Fixed HEO phase separation")
+	var cycle := OrbitGeometry.CYCLE_SECONDS
+	var seam: Array = [[cycle - 10, cycle + 20]]
+	check(OrbitCatalogue.valid_windows(seam), "Accept wrapped contact")
+	var across := OrbitCatalogue.contact_at(seam, 5)
+	check(across.visible and across.start == -10 and across.end == 20 and across.seconds_remaining == 15, "Contact from previous cycle crosses seam")
+	check(not OrbitCatalogue.contact_at(seam, 20).visible and OrbitCatalogue.contact_at(seam, 20).start == cycle - 10, "Wrapped LOS and next AOS")
+	check(OrbitCatalogue.contact_at([], 0).start == null and not OrbitCatalogue.contact_at([], 0).has_contact, "No contact does not invent AOS")
+	var continuous := OrbitCatalogue.contact_at([[0, cycle]], 123)
+	check(continuous.continuous and continuous.visible and continuous.end == null and continuous.seconds_remaining == null, "Continuous contact does not invent LOS")
+	check(not OrbitCatalogue.valid_windows([[0, 20], [10, 30]]) and not OrbitCatalogue.valid_windows([[0, 20], [cycle-10, cycle+10]]), "Reject overlap including seam")
+	check(is_equal_approx(OrbitGeometry.terrain_horizon(0.0), OrbitGeometry.terrain_horizon(360.0)) and OrbitGeometry.terrain_horizon(180.0) > 25.9, "Circular terrain and southern ridge")
+	var circular := {"rev": 57, "inclination": 0.0, "eccentricity": 0.0, "raan": 0.0, "periapsis": 0.0, "phase": 0.0}
+	var equator := {"latitude": 0.0, "longitude": 0.0, "height_km": 0.0, "floor_deg": 10.0}
+	var overhead := OrbitGeometry.pointing(circular, 0, equator)
+	check(overhead.visible and not overhead.azimuth_valid and is_equal_approx(float(overhead.elevation_deg), 90.0) and absf(float(overhead.range_km) - (OrbitGeometry.semi_major_axis(57) - OrbitGeometry.EARTH_RADIUS_KM)) < 0.000001, "Equatorial zenith and independent range")
+	circular.eccentricity = 0.99
+	check(not OrbitGeometry.valid_elements(circular) and OrbitGeometry.position_at(circular, 0).is_empty(), "Reject Earth-intersecting orbit")
+	var window_count := 0
+	for id in world.ids():
+		var record: Dictionary = OrbitBaseline.RECORDS[id]
+		var windows: Array = record.windows
+		window_count += windows.size()
+		for interval in windows:
+			var aos: int = int(interval[0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			var los: int = int(interval[1]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			# Python-baked boundaries agree with independently evaluated GDScript geometry.
+			var before_aos := OrbitGeometry.pointing(record, aos - 1, OrbitGeometry.MERIDIAN, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+			var at_aos := OrbitGeometry.pointing(record, aos, OrbitGeometry.MERIDIAN, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+			var before_los := OrbitGeometry.pointing(record, los - 1, OrbitGeometry.MERIDIAN, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+			var at_los := OrbitGeometry.pointing(record, los, OrbitGeometry.MERIDIAN, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+			check(not before_aos.visible and at_aos.visible and before_los.visible and not at_los.visible, "Baked boundary parity " + id + "/" + str(aos))
+		for t in [0, 12345, cycle - 1]:
+			var now: int = int(t)
+			var a := world.prediction(id, now)
+			var b := world.prediction(id, now + 10000 * cycle)
+			check(a.current_pointing == b.current_pointing and a.visible == b.visible and a.seconds_to_start == b.seconds_to_start and a.seconds_remaining == b.seconds_remaining, "Geometry repeats at long time " + id)
+	check(window_count == 834, "All retained local intervals installed")
+
+func _test_orbital_remote_contacts() -> void:
+	var known := OrbitCatalogue.new()
+	var world := OrbitCatalogue.new(true)
+	var start := 259200
+	var cycle := OrbitGeometry.CYCLE_SECONDS
+	check(known.remote_sites() == ["RLY-03", "WX-01"], "Two provisional remote observers")
+	check(known.remote_ids("WX-01").size() == 15 and known.remote_ids("RLY-03").size() == 15, "Thirty candidate compatible edges")
+	check(known.remote_contact("orbital-014", "WX-01", start).is_empty() and known.remote_contact("orbital-021", "WX-01", start).is_empty() and world.remote_contact("orbital-021", "WX-01", start).is_empty(), "No incompatible or HEO ground edge")
+	check(known.remote_contact("orbital-010", "INVALID", start).is_empty() and known.remote_observer("INVALID").is_empty(), "Reject unknown remote observer")
+	var detached := known.remote_observer("WX-01")
+	detached.latitude = 0.0
+	check(known.remote_observer("WX-01").latitude == -70.8 and world.remote_observer("WX-01").latitude == -70.8, "Detached observer definitions")
+	var wx := known.remote_contact("orbital-010", "WX-01", start + 249)
+	check(not wx.visible and wx.start == start + 250 and wx.end == start + 722, "Remote WX AOS independent of local contact")
+	check(known.prediction("orbital-010", start + 249).visible and not known.simultaneous_contact("orbital-010", "WX-01", start + 249).visible, "Local visibility alone insufficient")
+	var overlap := known.simultaneous_contact("orbital-010", "WX-01", start + 250)
+	check(overlap.visible and overlap.seconds_remaining == 330, "WX route ends at earlier local LOS")
+	check(not known.simultaneous_contact("orbital-010", "WX-01", start + 580).visible and known.remote_contact("orbital-010", "WX-01", start + 580).visible, "Remote visibility can outlast local LOS")
+	var relay := known.simultaneous_contact("orbital-016", "RLY-03", start + 376)
+	check(relay.visible and relay.seconds_remaining == 276, "Relay route ends at earlier remote LOS")
+	check(not known.simultaneous_contact("orbital-016", "RLY-03", start + 652).visible and known.prediction("orbital-016", start + 652).visible, "Remote LOS ends route without ending local contact")
+	var remote_count := 0
+	for site in known.remote_sites():
+		var observer := known.remote_observer(site)
+		for id in known.remote_ids(site):
+			var record: Dictionary = OrbitBaseline.RECORDS[id]
+			var windows: Array = OrbitBaseline.REMOTE_SITES[site].windows[id]
+			remote_count += windows.size()
+			for interval in windows:
+				var aos: int = int(interval[0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+				var los: int = int(interval[1]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+				var before_aos := OrbitGeometry.pointing(record, aos - 1, observer, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+				var at_aos := OrbitGeometry.pointing(record, aos, observer, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+				var before_los := OrbitGeometry.pointing(record, los - 1, observer, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+				var at_los := OrbitGeometry.pointing(record, los, observer, OrbitBaseline.SCENARIO_PHASE_OFFSET)
+				check(not before_aos.visible and at_aos.visible and before_los.visible and not at_los.visible, "Remote baked boundary parity " + site + "/" + id + "/" + str(aos))
+				var reading := known.remote_contact(id, site, aos)
+				var repeated := known.remote_contact(id, site, aos + 10000 * cycle)
+				check(reading.visible and repeated.visible and reading.seconds_remaining == repeated.seconds_remaining and repeated.start - reading.start == 10000 * cycle, "Remote repeat parity " + site + "/" + id)
+	check(remote_count == 1309, "All retained compatible remote intervals installed")
+
+func _test_live_orbital_constellation() -> void:
+	var session := Session.new()
+	var state := session.state
+	var start := state.scenario_seconds()
+	var snapshot := state.satellites.readings(start)
+	check(snapshot.predictions.size() == 20 and state.actual_orbits.ids().size() == 22, "Production composes expanded constellation")
+	check(snapshot.predictions[0].id == "LEO-001" and state.satellites.contacts.prediction("LEO-017", start).seconds_to_start == 45, "Production uses refined opening")
+	var directory := state.network.readings()
+	check(directory.nodes.size() == 24 and directory.edges.size() == 33 and not directory.nodes.has("HEO-001") and not directory.nodes.has("ORB-01"), "Known production topology excludes hidden and legacy targets")
+	check(not session.satellite_command("target", "SAT-02", "HEO-001").accepted and not session.satellite_command("target", "SAT-02", "ORB-01").accepted, "Reject hidden and legacy target commands")
+	check(session.satellite_command("target", "SAT-02", "LEO-010").accepted, "Configure production satellite")
+	check(session.satellite_command("track", "SAT-02").accepted and session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Configure production tracking and rack")
+	check(state.external_world.set_edge_enabled("S10W", false), "Actual world edge can fail independently")
+	state.network.refresh_local(start + 250, [])
+	check(state.network.readings().edges["S10W"].predicted and not state.external_world.edge_available("S10W", start + 250), "Known geometry never exposes actual outage")
+	state.external_world.set_edge_enabled("S10W", true)
+	state.network.refresh_local(start, state.network_uplinks(start))
+	session.advance(180.0)
+	var unit: Dictionary = state.satellites.readings(state.scenario_seconds()).units["SAT-02"]
+	check(unit.contact == "LOCKED" and unit.prediction.visible, "Production LEO acquisition with bounded drive")
+	check(session.satellite_data_command("connect", "SAT-02").accepted, "Production registration begins")
+	session.advance(4.0)
+	check(state.satellites.data_session("SAT-02").state == "LINKED", "Production registration completes")
+	check(state.network.authorize("S10W", true), "Production compatible edge authorization")
+	session.advance(76.0)
+	check(state.network.readings().edges["S10W"].predicted and state.network.readings().nodes["WX-01"].candidate.get("uplink", "") == "SAT-02", "Production route opportunity")
+	state.external_world.set_beacon("LEO-010", false)
+	session.advance(1.0)
+	check(state.satellites.data_session("SAT-02").state == "LOST" and state.satellites.readings(state.scenario_seconds()).units["SAT-02"].prediction.visible, "Actual beacon loss interrupts session without revising forecast")
+	state.external_world.set_beacon("LEO-010", true)
+	session.advance(4.0)
+	check(session.satellite_data_command("connect", "SAT-02").accepted, "Reacquire after actual failure")
+	session.advance(4.0)
+	check(state.satellites.data_session("SAT-02").state == "LINKED", "Re-established native session before directory revision")
+	var ids := state.known_orbits.ids()
+	var original_ids := ids.duplicate()
+	ids.erase("orbital-010")
+	var time := state.scenario_seconds()
+	var traffic := state.network.interval_bytes()
+	check(not state.revise_known_orbits(["orbital-021"]) and state.known_orbits.ids() == original_ids and state.known_orbit_revision == 0, "Reject hidden unsupported HEO membership atomically")
+	check(state.revise_known_orbits(ids) and state.known_orbit_revision == 1, "Withdraw one known LEO through owner transaction")
+	var withdrawn := state.satellites.readings(time)
+	check(withdrawn.predictions.size() == 19 and withdrawn.units["SAT-02"].target.is_empty() and not withdrawn.units["SAT-02"].track_requested and state.satellites.data_session("SAT-02").state == "LOST", "Withdraw target, lock and native session together")
+	check(not state.network.readings().edges.has("S10W") and not state.network.readings().nodes.has("LEO-010") and state.actual_orbits.ids().size() == 22 and state.external_world.beacon_available("LEO-010"), "Known withdrawal does not alter world or leak retired node")
+	check(state.scenario_seconds() == time and state.network.interval_bytes() == traffic, "Revision advances no time or bytes")
+	check(state.revise_known_orbits(original_ids) and state.known_orbit_revision == 2, "Restore published LEO membership")
+	var restored := state.network.readings()
+	check(restored.edges.has("S10W") and not restored.edges["S10W"].authorized and restored.nodes["LEO-010"].route_observations.is_empty(), "Reintroduction cannot resurrect authorization or evidence")
+	check(not state.satellites.reserves_rack("NET-01") and state.satellites.data_session("SAT-02").rack == "NET-01", "Withdrawal releases reservation without erasing rack configuration")
+	session.free()
+
+# Direct router fixture exercises a verified path and in-flight request without
+# relying on native acquisition timing. Only membership is changed, not truth.
+func _test_orbital_router_revision() -> void:
+	var world := preload("res://simulation/communications/external_infrastructure.gd").new(OrbitCatalogue.new(true))
+	var known := OrbitCatalogue.new()
+	var router := preload("res://simulation/communications/network_router.gd").new(world, known)
+	var now := 259200 + 250
+	var links: Array[Dictionary] = [_fixture_link("SAT-02", "LEO-010", 32768, 330)]
+	check(router.authorize("S10W", true), "Authorize actual compatible orbital edge")
+	router.refresh_local(now, links)
+	check(router.request_verify("WX-01"), "Queue production remote verification")
+	for offset in range(1, 13):
+		router.advance_interval(now + offset, links)
+	var verified := router.readings()
+	check(verified.nodes["WX-01"].status == "REACHABLE" and not verified.nodes["WX-01"].route_observations.is_empty(), "Production remote path verified before revision")
+	check(router.request_status("WX-01"), "Request remote status before withdrawal")
+	var subset := known.ids()
+	subset.erase("orbital-010")
+	var candidate := OrbitCatalogue.new(false, subset)
+	router.replace_known_catalogue(candidate, now + 12)
+	router.refresh_local(now + 12, [])
+	router.reconcile_queued_after_revision()
+	var after := router.readings()
+	check(after.pending.is_empty() and after.queued_queries.is_empty() and after.nodes["WX-01"].route_observations.is_empty(), "Revision interrupts pending exchange and retires dependent path evidence")
+	check(not after.nodes.has("LEO-010") and not after.edges.has("S10W") and world.edge_available("S10W", now + 12), "Known graph withdrawal leaves actual geometry unchanged")
+	router.replace_known_catalogue(known, now + 12)
+	router.refresh_local(now + 12, links)
+	check(not router.readings().edges["S10W"].authorized and router.readings().nodes["WX-01"].status != "REACHABLE", "Restoration requires fresh authorization and verification")

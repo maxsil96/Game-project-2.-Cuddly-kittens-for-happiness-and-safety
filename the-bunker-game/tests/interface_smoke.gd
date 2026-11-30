@@ -6,6 +6,7 @@ const Scene = preload("res://main.tscn")
 const Shell = preload("res://ui/mfd_shell.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const State = preload("res://simulation/station_state.gd")
+const Session = preload("res://simulation/station_session.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const Overview = preload("res://ui/station_overview.gd")
@@ -68,7 +69,9 @@ func _run() -> void:
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
+	await _test_production_orbital_instruments()
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.preferences.path = path
@@ -1208,6 +1211,7 @@ func _run() -> void:
 
 func _test_electrical_pointer_access() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -1331,6 +1335,7 @@ func _test_electrical_pointer_access() -> void:
 
 func _test_subsystem_navigation() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -1456,6 +1461,7 @@ func _test_subsystem_navigation() -> void:
 
 func _test_shared_softkey_holds() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	app.station_session.set_physics_process(false)
 	app._open_electrical_controls("geo", "GT-01")
@@ -1549,6 +1555,7 @@ func _test_shared_softkey_holds() -> void:
 
 func _test_auxiliary_apply_hold() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	app.station_session.set_physics_process(false)
 	app.page = "auxiliary"
@@ -1576,6 +1583,7 @@ func _test_auxiliary_apply_hold() -> void:
 
 func _test_alert_inspection_hold() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	var session = app.station_session
 	session.set_physics_process(false)
@@ -1600,6 +1608,7 @@ func _test_alert_inspection_hold() -> void:
 
 func _test_satellite_command_holds() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	var session = app.station_session
 	session.set_physics_process(false)
@@ -1683,6 +1692,7 @@ func _test_satellite_command_holds() -> void:
 
 func _test_comms_command_holds() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	var session = app.station_session
 	session.set_physics_process(false)
@@ -1865,7 +1875,7 @@ func _test_compact_shell_layout() -> void:
 func _test_main_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
-	var state := State.new()
+	var state := State.new(true)
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
 		for palette in Palettes.IDS:
@@ -1940,6 +1950,7 @@ func _right_click(position: Vector2 = Vector2(50, 550)) -> void:
 
 func _test_alert_instruments() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app._set_contextual_mode(true)
@@ -2038,6 +2049,7 @@ func _test_alert_instruments() -> void:
 
 func _test_comms_live_indications() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2098,6 +2110,7 @@ func _comms_button(button: Button) -> void:
 
 func _test_comms_operator_interaction() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2184,6 +2197,7 @@ func _test_comms_operator_interaction() -> void:
 
 func _test_satellite_instrument_navigation() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2288,6 +2302,7 @@ func _test_satellite_instrument_navigation() -> void:
 
 func _test_hf_instrument() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2360,5 +2375,24 @@ func _test_hf_instrument() -> void:
 	check(app.page == "communications" and app._communications.selected_id == "HF-01" and hf.readings().channel == "A", "Direct overview navigation cancels pending channel")
 	_comms_button(app._communications._rows["HF-01"])
 	check(app._hf_link._choice_key.is_empty() and app._hf_link._report.text.contains("NO ROUTE"), "HF reentry retains record, not preview")
+	app.queue_free()
+	await process_frame
+
+func _test_production_orbital_instruments() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	_comms_button(app._communications._rows["SAT-02"])
+	await process_frame
+	check(app.page == "satellite" and app._satellite._directory().size() == 20, "Live SAT CTRL opens the 20-entry directory")
+	var page = app._satellite
+	check(page._passes.text.split("\n").size() <= 3, "Live contact summary remains bounded")
+	page._open_target("LEO-020")
+	check(page._candidate == "LEO-020" and page._choice_page == 9, "Last live target can be selected in paged register")
+	page.execute_command(page._command("", "target_apply", "LEO-020"))
+	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].target == "LEO-020", "Expanded target uses normal command boundary")
 	app.queue_free()
 	await process_frame

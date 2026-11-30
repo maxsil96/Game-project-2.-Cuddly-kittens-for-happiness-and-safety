@@ -220,7 +220,7 @@ Processor selection remains a separate right-hand overlay, with NET-01/02 availa
 
 ### CATALOGUE
 
-The full known orbital directory is accessible from COMMS, SAT CTRL and SAT DATA even with no powered dishes; terminal-specific entry selects the configured target when present. It shows stable pages of eight, known orbital parameters and compatible sites, current/next predicted AOS/LOS and a twelve-hour clipped local-contact timeline. It never consults actual world records. Assignment to either SAT terminal uses the existing target command and obeys HOLD/DROP lockouts; no automatic tracking. Selected entry and held assignments use identity/revision bindings. No discovery, HEO operation, actual RF data or full NETWORK redesign is introduced.
+The full known orbital directory is accessible from COMMS, SAT CTRL and SAT DATA even with no powered dishes; terminal-specific entry selects the configured target when present. It shows stable pages of twelve, known orbital parameters and compatible sites, current/next predicted AOS/LOS and a twelve-hour clipped local-contact timeline. It never consults actual world records. Assignment to either SAT terminal uses the existing target command and obeys HOLD/DROP lockouts; no automatic tracking. Selected entry and held assignments use identity/revision bindings. No discovery, HEO operation, actual RF data or full NETWORK redesign is introduced.
 
 ### SAT DATA
 

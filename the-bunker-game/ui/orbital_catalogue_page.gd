@@ -6,7 +6,7 @@ signal overview_requested
 signal control_requested(terminal: String)
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
-const PAGE_SIZE := 8
+const PAGE_SIZE := 12
 
 class Forecast extends Control:
 	const Colors = preload("res://ui/palettes.gd")
@@ -109,6 +109,7 @@ func _ready() -> void:
 		var row := _button(left, "")
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.custom_minimum_size.y = 23
+		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		row.command_pressed.connect(_select_row.bind(i))
 		_rows.append(row)
 	var pager := HBoxContainer.new()

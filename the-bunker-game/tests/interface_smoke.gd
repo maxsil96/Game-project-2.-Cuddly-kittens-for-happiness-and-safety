@@ -2422,6 +2422,13 @@ func _test_production_orbital_instruments() -> void:
 	await process_frame
 	check(app._catalogue.selected_id == "LEO-020", "SAT CTRL catalogue shortcut preserves configured target")
 	var catalogue = app._catalogue
+	check(catalogue._rows.size() == 12 and catalogue._page_count() == 2, "Catalogue fills twelve rows across two pages")
+	catalogue.select_id("LEO-001")
+	check(catalogue._prev.disabled and not catalogue._next.disabled and catalogue._rows[11].text.contains("LEO-012"), "First catalogue page exposes twelve entries")
+	_comms_button(catalogue._next)
+	check(catalogue.selected_id == "LEO-013" and catalogue._rows[7].text.contains("LEO-020") and catalogue._rows[8].disabled and catalogue._next.disabled, "Next page exposes remaining eight entries without wrapping")
+	_comms_button(catalogue._prev)
+	check(catalogue.selected_id == "LEO-001" and catalogue._prev.disabled, "Previous page restores first entry")
 	catalogue.select_id("LEO-010")
 	check(catalogue._detail.text.contains("WX-01") and not catalogue._forecast.windows.is_empty(), "Known record and forecast accessible")
 	catalogue.assign("SAT-01")

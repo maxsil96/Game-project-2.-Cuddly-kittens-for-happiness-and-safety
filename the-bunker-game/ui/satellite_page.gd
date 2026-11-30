@@ -2,12 +2,19 @@ extends VBoxContainer
 ## Predicted sky contacts and measured antenna/receiver state.
 const Palettes = preload("res://ui/palettes.gd")
 signal shortcut_requested(slot: int)
+signal navigation_requested(instrument: String, terminal: String)
+signal command_requested(command: Dictionary)
+signal slots_changed
 
 class SkyPlot extends Control:
+	signal target_requested(id: String)
 	const Colors = preload("res://ui/palettes.gd")
 	var palette_id := "amber"
 	var unit: Dictionary = {}
 	var predictions: Array[Dictionary] = []
+	var pending := ""
+	var selectable := false
+	var _held := ""
 
 	func refresh(terminal: Dictionary, passes: Array[Dictionary]) -> void:
 		unit = terminal
@@ -18,6 +25,30 @@ class SkyPlot extends Control:
 		var a := deg_to_rad(azimuth)
 		return center + Vector2(sin(a), -cos(a)) * radius * (90.0 - elevation) / 90.0
 
+	# Resolve only unambiguous hits on predicted markers, never the measured
+	# dish crosshair. Overlap opens the catalogue for explicit disambiguation.
+	func _hit(point: Vector2) -> String:
+		var radius := maxf(1.0,minf(size.x,size.y)*0.5-27.0)
+		var hits: Array[String] = []
+		for contact in predictions:
+			var p := _point(contact.azimuth_deg,contact.elevation_deg,size*0.5,radius)
+			if p.distance_to(point) <= 13.0:
+				hits.append(str(contact.id))
+		return hits[0] if hits.size() == 1 else ("AMBIGUOUS" if hits.size() > 1 else "")
+
+	func _gui_input(event: InputEvent) -> void:
+		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if event.pressed:
+			_held = _hit(event.position) if selectable else ""
+		else:
+			var released := _hit(event.position) if selectable else ""
+			var chosen := _held
+			_held = ""
+			if not chosen.is_empty() and chosen == released:
+				target_requested.emit("" if chosen == "AMBIGUOUS" else chosen)
+		accept_event()
+
 	func _draw() -> void:
 		var radius := maxf(1.0, minf(size.x, size.y) * 0.5 - 27.0)
 		var center := size * 0.5
@@ -27,7 +58,9 @@ class SkyPlot extends Control:
 		var bright := Colors.color(palette_id, "text_bright")
 		var font := get_theme_default_font()
 		for elevation in [0.0, 30.0, 60.0]:
-			draw_arc(center, radius * (90.0 - elevation) / 90.0, 0, TAU, 64, border, 1.0, true)
+			var ring := radius * (90.0 - elevation) / 90.0
+			draw_arc(center,ring,0,TAU,64,border,1.0,true)
+			draw_string(font,center+Vector2(4,-ring+11),"%d°" % int(elevation),HORIZONTAL_ALIGNMENT_LEFT,-1,9,muted)
 		draw_line(center - Vector2(radius, 0), center + Vector2(radius, 0), border)
 		draw_line(center - Vector2(0, radius), center + Vector2(0, radius), border)
 		draw_string(font, center + Vector2(-5, -radius - 7), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
@@ -41,6 +74,10 @@ class SkyPlot extends Control:
 				draw_circle(p, 4.0, color)
 			else:
 				draw_arc(p, 5.0, 0, TAU, 12, color, 1.0, true)
+			if contact.id == unit.get("target",""):
+				draw_arc(p,9,0,TAU,24,accent,1.2,true)
+			if contact.id == pending:
+				draw_rect(Rect2(p-Vector2(12,12),Vector2(24,24)),bright,false,1.0)
 			var label_pos := p + Vector2(8, -5)
 			if p.x > center.x:
 				label_pos.x = p.x - 59.0
@@ -69,6 +106,22 @@ var _heater: Label
 var _ice: Label
 var _ice_bar: ProgressBar
 var _result: Label
+var _predictions: Array[Dictionary] = []
+var _target_preview := false
+var _original_target := ""
+var _candidate := ""
+var _choice_page := 0
+var _choice_ids: Array[String] = []
+var _preview_generation := 0
+var _target_rows: Array[Button] = []
+var _choice_status: Label
+var _choice_controls: HBoxContainer
+var _apply: Button
+var _cancel: Button
+var _prev: Button
+var _next: Button
+var _track_button: Button
+var _heat_buttons: Array[Button] = []
 
 func _init(palette: String, id: String) -> void:
 	palette_id = palette
@@ -88,14 +141,14 @@ func _panel(parent: Container, ratio: float) -> VBoxContainer:
 	panel.size_flags_stretch_ratio = ratio
 	parent.add_child(panel)
 	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 5)
+	stack.add_theme_constant_override("separation", 2)
 	panel.add_child(stack)
 	return stack
 
 func _path_box(parent: Control, tooltip: String) -> Button:
 	var button := Button.new()
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size = Vector2(110, 46)
+	button.custom_minimum_size = Vector2(110, 36)
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_size_override("font_size", 13)
 	button.tooltip_text = tooltip
@@ -109,8 +162,39 @@ func _path_status(button: Button, name: String, status: String, role: String) ->
 	button.add_theme_stylebox_override("normal", Palettes.style(palette_id, "panel", "accent" if role == "accent" else "border"))
 	button.add_theme_stylebox_override("disabled", Palettes.style(palette_id, "panel", "accent" if role == "accent" else "border"))
 
+func _navigation_strip(active: String) -> void:
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation",4)
+	add_child(nav)
+	for item in [["COMMS","communications"],["SAT CTRL","satellite"],["SAT DATA","satellite_data"]]:
+		var button := Button.new()
+		button.text = item[0]
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_size_override("font_size",12)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.disabled = item[1] == active
+		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
+		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
+		button.pressed.connect(_navigate.bind(str(item[1]),terminal_id))
+		nav.add_child(button)
+	nav.add_child(VSeparator.new())
+	for id in ["SAT-01","SAT-02"]:
+		var button := Button.new()
+		button.text = id
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_size_override("font_size",12)
+		button.disabled = id == terminal_id
+		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
+		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
+		button.pressed.connect(_navigate.bind(active,id))
+		nav.add_child(button)
+
+func _navigate(instrument: String, id: String) -> void:
+	navigation_requested.emit(instrument,id)
+
 func _ready() -> void:
-	add_theme_constant_override("separation", 6)
+	add_theme_constant_override("separation", 3)
+	_navigation_strip("satellite")
 	_headline = _label(self, "", 16, "text_bright")
 	var path := HBoxContainer.new()
 	path.add_theme_constant_override("separation", 3)
@@ -119,9 +203,9 @@ func _ready() -> void:
 	_rack_box.pressed.connect(func() -> void: shortcut_requested.emit(8))
 	_local_wire = _label(path, "----", 14, "muted")
 	_terminal_box = _path_box(path, "Open satellite data terminal")
-	_terminal_box.pressed.connect(func() -> void: shortcut_requested.emit(6))
+	_terminal_box.pressed.connect(_navigate.bind("satellite_data",terminal_id))
 	_remote_wire = _label(path, "----", 14, "muted")
-	_orb_box = _path_box(path, "Select alternate target while tracking is held and session inactive")
+	_orb_box = _path_box(path, "Open target selection register")
 	_orb_box.pressed.connect(_target_shortcut)
 	add_child(HSeparator.new())
 	var body := HBoxContainer.new()
@@ -132,22 +216,44 @@ func _ready() -> void:
 	_label(left, "// PREDICTED SKY CONTACTS", 13, "accent")
 	_sky = SkyPlot.new()
 	_sky.palette_id = palette_id
-	_sky.custom_minimum_size = Vector2(220, 185)
+	_sky.custom_minimum_size = Vector2(220, 155)
 	_sky.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(_sky)
-	_label(left, "DOT: IN PASS  RING: NEXT AOS  BOX: DISH", 11, "muted")
-	_passes = _label(left, "", 13, "text")
+	_sky.target_requested.connect(_sky_target)
+	_label(left, "DOT PASS / RING NEXT AOS / CROSSHAIR DISH", 10, "muted")
+	_passes = _label(left, "", 11, "text")
+	_choice_status = _label(left,"",11,"accent")
+	_choice_status.hide()
+	for i in range(2):
+		var row := _control(left)
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.hide()
+		_target_rows.append(row)
+	_choice_controls = HBoxContainer.new()
+	_choice_controls.add_theme_constant_override("separation",3)
+	left.add_child(_choice_controls)
+	_prev = _control(_choice_controls)
+	_next = _control(_choice_controls)
+	_apply = _control(_choice_controls)
+	_cancel = _control(_choice_controls)
+	_choice_controls.hide()
 	var right := _panel(body, 1.1)
 	_label(right, "// TRACK CONTROL", 13, "accent")
-	_target = _label(right, "", 14, "text_bright")
-	_orientation = _label(right, "", 13, "text")
+	_target = _label(right, "", 12, "text_bright")
+	_orientation = _label(right, "", 12, "text")
+	_track_button = _control(right)
 	right.add_child(HSeparator.new())
 	_label(right, "// RECEIVER", 13, "accent")
-	_receiver = _label(right, "", 13, "text")
+	_receiver = _label(right, "", 12, "text")
 	right.add_child(HSeparator.new())
 	_label(right, "// ANTENNA HEATING", 13, "accent")
-	_heater = _label(right, "", 13, "text")
-	_ice = _label(right, "", 13, "text_bright")
+	_heater = _label(right, "", 12, "text")
+	var heaters := HBoxContainer.new()
+	heaters.add_theme_constant_override("separation",3)
+	right.add_child(heaters)
+	for i in range(3):
+		_heat_buttons.append(_control(heaters))
+	_ice = _label(right, "", 12, "text_bright")
 	_ice_bar = ProgressBar.new()
 	_ice_bar.custom_minimum_size.y = 12
 	_ice_bar.show_percentage = false
@@ -161,8 +267,171 @@ func _ready() -> void:
 func _duration(seconds: int) -> String:
 	return "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
 
+func _control(parent: Control) -> Button:
+	var button := Button.new()
+	button.focus_mode = Control.FOCUS_NONE
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
+	button.add_theme_font_size_override("font_size",11)
+	parent.add_child(button)
+	for role in ["normal","pressed","hover","disabled"]:
+		var style := button.get_theme_stylebox(role).duplicate() as StyleBox
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
+		style.content_margin_left = 3
+		style.content_margin_right = 3
+		button.add_theme_stylebox_override(role,style)
+	button.button_down.connect(_capture_control.bind(button))
+	button.pressed.connect(_release_control.bind(button))
+	return button
+
+func _capture_control(button: Button) -> void:
+	button.set_meta("held",button.get_meta("command",{}).duplicate(true))
+	button.set_meta("generation",_preview_generation)
+
+func _release_control(button: Button) -> void:
+	var cmd: Dictionary = button.get_meta("held",{})
+	if button.has_meta("held"):
+		button.remove_meta("held")
+	if not button.visible or button.disabled or cmd.is_empty() or cmd != button.get_meta("command",{}) or button.get_meta("generation",-1) != _preview_generation:
+		return
+	execute_command(cmd)
+
+func _set_button(button: Button, caption: String, action: String, value: String, enabled: bool) -> void:
+	button.text = caption
+	button.disabled = not enabled
+	button.set_meta("command",_command("",action,value))
+
+func _target_allowed() -> bool:
+	return not _unit.is_empty() and not _unit.track_requested and not _unit.data.active
+
+func _directory() -> Array[String]:
+	var ids: Array[String] = []
+	for prediction in _predictions:
+		ids.append(str(prediction.id))
+	return ids
+
+func _preview_valid() -> bool:
+	return _target_preview and _target_allowed() and _unit.target == _original_target and _directory() == _choice_ids
+
 func _target_shortcut() -> void:
-	shortcut_requested.emit(1 if _unit.target == "ORB-01" else 0)
+	_open_target("")
+
+func _sky_target(id: String) -> void:
+	if not _target_preview:
+		_open_target(id)
+	elif not id.is_empty():
+		_pick_target(id)
+
+func _open_target(id: String) -> void:
+	if not _target_allowed() or _target_preview:
+		return
+	_choice_ids = _directory()
+	if _choice_ids.is_empty():
+		return
+	_target_preview = true
+	_original_target = _unit.target
+	_candidate = id if id in _choice_ids else _original_target
+	_choice_page = floori(float(maxi(0,_choice_ids.find(_candidate)))/2.0)
+	_preview_generation += 1
+	_update_controls()
+	slots_changed.emit()
+
+func cancel_preview() -> bool:
+	if not _target_preview:
+		return false
+	_target_preview = false
+	_candidate = ""
+	_original_target = ""
+	_choice_ids.clear()
+	_choice_page = 0
+	_preview_generation += 1
+	_update_controls()
+	slots_changed.emit()
+	return true
+
+func _pick_target(id: String) -> void:
+	if not _preview_valid() or id not in _choice_ids:
+		return
+	if _candidate != id:
+		_candidate = id
+		_choice_page = floori(float(_choice_ids.find(id))/2.0)
+		_preview_generation += 1
+		_update_controls()
+		slots_changed.emit()
+
+func execute_command(cmd: Dictionary) -> void:
+	match cmd.action:
+		"target_pick":
+			_pick_target(cmd.value)
+		"target_page":
+			if _preview_valid():
+				_choice_page = clampi(int(cmd.value),0,ceili(float(_choice_ids.size())/2.0)-1)
+				_preview_generation += 1
+				_update_controls()
+				slots_changed.emit()
+		"target_apply":
+			if _preview_valid() and cmd.value == _candidate and _candidate in _choice_ids and _candidate != _original_target:
+				var chosen := _candidate
+				cancel_preview()
+				command_requested.emit(_command("","target",chosen))
+		"cancel":
+			cancel_preview()
+		_:
+			if not _target_preview:
+				command_requested.emit(cmd)
+
+func _update_controls() -> void:
+	if _unit.is_empty():
+		return
+	_sky.selectable = _target_allowed()
+	_sky.pending = _candidate if _target_preview else ""
+	_sky.queue_redraw()
+	_orb_box.disabled = not _target_allowed() or _target_preview
+	_rack_box.disabled = _unit.data.active or _target_preview
+	_set_button(_track_button,"HOLD" if _unit.track_requested else "TRACK","hold" if _unit.track_requested else "track","",not _target_preview and not _unit.target.is_empty())
+	for i in range(3):
+		var mode: String = ["OFF","ANTI-ICE","DE-ICE"][i]
+		var chosen: bool = _unit.heater_mode == mode
+		var b := _heat_buttons[i]
+		_set_button(b,mode,"heater",mode,not _target_preview and not chosen)
+		var style := Palettes.style(palette_id,"active_bg" if chosen else "background","accent" if chosen else "border")
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
+		b.add_theme_stylebox_override("disabled",style)
+		b.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright" if chosen else "muted"))
+	_passes.visible = not _target_preview
+	_choice_status.visible = _target_preview
+	_choice_controls.visible = _target_preview
+	if not _target_preview:
+		for row in _target_rows:
+			row.hide()
+		return
+	_choice_status.text = "CURRENT %s / PENDING %s" % [_original_target if not _original_target.is_empty() else "--",_candidate if not _candidate.is_empty() else "--"]
+	for i in range(_target_rows.size()):
+		var index := _choice_page*2+i
+		var row := _target_rows[i]
+		row.visible = index < _choice_ids.size()
+		if not row.visible:
+			continue
+		var id := _choice_ids[index]
+		var caption := id
+		for prediction in _predictions:
+			if prediction.id == id:
+				caption += " / PRED "+("LOS " if prediction.visible else "AOS ")+_duration(prediction.seconds_remaining if prediction.visible else prediction.seconds_to_start)
+		_set_button(row,("> " if id == _candidate else "  ")+caption+(" *" if id == _original_target else ""),"target_pick",id,true)
+		var style := Palettes.style(palette_id,"active_bg" if id == _candidate else "panel","accent" if id == _candidate else "border")
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
+		row.add_theme_stylebox_override("normal",style)
+	var pages := ceili(float(_choice_ids.size())/2.0)
+	_prev.visible = pages > 1
+	_next.visible = pages > 1
+	_set_button(_prev,"PREV","target_page",str(_choice_page-1),_choice_page>0)
+	_set_button(_next,"NEXT","target_page",str(_choice_page+1),_choice_page+1<pages)
+	_set_button(_apply,"APPLY","target_apply",_candidate,not _candidate.is_empty() and _candidate != _original_target)
+	_set_button(_cancel,"CANCEL","cancel","",true)
+
 
 func _refresh_path(operation: String) -> void:
 	var data: Dictionary = _unit.data
@@ -180,6 +449,7 @@ func _refresh_path(operation: String) -> void:
 
 func refresh(snapshot: Dictionary, operation: String) -> void:
 	_unit = snapshot.units[terminal_id]
+	_predictions.assign(snapshot.predictions)
 	_refresh_path(operation)
 	_sky.refresh(_unit, snapshot.predictions)
 	var rows: Array[String] = []
@@ -213,16 +483,32 @@ func refresh(snapshot: Dictionary, operation: String) -> void:
 		var condition := "ICE RF LOSS" if float(_unit.ice) > 0.55 else "NO ICE RF LOSS"
 		_ice.text = "ICE %5.1f%% / %s\nDRIVE %s" % [float(_unit.ice) * 100.0, condition, "INTERLOCKED" if _unit.ice_interlock else "ICE CLEAR"]
 		_ice_bar.value = float(_unit.ice) * 100.0
+	if _target_preview and not _preview_valid():
+		cancel_preview()
+	_update_controls()
 
 func command_slots() -> Dictionary:
 	var slots := {}
 	if _unit.is_empty():
 		return slots
+	if _target_preview:
+		slots[7] = _command("CANCEL","cancel","")
+		for i in range(2):
+			var index := _choice_page*2+i
+			if index < _choice_ids.size():
+				slots[i] = _command(_choice_ids[index],"target_pick",_choice_ids[index])
+		if not _candidate.is_empty() and _candidate != _original_target:
+			slots[2] = _command("APPLY","target_apply",_candidate)
+		if _choice_page > 0:
+			slots[3] = _command("PREV PG","target_page",str(_choice_page-1))
+		if (_choice_page+1)*2 < _choice_ids.size():
+			slots[4] = _command("NEXT PG","target_page",str(_choice_page+1))
+		return slots
 	if not _unit.track_requested and not _unit.data.active:
-		if _unit.target != "ORB-01":
-			slots[0] = _command("ORB-01", "target", "ORB-01")
-		if _unit.target != "ORB-02":
-			slots[1] = _command("ORB-02", "target", "ORB-02")
+		var ids := _directory()
+		for i in range(mini(2,ids.size())):
+			if _unit.target != ids[i]:
+				slots[i] = _command(ids[i],"target",ids[i])
 	if not _unit.target.is_empty():
 		slots[2] = _command("HOLD" if _unit.track_requested else "TRACK", "hold" if _unit.track_requested else "track", "")
 	if _unit.heater_mode != "OFF":

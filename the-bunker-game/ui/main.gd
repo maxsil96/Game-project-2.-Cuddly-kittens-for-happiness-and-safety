@@ -180,7 +180,7 @@ func _menu_context_signature() -> Array:
 		"hf_link":
 			detail = [_hf_commands]
 		"satellite":
-			detail = [_satellite.terminal_id, _satellite_commands]
+			detail = [_satellite.terminal_id, _satellite_commands, _satellite._target_preview, _satellite._candidate]
 		"satellite_data":
 			detail = [_satellite_data.terminal_id, _satellite_data_commands]
 		"network":
@@ -566,6 +566,9 @@ func _render() -> void:
 		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite)
 		_satellite.shortcut_requested.connect(_dispatch_context)
+		_satellite.navigation_requested.connect(_navigate_satellite_instrument.bind(_satellite))
+		_satellite.command_requested.connect(_satellite_pointer_command.bind(_satellite))
+		_satellite.slots_changed.connect(_update_satellite_slots)
 		_refresh_overview()
 		_update_status()
 		return
@@ -574,6 +577,7 @@ func _render() -> void:
 		_satellite_data = SatelliteDataPage.new(preferences.palette, _communications_selection)
 		_satellite_data.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite_data)
+		_satellite_data.navigation_requested.connect(_navigate_satellite_instrument.bind(_satellite_data))
 		_refresh_overview()
 		_update_status()
 		return
@@ -788,6 +792,8 @@ func _cancel_navigation_previews() -> void:
 		_distribution.set_assigning(false)
 	if is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
 		_auxiliary_page._cancel_preview()
+	if is_instance_valid(_satellite):
+		_satellite.cancel_preview()
 	if is_instance_valid(_communications) and _communications is CommunicationsOverview:
 		var overview := _communications as CommunicationsOverview
 		if not overview._assignment.is_empty():
@@ -1308,14 +1314,15 @@ func _update_satellite_slots() -> void:
 	if not is_instance_valid(_satellite):
 		return
 	var commands := _satellite.command_slots()
-	if commands == _satellite_commands and _actions[7] == "communications":
+	if commands == _satellite_commands and _actions[7] == ("satellite_command" if commands.has(7) else "communications"):
 		return
 	_satellite_commands = commands
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions, slot, commands[slot].caption, "satellite_command")
-	_bind(captions, 7, "BACK", "communications")
+	if not commands.has(7):
+		_bind(captions, 7, "BACK", "communications")
 	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_satellite(slot: int) -> void:
@@ -1323,8 +1330,23 @@ func _dispatch_satellite(slot: int) -> void:
 		return
 	var command: Dictionary = _satellite_commands[slot]
 	if command.action == "data":
-		page = "satellite_data"
-		_render()
+		_navigate_satellite_instrument("satellite_data",_satellite.terminal_id,_satellite)
+		return
+	_satellite.execute_command(command)
+
+func _navigate_satellite_instrument(instrument: String, id: String, source: Control) -> void:
+	if not ((page == "satellite" and source == _satellite) or (page == "satellite_data" and source == _satellite_data)):
+		return
+	if instrument not in ["communications","satellite","satellite_data"] or id not in ["SAT-01","SAT-02"]:
+		return
+	if page == instrument and id == _communications_selection:
+		return
+	_communications_selection = id
+	page = instrument
+	_render()
+
+func _satellite_pointer_command(command: Dictionary, source: SatellitePage) -> void:
+	if page != "satellite" or not is_instance_valid(_satellite) or source != _satellite or source._target_preview:
 		return
 	var result: Dictionary
 	if command.action == "rack":

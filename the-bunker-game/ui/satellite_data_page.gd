@@ -1,6 +1,7 @@
 extends VBoxContainer
 ## Session control and last-record data terminal. No transfer behavior in UI.
 const Palettes = preload("res://ui/palettes.gd")
+signal navigation_requested(instrument: String, terminal: String)
 var palette_id: String
 var terminal_id: String
 var _unit: Dictionary = {}
@@ -36,8 +37,39 @@ func _panel(parent: Container) -> VBoxContainer:
 	panel.add_child(stack)
 	return stack
 
+func _navigation_strip(active: String) -> void:
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation",4)
+	add_child(nav)
+	for item in [["COMMS","communications"],["SAT CTRL","satellite"],["SAT DATA","satellite_data"]]:
+		var button := Button.new()
+		button.text = item[0]
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_size_override("font_size",12)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.disabled = item[1] == active
+		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
+		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
+		button.pressed.connect(_navigate.bind(str(item[1]),terminal_id))
+		nav.add_child(button)
+	nav.add_child(VSeparator.new())
+	for id in ["SAT-01","SAT-02"]:
+		var button := Button.new()
+		button.text = id
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_size_override("font_size",12)
+		button.disabled = id == terminal_id
+		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
+		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
+		button.pressed.connect(_navigate.bind(active,id))
+		nav.add_child(button)
+
+func _navigate(instrument: String, id: String) -> void:
+	navigation_requested.emit(instrument,id)
+
 func _ready() -> void:
-	add_theme_constant_override("separation", 7)
+	add_theme_constant_override("separation", 4)
+	_navigation_strip("satellite_data")
 	_headline = _label(self, "", 17, "text_bright")
 	_path = _label(self, "", 14, "accent")
 	add_child(HSeparator.new())

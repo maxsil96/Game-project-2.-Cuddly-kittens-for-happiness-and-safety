@@ -31,6 +31,7 @@ func _run() -> void:
 	check(initial_sats.units["SAT-01"].ice_interlock and not initial_sats.units["SAT-02"].ice_interlock, "Initial interlocks match observed icing")
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
+	_test_session_time_control()
 	_test_alert_framework()
 	_test_alert_boundaries()
 	_test_production_alerts()
@@ -95,6 +96,31 @@ func _run() -> void:
 	await process_frame
 	print("Station smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+func _test_session_time_control() -> void:
+	var fast := Session.new(TimingFixture.new())
+	var reference := State.new(TimingFixture.new())
+	fast.advance_realtime(0.5)
+	reference.advance(0.5)
+	fast.set_config_paused(true)
+	fast.advance_realtime(60.0)
+	fast.advance(60.0)
+	check(fast.state.elapsed_seconds() == 0, "Pause discards real elapsed time without consuming fractional progress")
+	check(fast.set_time_rate(5) and not fast.set_time_rate(25) and fast.time_rate() == 5, "Only approved time multipliers accepted")
+	fast.set_config_paused(false)
+	fast.advance_realtime(0.1)
+	reference.advance(0.5)
+	check(fast.state.elapsed_seconds() == 1, "Resume preserves fraction across speed change")
+	for i in range(10):
+		fast.advance_realtime(1.0)
+		for j in range(5):
+			reference.advance(1.0)
+	check(fast.state.elapsed_seconds() == reference.elapsed_seconds(), "5x reaches same station time as sequential stepping")
+	check(fast.state.electrical.readings() == reference.electrical.readings(), "5x preserves electrical accounting")
+	check(fast.state.communications.readings() == reference.communications.readings(), "5x preserves electronics progression")
+	check(fast.state.satellites.readings(fast.state.scenario_seconds()) == reference.satellites.readings(reference.scenario_seconds()), "5x preserves satellite progression")
+	check(fast.state.alerts.readings() == reference.alerts.readings(), "5x preserves alert evidence")
+	fast.free()
 
 # Explicit cold fixture preserves independent startup and heater-off regression cases.
 func _cold_fixture(station) -> void:

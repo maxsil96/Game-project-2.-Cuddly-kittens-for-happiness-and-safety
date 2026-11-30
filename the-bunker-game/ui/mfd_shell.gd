@@ -19,6 +19,7 @@ var alert_strip: Control
 var alert_bar: AlertBar
 var heading: Label
 var status: Label
+var time_status: Label
 var mode_button: Button
 var command_menu: MenuButton
 var _menu_captions: Array[String] = []
@@ -87,6 +88,10 @@ func _ready() -> void:
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_theme_font_size_override("font_size", 12)
 	header.add_child(heading)
+	time_status = Label.new()
+	time_status.add_theme_font_size_override("font_size", 11)
+	header.add_child(time_status)
+	time_status.hide()
 	status = Label.new()
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL

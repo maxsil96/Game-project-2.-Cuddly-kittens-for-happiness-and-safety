@@ -4,14 +4,40 @@ signal readings_changed
 const StationState = preload("res://simulation/station_state.gd")
 
 var state: StationState
+var _config_paused := false
+var _time_rate := 1
 
 func _init(scenario_fixture: RefCounted = null) -> void:
 	state = StationState.new(scenario_fixture)
 
 func _physics_process(delta: float) -> void:
-	advance(delta)
+	advance_realtime(delta)
 
+func set_config_paused(paused: bool) -> void:
+	_config_paused = paused
+
+func is_config_paused() -> bool:
+	return _config_paused
+
+func set_time_rate(rate: int) -> bool:
+	if rate not in [1, 5]:
+		return false
+	_time_rate = rate
+	return true
+
+func time_rate() -> int:
+	return _time_rate
+
+# Godot's fixed physics callback supplies real elapsed time. At 1x/5x,
+# its normal fractional delta leaves the model's one-second steps intact.
+func advance_realtime(delta: float) -> void:
+	advance(delta * float(_time_rate))
+
+# Explicit simulated-time input used by headless tests and future session tools.
+# CONFIG pauses both paths; elapsed fractions remain in the station state.
 func advance(delta: float) -> void:
+	if _config_paused:
+		return
 	var previous := state.elapsed_seconds()
 	state.advance(delta)
 	if state.elapsed_seconds() != previous:

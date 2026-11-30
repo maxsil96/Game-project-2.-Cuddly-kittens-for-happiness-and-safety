@@ -192,7 +192,7 @@ func change_page(direction: int) -> void:
 
 func assignment_binding(terminal: String) -> Array:
 	var unit: Dictionary = _units.get(terminal, {})
-	if selected_id.is_empty() or unit.is_empty() or unit.track_requested or unit.data.active or unit.target == selected_id:
+	if selected_id.is_empty() or _predictions.get(selected_id, {}).get("long_range", false) or unit.is_empty() or unit.track_requested or unit.data.active or unit.target == selected_id:
 		return []
 	return [selected_id, terminal, unit.target, _revision]
 
@@ -225,6 +225,8 @@ func _update() -> void:
 	var record: Dictionary = _record_provider.call(selected_id, _now) if _record_provider.is_valid() else {}
 	_title.text = "// OBJECT RECORD / " + (selected_id if not selected_id.is_empty() else "--")
 	_detail.text = "NO ORBITAL ELEMENT RECORD" if record.is_empty() else ("CLASS        %s\nMEAN ALT     %.0f km\nPERIOD       %.2f min\nINCLINATION  %.2f°\nECCENTRICITY %.5f\nRAAN / ARG   %.1f° / %.1f°\nKNOWN SITES  %s" % [record["class"], record.altitude_km, record.period_seconds / 60.0, record.inclination, record.eccentricity, record.raan, record.periapsis, ", ".join(PackedStringArray(record.sites))])
+	if not record.get("peers", []).is_empty():
+		_detail.text += "\nCROSSLINKS   " + ", ".join(PackedStringArray(record.peers))
 	var prediction: Dictionary = _predictions.get(selected_id, {})
 	_contact.text = "NO PREDICTION" if prediction.is_empty() else ("PRED %s IN %s" % ["LOS" if prediction.visible else "AOS", _duration(prediction.seconds_remaining if prediction.visible else prediction.seconds_to_start)])
 	_forecast.now = _now
@@ -236,7 +238,7 @@ func _update() -> void:
 		var binding := assignment_binding(terminal)
 		button.disabled = binding.is_empty()
 		button.set_command_binding(binding)
-		button.text = terminal + (" / DROP FIRST" if unit.get("data", {}).get("active", false) else (" / HOLD FIRST" if unit.get("track_requested", false) else (" / CURRENT" if unit.get("target", "") == selected_id else " / ASSIGN")))
+		button.text = terminal + (" / LONG RANGE" if prediction.get("long_range", false) else (" / DROP FIRST" if unit.get("data", {}).get("active", false) else (" / HOLD FIRST" if unit.get("track_requested", false) else (" / CURRENT" if unit.get("target", "") == selected_id else " / ASSIGN"))))
 
 func command_slots() -> Dictionary:
 	var slots := {}

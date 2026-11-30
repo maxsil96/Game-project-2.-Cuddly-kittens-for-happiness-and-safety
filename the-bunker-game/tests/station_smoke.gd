@@ -1116,8 +1116,10 @@ func _test_network_report_freshness() -> void:
 func _test_orbital_foundation() -> void:
 	var known := OrbitCatalogue.new()
 	var world := OrbitCatalogue.new(true)
-	check(known.ids().size() == 20 and world.ids().size() == 22, "Independent initial orbital catalogues")
-	check(known.definition("orbital-021").is_empty() and known.prediction("orbital-021", 259200).is_empty(), "Known directory cannot expose hidden HEO")
+	check(known.ids().size() == 22 and world.ids().size() == 22, "Independent initial orbital catalogues")
+	var leo_only := OrbitCatalogue.new(false, OrbitBaseline.PUBLISHED_IDS)
+	check(leo_only.definition("orbital-021").is_empty() and leo_only.prediction("orbital-021", 259200).is_empty(), "LEO-only independently provisioned directory cannot expose HEO")
+	check(known.definition("orbital-021").designation == "HEO-001", "Development known directory includes HEO")
 	check(world.definition("orbital-021").designation == "HEO-001", "Actual HEO definition exists")
 	var detached := known.definition("orbital-017")
 	detached.phase = 0.0
@@ -1210,17 +1212,38 @@ func _test_orbital_remote_contacts() -> void:
 				var repeated := known.remote_contact(id, site, aos + 10000 * cycle)
 				check(reading.visible and repeated.visible and reading.seconds_remaining == repeated.seconds_remaining and repeated.start - reading.start == 10000 * cycle, "Remote repeat parity " + site + "/" + id)
 	check(remote_count == 1309, "All retained compatible remote intervals installed")
+	check(known.crosslink_ids() == ["X01", "X02", "X03", "X04"], "Sparse compatible orbital crosslinks")
+	check(OrbitCatalogue.new(false, OrbitBaseline.PUBLISHED_IDS).crosslink_ids().is_empty(), "No hidden crosslinks when HEO is unknown")
+	var crosslink_count := 0
+	for id in known.crosslink_ids():
+		var windows: Array = OrbitBaseline.CROSSLINKS[id].windows
+		crosslink_count += windows.size()
+		for interval in windows:
+			var aos: int = int(interval[0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			var los: int = int(interval[1]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			check(not world.crosslink_visible(id, aos - 1) and world.crosslink_visible(id, aos) and world.crosslink_visible(id, los - 1) and not world.crosslink_visible(id, los), "Crosslink Earth obstruction boundary " + id + "/" + str(aos))
+			var reading := known.crosslink_contact(id, aos)
+			var repeated := known.crosslink_contact(id, aos + 10000 * cycle)
+			check(reading.visible and repeated.visible and reading.seconds_remaining == repeated.seconds_remaining, "Crosslink repeats at long time " + id)
+	check(crosslink_count == 230, "All four crosslink interval sets installed")
 
 func _test_live_orbital_constellation() -> void:
 	var session := Session.new()
 	var state := session.state
 	var start := state.scenario_seconds()
 	var snapshot := state.satellites.readings(start)
-	check(snapshot.predictions.size() == 20 and state.actual_orbits.ids().size() == 22, "Production composes expanded constellation")
+	check(snapshot.predictions.size() == 22 and state.actual_orbits.ids().size() == 22, "Production composes expanded constellation")
 	check(snapshot.predictions[0].id == "LEO-001" and state.satellites.contacts.prediction("LEO-017", start).seconds_to_start == 45, "Production uses refined opening")
 	var directory := state.network.readings()
-	check(directory.nodes.size() == 24 and directory.edges.size() == 33 and not directory.nodes.has("HEO-001") and not directory.nodes.has("ORB-01"), "Known production topology excludes hidden and legacy targets")
-	check(not session.satellite_command("target", "SAT-02", "HEO-001").accepted and not session.satellite_command("target", "SAT-02", "ORB-01").accepted, "Reject hidden and legacy target commands")
+	check(directory.nodes.size() == 26 and directory.edges.size() == 37 and directory.nodes.has("HEO-001") and directory.nodes.has("HEO-002") and not directory.nodes.has("ORB-01"), "Known topology includes HEO and four crosslinks without legacy targets")
+	check(not session.satellite_command("target", "SAT-02", "HEO-001").accepted and not session.satellite_command("target", "SAT-02", "ORB-01").accepted, "Reject ordinary single-dish HEO and legacy target commands")
+	var crosslink_now: int = int(OrbitBaseline.CROSSLINKS["X01"].windows[0][0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+	check(state.external_world.edge_available("X01", crosslink_now), "Actual compatible crosslink is usable during geometry window")
+	state.external_world.set_edge_enabled("X01", false)
+	state.network.refresh_local(crosslink_now, [])
+	check(state.network.readings().edges["X01"].predicted and not state.external_world.edge_available("X01", crosslink_now), "Crosslink fault remains distinct from known prediction")
+	state.external_world.set_edge_enabled("X01", true)
+	state.network.refresh_local(start, state.network_uplinks(start))
 	check(session.satellite_command("target", "SAT-02", "LEO-010").accepted, "Configure production satellite")
 	check(session.satellite_command("track", "SAT-02").accepted and session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Configure production tracking and rack")
 	check(state.external_world.set_edge_enabled("S10W", false), "Actual world edge can fail independently")
@@ -1250,15 +1273,15 @@ func _test_live_orbital_constellation() -> void:
 	ids.erase("orbital-010")
 	var time := state.scenario_seconds()
 	var traffic := state.network.interval_bytes()
-	check(not state.revise_known_orbits(["orbital-021"]) and state.known_orbits.ids() == original_ids and state.known_orbit_revision == 0, "Reject hidden unsupported HEO membership atomically")
+	check(not state.revise_known_orbits(["orbital-999"]) and state.known_orbits.ids() == original_ids and state.known_orbit_revision == 0, "Reject unsupported membership atomically")
 	check(state.revise_known_orbits(ids) and state.known_orbit_revision == 1, "Withdraw one known LEO through owner transaction")
 	var withdrawn := state.satellites.readings(time)
-	check(withdrawn.predictions.size() == 19 and withdrawn.units["SAT-02"].target.is_empty() and not withdrawn.units["SAT-02"].track_requested and state.satellites.data_session("SAT-02").state == "LOST", "Withdraw target, lock and native session together")
-	check(not state.network.readings().edges.has("S10W") and not state.network.readings().nodes.has("LEO-010") and state.actual_orbits.ids().size() == 22 and state.external_world.beacon_available("LEO-010"), "Known withdrawal does not alter world or leak retired node")
+	check(withdrawn.predictions.size() == 21 and withdrawn.units["SAT-02"].target.is_empty() and not withdrawn.units["SAT-02"].track_requested and state.satellites.data_session("SAT-02").state == "LOST", "Withdraw target, lock and native session together")
+	check(not state.network.readings().edges.has("S10W") and not state.network.readings().edges.has("X03") and not state.network.readings().nodes.has("LEO-010") and state.actual_orbits.ids().size() == 22 and state.external_world.beacon_available("LEO-010"), "Known withdrawal does not alter world or leak retired node")
 	check(state.scenario_seconds() == time and state.network.interval_bytes() == traffic, "Revision advances no time or bytes")
 	check(state.revise_known_orbits(original_ids) and state.known_orbit_revision == 2, "Restore published LEO membership")
 	var restored := state.network.readings()
-	check(restored.edges.has("S10W") and not restored.edges["S10W"].authorized and restored.nodes["LEO-010"].route_observations.is_empty(), "Reintroduction cannot resurrect authorization or evidence")
+	check(restored.edges.has("S10W") and restored.edges.has("X03") and not restored.edges["X03"].authorized and not restored.edges["S10W"].authorized and restored.nodes["LEO-010"].route_observations.is_empty(), "Reintroduction cannot resurrect authorization or evidence")
 	check(not state.satellites.reserves_rack("NET-01") and state.satellites.data_session("SAT-02").rack == "NET-01", "Withdrawal releases reservation without erasing rack configuration")
 	session.free()
 

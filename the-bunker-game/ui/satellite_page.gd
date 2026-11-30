@@ -619,11 +619,14 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 	_forecast = forecast
 	_rack_conditions = rack_conditions
 	_unit = snapshot.units[terminal_id]
-	_predictions.assign(snapshot.predictions)
+	_predictions.clear()
+	for prediction in snapshot.predictions:
+		if not prediction.get("long_range", false):
+			_predictions.append(prediction)
 	_refresh_path(operation)
-	_sky.refresh(_unit, snapshot.predictions)
+	_sky.refresh(_unit, _predictions)
 	var rows: Array[String] = []
-	var contacts: Array = snapshot.predictions.duplicate()
+	var contacts: Array = _predictions.duplicate()
 	if contacts.size() > 2:
 		contacts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			if a.visible != b.visible:

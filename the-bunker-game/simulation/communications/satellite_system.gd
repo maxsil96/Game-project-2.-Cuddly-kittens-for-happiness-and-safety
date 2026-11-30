@@ -49,7 +49,7 @@ func set_heater(id: String, mode: String) -> bool:
 
 func select_target(id: String, target: String) -> bool:
 	var unit := _find(id)
-	if unit.is_empty() or not target in contacts.targets() or unit.target == target or unit.track_requested or _data[id].active():
+	if unit.is_empty() or not contacts.ordinary_target(target) or unit.target == target or unit.track_requested or _data[id].active():
 		return false
 	unit.target = target
 	unit.lock_seconds = 0

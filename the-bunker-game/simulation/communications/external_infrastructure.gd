@@ -49,13 +49,16 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 		var key := catalogue.protocol_id(id)
 		var serial := int(id.get_slice("-", 1)) - 1
 		nodes[key] = {"kind": "ORBITAL", "position": Vector2(0.65 + float(serial % 5) * 0.075, 0.0),
-			"dishes": 0, "forward": true, "orbital_id": id, "designation": catalogue.definition(id).designation}
+			"dishes": 0, "forward": true, "orbital_id": id, "designation": catalogue.definition(id).designation, "orbit_class": "HEO" if key.begins_with("HEO-") else "LEO"}
 	for site in catalogue.remote_sites():
 		for id in catalogue.remote_ids(site):
 			var key := catalogue.protocol_id(id)
 			var edge_id := "S%02d%s" % [int(id.get_slice("-", 1)), "W" if site == "WX-01" else "R"]
 			edges[edge_id] = {"a": key, "b": site, "rate": 16384, "latency": 1,
 				"orbital_id": id, "site": site, "windows": []}
+	for id in catalogue.crosslink_ids():
+		var pair := catalogue.crosslink_definition(id)
+		edges[id] = {"a": catalogue.protocol_id(pair.a), "b": catalogue.protocol_id(pair.b), "rate": 512, "latency": 1, "crosslink": id, "windows": []}
 	return {"nodes": nodes, "edges": edges}
 
 # Retained for explicit developer fixtures, not a source of known predictions.
@@ -121,6 +124,13 @@ func relay_upstream() -> bool:
 static func remaining_for(edge: Dictionary, catalogue: Catalogue, now: int) -> int:
 	if edge.is_empty():
 		return 0
+	if edge.has("crosslink"):
+		if catalogue == null:
+			return 0
+		var link := catalogue.crosslink_contact(edge.crosslink, now)
+		if link.is_empty() or not link.visible:
+			return 0
+		return -1 if link.continuous else int(link.seconds_remaining)
 	if edge.has("orbital_id"):
 		if catalogue == null:
 			return 0
@@ -155,6 +165,8 @@ func edge_available(id: String, now: int) -> bool:
 	var edge: Dictionary = _edge_definitions[id]
 	if not receiver_available(edge.a) or not receiver_available(edge.b):
 		return false
+	if edge.has("crosslink"):
+		return orbital_catalogue.crosslink_visible(edge.crosslink, now) and beacon_available(edge.a) and beacon_available(edge.b)
 	if edge.has("orbital_id") or not edge.windows.is_empty():
 		return int(_nodes[edge.b].dishes) > 0 and beacon_available(edge.a)
 	return true

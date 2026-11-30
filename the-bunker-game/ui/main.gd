@@ -180,7 +180,7 @@ func _menu_context_signature() -> Array:
 		"hf_link":
 			detail = [_hf_commands]
 		"satellite":
-			detail = [_satellite.terminal_id, _satellite_commands, _satellite._target_preview, _satellite._candidate]
+			detail = [_satellite.terminal_id, _satellite_commands, _satellite._target_preview, _satellite._rack_preview, _satellite._candidate]
 		"satellite_data":
 			detail = [_satellite_data.terminal_id, _satellite_data_commands]
 		"network":
@@ -732,6 +732,20 @@ func _refresh_balance_header() -> void:
 		_balance_signature = signature
 		_balance_header.queue_redraw()
 
+func _comms_rack_conditions(terminal: String) -> Dictionary:
+	var state = station_session.state
+	var conditions := {}
+	for rack in ["NET-01","NET-02"]:
+		var owner := ""
+		if state.hf_link.active() and state.hf_link.assigned_rack() == rack:
+			owner = "HF-01"
+		for id in ["SAT-01","SAT-02"]:
+			var session = state.satellites.data_session(id)
+			if session.active() and session.rack == rack:
+				owner = id
+		conditions[rack] = "NOT READY" if not state.communications.is_ready(rack) else ("FREE" if owner.is_empty() else ("RESERVED HERE" if owner == terminal else "USED BY "+owner))
+	return conditions
+
 func _refresh_overview() -> void:
 	var active_alerts := station_session.state.alerts.readings()
 	shell.alert_bar.refresh(active_alerts)
@@ -767,7 +781,7 @@ func _refresh_overview() -> void:
 		_update_hf_slots()
 	if is_instance_valid(_satellite):
 		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()),
-			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state)
+			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state,_comms_rack_conditions(_satellite.terminal_id))
 		_update_satellite_slots()
 	if is_instance_valid(_satellite_data):
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds())
@@ -1346,7 +1360,7 @@ func _navigate_satellite_instrument(instrument: String, id: String, source: Cont
 	_render()
 
 func _satellite_pointer_command(command: Dictionary, source: SatellitePage) -> void:
-	if page != "satellite" or not is_instance_valid(_satellite) or source != _satellite or source._target_preview:
+	if page != "satellite" or not is_instance_valid(_satellite) or source != _satellite or source._preview_active():
 		return
 	var result: Dictionary
 	if command.action == "rack":

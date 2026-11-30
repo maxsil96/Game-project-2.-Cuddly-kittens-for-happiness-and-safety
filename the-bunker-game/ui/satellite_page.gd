@@ -109,6 +109,9 @@ var _ice_bar: ProgressBar
 var _result: Label
 var _predictions: Array[Dictionary] = []
 var _target_preview := false
+var _rack_preview := false
+var _rack_conditions: Dictionary = {}
+var _choice_heading: Label
 var _original_target := ""
 var _candidate := ""
 var _choice_page := 0
@@ -205,7 +208,7 @@ func _ready() -> void:
 	path.add_theme_constant_override("separation", 3)
 	add_child(path)
 	_rack_box = _path_box(path, "Change processing rack (NET softkey). Drop active session first.")
-	_rack_box.pressed.connect(func() -> void: shortcut_requested.emit(8))
+	_rack_box.pressed.connect(_open_rack)
 	_local_wire = _label(path, "----", 14, "muted")
 	_terminal_box = _path_box(path, "Open satellite data terminal")
 	_terminal_box.pressed.connect(_navigate.bind("satellite_data",terminal_id))
@@ -266,10 +269,10 @@ func _build_target_register(panel: Control) -> void:
 	stack.add_theme_constant_override("separation",4)
 	_selection_overlay.add_child(stack)
 	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_label(stack,"// ORBITAL TARGET SELECT",13,"accent")
+	_choice_heading = _label(stack,"// ORBITAL TARGET SELECT",13,"accent")
 	_choice_status = _label(stack,"",12,"text_bright")
 	stack.add_child(HSeparator.new())
-	for i in range(2):
+	for i in range(3):
 		var row := _control(stack)
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.custom_minimum_size.y = 25
@@ -327,6 +330,24 @@ func _set_button(button: Button, caption: String, action: String, value: String,
 	button.disabled = not enabled
 	button.set_meta("command",_command("",action,value))
 
+func _preview_active() -> bool:
+	return _target_preview or _rack_preview
+
+func _rack_value(id: String) -> String:
+	return "" if id == "UNASSIGNED" else id
+
+func _open_rack() -> void:
+	if _unit.is_empty() or _unit.data.active or _preview_active():
+		return
+	_rack_preview = true
+	_choice_ids.assign(["NET-01","NET-02","UNASSIGNED"])
+	_original_target = _unit.data.rack if not _unit.data.rack.is_empty() else "UNASSIGNED"
+	_candidate = _original_target
+	_choice_page = 0
+	_preview_generation += 1
+	_update_controls()
+	slots_changed.emit()
+
 func _target_allowed() -> bool:
 	return not _unit.is_empty() and not _unit.track_requested and not _unit.data.active
 
@@ -337,12 +358,16 @@ func _directory() -> Array[String]:
 	return ids
 
 func _preview_valid() -> bool:
+	if _rack_preview:
+		return not _unit.is_empty() and not _unit.data.active and _unit.data.rack == _rack_value(_original_target)
 	return _target_preview and _target_allowed() and _unit.target == _original_target and _directory() == _choice_ids
 
 func _target_shortcut() -> void:
 	_open_target("")
 
 func _sky_target(id: String) -> void:
+	if _rack_preview:
+		return
 	if not _target_preview:
 		_open_target(id)
 	elif not id.is_empty():
@@ -355,7 +380,7 @@ func _sky_target(id: String) -> void:
 			_pick_target(id)
 
 func _open_target(id: String) -> void:
-	if not _target_allowed() or _target_preview:
+	if not _target_allowed() or _preview_active():
 		return
 	_choice_ids = _directory()
 	if _choice_ids.is_empty():
@@ -369,9 +394,10 @@ func _open_target(id: String) -> void:
 	slots_changed.emit()
 
 func cancel_preview() -> bool:
-	if not _target_preview:
+	if not _preview_active():
 		return false
 	_target_preview = false
+	_rack_preview = false
 	_candidate = ""
 	_original_target = ""
 	_choice_ids.clear()
@@ -387,7 +413,7 @@ func _pick_target(id: String) -> void:
 		return
 	if _candidate != id:
 		_candidate = id
-		_choice_page = floori(float(_choice_ids.find(id))/2.0)
+		_choice_page = 0 if _rack_preview else floori(float(_choice_ids.find(id))/2.0)
 		_preview_generation += 1
 		_update_controls()
 		slots_changed.emit()
@@ -405,46 +431,51 @@ func execute_command(cmd: Dictionary) -> void:
 		"target_apply":
 			if _preview_valid() and cmd.value == _candidate and _candidate in _choice_ids and _candidate != _original_target:
 				var chosen := _candidate
+				var action := "rack" if _rack_preview else "target"
+				var value := _rack_value(chosen) if _rack_preview else chosen
 				cancel_preview()
-				command_requested.emit(_command("","target",chosen))
+				command_requested.emit(_command("",action,value))
 		"cancel":
 			cancel_preview()
 		_:
-			if not _target_preview:
+			if not _preview_active():
 				command_requested.emit(cmd)
 
 func _update_controls() -> void:
 	if _unit.is_empty():
 		return
-	_sky.selectable = _target_allowed()
+	_sky.selectable = _target_allowed() and not _rack_preview
 	_sky.pending = _candidate if _target_preview else ""
 	_sky.queue_redraw()
-	_orb_box.disabled = not _target_allowed() or _target_preview
-	_rack_box.disabled = _unit.data.active or _target_preview
-	_set_button(_track_button,"HOLD" if _unit.track_requested else "TRACK","hold" if _unit.track_requested else "track","",not _target_preview and not _unit.target.is_empty())
+	_orb_box.disabled = not _target_allowed() or _preview_active()
+	_rack_box.disabled = _unit.data.active or _preview_active()
+	_set_button(_track_button,"HOLD" if _unit.track_requested else "TRACK","hold" if _unit.track_requested else "track","",not _preview_active() and not _unit.target.is_empty())
 	for i in range(3):
 		var mode: String = ["OFF","ANTI-ICE","DE-ICE"][i]
 		var chosen: bool = _unit.heater_mode == mode
 		var b := _heat_buttons[i]
-		_set_button(b,mode,"heater",mode,not _target_preview and not chosen)
+		_set_button(b,mode,"heater",mode,not _preview_active() and not chosen)
 		var style := Palettes.style(palette_id,"active_bg" if chosen else "background","accent" if chosen else "border")
 		style.content_margin_top = 2
 		style.content_margin_bottom = 2
 		b.add_theme_stylebox_override("disabled",style)
 		b.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright" if chosen else "muted"))
-	_normal_readings.modulate.a = 0.0 if _target_preview else 1.0
-	_selection_overlay.visible = _target_preview
-	if not _target_preview:
+	_normal_readings.modulate.a = 0.0 if _preview_active() else 1.0
+	_selection_overlay.visible = _preview_active()
+	if not _preview_active():
 		return
+	_choice_heading.text = "// PROCESSOR SELECT" if _rack_preview else "// ORBITAL TARGET SELECT"
 	_choice_status.text = "CURRENT %s\nPENDING %s" % [_original_target if not _original_target.is_empty() else "--",_candidate if not _candidate.is_empty() else "--"]
 	for i in range(_target_rows.size()):
 		var index := _choice_page*2+i
 		var row := _target_rows[i]
-		row.visible = index < _choice_ids.size()
+		row.visible = index < _choice_ids.size() and (_rack_preview or i < 2)
 		if not row.visible:
 			continue
 		var id := _choice_ids[index]
 		var caption := id
+		if _rack_preview and id != "UNASSIGNED":
+			caption += " / "+str(_rack_conditions.get(id,"--"))
 		for prediction in _predictions:
 			if prediction.id == id:
 				caption += " / PRED "+("LOS " if prediction.visible else "AOS ")+_duration(prediction.seconds_remaining if prediction.visible else prediction.seconds_to_start)
@@ -453,7 +484,7 @@ func _update_controls() -> void:
 		style.content_margin_top = 2
 		style.content_margin_bottom = 2
 		row.add_theme_stylebox_override("normal",style)
-	var pages := ceili(float(_choice_ids.size())/2.0)
+	var pages := 1 if _rack_preview else ceili(float(_choice_ids.size())/2.0)
 	_choice_controls.visible = pages > 1
 	_prev.visible = pages > 1
 	_next.visible = pages > 1
@@ -477,7 +508,8 @@ func _refresh_path(operation: String) -> void:
 	_remote_wire.text = "<-->" if data.state == "LINKED" else ("<---" if _unit.measurement.get("carrier", false) else "- - ")
 	_remote_wire.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if data.state == "LINKED" or _unit.measurement.get("carrier", false) else "muted"))
 
-func refresh(snapshot: Dictionary, operation: String) -> void:
+func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionary = {}) -> void:
+	_rack_conditions = rack_conditions
 	_unit = snapshot.units[terminal_id]
 	_predictions.assign(snapshot.predictions)
 	_refresh_path(operation)
@@ -517,13 +549,20 @@ func refresh(snapshot: Dictionary, operation: String) -> void:
 		var condition := "ICE RF LOSS" if float(_unit.ice) > 0.55 else "NO ICE RF LOSS"
 		_ice.text = "ICE %5.1f%% / %s\nDRIVE %s" % [float(_unit.ice) * 100.0, condition, "INTERLOCKED" if _unit.ice_interlock else "ICE CLEAR"]
 		_ice_bar.value = float(_unit.ice) * 100.0
-	if _target_preview and not _preview_valid():
+	if _preview_active() and not _preview_valid():
 		cancel_preview()
 	_update_controls()
 
 func command_slots() -> Dictionary:
 	var slots := {}
 	if _unit.is_empty():
+		return slots
+	if _rack_preview:
+		slots[7] = _command("CANCEL","cancel","")
+		for i in range(3):
+			slots[i] = _command(_choice_ids[i],"target_pick",_choice_ids[i])
+		if _candidate != _original_target:
+			slots[3] = _command("APPLY","target_apply",_candidate)
 		return slots
 	if _target_preview:
 		slots[7] = _command("CANCEL","cancel","")

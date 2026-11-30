@@ -4,6 +4,7 @@ const Shell = preload("res://ui/mfd_shell.gd")
 const AlertRegister = preload("res://ui/alert_register.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
+const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Overview = preload("res://ui/station_overview.gd")
@@ -541,11 +542,14 @@ func _render() -> void:
 		return
 	elif page == "settings":
 		shell.heading.text = "MFD // CONFIGURATION"
+		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
+			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation)
+		configuration.setting_requested.connect(_configuration_setting)
+		configuration.action_requested.connect(_configuration_action)
+		shell.content.add_child(configuration)
 		if _quit_confirmation:
-			_build_quit_confirmation()
 			_bind(captions, 7, "CANCEL", "cancel_quit")
 		else:
-			_build_configuration()
 			# Retain the existing optional contextual setting shortcuts.
 			_bind(captions, 0, "PALETTE", "palette")
 			_bind(captions, 1, "RESOLUTION", "resolution")
@@ -1271,63 +1275,31 @@ func _bind(captions: Array[String], slot: int, caption: String, action: String) 
 	captions[slot] = caption
 	_actions[slot] = action
 
-func _add_label(value: String, font_size: int, role: String) -> void:
-	var label := Label.new()
-	label.text = value
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", Palettes.color(preferences.palette, role))
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	shell.content.add_child(label)
+func _configuration_setting(kind: String, value: Variant) -> void:
+	match kind:
+		"palette":
+			if value is String:
+				_select_palette(value)
+		"resolution":
+			if value is int:
+				_select_resolution(value)
+		"keyboard":
+			if value is bool:
+				_select_keyboard(value)
+		"time_rate":
+			if value is int:
+				_select_time_rate(value)
 
-# CONFIG is an application instrument. Its direct controls do not depend on
-# the current softkey mode or on the global subsystem slots.
-func _config_button(parent: Control, caption: String, action: Callable, selected: bool = false) -> Button:
-	var button := Button.new()
-	button.text = caption
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size.y = 34
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if selected:
-		button.add_theme_stylebox_override("normal", Palettes.style(preferences.palette, "active_bg", "accent"))
-	button.pressed.connect(action)
-	parent.add_child(button)
-	return button
-
-func _config_row(caption: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	var title := Label.new()
-	title.text = caption
-	title.custom_minimum_size.x = 195
-	title.add_theme_color_override("font_color", Palettes.color(preferences.palette, "muted"))
-	row.add_child(title)
-	shell.content.add_child(row)
-	return row
-
-func _build_configuration() -> void:
-	_add_label("SYSTEM CONFIGURATION", 25, "text_bright")
-	_add_label("SIMULATION PAUSED // Changes to interface preferences save immediately.", 14, "accent")
-	var palette_row := _config_row("DISPLAY PALETTE")
-	for i in range(Palettes.IDS.size()):
-		_config_button(palette_row, Palettes.NAMES[i], _select_palette.bind(Palettes.IDS[i]), preferences.palette == Palettes.IDS[i])
-	var resolution_row := _config_row("SCREEN RESOLUTION")
-	for i in range(Preferences.RESOLUTIONS.size()):
-		var dimensions: Vector2i = Preferences.RESOLUTIONS[i]
-		_config_button(resolution_row, "%d × %d" % [dimensions.x, dimensions.y], _select_resolution.bind(i), preferences.resolution_index == i)
-	var keyboard_row := _config_row("F1–F10 ALIASES")
-	_config_button(keyboard_row, "ENABLED", _select_keyboard.bind(true), preferences.keyboard_compatibility)
-	_config_button(keyboard_row, "DISABLED", _select_keyboard.bind(false), not preferences.keyboard_compatibility)
-	var speed_row := _config_row("SIMULATION SPEED")
-	_config_button(speed_row, "1×", _select_time_rate.bind(1), station_session.time_rate() == 1)
-	_config_button(speed_row, "5×", _select_time_rate.bind(5), station_session.time_rate() == 5)
-	_add_label("Native MFD keys remain enabled. Selected simulation speed takes effect when leaving CONFIG.", 13, "muted")
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	shell.content.add_child(spacer)
-	var actions := HBoxContainer.new()
-	shell.content.add_child(actions)
-	_config_button(actions, "EXIT CONFIG / MAIN", _exit_config)
-	_config_button(actions, "QUIT GAME", _request_quit)
+func _configuration_action(action: String) -> void:
+	match action:
+		"exit":
+			_exit_config()
+		"quit":
+			_request_quit()
+		"cancel_quit":
+			_cancel_quit()
+		"confirm_quit":
+			_confirm_quit()
 
 func _select_palette(id: String) -> void:
 	if page != "settings" or _quit_confirmation or id not in Palettes.IDS or preferences.palette == id:
@@ -1362,15 +1334,6 @@ func _request_quit() -> void:
 	if page == "settings" and not _quit_confirmation:
 		_quit_confirmation = true
 		_render()
-
-func _build_quit_confirmation() -> void:
-	_add_label("QUIT GAME?", 25, "text_bright")
-	_add_label("The current session will end. Unsaved progress will be lost.", 16, "warning")
-	_add_label("Simulation remains paused until you leave CONFIG.", 14, "muted")
-	var row := HBoxContainer.new()
-	shell.content.add_child(row)
-	_config_button(row, "CANCEL", _cancel_quit)
-	_config_button(row, "CONFIRM QUIT", _confirm_quit)
 
 func _cancel_quit() -> void:
 	if page == "settings" and _quit_confirmation:

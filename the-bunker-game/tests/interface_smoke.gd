@@ -5,6 +5,7 @@ const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Scene = preload("res://main.tscn")
 const Shell = preload("res://ui/mfd_shell.gd")
+const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -57,6 +58,7 @@ func _run() -> void:
 	for id in Palettes.IDS:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
+	await _test_configuration_layout()
 	await _test_main_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
@@ -166,11 +168,11 @@ func _run() -> void:
 	app.station_session.advance(60.0)
 	check(app.station_session.is_config_paused() and app.station_session.state.elapsed_seconds() == before_settings, "CONFIG freezes station time")
 	check(app.station_session.state.electrical.readings().banks[0].stored_kwh == stored_before_settings, "CONFIG freezes energy accounting")
-	app._request_quit()
+	check(_press_config_button(app, "QUIT GAME"), "Direct quit button exists")
 	check(app._quit_confirmation and app.station_session.is_config_paused() and app.shell.buttons[7].command == "CANCEL", "Quit confirmation is paused")
 	app._dispatch(7)
 	check(app.page == "settings" and not app._quit_confirmation and app.station_session.is_config_paused(), "BACK cancels quit in place")
-	app._select_time_rate(5)
+	check(_press_config_button(app, "5×"), "Direct 5x button exists")
 	check(app.station_session.time_rate() == 5 and app.shell.time_status.text.contains("PAUSED"), "Select 5x while paused")
 	app.station_session.advance_realtime(1.0)
 	check(app.station_session.state.elapsed_seconds() == before_settings, "5x does not bypass CONFIG pause")
@@ -1467,8 +1469,8 @@ func _test_subsystem_navigation() -> void:
 	check(app.page == "home", "MAIN globally accessible with enabled regular alias")
 	check(not app.station_session.is_config_paused(), "Global subsystem navigation resumes time")
 	app._dispatch(6)
-	app._select_time_rate(5)
-	app._exit_config()
+	check(_press_config_button(app, "5×"), "Select 5x in subsystem mode")
+	check(_press_config_button(app, "EXIT CONFIG / MAIN"), "Direct exit CONFIG button exists")
 	check(app.page == "home" and app.shell.time_status.text == "TIME 5×", "Direct exit CONFIG resumes selected speed")
 	var speed_before: int = app.station_session.state.elapsed_seconds()
 	app.station_session.advance_realtime(1.0)
@@ -1856,6 +1858,44 @@ func _click_balance(app: Control) -> void:
 
 # Exercise the actual shared container geometry independently of the headless
 # window size. The two logical aspect ratios cover all three target displays.
+func _press_config_button(app: Control, caption: String) -> bool:
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		var button := child as Button
+		if button != null and button.text == caption:
+			_tap_button_signals(button)
+			return true
+	return false
+
+func _test_configuration_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	shell.heading.text = "MFD // CONFIGURATION"
+	shell.time_status.text = "PAUSED / 5×"
+	shell.time_status.show()
+	shell.status.text = "PREFERENCES SAVED"
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG", "BACK", "", ""]
+	var contexts: Array[String] = ["PALETTE", "RESOLUTION", "KEYBOARD", "TIME 1X", "", "", "", "BACK", "", ""]
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			shell.configure_slots(captions, true, 6)
+			shell.configure_context_controls(contexts, false)
+			var config := ConfigurationPage.new(palette, 0, true, 5)
+			shell.content.add_child(config)
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			for child in config.find_children("*", "Button", true, false):
+				var button := child as Button
+				check(workspace.encloses(button.get_global_rect()), "CONFIG choice fits workspace: " + button.text)
+			check(shell.time_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "Time indicator clears bottom softkeys")
+			check(shell.time_status.get_global_rect().end.x <= shell.status.get_global_rect().position.x, "Time indicator does not overlap status")
+			shell.content.remove_child(config)
+			config.queue_free()
+	shell.queue_free()
+	await process_frame
+
 func _test_compact_shell_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)

@@ -4,6 +4,9 @@ const Contacts = preload("res://simulation/communications/satellite_contacts.gd"
 const Alerts = preload("res://simulation/station_alerts.gd")
 const DataSession = preload("res://simulation/communications/satellite_data_session.gd")
 const IDS := ["SAT-01", "SAT-02"]
+const STANDARD := "STANDARD"
+const LONG_RANGE := "LONG RANGE"
+const LONG_RANGE_ID := "SAT-LR"
 const HEATER_MODES := {"OFF": 0.0, "ANTI-ICE": 1.0, "DE-ICE": 3.0}
 const ICE_LOCK_THRESHOLD := 0.02
 const RF_ICE_THRESHOLD := 0.55
@@ -16,6 +19,14 @@ var contacts: Contacts
 var _units: Array[Dictionary] = []
 var _data: Dictionary = {}
 var _ice_alert_observations: Dictionary = {}
+
+# The ordinary per-dish target and data configuration remain in their owners.
+# In coupled mode these shared controls supply the active target/intent instead.
+var _mode := STANDARD
+var _long_range_target := ""
+var _long_range_tracking := false
+var _long_range_tx := "SAT-01"
+var _long_range_data := DataSession.new()
 
 func _init(infrastructure = null, known = null, scenario_fixture: RefCounted = null) -> void:
 	contacts = Contacts.new(infrastructure, known, scenario_fixture)
@@ -33,6 +44,58 @@ func _find(id: String) -> Dictionary:
 			return unit
 	return {}
 
+func long_range_active() -> bool:
+	return _mode == LONG_RANGE
+
+func _active_target(unit: Dictionary) -> String:
+	return _long_range_target if long_range_active() else String(unit.target)
+
+func _active_tracking(unit: Dictionary) -> bool:
+	return _long_range_tracking if long_range_active() else bool(unit.track_requested)
+
+func _clear_observation(unit: Dictionary) -> void:
+	unit.lock_seconds = 0
+	unit.measurement = {}
+	unit.contact = "UNCONFIGURED" if _active_target(unit).is_empty() else ("TUNED" if unit.rf_ready else "NO RX")
+
+# The mode is owned by the pair, never by an individual dish. No time, motion,
+# automatic TRACK or connection is introduced by this atomic command.
+func set_mode(id: String, mode: String) -> bool:
+	if id not in IDS or mode not in [STANDARD, LONG_RANGE] or mode == _mode:
+		return false
+	if _long_range_tracking or _long_range_data.active():
+		return false
+	for unit in _units:
+		if unit.track_requested or _data[unit.id].active():
+			return false
+	_mode = mode
+	_long_range_tracking = false
+	for unit in _units:
+		_clear_observation(unit)
+		_refresh_motion(unit)
+	return true
+
+func set_long_range_tx(id: String, transmitter: String) -> bool:
+	if id not in IDS or not long_range_active() or transmitter not in IDS or transmitter == _long_range_tx or _long_range_data.active():
+		return false
+	_long_range_tx = transmitter
+	for unit in _units:
+		_clear_observation(unit)
+	return true
+
+# Separate shared configuration/session, never alias the two ordinary sessions.
+# This slice permits rack configuration only; RF/data acquisition follows.
+func long_range_session() -> RefCounted:
+	return _long_range_data
+
+func configure_long_range_rack(id: String, rack: String) -> bool:
+	return id in IDS and long_range_active() and _long_range_data.configure_rack(rack)
+
+func long_range_readings() -> Dictionary:
+	return {"mode": _mode, "target": _long_range_target, "track_requested": _long_range_tracking,
+		"tx": _long_range_tx, "rx": IDS[1] if _long_range_tx == IDS[0] else IDS[0],
+		"data": _long_range_data.readings()}
+
 func heater_requests() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for unit in _units:
@@ -49,34 +112,52 @@ func set_heater(id: String, mode: String) -> bool:
 
 func select_target(id: String, target: String) -> bool:
 	var unit := _find(id)
-	if unit.is_empty() or not contacts.ordinary_target(target) or unit.target == target or unit.track_requested or _data[id].active():
+	if unit.is_empty():
+		return false
+	if long_range_active():
+		if not contacts.long_range_target(target) or target == _long_range_target or _long_range_tracking or _long_range_data.active():
+			return false
+		_long_range_target = target
+		for member in _units:
+			_clear_observation(member)
+		return true
+	if not contacts.ordinary_target(target) or unit.target == target or unit.track_requested or _data[id].active():
 		return false
 	unit.target = target
-	unit.lock_seconds = 0
-	unit.measurement = {}
-	unit.contact = "NO RX" if not unit.rf_ready else "TUNED"
+	_clear_observation(unit)
 	return true
 
 # Only called during the station's validated membership transaction.
 func replace_known_catalogue(candidate) -> void:
 	contacts.replace_known_catalogue(candidate)
-	var known := contacts.targets()
+	if not _long_range_target.is_empty() and not contacts.long_range_target(_long_range_target):
+		_long_range_data.invalidate_target()
+		_long_range_target = ""
+		_long_range_tracking = false
+		if long_range_active():
+			for member in _units:
+				_clear_observation(member)
+				_refresh_motion(member)
 	for unit in _units:
-		if unit.target.is_empty() or unit.target in known:
+		if unit.target.is_empty() or contacts.ordinary_target(unit.target):
 			continue
 		_data[unit.id].invalidate_target()
 		unit.target = ""
 		unit.track_requested = false
-		unit.lock_seconds = 0
-		unit.measurement = {}
-		unit.contact = "UNCONFIGURED"
-		_refresh_motion(unit)
+		if not long_range_active():
+			_clear_observation(unit)
+			_refresh_motion(unit)
 
 func set_tracking(id: String, enabled: bool) -> bool:
 	var unit := _find(id)
-	if unit.is_empty() or unit.target.is_empty() or unit.track_requested == enabled:
+	if unit.is_empty() or _active_target(unit).is_empty() or _active_tracking(unit) == enabled:
 		return false
-	unit.track_requested = enabled
+	if long_range_active():
+		_long_range_tracking = enabled
+		for member in _units:
+			_refresh_motion(member)
+	else:
+		unit.track_requested = enabled
 	return true
 
 func refresh_local(id: String, rf_ready: bool, drive_ready: bool, heater_kw: float) -> void:
@@ -89,13 +170,13 @@ func refresh_local(id: String, rf_ready: bool, drive_ready: bool, heater_kw: flo
 	if not rf_ready:
 		unit.lock_seconds = 0
 		unit.measurement = {}
-		unit.contact = "UNCONFIGURED" if unit.target.is_empty() else "NO RX"
+		unit.contact = "UNCONFIGURED" if _active_target(unit).is_empty() else "NO RX"
 	_refresh_motion(unit)
 
 func _refresh_motion(unit: Dictionary) -> void:
 	if not unit.rf_ready:
 		unit.motion = "NO CONTROL"
-	elif not unit.track_requested:
+	elif not _active_tracking(unit):
 		unit.motion = "HOLD"
 	elif not unit.drive_ready:
 		unit.motion = "DRIVE FAULT"
@@ -123,7 +204,7 @@ func _advance_ice(unit: Dictionary, weather: Dictionary, heater_kw: float) -> vo
 
 func _advance_dish(unit: Dictionary, prediction: Dictionary) -> void:
 	_refresh_motion(unit)
-	if not unit.rf_ready or not unit.drive_ready or not unit.track_requested or unit.ice_interlock or prediction.is_empty():
+	if not unit.rf_ready or not unit.drive_ready or not _active_tracking(unit) or unit.ice_interlock or prediction.is_empty():
 		return
 	var az_delta := _angle_error(unit.azimuth_deg, prediction.azimuth_deg) if prediction.get("azimuth_valid", true) else 0.0
 	unit.azimuth_deg = fposmod(float(unit.azimuth_deg) + clampf(az_delta, -AZ_SPEED, AZ_SPEED), 360.0)
@@ -140,11 +221,14 @@ func _pointing_error(unit: Dictionary, prediction: Dictionary) -> float:
 
 func _observe(unit: Dictionary, prediction: Dictionary, actual: Dictionary, now: int) -> void:
 	unit.measurement = {}
-	if unit.target.is_empty():
+	var target := _active_target(unit)
+	if target.is_empty():
 		unit.contact = "UNCONFIGURED"
 		unit.lock_seconds = 0
 		return
-	if not unit.rf_ready:
+	if not unit.rf_ready or long_range_active():
+		# Do not reuse the short-range LEO RF model for HEO. Paired motion
+		# is implemented; long-range RF observations follow in the next slice.
 		unit.contact = "NO RX"
 		unit.lock_seconds = 0
 		return
@@ -162,7 +246,7 @@ func _observe(unit: Dictionary, prediction: Dictionary, actual: Dictionary, now:
 	var ice_loss := 28.0 * clampf((float(unit.ice) - RF_ICE_THRESHOLD) / (1.0 - RF_ICE_THRESHOLD), 0.0, 1.0)
 	var strength := -76.0 - minf(45.0, error * 3.0) - ice_loss
 	var snr := strength - (-100.0)
-	var carrier := contacts.beacon_available(unit.target) and snr >= 6.0
+	var carrier := contacts.beacon_available(target) and snr >= 6.0
 	unit.measurement = {"observed_at": now, "carrier": carrier, "noise_dbm": -100.0,
 		"signal_dbm": strength if carrier else null, "snr_db": snr if carrier else null}
 	if carrier and snr >= 10.0 and error <= 2.5:
@@ -176,11 +260,14 @@ func _observe(unit: Dictionary, prediction: Dictionary, actual: Dictionary, now:
 # resolved at the end. A newly thawed drive cannot move retroactively.
 func advance_interval(now: int, weather: Dictionary, allocation: Dictionary) -> void:
 	for unit in _units:
-		var prediction := contacts.prediction(unit.target, now)
+		var target := _active_target(unit)
+		var prediction := contacts.prediction(target, now)
 		_advance_dish(unit, prediction)
 		_advance_ice(unit, weather, allocation.get(unit.heater_id, 0.0))
-		_observe(unit, prediction, contacts.actual_prediction(unit.target, now), now)
-		_data[unit.id].advance_interval(now, unit, prediction, contacts)
+		_observe(unit, prediction, contacts.actual_prediction(target, now), now)
+		# Ordinary sessions stay inactive in coupled mode; their configuration
+		# and retained reports survive. Advance only to clear interval bytes.
+		_data[unit.id].advance_interval(now, unit, prediction if not long_range_active() else {}, contacts)
 		_refresh_motion(unit)
 
 func readings(now: int) -> Dictionary:
@@ -188,7 +275,10 @@ func readings(now: int) -> Dictionary:
 	for unit in _units:
 		var snapshot: Dictionary = unit.duplicate(true)
 		snapshot["heater_requested_kw"] = HEATER_MODES[unit.heater_mode]
-		snapshot["prediction"] = contacts.prediction(unit.target, now)
+		snapshot["target"] = _active_target(unit)
+		snapshot["track_requested"] = _active_tracking(unit)
+		snapshot["role"] = ("TX" if unit.id == _long_range_tx else "RX") if long_range_active() else "TX/RX"
+		snapshot["prediction"] = contacts.prediction(snapshot.target, now)
 		snapshot["data"] = _data[unit.id].readings()
 		# Heater control/supply is available independently. Antenna sensor
 		# readings require the initialized terminal; no hidden ice truth on UI.
@@ -198,7 +288,7 @@ func readings(now: int) -> Dictionary:
 			snapshot.azimuth_deg = null
 			snapshot.elevation_deg = null
 		result[unit.id] = snapshot
-	return {"units": result, "predictions": contacts.predictions(now)}
+	return {"units": result, "predictions": contacts.predictions(now), "long_range": long_range_readings()}
 
 func data_session(id: String) -> RefCounted:
 	return _data.get(id)
@@ -207,9 +297,17 @@ func refresh_data_local(id: String, rack_ready: bool, rack_free: bool) -> void:
 	var unit := _find(id)
 	if unit.is_empty():
 		return
-	_data[id].refresh_local(unit.target, unit.rf_ready, unit.contact == "LOCKED", rack_ready, rack_free)
+	_data[id].refresh_local(unit.target, unit.rf_ready and not long_range_active(),
+		unit.contact == "LOCKED" and not long_range_active(), rack_ready, rack_free)
+
+func refresh_long_range_local(rack_ready: bool, rack_free: bool) -> void:
+	# A shared rack can be configured and inspected, but there is no RF
+	# acquisition or registration in this slice.
+	_long_range_data.refresh_local(_long_range_target, false, false, rack_ready, rack_free)
 
 func reserves_rack(rack: String, except_id: String = "") -> bool:
+	if except_id != LONG_RANGE_ID and _long_range_data.active() and _long_range_data.rack == rack:
+		return true
 	for id in IDS:
 		if id != except_id and _data[id].active() and _data[id].rack == rack:
 			return true
@@ -240,6 +338,10 @@ func alert_conditions() -> Array[Dictionary]:
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = []
 	for unit in _units:
+		if long_range_active():
+			links.append({"id": unit.id, "target": "", "linked": false, "state": "COUPLED",
+				"rate": 0, "remaining": 0, "busy": false, "configured": false})
+			continue
 		var data = _data[unit.id]
 		var linked: bool = data.state == "LINKED"
 		var rate: int = data.network_rate()

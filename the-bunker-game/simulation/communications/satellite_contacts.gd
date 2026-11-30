@@ -37,6 +37,9 @@ func targets() -> Array[String]:
 func ordinary_target(id: String) -> bool:
 	return id in _targets and not id.begins_with("HEO-")
 
+func long_range_target(id: String) -> bool:
+	return id in _targets and id.begins_with("HEO-")
+
 func _orbital_prediction(catalogue: Catalogue, id: String, now: int) -> Dictionary:
 	if catalogue == null:
 		return {}

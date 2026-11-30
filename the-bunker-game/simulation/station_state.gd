@@ -127,7 +127,7 @@ func refresh_communications_power() -> void:
 	_refresh_alerts()
 
 # Scenario/developer transaction, not an operator command. Only membership of
-# the fixed published LEO baseline is supported; ephemeris edits/discovery later.
+# the fixed LEO/HEO baseline is supported; ephemeris edits/discovery later.
 func revise_known_orbits(ids: Array) -> bool:
 	if known_orbits == null or not OrbitCatalogue.valid_known_ids(ids):
 		return false
@@ -184,6 +184,8 @@ func _refresh_satellite_local() -> void:
 		var data = satellites.data_session(id)
 		var rack: String = data.rack
 		satellites.refresh_data_local(id, communications.is_ready(rack), _rack_free(rack, id))
+	var shared_rack: String = satellites.long_range_session().rack
+	satellites.refresh_long_range_local(communications.is_ready(shared_rack), _rack_free(shared_rack, Satellites.LONG_RANGE_ID))
 
 func _refresh_hf_local() -> void:
 	var rack := hf_link.assigned_rack()

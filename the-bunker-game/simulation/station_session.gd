@@ -136,6 +136,10 @@ func satellite_command(action: String, target: String, value: String = "") -> Di
 			accepted = state.satellites.set_tracking(target, action == "track")
 		"heater":
 			accepted = state.satellites.set_heater(target, value)
+		"mode":
+			accepted = state.satellites.set_mode(target, value)
+		"tx":
+			accepted = state.satellites.set_long_range_tx(target, value)
 	if accepted:
 		state.refresh_communications_power()
 		readings_changed.emit()
@@ -146,7 +150,12 @@ func satellite_command(action: String, target: String, value: String = "") -> Di
 func satellite_data_command(action: String, target: String, value: String = "") -> Dictionary:
 	var model = state.satellites.data_session(target)
 	var accepted := false
-	if model != null:
+	if model != null and state.satellites.long_range_active():
+		# Pair mode excludes independent data commands. Shared rack is the
+		# only data-side command implemented until the long-range RF slice.
+		if action == "rack":
+			accepted = state.satellites.configure_long_range_rack(target, value)
+	elif model != null:
 		match action:
 			"rack":
 				accepted = model.configure_rack(value)

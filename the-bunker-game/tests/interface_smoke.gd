@@ -69,6 +69,7 @@ func _run() -> void:
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
+	await _test_production_orbital_instruments()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(true)
 	root.add_child(app)
@@ -2374,5 +2375,24 @@ func _test_hf_instrument() -> void:
 	check(app.page == "communications" and app._communications.selected_id == "HF-01" and hf.readings().channel == "A", "Direct overview navigation cancels pending channel")
 	_comms_button(app._communications._rows["HF-01"])
 	check(app._hf_link._choice_key.is_empty() and app._hf_link._report.text.contains("NO ROUTE"), "HF reentry retains record, not preview")
+	app.queue_free()
+	await process_frame
+
+func _test_production_orbital_instruments() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	_comms_button(app._communications._rows["SAT-02"])
+	await process_frame
+	check(app.page == "satellite" and app._satellite._directory().size() == 20, "Live SAT CTRL opens the 20-entry directory")
+	var page = app._satellite
+	check(page._passes.text.split("\n").size() <= 3, "Live contact summary remains bounded")
+	page._open_target("LEO-020")
+	check(page._candidate == "LEO-020" and page._choice_page == 9, "Last live target can be selected in paged register")
+	page.execute_command(page._command("", "target_apply", "LEO-020"))
+	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].target == "LEO-020", "Expanded target uses normal command boundary")
 	app.queue_free()
 	await process_frame

@@ -1,5 +1,6 @@
 extends RefCounted
-## Station-local predicted pass ephemerides. Fictional schedule, not orbital physics.
+## Station-known pass predictions, actual RF geometry and public ephemeris service.
+## Scripted schedule constants are retained for explicit regression fixtures.
 const PERIOD := 7200
 const TARGETS := ["ORB-01", "ORB-02"]
 const PASSES := {
@@ -25,8 +26,17 @@ func _init(infrastructure: Infrastructure = null, known: Catalogue = null) -> vo
 	else:
 		# Initial independently provisioned remote public ephemeris service.
 		_published = Catalogue.new()
-		for id in _known.ids():
-			_targets.append(_known.protocol_id(id))
+		_update_targets()
+
+func _update_targets() -> void:
+	_targets.clear()
+	for id in _known.ids():
+		_targets.append(_known.protocol_id(id))
+
+# Station-owned membership transaction only; published service is independent.
+func replace_known_catalogue(candidate: Catalogue) -> void:
+	_known = candidate
+	_update_targets()
 
 func targets() -> Array[String]:
 	return _targets.duplicate()
@@ -52,15 +62,8 @@ func actual_prediction(id: String, now: int) -> Dictionary:
 		return prediction(id, now)
 	# Actual current direction, never a future marker. Not returned to the UI.
 	var catalogue := world.orbital_catalogue
-	var result := _orbital_prediction(catalogue, id, now)
-	if result.is_empty():
-		return result
-	var point: Dictionary = catalogue.prediction(catalogue.object_id(id), now).current_pointing
-	result.azimuth_deg = point.azimuth_deg
-	result.azimuth_valid = point.azimuth_valid
-	result.elevation_deg = point.elevation_deg
-	result.range_km = point.range_km
-	return result
+	# At integer-second boundaries actual geometry is evaluated directly.
+	return catalogue.pointing_at(catalogue.object_id(id), now)
 
 # Scenario input: a predicted contact is not evidence of an emitting endpoint.
 func set_beacon(id: String, enabled: bool) -> bool:
@@ -124,16 +127,21 @@ func ephemeris_archive(source: String, now: int) -> Dictionary:
 	for id in archive_ids:
 		var time := now
 		var limit := now + 86400
+		var object_id := _published.object_id(id) if _published != null else ""
 		while time < limit:
 			var pass_info := prediction(id, time) if _published == null else _orbital_prediction(_published, id, time)
 			if pass_info.is_empty():
 				break
 			if not pass_info.visible:
-				time = pass_info.start
+				time = int(pass_info.start)
 				continue
-			lines.append("%s,%d,%s,%.2f,%.2f" % [source, time, id, pass_info.azimuth_deg, pass_info.elevation_deg])
-			rows += 1
-			time += 1
+			# One window search per pass, not per sample. Keep the 1 s CSV contract.
+			var end := mini(limit, int(pass_info.end))
+			while time < end:
+				var point := prediction(id, time) if _published == null else _published.pointing_at(object_id, time)
+				lines.append("%s,%d,%s,%.2f,%.2f" % [source, time, id, point.azimuth_deg, point.elevation_deg])
+				rows += 1
+				time += 1
 	return {"payload": ("\n".join(lines) + "\n").to_utf8_buffer(), "rows": rows}
 
 # The actual received upload is stored at the remote endpoint before its

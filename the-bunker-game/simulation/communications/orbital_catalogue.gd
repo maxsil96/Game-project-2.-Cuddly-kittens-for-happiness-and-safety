@@ -1,16 +1,26 @@
 extends RefCounted
-## Initial immutable catalogue instances, not yet connected to station state.
-## The station-known instance is independently constructed from an explicit
-## scenario list, never from a live world's readings. No discovery/revision
-## command exists until router evidence and active exchanges can be reconciled.
+## Immutable catalogue snapshots. The known snapshot is independently
+## provisioned from explicit scenario IDs, never from live world readings.
 const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
 const Baseline = preload("res://simulation/communications/orbital_baseline.gd")
 
 var _records: Dictionary = {}
 var _remote: Dictionary = {}
 
-func _init(world_catalogue: bool = false) -> void:
+# The station validates membership before constructing a replacement.
+static func valid_known_ids(ids: Array) -> bool:
+	var seen := {}
+	for id in ids:
+		if not id is String or not id in Baseline.KNOWN_IDS or seen.has(id):
+			return false
+		seen[id] = true
+	return true
+
+func _init(world_catalogue: bool = false, known_ids: Variant = null) -> void:
 	var ids: Array = Baseline.RECORDS.keys() if world_catalogue else Baseline.KNOWN_IDS
+	if known_ids != null:
+		assert(not world_catalogue and known_ids is Array and valid_known_ids(known_ids), "Invalid known catalogue membership")
+		ids = known_ids
 	for id in ids:
 		var record: Dictionary = Baseline.RECORDS[id].duplicate(true)
 		assert(Geometry.valid_elements(record) and valid_windows(record.windows), "Invalid baked orbital record: " + String(id))
@@ -173,3 +183,9 @@ func object_id(protocol: String) -> String:
 		if protocol_id(id) == protocol:
 			return String(id)
 	return ""
+
+# Direct analytical pointing for a known record; no contact search or UI marker.
+func pointing_at(id: String, now: int) -> Dictionary:
+	if not _records.has(id):
+		return {}
+	return Geometry.pointing(_records[id], now, Geometry.MERIDIAN, Baseline.SCENARIO_PHASE_OFFSET)

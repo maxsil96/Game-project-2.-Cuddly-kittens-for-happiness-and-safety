@@ -125,6 +125,21 @@ func refresh_communications_power() -> void:
 	_observe_external_comms()
 	_refresh_alerts()
 
+# Scenario/developer transaction, not an operator command. Only membership of
+# the fixed published LEO baseline is supported; ephemeris edits/discovery later.
+func revise_known_orbits(ids: Array) -> bool:
+	if known_orbits == null or not OrbitCatalogue.valid_known_ids(ids):
+		return false
+	var candidate := OrbitCatalogue.new(false, ids)
+	if candidate.ids() == known_orbits.ids():
+		return false
+	# Candidate validated and detached before any owner mutation.
+	satellites.replace_known_catalogue(candidate)
+	network.replace_known_catalogue(candidate, scenario_seconds())
+	known_orbits = candidate
+	refresh_communications_power()
+	return true
+
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
 	links.append_array(satellites.network_uplinks(now))

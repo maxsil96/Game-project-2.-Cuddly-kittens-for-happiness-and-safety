@@ -57,6 +57,21 @@ func select_target(id: String, target: String) -> bool:
 	unit.contact = "NO RX" if not unit.rf_ready else "TUNED"
 	return true
 
+# Only called during the station's validated membership transaction.
+func replace_known_catalogue(candidate) -> void:
+	contacts.replace_known_catalogue(candidate)
+	var known := contacts.targets()
+	for unit in _units:
+		if unit.target.is_empty() or unit.target in known:
+			continue
+		_data[unit.id].invalidate_target()
+		unit.target = ""
+		unit.track_requested = false
+		unit.lock_seconds = 0
+		unit.measurement = {}
+		unit.contact = "UNCONFIGURED"
+		_refresh_motion(unit)
+
 func set_tracking(id: String, enabled: bool) -> bool:
 	var unit := _find(id)
 	if unit.is_empty() or unit.target.is_empty() or unit.track_requested == enabled:

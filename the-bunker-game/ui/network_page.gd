@@ -382,6 +382,11 @@ func _refresh_selection() -> void:
 			route = "%s > %s\n%s %d B/s / %d s" % [path.uplink," > ".join(PackedStringArray(path.nodes)),"VERIFIED" if node.status == "REACHABLE" else "CANDIDATE",path.rate,path.latency]
 		var window := "PERSISTENT" if node.remaining < 0 else "%d s" % node.remaining
 		_detail.text = route + "\nWINDOW %s / PREFERRED %s" % [window if not path.is_empty() else "--", node.preferred if not node.preferred.is_empty() else "AUTO"]
+		if node.definition.has("orbital_id"):
+			for contact in _predictions:
+				if contact.id == selected_id:
+					_detail.text += "\nPRED %s %d s" % ["LOS" if contact.visible else "AOS", contact.seconds_remaining if contact.visible else contact.seconds_to_start]
+					break
 		var age := "--" if node.verified_at < 0 else "%d s ago" % maxi(0,now-int(node.verified_at))
 		_record.text = "LAST VERIFIED %s" % age
 		if not node.report.is_empty():

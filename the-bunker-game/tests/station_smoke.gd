@@ -23,6 +23,9 @@ var notifications := 0
 class FailingSaveStore extends SaveStore:
 	var fail_install := false
 	var fail_preserve := false
+	func _init(directory: String) -> void:
+		super(directory)
+
 	func _move_to_empty(source: String, destination: String) -> Error:
 		if (fail_install and destination.ends_with(".sav")) or (fail_preserve and destination.ends_with(".bak")):
 			return ERR_CANT_CREATE
@@ -2045,6 +2048,12 @@ func _test_save_recovery() -> void:
 	store.fail_install = false
 	check(store.write_slot(1, replacement, true, info.identity).ok, "Retry succeeds using recovered slot")
 	check(reopened.read_slot(1).get("data", {}) == replacement and not FileAccess.file_exists(backup), "Verified replacement clears recovery backup")
+	# Simulate interruption after installing a good primary but before
+	# removing the previous file. The primary is authoritative in this case.
+	check(reopened.write_slot(2, original).ok, "Leftover backup fixture")
+	check(DirAccess.rename_absolute(ProjectSettings.globalize_path(reopened.slot_path(2)), ProjectSettings.globalize_path(backup)) == OK, "Simulate retained backup")
+	check(reopened.read_slot(1).get("data", {}) == replacement and not reopened.read_slot(1).get("recovered", true), "Verified primary takes precedence over leftover backup")
+	check(reopened.write_slot(1, replacement, true).ok and not FileAccess.file_exists(backup), "Next successful overwrite cleans up leftover backup")
 	# Both valid and invalid files participate in content identity checks.
 	identity = reopened.slot_register("recovery-test")[0].identity
 	check(reopened.write_slot(1, original, true).ok, "External valid slot change")

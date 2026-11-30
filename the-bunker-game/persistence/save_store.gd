@@ -142,6 +142,9 @@ func write_slot(slot: int, data: Dictionary, overwrite: bool = false, expected_i
 		return _failure("CANNOT IDENTIFY EXISTING SAVE")
 	if initial.occupied and not overwrite:
 		return _failure("OVERWRITE CONFIRMATION REQUIRED")
+	# Retain only the identity, not decoded previous state during encoding.
+	var previous_identity: Dictionary = initial.identity
+	initial.clear()
 	var payload := var_to_bytes(data)
 	if payload.is_empty() or payload.size() > MAX_PAYLOAD_BYTES:
 		return _failure("SAVE DATA TOO LARGE OR EMPTY")
@@ -173,10 +176,12 @@ func write_slot(slot: int, data: Dictionary, overwrite: bool = false, expected_i
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary))
 		return _failure("SAVE ROUND TRIP CHANGED DATA")
 	var current := _inspect_slot(path)
-	if current.identity != initial.identity:
+	if current.identity != previous_identity:
 		_remove(temporary)
 		return _failure("SLOT CHANGED — REVIEW BEFORE CONFIRMING AGAIN")
-	var result := _install_verified(path, temporary, current, verified.identity)
+	var new_identity: Dictionary = verified.identity
+	verified.clear()
+	var result := _install_verified(path, temporary, current, new_identity)
 	_remove(temporary)
 	return result
 

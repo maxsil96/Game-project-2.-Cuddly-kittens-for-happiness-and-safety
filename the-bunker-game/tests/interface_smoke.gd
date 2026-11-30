@@ -2640,7 +2640,8 @@ func _test_long_range_overview() -> void:
 	# Presentation-only RX observation fixture: validate projection without
 	# downloading the multi-megabyte archive in an interface test.
 	var next_interval: int = state.communications_traffic().interval_end + 1
-	comms.refresh_live({"interval_end": next_interval, "uplinks": {"SAT-LR": {"rack": "NET-01", "native_tx": 0, "native_rx": 19}}}, [])
+	var no_alerts: Array[Dictionary] = []
+	comms.refresh_live({"interval_end": next_interval, "uplinks": {"SAT-LR": {"rack": "NET-01", "native_tx": 0, "native_rx": 19}}}, no_alerts)
 	check(comms._terminal_pulse("SAT-01").get("rx", 0) == 19 and comms._terminal_pulse("SAT-02").get("rx", 0) == 0, "RX sample follows the swapped receiving role")
 	_comms_button(comms._controls["SAT-01/connect"])
 	check(comms._traffic_pulses.is_empty() and comms._rack_owner("NET-01").is_empty(), "DROP immediately removes traffic effects and releases rack")

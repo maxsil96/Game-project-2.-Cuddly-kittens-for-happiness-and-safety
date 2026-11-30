@@ -1,4 +1,5 @@
 extends SceneTree
+const TimingFixture = preload("res://tests/orbital_timing_fixture.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const Palettes = preload("res://ui/palettes.gd")
@@ -71,7 +72,7 @@ func _run() -> void:
 	await _test_hf_instrument()
 	await _test_production_orbital_instruments()
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	await process_frame
 	app.preferences.path = path
@@ -330,9 +331,9 @@ func _run() -> void:
 	_comms_button(app._satellite._apply)
 	app._satellite._orb_box.pressed.emit()
 	check(app._satellite._target_preview and app._satellite._unit.target.is_empty(), "Target field opens nonmutating register")
-	_comms_button(app._satellite._target_rows[0])
+	_comms_button(app._satellite._smart_rows[app._satellite._smart_ids.find("ORB-01")])
 	check(app._satellite._unit.target.is_empty(), "Target selection remains pending")
-	_comms_button(app._satellite._apply)
+	_comms_button(app._satellite._smart_apply)
 	check(app._satellite._orb_box.text.contains("ORB-01") and app._satellite._rack_box.text.contains("NET-01"), "Pointer target and rack use dispatch")
 	app._dispatch(2)
 	app._dispatch(5)
@@ -1211,7 +1212,7 @@ func _run() -> void:
 
 func _test_electrical_pointer_access() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -1335,7 +1336,7 @@ func _test_electrical_pointer_access() -> void:
 
 func _test_subsystem_navigation() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -1461,7 +1462,7 @@ func _test_subsystem_navigation() -> void:
 
 func _test_shared_softkey_holds() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	app.station_session.set_physics_process(false)
 	app._open_electrical_controls("geo", "GT-01")
@@ -1555,7 +1556,7 @@ func _test_shared_softkey_holds() -> void:
 
 func _test_auxiliary_apply_hold() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	app.station_session.set_physics_process(false)
 	app.page = "auxiliary"
@@ -1583,7 +1584,7 @@ func _test_auxiliary_apply_hold() -> void:
 
 func _test_alert_inspection_hold() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	var session = app.station_session
 	session.set_physics_process(false)
@@ -1608,7 +1609,7 @@ func _test_alert_inspection_hold() -> void:
 
 func _test_satellite_command_holds() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	var session = app.station_session
 	session.set_physics_process(false)
@@ -1692,7 +1693,7 @@ func _test_satellite_command_holds() -> void:
 
 func _test_comms_command_holds() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	var session = app.station_session
 	session.set_physics_process(false)
@@ -1875,7 +1876,7 @@ func _test_compact_shell_layout() -> void:
 func _test_main_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
-	var state := State.new(true)
+	var state := State.new(TimingFixture.new())
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
 		for palette in Palettes.IDS:
@@ -1950,7 +1951,7 @@ func _right_click(position: Vector2 = Vector2(50, 550)) -> void:
 
 func _test_alert_instruments() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	await process_frame
 	app._set_contextual_mode(true)
@@ -2049,7 +2050,7 @@ func _test_alert_instruments() -> void:
 
 func _test_comms_live_indications() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2110,7 +2111,7 @@ func _comms_button(button: Button) -> void:
 
 func _test_comms_operator_interaction() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2197,7 +2198,7 @@ func _test_comms_operator_interaction() -> void:
 
 func _test_satellite_instrument_navigation() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2236,14 +2237,15 @@ func _test_satellite_instrument_navigation() -> void:
 		check(page._candidate.is_empty(), "Overlapping sky markers require explicit choice")
 	else:
 		check(page._candidate == contact.id, "Sky marker click selects matching candidate")
-	_comms_button(page._target_rows[1])
+	_comms_button(page._smart_rows[page._smart_ids.find("ORB-02")])
 	check(page._candidate == "ORB-02", "Contact register can select alternative target")
+	check(not page._selection_overlay.visible and page._normal_readings.modulate.a == 1.0, "Target preview retains right-hand tracking readings")
 	if hit != "AMBIGUOUS":
 		sky._gui_input(down)
-		_comms_button(page._target_rows[0])
+		_comms_button(page._smart_rows[page._smart_ids.find("ORB-01")])
 		sky._gui_input(up)
 		check(page._target_preview and state.satellites.readings(now).units["SAT-01"].target.is_empty(), "Changing candidate invalidates a held sky click")
-		_comms_button(page._target_rows[1])
+		_comms_button(page._smart_rows[page._smart_ids.find("ORB-02")])
 	app._set_contextual_mode(true)
 	check(page._target_preview and page._candidate == "ORB-02" and app.shell.buttons[7].command == "CANCEL", "Mode change preserves target preview")
 	_right_click()
@@ -2258,8 +2260,8 @@ func _test_satellite_instrument_navigation() -> void:
 		check(not page._target_preview and state.satellites.readings(now).units["SAT-01"].target == contact.id, "Second click confirms same predicted marker")
 	else:
 		page._orb_box.pressed.emit()
-		_comms_button(page._target_rows[0])
-		_comms_button(page._apply)
+		_comms_button(page._smart_rows[page._smart_ids.find("ORB-01")])
+		_comms_button(page._smart_apply)
 	check(state.satellites.readings(now).units["SAT-01"].target == "ORB-01", "Apply or repeated marker click commits selected target")
 	_comms_button(page._track_button)
 	check(state.satellites.readings(now).units["SAT-01"].track_requested and not page._sky.selectable, "Direct tracking inhibits sky target selection")
@@ -2293,7 +2295,7 @@ func _test_satellite_instrument_navigation() -> void:
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Data to control preserves terminal")
 	page = app._satellite
 	page._orb_box.pressed.emit()
-	_comms_button(page._target_rows[0])
+	_comms_button(page._smart_rows[page._smart_ids.find("ORB-01")])
 	page._nav_buttons["communications"].pressed.emit()
 	check(app.page == "communications" and app._communications.selected_id == "SAT-02" and state.satellites.readings(now).units["SAT-02"].target.is_empty(), "Explicit COMMS jump preserves terminal and discards preview")
 	check(state.scenario_seconds() == now, "Navigation and configuration do not advance time")
@@ -2302,7 +2304,7 @@ func _test_satellite_instrument_navigation() -> void:
 
 func _test_hf_instrument() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(true)
+	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -2390,9 +2392,53 @@ func _test_production_orbital_instruments() -> void:
 	check(app.page == "satellite" and app._satellite._directory().size() == 20, "Live SAT CTRL opens the 20-entry directory")
 	var page = app._satellite
 	check(page._passes.text.split("\n").size() <= 3, "Live contact summary remains bounded")
-	page._open_target("LEO-020")
-	check(page._candidate == "LEO-020" and page._choice_page == 9, "Last live target can be selected in paged register")
-	page.execute_command(page._command("", "target_apply", "LEO-020"))
-	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].target == "LEO-020", "Expanded target uses normal command boundary")
+	check(page._smart_ids.size() == 5 and page._smart_ids[0] == "LEO-017" and page._smart_ids[1] == "LEO-010", "Smart register ranks nearest opening contacts")
+	check(page._sky.show_terrain, "Live terrain horizon is visible")
+	_comms_button(page._smart_rows[0])
+	check(page._candidate == "LEO-017" and not page._selection_overlay.visible and page._normal_readings.modulate.a == 1.0, "Smart contact preview keeps tracking panel visible")
+	page._smart_apply.button_down.emit()
+	_comms_button(page._smart_rows[1])
+	page._smart_apply.pressed.emit()
+	check(page._unit.target.is_empty(), "Held smart APPLY cannot commit a replacement candidate")
+	_comms_button(page._smart_cancel)
+	check(not page._target_preview and page._unit.target.is_empty(), "Contact CANCEL discards preview")
+	_comms_button(page._smart_rows[0])
+	_comms_button(page._smart_apply)
+	check(page._unit.target == "LEO-017" and not page._sky.trajectory.is_empty(), "Contact APPLY uses normal command boundary")
+	page._nav_buttons["satellite_data"].pressed.emit()
+	await process_frame
+	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "SAT DATA preserves terminal")
+	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
+	check(app.page == "catalogue" and app._catalogue._ids.size() == 20 and app._catalogue.selected_id == "LEO-017", "SAT DATA catalogue shortcut preserves configured target")
+	app._catalogue.select_id("LEO-020")
+	app._catalogue.assign("SAT-02")
+	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].target == "LEO-020", "Full catalogue assigns a distant target")
+	app._catalogue_control("SAT-02", app._catalogue)
+	await process_frame
+	page = app._satellite
+	check(page._smart_ids[0] == "LEO-020" and not page._sky.trajectory.is_empty(), "Configured target pinned with predicted trace")
+	page._nav_buttons["catalogue"].pressed.emit()
+	await process_frame
+	check(app._catalogue.selected_id == "LEO-020", "SAT CTRL catalogue shortcut preserves configured target")
+	var catalogue = app._catalogue
+	check(catalogue._rows.size() == 12 and catalogue._page_count() == 2, "Catalogue fills twelve rows across two pages")
+	catalogue.select_id("LEO-001")
+	check(catalogue._prev.disabled and not catalogue._next.disabled and catalogue._rows[11].text.contains("LEO-012"), "First catalogue page exposes twelve entries")
+	_comms_button(catalogue._next)
+	check(catalogue.selected_id == "LEO-013" and catalogue._rows[7].text.contains("LEO-020") and catalogue._rows[8].disabled and catalogue._next.disabled, "Next page exposes remaining eight entries without wrapping")
+	_comms_button(catalogue._prev)
+	check(catalogue.selected_id == "LEO-001" and catalogue._prev.disabled, "Previous page restores first entry")
+	catalogue.select_id("LEO-010")
+	check(catalogue._detail.text.contains("WX-01") and not catalogue._forecast.windows.is_empty(), "Known record and forecast accessible")
+	catalogue.assign("SAT-01")
+	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-01"].target == "LEO-010", "Catalogue assignment uses normal command")
+	app.station_session.satellite_command("track", "SAT-01")
+	catalogue.select_id("LEO-017")
+	check(catalogue.assignment_binding("SAT-01").is_empty(), "Catalogue respects tracking lockout")
+	_right_click()
+	check(app.page == "communications", "Catalogue BACK returns to COMMS")
+	_comms_button(app._communications._controls["catalogue/open"])
+	check(app.page == "catalogue", "COMMS catalogue pointer access")
 	app.queue_free()
 	await process_frame

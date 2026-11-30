@@ -1,28 +1,20 @@
 extends RefCounted
 ## Station-known pass predictions, actual RF geometry and public ephemeris service.
-## Scripted schedule constants are retained for explicit regression fixtures.
-const PERIOD := 7200
-const TARGETS := ["ORB-01", "ORB-02"]
-const PASSES := {
-	"ORB-01": [
-		{"start": 15, "duration": 345, "az_start": 40.0, "az_end": 210.0, "peak": 65.0},
-		{"start": 3300, "duration": 200, "az_start": 300.0, "az_end": 120.0, "peak": 48.0}],
-	"ORB-02": [
-		{"start": 270, "duration": 200, "az_start": 280.0, "az_end": 100.0, "peak": 72.0},
-		{"start": 4100, "duration": 200, "az_start": 60.0, "az_end": 240.0, "peak": 54.0}],
-}
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var world: Infrastructure
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
 var _known: Catalogue
 var _published: Catalogue
 var _targets: Array[String] = []
+var _scenario_fixture: RefCounted
 
-func _init(infrastructure: Infrastructure = null, known: Catalogue = null) -> void:
-	world = infrastructure if infrastructure != null else Infrastructure.new()
-	_known = known
-	if _known == null:
-		_targets.assign(TARGETS)
+func _init(infrastructure: Infrastructure = null, known: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
+	world = infrastructure if infrastructure != null else Infrastructure.new(null, scenario_fixture)
+	_scenario_fixture = scenario_fixture
+	_known = known if known != null or scenario_fixture != null else Catalogue.new()
+	if _scenario_fixture != null:
+		_targets.assign(_scenario_fixture.call("targets"))
 	else:
 		# Initial independently provisioned remote public ephemeris service.
 		_published = Catalogue.new()
@@ -36,6 +28,7 @@ func _update_targets() -> void:
 # Station-owned membership transaction only; published service is independent.
 func replace_known_catalogue(candidate: Catalogue) -> void:
 	_known = candidate
+	_track_cache.clear()
 	_update_targets()
 
 func targets() -> Array[String]:
@@ -73,30 +66,9 @@ func beacon_available(id: String) -> bool:
 	return id in _targets and world.beacon_available(id)
 
 func prediction(id: String, now: int) -> Dictionary:
-	if _known != null:
-		return _orbital_prediction(_known, id, now) if id in _targets else {}
-	if not PASSES.has(id):
-		return {}
-	var cycle_start := now - posmod(now, PERIOD)
-	var chosen: Dictionary = {}
-	var start := 0
-	for offset in range(2):
-		for entry in PASSES[id]:
-			var candidate: int = cycle_start + offset * PERIOD + int(entry.start)
-			if now < candidate + int(entry.duration):
-				chosen = entry
-				start = candidate
-				break
-		if not chosen.is_empty():
-			break
-	var end: int = start + int(chosen.duration)
-	var visible := now >= start and now < end
-	var phase := clampf(float(now - start) / float(chosen.duration), 0.0, 1.0)
-	var azimuth := fposmod(lerpf(chosen.az_start, chosen.az_end, phase), 360.0)
-	var elevation := 10.0 + (float(chosen.peak) - 10.0) * sin(PI * phase)
-	return {"id": id, "start": start, "end": end, "visible": visible,
-		"azimuth_deg": azimuth, "elevation_deg": elevation,
-		"seconds_to_start": maxi(0, start - now), "seconds_remaining": end - now if visible else 0}
+	if _scenario_fixture != null:
+		return _scenario_fixture.call("prediction", id, now)
+	return _orbital_prediction(_known, id, now) if id in _targets else {}
 
 func predictions(now: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -151,3 +123,47 @@ func accept_upload(destination: String, terminal: String, sequence: int, payload
 
 func uploaded_record(destination: String, terminal: String) -> Dictionary:
 	return world.uploaded_record(destination, terminal)
+
+# Presentation receives only the known record, not actual world definitions.
+func catalogue_record(id: String, now: int) -> Dictionary:
+	if _known == null:
+		return {}
+	var object_id := _known.object_id(id)
+	var definition := _known.definition(object_id)
+	if definition.is_empty():
+		return {}
+	var axis := Geometry.semi_major_axis(int(definition.rev))
+	var sites: Array[String] = []
+	for site in _known.remote_sites():
+		if object_id in _known.remote_ids(site):
+			sites.append(site)
+	return {"id": id, "designation": definition.designation, "class": "LEO",
+		"altitude_km": axis - Geometry.EARTH_RADIUS_KM,
+		"period_seconds": float(Geometry.CYCLE_SECONDS) / int(definition.rev),
+		"inclination": definition.inclination, "eccentricity": definition.eccentricity,
+		"raan": definition.raan, "periapsis": definition.periapsis, "phase": definition.phase,
+		"sites": sites, "windows": _known.local_forecast(object_id, now, 43200)}
+
+var _track_cache: Dictionary = {}
+
+func pass_track(id: String, now: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if _known == null:
+		return result
+	var prediction := prediction(id, now)
+	if prediction.is_empty():
+		return result
+	var key := [id, prediction.start, prediction.end]
+	if _track_cache.get("key", []) == key:
+		result.assign(_track_cache.points.duplicate(true))
+		return result
+	var start: int = prediction.start
+	var end: int = prediction.end
+	var step := maxi(5, ceili(float(end - start) / 96.0))
+	for t in range(start, end, step):
+		var point := _known.pointing_at(prediction.orbital_id, t)
+		result.append({"azimuth_deg": point.azimuth_deg, "elevation_deg": point.elevation_deg})
+	var last := _known.pointing_at(prediction.orbital_id, end - 1)
+	result.append({"azimuth_deg": last.azimuth_deg, "elevation_deg": last.elevation_deg})
+	_track_cache = {"key": key, "points": result.duplicate(true)}
+	return result

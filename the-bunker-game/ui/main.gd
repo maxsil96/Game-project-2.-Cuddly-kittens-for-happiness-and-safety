@@ -19,6 +19,7 @@ const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
 const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
+const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -44,6 +45,9 @@ var _hf_link: HFLinkPage
 var _satellite: SatellitePage
 var _satellite_data: SatelliteDataPage
 var _network: NetworkPage
+var _catalogue: CataloguePage
+var _catalogue_selection := ""
+var _catalogue_commands: Dictionary = {}
 var _network_kind := "node"
 var _network_selection := "MERIDIAN"
 var _network_commands: Dictionary = {}
@@ -70,7 +74,7 @@ const PARENTS := {"alerts": "home", "settings": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
-	"satellite": "communications", "satellite_data": "satellite", "network": "communications"}
+	"satellite": "communications", "satellite_data": "satellite", "network": "communications", "catalogue": "communications"}
 var page := "home"
 var _notice := ""
 var _resolution_notice := ""
@@ -212,6 +216,8 @@ func _command_context(slot: int, action: String) -> Variant:
 			return [_satellite_data_commands[slot], _satellite_data.terminal_id]
 		"network_command":
 			return [_network_commands[slot], _network.selection_kind, _network.selected_id]
+		"catalogue_command":
+			return _catalogue_commands.get(slot, {})
 		"alert_inspect":
 			return _alert_register.inspection_binding()
 		"alert_prev", "alert_next", "alert_page_prev", "alert_page_next", "alert_detail_up", "alert_detail_down":
@@ -255,6 +261,9 @@ func _remember_workspace() -> void:
 		position["selection"] = _satellite.terminal_id
 	if is_instance_valid(_satellite_data):
 		position["selection"] = _satellite_data.terminal_id
+	if is_instance_valid(_catalogue):
+		_catalogue_selection = _catalogue.selected_id
+		position["selection"] = _catalogue_selection
 	if is_instance_valid(_network):
 		position["kind"] = _network.selection_kind
 		position["selection"] = _network.selected_id
@@ -287,6 +296,8 @@ func _switch_subsystem(destination: String) -> void:
 			if instrument in ["satellite", "satellite_data"] and _communications_selection not in ["SAT-01", "SAT-02"]:
 				instrument = destination
 				_communications_selection = ""
+		"catalogue":
+			_catalogue_selection = position.get("selection", _catalogue_selection)
 		"network":
 			_network_kind = position.get("kind", "node")
 			_network_selection = position.get("selection", "MERIDIAN")
@@ -335,6 +346,11 @@ func _dispatch_context(slot: int) -> void:
 		# CANCEL remains a page-owned operation (assignment or route preview).
 	if action.begins_with("alert_"):
 		_dispatch_alert(action)
+		_flash_context(slot)
+		return
+	if action == "catalogue_command":
+		if is_instance_valid(_catalogue) and _catalogue_commands.has(slot):
+			_catalogue.execute_command(_catalogue_commands[slot])
 		_flash_context(slot)
 		return
 	if action == "network_command":
@@ -480,6 +496,8 @@ func _render() -> void:
 	_satellite = null
 	_satellite_data = null
 	_network = null
+	_catalogue = null
+	_catalogue_commands.clear()
 	_network_commands.clear()
 	_satellite_data_commands.clear()
 	_satellite_commands.clear()
@@ -568,6 +586,18 @@ func _render() -> void:
 		if _communications is CommunicationsOverview and not resume.is_empty() and _communications.selected_id == resume.get("selection", ""):
 			(_communications as CommunicationsOverview)._bank = int(resume.get("bank", 0))
 			_update_communications_slots()
+		_update_status()
+		return
+	elif page == "catalogue":
+		shell.heading.text = "MFD // ORBITAL CATALOGUE"
+		_catalogue = CataloguePage.new(preferences.palette, _catalogue_selection)
+		_catalogue.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_catalogue)
+		_catalogue.selection_changed.connect(_update_catalogue_slots)
+		_catalogue.assignment_requested.connect(_catalogue_assign.bind(_catalogue))
+		_catalogue.overview_requested.connect(_catalogue_overview.bind(_catalogue))
+		_catalogue.control_requested.connect(_catalogue_control.bind(_catalogue))
+		_refresh_overview()
 		_update_status()
 		return
 	elif page == "network":
@@ -813,11 +843,16 @@ func _refresh_overview() -> void:
 		_update_hf_slots()
 	if is_instance_valid(_satellite):
 		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()),
-			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state,_comms_rack_conditions(_satellite.terminal_id))
+			station_session.state.communications.equipment_reading(_satellite.terminal_id).operation_state,_comms_rack_conditions(_satellite.terminal_id),
+			station_session.state.scenario_seconds(), station_session.state.satellites.contacts.pass_track)
 		_update_satellite_slots()
 	if is_instance_valid(_satellite_data):
 		_satellite_data.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()), station_session.state.scenario_seconds(),_comms_rack_conditions(_satellite_data.terminal_id),station_session.state.communications_traffic())
 		_update_satellite_data_slots()
+	if is_instance_valid(_catalogue):
+		var now := station_session.state.scenario_seconds()
+		_catalogue.refresh(station_session.state.satellites.readings(now), station_session.state.known_orbit_revision, now, station_session.state.satellites.contacts.catalogue_record)
+		_update_catalogue_slots()
 	if is_instance_valid(_network):
 		_network.refresh(station_session.state.network.readings(), station_session.state.satellites.contacts.predictions(station_session.state.scenario_seconds()))
 		_update_network_slots()
@@ -1307,6 +1342,9 @@ func _dispatch_communications(slot: int) -> void:
 	if command.action in ["prev", "next"]:
 		_communications.cycle_selection(-1 if command.action == "prev" else 1)
 		return
+	if command.action == "catalogue":
+		_open_catalogue(_communications_selection)
+		return
 	if command.action in ["hf_link", "satellite", "network", "equipment"]:
 		page = command.action
 		_render()
@@ -1325,6 +1363,9 @@ func _dispatch_comms_pointer(command: Dictionary, source: CommunicationsOverview
 		"navigation":
 			var target: String = command.target
 			var action: String = command.action
+			if action == "catalogue":
+				_open_catalogue(target)
+				return
 			if (action in ["satellite","satellite_data"] and target in ["SAT-01","SAT-02"]) or (action == "hf_link" and target == "HF-01") or (action == "equipment" and not station_session.state.communications.equipment_reading(target).is_empty()):
 				_communications_selection = target
 				page = action
@@ -1395,15 +1436,18 @@ func _dispatch_satellite(slot: int) -> void:
 	if not is_instance_valid(_satellite) or not _satellite_commands.has(slot):
 		return
 	var command: Dictionary = _satellite_commands[slot]
-	if command.action == "data":
-		_navigate_satellite_instrument("satellite_data",_satellite.terminal_id,_satellite)
+	if command.action in ["data", "catalogue"]:
+		_navigate_satellite_instrument("satellite_data" if command.action == "data" else "catalogue",_satellite.terminal_id,_satellite)
 		return
 	_satellite.execute_command(command)
 
 func _navigate_satellite_instrument(instrument: String, id: String, source: Control) -> void:
 	if not ((page == "satellite" and source == _satellite) or (page == "satellite_data" and source == _satellite_data)):
 		return
-	if instrument not in ["communications","satellite","satellite_data"] or id not in ["SAT-01","SAT-02"]:
+	if instrument not in ["communications","satellite","satellite_data","catalogue"] or id not in ["SAT-01","SAT-02"]:
+		return
+	if instrument == "catalogue":
+		_open_catalogue(id)
 		return
 	if page == instrument and id == _communications_selection:
 		return
@@ -1476,3 +1520,45 @@ func _dispatch_network(slot: int) -> void:
 		_:
 			var result := station_session.network_command(command.action,command.target,command.get("value",""))
 			_network.show_result(result)
+
+func _open_catalogue(terminal: String = "") -> void:
+	if terminal in ["SAT-01", "SAT-02"]:
+		_communications_selection = terminal
+		var unit: Dictionary = station_session.state.satellites.readings(station_session.state.scenario_seconds()).units[terminal]
+		if not unit.target.is_empty():
+			_catalogue_selection = unit.target
+	page = "catalogue"
+	_render()
+
+func _update_catalogue_slots() -> void:
+	if page != "catalogue" or not is_instance_valid(_catalogue):
+		return
+	_catalogue_selection = _catalogue.selected_id
+	var commands := _catalogue.command_slots()
+	if commands == _catalogue_commands and _actions[7] == "communications":
+		_sync_softkey_bindings()
+		return
+	_catalogue_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "catalogue_command")
+	_bind(captions, 7, "BACK", "communications")
+	_configure_context(captions, preferences.keyboard_compatibility)
+
+func _catalogue_assign(terminal: String, target: String, source: CataloguePage) -> void:
+	if page != "catalogue" or source != _catalogue or target != source.selected_id:
+		return
+	var result := station_session.satellite_command("target", terminal, target)
+	source.show_result(result)
+
+func _catalogue_overview(source: CataloguePage) -> void:
+	if page == "catalogue" and source == _catalogue:
+		page = "communications"
+		_render()
+
+func _catalogue_control(terminal: String, source: CataloguePage) -> void:
+	if page == "catalogue" and source == _catalogue and terminal in ["SAT-01", "SAT-02"]:
+		_communications_selection = terminal
+		page = "satellite"
+		_render()

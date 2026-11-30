@@ -17,8 +17,8 @@ var _units: Array[Dictionary] = []
 var _data: Dictionary = {}
 var _ice_alert_observations: Dictionary = {}
 
-func _init(infrastructure = null, known = null) -> void:
-	contacts = Contacts.new(infrastructure, known)
+func _init(infrastructure = null, known = null, scenario_fixture: RefCounted = null) -> void:
+	contacts = Contacts.new(infrastructure, known, scenario_fixture)
 	for i in range(IDS.size()):
 		_data[IDS[i]] = DataSession.new()
 		_units.append({"id": IDS[i], "heater_id": "HTG-0%d" % (i + 1),

@@ -58,7 +58,7 @@ class SkyPlot extends Control:
 		var bright := Colors.color(palette_id, "text_bright")
 		var font := get_theme_default_font()
 		for elevation in [0.0, 30.0, 60.0]:
-			var ring := radius * (90.0 - elevation) / 90.0
+			var ring: float = radius * (90.0 - float(elevation)) / 90.0
 			draw_arc(center,ring,0,TAU,64,border,1.0,true)
 			draw_string(font,center+Vector2(4,-ring+11),"%d°" % int(elevation),HORIZONTAL_ALIGNMENT_LEFT,-1,9,muted)
 		draw_line(center - Vector2(radius, 0), center + Vector2(radius, 0), border)

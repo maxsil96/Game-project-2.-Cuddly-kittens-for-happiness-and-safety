@@ -1663,6 +1663,16 @@ func _test_comms_owner_persistence() -> void:
 	restored.refresh_supply(supply)
 	snapshot = bytes_to_var(var_to_bytes(electronics.export_state()))
 	check(restored.restore_state(snapshot, 9) and restored.export_state() == electronics.export_state(), "Restore restarted POST with retained failure")
+	electronics.advance_interval(supply)
+	restored.advance_interval(supply)
+	supply["HF-01"] = 0.0
+	electronics.refresh_supply(supply)
+	restored.refresh_supply(supply)
+	snapshot = bytes_to_var(var_to_bytes(electronics.export_state()))
+	check(restored.restore_state(snapshot, 10) and restored.export_state() == electronics.export_state(), "Restore interrupted partial check and stale prior failure")
+	invalid = snapshot.duplicate(true)
+	invalid.units["HF-01"].results.controller = "NOT RUN"
+	check(not restored.restore_state(invalid, 10) and restored.export_state() == snapshot, "Reject missing interrupted check")
 	var world := Infrastructure.new(null, TimingFixture.new())
 	var world_copy := Infrastructure.new(null, TimingFixture.new())
 	var hf := HFLink.new(world)
@@ -1680,9 +1690,10 @@ func _test_comms_owner_persistence() -> void:
 	world.advance_interval()
 	hf.advance_interval(5)
 	check(hf.readings().transfer == "WAIT REPLY", "Save with pending remote HF reply")
-	world.accept_upload("RLY-01", "SAT-LR", 2, PackedByteArray([0, 128, 255]), 5)
+	world.accept_upload("ORB-01", "SAT-01", 2, PackedByteArray([0, 128, 255]), 5)
 	var remote: Dictionary = bytes_to_var(var_to_bytes(world.export_state()))
 	check(world_copy.restore_state(remote, 5, 5) and world_copy.export_state() == remote, "Remote conditions, uptime and accepted payload restored")
+	check(world_copy.uploaded_record("ORB-01", "SAT-01").get("payload") == PackedByteArray([0, 128, 255]), "Remote received binary payload retained independently of local session")
 	var bad_world := remote.duplicate(true)
 	bad_world.nodes["RLY-01"].dishes = 99
 	check(not world_copy.restore_state(bad_world, 5, 5) and world_copy.export_state() == remote, "Invalid remote equipment rejected atomically")

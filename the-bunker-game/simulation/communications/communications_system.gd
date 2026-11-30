@@ -390,9 +390,17 @@ func _valid_saved_unit(unit: Dictionary, playable_seconds: int) -> bool:
 			if unit.tests[i].result != "PENDING":
 				return false
 	else:
-		for test in unit.tests:
-			if test.result in ["RUNNING", "PENDING"]:
+		# A stopped/shed incomplete POST retains its interrupted check.
+		# A critical failure instead ends at the next NOT RUN check.
+		if unit.test_index < unit.tests.size():
+			var interrupted := not critical_failure
+			if unit.tests[unit.test_index].result != ("INTERRUPTED" if interrupted else "NOT RUN"):
 				return false
+			if not interrupted and unit.test_elapsed != 0:
+				return false
+			for i in range(unit.test_index + 1, unit.tests.size()):
+				if unit.tests[i].result != "NOT RUN":
+					return false
 		if unit.operation_state in ["READY", "DEGRADED", "FAULT"]:
 			if not unit.tests_current or unit.test_elapsed != 0:
 				return false

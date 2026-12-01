@@ -1271,7 +1271,7 @@ func _test_network_configuration_persistence() -> void:
 			check(retry == remove and config.receive_ack(restored.external_world.receive_connection_request(retry, now), now), "Reconcile quarantined removal after load")
 			check(config.edge_reading("S01W").configuration.is_empty(), "Confirmed removal clears local record")
 	for suffix in ["", ".bak", ".tmp"]:
-		var path := store.slot_path(1) + suffix
+		var path: String = store.slot_path(1) + String(suffix)
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))

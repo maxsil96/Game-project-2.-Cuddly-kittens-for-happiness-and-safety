@@ -39,7 +39,6 @@ class NetworkMap extends Control:
 	var pan := DEFAULT_PAN
 	var _recent: Dictionary = {}
 	var _shown: Dictionary = {}
-	var _context_pins: Dictionary = {}
 	var _scale_factor := 1.0
 	var _origin := Vector2.ZERO
 	var _hit_nodes: Dictionary = {}
@@ -205,18 +204,13 @@ class NetworkMap extends Control:
 	func _is_heo(id: String) -> bool:
 		return snapshot.nodes[id].definition.get("orbit_class", "") == "HEO"
 
-	# Persistent HEO markers do not by themselves reveal every compatible
-	# edge. Preserve actual route evidence, configuration and operator
-	# construction/inspection context independently of local geometry.
-	func _edge_visible(id: String, active_edges: Dictionary) -> bool:
+	# Draw observed/configured infrastructure and the held operator path.
+	# Unused predictions are contextual next-hop choices, not global overlays.
+	func _edge_relevant(id: String, active_edges: Dictionary) -> bool:
 		var edge: Dictionary = snapshot.edges[id]
-		if not _shown.has(edge.a) or not _shown.has(edge.b):
-			return false
 		if edge.configured or not edge.connection.operation.is_empty() or active_edges.has(id) or id in preview_edges:
 			return true
 		if selection_kind == "edge" and selection_id == id:
-			return true
-		if not preview_nodes.is_empty() and preview_nodes[-1] in [edge.a, edge.b]:
 			return true
 		for chain in snapshot.chains:
 			if chain.status == "ACTIVE" and id in chain.path.edges:
@@ -226,63 +220,43 @@ class NetworkMap extends Control:
 			for hop in bridge.get("orbital_hops", []):
 				if hop[0] == id:
 					return true
-		for endpoint in [edge.a, edge.b]:
-			if not _is_heo(endpoint):
-				continue
-			if selection_kind == "node" and selection_id == endpoint:
-				continue
-			if _local_contact(endpoint) not in ["VISIBLE", "APPROACH"]:
-				return false
-		return true
+		return not preview_nodes.is_empty() and id in eligible_edges and edge.predicted
+
+	func _edge_visible(id: String, active_edges: Dictionary) -> bool:
+		var edge: Dictionary = snapshot.edges[id]
+		return _shown.has(edge.a) and _shown.has(edge.b) and _edge_relevant(id, active_edges)
 
 	func _update_visibility() -> void:
 		_shown = {"MERIDIAN": true}
+		var active_edges := {}
 		for id in snapshot.nodes:
-			var definition: Dictionary = snapshot.nodes[id].definition
+			var node: Dictionary = snapshot.nodes[id]
+			var definition: Dictionary = node.definition
 			if definition.kind != "ORBITAL" or definition.get("orbit_class", "") == "HEO" or show_all_satellites or _local_contact(id) != "REMOTE":
 				_shown[id] = true
-		var context := {}
+			if node.get("status", "") == "REACHABLE":
+				for edge in node.get("path", {}).get("edges", []):
+					active_edges[edge] = true
 		if selection_kind == "node" and snapshot.nodes.has(selection_id):
-			context[selection_id] = true
-		elif selection_kind == "edge" and snapshot.edges.has(selection_id):
-			var edge: Dictionary = snapshot.edges[selection_id]
-			context[edge.a] = true
-			context[edge.b] = true
-		if not preview_nodes.is_empty():
-			for id in preview_nodes:
-				context[id] = true
-		else:
-			_context_pins.clear()
-		# Expand only the selected site / HEO and current preview tail,
-		# never recursively through the graph.
-		var origins := context.duplicate()
+			_shown[selection_id] = true
+		for id in preview_nodes:
+			_shown[id] = true
 		for id in snapshot.edges:
-			var edge: Dictionary = snapshot.edges[id]
-			var inspecting_heo: bool = selection_kind == "node" and selection_id in [edge.a, edge.b] and _is_heo(selection_id)
-			if edge.configured or not edge.connection.operation.is_empty() or id in preview_edges or inspecting_heo or (edge.predicted and (origins.has(edge.a) or origins.has(edge.b))):
-				context[edge.a] = true
-				context[edge.b] = true
-			# During explicit chain construction show every compatible
-			# next hop, including those outside the present window.
-			if not preview_nodes.is_empty() and preview_nodes[-1] in [edge.a, edge.b]:
-				context[edge.a] = true
-				context[edge.b] = true
+			if _edge_relevant(id, active_edges):
+				var edge: Dictionary = snapshot.edges[id]
+				_shown[edge.a] = true
+				_shown[edge.b] = true
 		for link in snapshot.uplinks:
 			if link.configured:
-				context[link.target] = true
-		for bridge in snapshot.bridges.values():
-			context[bridge.binding.target] = true
-			for hop in bridge.orbital_hops:
-				context[hop[1]] = true
-				context[hop[2]] = true
+				_shown[link.target] = true
+		if selection_kind == "bridge":
+			var bridge: Dictionary = snapshot.bridges.get(selection_id, {})
+			if not bridge.is_empty():
+				_shown[bridge.binding.target] = true
 		for chain in snapshot.chains:
 			if chain.status == "ACTIVE":
 				for id in chain.path.nodes:
-					context[id] = true
-		if not preview_nodes.is_empty():
-			_context_pins.merge(context, true)
-		_shown.merge(context, true)
-		_shown.merge(_context_pins, true)
+					_shown[id] = true
 
 	# Clip mixed-layer segments to the logical map viewport before drawing
 	# or recording hit regions. The ground translation is never applied to
@@ -761,6 +735,10 @@ var _inspect_toggle: Button
 var _operation_register: VBoxContainer
 var _operation_rows: Dictionary = {}
 var _connection_heading: Label
+var _register_heading: Label
+var _all_links_button: Button
+var _nodes_button: Button
+var _show_all_links := false
 
 func _init(palette: String, kind: String, id: String, pan: float = NetworkMap.DEFAULT_PAN) -> void:
 	palette_id = palette
@@ -870,6 +848,14 @@ func _ready() -> void:
 	right.add_child(HSeparator.new())
 	var tabs := HBoxContainer.new()
 	right.add_child(tabs)
+	_nodes_button = Button.new()
+	_nodes_button.text = "NODES"
+	_nodes_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_nodes_button.pressed.connect(func():
+		select_item("node", "MERIDIAN", false)
+		_show_activity(false)
+	)
+	tabs.add_child(_nodes_button)
 	_inspect_toggle = Button.new()
 	_inspect_toggle.text = "INSPECT"
 	_inspect_toggle.toggle_mode = true
@@ -894,15 +880,22 @@ func _ready() -> void:
 	scroll.add_child(content)
 	content.add_child(inspection)
 	_inspection_view = inspection
-	_label(inspection, "// UPLINK / BRIDGE", 12, "muted")
-	_link_register = VBoxContainer.new()
-	_link_register.add_theme_constant_override("separation", 2)
-	inspection.add_child(_link_register)
-	_label(inspection, "// INSPECTION REGISTER", 12, "muted")
 	_title = _label(inspection, "", 15, "text_bright")
 	_detail = _label(inspection, "", 12, "text")
 	_record = _label(inspection, "", 12, "muted")
 	_preview_label = _label(inspection, "", 12, "text_bright")
+	_register_heading = _label(inspection, "// ACTIVE NETWORK NODES", 12, "muted")
+	_link_register = VBoxContainer.new()
+	_link_register.add_theme_constant_override("separation", 2)
+	inspection.add_child(_link_register)
+	_all_links_button = Button.new()
+	_all_links_button.text = "ALL LINKS"
+	_all_links_button.toggle_mode = true
+	_all_links_button.toggled.connect(func(enabled: bool):
+		_show_all_links = enabled
+		_refresh_connections()
+	)
+	inspection.add_child(_all_links_button)
 	_connection_heading = _label(inspection, "// CONNECTIONS", 12, "muted")
 	_connection_register = VBoxContainer.new()
 	_connection_register.add_theme_constant_override("separation", 2)
@@ -990,6 +983,9 @@ func select_item(kind: String, id: String, focus: bool = true) -> void:
 	if id not in _ids(kind):
 		return
 	_clear_choices()
+	if kind == "node" and id != _connection_owner:
+		_show_all_links = false
+		_all_links_button.set_pressed_no_signal(false)
 	selection_kind = kind
 	selected_id = id
 	if kind == "node":
@@ -1045,7 +1041,7 @@ func _access_valid(access: Dictionary, edge_id: String = "") -> bool:
 	if edge_id.is_empty():
 		return true
 	var edge: Dictionary = _snapshot.edges.get(edge_id, {})
-	if edge.is_empty() or nodes[-1] not in [edge.a, edge.b]:
+	if edge.is_empty() or not edge.predicted or nodes[-1] not in [edge.a, edge.b]:
 		return false
 	var other: String = edge.b if edge.a == nodes[-1] else edge.a
 	return other not in nodes
@@ -1079,7 +1075,7 @@ func _choose_access(options: Array, edge_id: String = "") -> void:
 func _management_access() -> Array:
 	var result: Array = []
 	var edge: Dictionary = _snapshot.edges.get(selected_id, {})
-	if edge.is_empty():
+	if edge.is_empty() or not edge.predicted:
 		return result
 	for endpoint in [edge.a, edge.b]:
 		for access in _access_to(endpoint):
@@ -1161,22 +1157,60 @@ func _can_start(id: String) -> bool:
 			return link.linked
 	return false
 
-# Rows retain their identity across telemetry refreshes. They inspect rather
-# than implicitly submitting or activating anything, including dormant bridges.
+# Active means locally relevant, not simply geometrically visible.
+# Retained local binding/bridge controls are scoped to their associated node.
+func _active_nodes() -> Dictionary:
+	var active := {}
+	for id in _snapshot.nodes:
+		var node: Dictionary = _snapshot.nodes[id]
+		if node.status == "REACHABLE" or not node.candidate.is_empty():
+			active[id] = node.status if node.status != "KNOWN" else "ROUTE CANDIDATE"
+	for link in _snapshot.uplinks:
+		if link.linked and _snapshot.nodes.has(link.target) and not active.has(link.target):
+			active[link.target] = "LINKED"
+	for chain in _snapshot.chains:
+		if chain.status == "ACTIVE":
+			for id in chain.path.nodes:
+				if _snapshot.nodes.has(id):
+					active[id] = "OP ACTIVE"
+	for edge in _snapshot.edges.values():
+		var operation: Dictionary = edge.connection.operation
+		if not operation.is_empty():
+			for id in [edge.a, edge.b]:
+				if _snapshot.nodes.has(id) and active.get(id, "") != "OP ACTIVE":
+					active[id] = operation.phase
+	return active
+
+func _inspect_register_item(kind: String, id: String) -> void:
+	select_item(kind, id)
+	_show_activity(false)
+
 func _refresh_link_register() -> void:
 	var entries := {}
-	for link in _snapshot.uplinks:
-		if not link.configured:
-			continue
-		var chain := _active_chain(link.id)
-		var status: String = link.state if chain.is_empty() else "OP %d/%d" % [int(chain.next_index) + 1, chain.path.edges.size()]
-		entries["U/" + link.id] = {"kind": "uplink", "id": link.id, "text": "%s > %s / %s" % [link.id, link.target, status]}
-	for key in _snapshot.bridges:
-		var bridge: Dictionary = _snapshot.bridges[key]
-		var tail: String = bridge.binding.target if bridge.orbital_hops.is_empty() else bridge.orbital_hops[-1][2]
-		entries["B/" + key] = {"kind": "bridge", "id": key, "text": "BR %s > %s / %s" % [bridge.binding.uplink, tail, "INTENT" if bridge.activation == "ACTIVE_INTENT" else bridge.activation]}
-	if entries.is_empty():
-		entries["EMPTY"] = {"kind": "", "id": "", "text": "NO CONFIGURED UPLINKS"}
+	var overview: bool = _selection.is_empty() and selection_kind == "node" and selected_id == "MERIDIAN"
+	if overview:
+		var active := _active_nodes()
+		var ids := active.keys()
+		ids.sort()
+		for id in ids:
+			entries["N/" + id] = {"kind": "node", "id": id, "text": "%s / %s" % [id, active[id]]}
+		if entries.is_empty():
+			entries["EMPTY"] = {"kind": "", "id": "", "text": "NO ACTIVE NETWORK NODES"}
+	elif _selection.is_empty() and selection_kind == "node":
+		for link in _snapshot.uplinks:
+			if link.configured and link.target == selected_id:
+				entries["U/" + link.id] = {"kind": "uplink", "id": link.id, "text": "%s / %s" % [link.id, link.state]}
+		for key in _snapshot.bridges:
+			var bridge: Dictionary = _snapshot.bridges[key]
+			var related: bool = bridge.binding.target == selected_id
+			for hop in bridge.orbital_hops:
+				related = related or selected_id in [hop[1], hop[2]]
+			if related:
+				entries["B/" + key] = {"kind": "bridge", "id": key, "text": "BR %s / %s" % [bridge.binding.uplink, "INTENT" if bridge.activation == "ACTIVE_INTENT" else bridge.activation]}
+	_register_heading.text = "// ACTIVE NETWORK NODES" if overview else "// LOCAL ACCESS / RETAINED BRIDGES"
+	_register_heading.visible = not entries.is_empty()
+	_link_register.visible = not entries.is_empty()
+
 	for key in _link_rows.keys():
 		if not entries.has(key):
 			var old: Button = _link_rows[key]
@@ -1194,7 +1228,7 @@ func _refresh_link_register() -> void:
 			button.add_theme_font_size_override("font_size", 11)
 			var kind: String = entry.kind
 			var id: String = entry.id
-			button.command_pressed.connect(func(): select_item(kind, id))
+			button.command_pressed.connect(func(): _inspect_register_item(kind, id))
 			_link_register.add_child(button)
 			_link_rows[key] = button
 		var row = _link_rows[key]
@@ -1222,16 +1256,25 @@ func _connection_status(edge: Dictionary) -> String:
 
 func _refresh_connections() -> void:
 	var entries := {}
-	var owner := _connection_owner if selection_kind == "edge" else selected_id
+	var owner: String = _connection_owner if selection_kind == "edge" else selected_id
+	if selection_kind == "edge":
+		var inspected: Dictionary = _snapshot.edges.get(selected_id, {})
+		if not inspected.is_empty() and owner not in [inspected.a, inspected.b]:
+			owner = inspected.a
 	if not _selection.is_empty():
 		owner = _selection.path.nodes[-1]
+	var inspecting_node: bool = _selection.is_empty() and selection_kind in ["node", "edge"] and _snapshot.nodes.has(owner)
+	_all_links_button.visible = inspecting_node
 	if _snapshot.nodes.has(owner):
 		for id in _snapshot.edges:
 			var edge: Dictionary = _snapshot.edges[id]
 			if owner not in [edge.a, edge.b]:
 				continue
 			var other: String = edge.b if edge.a == owner else edge.a
-			if not _selection.is_empty() and _extension_for(id).is_empty():
+			if not _selection.is_empty():
+				if _extension_for(id).is_empty():
+					continue
+			elif not _show_all_links and not edge.configured and edge.connection.operation.is_empty() and edge.connection.configuration.is_empty():
 				continue
 			var caption := "%s / %s / %s" % [other, id, _connection_status(edge)]
 			entries[id] = {"target": other, "text": caption, "build": not _selection.is_empty(), "owner": owner}
@@ -1343,6 +1386,13 @@ func _refresh_selection() -> void:
 	if _snapshot.is_empty():
 		return
 	_access_options = _access_to(selected_id) if selection_kind == "node" and _selection.is_empty() else (_management_access() if selection_kind == "edge" and _selection.is_empty() else [])
+	var building: bool = not _selection.is_empty()
+	var overview: bool = not building and selection_kind == "node" and selected_id == "MERIDIAN"
+	_nodes_button.disabled = building
+	_title.visible = not building and not overview
+	_detail.visible = not building and not overview
+	_record.visible = not building and not overview
+	_preview_label.visible = not overview
 	_map.preview_prefix_count = int(_selection.get("prefix_count", 0))
 	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
 	_map.preview_nodes = [] if _selection.is_empty() else _selection.path.nodes.duplicate()
@@ -1371,6 +1421,13 @@ func _refresh_selection() -> void:
 	_preview_label.text = "SELECT A NODE / BUILD TO CONSTRUCT" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
 	if _selection.is_empty() and selection_kind == "node" and selected_id != "MERIDIAN" and _access_options.is_empty():
 		_preview_label.text = "BUILD / NO CONFIRMED CONTROL ACCESS" if _snapshot.nodes[selected_id].definition.forward else "ENDPOINT / NO FORWARDING CAPABILITY"
+	if building and not _selection.has("managed_edge"):
+		var tail: String = _selection.path.nodes[-1]
+		if not _snapshot.nodes[tail].definition.forward:
+			_mode_label.text = "BUILD // %s / END %s\nENDPOINT REACHED / CONNECT TO SUBMIT" % [_selection.binding.uplink, tail]
+			_preview_label.text = "CONTROL ACCESS: %s\n%s\nENDPOINT REACHED / NO FORWARDING" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
+		elif _map.eligible_edges.is_empty():
+			_preview_label.text += "\nNO AVAILABLE ONWARD CONTACTS"
 	if _selection.has("managed_edge"):
 		var edge: Dictionary = _snapshot.edges[_selection.managed_edge]
 		_mode_label.text = "MANAGE // %s - %s\nREMOTE CONFIGURATION / %s" % [edge.a, edge.b, _selection.managed_edge]
@@ -1469,7 +1526,7 @@ func _extension_for(id: String) -> String:
 	if _selection.is_empty() or _selection.has("managed_edge"):
 		return ""
 	var edge: Dictionary = _snapshot.edges.get(id, {})
-	if edge.is_empty():
+	if edge.is_empty() or not edge.predicted:
 		return ""
 	var tail: String = _selection.path.nodes[-1]
 	if not _snapshot.nodes[tail].definition.forward:

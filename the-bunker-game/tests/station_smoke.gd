@@ -36,6 +36,29 @@ class FullReadingObservationStation extends State:
 	func _sample_electrical_history() -> void:
 		electrical_diagnostics.observe_history(electrical.readings(), scenario_seconds(), true)
 
+# Preserve the previous full-metadata / detached consumer query route as a
+# reference. Reconciliation and elapsed interval order remain shared.
+class FullReadingPowerStation extends State:
+	func _power_requests(_include_metadata: bool = true) -> Array[Dictionary]:
+		return super._power_requests(true)
+
+	func _communications_allocation(_requests: Array[Dictionary]) -> Dictionary:
+		var allocation := {}
+		for request in _power_requests():
+			allocation[request.id] = electrical.consumer_reading(request.id).delivered_kw
+		return allocation
+
+	func _refresh_satellite_local() -> void:
+		for i in range(Satellites.IDS.size()):
+			var id: String = Satellites.IDS[i]
+			var heater := electrical.consumer_reading("HTG-0%d" % (i + 1))
+			satellites.refresh_local(id, communications.is_satellite_rf_ready(id), communications.is_ready(id), heater.delivered_kw)
+			var data = satellites.data_session(id)
+			var rack: String = data.rack
+			satellites.refresh_data_local(id, communications.is_ready(rack), _rack_free(rack, id))
+		var shared_rack: String = satellites.long_range_session().rack
+		satellites.refresh_long_range_local(communications.is_ready(shared_rack), _rack_free(shared_rack, Satellites.LONG_RANGE_ID))
+
 class FailingSaveStore extends SaveStore:
 	var fail_install := false
 	var fail_preserve := false
@@ -182,6 +205,7 @@ func _run() -> void:
 	_test_electrical_observation_optimization()
 	_test_auxiliary_ride_through()
 	_test_atomic_communications_requests()
+	_test_power_coordination_projection()
 	_test_orbital_foundation()
 	_test_orbital_remote_contacts()
 	_test_live_orbital_constellation()
@@ -3541,3 +3565,73 @@ func _test_electrical_observation_optimization() -> void:
 		restored.advance(8.625)
 		restored_reference.advance(8.625)
 		_check_electrical_observation_reference(restored, restored_reference, "restored continuation")
+
+func _check_power_coordination_reference(optimized: State, reference: State, context: String) -> void:
+	check(optimized.export_state() == reference.export_state(), "Power coordination full state: " + context)
+	check(optimized.electrical.readings() == reference.electrical.readings(), "Power coordination full electrical readings: " + context)
+	var full := optimized._power_requests()
+	var narrow := optimized._power_requests(false)
+	check(full.size() == narrow.size(), "Demand membership: " + context)
+	if full.size() != narrow.size():
+		return
+	for i in range(full.size()):
+		var expected := {"id": full[i].id, "requested_kw": full[i].requested_kw, "minimum_kw": full[i].minimum_kw}
+		check(narrow[i] == expected, "Narrow request values: " + context)
+		var id: String = narrow[i].id
+		check(optimized.electrical.consumer_delivered_kw(id) == optimized.electrical.consumer_reading(id).delivered_kw, "Scalar delivered power: " + id + " / " + context)
+	check(optimized._communications_allocation(narrow) == reference._communications_allocation(reference._power_requests()), "Allocation equality: " + context)
+
+func _test_power_coordination_projection() -> void:
+	var optimized := Session.new()
+	var reference := Session.new()
+	reference.state = FullReadingPowerStation.new()
+	var states: Array[State] = [optimized.state, reference.state]
+	_check_power_coordination_reference(states[0], states[1], "initial installed loads")
+	var demand := states[0]._power_requests(false)
+	demand[0].requested_kw = 999.0
+	demand[0].minimum_kw = 999.0
+	demand.clear()
+	_check_power_coordination_reference(states[0], states[1], "detached request data")
+
+	for session in [optimized, reference]:
+		check(session.satellite_command("heater", "SAT-02", "DE-ICE").accepted, "Set independent heater demand")
+		check(session.satellite_command("target", "SAT-02", "LEO-010").accepted, "Choose satellite")
+		check(session.satellite_command("track", "SAT-02").accepted, "Begin tracking")
+		check(session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Assign satellite rack")
+		check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted, "Assign shared HF rack")
+		session.advance(180.0)
+		check(session.satellite_data_command("connect", "SAT-02").accepted, "Begin satellite registration")
+		session.advance(4.0)
+		check(session.state.satellites.data_session("SAT-02").state == "LINKED", "Registration uses elapsed allocation")
+		check(not session.hf_command("connect").accepted, "Active satellite reservation blocks HF")
+	_check_power_coordination_reference(states[0], states[1], "active satellite and contended rack")
+
+	for session in [optimized, reference]:
+		# Direct owner input must be seen at the next elapsed boundary, not
+		# hidden by a stale demand or delivered-power cache.
+		check(session.state.electrical.assign_consumer("NET-01", "FDR-02"), "Transfer rack to unavailable bus")
+		session.advance(0.375)
+		session.advance(0.625)
+		check(session.state.satellites.data_session("SAT-02").state == "LOST", "Rack supply interruption releases link")
+		check(session.state.electrical.assign_consumer("NET-01", "FDR-01"), "Restore rack feed")
+		session.advance(10.0)
+		check(session.state.communications.is_ready("NET-01"), "Rack POST completes after restored feed")
+		check(session.hf_command("connect").accepted, "HF can reserve released rack")
+		session.advance(3.0)
+		check(session.state.hf_link.is_linked(), "HF handshake after rack recovery")
+		check(session.satellite_command("heater", "SAT-02", "OFF").accepted, "Remove heater demand")
+	_check_power_coordination_reference(states[0], states[1], "power loss, POST, released rack and heater switch")
+
+	# Validate snapshot reconstruction through both access paths.
+	var snapshot := optimized.state.export_state()
+	var restored := State.new()
+	var restored_reference := FullReadingPowerStation.new()
+	var error := restored.restore_candidate(snapshot)
+	var reference_error := restored_reference.restore_candidate(snapshot)
+	check(error.is_empty() and reference_error.is_empty(), "Power coordination restore: " + error + " / " + reference_error)
+	if error.is_empty() and reference_error.is_empty():
+		restored.advance(4.375)
+		restored_reference.advance(4.375)
+		_check_power_coordination_reference(restored, restored_reference, "restored fractional continuation")
+	optimized.free()
+	reference.free()

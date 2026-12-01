@@ -36,6 +36,40 @@ Raise substantial compatibility or performance trade-offs with the owner before 
 
 No fixed general performance budget, frame-rate target or requirement to maintain separate editions has been established. For planned terminal suspension, a provisional feasibility objective is to advance ten simulated hours in less than 30 real-world seconds on the owner's low-spec laptop (including normal suspension overhead). At the current one-second integration boundary this requires 36,000 steps, or more than 1,200 steps per second before overhead. The ROCK 4 SE remains a low-end target, but acceptable suspension duration and any hardware-specific compromises are to be evaluated on actual hardware. Preserve correct simulation results and responsive interruption on all targets; this objective is not a measured result or permission to reduce simulation fidelity. See [ARCHITECTURE.md](ARCHITECTURE.md#terminal-suspension-agreed-gameplay-direction-not-implemented) for the feasibility study and advancement contract.
 
+### Simulation advancement baseline
+
+Measured on 1 December 2026 by the owner on Windows, Intel Pentium N4200 @ 1.10 GHz (4 logical CPUs), Godot 4.7.2 stable official console executable, benchmark revision `d6982bc` (simulation baseline `72300b7`). These are headless wall-clock results, not exported-build or cyberdeck measurements. The opt-in [suspension benchmark](the-bunker-game/tests/suspension_benchmark.gd) remains the reproducible starting workload for broader simulation optimization.
+
+| Workload / simulated duration | Bulk (s) | Single (s) | Publish (s) | Sliced (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Nominal, 600 s | 3.236025 | 4.142853 | 4.539854 | 3.984964 |
+| Active HF and satellite download, 600 s | 10.693048 | 11.502343 | 11.882954 | 11.591123 |
+| Nominal, 36,000 s | 179.697984 | — | — | — |
+
+The ten-hour nominal bulk run achieved 200.34 steps/s (about 4.99 ms/step), nearly six times the 30 s target even without autosave, graphical or wake-policy overhead. The 600 s nominal single-step run took 28% longer than bulk; repeated call/observation overhead is a profiling candidate, not an isolated measurement. Representative MAIN reading construction took 0.451 s nominal and 0.412 s active over 600 publications; UI rendering was not measured. Sliced execution used a 12 ms nominal wall-clock budget, with measured work time 3.950 s nominal and 11.554 s active.
+
+| Sliced latency measurement | Nominal | Active |
+| --- | ---: | ---: |
+| Maximum individual step (ms) | 8.281 | 5916.902 |
+| Maximum batch (ms) | 14.712 | 5916.904 |
+| Maximum frame-yield gap (ms) | 14.808 | 5917.194 |
+
+The active workload contains one severe blocking step accounting for approximately 51% of sliced runtime. Source inspection identifies synchronous 24-hour ephemeris CSV generation in `satellite_contacts.gd` as a strong but unprofiled suspect. That communications gameplay is still subject to redesign; defer a substantial archive-specific optimization until its requirements are established. The general finding is that batch budgets do not bound latency within an individual expensive operation.
+
+All three runs reported zero benchmark failures. Both 600 s workloads matched complete exported owner states across bulk, single, publish and sliced modes, including the fractional clock. The isolated synthetic alert probe stopped at +3 s. The ten-hour run completed all steps, but did not compare ten-hour advancement partitions. Actual graphical/input latency, real early interruption, within-step alert transitions, pre-sleep save overhead and future machinery workload costs remain unverified.
+
+Reproduce from repository root after importing with the pinned engine (PowerShell; set `$godot` to the console executable):
+
+```powershell
+& $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=all
+& $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=36000 --case=nominal --mode=bulk
+& $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=active --mode=all
+```
+
+Preserve comparative workloads, engine/build/host identity and authoritative-state checks as optimization proceeds. Separate uninstrumented throughput from profiling overhead; measure component invocation counts and exclusive/inclusive costs, ordinary step distributions and worst-case latency, not just averages. Use short reproducible representative workloads for iterative profiling and long workloads for milestone validation. Keep benchmarks opt-in rather than timing-sensitive CI gates. Record which workloads exercise actual equipment and which use synthetic fixtures. Future system growth is an important motivation for efficient advancement, not a measured scaling factor.
+
+Sleep development is deferred; the provisional objective remains. See [ARCHITECTURE.md](ARCHITECTURE.md#simulation-advancement-efficiency-agreed-direction-investigation) for shared simulation advancement guidance and the incremental research direction.
+
 ## Distribution — future verification
 
 The repository contains a Linux ARM64 export preset in [`the-bunker-game/export_presets.cfg`](the-bunker-game/export_presets.cfg), with separate executable/PCK output and a machine-relative Desktop destination; no Windows preset is committed. A preset is not evidence of a verified export. Before distribution, establish reproducible Windows x86-64 and Linux ARM64 presets with matching engine templates and explicit out-of-tree output paths. Verify actual builds, Compatibility rendering, MFD input and performance on intended hardware. Audit PLAT-001 identified incomplete export configuration, not demonstrated platform incompatibility; a successful Linux host resource-pack run does not establish ARM64 or Windows operation.

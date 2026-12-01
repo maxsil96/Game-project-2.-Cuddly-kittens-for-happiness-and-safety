@@ -93,7 +93,8 @@ func uplink_snr(id: String, downlink_snr: float) -> float:
 
 # Build an actual 24-hour ephemeris table at one-second resolution during
 # contact windows. Skip gaps rather than sample the whole day.
-var profiler: RefCounted
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+var profiler: Profiler
 
 func ephemeris_archive(source: String, now: int) -> Dictionary:
 	if profiler != null:

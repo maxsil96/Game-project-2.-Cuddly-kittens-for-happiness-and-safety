@@ -7,6 +7,7 @@ const Palettes = preload("res://ui/palettes.gd")
 
 class NetworkMap extends Control:
 	signal selected(kind: String, id: String)
+	signal ambiguous(candidates: Array)
 	const Colors = preload("res://ui/palettes.gd")
 	signal pan_changed(value: float)
 	const TERRAIN = preload("res://assets/illustrations/network_terrain.svg")
@@ -30,6 +31,7 @@ class NetworkMap extends Control:
 	var preview_edges: Array = []
 	var preview_nodes: Array = []
 	var eligible_edges: Array = []
+	var eligible_nodes: Array = []
 	var preview_uplink := ""
 	var show_all_satellites := false
 	var pan := DEFAULT_PAN
@@ -41,6 +43,9 @@ class NetworkMap extends Control:
 	var _hit_nodes: Dictionary = {}
 	var _hit_edges: Dictionary = {}
 	var _hit_uplinks: Dictionary = {}
+	var _hit_glyphs: Dictionary = {}
+	var _hit_labels: Dictionary = {}
+	var _hover: Array = []
 	var _dragging := false
 	var _drag_last_x := 0.0
 
@@ -76,6 +81,7 @@ class NetworkMap extends Control:
 
 	func _ready() -> void:
 		resized.connect(_viewport_resized)
+		mouse_exited.connect(_clear_hover)
 		_viewport_resized()
 
 	func _viewport_resized() -> void:
@@ -88,6 +94,72 @@ class NetworkMap extends Control:
 		_hit_nodes.clear()
 		_hit_edges.clear()
 		_hit_uplinks.clear()
+		_hit_glyphs.clear()
+		_hit_labels.clear()
+		_clear_hover()
+
+	func _clear_hover() -> void:
+		if not _hover.is_empty():
+			_hover.clear()
+			queue_redraw()
+
+	func _hovering(kind: String, id: String) -> bool:
+		return {"kind": kind, "id": id} in _hover
+
+	func _record_label(kind: String, id: String, rect: Rect2) -> void:
+		_hit_labels[kind + "/" + id] = rect
+
+	# Glyphs and visible labels are deliberate targets; generous fallback
+	# regions and line proximity must not steal an exact symbol click.
+	# Near-tied line hits are returned as choices, never guessed by iteration order.
+	func hit_candidates(p: Vector2) -> Array:
+		if not Rect2(Vector2.ZERO, visible_extent()).has_point(p):
+			return []
+		var exact: Array = []
+		for id in _hit_glyphs:
+			if _hit_glyphs[id].has_point(p):
+				exact.append({"kind": "node", "id": id})
+		if not exact.is_empty():
+			return exact
+		for key in _hit_labels:
+			if _hit_labels[key].has_point(p):
+				exact.append({"kind": key.get_slice("/", 0), "id": key.get_slice("/", 1)})
+		if not exact.is_empty():
+			return exact
+		var distances: Array = []
+		var scale := maxf(_scale_factor, 0.001)
+		for id in _hit_nodes:
+			if _hit_nodes[id].has_point(p):
+				var rect: Rect2 = _hit_nodes[id]
+				distances.append({"kind": "node", "id": id, "distance": p.distance_to(rect.get_center()) * scale})
+		if not distances.is_empty():
+			return _closest_hits(distances, 2.0)
+		for kind in ["edge", "uplink"]:
+			var hits: Dictionary = _hit_edges if kind == "edge" else _hit_uplinks
+			for id in hits:
+				var segment: Array = hits[id]
+				var distance := p.distance_to(Geometry2D.get_closest_point_to_segment(p, segment[0], segment[1])) * scale
+				if distance <= 9.0:
+					distances.append({"kind": kind, "id": id, "distance": distance})
+		var nearest := _closest_hits(distances, 2.0)
+		if nearest.size() > 1:
+			var extensions: Array = []
+			for item in nearest:
+				if item.kind == "edge" and item.id in eligible_edges:
+					extensions.append(item)
+			if not extensions.is_empty():
+				return extensions
+		return nearest
+
+	func _closest_hits(distances: Array, tolerance: float) -> Array:
+		var nearest := INF
+		for item in distances:
+			nearest = minf(nearest, item.distance)
+		var result: Array = []
+		for item in distances:
+			if item.distance <= nearest + tolerance:
+				result.append({"kind": item.kind, "id": item.id})
+		return result
 
 	func set_pan(value: float) -> void:
 		var next := clampf(value, 0.0, pan_limit())
@@ -337,6 +409,8 @@ class NetworkMap extends Control:
 		_hit_nodes.clear()
 		_hit_edges.clear()
 		_hit_uplinks.clear()
+		_hit_glyphs.clear()
+		_hit_labels.clear()
 		# One cached imported texture; no live vector rasterization or
 		# per-frame terrain mesh. Tint monochrome artwork with the palette.
 		draw_rect(Rect2(Vector2.ZERO, extent), fill)
@@ -374,18 +448,34 @@ class NetworkMap extends Control:
 			_hit_edges[id] = segment
 			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", []) or id in preview_edges or id in bridge_edges
 			var eligible: bool = id in eligible_edges
+			var in_preview: bool = id in preview_edges
+			var hovered := _hovering("edge", id)
 			var operating: bool = not edge.connection.operation.is_empty()
 			var ink := bright if is_selected else (warning if operating else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border)))
 			if eligible and not is_selected:
+				ink = bright if edge.predicted else muted
+			if hovered:
 				ink = bright
+			if in_preview:
+				# Double-track overlay identifies an unsubmitted instruction,
+				# independently of the underlying observed connection style.
+				var normal := (b - a).normalized().orthogonal() * 2.5
+				_dash(a + normal, b + normal, bright, 1.2, 5.0)
+				_dash(a - normal, b - normal, bright, 1.2, 5.0)
 			if active_edges.has(id):
-				draw_line(a, b, ink, 3.0 if is_selected or eligible else 1.8, true)
+				draw_line(a, b, ink, 3.0 if is_selected or eligible or hovered else 1.8, true)
 			else:
-				_dash(a, b, ink, 2.2 if is_selected or eligible else 1.2, 5.0 if operating else (8.0 if edge.configured else 3.0))
+				_dash(a, b, ink, 2.2 if is_selected or eligible or hovered else 1.2, 5.0 if operating else (8.0 if edge.configured else 3.0))
 			var mid := (a + b) * 0.5
 			if (not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or eligible or active_edges.has(id):
-				draw_rect(Rect2(mid - Vector2(17, 9), Vector2(34,18)), fill)
-				_label(mid + Vector2(-13,4), id, ink, 11)
+				var caption: String = "%s [%d]" % [id, preview_edges.find(id) + 1] if in_preview else id
+				var label_width := maxf(34.0, float(caption.length()) * 7.0 + 8.0)
+				var label_rect := Rect2(mid - Vector2(label_width * 0.5, 9), Vector2(label_width, 18))
+				draw_rect(label_rect, fill)
+				if hovered:
+					draw_rect(label_rect, bright, false, 1.0)
+				_label(label_rect.position + Vector2(4, 13), caption, ink, 11)
+				_record_label("edge", id, label_rect)
 			if marks.has(id):
 				var mark: String = marks[id][0] if marks[id].size() == 1 else "%d OPS" % marks[id].size()
 				var mark_width := float(mark.length()) * 7.0 + 8.0
@@ -408,20 +498,27 @@ class NetworkMap extends Control:
 			b = segment[1]
 			_hit_uplinks[link.id] = segment
 			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id or preview_uplink == link.id or bridge_uses_current_uplink(inspected_bridge, link.id)
-			var ink := bright if is_selected else (accent if link.linked else muted)
+			var hovered := _hovering("uplink", link.id)
+			var ink := bright if is_selected or hovered else (accent if link.linked else muted)
 			if link.linked:
 				draw_line(a,b,ink,3.0 if is_selected else 1.8,true)
 			else:
 				_dash(a,b,ink,1.4)
 			var mid := a.lerp(b, 0.30)
-			draw_rect(Rect2(mid - Vector2(24,9),Vector2(48,18)),fill)
+			var label_rect := Rect2(mid - Vector2(24,9), Vector2(48,18))
+			draw_rect(label_rect,fill)
+			if hovered:
+				draw_rect(label_rect, bright, false, 1.0)
 			_label(mid + Vector2(-21,4),link.id,ink,11)
+			_record_label("uplink", link.id, label_rect)
 		var station_rect := _station_rect()
 		if Rect2(Vector2.ZERO, extent).has_point(ground_point("MERIDIAN")):
 			draw_texture_rect(STATION, station_rect, false, bright)
 			_hit_nodes["MERIDIAN"] = station_rect
+			_hit_glyphs["MERIDIAN"] = station_rect
+			_record_label("node", "MERIDIAN", Rect2(ground_point("MERIDIAN") + Vector2(-33, 6), Vector2(80, 18)))
 			_label(ground_point("MERIDIAN") + Vector2(-33, 22), "MERIDIAN", bright, 15)
-			if selection_kind == "node" and selection_id == "MERIDIAN":
+			if (selection_kind == "node" and selection_id == "MERIDIAN") or _hovering("node", "MERIDIAN"):
 				_brackets(station_rect.get_center(), 34, bright)
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
@@ -429,6 +526,9 @@ class NetworkMap extends Control:
 			if not _shown.has(id) or not Rect2(Vector2.ZERO, extent).has_point(p):
 				continue
 			var orbital: bool = node.definition.kind == "ORBITAL"
+			var tail: bool = not preview_nodes.is_empty() and preview_nodes[-1] == id
+			var candidate: bool = id in eligible_nodes
+			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
 			if orbital:
 				var selected_here: bool = selection_kind == "node" and selection_id == id
@@ -458,9 +558,15 @@ class NetworkMap extends Control:
 					draw_line(p + Vector2(-5, 2), p + Vector2(5, 2), state_ink, 1.4)
 				elif contact == "REMOTE":
 					draw_line(p + Vector2(-4, 0), p + Vector2(4, 0), state_ink, 1.3)
-				if selected_here:
+				if selected_here or hovered:
 					_brackets(p, 14.0, bright)
+				if tail:
+					draw_arc(p, 18.0, 0, TAU, 28, bright, 1.5, true)
+				elif candidate:
+					_brackets(p, 18.0, muted)
 				_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
+				_hit_glyphs[id] = mark
+				_record_label("node", id, Rect2(p + Vector2(-22 if heo else -15, 9), Vector2(90 if heo else 31, 15)))
 				if heo:
 					_label(p + Vector2(-22, 21), "H%s / %s" % [id.right(2), "VISIBLE" if contact == "VISIBLE" else ("AOS" if contact == "APPROACH" else "LOS" if contact == "DEPARTED" else "N/A")], bright if contact == "VISIBLE" else muted, 12)
 				else:
@@ -475,9 +581,15 @@ class NetworkMap extends Control:
 			elif node.status == "NO REPLY":
 				draw_line(p+Vector2(-22,-18),p+Vector2(-13,-9),ink,2)
 				draw_line(p+Vector2(-22,-9),p+Vector2(-13,-18),ink,2)
-			if selection_kind == "node" and selection_id == id:
-				_brackets(p, 36 if orbital else 25, bright)
+			if (selection_kind == "node" and selection_id == id) or hovered:
+				_brackets(p, 25, bright)
+			if tail:
+				draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
+			elif candidate:
+				_brackets(p, 29.0, muted)
 			_hit_nodes[id] = Rect2(p - Vector2(40,22), Vector2(80,58))
+			_hit_glyphs[id] = Rect2(p - Vector2(22,22), Vector2(44,44))
+			_record_label("node", id, Rect2(p + Vector2(-29, 22), Vector2(80, 24)))
 			_label(p + Vector2(-25, 28), id, ink, 13)
 			_label(p + Vector2(-29,42),node.status,ink,11)
 		draw_set_transform(Vector2.ZERO)
@@ -493,6 +605,10 @@ class NetworkMap extends Control:
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseMotion:
 			if not _dragging:
+				var candidates := hit_candidates((event.position - _origin) / maxf(_scale_factor, 0.001))
+				if candidates != _hover:
+					_hover = candidates
+					queue_redraw()
 				return
 			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 				cancel_drag()
@@ -513,27 +629,15 @@ class NetworkMap extends Control:
 		var p: Vector2 = (event.position - _origin) / maxf(_scale_factor,0.001)
 		if not Rect2(Vector2.ZERO, visible_extent()).has_point(p):
 			return
-		for id in _hit_nodes:
-			if _hit_nodes[id].has_point(p):
-				selected.emit("node",id)
-				accept_event()
-				return
-		var best := 11.0
-		var best_id := ""
-		var best_kind := ""
-		for kind in ["edge","uplink"]:
-			var hits: Dictionary = _hit_edges if kind == "edge" else _hit_uplinks
-			for id in hits:
-				var segment: Array = hits[id]
-				var distance := p.distance_to(Geometry2D.get_closest_point_to_segment(p,segment[0],segment[1]))
-				if distance < best:
-					best = distance
-					best_id = id
-					best_kind = kind
-		if not best_id.is_empty():
-			selected.emit(best_kind,best_id)
+		var candidates := hit_candidates(p)
+		if not candidates.is_empty():
+			if candidates.size() == 1:
+				selected.emit(candidates[0].kind, candidates[0].id)
+			else:
+				ambiguous.emit(candidates)
 			accept_event()
 			return
+		_clear_hover()
 		# Only empty background initiates a drag. Existing hit regions
 		# retain their normal selection behavior; no command is emitted.
 		_dragging = true
@@ -646,6 +750,11 @@ var _activity: Label
 var _selection: Dictionary = {}
 var _preview_label: Label
 var _command_buttons: Dictionary = {}
+var _mode_label: Label
+var _choice: OptionButton
+var _choices: Array = []
+var _choice_binding: Dictionary = {}
+var _controls: HBoxContainer
 var _link_register: VBoxContainer
 var _link_rows: Dictionary = {}
 var preview_provider: Callable
@@ -682,6 +791,7 @@ func _ready() -> void:
 	_map.custom_minimum_size = Vector2(300, 220)
 	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map.selected.connect(_select_map_item)
+	_map.ambiguous.connect(_open_choices)
 	topology.add_child(_map)
 	# Reserve a fixed command row so selection cannot resize the map.
 	_control_strip = PanelContainer.new()
@@ -690,18 +800,25 @@ func _ready() -> void:
 	var strip := VBoxContainer.new()
 	strip.add_theme_constant_override("separation", 2)
 	_control_strip.add_child(strip)
-	var legend := _label(strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
-	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var controls := HBoxContainer.new()
-	controls.custom_minimum_size.y = 25
-	strip.add_child(controls)
+	_mode_label = _label(strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
+	_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_controls = HBoxContainer.new()
+	_controls.custom_minimum_size.y = 25
+	strip.add_child(_controls)
+	_choice = OptionButton.new()
+	_choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_choice.fit_to_longest_item = false
+	_choice.add_theme_font_size_override("font_size", 11)
+	_choice.item_selected.connect(_choose_target)
+	_choice.hide()
+	_controls.add_child(_choice)
 	for slot in [2, 3, 4, 5, 6, 7]:
 		var button := CommandButton.new()
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", 11)
 		button.command_pressed.connect(func(): command_requested.emit(slot))
 		button.hide()
-		controls.add_child(button)
+		_controls.add_child(button)
 		_command_buttons[slot] = button
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -736,6 +853,9 @@ func _ready() -> void:
 	)
 	navigation.add_child(filter)
 	_map.pan_changed.connect(func(_value: float):
+		if not _choices.is_empty():
+			_clear_choices()
+			_sync_command_buttons()
 		_pan_overview.queue_redraw()
 		selection_changed.emit()
 	)
@@ -778,10 +898,22 @@ func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Arra
 		var binding: Dictionary = _selection.binding
 		if _snapshot.bindings.get(binding.uplink, {}) != binding or not _snapshot.nodes.has(_selection.path.nodes[-1]):
 			_selection.clear()
+			_clear_choices()
+			show_result({"accepted": false, "message": "BUILD CANCELED / LOCAL BINDING OR TARGET CHANGED"})
 		else:
 			for edge in _selection.path.edges:
 				if not _snapshot.edges.has(edge):
 					_selection.clear()
+					_clear_choices()
+					show_result({"accepted": false, "message": "BUILD CANCELED / SELECTED CONNECTION NO LONGER KNOWN"})
+					break
+	if not _choices.is_empty():
+		if _choice_binding != _selection:
+			_clear_choices()
+		else:
+			for candidate in _choices:
+				if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind):
+					_clear_choices()
 					break
 	if selected_id not in _ids(selection_kind):
 		selection_kind = "node"
@@ -806,25 +938,83 @@ func _ids(kind: String) -> Array[String]:
 				ids.append(link.id)
 	return ids
 
-func select_item(kind: String, id: String) -> void:
+func select_item(kind: String, id: String, focus: bool = true) -> void:
 	if id not in _ids(kind):
 		return
+	_clear_choices()
 	selection_kind = kind
 	selected_id = id
-	if kind == "node":
+	if focus and kind == "node":
 		_map.focus_node(id)
 	_refresh_selection()
 	selection_changed.emit()
 
-# Map selection edits a local preview only; model commands require explicit submission.
+# Inspection is the default from both map and register. Only an explicit
+# BUILD command starts a preview. Once building, a click on a unique
+# compatible destination or edge appends one hop, never operates equipment.
 func _select_map_item(kind: String, id: String) -> void:
 	if id not in _ids(kind):
 		return
-	select_item(kind, id)
-	if kind == "uplink" and _selection.is_empty() and _can_start(id):
-		selection_action("start")
-	elif kind == "edge" and not _extension().is_empty():
+	select_item(kind, id, false)
+	if _selection.is_empty():
+		return
+	if kind == "edge":
 		selection_action("add_hop")
+	elif kind == "node":
+		var extensions := _extensions_to(id)
+		if extensions.size() == 1:
+			_append_hop(extensions[0])
+			_refresh_selection()
+			selection_changed.emit()
+		elif extensions.size() > 1:
+			var candidates: Array = []
+			for edge in extensions:
+				candidates.append({"kind": "hop", "id": edge})
+			_open_choices(candidates)
+
+func _extensions_to(id: String) -> Array:
+	var result: Array = []
+	if _selection.is_empty():
+		return result
+	for edge in _snapshot.edges:
+		if _extension_for(edge) == id:
+			result.append(edge)
+	return result
+
+func _open_choices(candidates: Array) -> void:
+	_clear_choices()
+	_choices = candidates.duplicate(true)
+	_choice_binding = _selection.duplicate(true)
+	_choice.add_item("CHOOSE TARGET ...")
+	_choice.set_item_disabled(0, true)
+	for item in _choices:
+		var caption: String = "%s / %s" % [item.kind.to_upper(), item.id]
+		if item.kind == "edge" or item.kind == "hop":
+			var edge: Dictionary = _snapshot.edges.get(item.id, {})
+			caption += " / %s - %s" % [edge.get("a", "?"), edge.get("b", "?")]
+		_choice.add_item(caption)
+	_choice.select(0)
+	_sync_command_buttons()
+	selection_changed.emit()
+
+func _clear_choices() -> void:
+	_choices.clear()
+	_choice_binding.clear()
+	if is_instance_valid(_choice):
+		_choice.clear()
+		_choice.hide()
+
+func _choose_target(index: int) -> void:
+	if index <= 0 or index > _choices.size() or _choice_binding != _selection:
+		return
+	var candidate: Dictionary = _choices[index - 1].duplicate(true)
+	_clear_choices()
+	if candidate.kind == "hop":
+		_append_hop(candidate.id)
+		_refresh_selection()
+		selection_changed.emit()
+	else:
+		_select_map_item(candidate.kind, candidate.id)
 
 func has_preview() -> bool:
 	return not _selection.is_empty()
@@ -890,6 +1080,7 @@ func _refresh_link_register() -> void:
 
 func _sync_command_buttons() -> void:
 	var commands := command_slots()
+	_choice.visible = not _choices.is_empty()
 	for slot in _command_buttons:
 		var button = _command_buttons[slot]
 		var command: Dictionary = commands.get(slot, {})
@@ -924,11 +1115,15 @@ func _refresh_selection() -> void:
 	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
 	_map.preview_nodes = [] if _selection.is_empty() else _selection.path.nodes.duplicate()
 	_map.eligible_edges.clear()
+	_map.eligible_nodes.clear()
 	_map.preview_uplink = "" if _selection.is_empty() else _selection.binding.uplink
 	if not _selection.is_empty():
 		for edge_id in _snapshot.edges:
-			if not _extension_for(edge_id).is_empty():
+			var next := _extension_for(edge_id)
+			if not next.is_empty():
 				_map.eligible_edges.append(edge_id)
+				if next not in _map.eligible_nodes:
+					_map.eligible_nodes.append(next)
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
 	_sync_command_buttons()
 	_refresh_link_register()
@@ -941,7 +1136,8 @@ func _refresh_selection() -> void:
 			activity.append("%s / CHAIN %d/%d / %s" % [chain.binding.uplink, chain.next_index, chain.path.edges.size(), chain.status])
 	for tr in _snapshot.control_pending:
 		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
-	_preview_label.text = "SELECT LOCAL UPLINK TO BUILD CONNECTION" if _selection.is_empty() else "SELECTION: %s > %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
+	_mode_label.text = "INSPECT / SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size(), _selection.path.nodes[-1]]
+	_preview_label.text = "INSPECT LOCAL UPLINK / BUILD TO CONSTRUCT" if _selection.is_empty() else "BUILD: %s > %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
 	if not _selection.is_empty() and preview_provider.is_valid():
 		var preview: Dictionary = preview_provider.call(_selection.binding.uplink, _selection.path.nodes, _selection.path.edges)
 		if not preview.is_empty():
@@ -1041,21 +1237,33 @@ func _extension_for(id: String) -> String:
 	var next: String = edge.b if edge.a == tail else (edge.a if edge.b == tail else "")
 	return next if not next.is_empty() and not next in _selection.path.nodes else ""
 
+func _append_hop(id: String) -> void:
+	var next := _extension_for(id)
+	if not next.is_empty():
+		_selection.path.nodes.append(next)
+		_selection.path.edges.append(id)
+
 func selection_action(action: String) -> void:
+	_clear_choices()
 	match action:
 		"start":
 			var binding: Dictionary = _snapshot.bindings.get(selected_id, {})
 			if not binding.is_empty() and _can_start(selected_id) and _selection.is_empty():
 				_selection = {"binding": binding.duplicate(true), "path": {"nodes": [binding.target], "edges": []}}
 		"add_hop":
-			var next := _extension()
-			if not next.is_empty():
-				_selection.path.nodes.append(next)
-				_selection.path.edges.append(selected_id)
+			if selection_kind == "edge":
+				_append_hop(selected_id)
 		"undo":
 			if not _selection.is_empty() and not _selection.path.edges.is_empty():
 				_selection.path.edges.pop_back()
 				_selection.path.nodes.pop_back()
+				selection_kind = "node"
+				selected_id = _selection.path.nodes[-1]
+		"submitted":
+			if not _selection.is_empty():
+				selection_kind = "uplink"
+				selected_id = _selection.binding.uplink
+			_selection.clear()
 		"clear":
 			_selection.clear()
 	_refresh_selection()
@@ -1085,10 +1293,12 @@ func command_slots() -> Dictionary:
 	var slots := {0: {"caption":"PREV","action":"prev"},1: {"caption":"NEXT","action":"next"},2: {"caption":"SELECT","action":"kind"}}
 	if _snapshot.is_empty():
 		return slots
+	if not _choices.is_empty():
+		return {7: {"caption": "CANCEL", "action": "clear_choice", "choices": _choices.duplicate(true)}}
 	if selection_kind == "uplink":
 		for link in _snapshot.uplinks:
 			if link.id == selected_id and _can_start(selected_id) and _selection.is_empty():
-				slots[3] = {"caption":"START","action":"start","binding":_snapshot.bindings[selected_id]}
+				slots[3] = {"caption":"BUILD","action":"start","binding":_snapshot.bindings[selected_id]}
 	elif not _extension().is_empty():
 		slots[3] = {"caption":"ADD HOP","action":"add_hop","binding":_selection.duplicate(true),"target":selected_id}
 	if selection_kind == "bridge" and _selection.is_empty():

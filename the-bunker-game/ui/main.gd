@@ -1756,12 +1756,12 @@ func _dispatch_network(slot: int) -> void:
 			_network.cycle_selection(-1 if command.action == "prev" else 1)
 		"kind":
 			_network.cycle_kind()
-		"start", "add_hop", "undo", "clear":
+		"start", "add_hop", "undo", "clear", "clear_choice":
 			_network.selection_action(command.action)
 		"submit":
 			var result := station_session.network_chain_submit(command.preview)
 			if result.accepted:
-				_network.selection_action("clear")
+				_network.selection_action("submitted")
 			_network.show_result(result)
 		"cancel_chain":
 			_network.show_result(station_session.network_chain_cancel(command.target, command.id))

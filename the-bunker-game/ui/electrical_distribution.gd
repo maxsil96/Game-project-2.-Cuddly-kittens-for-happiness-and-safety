@@ -292,6 +292,8 @@ func _less(a: Dictionary, b: Dictionary) -> bool:
 
 func refresh(snapshot: Dictionary) -> void:
 	if snapshot == _snapshot:
+		# Retain the current publication even when values are identical.
+		_snapshot = snapshot
 		return
 	_snapshot = snapshot
 	_feeders.clear()

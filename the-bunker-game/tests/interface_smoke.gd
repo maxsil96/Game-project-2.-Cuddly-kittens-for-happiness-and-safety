@@ -873,6 +873,16 @@ func _run() -> void:
 	check(app._auxiliary_page._local_reading.text.contains("NET") and app._auxiliary_page._local_reading.text.contains("CHARGE:"), "Local reserve net and charging diagnostics")
 	var graph_before: Dictionary = ux_model.readings()
 	check(app._auxiliary_page._route_graph.local.id == "AUX-CTRL" and app._auxiliary_page._route_graph._configured("A", "PROTECTED") and app._auxiliary_page._route_graph._configured("B", "PROTECTED"), "Protected graph has two configured paths")
+	var route_graph = app._auxiliary_page._route_graph
+	var route_key: Array = route_graph._visual_key
+	var graph_snapshot: Dictionary = route_graph.snapshot.duplicate(true)
+	graph_snapshot.fuel_l -= 0.1
+	route_graph.update_readings(route_graph.local, graph_snapshot, route_graph.pending)
+	check(is_same(route_key, route_graph._visual_key), "Unrelated resource changes retain auxiliary route diagram")
+	graph_snapshot = graph_snapshot.duplicate(true)
+	graph_snapshot.buses.A.energized = not graph_snapshot.buses.A.energized
+	route_graph.update_readings(route_graph.local, graph_snapshot, route_graph.pending)
+	check(route_key != route_graph._visual_key, "Auxiliary bus state invalidates route diagram")
 	app._auxiliary_page._route_graph.source_selected.emit("PV")
 	check(app._auxiliary_page._pending_route == "PV" and graph_before == ux_model.readings(), "Graph source preview does not route")
 	app._auxiliary_page._route_graph.source_selected.emit("A")
@@ -1377,7 +1387,15 @@ func _run() -> void:
 	check(app._distribution.feeder_id == "FDR-01" and model.readings() == before_tabs, "Direct feeder tab returns to first feeder")
 	check(app._distribution.is_processing(), "Live feeder activity enabled")
 	check(not app._distribution._activity_commands.is_empty() and not app._distribution._geometry_commands.is_empty(), "Feeder detail publishes separate geometry and live activity")
-	check(is_same(app._balance_snapshot, app._distribution._snapshot) or app._balance_snapshot == app._distribution._snapshot, "Feeder detail and shared header agree on electrical readings")
+	check(is_same(app._balance_snapshot, app._distribution._snapshot), "Feeder detail and shared header reuse electrical reading")
+	var stable_geometry: Array = app._distribution._geometry_commands
+	var stable_text: Array = app._distribution._text_commands
+	var unrelated: Dictionary = before_tabs.duplicate(true)
+	unrelated.fuel_l -= 0.1
+	app._distribution.refresh(unrelated)
+	check(is_same(stable_geometry, app._distribution._geometry_commands) and is_same(stable_text, app._distribution._text_commands), "Unrelated resource readings retain distribution presentation")
+	app._refresh_overview()
+	check(is_same(app._balance_snapshot, app._distribution._snapshot), "Electrical publication shares detached reading")
 	var phase_before_distribution: float = app._distribution._phase
 	app._distribution._process(0.2)
 	check(app._distribution._phase > phase_before_distribution and model.readings() == before_tabs, "Distribution animation is presentation only")
@@ -1390,6 +1408,7 @@ func _run() -> void:
 	_click_schematic(app._distribution, Vector2(158, 159))
 	check(not model.readings().feeders[0].connected and not app.shell.buttons[6].disabled, "Pointer contact isolates feeder")
 	check(not app._distribution.is_processing() and app._distribution._activity_commands.is_empty(), "Isolated feeder has no delivered-power animation")
+	check(stable_geometry != app._distribution._geometry_commands, "Feeder isolation invalidates cached geometry")
 	_click_schematic(app._distribution, Vector2(229, 118))
 	check(model.readings().feeders[0].bus == "B" and not model.readings().feeders[0].connected, "Pointer transfer leaves feeder isolated")
 	_click_schematic(app._distribution, Vector2(158, 159))

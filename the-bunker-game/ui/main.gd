@@ -716,7 +716,7 @@ func _render() -> void:
 		shell.content.add_child(_auxiliary_page)
 		_auxiliary_page.slots_changed.connect(_update_auxiliary_slots)
 		_auxiliary_page.command_requested.connect(_auxiliary_command)
-		_auxiliary_page.refresh(station_session.state.electrical.readings())
+		_auxiliary_page.refresh(_balance_snapshot)
 		if not _aux_inspection.is_empty():
 			_auxiliary_page.inspect_local(_aux_inspection)
 			_aux_inspection = ""
@@ -733,7 +733,7 @@ func _render() -> void:
 		shell.content.add_child(_power_management)
 		_power_management.slots_changed.connect(_update_power_slots)
 		_power_management.command_requested.connect(_power_setting_command)
-		_power_management.refresh(station_session.state.electrical.readings())
+		_power_management.refresh(_balance_snapshot)
 		if not _policy_inspection.is_empty():
 			_power_management.inspect_equipment(_policy_inspection)
 			_policy_inspection = ""
@@ -752,7 +752,7 @@ func _render() -> void:
 		_distribution.slots_changed.connect(_update_distribution_slots)
 		_distribution.navigation_requested.connect(_distribution_destination)
 		_distribution.pointer_command.connect(_distribution_pointer_command)
-		_distribution.refresh(station_session.state.electrical.readings())
+		_distribution.refresh(_balance_snapshot)
 		_distribution.select_consumer(_feeder_selections.get(_distribution_target, ""))
 		_update_distribution_slots()
 		_update_status()
@@ -765,7 +765,7 @@ func _render() -> void:
 		_electrical_controls.selection_changed.connect(_update_control_slots)
 		_electrical_controls.related_requested.connect(_open_related_equipment)
 		_electrical_controls.command_requested.connect(_dispatch_control_command.bind(_electrical_controls))
-		_electrical_controls.refresh(station_session.state.electrical.readings())
+		_electrical_controls.refresh(_balance_snapshot)
 		_update_control_slots()
 		_update_status()
 		return

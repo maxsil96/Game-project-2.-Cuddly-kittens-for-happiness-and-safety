@@ -123,7 +123,9 @@ func refresh(report: Dictionary, events: Array) -> void:
 		var item: Dictionary = report[axis]
 		var row: Dictionary = _axes[axis]
 		row.value.text = "[%s] %s" % [Diagnostics.glyph(item.severity), item.state]
-		row.value.add_theme_color_override("font_color", _severity_color(int(item.severity), "accent"))
+		var color := _severity_color(int(item.severity), "accent")
+		if not row.value.has_theme_color_override("font_color") or row.value.get_theme_color("font_color") != color:
+			row.value.add_theme_color_override("font_color", color)
 		row.detail.text = item.detail if axis != "resilience" else "Normal supply and recovery readiness"
 	_metrics.text = "GEN SHORT %.1f kW   ALTERNATES %d\nCONNECTED A/B  %.1f / %.1f kWh\nISOLATED A/B   %.1f / %.1f kWh\nCTRL %.0f%%  BUFFER %.0f%%  FUEL %.0f%%" % [
 		report.generation_shortfall_kw, report.alternate_count, report.usable_kwh.A, report.usable_kwh.B,

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="96" viewBox="0 0 128 96">
+<title>Meridian rear-facing NETWORK schematic</title>
+<desc>Provisional monochrome icon; front faces away to upper right. Ground contact center 64,76; communications anchor 74,16.</desc>
+<metadata id="network-station">{"view_box":[0,0,128,96],"ground_anchor":[64,76],"comms_anchor":[74,16]}</metadata>
+<g fill="none" stroke="#fff" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">
+<!-- Oblique rear and side walls, footprint aligned with the terrain's axes. -->
+<path d="M17 63 77 48 111 70 51 86Z M17 63V38L77 23 111 45V70 M17 38 51 60 111 45 M51 60V86 M77 23V48" fill="#fff" fill-opacity=".08"/>
+<path d="M21 45 47 62V79L21 62Z M56 64 106 51V67L56 80Z M22 52 47 69 M64 62V78 M80 58V74 M96 54V70"/>
+<!-- Rear service panels, no forward entrance visible. -->
+<path d="M25 57 34 63V70L25 64Z M38 65 44 69V77L38 73Z M60 69 70 66V73L60 76Z M83 63 93 60V67L83 70Z"/>
+<!-- Roof-mounted solar arrays and communications antenna. -->
+<path d="M25 37 44 32 56 40 37 45Z M47 31 66 26 78 34 59 39Z M69 25 86 31 98 39 80 35Z M34 35 46 43 M56 29 68 37 M34 40 51 36 M56 34 73 30" stroke-width="1.2"/>
+<path d="M74 32V16 M66 34 74 32 82 34 M61 8Q62 23 79 21L85 5Q73 17 61 8Z M74 16 84 9 M81 6 87 12" stroke-width="1.6"/>
+<path d="M12 66 50 91 118 73" stroke-opacity=".48" stroke-dasharray="3 4"/>
+</g></svg>

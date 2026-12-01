@@ -410,7 +410,19 @@ func _run() -> void:
 	check(app.shell.buttons[8].command == "NETWORK", "Network available from COMMS")
 	app._dispatch(8)
 	check(app.page == "network" and app._network.selected_id == "MERIDIAN", "Network map opened")
-	check(NetworkPage.NetworkMap.StationDiagram.EXTERIOR == Diagram.EXTERIOR, "Same production station asset")
+	var map = app._network._map
+	check(NetworkPage.NetworkMap.TERRAIN.get_size() == Vector2(2880, 450), "Imported panorama has exact authored dimensions")
+	check(NetworkPage.NetworkMap.STATION != Diagram.EXTERIOR, "NETWORK uses independent rear-facing station illustration")
+	check(map.pan == 634.0 and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
+	var orbit_before: Vector2 = map._point("ORB-01")
+	var original_network := app.station_session.state.network.export_state()
+	map.set_pan(0.0)
+	check(map.ground_point("MERIDIAN") == Vector2(864, 318) and map._point("ORB-01") == orbit_before, "Leftmost view keeps Meridian near right edge; orbit fixed")
+	map.set_pan(3000.0)
+	check(map.pan == 1920.0 and map.ground_point("MERIDIAN").x < 0 and map._point("ORB-01") == orbit_before, "Pan clamps; ground moves, orbit does not")
+	check(map._clip_segment(Vector2(-20, 200), Vector2(200, 200)) == [Vector2(0, 200), Vector2(200, 200)], "Clip offscreen mixed-layer connections")
+	check(app.station_session.state.network.export_state() == original_network, "Pan changes no simulation state")
+	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
 	app._dispatch(2)
 	check(app._network.selection_kind == "edge" and app._network.selected_id == "T01", "MFD link selection")
 	check(not app.station_session.state.network.readings().edges["T01"].configured, "Selecting an edge does not establish it")
@@ -419,10 +431,12 @@ func _run() -> void:
 	check(not app.station_session.state.network.readings().edges["S01"].configured, "No automatic satellite establishment")
 	app._network._map.selected.emit("node","WX-01")
 	check(app._network._title.text.contains("WX-01") and app._network._record.text.contains("NO STATUS REPORT"), "No invented remote telemetry")
+	var selected_pan: float = app._network._map.pan
+	check(selected_pan > NetworkPage.NetworkMap.DEFAULT_PAN, "Inspecting offscreen ground node focuses terrain")
 	for id in Palettes.IDS:
 		app.preferences.palette = id
 		app._render()
-		check(app._network.palette_id == id and app._network.selected_id == "WX-01", "Map palette and selection preserved")
+		check(app._network.palette_id == id and app._network.selected_id == "WX-01" and app._network._map.pan == selected_pan, "Map palette, selection and pan preserved")
 	app.preferences.palette = "spacecraft_blue"
 	app._render()
 	_right_click()

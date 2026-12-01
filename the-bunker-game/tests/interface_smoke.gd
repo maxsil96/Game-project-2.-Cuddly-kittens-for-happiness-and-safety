@@ -939,6 +939,49 @@ func _run() -> void:
 	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
+	check(instrument._interaction_canvas.get_parent() == instrument and instrument._interaction_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._interaction_canvas.draw.is_connected(instrument._draw_interactions), "POWER interaction overlay is independent and non-interactive")
+	check(instrument._static_target == instrument._static_surface and instrument._static_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._static_viewport.gui_disable_input, "Static schematic cache is separate and non-interactive")
+	check(instrument._static_surface.draw.is_connected(instrument._draw_cached_geometry) and instrument._static_texture.texture == instrument._static_viewport.get_texture(), "Static cache uses retained render target")
+	check(instrument._text_canvas.get_parent() == instrument and instrument._text_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._text_canvas.draw.is_connected(instrument._draw_direct_text), "Cached schematic text is drawn in the main viewport")
+	instrument._rebuild_static_cache()
+	check(not instrument._geometry_commands.is_empty() and not instrument._text_commands.is_empty(), "Static cache records shapes and text separately")
+	var geometry_commands: Array = instrument._geometry_commands
+	var text_commands: Array = instrument._text_commands
+	var numeric_only: Dictionary = snapshot.duplicate(true)
+	numeric_only.ac_generation_kw += 0.2
+	instrument.refresh(numeric_only)
+	instrument._rebuild_static_cache()
+	check(is_same(geometry_commands, instrument._geometry_commands) and is_same(text_commands, instrument._text_commands) and instrument._header_key[0] == instrument.balance_metrics(numeric_only), "Header-only reading changes retain geometry and body lettering")
+	instrument.refresh(snapshot)
+	instrument._rebuild_static_cache()
+	var tiny: Dictionary = snapshot.duplicate(true)
+	tiny.buses.A.local_charge_kw = 0.0
+	instrument.refresh(tiny)
+	instrument._rebuild_static_cache()
+	var zero_key: Array = instrument._static_key
+	var zero_shapes: Array = instrument._geometry_commands
+	var small_flow: Dictionary = tiny.duplicate(true)
+	small_flow.buses.A.local_charge_kw = 0.003
+	instrument.refresh(small_flow)
+	instrument._rebuild_static_cache()
+	check(zero_key != instrument._static_key and zero_shapes != instrument._geometry_commands, "Sub-display-precision local auxiliary flow invalidates geometry")
+	instrument.refresh(snapshot)
+	instrument._rebuild_static_cache()
+	var condition: Dictionary = snapshot.duplicate(true)
+	condition.generators[0].health = 1.0
+	condition.geothermal_factor = 1.0
+	var healthy_key: Array = instrument._static_signature(condition)
+	condition.generators[0].health = 0.9
+	check(healthy_key != instrument._static_signature(condition), "Generator condition glyph participates in static signature")
+	var operation: Dictionary = snapshot.duplicate(true)
+	operation.generators[0].running = false
+	operation.generators[0].startup_remaining = 0
+	operation.generators[0].startup_result = ""
+	var stopped_key: Array = instrument._static_signature(operation)
+	operation.generators[0].startup_result = "ABORTED / TEST"
+	check(stopped_key != instrument._static_signature(operation), "Generator aborted-start glyph invalidates static presentation")
+	var cached_regions: Array = instrument._hit_regions()
+	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
 	check(_has_route(initial_routes, "GT-01") and _has_route(initial_routes, "BAT-A/AC"), "Generating and charging paths animate")
@@ -948,8 +991,21 @@ func _run() -> void:
 	var phase_before: float = instrument._effects.phase
 	instrument._effects._process(0.2)
 	check(instrument._effects.phase > phase_before and snapshot == model.readings(), "Visual phase cannot change model")
+	var batches = instrument._effects._particles
+	check(batches.tail_count > 0 and batches.dot_count > 0 and batches.tail_count <= batches._tail_buffer.size() / 8 and batches.dot_count <= batches._dot_buffer.size() / 8, "Particle batches have bounded live instances")
+	check(instrument._effects._halos.visible and batches.visible, "Normal rendering enables both retained layers")
+	var first_route: Dictionary = batches._routes[0]
+	var reference_offset: float = fposmod(instrument._effects.phase * 52.0 + first_route.offset, 42.0)
+	if reference_offset <= first_route.length:
+		var expected_dot: Vector2 = first_route.start + first_route.direction * reference_offset
+		check(Vector2(batches._dot_buffer[3], batches._dot_buffer[7]).is_equal_approx(expected_dot), "Batched dot uses original phase and direction")
+	var allocated_particles: int = batches._tail_buffer.size()
 	model.set_geothermal_factor(0.0)
 	app._refresh_overview()
+	check(batches._tail_buffer.size() >= allocated_particles, "Route changes retain or grow particle buffers rather than shrink")
+	var before_changed_geometry: Array = instrument._geometry_commands
+	instrument._rebuild_static_cache()
+	check(before_changed_geometry != instrument._geometry_commands, "Changed generator and battery states invalidate cached geometry")
 	var discharging_route := _route(instrument._effects.geometry.routes, "BAT-A/AC")
 	check(not discharging_route.is_empty() and discharging_route.from.y > discharging_route.to.y, "Battery discharge motion reverses")
 	check(_has_route(instrument._effects.geometry.routes, "BAT-A/DC") and instrument._readings.banks[0].storage_power_kw < 0.0, "Solar input animates during battery discharge")
@@ -2125,6 +2181,14 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
+			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true)
+			shell.content.add_child(debug)
+			await process_frame
+			await process_frame
+			for child in debug.find_children("*", "Button", true, false):
+				check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace")
+			shell.content.remove_child(debug)
+			debug.queue_free()
 			var slots: Array[Dictionary] = [
 				{"slot": 1, "status": "AVAILABLE", "saved_at": 1796036400, "playable_seconds": 128937},
 				{"slot": 2, "status": "INVALID", "error": "UNSUPPORTED SAVE VERSION"},
@@ -2166,6 +2230,17 @@ func _test_rendering_preferences() -> void:
 	check(Engine.max_fps == 60 and not app.shell.fps_status.visible, "Startup applies cap and hides overlay")
 	app._dispatch(6)
 	var snapshot: Dictionary = app.station_session.state.export_state()
+	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
+	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
+	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
+	app._dispatch(7)
+	check(app.page == "settings" and not app._debug_view_open, "DEBUG right rail returns to CONFIG")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG direct POWER test")
+	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.is_processing(), "Direct fallback retains normal POWER animation")
+	check(not app._electrical_overview._cache_static and app._electrical_overview._static_target == app._electrical_overview, "Direct mode bypasses static texture")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
+	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
 	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
 	for limit in [60, 90, 120, 30]:
@@ -2195,6 +2270,7 @@ func _test_rendering_preferences() -> void:
 	root.add_child(restarted)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
+	check(restarted._power_static_cache and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -2522,6 +2598,45 @@ func _test_comms_live_indications() -> void:
 	check(comms._ice_band(null) == 0 and comms._ice_band(0.049) == 0 and comms._ice_band(0.05) == 1 and comms._ice_band(1.0) == 5, "Observed icing hatch starts at five percent")
 	check(not comms._hatches("SAT-01",1).is_empty() and comms._hatches("SAT-01",5).size() > comms._hatches("SAT-01",1).size(), "Clipped hatch density increases")
 	check(comms._pulse_count(0) == 0 and comms._pulse_count(1) == 1 and comms._pulse_count(1000000) == 3, "Bounded pulse count")
+	check(comms._traffic_canvas.get_parent() == comms._canvas and comms._traffic_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._traffic_canvas.size == comms.CANVAS, "Traffic layer inherits diagram transform without intercepting input")
+	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._canvas.draw.is_connected(comms._draw_diagram), "Static and traffic drawings have separate CanvasItems")
+	check(comms._header_canvas.draw.is_connected(comms._draw_header) and comms._header_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE, "COMMS countdown header has its own noninteractive canvas")
+	var body_key: Array = comms._diagram_key
+	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
+	check(is_same(body_key, comms._diagram_key), "Exchange register refresh retains equipment diagram")
+	check(app.station_session.state.network.pending_exchange_readings() == app.station_session.state.network.readings().pending, "Narrow exchange projection matches full network reading")
+	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
+	# Detached presentation fixture: ice density must invalidate the body,
+	# while changes within the same hatch band must not.
+	var original_sat: Dictionary = comms._sat_snapshot
+	comms._sat_snapshot = original_sat.duplicate(true)
+	comms._sat_snapshot["SAT-01"].ice = 0.0
+	comms._invalidate_diagram_if_changed()
+	var dry_key: Array = comms._diagram_key
+	comms._sat_snapshot["SAT-01"].ice = 0.1
+	comms._invalidate_diagram_if_changed()
+	check(dry_key != comms._diagram_key, "Ice onset invalidates equipment diagram")
+	var ice_key: Array = comms._diagram_key
+	comms._sat_snapshot["SAT-01"].ice = 0.11
+	comms._invalidate_diagram_if_changed()
+	check(is_same(ice_key, comms._diagram_key), "Same ice band retains diagram")
+	comms._sat_snapshot = original_sat
+	comms._invalidate_diagram_if_changed()
+	var previous_hf: Dictionary = comms._hf_snapshot
+	comms._hf_snapshot = previous_hf.duplicate(true)
+	comms._hf_snapshot.rack = ""
+	comms._invalidate_diagram_if_changed()
+	var unassigned_key: Array = comms._diagram_key
+	comms._hf_snapshot.rack = "NET-01"
+	comms._invalidate_diagram_if_changed()
+	check(unassigned_key != comms._diagram_key, "Rack assignment invalidates COMMS diagram")
+	comms._hf_snapshot = previous_hf
+	comms._sync_rows()
+	var row: Button = comms._rows["HF-01"]
+	var row_caption := row.text
+	var row_style := row.get_theme_stylebox("normal")
+	comms._sync_rows()
+	check(row.text == row_caption and is_same(row_style, row.get_theme_stylebox("normal")), "Unchanged COMMS register preserves caption and style")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
 	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
 	comms._controls["HF-01/channel"].button_down.emit()
@@ -2557,6 +2672,7 @@ func _test_comms_live_indications() -> void:
 	check(comms._traffic_pulses.get("HF-01",{}).get("rx",0)>0, "Measured RX starts reverse pulses")
 	comms._process(1.0)
 	check(comms._traffic_pulses.is_empty() and not comms.is_processing(), "Effects expire and stop processing")
+	check(not comms._rf_wave_canvas.visible and not comms._path_glyphs.any(func(glyph: Node2D) -> bool: return glyph.visible), "Expired COMMS traffic hides retained glyphs")
 	app._refresh_overview()
 	check(comms._traffic_pulses.is_empty(), "Expired interval cannot restart")
 	comms._controls["HF-01/connect"].button_down.emit()
@@ -2590,6 +2706,31 @@ func _test_network_graphical_chain() -> void:
 		return
 	var page = app._network
 	var before: Dictionary = state.network.export_state()
+	var visual_key: Array = page._map._visual_key
+	page.refresh(state.network.readings(), page._predictions, page._earlier_predictions)
+	check(is_same(visual_key, page._map._visual_key), "Identical network map state retains visual key")
+	var map_snapshot: Dictionary = state.network.readings()
+	var contacts: Array[Dictionary] = [{"id": "ORB-01", "visible": true}]
+	page._map.refresh(map_snapshot, contacts, "node", "MERIDIAN")
+	var visible_key: Array = page._map._visual_key
+	contacts = [{"id": "ORB-01", "visible": false, "seconds_to_start": 100}]
+	page._map.refresh(map_snapshot, contacts, "node", "MERIDIAN")
+	check(visible_key != page._map._visual_key, "Orbital contact transition invalidates map")
+	var configured: Dictionary = map_snapshot.duplicate(true)
+	configured.edges["T01"].configured = false
+	page._map.refresh(configured, contacts, "node", "RLY-01")
+	var potential_key: Array = page._map._visual_key
+	var changed_connection: Dictionary = configured.duplicate(true)
+	changed_connection.edges["T01"].configured = true
+	page._map.refresh(changed_connection, contacts, "node", "RLY-01")
+	check(potential_key != page._map._visual_key, "Configured connection invalidates network map")
+	var evidence_key: Array = page._map._visual_key
+	var verified: Dictionary = changed_connection.duplicate(true)
+	verified.nodes["RLY-02"].status = "REACHABLE"
+	verified.nodes["RLY-02"].path = {"edges": ["T01"], "uplink": "HF-01"}
+	page._map.refresh(verified, contacts, "node", "RLY-01")
+	check(evidence_key != page._map._visual_key, "Verified-route evidence invalidates network map")
+	page._map.refresh(map_snapshot, page._predictions, page.selection_kind, page.selected_id, page._earlier_predictions)
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
 	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
 	_comms_button(page._link_rows["N/RLY-01"])

@@ -163,6 +163,9 @@ func _link_status() -> String:
 		return "UNCONFIGURED"
 	return _hf_snapshot.state
 
+func _register_caption(unit: Dictionary, link: String, selected: bool) -> String:
+	return "%s %-6s   %-12s  %s" % [">" if selected else " ", unit.id, unit.operation_state, link]
+
 func _sync_rows() -> void:
 	var ready := 0
 	var degraded := 0
@@ -185,13 +188,15 @@ func _sync_rows() -> void:
 		if _sat_snapshot.has(unit.id):
 			var sat: Dictionary = _sat_snapshot[unit.id]
 			link = sat.data.state if sat.data.state != "IDLE" else sat.contact
-		var caption := "%s %-6s   %-12s  %s" % [">" if selected else " ", unit.id, unit.operation_state, link]
+		var caption := _register_caption(unit, link, selected)
 		if row.text != caption:
 			row.text = caption
-			var role := _role(unit.operation_state)
-			if link in ["LOST", "FAILED", "LINKED", "ACQUIRING", "LOCKED", "CARRIER", "NO RX", "REGISTERING"]:
-				role = _role(link)
-			row.add_theme_color_override("font_color", Palettes.color(palette_id, role))
+		var role := _role(unit.operation_state)
+		if link in ["LOST", "FAILED", "LINKED", "ACQUIRING", "LOCKED", "CARRIER", "NO RX", "REGISTERING"]:
+			role = _role(link)
+		var ink := Palettes.color(palette_id, role)
+		if not row.has_theme_color_override("font_color") or row.get_theme_color("font_color") != ink:
+			row.add_theme_color_override("font_color", ink)
 		if not _row_selected.has(unit.id) or _row_selected[unit.id] != selected:
 			_row_selected[unit.id] = selected
 			row.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if selected else "panel", "accent" if selected else "border"))

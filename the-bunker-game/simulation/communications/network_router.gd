@@ -1611,6 +1611,19 @@ func _status_observation(record: Dictionary) -> Dictionary:
 	return {"quality": "CURRENT" if _now < int(report.valid_until) else "STALE",
 		"report": report}
 
+## Detached progress only; COMMS does not need route searches or topology.
+func pending_exchange_readings() -> Array[Dictionary]:
+	var progress: Array[Dictionary] = []
+	for uplink in _pending:
+		var transaction: Dictionary = _pending[uplink]
+		var row := {"uplink": uplink}
+		for key in ["target", "kind", "sequence", "phase", "bytes", "total", "reply_wait_seconds", "operator"]:
+			row[key] = transaction[key]
+		row["elapsed_seconds"] = _now - int(transaction.started_at)
+		row["transit_seconds"] = mini(int(transaction.transit_seconds), int(transaction.path.latency) * 2)
+		progress.append(row)
+	return progress
+
 func readings() -> Dictionary:
 	var nodes := {}
 	for id in _directory.nodes:
@@ -1656,18 +1669,9 @@ func readings() -> Dictionary:
 		edge["predicted"] = _predicted_edge(id, _now)
 		edge["remaining"] = _predicted_remaining(id, _now)
 		edges[id] = edge
-	var progress: Array[Dictionary] = []
-	for uplink in _pending:
-		var transaction: Dictionary = _pending[uplink]
-		var row := {"uplink": uplink}
-		for key in ["target", "kind", "sequence", "phase", "bytes", "total", "reply_wait_seconds", "operator"]:
-			row[key] = transaction[key]
-		row["elapsed_seconds"] = _now - int(transaction.started_at)
-		row["transit_seconds"] = mini(int(transaction.transit_seconds), int(transaction.path.latency) * 2)
-		progress.append(row)
 	# No pending remote payload or latent fault flag reaches presentation.
 	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
-		"pending": progress, "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
+		"pending": pending_exchange_readings(), "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true), "queued_verifies": _manual.duplicate(),
 		"events": _events.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}

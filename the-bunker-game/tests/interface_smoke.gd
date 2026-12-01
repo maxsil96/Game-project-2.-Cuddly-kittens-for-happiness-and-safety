@@ -939,6 +939,9 @@ func _run() -> void:
 	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
+	check(instrument._interaction_canvas.get_parent() == instrument and instrument._interaction_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._interaction_canvas.draw.is_connected(instrument._draw_interactions), "POWER interaction overlay is independent and non-interactive")
+	var cached_regions: Array = instrument._hit_regions()
+	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
 	var diagnostic_geometry: Dictionary = instrument._effects.geometry
@@ -2562,6 +2565,7 @@ func _test_comms_live_indications() -> void:
 	check(comms._pulse_count(0) == 0 and comms._pulse_count(1) == 1 and comms._pulse_count(1000000) == 3, "Bounded pulse count")
 	check(comms._traffic_canvas.get_parent() == comms._canvas and comms._traffic_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._traffic_canvas.size == comms.CANVAS, "Traffic layer inherits diagram transform without intercepting input")
 	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._canvas.draw.is_connected(comms._draw_diagram), "Static and traffic drawings have separate CanvasItems")
+	check(comms._path_glyphs.size() == 18 and comms._rf_glyphs.size() == 2, "COMMS retained effects use bounded pools")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
 	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
 	comms._controls["HF-01/channel"].button_down.emit()
@@ -2597,6 +2601,7 @@ func _test_comms_live_indications() -> void:
 	check(comms._traffic_pulses.get("HF-01",{}).get("rx",0)>0, "Measured RX starts reverse pulses")
 	comms._process(1.0)
 	check(comms._traffic_pulses.is_empty() and not comms.is_processing(), "Effects expire and stop processing")
+	check(not comms._hf_wave_canvas.visible and not comms._path_glyphs.any(func(glyph: Node2D) -> bool: return glyph.visible), "Expired COMMS traffic hides retained glyphs")
 	app._refresh_overview()
 	check(comms._traffic_pulses.is_empty(), "Expired interval cannot restart")
 	comms._controls["HF-01/connect"].button_down.emit()

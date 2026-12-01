@@ -30,6 +30,9 @@ var _frame: Color
 var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
+var _interaction_canvas: Control
+var _region_cache: Array[Dictionary] = []
+var _regions_dirty := true
 var _initial_effects_mode := "full"
 var selected_id := ""
 var _hover_target := ""
@@ -46,8 +49,14 @@ func _init(id: String = "amber", effects_mode: String = "full") -> void:
 	clip_contents = true
 
 func _ready() -> void:
-	resized.connect(queue_redraw)
+	resized.connect(_resize_schematic)
 	mouse_exited.connect(_clear_hover)
+	_interaction_canvas = Control.new()
+	_interaction_canvas.name = "InteractionHighlights"
+	_interaction_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_interaction_canvas)
+	_interaction_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_interaction_canvas.draw.connect(_draw_interactions)
 	_effects = FlowEffects.new()
 	_effects.palette_id = palette_id
 	_effects.set_diagnostic_mode(_initial_effects_mode)
@@ -59,6 +68,9 @@ func refresh(snapshot: Dictionary) -> void:
 	# Retain full precision for telemetry; invalidate drawings only when the
 	# visible state changes. A one-second energy tick often changes no pixels.
 	_readings = snapshot
+	_regions_dirty = true
+	if is_instance_valid(_interaction_canvas):
+		_interaction_canvas.queue_redraw()
 	var next_key := _static_signature(snapshot)
 	if next_key != _static_key:
 		_static_key = next_key
@@ -178,7 +190,6 @@ func _draw() -> void:
 	if not selected_id.is_empty():
 		_draw_context()
 	_draw_command_strip()
-	_draw_selection()
 	draw_set_transform(Vector2.ZERO)
 
 # Shared station balance presentation: quantities stay distinct from equipment output.
@@ -258,8 +269,7 @@ static func draw_header(canvas: Control, palette: String, heading: String, r: Di
 	canvas.draw_set_transform(Vector2.ZERO)
 
 func _draw_balance() -> void:
-	draw_header(self, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states,
-		_hover_target == "diagnostics")
+	draw_header(self, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states)
 
 func _draw_network() -> void:
 	var buses: Dictionary = _readings.buses
@@ -289,10 +299,7 @@ func _bus_label_rect(bus: String) -> Rect2:
 
 func _draw_bus_label(bus: String, live: bool) -> void:
 	var rect := _bus_label_rect(bus)
-	var hot := _hover_target == "BUS-" + bus + "/readings"
-	if hot:
-		draw_rect(rect, _frame, false)
-	_center(rect.get_center().x, 136, "BUS " + bus, 12, _ink if hot else _bus_ink(bus))
+	_center(rect.get_center().x, 136, "BUS " + bus, 12, _bus_ink(bus))
 	_center(rect.get_center().x, 153, "LIVE" if live else "DEAD", 12, _bus_ink(bus))
 
 # Two independent converter routes meet the storage symbol, not each other
@@ -335,7 +342,6 @@ func _draw_auxiliary() -> void:
 
 func _draw_command_strip() -> void:
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
-	var hint := _hover_hint()
 	var result := _command_result if not _command_result.is_empty() else "COMMAND READY"
 	var result_color := _warn if not _command_accepted else (_accent if not _command_result.is_empty() else _dim)
 	# Keep the command outcome at left, navigation in the middle, and the
@@ -348,8 +354,6 @@ func _draw_command_strip() -> void:
 	_text(Vector2(12, 440), result, 12, result_color)
 	if not reason.is_empty():
 		_draw_footer_reason(reason)
-	elif not hint.is_empty() and _font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x <= 268.0:
-		_right(Vector2(948, 440), hint, 11, _ink)
 
 func _draw_footer_reason(reason: String) -> void:
 	# Preserve full rejection details without letting them overlap navigation.
@@ -401,13 +405,16 @@ func _inspection_links() -> Array[Dictionary]:
 func _draw_inspection_links() -> void:
 	for link in _inspection_links():
 		var rect: Rect2 = link.rect
-		var hot: bool = _hover_target == link.key
-		if hot:
-			draw_rect(rect, Palettes.color(palette_id, "panel_alt"))
-		draw_rect(rect, _accent if hot else _frame, false)
+		draw_rect(rect, _frame, false)
 		_center(rect.get_center().x, rect.get_center().y + 4, link.hint, 11, _ink)
 
 func _hit_regions() -> Array[Dictionary]:
+	if _regions_dirty:
+		_region_cache = _build_hit_regions()
+		_regions_dirty = false
+	return _region_cache
+
+func _build_hit_regions() -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if _readings.is_empty():
 		return regions
@@ -468,11 +475,13 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var target := _target_at(event.position)
 		var key: String = target.get("key", "")
-		tooltip_text = target.get("hint", "")
+		var hint: String = target.get("hint", "")
+		if tooltip_text != hint:
+			tooltip_text = hint
 		if key != _hover_target:
 			_hover_target = key
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not key.is_empty() else Control.CURSOR_ARROW
-			queue_redraw()
+			_interaction_canvas.queue_redraw()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var target := _target_at(event.position)
 		if event.pressed:
@@ -513,6 +522,7 @@ func show_result(result: Dictionary) -> void:
 	_command_result = result.message
 	_command_accepted = result.accepted
 	queue_redraw()
+	_interaction_canvas.queue_redraw()
 
 func _clear_hover() -> void:
 	_hover_target = ""
@@ -521,11 +531,23 @@ func _clear_hover() -> void:
 	_double_inspect = false
 	tooltip_text = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
-	queue_redraw()
+	if is_instance_valid(_interaction_canvas):
+		_interaction_canvas.queue_redraw()
 
 func select_equipment(id: String) -> void:
+	if selected_id == id:
+		return
 	selected_id = id
+	_regions_dirty = true
 	queue_redraw()
+	if is_instance_valid(_interaction_canvas):
+		_interaction_canvas.queue_redraw()
+
+func _resize_schematic() -> void:
+	_regions_dirty = true
+	queue_redraw()
+	if is_instance_valid(_interaction_canvas):
+		_interaction_canvas.queue_redraw()
 
 func _selected_record() -> Dictionary:
 	return _equipment_record(selected_id)
@@ -601,23 +623,56 @@ func _draw_context() -> void:
 		_text(Vector2(160, 378 + 12 * i), lines[i], 10, _ink)
 	for action in _context_actions():
 		var rect: Rect2 = action.rect
-		draw_rect(rect, _accent if _hover_target == action.key else _frame, false, 1.3)
+		draw_rect(rect, _frame, false, 1.3)
 		_center(rect.get_center().x, rect.get_center().y + 4, action.hint, 12, _ink)
 
-func _draw_selection() -> void:
+# Hover invalidates only this small overlay, never the static diagram.
+func _draw_interactions() -> void:
+	if _readings.is_empty():
+		return
+	var canvas := _interaction_canvas
+	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
+	if factor <= 0.0:
+		return
+	var font := get_theme_default_font()
+	var accent := Palettes.color(palette_id, "accent")
+	var ink := Palettes.color(palette_id, "text_bright")
+	var frame := Palettes.color(palette_id, "border")
+	if _hover_target == "diagnostics":
+		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * header_scale(size.x))
+		canvas.draw_rect(diagnostic_rect(size.x), accent, false)
+	canvas.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	for region in _hit_regions():
 		if region.key == "diagnostics":
-			continue # The shared renderer draws its own hover outline.
+			continue
+		if region.key == _hover_target:
+			if String(region.key).begins_with("nav:"):
+				canvas.draw_rect(region.rect, Palettes.color(palette_id, "panel_alt"))
+				canvas.draw_rect(region.rect, accent, false)
+				_overlay_center(canvas, font, region.rect.get_center() + Vector2(0, 4), region.hint, 11, ink)
+			elif String(region.key).begins_with("ctx:"):
+				canvas.draw_rect(region.rect, accent, false, 1.3)
+			elif region.key in ["BUS-A/readings", "BUS-B/readings"]:
+				canvas.draw_rect(region.rect, frame, false)
+				var bus: String = region.target.get_slice("-", 1)
+				_overlay_center(canvas, font, Vector2(region.rect.get_center().x, 136), "BUS " + bus, 12, ink)
 		if region.action == "select_equipment" and region.target == selected_id:
-			draw_rect(region.rect, _accent, false, 2.0)
+			canvas.draw_rect(region.rect, accent, false, 2.0)
 		elif not selected_id.is_empty() and region.target == selected_id and region.action in ["open", "close"] and not String(region.key).begins_with("ctx:"):
-			# Outline its related contact without recoloring the electrical
-			# line itself: selection must not imply energization or flow.
-			draw_rect(region.rect.grow(-2.0), _accent, false, 1.0)
+			canvas.draw_rect(region.rect.grow(-2.0), accent, false, 1.0)
 		elif region.key == _hover_target:
-			draw_rect(region.rect, _ink, false, 1.0)
+			canvas.draw_rect(region.rect, ink, false, 1.0)
+	if _command_result.find("REJECTED: ") < 0:
+		var hint := _hover_hint()
+		var width := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		if not hint.is_empty() and width <= 268.0:
+			canvas.draw_string(font, Vector2(948 - width, 440), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
+	canvas.draw_set_transform(Vector2.ZERO)
 
-# Shared positions for static symbols and the animated overlay.
+func _overlay_center(canvas: Control, font: Font, at: Vector2, value: String, font_size: int, color: Color) -> void:
+	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	canvas.draw_string(font, at - Vector2(width * 0.5, 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
 func _generator_layout() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var used := {"A": 0, "B": 0}

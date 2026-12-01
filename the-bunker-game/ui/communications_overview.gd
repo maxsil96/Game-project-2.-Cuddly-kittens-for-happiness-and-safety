@@ -21,6 +21,10 @@ const RACK_STACK_WIDTH := 86.0
 var _holder: Control
 var _canvas: Control
 var _traffic_canvas: Control
+var _hf_wave_canvas: Control
+var _path_glyphs: Array[Node2D] = []
+var _rf_glyphs: Dictionary = {}
+var _traffic_visual_key: Array = []
 var _controls: Dictionary = {}
 var _heat_labels: Dictionary = {}
 var _predictions: Array = []
@@ -74,6 +78,25 @@ func _ready() -> void:
 	_traffic_canvas.size = CANVAS
 	_canvas.add_child(_traffic_canvas)
 	_traffic_canvas.draw.connect(_draw_traffic)
+	_hf_wave_canvas = Control.new()
+	_hf_wave_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hf_wave_canvas.size = CANVAS
+	_traffic_canvas.add_child(_hf_wave_canvas)
+	_hf_wave_canvas.draw.connect(_draw_hf_wave)
+	# Maximum three arrows per direction per physical uplink.
+	for i in range(UPLINKS.size() * 6):
+		var glyph := TrafficGlyph.new()
+		glyph.ink = _ink("text_bright")
+		_traffic_canvas.add_child(glyph)
+		glyph.hide()
+		_path_glyphs.append(glyph)
+	for id in ["SAT-01", "SAT-02"]:
+		var glyph := TrafficGlyph.new()
+		glyph.ink = _ink("text_bright")
+		glyph.rf = true
+		_traffic_canvas.add_child(glyph)
+		glyph.hide()
+		_rf_glyphs[id] = glyph
 	_holder.gui_input.connect(_blank_workspace_input)
 	_holder.resized.connect(_fit_canvas)
 	_fit_canvas()
@@ -1055,7 +1078,7 @@ func refresh_live(traffic: Dictionary, active_alerts: Array[Dictionary]) -> void
 			_traffic_pulses.erase(id)
 	set_process(not _traffic_pulses.is_empty() and is_visible_in_tree())
 	_canvas.queue_redraw() # Stale fault/ice labels are static telemetry.
-	_traffic_canvas.queue_redraw()
+	_sync_traffic_visuals()
 
 func _visibility_changed() -> void:
 	if not is_visible_in_tree():
@@ -1063,7 +1086,7 @@ func _visibility_changed() -> void:
 		_traffic_interval = -2
 		set_process(false)
 		if is_instance_valid(_traffic_canvas):
-			_traffic_canvas.queue_redraw()
+			_sync_traffic_visuals()
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not can_process():
@@ -1074,7 +1097,9 @@ func _process(delta: float) -> void:
 			_traffic_pulses.clear()
 	if _traffic_pulses.is_empty():
 		set_process(false)
-	_traffic_canvas.queue_redraw()
+		_sync_traffic_visuals()
+	else:
+		_animate_traffic()
 
 # Fixed orthogonal bays: exit the terminal beneath its data port, then use
 # the side gutter and three distinct lanes above the rack drawings.
@@ -1090,16 +1115,19 @@ func _logical_path(id: String, rack: String) -> Dictionary:
 		var lane := 307.0+float(column)*6.0
 		var points := PackedVector2Array([a, Vector2(a.x,205), Vector2(gutter,205), Vector2(gutter,lane), Vector2(b.x,lane), b])
 		var length := 0.0
+		var spans := PackedFloat32Array()
 		for i in range(points.size()-1):
-			length += points[i].distance_to(points[i+1])
-		_path_cache[key] = {"points": points, "length": length}
+			var span := points[i].distance_to(points[i+1])
+			spans.append(span)
+			length += span
+		_path_cache[key] = {"points": points, "length": length, "spans": spans}
 	return _path_cache[key]
 
 func _path_position(path: Dictionary, fraction: float) -> Vector2:
 	var remaining: float = clampf(fraction,0.0,1.0)*float(path.length)
 	var points: PackedVector2Array = path.points
 	for i in range(points.size()-1):
-		var span := points[i].distance_to(points[i+1])
+		var span: float = path.spans[i]
 		if remaining <= span and span > 0.0:
 			return points[i].lerp(points[i+1],remaining/span)
 		remaining -= span
@@ -1114,7 +1142,7 @@ func _pulse_count(bytes: int) -> int:
 		return 2
 	return 3
 
-func _draw_path_pulses(path: Dictionary, bytes: int, tx: bool, ink: Color) -> void:
+func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) -> int:
 	var progress := clampf(_traffic_age/PULSE_SECONDS,0.0,1.0)
 	var count := _pulse_count(bytes)
 	for i in range(count):
@@ -1128,8 +1156,12 @@ func _draw_path_pulses(path: Dictionary, bytes: int, tx: bool, ink: Color) -> vo
 		var forward := (tip-tail).normalized()
 		if forward.is_zero_approx():
 			continue
-		var side := forward.orthogonal()*2.6
-		_traffic_canvas.draw_polyline(PackedVector2Array([tip-forward*5.0+side,tip,tip-forward*5.0-side]),ink,1.7,true)
+		var glyph := _path_glyphs[index]
+		glyph.position = tip
+		glyph.rotation = forward.angle()
+		glyph.show()
+		index += 1
+	return index
 
 func _draw_logical_paths() -> void:
 	if not _assignment.is_empty() and _assignment_valid():
@@ -1268,39 +1300,72 @@ func _draw_rf(id: String, measurement: Dictionary) -> void:
 		_canvas.draw_line(origin,origin+d*31.0+side*10.0,Color(ink,0.55),1.0,true)
 		_canvas.draw_line(origin,origin+d*31.0-side*10.0,Color(ink,0.55),1.0,true)
 
-func _draw_traffic_rf(id: String, sample: Dictionary) -> void:
-	var tx: bool = sample.get("tx",0)>0
-	var rx: bool = sample.get("rx",0)>0
-	if not tx and not rx:
-		return
-	var origin := _anchor(id,"rf_origin")
-	var ink := _ink("accent")
-	if id == "HF-01":
-		var radius := lerpf(8.0,25.0,_traffic_age/PULSE_SECONDS if tx else 1.0-_traffic_age/PULSE_SECONDS)
-		_traffic_canvas.draw_arc(origin,radius,PI,TAU,20,_ink("text_bright"),1.6,true)
-	else:
-		var d := (_anchor(id,"rf_axis")-origin).normalized()
-		var side := d.orthogonal()
-		_traffic_canvas.draw_colored_polygon(PackedVector2Array([origin,origin+d*31.0+side*10.0,origin+d*31.0-side*10.0]),Color(ink,0.16))
-		var t := clampf(_traffic_age/PULSE_SECONDS,0.0,1.0)
-		var distance := lerpf(5.0,30.0,t if tx else 1.0-t)
-		var mid := origin+d*distance
-		var width := distance*0.32
-		var forward := d if tx else -d
-		_traffic_canvas.draw_polyline(PackedVector2Array([mid-forward*3.0+side*width,mid,mid-forward*3.0-side*width]),_ink("text_bright"),1.4,true)
-	_traffic_canvas.draw_string(get_theme_default_font(),origin+Vector2(-14,-12),"TX/RX" if tx and rx else ("TX" if tx else "RX"),HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("text_bright"))
+# Rebuild the static traffic register/cones only when observed samples change.
+func _sync_traffic_visuals() -> void:
+	var key: Array = []
+	for id in UPLINKS:
+		key.append(_terminal_pulse(id))
+	if key != _traffic_visual_key:
+		_traffic_visual_key = key
+		_traffic_canvas.queue_redraw()
+	_animate_traffic()
 
-func _draw_traffic() -> void:
-	if _traffic_pulses.is_empty():
-		return
+func _animate_traffic() -> void:
+	var index := 0
 	for id in UPLINKS:
 		var sample := _terminal_pulse(id)
 		if sample.is_empty() or sample.rack not in RACKS:
 			continue
 		var path := _logical_path(id,sample.rack)
-		_draw_path_pulses(path,sample.tx,true,_ink("text_bright"))
-		_draw_path_pulses(path,sample.rx,false,_ink("text_bright"))
-		_draw_traffic_rf(id,sample)
+		index = _animate_path_pulses(path,sample.tx,true,index)
+		index = _animate_path_pulses(path,sample.rx,false,index)
+	for i in range(index, _path_glyphs.size()):
+		_path_glyphs[i].hide()
+	for id in _rf_glyphs:
+		var glyph: Node2D = _rf_glyphs[id]
+		var sample := _terminal_pulse(id)
+		var tx: bool = sample.get("tx",0)>0
+		var rx: bool = sample.get("rx",0)>0
+		glyph.visible = tx or rx
+		if not glyph.visible:
+			continue
+		var origin := _anchor(id,"rf_origin")
+		var d := (_anchor(id,"rf_axis")-origin).normalized()
+		var t := clampf(_traffic_age/PULSE_SECONDS,0.0,1.0)
+		var distance := lerpf(5.0,30.0,t if tx else 1.0-t)
+		glyph.position = origin + d*distance
+		glyph.rotation = (d if tx else -d).angle()
+		# Width expands with distance, while the chevron's depth remains fixed.
+		glyph.scale = Vector2(1.0, distance*0.32)
+	# HF radius changes with constant line thickness; retain only this tiny
+	# dynamic draw rather than rebuilding the complete traffic diagram.
+	var hf := _terminal_pulse("HF-01")
+	var hf_active: bool = hf.get("tx",0)>0 or hf.get("rx",0)>0
+	_hf_wave_canvas.visible = hf_active
+	if hf_active:
+		_hf_wave_canvas.queue_redraw()
+
+func _draw_hf_wave() -> void:
+	var sample := _terminal_pulse("HF-01")
+	var tx: bool = sample.get("tx",0)>0
+	if not tx and sample.get("rx",0)<=0:
+		return
+	var radius := lerpf(8.0,25.0,_traffic_age/PULSE_SECONDS if tx else 1.0-_traffic_age/PULSE_SECONDS)
+	_hf_wave_canvas.draw_arc(_anchor("HF-01","rf_origin"),radius,PI,TAU,20,_ink("text_bright"),1.6,true)
+
+func _draw_traffic() -> void:
+	for id in UPLINKS:
+		var sample := _terminal_pulse(id)
+		var tx: bool = sample.get("tx",0)>0
+		var rx: bool = sample.get("rx",0)>0
+		if not tx and not rx:
+			continue
+		var origin := _anchor(id,"rf_origin")
+		if id != "HF-01":
+			var d := (_anchor(id,"rf_axis")-origin).normalized()
+			var side := d.orthogonal()
+			_traffic_canvas.draw_colored_polygon(PackedVector2Array([origin,origin+d*31.0+side*10.0,origin+d*31.0-side*10.0]),Color(_ink("accent"),0.16))
+		_traffic_canvas.draw_string(get_theme_default_font(),origin+Vector2(-14,-12),"TX/RX" if tx and rx else ("TX" if tx else "RX"),HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("text_bright"))
 	for id in RACKS:
 		for terminal in _traffic_pulses:
 			if _traffic_pulses[terminal].rack == id:
@@ -1391,3 +1456,15 @@ func _draw_diagram() -> void:
 	_text_at(Vector2(494,316),"INFORMATION REGISTER",10,"muted")
 	if not _assignment.is_empty():
 		_text_at(Vector2(8,335),"ROUTE "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment)+" / SELECT RACK",11,"accent")
+
+
+# Small bounded pool; fixed link arrows never regenerate their geometry.
+class TrafficGlyph:
+	extends Node2D
+	var ink := Color.WHITE
+	var rf := false
+
+	func _draw() -> void:
+		var depth := 3.0 if rf else 5.0
+		var half_width := 1.0 if rf else 2.6
+		draw_polyline(PackedVector2Array([Vector2(-depth,half_width),Vector2.ZERO,Vector2(-depth,-half_width)]),ink,1.4 if rf else 1.7,true)

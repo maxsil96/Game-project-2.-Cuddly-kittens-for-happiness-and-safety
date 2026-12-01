@@ -37,6 +37,8 @@ class NetworkMap extends Control:
 	var _hit_nodes: Dictionary = {}
 	var _hit_edges: Dictionary = {}
 	var _hit_uplinks: Dictionary = {}
+	var _dragging := false
+	var _drag_last_x := 0.0
 
 	func refresh(value: Dictionary, contacts: Array[Dictionary], kind: String, id: String,
 			earlier: Array[Dictionary] = []) -> void:
@@ -73,6 +75,7 @@ class NetworkMap extends Control:
 		_viewport_resized()
 
 	func _viewport_resized() -> void:
+		cancel_drag()
 		set_pan(pan)
 		_clear_hits()
 		queue_redraw()
@@ -142,7 +145,8 @@ class NetworkMap extends Control:
 	func _update_visibility() -> void:
 		_shown = {"MERIDIAN": true}
 		for id in snapshot.nodes:
-			if snapshot.nodes[id].definition.kind != "ORBITAL" or show_all_satellites or _local_contact(id) != "REMOTE":
+			var definition: Dictionary = snapshot.nodes[id].definition
+			if definition.kind != "ORBITAL" or definition.get("orbit_class", "") == "HEO" or show_all_satellites or _local_contact(id) != "REMOTE":
 				_shown[id] = true
 		var context := {}
 		if selection_kind == "node" and snapshot.nodes.has(selection_id):
@@ -352,21 +356,38 @@ class NetworkMap extends Control:
 			if orbital:
 				var selected_here: bool = selection_kind == "node" and selection_id == id
 				var contact := _local_contact(id)
+				var heo: bool = node.definition.get("orbit_class", "") == "HEO"
 				var mark := Rect2(p - Vector2(8, 8), Vector2(16, 16))
-				if node.status == "REACHABLE":
-					draw_rect(mark.grow(3), accent, false, 1.5)
-				draw_rect(mark, ink if contact == "VISIBLE" else fill)
-				draw_rect(mark, ink, false, 1.2)
+				if heo:
+					# Same contact convention as the COMMS sky view.
+					# Fill represents local predicted visibility, not RF
+					# reception or a verified end-to-end route.
+					var diamond := PackedVector2Array([p + Vector2(0, -8), p + Vector2(8, 0), p + Vector2(0, 8), p + Vector2(-8, 0)])
+					var contact_ink := bright if contact == "VISIBLE" else muted
+					draw_colored_polygon(diamond, contact_ink if contact == "VISIBLE" else fill)
+					diamond.append(diamond[0])
+					draw_polyline(diamond, contact_ink, 1.5, true)
+					if node.status == "REACHABLE":
+						draw_arc(p, 12.0, 0, TAU, 24, accent, 1.2, true)
+				else:
+					if node.status == "REACHABLE":
+						draw_rect(mark.grow(3), accent, false, 1.5)
+					draw_rect(mark, ink if contact == "VISIBLE" else fill)
+					draw_rect(mark, ink, false, 1.2)
+				var state_ink := muted if heo else ink
 				if contact == "APPROACH":
-					draw_polyline(PackedVector2Array([p + Vector2(-5, 1), p + Vector2(0, -4), p + Vector2(5, 1)]), ink, 1.4)
+					draw_polyline(PackedVector2Array([p + Vector2(-5, 1), p + Vector2(0, -4), p + Vector2(5, 1)]), state_ink, 1.4)
 				elif contact == "DEPARTED":
-					draw_line(p + Vector2(-5, 2), p + Vector2(5, 2), ink, 1.4)
+					draw_line(p + Vector2(-5, 2), p + Vector2(5, 2), state_ink, 1.4)
 				elif contact == "REMOTE":
-					draw_line(p + Vector2(-4, 0), p + Vector2(4, 0), ink, 1.3)
+					draw_line(p + Vector2(-4, 0), p + Vector2(4, 0), state_ink, 1.3)
 				if selected_here:
 					_brackets(p, 14.0, bright)
 				_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
-				_label(p + Vector2(-15, 21), ("H" + id.right(2)) if node.definition.get("orbit_class", "") == "HEO" else id.right(3), ink, 12)
+				if heo:
+					_label(p + Vector2(-22, 21), "H%s / %s" % [id.right(2), "VISIBLE" if contact == "VISIBLE" else ("AOS" if contact == "APPROACH" else "LOS" if contact == "DEPARTED" else "N/A")], bright if contact == "VISIBLE" else muted, 12)
+				else:
+					_label(p + Vector2(-15, 21), id.right(3), ink, 12)
 				continue
 			_glyph(node.definition.kind, p, ink, fill)
 			if node.status == "REACHABLE":
@@ -385,8 +406,32 @@ class NetworkMap extends Control:
 		draw_set_transform(Vector2.ZERO)
 		draw_rect(Rect2(Vector2.ZERO, size), border, false, 1)
 
+	func cancel_drag() -> bool:
+		if not _dragging:
+			return false
+		_dragging = false
+		mouse_default_cursor_shape = Control.CURSOR_ARROW
+		return true
+
 	func _gui_input(event: InputEvent) -> void:
-		if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		if event is InputEventMouseMotion:
+			if not _dragging:
+				return
+			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+				cancel_drag()
+				return
+			# Incremental deltas avoid a dead zone after hitting a pan limit.
+			# Screen motion is converted through the uniform artwork scale.
+			var dx: float = event.position.x - _drag_last_x
+			_drag_last_x = event.position.x
+			set_pan(pan - dx / maxf(view_scale(), 0.001))
+			accept_event()
+			return
+		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if not event.pressed:
+			if cancel_drag():
+				accept_event()
 			return
 		var p: Vector2 = (event.position - _origin) / maxf(_scale_factor,0.001)
 		if not Rect2(Vector2.ZERO, visible_extent()).has_point(p):
@@ -411,6 +456,13 @@ class NetworkMap extends Control:
 		if not best_id.is_empty():
 			selected.emit(best_kind,best_id)
 			accept_event()
+			return
+		# Only empty background initiates a drag. Existing hit regions
+		# retain their normal selection behavior; no command is emitted.
+		_dragging = true
+		_drag_last_x = event.position.x
+		mouse_default_cursor_shape = Control.CURSOR_DRAG
+		accept_event()
 
 # Compact overview of the complete ground panorama. Orbital markers do
 # not belong here: they stay fixed in the main view as the ground pans.
@@ -470,6 +522,11 @@ class PanoramaOverview extends Control:
 	func _pan_to(pointer_x: float) -> void:
 		var bounds := _bounds()
 		map.set_pan((pointer_x - bounds.position.x - _grab_offset) * NetworkMap.PANORAMA.x / bounds.size.x)
+
+	func cancel_drag() -> bool:
+		var was_dragging := dragging
+		dragging = false
+		return was_dragging
 
 	func _gui_input(event: InputEvent) -> void:
 		if not is_instance_valid(map):
@@ -550,7 +607,7 @@ func _ready() -> void:
 	_control_strip = PanelContainer.new()
 	_control_strip.custom_minimum_size.y = 28
 	topology.add_child(_control_strip)
-	var legend := _label(_control_strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO/HEO: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
+	var legend := _label(_control_strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
 	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -609,6 +666,11 @@ func _ready() -> void:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.custom_minimum_size.x = 0
+
+func cancel_drag() -> bool:
+	var main_drag := _map.cancel_drag()
+	var overview_drag := _pan_overview.cancel_drag()
+	return main_drag or overview_drag
 
 func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Array[Dictionary] = []) -> void:
 	_snapshot = snapshot

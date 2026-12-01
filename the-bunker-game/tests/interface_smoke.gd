@@ -451,6 +451,48 @@ func _run() -> void:
 	geometry_map.size = Vector2(960, 450)
 	geometry_map._viewport_resized()
 	check(is_equal_approx(geometry_map.pan, 1920.0), "Resize reclamps previously valid pan to new extent")
+	# Use an actual tree-owned control for GUI acceptance. The hit
+	# regions and scale are deterministic, independent of render timing.
+	root.add_child(geometry_map)
+	geometry_map.size = Vector2(960, 675)
+	geometry_map.set_pan(634.0)
+	geometry_map._scale_factor = geometry_map.view_scale()
+	geometry_map._origin = Vector2.ZERO
+	geometry_map._clear_hits()
+	var pan_press := InputEventMouseButton.new()
+	pan_press.button_index = MOUSE_BUTTON_LEFT
+	pan_press.pressed = true
+	pan_press.position = Vector2(300, 330)
+	geometry_map._gui_input(pan_press)
+	check(geometry_map._dragging, "Blank map starts pointer pan")
+	var pan_motion := InputEventMouseMotion.new()
+	pan_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	pan_motion.position = Vector2(450, 390)
+	geometry_map._gui_input(pan_motion)
+	check(is_equal_approx(geometry_map.pan, 534.0), "Map drag follows horizontal motion at uniform scale")
+	check(is_equal_approx(probe.viewport_box().position.x, bounds.position.x + bounds.size.x * 534.0 / 2880.0), "Main map drag synchronizes overview geometry")
+	pan_motion.position = Vector2(1500, 390)
+	geometry_map._gui_input(pan_motion)
+	check(is_zero_approx(geometry_map.pan), "Background drag clamps at left extent")
+	pan_motion.position = Vector2(1350, 390)
+	geometry_map._gui_input(pan_motion)
+	check(is_equal_approx(geometry_map.pan, 100.0), "Reverse drag responds immediately after clamp")
+	pan_press.pressed = false
+	geometry_map._gui_input(pan_press)
+	check(not geometry_map._dragging, "Release ends map drag")
+	geometry_map._hit_nodes["MERIDIAN"] = Rect2(190, 210, 40, 40)
+	var picked: Array = []
+	geometry_map.selected.connect(func(kind: String, id: String): picked.append([kind, id]))
+	pan_press.pressed = true
+	geometry_map._gui_input(pan_press)
+	check(not geometry_map._dragging and picked == [["node", "MERIDIAN"]], "Node selection retains priority over dragging")
+	geometry_map._clear_hits()
+	geometry_map._hit_edges["T01"] = [Vector2(190, 220), Vector2(210, 220)]
+	geometry_map._gui_input(pan_press)
+	check(not geometry_map._dragging and picked.back() == ["edge", "T01"], "Edge selection retains priority over dragging")
+	geometry_map._clear_hits()
+	geometry_map._gui_input(pan_press)
+	check(geometry_map.cancel_drag() and not geometry_map._dragging, "Cancel stops presentation drag")
 	probe.free()
 	geometry_map.free()
 	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
@@ -471,6 +513,16 @@ func _run() -> void:
 	check(visible_test._local_contact("ORB-02") == "DEPARTED", "Contact linger")
 	visible_test.predictions["ORB-01"].visible = true
 	check(visible_test._local_contact("ORB-01") == "VISIBLE", "Current prediction overrides lead")
+	# Minimal known directory: both HEOs persist even when neither
+	# has a local contact, while an unrelated remote LEO stays filtered.
+	visible_test.snapshot = {"nodes": {
+		"HEO-001": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO"}},
+		"HEO-002": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO"}},
+		"LEO-020": {"definition": {"kind": "ORBITAL", "orbit_class": "LEO"}}},
+		"edges": {}, "uplinks": [], "bridges": {}, "chains": []}
+	visible_test._update_visibility()
+	check(visible_test._shown.has("HEO-001") and visible_test._shown.has("HEO-002") and not visible_test._shown.has("LEO-020"), "Both known HEOs remain shown outside local contact")
+	check(visible_test._local_contact("HEO-002") == "REMOTE", "HEO display does not grant local visibility")
 	visible_test.free()
 	check(app.station_session.state.network.export_state() == original_network, "Pan changes no simulation state")
 	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)

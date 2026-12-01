@@ -911,6 +911,8 @@ func _cancel_active_drag() -> bool:
 		return true
 	if is_instance_valid(_power_management) and _power_management.cancel_preview():
 		return true
+	if is_instance_valid(_network) and _network.cancel_drag():
+		return true
 	return false
 
 # Leaving an instrument cancels its pending interactions before detaching it.

@@ -280,72 +280,314 @@ func _make_label(path: Dictionary, remaining: int, kind: String, stage: int = 0)
 		"window": 9223372036854775807 if remaining < 0 else remaining,
 		"duration": _duration(path, kind), "key": _key(path), "stage": stage}
 
+# Shared extension boundary for bounded, feasible and selected-prefix
+# searches. All use only known topology, confirmed intent and predictions.
+func _extensions(label: Dictionary, kind: String, allowed: Dictionary, scope: Dictionary,
+		fit_only: bool) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var path: Dictionary = label.path
+	var tail: String = path.nodes[-1]
+	if not _directory.nodes[tail].forward:
+		return result
+	var hops: Array = scope.get("orbital_hops", [])
+	for id in _adjacency[tail]:
+		if not allowed.get(id, false):
+			continue
+		var edge: Dictionary = _directory.edges[id]
+		var next: String = edge.b if edge.a == tail else edge.a
+		if next in path.nodes:
+			continue
+		var stage: int = label.stage
+		if not scope.is_empty() and ConnectionRecords.edge_kind(_directory, id) == "ORBITAL":
+			if stage >= hops.size() or hops[stage] != [id, tail, next]:
+				continue
+			stage += 1
+		var contact := _predicted_remaining(id, _now)
+		if contact == 0:
+			continue
+		var remaining: int = label.remaining
+		if contact >= 0:
+			remaining = contact if remaining < 0 else mini(remaining, contact)
+		var child: Dictionary = path.duplicate(true)
+		child.nodes.append(next)
+		child.edges.append(id)
+		child.rate = mini(int(child.rate), int(edge.rate))
+		child.latency += int(edge.latency)
+		var extended := _make_label(child, remaining, kind, stage)
+		# A partial path that cannot fit cannot become feasible by extension.
+		if not fit_only or extended.window > extended.duration:
+			result.append(extended)
+	return result
+
+func _source_label(link: Dictionary, kind: String) -> Dictionary:
+	return _make_label({"uplink": link.id, "nodes": [link.target], "edges": [],
+		"rate": int(link.rate), "latency": int(link.get("latency", 1))},
+		int(link.get("remaining", -1)), kind)
+
+func _retain_label(result: Dictionary, label: Dictionary) -> void:
+	var tail: String = label.path.nodes[-1]
+	if not result.has(tail):
+		result[tail] = {}
+	result[tail][label.key] = label.path
+
 # An empty scope is the transitional legacy search. A reconstructed scope
 # contains a confirmed-edge set and one explicit ordered orbital sequence.
 func _collect_candidates(link: Dictionary, kind: String, quota: int, window_first: bool,
-		result: Dictionary, scope: Dictionary = {}) -> void:
-	var source := {"uplink": link.id, "nodes": [link.target], "edges": [],
-		"rate": int(link.rate), "latency": int(link.get("latency", 1))}
+		result: Dictionary, scope: Dictionary = {}, fit_only: bool = false,
+		seed: Dictionary = {}) -> void:
+	var source := _source_label(link, kind) if seed.is_empty() else _make_label(seed.path, seed.remaining, kind, seed.stage)
+	if fit_only and source.window <= source.duration:
+		return
 	var heap: Array[Dictionary] = []
-	_heap_push(heap, _make_label(source, int(link.get("remaining", -1)), kind), window_first)
+	_heap_push(heap, source, window_first)
 	var accepted := {}
 	var reconstructed := not scope.is_empty()
 	var allowed: Dictionary = scope.confirmed if reconstructed else _authorized
-	var hops: Array = scope.get("orbital_hops", [])
 	while not heap.is_empty():
 		var label := _heap_pop(heap, window_first)
-		var path: Dictionary = label.path
-		var tail: String = path.nodes[-1]
+		var tail: String = label.path.nodes[-1]
 		var stage: int = label.stage
 		var state_key := "%s/%d" % [tail, stage] if reconstructed else tail
 		var count: int = accepted.get(state_key, 0)
 		if count >= quota:
 			continue
 		accepted[state_key] = count + 1
-		if not result.has(tail):
-			result[tail] = {}
-		result[tail][label.key] = path
-		if not _directory.nodes[tail].forward:
+		_retain_label(result, label)
+		for child in _extensions(label, kind, allowed, scope, fit_only):
+			var next: String = child.path.nodes[-1]
+			var next_key := "%s/%d" % [next, int(child.stage)] if reconstructed else next
+			if int(accepted.get(next_key, 0)) < quota:
+				_heap_push(heap, child, window_first)
+
+# Current known contact minimum, independent of legacy authorization.
+func _candidate_window(path: Dictionary, link: Dictionary) -> int:
+	var remaining: int = link.get("remaining", -1)
+	for edge in path.edges:
+		var contact := _predicted_remaining(edge, _now)
+		if contact >= 0:
+			remaining = contact if remaining < 0 else mini(remaining, contact)
+	return remaining
+
+func _candidate_fits(path: Dictionary, link: Dictionary, kind: String) -> bool:
+	var remaining := _candidate_window(path, link)
+	return remaining < 0 or remaining > _duration(path, kind)
+
+# For unordered graphs, metric dominance is sufficient for feasibility:
+# a dominating prefix has no greater latency, no lower bottleneck rate,
+# and no shorter contact. If its continuation revisits a node, removing
+# that cycle cannot worsen these metrics. Never use this dominance across
+# ordered orbital stages, where removing a cycle could omit required hops.
+func _dominates(a: Dictionary, b: Dictionary) -> bool:
+	return a.path.latency <= b.path.latency and a.path.rate >= b.path.rate and a.window >= b.window
+
+func _collect_feasible(link: Dictionary, kind: String, missing: Dictionary,
+		result: Dictionary, scope: Dictionary) -> void:
+	var source := _source_label(link, kind)
+	if source.window <= source.duration:
+		return
+	var heap: Array[Dictionary] = []
+	_heap_push(heap, source, false)
+	var fronts := {}
+	var allowed: Dictionary = _authorized if scope.is_empty() else scope.confirmed
+	while not heap.is_empty() and not missing.is_empty():
+		var label := _heap_pop(heap, false)
+		var tail: String = label.path.nodes[-1]
+		var front: Array = fronts.get(tail, [])
+		var dominated := false
+		for previous in front:
+			if _dominates(previous, label):
+				dominated = true
+				break
+		if dominated:
 			continue
-		for id in _adjacency[tail]:
-			if not allowed.get(id, false):
+		for index in range(front.size() - 1, -1, -1):
+			if _dominates(label, front[index]):
+				front.remove_at(index)
+		front.append(label)
+		fronts[tail] = front
+		if missing.has(tail):
+			_retain_label(result, label)
+			missing.erase(tail)
+		for child in _extensions(label, kind, allowed, scope, true):
+			_heap_push(heap, child, false)
+
+# Reverse reachability on the relaxed (node, ordered-hop stage) graph.
+# This deliberately ignores prior visits and is only a necessary condition
+# for a simple path. It rules out disconnected prefixes before backtracking.
+func _selected_predecessors(scope: Dictionary, target: String, required_stage: int) -> Dictionary:
+	var reachable := {}
+	var queue: Array[Dictionary] = [{"node": target, "stage": required_stage}]
+	var head := 0
+	var hops: Array = scope.orbital_hops
+	reachable["%s/%d" % [target, required_stage]] = true
+	while head < queue.size():
+		var current: Dictionary = queue[head]
+		head += 1
+		var node: String = current.node
+		var stage: int = current.stage
+		for id in _adjacency[node]:
+			if not scope.confirmed.has(id) or not _predicted_edge(id, _now):
 				continue
 			var edge: Dictionary = _directory.edges[id]
-			var next: String = edge.b if edge.a == tail else edge.a
-			var next_stage := stage
-			if reconstructed and ConnectionRecords.edge_kind(_directory, id) == "ORBITAL":
-				if stage >= hops.size() or hops[stage] != [id, tail, next]:
+			var previous: String = edge.b if edge.a == node else edge.a
+			if not _directory.nodes[previous].forward:
+				continue
+			var previous_stage := stage
+			if ConnectionRecords.edge_kind(_directory, id) == "ORBITAL":
+				if stage <= 0 or hops[stage - 1] != [id, previous, node]:
 					continue
-				next_stage += 1
-			var next_key := "%s/%d" % [next, next_stage] if reconstructed else next
-			if next in path.nodes or int(accepted.get(next_key, 0)) >= quota:
-				continue
-			var contact := _predicted_remaining(id, _now)
-			if contact == 0:
-				continue
-			var remaining: int = label.remaining
-			if contact >= 0:
-				remaining = contact if remaining < 0 else mini(remaining, contact)
-			var child: Dictionary = path.duplicate(true)
-			child.nodes.append(next)
-			child.edges.append(id)
-			child.rate = mini(int(child.rate), int(edge.rate))
-			child.latency += int(edge.latency)
-			_heap_push(heap, _make_label(child, remaining, kind, next_stage), window_first)
+				previous_stage -= 1
+			var key := "%s/%d" % [previous, previous_stage]
+			if not reachable.has(key):
+				reachable[key] = true
+				queue.append({"node": previous, "stage": previous_stage})
+	return reachable
 
-# Share a single derived candidate index across destinations. Each pass
-# visits every reachable node, with at most quota * incident-edge-count
-# expansions, rather than enumerating exponentially many simple paths.
-# These are selected alternatives, not an exhaustive or globally optimal
-# k-shortest-path guarantee for arbitrary combinations of route constraints.
+# A selected bridge may need a different simple-path history to complete
+# its ordered sequence. Search only for a missing selected prefix (or a
+# missing feasible continuation), never enumerate all global routes.
+# Depth-first work is limited to the explicit scope; fail quickly if a
+# required orbital edge is unconfirmed or outside its contact window.
+func _find_selected_path(link: Dictionary, scope: Dictionary, target: String,
+		required_stage: int, kind: String, fit_only: bool) -> Dictionary:
+	var hops: Array = scope.orbital_hops
+	for index in range(required_stage):
+		var id: String = hops[index][0]
+		if not scope.confirmed.has(id) or not _predicted_edge(id, _now):
+			return {}
+	var source := _source_label(link, kind)
+	if fit_only and source.window <= source.duration:
+		return {}
+	var reachable := _selected_predecessors(scope, target, required_stage)
+	if not reachable.has("%s/0" % link.target):
+		return {}
+	var stack: Array[Dictionary] = [source]
+	while not stack.is_empty():
+		var label: Dictionary = stack.pop_back()
+		var tail: String = label.path.nodes[-1]
+		var stage: int = label.stage
+		if tail == target:
+			if stage == required_stage:
+				return label
+			# A simple path cannot return to its destination.
+			continue
+		var children := _extensions(label, kind, scope.confirmed, scope, fit_only)
+		# Prefer shorter extensions, with stable identity tie-break. Reject
+		# early visits to mandatory future nodes: they cannot be revisited.
+		children.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _label_before(a, b, false))
+		for index in range(children.size() - 1, -1, -1):
+			var child: Dictionary = children[index]
+			var progress: int = child.stage
+			if progress > required_stage or not reachable.has("%s/%d" % [child.path.nodes[-1], progress]):
+				continue
+			var possible := true
+			for future in range(progress, required_stage):
+				var hop: Array = hops[future]
+				if hop[2] in child.path.nodes or (hop[1] in child.path.nodes and (future != progress or hop[1] != child.path.nodes[-1])):
+					possible = false
+					break
+			if possible:
+				stack.append(child)
+	return {}
+
+# Keep every valid prefix of a recovered witness, not just its final
+# destination. Reconstruct the rate/latency from current known inputs.
+func _retain_witness(result: Dictionary, witness: Dictionary, link: Dictionary, kind: String) -> void:
+	var prefix: Dictionary = _source_label(link, kind).path
+	_retain_label(result, _make_label(prefix, _candidate_window(prefix, link), kind))
+	for index in range(witness.path.edges.size()):
+		var id: String = witness.path.edges[index]
+		var edge: Dictionary = _directory.edges[id]
+		var child: Dictionary = prefix.duplicate(true)
+		child.nodes.append(witness.path.nodes[index + 1])
+		child.edges.append(id)
+		child.rate = mini(int(child.rate), int(edge.rate))
+		child.latency += int(edge.latency)
+		_retain_label(result, _make_label(child, _candidate_window(child, link), kind))
+		prefix = child
+
+func _has_prefix(paths: Dictionary, edge: String, link: Dictionary, kind: String) -> bool:
+	for path in paths.values():
+		if edge in path.edges and (kind.is_empty() or _candidate_fits(path, link, kind)):
+			return true
+	return false
+
+# Merge one selected scope at a time: an alternative from a different
+# bridge cannot suppress recovery of an explicitly selected prefix.
+func _search_scope(link: Dictionary, result: Dictionary, scope: Dictionary = {}) -> void:
+	var selected := {}
+	_collect_candidates(link, "VERIFY", VERIFY_LABELS, false, selected, scope)
+	_collect_candidates(link, "STATUS", STATUS_LABELS, false, selected, scope)
+	_collect_candidates(link, "VERIFY", WINDOW_LABELS, true, selected, scope)
+	var hops: Array = scope.get("orbital_hops", [])
+	for index in range(hops.size()):
+		var hop: Array = hops[index]
+		var target: String = hop[2]
+		if _has_prefix(selected.get(target, {}), hop[0], link, ""):
+			continue
+		var witness := _find_selected_path(link, scope, target, index + 1, "VERIFY", false)
+		if not witness.is_empty():
+			# Preserve the recovered path and its onward forwarding options.
+			_retain_witness(selected, witness, link, "VERIFY")
+			_collect_candidates(link, "VERIFY", VERIFY_LABELS, false, selected, scope, false, witness)
+			_collect_candidates(link, "STATUS", STATUS_LABELS, false, selected, scope, false, witness)
+			_collect_candidates(link, "VERIFY", WINDOW_LABELS, true, selected, scope, false, witness)
+	for kind in ["VERIFY", "STATUS"]:
+		var missing := {}
+		for target in selected:
+			var fits := false
+			for path in selected[target].values():
+				if _candidate_fits(path, link, kind):
+					fits = true
+					break
+			if not fits:
+				missing[target] = true
+		if hops.is_empty():
+			if not missing.is_empty():
+				_collect_feasible(link, kind, missing, selected, scope)
+		else:
+			if not missing.is_empty():
+				_collect_candidates(link, kind, 1, false, selected, scope, true)
+			for index in range(hops.size()):
+				var hop: Array = hops[index]
+				var target: String = hop[2]
+				if _has_prefix(selected.get(target, {}), hop[0], link, kind):
+					continue
+				var witness := _find_selected_path(link, scope, target, index + 1, kind, true)
+				if not witness.is_empty():
+					_retain_witness(selected, witness, link, kind)
+					_collect_candidates(link, kind, 1, false, selected, scope, true, witness)
+			# A feasible bridge prefix alone does not guarantee feasible
+			# onward forwarding. Recover missing fit at previewed targets
+			# in the same scope, only if the ordinary fit pass failed.
+			for target in missing:
+				var found := false
+				for path in selected.get(target, {}).values():
+					if _candidate_fits(path, link, kind):
+						found = true
+						break
+				if found:
+					continue
+				for stage in range(hops.size() + 1):
+					var continuation := _find_selected_path(link, scope, target, stage, kind, true)
+					if not continuation.is_empty():
+						_retain_witness(selected, continuation, link, kind)
+						_collect_candidates(link, kind, 1, false, selected, scope, true, continuation)
+						break
+	for target in selected:
+		if not result.has(target):
+			result[target] = {}
+		result[target].merge(selected[target], true)
+
+# Share a single derived candidate index across destinations. The ordinary
+# passes remain bounded; feasibility recovery adds at most one candidate
+# per missing target and kind in an unordered scope.
 func _build_path_cache() -> void:
 	_path_cache.clear()
 	for link in _uplinks:
 		if not link.linked or int(link.rate) <= 0 or not _directory.nodes.has(link.target):
 			continue
-		_collect_candidates(link, "VERIFY", VERIFY_LABELS, false, _path_cache)
-		_collect_candidates(link, "STATUS", STATUS_LABELS, false, _path_cache)
-		_collect_candidates(link, "VERIFY", WINDOW_LABELS, true, _path_cache)
+		_search_scope(link, _path_cache)
 	_path_cache_ready = true
 
 # Model-only reconstructed forwarding. Rebuild once per batch from current
@@ -372,9 +614,7 @@ func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
 			scopes.append(bridge.orbital_hops)
 		for hops in scopes:
 			var scope := {"confirmed": confirmed, "orbital_hops": hops}
-			_collect_candidates(link, "VERIFY", VERIFY_LABELS, false, result, scope)
-			_collect_candidates(link, "STATUS", STATUS_LABELS, false, result, scope)
-			_collect_candidates(link, "VERIFY", WINDOW_LABELS, true, result, scope)
+			_search_scope(link, result, scope)
 	for target in result.keys():
 		result[target] = result[target].values()
 	# Paths belong only to this batch, not to an authoritative or reused cache.

@@ -78,6 +78,50 @@ class ReconstructionFixture extends RefCounted:
 			result.edges[row[0]] = {"a": row[1], "b": row[2], "rate": 128, "latency": 1, "windows": []}
 		return result
 
+# Counterexamples from the 3A.4 review, independent of production geometry.
+class ForwardingReviewFixture extends RefCounted:
+	var ordered: bool
+	func _init(ordered_bridge: bool) -> void:
+		ordered = ordered_bridge
+
+	func _node(directory: Dictionary, id: String, orbital: bool = false) -> void:
+		directory.nodes[id] = {"kind": "ORBITAL" if orbital else "RELAY",
+			"position": Vector2.ZERO, "dishes": 0, "forward": true}
+
+	func _edge(directory: Dictionary, a: String, b: String, remaining: int = -1) -> void:
+		directory.edges[a + "-TO-" + b] = {"a": a, "b": b, "rate": 96, "latency": 1,
+			"windows": [] if remaining < 0 else [[0, remaining]], "period": 600}
+
+	func _arm(directory: Dictionary, name: String, length: int, remaining: int) -> void:
+		var tail := "RLY-01"
+		for index in range(1, length + 1):
+			var next := "WX-01" if index == length else "%s-%d" % [name, index]
+			if next != "WX-01":
+				_node(directory, next)
+			_edge(directory, tail, next, remaining if index == length else -1)
+			tail = next
+
+	func augment_directory(directory: Dictionary) -> Dictionary:
+		var result := directory.duplicate(true)
+		if not ordered:
+			for index in range(3):
+				_arm(result, "SHORT-%d" % index, 2, 7)
+			_arm(result, "MEDIUM", 3, 15)
+			_arm(result, "LONG", 8, 19)
+			return result
+		for id in ["C", "B", "SHORT-1", "SHORT-2", "SHORT-3", "L1", "L2", "L3"]:
+			_node(result, id)
+		for id in ["SAT-A", "SAT-B"]:
+			_node(result, id, true)
+		_edge(result, "RLY-01", "C")
+		for id in ["SHORT-1", "SHORT-2", "SHORT-3"]:
+			_edge(result, "C", id)
+			_edge(result, id, "B")
+		for pair in [["RLY-01", "L1"], ["L1", "L2"], ["L2", "L3"], ["L3", "B"],
+				["B", "SAT-A"], ["SAT-A", "C"], ["C", "SAT-B"], ["SAT-B", "WX-01"]]:
+			_edge(result, pair[0], pair[1])
+		return result
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -135,6 +179,7 @@ func _run() -> void:
 	_test_network()
 	_test_router_derived_cache()
 	_test_bounded_forwarding()
+	_test_forwarding_review_regressions()
 	_test_reconstructed_forwarding()
 	_test_reconstructed_orbital_window()
 	_test_remote_dish()
@@ -1470,7 +1515,7 @@ func _test_bounded_forwarding() -> void:
 		if not edge in ["T01", "T02", "T03"]:
 			check(router.authorize(edge, true), "Mesh fixture authorizes " + edge)
 	var paths := router._paths("RLY-03")
-	var maximum := NetworkRouter.VERIFY_LABELS + NetworkRouter.STATUS_LABELS + NetworkRouter.WINDOW_LABELS
+	var maximum := NetworkRouter.VERIFY_LABELS + NetworkRouter.STATUS_LABELS + NetworkRouter.WINDOW_LABELS + 2
 	check(paths.size() >= 2 and paths.size() <= maximum, "Cyclic mesh retains bounded alternatives per uplink")
 	for id in directory.nodes:
 		var alternatives := router._paths(id)
@@ -1517,6 +1562,58 @@ func _test_bounded_forwarding() -> void:
 	check(router.readings().nodes["RLY-03"].status == "REACHABLE", "Received alternate evidence produces reachability")
 	check(router.authorize("RLY-01-TO-MESH-00-B", false), "Revoke retained route prefix")
 	check(router._best("RLY-03", "STATUS", true).is_empty(), "Invalidated retained path cannot remain verified")
+
+func _test_forwarding_review_regressions() -> void:
+	var now := 259200
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 96)]
+	var fixture := ForwardingReviewFixture.new(false)
+	var world := Infrastructure.new(null, fixture)
+	var router := NetworkRouter.new(world, null, fixture)
+	router.refresh_local(now, links)
+	var directory := world.directory()
+	for edge in directory.edges:
+		if not edge in ["T01", "T02", "T03"]:
+			check(router.authorize(edge, true), "Feasibility fixture authorizes " + edge)
+	var preview: Dictionary = router._best("WX-01", "VERIFY")
+	check(preview.get("nodes", []).size() == 3, "Short insufficient window still appears in preview")
+	var fit: Dictionary = router._best("WX-01", "VERIFY", false, false, true)
+	var medium := ["RLY-01", "MEDIUM-1", "MEDIUM-2", "WX-01"]
+	check(fit.get("nodes", []) == medium, "Feasibility search recovers omitted intermediate route")
+	check(router._best("WX-01", "STATUS", false, false, true).get("nodes", []) == medium, "Feasibility search covers larger status exchange")
+	router.refresh_local(now + 5, links)
+	check(router._best("WX-01", "VERIFY", false, false, true).is_empty(), "Reject completion exactly at LOS")
+	router.refresh_local(now + 600, links)
+	check(router._best("WX-01", "VERIFY", false, false, true).get("nodes", []) == medium, "Recover feasible route after contact returns")
+	# The ordered witness must survive restoration without storing a
+	# second bridge identity or consulting hidden remote state.
+	fixture = ForwardingReviewFixture.new(true)
+	world = Infrastructure.new(null, fixture)
+	router = NetworkRouter.new(world, null, fixture)
+	router.refresh_local(now, links)
+	var bindings := router.connection_bindings([{"uplink": "HF-01", "target": "RLY-01", "rack": "NET-01", "channel": "A"}])
+	var local := router.configuration
+	directory = world.directory()
+	for edge in directory.edges:
+		if edge in ["T01", "T02", "T03", "SAT-B-TO-WX-01"]:
+			continue
+		check(not local.request_change(edge, "ENABLED").is_empty(), "Queue selected witness fixture " + edge)
+		check(local.receive_ack(world.receive_connection_request(local.dispatch(edge, now), now), now), "Confirm selected witness fixture " + edge)
+	var nodes := ["RLY-01", "L1", "L2", "L3", "B", "SAT-A", "C", "SAT-B"]
+	var edges := ["RLY-01-TO-L1", "L1-TO-L2", "L2-TO-L3", "L3-TO-B", "B-TO-SAT-A", "SAT-A-TO-C", "C-TO-SAT-B"]
+	var key := router.activate_connection_bridge("HF-01", nodes, edges, bindings)
+	check(not key.is_empty(), "Explicit valid longer bridge activated")
+	var routes := router.reconstructed_candidates(bindings)
+	check(_contains_reconstructed_route(routes, "SAT-B", "HF-01", edges), "Recover selected bridge when shorter histories consume later node")
+	check(_contains_reconstructed_route(routes, "B", "HF-01", edges.slice(0, 4)), "Recovered witness retains its valid ground prefix")
+	check(_contains_reconstructed_route(routes, "C", "HF-01", edges.slice(0, 6)), "Recovered witness retains ordered orbital prefix")
+	check(not routes.has("WX-01"), "Recovery cannot invent a later orbital hop")
+	var before := router.export_state()
+	var restored := NetworkRouter.new(world, null, fixture)
+	check(restored.restore_state(before, now, links, bindings) and restored.reconstructed_candidates(bindings) == routes, "Selected witness reconstructed deterministically after restore")
+	check(router.export_state() == before, "Witness recovery changes no authoritative state")
+	check(not local.request_change("L1-TO-L2", "REMOVE").is_empty(), "Remove only viable ground prefix")
+	check(not router.reconstructed_candidates(bindings).has("SAT-B"), "Cannot recover selected sequence through removed connection")
+	check(local.has_active_intent("HF-01"), "Ground interruption preserves orbital selection")
 
 func _contains_reconstructed_route(routes: Dictionary, target: String, uplink: String, edges: Array) -> bool:
 	for path in routes.get(target, []):

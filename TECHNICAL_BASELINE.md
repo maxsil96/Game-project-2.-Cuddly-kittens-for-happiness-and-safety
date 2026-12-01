@@ -34,7 +34,7 @@ Prefer shared game logic and adjustable presentation or performance settings whe
 
 Raise substantial compatibility or performance trade-offs with the owner before removing features, reducing simulation fidelity or restricting the main desktop edition. Do not silently compromise the general game to meet the low-end target.
 
-No fixed performance budget, frame-rate target or requirement to maintain separate editions has been established.
+No fixed general performance budget, frame-rate target or requirement to maintain separate editions has been established. For planned terminal suspension, a provisional feasibility objective is to advance ten simulated hours in less than 30 real-world seconds on the owner's low-spec laptop (including normal suspension overhead). At the current one-second integration boundary this requires 36,000 steps, or more than 1,200 steps per second before overhead. The ROCK 4 SE remains a low-end target, but acceptable suspension duration and any hardware-specific compromises are to be evaluated on actual hardware. Preserve correct simulation results and responsive interruption on all targets; this objective is not a measured result or permission to reduce simulation fidelity. See [ARCHITECTURE.md](ARCHITECTURE.md#terminal-suspension-agreed-gameplay-direction-not-implemented) for the feasibility study and advancement contract.
 
 ## Distribution — future verification
 

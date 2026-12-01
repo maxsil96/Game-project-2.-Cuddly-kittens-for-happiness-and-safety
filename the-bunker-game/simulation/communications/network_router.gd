@@ -710,7 +710,7 @@ func connection_chain_preview(uplink: String, nodes: Array, edges: Array, desire
 		var record: Dictionary = observation.configuration
 		var confirmed := configuration.configured_for_use(id)
 		var selected_action: String = desired if index == edges.size() - 1 else "ENABLED"
-		var action_required := not confirmed if selected_action == "ENABLED" else record.get("observed", "") != selected_action or selected_action == "REMOVE"
+		var action_required: bool = not confirmed if selected_action == "ENABLED" else record.get("observed", "") != selected_action or selected_action == "REMOVE"
 		# Nonfinal steps in a disable/remove path are prerequisites only.
 		var prerequisite := desired != "ENABLED" and index < edges.size() - 1
 		var state := "CONFIRMED" if confirmed else "REQUIRED"

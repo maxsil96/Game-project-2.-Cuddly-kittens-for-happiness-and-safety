@@ -187,6 +187,23 @@ The measured reduction is 20.333526 s (11.32% less wall time; 12.76% higher thro
 
 The corrected power-coordination fixture and complete regression suite passed CI at `0ec711064445b3a95be2dbaeb0670fd3892471e0` ([run 46759127796](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/46759127796)). Both implemented passes can be retained on current evidence. The next investigation should use a short instrumented bulk profile to isolate costs relevant to sustained advancement, then evaluate a contained conditional electrical solver or other proven redundant model work. Do not equate solving or observing less with lowering fidelity; retain existing boundaries, reference equivalence and resource accounting. Consider analytical/event-aware evolution only where a concrete mature domain benefits, and defer global skipping/scheduler design until justified. The thirty-second target remains provisional and suspension remains deferred.
 
+#### Short instrumented bulk profile (1 December 2026)
+
+Owner-reported headless nominal profile, tested revision `0ec711064445b3a95be2dbaeb0670fd3892471e0`, Windows Pentium N4200, Godot 4.7.2, 600 simulated seconds, `--mode=bulk --profile=1 --export=1`. Report stem `profile_2026-12-01T22-34-35_3920_5226859`. Wall/work 2.821578 s, 212.647 steps/s; measured exclusive scopes total 2.808516 s. 600 completed steps, zero reported failures, synthetic wake +3; bulk clock checks, not cross-partition equivalence. Mean/median/P95/P99/max model-step times 4.681/4.657/4.928/5.166/5.577 ms. No graphical frame or batch latency measured. Ordinary pre-advance history scope absent; full coherent electrical diagnostic observation retained.
+
+| Exclusive scope | Calls | Total (ms) | Share |
+| --- | ---: | ---: | ---: |
+| Electrical diagnostics | 600 | 655.603 | 23.34% |
+| Electrical solve | 600 | 435.926 | 15.52% |
+| Station readiness | 1200 | 427.456 | 15.22% |
+| Station demand | 1200 | 209.747 | 7.47% |
+| Network advance/reconcile | 600 each | 313.036 | 11.15% |
+| Satellite advance | 600 | 247.846 | 8.82% |
+| Station alerts | 600 | 160.582 | 5.72% |
+| Other exclusive scopes | — | 358.320 | 12.76% |
+
+Electrical diagnostics plus solver account for 38.86%; readiness plus demand 22.69%. Even removing all measured solver cost would yield only about 1.18x throughput (ignoring check overhead and other costs), not the remaining 5.31x long-duration objective. The solver is a candidate for a contained hybrid proof of concept rather than a complete performance solution. Start with a conservative owner-local validity check for stable operating regimes; commands, restored state, startup/AUTO transitions and changing effective storage/fuel/charging constraints must fall back to the full solver unless equivalence is established. First measure eligibility, hit rate and check cost with an unconditional reference solve; do not assume unchanged load or topology suffices. If solver reuse is later implemented, the electrical observation revision must remain sensitive to elapsed resource evolution even when no solve runs; diagnostics and persistence must retain the current semantics. Retain one-second integration and compare exact forecasts, audit intervals, history, alerts and complete snapshots, including restored continuation and boundary cases. Avoid a mandatory shared cache/scheduler framework. Further implementation remains subject to review of the proposed pilot.
+
 ## Distribution — future verification
 
 The repository contains a Linux ARM64 export preset in [`the-bunker-game/export_presets.cfg`](the-bunker-game/export_presets.cfg), with separate executable/PCK output and a machine-relative Desktop destination; no Windows preset is committed. A preset is not evidence of a verified export. Before distribution, establish reproducible Windows x86-64 and Linux ARM64 presets with matching engine templates and explicit out-of-tree output paths. Verify actual builds, Compatibility rendering, MFD input and performance on intended hardware. Audit PLAT-001 identified incomplete export configuration, not demonstrated platform incompatibility; a successful Linux host resource-pack run does not establish ARM64 or Windows operation.

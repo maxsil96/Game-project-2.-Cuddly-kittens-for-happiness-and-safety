@@ -38,6 +38,8 @@ static func summary(result: Dictionary) -> String:
 		"Completed seconds: %s / wall seconds: %.3f / measured work seconds: %.3f" % [result.get("completed_seconds", 0), float(result.get("wall_us", 0)) / 1000000.0, float(result.get("work_us", 0)) / 1000000.0],
 		"Correctness: %s / interrupted: %s" % [result.get("correctness", "not checked"), result.get("interrupted", false)],
 		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")]]
+	if result.has("solver_mode"):
+		lines.append("Electrical solver mode: " + str(result.solver_mode))
 	var wall := float(result.get("wall_us", 0))
 	if wall > 0.0:
 		lines.append("Simulated s / wall s: %.2f" % (float(result.get("completed_seconds", 0)) * 1000000.0 / wall))
@@ -51,6 +53,11 @@ static func summary(result: Dictionary) -> String:
 		lines.append("SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %")
 		for row in profile.scopes:
 			lines.append("%s | %d | %.3f | %.3f | %.3f | %.3f | %.1f%%" % [row.scope, row.calls, row.inclusive_us / 1000.0, row.exclusive_us / 1000.0, row.mean_us / 1000.0, row.max_us / 1000.0, row.exclusive_percent])
+		if profile.has("solver_execution"):
+			var execution: Dictionary = profile.solver_execution
+			lines.append("Elapsed solver intervals: %d / reused %d / fallback %d / reference %d / shadow %d" % [execution.steps, execution.reused, execution.fallback, execution.reference, execution.shadow])
+			for reason in execution.fallback_reasons:
+				lines.append("Fallback / %s: %d" % [reason, execution.fallback_reasons[reason]])
 		if profile.has("solver_probe"):
 			var probe: Dictionary = profile.solver_probe
 			lines.append("SOLVER ELIGIBILITY SHADOW // ALL INTERVALS STILL SOLVED")

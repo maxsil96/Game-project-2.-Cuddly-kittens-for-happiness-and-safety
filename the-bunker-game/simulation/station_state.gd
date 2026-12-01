@@ -164,6 +164,9 @@ func reconstructed_network_candidates() -> Dictionary:
 
 # Pure preview boundary. The instrument supplies only ordered identities
 # and requested action; equipment identity is always derived here.
+func network_construction_access(target: String) -> Array[Dictionary]:
+	return network.construction_access(target, network_bindings())
+
 func preview_network_chain(uplink: String, nodes: Array, edges: Array, desired: String = "ENABLED") -> Dictionary:
 	return network.connection_chain_preview(uplink, nodes, edges, desired, network_bindings())
 

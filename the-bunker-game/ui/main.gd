@@ -646,6 +646,7 @@ func _render() -> void:
 		shell.content.add_child(_network)
 		_network.selection_changed.connect(_update_network_slots)
 		_network.preview_provider = station_session.state.preview_network_chain
+		_network.access_provider = station_session.state.network_construction_access
 		_network.command_requested.connect(_dispatch_context)
 		_refresh_overview()
 		_update_status()
@@ -1756,7 +1757,7 @@ func _dispatch_network(slot: int) -> void:
 			_network.cycle_selection(-1 if command.action == "prev" else 1)
 		"kind":
 			_network.cycle_kind()
-		"start", "add_hop", "undo", "clear", "clear_choice":
+		"start", "build_node", "manage_edge", "add_hop", "undo", "clear", "clear_choice":
 			_network.selection_action(command.action)
 		"submit":
 			var result := station_session.network_chain_submit(command.preview)

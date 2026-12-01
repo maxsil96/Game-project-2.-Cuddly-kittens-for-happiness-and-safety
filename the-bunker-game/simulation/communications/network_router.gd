@@ -1074,6 +1074,44 @@ func _paths(target: String) -> Array[Dictionary]:
 			found.append(retained)
 	return found
 
+# Operator control access to a selected node. Use only currently linked
+# equipment, confirmed reconstructed prefixes and exact bindings. Direct
+# satellite sessions can originate explicit bridge construction before
+# activation. No hidden-world checks or automatic route mutation.
+func construction_access(target: String, bindings: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not _directory.nodes.has(target):
+		return result
+	var seen := {}
+	var candidates := _paths(target)
+	for link in _uplinks:
+		if link.target != target:
+			continue
+		var binding: Dictionary = bindings.get(link.id, {})
+		var direct := _selected_connection_path(binding, [target], [], bindings)
+		if not direct.is_empty():
+			candidates.append(direct)
+	for path in candidates:
+		var uplink: String = path.uplink
+		var binding: Dictionary = bindings.get(uplink, {})
+		if _chain_active(uplink) or _control.has(uplink):
+			continue
+		if not path.edges.is_empty() and not reconstructed_path_valid(path, bindings):
+			continue
+		var current := _selected_connection_path(binding, path.nodes, path.edges, bindings)
+		if current.is_empty():
+			continue
+		var key := _key(current)
+		if seen.has(key):
+			continue
+		seen[key] = true
+		result.append({"binding": binding.duplicate(true), "path": {"nodes": current.nodes, "edges": current.edges}, "prefix_count": current.edges.size()})
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a.prefix_count != b.prefix_count:
+			return a.prefix_count < b.prefix_count
+		return _key({"uplink": a.binding.uplink, "nodes": a.path.nodes, "edges": a.path.edges}) < _key({"uplink": b.binding.uplink, "nodes": b.path.nodes, "edges": b.path.edges}))
+	return result
+
 func _duration(path: Dictionary, kind: String) -> int:
 	# Directory-only estimates; STATUS uses a conservative nominal reply size,
 	# never the hidden remote payload. Actual transfers use actual byte lengths.

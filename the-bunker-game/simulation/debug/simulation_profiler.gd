@@ -15,6 +15,40 @@ var _step_max := 0
 var _frame_count := 0
 var _frame_max := 0
 
+# Temporary, explicitly selected electrical eligibility experiment.
+# No experiment counters or timing values enter authoritative model state.
+var solver_probe_enabled := false
+var _solver_probe := {"checks": 0, "eligible": 0, "verified": 0, "mismatches": 0,
+	"check_us": 0, "comparison_us": 0, "eligible_solve_us": 0,
+	"verified_solve_us": 0, "total_step_solve_us": 0,
+	"rejections": {}, "mismatch_examples": []}
+
+func _init(enable_solver_probe: bool = false) -> void:
+	solver_probe_enabled = enable_solver_probe
+
+func record_solver_probe(reason: String, differences: Array[String], check_us: int, comparison_us: int, solve_us: int) -> void:
+	assert(solver_probe_enabled)
+	_solver_probe.checks += 1
+	_solver_probe.check_us += check_us
+	_solver_probe.comparison_us += comparison_us
+	_solver_probe.total_step_solve_us += solve_us
+	if not reason.is_empty():
+		var rejections: Dictionary = _solver_probe.rejections
+		rejections[reason] = int(rejections.get(reason, 0)) + 1
+		return
+	_solver_probe.eligible += 1
+	_solver_probe.eligible_solve_us += solve_us
+	if differences.is_empty():
+		_solver_probe.verified += 1
+		_solver_probe.verified_solve_us += solve_us
+	else:
+		_solver_probe.mismatches += 1
+		if _solver_probe.mismatch_examples.size() < SPIKE_LIMIT:
+			_solver_probe.mismatch_examples.append({"check": _solver_probe.checks, "fields": differences.duplicate()})
+
+func solver_probe_mismatches() -> int:
+	return int(_solver_probe.mismatches)
+
 func begin_scope(id: String) -> void:
 	_names.append(id)
 	_children.append(0)
@@ -74,10 +108,18 @@ func report() -> Dictionary:
 		row["exclusive_percent"] = 100.0 * float(row.exclusive_us) / maxi(1, exclusive_total)
 		rows.append(row)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.exclusive_us) > int(b.exclusive_us))
-	return {"scopes": rows, "exclusive_total_us": exclusive_total,
+	var result := {"scopes": rows, "exclusive_total_us": exclusive_total,
 		"steps": {"count": _step_count, "total_us": _step_total,
 			"mean_us": float(_step_total) / maxi(1, _step_count), "median_us": _percentile(sorted, 0.5),
 			"p95_us": _percentile(sorted, 0.95), "p99_us": _percentile(sorted, 0.99),
 			"max_us": _step_max, "sample_count": sorted.size(), "samples_truncated": _step_count > SAMPLE_LIMIT,
 			"worst": _spikes.duplicate(true)},
 		"frames": {"count": _frame_count, "max_gap_us": _frame_max}}
+	if solver_probe_enabled:
+		var probe := _solver_probe.duplicate(true)
+		probe["eligible_percent"] = 100.0 * int(probe.eligible) / maxi(1, int(probe.checks))
+		# Ideal savings estimate excludes shadow comparisons, recording and
+		# normal profiler overhead. A false positive invalidates deployment.
+		probe["estimated_net_us"] = int(probe.verified_solve_us) - int(probe.check_us)
+		result["solver_probe"] = probe
+	return result

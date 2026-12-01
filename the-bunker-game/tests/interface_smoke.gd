@@ -941,6 +941,14 @@ func _run() -> void:
 	var instrument = app._electrical_overview
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
+	var diagnostic_geometry: Dictionary = instrument._effects.geometry
+	instrument._effects.set_diagnostic_mode("off")
+	check(not instrument._effects.is_processing(), "POWER diagnostic disables only visual processing")
+	for mode in ["no-aa", "no-halos", "no-particles", "full"]:
+		instrument._effects.set_diagnostic_mode(mode)
+		check(instrument._effects.is_processing() and instrument._effects.diagnostic_mode == mode, "POWER diagnostic mode retains active effects: " + mode)
+	instrument._effects.set_diagnostic_mode("invalid")
+	check(instrument._effects.diagnostic_mode == "full" and is_same(diagnostic_geometry, instrument._effects.geometry) and snapshot == model.readings(), "POWER diagnostics do not replace flow geometry or alter simulation")
 	check(_has_route(initial_routes, "GT-01") and _has_route(initial_routes, "BAT-A/AC"), "Generating and charging paths animate")
 	check(not _has_route(initial_routes, "GT-03") and not _has_route(initial_routes, "DG-01") and not _has_route(initial_routes, "BT-01"), "Standby and open tie do not animate")
 	var charging_route := _route(initial_routes, "BAT-A/AC")
@@ -2522,6 +2530,8 @@ func _test_comms_live_indications() -> void:
 	check(comms._ice_band(null) == 0 and comms._ice_band(0.049) == 0 and comms._ice_band(0.05) == 1 and comms._ice_band(1.0) == 5, "Observed icing hatch starts at five percent")
 	check(not comms._hatches("SAT-01",1).is_empty() and comms._hatches("SAT-01",5).size() > comms._hatches("SAT-01",1).size(), "Clipped hatch density increases")
 	check(comms._pulse_count(0) == 0 and comms._pulse_count(1) == 1 and comms._pulse_count(1000000) == 3, "Bounded pulse count")
+	check(comms._traffic_canvas.get_parent() == comms._canvas and comms._traffic_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._traffic_canvas.size == comms.CANVAS, "Traffic layer inherits diagram transform without intercepting input")
+	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._canvas.draw.is_connected(comms._draw_diagram), "Static and traffic drawings have separate CanvasItems")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
 	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
 	comms._controls["HF-01/channel"].button_down.emit()

@@ -48,6 +48,11 @@ func _ready() -> void:
 	mouse_exited.connect(_clear_hover)
 	_effects = FlowEffects.new()
 	_effects.palette_id = palette_id
+	# Temporary A/B switch for diagnosing the rendering path on real hardware.
+	# Not a gameplay setting, not saved, and normal visuals are the default.
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--power-effects="):
+			_effects.set_diagnostic_mode(argument.get_slice("=", 1))
 	add_child(_effects)
 	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_refresh_effects()
@@ -942,6 +947,8 @@ class FlowEffects:
 	const VIRTUAL_SIZE := Vector2(960, 450)
 	const TRACE_SPEED := 52.0
 	const TRACE_SPACING := 42.0
+	const DIAGNOSTIC_MODES := ["full", "off", "no-aa", "no-halos", "no-particles"]
+	var diagnostic_mode := "full"
 	var palette_id := "amber"
 	var geometry: Dictionary = {}
 	var phase := 0.0
@@ -963,9 +970,18 @@ class FlowEffects:
 		if not is_processing():
 			queue_redraw()
 
+	func set_diagnostic_mode(mode: String) -> void:
+		if mode not in DIAGNOSTIC_MODES or mode == diagnostic_mode:
+			return
+		diagnostic_mode = mode
+		if is_inside_tree():
+			_update_processing()
+			queue_redraw()
+
 	func _update_processing() -> void:
-		set_process(is_visible_in_tree() and not geometry.is_empty()
-			and (not geometry.routes.is_empty() or not geometry.pulses.is_empty()))
+		set_process(is_visible_in_tree() and diagnostic_mode != "off" and not geometry.is_empty()
+			and ((diagnostic_mode != "no-particles" and not geometry.routes.is_empty())
+				or (diagnostic_mode != "no-halos" and not geometry.pulses.is_empty())))
 
 	func _process(delta: float) -> void:
 		# Frame-synchronous motion: no secondary 30 Hz accumulator to produce
@@ -974,7 +990,7 @@ class FlowEffects:
 		queue_redraw()
 
 	func _draw() -> void:
-		if geometry.is_empty():
+		if geometry.is_empty() or diagnostic_mode == "off":
 			return
 		var factor := minf(size.x / VIRTUAL_SIZE.x, size.y / VIRTUAL_SIZE.y)
 		if factor <= 0.0:
@@ -985,18 +1001,21 @@ class FlowEffects:
 		var warning := Palettes.color(palette_id, "warning")
 		# Slow, shallow phosphor breathing. Preserve a solid static trace.
 		var breath := 0.5 + 0.5 * sin(phase * TAU / 2.5)
-		for symbol in geometry.pulses:
-			var color := warning if symbol.get("warning", false) else accent
-			var halo := Color(color, lerpf(0.06, 0.24, breath))
-			match symbol.kind:
-				"line":
-					draw_line(symbol.a, symbol.b, halo, 5.5, true)
-				"circle":
-					draw_arc(symbol.center, symbol.radius, 0.0, TAU, 32, halo, 4.0, true)
-				"rect":
-					draw_rect(symbol.rect, halo, false, 3.5)
-		for route in geometry.routes:
-			_draw_trace(route, accent, bright)
+		var antialiased := diagnostic_mode != "no-aa"
+		if diagnostic_mode != "no-halos":
+			for symbol in geometry.pulses:
+				var color := warning if symbol.get("warning", false) else accent
+				var halo := Color(color, lerpf(0.06, 0.24, breath))
+				match symbol.kind:
+					"line":
+						draw_line(symbol.a, symbol.b, halo, 5.5, antialiased)
+					"circle":
+						draw_arc(symbol.center, symbol.radius, 0.0, TAU, 32, halo, 4.0, antialiased)
+					"rect":
+						draw_rect(symbol.rect, halo, false, 3.5)
+		if diagnostic_mode != "no-particles":
+			for route in geometry.routes:
+				_draw_trace(route, accent, bright)
 		draw_set_transform(Vector2.ZERO)
 
 	func _draw_trace(route: Dictionary, accent: Color, bright: Color) -> void:
@@ -1014,8 +1033,8 @@ class FlowEffects:
 			var tail := clampf(distance - 6.0, 0.0, length)
 			var head := clampf(distance, 0.0, length)
 			if head > tail:
-				draw_line(start + direction * tail, start + direction * head, Color(accent, 0.22), 5.0, true)
-				draw_line(start + direction * tail, start + direction * head, Color(bright, 0.85), 2.0, true)
+				draw_line(start + direction * tail, start + direction * head, Color(accent, 0.22), 5.0, diagnostic_mode != "no-aa")
+				draw_line(start + direction * tail, start + direction * head, Color(bright, 0.85), 2.0, diagnostic_mode != "no-aa")
 			if distance <= length:
 				draw_circle(start + direction * distance, 1.7, bright)
 			distance += TRACE_SPACING

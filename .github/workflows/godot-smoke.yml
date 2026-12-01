@@ -2,7 +2,7 @@ name: Godot smoke tests
 
 on:
   push:
-    branches: [main, fix/instrument-rendering-regression]
+    branches: [main]
 
 permissions:
   contents: read

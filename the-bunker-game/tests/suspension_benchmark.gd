@@ -3,7 +3,8 @@ extends SceneTree
 ## Run from the repository root after importing the project:
 ## godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=all
 ## Modes: bulk, single, publish, sliced, all. Cases: nominal, active, distress.
-## --profile=1 enables scope timing; --export=1 writes JSON/TXT reports.
+## --profile=1 enables scope timing; --solver-probe=1 adds shadow eligibility checks.
+## --export=1 writes JSON/TXT reports.
 ## --budget-ms=12 --stop-after=120 (sliced only; synthetic manual stop)
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -54,7 +55,7 @@ func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, 
 	if not _check(problem.is_empty(), "restore baseline: " + problem):
 		session.free()
 		return {}
-	var capture: Profiler = Profiler.new() if _arg("profile", "0") == "1" else null
+	var capture: Profiler = Profiler.new(_arg("solver-probe", "0") == "1") if _arg("profile", "0") == "1" else null
 	state.set_profiler(capture)
 	var start_step := state.elapsed_seconds()
 	publications = 0
@@ -128,7 +129,7 @@ func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, 
 	state.set_profiler(null)
 	var report := Report.metadata()
 	report.merge({"mode": "headless_" + mode, "completed_seconds": done, "wall_us": wall_us,
-		"work_us": work_us, "instrumented": capture != null, "interrupted": metrics.interrupted,
+		"work_us": work_us, "instrumented": capture != null, "solver_probe_enabled": capture != null and capture.solver_probe_enabled, "interrupted": metrics.interrupted,
 		"metrics": metrics, "profile": capture.report() if capture != null else {}})
 	session.free()
 	return {"snapshot": final, "done": done, "interrupted": interrupted, "report": report}
@@ -193,6 +194,10 @@ func _run() -> void:
 	var mode := _arg("mode", "all")
 	var budget_ms := _arg("budget-ms", "12").to_int()
 	var stop_after := _arg("stop-after", "0").to_int()
+	if _arg("solver-probe", "0") not in ["0", "1"] or (_arg("solver-probe", "0") == "1" and _arg("profile", "0") != "1"):
+		printerr("Solver probe requires --profile=1 and --solver-probe=0 or 1")
+		quit(2)
+		return
 	if seconds < 1 or seconds > 36000 or budget_ms < 1 or budget_ms > 100 or stop_after < 0 or (stop_after > 0 and mode != "sliced") or case_id not in Workloads.CASES or mode not in ["all", "bulk", "single", "publish", "sliced"]:
 		printerr("Invalid arguments")
 		quit(2)
@@ -237,6 +242,10 @@ func _run() -> void:
 			_check(mismatches.is_empty(), str(selected) + " full-state mismatch owners: " + str(mismatches))
 			print("EQUIVALENCE ", selected, " owners_mismatched=", mismatches)
 			report.correctness = "full-state match (bulk reference)" if mismatches.is_empty() else "FAIL: reference mismatch"
+		if report.solver_probe_enabled:
+			var probe: Dictionary = report.profile.solver_probe
+			if not _check(probe.mismatches == 0, str(selected) + ": solver shadow mismatch " + str(probe.mismatch_examples)):
+				report.correctness = "FAIL: solver shadow mismatch / " + str(report.correctness)
 		reports.append(report)
 	_wake_probe()
 	for report in reports:

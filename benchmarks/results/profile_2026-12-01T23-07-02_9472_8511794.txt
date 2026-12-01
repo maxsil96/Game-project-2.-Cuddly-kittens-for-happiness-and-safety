@@ -1,0 +1,41 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: headless_bulk / workload: distress / instrumented: true
+Completed seconds: 600 / wall seconds: 2.989 / measured work seconds: 2.989
+Correctness: full-state and electrical forecast match (unconditional bulk reference) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev de606938ced3ac17470e699aecc24ea04aab3b50
+Electrical solver mode: conditional
+Simulated s / wall s: 200.72
+Steps: 600 / median 4.935 ms / P95 5.246 ms / P99 5.730 ms / max 9.843 ms
+Frame max gap: 0.000 ms; percentile samples: 600
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+electrical.diagnostics | 600 | 739.209 | 739.209 | 1.232 | 2.969 | 24.8%
+station.readiness | 1200 | 424.058 | 424.058 | 0.353 | 0.660 | 14.2%
+electrical.solve | 578 | 375.595 | 375.595 | 0.650 | 1.077 | 12.6%
+station.alerts | 600 | 278.429 | 278.429 | 0.464 | 1.059 | 9.4%
+satellite.advance | 600 | 241.515 | 241.515 | 0.403 | 1.123 | 8.1%
+station.demand | 1200 | 212.058 | 212.058 | 0.177 | 1.465 | 7.1%
+network.advance | 600 | 194.938 | 194.938 | 0.325 | 0.679 | 6.5%
+station.step | 600 | 2976.162 | 185.715 | 4.960 | 9.843 | 6.2%
+network.reconcile | 600 | 121.797 | 121.797 | 0.203 | 1.142 | 4.1%
+electrical.step | 600 | 462.195 | 71.915 | 0.770 | 1.236 | 2.4%
+station.traffic | 600 | 36.762 | 36.762 | 0.061 | 0.391 | 1.2%
+station.reconcile | 600 | 1534.645 | 36.406 | 2.558 | 6.370 | 1.2%
+communications.advance | 600 | 23.177 | 23.177 | 0.039 | 0.178 | 0.8%
+electrical.reuse_check | 1200 | 14.685 | 14.685 | 0.012 | 0.123 | 0.5%
+station.observations | 600 | 8.452 | 8.452 | 0.014 | 0.054 | 0.3%
+external.advance | 600 | 6.815 | 6.815 | 0.011 | 0.042 | 0.2%
+hf.advance | 600 | 4.636 | 4.636 | 0.008 | 0.024 | 0.2%
+Elapsed solver intervals: 600 / reused 22 / fallback 578 / reference 0 / shadow 0
+Fallback / main storage constraint changed: 1
+Fallback / buffer interruption episode: 577
+SLOWEST STEPS / SCENARIO SECOND | ms
+259247 | 9.843
+259246 | 7.481
+259253 | 6.187
+259793 | 6.004
+259250 | 5.818
+259248 | 5.754
+259430 | 5.730
+259550 | 5.714
+259251 | 5.696
+259256 | 5.675

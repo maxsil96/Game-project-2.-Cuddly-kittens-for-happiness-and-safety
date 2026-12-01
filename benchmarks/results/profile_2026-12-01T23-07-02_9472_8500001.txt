@@ -1,0 +1,38 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: headless_bulk / workload: distress / instrumented: true
+Completed seconds: 600 / wall seconds: 2.989 / measured work seconds: 2.989
+Correctness: full-state and electrical forecast match (unconditional bulk reference) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev de606938ced3ac17470e699aecc24ea04aab3b50
+Electrical solver mode: unconditional
+Simulated s / wall s: 200.74
+Steps: 600 / median 4.920 ms / P95 5.281 ms / P99 5.598 ms / max 7.691 ms
+Frame max gap: 0.000 ms; percentile samples: 600
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+electrical.diagnostics | 600 | 736.791 | 736.791 | 1.228 | 3.122 | 24.8%
+station.readiness | 1200 | 428.190 | 428.190 | 0.357 | 0.874 | 14.4%
+electrical.solve | 600 | 390.202 | 390.202 | 0.650 | 0.891 | 13.1%
+station.alerts | 600 | 280.193 | 280.193 | 0.467 | 1.198 | 9.4%
+satellite.advance | 600 | 241.669 | 241.669 | 0.403 | 0.604 | 8.1%
+station.demand | 1200 | 213.122 | 213.122 | 0.178 | 0.317 | 7.2%
+network.advance | 600 | 196.385 | 196.385 | 0.327 | 0.591 | 6.6%
+station.step | 600 | 2975.881 | 187.019 | 4.960 | 7.691 | 6.3%
+network.reconcile | 600 | 123.281 | 123.281 | 0.205 | 0.977 | 4.1%
+electrical.step | 600 | 453.038 | 62.836 | 0.755 | 0.992 | 2.1%
+station.traffic | 600 | 36.660 | 36.660 | 0.061 | 0.156 | 1.2%
+station.reconcile | 600 | 1540.276 | 36.508 | 2.567 | 4.901 | 1.2%
+communications.advance | 600 | 22.877 | 22.877 | 0.038 | 0.146 | 0.8%
+station.observations | 600 | 8.270 | 8.270 | 0.014 | 0.054 | 0.3%
+external.advance | 600 | 7.179 | 7.179 | 0.012 | 0.258 | 0.2%
+hf.advance | 600 | 4.699 | 4.699 | 0.008 | 0.029 | 0.2%
+Elapsed solver intervals: 600 / reused 0 / fallback 0 / reference 600 / shadow 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259356 | 7.691
+259658 | 5.794
+259412 | 5.675
+259361 | 5.658
+259357 | 5.649
+259677 | 5.604
+259292 | 5.598
+259360 | 5.568
+259680 | 5.566
+259683 | 5.556

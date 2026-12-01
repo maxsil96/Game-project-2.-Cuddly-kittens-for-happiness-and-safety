@@ -36,6 +36,7 @@ func _run() -> void:
 	var path := "user://interface_test_%d.cfg" % OS.get_process_id()
 	var prefs = Preferences.new(path)
 	check(prefs.resolution() == Vector2i(1024,600), "Default size")
+	check(prefs.vsync_enabled and prefs.fps_limit == 60 and not prefs.show_fps, "Default rendering preferences")
 	for i in range(3):
 		prefs.cycle_resolution()
 	check(prefs.resolution_index == 0, "Resolution cycles")
@@ -45,21 +46,34 @@ func _run() -> void:
 	prefs.palette = "avionics_white"
 	prefs.resolution_index = 2
 	prefs.keyboard_compatibility = false
+	prefs.vsync_enabled = false
+	prefs.fps_limit = 90
+	prefs.show_fps = true
 	check(prefs.save_settings() == OK, "Save settings")
 	var loaded = Preferences.new(path)
 	check(loaded.load_settings() == OK, "Load settings")
 	check(loaded.palette == prefs.palette and loaded.resolution_index == 2 and not loaded.keyboard_compatibility, "Round trip")
+	check(not loaded.vsync_enabled and loaded.fps_limit == 90 and loaded.show_fps, "Rendering preference round trip")
+	var legacy := ConfigFile.new()
+	legacy.set_value("interface", "palette", "amber")
+	check(legacy.save(path) == OK and loaded.load_settings() == OK, "Legacy preferences load")
+	check(loaded.vsync_enabled and loaded.fps_limit == 60 and not loaded.show_fps, "Missing rendering keys use defaults")
 	var broken := ConfigFile.new()
 	broken.set_value("interface", "palette", "unknown")
 	broken.set_value("interface", "resolution_index", 99)
 	broken.set_value("interface", "keyboard_compatibility", "invalid")
+	broken.set_value("interface", "vsync_enabled", "invalid")
+	broken.set_value("interface", "fps_limit", 45)
+	broken.set_value("interface", "show_fps", 1)
 	check(broken.save(path) == OK, "Write malformed values")
 	check(loaded.load_settings() == OK, "Load malformed values")
 	check(loaded.palette == "amber" and loaded.resolution_index == 0 and loaded.keyboard_compatibility, "Invalid values fallback")
+	check(loaded.vsync_enabled and loaded.fps_limit == 60 and not loaded.show_fps, "Invalid rendering values fallback")
 	for id in Palettes.IDS:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
 	await _test_configuration_layout()
+	await _test_rendering_preferences()
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_alert_instruments()
@@ -2096,7 +2110,8 @@ func _test_configuration_layout() -> void:
 			shell.apply_palette(palette)
 			shell.configure_slots(captions, true, 6)
 			shell.configure_context_controls(contexts, false)
-			var config := ConfigurationPage.new(palette, 0, true, 5)
+			shell.set_fps_overlay_enabled(true)
+			var config := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true)
 			shell.content.add_child(config)
 			await process_frame
 			await process_frame
@@ -2105,7 +2120,9 @@ func _test_configuration_layout() -> void:
 				var button := child as Button
 				check(workspace.encloses(button.get_global_rect()), "CONFIG choice fits workspace: " + button.text)
 			check(shell.time_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "Time indicator clears bottom softkeys")
-			check(shell.time_status.get_global_rect().end.x <= shell.status.get_global_rect().position.x, "Time indicator does not overlap status")
+			check(shell.time_status.get_global_rect().end.x <= shell.fps_status.get_global_rect().position.x, "Time and FPS indicators do not overlap")
+			check(shell.fps_status.get_global_rect().end.x <= shell.status.get_global_rect().position.x, "FPS indicator does not overlap status")
+			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
 			var slots: Array[Dictionary] = [
@@ -2131,6 +2148,57 @@ func _test_configuration_layout() -> void:
 				register.queue_free()
 	shell.queue_free()
 	await process_frame
+
+func _test_rendering_preferences() -> void:
+	var previous_limit := Engine.max_fps
+	var physics_ticks := Engine.physics_ticks_per_second
+	var engine_time_scale := Engine.time_scale
+	var path := "user://rendering_test_%d.cfg" % OS.get_process_id()
+	var fixture := Preferences.new(path)
+	fixture.fps_limit = 60
+	check(fixture.save_settings() == OK, "Write isolated rendering preferences")
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	check(Engine.max_fps == 60 and not app.shell.fps_status.visible, "Startup applies cap and hides overlay")
+	app._dispatch(6)
+	var snapshot: Dictionary = app.station_session.state.export_state()
+	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
+	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
+	for limit in [60, 90, 120, 30]:
+		check(_press_config_button(app, "FPS LIMIT: %d" % limit), "FPS limit push button cycles")
+		var expected: int = Preferences.FPS_LIMITS[(Preferences.FPS_LIMITS.find(limit) + 1) % Preferences.FPS_LIMITS.size()]
+		check(app.preferences.fps_limit == expected and Engine.max_fps == expected, "FPS cap applied immediately")
+	app._configuration_setting("fps_limit", 45)
+	check(Engine.max_fps == 60 and app.preferences.fps_limit == 60, "Unsupported FPS rejected")
+	check(_press_config_button(app, "FPS OVERLAY: OFF") and app.shell.fps_status.visible, "Overlay push button enables reading")
+	check(app.shell.fps_status.text.ends_with(" FPS") and not app.shell._fps_timer.is_stopped(), "Measured FPS display and refresh timer active")
+	check(app.shell.fps_status.mouse_filter == Control.MOUSE_FILTER_IGNORE, "FPS overlay cannot consume pointer input")
+	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "Rendering settings leave paused simulation untouched")
+	check(Engine.physics_ticks_per_second == physics_ticks and Engine.time_scale == engine_time_scale, "Rendering settings do not alter engine simulation timing")
+	app._dispatch(0)
+	check(app.shell.fps_status.visible, "Overlay persists outside CONFIG")
+	app._dispatch(6)
+	check(_press_config_button(app, "FPS OVERLAY: ON") and not app.shell.fps_status.visible and app.shell._fps_timer.is_stopped(), "Disabling overlay stops refresh")
+	check(_press_config_button(app, "FPS OVERLAY: OFF"), "Enable persisted overlay")
+	check(_press_config_button(app, "VSYNC: ON") and _press_config_button(app, "FPS LIMIT: 60"), "Set non-default rendering preferences")
+	app.queue_free()
+	await process_frame
+	check(Engine.max_fps == previous_limit, "Removed controller restores global FPS cap")
+	var restarted = Scene.instantiate()
+	restarted.preferences = Preferences.new(path)
+	restarted.station_session = Session.new(TimingFixture.new())
+	restarted.station_session.set_physics_process(false)
+	root.add_child(restarted)
+	await process_frame
+	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
+	restarted.queue_free()
+	await process_frame
+	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 func _test_save_load_interface() -> void:
 	var directory := "user://interface_saves_test_%d" % OS.get_process_id()

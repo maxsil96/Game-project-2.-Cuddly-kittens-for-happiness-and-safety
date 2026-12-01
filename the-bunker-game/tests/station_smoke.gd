@@ -1442,10 +1442,19 @@ func _test_network() -> void:
 	session.advance(12.0)
 	check(net.readings().nodes["WX-01"].status == "REACHABLE", "Overlapping remote window permits satellite route")
 	check(session.network_command("query", "WX-01").accepted, "Request actual routed status")
-	session.advance(8.0)
-	var report: Dictionary = net.readings().nodes["WX-01"].report
-	check(report.get("source", "") == "WX-01", "Routed reply received from destination")
-	session.advance(float(259200 + 355 - state.scenario_seconds()))
+	# The reconstructed bridge now also verifies its direct satellite
+	# endpoint. QUERY can wait behind an already-dispatched VERIFY.
+	# Require actual receipt before LOS, not the old fixed eight-second
+	# estimate which assumed a different background workload.
+	var report: Dictionary = {}
+	var los := 259200 + 355
+	while state.scenario_seconds() < los - 1:
+		session.advance(1.0)
+		report = net.readings().nodes["WX-01"].report
+		if not report.is_empty():
+			break
+	check(report.get("source", "") == "WX-01" and int(report.get("received_at", los)) < los, "Routed reply received from destination before LOS")
+	session.advance(float(los - state.scenario_seconds()))
 	check(net.readings().nodes["WX-01"].status in ["NO ROUTE", "INTERRUPTED"] and state.satellites.data_session("SAT-01").state == "LINKED", "Remote LOS invalidates route while local session remains linked")
 	check(net.readings().nodes["WX-01"].report == report, "Retain historical report after loss")
 	session.free()
@@ -2783,6 +2792,8 @@ func _test_long_range_session() -> void:
 	check(state.network.configuration.bridge_reading(retained_key).get("activation") == "ACTIVE_INTENT", "Involuntary session loss retains activation")
 	check(session.satellite_data_command("disconnect", "SAT-01").accepted and state.network.configuration.bridge_reading(retained_key).get("activation") == "DORMANT", "Explicit stop cancels retained intent during actual lost session")
 	state.external_world.set_receiver("HEO-001", true)
+	session.advance(2.0)
+	check(data.state == "LOST" and not model.reserves_rack("NET-01"), "Deliberate stop prevents automatic registration despite restored receiver")
 	check(session.satellite_data_command("connect", "SAT-01").accepted, "Explicit reacquisition")
 	session.advance(5.0)
 	check(data.state == "LINKED", "Re-established shared connection")

@@ -231,13 +231,20 @@ func _refresh_satellite_local() -> void:
 
 # Retry only a previously linked retained bridge, with current native
 # readiness. Rack ownership is reconciled after each registration.
-func _reacquire_network_satellites() -> bool:
+func _reacquire_network_satellites(start_links: Array[Dictionary]) -> bool:
+	# Publish a newly lost native session and release its reservation before
+	# attempting recovery on a subsequent elapsed boundary. Do not mask the
+	# loss or consult hidden receiver availability to decide when to retry.
+	var previously_lost: Array[String] = []
+	for link in start_links:
+		if link.state == "LOST":
+			previously_lost.append(link.id)
 	var bindings := network_bindings()
 	if satellites.long_range_active():
-		return bindings.has("SAT-LR") and network.has_connection_intent("SAT-LR") and satellites.long_range_session().reacquire_session()
+		return "SAT-LR" in previously_lost and bindings.has("SAT-LR") and network.has_connection_intent("SAT-LR") and satellites.long_range_session().reacquire_session()
 	var started := false
 	for id in Satellites.IDS:
-		if bindings.has(id) and network.has_connection_intent(id):
+		if id in previously_lost and bindings.has(id) and network.has_connection_intent(id):
 			if satellites.data_session(id).reacquire_session():
 				started = true
 				_refresh_satellite_local()
@@ -304,7 +311,7 @@ func advance(seconds: float) -> void:
 			if post_failure_observed and _alert_sources.has(ELECTRONICS_ALERT_SOURCE):
 				_reconcile_alert_source(ELECTRONICS_ALERT_SOURCE)
 			refresh_communications_power()
-			if _reacquire_network_satellites():
+			if _reacquire_network_satellites(start_links):
 				refresh_communications_power()
 
 func _capture_comms_traffic(now: int, racks: Dictionary) -> void:

@@ -15,6 +15,7 @@ const Satellites = preload("res://simulation/communications/satellite_system.gd"
 const DataSession = preload("res://simulation/communications/satellite_data_session.gd")
 const SatelliteContacts = preload("res://simulation/communications/satellite_contacts.gd")
 const NetworkRouter = preload("res://simulation/communications/network_router.gd")
+const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
@@ -82,6 +83,7 @@ func _run() -> void:
 	_test_hf_link()
 	_test_satellites()
 	_test_satellite_data()
+	_test_network_connection_records()
 	_test_network()
 	_test_remote_dish()
 	_test_parallel_routes()
@@ -938,6 +940,72 @@ func _test_alert_collectors_read_only() -> void:
 	station.external_comms_status = State.Status.NO_TELEMETRY
 	station.refresh_communications_power()
 	check(_find_alert(station, "station/EXTERNAL_COMMS").get("observation") == Alerts.Observation.STALE, "ALERT-003 reading during an unsampled change cannot clear the outage")
+
+# Slice 2A value-contract regressions. These records are detached; live
+# authorization, world conditions and save schemas are unchanged in this pass.
+func _test_network_connection_records() -> void:
+	var world := Infrastructure.new(OrbitCatalogue.new(true))
+	var known := Infrastructure.directory_for(OrbitCatalogue.new())
+	check(ConnectionRecords.edge_kind(known, "T01") == "GROUND", "Stable ground edge identity")
+	check(ConnectionRecords.edge_kind(known, "X01") == "ORBITAL" and ConnectionRecords.edge_kind(known, "S01W") == "ORBITAL", "Classify orbital hops")
+	check(ConnectionRecords.edge_kind(known, "MISSING").is_empty(), "Reject unknown edge")
+	var actual := ConnectionRecords.remote_record(world.directory(), "T01", "ABSENT")
+	var intent := ConnectionRecords.local_record(known, "T01", "ENABLED")
+	check(actual == {"edge": "T01", "state": "ABSENT"}, "Actual logical configuration separate from physical fault")
+	check(intent == {"edge": "T01", "desired": "ENABLED", "observed": "UNKNOWN", "observed_at": -1}, "Intent does not establish remote state")
+	check(not world.edge_available("T01", 259200), "Physical T01 failure remains independent")
+	check(world.set_edge_enabled("T01", true) and world.edge_available("T01", 259200) and actual.state == "ABSENT", "Physical repair does not create logical configuration")
+	var removal := ConnectionRecords.local_record(known, "T01", "REMOVE", "ENABLED", 259200)
+	check(removal.desired == "REMOVE" and removal.observed == "ENABLED", "Unconfirmed removal retains earlier observation")
+	check(ConnectionRecords.local_record(known, "T01", "ENABLED", "UNKNOWN", 0).is_empty(), "Unknown observation has no received time")
+	check(ConnectionRecords.local_record(known, "T01", "ENABLED", "ENABLED", -1).is_empty(), "Observed configuration requires received time")
+	check(ConnectionRecords.remote_record(known, "T01", "UNKNOWN").is_empty(), "Unknown is not actual remote state")
+	check(ConnectionRecords.remote_record(known, "MISSING", "ENABLED").is_empty(), "Remote identity must be compatible")
+
+	var hf := ConnectionRecords.binding(known, "HF-01", "RLY-01", "NET-01", "A")
+	var heo := ConnectionRecords.binding(known, "SAT-LR", "HEO-001", "NET-02", "", "SAT-01")
+	var leo := ConnectionRecords.binding(known, "SAT-01", "LEO-001", "NET-02")
+	check(not hf.is_empty() and not heo.is_empty() and not leo.is_empty(), "Native binding identity")
+	check(ConnectionRecords.binding(known, "SAT-01", "HEO-001", "NET-02").is_empty(), "Standard terminal rejects HEO binding")
+	check(ConnectionRecords.binding(known, "SAT-LR", "LEO-001", "NET-02", "", "SAT-01").is_empty(), "Coupled terminal rejects LEO binding")
+	check(ConnectionRecords.binding(known, "HF-01", "RLY-01", "NET-01", "B").is_empty(), "HF incompatible channel")
+	check(ConnectionRecords.binding(known, "SAT-LR", "HEO-001", "", "", "SAT-01").is_empty(), "Empty rack invalid")
+	check(ConnectionRecords.bridge_identity(known, hf, ["RLY-01", "RLY-02"], ["T01"]).is_empty(), "Ground-only HF is not an orbital bridge")
+	var direct := ConnectionRecords.bridge_identity(known, leo, ["LEO-001"], [])
+	check(not direct.is_empty() and direct.orbital_hops.is_empty(), "Direct orbital access has stable bridge identity")
+	var path := ["HEO-001", "LEO-001", "WX-01"]
+	var hops := ["X01", "S01W"]
+	var bridge := ConnectionRecords.bridge_record(known, heo, path, hops, "ACTIVE_INTENT")
+	check(not bridge.is_empty() and bridge.orbital_hops == [["X01", "HEO-001", "LEO-001"], ["S01W", "LEO-001", "WX-01"]], "Ordered directed orbital hops")
+	if bridge.is_empty():
+		return
+	var dormant := ConnectionRecords.bridge_record(known, heo, path, hops, "DORMANT")
+	check(not dormant.is_empty() and dormant.key == bridge.key and dormant.activation != bridge.activation, "Activation separate from stable identity")
+	var swapped := ConnectionRecords.binding(known, "SAT-LR", "HEO-001", "NET-02", "", "SAT-02")
+	var changed_rack := ConnectionRecords.binding(known, "SAT-LR", "HEO-001", "NET-01", "", "SAT-01")
+	check(not swapped.is_empty() and ConnectionRecords.bridge_identity(known, swapped, path, hops).get("key", "") != bridge.key and not ConnectionRecords.bridge_identity(known, swapped, path, hops).is_empty(), "Role change creates distinct binding")
+	check(not changed_rack.is_empty() and ConnectionRecords.bridge_identity(known, changed_rack, path, hops).get("key", "") != bridge.key and not ConnectionRecords.bridge_identity(known, changed_rack, path, hops).is_empty(), "Rack change creates distinct binding")
+	check(ConnectionRecords.bridge_identity(known, heo, path, ["S01W", "X01"]).is_empty(), "Reject disconnected hop order")
+	check(ConnectionRecords.bridge_identity(known, heo, ["HEO-001", "LEO-001", "HEO-001"], ["X01", "X01"]).is_empty(), "Reject cycles")
+	check(ConnectionRecords.bridge_identity(known, heo, ["HEO-001", "LEO-001", "WX-01", "RLY-02"], ["X01", "S01W", "T03"]).is_empty(), "Reject forwarding through service-only endpoint")
+	check(ConnectionRecords.bridge_identity(known, hf, path, hops).is_empty(), "Reject path starting at different uplink target")
+	# Ground forwarding changes do not create a new orbital bridge identity.
+	var from_hf := ConnectionRecords.bridge_identity(known, hf,
+		["RLY-01", "RLY-02", "RLY-03", "LEO-001"], ["T01", "T02", "S01R"])
+	check(not from_hf.is_empty() and from_hf.orbital_hops == [["S01R", "RLY-03", "LEO-001"]], "Ground prefix omitted from orbital identity")
+	var alternate := known.duplicate(true)
+	alternate.edges["TEST-GROUND"] = {"a": "RLY-01", "b": "RLY-03"}
+	var alternate_bridge := ConnectionRecords.bridge_identity(alternate, hf,
+		["RLY-01", "RLY-03", "LEO-001"], ["TEST-GROUND", "S01R"])
+	check(not alternate_bridge.is_empty() and not from_hf.is_empty() and alternate_bridge.key == from_hf.key, "Alternate ground path preserves orbital bridge identity")
+	# Directory withdrawal is local knowledge only.
+	var ids := OrbitCatalogue.new().ids()
+	ids.erase("orbital-001")
+	var revised := Infrastructure.directory_for(OrbitCatalogue.new(false, ids))
+	check(ConnectionRecords.bridge_identity(revised, heo, path, hops).is_empty(), "Withdrawn known node cannot construct bridge")
+	check(not ConnectionRecords.remote_record(world.directory(), "X01", "ENABLED").is_empty(), "Actual compatibility survives local withdrawal")
+	heo.rack = "CHANGED"
+	check(bridge.binding.rack == "NET-02", "Record detaches caller-owned binding")
 
 func _test_network() -> void:
 	var session := Session.new(TimingFixture.new())

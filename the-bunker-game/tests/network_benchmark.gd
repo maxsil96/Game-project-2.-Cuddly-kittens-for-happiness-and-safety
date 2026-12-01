@@ -12,7 +12,9 @@ const Session = preload("res://simulation/station_session.gd")
 const WALL_SECONDS := 60
 const REAL_START := 259200 + 727 # existing HEO-001/X01/LEO-001/S01W regression window
 const SYNTHETIC_START := 259200 + 10
+const EXPECTED_CASES := 10
 var failures := 0
+var completed_cases := 0
 
 # Stress scale and sparse compatibility, not a proposed orbital baseline.
 # 48 LEO, 2 HEO, 4 ground, 75 ground/orbit edges, 8 crosslinks,
@@ -89,7 +91,11 @@ func _router_case(synthetic: bool, broad: bool, speed: int) -> void:
 	var directory := world.directory()
 	var start: int = SYNTHETIC_START if synthetic else REAL_START
 	var heo := "BENCH-HEO-01" if synthetic else "HEO-001"
-	var selected: Array[String] = ["T01", "T02", "T03", "BX01", "B01A", "BX13", "B13A"] if synthetic else ["T01", "T02", "T03", "X01", "S01W", "X02", "S14R"]
+	var selected: Array[String] = []
+	if synthetic:
+		selected.assign(["T01", "T02", "T03", "BX01", "B01A", "BX13", "B13A"])
+	else:
+		selected.assign(["T01", "T02", "T03", "X01", "S01W", "X02", "S14R"])
 	var ids: Array[String] = []
 	if broad:
 		ids.assign(directory.edges.keys())
@@ -185,6 +191,7 @@ func _router_case(synthetic: bool, broad: bool, speed: int) -> void:
 		"reports": _count_reports(snapshot), "query_accepts": query_accepts,
 		"routed_tx": tx, "routed_rx": rx, "uplink_totals": uplink_totals, "busy_samples": busy_samples,
 		"satellite_linked_samples": linked_sat_samples}))
+	completed_cases += 1
 
 func _station_case(speed: int) -> void:
 	# Production composition, actual equipment and HF session. Orbital/dual-uplink
@@ -238,6 +245,7 @@ func _station_case(speed: int) -> void:
 		"whole_second_callback": _stats(whole), "router_reading": _stats(readings),
 		"all_local_predictions": _stats(predictions), "routed_tx": tx, "routed_rx": rx}))
 	session.free()
+	completed_cases += 1
 
 func _run() -> void:
 	print("NETWORK_BENCH_ENV ", JSON.stringify({"engine": Engine.get_version_info(),
@@ -249,5 +257,8 @@ func _run() -> void:
 		_router_case(true, false, speed)
 		_router_case(true, true, speed)
 		_station_case(speed)
-	print("NETWORK_BENCH_COMPLETE failures=", failures)
+	# A runtime script error can abort an individual case without calling check().
+	# Require every case to finish, independently of explicit assertions.
+	check(completed_cases == EXPECTED_CASES, "missing completed cases: %d/%d" % [completed_cases, EXPECTED_CASES])
+	print("NETWORK_BENCH_COMPLETE failures=", failures, " completed=", completed_cases, "/", EXPECTED_CASES)
 	quit(0 if failures == 0 else 1)

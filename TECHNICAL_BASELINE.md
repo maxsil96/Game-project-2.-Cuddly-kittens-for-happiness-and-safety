@@ -116,11 +116,34 @@ Electrical history plus diagnostics consume 41.82% nominal and 43.79% distress i
 
 Prioritize investigating electrical observation cost before a more complex conditional solver pilot. Preserve existing observation boundaries, exact history records and alert hysteresis; first investigate narrower inputs and separation of presentation-only work, then whether redundant pre-advance samples can be avoided with a proven unchanged-owner-state contract. Retain direct scenario-input history semantics and command/restore behavior. Add focused measurement only where needed, compare full state and domain regressions, and benchmark identical workloads before and after each change. Shared readiness/demand are the next measured candidate; solver reuse remains a candidate, not an obligation. No model simplification or optimization is established by these measurements.
 
-#### First electrical observation optimization (implemented; measurement pending)
+#### First electrical observation optimization (implemented and measured)
 
 The first pass uses narrow detached electrical observation inputs, shared assessment with presentation-only work omitted, and an owner-local forecast revision to skip redundant pre-advance history samples. No change to one-second integration, allocation, coherent observation cadence, alert hysteresis, persisted state or provisional communications behavior. See [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md#diagnostics-and-telemetry). The original full-reading/detailed/unconditional observation path is exercised by a test reference. Existing smoke tests continue to validate electrical and station behavior; new tests compare complete exported states, detailed reports and pre-boundary history timestamps across the two routes.
 
 Repeat the graphical 600 s nominal timings ON/OFF and distress timings ON runs against the prior `ae864d0` baseline with the same cap/VSync settings. Expect ordinary workloads to have no `electrical.history` scope if no direct input changes remain unobserved (absence means no sample, not missing instrumentation); coherent `electrical.diagnostics` still occurs at each prior boundary. Compare measured batch work and model-step time as well as wall time; do not treat a reduced scope percentage alone as proof of a speedup. Run headless nominal bulk at the next throughput milestone: the old bulk path already amortized pre-advance history, so graphical single-step gains will not transfer directly. Measure before attempting more extensive observation caching or solver reuse.
+
+Owner-run repeat profiles at tested revision `93bdfba5b171746a91c38af2ea7f0771c38fa0af` (reports exported 1 December 2026, 22:10–22:12 UTC) matched the original N4200, engine, workload duration, graphical execution mode, 12 ms target budget, VSync and 60 FPS settings. All three completed and passed full-state comparison against an uninstrumented single-step reference; no mismatched owners or cancellation. The prior CI run for this revision passed import, station, electrical and interface tests, including the dedicated full-reading observation regression. These are complementary checks: the graphical reference uses the same optimized code, not the pre-optimization implementation.
+
+| 600 s workload | Prior work (s) | New work (s) | Work reduction | Prior wall (s) | New wall (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nominal, timings on | 4.695 | 3.580 | 23.75% | 8.707 | 6.678 |
+| Nominal, timings off | 4.855 | 3.575 | 26.36% | 9.106 | 7.068 |
+| Distress, timings on | 4.965 | 3.656 | 26.37% | 8.966 | 7.042 |
+
+Both instrumented repeats omit the electrical.history scope entirely (zero samples in these workloads); electrical.diagnostics retains 600 invocations, with measured cost decreasing from 916.2 to 720.3 ms nominal and 1045.0 to 798.6 ms distress. The eliminated redundant sample is the dominant improvement. Mean inclusive station-step cost (which excludes pre-advance history) changed from 6.034 to 5.902 ms nominal and 6.349 to 6.029 ms distress; do not claim the full batch improvement as an equivalent per-step or bulk improvement. Nominal instrumented median/P95/P99/max model-step times changed from 5.914/6.708/7.061/7.898 to 5.840/6.903/7.303/7.610 ms; distress from 6.183/7.212/7.730/10.144 to 5.974/6.870/7.091/7.743 ms. Frame-start gaps remain variable (nominal 39.178 ms; distress 44.405 ms). The matched pair of new timings-on/off nominal work times is within 0.13%; this does not establish exact instrumentation overhead. Single runs are directional evidence, not statistical guarantees. No ten-hour optimized throughput measurement yet.
+
+Remaining exclusive costs (600 s):
+
+| Scope | Nominal (ms / share) | Distress (ms / share) |
+| --- | ---: | ---: |
+| Station readiness + demand | 1055.0 / 29.79% | 993.9 / 27.48% |
+| Electrical diagnostics | 720.3 / 20.34% | 798.6 / 22.08% |
+| Electrical solve | 519.5 / 14.67% | 465.1 / 12.86% |
+| Network advance + reconcile | 384.1 / 10.85% | 383.6 / 10.60% |
+| Satellite advance | 277.3 / 7.83% | 267.0 / 7.38% |
+| Station alerts | 185.9 / 5.25% | 312.8 / 8.65% |
+
+Next candidate: shared communications power coordination. Source inspection finds repeated construction of request descriptions and complete detached consumer rows simply to obtain delivered power, alongside readiness and reservation reconciliation at interval start and end. Investigate narrower demand/allocation access and explicit reuse within one coherent boundary first. Preserve atomic demand validation, direct electrical/scenario inputs, POST completion and failure observation, automatic restart and reservation release/reacquisition semantics; do not remove the second readiness pass merely because it looks redundant. Avoid provisional archive, transfer and orbital redesign. Further observer caching and conditional solver reuse remain candidates contingent on measurements, complexity and equivalence. No additional optimization is implied by these findings.
 
 ## Distribution — future verification
 

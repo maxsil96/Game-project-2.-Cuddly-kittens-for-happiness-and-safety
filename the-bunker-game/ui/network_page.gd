@@ -295,6 +295,11 @@ class NetworkMap extends Control:
 				draw_line(p + Vector2(0,-7), p + Vector2(0,7), ink, 1.3)
 				draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
 
+	# A retained bridge may belong to a previously tracked target or rack.
+	func bridge_uses_current_uplink(bridge: Dictionary, uplink: String) -> bool:
+		var binding: Dictionary = bridge.get("binding", {})
+		return not binding.is_empty() and binding.get("uplink", "") == uplink and snapshot.get("bindings", {}).get(uplink, {}) == binding
+
 	# Explicit operation phase marks are distinct from verified-route lines.
 	func chain_marks() -> Dictionary:
 		var marks := {}
@@ -402,7 +407,7 @@ class NetworkMap extends Control:
 			a = segment[0]
 			b = segment[1]
 			_hit_uplinks[link.id] = segment
-			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id or preview_uplink == link.id or inspected_bridge.get("binding", {}).get("uplink", "") == link.id
+			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id or preview_uplink == link.id or bridge_uses_current_uplink(inspected_bridge, link.id)
 			var ink := bright if is_selected else (accent if link.linked else muted)
 			if link.linked:
 				draw_line(a,b,ink,3.0 if is_selected else 1.8,true)
@@ -851,7 +856,7 @@ func _refresh_link_register() -> void:
 	for key in _snapshot.bridges:
 		var bridge: Dictionary = _snapshot.bridges[key]
 		var tail: String = bridge.binding.target if bridge.orbital_hops.is_empty() else bridge.orbital_hops[-1][2]
-		entries["B/" + key] = {"kind": "bridge", "id": key, "text": "%s > %s / %s" % [bridge.binding.uplink, tail, bridge.activation.replace("_INTENT", "")]}
+		entries["B/" + key] = {"kind": "bridge", "id": key, "text": "BR %s > %s / %s" % [bridge.binding.uplink, tail, "INTENT" if bridge.activation == "ACTIVE_INTENT" else bridge.activation]}
 	if entries.is_empty():
 		entries["EMPTY"] = {"kind": "", "id": "", "text": "NO CONFIGURED UPLINKS"}
 	for key in _link_rows.keys():

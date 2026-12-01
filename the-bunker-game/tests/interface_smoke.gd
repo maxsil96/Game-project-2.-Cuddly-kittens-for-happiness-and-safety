@@ -3040,6 +3040,11 @@ func _test_long_range_overview() -> void:
 	if not bridge_keys.is_empty() and app._network._link_rows.has("B/" + bridge_keys[0]):
 		_comms_button(app._network._link_rows["B/" + bridge_keys[0]])
 		check(app._network.selection_kind == "bridge" and app._network.command_slots().get(4, {}).get("action") == "bridge_remove", "Bridge row exposes local-only management")
+		var retained: Dictionary = app._network._snapshot.bridges[bridge_keys[0]]
+		check(app._network._map.bridge_uses_current_uplink(retained, "SAT-LR"), "Bridge highlight matches exact current binding")
+		var other_binding: Dictionary = retained.duplicate(true)
+		other_binding.binding.rack = "NET-02"
+		check(not app._network._map.bridge_uses_current_uplink(other_binding, "SAT-LR"), "Different retained binding does not highlight current uplink")
 	app._network.select_item("node", "HEO-001")
 	check(not app._network.command_slots().has(5), "No obsolete uplink preference command")
 	_right_click()

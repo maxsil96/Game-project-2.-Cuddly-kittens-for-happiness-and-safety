@@ -2,11 +2,15 @@ extends SceneTree
 ## Opt-in feasibility probe for main 72300b7; not gameplay or a CI gate.
 ## Run from the repository root after importing the project:
 ## godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=all
-## Modes: bulk, single, publish, sliced, all. Cases: nominal, active.
+## Modes: bulk, single, publish, sliced, all. Cases: nominal, active, distress.
+## --profile=1 enables scope timing; --export=1 writes JSON/TXT reports.
 ## --budget-ms=12 --stop-after=120 (sliced only; synthetic manual stop)
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
+const Workloads = preload("res://simulation/debug/profile_workloads.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+const Report = preload("res://simulation/debug/profile_report.gd")
 var failures: int = 0
 var publications: int = 0
 var read_us: int = 0
@@ -28,32 +32,11 @@ func _check(condition: bool, message: String) -> bool:
 		printerr("FAIL: ", message)
 	return condition
 
-func _accepted(result: Dictionary) -> bool:
-	return _check(bool(result.get("accepted", false)), str(result.get("message", "command rejected")))
-
 func _baseline(case_id: String) -> Dictionary:
-	var session := Session.new()
-	# Not attached to the tree: no independent physics advancement.
-	if case_id == "active":
-		# Production geometry, based on the existing LEO-010 station smoke case.
-		_accepted(session.satellite_command("target", "SAT-02", "LEO-010"))
-		_accepted(session.satellite_command("track", "SAT-02"))
-		_accepted(session.satellite_data_command("rack", "SAT-02", "NET-01"))
-		_accepted(session.hf_command("channel", "A"))
-		_accepted(session.hf_command("rack", "NET-02"))
-		_accepted(session.hf_command("connect"))
-		session.advance(180.0)
-		_accepted(session.satellite_data_command("connect", "SAT-02"))
-		session.advance(4.0)
-		_check(session.state.satellites.data_session("SAT-02").state == "LINKED", "production satellite linked")
-		_check(session.state.hf_link.is_linked(), "production HF linked")
-		_accepted(session.satellite_data_command("download", "SAT-02"))
-		_accepted(session.hf_command("query"))
-	# Binary-exact fraction exercises continuation without rounding ambiguity.
-	session.advance(0.375)
-	var snapshot := session.state.export_state()
-	session.free()
-	return snapshot
+	var fixture := Workloads.baseline(case_id)
+	if not _check(bool(fixture.ok), str(fixture.get("error", ""))):
+		return {}
+	return fixture.snapshot
 
 func _publish(state: State) -> void:
 	# Representative MAIN reading construction, not actual instrument rendering.
@@ -71,6 +54,8 @@ func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, 
 	if not _check(problem.is_empty(), "restore baseline: " + problem):
 		session.free()
 		return {}
+	var capture: Profiler = Profiler.new() if _arg("profile", "0") == "1" else null
+	state.set_profiler(capture)
 	var start_step := state.elapsed_seconds()
 	publications = 0
 	read_us = 0
@@ -114,6 +99,8 @@ func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, 
 			await process_frame
 			var now := Time.get_ticks_usec()
 			max_frame_gap_us = maxi(max_frame_gap_us, now - previous_frame_us)
+			if capture != null:
+				capture.record_frame_gap(now - previous_frame_us)
 			previous_frame_us = now
 			# Optional real input when run with a focused graphical Godot window.
 			if Input.is_key_pressed(KEY_ESCAPE):
@@ -131,14 +118,20 @@ func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, 
 	var final := state.export_state()
 	_check(state.elapsed_seconds() == start_step + done, mode + ": exact completed steps")
 	_check(is_equal_approx(float(final.clock.elapsed), float(baseline.clock.elapsed) + done), mode + ": fractional clock retained")
-	print(JSON.stringify({"mode": mode, "steps": done, "wall_s": wall_us / 1000000.0,
+	var metrics := {"mode": mode, "steps": done, "wall_s": wall_us / 1000000.0,
 		"steps_per_s": done * 1000000.0 / maxf(1.0, float(wall_us)),
 		"work_s": work_us / 1000000.0, "publications": publications, "reading_s": read_us / 1000000.0,
 		"batches": batch_count, "max_batch_ms": max_batch_us / 1000.0,
 		"max_step_ms": max_step_us / 1000.0, "max_frame_gap_ms": max_frame_gap_us / 1000.0,
-		"interrupted": interrupted or (stop_after > 0 and done < seconds)}))
+		"interrupted": interrupted or (stop_after > 0 and done < seconds)}
+	print(JSON.stringify(metrics))
+	state.set_profiler(null)
+	var report := Report.metadata()
+	report.merge({"mode": "headless_" + mode, "completed_seconds": done, "wall_us": wall_us,
+		"work_us": work_us, "instrumented": capture != null, "interrupted": metrics.interrupted,
+		"metrics": metrics, "profile": capture.report() if capture != null else {}})
 	session.free()
-	return {"snapshot": final, "done": done, "interrupted": interrupted}
+	return {"snapshot": final, "done": done, "interrupted": interrupted, "report": report}
 
 func _alert_severities(state: State) -> Dictionary:
 	var result := {}
@@ -200,7 +193,7 @@ func _run() -> void:
 	var mode := _arg("mode", "all")
 	var budget_ms := _arg("budget-ms", "12").to_int()
 	var stop_after := _arg("stop-after", "0").to_int()
-	if seconds < 1 or seconds > 36000 or budget_ms < 1 or budget_ms > 100 or stop_after < 0 or (stop_after > 0 and mode != "sliced") or case_id not in ["nominal", "active"] or mode not in ["all", "bulk", "single", "publish", "sliced"]:
+	if seconds < 1 or seconds > 36000 or budget_ms < 1 or budget_ms > 100 or stop_after < 0 or (stop_after > 0 and mode != "sliced") or case_id not in Workloads.CASES or mode not in ["all", "bulk", "single", "publish", "sliced"]:
 		printerr("Invalid arguments")
 		quit(2)
 		return
@@ -212,6 +205,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var reference: Dictionary = {}
+	var reports: Array[Dictionary] = []
 	var modes: Array = ["bulk", "single", "publish", "sliced"] if mode == "all" else [mode]
 	for selected in modes:
 		print("BEGIN ", selected)
@@ -219,6 +213,9 @@ func _run() -> void:
 		if result.is_empty():
 			quit(1)
 			return
+		var report: Dictionary = result.report
+		report.merge({"case": case_id, "requested_seconds": seconds, "budget_us": budget_ms * 1000,
+			"correctness": "clock checks; no cross-partition comparison"})
 		if result.done < seconds:
 			# Independent continuation to the exact stopped point (outside timed run).
 			var expected := State.new()
@@ -226,7 +223,10 @@ func _run() -> void:
 			_check(problem.is_empty(), "interruption reference restore")
 			if problem.is_empty():
 				expected.advance(float(result.done))
-				_check(result.snapshot == expected.export_state(), "interrupted complete state equals reference at stop")
+				var equal := _check(result.snapshot == expected.export_state(), "interrupted complete state equals reference at stop")
+				report.correctness = "full-state match at stop" if equal else "FAIL: reference mismatch"
+			else:
+				report.correctness = "FAIL: reference restore"
 		elif reference.is_empty():
 			reference = result.snapshot
 		else:
@@ -236,6 +236,17 @@ func _run() -> void:
 					mismatches.append(key)
 			_check(mismatches.is_empty(), str(selected) + " full-state mismatch owners: " + str(mismatches))
 			print("EQUIVALENCE ", selected, " owners_mismatched=", mismatches)
+			report.correctness = "full-state match (bulk reference)" if mismatches.is_empty() else "FAIL: reference mismatch"
+		reports.append(report)
 	_wake_probe()
+	for report in reports:
+		report["benchmark_failures"] = failures
+		if report.instrumented:
+			print("PROFILE ", JSON.stringify(report))
+		if _arg("export", "0") == "1":
+			var written := Report.write(report)
+			_check(bool(written.ok), str(written.get("error", "")))
+			if written.ok:
+				print("REPORT ", written.path)
 	print("SUSPENSION_BENCH_RESULT failures=", failures)
 	quit(0 if failures == 0 else 1)

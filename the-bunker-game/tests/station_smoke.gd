@@ -187,6 +187,7 @@ func _run() -> void:
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_session_time_control()
 	_test_simulation_profiler()
+	_test_conditional_solver_trajectory()
 	_test_save_transport_and_observations()
 	_test_save_recovery()
 	_test_comms_owner_persistence()
@@ -3413,6 +3414,7 @@ func _test_save_recovery() -> void:
 func _test_simulation_profiler() -> void:
 	var profiled := State.new(TimingFixture.new())
 	var reference := State.new(TimingFixture.new())
+	reference.electrical.force_full_solve_for_test = true
 	var capture := Profiler.new()
 	profiled.set_profiler(capture)
 	profiled.advance(0.375)
@@ -3430,7 +3432,8 @@ func _test_simulation_profiler() -> void:
 		by_id[row.scope] = row
 		exclusive_sum += int(row.exclusive_us)
 		check(row.inclusive_us >= row.exclusive_us and row.calls > 0, "Profiler nested scope accounting")
-	check(by_id.has("electrical.solve") and by_id.has("station.step") and by_id.has("electrical.diagnostics"), "Profiler exposes model cost and solver calls")
+	check(by_id.has("electrical.reuse_check") and by_id.has("station.step") and by_id.has("electrical.diagnostics"), "Profiler exposes model and validity-check cost")
+	check(report.solver_execution.steps == 4 and report.solver_execution.reused + report.solver_execution.fallback == 4, "Profiler accounts for every elapsed solver decision")
 	check(exclusive_sum == report.exclusive_total_us, "Profiler exclusive totals reconcile")
 	check(profiled.export_state() == snapshot, "Report generation is read-only")
 	profiled.set_profiler(null)
@@ -3447,14 +3450,14 @@ func _test_simulation_profiler() -> void:
 			if runner.running:
 				runner.tick()
 		check(not runner.running and runner.result.get("completed_seconds", 0) == 4 and runner.result.get("verified_seconds", 0) == 4, "Controlled profiler completes measure and reference")
-		check(str(runner.result.get("correctness", "")).begins_with("full-state match"), "Controlled profiler equivalence: " + case_id)
+		check(str(runner.result.get("correctness", "")).begins_with("full-state and electrical forecast match"), "Controlled profiler equivalence: " + case_id)
 		if runner.running:
 			runner.cancel()
 	if runner.start("nominal", 4, true, true):
 		for i in range(30):
 			if runner.running:
 				runner.tick()
-		check(not runner.running and str(runner.result.get("correctness", "")).begins_with("full-state match"), "Shadow controlled runner preserves full reference state")
+		check(not runner.running and str(runner.result.get("correctness", "")).begins_with("full-state and electrical forecast match"), "Shadow controlled runner preserves full reference state")
 		var probe: Dictionary = runner.result.get("profile", {}).get("solver_probe", {})
 		check(probe.get("checks", 0) == 4 and probe.get("mismatches", -1) == 0, "Controlled runner reports all shadow checks")
 		check(ProfileReport.summary(runner.result).contains("SOLVER ELIGIBILITY SHADOW"), "Shadow appears in text report")
@@ -3491,6 +3494,7 @@ func _check_electrical_observation_reference(optimized: State, reference: State,
 func _test_electrical_observation_optimization() -> void:
 	var optimized := State.new()
 	var reference := FullReadingObservationStation.new()
+	reference.electrical.force_full_solve_for_test = true
 	var capture := Profiler.new()
 	optimized.set_profiler(capture)
 	_check_electrical_observation_reference(optimized, reference, "initial")
@@ -3571,6 +3575,7 @@ func _test_electrical_observation_optimization() -> void:
 	var snapshot := optimized.export_state()
 	var restored := State.new()
 	var restored_reference := FullReadingObservationStation.new()
+	restored_reference.electrical.force_full_solve_for_test = true
 	var problem := restored.restore_candidate(snapshot)
 	var reference_problem := restored_reference.restore_candidate(snapshot)
 	check(problem.is_empty() and reference_problem.is_empty(), "Restore optimized observer: " + problem + " / " + reference_problem)
@@ -3598,6 +3603,7 @@ func _test_power_coordination_projection() -> void:
 	var optimized := Session.new()
 	var reference := Session.new()
 	reference.state = FullReadingPowerStation.new()
+	reference.state.electrical.force_full_solve_for_test = true
 	var states: Array[State] = [optimized.state, reference.state]
 	_check_power_coordination_reference(states[0], states[1], "initial installed loads")
 	var demand := states[0]._power_requests(false)
@@ -3645,6 +3651,7 @@ func _test_power_coordination_projection() -> void:
 	var snapshot := optimized.state.export_state()
 	var restored := State.new()
 	var restored_reference := FullReadingPowerStation.new()
+	restored_reference.electrical.force_full_solve_for_test = true
 	var error := restored.restore_candidate(snapshot)
 	var reference_error := restored_reference.restore_candidate(snapshot)
 	check(error.is_empty() and reference_error.is_empty(), "Power coordination restore: " + error + " / " + reference_error)
@@ -3654,3 +3661,49 @@ func _test_power_coordination_projection() -> void:
 		_check_power_coordination_reference(restored, restored_reference, "restored fractional continuation")
 	optimized.free()
 	reference.free()
+
+func _test_conditional_solver_trajectory() -> void:
+	var optimized := State.new()
+	var reference := State.new()
+	reference.electrical.force_full_solve_for_test = true
+	var capture := Profiler.new()
+	optimized.set_profiler(capture)
+	# Exercise nominal charging beyond the first target boundary, then
+	# distress, restoration and variable time partitions on both paths.
+	for station in [optimized, reference]:
+		station.electrical.set_battery_energy("BAT-A", 99.9)
+		station.refresh_communications_power()
+	for i in range(12):
+		optimized.advance(10.0)
+		reference.advance(10.0)
+		_check_electrical_observation_reference(optimized, reference, "conditional nominal checkpoint %d" % i)
+	for station in [optimized, reference]:
+		station.electrical.set_geothermal_factor(0.0)
+		station.electrical.set_battery_energy("BAT-A", 0.1)
+		station.refresh_communications_power()
+	for i in range(8):
+		optimized.advance(5.0)
+		reference.advance(5.0)
+		_check_electrical_observation_reference(optimized, reference, "conditional distress checkpoint %d" % i)
+	for station in [optimized, reference]:
+		station.electrical.set_geothermal_factor(1.0)
+		station.electrical.set_battery_energy("BAT-A", 26.0)
+		station.refresh_communications_power()
+		station.advance(0.375)
+	_check_electrical_observation_reference(optimized, reference, "conditional fractional recovery")
+	for station in [optimized, reference]:
+		station.advance(90.625)
+	_check_electrical_observation_reference(optimized, reference, "conditional recovered")
+	var counts: Dictionary = capture.report().solver_execution
+	check(counts.steps == 251 and counts.reused > 0 and counts.fallback > 0 and counts.reused + counts.fallback == counts.steps, "Conditional trajectory exercises both paths: " + str(counts))
+	var restored := State.new()
+	var restored_reference := State.new()
+	restored_reference.electrical.force_full_solve_for_test = true
+	var snapshot := optimized.export_state()
+	var problem := restored.restore_candidate(snapshot)
+	var reference_problem := restored_reference.restore_candidate(snapshot)
+	check(problem.is_empty() and reference_problem.is_empty(), "Conditional restore after mixed trajectory: " + problem + " / " + reference_problem)
+	if problem.is_empty() and reference_problem.is_empty():
+		restored.advance(30.375)
+		restored_reference.advance(30.375)
+		_check_electrical_observation_reference(restored, restored_reference, "conditional restored continuation")

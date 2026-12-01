@@ -988,6 +988,9 @@ func _run() -> void:
 	model.set_geothermal_factor(0.0)
 	app._refresh_overview()
 	check(batches._tail_buffer.size() >= allocated_particles, "Route changes retain or grow particle buffers rather than shrink")
+	var before_changed_geometry: Array = instrument._geometry_commands
+	instrument._rebuild_static_cache()
+	check(before_changed_geometry != instrument._geometry_commands, "Changed generator and battery states invalidate cached geometry")
 	var discharging_route := _route(instrument._effects.geometry.routes, "BAT-A/AC")
 	check(not discharging_route.is_empty() and discharging_route.from.y > discharging_route.to.y, "Battery discharge motion reverses")
 	check(_has_route(instrument._effects.geometry.routes, "BAT-A/DC") and instrument._readings.banks[0].storage_power_kw < 0.0, "Solar input animates during battery discharge")

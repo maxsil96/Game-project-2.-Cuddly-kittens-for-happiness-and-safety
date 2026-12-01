@@ -178,9 +178,13 @@ func _rebuild_static_cache() -> void:
 		_static_surface.queue_redraw()
 		_static_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var header: Array = [] if _readings.is_empty() else [balance_metrics(_readings), _readings.ac_installed_kw, _diag_axes, _diag_states]
-	if _next_text != _text_commands or header != _header_key:
+	var lettering_changed := _next_text != _text_commands
+	var header_changed := header != _header_key
+	if lettering_changed:
 		_text_commands = _next_text
+	if header_changed:
 		_header_key = header
+	if lettering_changed or header_changed:
 		_text_canvas.queue_redraw()
 
 func _draw_cached_geometry() -> void:

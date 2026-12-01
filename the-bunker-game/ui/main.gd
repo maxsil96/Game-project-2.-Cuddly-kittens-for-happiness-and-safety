@@ -1486,6 +1486,7 @@ func _finish_live_profile() -> void:
 		"completed_seconds": station_session.state.elapsed_seconds() - _profile_start_second,
 		"wall_us": duration, "work_us": measurements.exclusive_total_us,
 		"solver_probe_enabled": _profile_capture.solver_probe_enabled,
+		"solver_mode": "shadow" if _profile_capture.solver_probe_enabled else "conditional",
 		"correctness": "FAIL: solver shadow mismatch (live gameplay)" if _profile_capture.solver_probe_mismatches() > 0 else "not checked (live gameplay)",
 		"interrupted": false, "profile": measurements})
 	_profile_capture = null

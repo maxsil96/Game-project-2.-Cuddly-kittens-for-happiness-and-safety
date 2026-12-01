@@ -251,7 +251,7 @@ Owner-run paired headless bulk reports at revision `766695d699ddf491a8f4f3ddca1b
 | Nominal, instrumented | 2.936357 | 2.584647 | 11.98% | +13.61% |
 | Distress, uninstrumented | 3.399582 | 4.867179 | -43.17% | -30.15% |
 
-Nominal instrumented execution reused 600/600 intervals (zero fallback, shadow or reference steps), with zero `electrical.solve` invocations during measurement. The unconditional reference ran 600 solves costing 456.821 ms; conditional validity checks cost 133.466 ms, or 222.4 microseconds/step. Electrical step inclusive cost decreased from 521.270 to 192.858 ms (-63.00%); allocation calculation replaced by checking costs 70.78% less. Total measured wall savings 351.710 ms; other scope costs largely matched. Electrical diagnostics still invoked 600 times (675.898 vs 673.994 ms). Nominal median/P95/P99/max station step times improved from 4.893/5.069/5.278/5.994 to 4.286/4.531/4.694/5.090 ms. The two nominal pairs consistently support an approximately 12% short-workload wall-time reduction; not yet a ten-hour result.
+Nominal instrumented execution reused 600/600 intervals (zero fallback, shadow or reference steps), with zero `electrical.solve` invocations during measurement. The unconditional reference ran 600 solves costing 456.821 ms; conditional validity checks cost 133.466 ms, or 222.4 microseconds/step. Electrical step inclusive cost decreased from 521.270 to 192.858 ms (-63.00%); allocation calculation replaced by checking costs 70.78% less. Total measured wall savings 351.710 ms; other scope costs largely matched. Electrical diagnostics still invoked 600 times (675.898 vs 673.994 ms). Nominal median/P95/P99/max station step times improved from 4.893/5.069/5.278/5.994 to 4.286/4.531/4.694/5.090 ms. The two nominal pairs consistently support an approximately 12% short-workload wall-time reduction; see the subsequent ten-hour checkpoint below.
 
 The initial distress pair had an additional 1.467597 s (2.446 ms/step) of conditional wall time, far beyond the measured shadow eligibility cost. Since that pair had no timing instrumentation, the cause could not be established.
 
@@ -266,7 +266,23 @@ The instrumented conditional run reused 22 intervals and solved 578; fallback re
 
 Retain the conservative implementation: the approximately 12% nominal improvement is repeatable across the two instrumentation modes, distress has no reproducible material wall-time penalty, and the paired comparisons and regression tests pass. Consolidation removes the stage-one shadow-only snapshots, counters, UI and CLI option while retaining the actual validity rule, unconditional test reference, profiling counters, boundary regressions and report files. Exact raw local auxiliary records are also checked in the consolidated electrical regression. No new optimization or wider eligibility is introduced. Test the final consolidated revision in CI.
 
-Long-duration throughput remains unverified after conditional solving. A final matched 36,000-second nominal bulk comparison with `--solver-compare=1 --export=1` checks end-state and forecast equality and establishes a new ten-hour checkpoint; compare with the 159.364 s pre-reuse and 179.698 s initial measurements. A short-run extrapolation to approximately 140 s is not a measurement. Terminal suspension stays deferred. Future optimization should be driven by gameplay development and measured bottlenecks, not obligatory migration of every subsystem.
+#### Final ten-hour nominal checkpoint
+
+The owner ran the consolidated revision `1bdbf8f869e0ffef9cf4d28d52bb8b75fc5599e0` on the same Windows Pentium N4200 laptop with Godot 4.7.2, using uninstrumented headless bulk `--seconds=36000 --case=nominal --mode=bulk --solver-compare=1 --export=1`. Both reports (1 December 2026, 23:18:55 UTC) completed all 36,000 steps, with zero benchmark failures and exact final exported station state and electrical forecast equivalence.
+
+| Ten-hour checkpoint | Wall (s) | Simulated seconds per real second |
+| --- | ---: | ---: |
+| Initial implementation | 179.697984 | 200.34 |
+| After observation and coordination optimizations, before reuse | 159.364458 | 225.90 |
+| Consolidated, unconditional reference | 168.031798 | 214.25 |
+| Consolidated, conditional | 145.323949 | 247.72 |
+| Provisional suspension objective | 30 | 1200 |
+
+The same-build pair saves 22.707849 s (13.51% less wall time; 15.63% greater throughput), consistent with the earlier short nominal pairs. Against the initial historical checkpoint the conditional run is 19.13% shorter (23.65% greater throughput), and against the pre-reuse checkpoint it is 8.81% shorter. Cross-revision comparisons include host/run variability and are not an isolated measurement of solver reuse; the unconditional reference itself took longer than the earlier pre-reuse run. The same-build pair is the strongest estimate of conditional execution's benefit for this trajectory.
+
+Both the consolidated revision and the subsequent report-upload revision `59e82de151c4f022de611f39eb52eba8178bb9d9` passed the complete geometry, import, station, electrical and interface CI checks (runs [46767390942](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/46767390942) and [46768660646](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/46768660646)).
+
+The pilot is complete on the available evidence. The ten-hour comparison verifies final state and forecast, not each intermediate forecast, every possible command schedule, long-run reuse counts (timings were disabled), or graphical responsiveness. Short boundary regressions provide complementary intermediate checks. Retain the conservative validity rule, unconditional reference, and profiler. The provisional 30-second objective still requires approximately 4.84 times current throughput, before suspension-specific overhead or future station complexity; do not treat this result as a completed suspension implementation. Terminal suspension stays deferred. Future optimization should be driven by gameplay development and measured bottlenecks, not obligatory migration of every subsystem.
 
 ## Distribution — future verification
 

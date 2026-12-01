@@ -291,11 +291,15 @@ func _less(a: Dictionary, b: Dictionary) -> bool:
 	return String(a.id) < String(b.id) if a.priority == b.priority else a.priority < b.priority
 
 func refresh(snapshot: Dictionary) -> void:
-	if snapshot == _snapshot:
-		# Retain the current publication even when values are identical.
-		_snapshot = snapshot
-		return
+	# Distribution consumes only these records and the bus live flags.
+	# Keep the latest full publication without reconstructing the register
+	# or softkeys when unrelated equipment changes.
+	var unchanged: bool = not _snapshot.is_empty() and snapshot.feeders == _snapshot.feeders and snapshot.consumers == _snapshot.consumers
+	if unchanged:
+		unchanged = snapshot.buses.A.energized == _snapshot.buses.A.energized and snapshot.buses.B.energized == _snapshot.buses.B.energized
 	_snapshot = snapshot
+	if unchanged:
+		return
 	_feeders.clear()
 	_members.clear()
 	for feeder in snapshot.feeders:

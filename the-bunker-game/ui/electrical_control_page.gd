@@ -297,7 +297,9 @@ func _update_detail() -> void:
 		warning = not d.energized or d.unserved_kw > 0.000001
 	if d.has("health"):
 		warning = warning or d.health < 1.0
-	_status.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if warning else "accent"))
+	var status_color := Palettes.color(palette_id, "warning" if warning else "accent")
+	if not _status.has_theme_color_override("font_color") or _status.get_theme_color("font_color") != status_color:
+		_status.add_theme_color_override("font_color", status_color)
 	_sync_operations()
 	if is_instance_valid(_diagram):
 		_diagram.refresh(_snapshot, selected_id)
@@ -410,15 +412,46 @@ class EquipmentDiagram extends Control:
 		resized.connect(queue_redraw)
 		mouse_exited.connect(_clear_pointer)
 
-	func refresh(snapshot: Dictionary, selection: String) -> void:
+	# Compare the displayed captions and discrete states. Only the meter
+	# invalidation key ignores movement below one sixteenth of a screen
+	# pixel; the painter and command path retain the exact readings.
+	func _span_key(fraction: float, width: float) -> Array:
+		var clamped := clampf(fraction, -1.0, 1.0)
+		var pixels := width * _scale() * absf(get_screen_transform().get_scale().x)
+		return [signf(clamped), absf(clamped) >= 1.0, roundi(clamped * pixels * 16.0)]
+
+	func _visual_signature(snapshot: Dictionary, selection: String) -> Array:
 		var key: Array = [selection]
 		match kind:
 			"storage":
-				key.append_array([snapshot.banks, snapshot.buses.A.energized, snapshot.buses.B.energized, snapshot.solar_target])
+				key.append_array([snapshot.buses.A.energized, snapshot.buses.B.energized])
+				for bank in snapshot.banks:
+					key.append([bank.id, bank.bus, bank.connected, bank.status,
+						_span_key(bank.soc, 191.0), bank.reserve_pct, bank.target_pct,
+						"%.1f/%.2f/%.0f" % [bank.soc * 100.0, bank.stored_kwh, bank.capacity_kwh],
+						_kw(bank.ac_charge_kw), _kw(bank.discharge_kw), _kw(bank.solar_charge_kw),
+						bank.ac_charge_kw > 0.000001, bank.discharge_kw > 0.000001, bank.solar_charge_kw > 0.000001,
+						"%+.2f" % bank.storage_power_kw])
 			"solar":
-				key.append_array([snapshot.panels, snapshot.solar_target, snapshot.solar_available_kw, snapshot.solar_output_kw, snapshot.solar_curtailed_kw, snapshot.solar_factor])
+				key.append_array([snapshot.solar_target, _kw(snapshot.solar_available_kw),
+					_kw(snapshot.solar_output_kw), _kw(snapshot.solar_curtailed_kw),
+					"%.0f" % (snapshot.solar_factor * 100.0), snapshot.solar_output_kw > 0.000001])
+				for panel in snapshot.panels:
+					key.append([panel.id, panel.connected, panel.status, panel.health < 1.0,
+						_kw(panel.output_kw), _kw(panel.available_kw), panel.output_kw > 0.000001])
 			"switchgear":
-				key.append_array([snapshot.buses, snapshot.tie])
+				for bus in ["A", "B"]:
+					var b: Dictionary = snapshot.buses[bus]
+					key.append([b.energized, b.unserved_kw > 0.000001,
+						"%.1f/%.1f/%.1f/%.1f/%.1f" % [b.generation_kw, b.demand_kw, b.served_kw, b.unserved_kw, b.generation_headroom_kw]])
+				var tie: Dictionary = snapshot.tie
+				key.append([tie.closed, "%+.1f" % tie.power_kw, "%.0f" % tie.capacity_kw,
+					_span_key(tie.power_kw / maxf(tie.capacity_kw, 0.001), 216.0),
+					0 if absf(tie.power_kw) < 0.000001 else signf(tie.power_kw)])
+		return key
+
+	func refresh(snapshot: Dictionary, selection: String) -> void:
+		var key := _visual_signature(snapshot, selection)
 		readings = snapshot
 		selected = selection
 		if key != _key:

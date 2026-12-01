@@ -992,6 +992,50 @@ func _run() -> void:
 	check(stopped_key != instrument._static_signature(operation), "Generator aborted-start glyph invalidates static presentation")
 	var cached_regions: Array = instrument._hit_regions()
 	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
+	var unrelated_regions: Dictionary = snapshot.duplicate(true)
+	unrelated_regions.fuel_l -= 0.1
+	instrument.refresh(unrelated_regions)
+	check(is_same(cached_regions, instrument._hit_regions()), "POWER unrelated telemetry retains hit regions")
+	var contact_regions: Dictionary = snapshot.duplicate(true)
+	contact_regions.tie.closed = not contact_regions.tie.closed
+	instrument.refresh(contact_regions)
+	check(not is_same(cached_regions, instrument._hit_regions()), "POWER contact change invalidates hit regions")
+	instrument.refresh(snapshot)
+	instrument._rebuild_static_cache()
+	# Independent detail painters consume the same detached reading.
+	for category in ["storage", "solar", "switchgear"]:
+		var diagram = preload("res://ui/electrical_control_page.gd").EquipmentDiagram.new("amber", category)
+		root.add_child(diagram)
+		diagram.size = Vector2(480, 340)
+		diagram.refresh(snapshot, "")
+		var detail_key: Array = diagram._key
+		var detail_reading: Dictionary = snapshot.duplicate(true)
+		match category:
+			"storage": detail_reading.banks[0].usable_kwh += 0.1
+			"solar": detail_reading.panels[0].available_kw += 0.00000001
+			"switchgear": detail_reading.buses.A.local_charge_kw += 0.1
+		diagram.refresh(detail_reading, "")
+		check(is_same(detail_key, diagram._key), "Unshown or sub-display readings retain " + category + " diagram")
+		var changed_detail: Dictionary = detail_reading.duplicate(true)
+		match category:
+			"storage": changed_detail.banks[0].connected = not changed_detail.banks[0].connected
+			"solar": changed_detail.panels[0].connected = not changed_detail.panels[0].connected
+			"switchgear": changed_detail.tie.closed = not changed_detail.tie.closed
+		diagram.refresh(changed_detail, "")
+		check(detail_key != diagram._key, "Contact change invalidates " + category + " diagram")
+		root.remove_child(diagram)
+		diagram.queue_free()
+	var meter = preload("res://ui/power_management.gd").EnergyMeter.new("amber")
+	root.add_child(meter)
+	meter.size = Vector2(180, 20)
+	meter.update_values(0.5, 0.1, 0.9)
+	var meter_key: Array = meter._visual_key
+	meter.update_values(0.50000001, 0.1, 0.9)
+	check(is_same(meter_key, meter._visual_key) and meter.fraction == 0.50000001, "Gauge ignores subpixel redraw while retaining exact value")
+	meter.update_values(0.5, 0.2, 0.9)
+	check(meter_key != meter._visual_key, "Gauge policy marker change invalidates drawing")
+	root.remove_child(meter)
+	meter.queue_free()
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
 	check(_has_route(initial_routes, "GT-01") and _has_route(initial_routes, "BAT-A/AC"), "Generating and charging paths animate")
@@ -1390,10 +1434,11 @@ func _run() -> void:
 	check(is_same(app._balance_snapshot, app._distribution._snapshot), "Feeder detail and shared header reuse electrical reading")
 	var stable_geometry: Array = app._distribution._geometry_commands
 	var stable_text: Array = app._distribution._text_commands
+	var stable_order: Array = app._distribution._fixed_order
 	var unrelated: Dictionary = before_tabs.duplicate(true)
 	unrelated.fuel_l -= 0.1
 	app._distribution.refresh(unrelated)
-	check(is_same(stable_geometry, app._distribution._geometry_commands) and is_same(stable_text, app._distribution._text_commands), "Unrelated resource readings retain distribution presentation")
+	check(is_same(stable_geometry, app._distribution._geometry_commands) and is_same(stable_text, app._distribution._text_commands) and is_same(stable_order, app._distribution._fixed_order), "Unrelated resource readings skip distribution row and drawing reconstruction")
 	app._refresh_overview()
 	check(is_same(app._balance_snapshot, app._distribution._snapshot), "Electrical publication shares detached reading")
 	var phase_before_distribution: float = app._distribution._phase

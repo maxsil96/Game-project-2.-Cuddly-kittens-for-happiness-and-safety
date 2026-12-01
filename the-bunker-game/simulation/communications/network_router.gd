@@ -1,5 +1,5 @@
 extends RefCounted
-## Authorized known topology and path-specific evidence. Hidden conditions are
+## Reconstructed known topology and path-specific evidence. Hidden conditions are
 ## consulted only by exchanges, never by candidate ranking or presentation.
 const VERIFY_PERIOD := 15
 const EVIDENCE_TTL := 45
@@ -16,7 +16,7 @@ var configuration: LocalConfiguration
 var _known_catalogue: Catalogue
 var _scenario_fixture: RefCounted
 var _directory: Dictionary
-var _authorized: Dictionary = {}
+var _bindings: Dictionary = {} # derived from station equipment, not saved
 var _uplinks: Array[Dictionary] = []
 var _records: Dictionary = {}
 # One transaction per uplink; alternative paths to a destination may be
@@ -31,7 +31,6 @@ var _chains: Dictionary = {}
 var _chain_sequence := 0
 var _sequence := 0
 var _now := 0
-var _preferred: Dictionary = {}
 var _manual: Array[String] = []
 var _queries: Array[String] = []
 var _query_notices: Dictionary = {}
@@ -40,7 +39,7 @@ var _last_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
 
 # Derived data only, never persisted. Preserve directory insertion order in
-# adjacency lists so the legacy scheduler's tie behavior remains unchanged.
+# adjacency lists so the scheduler's tie behavior remains unchanged.
 var _adjacency: Dictionary = {}
 var _prediction_time := -1
 var _prediction_cache: Dictionary = {}
@@ -119,18 +118,12 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 				_stop_chain(uplink, "INTERRUPTED")
 			_chains.erase(uplink)
 	# Preserve received reports, retire path evidence referring to withdrawn
-	# identities. Reintroduction must not revive evidence or authorization.
+	# identities. Reintroduction must not revive evidence or activation.
 	for id in _directory.nodes:
 		var evidence: Dictionary = _records[id].evidence
 		for key in evidence.keys():
 			if not _path_survives_membership(evidence[key].path, replacement):
 				evidence.erase(key)
-	for id in _authorized.keys():
-		if not replacement.edges.has(id):
-			_authorized.erase(id)
-	for id in _preferred.keys():
-		if not replacement.nodes.has(id):
-			_preferred.erase(id)
 	for id in _manual.duplicate():
 		if not replacement.nodes.has(id):
 			_manual.erase(id)
@@ -162,20 +155,6 @@ func reconcile_queued_after_revision() -> void:
 			_manual.erase(id)
 			_query_notices[id] = "%s / VERIFY INTERRUPTED: DIRECTORY REVISION" % id
 
-func authorize(id: String, enabled: bool) -> bool:
-	if not _directory.edges.has(id) or _authorized.get(id, false) == enabled:
-		return false
-	_authorized[id] = enabled
-	_clear_path_cache()
-	_invalidate_local()
-	return true
-
-func prefer(id: String, uplink: String) -> bool:
-	if not _directory.nodes.has(id) or not uplink in ["", "HF-01", "SAT-01", "SAT-02", "SAT-LR"] or _preferred.get(id, "") == uplink:
-		return false
-	_preferred[id] = uplink
-	return true
-
 # Convert descriptors from local equipment owners using only the known directory.
 # Configuration identity deliberately excludes transient readiness/LOS.
 func connection_bindings(descriptors: Array[Dictionary]) -> Dictionary:
@@ -192,22 +171,44 @@ func activate_connection_bridge(uplink: String, nodes: Array, edges: Array, bind
 	var binding: Dictionary = bindings.get(uplink, {})
 	if binding.is_empty():
 		return ""
-	return configuration.activate_bridge(binding, nodes, edges, bindings)
+	var key := configuration.activate_bridge(binding, nodes, edges, bindings)
+	if not key.is_empty():
+		_clear_path_cache()
+	return key
 
 func has_connection_intent(uplink: String) -> bool:
 	return configuration.has_active_intent(uplink)
 
+# Invalidate evidence on deliberate binding change even if the same
+# path could later become eligible again.
+func _invalidate_service_uplink(uplink: String) -> void:
+	for id in _directory.nodes:
+		for evidence in _records[id].evidence.values():
+			if evidence.path.uplink == uplink and evidence.outcome == "REACHABLE":
+				evidence.outcome = "INTERRUPTED"
+				evidence.outcome_at = _now
+	if _pending.has(uplink):
+		_finish(uplink, "INTERRUPTED")
+
 func reconcile_connection_bindings(bindings: Dictionary) -> void:
+	for uplink in _bindings:
+		if bindings.get(uplink, {}) != _bindings[uplink]:
+			_invalidate_service_uplink(uplink)
+	_bindings = bindings.duplicate(true)
 	configuration.reconcile_bindings(bindings)
+	_clear_path_cache()
 	for uplink in _control.keys():
 		if bindings.get(uplink, {}) != _control[uplink].binding:
 			_interrupt_control(uplink)
 	for uplink in _chains.keys():
 		if _chain_active(uplink) and bindings.get(uplink, {}) != _chains[uplink].binding:
 			_stop_chain(uplink, "INTERRUPTED")
+	_invalidate_local()
 
 func invalidate_connection_uplink(uplink: String) -> void:
 	configuration.invalidate_uplink(uplink)
+	_invalidate_service_uplink(uplink)
+	_clear_path_cache()
 	if _control.has(uplink):
 		_interrupt_control(uplink)
 	if _chain_active(uplink):
@@ -227,21 +228,14 @@ func _local_link(id: String, target: String) -> Dictionary:
 	return {}
 
 func _known_path_valid(path: Dictionary) -> bool:
-	if path.is_empty() or _local_link(path.uplink, path.nodes[0]).is_empty():
-		return false
-	for id in path.nodes:
-		if not _directory.nodes.has(id):
-			return false
-	for edge in path.edges:
-		if not _authorized.get(edge, false) or not _predicted_edge(edge, _now):
-			return false
-	return true
+	return reconstructed_path_valid(path, _bindings)
 
 func _invalidate_local() -> void:
+	_clear_path_cache()
 	for id in _directory.nodes:
 		for evidence in _records[id].evidence.values():
 			if evidence.outcome == "REACHABLE" and not _known_path_valid(evidence.path):
-				# Reauthorization or a later pass cannot resurrect old evidence.
+				# Reconnection or a later pass cannot resurrect old evidence.
 				evidence.outcome = "INTERRUPTED"
 				evidence.outcome_at = _now
 	for uplink in _pending.keys():
@@ -331,7 +325,7 @@ func _extensions(label: Dictionary, kind: String, allowed: Dictionary, scope: Di
 		if next in path.nodes:
 			continue
 		var stage: int = label.stage
-		if not scope.is_empty() and ConnectionRecords.edge_kind(_directory, id) == "ORBITAL":
+		if ConnectionRecords.edge_kind(_directory, id) == "ORBITAL":
 			if stage >= hops.size() or hops[stage] != [id, tail, next]:
 				continue
 			stage += 1
@@ -363,10 +357,9 @@ func _retain_label(result: Dictionary, label: Dictionary) -> void:
 		result[tail] = {}
 	result[tail][label.key] = label.path
 
-# An empty scope is the transitional legacy search. A reconstructed scope
-# contains a confirmed-edge set and one explicit ordered orbital sequence.
+# Each scope contains confirmed edges and one explicit orbital sequence.
 func _collect_candidates(link: Dictionary, kind: String, quota: int, window_first: bool,
-		result: Dictionary, scope: Dictionary = {}, fit_only: bool = false,
+		result: Dictionary, scope: Dictionary, fit_only: bool = false,
 		seed: Dictionary = {}) -> void:
 	var source := _source_label(link, kind) if seed.is_empty() else _make_label(seed.path, seed.remaining, kind, seed.stage)
 	if fit_only and source.window <= source.duration:
@@ -374,13 +367,12 @@ func _collect_candidates(link: Dictionary, kind: String, quota: int, window_firs
 	var heap: Array[Dictionary] = []
 	_heap_push(heap, source, window_first)
 	var accepted := {}
-	var reconstructed := not scope.is_empty()
-	var allowed: Dictionary = scope.confirmed if reconstructed else _authorized
+	var allowed: Dictionary = scope.confirmed
 	while not heap.is_empty():
 		var label := _heap_pop(heap, window_first)
 		var tail: String = label.path.nodes[-1]
 		var stage: int = label.stage
-		var state_key := "%s/%d" % [tail, stage] if reconstructed else tail
+		var state_key := "%s/%d" % [tail, stage]
 		var count: int = accepted.get(state_key, 0)
 		if count >= quota:
 			continue
@@ -388,11 +380,11 @@ func _collect_candidates(link: Dictionary, kind: String, quota: int, window_firs
 		_retain_label(result, label)
 		for child in _extensions(label, kind, allowed, scope, fit_only):
 			var next: String = child.path.nodes[-1]
-			var next_key := "%s/%d" % [next, int(child.stage)] if reconstructed else next
+			var next_key := "%s/%d" % [next, int(child.stage)]
 			if int(accepted.get(next_key, 0)) < quota:
 				_heap_push(heap, child, window_first)
 
-# Current known contact minimum, independent of legacy authorization.
+# Current known contact minimum, independent of actual configuration.
 func _candidate_window(path: Dictionary, link: Dictionary) -> int:
 	var remaining: int = link.get("remaining", -1)
 	for edge in path.edges:
@@ -421,7 +413,7 @@ func _collect_feasible(link: Dictionary, kind: String, missing: Dictionary,
 	var heap: Array[Dictionary] = []
 	_heap_push(heap, source, false)
 	var fronts := {}
-	var allowed: Dictionary = _authorized if scope.is_empty() else scope.confirmed
+	var allowed: Dictionary = scope.confirmed
 	while not heap.is_empty() and not missing.is_empty():
 		var label := _heap_pop(heap, false)
 		var tail: String = label.path.nodes[-1]
@@ -547,7 +539,7 @@ func _has_prefix(paths: Dictionary, edge: String, link: Dictionary, kind: String
 
 # Merge one selected scope at a time: an alternative from a different
 # bridge cannot suppress recovery of an explicitly selected prefix.
-func _search_scope(link: Dictionary, result: Dictionary, scope: Dictionary = {}) -> void:
+func _search_scope(link: Dictionary, result: Dictionary, scope: Dictionary) -> void:
 	var selected := {}
 	_collect_candidates(link, "VERIFY", VERIFY_LABELS, false, selected, scope)
 	_collect_candidates(link, "STATUS", STATUS_LABELS, false, selected, scope)
@@ -617,17 +609,15 @@ func _search_scope(link: Dictionary, result: Dictionary, scope: Dictionary = {})
 # per missing target and kind in an unordered scope.
 func _build_path_cache() -> void:
 	_path_cache.clear()
-	for link in _uplinks:
-		if not link.linked or int(link.rate) <= 0 or not _directory.nodes.has(link.target):
-			continue
-		_search_scope(link, _path_cache)
+	var candidates := reconstructed_candidates(_bindings)
+	for target in candidates:
+		var indexed := {}
+		for path in candidates[target]:
+			indexed[_key(path)] = path
+		_path_cache[target] = indexed
 	_path_cache_ready = true
 
-# Model-only reconstructed forwarding. Rebuild once per batch from current
-# owner observations, not the legacy authorization cache. No commands,
-# exchanges, evidence or actual-world reads are performed here.
-# Prefix destinations are usable; another bridge's remaining hops may
-# never be appended. The state quota is per node and ordered-hop progress.
+# Pure batch planning from confirmed configuration and explicit bridges.
 func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
 	var confirmed := {}
 	for edge in _directory.edges:
@@ -819,7 +809,7 @@ func begin_connection_exchange(uplink: String, nodes: Array, edges: Array, desir
 
 func _begin_control(uplink: String, nodes: Array, edges: Array, desired: String,
 		bindings: Dictionary, chain_id: int = 0) -> bool:
-	if desired not in ConnectionRecords.DESIRED_STATES or _pending.has(uplink) or _control.has(uplink):
+	if desired not in ConnectionRecords.DESIRED_STATES or _control.has(uplink) or (_pending.has(uplink) and _pending[uplink].kind != "VERIFY"):
 		return false
 	var binding: Dictionary = bindings.get(uplink, {})
 	var path := connection_control_path(binding, nodes, edges, bindings)
@@ -840,6 +830,8 @@ func _begin_control(uplink: String, nodes: Array, edges: Array, desired: String,
 	if request.is_empty():
 		return false
 	operation = configuration.edge_reading(edge).operation
+	if _pending.has(uplink):
+		_finish(uplink, "INTERRUPTED")
 	_control[uplink] = {"binding": binding.duplicate(true), "path": path,
 		"request": request, "attempt": int(operation.attempt), "started_at": _now,
 		"chain_id": chain_id, "phase": "TX", "bytes": 0, "transit_seconds": 0, "reply_wait_seconds": 0,
@@ -937,14 +929,15 @@ func _finish_chain(uplink: String) -> void:
 			if configuration.activate_bridge(chain.binding, chain.path.nodes, chain.path.edges, {uplink: chain.binding}).is_empty():
 				_end_chain(uplink, "INTERRUPTED")
 				return
+	_clear_path_cache()
 	_end_chain(uplink, "COMPLETE")
 
 # Returns a monotonic selection identity, or zero on rejection. No bytes
-# are spent here. A busy native/legacy uplink rejects initial submission
+# are spent here. A busy native or substantive service uplink rejects initial submission
 # (the transitional scheduler remains active until migration).
 func begin_connection_chain(uplink: String, nodes: Array, edges: Array, desired: String,
 		bindings: Dictionary) -> int:
-	if _chain_active(uplink) or _control.has(uplink) or _pending.has(uplink):
+	if _chain_active(uplink) or _control.has(uplink) or (_pending.has(uplink) and _pending[uplink].kind != "VERIFY"):
 		return 0
 	var preview := connection_chain_preview(uplink, nodes, edges, desired, bindings)
 	if preview.is_empty() or preview.native_busy:
@@ -971,6 +964,8 @@ func begin_connection_chain(uplink: String, nodes: Array, edges: Array, desired:
 	_chain_sequence += 1
 	_chains[uplink] = chain
 	if index == edges.size():
+		if _pending.has(uplink):
+			_finish(uplink, "INTERRUPTED")
 		_finish_chain(uplink)
 	return _chain_sequence
 
@@ -1078,11 +1073,6 @@ func _cooldown(target: String, path: Dictionary) -> bool:
 func _better(target: String, a: Dictionary, b: Dictionary, kind: String) -> bool:
 	if b.is_empty():
 		return true
-	var preferred: String = _preferred.get(target, "")
-	var ap: bool = a.uplink == preferred
-	var bp: bool = b.uplink == preferred
-	if ap != bp:
-		return ap
 	var av := _verified(target, a)
 	var bv := _verified(target, b)
 	if av != bv:
@@ -1211,7 +1201,7 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 	var transaction: Dictionary = _pending[uplink]
 	var path: Dictionary = transaction.path
 	var local := _local_link(uplink, path.nodes[0])
-	var actual := _actual(path)
+	var actual := reconstructed_path_deliverable(path, _bindings)
 	if transaction.phase == "TRANSIT":
 		if transaction.transit_seconds < int(path.latency):
 			transaction.request_lost = transaction.request_lost or not actual
@@ -1320,6 +1310,7 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 	if tr.bytes == total:
 		if configuration.receive_ack(tr.ack, _now):
 			_control.erase(uplink)
+			_clear_path_cache()
 			_chain_acknowledged(uplink)
 		else:
 			_interrupt_control(uplink)
@@ -1487,7 +1478,7 @@ func readings() -> Dictionary:
 		var observation := _status_observation(record)
 		nodes[id] = {"definition": _directory.nodes[id].duplicate(true), "status": status,
 			"verified_at": latest, "path": verified_path.duplicate(true), "candidate": candidate.duplicate(true),
-			"report": record.report.duplicate(true), "preferred": _preferred.get(id, ""),
+			"report": record.report.duplicate(true),
 			"route_observations": _route_observations(id), "equipment_observation": observation,
 			"services": {"STATUS": {"configuration": "ON DEMAND", "data_quality": observation.quality}},
 			"can_verify": _can_verify(id), "can_query": _can_query(id),
@@ -1495,7 +1486,8 @@ func readings() -> Dictionary:
 	var edges := {}
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id].duplicate(true)
-		edge["authorized"] = _authorized.get(id, false)
+		edge["configured"] = configuration.configured_for_use(id)
+		edge["connection"] = configuration.edge_reading(id)
 		edge["predicted"] = _predicted_edge(id, _now)
 		edge["remaining"] = _predicted_remaining(id, _now)
 		edges[id] = edge
@@ -1510,14 +1502,14 @@ func readings() -> Dictionary:
 		progress.append(row)
 	# No pending remote payload or latent fault flag reaches presentation.
 	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
-		"pending": progress, "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "now": _now, "queued_queries": _queries.duplicate(),
+		"pending": progress, "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
 
 # Directory geometry is reconstructed from the station-owned catalogue.
 # The router owns the ordered queues, observation records and exchange state.
-const SAVE_FIELDS := ["_authorized", "_uplinks", "_records", "_pending", "_sequence",
-	"_now", "_preferred", "_manual", "_queries", "_query_notices", "_rotation",
+const SAVE_FIELDS := ["_uplinks", "_records", "_pending", "_sequence",
+	"_now", "_manual", "_queries", "_query_notices", "_rotation",
 	"_last_edge_bytes", "_interval_uplink_bytes", "_control", "_chains", "_chain_sequence"]
 const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR"]
 
@@ -1552,23 +1544,23 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	for field in SAVE_FIELDS:
 		if field not in ["_uplinks", "_manual", "_queries"]:
 			candidate.set(field, detached[field])
-	if not candidate._valid_saved_state():
-		return false
 	var historical := _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
 	if not candidate.configuration.restore_records(snapshot.connection_configuration, now, historical):
 		return false
 	if not candidate.configuration.consistent_remote(_world.export_connection_configuration()) or not candidate.configuration.consistent_bindings(bindings):
 		return false
-	if not candidate._valid_saved_control(bindings) or not candidate._valid_saved_chains(bindings):
+	candidate._bindings = bindings.duplicate(true)
+	if not candidate._valid_saved_state() or not candidate._valid_saved_control(bindings) or not candidate._valid_saved_chains(bindings):
 		return false
 	configuration = candidate.configuration
+	_bindings = candidate._bindings
 	_uplinks = candidate._uplinks
 	_manual = candidate._manual
 	_queries = candidate._queries
 	for field in SAVE_FIELDS:
 		if field not in ["_uplinks", "_manual", "_queries"]:
 			set(field, candidate.get(field))
-	# Restore may replace authorization, links and time on an existing owner.
+	# Restore may replace configuration, links and time on an existing owner.
 	# Derived route data is not part of the save schema.
 	_prediction_time = -1
 	_prediction_cache.clear()
@@ -1855,12 +1847,6 @@ func _valid_saved_state() -> bool:
 		for key in record.evidence:
 			if not _valid_saved_evidence(record.evidence[key], key, id):
 				return false
-	for id in _authorized:
-		if not _directory.edges.has(id) or not _authorized[id] is bool:
-			return false
-	for id in _preferred:
-		if not _directory.nodes.has(id) or _preferred[id] not in ["", "HF-01", "SAT-01", "SAT-02", "SAT-LR"]:
-			return false
 	for queue in [_manual, _queries]:
 		var seen := {}
 		for id in queue:

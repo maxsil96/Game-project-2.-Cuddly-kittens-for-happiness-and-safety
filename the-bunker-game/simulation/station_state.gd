@@ -229,6 +229,22 @@ func _refresh_satellite_local() -> void:
 	var shared_rack: String = satellites.long_range_session().rack
 	satellites.refresh_long_range_local(communications.is_ready(shared_rack), _rack_free(shared_rack, Satellites.LONG_RANGE_ID))
 
+# Retry only a previously linked retained bridge, with current native
+# readiness. Rack ownership is reconciled after each registration.
+func _reacquire_network_satellites() -> void:
+	var bindings := network_bindings()
+	if satellites.long_range_active():
+		if bindings.has("SAT-LR") and network.has_connection_intent("SAT-LR"):
+			if satellites.long_range_session().reacquire_session():
+				_refresh_satellite_local()
+				_refresh_hf_local()
+		return
+	for id in Satellites.IDS:
+		if bindings.has(id) and network.has_connection_intent(id):
+			if satellites.data_session(id).reacquire_session():
+				_refresh_satellite_local()
+				_refresh_hf_local()
+
 func _refresh_hf_local() -> void:
 	var rack := hf_link.assigned_rack()
 	hf_link.refresh_local(communications.is_ready("HF-01"), communications.is_ready(rack), _rack_free(rack, "HF-01"))
@@ -289,6 +305,8 @@ func advance(seconds: float) -> void:
 			if post_failure_observed and _alert_sources.has(ELECTRONICS_ALERT_SOURCE):
 				_reconcile_alert_source(ELECTRONICS_ALERT_SOURCE)
 			refresh_communications_power()
+			_reacquire_network_satellites()
+			network.refresh_local(scenario_seconds(), network_uplinks(scenario_seconds()))
 
 func _capture_comms_traffic(now: int, racks: Dictionary) -> void:
 	var routed := network.interval_bytes()

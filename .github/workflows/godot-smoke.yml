@@ -2,7 +2,7 @@ name: Godot smoke tests
 
 on:
   push:
-    branches: [main, fix/electrical-detail-performance]
+    branches: [main]
 
 permissions:
   contents: read

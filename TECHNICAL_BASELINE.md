@@ -86,6 +86,36 @@ The existing comparative modes and synthetic wake probe remain available; `--pro
 
 Export JSON/TXT from the GUI to [benchmarks/results](benchmarks/results/README.md) in a detected checkout, or the user's writable data directory for exported builds. Reports contain aggregate timing and engine/host metadata, not gameplay saves. Revision identification is best-effort from local Git HEAD and may be unknown; annotate exact tested commit/local changes when contributing results. Commit selected result files manually. No timing threshold is a CI gate. Station and interface smoke coverage exercises equivalence, capture lifetime, reference verification, cancellation, isolation and report export without asserting wall-clock thresholds. Actual runtime, layout, responsiveness and target-hardware overhead of the initial profiler implementation still require verification.
 
+#### First graphical profile measurements (1 December 2026)
+
+Owner-run Windows N4200 / Godot 4.7.2 reports in [benchmarks/results](benchmarks/results/README.md), tested revision `ae864d050f6a8558f68928dcb07bc61fe055d7aa`. All used the graphical single-step sliced runner, 12 ms target budget, 60 FPS cap and VSync enabled. All four completed the requested duration, matched the full uninstrumented single-step reference, and reported no mismatched owners or cancellation.
+
+| Workload / simulated duration | Timing instrumentation | Measured batch work (s) | Measured wall (s) | Maximum batch (ms) | Maximum frame-start gap (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nominal, 60 s | On | 0.538 | 0.983 | 21.670 | 41.599 |
+| Nominal, 600 s | On | 4.695 | 8.707 | 17.602 | 42.883 |
+| Nominal, 600 s | Off | 4.855 | 9.106 | 23.243 | 46.756 |
+| Distress, 600 s | On | 4.965 | 8.966 | 21.297 | 41.622 |
+
+The instrumented nominal 600 s run happened to be faster than the uninstrumented run; the single pair does not isolate profiler overhead. Repeat matched runs when overhead or small gains matter. The instrumented nominal and distress maximum model-step times were 7.898 and 10.144 ms respectively (the step scope excludes pre-advance history). VSync/frame scheduling and verification are distinct from batch work; no active satellite or long-duration graphical measurement was made.
+
+Exclusive measured scope time, not total wall time (600 s captures):
+
+| Scope | Nominal (ms / share) | Distress (ms / share) | Calls in each run |
+| --- | ---: | ---: | ---: |
+| Electrical pre-advance history | 1027.5 / 22.11% | 1108.7 / 22.54% | 600 |
+| Electrical diagnostics | 916.2 / 19.71% | 1045.0 / 21.25% | 600 |
+| Station readiness | 660.4 / 14.21% | 662.2 / 13.46% | 1200 |
+| Electrical solve | 492.7 / 10.60% | 432.6 / 8.79% | 600 |
+| Station demand | 294.1 / 6.33% | 293.4 / 5.97% | 1200 |
+| Network advance and reconcile | 379.9 / 8.17% | 386.7 / 7.86% | 600 each |
+| Satellite advance | 280.8 / 6.04% | 273.6 / 5.56% | 600 |
+| Station alerts | 192.5 / 4.14% | 322.9 / 6.56% | 600 |
+
+Electrical history plus diagnostics consume 41.82% nominal and 43.79% distress in these single-step profiles. Source inspection confirms both scopes currently construct full detached electrical readings and a diagnostic assessment, then build observation records; the pre-advance history path deliberately does not update alert hysteresis. These scope timings do not yet isolate reading construction, assessment and history comparison. Bulk advancement samples pre-advance history only once per call, so do not project its single-step share onto bulk runs. In the nominal profile diagnostics alone account for approximately 25.3% of the inclusive station-step time, against 13.6% for the solver.
+
+Prioritize investigating electrical observation cost before a more complex conditional solver pilot. Preserve existing observation boundaries, exact history records and alert hysteresis; first investigate narrower inputs and separation of presentation-only work, then whether redundant pre-advance samples can be avoided with a proven unchanged-owner-state contract. Retain direct scenario-input history semantics and command/restore behavior. Add focused measurement only where needed, compare full state and domain regressions, and benchmark identical workloads before and after each change. Shared readiness/demand are the next measured candidate; solver reuse remains a candidate, not an obligation. No model simplification or optimization is established by these measurements.
+
 ## Distribution — future verification
 
 The repository contains a Linux ARM64 export preset in [`the-bunker-game/export_presets.cfg`](the-bunker-game/export_presets.cfg), with separate executable/PCK output and a machine-relative Desktop destination; no Windows preset is committed. A preset is not evidence of a verified export. Before distribution, establish reproducible Windows x86-64 and Linux ARM64 presets with matching engine templates and explicit out-of-tree output paths. Verify actual builds, Compatibility rendering, MFD input and performance on intended hardware. Audit PLAT-001 identified incomplete export configuration, not demonstrated platform incompatibility; a successful Linux host resource-pack run does not establish ARM64 or Windows operation.

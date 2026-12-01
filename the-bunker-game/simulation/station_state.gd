@@ -156,6 +156,12 @@ func network_bindings() -> Dictionary:
 func activate_network_bridge(uplink: String, nodes: Array, edges: Array) -> String:
 	return network.activate_connection_bridge(uplink, nodes, edges, network_bindings())
 
+# Internal planner entry with current station-owned equipment identities.
+# The legacy NETWORK instrument is not switched over until timed commands
+# and exchanges are integrated.
+func reconstructed_network_candidates() -> Dictionary:
+	return network.reconstructed_candidates(network_bindings())
+
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
 	links.append_array(satellites.network_uplinks(now))

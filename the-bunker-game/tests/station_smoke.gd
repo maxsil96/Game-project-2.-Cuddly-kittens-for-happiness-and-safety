@@ -65,6 +65,19 @@ class RoutingMeshFixture extends RefCounted:
 	func _add_edge(directory: Dictionary, a: String, b: String, rate: int) -> void:
 		directory.edges[a + "-TO-" + b] = {"a": a, "b": b, "rate": rate, "latency": 1, "windows": []}
 
+# Fixed small fixture for bridge identity and terrestrial alternates.
+# Orbital contacts are explicitly scripted/continuous in this fixture.
+class ReconstructionFixture extends RefCounted:
+	func augment_directory(directory: Dictionary) -> Dictionary:
+		var result := directory.duplicate(true)
+		for id in ["ORB-A", "ORB-B"]:
+			result.nodes[id] = {"kind": "ORBITAL", "position": Vector2.ZERO, "dishes": 0, "forward": true}
+		for row in [["G13", "RLY-01", "RLY-03"], ["O1", "ORB-A", "RLY-03"],
+				["O2", "RLY-03", "ORB-B"], ["O3", "ORB-B", "WX-01"],
+				["O4", "ORB-A", "RLY-02"], ["O5", "RLY-02", "ORB-B"]]:
+			result.edges[row[0]] = {"a": row[1], "b": row[2], "rate": 128, "latency": 1, "windows": []}
+		return result
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -122,6 +135,8 @@ func _run() -> void:
 	_test_network()
 	_test_router_derived_cache()
 	_test_bounded_forwarding()
+	_test_reconstructed_forwarding()
+	_test_reconstructed_orbital_window()
 	_test_remote_dish()
 	_test_parallel_routes()
 	_test_route_evidence()
@@ -1502,6 +1517,138 @@ func _test_bounded_forwarding() -> void:
 	check(router.readings().nodes["RLY-03"].status == "REACHABLE", "Received alternate evidence produces reachability")
 	check(router.authorize("RLY-01-TO-MESH-00-B", false), "Revoke retained route prefix")
 	check(router._best("RLY-03", "STATUS", true).is_empty(), "Invalidated retained path cannot remain verified")
+
+func _contains_reconstructed_route(routes: Dictionary, target: String, uplink: String, edges: Array) -> bool:
+	for path in routes.get(target, []):
+		if path.uplink == uplink and path.edges == edges:
+			return true
+	return false
+
+# Inject complete delivery/ACK boundaries; no artificial RF timing or
+# observation is manufactured by the reconstructed planner itself.
+func _test_reconstructed_forwarding() -> void:
+	var world := Infrastructure.new(null, ReconstructionFixture.new())
+	var router := NetworkRouter.new(world, null, ReconstructionFixture.new())
+	var local := router.configuration
+	var now := 259200
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 96),
+		_fixture_link("SAT-01", "ORB-A", 32768, 500), _fixture_link("SAT-02", "ORB-B", 32768, 500)]
+	# Only two processor racks; SAT-02 is configured but initially inactive.
+	links[2].linked = false
+	var bindings := router.connection_bindings([
+		{"uplink": "HF-01", "target": "RLY-01", "rack": "NET-01", "channel": "A"},
+		{"uplink": "SAT-01", "target": "ORB-A", "rack": "NET-02"},
+		{"uplink": "SAT-02", "target": "ORB-B", "rack": "NET-01"}])
+	router.refresh_local(now, links)
+	router.authorize("T01", true)
+	check(router.reconstructed_candidates(bindings).keys() == ["RLY-01"], "Empty reconstruction ignores legacy authorization and inactive satellite bridges")
+	world.set_edge_enabled("T01", true)
+	var request := local.request_change("T01", "ENABLED")
+	var ack := world.receive_connection_request(local.dispatch("T01", now), now)
+	check(not request.is_empty() and not ack.is_empty() and not router.reconstructed_candidates(bindings).has("RLY-02"), "Remote commit without ACK is not locally usable")
+	check(local.receive_ack(ack, now), "Confirm terrestrial edge")
+	for edge in ["T02", "G13", "O1", "O2", "O3", "O4", "O5"]:
+		check(not local.request_change(edge, "ENABLED").is_empty(), "Queue reconstructed edge " + edge)
+		check(local.receive_ack(world.receive_connection_request(local.dispatch(edge, now), now), now), "Confirm reconstructed edge " + edge)
+	var routes := router.reconstructed_candidates(bindings)
+	check(_contains_reconstructed_route(routes, "RLY-03", "HF-01", ["T01", "T02"]) and _contains_reconstructed_route(routes, "RLY-03", "HF-01", ["G13"]), "Confirmed ground alternatives without orbital activation")
+	check(not routes.has("ORB-A") and not routes.has("ORB-B"), "Confirmed orbital edges alone do not authorize forwarding")
+	var first := router.activate_connection_bridge("SAT-01", ["ORB-A", "RLY-03", "ORB-B"], ["O1", "O2"], bindings)
+	var second := router.activate_connection_bridge("SAT-01", ["ORB-A", "RLY-02", "ORB-B", "WX-01"], ["O4", "O5", "O3"], bindings)
+	check(not first.is_empty() and not second.is_empty() and first != second, "Two explicitly selected ordered bridges")
+	routes = router.reconstructed_candidates(bindings)
+	check(_contains_reconstructed_route(routes, "ORB-B", "SAT-01", ["O1", "O2"]) and _contains_reconstructed_route(routes, "WX-01", "SAT-01", ["O4", "O5", "O3"]), "Both selected bridges produce candidates")
+	var splice := {"uplink": "SAT-01", "nodes": ["ORB-A", "RLY-03", "ORB-B", "WX-01"], "edges": ["O1", "O2", "O3"], "rate": 128, "latency": 4}
+	check(not _contains_reconstructed_route(routes, "WX-01", "SAT-01", splice.edges) and not router.reconstructed_path_valid(splice, bindings), "Never splice separate selected orbital sequences")
+	var prefix := {"uplink": "SAT-01", "nodes": ["ORB-A", "RLY-03", "RLY-02", "RLY-01"], "edges": ["O1", "T02", "T01"], "rate": 80, "latency": 4}
+	check(_contains_reconstructed_route(routes, "RLY-01", "SAT-01", prefix.edges) and router.reconstructed_path_valid(prefix, bindings), "Selected orbital prefix can forward over confirmed ground network")
+	for target in routes:
+		for path in routes[target]:
+			check(router.reconstructed_path_valid(path, bindings), "All emitted candidates pass transport eligibility")
+	var before := router.export_state()
+	var repeat := router.reconstructed_candidates(bindings)
+	world.set_edge_enabled("O1", false)
+	check(router.reconstructed_candidates(bindings) == repeat and router.reconstructed_path_valid(prefix, bindings) and not router.reconstructed_path_deliverable(prefix, bindings), "Hidden physical failure changes delivery only")
+	world.set_edge_enabled("O1", true)
+	check(router.reconstructed_path_deliverable(prefix, bindings) and router.export_state() == before, "Planner and actual delivery check do not manufacture observations")
+	var stale_bindings := bindings.duplicate(true)
+	stale_bindings["SAT-01"].rack = "NET-01"
+	check(not router.reconstructed_path_valid(prefix, stale_bindings) and not _contains_reconstructed_route(router.reconstructed_candidates(stale_bindings), "ORB-B", "SAT-01", ["O1", "O2"]), "Exact current equipment binding required")
+	links[1].linked = false
+	router.refresh_local(now, links)
+	check(not router.reconstructed_path_valid(prefix, bindings) and local.has_active_intent("SAT-01"), "Transient loss suspends forwarding without erasing activation")
+	links[1].linked = true
+	router.refresh_local(now, links)
+	check(router.reconstructed_path_valid(prefix, bindings), "Same returned native link can reuse retained activation")
+	check(local.disable_bridge(first) and not router.reconstructed_path_valid(prefix, bindings), "Same-second bridge disable bars its prefix")
+	check(_contains_reconstructed_route(router.reconstructed_candidates(bindings), "WX-01", "SAT-01", ["O4", "O5", "O3"]), "Other active bridge survives local disable")
+	links[0].linked = false
+	links[2].linked = true
+	router.refresh_local(now, links)
+	var direct := router.activate_connection_bridge("SAT-02", ["ORB-B", "RLY-02"], ["O5"], bindings)
+	check(not direct.is_empty() and _contains_reconstructed_route(router.reconstructed_candidates(bindings), "RLY-01", "SAT-02", ["O5", "T01"]), "Another selected bridge reuses existing ground configuration")
+	check(not local.request_change("T01", "REMOVE").is_empty() and not _contains_reconstructed_route(router.reconstructed_candidates(bindings), "RLY-01", "SAT-02", ["O5", "T01"]), "Pending removal immediately bars ground use")
+	check(_contains_reconstructed_route(router.reconstructed_candidates(bindings), "RLY-01", "SAT-02", ["O5", "T02", "G13"]), "Confirmed alternate ground path survives removal")
+	router.invalidate_connection_uplink("SAT-02")
+	check(not _contains_reconstructed_route(router.reconstructed_candidates(bindings), "RLY-01", "SAT-02", ["O5", "T02", "G13"]), "Deliberate invalidation cannot reactivate via unchanged descriptor")
+	# Explicit fault injection at the remote owner only. A silent remote
+	# configuration discrepancy must not be imported into candidate ranking.
+	var selected: Dictionary = {}
+	for path in router.reconstructed_candidates(bindings).get("WX-01", []):
+		if path.uplink == "SAT-01" and path.edges == ["O4", "O5", "O3"]:
+			selected = path
+	check(not selected.is_empty() and router.reconstructed_path_deliverable(selected, bindings), "Selected configured path can deliver")
+	var unchanged := router.reconstructed_candidates(bindings)
+	var remote_only := world.receive_connection_request({"edge": "O3", "sequence": 100, "desired": "DISABLED"}, now)
+	check(not remote_only.is_empty() and world.configured_edge_state("O3") == "DISABLED", "Inject actual configuration discrepancy")
+	check(router.reconstructed_candidates(bindings) == unchanged and router.reconstructed_path_valid(selected, bindings) and not router.reconstructed_path_deliverable(selected, bindings), "Actual configuration gates delivery without revealing remote truth")
+
+# Use real HEO crosslink and remote contact windows rather than scripted
+# fixture geometry for the reconstructed eligibility boundary.
+func _test_reconstructed_orbital_window() -> void:
+	var known := OrbitCatalogue.new()
+	var world := Infrastructure.new(OrbitCatalogue.new(true))
+	var router := NetworkRouter.new(world, known)
+	var now := 259200 + 727
+	var link := _fixture_link("SAT-LR", "HEO-001", 1024, 1000)
+	link["latency"] = 2
+	var links: Array[Dictionary] = [link]
+	router.refresh_local(now, links)
+	var bindings := router.connection_bindings([{"uplink": "SAT-LR", "target": "HEO-001", "rack": "NET-01", "transmitter": "SAT-01"}])
+	var local := router.configuration
+	for edge in ["X01", "S01W"]:
+		check(not local.request_change(edge, "ENABLED").is_empty(), "Queue actual geometry fixture " + edge)
+		check(local.receive_ack(world.receive_connection_request(local.dispatch(edge, now), now), now), "Confirm actual geometry fixture " + edge)
+	var key := router.activate_connection_bridge("SAT-LR", ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"], bindings)
+	check(not key.is_empty(), "Activate actual HEO bridge")
+	var route: Dictionary = {}
+	for path in router.reconstructed_candidates(bindings).get("WX-01", []):
+		if path.edges == ["X01", "S01W"]:
+			route = path
+	check(not route.is_empty() and router.reconstructed_path_deliverable(route, bindings), "Reconstructed real HEO path physically eligible")
+	if route.is_empty():
+		return
+	var directory := world.directory()
+	var remaining := 1000
+	for edge in route.edges:
+		var contact := Infrastructure.remaining_for(directory.edges[edge], known, now)
+		if contact >= 0:
+			remaining = mini(remaining, contact)
+	check(remaining > 0 and remaining < 1000, "Remote LOS occurs inside fixture native link")
+	if remaining <= 0 or remaining >= 1000:
+		return
+	router.refresh_local(now + remaining - 1, links)
+	check(router.reconstructed_path_valid(route, bindings), "Reconstructed path valid until last contact second")
+	router.refresh_local(now + remaining, links)
+	check(not router.reconstructed_path_valid(route, bindings) and not router.reconstructed_candidates(bindings).has("WX-01") and local.has_active_intent("SAT-LR"), "Remote LOS suspends forwarding, preserves activation")
+	# Catalogue revision invalidates activation; restoring membership at an
+	# eligible time cannot by itself reactivate the old selected bridge.
+	var ids := known.ids()
+	ids.erase("orbital-001")
+	router.replace_known_catalogue(OrbitCatalogue.new(false, ids), now + remaining)
+	check(not local.has_active_intent("SAT-LR") and local.bridge_reading(key).is_empty(), "Withdrawn bridge is quarantined")
+	router.replace_known_catalogue(known, now + remaining)
+	check(local.bridge_reading(key).activation == "DORMANT" and not router.reconstructed_candidates(bindings).has("WX-01"), "Rediscovery does not activate bridge")
 
 func _test_parallel_routes() -> void:
 	var world = _test_world()

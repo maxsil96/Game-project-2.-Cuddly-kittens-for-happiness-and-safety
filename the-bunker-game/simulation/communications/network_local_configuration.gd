@@ -150,6 +150,17 @@ func remove_bridge(key: String) -> bool:
 	_bridges.erase(key)
 	return true
 
+# Detached selection for the planner, scoped to an exact current binding.
+# No dormant/disabled or quarantined identity is a forwarding permission.
+func active_bridges(binding: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not Records.valid_binding(_directory, binding):
+		return result
+	for bridge in _bridges.values():
+		if bridge.activation == "ACTIVE_INTENT" and bridge.binding == binding and _bridge_known(bridge):
+			result.append(bridge.duplicate(true))
+	return result
+
 func has_active_intent(uplink: String) -> bool:
 	for bridge in _bridges.values():
 		if bridge.binding.uplink == uplink and bridge.activation == "ACTIVE_INTENT":

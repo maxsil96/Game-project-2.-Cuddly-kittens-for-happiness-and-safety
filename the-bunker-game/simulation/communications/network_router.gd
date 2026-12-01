@@ -273,38 +273,52 @@ func _heap_pop(heap: Array[Dictionary], window_first: bool) -> Dictionary:
 	heap[index] = last
 	return first
 
-func _make_label(path: Dictionary, remaining: int, kind: String) -> Dictionary:
+func _make_label(path: Dictionary, remaining: int, kind: String, stage: int = 0) -> Dictionary:
 	# Continuous windows sort above every finite window; retain -1 separately
 	# for exact minimum-window propagation.
 	return {"path": path, "remaining": remaining,
 		"window": 9223372036854775807 if remaining < 0 else remaining,
-		"duration": _duration(path, kind), "key": _key(path)}
+		"duration": _duration(path, kind), "key": _key(path), "stage": stage}
 
-func _collect_candidates(link: Dictionary, kind: String, quota: int, window_first: bool) -> void:
+# An empty scope is the transitional legacy search. A reconstructed scope
+# contains a confirmed-edge set and one explicit ordered orbital sequence.
+func _collect_candidates(link: Dictionary, kind: String, quota: int, window_first: bool,
+		result: Dictionary, scope: Dictionary = {}) -> void:
 	var source := {"uplink": link.id, "nodes": [link.target], "edges": [],
 		"rate": int(link.rate), "latency": int(link.get("latency", 1))}
 	var heap: Array[Dictionary] = []
 	_heap_push(heap, _make_label(source, int(link.get("remaining", -1)), kind), window_first)
 	var accepted := {}
+	var reconstructed := not scope.is_empty()
+	var allowed: Dictionary = scope.confirmed if reconstructed else _authorized
+	var hops: Array = scope.get("orbital_hops", [])
 	while not heap.is_empty():
 		var label := _heap_pop(heap, window_first)
 		var path: Dictionary = label.path
 		var tail: String = path.nodes[-1]
-		var count: int = accepted.get(tail, 0)
+		var stage: int = label.stage
+		var state_key := "%s/%d" % [tail, stage] if reconstructed else tail
+		var count: int = accepted.get(state_key, 0)
 		if count >= quota:
 			continue
-		accepted[tail] = count + 1
-		if not _path_cache.has(tail):
-			_path_cache[tail] = {}
-		_path_cache[tail][label.key] = path
+		accepted[state_key] = count + 1
+		if not result.has(tail):
+			result[tail] = {}
+		result[tail][label.key] = path
 		if not _directory.nodes[tail].forward:
 			continue
 		for id in _adjacency[tail]:
-			if not _authorized.get(id, false):
+			if not allowed.get(id, false):
 				continue
 			var edge: Dictionary = _directory.edges[id]
 			var next: String = edge.b if edge.a == tail else edge.a
-			if next in path.nodes or int(accepted.get(next, 0)) >= quota:
+			var next_stage := stage
+			if reconstructed and ConnectionRecords.edge_kind(_directory, id) == "ORBITAL":
+				if stage >= hops.size() or hops[stage] != [id, tail, next]:
+					continue
+				next_stage += 1
+			var next_key := "%s/%d" % [next, next_stage] if reconstructed else next
+			if next in path.nodes or int(accepted.get(next_key, 0)) >= quota:
 				continue
 			var contact := _predicted_remaining(id, _now)
 			if contact == 0:
@@ -317,7 +331,7 @@ func _collect_candidates(link: Dictionary, kind: String, quota: int, window_firs
 			child.edges.append(id)
 			child.rate = mini(int(child.rate), int(edge.rate))
 			child.latency += int(edge.latency)
-			_heap_push(heap, _make_label(child, remaining, kind), window_first)
+			_heap_push(heap, _make_label(child, remaining, kind, next_stage), window_first)
 
 # Share a single derived candidate index across destinations. Each pass
 # visits every reachable node, with at most quota * incident-edge-count
@@ -329,10 +343,83 @@ func _build_path_cache() -> void:
 	for link in _uplinks:
 		if not link.linked or int(link.rate) <= 0 or not _directory.nodes.has(link.target):
 			continue
-		_collect_candidates(link, "VERIFY", VERIFY_LABELS, false)
-		_collect_candidates(link, "STATUS", STATUS_LABELS, false)
-		_collect_candidates(link, "VERIFY", WINDOW_LABELS, true)
+		_collect_candidates(link, "VERIFY", VERIFY_LABELS, false, _path_cache)
+		_collect_candidates(link, "STATUS", STATUS_LABELS, false, _path_cache)
+		_collect_candidates(link, "VERIFY", WINDOW_LABELS, true, _path_cache)
 	_path_cache_ready = true
+
+# Model-only reconstructed forwarding. Rebuild once per batch from current
+# owner observations, not the legacy authorization cache. No commands,
+# exchanges, evidence or actual-world reads are performed here.
+# Prefix destinations are usable; another bridge's remaining hops may
+# never be appended. The state quota is per node and ordered-hop progress.
+func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
+	var confirmed := {}
+	for edge in _directory.edges:
+		if configuration.configured_for_use(edge):
+			confirmed[edge] = true
+	var result := {}
+	for link in _uplinks:
+		if not link.linked or int(link.rate) <= 0 or int(link.get("remaining", -1)) == 0:
+			continue
+		var binding: Dictionary = bindings.get(link.id, {})
+		if not ConnectionRecords.valid_binding(_directory, binding) or binding.uplink != link.id or binding.target != link.target:
+			continue
+		var scopes: Array = []
+		if link.id == "HF-01":
+			scopes.append([])
+		for bridge in configuration.active_bridges(binding):
+			scopes.append(bridge.orbital_hops)
+		for hops in scopes:
+			var scope := {"confirmed": confirmed, "orbital_hops": hops}
+			_collect_candidates(link, "VERIFY", VERIFY_LABELS, false, result, scope)
+			_collect_candidates(link, "STATUS", STATUS_LABELS, false, result, scope)
+			_collect_candidates(link, "VERIFY", WINDOW_LABELS, true, result, scope)
+	for target in result.keys():
+		result[target] = result[target].values()
+	# Paths belong only to this batch, not to an authoritative or reused cache.
+	return result
+
+# Revalidate any retained or selected path at the next transport boundary.
+# This is eligibility, NOT proof of reception. An existing verified path
+# need not appear in the bounded candidate set to remain eligible. The
+# transport must pin its equipment/activation identity separately; this
+# check alone does not establish continuity across a deliberate rebind.
+func reconstructed_path_valid(path: Dictionary, bindings: Dictionary) -> bool:
+	if not path.get("nodes") is Array or path.nodes.is_empty() or not path.nodes[-1] is String:
+		return false
+	if not _valid_saved_path(path, path.nodes[-1]):
+		return false
+	var link := _local_link(path.uplink, path.nodes[0])
+	if link.is_empty() or int(link.rate) <= 0 or int(link.get("remaining", -1)) == 0:
+		return false
+	var binding: Dictionary = bindings.get(path.uplink, {})
+	if not ConnectionRecords.valid_binding(_directory, binding) or binding.uplink != path.uplink or binding.target != path.nodes[0]:
+		return false
+	var hops: Array = []
+	for index in range(path.edges.size()):
+		var edge: String = path.edges[index]
+		if not configuration.configured_for_use(edge) or not _predicted_edge(edge, _now):
+			return false
+		if ConnectionRecords.edge_kind(_directory, edge) == "ORBITAL":
+			hops.append([edge, path.nodes[index], path.nodes[index + 1]])
+	if path.uplink == "HF-01" and hops.is_empty():
+		return true
+	for bridge in configuration.active_bridges(binding):
+		if hops.size() <= bridge.orbital_hops.size() and hops == bridge.orbital_hops.slice(0, hops.size()):
+			return true
+	return false
+
+# Internal delivery check for the subsequent timed exchange engine only.
+# Do not call from candidate ranking, preview, or presentation. Actual
+# configuration is independent of observed configuration and physical RF.
+func reconstructed_path_deliverable(path: Dictionary, bindings: Dictionary) -> bool:
+	if not reconstructed_path_valid(path, bindings):
+		return false
+	for edge in path.edges:
+		if _world.configured_edge_state(edge) != "ENABLED":
+			return false
+	return _actual(path)
 
 func _paths(target: String) -> Array[Dictionary]:
 	if not _path_cache_ready:

@@ -505,6 +505,11 @@ func _run() -> void:
 	geometry_map._hit_glyphs["MERIDIAN"] = Rect2(190, 210, 20, 20)
 	geometry_map._gui_input(pan_press)
 	check(picked.back() == ["node", "MERIDIAN"], "Exact glyph overrides overlapping line label")
+	pan_motion.position = pan_press.position
+	geometry_map._gui_input(pan_motion)
+	check(geometry_map._hovering("node", "MERIDIAN") and not geometry_map._dragging, "Hover uses same hit priority without starting a drag")
+	geometry_map._clear_hover()
+	check(geometry_map._hover.is_empty(), "Hover clear has no selection effect")
 	geometry_map._clear_hits()
 	geometry_map._gui_input(pan_press)
 	check(geometry_map.cancel_drag() and not geometry_map._dragging, "Cancel stops presentation drag")
@@ -589,7 +594,10 @@ func _run() -> void:
 	app._network._map.selected.emit("edge","S01")
 	check(app._network.selected_id == "S01" and not app._network.command_slots().has(3), "Pointer edge selection requires explicit local path")
 	check(not app.station_session.state.network.readings().edges["S01"].configured, "No automatic satellite establishment")
-	app._network._map.selected.emit("node","WX-01")
+	map.set_pan(680.0)
+	app._network._map.selected.emit("node","RLY-01")
+	check(is_equal_approx(map.pan, 680.0), "Map selection does not recenter a visible node near its edge")
+	app._network.select_item("node","WX-01")
 	check(app._network._title.text.contains("WX-01") and app._network._record.text.contains("NO STATUS REPORT"), "No invented remote telemetry")
 	var selected_pan: float = app._network._map.pan
 	check(selected_pan > NetworkPage.NetworkMap.DEFAULT_PAN, "Inspecting offscreen ground node focuses terrain")
@@ -2492,6 +2500,20 @@ func _test_network_graphical_chain() -> void:
 	check(page._choice.visible and page.command_slots().get(7, {}).get("action") == "clear_choice", "Ambiguous selection exposes explicit choice and cancel")
 	_right_click()
 	check(page.has_preview() and page._choices.is_empty(), "Cancel choice preserves construction preview")
+	# Presentation-only parallel-edge fixture. Do not insert this candidate
+	# into the actual network model or submit it to the transport.
+	page._snapshot.edges["T01_ALT"] = page._snapshot.edges["T01"].duplicate(true)
+	page._map.selected.emit("node", "RLY-02")
+	check(page._choices.size() == 2 and page._selection.path.edges.is_empty(), "Parallel compatible edges require explicit destination-link selection")
+	var choice_index := -1
+	for i in range(page._choices.size()):
+		if page._choices[i].id == "T01":
+			choice_index = i + 1
+	if choice_index > 0:
+		page._choose_target(choice_index)
+	check(page._selection.path.edges == ["T01"], "Explicit target choice appends exactly the chosen edge")
+	page._snapshot.edges.erase("T01_ALT")
+	_comms_button(page._command_buttons[2])
 	page._map.selected.emit("node", "RLY-02")
 	page._map.selected.emit("edge", "T03")
 	check(page.has_preview() and page._selection.get("path", {}).get("edges", []) == ["T01", "T03"], "Graphical multi-hop selection")
@@ -2514,6 +2536,7 @@ func _test_network_graphical_chain() -> void:
 	page._map.selected.emit("edge", "T03")
 	_comms_button(page._command_buttons[4])
 	check(not page.has_preview() and not page._active_chain("HF-01").is_empty(), "Direct SYS CONNECT starts timed chain")
+	check(page.selection_kind == "uplink" and page.selected_id == "HF-01", "Accepted command focuses operation source without panning")
 	if page._active_chain("HF-01").is_empty():
 		app.free()
 		return

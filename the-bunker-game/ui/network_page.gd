@@ -500,6 +500,10 @@ class NetworkMap extends Control:
 			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id or preview_uplink == link.id or bridge_uses_current_uplink(inspected_bridge, link.id)
 			var hovered := _hovering("uplink", link.id)
 			var ink := bright if is_selected or hovered else (accent if link.linked else muted)
+			if preview_uplink == link.id:
+				var normal := (b - a).normalized().orthogonal() * 2.5
+				_dash(a + normal, b + normal, bright, 1.2, 5.0)
+				_dash(a - normal, b - normal, bright, 1.2, 5.0)
 			if link.linked:
 				draw_line(a,b,ink,3.0 if is_selected else 1.8,true)
 			else:
@@ -912,7 +916,7 @@ func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Arra
 			_clear_choices()
 		else:
 			for candidate in _choices:
-				if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind):
+				if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind) or (candidate.kind == "hop" and _extension_for(candidate.id).is_empty()):
 					_clear_choices()
 					break
 	if selected_id not in _ids(selection_kind):
@@ -1001,6 +1005,7 @@ func _clear_choices() -> void:
 	_choices.clear()
 	_choice_binding.clear()
 	if is_instance_valid(_choice):
+		_choice.get_popup().hide()
 		_choice.clear()
 		_choice.hide()
 
@@ -1009,6 +1014,10 @@ func _choose_target(index: int) -> void:
 		return
 	var candidate: Dictionary = _choices[index - 1].duplicate(true)
 	_clear_choices()
+	if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind):
+		_refresh_selection()
+		selection_changed.emit()
+		return
 	if candidate.kind == "hop":
 		_append_hop(candidate.id)
 		_refresh_selection()

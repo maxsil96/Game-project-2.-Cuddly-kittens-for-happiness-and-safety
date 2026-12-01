@@ -9,6 +9,14 @@ const SCENARIO_START_SECONDS := 3 * 86400
 const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 const ELECTRONICS_ALERT_SOURCE := "communications.electronics"
 
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+var profiler: Profiler
+
+func set_profiler(capture: Profiler) -> void:
+	profiler = capture
+	electrical.profiler = capture
+	satellites.contacts.profiler = capture
+
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
@@ -25,6 +33,9 @@ var alerts := Alerts.new()
 var _alert_sources: Dictionary = {}
 var electrical := Electrical.new()
 var electrical_diagnostics := ElectricalDiagnostics.new()
+# Station owns the observer and electrical owner for this state lifetime.
+# Runtime stamp only; never saved or used to suppress full alert observation.
+var _last_electrical_history_revision := -1
 var communications := Communications.new()
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
@@ -96,36 +107,68 @@ func _station_alert_conditions() -> Array[Dictionary]:
 			"observation": _external_outage_observation})
 	return result
 
-func _power_requests() -> Array[Dictionary]:
-	var requests := communications.requests()
-	requests.append_array(satellites.heater_requests())
+func _power_requests(include_metadata: bool = true) -> Array[Dictionary]:
+	var requests := communications.requests(include_metadata)
+	requests.append_array(satellites.heater_requests(include_metadata))
 	return requests
 
-func _collect_communications_requests() -> void:
-	var accepted := electrical.set_consumer_requests(_power_requests())
+# Keep one atomic demand submission, then read the current solved allocation
+# for exactly that batch of installed consumers. No cross-boundary cache.
+func _collect_communications_requests() -> Array[Dictionary]:
+	var requests := _power_requests(false)
+	var accepted := electrical.set_consumer_requests(requests)
 	assert(accepted, "Invalid communications power requests")
+	return requests
 
-func _communications_allocation() -> Dictionary:
+func _communications_allocation(requests: Array[Dictionary]) -> Dictionary:
 	var allocation := {}
-	for request in _power_requests():
-		allocation[request.id] = electrical.consumer_reading(request.id).delivered_kw
+	for request in requests:
+		allocation[request.id] = electrical.consumer_delivered_kw(request.id)
 	return allocation
 
 # Commands re-solve without integrating time. Publish a coherent current supply.
 func refresh_communications_power() -> void:
-	_collect_communications_requests()
-	communications.refresh_supply(_communications_allocation())
+	if profiler != null:
+		profiler.begin_scope("station.reconcile")
+	if profiler != null:
+		profiler.begin_scope("station.demand")
+	var requests := _collect_communications_requests()
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("station.readiness")
+	communications.refresh_supply(_communications_allocation(requests))
 	_refresh_hf_local()
 	_refresh_satellite_local()
 	# Recompute availability after any interrupted reservation is released.
 	_refresh_hf_local()
 	_refresh_satellite_local()
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("network.reconcile")
 	network.refresh_local(scenario_seconds(), network_uplinks(scenario_seconds()))
 	network.reconcile_connection_bindings(network_bindings())
-	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("electrical.diagnostics")
+	_observe_electrical()
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("station.observations")
 	satellites.observe_alerts()
 	_observe_external_comms()
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("station.alerts")
 	_refresh_alerts()
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.end_scope()
 
 # Scenario/developer transaction, not an operator command. Only membership of
 # the fixed LEO/HEO baseline is supported; ephemeris edits/discovery later.
@@ -236,8 +279,8 @@ func electrical_report(snapshot: Dictionary = {}) -> Dictionary:
 func _refresh_satellite_local() -> void:
 	for i in range(Satellites.IDS.size()):
 		var id: String = Satellites.IDS[i]
-		var heater := electrical.consumer_reading("HTG-0%d" % (i + 1))
-		satellites.refresh_local(id, communications.is_satellite_rf_ready(id), communications.is_ready(id), heater.delivered_kw)
+		var heater_kw := electrical.consumer_delivered_kw("HTG-0%d" % (i + 1))
+		satellites.refresh_local(id, communications.is_satellite_rf_ready(id), communications.is_ready(id), heater_kw)
 		var data = satellites.data_session(id)
 		var rack: String = data.rack
 		satellites.refresh_data_local(id, communications.is_ready(rack), _rack_free(rack, id))
@@ -284,6 +327,25 @@ func set_communications_power(id: String, enabled: bool) -> bool:
 	refresh_communications_power()
 	return true
 
+# Coherent observation still occurs after each completed interval and command.
+# The separate pre-advance history boundary captures unsampled direct inputs
+# without touching reserve hysteresis. An identical owner revision cannot
+# introduce a history transition, so only this redundant evaluation is skipped.
+func _observe_electrical() -> void:
+	electrical_diagnostics.observe(electrical.observation_readings(), scenario_seconds())
+	_last_electrical_history_revision = electrical.observation_revision()
+
+func _sample_electrical_history() -> void:
+	var revision := electrical.observation_revision()
+	if revision == _last_electrical_history_revision:
+		return
+	if profiler != null:
+		profiler.begin_scope("electrical.history")
+	electrical_diagnostics.observe_history(electrical.observation_readings(), scenario_seconds())
+	_last_electrical_history_revision = revision
+	if profiler != null:
+		profiler.end_scope()
+
 func advance(seconds: float) -> void:
 	if is_finite(seconds) and seconds > 0.0:
 		_elapsed += seconds
@@ -291,16 +353,30 @@ func advance(seconds: float) -> void:
 		# Capture direct scenario inputs only at a whole-second boundary,
 		# not on every fractional frame. Commands already refresh explicitly.
 		if _stepped_seconds < target:
-			electrical_diagnostics.observe_history(electrical.readings(), scenario_seconds())
+			_sample_electrical_history()
 		while _stepped_seconds < target:
-			_collect_communications_requests()
+			if profiler != null:
+				profiler.begin_scope("station.step")
+			if profiler != null:
+				profiler.begin_scope("station.demand")
+			var requests := _collect_communications_requests()
+			if profiler != null:
+				profiler.end_scope()
 			# step() integrates the current solution, then forecasts the next one.
 			# Preserve the allocation before stepping to give both models the same interval.
-			var allocation := _communications_allocation()
+			if profiler != null:
+				profiler.begin_scope("station.readiness")
+			var allocation := _communications_allocation(requests)
 			communications.refresh_supply(allocation)
 			_refresh_hf_local()
 			_refresh_satellite_local()
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("electrical.step")
 			electrical.step()
+			if profiler != null:
+				profiler.end_scope()
 			# Link tasks use equipment readiness during this interval, not readiness
 			# newly achieved by POST at its end.
 			var start_links := network_uplinks(scenario_seconds())
@@ -309,17 +385,41 @@ func advance(seconds: float) -> void:
 				racks[id] = satellites.data_session(id).rack if not satellites.long_range_active() else ""
 			if satellites.long_range_active():
 				racks[Satellites.LONG_RANGE_ID] = satellites.long_range_session().rack
+			if profiler != null:
+				profiler.begin_scope("external.advance")
 			external_world.advance_interval()
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("hf.advance")
 			hf_link.advance_interval(scenario_seconds() + 1)
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("satellite.advance")
 			satellites.advance_interval(scenario_seconds() + 1, environment.conditions(), allocation)
+			if profiler != null:
+				profiler.end_scope()
 			var end_links := network_uplinks(scenario_seconds() + 1)
 			# A native transfer that finished this second already used its interval.
 			for i in range(end_links.size()):
 				end_links[i].busy = end_links[i].busy or start_links[i].busy
+			if profiler != null:
+				profiler.begin_scope("network.advance")
 			network.reconcile_connection_bindings(network_bindings())
 			network.advance_interval(scenario_seconds() + 1, end_links)
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("station.traffic")
 			_capture_comms_traffic(scenario_seconds() + 1, racks)
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("communications.advance")
 			var post_failure_observed := communications.advance_interval(allocation)
+			if profiler != null:
+				profiler.end_scope()
 			_stepped_seconds += 1
 			# Establish observed failures before the next allocation can make
 			# them stale. The session publishes only after both reconciliations.
@@ -328,6 +428,9 @@ func advance(seconds: float) -> void:
 			refresh_communications_power()
 			if _reacquire_network_satellites(start_links):
 				refresh_communications_power()
+			if profiler != null:
+				var duration := profiler.end_scope()
+				profiler.record_step(duration, scenario_seconds())
 
 func _capture_comms_traffic(now: int, racks: Dictionary) -> void:
 	var routed := network.interval_bytes()
@@ -480,13 +583,16 @@ func restore_candidate(snapshot: Dictionary) -> String:
 	_comms_traffic = snapshot.traffic.duplicate(true)
 	if export_state() != snapshot:
 		return "STATION SNAPSHOT CHANGED DURING RESTORE"
+	# Restore validated the complete history against the current forecast.
+	_last_electrical_history_revision = electrical.observation_revision()
 	return ""
 
 # Verify that a zero-time dependency reconciliation would leave all saved
 # owner state unchanged. This runs only on the detached candidate, never
 # the live session, and does not observe alerts or remote RF conditions.
 func _validate_restored_supply() -> bool:
-	for request in _power_requests():
+	var requests := _power_requests(false)
+	for request in requests:
 		var consumer := electrical.consumer_reading(request.id)
 		if consumer.is_empty() or consumer.requested_kw != request.requested_kw or consumer.minimum_kw != request.minimum_kw:
 			return false
@@ -495,7 +601,7 @@ func _validate_restored_supply() -> bool:
 	var electronics_before := communications.export_state()
 	var hf_before := hf_link.export_state()
 	var satellites_before := satellites.export_state()
-	communications.refresh_supply(_communications_allocation())
+	communications.refresh_supply(_communications_allocation(requests))
 	_refresh_hf_local()
 	_refresh_satellite_local()
 	_refresh_hf_local()

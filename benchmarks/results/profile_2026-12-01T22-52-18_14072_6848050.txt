@@ -1,0 +1,43 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: headless_bulk / workload: nominal / instrumented: true
+Completed seconds: 600 / wall seconds: 4.360 / measured work seconds: 4.360
+Correctness: clock checks; no cross-partition comparison / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 2622a95c2172e3e1afba6cab6862320242311673
+Simulated s / wall s: 137.60
+Steps: 600 / median 6.971 ms / P95 7.962 ms / P99 9.267 ms / max 40.189 ms
+Frame max gap: 0.000 ms; percentile samples: 600
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+electrical.solver_probe.compare | 1200 | 1022.373 | 1022.373 | 0.852 | 16.002 | 23.5%
+electrical.diagnostics | 600 | 711.847 | 711.847 | 1.186 | 15.799 | 16.4%
+electrical.solve | 600 | 460.850 | 460.850 | 0.768 | 1.124 | 10.6%
+station.readiness | 1200 | 452.721 | 452.721 | 0.377 | 0.872 | 10.4%
+satellite.advance | 600 | 267.835 | 267.835 | 0.446 | 4.399 | 6.2%
+station.demand | 1200 | 224.299 | 224.299 | 0.187 | 0.967 | 5.2%
+station.step | 600 | 4347.218 | 218.002 | 7.245 | 40.189 | 5.0%
+network.advance | 600 | 204.096 | 204.096 | 0.340 | 1.189 | 4.7%
+electrical.step | 600 | 1808.655 | 189.092 | 3.014 | 35.403 | 4.3%
+station.alerts | 600 | 172.026 | 172.026 | 0.287 | 0.849 | 4.0%
+network.reconcile | 600 | 139.481 | 139.481 | 0.232 | 0.751 | 3.2%
+electrical.solver_probe.check | 1200 | 136.340 | 136.340 | 0.114 | 0.626 | 3.1%
+communications.advance | 600 | 42.204 | 42.204 | 0.070 | 9.300 | 1.0%
+station.reconcile | 600 | 1452.134 | 41.643 | 2.420 | 17.187 | 1.0%
+station.traffic | 600 | 40.376 | 40.376 | 0.067 | 0.387 | 0.9%
+station.observations | 600 | 10.456 | 10.456 | 0.017 | 0.062 | 0.2%
+external.advance | 600 | 8.163 | 8.163 | 0.014 | 0.246 | 0.2%
+hf.advance | 600 | 5.414 | 5.414 | 0.009 | 0.050 | 0.1%
+SOLVER ELIGIBILITY SHADOW // ALL INTERVALS STILL SOLVED
+Checks: 600 / eligible: 600 (100.0%) / verified: 600 / mismatches: 0
+Check 136.340 ms / shadow comparison 1022.373 ms / elapsed-step solves 503.512 ms
+Eligible solves 503.512 ms / verified solves 503.512 ms
+Estimated net saving (not achieved): 367.172 ms; excludes comparison/recording overhead
+SLOWEST STEPS / SCENARIO SECOND | ms
+259316 | 40.189
+259323 | 37.524
+259317 | 24.184
+259324 | 20.630
+259325 | 13.195
+259318 | 12.164
+259327 | 9.267
+259321 | 9.050
+259328 | 8.616
+259326 | 8.487

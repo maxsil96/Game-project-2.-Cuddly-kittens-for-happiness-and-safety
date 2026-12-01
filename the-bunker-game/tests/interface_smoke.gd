@@ -74,6 +74,7 @@ func _run() -> void:
 	await _test_compact_shell_layout()
 	await _test_configuration_layout()
 	await _test_rendering_preferences()
+	await _test_profiler_interface()
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_alert_instruments()
@@ -3553,3 +3554,39 @@ func _test_long_range_overview() -> void:
 	check(comms._traffic_ids() == ["SAT-01", "SAT-02", "HF-01"] and comms._traffic_ids().get_typed_builtin() == TYPE_STRING, "Standard traffic identity list is a typed string array")
 	app.queue_free()
 	await process_frame
+
+func _test_profiler_interface() -> void:
+	var path := "user://profiler_interface_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "PROFILER") and app._profiler_open, "Profiler opens from DEBUG")
+	if not app._profiler_open:
+		app.queue_free()
+		await process_frame
+		return
+	check(_press_config_button(app, "TIMINGS: ON") and not app._profile_instrumented, "Disable profiler timing")
+	check(_press_config_button(app, "TIMINGS: OFF") and app._profile_instrumented, "Re-enable profiler timing")
+	check(_press_config_button(app, "60 S") and _press_config_button(app, "RUN") and app._profile_benchmark.running, "Controlled benchmark begins")
+	app._dispatch(0)
+	check(app.page == "settings" and app.station_session.is_config_paused(), "Controlled benchmark guards navigation")
+	check(_press_config_button(app, "CANCEL RUN") and not app._profile_benchmark.running, "Controlled benchmark cancels")
+	check(app.station_session.state.export_state() == baseline, "Controlled benchmark does not change live station")
+	check(_press_config_button(app, "ARM / RESUME MAIN") and app.page == "home" and not app.station_session.is_config_paused(), "Live capture resumes MAIN")
+	app.station_session.advance(2.0)
+	app._dispatch(6)
+	check(app.station_session.is_config_paused() and app.station_session.state.profiler == null, "Returning to CONFIG detaches live capture")
+	check(app._profile_result.get("completed_seconds", 0) == 2, "Live capture reports elapsed simulation seconds")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "PROFILER"), "Reopen retained capture register")
+	check(not app._profile_result.is_empty() and _press_config_button(app, "BACK / DEBUG") and app._debug_view_open, "Profiler back retains DEBUG hierarchy")
+	app._dispatch(7)
+	check(not app._debug_view_open and app.page == "settings", "DEBUG back remains CONFIG")
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

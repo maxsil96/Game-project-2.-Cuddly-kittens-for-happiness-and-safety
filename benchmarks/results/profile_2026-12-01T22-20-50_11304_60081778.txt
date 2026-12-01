@@ -1,0 +1,7 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: graphical_single_sliced / workload: nominal / instrumented: false
+Completed seconds: 600 / wall seconds: 6.043 / measured work seconds: 3.207
+Correctness: full-state match (unprofiled single-step reference) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev b837bda639f24b554f1ea46780c076fee44bdf55
+Simulated s / wall s: 99.29
+Batches: 205 / max batch 18.680 ms / max frame-start gap 40.152 ms

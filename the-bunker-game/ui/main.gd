@@ -5,6 +5,10 @@ const AlertRegister = preload("res://ui/alert_register.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const ConfigurationPage = preload("res://ui/configuration_page.gd")
+const ProfilerPage = preload("res://ui/simulation_profiler_page.gd")
+const SimulationProfiler = preload("res://simulation/debug/simulation_profiler.gd")
+const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
+const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
 const StationState = preload("res://simulation/station_state.gd")
@@ -98,6 +102,20 @@ var _context_bindings: Array[Array] = []
 var _menu_context: Array = []
 var _quit_confirmation := false
 var _debug_view_open := false
+var _profiler_open := false
+var _profiler_page: ProfilerPage
+var _profile_benchmark := ProfileBenchmark.new()
+var _profile_capture: SimulationProfiler
+var _profile_case := "nominal"
+var _profile_seconds := 600
+var _profile_instrumented := true
+var _profile_result: Dictionary = {}
+var _profile_metadata: Dictionary = {}
+var _profile_feedback := ""
+var _profile_directory := ""
+var _profile_start_us := 0
+var _profile_start_second := 0
+var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _power_static_cache := true
 var _save_store := SaveStore.new()
@@ -112,6 +130,7 @@ var _previous_max_fps := 0
 var _vsync_notice := ""
 
 func _ready() -> void:
+	set_process(false)
 	_previous_max_fps = Engine.max_fps
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
@@ -135,6 +154,11 @@ func _ready() -> void:
 	_apply_resolution()
 
 func _exit_tree() -> void:
+	if _profile_capture != null and is_instance_valid(station_session):
+		station_session.state.set_profiler(null)
+		_profile_capture = null
+	if _profile_benchmark.running:
+		_profile_benchmark.cancel()
 	# Engine.max_fps is process-global; release our setting if the controller is removed.
 	Engine.max_fps = _previous_max_fps
 
@@ -299,6 +323,8 @@ func _remember_workspace() -> void:
 	_workspaces[_subsystem_for(_rendered_page)] = position
 
 func _switch_subsystem(destination: String) -> void:
+	if _profile_benchmark.running:
+		return
 	if destination.is_empty() or destination not in SUBSYSTEM_PAGES:
 		return
 	var current := _subsystem_for(page)
@@ -355,6 +381,10 @@ func _flash_context(slot: int) -> void:
 		shell.flash(slot)
 
 func _dispatch_context(slot: int) -> void:
+	if page == "settings" and _profiler_open:
+		if slot == 7:
+			_profiler_action("back", null)
+		return
 	if slot < 0 or slot >= _actions.size() or _actions[slot].is_empty():
 		return
 	var action := _actions[slot]
@@ -498,6 +528,14 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	if page == "settings" and _profile_capture != null:
+		_finish_live_profile()
+	if page != "settings":
+		if _profile_benchmark.running:
+			_profile_benchmark.cancel()
+			_finish_benchmark_profile()
+		_profiler_open = false
+	_profiler_page = null
 	station_session.set_config_paused(page == "settings")
 	if page != "settings":
 		_quit_confirmation = false
@@ -574,6 +612,13 @@ func _render() -> void:
 		_update_alert_slots()
 		_update_status()
 		return
+	elif page == "settings" and _profiler_open:
+		shell.heading.text = "MFD // CONFIGURATION / PROFILER"
+		_profiler_page = ProfilerPage.new(preferences.palette, _profile_case, _profile_seconds, _profile_instrumented)
+		_profiler_page.action_requested.connect(_profiler_action)
+		shell.content.add_child(_profiler_page)
+		_update_profiler_page()
+		_bind(captions, 7, "CANCEL", "close_profiler")
 	elif page == "settings":
 		shell.heading.text = "MFD // CONFIGURATION"
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
@@ -978,6 +1023,8 @@ func _navigate_parent() -> void:
 	_render()
 
 func _open_alerts_from_bar(key: String) -> void:
+	if _profile_benchmark.running:
+		return
 	_open_alert_register(key)
 	if not key.is_empty() and is_instance_valid(_alert_register) and _alert_register.selected_key() == key:
 		_alert_register.inspect()
@@ -1359,13 +1406,17 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler"]:
 		return
 	match action:
 		"debug":
 			_open_debug_view()
 		"close_debug":
 			_close_debug_view()
+		"profiler":
+			if page == "settings" and _debug_view_open:
+				_profiler_open = true
+				_render()
 		"test_power":
 			if page == "settings" and _debug_view_open:
 				page = "electrical"
@@ -1400,10 +1451,127 @@ func _open_debug_view() -> void:
 	_render()
 
 func _close_debug_view() -> void:
+	_profiler_open = false
 	if page != "settings" or not _debug_view_open:
 		return
 	_debug_view_open = false
 	_render()
+
+# Developer captures are session-local and never serialized as station state.
+func _profile_environment() -> Dictionary:
+	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
+		"fps_limit": preferences.fps_limit, "resolution": str(get_viewport_rect().size),
+		"power_static_cache": _power_static_cache}
+
+func _start_live_profile() -> void:
+	_profile_capture = SimulationProfiler.new()
+	_profile_metadata = ProfileReport.metadata()
+	_profile_metadata.merge(_profile_environment())
+	_profile_start_second = station_session.state.elapsed_seconds()
+	_profile_start_us = Time.get_ticks_usec()
+	_profile_frame_us = 0
+	station_session.state.set_profiler(_profile_capture)
+	set_process(true)
+	page = "home"
+	_render()
+
+func _finish_live_profile() -> void:
+	var duration := Time.get_ticks_usec() - _profile_start_us
+	station_session.state.set_profiler(null)
+	var measurements := _profile_capture.report()
+	_profile_result = _profile_metadata.duplicate()
+	_profile_result.merge({"mode": "interactive", "case": "live_session", "instrumented": true,
+		"start_playable_second": _profile_start_second,
+		"completed_seconds": station_session.state.elapsed_seconds() - _profile_start_second,
+		"wall_us": duration, "work_us": measurements.exclusive_total_us,
+		"solver_mode": "conditional",
+		"correctness": "not checked (live gameplay)",
+		"interrupted": false, "profile": measurements})
+	_profile_capture = null
+	_profile_feedback = "LIVE CAPTURE STOPPED / EXPORT FROM PROFILER"
+	set_process(false)
+
+func _process(_delta: float) -> void:
+	if _profile_capture != null:
+		var now := Time.get_ticks_usec()
+		if _profile_frame_us > 0:
+			_profile_capture.record_frame_gap(now - _profile_frame_us)
+		_profile_frame_us = now
+	elif _profile_benchmark.running:
+		_profile_benchmark.tick()
+		if not _profile_benchmark.running:
+			_finish_benchmark_profile()
+		_update_profiler_page()
+
+func _finish_benchmark_profile() -> void:
+	_profile_result = _profile_benchmark.result.duplicate(true)
+	_profile_result.merge(_profile_metadata)
+	_profile_feedback = "BENCHMARK FINISHED / EXPORT RESULTS"
+	set_process(false)
+
+func _update_profiler_page() -> void:
+	if not is_instance_valid(_profiler_page):
+		return
+	var progress := 0.0
+	if _profile_benchmark.running and _profile_benchmark.target > 0:
+		# Two separately labelled phases, each with its own progress.
+		var count := _profile_benchmark.verified if _profile_benchmark.phase == "verify" else _profile_benchmark.done
+		progress = 100.0 * count / _profile_benchmark.target
+	elif not _profile_result.is_empty():
+		progress = 100.0
+	_profiler_page.update_view(_profile_benchmark.running, _profile_benchmark.status(), progress, _profile_result, _profile_feedback)
+
+func _profiler_action(action: String, value: Variant) -> void:
+	if page != "settings" or not _profiler_open:
+		return
+	if _profile_benchmark.running:
+		if action in ["cancel", "back"]:
+			_profile_benchmark.cancel()
+			_finish_benchmark_profile()
+			_update_profiler_page()
+		return
+	match action:
+		"back":
+			_profiler_open = false
+			_render()
+		"case":
+			if value is String and value in ["nominal", "active", "distress"]:
+				_profile_case = value
+				_render()
+		"seconds":
+			if value is int and value in [60, 600, 3600, 36000]:
+				_profile_seconds = value
+				_render()
+		"instrumented":
+			if value is bool:
+				_profile_instrumented = value
+				_render()
+		"capture":
+			_start_live_profile()
+		"run":
+			_profile_metadata = _profile_environment()
+			_profile_feedback = ""
+			if _profile_benchmark.start(_profile_case, _profile_seconds, _profile_instrumented):
+				set_process(true)
+			else:
+				_finish_benchmark_profile()
+			_update_profiler_page()
+		"export":
+			if not _profile_result.is_empty():
+				var written := ProfileReport.write(_profile_result)
+				if written.ok:
+					_profile_directory = str(written.directory)
+					_profile_feedback = "SAVED / " + str(written.path).get_file()
+				else:
+					_profile_feedback = "EXPORT FAILED / " + str(written.error)
+				_update_profiler_page()
+		"folder":
+			var folder := ProfileReport.directory() if _profile_directory.is_empty() else _profile_directory
+			var error := DirAccess.make_dir_recursive_absolute(folder)
+			if error == OK:
+				error = OS.shell_open(folder)
+			_profile_feedback = "FOLDER OPEN REQUESTED" if error == OK else "OPEN FOLDER FAILED / " + error_string(error)
+			_update_profiler_page()
 
 func _session_view_data() -> Dictionary:
 	if not _session_view_open:

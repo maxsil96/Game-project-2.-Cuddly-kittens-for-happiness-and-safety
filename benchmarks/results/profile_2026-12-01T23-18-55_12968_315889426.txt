@@ -1,0 +1,7 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: headless_bulk / workload: nominal / instrumented: false
+Completed seconds: 36000 / wall seconds: 145.324 / measured work seconds: 145.324
+Correctness: full-state and electrical forecast match (unconditional bulk reference) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 1bdbf8f869e0ffef9cf4d28d52bb8b75fc5599e0
+Electrical solver mode: conditional
+Simulated s / wall s: 247.72

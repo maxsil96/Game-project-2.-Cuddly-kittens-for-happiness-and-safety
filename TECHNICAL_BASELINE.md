@@ -34,7 +34,278 @@ Prefer shared game logic and adjustable presentation or performance settings whe
 
 Raise substantial compatibility or performance trade-offs with the owner before removing features, reducing simulation fidelity or restricting the main desktop edition. Do not silently compromise the general game to meet the low-end target.
 
-No fixed performance budget, frame-rate target or requirement to maintain separate editions has been established.
+No fixed general performance budget, frame-rate target or requirement to maintain separate editions has been established. For planned terminal suspension, a provisional feasibility objective is to advance ten simulated hours in less than 30 real-world seconds on the owner's low-spec laptop (including normal suspension overhead). At the current one-second integration boundary this requires 36,000 steps, or more than 1,200 steps per second before overhead. The ROCK 4 SE remains a low-end target, but acceptable suspension duration and any hardware-specific compromises are to be evaluated on actual hardware. Preserve correct simulation results and responsive interruption on all targets; this objective is not a measured result or permission to reduce simulation fidelity. See the [simulation development contract](ARCHITECTURE.md#simulation-development-contract) and [terminal suspension design](ARCHITECTURE.md#terminal-suspension-agreed-gameplay-direction-not-implemented). Substantial new or revised features must consider cumulative recurring work over hours and worst-operation latency, not merely interactive FPS. For scale, an additional 0.1 ms of work each simulated second adds 3.6 s to a ten-hour advance if the one-second cadence is retained. Use representative short measurements in development and integrated long advances at milestones; the shared target is not a fixed per-owner budget, hardware-dependent CI gate or prerequisite to new gameplay.
+
+### Simulation advancement baseline
+
+Current measured baseline: the consolidated electrical hybrid pilot at `1bdbf8f869e0ffef9cf4d28d52bb8b75fc5599e0`, Windows Intel Pentium N4200, Godot 4.7.2. The first pilot is complete. These measurements are evidence for the [simulation development contract](ARCHITECTURE.md#simulation-development-contract), not universal performance requirements or permission to simplify gameplay.
+
+| Current verification / workload | Result |
+| --- | --- |
+| Ten-hour nominal headless bulk | 145.324 s conditional vs 168.032 s unconditional (13.51% less wall time; exact final state and electrical forecast match) |
+| Initial historical ten-hour checkpoint | 179.698 s; current conditional run is 19.13% shorter, subject to cross-revision variability |
+| 600 s nominal same-build comparison | Approximately 12% less wall time; 600/600 reused in the instrumented run |
+| 600 s distress repeated comparison | No reproducible material wall-time penalty; 22 reuse / 578 fallback intervals in the instrumented run |
+| Provisional ten-hour suspension objective | Less than 30 s including normal suspension overhead; approximately 4.84x current raw throughput still needed |
+
+See the [final ten-hour checkpoint](#final-ten-hour-nominal-checkpoint) and historical measurements for revision identity, full precision and limitations. The current coordinator still executes ordered one-second intervals; conditional electrical solving, narrow observation and power-coordination paths are implemented. Terminal suspension, actual wake responsiveness and analytical/global interval skipping are not implemented. Further optimization is driven by concrete new features and measured bottlenecks, not obligatory migration. ARM64/cyberdeck performance is not established by laptop results.
+
+#### Current reproducible benchmark commands
+
+Run from the repository root after import with the pinned engine (PowerShell; set `$godot` to the Godot console executable). The [headless benchmark](the-bunker-game/tests/suspension_benchmark.gd) supports nominal, active and distress cases.
+
+```powershell
+# Compare advancement partitions, including publication and sliced execution.
+& $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=all
+# Raw throughput, and paired electrical reference comparison.
+& $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=bulk --export=1
+& $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=bulk --solver-compare=1 --export=1
+# Profile actual execution and solver outcomes.
+& $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=distress --mode=bulk --solver-compare=1 --profile=1 --export=1
+# Milestone only: long same-build comparison.
+& $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=36000 --case=nominal --mode=bulk --solver-compare=1 --export=1
+```
+
+The paired option is bulk-only; it measures conditional and unconditional electrical paths separately from the same reference-prepared fixture, checks final persisted station state and electrical forecast outside timing, and exports separate reports. It does not independently verify every new owner or all intermediate transitions. The older shadow-only option has been retired. The active case includes provisional satellite archive generation, with a known historically observed blocking step; do not use that isolated spike to infer normal throughput or redesign the provisional gameplay solely for optimization.
+
+### Simulation profiler
+
+The opt-in development profiler instruments owner-local simulation boundaries in `simulation/debug/`, with explicit attachment to a station and its electrical/ephemeris owners. Timing is off by default, is not persisted or used in model decisions, and does not change the existing integration cadence. Measured scopes include station steps, demand/readiness, electrical solve and resource work, diagnostics/history, external infrastructure, HF/satellite/network advancement, ephemeris generation, observations/alerts and synchronous readings publication. Nested inclusive/exclusive timing separates child work from its caller; exclusive percentages are of total measured scope time, not total wall-clock or rendering time. Invocation counts, means, maxima, step percentiles (first 36,000 samples), slowest ten step timestamps and frame-start gaps are retained in bounded aggregates. Interactive measurements include ordinary command-triggered measured work and synchronous instrument updates, not GPU rendering times or every uninstrumented operation.
+
+Use CONFIG → DEBUG → PROFILER for an interactive capture or controlled benchmark. Workload choices share the headless fixture definitions: nominal, active HF/satellite download (provisional; intentionally measures the archive spike without optimizing it), and electrical distress (explicit geothermal derating and low primary battery energy). Controlled durations: 60, 600, 3,600 or 36,000 simulated seconds. The graphical runner advances single seconds with a 12 ms target wall-time batch budget, leaves the live station paused, and compares exported state and the derived electrical forecast to an independent uninstrumented single-step reference using unconditional electrical solving; setup, reference execution and reporting are excluded from measured wall/work times. This checks the measured path against the reference at the final boundary, including profiling noninterference and conditional electrical equivalence, not equivalence across different partitions or correctness of every gameplay feature. Cancelled or failed setup/verification is reported as such, never as a successful equivalence test. Individual operations and fixture preparation can still block; a wall-time batch budget is not a hard latency bound.
+
+Use TIMINGS OFF for an uninstrumented graphical comparison. Compare identical workloads, duration, instrumentation setting and rendering settings. Graphical wall time includes scheduling and VSync/FPS cap effects; work time measures execution of batches. Interactive work time is the sum of measured exclusive scopes, rather than a whole-run CPU total. For raw headless throughput use the current benchmark commands above; for a detailed headless profile and report:
+
+```powershell
+& $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=single --profile=1 --export=1
+```
+
+The existing comparative modes and synthetic wake probe remain available; `--profile=1` is optional and `--export=1` writes timestamped reports. The graphical profiler's isolated single-step batches omit the illustrative wake polling included in the original headless sliced workload. Do not compare their timings as if the work and frame scheduling were identical.
+
+Export JSON/TXT from the GUI to [benchmarks/results](benchmarks/results/README.md) in a detected checkout, or the user's writable data directory for exported builds. Reports contain aggregate timing and engine/host metadata, not gameplay saves. Revision identification is best-effort from local Git HEAD and may be unknown; annotate exact tested commit/local changes when contributing results. Commit selected result files manually. No timing threshold is a CI gate. Station and interface smoke coverage exercises equivalence, capture lifetime, reference verification, cancellation, isolation and report export without asserting wall-clock thresholds. Windows graphical captures and headless laptop comparisons have been performed; see the historical measurements below. ARM64 exported-build behavior and cyberdeck overhead remain unverified.
+
+#### Extending the profiler for new simulation domains
+
+Follow the [simulation development and verification contracts](ARCHITECTURE.md#simulation-development-contract). A substantial recurring or scalable operation should have a focused measurement when existing scopes do not expose its cost. Prefer explicit capture attachment via `StationState.set_profiler()` and existing owner references. The capture is nullable and session-local; balance `begin_scope("domain.operation")` and `end_scope()` on every path, and leave the ordinary path free of timing allocations and expensive reporting. Use stable descriptive scope names. Add counters only for meaningful invocation, reuse or fallback behavior. Do not make gameplay depend on profiler state or host time.
+
+Add or extend reproducible fixture scenarios in `simulation/debug/profile_workloads.gd` when existing nominal, active and distress cases do not exercise a substantial new workload. Construct a detached station using validated inputs and commands; verify that intended operating states, dependencies and pending operations are actually present. Keep the fixture setup outside measured execution. When appropriate exercise normal, active and adverse regimes at representative equipment/operation counts; do not require new scenarios for every small feature. Extend the owner and station regression tests (and reference comparisons where appropriate) separately from the benchmark. A fixture or reference that shares the same new algorithm cannot independently prove that algorithm's correctness.
+
+Compare matching engine, revision, inputs, duration, execution mode and instrumentation. Examine absolute cost, invocation count, inclusive/exclusive timing, worst steps and scaling as well as total work and wall time. Compare uninstrumented throughput to establish actual benefit. Use short runs first; repeat anomalous or small differences and reserve long runs and target-hardware requests for substantial changes or milestones. Report what the workload verifies and what it does not. No hardware-dependent timing CI gate or fixed per-owner budget is established.
+
+### Historical simulation performance evidence
+
+The following records preserve the measurement sequence and reasoning from the initial investigation. They describe their tested revisions, not current requirements, pending work or a mandatory development sequence. Current instructions and baseline appear above; raw JSON/TXT reports are retained in [benchmarks/results](benchmarks/results/README.md).
+
+#### Initial advancement measurements
+
+Measured on 1 December 2026 by the owner on Windows, Intel Pentium N4200 @ 1.10 GHz (4 logical CPUs), Godot 4.7.2 stable official console executable, benchmark revision `d6982bc` (simulation baseline `72300b7`). These are headless wall-clock results, not exported-build or cyberdeck measurements. The opt-in [suspension benchmark](the-bunker-game/tests/suspension_benchmark.gd) remains the reproducible starting workload for broader simulation optimization.
+
+| Workload / simulated duration | Bulk (s) | Single (s) | Publish (s) | Sliced (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Nominal, 600 s | 3.236025 | 4.142853 | 4.539854 | 3.984964 |
+| Active HF and satellite download, 600 s | 10.693048 | 11.502343 | 11.882954 | 11.591123 |
+| Nominal, 36,000 s | 179.697984 | — | — | — |
+
+The ten-hour nominal bulk run achieved 200.34 steps/s (about 4.99 ms/step), nearly six times the 30 s target even without autosave, graphical or wake-policy overhead. The 600 s nominal single-step run took 28% longer than bulk; repeated call/observation overhead is a profiling candidate, not an isolated measurement. Representative MAIN reading construction took 0.451 s nominal and 0.412 s active over 600 publications; UI rendering was not measured. Sliced execution used a 12 ms nominal wall-clock budget, with measured work time 3.950 s nominal and 11.554 s active.
+
+| Sliced latency measurement | Nominal | Active |
+| --- | ---: | ---: |
+| Maximum individual step (ms) | 8.281 | 5916.902 |
+| Maximum batch (ms) | 14.712 | 5916.904 |
+| Maximum frame-yield gap (ms) | 14.808 | 5917.194 |
+
+The active workload contains one severe blocking step accounting for approximately 51% of sliced runtime. Source inspection identifies synchronous 24-hour ephemeris CSV generation in `satellite_contacts.gd` as a strong but unprofiled suspect. That communications gameplay is still subject to redesign; defer a substantial archive-specific optimization until its requirements are established. The general finding is that batch budgets do not bound latency within an individual expensive operation.
+
+All three runs reported zero benchmark failures. Both 600 s workloads matched complete exported owner states across bulk, single, publish and sliced modes, including the fractional clock. The isolated synthetic alert probe stopped at +3 s. The ten-hour run completed all steps, but did not compare ten-hour advancement partitions. Actual graphical/input latency, real early interruption, within-step alert transitions, pre-sleep save overhead and future machinery workload costs remain unverified.
+
+#### First graphical profile measurements (1 December 2026)
+
+Owner-run Windows N4200 / Godot 4.7.2 reports in [benchmarks/results](benchmarks/results/README.md), tested revision `ae864d050f6a8558f68928dcb07bc61fe055d7aa`. All used the graphical single-step sliced runner, 12 ms target budget, 60 FPS cap and VSync enabled. All four completed the requested duration, matched the full uninstrumented single-step reference, and reported no mismatched owners or cancellation.
+
+| Workload / simulated duration | Timing instrumentation | Measured batch work (s) | Measured wall (s) | Maximum batch (ms) | Maximum frame-start gap (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nominal, 60 s | On | 0.538 | 0.983 | 21.670 | 41.599 |
+| Nominal, 600 s | On | 4.695 | 8.707 | 17.602 | 42.883 |
+| Nominal, 600 s | Off | 4.855 | 9.106 | 23.243 | 46.756 |
+| Distress, 600 s | On | 4.965 | 8.966 | 21.297 | 41.622 |
+
+The instrumented nominal 600 s run happened to be faster than the uninstrumented run; the single pair does not isolate profiler overhead. Repeat matched runs when overhead or small gains matter. The instrumented nominal and distress maximum model-step times were 7.898 and 10.144 ms respectively (the step scope excludes pre-advance history). VSync/frame scheduling and verification are distinct from batch work; no active satellite or long-duration graphical measurement was made.
+
+Exclusive measured scope time, not total wall time (600 s captures):
+
+| Scope | Nominal (ms / share) | Distress (ms / share) | Calls in each run |
+| --- | ---: | ---: | ---: |
+| Electrical pre-advance history | 1027.5 / 22.11% | 1108.7 / 22.54% | 600 |
+| Electrical diagnostics | 916.2 / 19.71% | 1045.0 / 21.25% | 600 |
+| Station readiness | 660.4 / 14.21% | 662.2 / 13.46% | 1200 |
+| Electrical solve | 492.7 / 10.60% | 432.6 / 8.79% | 600 |
+| Station demand | 294.1 / 6.33% | 293.4 / 5.97% | 1200 |
+| Network advance and reconcile | 379.9 / 8.17% | 386.7 / 7.86% | 600 each |
+| Satellite advance | 280.8 / 6.04% | 273.6 / 5.56% | 600 |
+| Station alerts | 192.5 / 4.14% | 322.9 / 6.56% | 600 |
+
+Electrical history plus diagnostics consume 41.82% nominal and 43.79% distress in these single-step profiles. Source inspection confirms both scopes currently construct full detached electrical readings and a diagnostic assessment, then build observation records; the pre-advance history path deliberately does not update alert hysteresis. These scope timings do not yet isolate reading construction, assessment and history comparison. Bulk advancement samples pre-advance history only once per call, so do not project its single-step share onto bulk runs. In the nominal profile diagnostics alone account for approximately 25.3% of the inclusive station-step time, against 13.6% for the solver.
+
+These findings led to the narrow observation/history pass, then shared power coordination and conditional solver investigation. The original observation, command/restore and alert semantics were retained. No model simplification was established by this initial measurement.
+
+#### First electrical observation optimization (implemented and measured)
+
+The first pass uses narrow detached electrical observation inputs, shared assessment with presentation-only work omitted, and an owner-local forecast revision to skip redundant pre-advance history samples. No change to one-second integration, allocation, coherent observation cadence, alert hysteresis, persisted state or provisional communications behavior. See [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md#diagnostics-and-telemetry). The original full-reading/detailed/unconditional observation path is exercised by a test reference. Existing smoke tests continue to validate electrical and station behavior; new tests compare complete exported states, detailed reports and pre-boundary history timestamps across the two routes.
+
+Owner-run repeat profiles at tested revision `93bdfba5b171746a91c38af2ea7f0771c38fa0af` (reports exported 1 December 2026, 22:10–22:12 UTC) matched the original N4200, engine, workload duration, graphical execution mode, 12 ms target budget, VSync and 60 FPS settings. All three completed and passed full-state comparison against an uninstrumented single-step reference; no mismatched owners or cancellation. The prior CI run for this revision passed import, station, electrical and interface tests, including the dedicated full-reading observation regression. These are complementary checks: the graphical reference uses the same optimized code, not the pre-optimization implementation.
+
+| 600 s workload | Prior work (s) | New work (s) | Work reduction | Prior wall (s) | New wall (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nominal, timings on | 4.695 | 3.580 | 23.75% | 8.707 | 6.678 |
+| Nominal, timings off | 4.855 | 3.575 | 26.36% | 9.106 | 7.068 |
+| Distress, timings on | 4.965 | 3.656 | 26.37% | 8.966 | 7.042 |
+
+Both instrumented repeats omit the electrical.history scope entirely (zero samples in these workloads); electrical.diagnostics retains 600 invocations, with measured cost decreasing from 916.2 to 720.3 ms nominal and 1045.0 to 798.6 ms distress. The eliminated redundant sample is the dominant improvement. Mean inclusive station-step cost (which excludes pre-advance history) changed from 6.034 to 5.902 ms nominal and 6.349 to 6.029 ms distress; do not claim the full batch improvement as an equivalent per-step or bulk improvement. Nominal instrumented median/P95/P99/max model-step times changed from 5.914/6.708/7.061/7.898 to 5.840/6.903/7.303/7.610 ms; distress from 6.183/7.212/7.730/10.144 to 5.974/6.870/7.091/7.743 ms. Frame-start gaps remain variable (nominal 39.178 ms; distress 44.405 ms). The matched pair of new timings-on/off nominal work times is within 0.13%; this does not establish exact instrumentation overhead. Single runs are directional evidence, not statistical guarantees. Ten-hour throughput had not yet been measured at this stage.
+
+Remaining exclusive costs (600 s):
+
+| Scope | Nominal (ms / share) | Distress (ms / share) |
+| --- | ---: | ---: |
+| Station readiness + demand | 1055.0 / 29.79% | 993.9 / 27.48% |
+| Electrical diagnostics | 720.3 / 20.34% | 798.6 / 22.08% |
+| Electrical solve | 519.5 / 14.67% | 465.1 / 12.86% |
+| Network advance + reconcile | 384.1 / 10.85% | 383.6 / 10.60% |
+| Satellite advance | 277.3 / 7.83% | 267.0 / 7.38% |
+| Station alerts | 185.9 / 5.25% | 312.8 / 8.65% |
+
+The remaining costs motivated the narrow shared communications power-coordination pass. Repeated request metadata and full consumer readings were avoidable, but both readiness passes were retained to preserve POST, restart and reservation semantics.
+
+#### Shared power coordination pass (implemented and measured)
+
+Routine communications electronics and heater requests omit registration descriptions and nominal ratings; the full form remains available for installation. The station reuses the same submitted request batch to obtain solved delivery by ID rather than constructing a second request vector. Electrical exposes a scalar delivered-power query for installed consumers, used for both allocation snapshots and local heater readiness. No persistent cache, additional coordinator, solver change, or change to readiness-pass order. The existing atomic batch validation and interval-start versus next-interval allocation distinction remain intact. No changes to provisional satellite archive, link or orbital gameplay.
+
+Station regression coverage compares the new access path against full request metadata, regenerated allocation IDs and detached consumer reads, including initial registration, detached request data, active links, rack contention, direct power reassignment, POST recovery, heater changes and save/restore. Both demand submissions and readiness passes retained their cadence. Conditional readiness reconciliation was not implemented.
+
+Owner-run repeat profiles at revision `b837bda639f24b554f1ea46780c076fee44bdf55` (1 December 2026, 22:20–22:21 UTC) used the same N4200, engine, graphical mode, duration, batch budget, VSync and 60 FPS cap. All three completed, with exact full-state matches against uninstrumented single-step references and no cancellation or mismatched owners.
+
+| 600 s workload | Previous work (s) | New work (s) | Work reduction | Previous wall (s) | New wall (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nominal, timings on | 3.580 | 3.711 | -3.68% | 6.678 | 7.544 |
+| Nominal, timings off | 3.575 | 3.207 | 10.29% | 7.068 | 6.043 |
+| Distress, timings on | 3.656 | 3.399 | 7.03% | 7.042 | 6.200 |
+
+| Exclusive scope / 600 s | Previous nominal (ms) | New nominal (ms) | Previous distress (ms) | New distress (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Station readiness | 739.9 | 564.7 | 677.1 | 497.6 |
+| Station demand | 315.0 | 297.8 | 316.9 | 257.2 |
+| Combined | 1055.0 | 862.6 | 993.9 | 754.9 |
+
+Combined demand/readiness costs fell 18.24% nominal and 24.05% distress, with unchanged invocation counts (1200 each). The instrumented nominal run nevertheless took 3.68% more total work, with increases in other scopes despite no intended changes there; host/run variability and instrumentation overhead are not isolated by a single pair. The uninstrumented nominal and instrumented distress runs indicate a useful net improvement but not a guaranteed speedup. Compared with the initial graphical baseline, uninstrumented nominal work fell 33.93% (1.51x throughput) and instrumented distress work fell 31.55% (1.46x throughput). Nominal median/P95/P99/max model-step times were 6.106/6.825/7.202/9.222 ms and distress 5.554/6.364/6.777/7.639 ms. Bulk/ten-hour checkpoint follows below.
+
+Remaining nominal exclusive costs: electrical diagnostics 810.0 ms (22.11%), electrical solve 578.3 ms (15.79%), combined demand/readiness 862.6 ms (23.55%), network advancement/reconciliation 437.8 ms (11.95%). Distress: diagnostics 792.1 ms (23.59%), electrical solve 462.5 ms (13.77%), demand/readiness 754.9 ms (22.48%), network advancement/reconciliation 375.1 ms (11.17%). These costs motivated the subsequent bulk checkpoint and conditional solver pilot.
+
+CI for the measured revision failed six station assertions (three identical assertions on each access path) in the new power-coordination fixture. Electrical and interface suites passed, and no optimized/reference state mismatch was reported. Source inspection identified the fixture assumption that bus B would be unpowered without explicitly isolating the destination feeder. The test-only correction isolates FDR-02 before rack reassignment, checks zero delivery and observed unpowered state, retains link-release and recovery assertions, and restores feeder configuration. No production changes were made to remediate this failure. Corrected CI subsequently passed; see the bulk checkpoint below.
+
+#### Ten-hour bulk throughput checkpoint (1 December 2026)
+
+Owner-reported console output from the Windows N4200 laptop, Godot 4.7.2 stable official, using `--seconds=36000 --case=nominal --mode=bulk --export=1` with scope timing disabled after both optimization passes. The exact tested Git revision was not included in the pasted output; the exported JSON/TXT report (`profile_2026-12-01T22-28-15_1172_161767133`) can establish revision metadata when contributed.
+
+| Metric | Original headless baseline | Current checkpoint | Provisional objective |
+| --- | ---: | ---: | ---: |
+| Simulated seconds | 36,000 | 36,000 | 36,000 |
+| Measured wall (s) | 179.697984 | 159.364458 | <30 |
+| Measured work (s) | 179.697983 | 159.364457 | <30, leaving room for suspension overhead |
+| Steps/s | 200.3361 | 225.8973 | >1,200 |
+| Mean wall time per step (ms) | 4.992 | 4.427 | <0.833 |
+
+The measured reduction is 20.333526 s (11.32% less wall time; 12.76% higher throughput), materially smaller than the 33.93% uninstrumented graphical single-step work reduction. The original bulk path already amortized pre-advance history; graphical results cannot be projected directly onto bulk execution. One run per revision is directional evidence, not a statistically controlled speedup estimate. At that checkpoint the model would have required another 5.31x throughput improvement (81.18% less wall time), before actual suspension overhead or future station complexity. Bulk mode completed 36,000 steps, synthetic wake probe stopped at +3, and the script reported zero failures. This is not a long-duration cross-partition comparison, a graphical responsiveness measurement, or an implemented wake/suspension test. Zero reported batch/frame/step maxima in uninstrumented bulk mode mean those metrics were not measured.
+
+The corrected power-coordination fixture and complete regression suite passed CI at `0ec711064445b3a95be2dbaeb0670fd3892471e0` ([run 46759127796](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/46759127796)). Both passes were retained. The next historical measurement isolated bulk costs before the conditional solver experiment.
+
+#### Short instrumented bulk profile (1 December 2026)
+
+Owner-reported headless nominal profile, tested revision `0ec711064445b3a95be2dbaeb0670fd3892471e0`, Windows Pentium N4200, Godot 4.7.2, 600 simulated seconds, `--mode=bulk --profile=1 --export=1`. Report stem `profile_2026-12-01T22-34-35_3920_5226859`. Wall/work 2.821578 s, 212.647 steps/s; measured exclusive scopes total 2.808516 s. 600 completed steps, zero reported failures, synthetic wake +3; bulk clock checks, not cross-partition equivalence. Mean/median/P95/P99/max model-step times 4.681/4.657/4.928/5.166/5.577 ms. No graphical frame or batch latency measured. Ordinary pre-advance history scope absent; full coherent electrical diagnostic observation retained.
+
+| Exclusive scope | Calls | Total (ms) | Share |
+| --- | ---: | ---: | ---: |
+| Electrical diagnostics | 600 | 655.603 | 23.34% |
+| Electrical solve | 600 | 435.926 | 15.52% |
+| Station readiness | 1200 | 427.456 | 15.22% |
+| Station demand | 1200 | 209.747 | 7.47% |
+| Network advance/reconcile | 600 each | 313.036 | 11.15% |
+| Satellite advance | 600 | 247.846 | 8.82% |
+| Station alerts | 600 | 160.582 | 5.72% |
+| Other exclusive scopes | — | 358.320 | 12.76% |
+
+Electrical diagnostics plus solver accounted for 38.86%; readiness plus demand 22.69%. Even removing all measured solver cost would yield only about 1.18x throughput, ignoring check overhead, against the then-remaining 5.31x objective. This justified a contained owner-local shadow experiment, rather than a universal scheduling framework or fidelity reduction.
+
+#### Conditional electrical solver shadow experiment (historical)
+
+Stage one was a measurement-only experiment, with the original solver executed on every interval. At the historical revision below, the optional SOLVER PROBE control and headless `--profile=1 --solver-probe=1 --export=1` enabled before/after effective-constraint checks and exact post-integration retained-forecast versus solved-forecast comparison, including raw local charge reasons and persistent owner state. Rejected intervals were not tested for missed opportunities. The report separated checking, comparison and solve costs; estimated net savings excluded shadow snapshots and recording. The probe was retired during consolidation; these historical reports and the tested revision preserve the evidence, not a current executable option.
+
+Owner-run N4200 headless bulk shadow profiles at revision `2622a95c2172e3e1afba6cab6862320242311673` (1 December 2026, 22:52–22:53 UTC; JSON/TXT reports committed in `benchmarks/results/`) completed 600 steps each with zero benchmark failures. CI for that revision passed import and all station, electrical and interface suites ([run 46763666048](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/46763666048)).
+
+| Shadow metric / 600 steps | Nominal | Distress |
+| --- | ---: | ---: |
+| Eligible / verified | 600 / 600 (100%) | 22 / 22 (3.67%) |
+| False positives | 0 | 0 |
+| Rejected: buffer interruption episode | 0 | 577 |
+| Rejected: main storage constraint changed | 0 | 1 |
+| Check time (ms) | 136.340 | 20.820 |
+| Shadow comparison time (ms) | 1022.373 | 34.344 |
+| Elapsed-step solver wall time (ms) | 503.512 | 396.718 |
+| Verified solver wall time (ms) | 503.512 | 14.526 |
+| Estimated net saving (ms; not achieved) | 367.172 | -6.294 |
+| Nested electrical.solve scope (ms) | 460.850 | 388.791 |
+| Total shadow-run wall time (s) | 4.360386 | 3.068737 |
+
+The verified-solve wall timer includes surrounding profiling bookkeeping; the nominal nested solve scope minus check time gives a more conservative 324.510 ms of potential measured work savings. Nominal validity checking averaged 227.2 microseconds per interval, versus 768.1 microseconds of nested solver time; distress checking averaged 34.7 microseconds per interval because the interruption guard usually short-circuited. The nominal check therefore consumes about 29.6% of measured solver scope cost. Distress shows small negative estimated benefit, not a correctness problem. The earlier ordinary bulk profile measured 2.821578 s for 600 nominal steps; its cost distribution and these shadow measurements suggest only modest whole-station gains, not a precise speedup estimate. Shadow wall times are not production benchmarks, since they include snapshot comparison, timing and recording overhead. No cross-partition comparison was requested, and 622 verified candidates are finite evidence, not proof for all configurations. The tested interval covers only ten simulated minutes, not all resource regimes over ten hours.
+
+These results justified the next contained conditional execution pilot, without widening the validity rule or introducing a general invalidation framework.
+
+#### Conditional solver execution pilot (implemented and consolidated)
+
+Ordinary execution uses the conservative owner-local validity rule from the shadow experiment. When effective constraints match, retain the previous derived forecast after the original one-second resource and audit integration; otherwise solve normally. Reject active startup, non-AUTO operation and active buffer interruptions. Changed configuration and restored forecasts always solve, and the observation revision advances even on reuse. Coherent observations, station order and persistence are unchanged. An early rejected starting signature avoids the second signature. Temporary shadow snapshots and selection controls were removed after the paired measurements; ordinary captures collect only actual solver execution outcomes.
+
+The developer/test-only unconditional override is runtime state, not serialized. Controlled graphical verification runs against an unprofiled unconditional reference and compares both complete persisted station state and full electrical forecast readings. Headless `--solver-compare=1` runs matched conditional and unconditional bulk advancement from the same reference-prepared fixture, separately measures both, then compares complete exported station state and final derived electrical forecast outside the timing window. Both reports identify `solver_mode` and mismatched owners; a mismatch fails the benchmark. See the [current reproducible commands](#current-reproducible-benchmark-commands). The `profile.solver_execution` reports elapsed reused/fallback/reference counts and first fallback reasons (historical reports also include shadow counts). `electrical.reuse_check` measures normal eligibility-check work; `electrical.solve` includes command solves as before. Uninstrumented reports do not collect execution counters. Historical shadow runs are not throughput baselines. The measured short and long paired results are recorded below. Single-run ordering and host variability remain limitations; repeat if the measured difference is small.
+
+New deterministic regressions exercise actual skipped solves and exactly one observation revision increment per elapsed interval, exact forecast/state/conservation through resource constraints and startup/AUTO transitions, uninstrumented restored continuation, and a mixed station trajectory with checkpoints, diagnostic history/alerts and restoration. No proof for every future configuration is implied; the test reference and full fallback remain. No analytical advancement or sleep feature is introduced. See [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md#conditional-electrical-solving-implemented).
+
+Owner-run paired headless bulk reports at revision `766695d699ddf491a8f4f3ddca1b20d051157e2f` (1 December 2026, 23:02–23:03 UTC, Windows N4200, Godot 4.7.2) completed all 600 steps in each run, with zero benchmark failures and exact exported station state and electrical forecast matches. Complete CI at this revision passed ([run 46765540776](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/46765540776)).
+
+| Paired workload | Unconditional wall (s) | Conditional wall (s) | Wall reduction | Throughput change |
+| --- | ---: | ---: | ---: | ---: |
+| Nominal, uninstrumented | 2.753782 | 2.420879 | 12.09% | +13.75% |
+| Nominal, instrumented | 2.936357 | 2.584647 | 11.98% | +13.61% |
+| Distress, uninstrumented | 3.399582 | 4.867179 | -43.17% | -30.15% |
+
+Nominal instrumented execution reused 600/600 intervals (zero fallback, shadow or reference steps), with zero `electrical.solve` invocations during measurement. The unconditional reference ran 600 solves costing 456.821 ms; conditional validity checks cost 133.466 ms, or 222.4 microseconds/step. Electrical step inclusive cost decreased from 521.270 to 192.858 ms (-63.00%); allocation calculation replaced by checking costs 70.78% less. Total measured wall savings 351.710 ms; other scope costs largely matched. Electrical diagnostics still invoked 600 times (675.898 vs 673.994 ms). Nominal median/P95/P99/max station step times improved from 4.893/5.069/5.278/5.994 to 4.286/4.531/4.694/5.090 ms. The two nominal pairs consistently support an approximately 12% short-workload wall-time reduction; see the subsequent ten-hour checkpoint below.
+
+The initial distress pair had an additional 1.467597 s (2.446 ms/step) of conditional wall time, far beyond the measured shadow eligibility cost. Since that pair had no timing instrumentation, the cause could not be established.
+
+Repeat paired headless bulk runs at `de606938ced3ac17470e699aecc24ea04aab3b50` (1 December 2026, 23:06–23:07 UTC; no production code changes since the first pair) did not reproduce the slowdown. All four reports completed 600 steps, with zero failures and exact final exported state and electrical forecast equivalence.
+
+| Repeated distress workload | Unconditional wall (s) | Conditional wall (s) | Wall reduction |
+| --- | ---: | ---: | ---: |
+| Uninstrumented | 2.849479 | 2.830157 | 0.68% |
+| Instrumented | 2.989012 | 2.989214 | -0.007% |
+
+The instrumented conditional run reused 22 intervals and solved 578; fallback reasons were 577 buffer interruption episodes and one changed main storage constraint, exactly matching the shadow predictions. The solver scope fell from 390.202 to 375.595 ms; the check cost 14.685 ms, approximately offsetting that saving. Inclusive electrical step cost was 453.038 vs 462.195 ms; total wall difference only 0.202 ms. Median/P95/P99/max station step times were 4.920/5.281/5.598/7.691 ms unconditional vs 4.935/5.246/5.730/9.843 ms conditional. Latency tails remain variable; neither improvement nor regression in distress latency is established by this sample. The earlier outlier is consistent with run-to-run variation, not a reproducible 43% slowdown; its exact cause is unknown. Same-order paired runs remain susceptible to host effects.
+
+Retain the conservative implementation: the approximately 12% nominal improvement is repeatable across the two instrumentation modes, distress has no reproducible material wall-time penalty, and the paired comparisons and regression tests pass. Consolidation removes the stage-one shadow-only snapshots, counters, UI and CLI option while retaining the actual validity rule, unconditional test reference, profiling counters, boundary regressions and report files. Exact raw local auxiliary records are also checked in the consolidated electrical regression. No new optimization or wider eligibility is introduced. The final consolidated revision passed CI as recorded below.
+
+#### Final ten-hour nominal checkpoint
+
+The owner ran the consolidated revision `1bdbf8f869e0ffef9cf4d28d52bb8b75fc5599e0` on the same Windows Pentium N4200 laptop with Godot 4.7.2, using uninstrumented headless bulk `--seconds=36000 --case=nominal --mode=bulk --solver-compare=1 --export=1`. Both reports (1 December 2026, 23:18:55 UTC) completed all 36,000 steps, with zero benchmark failures and exact final exported station state and electrical forecast equivalence.
+
+| Ten-hour checkpoint | Wall (s) | Simulated seconds per real second |
+| --- | ---: | ---: |
+| Initial implementation | 179.697984 | 200.34 |
+| After observation and coordination optimizations, before reuse | 159.364458 | 225.90 |
+| Consolidated, unconditional reference | 168.031798 | 214.25 |
+| Consolidated, conditional | 145.323949 | 247.72 |
+| Provisional suspension objective | 30 | 1200 |
+
+The same-build pair saves 22.707849 s (13.51% less wall time; 15.63% greater throughput), consistent with the earlier short nominal pairs. Against the initial historical checkpoint the conditional run is 19.13% shorter (23.65% greater throughput), and against the pre-reuse checkpoint it is 8.81% shorter. Cross-revision comparisons include host/run variability and are not an isolated measurement of solver reuse; the unconditional reference itself took longer than the earlier pre-reuse run. The same-build pair is the strongest estimate of conditional execution's benefit for this trajectory.
+
+Both the consolidated revision and the subsequent report-upload revision `59e82de151c4f022de611f39eb52eba8178bb9d9` passed the complete geometry, import, station, electrical and interface CI checks (runs [46767390942](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/46767390942) and [46768660646](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/46768660646)).
+
+The pilot is complete on the available evidence. The ten-hour comparison verifies final state and forecast, not each intermediate forecast, every possible command schedule, long-run reuse counts (timings were disabled), or graphical responsiveness. Short boundary regressions provide complementary intermediate checks. Retain the conservative validity rule, unconditional reference, and profiler. The provisional 30-second objective still requires approximately 4.84 times current throughput, before suspension-specific overhead or future station complexity; do not treat this result as a completed suspension implementation. Terminal suspension stays deferred. Future optimization should be driven by gameplay development and measured bottlenecks, not obligatory migration of every subsystem.
 
 ## Distribution — future verification
 

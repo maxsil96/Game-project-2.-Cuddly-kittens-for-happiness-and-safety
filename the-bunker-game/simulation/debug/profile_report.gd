@@ -1,0 +1,94 @@
+extends RefCounted
+## Machine-readable results and compact human-readable summaries.
+const USER_DIRECTORY := "user://benchmarks/results"
+
+static func _repo_root() -> String:
+	var root := ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
+	if not OS.has_feature("template") and FileAccess.file_exists(root.path_join("TECHNICAL_BASELINE.md")):
+		return root
+	return ""
+
+static func directory() -> String:
+	var root := _repo_root()
+	return ProjectSettings.globalize_path(USER_DIRECTORY) if root.is_empty() else root.path_join("benchmarks/results")
+
+static func _revision() -> String:
+	var root := _repo_root()
+	if root.is_empty():
+		return "unknown"
+	var head := root.path_join(".git/HEAD")
+	if not FileAccess.file_exists(head):
+		return "unknown"
+	var value := FileAccess.get_file_as_string(head).strip_edges()
+	if value.begins_with("ref: "):
+		var ref_path := root.path_join(".git").path_join(value.trim_prefix("ref: "))
+		value = FileAccess.get_file_as_string(ref_path).strip_edges() if FileAccess.file_exists(ref_path) else ""
+	return value if value.length() == 40 else "unknown"
+
+static func metadata() -> Dictionary:
+	return {"schema": 1, "utc": Time.get_datetime_string_from_system(true),
+		"engine": Engine.get_version_info().string, "os": OS.get_name(),
+		"cpu": OS.get_processor_name(), "logical_cpus": OS.get_processor_count(),
+		"display_driver": DisplayServer.get_name(), "max_fps": Engine.max_fps,
+		"revision": _revision()}
+
+static func summary(result: Dictionary) -> String:
+	var lines: Array[String] = ["MERIDIAN // SIMULATION PROFILE",
+		"Mode: %s / workload: %s / instrumented: %s" % [result.get("mode", ""), result.get("case", ""), result.get("instrumented", false)],
+		"Completed seconds: %s / wall seconds: %.3f / measured work seconds: %.3f" % [result.get("completed_seconds", 0), float(result.get("wall_us", 0)) / 1000000.0, float(result.get("work_us", 0)) / 1000000.0],
+		"Correctness: %s / interrupted: %s" % [result.get("correctness", "not checked"), result.get("interrupted", false)],
+		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")]]
+	if result.has("solver_mode"):
+		lines.append("Electrical solver mode: " + str(result.solver_mode))
+	var wall := float(result.get("wall_us", 0))
+	if wall > 0.0:
+		lines.append("Simulated s / wall s: %.2f" % (float(result.get("completed_seconds", 0)) * 1000000.0 / wall))
+	if result.has("max_batch_us"):
+		lines.append("Batches: %s / max batch %.3f ms / max frame-start gap %.3f ms" % [result.get("batches", 0), float(result.max_batch_us) / 1000.0, float(result.get("max_frame_gap_us", 0)) / 1000.0])
+	var profile: Dictionary = result.get("profile", {})
+	if not profile.is_empty():
+		var steps: Dictionary = profile.steps
+		lines.append("Steps: %d / median %.3f ms / P95 %.3f ms / P99 %.3f ms / max %.3f ms" % [steps.count, steps.median_us / 1000.0, steps.p95_us / 1000.0, steps.p99_us / 1000.0, steps.max_us / 1000.0])
+		lines.append("Frame max gap: %.3f ms; percentile samples: %d%s" % [profile.frames.max_gap_us / 1000.0, steps.sample_count, " (truncated)" if steps.samples_truncated else ""])
+		lines.append("SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %")
+		for row in profile.scopes:
+			lines.append("%s | %d | %.3f | %.3f | %.3f | %.3f | %.1f%%" % [row.scope, row.calls, row.inclusive_us / 1000.0, row.exclusive_us / 1000.0, row.mean_us / 1000.0, row.max_us / 1000.0, row.exclusive_percent])
+		if profile.has("solver_execution"):
+			var execution: Dictionary = profile.solver_execution
+			lines.append("Elapsed solver intervals: %d / reused %d / fallback %d / reference %d" % [execution.steps, execution.reused, execution.fallback, execution.reference])
+			for reason in execution.fallback_reasons:
+				lines.append("Fallback / %s: %d" % [reason, execution.fallback_reasons[reason]])
+		lines.append("SLOWEST STEPS / SCENARIO SECOND | ms")
+		for spike in steps.worst:
+			lines.append("%d | %.3f" % [spike.station_second, spike.us / 1000.0])
+	return "\n".join(lines) + "\n"
+
+static func write(result: Dictionary, override_directory: String = "") -> Dictionary:
+	var folder := directory() if override_directory.is_empty() else ProjectSettings.globalize_path(override_directory)
+	var error := DirAccess.make_dir_recursive_absolute(folder)
+	if error != OK and override_directory.is_empty():
+		folder = ProjectSettings.globalize_path(USER_DIRECTORY)
+		error = DirAccess.make_dir_recursive_absolute(folder)
+	if error != OK:
+		return {"ok": false, "error": error_string(error)}
+	var stem := "profile_%s_%d_%d" % [Time.get_datetime_string_from_system(true).replace(":", "-"), OS.get_process_id(), Time.get_ticks_usec()]
+	var path := folder.path_join(stem)
+	var json := FileAccess.open(path + ".json", FileAccess.WRITE)
+	if json == null:
+		return {"ok": false, "error": error_string(FileAccess.get_open_error())}
+	json.store_string(JSON.stringify(result, "\t") + "\n")
+	json.flush()
+	error = json.get_error()
+	json.close()
+	if error != OK:
+		return {"ok": false, "error": "JSON: " + error_string(error)}
+	var txt := FileAccess.open(path + ".txt", FileAccess.WRITE)
+	if txt == null:
+		return {"ok": false, "error": "JSON saved; TXT: " + error_string(FileAccess.get_open_error()), "directory": folder}
+	txt.store_string(summary(result))
+	txt.flush()
+	error = txt.get_error()
+	txt.close()
+	if error != OK:
+		return {"ok": false, "error": "JSON saved; TXT: " + error_string(error), "directory": folder}
+	return {"ok": true, "path": path + ".json", "directory": folder}

@@ -93,7 +93,12 @@ func uplink_snr(id: String, downlink_snr: float) -> float:
 
 # Build an actual 24-hour ephemeris table at one-second resolution during
 # contact windows. Skip gaps rather than sample the whole day.
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+var profiler: Profiler
+
 func ephemeris_archive(source: String, now: int) -> Dictionary:
+	if profiler != null:
+		profiler.begin_scope("satellite.ephemeris_archive")
 	var lines := PackedStringArray(["source,scenario_s,target,az_deg,el_deg"])
 	var rows := 0
 	var archive_ids: Array[String] = _targets.duplicate()
@@ -119,7 +124,10 @@ func ephemeris_archive(source: String, now: int) -> Dictionary:
 				lines.append("%s,%d,%s,%.2f,%.2f" % [source, time, id, point.azimuth_deg, point.elevation_deg])
 				rows += 1
 				time += 1
-	return {"payload": ("\n".join(lines) + "\n").to_utf8_buffer(), "rows": rows}
+	var result := {"payload": ("\n".join(lines) + "\n").to_utf8_buffer(), "rows": rows}
+	if profiler != null:
+		profiler.end_scope()
+	return result
 
 # The actual received upload is stored at the remote endpoint before its
 # acknowledgment reaches Meridian. This is a last-record store, not a queue.

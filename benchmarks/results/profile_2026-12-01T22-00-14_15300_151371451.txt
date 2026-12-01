@@ -1,0 +1,38 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: graphical_single_sliced / workload: distress / instrumented: true
+Completed seconds: 600 / wall seconds: 8.966 / measured work seconds: 4.965
+Correctness: full-state match (unprofiled single-step reference) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev ae864d050f6a8558f68928dcb07bc61fe055d7aa
+Simulated s / wall s: 66.92
+Batches: 300 / max batch 21.297 ms / max frame-start gap 41.622 ms
+Steps: 600 / median 6.183 ms / P95 7.212 ms / P99 7.730 ms / max 10.144 ms
+Frame max gap: 41.622 ms; percentile samples: 600
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+electrical.history | 600 | 1108.710 | 1108.710 | 1.848 | 2.702 | 22.5%
+electrical.diagnostics | 600 | 1045.043 | 1045.043 | 1.742 | 3.416 | 21.2%
+station.readiness | 1200 | 662.200 | 662.200 | 0.552 | 1.337 | 13.5%
+electrical.solve | 600 | 432.557 | 432.557 | 0.721 | 1.209 | 8.8%
+station.alerts | 600 | 322.874 | 322.874 | 0.538 | 0.831 | 6.6%
+station.demand | 1200 | 293.400 | 293.400 | 0.245 | 0.524 | 6.0%
+satellite.advance | 600 | 273.610 | 273.610 | 0.456 | 0.795 | 5.6%
+network.advance | 600 | 237.291 | 237.291 | 0.395 | 0.825 | 4.8%
+station.step | 600 | 3809.663 | 195.069 | 6.349 | 10.144 | 4.0%
+network.reconcile | 600 | 149.387 | 149.387 | 0.249 | 1.158 | 3.0%
+electrical.step | 600 | 494.821 | 62.264 | 0.825 | 1.373 | 1.3%
+station.reconcile | 600 | 2092.972 | 43.355 | 3.488 | 6.594 | 0.9%
+station.traffic | 600 | 40.997 | 40.997 | 0.068 | 0.161 | 0.8%
+communications.advance | 600 | 26.806 | 26.806 | 0.045 | 0.152 | 0.5%
+station.observations | 600 | 11.522 | 11.522 | 0.019 | 0.059 | 0.2%
+external.advance | 600 | 7.637 | 7.637 | 0.013 | 0.090 | 0.2%
+hf.advance | 600 | 5.651 | 5.651 | 0.009 | 0.058 | 0.1%
+SLOWEST STEPS / SCENARIO SECOND | ms
+259240 | 10.144
+259228 | 8.214
+259250 | 7.833
+259244 | 7.788
+259242 | 7.765
+259229 | 7.764
+259230 | 7.730
+259246 | 7.695
+259231 | 7.678
+259325 | 7.624

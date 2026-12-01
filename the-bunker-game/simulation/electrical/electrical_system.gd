@@ -5,6 +5,16 @@ extends RefCounted
 const Config = preload("res://simulation/electrical/electrical_config.gd")
 const Network = preload("res://simulation/electrical/electrical_network.gd")
 const EPS := 0.0000001
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+var profiler: Profiler
+# Test/benchmark-only reference override. Never persisted or a player command.
+var force_full_solve_for_test := false
+# Runtime-only observation stamp: accepted mutations, every elapsed step
+# (including reuse) and successful restore advance it.
+var _observation_revision := 0
+
+func observation_revision() -> int:
+	return _observation_revision
 
 var _network := Network.new()
 var _generators: Array[Dictionary] = []
@@ -205,6 +215,14 @@ func set_consumer_requests(requests: Array) -> bool:
 
 func consumer_reading(id: String) -> Dictionary:
 	return _find(_consumers, id).duplicate(true)
+
+# Scalar model-to-model query for installed consumers. Unlike the public
+# detached record this does not copy unrelated configuration or readings.
+# Unknown IDs are a wiring/programming error, not a valid zero allocation.
+func consumer_delivered_kw(id: String) -> float:
+	var consumer := _find(_consumers, id)
+	assert(not consumer.is_empty(), "Unknown installed electrical consumer: " + id)
+	return consumer.delivered_kw
 
 # Operator configuration; an installed selector moves exactly one consumer
 # atomically (break-before-make, no modeled transient or dual bus path).
@@ -451,10 +469,13 @@ func set_local_aux_energy(id: String, kwh: float) -> bool:
 func _local_storage_power(local: Dictionary) -> float:
 	return (local.ac_charge_kw + local.dc_charge_kw) * local.efficiency - local.load_kw / local.efficiency
 
-func _local_charge_room(local: Dictionary) -> float:
+func _local_charge_ceiling(local: Dictionary, load_kw: float) -> float:
 	# A local UPS may accept input while feeding its own dedicated load.
-	var room: float = (local.capacity_kwh - local.stored_kwh) / _hours() + local.load_kw / local.efficiency
-	return maxf(0.0, minf(local.max_charge_kw, room / local.efficiency) - local.ac_charge_kw - local.dc_charge_kw)
+	var room: float = (local.capacity_kwh - local.stored_kwh) / _hours() + load_kw / local.efficiency
+	return minf(local.max_charge_kw, room / local.efficiency)
+
+func _local_charge_room(local: Dictionary) -> float:
+	return maxf(0.0, _local_charge_ceiling(local, local.load_kw) - local.ac_charge_kw - local.dc_charge_kw)
 
 func _prepare_local_aux() -> void:
 	for local in _local_aux:
@@ -569,11 +590,18 @@ func _available_generator(unit: Dictionary) -> float:
 	var fuel_rate := _fuel_l / _hours()
 	return minf(minf(capacity, unit.output_limit_kw), maxf(0.0, (fuel_rate - Config.DIESEL_IDLE_L_PER_H) / Config.DIESEL_L_PER_KWH))
 
+func _bank_charge_ceiling(bank: Dictionary) -> float:
+	var energy_limit: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / (bank.efficiency * _hours())
+	return minf(bank.charge_limit_kw, energy_limit)
+
 func _charge_headroom(bank: Dictionary) -> float:
 	if bank.discharge_kw > 0.0:
 		return 0.0
-	var energy_limit: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / (bank.efficiency * _hours())
-	return maxf(0.0, minf(bank.charge_limit_kw, energy_limit) - bank.ac_charge_kw - bank.solar_charge_kw)
+	return maxf(0.0, _bank_charge_ceiling(bank) - bank.ac_charge_kw - bank.solar_charge_kw)
+
+func _bank_solar_ceiling(bank: Dictionary) -> float:
+	var dc_room: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / _hours() + bank.discharge_kw / bank.efficiency
+	return minf(_solar_input_capacity(bank), maxf(0.0, dc_room / bank.efficiency))
 
 # The selected DC controller feeds the bank-side DC link independently of
 # the AC inverter. Input conversion and inverter output conversion both lose
@@ -599,6 +627,8 @@ func _storage_power(bank: Dictionary) -> float:
 	return (bank.ac_charge_kw + bank.solar_charge_kw) * bank.efficiency - bank.discharge_kw / bank.efficiency
 
 func _solve() -> void:
+	if profiler != null:
+		profiler.begin_scope("electrical.solve")
 	_network.reset_flow()
 	for unit in _generators:
 		unit.available_kw = _available_generator(unit)
@@ -629,6 +659,9 @@ func _solve() -> void:
 	_charge_from_ac("geothermal")
 	_charge_from_ac("diesel")
 	_update_buses()
+	_observation_revision += 1
+	if profiler != null:
+		profiler.end_scope()
 
 # A two-bus feasibility envelope is exact: total demand <= total supply,
 # and each bus's demand <= its local supply + tie capacity. This lets us
@@ -841,8 +874,7 @@ func _charge_from_solar() -> void:
 	# DC input supplies the inverter first (if exporting), then stores any
 	# surplus. Even a full bank can accept enough PV to offset its AC output.
 	# Bound input by both the controller rating and remaining net cell capacity.
-	var dc_room: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / _hours() + bank.discharge_kw / bank.efficiency
-	var remaining := minf(_solar_input_capacity(bank), maxf(0.0, dc_room / bank.efficiency))
+	var remaining := _bank_solar_ceiling(bank)
 	for panel in _panels:
 		var delivered := minf(panel.available_kw, remaining)
 		panel.output_kw = delivered
@@ -858,13 +890,16 @@ func _island_exporting(bus: String) -> bool:
 			return true
 	return false
 
+func _aux_charge_ceiling() -> float:
+	return minf(_aux.max_charge_kw, maxf(0.0, _aux.capacity_kwh - _aux.stored_kwh) / (_aux.efficiency * _hours()))
+
 func _charge_auxiliary() -> void:
 	# Automatic reserve maintenance from remaining generation, never from
 	# itself or routine main-bank discharge. Recovery charging comes later.
 	var bus: String = _aux.charge_feed
 	if _aux.mode == "ISOLATED" or bus == "OFF" or _aux.output_kw.A + _aux.output_kw.B + _aux.recovery_kw > EPS or _island_exporting(bus):
 		return
-	var room := minf(_aux.max_charge_kw, maxf(0.0, _aux.capacity_kwh - _aux.stored_kwh) / (_aux.efficiency * _hours()))
+	var room := _aux_charge_ceiling()
 	for kind in ["geothermal", "diesel"]:
 		for from_bus in [bus, "B" if bus == "A" else "A"]:
 			var delivered := _dispatch_group(kind, from_bus, bus, maxf(0.0, room - _aux.charge_kw))
@@ -923,8 +958,53 @@ func _update_buses() -> void:
 		_buses[bus].accessible_generation_headroom_kw = _buses[bus].generation_headroom_kw + minf(
 			_buses[other].generation_headroom_kw, _network.transfer_headroom(other, bus))
 
+# Owner-local validity contract. Only interval integration changes inputs
+# between these signatures; all accepted commands and restore solve normally.
+# Exclude operational transitions and compare effective resource ceilings exactly.
+func _solver_reuse_inputs() -> Dictionary:
+	for unit in _generators:
+		if unit.startup_remaining > 0:
+			return {"reason": "startup active"}
+	if _aux.mode != "AUTO":
+		return {"reason": "buffer not AUTO"}
+	if _aux.episode or _aux.remaining_seconds > 0 or _aux.normal_deficit_kw > EPS:
+		return {"reason": "buffer interruption episode"}
+	var generators: Array = []
+	for unit in _generators:
+		generators.append([unit.running, _available_generator(unit)])
+	var banks: Array = []
+	for bank in _banks:
+		# Compare the AC ceiling even when not used, conservatively.
+		# PV uses the retained discharge prediction; equivalent dispatch
+		# is required before this can be used as a validity rule.
+		banks.append([_discharge_capacity(bank), _bank_charge_ceiling(bank),
+			_bank_solar_ceiling(bank)])
+	var local_inputs: Array = []
+	for local in _local_aux:
+		var load := minf(Config.CTRL_LOAD_KW, local.stored_kwh * local.efficiency / _hours()) if local.id == "AUX-CTRL" else 0.0
+		local_inputs.append([load, _local_charge_ceiling(local, load)])
+	return {"reason": "", "generation": generators, "main storage": banks,
+		"local auxiliary": local_inputs, "buffer charge": _aux_charge_ceiling()}
+
+func _solver_reuse_reason(before: Dictionary, after: Dictionary) -> String:
+	if not str(before.reason).is_empty():
+		return before.reason
+	if not str(after.reason).is_empty():
+		return after.reason
+	for key in ["generation", "main storage", "local auxiliary", "buffer charge"]:
+		if before[key] != after[key]:
+			return key + " constraint changed"
+	return ""
+
 # Exactly one fixed interval. The station clock determines how many steps elapse.
 func step() -> void:
+	var before_inputs: Dictionary
+	if not force_full_solve_for_test:
+		if profiler != null:
+			profiler.begin_scope("electrical.reuse_check")
+		before_inputs = _solver_reuse_inputs()
+		if profiler != null:
+			profiler.end_scope()
 	var hours := _hours()
 	var stored_before := 0.0
 	var stored_after := 0.0
@@ -985,13 +1065,82 @@ func step() -> void:
 		"aux_input_kwh": aux_input, "aux_output_kwh": aux_output,
 		"local_load_kwh": local_load,
 		"balance_error_kwh": generation + solar - served - local_load - (stored_after - stored_before) - losses}
-	_solve()
+	if force_full_solve_for_test:
+		_solve()
+		if profiler != null:
+			profiler.record_solver_execution("reference")
+		return
+	# A rejected start boundary cannot become eligible in this interval.
+	# Avoid constructing the second signature in that case.
+	if profiler != null:
+		profiler.begin_scope("electrical.reuse_check")
+	var reason: String = before_inputs.reason
+	if reason.is_empty():
+		reason = _solver_reuse_reason(before_inputs, _solver_reuse_inputs())
+	if profiler != null:
+		profiler.end_scope()
+	if reason.is_empty():
+		# Resource evolution and interval accounting still occurred. Keep the
+		# coherent allocation and advance the observation revision.
+		_observation_revision += 1
+		if profiler != null:
+			profiler.record_solver_execution("reused")
+	else:
+		_solve()
+		if profiler != null:
+			profiler.record_solver_execution("fallback", reason)
 
 func all_demand_served() -> bool:
 	for load in _feeders:
 		if load.demand_kw - load.served_kw > EPS:
 			return false
 	return true
+
+# Share derived observation values with the full instrument readings.
+func _bank_status(bank: Dictionary, storage_power_kw: float) -> String:
+	return "CHARGING" if storage_power_kw > EPS else ("DISCHARGING" if storage_power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
+
+func _aux_status() -> String:
+	return "ISOLATED" if _aux.mode == "ISOLATED" else ("SUPPLYING" if _aux.output_kw.A + _aux.output_kw.B + _aux.recovery_kw > EPS else ("CHARGING" if _aux.charge_kw > EPS else ("EMPTY" if _aux.stored_kwh <= EPS else ("TIMEOUT" if _aux.mode == "AUTO" and _aux.episode and _aux.remaining_seconds == 0 else ("ARMED" if _aux.mode == "AUTO" else "READY")))))
+
+# Detached projection of fields required by electrical diagnostics. Do not
+# include unrelated consumer rows, flow detail, audit data or presentation
+# strings. Keep the arithmetic and ordering shared with readings().
+func observation_readings() -> Dictionary:
+	var generators: Array[Dictionary] = []
+	for unit in _generators:
+		generators.append({"id": unit.id, "kind": unit.kind, "health": unit.health,
+			"connected": unit.connected, "running": unit.running, "output_limit_kw": unit.output_limit_kw,
+			"startup_remaining": unit.startup_remaining, "startup_result": unit.startup_result,
+			"startup_total": _startup_seconds(unit), "startup_supply": _startup_supply(unit).id})
+	var panels: Array[Dictionary] = []
+	for panel in _panels:
+		panels.append({"id": panel.id, "health": panel.health, "connected": panel.connected})
+	var banks: Array[Dictionary] = []
+	for bank in _banks:
+		banks.append({"id": bank.id, "bus": bank.bus, "connected": bank.connected,
+			"capacity_kwh": bank.capacity_kwh, "usable_kwh": maxf(0.0, bank.stored_kwh - _reserve_energy(bank)),
+			"discharge_limit_kw": bank.discharge_limit_kw, "status": _bank_status(bank, _storage_power(bank))})
+	var locals: Array[Dictionary] = []
+	for local in _local_aux:
+		locals.append({"id": local.id, "route": local.route, "soc": local.stored_kwh / local.capacity_kwh,
+			"stored_kwh": local.stored_kwh, "efficiency": local.efficiency, "max_output_kw": local.max_output_kw})
+	var feeders: Array[Dictionary] = []
+	for feeder in _feeders:
+		feeders.append({"id": feeder.id, "bus": feeder.bus, "connected": feeder.connected,
+			"demand_kw": feeder.demand_kw, "unserved_kw": feeder.unserved_kw})
+	return {"generators": generators, "panels": panels, "banks": banks, "local_auxiliary": locals,
+		"feeders": feeders, "auxiliary": {"soc": _aux.stored_kwh / _aux.capacity_kwh,
+			"mode": _aux.mode, "outputs": _aux.outputs.duplicate(), "output_kw": _aux.output_kw.duplicate(),
+			"recovery_kw": _aux.recovery_kw, "normal_deficit_kw": _aux.normal_deficit_kw, "status": _aux_status()},
+		"buses": {"A": {"available_generation_kw": _buses.A.available_generation_kw, "energized": _buses.A.energized},
+			"B": {"available_generation_kw": _buses.B.available_generation_kw, "energized": _buses.B.energized}},
+		"tie": {"closed": _network.tie_closed, "capacity_kw": _network.tie_capacity_kw},
+		"control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
+		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
+		"demand_kw": _buses.A.demand_kw + _buses.B.demand_kw,
+		"served_kw": _buses.A.served_kw + _buses.B.served_kw,
+		"unserved_kw": _buses.A.unserved_kw + _buses.B.unserved_kw}
 
 # Detached snapshot; UI may format it but cannot mutate the model via its contents.
 func readings() -> Dictionary:
@@ -1031,12 +1180,12 @@ func readings() -> Dictionary:
 		bank.target_kwh = _target_energy(bank)
 		bank.usable_kwh = maxf(0.0, bank.stored_kwh - bank.reserve_kwh)
 		bank.available_export_kw = _discharge_capacity(bank)
-		bank.status = "CHARGING" if bank.storage_power_kw > EPS else ("DISCHARGING" if bank.storage_power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
+		bank.status = _bank_status(bank, bank.storage_power_kw)
 	var aux := _aux.duplicate(true)
 	aux.soc = aux.stored_kwh / aux.capacity_kwh
 	aux.storage_power_kw = _aux_storage_power()
 	aux.available_kw = _aux_capacity()
-	aux.status = "ISOLATED" if aux.mode == "ISOLATED" else ("SUPPLYING" if aux.output_kw.A + aux.output_kw.B + aux.recovery_kw > EPS else ("CHARGING" if aux.charge_kw > EPS else ("EMPTY" if aux.stored_kwh <= EPS else ("TIMEOUT" if aux.mode == "AUTO" and aux.episode and aux.remaining_seconds == 0 else ("ARMED" if aux.mode == "AUTO" else "READY")))))
+	aux.status = _aux_status()
 	var locals := _local_aux.duplicate(true)
 	for local in locals:
 		local.soc = local.stored_kwh / local.capacity_kwh
@@ -1198,6 +1347,7 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_solar_target = candidate._solar_target
 	_source_order = candidate._source_order
 	_last_interval = candidate._last_interval
+	_observation_revision += 1
 	return true
 
 func _valid_restored_inputs() -> bool:

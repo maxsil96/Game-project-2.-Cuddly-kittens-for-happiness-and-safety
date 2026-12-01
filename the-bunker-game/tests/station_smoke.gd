@@ -1,6 +1,10 @@
 extends SceneTree
 const TimingFixture = preload("res://tests/orbital_timing_fixture.gd")
 const State = preload("res://simulation/station_state.gd")
+const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
+const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const OrbitGeometry = preload("res://simulation/communications/orbital_geometry.gd")
 const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const OrbitBaseline = preload("res://simulation/communications/orbital_baseline.gd")
@@ -22,6 +26,38 @@ const ElectricalConfig = preload("res://simulation/electrical/electrical_config.
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
 var notifications := 0
+
+# Exercise the original observation route independently of the narrow
+# input projection and revision optimization, with the full assessment.
+class FullReadingObservationStation extends State:
+	func _observe_electrical() -> void:
+		electrical_diagnostics.observe(electrical.readings(), scenario_seconds(), true)
+
+	func _sample_electrical_history() -> void:
+		electrical_diagnostics.observe_history(electrical.readings(), scenario_seconds(), true)
+
+# Preserve the previous full-metadata / detached consumer query route as a
+# reference. Reconciliation and elapsed interval order remain shared.
+class FullReadingPowerStation extends State:
+	func _power_requests(_include_metadata: bool = true) -> Array[Dictionary]:
+		return super._power_requests(true)
+
+	func _communications_allocation(_requests: Array[Dictionary]) -> Dictionary:
+		var allocation := {}
+		for request in _power_requests():
+			allocation[request.id] = electrical.consumer_reading(request.id).delivered_kw
+		return allocation
+
+	func _refresh_satellite_local() -> void:
+		for i in range(Satellites.IDS.size()):
+			var id: String = Satellites.IDS[i]
+			var heater := electrical.consumer_reading("HTG-0%d" % (i + 1))
+			satellites.refresh_local(id, communications.is_satellite_rf_ready(id), communications.is_ready(id), heater.delivered_kw)
+			var data = satellites.data_session(id)
+			var rack: String = data.rack
+			satellites.refresh_data_local(id, communications.is_ready(rack), _rack_free(rack, id))
+		var shared_rack: String = satellites.long_range_session().rack
+		satellites.refresh_long_range_local(communications.is_ready(shared_rack), _rack_free(shared_rack, Satellites.LONG_RANGE_ID))
 
 class FailingSaveStore extends SaveStore:
 	var fail_install := false
@@ -150,6 +186,8 @@ func _run() -> void:
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_session_time_control()
+	_test_simulation_profiler()
+	_test_conditional_solver_trajectory()
 	_test_save_transport_and_observations()
 	_test_save_recovery()
 	_test_comms_owner_persistence()
@@ -165,8 +203,10 @@ func _run() -> void:
 	_test_post_at_power_loss()
 	_test_alert_collectors_read_only()
 	_test_electrical_diagnostics()
+	_test_electrical_observation_optimization()
 	_test_auxiliary_ride_through()
 	_test_atomic_communications_requests()
+	_test_power_coordination_projection()
 	_test_orbital_foundation()
 	_test_orbital_remote_contacts()
 	_test_live_orbital_constellation()
@@ -3370,3 +3410,290 @@ func _test_save_recovery() -> void:
 		if FileAccess.file_exists(file_path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
+func _test_simulation_profiler() -> void:
+	var profiled := State.new(TimingFixture.new())
+	var reference := State.new(TimingFixture.new())
+	reference.electrical.force_full_solve_for_test = true
+	var capture := Profiler.new()
+	profiled.set_profiler(capture)
+	profiled.advance(0.375)
+	reference.advance(0.375)
+	for i in range(4):
+		profiled.advance(1.0)
+		reference.advance(1.0)
+	var snapshot := profiled.export_state()
+	var report := capture.report()
+	check(snapshot == reference.export_state(), "Profiler preserves complete state")
+	check(report.steps.count == 4 and report.steps.sample_count == 4, "Profiler counts completed steps only")
+	var by_id := {}
+	var exclusive_sum := 0
+	for row in report.scopes:
+		by_id[row.scope] = row
+		exclusive_sum += int(row.exclusive_us)
+		check(row.inclusive_us >= row.exclusive_us and row.calls > 0, "Profiler nested scope accounting")
+	check(by_id.has("electrical.reuse_check") and by_id.has("station.step") and by_id.has("electrical.diagnostics"), "Profiler exposes model and validity-check cost")
+	check(report.solver_execution.steps == 4 and report.solver_execution.reused + report.solver_execution.fallback == 4, "Profiler accounts for every elapsed solver decision")
+	check(exclusive_sum == report.exclusive_total_us, "Profiler exclusive totals reconcile")
+	check(profiled.export_state() == snapshot, "Report generation is read-only")
+	profiled.set_profiler(null)
+	profiled.advance(1.0)
+	reference.advance(1.0)
+	check(profiled.export_state() == reference.export_state() and capture.report().steps.count == 4, "Detached capture stops without affecting advancement")
+
+	var runner := ProfileBenchmark.new()
+	for case_id in ["nominal", "distress"]:
+		if not runner.start(case_id, 4, true):
+			check(false, "Profiler fixture setup " + case_id + ": " + str(runner.result))
+			continue
+		for i in range(20):
+			if runner.running:
+				runner.tick()
+		check(not runner.running and runner.result.get("completed_seconds", 0) == 4 and runner.result.get("verified_seconds", 0) == 4, "Controlled profiler completes measure and reference")
+		check(str(runner.result.get("correctness", "")).begins_with("full-state and electrical forecast match"), "Controlled profiler equivalence: " + case_id)
+		var execution: Dictionary = runner.result.get("profile", {}).get("solver_execution", {})
+		check(execution.get("steps", 0) == 4 and execution.get("reused", 0) + execution.get("fallback", 0) == 4, "Controlled runner reports elapsed solver outcomes")
+		check(ProfileReport.summary(runner.result).contains("Elapsed solver intervals"), "Solver outcomes appear in text report")
+		if runner.running:
+			runner.cancel()
+	if runner.start("nominal", 60, false):
+		runner.cancel()
+		check(not runner.running and runner.result.interrupted and runner.result.completed_seconds == 0 and runner.result.profile.is_empty(), "Controlled profiler cancels at boundary without false verification")
+	else:
+		check(false, "Uninstrumented profiler fixture setup")
+	var directory := "user://profiler_test_%d" % OS.get_process_id()
+	var written := ProfileReport.write(runner.result, directory)
+	check(bool(written.ok), "Profiler report export")
+	if written.ok:
+		var path: String = written.path
+		var loaded: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		check(loaded is Dictionary and loaded.get("case") == runner.result.get("case"), "Profiler JSON round-trip")
+		var txt := path.get_basename() + ".txt"
+		check(FileAccess.get_file_as_string(txt).contains("SIMULATION PROFILE"), "Profiler TXT export")
+		DirAccess.remove_absolute(path)
+		DirAccess.remove_absolute(txt)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
+func _check_electrical_observation_reference(optimized: State, reference: State, context: String) -> void:
+	check(optimized.export_state() == reference.export_state(), "Electrical observation full state: " + context)
+	check(optimized.electrical.readings() == reference.electrical.readings(), "Electrical forecast equivalence: " + context)
+	var full := optimized.electrical.readings()
+	var narrow := optimized.electrical.observation_readings()
+	check(ElectricalDiagnostics.summarize(narrow) == ElectricalDiagnostics.summarize(full), "Narrow observation fields reproduce detailed report: " + context)
+
+func _test_electrical_observation_optimization() -> void:
+	var optimized := State.new()
+	var reference := FullReadingObservationStation.new()
+	reference.electrical.force_full_solve_for_test = true
+	var capture := Profiler.new()
+	optimized.set_profiler(capture)
+	_check_electrical_observation_reference(optimized, reference, "initial")
+	var sample := optimized.electrical.observation_readings()
+	var before := optimized.electrical.observation_readings()
+	sample.generators[0].health = 0.0
+	sample.banks[0].usable_kwh = 0.0
+	sample.auxiliary.outputs.A = false
+	sample.auxiliary.output_kw.A = -999.0
+	sample.buses.A.energized = not sample.buses.A.energized
+	check(optimized.electrical.observation_readings() == before, "Observation projection remains detached")
+
+	for station in [optimized, reference]:
+		station.advance(0.375)
+		station.advance(0.625)
+		station.advance(2.0)
+	_check_electrical_observation_reference(optimized, reference, "fractional and bulk nominal")
+	check(not capture.report().scopes.any(func(row: Dictionary) -> bool: return row.scope == "electrical.history"), "Already observed forecast skips duplicate pre-advance history")
+
+	# Scenario edits deliberately bypass the station command boundary. History
+	# must observe the old-time condition before progression, while alerts and
+	# their reserve hysteresis change only at the coherent end boundary.
+	for station in [optimized, reference]:
+		station.electrical.set_geothermal_factor(0.25)
+		station.electrical.set_equipment_health("GT-02", 0.5)
+		station.electrical.set_equipment_health("PV-01", 0.0)
+		station.electrical.set_battery_energy("BAT-A", 24.9)
+		station.electrical.set_local_aux_route("AUX-CTRL", "OFF")
+		station.electrical.set_local_aux_energy("AUX-CTRL", 0.00001)
+		station.advance(0.25)
+	_check_electrical_observation_reference(optimized, reference, "unsampled fractional edits")
+	var prior_time := optimized.scenario_seconds()
+	for station in [optimized, reference]:
+		station.advance(0.75)
+	_check_electrical_observation_reference(optimized, reference, "direct edits observed at pre-advance boundary")
+	check(optimized.electrical_diagnostics.history().any(func(event: Dictionary) -> bool:
+		return event.target == "GT-02" and event.channel == "CONDITION" and event.value == "DEGRADED" and event.scenario_seconds == prior_time), "Direct input history retains old-time timestamp")
+	var history_samples: int = 0
+	for row in capture.report().scopes:
+		if row.scope == "electrical.history":
+			history_samples = row.calls
+	check(history_samples == 1, "Changed forecast takes one pre-advance history sample")
+
+	for station in [optimized, reference]:
+		station.electrical.set_local_aux_route("AUX-CTRL", "PROTECTED")
+		station.electrical.set_local_aux_energy("AUX-CTRL", 0.3)
+		station.electrical.set_battery_energy("BAT-A", 27.0)
+		station.electrical.set_connected("FDR-01", false)
+		station.refresh_communications_power()
+	_check_electrical_observation_reference(optimized, reference, "command-boundary isolation and recovery")
+	for station in [optimized, reference]:
+		station.electrical.set_connected("FDR-01", true)
+		station.electrical.set_tie_closed(false)
+		station.electrical.set_fuel_l(0.05)
+		station.electrical.set_generator_running("DG-01", true)
+		station.refresh_communications_power()
+		station.advance(7.0)
+	_check_electrical_observation_reference(optimized, reference, "diesel startup, isolated buses and fuel depletion")
+	for station in [optimized, reference]:
+		station.electrical.set_auxiliary_setting("aux_mode", "MANUAL")
+		station.electrical.set_auxiliary_energy(0.001)
+		station.electrical.set_power_setting("BAT-A", "discharge_limit_kw", 0.0)
+		station.refresh_communications_power()
+		station.advance(3.0)
+	_check_electrical_observation_reference(optimized, reference, "buffer depletion and export inhibition")
+	for station in [optimized, reference]:
+		station.electrical.set_geothermal_factor(1.0)
+		station.electrical.set_equipment_health("GT-02", 1.0)
+		station.electrical.set_equipment_health("PV-01", 1.0)
+		station.electrical.set_power_setting("BAT-A", "discharge_limit_kw", 100.0)
+		station.electrical.set_battery_energy("BAT-A", 31.0)
+		station.electrical.set_tie_closed(true)
+		station.electrical.set_auxiliary_setting("aux_mode", "AUTO")
+		station.refresh_communications_power()
+		station.advance(2.375)
+	_check_electrical_observation_reference(optimized, reference, "hysteresis recovery and fractional continuation")
+	optimized.set_profiler(null)
+	var snapshot := optimized.export_state()
+	var restored := State.new()
+	var restored_reference := FullReadingObservationStation.new()
+	restored_reference.electrical.force_full_solve_for_test = true
+	var problem := restored.restore_candidate(snapshot)
+	var reference_problem := restored_reference.restore_candidate(snapshot)
+	check(problem.is_empty() and reference_problem.is_empty(), "Restore optimized observer: " + problem + " / " + reference_problem)
+	if problem.is_empty() and reference_problem.is_empty():
+		restored.advance(8.625)
+		restored_reference.advance(8.625)
+		_check_electrical_observation_reference(restored, restored_reference, "restored continuation")
+
+func _check_power_coordination_reference(optimized: State, reference: State, context: String) -> void:
+	check(optimized.export_state() == reference.export_state(), "Power coordination full state: " + context)
+	check(optimized.electrical.readings() == reference.electrical.readings(), "Power coordination full electrical readings: " + context)
+	var full := optimized._power_requests()
+	var narrow := optimized._power_requests(false)
+	check(full.size() == narrow.size(), "Demand membership: " + context)
+	if full.size() != narrow.size():
+		return
+	for i in range(full.size()):
+		var expected := {"id": full[i].id, "requested_kw": full[i].requested_kw, "minimum_kw": full[i].minimum_kw}
+		check(narrow[i] == expected, "Narrow request values: " + context)
+		var id: String = narrow[i].id
+		check(optimized.electrical.consumer_delivered_kw(id) == optimized.electrical.consumer_reading(id).delivered_kw, "Scalar delivered power: " + id + " / " + context)
+	check(optimized._communications_allocation(narrow) == reference._communications_allocation(reference._power_requests()), "Allocation equality: " + context)
+
+func _test_power_coordination_projection() -> void:
+	var optimized := Session.new()
+	var reference := Session.new()
+	reference.state = FullReadingPowerStation.new()
+	reference.state.electrical.force_full_solve_for_test = true
+	var states: Array[State] = [optimized.state, reference.state]
+	_check_power_coordination_reference(states[0], states[1], "initial installed loads")
+	var demand := states[0]._power_requests(false)
+	demand[0].requested_kw = 999.0
+	demand[0].minimum_kw = 999.0
+	demand.clear()
+	_check_power_coordination_reference(states[0], states[1], "detached request data")
+
+	for session in [optimized, reference]:
+		check(session.satellite_command("heater", "SAT-02", "DE-ICE").accepted, "Set independent heater demand")
+		check(session.satellite_command("target", "SAT-02", "LEO-010").accepted, "Choose satellite")
+		check(session.satellite_command("track", "SAT-02").accepted, "Begin tracking")
+		check(session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Assign satellite rack")
+		check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted, "Assign shared HF rack")
+		session.advance(180.0)
+		check(session.satellite_data_command("connect", "SAT-02").accepted, "Begin satellite registration")
+		session.advance(4.0)
+		check(session.state.satellites.data_session("SAT-02").state == "LINKED", "Registration uses elapsed allocation")
+		check(not session.hf_command("connect").accepted, "Active satellite reservation blocks HF")
+	_check_power_coordination_reference(states[0], states[1], "active satellite and contended rack")
+
+	for session in [optimized, reference]:
+		# Direct owner input must be seen at the next elapsed boundary, not
+		# hidden by a stale demand or delivered-power cache.
+		# Bus B may be supplied by the closed tie or other available sources.
+		# Explicitly isolate the destination feeder to guarantee an outage.
+		check(session.state.electrical.set_connected("FDR-02", false), "Isolate destination feeder")
+		check(session.state.electrical.assign_consumer("NET-01", "FDR-02"), "Transfer rack to isolated feeder")
+		check(session.state.electrical.consumer_reading("NET-01").delivered_kw == 0.0, "Fixture guarantees zero delivered rack power")
+		session.advance(0.375)
+		session.advance(0.625)
+		check(session.state.communications.equipment_reading("NET-01").power_state == "UNPOWERED", "Rack observes supply interruption")
+		check(session.state.satellites.data_session("SAT-02").state == "LOST", "Rack supply interruption releases link")
+		check(session.state.electrical.assign_consumer("NET-01", "FDR-01"), "Restore rack feed")
+		check(session.state.electrical.set_connected("FDR-02", true), "Restore destination feeder configuration")
+		session.advance(10.0)
+		check(session.state.communications.is_ready("NET-01"), "Rack POST completes after restored feed")
+		check(session.hf_command("connect").accepted, "HF can reserve released rack")
+		session.advance(3.0)
+		check(session.state.hf_link.is_linked(), "HF handshake after rack recovery")
+		check(session.satellite_command("heater", "SAT-02", "OFF").accepted, "Remove heater demand")
+	_check_power_coordination_reference(states[0], states[1], "power loss, POST, released rack and heater switch")
+
+	# Validate snapshot reconstruction through both access paths.
+	var snapshot := optimized.state.export_state()
+	var restored := State.new()
+	var restored_reference := FullReadingPowerStation.new()
+	restored_reference.electrical.force_full_solve_for_test = true
+	var error := restored.restore_candidate(snapshot)
+	var reference_error := restored_reference.restore_candidate(snapshot)
+	check(error.is_empty() and reference_error.is_empty(), "Power coordination restore: " + error + " / " + reference_error)
+	if error.is_empty() and reference_error.is_empty():
+		restored.advance(4.375)
+		restored_reference.advance(4.375)
+		_check_power_coordination_reference(restored, restored_reference, "restored fractional continuation")
+	optimized.free()
+	reference.free()
+
+func _test_conditional_solver_trajectory() -> void:
+	var optimized := State.new()
+	var reference := State.new()
+	reference.electrical.force_full_solve_for_test = true
+	var capture := Profiler.new()
+	optimized.set_profiler(capture)
+	# Exercise nominal charging beyond the first target boundary, then
+	# distress, restoration and variable time partitions on both paths.
+	for station in [optimized, reference]:
+		station.electrical.set_battery_energy("BAT-A", 99.9)
+		station.refresh_communications_power()
+	for i in range(12):
+		optimized.advance(10.0)
+		reference.advance(10.0)
+		_check_electrical_observation_reference(optimized, reference, "conditional nominal checkpoint %d" % i)
+	for station in [optimized, reference]:
+		station.electrical.set_geothermal_factor(0.0)
+		station.electrical.set_battery_energy("BAT-A", 0.1)
+		station.refresh_communications_power()
+	for i in range(8):
+		optimized.advance(5.0)
+		reference.advance(5.0)
+		_check_electrical_observation_reference(optimized, reference, "conditional distress checkpoint %d" % i)
+	for station in [optimized, reference]:
+		station.electrical.set_geothermal_factor(1.0)
+		station.electrical.set_battery_energy("BAT-A", 26.0)
+		station.refresh_communications_power()
+		station.advance(0.375)
+	_check_electrical_observation_reference(optimized, reference, "conditional fractional recovery")
+	for station in [optimized, reference]:
+		station.advance(90.625)
+	_check_electrical_observation_reference(optimized, reference, "conditional recovered")
+	var counts: Dictionary = capture.report().solver_execution
+	check(counts.steps == 251 and counts.reused > 0 and counts.fallback > 0 and counts.reused + counts.fallback == counts.steps, "Conditional trajectory exercises both paths: " + str(counts))
+	var restored := State.new()
+	var restored_reference := State.new()
+	restored_reference.electrical.force_full_solve_for_test = true
+	var snapshot := optimized.export_state()
+	var problem := restored.restore_candidate(snapshot)
+	var reference_problem := restored_reference.restore_candidate(snapshot)
+	check(problem.is_empty() and reference_problem.is_empty(), "Conditional restore after mixed trajectory: " + problem + " / " + reference_problem)
+	if problem.is_empty() and reference_problem.is_empty():
+		restored.advance(30.375)
+		restored_reference.advance(30.375)
+		_check_electrical_observation_reference(restored, restored_reference, "conditional restored continuation")

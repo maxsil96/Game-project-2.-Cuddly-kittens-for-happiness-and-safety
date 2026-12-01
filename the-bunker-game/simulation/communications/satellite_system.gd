@@ -115,11 +115,14 @@ func long_range_readings() -> Dictionary:
 		"data": _long_range_data.readings(), "mode_blocker": mode_change_blocker(),
 		"can_swap": long_range_active() and not _long_range_data.active()}
 
-func heater_requests() -> Array[Dictionary]:
+func heater_requests(include_metadata: bool = true) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for unit in _units:
-		result.append({"id": unit.heater_id, "description": unit.id + " HEATER", "requested_kw": HEATER_MODES[unit.heater_mode],
-			"minimum_kw": 0.0, "nominal_kw": 0.0})
+		var request := {"id": unit.heater_id, "requested_kw": HEATER_MODES[unit.heater_mode], "minimum_kw": 0.0}
+		if include_metadata:
+			request["description"] = unit.id + " HEATER"
+			request["nominal_kw"] = 0.0
+		result.append(request)
 	return result
 
 func set_heater(id: String, mode: String) -> bool:

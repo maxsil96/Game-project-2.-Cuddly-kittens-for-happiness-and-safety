@@ -975,6 +975,34 @@ func _test_solver_shadow() -> void:
 	_shadow_step(model, reference, "ordinary profile")
 	check(not model.profiler.report().has("solver_probe"), "Ordinary profile excludes shadow experiment")
 	check(not model.profiler.report().scopes.any(func(row: Dictionary) -> bool: return row.scope.begins_with("electrical.solver_probe")), "Ordinary profile has no shadow scopes")
+	# Fuel-limited availability and reserve crossing must be detected even
+	# if the changed ceiling does not currently bind consumer service.
+	var fuel_model := Electrical.new()
+	var fuel_reference := Electrical.new()
+	var fuel_capture := Profiler.new(true)
+	fuel_model.profiler = fuel_capture
+	for owner in [fuel_model, fuel_reference]:
+		check(owner.set_generator_running_for_scenario("DG-01", true), "Set running diesel fixture")
+		check(owner.set_fuel_l(0.0009), "Stage near-idle fuel exhaustion")
+	_shadow_step(fuel_model, fuel_reference, "fuel-constrained generation")
+	check(fuel_capture.report().solver_probe.rejections.get("generation constraint changed", 0) >= 1, "Reject changing fuel-limited availability")
+	_shadow_step(fuel_model, fuel_reference, "fuel exhaustion")
+	var reserve_model := Electrical.new()
+	var reserve_reference := Electrical.new()
+	var reserve_capture := Profiler.new(true)
+	reserve_model.profiler = reserve_capture
+	for owner in [reserve_model, reserve_reference]:
+		check(owner.set_power_setting("BAT-A", "reserve_pct", 87.0), "Stage battery reserve crossing")
+	_shadow_step(reserve_model, reserve_reference, "reserve crossing during recharge")
+	check(reserve_capture.report().solver_probe.rejections.get("main storage constraint changed", 0) >= 1, "Reject changing reserve-limited export")
+	var saved := reserve_model.export_state()
+	var restored := Electrical.new()
+	var restored_reference := Electrical.new()
+	var restored_capture := Profiler.new(true)
+	restored.profiler = restored_capture
+	check(restored.restore_state(saved) and restored_reference.restore_state(saved), "Restore shadow fixture without timing state")
+	_shadow_step(restored, restored_reference, "restored forecast")
+	check(restored_capture.report().solver_probe.checks == 1 and restored_capture.solver_probe_mismatches() == 0, "Restored owner starts fresh shadow counters")
 	# Synthetic counter check: a false-positive prediction is not verified.
 	var failed := Profiler.new(true)
 	var differences: Array[String] = ["readings.buses"]

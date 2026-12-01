@@ -145,11 +145,31 @@ Remaining exclusive costs (600 s):
 
 Next candidate: shared communications power coordination. Source inspection finds repeated construction of request descriptions and complete detached consumer rows simply to obtain delivered power, alongside readiness and reservation reconciliation at interval start and end. Investigate narrower demand/allocation access and explicit reuse within one coherent boundary first. Preserve atomic demand validation, direct electrical/scenario inputs, POST completion and failure observation, automatic restart and reservation release/reacquisition semantics; do not remove the second readiness pass merely because it looks redundant. Avoid provisional archive, transfer and orbital redesign. Further observer caching and conditional solver reuse remain candidates contingent on measurements, complexity and equivalence. No additional optimization is implied by these findings.
 
-#### Shared power coordination pass (implemented; measurement pending)
+#### Shared power coordination pass (implemented and measured)
 
 Routine communications electronics and heater requests omit registration descriptions and nominal ratings; the full form remains available for installation. The station reuses the same submitted request batch to obtain solved delivery by ID rather than constructing a second request vector. Electrical exposes a scalar delivered-power query for installed consumers, used for both allocation snapshots and local heater readiness. No persistent cache, additional coordinator, solver change, or change to readiness-pass order. The existing atomic batch validation and interval-start versus next-interval allocation distinction remain intact. No changes to provisional satellite archive, link or orbital gameplay.
 
-Station regression coverage compares the new access path against full request metadata, regenerated allocation IDs and detached consumer reads, including initial registration, detached request data, active links, rack contention, direct power reassignment, POST recovery, heater changes and save/restore. Repeat the matched 600 s nominal timings ON/OFF and distress timings ON runs from the preceding pass. Compare absolute station.demand and station.readiness costs and inclusive station-step and total batch work, not only scope shares. Both demand submissions and readiness passes retain their prior cadence; the benefit is less work within those calls, not fewer observations. Performance benefit is not yet measured. Conditional readiness reconciliation remains a separate investigation requiring proof of transition and reservation semantics.
+Station regression coverage compares the new access path against full request metadata, regenerated allocation IDs and detached consumer reads, including initial registration, detached request data, active links, rack contention, direct power reassignment, POST recovery, heater changes and save/restore. Repeat the matched 600 s nominal timings ON/OFF and distress timings ON runs from the preceding pass. Compare absolute station.demand and station.readiness costs and inclusive station-step and total batch work, not only scope shares. Both demand submissions and readiness passes retain their prior cadence; the benefit is less work within those calls, not fewer observations. Conditional readiness reconciliation remains a separate investigation requiring proof of transition and reservation semantics.
+
+Owner-run repeat profiles at revision `b837bda639f24b554f1ea46780c076fee44bdf55` (1 December 2026, 22:20–22:21 UTC) used the same N4200, engine, graphical mode, duration, batch budget, VSync and 60 FPS cap. All three completed, with exact full-state matches against uninstrumented single-step references and no cancellation or mismatched owners.
+
+| 600 s workload | Previous work (s) | New work (s) | Work reduction | Previous wall (s) | New wall (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nominal, timings on | 3.580 | 3.711 | -3.68% | 6.678 | 7.544 |
+| Nominal, timings off | 3.575 | 3.207 | 10.29% | 7.068 | 6.043 |
+| Distress, timings on | 3.656 | 3.399 | 7.03% | 7.042 | 6.200 |
+
+| Exclusive scope / 600 s | Previous nominal (ms) | New nominal (ms) | Previous distress (ms) | New distress (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Station readiness | 739.9 | 564.7 | 677.1 | 497.6 |
+| Station demand | 315.0 | 297.8 | 316.9 | 257.2 |
+| Combined | 1055.0 | 862.6 | 993.9 | 754.9 |
+
+Combined demand/readiness costs fell 18.24% nominal and 24.05% distress, with unchanged invocation counts (1200 each). The instrumented nominal run nevertheless took 3.68% more total work, with increases in other scopes despite no intended changes there; host/run variability and instrumentation overhead are not isolated by a single pair. The uninstrumented nominal and instrumented distress runs indicate a useful net improvement but not a guaranteed speedup. Compared with the initial graphical baseline, uninstrumented nominal work fell 33.93% (1.51x throughput) and instrumented distress work fell 31.55% (1.46x throughput). Nominal median/P95/P99/max model-step times were 6.106/6.825/7.202/9.222 ms and distress 5.554/6.364/6.777/7.639 ms. Bulk/ten-hour performance still unmeasured.
+
+Remaining nominal exclusive costs: electrical diagnostics 810.0 ms (22.11%), electrical solve 578.3 ms (15.79%), combined demand/readiness 862.6 ms (23.55%), network advancement/reconciliation 437.8 ms (11.95%). Distress: diagnostics 792.1 ms (23.59%), electrical solve 462.5 ms (13.77%), demand/readiness 754.9 ms (22.48%), network advancement/reconciliation 375.1 ms (11.17%). Prefer a repeatable uninstrumented bulk throughput checkpoint and repeat matched short runs before more complex invalidation or model changes. Further electrical observation reduction and solver reuse remain possible but must justify complexity against measured costs.
+
+CI for the measured revision failed six station assertions (three identical assertions on each access path) in the new power-coordination fixture. Electrical and interface suites passed, and no optimized/reference state mismatch was reported. Source inspection identified the fixture assumption that bus B would be unpowered without explicitly isolating the destination feeder. The test-only correction isolates FDR-02 before rack reassignment, checks zero delivery and observed unpowered state, retains link-release and recovery assertions, and restores feeder configuration. Re-run CI before treating the full regression as verified. No production changes were made to remediate this failure.
 
 ## Distribution — future verification
 

@@ -72,6 +72,7 @@ func _run() -> void:
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
 	await _test_network_graphical_chain()
+	await _test_network_fault_activity()
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
@@ -2560,8 +2561,56 @@ func _test_network_graphical_chain() -> void:
 	check(page.command_slots().get(3, {}).get("action") == "manage_edge", "Node connection register exposes explicit management")
 	_comms_button(page._command_buttons[3])
 	check(page.command_slots().has(5) and page.command_slots().has(6), "Confirmed final edge exposes deliberate disable/remove")
+	var managed: Dictionary = page._selection.duplicate(true)
+	page._map.selected.emit("node", "WX-01")
+	check(page._selection == managed and not page.command_slots().has(2), "MANAGE pins exact final edge and does not permit accidental extension or undo")
 	_right_click()
 	check(app.page == "network" and not page.has_preview(), "BACK cancels new preview in SYS without removing confirmed edges")
+	app.free()
+
+
+func _test_network_fault_activity() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	var session = app.station_session
+	session.set_physics_process(false)
+	var state = session.state
+	check(not state.external_world.edge_available("T01", state.scenario_seconds()), "Scenario retains initial T01 physical fault")
+	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Fault activity fixture HF")
+	session.advance(3.0)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	app._dispatch_context(8)
+	await process_frame
+	if app.page != "network":
+		check(false, "Fault fixture opens NETWORK")
+		app.free()
+		return
+	var page = app._network
+	page._map.build_requested.emit("RLY-01")
+	check(page.has_preview() and page._connection_rows.has("T01"), "Known compatible T01 remains selectable despite hidden fault")
+	if not page.has_preview() or not page._connection_rows.has("T01"):
+		app.free()
+		return
+	_comms_button(page._connection_rows["T01"])
+	check(page.command_slots().has(4), "Hidden failure does not preflight-reject valid connection selection")
+	if not page.command_slots().has(4):
+		app.free()
+		return
+	_comms_button(page._command_buttons[4])
+	check(page._activity_view.visible and not page._active_chain("HF-01").is_empty(), "Accepted CONNECT opens activity view")
+	for i in range(60):
+		if page._active_chain("HF-01").is_empty():
+			break
+		session.advance(1.0)
+	check(page._operation_rows.has("HF-01"), "Latest operation retained in activity register")
+	if page._operation_rows.has("HF-01"):
+		check(page._operation_rows["HF-01"].text.contains("UNCERTAIN"), "No ACK appears as uncertain operation, not confirmed configuration")
+	check(not state.network.readings().edges["T01"].configured, "Failed physical path has no confirmed logical connection")
+	page._map.selected.emit("node", "RLY-01")
+	check(page._inspection_view.visible and page._connection_rows["T01"].text.contains("UNCERTAIN"), "Node-local connection register retains observed unresolved operation")
 	app.free()
 
 
@@ -3103,7 +3152,8 @@ func _test_long_range_overview() -> void:
 		other_binding.binding.rack = "NET-02"
 		check(not app._network._map.bridge_uses_current_uplink(other_binding, "SAT-LR"), "Different retained binding does not highlight current uplink")
 	app._network.select_item("node", "HEO-001")
-	check(not app._network.command_slots().has(5), "No obsolete uplink preference command")
+	for command in app._network.command_slots().values():
+		check(command.caption != "PREFER", "No obsolete uplink preference command")
 	_right_click()
 	await process_frame
 	app._set_contextual_mode(false)

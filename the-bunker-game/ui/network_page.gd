@@ -758,6 +758,9 @@ var _activity_view: VBoxContainer
 var _inspection_view: VBoxContainer
 var _activity_toggle: Button
 var _inspect_toggle: Button
+var _operation_register: VBoxContainer
+var _operation_rows: Dictionary = {}
+var _connection_heading: Label
 
 func _init(palette: String, kind: String, id: String, pan: float = NetworkMap.DEFAULT_PAN) -> void:
 	palette_id = palette
@@ -815,6 +818,7 @@ func _ready() -> void:
 	_controls.add_child(_choice)
 	_result = _label(strip, "COMMAND CHANNEL READY", 11, "muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_result.custom_minimum_size.y = 18
 	for slot in [2, 3, 4, 5, 6, 7]:
 		var button := CommandButton.new()
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -856,7 +860,7 @@ func _ready() -> void:
 	)
 	navigation.add_child(filter)
 	_map.pan_changed.connect(func(_value: float):
-		if not _choices.is_empty():
+		if not _choices.is_empty() and _choices[0].kind != "access":
 			_clear_choices()
 			_sync_command_buttons()
 		_pan_overview.queue_redraw()
@@ -899,16 +903,21 @@ func _ready() -> void:
 	_detail = _label(inspection, "", 12, "text")
 	_record = _label(inspection, "", 12, "muted")
 	_preview_label = _label(inspection, "", 12, "text_bright")
+	_connection_heading = _label(inspection, "// CONNECTIONS", 12, "muted")
 	_connection_register = VBoxContainer.new()
 	_connection_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_connection_register)
 	_activity_view = VBoxContainer.new()
 	_activity_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(_activity_view)
-	_label(_activity_view, "// EXCHANGES / LATEST OPERATIONS", 12, "muted")
+	_label(_activity_view, "// LATEST CONTROL OPERATIONS", 12, "muted")
+	_operation_register = VBoxContainer.new()
+	_operation_register.add_theme_constant_override("separation", 3)
+	_activity_view.add_child(_operation_register)
+	_label(_activity_view, "// CURRENT EXCHANGES / NOTICES", 12, "muted")
 	_activity = _label(_activity_view, "", 12, "accent")
 	_show_activity(false)
-	for label in [_title, _detail, _record, _preview_label, _activity, _result]:
+	for label in [_title, _detail, _record, _preview_label, _activity]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.custom_minimum_size.x = 0
@@ -985,6 +994,10 @@ func select_item(kind: String, id: String, focus: bool = true) -> void:
 	selected_id = id
 	if kind == "node":
 		_connection_owner = id
+	elif kind == "edge":
+		var edge: Dictionary = _snapshot.edges[id]
+		if _connection_owner not in [edge.a, edge.b]:
+			_connection_owner = edge.a
 	if focus and kind == "node":
 		_map.focus_node(id)
 	_refresh_selection()
@@ -1047,6 +1060,7 @@ func _start_access(access: Dictionary, edge_id: String = "") -> void:
 	_connection_owner = selected_id
 	if not edge_id.is_empty():
 		_append_hop(edge_id)
+		_selection["managed_edge"] = edge_id
 		selection_kind = "edge"
 		selected_id = edge_id
 	_show_activity(false)
@@ -1243,6 +1257,8 @@ func _refresh_connections() -> void:
 		row.tooltip_text = entry.text
 		row.set_command_binding([id, entry.owner, entry.build, _selection.duplicate(true)])
 	_connection_register.visible = not entries.is_empty()
+	_connection_heading.visible = not entries.is_empty()
+	_connection_heading.text = "// NEXT DESTINATION FROM %s" % owner if not _selection.is_empty() else "// CONNECTIONS / %s" % owner
 
 func _activate_connection_row(id: String) -> void:
 	var edge: Dictionary = _snapshot.edges.get(id, {})
@@ -1257,6 +1273,40 @@ func _activate_connection_row(id: String) -> void:
 	else:
 		select_item("edge", id)
 	_show_activity(false)
+
+# These are latest retained model outcomes, not an invented event history.
+# Selecting a row inspects its actual source and exposes CANCEL OP if active.
+func _refresh_operations() -> void:
+	var entries := {}
+	for chain in _snapshot.chains:
+		entries[chain.binding.uplink] = chain
+	for key in _operation_rows.keys():
+		if not entries.has(key):
+			var old: Button = _operation_rows[key]
+			_operation_register.remove_child(old)
+			old.queue_free()
+			_operation_rows.erase(key)
+	for uplink in entries:
+		var chain: Dictionary = entries[uplink]
+		if not _operation_rows.has(uplink):
+			var button := CommandButton.new()
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.add_theme_font_size_override("font_size", 11)
+			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			var key: String = uplink
+			button.command_pressed.connect(func(): select_item("uplink", key))
+			_operation_register.add_child(button)
+			_operation_rows[uplink] = button
+		var outcome: String = chain.status
+		if outcome == "UNCERTAIN":
+			outcome = "UNCERTAIN / ACK NOT CONFIRMED"
+		var target: String = chain.path.nodes[-1]
+		var row = _operation_rows[uplink]
+		row.text = "%s > %s\n%s / %d/%d / %s" % [uplink, target, chain.desired, chain.next_index, chain.path.edges.size(), outcome]
+		row.tooltip_text = "%s\n%s\n%s" % [" > ".join(PackedStringArray(chain.path.nodes)), outcome, _stamp(chain.ended_at if chain.ended_at >= 0 else chain.started_at)]
+		row.disabled = uplink not in _ids("uplink")
+		row.set_command_binding([] if row.disabled else [uplink, chain.id])
+		row.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if chain.status in ["UNCERTAIN", "INTERRUPTED"] else "text_bright"))
 
 func _sync_command_buttons() -> void:
 	var commands := command_slots()
@@ -1310,21 +1360,21 @@ func _refresh_selection() -> void:
 	_sync_command_buttons()
 	_refresh_link_register()
 	_refresh_connections()
+	_refresh_operations()
 	_pan_overview.queue_redraw()
 	var now: int = _snapshot.now
 	var pending: Array = _snapshot.pending
 	var activity := PackedStringArray()
-	for chain in _snapshot.chains:
-		var outcome: String = chain.status
-		if outcome == "UNCERTAIN":
-			outcome = "UNCERTAIN / ACK NOT CONFIRMED"
-		activity.append("%s / %s\n%s\nHOPS %d/%d / %s" % [chain.binding.uplink, chain.desired, " > ".join(PackedStringArray(chain.path.nodes)), chain.next_index, chain.path.edges.size(), outcome])
 	for tr in _snapshot.control_pending:
 		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
 	_mode_label.text = "INSPECT / SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size() - int(_selection.get("prefix_count", 0)), _selection.path.nodes[-1]]
 	_preview_label.text = "SELECT A NODE / BUILD TO CONSTRUCT" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
 	if _selection.is_empty() and selection_kind == "node" and selected_id != "MERIDIAN" and _access_options.is_empty():
 		_preview_label.text = "BUILD / NO CONFIRMED CONTROL ACCESS" if _snapshot.nodes[selected_id].definition.forward else "ENDPOINT / NO FORWARDING CAPABILITY"
+	if _selection.has("managed_edge"):
+		var edge: Dictionary = _snapshot.edges[_selection.managed_edge]
+		_mode_label.text = "MANAGE // %s - %s\nREMOTE CONFIGURATION / %s" % [edge.a, edge.b, _selection.managed_edge]
+		_preview_label.text = "CONTROL ACCESS: %s\n%s\nTARGET: %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.managed_edge]
 	if not _selection.is_empty() and preview_provider.is_valid():
 		var preview: Dictionary = preview_provider.call(_selection.binding.uplink, _selection.path.nodes, _selection.path.edges)
 		if not preview.is_empty():
@@ -1348,7 +1398,8 @@ func _refresh_selection() -> void:
 	for target in _snapshot.query_notices:
 		activity.append("%s / %s" % [target, _snapshot.query_notices[target]])
 	_activity.text = "NO CURRENT EXCHANGES" if activity.is_empty() else "\n\n".join(activity)
-	_activity_toggle.text = "ACTIVITY %d" % activity.size() if not activity.is_empty() else "ACTIVITY"
+	var active_count := _snapshot.control_pending.size() + pending.size() + _snapshot.queued_queries.size()
+	_activity_toggle.text = "ACTIVITY %d" % active_count if active_count > 0 else ("ACTIVITY *" if not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
 		_title.text = "%s / %s <-> %s" % [selected_id,edge.a,edge.b]
@@ -1413,7 +1464,7 @@ func _extension() -> String:
 	return _extension_for(selected_id)
 
 func _extension_for(id: String) -> String:
-	if _selection.is_empty():
+	if _selection.is_empty() or _selection.has("managed_edge"):
 		return ""
 	var edge: Dictionary = _snapshot.edges.get(id, {})
 	if edge.is_empty():
@@ -1447,7 +1498,7 @@ func selection_action(action: String) -> void:
 			if selection_kind == "edge":
 				_append_hop(selected_id)
 		"undo":
-			if not _selection.is_empty() and _selection.path.edges.size() > int(_selection.get("prefix_count", 0)):
+			if not _selection.is_empty() and not _selection.has("managed_edge") and _selection.path.edges.size() > int(_selection.get("prefix_count", 0)):
 				_selection.path.edges.pop_back()
 				_selection.path.nodes.pop_back()
 				selection_kind = "node"
@@ -1511,10 +1562,11 @@ func command_slots() -> Dictionary:
 		return slots
 	if not _selection.is_empty():
 		slots.erase(2)
-		if _selection.path.edges.size() > int(_selection.get("prefix_count", 0)):
+		if not _selection.has("managed_edge") and _selection.path.edges.size() > int(_selection.get("prefix_count", 0)):
 			slots[2] = {"caption":"UNDO","action":"undo","preview":_selection.duplicate(true)}
 		slots[7] = {"caption":"CANCEL","action":"clear","preview":_selection.duplicate(true)}
-		if _active_chain(_selection.binding.uplink).is_empty() and (_selection.path.edges.size() > int(_selection.get("prefix_count", 0)) or (_selection.path.edges.is_empty() and _selection.binding.uplink != "HF-01")):
+		var managed_confirmed: bool = _selection.has("managed_edge") and _snapshot.edges[_selection.managed_edge].configured
+		if not managed_confirmed and _active_chain(_selection.binding.uplink).is_empty() and (_selection.path.edges.size() > int(_selection.get("prefix_count", 0)) or (_selection.path.edges.is_empty() and _selection.binding.uplink != "HF-01")):
 			var selected := _selection.duplicate(true)
 			selected["desired"] = "ENABLED"
 			slots[4] = {"caption":"CONNECT","action":"submit","preview":selected}

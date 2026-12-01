@@ -300,7 +300,7 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 5 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	check(SaveStore.FORMAT_VERSION == 6 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -1289,7 +1289,8 @@ func _test_network_configuration_persistence() -> void:
 	check(not local.configured_for_use("T02") and world.configured_edge_state("T02") == "ENABLED", "Different actual and known state before save")
 	check(not state.network.readings().edges["T02"].authorized, "New configuration does not alter legacy forwarding")
 	check(not local.request_change("T01", "ENABLED").is_empty(), "Independent queued operation")
-	check(not local.request_change("T03", "ENABLED").is_empty() and not local.dispatch("T03", now).is_empty(), "Independent in-flight operation")
+	var independent := local.request_change("T03", "ENABLED")
+	check(not independent.is_empty() and not local.dispatch("T03", now).is_empty() and local.interrupt("T03", independent.sequence, 1), "Independent interrupted operation without delivery")
 	var snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
 	var copy := State.new()
 	var problem := copy.restore_candidate(snapshot)
@@ -1298,9 +1299,12 @@ func _test_network_configuration_persistence() -> void:
 		live.free()
 		return
 	check(copy.network.configuration.edge_reading("T02").operation.phase == "UNCERTAIN" and not copy.network.configuration.configured_for_use("T02"), "Restore no fabricated ACK")
-	check(copy.network.configuration.edge_reading("T01").operation.phase == "QUEUED" and copy.network.configuration.edge_reading("T03").operation.phase == "IN_FLIGHT", "Independent operation phases restored")
+	check(copy.network.configuration.edge_reading("T01").operation.phase == "QUEUED" and copy.network.configuration.edge_reading("T03").operation.phase == "UNCERTAIN", "Independent operation phases restored")
 	check(copy.network.configuration.bridge_reading(key).activation == "ACTIVE_INTENT", "Restore active intent despite unavailable RF")
 	var invalid := snapshot.duplicate(true)
+	invalid.network.connection_configuration.pending["T03"].phase = "IN_FLIGHT"
+	check(State.new().restore_candidate(invalid) == "INVALID NETWORK STATE", "Reject in-flight operation without transport")
+	invalid = snapshot.duplicate(true)
 	invalid.external_world.connection_configuration["T02"].committed_at = now + 1
 	check(not State.new().restore_candidate(invalid).is_empty(), "Reject future remote mutation")
 	invalid = snapshot.duplicate(true)
@@ -1754,6 +1758,14 @@ func _test_timed_connection_exchange() -> void:
 		invalid = snapshot.duplicate(true)
 		invalid["_control"]["HF-01"].bytes = 99999
 		check(not clone.restore_state(invalid, now, links, bindings), "Reject impossible control byte offset")
+		if tr.phase == "TX" and tr.bytes == 0:
+			invalid = snapshot.duplicate(true)
+			invalid["_control"]["HF-01"].request_lost = true
+			check(not clone.restore_state(invalid, now, links, bindings), "Reject request loss before any transmitted bytes")
+		if tr.phase == "WAIT REPLY" and not tr.ack.is_empty():
+			invalid = snapshot.duplicate(true)
+			invalid["_control"]["HF-01"].reply_wait_seconds = 1
+			check(not clone.restore_state(invalid, now, links, bindings), "Reject timeout counter for intact unreceived ACK")
 		if not tr.ack.is_empty():
 			saw_commit = true
 			check(world.configured_edge_state("T01") == "ENABLED" and not local.configured_for_use("T01"), "Remote commit precedes local ACK")
@@ -1917,6 +1929,18 @@ func _test_connection_chain_execution() -> void:
 			var invalid := snapshot.duplicate(true)
 			invalid["_chains"]["HF-01"].next_index = 0
 			check(not clone.restore_state(invalid, now, links, bindings), "Reject inconsistent chain/control cursor")
+			invalid = snapshot.duplicate(true)
+			invalid["_chains"].erase("HF-01")
+			check(not clone.restore_state(invalid, now, links, bindings), "Reject detached chain-owned transport")
+			invalid = snapshot.duplicate(true)
+			invalid["_control"]["HF-01"].chain_id = id + 1
+			check(not clone.restore_state(invalid, now, links, bindings), "Reject wrong transport chain identity")
+			invalid = snapshot.duplicate(true)
+			invalid["_control"].erase("HF-01")
+			check(not clone.restore_state(invalid, now, links, bindings), "Reject orphaned in-flight chain operation")
+			invalid.connection_configuration.pending["T02"].phase = "UNCERTAIN"
+			check(not clone.restore_state(invalid, now, links, bindings), "Reject automatic resumption of interrupted chain")
+			check(clone.export_state() == snapshot, "Invalid restores preserve original chain and control")
 		now += 1
 		router.advance_interval(now, links)
 	check(saw_second and router.connection_chain_readings()[0].status == "UNCERTAIN", "Stop on first unconfirmed hop")

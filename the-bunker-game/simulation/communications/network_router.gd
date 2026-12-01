@@ -818,7 +818,7 @@ func begin_connection_exchange(uplink: String, nodes: Array, edges: Array, desir
 	return _begin_control(uplink, nodes, edges, desired, bindings)
 
 func _begin_control(uplink: String, nodes: Array, edges: Array, desired: String,
-		bindings: Dictionary) -> bool:
+		bindings: Dictionary, chain_id: int = 0) -> bool:
 	if desired not in ConnectionRecords.DESIRED_STATES or _pending.has(uplink) or _control.has(uplink):
 		return false
 	var binding: Dictionary = bindings.get(uplink, {})
@@ -842,7 +842,7 @@ func _begin_control(uplink: String, nodes: Array, edges: Array, desired: String,
 	operation = configuration.edge_reading(edge).operation
 	_control[uplink] = {"binding": binding.duplicate(true), "path": path,
 		"request": request, "attempt": int(operation.attempt), "started_at": _now,
-		"phase": "TX", "bytes": 0, "transit_seconds": 0, "reply_wait_seconds": 0,
+		"chain_id": chain_id, "phase": "TX", "bytes": 0, "transit_seconds": 0, "reply_wait_seconds": 0,
 		"request_lost": false, "reply_lost": false, "ack": {}}
 	# A newly pending disable/remove immediately invalidates other control
 	# prefixes. No time, bytes, or actual mutation are advanced by submit.
@@ -966,7 +966,7 @@ func begin_connection_chain(uplink: String, nodes: Array, edges: Array, desired:
 	else:
 		if desired != "ENABLED" and index != edges.size() - 1:
 			return 0
-		if not _begin_control(uplink, nodes.slice(0, index + 2), edges.slice(0, index + 1), _chain_action(chain), bindings):
+		if not _begin_control(uplink, nodes.slice(0, index + 2), edges.slice(0, index + 1), _chain_action(chain), bindings, chain.id):
 			return 0
 	_chain_sequence += 1
 	_chains[uplink] = chain
@@ -1010,11 +1010,14 @@ func _schedule_chains() -> void:
 			continue
 		var binding: Dictionary = chain.binding
 		var link := _local_link(uplink, binding.target)
+		# An ACK is consumed only on a free interval, and chains reserve
+		# their uplink. Do not retain an ambiguous undispatched active step.
 		if link.get("busy", true) or _pending.has(uplink):
+			_stop_chain(uplink, "INTERRUPTED")
 			continue
 		var index: int = chain.next_index
 		if not _begin_control(uplink, chain.path.nodes.slice(0, index + 2),
-				chain.path.edges.slice(0, index + 1), _chain_action(chain), {uplink: binding}):
+				chain.path.edges.slice(0, index + 1), _chain_action(chain), {uplink: binding}, chain.id):
 			_stop_chain(uplink, "INTERRUPTED")
 
 func connection_chain_readings() -> Array[Dictionary]:
@@ -1712,7 +1715,7 @@ func _valid_saved_control(bindings: Dictionary) -> bool:
 	var edges_seen := {}
 	for uplink in _control:
 		var tr: Variant = _control[uplink]
-		if uplink not in SAVE_UPLINKS or _pending.has(uplink) or not tr is Dictionary or tr.size() != 12:
+		if uplink not in SAVE_UPLINKS or _pending.has(uplink) or not tr is Dictionary or tr.size() != 13:
 			return false
 		if not tr.get("binding") is Dictionary or not ConnectionRecords.valid_binding(_directory, tr.binding) or tr.binding.uplink != uplink or bindings.get(uplink, {}) != tr.binding:
 			return false
@@ -1721,7 +1724,7 @@ func _valid_saved_control(bindings: Dictionary) -> bool:
 		if not tr.get("request") is Dictionary or tr.request.size() != 3 or tr.request.get("edge") != tr.path.edges[-1] or not tr.request.get("sequence") is int or tr.request.sequence <= 0 or tr.request.get("desired") not in ConnectionRecords.DESIRED_STATES or edges_seen.has(tr.request.edge):
 			return false
 		edges_seen[tr.request.edge] = true
-		for field in ["attempt", "started_at", "bytes", "transit_seconds", "reply_wait_seconds"]:
+		for field in ["attempt", "started_at", "bytes", "transit_seconds", "reply_wait_seconds", "chain_id"]:
 			if not tr.get(field) is int or tr[field] < 0:
 				return false
 		if tr.attempt < 1 or tr.started_at > _now or tr.reply_wait_seconds >= REPLY_TIMEOUT or tr.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"] or not tr.get("request_lost") is bool or not tr.get("reply_lost") is bool or not tr.get("ack") is Dictionary:
@@ -1762,19 +1765,25 @@ func _valid_saved_control(bindings: Dictionary) -> bool:
 			return false
 		match tr.phase:
 			"TX":
-				if tr.bytes >= request_size or transit != 0 or tr.reply_wait_seconds != 0 or tr.reply_lost or not tr.ack.is_empty():
+				if tr.bytes >= request_size or transit != 0 or tr.reply_wait_seconds != 0 or tr.reply_lost or not tr.ack.is_empty() or (tr.bytes == 0 and tr.request_lost):
 					return false
 			"TRANSIT":
 				if tr.bytes != request_size or transit >= latency * 2 or tr.reply_wait_seconds != 0 or (transit < latency and tr.reply_lost):
 					return false
 			"WAIT REPLY":
-				if tr.bytes != request_size or transit != latency * 2:
+				if tr.bytes != request_size or transit != latency * 2 or (tr.reply_wait_seconds > 0 and not tr.request_lost and not tr.reply_lost and not tr.ack.is_empty()):
 					return false
 			"RX":
-				if tr.ack.is_empty() or transit != latency * 2 or tr.bytes <= 0 or tr.bytes >= _control_ack_size(tr.ack) or min_request_seconds + transit + ceili(float(tr.bytes) / maxi(1, max_rate)) + int(tr.reply_wait_seconds) > elapsed:
+				if (tr.reply_wait_seconds > 0 and not tr.reply_lost) or tr.ack.is_empty() or transit != latency * 2 or tr.bytes <= 0 or tr.bytes >= _control_ack_size(tr.ack) or min_request_seconds + transit + ceili(float(tr.bytes) / maxi(1, max_rate)) + int(tr.reply_wait_seconds) > elapsed:
 					return false
 			_:
 				return false
+	# The reverse relationship is mandatory too: a dispatched operation
+	# without a transport cannot complete or be explicitly retried.
+	var operations: Dictionary = configuration.export_records().pending
+	for edge in operations:
+		if operations[edge].phase == "IN_FLIGHT" and not edges_seen.has(edge):
+			return false
 	return true
 
 # Chain records are bounded to one selection per uplink. Terminal records
@@ -1809,19 +1818,20 @@ func _valid_saved_chains(bindings: Dictionary) -> bool:
 		if chain.status == "ACTIVE":
 			if chain.ended_at != -1 or chain.next_index >= length or bindings.get(uplink, {}) != chain.binding or _pending.has(uplink) or not _chain_current(chain):
 				return false
-			if _control.has(uplink):
-				var tr: Dictionary = _control[uplink]
-				if tr.binding != chain.binding or tr.path.nodes != chain.path.nodes.slice(0, chain.next_index + 2) or tr.path.edges != chain.path.edges.slice(0, chain.next_index + 1) or tr.request.desired != _chain_action(chain) or tr.started_at < chain.started_at:
-					return false
-			else:
-				# Waiting between steps can only occur before dispatch, on
-				# a native-busy interval. Do not require busy at restore:
-				# interval-end readiness may already have cleared it.
-				if chain.next_index == 0:
-					return false
+			# ACK completion schedules the next step before publishing the
+			# interval. Every saved active chain must own a live transport.
+			if not _control.has(uplink):
+				return false
+			var tr: Dictionary = _control[uplink]
+			if tr.chain_id != chain.id or tr.binding != chain.binding or tr.path.nodes != chain.path.nodes.slice(0, chain.next_index + 2) or tr.path.edges != chain.path.edges.slice(0, chain.next_index + 1) or tr.request.desired != _chain_action(chain) or tr.started_at < chain.started_at:
+				return false
 		elif chain.ended_at < chain.started_at or chain.ended_at > _now or (chain.status == "COMPLETE" and chain.next_index != length):
 			return false
 		elif chain.status in ["UNCERTAIN", "CANCELED"] and chain.next_index >= length:
+			return false
+	for uplink in _control:
+		var chain_id: int = _control[uplink].chain_id
+		if chain_id != 0 and (not _chain_active(uplink) or _chains[uplink].id != chain_id):
 			return false
 	return true
 

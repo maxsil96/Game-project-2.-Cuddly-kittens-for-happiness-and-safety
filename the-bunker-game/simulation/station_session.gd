@@ -42,7 +42,16 @@ func advance(delta: float) -> void:
 	var previous := state.elapsed_seconds()
 	state.advance(delta)
 	if state.elapsed_seconds() != previous:
-		readings_changed.emit()
+		_publish_readings()
+
+# Time the synchronous signal recipients (including actual instruments when attached).
+func _publish_readings() -> void:
+	var capture := state.profiler
+	if capture != null:
+		capture.begin_scope("session.readings_publication")
+	readings_changed.emit()
+	if capture != null:
+		capture.end_scope()
 
 # Session file operations are allowed only at the paused application boundary.
 # The same session node and its signal connections survive a successful load.
@@ -83,7 +92,7 @@ func load_game(slot: int, store: SaveStore = null, expected_identity: Variant = 
 	state = candidate
 	# CONFIG stays paused; the current session speed and preferences are
 	# application choices, not authoritative simulation data.
-	readings_changed.emit()
+	_publish_readings()
 	return {"ok": true, "recovered": result.recovered}
 
 # Operator-facing boundary: only installed-equipment operations are exposed.
@@ -151,7 +160,7 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 			reason = "INVALID CHARGE CONTROLLER OR DESTINATION"
 	if accepted:
 		state.refresh_communications_power()
-		readings_changed.emit()
+		_publish_readings()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
 	return {"accepted": accepted, "message": message}
 
@@ -170,7 +179,7 @@ func communications_command(action: String, target: String) -> Dictionary:
 			accepted = model.set_auto_restart(target, action == "restart_auto")
 	if accepted:
 		state.refresh_communications_power()
-		readings_changed.emit()
+		_publish_readings()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: INVALID STATE OR COMMAND"]
 	return {"accepted": accepted, "message": message}
 
@@ -193,7 +202,7 @@ func hf_command(action: String, value: String = "") -> Dictionary:
 		if action == "disconnect":
 			state.network.invalidate_connection_uplink("HF-01")
 		state.refresh_communications_power()
-		readings_changed.emit()
+		_publish_readings()
 	return {"accepted": accepted, "message": "HF-01 / %s / %s" % [action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
 
@@ -213,7 +222,7 @@ func satellite_command(action: String, target: String, value: String = "") -> Di
 			accepted = state.satellites.set_long_range_tx(target, value)
 	if accepted:
 		state.refresh_communications_power()
-		readings_changed.emit()
+		_publish_readings()
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
 
@@ -240,7 +249,7 @@ func satellite_data_command(action: String, target: String, value: String = "") 
 		if action == "disconnect":
 			state.network.invalidate_connection_uplink("SAT-LR" if state.satellites.long_range_active() else target)
 		state.refresh_communications_power()
-		readings_changed.emit()
+		_publish_readings()
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
 
@@ -253,7 +262,7 @@ func network_command(action: String, target: String, _value: String = "") -> Dic
 			accepted = state.network.request_status(target)
 	if accepted:
 		state.refresh_communications_power()
-		readings_changed.emit()
+		_publish_readings()
 	var reason: String = "" if accepted else state.network.service_rejection(action, target)
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: " + (reason if not reason.is_empty() else "STATE CHANGED")]}
@@ -264,7 +273,7 @@ func network_chain_submit(preview: Dictionary) -> Dictionary:
 	var id := state.submit_network_chain(preview)
 	if id > 0:
 		state.refresh_communications_power()
-		readings_changed.emit()
+		_publish_readings()
 	var binding: Dictionary = preview.get("binding", {}) if preview.get("binding") is Dictionary else {}
 	var path: Dictionary = preview.get("path", {}) if preview.get("path") is Dictionary else {}
 	var nodes: Array = path.get("nodes", []) if path.get("nodes") is Array else []
@@ -282,12 +291,12 @@ func network_chain_cancel(uplink: String, id: int) -> Dictionary:
 	var accepted: bool = state.network.cancel_connection_chain(uplink, id)
 	if accepted:
 		state.refresh_communications_power()
-		readings_changed.emit()
+		_publish_readings()
 	return {"accepted": accepted, "message": "%s / CANCEL OP / %s" % [uplink, "ACCEPTED" if accepted else "REJECTED: NO MATCHING ACTIVE CHAIN"]}
 
 func network_bridge_command(key: String, remove: bool) -> Dictionary:
 	var accepted := state.network.change_local_bridge(key, remove)
 	if accepted:
 		state.refresh_communications_power()
-		readings_changed.emit()
+		_publish_readings()
 	return {"accepted": accepted, "message": "NETWORK / LOCAL BRIDGE %s / %s" % ["REMOVE" if remove else "DISCONNECT", "ACCEPTED" if accepted else "REJECTED"]}

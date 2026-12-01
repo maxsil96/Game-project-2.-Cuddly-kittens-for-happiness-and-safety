@@ -105,7 +105,6 @@ func _without_aux() -> Electrical:
 
 func _run() -> void:
 	_test_electrical_persistence()
-	_test_solver_shadow()
 	_test_conditional_solver()
 	_test_atomic_reorder()
 	_test_consumer_request_batch_validation()
@@ -916,100 +915,19 @@ func _test_electrical_persistence() -> void:
 	var observation_before := observer.export_state()
 	check(not observer.restore_state(invalid_reserve, restored.readings(), 148) and observer.export_state() == observation_before, "Invalid hysteresis latch leaves observer unchanged")
 
-# All test scenarios use the same physical mutations on the probed and
-# ordinary owner. The shadow check must neither change a solve nor its audit.
-func _shadow_step(model: Electrical, reference: Electrical, context: String) -> void:
+# Same physical mutations on both paths. Check the actual retained
+# forecast and full-solve reference at each elapsed boundary.
+func _check_solver_step(model: Electrical, reference: Electrical, context: String) -> void:
 	reference.force_full_solve_for_test = true
 	var revision := model.observation_revision()
 	model.step()
 	reference.step()
 	check(model.observation_revision() == revision + 1, "Every elapsed interval advances observation revision / " + context)
-	check(model.export_state() == reference.export_state(), "Shadow persistent equivalence / " + context)
-	check(model.readings() == reference.readings(), "Shadow forecast equivalence / " + context)
+	check(model.export_state() == reference.export_state(), "Conditional persistent equivalence / " + context)
+	check(model.readings() == reference.readings(), "Conditional forecast equivalence / " + context)
+	# Formatted instrument readings can conceal different raw local reasons.
+	check(model._local_aux == reference._local_aux, "Conditional raw local allocation equivalence / " + context)
 	check_balance(model)
-
-func _test_solver_shadow() -> void:
-	var model := Electrical.new()
-	var reference := Electrical.new()
-	var capture := Profiler.new(true)
-	model.profiler = capture
-	# A stable charging regime with saturated local charge headroom.
-	for owner in [model, reference]:
-		owner.set_local_aux_route("AUX-CTRL", "OFF")
-		owner.set_local_aux_energy("AUX-CTRL", 0.5)
-	for i in range(12):
-		_shadow_step(model, reference, "stable charge")
-	var stable: Dictionary = capture.report().solver_probe
-	check(stable.checks == 12 and stable.eligible == 12 and stable.verified == 12, "Stable regime eligible and independently verified: " + str(stable))
-	for owner in [model, reference]:
-		check(owner.set_battery_energy("BAT-A", 99.9999), "Stage near charge target")
-	_shadow_step(model, reference, "charge limit boundary")
-	check(capture.report().solver_probe.rejections.get("main storage constraint changed", 0) >= 1, "Reject changed battery charging ceiling")
-	for owner in [model, reference]:
-		check(owner.set_generator_running("GT-03", true), "Start geothermal unit")
-	_shadow_step(model, reference, "active startup")
-	check(capture.report().solver_probe.rejections.get("startup active", 0) >= 1, "Reject startup interval")
-	for owner in [model, reference]:
-		owner.set_generator_running("GT-03", false)
-		owner.set_auxiliary_setting("aux_mode", "MANUAL")
-	_shadow_step(model, reference, "manual buffer")
-	check(capture.report().solver_probe.rejections.get("buffer not AUTO", 0) >= 1, "Reject manual buffer")
-	for owner in [model, reference]:
-		owner.set_auxiliary_setting("aux_mode", "AUTO")
-		owner.set_geothermal_factor(0.0)
-		owner.set_connected("BAT-A", false)
-		owner.set_connected("BAT-B", false)
-	_shadow_step(model, reference, "buffer interruption")
-	check(capture.report().solver_probe.rejections.get("buffer interruption episode", 0) >= 1, "Reject AUTO interruption")
-	var report := capture.report()
-	var probe: Dictionary = report.solver_probe
-	var rejected := 0
-	for count in probe.rejections.values():
-		rejected += int(count)
-	check(probe.checks == 16 and probe.eligible + rejected == probe.checks and probe.verified + probe.mismatches == probe.eligible, "Shadow counters reconcile")
-	check(probe.mismatches == 0, "No permissive eligibility errors: " + str(probe.mismatch_examples))
-	var solves := 0
-	for row in report.scopes:
-		if row.scope == "electrical.solve":
-			solves = row.calls
-	check(solves > probe.checks, "All elapsed and command solves retained")
-	model.profiler = Profiler.new()
-	_shadow_step(model, reference, "ordinary profile")
-	check(not model.profiler.report().has("solver_probe"), "Ordinary profile excludes shadow experiment")
-	check(not model.profiler.report().scopes.any(func(row: Dictionary) -> bool: return row.scope.begins_with("electrical.solver_probe")), "Ordinary profile has no shadow scopes")
-	# Fuel-limited availability and reserve crossing must be detected even
-	# if the changed ceiling does not currently bind consumer service.
-	var fuel_model := Electrical.new()
-	var fuel_reference := Electrical.new()
-	var fuel_capture := Profiler.new(true)
-	fuel_model.profiler = fuel_capture
-	for owner in [fuel_model, fuel_reference]:
-		check(owner.set_generator_running_for_scenario("DG-01", true), "Set running diesel fixture")
-		check(owner.set_fuel_l(0.0009), "Stage near-idle fuel exhaustion")
-	_shadow_step(fuel_model, fuel_reference, "fuel-constrained generation")
-	check(fuel_capture.report().solver_probe.rejections.get("generation constraint changed", 0) >= 1, "Reject changing fuel-limited availability")
-	_shadow_step(fuel_model, fuel_reference, "fuel exhaustion")
-	var reserve_model := Electrical.new()
-	var reserve_reference := Electrical.new()
-	var reserve_capture := Profiler.new(true)
-	reserve_model.profiler = reserve_capture
-	for owner in [reserve_model, reserve_reference]:
-		check(owner.set_power_setting("BAT-A", "reserve_pct", 87.0), "Stage battery reserve crossing")
-	_shadow_step(reserve_model, reserve_reference, "reserve crossing during recharge")
-	check(reserve_capture.report().solver_probe.rejections.get("main storage constraint changed", 0) >= 1, "Reject changing reserve-limited export")
-	var saved := reserve_model.export_state()
-	var restored := Electrical.new()
-	var restored_reference := Electrical.new()
-	var restored_capture := Profiler.new(true)
-	restored.profiler = restored_capture
-	check(restored.restore_state(saved) and restored_reference.restore_state(saved), "Restore shadow fixture without timing state")
-	_shadow_step(restored, restored_reference, "restored forecast")
-	check(restored_capture.report().solver_probe.checks == 1 and restored_capture.solver_probe_mismatches() == 0, "Restored owner starts fresh shadow counters")
-	# Synthetic counter check: a false-positive prediction is not verified.
-	var failed := Profiler.new(true)
-	var differences: Array[String] = ["readings.buses"]
-	failed.record_solver_probe("", differences, 5, 10, 20)
-	check(failed.solver_probe_mismatches() == 1 and failed.report().solver_probe.verified == 0, "Mismatch is retained distinctly from verified eligibility")
 
 func _test_conditional_solver() -> void:
 	var model := Electrical.new()
@@ -1026,7 +944,7 @@ func _test_conditional_solver() -> void:
 		if row.scope == "electrical.solve":
 			command_solves = row.calls
 	for i in range(60):
-		_shadow_step(model, reference, "conditional stable interval")
+		_check_solver_step(model, reference, "conditional stable interval")
 	var stable := capture.report()
 	check(stable.solver_execution.reused == 60 and stable.solver_execution.fallback == 0, "Stable intervals actually skip solver")
 	var solves := 0
@@ -1038,21 +956,21 @@ func _test_conditional_solver() -> void:
 	# transitions must fall back while keeping exact state and audit.
 	for owner in [model, reference]:
 		owner.set_battery_energy("BAT-A", 99.9999)
-	_shadow_step(model, reference, "conditional charge target")
+	_check_solver_step(model, reference, "conditional charge target")
 	for owner in [model, reference]:
 		owner.set_battery_energy("BAT-A", 87.0)
 		owner.set_power_setting("BAT-A", "reserve_pct", 87.0)
-	_shadow_step(model, reference, "conditional reserve")
+	_check_solver_step(model, reference, "conditional reserve")
 	for owner in [model, reference]:
 		owner.set_generator_running("GT-03", true)
 	for i in range(32):
-		_shadow_step(model, reference, "conditional startup and completion")
+		_check_solver_step(model, reference, "conditional startup and completion")
 	for owner in [model, reference]:
 		owner.set_geothermal_factor(0.0)
 		owner.set_connected("BAT-A", false)
 		owner.set_connected("BAT-B", false)
 	for i in range(35):
-		_shadow_step(model, reference, "conditional buffer episode and timeout")
+		_check_solver_step(model, reference, "conditional buffer episode and timeout")
 	for owner in [model, reference]:
 		owner.set_geothermal_factor(1.0)
 		owner.set_connected("BAT-A", true)
@@ -1060,16 +978,28 @@ func _test_conditional_solver() -> void:
 		owner.set_generator_running_for_scenario("DG-01", true)
 		owner.set_fuel_l(0.0009)
 	for i in range(4):
-		_shadow_step(model, reference, "conditional fuel limit and recovery")
+		_check_solver_step(model, reference, "conditional fuel limit and recovery")
 	var execution: Dictionary = capture.report().solver_execution
 	check(execution.steps == 133 and execution.reused + execution.fallback == 133, "Conditional elapsed outcomes reconcile")
 	check(execution.fallback_reasons.get("startup active", 0) >= 30, "Startup always falls back")
 	check(execution.fallback_reasons.get("buffer interruption episode", 0) >= 30, "Buffer timeout retains full solves")
 	check(execution.fallback_reasons.get("main storage constraint changed", 0) >= 1, "Resource boundary falls back")
 	check(execution.fallback_reasons.get("generation constraint changed", 0) >= 1, "Fuel-limited generation falls back")
+	# Keep explicit coverage of non-AUTO and local auxiliary constraints
+	# from the earlier eligibility experiment.
+	for owner in [model, reference]:
+		owner.set_auxiliary_setting("aux_mode", "MANUAL")
+	_check_solver_step(model, reference, "conditional manual buffer")
+	check(capture.report().solver_execution.fallback_reasons.get("buffer not AUTO", 0) >= 1, "Manual buffer always falls back")
+	for owner in [model, reference]:
+		owner.set_auxiliary_setting("aux_mode", "AUTO")
+		owner.set_local_aux_route("AUX-CTRL", "OFF")
+		owner.set_local_aux_energy("AUX-CTRL", 0.00001)
+	_check_solver_step(model, reference, "conditional local control depletion")
+	check(capture.report().solver_execution.fallback_reasons.get("local auxiliary constraint changed", 0) >= 1, "Changing local load constraint falls back")
 	# A fresh owner restores the authoritative state, not reuse metadata.
 	var restored := Electrical.new()
 	var restored_reference := Electrical.new()
 	check(restored.restore_state(model.export_state()) and restored_reference.restore_state(reference.export_state()), "Conditional restore after mixed trajectory")
 	for i in range(20):
-		_shadow_step(restored, restored_reference, "conditional uninstrumented restored interval")
+		_check_solver_step(restored, restored_reference, "conditional uninstrumented restored interval")

@@ -7,6 +7,12 @@ const Network = preload("res://simulation/electrical/electrical_network.gd")
 const EPS := 0.0000001
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 var profiler: Profiler
+# Runtime-only invalidation stamp; all accepted model mutations and elapsed
+# steps publish a forecast through _solve(). Restore installs one atomically.
+var _observation_revision := 0
+
+func observation_revision() -> int:
+	return _observation_revision
 
 var _network := Network.new()
 var _generators: Array[Dictionary] = []
@@ -633,6 +639,7 @@ func _solve() -> void:
 	_charge_from_ac("geothermal")
 	_charge_from_ac("diesel")
 	_update_buses()
+	_observation_revision += 1
 	if profiler != null:
 		profiler.end_scope()
 
@@ -999,6 +1006,52 @@ func all_demand_served() -> bool:
 			return false
 	return true
 
+# Share derived observation values with the full instrument readings.
+func _bank_status(bank: Dictionary, storage_power_kw: float) -> String:
+	return "CHARGING" if storage_power_kw > EPS else ("DISCHARGING" if storage_power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
+
+func _aux_status() -> String:
+	return "ISOLATED" if _aux.mode == "ISOLATED" else ("SUPPLYING" if _aux.output_kw.A + _aux.output_kw.B + _aux.recovery_kw > EPS else ("CHARGING" if _aux.charge_kw > EPS else ("EMPTY" if _aux.stored_kwh <= EPS else ("TIMEOUT" if _aux.mode == "AUTO" and _aux.episode and _aux.remaining_seconds == 0 else ("ARMED" if _aux.mode == "AUTO" else "READY")))))
+
+# Detached projection of fields required by electrical diagnostics. Do not
+# include unrelated consumer rows, flow detail, audit data or presentation
+# strings. Keep the arithmetic and ordering shared with readings().
+func observation_readings() -> Dictionary:
+	var generators: Array[Dictionary] = []
+	for unit in _generators:
+		generators.append({"id": unit.id, "kind": unit.kind, "health": unit.health,
+			"connected": unit.connected, "running": unit.running, "output_limit_kw": unit.output_limit_kw,
+			"startup_remaining": unit.startup_remaining, "startup_result": unit.startup_result,
+			"startup_total": _startup_seconds(unit), "startup_supply": _startup_supply(unit).id})
+	var panels: Array[Dictionary] = []
+	for panel in _panels:
+		panels.append({"id": panel.id, "health": panel.health, "connected": panel.connected})
+	var banks: Array[Dictionary] = []
+	for bank in _banks:
+		banks.append({"id": bank.id, "bus": bank.bus, "connected": bank.connected,
+			"capacity_kwh": bank.capacity_kwh, "usable_kwh": maxf(0.0, bank.stored_kwh - _reserve_energy(bank)),
+			"discharge_limit_kw": bank.discharge_limit_kw, "status": _bank_status(bank, _storage_power(bank))})
+	var locals: Array[Dictionary] = []
+	for local in _local_aux:
+		locals.append({"id": local.id, "route": local.route, "soc": local.stored_kwh / local.capacity_kwh,
+			"stored_kwh": local.stored_kwh, "efficiency": local.efficiency, "max_output_kw": local.max_output_kw})
+	var feeders: Array[Dictionary] = []
+	for feeder in _feeders:
+		feeders.append({"id": feeder.id, "bus": feeder.bus, "connected": feeder.connected,
+			"demand_kw": feeder.demand_kw, "unserved_kw": feeder.unserved_kw})
+	return {"generators": generators, "panels": panels, "banks": banks, "local_auxiliary": locals,
+		"feeders": feeders, "auxiliary": {"soc": _aux.stored_kwh / _aux.capacity_kwh,
+			"mode": _aux.mode, "outputs": _aux.outputs.duplicate(), "output_kw": _aux.output_kw.duplicate(),
+			"recovery_kw": _aux.recovery_kw, "normal_deficit_kw": _aux.normal_deficit_kw, "status": _aux_status()},
+		"buses": {"A": {"available_generation_kw": _buses.A.available_generation_kw, "energized": _buses.A.energized},
+			"B": {"available_generation_kw": _buses.B.available_generation_kw, "energized": _buses.B.energized}},
+		"tie": {"closed": _network.tie_closed, "capacity_kw": _network.tie_capacity_kw},
+		"control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
+		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
+		"demand_kw": _buses.A.demand_kw + _buses.B.demand_kw,
+		"served_kw": _buses.A.served_kw + _buses.B.served_kw,
+		"unserved_kw": _buses.A.unserved_kw + _buses.B.unserved_kw}
+
 # Detached snapshot; UI may format it but cannot mutate the model via its contents.
 func readings() -> Dictionary:
 	var generators := _generators.duplicate(true)
@@ -1037,12 +1090,12 @@ func readings() -> Dictionary:
 		bank.target_kwh = _target_energy(bank)
 		bank.usable_kwh = maxf(0.0, bank.stored_kwh - bank.reserve_kwh)
 		bank.available_export_kw = _discharge_capacity(bank)
-		bank.status = "CHARGING" if bank.storage_power_kw > EPS else ("DISCHARGING" if bank.storage_power_kw < -EPS else ("IDLE" if bank.connected else "ISOLATED"))
+		bank.status = _bank_status(bank, bank.storage_power_kw)
 	var aux := _aux.duplicate(true)
 	aux.soc = aux.stored_kwh / aux.capacity_kwh
 	aux.storage_power_kw = _aux_storage_power()
 	aux.available_kw = _aux_capacity()
-	aux.status = "ISOLATED" if aux.mode == "ISOLATED" else ("SUPPLYING" if aux.output_kw.A + aux.output_kw.B + aux.recovery_kw > EPS else ("CHARGING" if aux.charge_kw > EPS else ("EMPTY" if aux.stored_kwh <= EPS else ("TIMEOUT" if aux.mode == "AUTO" and aux.episode and aux.remaining_seconds == 0 else ("ARMED" if aux.mode == "AUTO" else "READY")))))
+	aux.status = _aux_status()
 	var locals := _local_aux.duplicate(true)
 	for local in locals:
 		local.soc = local.stored_kwh / local.capacity_kwh
@@ -1204,6 +1257,7 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_solar_target = candidate._solar_target
 	_source_order = candidate._source_order
 	_last_interval = candidate._last_interval
+	_observation_revision += 1
 	return true
 
 func _valid_restored_inputs() -> bool:

@@ -1398,7 +1398,9 @@ func _refresh_selection() -> void:
 	for target in _snapshot.query_notices:
 		activity.append("%s / %s" % [target, _snapshot.query_notices[target]])
 	_activity.text = "NO CURRENT EXCHANGES" if activity.is_empty() else "\n\n".join(activity)
-	var active_count := _snapshot.control_pending.size() + pending.size() + _snapshot.queued_queries.size()
+	var control_pending: Array = _snapshot.control_pending
+	var queued_queries: Array = _snapshot.queued_queries
+	var active_count: int = control_pending.size() + pending.size() + queued_queries.size()
 	_activity_toggle.text = "ACTIVITY %d" % active_count if active_count > 0 else ("ACTIVITY *" if not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]

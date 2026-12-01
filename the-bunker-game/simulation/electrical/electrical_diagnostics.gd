@@ -55,6 +55,11 @@ static func _finding(target: String, code: String, caption: String, severity: in
 	return {"id": target + "/" + code, "target": target, "caption": caption, "severity": severity}
 
 static func summarize(r: Dictionary) -> Dictionary:
+	return _assessment(r, true)
+
+# One assessment policy for instruments and observations. The latter needs
+# states and alert-relevant findings, not formatted detail or unused totals.
+static func _assessment(r: Dictionary, detailed: bool) -> Dictionary:
 	var findings: Array[Dictionary] = []
 	var service := "IDLE" if r.demand_kw <= EPS else ("SERVED" if r.unserved_kw <= EPS else ("OUTAGE" if r.served_kw <= EPS else "PARTIAL"))
 	var faulty := 0
@@ -89,7 +94,8 @@ static func summarize(r: Dictionary) -> Dictionary:
 		faulty += int(condition == "FAULT")
 		degraded += int(condition == "DEGRADED")
 		if condition != "HEALTHY":
-			findings.append(_finding(panel.id, "CONDITION", condition, severity_for(condition)))
+			if detailed:
+				findings.append(_finding(panel.id, "CONDITION", condition, severity_for(condition)))
 	var condition := "FAULT" if faulty > 0 else ("DEGRADED" if degraded > 0 else "HEALTHY")
 	var demand := {"A": 0.0, "B": 0.0}
 	var connected_deficit := 0.0
@@ -98,7 +104,8 @@ static func summarize(r: Dictionary) -> Dictionary:
 			demand[feeder.bus] += feeder.demand_kw
 			connected_deficit += float(feeder.unserved_kw)
 		if feeder.unserved_kw > EPS:
-			findings.append(_finding(feeder.id, "SUPPLY", "SUPPLY DEFICIT" if feeder.connected else "DEMAND ISOLATED", 2 if feeder.connected else 1))
+			if detailed:
+				findings.append(_finding(feeder.id, "SUPPLY", "SUPPLY DEFICIT" if feeder.connected else "DEMAND ISOLATED", 2 if feeder.connected else 1))
 	var gen_a: float = r.buses.A.available_generation_kw
 	var gen_b: float = r.buses.B.available_generation_kw
 	var tie: float = r.tie.capacity_kw if r.tie.closed else 0.0
@@ -111,8 +118,9 @@ static func summarize(r: Dictionary) -> Dictionary:
 	for bank in r.banks:
 		if bank.usable_kwh / bank.capacity_kwh <= LOW or bank.discharge_limit_kw <= EPS:
 			low_main += 1
-			findings.append(_finding(bank.id, "RESERVE", "EXPORT INHIBITED" if bank.discharge_limit_kw <= EPS else "USABLE RESERVE LOW", 1))
-		if bank.discharge_limit_kw <= EPS:
+			if detailed:
+				findings.append(_finding(bank.id, "RESERVE", "EXPORT INHIBITED" if bank.discharge_limit_kw <= EPS else "USABLE RESERVE LOW", 1))
+		if not detailed or bank.discharge_limit_kw <= EPS:
 			continue
 		if bank.connected:
 			usable[bank.bus] += bank.usable_kwh
@@ -122,44 +130,75 @@ static func summarize(r: Dictionary) -> Dictionary:
 	for local in r.local_auxiliary:
 		low_local += int(local.soc <= LOW)
 		if local.soc <= LOW and local.id != "AUX-CTRL":
-			findings.append(_finding(local.id, "RESERVE", "RESERVE " + _band(local.soc), severity_for(_band(local.soc))))
+			if detailed:
+				findings.append(_finding(local.id, "RESERVE", "RESERVE " + _band(local.soc), severity_for(_band(local.soc))))
 		elif local.id == "AUX-CTRL" and local.soc > CRITICAL and local.soc <= LOW and r.control_powered:
-			findings.append(_finding(local.id, "RESERVE", "RESERVE LOW", 1))
+			if detailed:
+				findings.append(_finding(local.id, "RESERVE", "RESERVE LOW", 1))
 	var ctrl: Dictionary = local_by_id["AUX-CTRL"]
 	var issues: Array[String] = []
+	var has_issue := false
 	var critical := false
 	if not r.control_powered or ctrl.soc <= CRITICAL:
-		issues.append("CONTROL RESERVE CRITICAL")
-		findings.append(_finding("AUX-CTRL", "RESERVE", "CONTROL SUPPLY INSUFFICIENT" if not r.control_powered else "RESERVE CRITICAL", 2))
+		has_issue = true
+		if detailed:
+			issues.append("CONTROL RESERVE CRITICAL")
+		if detailed:
+			findings.append(_finding("AUX-CTRL", "RESERVE", "CONTROL SUPPLY INSUFFICIENT" if not r.control_powered else "RESERVE CRITICAL", 2))
 		critical = true
 	if connected_deficit > EPS:
-		issues.append("CONNECTED LOAD UNSERVED")
+		has_issue = true
+		if detailed:
+			issues.append("CONNECTED LOAD UNSERVED")
 		critical = true
 	elif r.auxiliary.normal_deficit_kw > EPS:
-		issues.append("NORMAL SUPPLY INSUFFICIENT")
+		has_issue = true
+		if detailed:
+			issues.append("NORMAL SUPPLY INSUFFICIENT")
 		findings.append(_finding("AUX-01", "NORMAL_SUPPLY", "NORMAL SUPPLY INSUFFICIENT", 2))
 		critical = true
 	if shortfall > EPS:
-		issues.append("GENERATION SHORTFALL")
-		findings.append(_finding("POWER", "GENERATION", "GENERATION SHORTFALL", 1))
+		has_issue = true
+		if detailed:
+			issues.append("GENERATION SHORTFALL")
+		if detailed:
+			findings.append(_finding("POWER", "GENERATION", "GENERATION SHORTFALL", 1))
 	if low_main > 0:
-		issues.append("%d MAIN RESERVE LIMITED" % low_main)
+		has_issue = true
+		if detailed:
+			issues.append("%d MAIN RESERVE LIMITED" % low_main)
 	if low_local > 0:
-		issues.append("%d LOCAL RESERVE LOW" % low_local)
+		has_issue = true
+		if detailed:
+			issues.append("%d LOCAL RESERVE LOW" % low_local)
 	if r.auxiliary.soc <= LOW or r.auxiliary.mode != "AUTO" or not (r.auxiliary.outputs.A or r.auxiliary.outputs.B):
-		issues.append("AUTO BUFFER NOT READY")
-		findings.append(_finding("AUX-01", "READINESS", "AUTO BUFFER NOT READY", 1))
+		has_issue = true
+		if detailed:
+			issues.append("AUTO BUFFER NOT READY")
+		if detailed:
+			findings.append(_finding("AUX-01", "READINESS", "AUTO BUFFER NOT READY", 1))
 	if r.fuel_l / r.fuel_capacity_l <= LOW:
-		issues.append("DIESEL FUEL LOW")
-		findings.append(_finding("DG-01", "FUEL", "FUEL LOW", 1))
+		has_issue = true
+		if detailed:
+			issues.append("DIESEL FUEL LOW")
+		if detailed:
+			findings.append(_finding("DG-01", "FUEL", "FUEL LOW", 1))
 	if alternate == 0:
-		issues.append("NO READY ALTERNATE")
-		findings.append(_finding("POWER", "ALTERNATE", "NO READY ALTERNATE", 1))
+		has_issue = true
+		if detailed:
+			issues.append("NO READY ALTERNATE")
+		if detailed:
+			findings.append(_finding("POWER", "ALTERNATE", "NO READY ALTERNATE", 1))
 	findings.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return a.severity > b.severity if a.severity != b.severity else String(a.id) < String(b.id))
+	var resilience := "CRITICAL" if critical else ("REDUCED" if has_issue else "NOMINAL")
+	if not detailed:
+		return {"service": {"state": service}, "condition": {"state": condition},
+			"resilience": {"state": resilience}, "findings": findings,
+			"connected_deficit_kw": connected_deficit, "control_soc": ctrl.soc}
 	return {"service": _axis(service, "%.1f / %.1f kW delivered" % [r.served_kw, r.demand_kw]),
 		"condition": _axis(condition, "%d faulty / %d degraded machines" % [faulty, degraded]),
-		"resilience": _axis("CRITICAL" if critical else ("REDUCED" if not issues.is_empty() else "NOMINAL"),
+		"resilience": _axis(resilience,
 			" / ".join(issues) if not issues.is_empty() else "Normal supply and reserves available"),
 		"issues": issues, "findings": findings, "generation_shortfall_kw": shortfall, "connected_deficit_kw": connected_deficit,
 		"usable_kwh": usable, "isolated_kwh": isolated, "alternate_count": alternate,
@@ -200,16 +239,17 @@ func _observations(r: Dictionary, report: Dictionary) -> Dictionary:
 		_record(records, feeder.id, "BUS", feeder.bus)
 	return records
 
-func observe(r: Dictionary, scenario_seconds: int) -> void:
+# Detailed assessment remains available as a comparison path for regressions.
+func observe(r: Dictionary, scenario_seconds: int, detailed: bool = false) -> void:
 	# Use the same assessment for history and the electrical alert policy.
-	var report := summarize(r)
+	var report := _assessment(r, detailed)
 	_record_history(r, report, scenario_seconds)
 	_active_alerts = _assess_alerts(r, report)
 
 # Scenario inputs can be recorded before stepping. Alerts observe only the
 # coherent published supply, so this sample leaves reserve hysteresis alone.
-func observe_history(r: Dictionary, scenario_seconds: int) -> void:
-	_record_history(r, summarize(r), scenario_seconds)
+func observe_history(r: Dictionary, scenario_seconds: int, detailed: bool = false) -> void:
+	_record_history(r, _assessment(r, detailed), scenario_seconds)
 
 func _record_history(r: Dictionary, report: Dictionary, scenario_seconds: int) -> void:
 	var next := _observations(r, report)

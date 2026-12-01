@@ -1,0 +1,38 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: graphical_single_sliced / workload: nominal / instrumented: true
+Completed seconds: 600 / wall seconds: 8.707 / measured work seconds: 4.695
+Correctness: full-state match (unprofiled single-step reference) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev ae864d050f6a8558f68928dcb07bc61fe055d7aa
+Simulated s / wall s: 68.91
+Batches: 300 / max batch 17.602 ms / max frame-start gap 42.883 ms
+Steps: 600 / median 5.914 ms / P95 6.708 ms / P99 7.061 ms / max 7.898 ms
+Frame max gap: 42.883 ms; percentile samples: 600
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+electrical.history | 600 | 1027.493 | 1027.493 | 1.712 | 2.711 | 22.1%
+electrical.diagnostics | 600 | 916.211 | 916.211 | 1.527 | 2.835 | 19.7%
+station.readiness | 1200 | 660.391 | 660.391 | 0.550 | 1.180 | 14.2%
+electrical.solve | 600 | 492.729 | 492.729 | 0.821 | 1.377 | 10.6%
+station.demand | 1200 | 294.059 | 294.059 | 0.245 | 0.566 | 6.3%
+satellite.advance | 600 | 280.773 | 280.773 | 0.468 | 1.008 | 6.0%
+network.advance | 600 | 234.984 | 234.984 | 0.392 | 0.773 | 5.1%
+station.step | 600 | 3620.127 | 196.754 | 6.034 | 7.898 | 4.2%
+station.alerts | 600 | 192.465 | 192.465 | 0.321 | 1.056 | 4.1%
+network.reconcile | 600 | 144.921 | 144.921 | 0.242 | 0.514 | 3.1%
+electrical.step | 600 | 554.955 | 62.226 | 0.925 | 1.503 | 1.3%
+station.reconcile | 600 | 1826.705 | 42.635 | 3.045 | 4.684 | 0.9%
+station.traffic | 600 | 40.506 | 40.506 | 0.068 | 0.287 | 0.9%
+communications.advance | 600 | 36.367 | 36.367 | 0.061 | 0.163 | 0.8%
+station.observations | 600 | 11.682 | 11.682 | 0.019 | 0.064 | 0.3%
+external.advance | 600 | 7.775 | 7.775 | 0.013 | 0.066 | 0.2%
+hf.advance | 600 | 5.649 | 5.649 | 0.009 | 0.044 | 0.1%
+SLOWEST STEPS / SCENARIO SECOND | ms
+259269 | 7.898
+259423 | 7.120
+259635 | 7.086
+259561 | 7.085
+259359 | 7.076
+259433 | 7.072
+259342 | 7.061
+259381 | 7.019
+259673 | 7.015
+259613 | 6.968

@@ -3,6 +3,7 @@ const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const Session = preload("res://simulation/station_session.gd")
 const State = preload("res://simulation/station_state.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -104,6 +105,7 @@ func _without_aux() -> Electrical:
 
 func _run() -> void:
 	_test_electrical_persistence()
+	_test_solver_shadow()
 	_test_atomic_reorder()
 	_test_consumer_request_batch_validation()
 	var m := _without_aux()
@@ -912,3 +914,69 @@ func _test_electrical_persistence() -> void:
 	invalid_reserve.reserve_active["AUX-CTRL"] = 99
 	var observation_before := observer.export_state()
 	check(not observer.restore_state(invalid_reserve, restored.readings(), 148) and observer.export_state() == observation_before, "Invalid hysteresis latch leaves observer unchanged")
+
+# All test scenarios use the same physical mutations on the probed and
+# ordinary owner. The shadow check must neither change a solve nor its audit.
+func _shadow_step(model: Electrical, reference: Electrical, context: String) -> void:
+	var revision := model.observation_revision()
+	model.step()
+	reference.step()
+	check(model.observation_revision() == revision + 1, "Shadow retains one full solve / " + context)
+	check(model.export_state() == reference.export_state(), "Shadow persistent equivalence / " + context)
+	check(model.readings() == reference.readings(), "Shadow forecast equivalence / " + context)
+	check_balance(model)
+
+func _test_solver_shadow() -> void:
+	var model := Electrical.new()
+	var reference := Electrical.new()
+	var capture := Profiler.new(true)
+	model.profiler = capture
+	# A stable charging regime with saturated local charge headroom.
+	for owner in [model, reference]:
+		owner.set_local_aux_route("AUX-CTRL", "OFF")
+		owner.set_local_aux_energy("AUX-CTRL", 0.5)
+	for i in range(12):
+		_shadow_step(model, reference, "stable charge")
+	var stable: Dictionary = capture.report().solver_probe
+	check(stable.checks == 12 and stable.eligible == 12 and stable.verified == 12, "Stable regime eligible and independently verified: " + str(stable))
+	for owner in [model, reference]:
+		check(owner.set_battery_energy("BAT-A", 99.9999), "Stage near charge target")
+	_shadow_step(model, reference, "charge limit boundary")
+	check(capture.report().solver_probe.rejections.get("main storage constraint changed", 0) >= 1, "Reject changed battery charging ceiling")
+	for owner in [model, reference]:
+		check(owner.set_generator_running("GT-03", true), "Start geothermal unit")
+	_shadow_step(model, reference, "active startup")
+	check(capture.report().solver_probe.rejections.get("startup active", 0) >= 1, "Reject startup interval")
+	for owner in [model, reference]:
+		owner.set_generator_running("GT-03", false)
+		owner.set_auxiliary_setting("aux_mode", "MANUAL")
+	_shadow_step(model, reference, "manual buffer")
+	check(capture.report().solver_probe.rejections.get("buffer not AUTO", 0) >= 1, "Reject manual buffer")
+	for owner in [model, reference]:
+		owner.set_auxiliary_setting("aux_mode", "AUTO")
+		owner.set_geothermal_factor(0.0)
+		owner.set_connected("BAT-A", false)
+		owner.set_connected("BAT-B", false)
+	_shadow_step(model, reference, "buffer interruption")
+	check(capture.report().solver_probe.rejections.get("buffer interruption episode", 0) >= 1, "Reject AUTO interruption")
+	var report := capture.report()
+	var probe: Dictionary = report.solver_probe
+	var rejected := 0
+	for count in probe.rejections.values():
+		rejected += int(count)
+	check(probe.checks == 16 and probe.eligible + rejected == probe.checks and probe.verified + probe.mismatches == probe.eligible, "Shadow counters reconcile")
+	check(probe.mismatches == 0, "No permissive eligibility errors: " + str(probe.mismatch_examples))
+	var solves := 0
+	for row in report.scopes:
+		if row.scope == "electrical.solve":
+			solves = row.calls
+	check(solves > probe.checks, "All elapsed and command solves retained")
+	model.profiler = Profiler.new()
+	_shadow_step(model, reference, "ordinary profile")
+	check(not model.profiler.report().has("solver_probe"), "Ordinary profile excludes shadow experiment")
+	check(not model.profiler.report().scopes.any(func(row: Dictionary) -> bool: return row.scope.begins_with("electrical.solver_probe")), "Ordinary profile has no shadow scopes")
+	# Synthetic counter check: a false-positive prediction is not verified.
+	var failed := Profiler.new(true)
+	var differences: Array[String] = ["readings.buses"]
+	failed.record_solver_probe("", differences, 5, 10, 20)
+	check(failed.solver_probe_mismatches() == 1 and failed.report().solver_probe.verified == 0, "Mismatch is retained distinctly from verified eligibility")

@@ -1,0 +1,38 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: headless_bulk / workload: nominal / instrumented: true
+Completed seconds: 600 / wall seconds: 2.585 / measured work seconds: 2.585
+Correctness: full-state and electrical forecast match (unconditional bulk reference) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 766695d699ddf491a8f4f3ddca1b20d051157e2f
+Electrical solver mode: conditional
+Simulated s / wall s: 232.14
+Steps: 600 / median 4.286 ms / P95 4.531 ms / P99 4.694 ms / max 5.090 ms
+Frame max gap: 0.000 ms; percentile samples: 600
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+electrical.diagnostics | 600 | 673.994 | 673.994 | 1.123 | 1.803 | 26.2%
+station.readiness | 1200 | 436.153 | 436.153 | 0.363 | 0.739 | 17.0%
+satellite.advance | 600 | 249.073 | 249.073 | 0.415 | 0.579 | 9.7%
+station.demand | 1200 | 214.748 | 214.748 | 0.179 | 0.515 | 8.4%
+network.advance | 600 | 196.205 | 196.205 | 0.327 | 0.519 | 7.6%
+station.step | 600 | 2570.748 | 184.652 | 4.285 | 5.090 | 7.2%
+station.alerts | 600 | 166.016 | 166.016 | 0.277 | 0.588 | 6.5%
+electrical.reuse_check | 1200 | 133.466 | 133.466 | 0.111 | 0.840 | 5.2%
+network.reconcile | 600 | 129.031 | 129.031 | 0.215 | 0.439 | 5.0%
+electrical.step | 600 | 192.858 | 59.392 | 0.321 | 1.030 | 2.3%
+station.reconcile | 600 | 1376.212 | 38.781 | 2.294 | 2.906 | 1.5%
+station.traffic | 600 | 36.309 | 36.309 | 0.061 | 0.158 | 1.4%
+communications.advance | 600 | 30.687 | 30.687 | 0.051 | 0.092 | 1.2%
+station.observations | 600 | 10.173 | 10.173 | 0.017 | 0.058 | 0.4%
+external.advance | 600 | 6.901 | 6.901 | 0.012 | 0.049 | 0.3%
+hf.advance | 600 | 5.167 | 5.167 | 0.009 | 0.038 | 0.2%
+Elapsed solver intervals: 600 / reused 600 / fallback 0 / reference 0 / shadow 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259727 | 5.090
+259522 | 4.931
+259589 | 4.803
+259762 | 4.752
+259571 | 4.721
+259279 | 4.720
+259396 | 4.694
+259643 | 4.687
+259629 | 4.684
+259748 | 4.651

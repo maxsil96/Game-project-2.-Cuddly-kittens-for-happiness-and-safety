@@ -171,6 +171,20 @@ func preview_network_chain(uplink: String, nodes: Array, edges: Array, desired: 
 func begin_network_exchange(uplink: String, nodes: Array, edges: Array, desired: String) -> bool:
 	return network.begin_connection_exchange(uplink, nodes, edges, desired, network_bindings())
 
+# Reconstruct the held preview at submission. Its old rate, status and
+# remaining window are advisory; the pinned equipment identity must match.
+func submit_network_chain(preview: Dictionary) -> int:
+	if not preview.get("binding") is Dictionary or not preview.get("path") is Dictionary or not preview.get("desired") is String:
+		return 0
+	var binding: Dictionary = preview.binding
+	var path: Dictionary = preview.path
+	if not binding.get("uplink") is String or not path.get("nodes") is Array or not path.get("edges") is Array:
+		return 0
+	var bindings := network_bindings()
+	if bindings.get(binding.uplink, {}) != binding:
+		return 0
+	return network.begin_connection_chain(binding.uplink, path.nodes, path.edges, preview.desired, bindings)
+
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
 	links.append_array(satellites.network_uplinks(now))

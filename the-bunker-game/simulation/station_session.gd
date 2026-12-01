@@ -260,3 +260,19 @@ func network_command(action: String, target: String, value: String = "") -> Dict
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
+
+# Validated model-facing NETWORK commands. The graphical instrument will
+# bind to these after the legacy workflow is retired.
+func network_chain_submit(preview: Dictionary) -> Dictionary:
+	var id := state.submit_network_chain(preview)
+	if id > 0:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	return {"accepted": id > 0, "chain_id": id, "message": "NETWORK / SUBMIT SELECTION / %s" % ["ACCEPTED" if id > 0 else "REJECTED: INVALID STATE OR SELECTION"]}
+
+func network_chain_cancel(uplink: String, id: int) -> Dictionary:
+	var accepted: bool = state.network.cancel_connection_chain(uplink, id)
+	if accepted:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	return {"accepted": accepted, "message": "NETWORK / CANCEL / %s" % ["ACCEPTED" if accepted else "REJECTED: NO MATCHING ACTIVE CHAIN"]}

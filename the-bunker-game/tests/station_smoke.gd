@@ -192,6 +192,9 @@ func _run() -> void:
 	_test_timed_connection_exchange()
 	_test_control_contention()
 	_test_control_station_restore()
+	_test_connection_chain_execution()
+	_test_connection_chain_interruption()
+	_test_connection_chain_station()
 	_test_reconstructed_orbital_window()
 	_test_remote_dish()
 	_test_parallel_routes()
@@ -297,7 +300,7 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 4 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	check(SaveStore.FORMAT_VERSION == 5 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -1880,6 +1883,185 @@ func _test_control_station_restore() -> void:
 			check(copy.export_state() == state.export_state(), "Restored station continues exact control traffic and clocks")
 		check(copy.network.configuration.configured_for_use("T01"), "Restored station receives ACK")
 	session.free()
+
+func _test_connection_chain_execution() -> void:
+	var fixture := ReconstructionFixture.new()
+	var world := Infrastructure.new(null, fixture)
+	var router := NetworkRouter.new(world, null, fixture)
+	var now := 259200
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 16)]
+	var bindings := router.connection_bindings([{"uplink": "HF-01", "target": "RLY-01", "rack": "NET-01", "channel": "A"}])
+	var nodes := ["RLY-01", "RLY-02", "RLY-03"]
+	var edges := ["T01", "T02"]
+	world.set_edge_enabled("T01", true)
+	world.set_edge_enabled("T02", false)
+	router.refresh_local(now, links)
+	var local := router.configuration
+	var id := router.begin_connection_chain("HF-01", nodes, edges, "ENABLED", bindings)
+	check(id > 0 and not local.edge_reading("T01").operation.is_empty() and local.edge_reading("T02").operation.is_empty(), "Submit only first chain mutation")
+	if id <= 0:
+		return
+	check(not router.cancel_connection_chain("HF-01", id + 1), "Stale cancel cannot stop active selection")
+	check(not router.begin_connection_exchange("HF-01", nodes, edges, "ENABLED", bindings), "Chain reserves its uplink")
+	var saw_second := false
+	for step in range(80):
+		var snapshot := router.export_state()
+		var chain: Dictionary = snapshot["_chains"]["HF-01"]
+		var clone := NetworkRouter.new(world, null, fixture)
+		check(clone.restore_state(snapshot, now, links, bindings) and clone.export_state() == snapshot, "Round trip chain and exact transport progress")
+		if chain.status != "ACTIVE":
+			break
+		if chain.next_index == 1:
+			saw_second = true
+			check(local.configured_for_use("T01") and not local.configured_for_use("T02"), "First ACK is retained before second confirmation")
+			var invalid := snapshot.duplicate(true)
+			invalid["_chains"]["HF-01"].next_index = 0
+			check(not clone.restore_state(invalid, now, links, bindings), "Reject inconsistent chain/control cursor")
+		now += 1
+		router.advance_interval(now, links)
+	check(saw_second and router.connection_chain_readings()[0].status == "UNCERTAIN", "Stop on first unconfirmed hop")
+	check(local.configured_for_use("T01") and world.configured_edge_state("T02") == "ABSENT" and local.edge_reading("T02").operation.phase == "UNCERTAIN", "Retain partial success after hidden fault")
+	var retry: Dictionary = local.edge_reading("T02").operation.request
+	world.set_edge_enabled("T02", true)
+	# An explicit new chain retries the original unresolved identity.
+	for step in range(30):
+		if router.export_state()["_pending"].is_empty():
+			break
+		now += 1
+		router.advance_interval(now, links)
+	var next_id := router.begin_connection_chain("HF-01", nodes, edges, "ENABLED", bindings)
+	check(next_id > id and local.edge_reading("T02").operation.request == retry and router.connection_chain_readings()[0].next_index == 1, "Retry skips confirmed first hop, retains operation identity")
+	for step in range(40):
+		now += 1
+		router.advance_interval(now, links)
+		if router.connection_chain_readings()[0].status != "ACTIVE":
+			break
+	check(router.connection_chain_readings()[0].status == "COMPLETE" and local.configured_for_use("T02"), "Complete explicitly resubmitted chain")
+	# Remove targets only the final selected edge, never the prefix.
+	for step in range(30):
+		if router.export_state()["_pending"].is_empty():
+			break
+		now += 1
+		router.advance_interval(now, links)
+	var remove_id := router.begin_connection_chain("HF-01", nodes, edges, "REMOVE", bindings)
+	check(remove_id > next_id and local.configured_for_use("T01") and not local.configured_for_use("T02"), "Remove final hop only")
+	for step in range(40):
+		now += 1
+		router.advance_interval(now, links)
+		if world.configured_edge_state("T02") == "ABSENT":
+			break
+	check(router.cancel_connection_chain("HF-01", remove_id) and router.connection_chain_readings()[0].status == "CANCELED", "Cancel exact active selection after remote commit")
+	check(local.configured_for_use("T01") and local.edge_reading("T02").operation.phase == "UNCERTAIN" and world.configured_edge_state("T02") == "ABSENT", "Cancel does not roll back remote effect or confirmed prefix")
+	# Independent satellite chain: no activation until the full sequence
+	# has been confirmed; later selected edges are not queued early.
+	world = Infrastructure.new(null, fixture)
+	router = NetworkRouter.new(world, null, fixture)
+	links = [_fixture_link("SAT-01", "ORB-A", 32768, 500)]
+	bindings = router.connection_bindings([{"uplink": "SAT-01", "target": "ORB-A", "rack": "NET-02"}])
+	router.refresh_local(now, links)
+	local = router.configuration
+	var sat_nodes := ["ORB-A", "RLY-03", "ORB-B", "WX-01"]
+	var sat_edges := ["O1", "O2", "O3"]
+	id = router.begin_connection_chain("SAT-01", sat_nodes, sat_edges, "ENABLED", bindings)
+	check(id > 0, "Submit explicit orbital chain")
+	for step in range(70):
+		if router.connection_chain_readings()[0].status != "ACTIVE":
+			break
+		check(not local.has_active_intent("SAT-01"), "No partial orbital bridge activation")
+		now += 1
+		router.advance_interval(now, links)
+	check(router.connection_chain_readings()[0].status == "COMPLETE" and local.has_active_intent("SAT-01"), "Activate selected bridge after final ACK")
+	check(_contains_reconstructed_route(router.reconstructed_candidates(bindings), "WX-01", "SAT-01", sat_edges), "Completed chain is eligible for reconstructed forwarding")
+	# A fresh explicitly selected direct bridge needs no remote mutation.
+	for step in range(30):
+		if router.export_state()["_pending"].is_empty():
+			break
+		now += 1
+		router.advance_interval(now, links)
+	var remote_before := world.export_connection_configuration()
+	var direct_id := router.begin_connection_chain("SAT-01", ["ORB-A"], [], "ENABLED", bindings)
+	check(direct_id > id and router.connection_chain_readings()[0].status == "COMPLETE" and world.export_connection_configuration() == remote_before, "Direct activation consumes no remote mutation")
+
+func _test_connection_chain_interruption() -> void:
+	var fixture := ReconstructionFixture.new()
+	var world := Infrastructure.new(null, fixture)
+	var router := NetworkRouter.new(world, null, fixture)
+	var now := 259200
+	var links: Array[Dictionary] = [_fixture_link("SAT-01", "ORB-A", 32768, 500)]
+	var bindings := router.connection_bindings([{"uplink": "SAT-01", "target": "ORB-A", "rack": "NET-01"}])
+	var nodes := ["ORB-A", "RLY-03", "ORB-B", "WX-01"]
+	var edges := ["O1", "O2", "O3"]
+	router.refresh_local(now, links)
+	var local := router.configuration
+	world.set_edge_enabled("O2", false)
+	var id := router.begin_connection_chain("SAT-01", nodes, edges, "ENABLED", bindings)
+	check(id > 0, "Submit three-hop failure fixture")
+	if id <= 0:
+		return
+	for step in range(60):
+		now += 1
+		router.advance_interval(now, links)
+		check(local.edge_reading("O3").operation.is_empty() and world.configured_edge_state("O3") == "ABSENT", "Third hop cannot begin after failed second")
+		if router.connection_chain_readings()[0].status != "ACTIVE":
+			break
+	check(router.connection_chain_readings()[0].status == "UNCERTAIN" and router.connection_chain_readings()[0].next_index == 1, "Failed middle hop terminates ordered chain")
+	check(local.configured_for_use("O1") and not local.has_active_intent("SAT-01"), "Retain first configuration without activating incomplete bridge")
+	world.set_edge_enabled("O2", true)
+	for step in range(30):
+		if router.export_state()["_pending"].is_empty():
+			break
+		now += 1
+		router.advance_interval(now, links)
+	var retry_id := router.begin_connection_chain("SAT-01", nodes, edges, "ENABLED", bindings)
+	check(retry_id > id, "Explicit resubmission begins unresolved middle hop")
+	if retry_id <= 0:
+		return
+	var changed := bindings.duplicate(true)
+	changed["SAT-01"].rack = "NET-02"
+	router.reconcile_connection_bindings(changed)
+	router.reconcile_connection_bindings(bindings)
+	check(router.connection_chain_readings()[0].status == "UNCERTAIN" and router.connection_exchange_readings().is_empty(), "Rebind interrupts exact active chain")
+	for step in range(20):
+		now += 1
+		router.advance_interval(now, links)
+	check(local.edge_reading("O2").operation.phase == "UNCERTAIN" and local.edge_reading("O3").operation.is_empty() and not local.has_active_intent("SAT-01"), "Returning to old binding cannot resume chain")
+
+func _test_connection_chain_station() -> void:
+	var live := Session.new()
+	var state := live.state
+	state.external_world.set_edge_enabled("T01", true)
+	check(live.hf_command("channel", "A").accepted and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Chain station fixture HF")
+	live.advance(3.0)
+	for step in range(30):
+		if state.network.export_state()["_pending"].is_empty():
+			break
+		live.advance(1.0)
+	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "RLY-03"], ["T01", "T02"])
+	if preview.is_empty():
+		check(false, "Station creates chain preview")
+		live.free()
+		return
+	var invalid := preview.duplicate(true)
+	invalid.binding.rack = "NET-02"
+	var before := state.export_state()
+	check(not live.network_chain_submit(invalid).accepted and state.export_state() == before, "Reject stale held equipment binding atomically")
+	var result := live.network_chain_submit(preview)
+	check(result.accepted, "Session submits validated preview")
+	if not result.accepted:
+		live.free()
+		return
+	live.advance(1.0)
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var copy := State.new()
+	var problem := copy.restore_candidate(snapshot)
+	check(problem.is_empty() and copy.export_state() == snapshot, "Whole station restores mid-chain: " + problem)
+	if problem.is_empty():
+		for step in range(30):
+			live.advance(1.0)
+			copy.advance(1.0)
+			check(copy.export_state() == state.export_state(), "Chain continuation preserves station state and traffic")
+		check(copy.network.configuration.configured_for_use("T01") and copy.network.configuration.configured_for_use("T02") and copy.network.connection_chain_readings()[0].status == "COMPLETE", "Restored chain completes both hops")
+	live.free()
 
 func _test_reconstructed_forwarding() -> void:
 	var world := Infrastructure.new(null, ReconstructionFixture.new())

@@ -25,6 +25,10 @@ var _pending: Dictionary = {}
 # Explicit single-hop configuration exchanges share the ordinary router
 # scheduler and edge budgets. Their mutation identities belong to configuration.
 var _control: Dictionary = {}
+# One active or latest completed chain per physical uplink. The chain
+# owns ordered selection/progress; the control transaction owns bytes.
+var _chains: Dictionary = {}
+var _chain_sequence := 0
 var _sequence := 0
 var _now := 0
 var _preferred: Dictionary = {}
@@ -107,6 +111,13 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 	for uplink in _control.keys():
 		if not _path_survives_membership(_control[uplink].path, replacement):
 			_interrupt_control(uplink)
+	# Retire affected displayed selections, not acknowledged configuration
+	# or unresolved mutation identities in the configuration owner.
+	for uplink in _chains.keys():
+		if not _path_survives_membership(_chains[uplink].path, replacement):
+			if _chain_active(uplink):
+				_stop_chain(uplink, "INTERRUPTED")
+			_chains.erase(uplink)
 	# Preserve received reports, retire path evidence referring to withdrawn
 	# identities. Reintroduction must not revive evidence or authorization.
 	for id in _directory.nodes:
@@ -191,11 +202,16 @@ func reconcile_connection_bindings(bindings: Dictionary) -> void:
 	for uplink in _control.keys():
 		if bindings.get(uplink, {}) != _control[uplink].binding:
 			_interrupt_control(uplink)
+	for uplink in _chains.keys():
+		if _chain_active(uplink) and bindings.get(uplink, {}) != _chains[uplink].binding:
+			_stop_chain(uplink, "INTERRUPTED")
 
 func invalidate_connection_uplink(uplink: String) -> void:
 	configuration.invalidate_uplink(uplink)
 	if _control.has(uplink):
 		_interrupt_control(uplink)
+	if _chain_active(uplink):
+		_stop_chain(uplink, "INTERRUPTED")
 
 func refresh_local(now: int, links: Array[Dictionary]) -> void:
 	if now != _now or links != _uplinks:
@@ -234,6 +250,9 @@ func _invalidate_local() -> void:
 	for uplink in _control.keys():
 		if not _control_current(_control[uplink]):
 			_interrupt_control(uplink)
+	for uplink in _chains.keys():
+		if _chain_active(uplink) and not _chain_current(_chains[uplink]):
+			_stop_chain(uplink, "INTERRUPTED")
 
 func _key(path: Dictionary) -> String:
 	return path.uplink + "/" + "/".join(PackedStringArray(path.nodes)) + "/" + "/".join(PackedStringArray(path.edges))
@@ -794,6 +813,12 @@ static func _control_ack_size(ack: Dictionary) -> int:
 # operation identity; this does not implement automatic retry policy.
 func begin_connection_exchange(uplink: String, nodes: Array, edges: Array, desired: String,
 		bindings: Dictionary) -> bool:
+	if _chain_active(uplink):
+		return false
+	return _begin_control(uplink, nodes, edges, desired, bindings)
+
+func _begin_control(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> bool:
 	if desired not in ConnectionRecords.DESIRED_STATES or _pending.has(uplink) or _control.has(uplink):
 		return false
 	var binding: Dictionary = bindings.get(uplink, {})
@@ -839,6 +864,8 @@ func _interrupt_control(uplink: String) -> void:
 	var request: Dictionary = transaction.request
 	configuration.interrupt(request.edge, request.sequence, transaction.attempt)
 	_control.erase(uplink)
+	if _chain_active(uplink):
+		_end_chain(uplink, "UNCERTAIN")
 
 # No hidden payload or drop flags in presentation. A missing transaction
 # is not proof of success; consult the local operation and observation.
@@ -850,6 +877,155 @@ func connection_exchange_readings() -> Array[Dictionary]:
 		result.append({"uplink": uplink, "edge": tr.request.edge, "sequence": tr.request.sequence,
 			"attempt": tr.attempt, "phase": tr.phase, "bytes": tr.bytes, "total": total,
 			"elapsed_seconds": _now - int(tr.started_at)})
+	return result
+
+func _chain_active(uplink: String) -> bool:
+	return _chains.has(uplink) and _chains[uplink].status == "ACTIVE"
+
+func _chain_action(chain: Dictionary) -> String:
+	return chain.desired if int(chain.next_index) == chain.path.edges.size() - 1 else "ENABLED"
+
+# Completed prefix is checked at each command and elapsed boundary. Future
+# contacts are not required until their selected step is reached.
+func _chain_current(chain: Dictionary) -> bool:
+	var binding: Dictionary = chain.binding
+	var path: Dictionary = chain.path
+	var current := _selected_connection_path(binding, path.nodes, path.edges, {binding.uplink: binding})
+	if current.is_empty():
+		return false
+	for index in range(int(chain.next_index)):
+		var edge: String = path.edges[index]
+		if not configuration.configured_for_use(edge) or not _predicted_edge(edge, _now):
+			return false
+	if int(chain.next_index) < path.edges.size():
+		return _predicted_edge(path.edges[chain.next_index], _now)
+	return true
+
+func _end_chain(uplink: String, status: String) -> void:
+	var chain: Dictionary = _chains[uplink]
+	chain.status = status
+	chain.ended_at = _now
+
+func _stop_chain(uplink: String, status: String) -> void:
+	if not _chain_active(uplink):
+		return
+	if _control.has(uplink):
+		_interrupt_control(uplink)
+		# Interruption after dispatch leaves unresolved local intent. An
+		# explicit cancel has its own outcome, but never rolls back intent.
+		if status != "CANCELED":
+			return
+	_end_chain(uplink, status)
+
+# Skip only already-confirmed prerequisites. New mutations start strictly
+# in order, and a pending mutation never counts as completed.
+func _skip_confirmed(chain: Dictionary) -> void:
+	while int(chain.next_index) < chain.path.edges.size():
+		var edge: String = chain.path.edges[chain.next_index]
+		if _chain_action(chain) != "ENABLED" or not configuration.configured_for_use(edge) or not _predicted_edge(edge, _now):
+			break
+		chain.next_index += 1
+
+func _finish_chain(uplink: String) -> void:
+	var chain: Dictionary = _chains[uplink]
+	if chain.desired == "ENABLED":
+		if not _chain_current(chain):
+			_end_chain(uplink, "INTERRUPTED")
+			return
+		var identity := ConnectionRecords.bridge_identity(_directory, chain.binding, chain.path.nodes, chain.path.edges)
+		if not identity.is_empty():
+			if configuration.activate_bridge(chain.binding, chain.path.nodes, chain.path.edges, {uplink: chain.binding}).is_empty():
+				_end_chain(uplink, "INTERRUPTED")
+				return
+	_end_chain(uplink, "COMPLETE")
+
+# Returns a monotonic selection identity, or zero on rejection. No bytes
+# are spent here. A busy native/legacy uplink rejects initial submission
+# (the transitional scheduler remains active until migration).
+func begin_connection_chain(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> int:
+	if _chain_active(uplink) or _control.has(uplink) or _pending.has(uplink):
+		return 0
+	var preview := connection_chain_preview(uplink, nodes, edges, desired, bindings)
+	if preview.is_empty() or preview.native_busy:
+		return 0
+	var binding: Dictionary = preview.binding
+	var path: Dictionary = preview.path
+	var chain := {"id": _chain_sequence + 1, "binding": binding, "path": path,
+		"desired": desired, "next_index": 0, "status": "ACTIVE",
+		"started_at": _now, "ended_at": -1}
+	_skip_confirmed(chain)
+	if not _chain_current(chain):
+		return 0
+	var index: int = chain.next_index
+	if index == edges.size():
+		# No configuration mutation is needed. A fully confirmed explicit
+		# orbital selection may activate, but HF ground-only is a no-op.
+		if desired != "ENABLED" or ConnectionRecords.bridge_identity(_directory, binding, nodes, edges).is_empty():
+			return 0
+	else:
+		if desired != "ENABLED" and index != edges.size() - 1:
+			return 0
+		if not _begin_control(uplink, nodes.slice(0, index + 2), edges.slice(0, index + 1), _chain_action(chain), bindings):
+			return 0
+	_chain_sequence += 1
+	_chains[uplink] = chain
+	if index == edges.size():
+		_finish_chain(uplink)
+	return _chain_sequence
+
+func cancel_connection_chain(uplink: String, id: int) -> bool:
+	if not _chain_active(uplink) or _chains[uplink].id != id:
+		return false
+	_stop_chain(uplink, "CANCELED")
+	return true
+
+# Advance only after a fully received ACK accepted by the local owner.
+# Subsequent hops are started at the end of the current simulation second
+# and cannot spend bytes until the next interval.
+func _chain_acknowledged(uplink: String) -> void:
+	if not _chain_active(uplink):
+		return
+	var chain: Dictionary = _chains[uplink]
+	chain.next_index += 1
+	if chain.next_index == chain.path.edges.size():
+		_finish_chain(uplink)
+
+func _schedule_chains() -> void:
+	var uplinks := _chains.keys()
+	uplinks.sort()
+	for uplink in uplinks:
+		if not _chain_active(uplink) or _control.has(uplink):
+			continue
+		var chain: Dictionary = _chains[uplink]
+		if not _chain_current(chain):
+			_stop_chain(uplink, "INTERRUPTED")
+			continue
+		_skip_confirmed(chain)
+		if not _chain_current(chain):
+			_stop_chain(uplink, "INTERRUPTED")
+			continue
+		if chain.next_index == chain.path.edges.size():
+			_finish_chain(uplink)
+			continue
+		var binding: Dictionary = chain.binding
+		var link := _local_link(uplink, binding.target)
+		if link.get("busy", true) or _pending.has(uplink):
+			continue
+		var index: int = chain.next_index
+		if not _begin_control(uplink, chain.path.nodes.slice(0, index + 2),
+				chain.path.edges.slice(0, index + 1), _chain_action(chain), {uplink: binding}):
+			_stop_chain(uplink, "INTERRUPTED")
+
+func connection_chain_readings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var uplinks := _chains.keys()
+	uplinks.sort()
+	for uplink in uplinks:
+		var row: Dictionary = _chains[uplink].duplicate(true)
+		# Only the selected known path and progress, not transport drop
+		# flags or the unreceived remote result, reach the instrument.
+		result.append(row)
 	return result
 
 func _paths(target: String) -> Array[Dictionary]:
@@ -890,7 +1066,7 @@ func _fits(path: Dictionary, kind: String) -> bool:
 
 func _available(path: Dictionary) -> bool:
 	var local := _local_link(path.uplink, path.nodes[0])
-	return not local.is_empty() and not local.get("busy", true) and not _pending.has(path.uplink) and not _control.has(path.uplink)
+	return not local.is_empty() and not local.get("busy", true) and not _pending.has(path.uplink) and not _control.has(path.uplink) and not _chain_active(path.uplink)
 
 func _cooldown(target: String, path: Dictionary) -> bool:
 	var evidence := _evidence(target, path)
@@ -1141,6 +1317,7 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 	if tr.bytes == total:
 		if configuration.receive_ack(tr.ack, _now):
 			_control.erase(uplink)
+			_chain_acknowledged(uplink)
 		else:
 			_interrupt_control(uplink)
 
@@ -1175,7 +1352,7 @@ func _schedule_auto() -> void:
 	while true:
 		var free_link := false
 		for link in _uplinks:
-			if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id) and not _control.has(link.id):
+			if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id) and not _control.has(link.id) and not _chain_active(link.id):
 				free_link = true
 				break
 		if not free_link:
@@ -1234,6 +1411,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	_last_edge_bytes.clear()
 	for edge in budgets:
 		_last_edge_bytes[edge] = int(_directory.edges[edge].rate) - int(budgets[edge])
+	_schedule_chains()
 	_schedule_manual()
 	_schedule_auto()
 
@@ -1329,7 +1507,7 @@ func readings() -> Dictionary:
 		progress.append(row)
 	# No pending remote payload or latent fault flag reaches presentation.
 	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
-		"pending": progress, "control_pending": connection_exchange_readings(), "now": _now, "queued_queries": _queries.duplicate(),
+		"pending": progress, "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
 
@@ -1337,7 +1515,7 @@ func readings() -> Dictionary:
 # The router owns the ordered queues, observation records and exchange state.
 const SAVE_FIELDS := ["_authorized", "_uplinks", "_records", "_pending", "_sequence",
 	"_now", "_preferred", "_manual", "_queries", "_query_notices", "_rotation",
-	"_last_edge_bytes", "_interval_uplink_bytes", "_control"]
+	"_last_edge_bytes", "_interval_uplink_bytes", "_control", "_chains", "_chain_sequence"]
 const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR"]
 
 func export_state() -> Dictionary:
@@ -1378,7 +1556,7 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 		return false
 	if not candidate.configuration.consistent_remote(_world.export_connection_configuration()) or not candidate.configuration.consistent_bindings(bindings):
 		return false
-	if not candidate._valid_saved_control(bindings):
+	if not candidate._valid_saved_control(bindings) or not candidate._valid_saved_chains(bindings):
 		return false
 	configuration = candidate.configuration
 	_uplinks = candidate._uplinks
@@ -1597,6 +1775,54 @@ func _valid_saved_control(bindings: Dictionary) -> bool:
 					return false
 			_:
 				return false
+	return true
+
+# Chain records are bounded to one selection per uplink. Terminal records
+# describe historical outcomes; subsequent mutations may change live edges.
+func _valid_saved_chains(bindings: Dictionary) -> bool:
+	if _chain_sequence < 0:
+		return false
+	var seen := {}
+	for uplink in _chains:
+		var chain: Variant = _chains[uplink]
+		if uplink not in SAVE_UPLINKS or not chain is Dictionary or chain.size() != 8:
+			return false
+		if not chain.get("id") is int or chain.id <= 0 or chain.id > _chain_sequence or seen.has(chain.id):
+			return false
+		seen[chain.id] = true
+		if not chain.get("binding") is Dictionary or not ConnectionRecords.valid_binding(_directory, chain.binding) or chain.binding.uplink != uplink:
+			return false
+		if not chain.get("path") is Dictionary or not chain.path.get("nodes") is Array or chain.path.nodes.is_empty() or not chain.path.nodes[-1] is String or not _valid_saved_path(chain.path, chain.path.nodes[-1]) or chain.path.uplink != uplink or chain.path.nodes[0] != chain.binding.target:
+			return false
+		if chain.get("desired") not in ConnectionRecords.DESIRED_STATES or chain.get("status") not in ["ACTIVE", "COMPLETE", "INTERRUPTED", "UNCERTAIN", "CANCELED"]:
+			return false
+		var length: int = chain.path.edges.size()
+		for field in ["next_index", "started_at", "ended_at"]:
+			if not chain.get(field) is int:
+				return false
+		if chain.next_index < 0 or chain.next_index > length or chain.started_at < 0 or chain.started_at > _now:
+			return false
+		if length == 0 and (chain.desired != "ENABLED" or uplink == "HF-01"):
+			return false
+		if chain.desired != "ENABLED" and chain.next_index < length - 1:
+			return false
+		if chain.status == "ACTIVE":
+			if chain.ended_at != -1 or chain.next_index >= length or bindings.get(uplink, {}) != chain.binding or _pending.has(uplink) or not _chain_current(chain):
+				return false
+			if _control.has(uplink):
+				var tr: Dictionary = _control[uplink]
+				if tr.binding != chain.binding or tr.path.nodes != chain.path.nodes.slice(0, chain.next_index + 2) or tr.path.edges != chain.path.edges.slice(0, chain.next_index + 1) or tr.request.desired != _chain_action(chain) or tr.started_at < chain.started_at:
+					return false
+			else:
+				# Waiting between steps can only occur before dispatch, on
+				# a native-busy interval. Do not require busy at restore:
+				# interval-end readiness may already have cleared it.
+				if chain.next_index == 0:
+					return false
+		elif chain.ended_at < chain.started_at or chain.ended_at > _now or (chain.status == "COMPLETE" and chain.next_index != length):
+			return false
+		elif chain.status in ["UNCERTAIN", "CANCELED"] and chain.next_index >= length:
+			return false
 	return true
 
 func _valid_saved_state() -> bool:

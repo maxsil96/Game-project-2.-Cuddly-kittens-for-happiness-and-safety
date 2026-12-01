@@ -5,6 +5,8 @@ extends RefCounted
 const Config = preload("res://simulation/electrical/electrical_config.gd")
 const Network = preload("res://simulation/electrical/electrical_network.gd")
 const EPS := 0.0000001
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+var profiler: Profiler
 
 var _network := Network.new()
 var _generators: Array[Dictionary] = []
@@ -599,6 +601,8 @@ func _storage_power(bank: Dictionary) -> float:
 	return (bank.ac_charge_kw + bank.solar_charge_kw) * bank.efficiency - bank.discharge_kw / bank.efficiency
 
 func _solve() -> void:
+	if profiler != null:
+		profiler.begin_scope("electrical.solve")
 	_network.reset_flow()
 	for unit in _generators:
 		unit.available_kw = _available_generator(unit)
@@ -629,6 +633,8 @@ func _solve() -> void:
 	_charge_from_ac("geothermal")
 	_charge_from_ac("diesel")
 	_update_buses()
+	if profiler != null:
+		profiler.end_scope()
 
 # A two-bus feasibility envelope is exact: total demand <= total supply,
 # and each bus's demand <= its local supply + tie capacity. This lets us

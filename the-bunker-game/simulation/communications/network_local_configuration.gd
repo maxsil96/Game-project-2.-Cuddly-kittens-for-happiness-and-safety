@@ -31,13 +31,13 @@ func request_change(edge: String, desired: String) -> Dictionary:
 	if previous.is_empty() and desired != "ENABLED":
 		return {}
 	var record := Records.local_record(_directory, edge, desired,
-		previous.get("observed", "UNKNOWN"), previous.get("observed_at", -1))
+		previous.get("observed", "UNKNOWN"), previous.get("observed_at", -1), previous.get("observed_sequence", -1))
 	if record.is_empty():
 		return {}
 	_sequence += 1
 	var request := {"edge": edge, "sequence": _sequence, "desired": desired}
 	_records[edge] = record
-	_pending[edge] = {"request": request, "phase": "QUEUED", "first_sent_at": -1, "last_sent_at": -1}
+	_pending[edge] = {"request": request, "phase": "QUEUED", "first_sent_at": -1, "last_sent_at": -1, "attempt": 0}
 	if desired != "ENABLED":
 		_disable_affected_bridges(edge)
 	return request.duplicate(true)
@@ -51,12 +51,13 @@ func dispatch(edge: String, now: int) -> Dictionary:
 	if int(operation.first_sent_at) < 0:
 		operation.first_sent_at = now
 	operation.last_sent_at = now
+	operation.attempt += 1
 	operation.phase = "IN_FLIGHT"
 	return operation.request.duplicate(true)
 
-func interrupt(edge: String, sequence: int) -> bool:
+func interrupt(edge: String, sequence: int, attempt: int) -> bool:
 	var operation: Dictionary = _pending.get(edge, {})
-	if operation.is_empty() or operation.phase != "IN_FLIGHT" or int(operation.request.sequence) != sequence:
+	if operation.is_empty() or operation.phase != "IN_FLIGHT" or int(operation.request.sequence) != sequence or int(operation.attempt) != attempt:
 		return false
 	operation.phase = "UNCERTAIN"
 	return true
@@ -79,7 +80,7 @@ func receive_ack(ack: Dictionary, now: int) -> bool:
 	if expected == "ABSENT":
 		_records.erase(edge)
 	else:
-		_records[edge] = Records.local_record(_directory, edge, request.desired, expected, now)
+		_records[edge] = Records.local_record(_directory, edge, request.desired, expected, now, request.sequence)
 	_pending.erase(edge)
 	return true
 
@@ -113,15 +114,15 @@ func _disable_affected_bridges(edge: String) -> void:
 				bridge.activation = "DISABLED"
 				break
 
-# Select/reselect a bridge explicitly. All orbital hops must be locally
-# confirmed enabled before its activation intent can be set. Ground
-# segments are validated by the future forwarding/command owner.
-func activate_bridge(binding: Dictionary, nodes: Array, edges: Array) -> String:
+# Internal boundary: caller supplies current owner-derived bindings.
+# All selected edges, including the ground prefix, must be confirmed.
+# Physical readiness, geometry and fresh evidence remain transport concerns.
+func activate_bridge(binding: Dictionary, nodes: Array, edges: Array, current_bindings: Dictionary) -> String:
 	var bridge := Records.bridge_record(_directory, binding, nodes, edges, "ACTIVE_INTENT")
-	if bridge.is_empty():
+	if bridge.is_empty() or current_bindings.get(binding.get("uplink", ""), {}) != binding:
 		return ""
-	for hop in bridge.orbital_hops:
-		if not configured_for_use(hop[0]):
+	for edge in edges:
+		if not configured_for_use(edge):
 			return ""
 	# Different bindings on the same physical uplink cannot both be active.
 	# Multiple selected paths using the same binding may share configured edges.
@@ -139,6 +140,21 @@ func disable_bridge(key: String) -> bool:
 		return false
 	bridge.activation = "DISABLED"
 	return true
+
+# Remove a local retained identity only; never erase shared configuration or
+# unresolved remote operations. Unknown identities are not selectable.
+func remove_bridge(key: String) -> bool:
+	var bridge: Dictionary = _bridges.get(key, {})
+	if bridge.is_empty() or not _bridge_known(bridge):
+		return false
+	_bridges.erase(key)
+	return true
+
+func has_active_intent(uplink: String) -> bool:
+	for bridge in _bridges.values():
+		if bridge.binding.uplink == uplink and bridge.activation == "ACTIVE_INTENT":
+			return true
+	return false
 
 # Called by equipment-owner transitions (target/mode/rack/role change or
 # deliberate local disconnect), not by transient LOS/readiness loss.
@@ -203,10 +219,14 @@ func restore_records(snapshot: Dictionary, now: int, definitions: Dictionary) ->
 		if not edge is String:
 			return false
 		var record: Variant = records[edge]
-		if not record is Dictionary or record.size() != 4 or record.get("edge") != edge or not record.get("desired") is String or not record.get("observed") is String or not record.get("observed_at") is int or record.observed_at > now:
+		if not record is Dictionary or record.size() != 5 or record.get("edge") != edge or not record.get("desired") is String or not record.get("observed") is String or not record.get("observed_at") is int or record.observed_at > now or not record.get("observed_sequence") is int or record.observed_sequence > snapshot.sequence:
 			return false
-		if Records.local_record(historical, edge, record.desired, record.observed, record.observed_at) != record or record.observed == "ABSENT":
+		if Records.local_record(historical, edge, record.desired, record.observed, record.observed_at, record.observed_sequence) != record or record.observed == "ABSENT":
 			return false
+		if record.observed_sequence > 0:
+			if sequences.has(record.observed_sequence):
+				return false
+			sequences[record.observed_sequence] = true
 		if record.observed == "UNKNOWN" and record.desired != "ENABLED":
 			return false
 		if pending.has(edge) and record.desired == record.observed:
@@ -219,18 +239,18 @@ func restore_records(snapshot: Dictionary, now: int, definitions: Dictionary) ->
 		if not records.has(edge):
 			return false
 		var operation: Variant = pending[edge]
-		if not operation is Dictionary or operation.size() != 4 or not operation.get("request") is Dictionary or operation.get("phase") not in ["QUEUED", "IN_FLIGHT", "UNCERTAIN"]:
+		if not operation is Dictionary or operation.size() != 5 or not operation.get("request") is Dictionary or operation.get("phase") not in ["QUEUED", "IN_FLIGHT", "UNCERTAIN"]:
 			return false
 		var request: Dictionary = operation.request
-		if request.size() != 3 or request.get("edge") != edge or request.get("desired") != records[edge].desired or not request.get("sequence") is int or request.sequence < 1 or request.sequence > snapshot.sequence or sequences.has(request.sequence):
+		if request.size() != 3 or request.get("edge") != edge or request.get("desired") != records[edge].desired or not request.get("sequence") is int or request.sequence < 1 or request.sequence <= records[edge].observed_sequence or request.sequence > snapshot.sequence or sequences.has(request.sequence):
 			return false
 		sequences[request.sequence] = true
-		if not operation.get("first_sent_at") is int or not operation.get("last_sent_at") is int:
+		if not operation.get("first_sent_at") is int or not operation.get("last_sent_at") is int or not operation.get("attempt") is int or operation.attempt < 0:
 			return false
 		if operation.phase == "QUEUED":
-			if operation.first_sent_at != -1 or operation.last_sent_at != -1:
+			if operation.first_sent_at != -1 or operation.last_sent_at != -1 or operation.attempt != 0:
 				return false
-		elif operation.first_sent_at < 0 or operation.first_sent_at < int(records[edge].observed_at) or operation.last_sent_at < operation.first_sent_at or operation.last_sent_at > now:
+		elif operation.attempt < 1 or operation.first_sent_at < 0 or operation.first_sent_at < int(records[edge].observed_at) or operation.last_sent_at < operation.first_sent_at or operation.last_sent_at > now:
 			return false
 		if operation.phase == "IN_FLIGHT" and not _known(edge):
 			return false
@@ -267,6 +287,10 @@ func consistent_remote(remote: Dictionary) -> bool:
 		if result.sequence > _sequence or not _historical.edges.has(edge):
 			return false
 		seen_sequences[result.sequence] = edge
+	for edge in _records:
+		var observed: int = _records[edge].observed_sequence
+		if observed > 0 and seen_sequences.has(observed) and seen_sequences[observed] != edge:
+			return false
 	for edge in _pending:
 		var operation: Dictionary = _pending[edge]
 		var request: Dictionary = operation.request
@@ -287,13 +311,13 @@ func consistent_remote(remote: Dictionary) -> bool:
 			if observation.observed == "UNKNOWN":
 				if result.state != "ABSENT":
 					return false
-			elif result.state != observation.observed or result.committed_at > observation.observed_at:
+			elif result.sequence != observation.observed_sequence or result.state != observation.observed or result.committed_at > observation.observed_at:
 				return false
 	for edge in _records:
 		if _pending.has(edge):
 			continue
 		var result: Dictionary = remote.get(edge, {})
-		if result.is_empty() or result.state != _records[edge].observed or result.committed_at > _records[edge].observed_at:
+		if result.is_empty() or result.sequence != _records[edge].observed_sequence or result.state != _records[edge].observed or result.committed_at > _records[edge].observed_at:
 			return false
 	for edge in remote:
 		if not _records.has(edge) and remote[edge].state != "ABSENT":

@@ -33,12 +33,12 @@ static func remote_record(directory: Dictionary, edge_id: String, state: String)
 # A local removal request may coexist with a previously observed enabled state.
 # observed_at is the time of a received observation, NOT a reachability TTL.
 static func local_record(directory: Dictionary, edge_id: String, desired: String,
-		observed: String = "UNKNOWN", observed_at: int = -1) -> Dictionary:
+		observed: String = "UNKNOWN", observed_at: int = -1, observed_sequence: int = -1) -> Dictionary:
 	if edge_kind(directory, edge_id).is_empty() or desired not in DESIRED_STATES or observed not in OBSERVED_STATES:
 		return {}
-	if (observed == "UNKNOWN" and observed_at != -1) or (observed != "UNKNOWN" and observed_at < 0):
+	if (observed == "UNKNOWN" and (observed_at != -1 or observed_sequence != -1)) or (observed != "UNKNOWN" and (observed_at < 0 or observed_sequence < 1)):
 		return {}
-	return {"edge": edge_id, "desired": desired, "observed": observed, "observed_at": observed_at}
+	return {"edge": edge_id, "desired": desired, "observed": observed, "observed_at": observed_at, "observed_sequence": observed_sequence}
 
 # Stable physical configuration, NOT a readiness or observation snapshot.
 # Native equipment owners will validate current racks/targets/roles and supply

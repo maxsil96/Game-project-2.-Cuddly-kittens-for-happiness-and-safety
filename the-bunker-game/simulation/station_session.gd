@@ -186,7 +186,7 @@ func hf_command(action: String, value: String = "") -> Dictionary:
 		"connect":
 			accepted = model.request_connect()
 		"disconnect":
-			accepted = model.request_disconnect()
+			accepted = model.request_disconnect() or state.network.has_connection_intent("HF-01")
 		"query":
 			accepted = model.request_status()
 	if accepted:
@@ -228,7 +228,7 @@ func satellite_data_command(action: String, target: String, value: String = "") 
 			"connect":
 				accepted = model.connect_session()
 			"disconnect":
-				accepted = model.disconnect_session()
+				accepted = model.disconnect_session() or state.network.has_connection_intent("SAT-LR" if state.satellites.long_range_active() else target)
 			"download":
 				accepted = model.request_download()
 			"upload":

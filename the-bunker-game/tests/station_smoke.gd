@@ -193,7 +193,7 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 2 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace version 2 file")
+	check(SaveStore.FORMAT_VERSION == 3 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -971,10 +971,10 @@ func _test_network_connection_records() -> void:
 	var actual := ConnectionRecords.remote_record(world.directory(), "T01", "ABSENT")
 	var intent := ConnectionRecords.local_record(known, "T01", "ENABLED")
 	check(actual == {"edge": "T01", "state": "ABSENT"}, "Actual logical configuration separate from physical fault")
-	check(intent == {"edge": "T01", "desired": "ENABLED", "observed": "UNKNOWN", "observed_at": -1}, "Intent does not establish remote state")
+	check(intent == {"edge": "T01", "desired": "ENABLED", "observed": "UNKNOWN", "observed_at": -1, "observed_sequence": -1}, "Intent does not establish remote state")
 	check(not world.edge_available("T01", 259200), "Physical T01 failure remains independent")
 	check(world.set_edge_enabled("T01", true) and world.edge_available("T01", 259200) and actual.state == "ABSENT", "Physical repair does not create logical configuration")
-	var removal := ConnectionRecords.local_record(known, "T01", "REMOVE", "ENABLED", 259200)
+	var removal := ConnectionRecords.local_record(known, "T01", "REMOVE", "ENABLED", 259200, 1)
 	check(removal.desired == "REMOVE" and removal.observed == "ENABLED", "Unconfirmed removal retains earlier observation")
 	check(ConnectionRecords.local_record(known, "T01", "ENABLED", "UNKNOWN", 0).is_empty(), "Unknown observation has no received time")
 	check(ConnectionRecords.local_record(known, "T01", "ENABLED", "ENABLED", -1).is_empty(), "Observed configuration requires received time")
@@ -1051,10 +1051,11 @@ func _test_network_configuration_operations() -> void:
 		return
 	check(remote.state("T01") == "ENABLED" and not local.configured_for_use("T01"), "Remote commit not local confirmation")
 	check(not world.edge_available("T01", now), "Detached logical commit does not alter physical world")
-	check(local.interrupt("T01", int(request.sequence)), "Lost acknowledgment marks uncertain")
+	check(local.interrupt("T01", int(request.sequence), 1), "Lost acknowledgment marks uncertain")
 	check(local.edge_reading("T01").operation.phase == "UNCERTAIN" and local.edge_reading("T01").configuration.observed == "UNKNOWN", "Lost acknowledgment not inferred failure or success")
 	check(local.request_change("T01", "DISABLED").is_empty(), "Uncertain operation blocks conflicting mutation")
 	check(local.dispatch("T01", now + 5) == request, "Retry preserves operation identity")
+	check(local.edge_reading("T01").operation.attempt == 2 and not local.interrupt("T01", int(request.sequence), 1), "Stale timeout cannot interrupt new attempt")
 	var duplicate := remote.receive_delivered(request, now + 6)
 	check(duplicate == ack and remote.export_records().size() == 1, "Duplicate returns original commit without new remote mutation")
 	var wrong := ack.duplicate(true)
@@ -1074,7 +1075,7 @@ func _test_network_configuration_operations() -> void:
 	check(remote.receive_delivered(request, now + 12).is_empty() and remote.state("T01") == "DISABLED", "Delayed older operation cannot undo disable")
 	var remove := local.request_change("T01", "REMOVE")
 	var removed := remote.receive_delivered(local.dispatch("T01", now + 13), now + 14)
-	check(not removed.is_empty() and local.interrupt("T01", int(remove.get("sequence", -1))), "Removal ACK lost after remote effect")
+	check(not removed.is_empty() and local.interrupt("T01", int(remove.get("sequence", -1)), 1), "Removal ACK lost after remote effect")
 	check(remote.state("T01") == "ABSENT" and local.edge_reading("T01").configuration.desired == "REMOVE", "Retain uncertain deletion intent")
 	check(local.dispatch("T01", now + 15) == remove and local.receive_ack(remote.receive_delivered(remove, now + 16), now + 17), "Retry deletion reconciles without duplicating mutation")
 	check(local.edge_reading("T01").configuration.is_empty() and remote.export_records().size() == 1, "Confirmed removal leaves bounded remote tombstone")
@@ -1089,7 +1090,7 @@ func _test_network_configuration_operations() -> void:
 
 	# Explicitly configured shared orbital edges are not separate remote
 	# copies for each local bridge. No hidden relay or satellite gets exposed.
-	for edge in ["X01", "S01W"]:
+	for edge in ["X01", "S01W", "S01R"]:
 		var operation := local.request_change(edge, "ENABLED")
 		check(not operation.is_empty(), "Queue orbital hop " + edge)
 		var result := remote.receive_delivered(local.dispatch(edge, now + 20), now + 21)
@@ -1098,26 +1099,35 @@ func _test_network_configuration_operations() -> void:
 	var second := ConnectionRecords.binding(known, "SAT-01", "LEO-001", "NET-02")
 	var nodes := ["HEO-001", "LEO-001", "WX-01"]
 	var edges := ["X01", "S01W"]
-	var a := local.activate_bridge(first, nodes, edges)
+	var untouched := local.export_records()
+	check(local.activate_bridge(first, nodes, edges, {}).is_empty() and local.export_records() == untouched, "Missing current binding rejects activation atomically")
+	var hf := ConnectionRecords.binding(known, "HF-01", "RLY-01", "NET-01", "A")
+	check(local.configured_for_use("S01R") and local.activate_bridge(hf, ["RLY-01", "RLY-02", "RLY-03", "LEO-001"], ["T01", "T02", "S01R"], {"HF-01": hf}).is_empty(), "Confirmed orbital hop cannot bypass unconfirmed ground prefix")
+	var a := local.activate_bridge(first, nodes, edges, {"SAT-LR": first})
 	check(not a.is_empty(), "Activate explicitly confirmed bridge")
 	# Equipment change is an explicit event before a new binding is selected.
 	local.invalidate_uplink("SAT-LR")
-	var b := local.activate_bridge(second, ["LEO-001", "WX-01"], ["S01W"])
+	var b := local.activate_bridge(second, ["LEO-001", "WX-01"], ["S01W"], {"SAT-01": second})
 	if a.is_empty() or b.is_empty():
 		check(false, "Retain distinct bridge bindings")
 		return
 	check(a != b and local.bridge_reading(a).activation == "DORMANT", "Old binding remains dormant after equipment invalidation")
 	check(local.disable_bridge(a) and local.bridge_reading(b).activation == "ACTIVE_INTENT", "Disable one bridge without disabling other shared edge use")
 	check(local.configured_for_use("S01W") and remote.state("S01W") == "ENABLED", "Bridge disable does not mutate shared remote edge")
-	check(local.activate_bridge(first, nodes, edges) == a, "Explicit activation reuses identity")
+	check(local.activate_bridge(first, nodes, edges, {"SAT-LR": first}) == a, "Explicit activation reuses identity")
 	var changed_binding := ConnectionRecords.binding(known, "SAT-LR", "HEO-001", "NET-02", "", "SAT-02")
-	var changed_key := local.activate_bridge(changed_binding, nodes, edges)
+	var changed_key := local.activate_bridge(changed_binding, nodes, edges, {"SAT-LR": changed_binding})
 	check(not changed_key.is_empty() and changed_key != a and local.bridge_reading(a).activation == "DORMANT", "Different binding on same uplink invalidates earlier activation")
-	check(local.activate_bridge(first, nodes, edges) == a and local.bridge_reading(changed_key).activation == "DORMANT", "Explicit return does not reactivate other bindings")
+	check(local.activate_bridge(first, nodes, edges, {"SAT-LR": first}) == a and local.bridge_reading(changed_key).activation == "DORMANT", "Explicit return does not reactivate other bindings")
+	check(local.remove_bridge(changed_key) and local.bridge_reading(changed_key).is_empty() and not local.remove_bridge(changed_key), "Remove dormant bridge locally")
+	check(local.configured_for_use("S01W") and local.bridge_reading(b).activation == "ACTIVE_INTENT", "Bridge removal leaves shared configuration intact")
+	var direct := local.activate_bridge(second, ["LEO-001"], [], {"SAT-01": second})
+	check(not direct.is_empty() and local.remove_bridge(direct) and local.bridge_reading(direct).is_empty(), "Direct satellite bridge is removable without a remote edge")
 	var orbital_remove := local.request_change("S01W", "REMOVE")
 	check(not orbital_remove.is_empty() and not local.configured_for_use("S01W"), "Global edge removal bars shared use")
 	check(local.bridge_reading(a).activation == "DISABLED" and local.bridge_reading(b).activation == "DISABLED", "Global edge removal disables all dependent bridges")
-	check(local.activate_bridge(first, nodes, edges).is_empty(), "Cannot activate with unresolved hop")
+	check(local.activate_bridge(first, nodes, edges, {"SAT-LR": first}).is_empty(), "Cannot activate with unresolved hop")
+	check(local.remove_bridge(b) and local.edge_reading("S01W").operation.request == orbital_remove, "Removing bridge retains unresolved remote operation")
 	var in_flight := local.dispatch("S01W", now + 23)
 	var remote_ack := remote.receive_delivered(in_flight, now + 24)
 	var ids := OrbitCatalogue.new().ids()
@@ -1158,16 +1168,21 @@ func _test_network_configuration_persistence() -> void:
 		check(not request.is_empty(), "Persistence fixture queue " + edge)
 		var ack := world.receive_connection_request(local.dispatch(edge, now), now)
 		check(local.receive_ack(ack, now), "Persistence fixture confirm " + edge)
-	var key := local.activate_bridge(bindings.get("SAT-LR", {}), ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"])
+	var key := state.activate_network_bridge("SAT-LR", ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"])
 	if key.is_empty():
 		check(false, "Persistence fixture active bridge")
 		live.free()
 		return
+	var before_activation := local.export_records()
+	check(state.activate_network_bridge("SAT-01", ["LEO-001"], []).is_empty() and local.export_records() == before_activation, "Coupled mode rejects ordinary bridge without mutation")
+	check(state.activate_network_bridge("SAT-LR", ["HEO-002"], []).is_empty() and local.export_records() == before_activation, "Reject stale target without mutation")
 	var pending := local.request_change("T02", "ENABLED")
 	var remote_ack := world.receive_connection_request(local.dispatch("T02", now), now)
-	check(not remote_ack.is_empty() and local.interrupt("T02", int(pending.get("sequence", -1))), "Remote commits before lost ACK")
+	check(not remote_ack.is_empty() and local.interrupt("T02", int(pending.get("sequence", -1)), 1), "Remote commits before lost ACK")
 	check(not local.configured_for_use("T02") and world.configured_edge_state("T02") == "ENABLED", "Different actual and known state before save")
 	check(not state.network.readings().edges["T02"].authorized, "New configuration does not alter legacy forwarding")
+	check(not local.request_change("T01", "ENABLED").is_empty(), "Independent queued operation")
+	check(not local.request_change("T03", "ENABLED").is_empty() and not local.dispatch("T03", now).is_empty(), "Independent in-flight operation")
 	var snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
 	var copy := State.new()
 	var problem := copy.restore_candidate(snapshot)
@@ -1176,6 +1191,7 @@ func _test_network_configuration_persistence() -> void:
 		live.free()
 		return
 	check(copy.network.configuration.edge_reading("T02").operation.phase == "UNCERTAIN" and not copy.network.configuration.configured_for_use("T02"), "Restore no fabricated ACK")
+	check(copy.network.configuration.edge_reading("T01").operation.phase == "QUEUED" and copy.network.configuration.edge_reading("T03").operation.phase == "IN_FLIGHT", "Independent operation phases restored")
 	check(copy.network.configuration.bridge_reading(key).activation == "ACTIVE_INTENT", "Restore active intent despite unavailable RF")
 	var invalid := snapshot.duplicate(true)
 	invalid.external_world.connection_configuration["T02"].committed_at = now + 1
@@ -1193,6 +1209,22 @@ func _test_network_configuration_persistence() -> void:
 	invalid.network.connection_configuration.bridges[key].binding.rack = "NET-02"
 	check(not State.new().restore_candidate(invalid).is_empty(), "Reject inconsistent bridge identity")
 	invalid = snapshot.duplicate(true)
+	var wrong_bridge: Dictionary = invalid.network.connection_configuration.bridges[key]
+	var wrong_key := ConnectionRecords.bridge_key(wrong_bridge.binding, wrong_bridge.orbital_hops)
+	wrong_bridge.key = wrong_key
+	invalid.network.connection_configuration.bridges.erase(key)
+	invalid.network.connection_configuration.bridges[wrong_key] = wrong_bridge
+	# The key is now canonical but binding is wrong for restored equipment.
+	check(not State.new().restore_candidate(invalid).is_empty(), "Reject canonical bridge with wrong live binding")
+	invalid = snapshot.duplicate(true)
+	var seq: int = invalid.external_world.connection_configuration["X01"].sequence
+	invalid.external_world.connection_configuration["X01"].sequence = invalid.external_world.connection_configuration["S01W"].sequence
+	invalid.external_world.connection_configuration["S01W"].sequence = seq
+	check(not State.new().restore_candidate(invalid).is_empty(), "Reject swapped acknowledged sequences")
+	invalid = snapshot.duplicate(true)
+	invalid.network.connection_configuration.pending["T02"].attempt = 0
+	check(not State.new().restore_candidate(invalid).is_empty(), "Reject missing attempt identity")
+	invalid = snapshot.duplicate(true)
 	invalid.network.connection_configuration.known_history.nodes.append("UNKNOWN-OBJECT")
 	check(not State.new().restore_candidate(invalid).is_empty(), "Reject unsupported historical identity")
 	# Same operation is reconciled identically after restoration.
@@ -1202,11 +1234,17 @@ func _test_network_configuration_persistence() -> void:
 		var ack: Dictionary = candidate.external_world.receive_connection_request(retry, now)
 		check(ack == remote_ack and candidate.network.configuration.receive_ack(ack, now), "Reconcile original remote commit")
 	check(state.export_state() == copy.export_state(), "Continuation after uncertain remote commit is identical")
+	# Native session is inactive in this fixture. A deliberate disconnect still
+	# cancels retained intent, without manufacturing an RF session or traffic.
+	check(not state.satellites.long_range_session().active(), "Inactive native session fixture")
+	check(live.satellite_data_command("disconnect", "SAT-01").accepted and local.bridge_reading(key).activation == "DORMANT", "Stop retained activation while native session inactive")
+	check(not live.satellite_data_command("disconnect", "SAT-01").accepted, "Repeated inactive disconnect is no-op")
+	check(state.activate_network_bridge("SAT-LR", ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"]) == key, "Explicit activation after stop")
 	# Equipment transitions invalidate intent but do not erase remote state.
 	check(live.satellite_command("hold", "SAT-01").accepted, "Hold tracked equipment")
 	check(local.bridge_reading(key).activation == "DORMANT", "Hold invalidates automatic activation")
 	check(live.satellite_command("track", "SAT-01").accepted and local.bridge_reading(key).activation == "DORMANT", "Tracking again cannot silently reactivate")
-	check(local.activate_bridge(state.network_bindings().get("SAT-LR", {}), ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"]) == key, "Explicit reactivation")
+	check(state.activate_network_bridge("SAT-LR", ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"]) == key, "Explicit reactivation")
 	var remove := local.request_change("S01W", "REMOVE")
 	var delivered := world.receive_connection_request(local.dispatch("S01W", now), now)
 	check(not delivered.is_empty() and not remove.is_empty(), "Removal delivered before withdrawal")
@@ -1832,10 +1870,14 @@ func _test_long_range_session() -> void:
 			break
 	var route: Dictionary = state.network.readings().nodes["LEO-001"]
 	check(route.status == "REACHABLE" and route.path.uplink == "SAT-LR" and route.path.edges == ["X01"] and routed_tx > 0 and routed_rx > 0, "Live station verifies HEO crosslink after native transfer")
+	var retained_key := state.activate_network_bridge("SAT-LR", ["HEO-001"], [])
+	check(not retained_key.is_empty(), "Retained direct HEO bridge before loss")
 	state.external_world.set_receiver("HEO-001", false)
 	session.advance(1.0)
 	check(data.state == "LOST" and not model.reserves_rack("NET-01") and model.readings(state.scenario_seconds()).units["SAT-02"].measurement.carrier, "Remote receiver failure loses session but not beacon")
 	check(state.network.readings().nodes["LEO-001"].status != "REACHABLE" and state.network.readings().pending.is_empty(), "Shared session loss retires routed evidence and interrupts pending traffic")
+	check(state.network.configuration.bridge_reading(retained_key).get("activation") == "ACTIVE_INTENT", "Involuntary session loss retains activation")
+	check(session.satellite_data_command("disconnect", "SAT-01").accepted and state.network.configuration.bridge_reading(retained_key).get("activation") == "DORMANT", "Explicit stop cancels retained intent during actual lost session")
 	state.external_world.set_receiver("HEO-001", true)
 	check(session.satellite_data_command("connect", "SAT-01").accepted, "Explicit reacquisition")
 	session.advance(5.0)

@@ -131,6 +131,16 @@ func connection_bindings(descriptors: Array[Dictionary]) -> Dictionary:
 			result[binding.uplink] = binding
 	return result
 
+# Called with fresh station-owned descriptors, never UI-supplied equipment.
+func activate_connection_bridge(uplink: String, nodes: Array, edges: Array, bindings: Dictionary) -> String:
+	var binding: Dictionary = bindings.get(uplink, {})
+	if binding.is_empty():
+		return ""
+	return configuration.activate_bridge(binding, nodes, edges, bindings)
+
+func has_connection_intent(uplink: String) -> bool:
+	return configuration.has_active_intent(uplink)
+
 func reconcile_connection_bindings(bindings: Dictionary) -> void:
 	configuration.reconcile_bindings(bindings)
 

@@ -151,6 +151,11 @@ func network_bindings() -> Dictionary:
 		descriptors.append(hf)
 	return network.connection_bindings(descriptors)
 
+# Internal validated activation boundary for the forthcoming chain executor.
+# No activation uses a caller-supplied rack, target or antenna role.
+func activate_network_bridge(uplink: String, nodes: Array, edges: Array) -> String:
+	return network.activate_connection_bridge(uplink, nodes, edges, network_bindings())
+
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
 	links.append_array(satellites.network_uplinks(now))

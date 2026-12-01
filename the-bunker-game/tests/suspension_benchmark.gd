@@ -4,6 +4,7 @@ extends SceneTree
 ## godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=all
 ## Modes: bulk, single, publish, sliced, all. Cases: nominal, active, distress.
 ## --profile=1 enables scope timing; --solver-probe=1 adds shadow eligibility checks.
+## --solver-compare=1 compares two measured bulk runs, conditional vs unconditional.
 ## --export=1 writes JSON/TXT reports.
 ## --budget-ms=12 --stop-after=120 (sliced only; synthetic manual stop)
 const State = preload("res://simulation/station_state.gd")
@@ -48,9 +49,10 @@ func _publish(state: State) -> void:
 	read_us += Time.get_ticks_usec() - start
 	publications += 1
 
-func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, stop_after: int) -> Dictionary:
+func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, stop_after: int, solver_reference: bool = false) -> Dictionary:
 	var session := Session.new()
 	var state := session.state
+	state.electrical.force_full_solve_for_test = solver_reference
 	var problem := state.restore_candidate(baseline)
 	if not _check(problem.is_empty(), "restore baseline: " + problem):
 		session.free()
@@ -117,6 +119,7 @@ func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, 
 		work_us = Time.get_ticks_usec() - wall_start
 	var wall_us := Time.get_ticks_usec() - wall_start
 	var final := state.export_state()
+	var forecast := state.electrical.readings()
 	_check(state.elapsed_seconds() == start_step + done, mode + ": exact completed steps")
 	_check(is_equal_approx(float(final.clock.elapsed), float(baseline.clock.elapsed) + done), mode + ": fractional clock retained")
 	var metrics := {"mode": mode, "steps": done, "wall_s": wall_us / 1000000.0,
@@ -130,9 +133,10 @@ func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, 
 	var report := Report.metadata()
 	report.merge({"mode": "headless_" + mode, "completed_seconds": done, "wall_us": wall_us,
 		"work_us": work_us, "instrumented": capture != null, "solver_probe_enabled": capture != null and capture.solver_probe_enabled, "interrupted": metrics.interrupted,
+		"solver_mode": "shadow" if capture != null and capture.solver_probe_enabled else ("unconditional" if solver_reference else "conditional"),
 		"metrics": metrics, "profile": capture.report() if capture != null else {}})
 	session.free()
-	return {"snapshot": final, "done": done, "interrupted": interrupted, "report": report}
+	return {"snapshot": final, "forecast": forecast, "done": done, "interrupted": interrupted, "report": report}
 
 func _alert_severities(state: State) -> Dictionary:
 	var result := {}
@@ -194,6 +198,11 @@ func _run() -> void:
 	var mode := _arg("mode", "all")
 	var budget_ms := _arg("budget-ms", "12").to_int()
 	var stop_after := _arg("stop-after", "0").to_int()
+	var compare_solver := _arg("solver-compare", "0") == "1"
+	if _arg("solver-compare", "0") not in ["0", "1"] or (compare_solver and (mode != "bulk" or _arg("solver-probe", "0") == "1")):
+		printerr("Solver comparison requires bulk mode without shadow probe")
+		quit(2)
+		return
 	if _arg("solver-probe", "0") not in ["0", "1"] or (_arg("solver-probe", "0") == "1" and _arg("profile", "0") != "1"):
 		printerr("Solver probe requires --profile=1 and --solver-probe=0 or 1")
 		quit(2)
@@ -242,6 +251,29 @@ func _run() -> void:
 			_check(mismatches.is_empty(), str(selected) + " full-state mismatch owners: " + str(mismatches))
 			print("EQUIVALENCE ", selected, " owners_mismatched=", mismatches)
 			report.correctness = "full-state match (bulk reference)" if mismatches.is_empty() else "FAIL: reference mismatch"
+		if compare_solver:
+			print("BEGIN unconditional bulk reference")
+			var full: Dictionary = await _measure("bulk", baseline, seconds, budget_ms * 1000, 0, true)
+			if full.is_empty():
+				quit(1)
+				return
+			var different: Array[String] = []
+			for key in full.snapshot:
+				if not result.snapshot.has(key) or result.snapshot[key] != full.snapshot[key]:
+					different.append(str(key))
+			if result.snapshot.size() != full.snapshot.size():
+				different.append("owner keys")
+			if result.forecast != full.forecast:
+				different.append("electrical forecast")
+			_check(different.is_empty(), "conditional solver mismatch: " + str(different))
+			var comparison := "full-state and electrical forecast match (unconditional bulk reference)" if different.is_empty() else "FAIL: conditional solver mismatch"
+			var full_report: Dictionary = full.report
+			full_report.merge({"case": case_id, "requested_seconds": seconds, "budget_us": budget_ms * 1000,
+				"correctness": comparison, "mismatched_owners": different})
+			report.correctness = comparison
+			report["mismatched_owners"] = different
+			print("SOLVER_EQUIVALENCE mismatched=", different)
+			reports.append(full_report)
 		if report.solver_probe_enabled:
 			var probe: Dictionary = report.profile.solver_probe
 			if not _check(probe.mismatches == 0, str(selected) + ": solver shadow mismatch " + str(probe.mismatch_examples)):

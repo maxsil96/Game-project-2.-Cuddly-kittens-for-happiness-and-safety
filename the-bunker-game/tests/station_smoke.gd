@@ -300,7 +300,7 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 6 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	check(SaveStore.FORMAT_VERSION == 7 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -1287,7 +1287,7 @@ func _test_network_configuration_persistence() -> void:
 	var remote_ack := world.receive_connection_request(local.dispatch("T02", now), now)
 	check(not remote_ack.is_empty() and local.interrupt("T02", int(pending.get("sequence", -1)), 1), "Remote commits before lost ACK")
 	check(not local.configured_for_use("T02") and world.configured_edge_state("T02") == "ENABLED", "Different actual and known state before save")
-	check(not state.network.readings().edges["T02"].authorized, "New configuration does not alter legacy forwarding")
+	check(not state.network.readings().edges["T02"].configured, "Unreceived ACK cannot enable forwarding")
 	check(not local.request_change("T01", "ENABLED").is_empty(), "Independent queued operation")
 	var independent := local.request_change("T03", "ENABLED")
 	check(not independent.is_empty() and not local.dispatch("T03", now).is_empty() and local.interrupt("T03", independent.sequence, 1), "Independent interrupted operation without delivery")
@@ -1416,8 +1416,8 @@ func _test_network() -> void:
 	check(net.readings().nodes["RLY-01"].status == "REACHABLE", "Direct HF verified automatically")
 	state.external_world.set_edge_enabled("T01", true)
 	check(net.readings().nodes["RLY-02"].candidate.is_empty(), "Actual edge does not authorize route")
-	for edge in ["T01", "T02", "T03"]:
-		check(session.network_command("authorize", edge).accepted, "Explicit edge authorization")
+	var ground_preview: Dictionary = state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "WX-01"], ["T01", "T03"])
+	check(session.network_chain_submit(ground_preview).accepted, "Explicit terrestrial chain submission")
 	session.advance(55.0)
 	var wx: Dictionary = net.readings().nodes["WX-01"]
 	check(wx.status == "REACHABLE" and wx.path.edges.size() == 2 and wx.path.rate <= 80, "Multi-hop route and bottleneck")
@@ -1427,19 +1427,18 @@ func _test_network() -> void:
 	session.advance(70.0)
 	check(net.readings().nodes["WX-01"].status != "REACHABLE", "Failed verification expires route")
 	state.external_world.set_edge_enabled("T03", true)
-	session.network_command("revoke", "T01")
+	check(session.network_chain_submit(state.preview_network_chain("HF-01", ["RLY-01", "RLY-02"], ["T01"], "REMOVE")).accepted, "Explicit removal submission")
 	check(net.readings().nodes["WX-01"].candidate.is_empty(), "Revocation removes route")
 	session.hf_command("disconnect")
 	session.satellite_command("heater", "SAT-01", "DE-ICE")
 	session.satellite_command("target", "SAT-01", "ORB-01")
 	session.satellite_command("track", "SAT-01")
 	session.satellite_data_command("rack", "SAT-01", "NET-01")
-	session.network_command("authorize", "S01")
 	session.advance(float(259200 + 325 - state.scenario_seconds()))
 	check(state.satellites.data_session("SAT-01").can_connect(), "Thawed satellite acquired")
 	session.satellite_data_command("connect", "SAT-01")
 	session.advance(3.0)
-	session.network_command("verify", "WX-01")
+	check(session.network_chain_submit(state.preview_network_chain("SAT-01", ["ORB-01", "WX-01"], ["S01"])).accepted, "Explicit satellite chain submission")
 	session.advance(12.0)
 	check(net.readings().nodes["WX-01"].status == "REACHABLE", "Overlapping remote window permits satellite route")
 	check(session.network_command("query", "WX-01").accepted, "Request actual routed status")
@@ -1457,7 +1456,9 @@ func _test_remote_dish() -> void:
 	var router = preload("res://simulation/communications/network_router.gd").new(world, null, TimingFixture.new())
 	var links: Array[Dictionary] = [{"id":"SAT-01","target":"ORB-01","linked":true,"configured":true,"state":"LINKED","rate":32768,"busy":false,"remaining":100}]
 	router.refresh_local(259200 + 215, links)
-	router.authorize("S01", true)
+	var bindings := _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["S01"], 259200 + 215)
+	_fixture_bridge(router, bindings, "SAT-01", ["ORB-01", "WX-01"], ["S01"])
 	check(router.readings().nodes["WX-01"].candidate.is_empty(), "Local contact without remote visibility cannot route")
 	world.set_dishes("WX-01", 0)
 	router.refresh_local(259200 + 230, links)
@@ -1488,13 +1489,43 @@ func _fixture_link(id: String, target: String, rate: int, remaining: int = -1) -
 
 # Derived routing data must never leak mutable paths or become stale at
 # zero-time command boundaries, contact changes, or owner restoration.
+func _seed_network_edges(router, world, ids: Array, now: int) -> void:
+	for id in ids:
+		if router.configuration.configured_for_use(id):
+			continue
+		var request: Dictionary = router.configuration.request_change(id, "ENABLED")
+		check(not request.is_empty(), "Fixture queues connection " + id)
+		var ack: Dictionary = world.receive_connection_request(router.configuration.dispatch(id, now), now)
+		check(router.configuration.receive_ack(ack, now), "Fixture receives connection ACK " + id)
+
+func _fixture_bindings(router, links: Array[Dictionary]) -> Dictionary:
+	var descriptors: Array[Dictionary] = []
+	for link in links:
+		var descriptor := {"uplink": link.id, "target": link.target,
+			"rack": "NET-01" if link.id in ["HF-01", "SAT-02"] else "NET-02"}
+		if link.id == "HF-01":
+			descriptor["channel"] = "A"
+		elif link.id == "SAT-LR":
+			descriptor["transmitter"] = "SAT-01"
+		descriptors.append(descriptor)
+	var bindings: Dictionary = router.connection_bindings(descriptors)
+	router.reconcile_connection_bindings(bindings)
+	return bindings
+
+func _fixture_bridge(router, bindings: Dictionary, uplink: String, nodes: Array, edges: Array) -> String:
+	var key: String = router.activate_connection_bridge(uplink, nodes, edges, bindings)
+	check(not key.is_empty(), "Fixture activates explicit bridge " + uplink)
+	return key
+
 func _test_router_derived_cache() -> void:
 	var world := Infrastructure.new(null, TimingFixture.new())
 	var router := NetworkRouter.new(world, null, TimingFixture.new())
 	var links: Array[Dictionary] = [_fixture_link("SAT-01", "ORB-01", 32768, 200)]
 	var start := 259200 + 230
 	router.refresh_local(start, links)
-	check(router.authorize("S01", true), "Cache fixture authorizes orbital hop")
+	var bindings := _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["S01"], start)
+	var bridge := _fixture_bridge(router, bindings, "SAT-01", ["ORB-01", "WX-01"], ["S01"])
 	var before := router.export_state()
 	var first := router.readings()
 	var route: Dictionary = first.nodes["WX-01"].candidate
@@ -1505,8 +1536,10 @@ func _test_router_derived_cache() -> void:
 	route.nodes.clear()
 	route.edges.clear()
 	check(router.readings().nodes["WX-01"].candidate.get("edges", []) == ["S01"], "Cached candidate detached from published reading")
-	check(router.authorize("S01", false) and router.readings().nodes["WX-01"].candidate.is_empty(), "Same-second revocation clears cached route")
-	check(router.restore_state(before, start, links), "Restore previously authorized state into warmed owner")
+	check(router.configuration.disable_bridge(bridge), "Disable explicit bridge")
+	router.refresh_local(start, links)
+	check(router.readings().nodes["WX-01"].candidate.is_empty(), "Same-second disable clears cached route")
+	check(router.restore_state(before, start, links, bindings), "Restore previously configured state into warmed owner")
 	check(router.readings().nodes["WX-01"].candidate.get("edges", []) == ["S01"], "Restore clears stale route cache")
 	links[0].rate = 4096
 	router.refresh_local(start, links)
@@ -1528,10 +1561,11 @@ func _test_bounded_forwarding() -> void:
 	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 96)]
 	var now := 259200
 	router.refresh_local(now, links)
+	var bindings := _fixture_bindings(router, links)
 	var directory := world.directory()
-	for edge in directory.edges:
-		if not edge in ["T01", "T02", "T03"]:
-			check(router.authorize(edge, true), "Mesh fixture authorizes " + edge)
+	var ids: Array = directory.edges.keys().filter(func(edge): return edge not in ["T01", "T02", "T03"])
+	_seed_network_edges(router, world, ids, now)
+	router.refresh_local(now, links)
 	var paths := router._paths("RLY-03")
 	var maximum := NetworkRouter.VERIFY_LABELS + NetworkRouter.STATUS_LABELS + NetworkRouter.WINDOW_LABELS + 2
 	check(paths.size() >= 2 and paths.size() <= maximum, "Cyclic mesh retains bounded alternatives per uplink")
@@ -1561,7 +1595,7 @@ func _test_bounded_forwarding() -> void:
 	check(fit.get("nodes", []) == ["RLY-01", "FAST", "RLY-03"], "Continuous alternate fits when shortest contact cannot")
 	var repeated := router.readings()
 	var restored := NetworkRouter.new(world, null, RoutingMeshFixture.new())
-	check(restored.restore_state(router.export_state(), now, links) and restored.readings() == repeated, "Independent bounded search deterministic after restore")
+	check(restored.restore_state(router.export_state(), now, links, bindings) and restored.readings() == repeated, "Independent bounded search deterministic after restore")
 	# A legitimate previously attempted route outside the selected candidates
 	# remains usable on received evidence, not merely because it was retained.
 	var long_path := {"uplink": "HF-01", "nodes": ["RLY-01"], "edges": [], "rate": 96, "latency": 12}
@@ -1578,7 +1612,8 @@ func _test_bounded_forwarding() -> void:
 	var retained: Dictionary = router._best("RLY-03", "STATUS", true)
 	check(retained.get("edges", []) == long_path.edges, "Verified route outside candidate set remains available")
 	check(router.readings().nodes["RLY-03"].status == "REACHABLE", "Received alternate evidence produces reachability")
-	check(router.authorize("RLY-01-TO-MESH-00-B", false), "Revoke retained route prefix")
+	check(not router.configuration.request_change("RLY-01-TO-MESH-00-B", "REMOVE").is_empty(), "Remove retained route prefix")
+	router.refresh_local(now + 27, links)
 	check(router._best("RLY-03", "STATUS", true).is_empty(), "Invalidated retained path cannot remain verified")
 
 func _test_forwarding_review_regressions() -> void:
@@ -1588,10 +1623,11 @@ func _test_forwarding_review_regressions() -> void:
 	var world := Infrastructure.new(null, fixture)
 	var router := NetworkRouter.new(world, null, fixture)
 	router.refresh_local(now, links)
+	_fixture_bindings(router, links)
 	var directory := world.directory()
-	for edge in directory.edges:
-		if not edge in ["T01", "T02", "T03"]:
-			check(router.authorize(edge, true), "Feasibility fixture authorizes " + edge)
+	var ids: Array = directory.edges.keys().filter(func(edge): return edge not in ["T01", "T02", "T03"])
+	_seed_network_edges(router, world, ids, now)
+	router.refresh_local(now, links)
 	var preview: Dictionary = router._best("WX-01", "VERIFY")
 	check(preview.get("nodes", []).size() == 3, "Short insufficient window still appears in preview")
 	var fit: Dictionary = router._best("WX-01", "VERIFY", false, false, true)
@@ -2101,8 +2137,7 @@ func _test_reconstructed_forwarding() -> void:
 		{"uplink": "SAT-01", "target": "ORB-A", "rack": "NET-02"},
 		{"uplink": "SAT-02", "target": "ORB-B", "rack": "NET-01"}])
 	router.refresh_local(now, links)
-	router.authorize("T01", true)
-	check(router.reconstructed_candidates(bindings).keys() == ["RLY-01"], "Empty reconstruction ignores legacy authorization and inactive satellite bridges")
+	check(router.reconstructed_candidates(bindings).keys() == ["RLY-01"], "Empty reconstruction has only HF access without confirmed edges or active bridges")
 	world.set_edge_enabled("T01", true)
 	var request := local.request_change("T01", "ENABLED")
 	var ack := world.receive_connection_request(local.dispatch("T01", now), now)
@@ -2113,7 +2148,7 @@ func _test_reconstructed_forwarding() -> void:
 		check(local.receive_ack(world.receive_connection_request(local.dispatch(edge, now), now), now), "Confirm reconstructed edge " + edge)
 	var routes := router.reconstructed_candidates(bindings)
 	check(_contains_reconstructed_route(routes, "RLY-03", "HF-01", ["T01", "T02"]) and _contains_reconstructed_route(routes, "RLY-03", "HF-01", ["G13"]), "Confirmed ground alternatives without orbital activation")
-	check(not routes.has("ORB-A") and not routes.has("ORB-B"), "Confirmed orbital edges alone do not authorize forwarding")
+	check(not routes.has("ORB-A") and not routes.has("ORB-B"), "Confirmed orbital edges alone do not permit forwarding")
 	var first := router.activate_connection_bridge("SAT-01", ["ORB-A", "RLY-03", "ORB-B"], ["O1", "O2"], bindings)
 	var second := router.activate_connection_bridge("SAT-01", ["ORB-A", "RLY-02", "ORB-B", "WX-01"], ["O4", "O5", "O3"], bindings)
 	check(not first.is_empty() and not second.is_empty() and first != second, "Two explicitly selected ordered bridges")
@@ -2218,8 +2253,9 @@ func _test_parallel_routes() -> void:
 		_fixture_link("SAT-01","ORB-01",32768,100)]
 	var start := 259200 + 230
 	router.refresh_local(start, links)
-	router.authorize("S01", true)
-	router.prefer("WX-01", "SAT-01")
+	var bindings := _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["S01"], start)
+	_fixture_bridge(router, bindings, "SAT-01", ["ORB-01", "WX-01"], ["S01"])
 	check(router.request_verify("WX-01"), "Manual satellite verification accepted")
 	router.advance_interval(start + 1, links)
 	check(router.readings().pending.size() == 2, "Independent uplinks schedule concurrent probes")
@@ -2254,8 +2290,9 @@ func _test_route_evidence() -> void:
 	world.set_edge_enabled("T01", true)
 	var start := 259200 + 230
 	router.refresh_local(start, links)
-	for edge in ["T01","T03","S01"]:
-		router.authorize(edge, true)
+	var bindings := _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["T01", "T03", "S01"], start)
+	_fixture_bridge(router, bindings, "SAT-01", ["ORB-01", "WX-01"], ["S01"])
 	# Start the HF route first, with the satellite application occupying its link.
 	check(router.request_verify("WX-01"), "Initial HF path request")
 	for i in range(1, 12):
@@ -2265,10 +2302,15 @@ func _test_route_evidence() -> void:
 	world.set_dishes("WX-01", 0)
 	links[1].busy = false
 	router.refresh_local(start + 11, links)
-	router.prefer("WX-01","SAT-01")
-	check(router.request_verify("WX-01"), "Preferred alternative can be tested while HF works")
-	# Once the SAT probe starts, keep HF available and demonstrate that a
-	# query to the very same destination is not blocked by the alternative.
+	var alternative: Dictionary = {}
+	for path in router._paths("WX-01"):
+		if path.uplink == "SAT-01":
+			alternative = path
+			break
+	check(not alternative.is_empty(), "Explicit satellite alternative eligible while HF works")
+	if alternative.is_empty():
+		return
+	router._begin("WX-01", alternative, "VERIFY")
 	router.advance_interval(start + 12, links)
 	check(router.request_status("WX-01"), "Working route permits query during alternative verification")
 	var failed := false
@@ -2280,14 +2322,18 @@ func _test_route_evidence() -> void:
 				failed = true
 		if failed:
 			break
-	check(failed, "Preferred satellite alternative receives no reply")
+	check(failed, "Selected satellite alternative receives no reply")
 	node = router.readings().nodes["WX-01"]
 	check(node.status == "REACHABLE" and node.path.get("uplink","") == "HF-01" and node.can_query, "Failed alternative does not erase working HF evidence")
-	check(node.report.get("source","") == "WX-01", "Status query completed while preferred path was failing")
-	router.authorize("T01", false)
-	check(router.readings().nodes["WX-01"].status != "REACHABLE", "Revocation invalidates affected evidence immediately")
-	router.authorize("T01", true)
-	check(router.readings().nodes["WX-01"].status != "REACHABLE", "Reauthorization cannot resurrect old verification")
+	check(node.report.get("source","") == "WX-01", "Status query completed while selected path was failing")
+	var request: Dictionary = router.configuration.request_change("T01", "DISABLED")
+	check(not request.is_empty(), "Disable configured prefix")
+	router.refresh_local(router.readings().now, links)
+	check(router.readings().nodes["WX-01"].status != "REACHABLE", "Disable invalidates affected evidence immediately")
+	check(router.configuration.receive_ack(world.receive_connection_request(router.configuration.dispatch("T01", router.readings().now), router.readings().now), router.readings().now), "Fixture confirms disable")
+	_seed_network_edges(router, world, ["T01"], router.readings().now)
+	router.refresh_local(router.readings().now, links)
+	check(router.readings().nodes["WX-01"].status != "REACHABLE", "Reconnection cannot resurrect old verification")
 
 func _test_shared_route_capacity() -> void:
 	var world = _test_world()
@@ -2297,14 +2343,22 @@ func _test_shared_route_capacity() -> void:
 	world.set_edge_enabled("T01", true)
 	var start := 259200 + 315
 	router.refresh_local(start, links)
-	for edge in ["S02","T02","T01","T03"]:
-		router.authorize(edge,true)
-	router.prefer("RLY-01","SAT-01")
-	router.prefer("WX-01","SAT-02")
+	var bindings := _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["S02", "T02", "T01", "T03"], start)
+	for uplink in ["SAT-01", "SAT-02"]:
+		_fixture_bridge(router, bindings, uplink, ["ORB-02", "RLY-03"], ["S02"])
 	# Isolated capacity fixture starts equal-latency exchanges together to
 	# force simultaneous RX. Operator verification is exercised separately.
-	var a: Dictionary = router._best("RLY-01","STATUS")
-	var b: Dictionary = router._best("WX-01","STATUS")
+	var a: Dictionary = {}
+	var b: Dictionary = {}
+	for path in router._paths("RLY-01"):
+		if path.uplink == "SAT-01":
+			a = path
+			break
+	for path in router._paths("WX-01"):
+		if path.uplink == "SAT-02":
+			b = path
+			break
 	check(a.get("uplink","") == "SAT-01" and b.get("uplink","") == "SAT-02", "Independent routes share remote terrestrial edge")
 	check("T02" in a.get("edges",[]) and "T02" in b.get("edges",[]), "Common bottleneck in both paths")
 	if a.is_empty() or b.is_empty():
@@ -2330,8 +2384,13 @@ func _test_route_scheduling() -> void:
 		_fixture_link("SAT-02","ORB-01",32768,100)]
 	var start := 259200 + 230
 	router.refresh_local(start,links)
+	var bindings := _fixture_bindings(router, links)
+	for uplink in ["SAT-01", "SAT-02"]:
+		_fixture_bridge(router, bindings, uplink, ["ORB-01"], [])
 	check(router.readings().nodes["ORB-01"].candidate.get("uplink","") == "SAT-02", "Capacity tie-break preserves full satellite bandwidth")
-	router.authorize("S01",true)
+	_seed_network_edges(router, world, ["S01"], start)
+	for uplink in ["SAT-01", "SAT-02"]:
+		_fixture_bridge(router, bindings, uplink, ["ORB-01", "WX-01"], ["S01"])
 	router.refresh_local(259200 + 353,links)
 	check(not router.readings().nodes["WX-01"].candidate.is_empty(), "Short predicted window is still a known opportunity")
 	check(not router.request_verify("WX-01"), "Do not begin verification too close to remote LOS")
@@ -2343,6 +2402,7 @@ func _test_route_scheduling() -> void:
 	router = _test_router(world)
 	links = [_fixture_link("HF-01","RLY-01",48)]
 	router.refresh_local(start,links)
+	_fixture_bindings(router, links)
 	for i in range(1, 8):
 		router.advance_interval(start+i,links)
 	check(router.readings().nodes["RLY-01"].status == "REACHABLE", "Initial direct route verified")
@@ -2361,7 +2421,9 @@ func _test_routed_reply_timing() -> void:
 		world.set_edge_enabled("T01", true)
 		var start := 259200
 		router.refresh_local(start,links)
-		router.authorize("T01",true)
+		_fixture_bindings(router, links)
+		_seed_network_edges(router, world, ["T01"], start)
+		router.refresh_local(start, links)
 		var path: Dictionary = router._best("RLY-02","VERIFY")
 		router._begin("RLY-02",path,"VERIFY")
 		for i in range(1, 17):
@@ -2388,6 +2450,7 @@ func _test_network_report_freshness() -> void:
 	var links: Array[Dictionary] = [_fixture_link("HF-01","RLY-01",48)]
 	var start := 259200
 	router.refresh_local(start,links)
+	_fixture_bindings(router, links)
 	check(router.readings().nodes["RLY-01"].equipment_observation.quality == "UNKNOWN", "No report at startup")
 	for i in range(1, 8):
 		router.advance_interval(start+i,links)
@@ -2559,17 +2622,16 @@ func _test_live_orbital_constellation() -> void:
 	check(session.satellite_data_command("connect", "SAT-02").accepted, "Production registration begins")
 	session.advance(4.0)
 	check(state.satellites.data_session("SAT-02").state == "LINKED", "Production registration completes")
-	check(state.network.authorize("S10W", true), "Production compatible edge authorization")
+	_seed_network_edges(state.network, state.external_world, ["S10W"], state.scenario_seconds())
+	_fixture_bridge(state.network, state.network_bindings(), "SAT-02", ["LEO-010", "WX-01"], ["S10W"])
 	session.advance(76.0)
 	check(state.network.readings().edges["S10W"].predicted and state.network.readings().nodes["WX-01"].candidate.get("uplink", "") == "SAT-02", "Production route opportunity")
 	state.external_world.set_beacon("LEO-010", false)
 	session.advance(1.0)
 	check(state.satellites.data_session("SAT-02").state == "LOST" and state.satellites.readings(state.scenario_seconds()).units["SAT-02"].prediction.visible, "Actual beacon loss interrupts session without revising forecast")
 	state.external_world.set_beacon("LEO-010", true)
-	session.advance(4.0)
-	check(session.satellite_data_command("connect", "SAT-02").accepted, "Reacquire after actual failure")
-	session.advance(4.0)
-	check(state.satellites.data_session("SAT-02").state == "LINKED", "Re-established native session before directory revision")
+	session.advance(9.0)
+	check(state.satellites.data_session("SAT-02").state == "LINKED", "Retained bridge automatically reacquires same target")
 	var ids := state.known_orbits.ids()
 	var original_ids := ids.duplicate()
 	ids.erase("orbital-010")
@@ -2583,7 +2645,7 @@ func _test_live_orbital_constellation() -> void:
 	check(state.scenario_seconds() == time and state.network.interval_bytes() == traffic, "Revision advances no time or bytes")
 	check(state.revise_known_orbits(original_ids) and state.known_orbit_revision == 2, "Restore published LEO membership")
 	var restored := state.network.readings()
-	check(restored.edges.has("S10W") and restored.edges.has("X03") and not restored.edges["X03"].authorized and not restored.edges["S10W"].authorized and restored.nodes["LEO-010"].route_observations.is_empty(), "Reintroduction cannot resurrect authorization or evidence")
+	check(restored.edges.has("S10W") and restored.edges.has("X03") and not restored.edges["X03"].configured and restored.edges["S10W"].configured and restored.nodes["WX-01"].candidate.is_empty() and restored.nodes["LEO-010"].route_observations.is_empty(), "Reintroduction retains configuration but not activation or evidence")
 	check(not state.satellites.reserves_rack("NET-01") and state.satellites.data_session("SAT-02").rack == "NET-01", "Withdrawal releases reservation without erasing rack configuration")
 	session.free()
 
@@ -2683,7 +2745,8 @@ func _test_long_range_session() -> void:
 	check(data.state == "LINKED" and data.network_rate() >= 128 and data.network_rate() <= 1024, "Shared two-way registration and bounded long-range capacity")
 	var links := model.network_uplinks(state.scenario_seconds())
 	check(links.size() == 1 and links[0].id == "SAT-LR" and links[0].linked and links[0].rate == data.network_rate() and links[0].latency == 2, "Verified session exposes one logical routed uplink")
-	check(session.network_command("authorize", "X01").accepted and session.network_command("prefer", "LEO-001", "SAT-LR").accepted, "Authorize and prefer shared HEO crosslink")
+	_seed_network_edges(state.network, state.external_world, ["X01"], state.scenario_seconds())
+	_fixture_bridge(state.network, state.network_bindings(), "SAT-LR", ["HEO-001", "LEO-001"], ["X01"])
 	check(session.network_command("verify", "LEO-001").accepted, "Live HEO crosslink verification accepted")
 	check(session.satellite_data_command("upload", "SAT-01").accepted, "Request shared native upload")
 	var total: int = data.readings().total
@@ -2739,8 +2802,10 @@ func _test_orbital_router_revision() -> void:
 	var router := preload("res://simulation/communications/network_router.gd").new(world, known)
 	var now := 259200 + 250
 	var links: Array[Dictionary] = [_fixture_link("SAT-02", "LEO-010", 32768, 330)]
-	check(router.authorize("S10W", true), "Authorize actual compatible orbital edge")
 	router.refresh_local(now, links)
+	var bindings := _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["S10W"], now)
+	_fixture_bridge(router, bindings, "SAT-02", ["LEO-010", "WX-01"], ["S10W"])
 	check(router.request_verify("WX-01"), "Queue production remote verification")
 	for offset in range(1, 13):
 		router.advance_interval(now + offset, links)
@@ -2758,9 +2823,10 @@ func _test_orbital_router_revision() -> void:
 	check(not after.nodes.has("LEO-010") and not after.edges.has("S10W") and world.edge_available("S10W", now + 12), "Known graph withdrawal leaves actual geometry unchanged")
 	router.replace_known_catalogue(known, now + 12)
 	router.refresh_local(now + 12, links)
-	check(not router.readings().edges["S10W"].authorized and router.readings().nodes["WX-01"].status != "REACHABLE", "Restoration requires fresh authorization and verification")
+	check(router.readings().edges["S10W"].configured and router.readings().nodes["WX-01"].status != "REACHABLE", "Restoration requires fresh activation and verification")
 	check(router.readings().nodes["WX-01"].candidate.is_empty(), "Restored directory has no stale candidate")
-	check(router.authorize("S10W", true) and not router.readings().nodes["WX-01"].candidate.is_empty(), "Same-second directory restoration rebuilds adjacency")
+	_fixture_bridge(router, bindings, "SAT-02", ["LEO-010", "WX-01"], ["S10W"])
+	check(not router.readings().nodes["WX-01"].candidate.is_empty(), "Same-second reactivation rebuilds adjacency")
 
 # Actual production crosslink and remote ground geometry at the first WX window.
 # Supply an explicitly verified local-link fixture to isolate router timing.
@@ -2774,9 +2840,11 @@ func _test_long_range_router() -> void:
 	var links: Array[Dictionary] = [link]
 	router.refresh_local(now, links)
 	check(world.edge_available("X01", now) and world.edge_available("S01W", now), "Opening HEO/LEO/WX overlap uses actual production windows")
-	check(router.authorize("X01", true) and router.authorize("S01W", true) and router.prefer("WX-01", "SAT-LR"), "Authorize both hops and shared preference")
+	var bindings := _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["X01", "S01W"], now)
+	var bridge := _fixture_bridge(router, bindings, "SAT-LR", ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"])
 	var candidate: Dictionary = router.readings().nodes["WX-01"].candidate
-	check(candidate.get("uplink", "") == "SAT-LR" and candidate.get("nodes", []) == ["HEO-001", "LEO-001", "WX-01"] and candidate.get("edges", []) == ["X01", "S01W"], "HEO bridge uses exact authorized path")
+	check(candidate.get("uplink", "") == "SAT-LR" and candidate.get("nodes", []) == ["HEO-001", "LEO-001", "WX-01"] and candidate.get("edges", []) == ["X01", "S01W"], "HEO bridge uses exact configured path")
 	check(candidate.get("rate", 0) == 512 and candidate.get("latency", 0) == 4, "Crosslink bottleneck and additive hop delay")
 	check(router.request_verify("WX-01"), "Queue HEO bridge verification")
 	for step in range(12):
@@ -2805,13 +2873,14 @@ func _test_long_range_router() -> void:
 			break
 	var received: Dictionary = router.readings().nodes["WX-01"]
 	check(received.report.get("source", "") == "WX-01" and tx > 0 and rx > 0, "Actual remote report and directional SAT-LR bytes")
-	check(router.authorize("X01", false), "Revoke shared path")
-	check(router.readings().nodes["WX-01"].status != "REACHABLE" and router.readings().nodes["WX-01"].candidate.is_empty(), "Revocation invalidates route but retains report")
+	check(router.configuration.disable_bridge(bridge), "Disable shared bridge")
+	router.refresh_local(now, links)
+	check(router.readings().nodes["WX-01"].status != "REACHABLE" and router.readings().nodes["WX-01"].candidate.is_empty(), "Bridge disable invalidates route but retains report")
 	check(not router.readings().nodes["WX-01"].report.is_empty(), "Received evidence persists independently")
-	check(router.authorize("X01", true), "Restore permission")
+	_fixture_bridge(router, bindings, "SAT-LR", ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"])
 	world.set_edge_enabled("X01", false)
 	check(router.readings().edges["X01"].predicted and not world.edge_available("X01", now), "Hidden crosslink failure is not exposed as forecast")
-	check(router.request_verify("WX-01"), "Fresh verification required after reauthorization")
+	check(router.request_verify("WX-01"), "Fresh verification required after reactivation")
 	for step in range(45):
 		now += 1
 		router.advance_interval(now, links)
@@ -3020,25 +3089,28 @@ func _test_router_persistence() -> void:
 	world.set_edge_enabled("T01", true)
 	world_copy.set_edge_enabled("T01", true)
 	router.refresh_local(now, links)
-	check(router.authorize("T01", true), "Persistence fixture authorizes relay edge")
+	var bindings := _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["T01"], now)
+	_seed_network_edges(restored, world_copy, ["T01"], now)
+	router.refresh_local(now, links)
 	check(router.request_verify("RLY-02"), "Persistence fixture queues verification")
 	now += 1
 	router.advance_interval(now, links)
 	var phases := {}
 	for i in range(25):
 		var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
-		check(restored.restore_state(snapshot, now, links), "Router owner round trip at %d" % now)
+		check(restored.restore_state(snapshot, now, links, bindings), "Router owner round trip at %d" % now)
 		check(restored.export_state() == snapshot and restored.readings() == router.readings(), "Router restores observation and scheduler state")
 		for transaction in snapshot["_pending"].values():
 			phases[transaction.phase] = true
 		var invalid := snapshot.duplicate(true)
 		invalid["_rotation"] = 99
-		check(not restored.restore_state(invalid, now, links) and restored.export_state() == snapshot, "Reject invalid rotation atomically")
+		check(not restored.restore_state(invalid, now, links, bindings) and restored.export_state() == snapshot, "Reject invalid rotation atomically")
 		if not snapshot["_pending"].is_empty():
 			invalid = snapshot.duplicate(true)
 			var key: String = invalid["_pending"].keys()[0]
 			invalid["_pending"][key].bytes = invalid["_pending"][key].total + 1
-			check(not restored.restore_state(invalid, now, links) and restored.export_state() == snapshot, "Reject invalid transaction offset atomically")
+			check(not restored.restore_state(invalid, now, links, bindings) and restored.export_state() == snapshot, "Reject invalid transaction offset atomically")
 		now += 1
 		router.advance_interval(now, links)
 		restored.advance_interval(now, links)
@@ -3070,7 +3142,7 @@ func _test_router_persistence() -> void:
 			if failed_at >= 0 and evidence.attempt_at > failed_at:
 				check(evidence.attempt_at >= retry_at, "Retry cannot occur before cooldown")
 				saw_retry = true
-		check(restored.restore_state(snapshot, now, links), "Restore route failure and retry evidence")
+		check(restored.restore_state(snapshot, now, links, bindings), "Restore route failure and retry evidence")
 		if saw_wait and failed_at >= 0 and saw_retry:
 			break
 	check(saw_wait and failed_at >= 0 and saw_retry, "Fixture reaches partial timeout, NO REPLY and subsequent retry")
@@ -3097,6 +3169,8 @@ func _test_withdrawn_router_report_persistence() -> void:
 	var links: Array[Dictionary] = [_fixture_link("SAT-02", "LEO-010", 32768, 330)]
 	var now := 259450
 	router.refresh_local(now, links)
+	var bindings := _fixture_bindings(router, links)
+	_fixture_bridge(router, bindings, "SAT-02", ["LEO-010"], [])
 	check(router.request_verify("LEO-010"), "Verify direct known satellite")
 	for i in range(8):
 		now += 1

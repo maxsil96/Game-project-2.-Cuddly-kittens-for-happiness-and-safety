@@ -99,7 +99,16 @@ func tick() -> void:
 		if verified == done:
 			var expected := _reference.export_state()
 			var actual := _state.export_state()
-			var matches := actual == expected and _state.elapsed_seconds() == int(_baseline.clock.stepped_seconds) + done
+			var mismatches: Array[String] = []
+			for key in expected:
+				if not actual.has(key) or actual[key] != expected[key]:
+					mismatches.append(str(key))
+			if actual.size() != expected.size():
+				mismatches.append("owner keys")
+			if _state.elapsed_seconds() != int(_baseline.clock.stepped_seconds) + done:
+				mismatches.append("elapsed step count")
+			result["mismatched_owners"] = mismatches
+			var matches := mismatches.is_empty()
 			_finish(false, "full-state match (unprofiled single-step reference)" if matches else "FAIL: reference mismatch")
 
 func cancel() -> void:

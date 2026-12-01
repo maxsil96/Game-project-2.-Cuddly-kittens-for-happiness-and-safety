@@ -36,6 +36,15 @@ var _static_viewport: SubViewport
 var _static_surface: Control
 var _static_texture: TextureRect
 var _static_pixels := Vector2i.ZERO
+var _text_canvas: Control
+var _collecting_static := false
+var _static_rebuild_pending := false
+var _geometry_resize_pending := true
+var _geometry_commands: Array = []
+var _text_commands: Array = []
+var _next_geometry: Array = []
+var _next_text: Array = []
+var _header_key: Array = []
 var _interaction_canvas: Control
 var _region_cache: Array[Dictionary] = []
 var _regions_dirty := true
@@ -97,7 +106,7 @@ func _create_static_cache() -> void:
 	_static_surface.theme = surface_theme
 	_static_viewport.add_child(_static_surface)
 	_static_target = _static_surface
-	_static_surface.draw.connect(_draw_static)
+	_static_surface.draw.connect(_draw_cached_geometry)
 	_static_texture = TextureRect.new()
 	_static_texture.name = "CachedSchematic"
 	_static_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -110,6 +119,14 @@ func _create_static_cache() -> void:
 	_static_texture.texture = _static_viewport.get_texture()
 	add_child(_static_texture)
 	_static_texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Render all lettering directly in the main viewport, with its native
+	# font oversampling and pixel density. The texture holds geometry only.
+	_text_canvas = Control.new()
+	_text_canvas.name = "DirectSchematicText"
+	_text_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_text_canvas)
+	_text_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_text_canvas.draw.connect(_draw_direct_text)
 	_resize_static_cache()
 
 func _resize_static_cache() -> void:
@@ -130,14 +147,74 @@ func _resize_static_cache() -> void:
 	_static_viewport.size = pixels
 	_static_viewport.size_2d_override = logical
 	_static_surface.size = size
+	_geometry_resize_pending = true
+	_text_canvas.queue_redraw()
 	_invalidate_static()
 
 func _invalidate_static() -> void:
 	if is_instance_valid(_static_surface):
-		_static_surface.queue_redraw()
-		_static_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		# Coalesce the snapshot, diagnostics and command-result publications
+		# from one command/tick into a single coherent presentation update.
+		if not _static_rebuild_pending:
+			_static_rebuild_pending = true
+			_rebuild_static_cache.call_deferred()
 	else:
 		queue_redraw()
+
+func _rebuild_static_cache() -> void:
+	_static_rebuild_pending = false
+	if not is_inside_tree() or not is_instance_valid(_static_surface):
+		return
+	_next_geometry = []
+	_next_text = []
+	_collecting_static = true
+	_draw_static()
+	_collecting_static = false
+	# Numeric changes need not redraw the render target if the actual
+	# shapes, colors and bars are identical.
+	if _geometry_resize_pending or _next_geometry != _geometry_commands:
+		_geometry_commands = _next_geometry
+		_geometry_resize_pending = false
+		_static_surface.queue_redraw()
+		_static_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var header: Array = [] if _readings.is_empty() else [balance_metrics(_readings), _readings.ac_installed_kw, _diag_axes, _diag_states]
+	if _next_text != _text_commands or header != _header_key:
+		_text_commands = _next_text
+		_header_key = header
+		_text_canvas.queue_redraw()
+
+func _draw_cached_geometry() -> void:
+	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
+	if factor <= 0.0:
+		return
+	_static_surface.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
+	for command in _geometry_commands:
+		match command[0]:
+			"rect":
+				_static_surface.draw_rect(command[1], command[2], command[3], command[4])
+			"line":
+				_static_surface.draw_line(command[1], command[2], command[3], command[4], true)
+			"circle":
+				_static_surface.draw_circle(command[1], command[2], command[3])
+			"arc":
+				_static_surface.draw_arc(command[1], command[2], command[3], command[4], command[5], command[6], command[7], command[8])
+			"polyline":
+				_static_surface.draw_polyline(command[1], command[2], command[3], command[4])
+			"polygon":
+				_static_surface.draw_colored_polygon(command[1], command[2])
+	_static_surface.draw_set_transform(Vector2.ZERO)
+
+func _draw_direct_text() -> void:
+	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
+	if factor <= 0.0:
+		return
+	if not _readings.is_empty():
+		draw_header(_text_canvas, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states)
+	_text_canvas.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
+	var font := get_theme_default_font()
+	for entry in _text_commands:
+		_text_canvas.draw_string(font, entry[0], entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, entry[2], entry[3])
+	_text_canvas.draw_set_transform(Vector2.ZERO)
 
 func refresh(snapshot: Dictionary) -> void:
 	# Retain full precision for telemetry; invalidate drawings only when the
@@ -246,7 +323,8 @@ func _draw_static() -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
 		return
-	_static_target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
+	if not _collecting_static:
+		_static_target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	_font = get_theme_default_font()
 	_accent = Palettes.color(palette_id, "accent")
 	_ink = Palettes.color(palette_id, "text_bright")
@@ -258,19 +336,22 @@ func _draw_static() -> void:
 		_text(Vector2(12, 27), "ELECTRICAL", 24, _ink)
 		_line(Vector2(8, 52), Vector2(952, 52), _frame)
 		_text(Vector2(8, 80), "NO TELEMETRY", 15, _warn)
-		_static_target.draw_set_transform(Vector2.ZERO)
+		if not _collecting_static:
+			_static_target.draw_set_transform(Vector2.ZERO)
 		return
 	# The common top strip is anchored independently of the height-fitted
 	# schematic, so page transitions cannot shift its title or annunciators.
-	_draw_balance()
-	_static_target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
+	if not _collecting_static:
+		_draw_balance()
+		_static_target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	_draw_network()
 	_draw_register()
 	_draw_inspection_links()
 	if not selected_id.is_empty():
 		_draw_context()
 	_draw_command_strip()
-	_static_target.draw_set_transform(Vector2.ZERO)
+	if not _collecting_static:
+		_static_target.draw_set_transform(Vector2.ZERO)
 
 # Shared station balance presentation: quantities stay distinct from equipment output.
 static func balance_metrics(r: Dictionary) -> Array[Dictionary]:
@@ -397,16 +478,16 @@ func _draw_auxiliary() -> void:
 		# effective isolation, not a second electrical bus tie.
 		var connected: bool = aux.mode != "ISOLATED" and (aux.outputs[bus] or aux.charge_feed == bus)
 		_vertical_switch(x, 132, BUS_Y, connected, ink, _bus_ink(bus) if connected else _dim)
-		_static_target.draw_circle(Vector2(x, BUS_Y), 2.4, ink)
+		_shape_circle(Vector2(x, BUS_Y), 2.4, ink)
 		# Small converter marks make the two paths distinct from the bus tie.
-		_static_target.draw_rect(Rect2(x - 8, 112, 16, 14), _bg)
-		_static_target.draw_rect(Rect2(x - 8, 112, 16, 14), ink, false, 1.0)
+		_shape_rect(Rect2(x - 8, 112, 16, 14), _bg)
+		_shape_rect(Rect2(x - 8, 112, 16, 14), ink, false, 1.0)
 		_line(Vector2(x - 5, 123), Vector2(x + 5, 115), ink)
 		if absf(flow) > EPS:
 			_arrow(Vector2(x, 105), Vector2(0, 1 if flow > 0.0 else -1), ink)
 	var ink := _warn if aux.status in ["EMPTY", "TIMEOUT"] else (_accent if aux.status == "SUPPLYING" else _ink)
-	_static_target.draw_rect(Rect2(406, 61, 148, 44), _bg)
-	_static_target.draw_rect(Rect2(406, 61, 148, 44), ink, false, 1.0)
+	_shape_rect(Rect2(406, 61, 148, 44), _bg)
+	_shape_rect(Rect2(406, 61, 148, 44), ink, false, 1.0)
 	_center(480, 75, "AUX-01  %.0f%%" % (aux.soc * 100.0), 12, ink)
 	_center(480, 88, "%s / %s" % [aux.mode, aux.status], 10, ink)
 	_center(480, 100, "%+.1f kW" % (aux.output_kw.A + aux.output_kw.B + aux.recovery_kw - aux.charge_kw), 10, ink)
@@ -416,7 +497,7 @@ func _draw_auxiliary() -> void:
 		var charge_ink := _accent if charge > EPS else _dim
 		_center(x, 105, "LOC", 9, charge_ink)
 		_line(Vector2(x, 111), Vector2(x, BUS_Y), charge_ink)
-		_static_target.draw_circle(Vector2(x, BUS_Y), 2.0, charge_ink)
+		_shape_circle(Vector2(x, BUS_Y), 2.0, charge_ink)
 		if charge > EPS:
 			_arrow(Vector2(x, 133), Vector2.UP, charge_ink)
 
@@ -485,7 +566,7 @@ func _inspection_links() -> Array[Dictionary]:
 func _draw_inspection_links() -> void:
 	for link in _inspection_links():
 		var rect: Rect2 = link.rect
-		_static_target.draw_rect(rect, _frame, false)
+		_shape_rect(rect, _frame, false)
 		_center(rect.get_center().x, rect.get_center().y + 4, link.hint, 11, _ink)
 
 func _hit_regions() -> Array[Dictionary]:
@@ -626,6 +707,8 @@ func select_equipment(id: String) -> void:
 func _resize_schematic() -> void:
 	_regions_dirty = true
 	_resize_static_cache()
+	if is_instance_valid(_text_canvas):
+		_text_canvas.queue_redraw()
 	_invalidate_static()
 	if is_instance_valid(_interaction_canvas):
 		_interaction_canvas.queue_redraw()
@@ -704,7 +787,7 @@ func _draw_context() -> void:
 		_text(Vector2(160, 378 + 12 * i), lines[i], 10, _ink)
 	for action in _context_actions():
 		var rect: Rect2 = action.rect
-		_static_target.draw_rect(rect, _frame, false, 1.3)
+		_shape_rect(rect, _frame, false, 1.3)
 		_center(rect.get_center().x, rect.get_center().y + 4, action.hint, 12, _ink)
 
 # Hover invalidates only this small overlay, never the static diagram.
@@ -788,12 +871,12 @@ func _draw_generator(unit: Dictionary, x: float) -> void:
 	var severity := Diagnostics.severity_for(condition)
 	_center(x - 25, 113, Diagnostics.operation_glyph(operation), 12, _accent if operation in ["RUNNING", "STARTING"] else _dim)
 	_center(x + 25, 113, Diagnostics.glyph(severity), 12, _warn if severity > 0 else _accent)
-	_static_target.draw_arc(Vector2(x, 109), 13, 0.0, TAU, 32, status_ink, 1.7, true)
+	_shape_arc(Vector2(x, 109), 13, 0.0, TAU, 32, status_ink, 1.7, true)
 	if unit.kind == "geothermal":
 		var wave := PackedVector2Array()
 		for i in range(21):
 			wave.append(Vector2(x - 7 + i * 0.7, 109 - sin(i * TAU / 20.0) * 4.0))
-		_static_target.draw_polyline(wave, status_ink, 1.2, true)
+		_shape_polyline(wave, status_ink, 1.2, true)
 	else:
 		_center(x, 113, "G", 11, status_ink)
 	var state_caption: String = "START %ds" % unit.startup_remaining if unit.startup_remaining > 0 else ("RUN / DERATE" if unit.running and unit.derated and not faulty else unit.status)
@@ -833,8 +916,8 @@ func _draw_load(load: Dictionary, x: float) -> void:
 	var c := _warn if load.unserved_kw > EPS else (bus_color if load.connected else _dim)
 	_vertical_switch(x, BUS_Y, 205, load.connected, bus_color, bus_color if load.connected else _dim)
 	_center(x + 20, 193, "CL" if load.connected else "OP", 10, _dim)
-	_static_target.draw_rect(Rect2(x - 35, 205, 70, 48), _bg)
-	_static_target.draw_rect(Rect2(x - 35, 205, 70, 48), c, false)
+	_shape_rect(Rect2(x - 35, 205, 70, 48), _bg)
+	_shape_rect(Rect2(x - 35, 205, 70, 48), c, false)
 	_center(x, 220, load.id, 13, _ink)
 	var value := _feeder_value(load)
 	_center(x, 234, value, 10 if value.length() > 9 else 12, c)
@@ -853,18 +936,18 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 	var flow_color := _accent if absf(bank.storage_power_kw) > EPS else _dim
 	_vertical_switch(x, BUS_Y, 221, bank.connected, bus_color, connected_color)
 	_center(x + 33, 204, "CL" if bank.connected else "OP", 11, connected_color)
-	_static_target.draw_rect(Rect2(x - 31, 221, 62, 20), connected_color, false)
+	_shape_rect(Rect2(x - 31, 221, 62, 20), connected_color, false)
 	_center(x, 235, "INV/CHG", 10, connected_color)
 	_line(Vector2(x, 241), Vector2(x, 262), connected_color)
 	if bank.ac_charge_kw > EPS or bank.discharge_kw > EPS:
 		_arrow(Vector2(x + 13, 249), Vector2.DOWN if bank.ac_charge_kw > EPS else Vector2.UP, _accent)
-	_static_target.draw_rect(Rect2(x - 32, 262, 64, 25), _ink, false, 1.5)
-	_static_target.draw_rect(Rect2(x - 8, 258, 16, 4), _ink)
+	_shape_rect(Rect2(x - 32, 262, 64, 25), _ink, false, 1.5)
+	_shape_rect(Rect2(x - 8, 258, 16, 4), _ink)
 	for i in range(10):
 		var fill := clampf(_bar_fraction(bank.soc) * 10.0 - i, 0.0, 1.0)
-		_static_target.draw_rect(Rect2(x - 28 + i * 5.7, 266, 4.5, 17), _frame, false)
+		_shape_rect(Rect2(x - 28 + i * 5.7, 266, 4.5, 17), _frame, false)
 		if fill > 0.0:
-			_static_target.draw_rect(Rect2(x - 28 + i * 5.7, 266, 4.5 * fill, 17), flow_color if bank.soc > 0.1 else _warn)
+			_shape_rect(Rect2(x - 28 + i * 5.7, 266, 4.5 * fill, 17), flow_color if bank.soc > 0.1 else _warn)
 	_center(x, 305, bank.id, 14, _ink)
 	_center(x, 327, "%.1f%%" % (bank.soc * 100.0), 20, _warn if bank.soc <= 0.1 else _ink)
 	_center(x, 344, "%.1f/%.0f kWh" % [bank.stored_kwh, bank.capacity_kwh], 11, _dim)
@@ -887,8 +970,8 @@ func _draw_solar() -> void:
 		_center((end + center) * 0.5, 292, "%.2f kW DC" % bank.solar_charge_kw if selected else "DC OPEN", 11, c)
 	var bank_target: bool = _readings.solar_target in ["BAT-A", "BAT-B"]
 	_line(Vector2(center, 274), Vector2(center, 294), dc_ink if bank_target else _dim)
-	_static_target.draw_rect(Rect2(center - 57, 294, 114, 23), _bg)
-	_static_target.draw_rect(Rect2(center - 57, 294, 114, 23), dc_ink, false)
+	_shape_rect(Rect2(center - 57, 294, 114, 23), _bg)
+	_shape_rect(Rect2(center - 57, 294, 114, 23), dc_ink, false)
 	var local_pv: bool = _readings.solar_target.begins_with("AUX-")
 	_center(center, 308, "PV > " + _readings.solar_target if local_pv else "PV %.2f kW" % _readings.solar_output_kw, 11 if local_pv else 12, dc_ink)
 	_line(Vector2(center, 317), Vector2(center, 326), dc_ink)
@@ -898,7 +981,7 @@ func _draw_solar() -> void:
 		var x := center + (i - 1) * 82.0
 		var c := _warn if panel.status == "FAULT" else (_accent if panel.output_kw > EPS else _dim)
 		_vertical_switch(x, 326, 348, panel.connected, dc_ink, c)
-		_static_target.draw_rect(Rect2(x - 19, 348, 38, 24), c, false, 1.3)
+		_shape_rect(Rect2(x - 19, 348, 38, 24), c, false, 1.3)
 		for j in range(1, 3):
 			_line(Vector2(x - 19 + j * 38.0 / 3.0, 348), Vector2(x - 19 + j * 38.0 / 3.0, 372), c)
 		_line(Vector2(x - 19, 360), Vector2(x + 19, 360), c)
@@ -1030,9 +1113,9 @@ func _bar(rect: Rect2, fraction: float) -> void:
 	for i in range(24):
 		var part := clampf(_bar_fraction(fraction) * 24.0 - i, 0.0, 1.0)
 		var pos := rect.position + Vector2(i * segment, 0)
-		_static_target.draw_rect(Rect2(pos, Vector2(segment - 2, rect.size.y)), _frame, false)
+		_shape_rect(Rect2(pos, Vector2(segment - 2, rect.size.y)), _frame, false)
 		if part > 0.0:
-			_static_target.draw_rect(Rect2(pos, Vector2((segment - 2) * part, rect.size.y)), _accent if fraction > 0.1 else _warn)
+			_shape_rect(Rect2(pos, Vector2((segment - 2) * part, rect.size.y)), _accent if fraction > 0.1 else _warn)
 
 func _bus_ink(bus: String) -> Color:
 	return _accent if _readings.buses[bus].energized else _dim
@@ -1042,28 +1125,64 @@ func _vertical_switch(x: float, top: float, bottom: float, closed: bool, before:
 	var gap := minf(5.0, (bottom - top) * 0.3)
 	_line(Vector2(x, top), Vector2(x, mid - gap), before)
 	_line(Vector2(x, mid + gap), Vector2(x, bottom), after)
-	_static_target.draw_circle(Vector2(x, mid - gap), 1.7, before)
-	_static_target.draw_circle(Vector2(x, mid + gap), 1.7, after)
+	_shape_circle(Vector2(x, mid - gap), 1.7, before)
+	_shape_circle(Vector2(x, mid + gap), 1.7, after)
 	_line(Vector2(x, mid - gap), Vector2(x if closed else x + 7, mid + gap), before)
 
 func _horizontal_switch(left: float, right: float, y: float, closed: bool, before: Color, after: Color) -> void:
 	var mid := (left + right) * 0.5
 	_line(Vector2(left, y), Vector2(mid - 7, y), before)
 	_line(Vector2(mid + 7, y), Vector2(right, y), after)
-	_static_target.draw_circle(Vector2(mid - 7, y), 1.8, before)
-	_static_target.draw_circle(Vector2(mid + 7, y), 1.8, after)
+	_shape_circle(Vector2(mid - 7, y), 1.8, before)
+	_shape_circle(Vector2(mid + 7, y), 1.8, after)
 	_line(Vector2(mid - 7, y), Vector2(mid + 7, y if closed else y - 9), before)
 
 func _arrow(point: Vector2, direction: Vector2, color: Color) -> void:
 	var side := Vector2(-direction.y, direction.x)
-	_static_target.draw_colored_polygon(PackedVector2Array([point + direction * 5,
+	_shape_polygon(PackedVector2Array([point + direction * 5,
 		point - direction * 4 + side * 3, point - direction * 4 - side * 3]), color)
 
 func _line(a: Vector2, b: Vector2, color: Color, width: float = 1.2) -> void:
-	_static_target.draw_line(a, b, color, width, true)
+	if _collecting_static:
+		_next_geometry.append(["line", a, b, color, width])
+	else:
+		_static_target.draw_line(a, b, color, width, true)
+
+func _shape_rect(rect: Rect2, color: Color, filled: bool = true, width: float = -1.0) -> void:
+	if _collecting_static:
+		_next_geometry.append(["rect", rect, color, filled, width])
+	else:
+		_static_target.draw_rect(rect, color, filled, width)
+
+func _shape_circle(center: Vector2, radius: float, color: Color) -> void:
+	if _collecting_static:
+		_next_geometry.append(["circle", center, radius, color])
+	else:
+		_static_target.draw_circle(center, radius, color)
+
+func _shape_arc(center: Vector2, radius: float, start: float, end: float, count: int, color: Color, width: float, aa: bool) -> void:
+	if _collecting_static:
+		_next_geometry.append(["arc", center, radius, start, end, count, color, width, aa])
+	else:
+		_static_target.draw_arc(center, radius, start, end, count, color, width, aa)
+
+func _shape_polyline(points: PackedVector2Array, color: Color, width: float, aa: bool) -> void:
+	if _collecting_static:
+		_next_geometry.append(["polyline", points, color, width, aa])
+	else:
+		_static_target.draw_polyline(points, color, width, aa)
+
+func _shape_polygon(points: PackedVector2Array, color: Color) -> void:
+	if _collecting_static:
+		_next_geometry.append(["polygon", points, color])
+	else:
+		_static_target.draw_colored_polygon(points, color)
 
 func _text(pos: Vector2, value: String, font_size: int, color: Color) -> void:
-	_static_target.draw_string(_font, pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	if _collecting_static:
+		_next_text.append([pos, value, font_size, color])
+	else:
+		_static_target.draw_string(_font, pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 func _center(x: float, y: float, value: String, font_size: int, color: Color) -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
@@ -1304,10 +1423,17 @@ class BatchedParticles:
 			_routes.append({"start": start, "length": length, "direction": direction,
 				"side": direction.orthogonal(), "offset": float(posmod(String(route.id).hash(), 42))})
 			capacity += floori((length + TAIL_LENGTH) / SPACING) + 1
-		_tails.multimesh.instance_count = capacity
-		_dots.multimesh.instance_count = capacity
-		_tail_buffer.resize(capacity * 8)
-		_dot_buffer.resize(capacity * 8)
+		# Keep allocated buffers across topology changes. Grow geometrically
+		# only when required; operating a switch must not churn GPU resources.
+		var allocated := _tail_buffer.size() / 8
+		if capacity > allocated:
+			var next_capacity := maxi(32, allocated)
+			while next_capacity < capacity:
+				next_capacity *= 2
+			_tails.multimesh.instance_count = next_capacity
+			_dots.multimesh.instance_count = next_capacity
+			_tail_buffer.resize(next_capacity * 8)
+			_dot_buffer.resize(next_capacity * 8)
 		_tails.multimesh.visible_instance_count = 0
 		_dots.multimesh.visible_instance_count = 0
 		tail_count = 0
@@ -1372,7 +1498,9 @@ class BatchedParticles:
 				distance += SPACING
 		if _tail_buffer.is_empty():
 			return
-		_tails.multimesh.buffer = _tail_buffer
-		_dots.multimesh.buffer = _dot_buffer
+		if tail_count > 0:
+			_tails.multimesh.buffer = _tail_buffer
+		if dot_count > 0:
+			_dots.multimesh.buffer = _dot_buffer
 		_tails.multimesh.visible_instance_count = tail_count
 		_dots.multimesh.visible_instance_count = dot_count

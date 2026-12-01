@@ -129,7 +129,7 @@ func _build_debug() -> void:
 	var cache_row := _row("STATIC SCHEMATIC")
 	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache)
 	_setting(cache_row, "DIRECT", "power_static_cache", false, not _power_static_cache)
-	_label("CACHED reuses a native-resolution render target between visible changes. DIRECT renders the original primitives for comparison.", 13, "muted")
+	_label("CACHED retains schematic geometry and draws text directly. DIRECT renders all primitives for comparison.", 13, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

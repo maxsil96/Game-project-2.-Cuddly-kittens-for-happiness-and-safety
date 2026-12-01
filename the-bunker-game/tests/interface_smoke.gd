@@ -941,7 +941,19 @@ func _run() -> void:
 	var instrument = app._electrical_overview
 	check(instrument._interaction_canvas.get_parent() == instrument and instrument._interaction_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._interaction_canvas.draw.is_connected(instrument._draw_interactions), "POWER interaction overlay is independent and non-interactive")
 	check(instrument._static_target == instrument._static_surface and instrument._static_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._static_viewport.gui_disable_input, "Static schematic cache is separate and non-interactive")
-	check(instrument._static_surface.draw.is_connected(instrument._draw_static) and instrument._static_texture.texture == instrument._static_viewport.get_texture(), "Static cache uses retained render target")
+	check(instrument._static_surface.draw.is_connected(instrument._draw_cached_geometry) and instrument._static_texture.texture == instrument._static_viewport.get_texture(), "Static cache uses retained render target")
+	check(instrument._text_canvas.get_parent() == instrument and instrument._text_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._text_canvas.draw.is_connected(instrument._draw_direct_text), "Cached schematic text is drawn in the main viewport")
+	instrument._rebuild_static_cache()
+	check(not instrument._geometry_commands.is_empty() and not instrument._text_commands.is_empty(), "Static cache records shapes and text separately")
+	var geometry_commands: Array = instrument._geometry_commands
+	var text_commands: Array = instrument._text_commands
+	var numeric_only: Dictionary = snapshot.duplicate(true)
+	numeric_only.ac_generation_kw += 0.2
+	instrument.refresh(numeric_only)
+	instrument._rebuild_static_cache()
+	check(is_same(geometry_commands, instrument._geometry_commands) and is_same(text_commands, instrument._text_commands) and instrument._header_key[0] == instrument.balance_metrics(numeric_only), "Header-only reading changes retain geometry and body lettering")
+	instrument.refresh(snapshot)
+	instrument._rebuild_static_cache()
 	var cached_regions: Array = instrument._hit_regions()
 	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
 	var initial_routes: Array = instrument._effects.geometry.routes
@@ -972,8 +984,10 @@ func _run() -> void:
 	if reference_offset <= first_route.length:
 		var expected_dot: Vector2 = first_route.start + first_route.direction * reference_offset
 		check(Vector2(batches._dot_buffer[3], batches._dot_buffer[7]).is_equal_approx(expected_dot), "Batched dot uses original phase and direction")
+	var allocated_particles: int = batches._tail_buffer.size()
 	model.set_geothermal_factor(0.0)
 	app._refresh_overview()
+	check(batches._tail_buffer.size() >= allocated_particles, "Route changes retain or grow particle buffers rather than shrink")
 	var discharging_route := _route(instrument._effects.geometry.routes, "BAT-A/AC")
 	check(not discharging_route.is_empty() and discharging_route.from.y > discharging_route.to.y, "Battery discharge motion reverses")
 	check(_has_route(instrument._effects.geometry.routes, "BAT-A/DC") and instrument._readings.banks[0].storage_power_kw < 0.0, "Solar input animates during battery discharge")

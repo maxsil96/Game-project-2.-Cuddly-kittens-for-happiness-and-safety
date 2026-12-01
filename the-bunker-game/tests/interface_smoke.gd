@@ -940,6 +940,8 @@ func _run() -> void:
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
 	check(instrument._interaction_canvas.get_parent() == instrument and instrument._interaction_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._interaction_canvas.draw.is_connected(instrument._draw_interactions), "POWER interaction overlay is independent and non-interactive")
+	check(instrument._static_target == instrument._static_surface and instrument._static_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._static_viewport.gui_disable_input, "Static schematic cache is separate and non-interactive")
+	check(instrument._static_surface.draw.is_connected(instrument._draw_static) and instrument._static_texture.texture == instrument._static_viewport.get_texture(), "Static cache uses retained render target")
 	var cached_regions: Array = instrument._hit_regions()
 	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
 	var initial_routes: Array = instrument._effects.geometry.routes
@@ -2198,13 +2200,15 @@ func _test_rendering_preferences() -> void:
 	var snapshot: Dictionary = app.station_session.state.export_state()
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
 	check(_press_config_button(app, "OFF") and app._power_effects_mode == "off", "DEBUG selects POWER mode")
+	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
 	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
 	app._dispatch(7)
 	check(app.page == "settings" and not app._debug_view_open, "DEBUG right rail returns to CONFIG")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG direct POWER test")
 	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.diagnostic_mode == "off" and not app._electrical_overview._effects.is_processing(), "Selected debug mode reaches new POWER instrument")
+	check(not app._electrical_overview._cache_static and app._electrical_overview._static_target == app._electrical_overview, "Direct mode bypasses static texture")
 	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "FULL") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and pointer back")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "FULL") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
 	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
 	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
@@ -2235,7 +2239,7 @@ func _test_rendering_preferences() -> void:
 	root.add_child(restarted)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_effects_mode == "full" and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._power_effects_mode == "full" and restarted._power_static_cache and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")

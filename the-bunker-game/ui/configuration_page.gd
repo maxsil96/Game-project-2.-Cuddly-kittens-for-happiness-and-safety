@@ -18,8 +18,9 @@ var _vsync_enabled: bool
 var _fps_limit: int
 var _show_fps: bool
 var _debug_mode: String
+var _power_static_cache: bool
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_mode: String = "") -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_mode: String = "", power_static_cache: bool = true) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -30,6 +31,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_fps_limit = fps_limit
 	_show_fps = show_fps
 	_debug_mode = debug_mode
+	_power_static_cache = power_static_cache
 
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -124,6 +126,10 @@ func _build_debug() -> void:
 		_setting(row, captions[i], "power_effects", modes[i], _debug_mode == modes[i])
 	_label("FULL: optimized renderer. LEGACY: original renderer for comparison. OFF: static diagram only. NO AA: disable animated line/arc antialiasing. NO HALOS: moving traces only. NO PARTICLES: equipment halos only.", 14, "muted")
 	_label("CURRENT MODE: " + _debug_mode.to_upper(), 14, "accent")
+	var cache_row := _row("STATIC SCHEMATIC")
+	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache)
+	_setting(cache_row, "DIRECT", "power_static_cache", false, not _power_static_cache)
+	_label("CACHED reuses a native-resolution render target between visible changes. DIRECT renders the original primitives for comparison.", 13, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

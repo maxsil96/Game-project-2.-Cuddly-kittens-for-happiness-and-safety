@@ -107,19 +107,23 @@ func _station_alert_conditions() -> Array[Dictionary]:
 			"observation": _external_outage_observation})
 	return result
 
-func _power_requests() -> Array[Dictionary]:
-	var requests := communications.requests()
-	requests.append_array(satellites.heater_requests())
+func _power_requests(include_metadata: bool = true) -> Array[Dictionary]:
+	var requests := communications.requests(include_metadata)
+	requests.append_array(satellites.heater_requests(include_metadata))
 	return requests
 
-func _collect_communications_requests() -> void:
-	var accepted := electrical.set_consumer_requests(_power_requests())
+# Keep one atomic demand submission, then read the current solved allocation
+# for exactly that batch of installed consumers. No cross-boundary cache.
+func _collect_communications_requests() -> Array[Dictionary]:
+	var requests := _power_requests(false)
+	var accepted := electrical.set_consumer_requests(requests)
 	assert(accepted, "Invalid communications power requests")
+	return requests
 
-func _communications_allocation() -> Dictionary:
+func _communications_allocation(requests: Array[Dictionary]) -> Dictionary:
 	var allocation := {}
-	for request in _power_requests():
-		allocation[request.id] = electrical.consumer_reading(request.id).delivered_kw
+	for request in requests:
+		allocation[request.id] = electrical.consumer_delivered_kw(request.id)
 	return allocation
 
 # Commands re-solve without integrating time. Publish a coherent current supply.
@@ -128,12 +132,12 @@ func refresh_communications_power() -> void:
 		profiler.begin_scope("station.reconcile")
 	if profiler != null:
 		profiler.begin_scope("station.demand")
-	_collect_communications_requests()
+	var requests := _collect_communications_requests()
 	if profiler != null:
 		profiler.end_scope()
 	if profiler != null:
 		profiler.begin_scope("station.readiness")
-	communications.refresh_supply(_communications_allocation())
+	communications.refresh_supply(_communications_allocation(requests))
 	_refresh_hf_local()
 	_refresh_satellite_local()
 	# Recompute availability after any interrupted reservation is released.
@@ -275,8 +279,8 @@ func electrical_report(snapshot: Dictionary = {}) -> Dictionary:
 func _refresh_satellite_local() -> void:
 	for i in range(Satellites.IDS.size()):
 		var id: String = Satellites.IDS[i]
-		var heater := electrical.consumer_reading("HTG-0%d" % (i + 1))
-		satellites.refresh_local(id, communications.is_satellite_rf_ready(id), communications.is_ready(id), heater.delivered_kw)
+		var heater_kw := electrical.consumer_delivered_kw("HTG-0%d" % (i + 1))
+		satellites.refresh_local(id, communications.is_satellite_rf_ready(id), communications.is_ready(id), heater_kw)
 		var data = satellites.data_session(id)
 		var rack: String = data.rack
 		satellites.refresh_data_local(id, communications.is_ready(rack), _rack_free(rack, id))
@@ -355,14 +359,14 @@ func advance(seconds: float) -> void:
 				profiler.begin_scope("station.step")
 			if profiler != null:
 				profiler.begin_scope("station.demand")
-			_collect_communications_requests()
+			var requests := _collect_communications_requests()
 			if profiler != null:
 				profiler.end_scope()
 			# step() integrates the current solution, then forecasts the next one.
 			# Preserve the allocation before stepping to give both models the same interval.
 			if profiler != null:
 				profiler.begin_scope("station.readiness")
-			var allocation := _communications_allocation()
+			var allocation := _communications_allocation(requests)
 			communications.refresh_supply(allocation)
 			_refresh_hf_local()
 			_refresh_satellite_local()
@@ -587,7 +591,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 # owner state unchanged. This runs only on the detached candidate, never
 # the live session, and does not observe alerts or remote RF conditions.
 func _validate_restored_supply() -> bool:
-	for request in _power_requests():
+	var requests := _power_requests(false)
+	for request in requests:
 		var consumer := electrical.consumer_reading(request.id)
 		if consumer.is_empty() or consumer.requested_kw != request.requested_kw or consumer.minimum_kw != request.minimum_kw:
 			return false
@@ -596,7 +601,7 @@ func _validate_restored_supply() -> bool:
 	var electronics_before := communications.export_state()
 	var hf_before := hf_link.export_state()
 	var satellites_before := satellites.export_state()
-	communications.refresh_supply(_communications_allocation())
+	communications.refresh_supply(_communications_allocation(requests))
 	_refresh_hf_local()
 	_refresh_satellite_local()
 	_refresh_hf_local()

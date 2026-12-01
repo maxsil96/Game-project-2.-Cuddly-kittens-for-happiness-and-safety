@@ -523,6 +523,48 @@ func _run() -> void:
 	visible_test._update_visibility()
 	check(visible_test._shown.has("HEO-001") and visible_test._shown.has("HEO-002") and not visible_test._shown.has("LEO-020"), "Both known HEOs remain shown outside local contact")
 	check(visible_test._local_contact("HEO-002") == "REMOTE", "HEO display does not grant local visibility")
+	# Persistent HEO glyphs must not automatically expose idle dashed
+	# links. All exceptions preserve existing presentation/model semantics.
+	visible_test.snapshot.nodes["RLY-01"] = {"definition": {"kind": "RELAY"}}
+	visible_test.snapshot.edges["X01"] = {"a": "HEO-002", "b": "RLY-01", "configured": false,
+		"predicted": true, "connection": {"operation": {}}}
+	visible_test.snapshot.edges["X02"] = {"a": "HEO-002", "b": "LEO-020", "configured": false,
+		"predicted": false, "connection": {"operation": {}}}
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X01", {}), "Remote HEO hides unused candidate edge even when both endpoints displayed")
+	visible_test.show_all_satellites = true
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X02", {}), "ALL SAT exposes glyphs without restoring unused remote HEO lines")
+	visible_test.show_all_satellites = false
+	visible_test.predictions["HEO-002"] = {"visible": false, "seconds_to_start": 120}
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X01", {}), "Approaching HEO retains normal connection overlay")
+	visible_test.predictions["HEO-002"].visible = true
+	check(visible_test._edge_visible("X01", {}), "Visible HEO retains normal connection overlay")
+	visible_test.predictions["HEO-002"] = {"visible": false, "seconds_to_start": 121}
+	visible_test._recent["HEO-002"] = true
+	check(not visible_test._edge_visible("X01", {}), "Departed HEO suppresses idle connection overlay")
+	visible_test._recent.clear()
+	visible_test.selection_kind = "node"
+	visible_test.selection_id = "HEO-002"
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X01", {}) and visible_test._edge_visible("X02", {}), "Selected HEO reveals compatible connections for inspection")
+	visible_test.selection_id = "MERIDIAN"
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X01", {}) and not visible_test._shown.has("LEO-020"), "Deselecting HEO restores default filter")
+	check(visible_test._edge_visible("X01", {"X01": true}), "Verified indirect route retains edge without local HEO contact")
+	visible_test.snapshot.edges["X01"].configured = true
+	check(visible_test._edge_visible("X01", {}), "Retained configured edge remains inspectable")
+	visible_test.snapshot.edges["X01"].configured = false
+	visible_test.snapshot.edges["X01"].connection.operation = {"phase": "IN_FLIGHT"}
+	check(visible_test._edge_visible("X01", {}), "Pending control edge remains visible")
+	visible_test.snapshot.edges["X01"].connection.operation = {}
+	visible_test.preview_nodes = ["HEO-002"]
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X02", {}), "Construction tail exposes next hop even outside HEO local window")
+	visible_test.preview_nodes.clear()
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X01", {}), "Ending construction restores idle filter")
 	visible_test.free()
 	check(app.station_session.state.network.export_state() == original_network, "Pan changes no simulation state")
 	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)

@@ -142,6 +142,39 @@ class NetworkMap extends Control:
 			return "DEPARTED"
 		return "REMOTE"
 
+	func _is_heo(id: String) -> bool:
+		return snapshot.nodes[id].definition.get("orbit_class", "") == "HEO"
+
+	# Persistent HEO markers do not by themselves reveal every compatible
+	# edge. Preserve actual route evidence, configuration and operator
+	# construction/inspection context independently of local geometry.
+	func _edge_visible(id: String, active_edges: Dictionary) -> bool:
+		var edge: Dictionary = snapshot.edges[id]
+		if not _shown.has(edge.a) or not _shown.has(edge.b):
+			return false
+		if edge.configured or not edge.connection.operation.is_empty() or active_edges.has(id) or id in preview_edges:
+			return true
+		if selection_kind == "edge" and selection_id == id:
+			return true
+		if not preview_nodes.is_empty() and preview_nodes[-1] in [edge.a, edge.b]:
+			return true
+		for chain in snapshot.chains:
+			if chain.status == "ACTIVE" and id in chain.path.edges:
+				return true
+		if selection_kind == "bridge":
+			var bridge: Dictionary = snapshot.bridges.get(selection_id, {})
+			for hop in bridge.get("orbital_hops", []):
+				if hop[0] == id:
+					return true
+		for endpoint in [edge.a, edge.b]:
+			if not _is_heo(endpoint):
+				continue
+			if selection_kind == "node" and selection_id == endpoint:
+				continue
+			if _local_contact(endpoint) not in ["VISIBLE", "APPROACH"]:
+				return false
+		return true
+
 	func _update_visibility() -> void:
 		_shown = {"MERIDIAN": true}
 		for id in snapshot.nodes:
@@ -165,7 +198,8 @@ class NetworkMap extends Control:
 		var origins := context.duplicate()
 		for id in snapshot.edges:
 			var edge: Dictionary = snapshot.edges[id]
-			if edge.configured or not edge.connection.operation.is_empty() or id in preview_edges or (edge.predicted and (origins.has(edge.a) or origins.has(edge.b))):
+			var inspecting_heo: bool = selection_kind == "node" and selection_id in [edge.a, edge.b] and _is_heo(selection_id)
+			if edge.configured or not edge.connection.operation.is_empty() or id in preview_edges or inspecting_heo or (edge.predicted and (origins.has(edge.a) or origins.has(edge.b))):
 				context[edge.a] = true
 				context[edge.b] = true
 			# During explicit chain construction show every compatible
@@ -297,7 +331,7 @@ class NetworkMap extends Control:
 				selected_path = node.path
 		for id in snapshot.edges:
 			var edge: Dictionary = snapshot.edges[id]
-			if not _shown.has(edge.a) or not _shown.has(edge.b):
+			if not _edge_visible(id, active_edges):
 				continue
 			var segment := _clip_segment(_point(edge.a), _point(edge.b))
 			if segment.is_empty():

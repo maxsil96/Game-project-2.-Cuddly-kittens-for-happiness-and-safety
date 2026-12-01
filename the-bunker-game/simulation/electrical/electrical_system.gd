@@ -467,10 +467,13 @@ func set_local_aux_energy(id: String, kwh: float) -> bool:
 func _local_storage_power(local: Dictionary) -> float:
 	return (local.ac_charge_kw + local.dc_charge_kw) * local.efficiency - local.load_kw / local.efficiency
 
-func _local_charge_room(local: Dictionary) -> float:
+func _local_charge_ceiling(local: Dictionary, load_kw: float) -> float:
 	# A local UPS may accept input while feeding its own dedicated load.
-	var room: float = (local.capacity_kwh - local.stored_kwh) / _hours() + local.load_kw / local.efficiency
-	return maxf(0.0, minf(local.max_charge_kw, room / local.efficiency) - local.ac_charge_kw - local.dc_charge_kw)
+	var room: float = (local.capacity_kwh - local.stored_kwh) / _hours() + load_kw / local.efficiency
+	return minf(local.max_charge_kw, room / local.efficiency)
+
+func _local_charge_room(local: Dictionary) -> float:
+	return maxf(0.0, _local_charge_ceiling(local, local.load_kw) - local.ac_charge_kw - local.dc_charge_kw)
 
 func _prepare_local_aux() -> void:
 	for local in _local_aux:
@@ -585,11 +588,18 @@ func _available_generator(unit: Dictionary) -> float:
 	var fuel_rate := _fuel_l / _hours()
 	return minf(minf(capacity, unit.output_limit_kw), maxf(0.0, (fuel_rate - Config.DIESEL_IDLE_L_PER_H) / Config.DIESEL_L_PER_KWH))
 
+func _bank_charge_ceiling(bank: Dictionary) -> float:
+	var energy_limit: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / (bank.efficiency * _hours())
+	return minf(bank.charge_limit_kw, energy_limit)
+
 func _charge_headroom(bank: Dictionary) -> float:
 	if bank.discharge_kw > 0.0:
 		return 0.0
-	var energy_limit: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / (bank.efficiency * _hours())
-	return maxf(0.0, minf(bank.charge_limit_kw, energy_limit) - bank.ac_charge_kw - bank.solar_charge_kw)
+	return maxf(0.0, _bank_charge_ceiling(bank) - bank.ac_charge_kw - bank.solar_charge_kw)
+
+func _bank_solar_ceiling(bank: Dictionary) -> float:
+	var dc_room: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / _hours() + bank.discharge_kw / bank.efficiency
+	return minf(_solar_input_capacity(bank), maxf(0.0, dc_room / bank.efficiency))
 
 # The selected DC controller feeds the bank-side DC link independently of
 # the AC inverter. Input conversion and inverter output conversion both lose
@@ -862,8 +872,7 @@ func _charge_from_solar() -> void:
 	# DC input supplies the inverter first (if exporting), then stores any
 	# surplus. Even a full bank can accept enough PV to offset its AC output.
 	# Bound input by both the controller rating and remaining net cell capacity.
-	var dc_room: float = maxf(0.0, _target_energy(bank) - bank.stored_kwh) / _hours() + bank.discharge_kw / bank.efficiency
-	var remaining := minf(_solar_input_capacity(bank), maxf(0.0, dc_room / bank.efficiency))
+	var remaining := _bank_solar_ceiling(bank)
 	for panel in _panels:
 		var delivered := minf(panel.available_kw, remaining)
 		panel.output_kw = delivered
@@ -879,13 +888,16 @@ func _island_exporting(bus: String) -> bool:
 			return true
 	return false
 
+func _aux_charge_ceiling() -> float:
+	return minf(_aux.max_charge_kw, maxf(0.0, _aux.capacity_kwh - _aux.stored_kwh) / (_aux.efficiency * _hours()))
+
 func _charge_auxiliary() -> void:
 	# Automatic reserve maintenance from remaining generation, never from
 	# itself or routine main-bank discharge. Recovery charging comes later.
 	var bus: String = _aux.charge_feed
 	if _aux.mode == "ISOLATED" or bus == "OFF" or _aux.output_kw.A + _aux.output_kw.B + _aux.recovery_kw > EPS or _island_exporting(bus):
 		return
-	var room := minf(_aux.max_charge_kw, maxf(0.0, _aux.capacity_kwh - _aux.stored_kwh) / (_aux.efficiency * _hours()))
+	var room := _aux_charge_ceiling()
 	for kind in ["geothermal", "diesel"]:
 		for from_bus in [bus, "B" if bus == "A" else "A"]:
 			var delivered := _dispatch_group(kind, from_bus, bus, maxf(0.0, room - _aux.charge_kw))
@@ -944,8 +956,71 @@ func _update_buses() -> void:
 		_buses[bus].accessible_generation_headroom_kw = _buses[bus].generation_headroom_kw + minf(
 			_buses[other].generation_headroom_kw, _network.transfer_headroom(other, bus))
 
+# Shadow experiment, not a reuse decision in production. Only the interval
+# integration can change inputs between the two signatures: commands and
+# restore still solve normally. Reject operationally active transitions
+# and compare every resource-dependent effective ceiling exactly.
+func _solver_probe_inputs() -> Dictionary:
+	for unit in _generators:
+		if unit.startup_remaining > 0:
+			return {"reason": "startup active"}
+	if _aux.mode != "AUTO":
+		return {"reason": "buffer not AUTO"}
+	if _aux.episode or _aux.remaining_seconds > 0 or _aux.normal_deficit_kw > EPS:
+		return {"reason": "buffer interruption episode"}
+	var generators: Array = []
+	for unit in _generators:
+		generators.append([unit.running, _available_generator(unit)])
+	var banks: Array = []
+	for bank in _banks:
+		# Compare the AC ceiling even when not used, conservatively.
+		# PV uses the retained discharge prediction; equivalent dispatch
+		# is required before this can be used as a validity rule.
+		banks.append([_discharge_capacity(bank), _bank_charge_ceiling(bank),
+			_bank_solar_ceiling(bank)])
+	var local_inputs: Array = []
+	for local in _local_aux:
+		var load := minf(Config.CTRL_LOAD_KW, local.stored_kwh * local.efficiency / _hours()) if local.id == "AUX-CTRL" else 0.0
+		local_inputs.append([load, _local_charge_ceiling(local, load)])
+	return {"reason": "", "generation": generators, "main storage": banks,
+		"local auxiliary": local_inputs, "buffer charge": _aux_charge_ceiling()}
+
+func _solver_probe_reason(before: Dictionary, after: Dictionary) -> String:
+	if not str(before.reason).is_empty():
+		return before.reason
+	if not str(after.reason).is_empty():
+		return after.reason
+	for key in ["generation", "main storage", "local auxiliary", "buffer charge"]:
+		if before[key] != after[key]:
+			return key + " constraint changed"
+	return ""
+
+# Compare complete public forecast and persistent model state AFTER
+# integration, immediately before and after the unconditional solver.
+# Physical energy, elapsed audit and startup timers are not compared to the
+# preceding second; any solver-induced change is detected by these snapshots.
+func _solver_probe_snapshot() -> Dictionary:
+	return {"readings": readings(), "state": export_state()}
+
+func _solver_probe_differences(before: Dictionary, after: Dictionary) -> Array[String]:
+	var differences: Array[String] = []
+	for owner in ["readings", "state"]:
+		for key in before[owner]:
+			if not after[owner].has(key) or before[owner][key] != after[owner][key]:
+				differences.append(owner + "." + str(key))
+		if before[owner].size() != after[owner].size():
+			differences.append(owner + ".keys")
+	return differences
+
 # Exactly one fixed interval. The station clock determines how many steps elapse.
 func step() -> void:
+	var probe := profiler != null and profiler.solver_probe_enabled
+	var before_inputs: Dictionary
+	var check_us := 0
+	if probe:
+		profiler.begin_scope("electrical.solver_probe.check")
+		before_inputs = _solver_probe_inputs()
+		check_us = profiler.end_scope()
 	var hours := _hours()
 	var stored_before := 0.0
 	var stored_after := 0.0
@@ -1006,7 +1081,29 @@ func step() -> void:
 		"aux_input_kwh": aux_input, "aux_output_kwh": aux_output,
 		"local_load_kwh": local_load,
 		"balance_error_kwh": generation + solar - served - local_load - (stored_after - stored_before) - losses}
+	if not probe:
+		_solve()
+		return
+	# Keep the original solver authoritative in every interval. Only
+	# candidate predictions get the costly exact shadow comparison.
+	profiler.begin_scope("electrical.solver_probe.check")
+	var reason := _solver_probe_reason(before_inputs, _solver_probe_inputs())
+	check_us += profiler.end_scope()
+	var before_forecast: Dictionary
+	var comparison_us := 0
+	if reason.is_empty():
+		profiler.begin_scope("electrical.solver_probe.compare")
+		before_forecast = _solver_probe_snapshot()
+		comparison_us = profiler.end_scope()
+	var solve_start := Time.get_ticks_usec()
 	_solve()
+	var solve_us := Time.get_ticks_usec() - solve_start
+	var differences: Array[String] = []
+	if reason.is_empty():
+		profiler.begin_scope("electrical.solver_probe.compare")
+		differences = _solver_probe_differences(before_forecast, _solver_probe_snapshot())
+		comparison_us += profiler.end_scope()
+	profiler.record_solver_probe(reason, differences, check_us, comparison_us, solve_us)
 
 func all_demand_served() -> bool:
 	for load in _feeders:

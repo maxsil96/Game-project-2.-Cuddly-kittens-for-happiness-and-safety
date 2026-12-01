@@ -3,6 +3,8 @@ extends SceneTree
 ## Run with the pinned Godot build after importing the project:
 ## godot --headless --path the-bunker-game --script res://tests/network_benchmark.gd
 ## Each case represents 60 real seconds at 1x or 5x, without sleeping.
+## Optional: append -- --skip-broad-5x to omit the two expensive broad 5x cases.
+## Soft per-case budget checked between iterations; not a hard timeout inside router calls.
 ## Inspired by COMMS-003; timings are comparable only on matching builds/hosts/workloads.
 ## Router cases inject registered uplinks; the full-station case uses actual HF equipment.
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
@@ -13,6 +15,7 @@ const WALL_SECONDS := 60
 const REAL_START := 259200 + 727 # existing HEO-001/X01/LEO-001/S01W regression window
 const SYNTHETIC_START := 259200 + 10
 const EXPECTED_CASES := 10
+const CASE_BUDGET_US := 90_000_000
 var failures := 0
 var completed_cases := 0
 
@@ -83,6 +86,10 @@ func _count_reports(snapshot: Dictionary) -> int:
 	return count
 
 func _router_case(synthetic: bool, broad: bool, speed: int) -> void:
+	var case_name := "synthetic_50" if synthetic else "production_22"
+	var profile := "broad_legacy_authorization" if broad else "configured_subset"
+	print("NETWORK_BENCH_START ", case_name, " ", profile, " speed=", speed)
+	var case_begin := Time.get_ticks_usec()
 	var fixture: RefCounted = ScaleFixture.new() if synthetic else null
 	var known: Catalogue = null if synthetic else Catalogue.new()
 	var actual: Catalogue = null if synthetic else Catalogue.new(true)
@@ -134,6 +141,12 @@ func _router_case(synthetic: bool, broad: bool, speed: int) -> void:
 	var linked_sat_samples := 0
 	var begin := Time.get_ticks_usec()
 	for elapsed in range(1, WALL_SECONDS * speed + 1):
+		if Time.get_ticks_usec() - case_begin >= CASE_BUDGET_US:
+			print("NETWORK_BENCH_ABORT ", case_name, " ", profile, " speed=", speed, " completed_simulated_seconds=", elapsed - 1, " reason=soft_time_budget")
+			check(false, "router case exceeded soft time budget; partial samples are not a completed case")
+			return
+		if elapsed > 1 and (elapsed - 1) % 30 == 0:
+			print("NETWORK_BENCH_PROGRESS ", case_name, " ", profile, " speed=", speed, " simulated_seconds=", elapsed - 1, "/", WALL_SECONDS * speed)
 		var now: int = start + elapsed
 		var timer := Time.get_ticks_usec()
 		if not synthetic:
@@ -174,6 +187,8 @@ func _router_case(synthetic: bool, broad: bool, speed: int) -> void:
 		peak_pending = maxi(peak_pending, snapshot.pending.size())
 		peak_evidence = maxi(peak_evidence, _count_evidence(snapshot))
 	var workload_us := Time.get_ticks_usec() - begin
+	if Time.get_ticks_usec() - case_begin >= CASE_BUDGET_US:
+		print("NETWORK_BENCH_BUDGET_EXCEEDED ", case_name, " ", profile, " speed=", speed, " after final iteration")
 	check(peak_pending == 2, "exercise simultaneous uplinks")
 	check(tx > 0 and rx > 0 and query_accepts > 0 and _count_reports(snapshot) > 0, "exercise real exchanges and received reports")
 	for uplink in uplink_totals:
@@ -194,6 +209,8 @@ func _router_case(synthetic: bool, broad: bool, speed: int) -> void:
 	completed_cases += 1
 
 func _station_case(speed: int) -> void:
+	print("NETWORK_BENCH_START full_station_hf speed=", speed)
+	var case_begin := Time.get_ticks_usec()
 	# Production composition, actual equipment and HF session. Orbital/dual-uplink
 	# contention is covered separately by the isolated router cases above.
 	var session := Session.new()
@@ -217,6 +234,11 @@ func _station_case(speed: int) -> void:
 	var previous := start
 	var begin := Time.get_ticks_usec()
 	for frame in range(WALL_SECONDS * 60):
+		if Time.get_ticks_usec() - case_begin >= CASE_BUDGET_US:
+			print("NETWORK_BENCH_ABORT full_station_hf speed=", speed, " completed_simulated_seconds=", state.elapsed_seconds() - start, " reason=soft_time_budget")
+			check(false, "station case exceeded soft time budget")
+			session.free()
+			return
 		var timer := Time.get_ticks_usec()
 		session.advance_realtime(1.0 / 60.0)
 		var duration := Time.get_ticks_usec() - timer
@@ -248,17 +270,27 @@ func _station_case(speed: int) -> void:
 	completed_cases += 1
 
 func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	for arg in args:
+		if arg != "--skip-broad-5x":
+			push_error("Unknown benchmark option: " + arg)
+			quit(1)
+			return
+	var skip_broad_5x := "--skip-broad-5x" in args
+	var expected_cases := 8 if skip_broad_5x else EXPECTED_CASES
 	print("NETWORK_BENCH_ENV ", JSON.stringify({"engine": Engine.get_version_info(),
 		"os": OS.get_name(), "processor": OS.get_processor_name(),
 		"logical_processors": OS.get_processor_count(), "represented_wall_seconds": WALL_SECONDS}))
 	for speed in [1, 5]:
 		_router_case(false, false, speed)
-		_router_case(false, true, speed)
+		if speed != 5 or not skip_broad_5x:
+			_router_case(false, true, speed)
 		_router_case(true, false, speed)
-		_router_case(true, true, speed)
+		if speed != 5 or not skip_broad_5x:
+			_router_case(true, true, speed)
 		_station_case(speed)
 	# A runtime script error can abort an individual case without calling check().
 	# Require every case to finish, independently of explicit assertions.
-	check(completed_cases == EXPECTED_CASES, "missing completed cases: %d/%d" % [completed_cases, EXPECTED_CASES])
-	print("NETWORK_BENCH_COMPLETE failures=", failures, " completed=", completed_cases, "/", EXPECTED_CASES)
+	check(completed_cases == expected_cases, "missing completed cases: %d/%d" % [completed_cases, expected_cases])
+	print("NETWORK_BENCH_COMPLETE failures=", failures, " completed=", completed_cases, "/", expected_cases, " skip_broad_5x=", skip_broad_5x)
 	quit(0 if failures == 0 else 1)

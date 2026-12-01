@@ -645,6 +645,8 @@ func _render() -> void:
 		_network.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_network)
 		_network.selection_changed.connect(_update_network_slots)
+		_network.preview_provider = station_session.state.preview_network_chain
+		_network.command_requested.connect(_dispatch_context)
 		_refresh_overview()
 		_update_status()
 		return
@@ -1733,7 +1735,7 @@ func _update_network_slots() -> void:
 	_network_selection = _network.selected_id
 	_network_pan = _network._map.pan
 	var commands := _network.command_slots()
-	if commands == _network_commands and _actions[7] == "communications":
+	if commands == _network_commands and _actions[7] == ("network_command" if commands.has(7) else "communications"):
 		_sync_softkey_bindings()
 		return
 	_network_commands = commands
@@ -1741,7 +1743,8 @@ func _update_network_slots() -> void:
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions,slot,commands[slot].caption,"network_command")
-	_bind(captions,7,"BACK","communications")
+	if not commands.has(7):
+		_bind(captions,7,"BACK","communications")
 	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_network(slot: int) -> void:
@@ -1753,7 +1756,7 @@ func _dispatch_network(slot: int) -> void:
 			_network.cycle_selection(-1 if command.action == "prev" else 1)
 		"kind":
 			_network.cycle_kind()
-		"start", "add_hop", "clear":
+		"start", "add_hop", "undo", "clear":
 			_network.selection_action(command.action)
 		"submit":
 			var result := station_session.network_chain_submit(command.preview)

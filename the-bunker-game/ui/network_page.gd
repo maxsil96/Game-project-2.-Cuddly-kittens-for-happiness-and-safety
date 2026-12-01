@@ -1,6 +1,8 @@
 extends VBoxContainer
 ## A schematic, not geographic coordinates. All operational marks use model readings.
 signal selection_changed
+signal command_requested(slot: int)
+const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
 
 class NetworkMap extends Control:
@@ -27,6 +29,8 @@ class NetworkMap extends Control:
 	var selection_id := "MERIDIAN"
 	var preview_edges: Array = []
 	var preview_nodes: Array = []
+	var eligible_edges: Array = []
+	var preview_uplink := ""
 	var show_all_satellites := false
 	var pan := DEFAULT_PAN
 	var _recent: Dictionary = {}
@@ -340,14 +344,17 @@ class NetworkMap extends Control:
 			var b: Vector2 = segment[1]
 			_hit_edges[id] = segment
 			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", []) or id in preview_edges
+			var eligible: bool = id in eligible_edges
 			var operating: bool = not edge.connection.operation.is_empty()
 			var ink := bright if is_selected else (warning if operating else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border)))
+			if eligible and not is_selected:
+				ink = bright
 			if active_edges.has(id):
-				draw_line(a, b, ink, 3.0 if is_selected else 1.8, true)
+				draw_line(a, b, ink, 3.0 if is_selected or eligible else 1.8, true)
 			else:
-				_dash(a, b, ink, 2.2 if is_selected else 1.2, 5.0 if operating else (8.0 if edge.configured else 3.0))
+				_dash(a, b, ink, 2.2 if is_selected or eligible else 1.2, 5.0 if operating else (8.0 if edge.configured else 3.0))
 			var mid := (a + b) * 0.5
-			if (not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or active_edges.has(id):
+			if (not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or eligible or active_edges.has(id):
 				draw_rect(Rect2(mid - Vector2(17, 9), Vector2(34,18)), fill)
 				_label(mid + Vector2(-13,4), id, ink, 11)
 		for link in snapshot.uplinks:
@@ -364,7 +371,7 @@ class NetworkMap extends Control:
 			a = segment[0]
 			b = segment[1]
 			_hit_uplinks[link.id] = segment
-			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id
+			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id or preview_uplink == link.id
 			var ink := bright if is_selected else (accent if link.linked else muted)
 			if link.linked:
 				draw_line(a,b,ink,3.0 if is_selected else 1.8,true)
@@ -602,6 +609,8 @@ var _activity: Label
 # Held, unsubmitted selection is presentation state only.
 var _selection: Dictionary = {}
 var _preview_label: Label
+var _command_buttons: Dictionary = {}
+var preview_provider: Callable
 
 func _init(palette: String, kind: String, id: String, pan: float = NetworkMap.DEFAULT_PAN) -> void:
 	palette_id = palette
@@ -634,15 +643,28 @@ func _ready() -> void:
 	_map.clip_contents = true
 	_map.custom_minimum_size = Vector2(300, 220)
 	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_map.selected.connect(select_item)
+	_map.selected.connect(_select_map_item)
 	topology.add_child(_map)
 	# Keep a dedicated strip beneath the enlarged topology screen for
 	# future local controls. For now it carries the existing legend.
 	_control_strip = PanelContainer.new()
 	_control_strip.custom_minimum_size.y = 28
 	topology.add_child(_control_strip)
-	var legend := _label(_control_strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
+	var strip := VBoxContainer.new()
+	strip.add_theme_constant_override("separation", 2)
+	_control_strip.add_child(strip)
+	var legend := _label(strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
 	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var controls := HBoxContainer.new()
+	strip.add_child(controls)
+	for slot in [2, 3, 4, 5, 6, 7]:
+		var button := CommandButton.new()
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 11)
+		button.command_pressed.connect(func(): command_requested.emit(slot))
+		button.hide()
+		controls.add_child(button)
+		_command_buttons[slot] = button
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_stretch_ratio = 1.0
@@ -752,6 +774,38 @@ func select_item(kind: String, id: String) -> void:
 	_refresh_selection()
 	selection_changed.emit()
 
+# Map selection edits a local preview only; model commands require explicit submission.
+func _select_map_item(kind: String, id: String) -> void:
+	select_item(kind, id)
+	if kind == "uplink" and _selection.is_empty() and _can_start(id):
+		selection_action("start")
+	elif kind == "edge" and not _extension().is_empty():
+		selection_action("add_hop")
+
+func has_preview() -> bool:
+	return not _selection.is_empty()
+
+func _can_start(id: String) -> bool:
+	if not _snapshot.get("bindings", {}).has(id):
+		return false
+	for link in _snapshot.uplinks:
+		if link.id == id:
+			return link.linked
+	return false
+
+func _sync_command_buttons() -> void:
+	var commands := command_slots()
+	for slot in _command_buttons:
+		var button = _command_buttons[slot]
+		var command: Dictionary = commands.get(slot, {})
+		# Navigation/selection remains available through the map and softkeys.
+		if command.get("action", "") in ["prev", "next", "kind", "add_hop"]:
+			command = {}
+		button.visible = not command.is_empty()
+		button.disabled = command.is_empty()
+		button.text = command.get("caption", "")
+		button.set_command_binding([] if command.is_empty() else [command, selection_kind, selected_id])
+
 func cycle_selection(direction: int) -> void:
 	var ids := _ids(selection_kind)
 	if not ids.is_empty():
@@ -774,7 +828,14 @@ func _refresh_selection() -> void:
 		return
 	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
 	_map.preview_nodes = [] if _selection.is_empty() else _selection.path.nodes.duplicate()
+	_map.eligible_edges.clear()
+	_map.preview_uplink = "" if _selection.is_empty() else _selection.binding.uplink
+	if not _selection.is_empty():
+		for edge_id in _snapshot.edges:
+			if not _extension_for(edge_id).is_empty():
+				_map.eligible_edges.append(edge_id)
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
+	_sync_command_buttons()
 	_pan_overview.queue_redraw()
 	var now: int = _snapshot.now
 	var pending: Array = _snapshot.pending
@@ -784,7 +845,18 @@ func _refresh_selection() -> void:
 			activity.append("%s / CHAIN %d/%d / %s" % [chain.binding.uplink, chain.next_index, chain.path.edges.size(), chain.status])
 	for tr in _snapshot.control_pending:
 		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
-	_preview_label.text = "SELECT LINK > START > SELECT EDGE > ADD HOP" if _selection.is_empty() else "SELECTION: %s > %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
+	_preview_label.text = "SELECT LOCAL UPLINK TO BUILD CONNECTION" if _selection.is_empty() else "SELECTION: %s > %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
+	if not _selection.is_empty() and preview_provider.is_valid():
+		var preview: Dictionary = preview_provider.call(_selection.binding.uplink, _selection.path.nodes, _selection.path.edges)
+		if not preview.is_empty():
+			var path: Dictionary = preview.path
+			_preview_label.text += "\n%d B/s / %d s / WINDOW %s" % [path.rate, path.latency, "PERSISTENT" if preview.remaining < 0 else "%d s" % preview.remaining]
+			for step in preview.steps:
+				_preview_label.text += "\n%s / %s%s" % [step.edge, step.state, "" if step.contact_available else " / NO CONTACT"]
+			if preview.native_busy:
+				_preview_label.text += "\nNATIVE TRANSFER BUSY"
+		elif not _selection.path.edges.is_empty():
+			_preview_label.text += "\nINVALID SELECTION"
 	for transaction in pending:
 		if transaction.target == selected_id or transaction.uplink == selected_id:
 			var progress := "%d/%d B" % [transaction.bytes,transaction.total]
@@ -856,9 +928,14 @@ func _refresh_selection() -> void:
 # The provisional schematic supports an explicit ordered selection from
 # a chosen local uplink. It never picks another satellite automatically.
 func _extension() -> String:
-	if _selection.is_empty() or selection_kind != "edge":
+	if selection_kind != "edge":
 		return ""
-	var edge: Dictionary = _snapshot.edges.get(selected_id, {})
+	return _extension_for(selected_id)
+
+func _extension_for(id: String) -> String:
+	if _selection.is_empty():
+		return ""
+	var edge: Dictionary = _snapshot.edges.get(id, {})
 	if edge.is_empty():
 		return ""
 	var tail: String = _selection.path.nodes[-1]
@@ -871,13 +948,17 @@ func selection_action(action: String) -> void:
 	match action:
 		"start":
 			var binding: Dictionary = _snapshot.bindings.get(selected_id, {})
-			if not binding.is_empty():
+			if not binding.is_empty() and _can_start(selected_id) and _selection.is_empty():
 				_selection = {"binding": binding.duplicate(true), "path": {"nodes": [binding.target], "edges": []}}
 		"add_hop":
 			var next := _extension()
 			if not next.is_empty():
 				_selection.path.nodes.append(next)
 				_selection.path.edges.append(selected_id)
+		"undo":
+			if not _selection.is_empty() and not _selection.path.edges.is_empty():
+				_selection.path.edges.pop_back()
+				_selection.path.nodes.pop_back()
 		"clear":
 			_selection.clear()
 	_refresh_selection()
@@ -889,11 +970,11 @@ func command_slots() -> Dictionary:
 		return slots
 	if selection_kind == "uplink":
 		for link in _snapshot.uplinks:
-			if link.id == selected_id and link.linked and _snapshot.bindings.has(selected_id):
+			if link.id == selected_id and link.linked and _snapshot.bindings.has(selected_id) and _selection.is_empty():
 				slots[3] = {"caption":"START","action":"start","binding":_snapshot.bindings[selected_id]}
 	elif not _extension().is_empty():
 		slots[3] = {"caption":"ADD HOP","action":"add_hop","binding":_selection.duplicate(true),"target":selected_id}
-	if selection_kind == "bridge":
+	if selection_kind == "bridge" and _selection.is_empty():
 		var bridge: Dictionary = _snapshot.bridges[selected_id]
 		if bridge.activation != "DISABLED":
 			slots[3] = {"caption":"DISCON","action":"bridge_disable","target":selected_id}
@@ -904,11 +985,14 @@ func command_slots() -> Dictionary:
 		if chain.status == "ACTIVE" and (chain.binding.uplink == selected_id or (not _selection.is_empty() and chain.binding.uplink == _selection.binding.uplink)):
 			active = chain
 			break
-	if not active.is_empty():
+	if not active.is_empty() and _selection.is_empty():
 		slots[3] = {"caption":"CANCEL","action":"cancel_chain","target":active.binding.uplink,"id":active.id}
 		return slots
 	if not _selection.is_empty():
-		slots[2] = {"caption":"CLEAR","action":"clear"}
+		slots.erase(2)
+		if not _selection.path.edges.is_empty():
+			slots[2] = {"caption":"UNDO","action":"undo","preview":_selection.duplicate(true)}
+		slots[7] = {"caption":"CANCEL","action":"clear","preview":_selection.duplicate(true)}
 		if not _selection.path.edges.is_empty() or _selection.binding.uplink != "HF-01":
 			var selected := _selection.duplicate(true)
 			selected["desired"] = "ENABLED"
@@ -920,8 +1004,7 @@ func command_slots() -> Dictionary:
 			var removal := _selection.duplicate(true)
 			removal["desired"] = "REMOVE"
 			slots[6] = {"caption":"REMOVE","action":"submit","preview":removal}
-		else:
-			slots[6] = {"caption":"CLEAR","action":"clear"}
+
 	elif selection_kind == "node" and selected_id != "MERIDIAN":
 		var node: Dictionary = _snapshot.nodes[selected_id]
 		if node.can_verify:

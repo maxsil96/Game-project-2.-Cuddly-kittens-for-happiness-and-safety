@@ -32,17 +32,51 @@ var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
 
+# Derived data only, never persisted. Preserve directory insertion order in
+# adjacency lists so the legacy scheduler's tie behavior remains unchanged.
+var _adjacency: Dictionary = {}
+var _prediction_time := -1
+var _prediction_cache: Dictionary = {}
+# Retain only the most recently requested destination's candidates. The
+# legacy exhaustive search can generate many paths; do not retain all of
+# them across the graph while bounded forwarding is still being developed.
+var _path_cache_target := ""
+var _path_cache: Array[Dictionary] = []
+
 func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
 	_world = world
 	_scenario_fixture = scenario_fixture
 	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
 	_directory = Infrastructure.directory_for(_known_catalogue, scenario_fixture)
 	configuration = LocalConfiguration.new(_directory)
+	_rebuild_route_index()
 	for id in _directory.nodes:
 		_records[id] = {"evidence": {}, "report": {}}
 
+func _clear_path_cache() -> void:
+	_path_cache_target = ""
+	_path_cache = []
+
+func _rebuild_route_index() -> void:
+	_adjacency.clear()
+	for node in _directory.nodes:
+		_adjacency[node] = []
+	for id in _directory.edges:
+		var edge: Dictionary = _directory.edges[id]
+		_adjacency[edge.a].append(id)
+		if edge.b != edge.a:
+			_adjacency[edge.b].append(id)
+	_prediction_time = -1
+	_prediction_cache.clear()
+	_clear_path_cache()
+
 func _predicted_remaining(id: String, now: int) -> int:
-	return Infrastructure.remaining_for(_directory.edges.get(id, {}), _known_catalogue, now)
+	if _prediction_time != now:
+		_prediction_time = now
+		_prediction_cache.clear()
+	if not _prediction_cache.has(id):
+		_prediction_cache[id] = Infrastructure.remaining_for(_directory.edges.get(id, {}), _known_catalogue, now)
+	return int(_prediction_cache[id])
 
 func _predicted_edge(id: String, now: int) -> bool:
 	return _predicted_remaining(id, now) != 0
@@ -91,6 +125,7 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 			_records[id] = {"evidence": {}, "report": {}}
 	_known_catalogue = candidate
 	_directory = replacement
+	_rebuild_route_index()
 	configuration.replace_known_directory(replacement)
 	# No new transaction, service request, or byte accounting here.
 	_invalidate_local()
@@ -111,6 +146,7 @@ func authorize(id: String, enabled: bool) -> bool:
 	if not _directory.edges.has(id) or _authorized.get(id, false) == enabled:
 		return false
 	_authorized[id] = enabled
+	_clear_path_cache()
 	_invalidate_local()
 	return true
 
@@ -148,6 +184,8 @@ func invalidate_connection_uplink(uplink: String) -> void:
 	configuration.invalidate_uplink(uplink)
 
 func refresh_local(now: int, links: Array[Dictionary]) -> void:
+	if now != _now or links != _uplinks:
+		_clear_path_cache()
 	_now = now
 	_uplinks = links.duplicate(true)
 	_invalidate_local()
@@ -190,8 +228,13 @@ func _verified(target: String, path: Dictionary) -> bool:
 	var evidence := _evidence(target, path)
 	return not evidence.is_empty() and evidence.outcome == "REACHABLE" and _now - int(evidence.verified_at) <= EVIDENCE_TTL and _known_path_valid(path)
 
-# Simple path enumeration is deliberate for the current small graph.
+# Transitional legacy enumeration: retain candidate semantics until the
+# bounded forwarding replacement. Only topology, predictions and local
+# links affect this cache; evidence, preferences and contention are ranked
+# or filtered afresh by callers.
 func _paths(target: String) -> Array[Dictionary]:
+	if target == _path_cache_target:
+		return _path_cache
 	var found: Array[Dictionary] = []
 	var queue: Array[Dictionary] = []
 	for link in _uplinks:
@@ -206,7 +249,7 @@ func _paths(target: String) -> Array[Dictionary]:
 			continue
 		if not _directory.nodes[tail].forward:
 			continue
-		for id in _directory.edges:
+		for id in _adjacency[tail]:
 			if not _authorized.get(id, false) or not _predicted_edge(id, _now):
 				continue
 			var edge: Dictionary = _directory.edges[id]
@@ -219,6 +262,8 @@ func _paths(target: String) -> Array[Dictionary]:
 			child.rate = mini(int(child.rate), int(edge.rate))
 			child.latency += int(edge.latency)
 			queue.append(child)
+	_path_cache_target = target
+	_path_cache = found
 	return found
 
 func _duration(path: Dictionary, kind: String) -> int:
@@ -581,7 +626,7 @@ func readings() -> Dictionary:
 			status = "NO ROUTE"
 		var observation := _status_observation(record)
 		nodes[id] = {"definition": _directory.nodes[id].duplicate(true), "status": status,
-			"verified_at": latest, "path": verified_path, "candidate": candidate,
+			"verified_at": latest, "path": verified_path.duplicate(true), "candidate": candidate.duplicate(true),
 			"report": record.report.duplicate(true), "preferred": _preferred.get(id, ""),
 			"route_observations": _route_observations(id), "equipment_observation": observation,
 			"services": {"STATUS": {"configuration": "ON DEMAND", "data_quality": observation.quality}},
@@ -661,6 +706,11 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	for field in SAVE_FIELDS:
 		if field not in ["_uplinks", "_manual", "_queries"]:
 			set(field, candidate.get(field))
+	# Restore may replace authorization, links and time on an existing owner.
+	# Derived route data is not part of the save schema.
+	_prediction_time = -1
+	_prediction_cache.clear()
+	_clear_path_cache()
 	return true
 
 static func _saved_rate_limit(uplink: String) -> int:

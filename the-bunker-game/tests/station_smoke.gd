@@ -89,6 +89,7 @@ func _run() -> void:
 	_test_network_configuration_operations()
 	_test_network_configuration_persistence()
 	_test_network()
+	_test_router_derived_cache()
 	_test_remote_dish()
 	_test_parallel_routes()
 	_test_route_evidence()
@@ -1375,6 +1376,42 @@ func _fixture_link(id: String, target: String, rate: int, remaining: int = -1) -
 	return {"id": id, "target": target, "linked": true, "configured": true,
 		"state": "LINKED", "rate": rate, "busy": false, "remaining": remaining}
 
+# Derived routing data must never leak mutable paths or become stale at
+# zero-time command boundaries, contact changes, or owner restoration.
+func _test_router_derived_cache() -> void:
+	var world := Infrastructure.new(null, TimingFixture.new())
+	var router := NetworkRouter.new(world, null, TimingFixture.new())
+	var links: Array[Dictionary] = [_fixture_link("SAT-01", "ORB-01", 32768, 200)]
+	var start := 259200 + 230
+	router.refresh_local(start, links)
+	check(router.authorize("S01", true), "Cache fixture authorizes orbital hop")
+	var before := router.export_state()
+	var first := router.readings()
+	var route: Dictionary = first.nodes["WX-01"].candidate
+	check(route.get("edges", []) == ["S01"] and first.edges["S01"].remaining == 125, "Indexed path and exact AOS prediction")
+	check(router.readings() == first and router.export_state() == before, "Repeated cached readings preserve owner state")
+	if route.is_empty():
+		return
+	route.nodes.clear()
+	route.edges.clear()
+	check(router.readings().nodes["WX-01"].candidate.get("edges", []) == ["S01"], "Cached candidate detached from published reading")
+	check(router.authorize("S01", false) and router.readings().nodes["WX-01"].candidate.is_empty(), "Same-second revocation clears cached route")
+	check(router.restore_state(before, start, links), "Restore previously authorized state into warmed owner")
+	check(router.readings().nodes["WX-01"].candidate.get("edges", []) == ["S01"], "Restore clears stale route cache")
+	links[0].rate = 4096
+	router.refresh_local(start, links)
+	check(router.readings().nodes["WX-01"].candidate.get("rate", 0) == 4096, "Same-second rate change refreshes candidate capacity")
+	links[0].linked = false
+	router.refresh_local(start, links)
+	check(router.readings().nodes["WX-01"].candidate.is_empty(), "Same-second native unlink invalidates route")
+	links[0].linked = true
+	router.refresh_local(start + 124, links)
+	check(router.readings().edges["S01"].remaining == 1 and not router.readings().nodes["WX-01"].candidate.is_empty(), "Last eligible second still predicted")
+	router.refresh_local(start + 125, links)
+	check(router.readings().edges["S01"].remaining == 0 and router.readings().nodes["WX-01"].candidate.is_empty(), "LOS expires cached prediction and path")
+	router.refresh_local(259200 + 3370, links)
+	check(router.readings().edges["S01"].remaining == 190 and not router.readings().nodes["WX-01"].candidate.is_empty(), "Later AOS recomputes cached geometry")
+
 func _test_parallel_routes() -> void:
 	var world = _test_world()
 	var router = _test_router(world)
@@ -1923,6 +1960,8 @@ func _test_orbital_router_revision() -> void:
 	router.replace_known_catalogue(known, now + 12)
 	router.refresh_local(now + 12, links)
 	check(not router.readings().edges["S10W"].authorized and router.readings().nodes["WX-01"].status != "REACHABLE", "Restoration requires fresh authorization and verification")
+	check(router.readings().nodes["WX-01"].candidate.is_empty(), "Restored directory has no stale candidate")
+	check(router.authorize("S10W", true) and not router.readings().nodes["WX-01"].candidate.is_empty(), "Same-second directory restoration rebuilds adjacency")
 
 # Actual production crosslink and remote ground geometry at the first WX window.
 # Supply an explicitly verified local-link fixture to isolate router timing.

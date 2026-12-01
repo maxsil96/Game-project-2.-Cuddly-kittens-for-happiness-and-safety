@@ -1020,7 +1020,7 @@ func _test_conditional_solver() -> void:
 	for owner in [model, reference]:
 		owner.set_local_aux_route("AUX-CTRL", "OFF")
 		owner.set_local_aux_energy("AUX-CTRL", 0.5)
-	var before := capture.report().scopes
+	var before: Array = capture.report().scopes
 	var command_solves := 0
 	for row in before:
 		if row.scope == "electrical.solve":

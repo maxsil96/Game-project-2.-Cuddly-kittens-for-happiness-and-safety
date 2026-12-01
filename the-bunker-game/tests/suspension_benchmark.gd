@@ -157,7 +157,7 @@ func _wake_probe() -> void:
 	# Synthetic source only in an isolated test state; no production faults invented.
 	# Initial warning must not wake; a transient one-second warning at +3 must.
 	var state := State.new()
-	var ref := weakref(state)
+	var ref: WeakRef = weakref(state)
 	var collector := func() -> Array:
 		var t: int = ref.get_ref().elapsed_seconds()
 		var records: Array = [{"id": "EXISTING", "severity": Alerts.Severity.WARNING,

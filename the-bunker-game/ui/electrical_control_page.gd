@@ -417,7 +417,7 @@ class EquipmentDiagram extends Control:
 	# pixel; the painter and command path retain the exact readings.
 	func _span_key(fraction: float, width: float) -> Array:
 		var clamped := clampf(fraction, -1.0, 1.0)
-		var pixels := width * _scale() * absf(get_screen_transform().get_scale().x)
+		var pixels := width * _scale() * (absf(get_screen_transform().get_scale().x) if is_inside_tree() else 1.0)
 		return [signf(clamped), absf(clamped) >= 1.0, roundi(clamped * pixels * 16.0)]
 
 	func _visual_signature(snapshot: Dictionary, selection: String) -> Array:
@@ -547,6 +547,8 @@ class EquipmentDiagram extends Control:
 	func _draw() -> void:
 		if readings.is_empty() or _scale() <= 0.0:
 			return
+		# Resize and hover repaints can also publish the latest visible state.
+		_key = _visual_signature(readings, selected)
 		font = get_theme_default_font()
 		ink = Palettes.color(palette, "text_bright")
 		dim = Palettes.color(palette, "muted")

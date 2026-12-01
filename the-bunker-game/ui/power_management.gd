@@ -44,15 +44,24 @@ class EnergyMeter extends Control:
 		fraction = fill
 		reserve = protected
 		target = goal
-		var clamped := clampf(fill, 0.0, 1.0)
-		# Conservative full-width bound for partial cell movement.
-		# Policy markers remain exact, as do the stored values above.
-		var pixels := size.x * absf(get_screen_transform().get_scale().x)
-		var key: Array = [clamped > 0.0, clamped >= 1.0, roundi(clamped * pixels * 16.0), protected, goal]
+		if not is_inside_tree():
+			# A canceled slider can finish after its page has been detached.
+			# Keep exact readings but defer screen-space work until drawing.
+			_visual_key = []
+			return
+		var key := _meter_key()
 		if key != _visual_key:
 			_visual_key = key
 			queue_redraw()
+	func _meter_key() -> Array:
+		var clamped := clampf(fraction, 0.0, 1.0)
+		# Conservative full-width bound for partial cell movement.
+		# Policy markers remain exact, as do the stored values above.
+		var pixels := size.x * (absf(get_screen_transform().get_scale().x) if is_inside_tree() else 1.0)
+		return [clamped > 0.0, clamped >= 1.0, roundi(clamped * pixels * 16.0), reserve, target]
 	func _draw() -> void:
+		# A resize or unrelated repaint uses the latest values at its actual scale.
+		_visual_key = _meter_key()
 		var rect := Rect2(Vector2.ZERO, size)
 		var policy := reserve >= 0.0 or target >= 0.0
 		var inset := 4.0 if policy else 2.0

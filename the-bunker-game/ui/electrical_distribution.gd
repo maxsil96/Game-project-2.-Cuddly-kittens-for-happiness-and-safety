@@ -164,12 +164,14 @@ func _rebuild_presentation() -> void:
 		_activity_canvas.queue_redraw()
 	else:
 		_activity_commands = old_activity
-	if old_panels != _panel_commands or old_hover_text != _hover_text_commands:
-		_invalidate_interaction()
 	if old_panels == _panel_commands:
 		_panel_commands = old_panels
+	else:
+		queue_redraw()
 	if old_hover_text == _hover_text_commands:
 		_hover_text_commands = old_hover_text
+	# Drop previews also depend on order; refresh this small layer on relevant
+	# publications even if panel metadata itself happens to be unchanged.
 	_interaction_canvas.queue_redraw()
 	_update_activity()
 
@@ -473,7 +475,6 @@ func _draw_feeder_tabs() -> void:
 	for i in range(fixed.size()):
 		var id: String = fixed[i].id
 		_draw_button(_tab_rect(i), id, "feeder:" + id, id == feeder_id, id != feeder_id)
-
 
 func _page_rect(direction: int) -> Rect2:
 	return Rect2(732 if direction < 0 else 842, 375, 106, 27)

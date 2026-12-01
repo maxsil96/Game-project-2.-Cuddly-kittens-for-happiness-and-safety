@@ -1001,6 +1001,16 @@ func _run() -> void:
 	instrument.refresh(contact_regions)
 	check(not is_same(cached_regions, instrument._hit_regions()), "POWER contact change invalidates hit regions")
 	instrument.refresh(snapshot)
+	instrument.select_equipment("GT-01")
+	var ready_regions: Array = instrument._hit_regions()
+	var changed_operation: Dictionary = snapshot.duplicate(true)
+	changed_operation.generators[0].running = false
+	changed_operation.generators[0].startup_remaining = 2
+	instrument.refresh(changed_operation)
+	var startup_regions: Array = instrument._hit_regions()
+	check(not is_same(ready_regions, startup_regions) and startup_regions.any(func(region: Dictionary) -> bool: return region.key == "ctx:operate" and region.hint == "ABORT START" and region.action == "stop"), "Selected generator startup changes exact context binding")
+	instrument.refresh(snapshot)
+	instrument.select_equipment("")
 	instrument._rebuild_static_cache()
 	# Independent detail painters consume the same detached reading.
 	for category in ["storage", "solar", "switchgear"]:
@@ -1035,6 +1045,8 @@ func _run() -> void:
 	meter.update_values(0.5, 0.2, 0.9)
 	check(meter_key != meter._visual_key, "Gauge policy marker change invalidates drawing")
 	root.remove_child(meter)
+	meter.update_values(0.6, 0.2, 0.9)
+	check(meter.fraction == 0.6 and meter._visual_key.is_empty(), "Detached meter accepts latest readings without accessing screen transform")
 	meter.queue_free()
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")

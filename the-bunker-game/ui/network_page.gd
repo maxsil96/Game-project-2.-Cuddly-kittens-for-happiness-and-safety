@@ -12,7 +12,6 @@ class NetworkMap extends Control:
 	const CANVAS := Vector2(960, 450)
 	const PANORAMA := Vector2(2880, 450)
 	const DEFAULT_PAN := 634.0
-	const MAX_PAN := 1920.0
 	# v07 design guides, in SVG viewBox units. These are illustrative
 	# placement choices, never radio geometry or simulated coordinates.
 	const GROUND_ANCHORS := {"MERIDIAN": Vector2(864, 318),
@@ -55,14 +54,40 @@ class NetworkMap extends Control:
 		_update_visibility()
 		queue_redraw()
 
-	func set_pan(value: float) -> void:
-		var next := clampf(value, 0.0, MAX_PAN)
-		if is_equal_approx(next, pan):
-			return
-		pan = next
+	# CANVAS is the original composition reference, not a fixed crop.
+	# Scale to the available height; use the same scalar for both axes.
+	# A wider-than-panorama screen simply centers the entire panorama.
+	func view_scale() -> float:
+		return size.y / PANORAMA.y if size.y > 0.0 else 1.0
+
+	func visible_extent() -> Vector2:
+		if size.x <= 0.0 or size.y <= 0.0:
+			return CANVAS
+		return Vector2(minf(size.x / view_scale(), PANORAMA.x), PANORAMA.y)
+
+	func pan_limit() -> float:
+		return maxf(0.0, PANORAMA.x - visible_extent().x)
+
+	func _ready() -> void:
+		resized.connect(_viewport_resized)
+		_viewport_resized()
+
+	func _viewport_resized() -> void:
+		set_pan(pan)
+		_clear_hits()
+		queue_redraw()
+
+	func _clear_hits() -> void:
 		_hit_nodes.clear()
 		_hit_edges.clear()
 		_hit_uplinks.clear()
+
+	func set_pan(value: float) -> void:
+		var next := clampf(value, 0.0, pan_limit())
+		if is_equal_approx(next, pan):
+			return
+		pan = next
+		_clear_hits()
 		queue_redraw()
 		pan_changed.emit(pan)
 
@@ -83,20 +108,25 @@ class NetworkMap extends Control:
 			return _station_rect().position + STATION_SIZE * STATION_COMMS
 		var definition: Dictionary = snapshot.nodes[id].definition
 		if definition.kind == "ORBITAL":
+			# Keep both orbital groups fixed to the screen, not the
+			# panorama. Adapt their horizontal spacing when it resizes.
+			var width_ratio := visible_extent().x / CANVAS.x
 			if definition.has("orbital_id"):
 				var serial := int(String(definition.orbital_id).get_slice("-", 1))
 				if definition.get("orbit_class", "") == "HEO":
-					return Vector2(270.0 if serial == 21 else 690.0, 37.0)
-				return Vector2(45.0 + float(serial - 1) * 45.7, 94.0 if serial % 2 == 1 else 112.0)
-			return Vector2(definition.position.x * 960.0, 94.0)
+					return Vector2((270.0 if serial == 21 else 690.0) * width_ratio, 37.0)
+				return Vector2((45.0 + float(serial - 1) * 45.7) * width_ratio, 94.0 if serial % 2 == 1 else 112.0)
+			return Vector2(definition.position.x * visible_extent().x, 94.0)
 		return ground_point(id)
 
 	func focus_node(id: String) -> void:
 		if id != "MERIDIAN" and (not snapshot.nodes.has(id) or snapshot.nodes[id].definition.kind == "ORBITAL"):
 			return
 		var p := ground_point(id)
-		if p.x < 45 or p.x > CANVAS.x - 45:
-			set_pan(pan + p.x - CANVAS.x * 0.5)
+		var width := visible_extent().x
+		var margin := minf(45.0, width * 0.25)
+		if p.x < margin or p.x > width - margin:
+			set_pan(pan + p.x - width * 0.5)
 
 	func _local_contact(id: String) -> String:
 		var contact: Dictionary = predictions.get(id, {})
@@ -163,13 +193,14 @@ class NetworkMap extends Control:
 		var delta := b - a
 		var lo := 0.0
 		var hi := 1.0
+		var extent := visible_extent()
 		for axis in range(2):
 			if absf(delta[axis]) < 0.00001:
-				if a[axis] < 0 or a[axis] > CANVAS[axis]:
+				if a[axis] < 0 or a[axis] > extent[axis]:
 					return []
 				continue
 			var first: float = -a[axis] / delta[axis]
-			var last: float = (CANVAS[axis] - a[axis]) / delta[axis]
+			var last: float = (extent[axis] - a[axis]) / delta[axis]
 			lo = maxf(lo, minf(first, last))
 			hi = minf(hi, maxf(first, last))
 			if lo > hi:
@@ -225,11 +256,10 @@ class NetworkMap extends Control:
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
-		_scale_factor = minf(size.x / CANVAS.x, size.y / CANVAS.y)
-		# The screen fills the workspace; aspect-fit artwork stays aligned
-		# to its lower edge above the reserved control strip.
-		var spare := size - CANVAS * _scale_factor
-		_origin = Vector2(spare.x * 0.5, spare.y)
+		_scale_factor = view_scale()
+		var extent := visible_extent()
+		var spare := size - extent * _scale_factor
+		_origin = Vector2(maxf(0.0, spare.x) * 0.5, 0.0)
 		draw_rect(Rect2(Vector2.ZERO, size), Colors.color(palette_id, "panel"))
 		draw_set_transform(_origin, 0.0, Vector2.ONE * _scale_factor)
 		var border := Colors.color(palette_id, "border")
@@ -243,9 +273,9 @@ class NetworkMap extends Control:
 		_hit_uplinks.clear()
 		# One cached imported texture; no live vector rasterization or
 		# per-frame terrain mesh. Tint monochrome artwork with the palette.
-		draw_rect(Rect2(Vector2.ZERO, CANVAS), fill)
-		draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, CANVAS), Rect2(Vector2(pan, 0), CANVAS), muted)
-		draw_line(Vector2(8, 66), Vector2(952, 66), border, 0.8)
+		draw_rect(Rect2(Vector2.ZERO, extent), fill)
+		draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, extent), Rect2(Vector2(pan, 0), extent), muted)
+		draw_line(Vector2(8, 66), Vector2(extent.x - 8, 66), border, 0.8)
 		_label(Vector2(12, 17), "HEO // LOGICAL", muted, 12)
 		_label(Vector2(12, 82), "LEO", muted, 12)
 		_label(Vector2(12, 166), "REGIONAL RELIEF / NTS", muted, 12)
@@ -306,7 +336,7 @@ class NetworkMap extends Control:
 			draw_rect(Rect2(mid - Vector2(24,9),Vector2(48,18)),fill)
 			_label(mid + Vector2(-21,4),link.id,ink,11)
 		var station_rect := _station_rect()
-		if Rect2(Vector2.ZERO, CANVAS).has_point(ground_point("MERIDIAN")):
+		if Rect2(Vector2.ZERO, extent).has_point(ground_point("MERIDIAN")):
 			draw_texture_rect(STATION, station_rect, false, bright)
 			_hit_nodes["MERIDIAN"] = station_rect
 			_label(ground_point("MERIDIAN") + Vector2(-33, 22), "MERIDIAN", bright, 15)
@@ -315,7 +345,7 @@ class NetworkMap extends Control:
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			var p := _point(id)
-			if not _shown.has(id) or not Rect2(Vector2.ZERO, CANVAS).has_point(p):
+			if not _shown.has(id) or not Rect2(Vector2.ZERO, extent).has_point(p):
 				continue
 			var orbital: bool = node.definition.kind == "ORBITAL"
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
@@ -359,7 +389,7 @@ class NetworkMap extends Control:
 		if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 			return
 		var p: Vector2 = (event.position - _origin) / maxf(_scale_factor,0.001)
-		if not Rect2(Vector2.ZERO, CANVAS).has_point(p):
+		if not Rect2(Vector2.ZERO, visible_extent()).has_point(p):
 			return
 		for id in _hit_nodes:
 			if _hit_nodes[id].has_point(p):
@@ -401,7 +431,8 @@ class PanoramaOverview extends Control:
 		var bounds := _bounds()
 		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
 		var left := map.pan if is_instance_valid(map) else NetworkMap.DEFAULT_PAN
-		return Rect2(bounds.position + Vector2(left * scale_factor, 0), NetworkMap.CANVAS * scale_factor)
+		var extent := map.visible_extent() if is_instance_valid(map) else NetworkMap.CANVAS
+		return Rect2(bounds.position + Vector2(left * scale_factor, 0), extent * scale_factor)
 
 	func _draw() -> void:
 		if not is_instance_valid(map):
@@ -485,7 +516,7 @@ func _init(palette: String, kind: String, id: String, pan: float = NetworkMap.DE
 	palette_id = palette
 	selection_kind = kind
 	selected_id = id
-	_initial_pan = clampf(pan, 0.0, NetworkMap.MAX_PAN)
+	_initial_pan = clampf(pan, 0.0, NetworkMap.PANORAMA.x)
 
 func _label(parent: Control, value: String, font_size: int, role: String) -> Label:
 	var label := Label.new()
@@ -557,6 +588,7 @@ func _ready() -> void:
 		_pan_overview.queue_redraw()
 		selection_changed.emit()
 	)
+	_map.resized.connect(_pan_overview.queue_redraw)
 	right.add_child(HSeparator.new())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL

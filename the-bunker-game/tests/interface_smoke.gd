@@ -420,28 +420,47 @@ func _run() -> void:
 	# Test exact overview geometry and pointer-to-pan transform without
 	# depending on container layout settling during headless navigation.
 	var probe := NetworkPage.PanoramaOverview.new()
-	probe.map = map
+	var geometry_map := NetworkPage.NetworkMap.new()
+	geometry_map.snapshot = map.snapshot
+	geometry_map.size = Vector2(960, 450)
+	probe.map = geometry_map
 	probe.size = Vector2(240, 56)
 	var bounds := probe._bounds()
 	var view := probe.viewport_box()
-	check(is_equal_approx(view.size.x, bounds.size.x / 3.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 634.0 / 2880.0), "Overview box shows exact viewport")
+	check(is_equal_approx(view.size.x, bounds.size.x / 3.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 634.0 / 2880.0), "Reference overview box shows exact viewport")
+	# Taller panel at the same width: both axes scale by 1.5, while
+	# visible terrain shrinks horizontally from 960 to 640 units.
+	geometry_map.size = Vector2(960, 675)
+	check(is_equal_approx(geometry_map.view_scale(), 1.5) and geometry_map.visible_extent().is_equal_approx(Vector2(640, 450)), "Height-based uniform enlargement fills taller map without stretching")
+	check((geometry_map.visible_extent() * geometry_map.view_scale()).is_equal_approx(geometry_map.size), "Artwork fills available map screen")
+	view = probe.viewport_box()
+	check(is_equal_approx(view.size.x, bounds.size.x * 640.0 / 2880.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 634.0 / 2880.0), "Overview follows actual narrower terrain crop")
 	probe._grab_offset = view.size.x * 0.5
 	probe._pan_to(bounds.end.x)
-	check(is_equal_approx(map.pan, NetworkPage.NetworkMap.MAX_PAN), "Overview clicks clamp at right limit")
+	check(is_equal_approx(geometry_map.pan, 2240.0), "Overview clicks clamp at dynamic right limit")
 	probe._pan_to(bounds.position.x)
-	check(is_zero_approx(map.pan), "Overview clicks clamp at left limit")
+	check(is_zero_approx(geometry_map.pan), "Overview clicks clamp at left limit")
 	probe._grab_offset = view.size.x * 0.25
 	probe._pan_to(bounds.position.x + bounds.size.x * 0.5 + probe._grab_offset)
-	check(is_equal_approx(map.pan, 1440.0), "Overview drag preserves grabbed offset")
+	check(is_equal_approx(geometry_map.pan, 1440.0), "Overview drag preserves grabbed offset")
+	var right_clip := geometry_map._clip_segment(Vector2(600, 200), Vector2(900, 200))
+	check(right_clip.size() == 2 and right_clip[1].is_equal_approx(Vector2(640, 200)), "Connections clipped at enlarged map's actual right boundary")
+	var orbit_resize: Vector2 = geometry_map._point("ORB-01")
+	geometry_map.set_pan(3000.0)
+	check(geometry_map._point("ORB-01") == orbit_resize and is_equal_approx(geometry_map.pan + geometry_map.visible_extent().x, 2880.0), "Orbital marks stay fixed during enlarged pan; full terrain reachable")
+	geometry_map.size = Vector2(960, 450)
+	geometry_map._viewport_resized()
+	check(is_equal_approx(geometry_map.pan, 1920.0), "Resize reclamps previously valid pan to new extent")
 	probe.free()
+	geometry_map.free()
 	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
-	check(map.pan == 634.0 and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
+	check(is_equal_approx(map.pan, 634.0) and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
 	var orbit_before: Vector2 = map._point("ORB-01")
 	var original_network: Dictionary = app.station_session.state.network.export_state()
 	map.set_pan(0.0)
-	check(map.ground_point("MERIDIAN") == Vector2(864, 318) and map._point("ORB-01") == orbit_before, "Leftmost view keeps Meridian near right edge; orbit fixed")
+	check(map.ground_point("MERIDIAN") == Vector2(864, 318) and map._point("ORB-01") == orbit_before, "Ground anchor stays authored and orbital layer fixed")
 	map.set_pan(3000.0)
-	check(map.pan == 1920.0 and map.ground_point("MERIDIAN").x < 0 and map._point("ORB-01") == orbit_before, "Pan clamps; ground moves, orbit does not")
+	check(is_equal_approx(map.pan, map.pan_limit()) and is_equal_approx(map.pan + map.visible_extent().x, 2880.0) and map._point("ORB-01") == orbit_before, "Dynamic pan clamps; ground moves, orbit does not")
 	var clipped: Array = map._clip_segment(Vector2(-20, 200), Vector2(200, 200))
 	check(clipped.size() == 2 and clipped[0].is_equal_approx(Vector2(0, 200)) and clipped[1].is_equal_approx(Vector2(200, 200)), "Clip offscreen mixed-layer connections")
 	# Contact classification uses predictions, not acquired RF or evidence.

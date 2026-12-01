@@ -301,6 +301,8 @@ func _test_save_transport_and_observations() -> void:
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
 	check(SaveStore.FORMAT_VERSION == 8 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = 7
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject pre-journal version 7 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -3174,6 +3176,14 @@ func _test_router_persistence() -> void:
 	check(bounded.size() == NetworkRouter.EVENT_LIMIT and bounded[-1].id - bounded[0].id == NetworkRouter.EVENT_LIMIT - 1, "Bounded monotonic operator journal")
 	var retained := router.export_state()
 	check(restored.restore_state(retained, now, links, bindings) and restored.export_state() == retained, "Retained journal restores exactly")
+	var invalid_journal := retained.duplicate(true)
+	invalid_journal["_events"][-1].id += 1
+	check(not restored.restore_state(invalid_journal, now, links, bindings) and restored.export_state() == retained, "Reject nonmonotonic event identity atomically")
+	invalid_journal = retained.duplicate(true)
+	invalid_journal["_events"][-1].target = "UNREVEALED-NODE"
+	check(not restored.restore_state(invalid_journal, now, links, bindings) and restored.export_state() == retained, "Reject event for an unknown node")
+	bounded[-1].outcome = "CORRUPTED DISPLAY COPY"
+	check(router.export_state() == retained, "Presentation receives a detached event journal")
 
 func _test_catalogue_persistence() -> void:
 	var original := State.new()

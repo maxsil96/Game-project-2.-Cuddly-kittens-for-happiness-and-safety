@@ -2652,8 +2652,29 @@ func _test_network_fault_activity() -> void:
 	check(page._history_view.visible and not page._live_view.visible and page._history_lines.text.contains("NO ACK") and page._history_lines.text.contains("UNCERTAIN"), "History distinguishes submitted chain, no ACK and terminal uncertainty")
 	var journal: Array = state.network.readings().events
 	check(journal.size() == 3 and journal[0].outcome == "ACCEPTED", "Automatic verification does not flood operator journal")
+	# Presentation-only fixture verifies stable paging during a new event.
+	var rows: Array = []
+	for i in range(13):
+		var entry: Dictionary = journal[0].duplicate(true)
+		entry.id = i + 1
+		entry.reference = i + 1
+		rows.append(entry)
+	page._snapshot.events = rows
+	page._refresh_history()
+	check(page._history_range.text == "EVENTS 1-6 / 13", "Newest six journal events displayed")
+	page._history_older.pressed.emit()
+	var anchor: int = page._history_anchor
+	var prior_text: String = page._history_lines.text
+	var incoming: Dictionary = rows[-1].duplicate(true)
+	incoming.id = 14
+	incoming.reference = 14
+	rows.append(incoming)
+	page._refresh_history()
+	check(page._history_anchor == anchor and page._history_lines.text == prior_text, "Older journal page remains stable as events arrive")
+	page._snapshot.events = journal
+	page._history_anchor = 0
 	page._live_button.pressed.emit()
-	check(page._live_view.visible and not page._history_view.visible, "Return to live activity without changing journal")
+	check(page._live_view.visible and not page._history_view.visible and state.network.readings().events == journal, "Return to live activity without changing journal")
 	page._map.selected.emit("node", "RLY-01")
 	check(page._inspection_view.visible and page._connection_rows["T01"].text.contains("UNCERTAIN"), "Node-local connection register retains observed unresolved operation")
 	page._nodes_button.pressed.emit()

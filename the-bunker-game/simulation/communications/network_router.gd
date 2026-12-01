@@ -1998,6 +1998,8 @@ func _valid_saved_chains(bindings: Dictionary) -> bool:
 func _valid_saved_events(historical: Dictionary) -> bool:
 	if _event_sequence < 0 or _events.size() != mini(_event_sequence, EVENT_LIMIT):
 		return false
+	var local_records := configuration.export_records()
+	var known: Dictionary = local_records.known_history
 	var previous_id: int = _event_sequence - _events.size()
 	var previous_time: int = -1
 	for event in _events:
@@ -2009,7 +2011,7 @@ func _valid_saved_events(historical: Dictionary) -> bool:
 		for field in ["kind", "action", "outcome", "uplink", "target", "edge"]:
 			if not event.get(field) is String:
 				return false
-		if event.id != previous_id + 1 or event.time < previous_time or event.time > _now or not historical.nodes.has(event.target):
+		if event.id != previous_id + 1 or event.time < previous_time or event.time > _now or not historical.nodes.has(event.target) or event.target not in known.nodes:
 			return false
 		if not event.uplink.is_empty() and event.uplink not in SAVE_UPLINKS:
 			return false
@@ -2018,7 +2020,7 @@ func _valid_saved_events(historical: Dictionary) -> bool:
 				if event.action not in ConnectionRecords.DESIRED_STATES or event.outcome not in ["ACCEPTED", "COMPLETE", "UNCERTAIN", "INTERRUPTED", "CANCELED"] or event.reference <= 0 or event.reference > _chain_sequence or event.uplink.is_empty() or not event.edge.is_empty():
 					return false
 			"CONTROL":
-				if event.action not in ConnectionRecords.DESIRED_STATES or event.outcome not in ["ACKNOWLEDGED", "NO ACK", "INTERRUPTED", "CANCELED"] or event.reference <= 0 or event.uplink.is_empty() or not historical.edges.has(event.edge):
+				if event.action not in ConnectionRecords.DESIRED_STATES or event.outcome not in ["ACKNOWLEDGED", "NO ACK", "INTERRUPTED", "CANCELED"] or event.reference <= 0 or event.reference > local_records.sequence or event.uplink.is_empty() or not historical.edges.has(event.edge) or event.edge not in known.edges:
 					return false
 				var edge: Dictionary = historical.edges[event.edge]
 				if event.target not in [edge.a, edge.b]:

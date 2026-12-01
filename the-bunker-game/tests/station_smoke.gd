@@ -34,6 +34,37 @@ class FailingSaveStore extends SaveStore:
 			return ERR_CANT_CREATE
 		return super._move_to_empty(source, destination)
 
+# Explicit cyclic terrestrial graph: many simple paths, but no production
+# topology change. Short finite window, fast alternate, and ten-layer mesh.
+class RoutingMeshFixture extends RefCounted:
+	func augment_directory(directory: Dictionary) -> Dictionary:
+		var result := directory.duplicate(true)
+		for index in range(10):
+			for branch in ["A", "B"]:
+				var id := "MESH-%02d-%s" % [index, branch]
+				result.nodes[id] = {"kind": "RELAY", "position": Vector2.ZERO, "dishes": 0, "forward": true}
+				if index == 0:
+					_add_edge(result, "RLY-01", id, 96)
+				else:
+					for previous in ["A", "B"]:
+						_add_edge(result, "MESH-%02d-%s" % [index - 1, previous], id, 96)
+				if index == 9:
+					_add_edge(result, id, "RLY-03", 96)
+		for id in ["FAST", "BLOCKED"]:
+			result.nodes[id] = {"kind": "RELAY", "position": Vector2.ZERO, "dishes": 0, "forward": true}
+		_add_edge(result, "RLY-01", "FAST", 96)
+		_add_edge(result, "FAST", "RLY-03", 96)
+		_add_edge(result, "RLY-01", "RLY-03", 16)
+		var short: Dictionary = result.edges["RLY-01-TO-RLY-03"]
+		short.windows = [[0, 7]]
+		short["period"] = 600
+		_add_edge(result, "RLY-03", "WX-01", 96)
+		_add_edge(result, "WX-01", "BLOCKED", 96)
+		return result
+
+	func _add_edge(directory: Dictionary, a: String, b: String, rate: int) -> void:
+		directory.edges[a + "-TO-" + b] = {"a": a, "b": b, "rate": rate, "latency": 1, "windows": []}
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -90,6 +121,7 @@ func _run() -> void:
 	_test_network_configuration_persistence()
 	_test_network()
 	_test_router_derived_cache()
+	_test_bounded_forwarding()
 	_test_remote_dish()
 	_test_parallel_routes()
 	_test_route_evidence()
@@ -1411,6 +1443,65 @@ func _test_router_derived_cache() -> void:
 	check(router.readings().edges["S01"].remaining == 0 and router.readings().nodes["WX-01"].candidate.is_empty(), "LOS expires cached prediction and path")
 	router.refresh_local(259200 + 3370, links)
 	check(router.readings().edges["S01"].remaining == 190 and not router.readings().nodes["WX-01"].candidate.is_empty(), "Later AOS recomputes cached geometry")
+
+func _test_bounded_forwarding() -> void:
+	var world := Infrastructure.new(null, RoutingMeshFixture.new())
+	var router := NetworkRouter.new(world, null, RoutingMeshFixture.new())
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 96)]
+	var now := 259200
+	router.refresh_local(now, links)
+	var directory := world.directory()
+	for edge in directory.edges:
+		if not edge in ["T01", "T02", "T03"]:
+			check(router.authorize(edge, true), "Mesh fixture authorizes " + edge)
+	var paths := router._paths("RLY-03")
+	var maximum := NetworkRouter.VERIFY_LABELS + NetworkRouter.STATUS_LABELS + NetworkRouter.WINDOW_LABELS
+	check(paths.size() >= 2 and paths.size() <= maximum, "Cyclic mesh retains bounded alternatives per uplink")
+	for id in directory.nodes:
+		var alternatives := router._paths(id)
+		check(alternatives.size() <= maximum, "Candidate bound at " + id)
+		for path in alternatives:
+			var seen := {}
+			for node in path.nodes:
+				check(not seen.has(node), "Route is simple in cyclic mesh")
+				seen[node] = true
+			check(path.nodes[-1] == id and path.nodes.size() == path.edges.size() + 1, "Candidate identity and destination")
+	check(router._paths("BLOCKED").is_empty(), "A nonforwarding endpoint cannot be an intermediate")
+	var fast: Dictionary = router._best("RLY-03", "STATUS")
+	var short: Dictionary = router._best("RLY-03", "VERIFY")
+	check(fast.get("nodes", []) == ["RLY-01", "FAST", "RLY-03"] and fast.get("rate", 0) == 96, "Larger exchange favors higher bottleneck capacity")
+	check(short.get("edges", []) == ["RLY-01-TO-RLY-03"], "Small exchange favors short route")
+	var before := router.readings()
+	world.set_edge_enabled("RLY-01-TO-FAST", false)
+	check(router.readings() == before, "Hidden physical failure cannot change candidate ranking")
+	world.set_edge_enabled("RLY-01-TO-FAST", true)
+	# Rebuild with the same input but a too-short contact; the continuous
+	# alternative must still be selectable without inventing a new edge.
+	now += 2
+	router.refresh_local(now, links)
+	var fit: Dictionary = router._best("RLY-03", "VERIFY", false, false, true)
+	check(fit.get("nodes", []) == ["RLY-01", "FAST", "RLY-03"], "Continuous alternate fits when shortest contact cannot")
+	var repeated := router.readings()
+	var restored := NetworkRouter.new(world, null, RoutingMeshFixture.new())
+	check(restored.restore_state(router.export_state(), now, links) and restored.readings() == repeated, "Independent bounded search deterministic after restore")
+	# A legitimate previously attempted route outside the selected candidates
+	# remains usable on received evidence, not merely because it was retained.
+	var long_path := {"uplink": "HF-01", "nodes": ["RLY-01"], "edges": [], "rate": 96, "latency": 12}
+	for index in range(10):
+		var next := "MESH-%02d-B" % index
+		long_path.edges.append(long_path.nodes[-1] + "-TO-" + next)
+		long_path.nodes.append(next)
+	long_path.edges.append(long_path.nodes[-1] + "-TO-RLY-03")
+	long_path.nodes.append("RLY-03")
+	check(not long_path in router._paths("RLY-03"), "Long route is outside selected alternatives")
+	router._begin("RLY-03", long_path, "VERIFY")
+	for step in range(1, 28):
+		router.advance_interval(now + step, links)
+	var retained: Dictionary = router._best("RLY-03", "STATUS", true)
+	check(retained.get("edges", []) == long_path.edges, "Verified route outside candidate set remains available")
+	check(router.readings().nodes["RLY-03"].status == "REACHABLE", "Received alternate evidence produces reachability")
+	check(router.authorize("RLY-01-TO-MESH-00-B", false), "Revoke retained route prefix")
+	check(router._best("RLY-03", "STATUS", true).is_empty(), "Invalidated retained path cannot remain verified")
 
 func _test_parallel_routes() -> void:
 	var world = _test_world()

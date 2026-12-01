@@ -37,11 +37,14 @@ var _interval_uplink_bytes: Dictionary = {}
 var _adjacency: Dictionary = {}
 var _prediction_time := -1
 var _prediction_cache: Dictionary = {}
-# Retain only the most recently requested destination's candidates. The
-# legacy exhaustive search can generate many paths; do not retain all of
-# them across the graph while bounded forwarding is still being developed.
-var _path_cache_target := ""
-var _path_cache: Array[Dictionary] = []
+# Bounded candidate policy, not a hop or network-size limit. Each search
+# expands at most its label quota per node per physical uplink. Distinct
+# metrics retain fast small/large exchanges and long-window alternatives.
+const VERIFY_LABELS := 3
+const STATUS_LABELS := 2
+const WINDOW_LABELS := 1
+var _path_cache: Dictionary = {}
+var _path_cache_ready := false
 
 func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
 	_world = world
@@ -54,8 +57,8 @@ func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fi
 		_records[id] = {"evidence": {}, "report": {}}
 
 func _clear_path_cache() -> void:
-	_path_cache_target = ""
-	_path_cache = []
+	_path_cache.clear()
+	_path_cache_ready = false
 
 func _rebuild_route_index() -> void:
 	_adjacency.clear()
@@ -228,42 +231,130 @@ func _verified(target: String, path: Dictionary) -> bool:
 	var evidence := _evidence(target, path)
 	return not evidence.is_empty() and evidence.outcome == "REACHABLE" and _now - int(evidence.verified_at) <= EVIDENCE_TTL and _known_path_valid(path)
 
-# Transitional legacy enumeration: retain candidate semantics until the
-# bounded forwarding replacement. Only topology, predictions and local
-# links affect this cache; evidence, preferences and contention are ranked
-# or filtered afresh by callers.
-func _paths(target: String) -> Array[Dictionary]:
-	if target == _path_cache_target:
-		return _path_cache
-	var found: Array[Dictionary] = []
-	var queue: Array[Dictionary] = []
-	for link in _uplinks:
-		if link.linked and int(link.rate) > 0 and _directory.nodes.has(link.target):
-			queue.append({"uplink": link.id, "nodes": [link.target], "edges": [],
-				"rate": int(link.rate), "latency": int(link.get("latency", 1))})
-	while not queue.is_empty():
-		var path: Dictionary = queue.pop_front()
+# A min-heap of partial paths. Duration is nondecreasing on extension,
+# window and bottleneck rate are nonincreasing. Tie-break by complete
+# path identity, independent of dictionary insertion or hidden conditions.
+func _label_before(a: Dictionary, b: Dictionary, window_first: bool) -> bool:
+	if window_first and a.window != b.window:
+		return a.window > b.window
+	if a.duration != b.duration:
+		return a.duration < b.duration
+	if a.window != b.window:
+		return a.window > b.window
+	if a.path.rate != b.path.rate:
+		return a.path.rate > b.path.rate
+	return a.key < b.key
+
+func _heap_push(heap: Array[Dictionary], label: Dictionary, window_first: bool) -> void:
+	var index := heap.size()
+	heap.append(label)
+	while index > 0:
+		var parent := (index - 1) >> 1
+		if not _label_before(label, heap[parent], window_first):
+			break
+		heap[index] = heap[parent]
+		index = parent
+	heap[index] = label
+
+func _heap_pop(heap: Array[Dictionary], window_first: bool) -> Dictionary:
+	var first: Dictionary = heap[0]
+	var last: Dictionary = heap.pop_back()
+	if heap.is_empty():
+		return first
+	var index := 0
+	while index * 2 + 1 < heap.size():
+		var child := index * 2 + 1
+		if child + 1 < heap.size() and _label_before(heap[child + 1], heap[child], window_first):
+			child += 1
+		if not _label_before(heap[child], last, window_first):
+			break
+		heap[index] = heap[child]
+		index = child
+	heap[index] = last
+	return first
+
+func _make_label(path: Dictionary, remaining: int, kind: String) -> Dictionary:
+	# Continuous windows sort above every finite window; retain -1 separately
+	# for exact minimum-window propagation.
+	return {"path": path, "remaining": remaining,
+		"window": 9223372036854775807 if remaining < 0 else remaining,
+		"duration": _duration(path, kind), "key": _key(path)}
+
+func _collect_candidates(link: Dictionary, kind: String, quota: int, window_first: bool) -> void:
+	var source := {"uplink": link.id, "nodes": [link.target], "edges": [],
+		"rate": int(link.rate), "latency": int(link.get("latency", 1))}
+	var heap: Array[Dictionary] = []
+	_heap_push(heap, _make_label(source, int(link.get("remaining", -1)), kind), window_first)
+	var accepted := {}
+	while not heap.is_empty():
+		var label := _heap_pop(heap, window_first)
+		var path: Dictionary = label.path
 		var tail: String = path.nodes[-1]
-		if tail == target:
-			found.append(path)
+		var count: int = accepted.get(tail, 0)
+		if count >= quota:
 			continue
+		accepted[tail] = count + 1
+		if not _path_cache.has(tail):
+			_path_cache[tail] = {}
+		_path_cache[tail][label.key] = path
 		if not _directory.nodes[tail].forward:
 			continue
 		for id in _adjacency[tail]:
-			if not _authorized.get(id, false) or not _predicted_edge(id, _now):
+			if not _authorized.get(id, false):
 				continue
 			var edge: Dictionary = _directory.edges[id]
-			var next: String = edge.b if edge.a == tail else (edge.a if edge.b == tail else "")
-			if next.is_empty() or next in path.nodes:
+			var next: String = edge.b if edge.a == tail else edge.a
+			if next in path.nodes or int(accepted.get(next, 0)) >= quota:
 				continue
+			var contact := _predicted_remaining(id, _now)
+			if contact == 0:
+				continue
+			var remaining: int = label.remaining
+			if contact >= 0:
+				remaining = contact if remaining < 0 else mini(remaining, contact)
 			var child: Dictionary = path.duplicate(true)
 			child.nodes.append(next)
 			child.edges.append(id)
 			child.rate = mini(int(child.rate), int(edge.rate))
 			child.latency += int(edge.latency)
-			queue.append(child)
-	_path_cache_target = target
-	_path_cache = found
+			_heap_push(heap, _make_label(child, remaining, kind), window_first)
+
+# Share a single derived candidate index across destinations. Each pass
+# visits every reachable node, with at most quota * incident-edge-count
+# expansions, rather than enumerating exponentially many simple paths.
+# These are selected alternatives, not an exhaustive or globally optimal
+# k-shortest-path guarantee for arbitrary combinations of route constraints.
+func _build_path_cache() -> void:
+	_path_cache.clear()
+	for link in _uplinks:
+		if not link.linked or int(link.rate) <= 0 or not _directory.nodes.has(link.target):
+			continue
+		_collect_candidates(link, "VERIFY", VERIFY_LABELS, false)
+		_collect_candidates(link, "STATUS", STATUS_LABELS, false)
+		_collect_candidates(link, "VERIFY", WINDOW_LABELS, true)
+	_path_cache_ready = true
+
+func _paths(target: String) -> Array[Dictionary]:
+	if not _path_cache_ready:
+		_build_path_cache()
+	var found: Array[Dictionary] = []
+	var candidates: Dictionary = _path_cache.get(target, {})
+	found.assign(candidates.values())
+	# A previously proven route may fall outside the bounded search's
+	# selected alternatives. Preserve currently valid evidence and capacity,
+	# without promoting any unobserved remote condition or rewriting history.
+	if not _records.has(target):
+		return found
+	for key in _records[target].evidence:
+		if candidates.has(key):
+			continue
+		var evidence: Dictionary = _records[target].evidence[key]
+		if not _verified(target, evidence.path):
+			continue
+		var retained: Dictionary = evidence.path.duplicate(true)
+		retained.rate = _capacity(retained)
+		if retained.rate > 0:
+			found.append(retained)
 	return found
 
 func _duration(path: Dictionary, kind: String) -> int:
@@ -368,7 +459,12 @@ func request_status(id: String) -> bool:
 	return true
 
 func _begin(id: String, path: Dictionary, kind: String) -> void:
+	# Search estimates use the nominal formatted next request size. A change
+	# in its digit width changes ranking even at the same simulation time.
+	var previous_width := maxi(6, str(_sequence + 1).length())
 	_sequence += 1
+	if maxi(6, str(_sequence + 1).length()) != previous_width:
+		_clear_path_cache()
 	var key := _key(path)
 	var evidence: Dictionary = _records[id].evidence
 	if not evidence.has(key):

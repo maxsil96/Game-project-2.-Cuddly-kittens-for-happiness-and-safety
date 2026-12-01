@@ -118,11 +118,11 @@ func _build_debug() -> void:
 	_label("SIMULATION PAUSED // Session-only diagnostics; reset on restart.", 14, "accent")
 	_label("POWER / RENDERING", 18, "text_bright")
 	var row := _row("ANIMATION MODE")
-	var modes := ["full", "off", "no-aa", "no-halos", "no-particles"]
-	var captions := ["FULL", "OFF", "NO AA", "NO HALOS", "NO PARTICLES"]
+	var modes := ["full", "off", "no-aa", "no-halos", "no-particles", "legacy"]
+	var captions := ["FULL", "OFF", "NO AA", "NO HALOS", "NO PARTICLES", "LEGACY"]
 	for i in range(modes.size()):
 		_setting(row, captions[i], "power_effects", modes[i], _debug_mode == modes[i])
-	_label("FULL: normal rendering. OFF: static diagram only. NO AA: disable animated line/arc antialiasing. NO HALOS: moving traces only. NO PARTICLES: equipment halos only.", 14, "muted")
+	_label("FULL: optimized renderer. LEGACY: original renderer for comparison. OFF: static diagram only. NO AA: disable animated line/arc antialiasing. NO HALOS: moving traces only. NO PARTICLES: equipment halos only.", 14, "muted")
 	_label("CURRENT MODE: " + _debug_mode.to_upper(), 14, "accent")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL

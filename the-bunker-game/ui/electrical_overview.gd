@@ -937,35 +937,44 @@ func _right(pos: Vector2, value: String, font_size: int, color: Color) -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_text(pos - Vector2(width, 0), value, font_size, color)
 
-# A small independent CanvasItem redraws only motion; the text and schematic
-# remain cached between telemetry updates. No shaders, timers or model writes.
+# The static schematic remains cached. The normal renderer retains halos and
+# batches particle transforms; the legacy mode is an A/B reference only.
 class FlowEffects:
 	extends Control
 
 	const VIRTUAL_SIZE := Vector2(960, 450)
 	const TRACE_SPEED := 52.0
 	const TRACE_SPACING := 42.0
-	const DIAGNOSTIC_MODES := ["full", "off", "no-aa", "no-halos", "no-particles"]
+	const DIAGNOSTIC_MODES := ["full", "off", "no-aa", "no-halos", "no-particles", "legacy"]
 	var diagnostic_mode := "full"
 	var palette_id := "amber"
 	var geometry: Dictionary = {}
 	var phase := 0.0
+	var _halos: RetainedHalos
+	var _particles: BatchedParticles
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		clip_contents = true
-		resized.connect(queue_redraw)
+		_halos = RetainedHalos.new()
+		_halos.palette_id = palette_id
+		add_child(_halos)
+		_particles = BatchedParticles.new()
+		_particles.palette_id = palette_id
+		add_child(_particles)
+		resized.connect(_fit_layers)
 		visibility_changed.connect(_update_processing)
+		_fit_layers()
+		_sync_layers()
 		_update_processing()
 
 	func configure(value: Dictionary) -> void:
 		if value == geometry:
 			return
 		geometry = value
+		_sync_layers()
 		_update_processing()
-		# When stopping, clear the old overlay immediately. While running the
-		# normal per-frame redraw handles changed geometry without a phase reset.
-		if not is_processing():
+		if diagnostic_mode == "legacy" or not is_processing():
 			queue_redraw()
 
 	func set_diagnostic_mode(mode: String) -> void:
@@ -973,8 +982,34 @@ class FlowEffects:
 			return
 		diagnostic_mode = mode
 		if is_inside_tree():
+			_sync_layers()
 			_update_processing()
 			queue_redraw()
+
+	func _fit_layers() -> void:
+		var factor := minf(size.x / VIRTUAL_SIZE.x, size.y / VIRTUAL_SIZE.y)
+		var origin := (size - VIRTUAL_SIZE * factor) * 0.5
+		for layer in [_halos, _particles]:
+			layer.position = origin
+			layer.scale = Vector2.ONE * factor
+		queue_redraw()
+
+	func _sync_layers() -> void:
+		if not is_instance_valid(_halos) or not is_instance_valid(_particles):
+			return
+		var retained := diagnostic_mode not in ["off", "legacy"]
+		_halos.visible = retained and diagnostic_mode != "no-halos"
+		_particles.visible = retained and diagnostic_mode != "no-particles"
+		_halos.configure(geometry.get("pulses", []), diagnostic_mode != "no-aa")
+		_particles.configure(geometry.get("routes", []), diagnostic_mode != "no-aa")
+		_update_layers()
+
+	func _update_layers() -> void:
+		if _halos.visible:
+			var breath := 0.5 + 0.5 * sin(phase * TAU / 2.5)
+			_halos.self_modulate.a = lerpf(0.06, 0.24, breath)
+		if _particles.visible:
+			_particles.animate(phase)
 
 	func _update_processing() -> void:
 		set_process(is_visible_in_tree() and diagnostic_mode != "off" and not geometry.is_empty()
@@ -985,10 +1020,13 @@ class FlowEffects:
 		# Frame-synchronous motion: no secondary 30 Hz accumulator to produce
 		# uneven frame intervals or an extra redraw at the simulation boundary.
 		phase = fmod(phase + delta, 210.0)
-		queue_redraw()
+		if diagnostic_mode == "legacy":
+			queue_redraw()
+		else:
+			_update_layers()
 
 	func _draw() -> void:
-		if geometry.is_empty() or diagnostic_mode == "off":
+		if geometry.is_empty() or diagnostic_mode != "legacy":
 			return
 		var factor := minf(size.x / VIRTUAL_SIZE.x, size.y / VIRTUAL_SIZE.y)
 		if factor <= 0.0:
@@ -1036,3 +1074,169 @@ class FlowEffects:
 			if distance <= length:
 				draw_circle(start + direction * distance, 1.7, bright)
 			distance += TRACE_SPACING
+
+
+# One retained drawing for the equipment outlines. The animation updates a
+# single modulation value, rather than rebuilding arcs/lines every frame.
+class RetainedHalos:
+	extends Node2D
+	var palette_id := "amber"
+	var _symbols: Array = []
+	var _aa := true
+
+	func configure(symbols: Array, antialiased: bool) -> void:
+		if symbols == _symbols and antialiased == _aa:
+			return
+		_symbols = symbols
+		_aa = antialiased
+		queue_redraw()
+
+	func _draw() -> void:
+		var accent := Palettes.color(palette_id, "accent")
+		var warning := Palettes.color(palette_id, "warning")
+		for symbol in _symbols:
+			var color := warning if symbol.get("warning", false) else accent
+			match symbol.kind:
+				"line":
+					draw_line(symbol.a, symbol.b, Color(color, 1.0), 5.5, _aa)
+				"circle":
+					draw_arc(symbol.center, symbol.radius, 0.0, TAU, 32, Color(color, 1.0), 4.0, _aa)
+				"rect":
+					draw_rect(symbol.rect, Color(color, 1.0), false, 3.5)
+
+# Two 2D instanced batches: a combined luminous tail, and its bright dot.
+# Textures are generated once per palette/AA mode, no shaders or readbacks.
+# Only transforms change per frame; clipped tail lengths remain exact.
+class BatchedParticles:
+	extends Node2D
+	const SPEED := 52.0
+	const SPACING := 42.0
+	const TAIL_LENGTH := 6.0
+	const TAIL_HEIGHT := 7.0
+	const DOT_SIZE := 4.0
+	var palette_id := "amber"
+	var _routes: Array[Dictionary] = []
+	var _route_key: Array = []
+	var _aa := true
+	var _tails: MultiMeshInstance2D
+	var _dots: MultiMeshInstance2D
+	var _tail_buffer := PackedFloat32Array()
+	var _dot_buffer := PackedFloat32Array()
+	var tail_count := 0
+	var dot_count := 0
+
+	func _ready() -> void:
+		_tails = _make_batch(Vector2(1.0, TAIL_HEIGHT))
+		_dots = _make_batch(Vector2(DOT_SIZE, DOT_SIZE))
+		_update_textures()
+
+	func _make_batch(dimensions: Vector2) -> MultiMeshInstance2D:
+		var batch := MultiMeshInstance2D.new()
+		var quad := QuadMesh.new()
+		quad.size = dimensions
+		var instances := MultiMesh.new()
+		instances.transform_format = MultiMesh.TRANSFORM_2D
+		instances.mesh = quad
+		# The whole instrument is a conservative bound. Do not recalculate
+		# instance bounds for moving particles every frame.
+		instances.custom_aabb = AABB(Vector3(-16.0, -16.0, -1.0), Vector3(992.0, 482.0, 2.0))
+		batch.multimesh = instances
+		batch.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		add_child(batch)
+		return batch
+
+	func configure(routes: Array, antialiased: bool) -> void:
+		if antialiased != _aa:
+			_aa = antialiased
+			_update_textures()
+		var key: Array = []
+		for route in routes:
+			# Actual kW belongs to telemetry, not animation geometry.
+			key.append([route.id, route.from, route.to])
+		if key == _route_key:
+			return
+		_route_key = key
+		_routes.clear()
+		var capacity := 0
+		for route in routes:
+			var start: Vector2 = route.from
+			var end: Vector2 = route.to
+			var length := start.distance_to(end)
+			if length <= 0.0:
+				continue
+			var direction := (end - start) / length
+			_routes.append({"start": start, "length": length, "direction": direction,
+				"side": direction.orthogonal(), "offset": float(posmod(String(route.id).hash(), 42))})
+			capacity += floori((length + TAIL_LENGTH) / SPACING) + 1
+		_tails.multimesh.instance_count = capacity
+		_dots.multimesh.instance_count = capacity
+		_tail_buffer.resize(capacity * 8)
+		_dot_buffer.resize(capacity * 8)
+		_tails.multimesh.visible_instance_count = 0
+		_dots.multimesh.visible_instance_count = 0
+		tail_count = 0
+		dot_count = 0
+
+	func _update_textures() -> void:
+		var accent := Palettes.color(palette_id, "accent")
+		var bright := Palettes.color(palette_id, "text_bright")
+		# One cross-section encodes the original 5px translucent outer line
+		# and 2px bright inner line using straight-alpha source-over blending.
+		var tail := Image.create_empty(4, 56, false, Image.FORMAT_RGBA8)
+		for y in range(tail.get_height()):
+			var distance := absf((float(y) + 0.5) * TAIL_HEIGHT / tail.get_height() - TAIL_HEIGHT * 0.5)
+			var outer := clampf(3.0 - distance, 0.0, 1.0) if _aa else (1.0 if distance <= 2.5 else 0.0)
+			var inner := clampf(1.5 - distance, 0.0, 1.0) if _aa else (1.0 if distance <= 1.0 else 0.0)
+			var color := Color(accent, 0.22 * outer).blend(Color(bright, 0.85 * inner))
+			# Keep edge RGB valid under linear texture filtering.
+			if color.a == 0.0:
+				color = Color(accent, 0.0)
+			for x in range(tail.get_width()):
+				tail.set_pixel(x, y, color)
+		_tails.texture = ImageTexture.create_from_image(tail)
+		var dot := Image.create_empty(32, 32, false, Image.FORMAT_RGBA8)
+		for y in range(dot.get_height()):
+			for x in range(dot.get_width()):
+				var at := (Vector2(x, y) + Vector2(0.5, 0.5)) * (DOT_SIZE / dot.get_width()) - Vector2.ONE * DOT_SIZE * 0.5
+				# The old circle was a filled 1.7px radius, without explicit AA.
+				dot.set_pixel(x, y, Color(bright, 1.0 if at.length() <= 1.7 else 0.0))
+		_dots.texture = ImageTexture.create_from_image(dot)
+
+	# Godot's 2D MultiMesh buffer layout is two padded rows of four floats.
+	# x/y are basis columns, origin is the translated mesh center.
+	static func _write_transform(buffer: PackedFloat32Array, index: int, x: Vector2, y: Vector2, origin: Vector2) -> void:
+		var i := index * 8
+		buffer[i] = x.x
+		buffer[i + 1] = y.x
+		buffer[i + 2] = 0.0
+		buffer[i + 3] = origin.x
+		buffer[i + 4] = x.y
+		buffer[i + 5] = y.y
+		buffer[i + 6] = 0.0
+		buffer[i + 7] = origin.y
+
+	func animate(phase: float) -> void:
+		tail_count = 0
+		dot_count = 0
+		for route in _routes:
+			var start: Vector2 = route.start
+			var length: float = route.length
+			var direction: Vector2 = route.direction
+			var side: Vector2 = route.side
+			var distance := fposmod(phase * SPEED + float(route.offset), SPACING)
+			while distance <= length + TAIL_LENGTH:
+				var tail := clampf(distance - TAIL_LENGTH, 0.0, length)
+				var head := clampf(distance, 0.0, length)
+				if head > tail:
+					_write_transform(_tail_buffer, tail_count, direction * (head - tail), side, start + direction * ((tail + head) * 0.5))
+					tail_count += 1
+				if distance <= length:
+					_write_transform(_dot_buffer, dot_count, Vector2.RIGHT, Vector2.DOWN, start + direction * distance)
+					dot_count += 1
+				distance += SPACING
+		if _tail_buffer.is_empty():
+			return
+		_tails.multimesh.buffer = _tail_buffer
+		_dots.multimesh.buffer = _dot_buffer
+		_tails.multimesh.visible_instance_count = tail_count
+		_dots.multimesh.visible_instance_count = dot_count

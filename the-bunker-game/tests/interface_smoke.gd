@@ -944,7 +944,7 @@ func _run() -> void:
 	var diagnostic_geometry: Dictionary = instrument._effects.geometry
 	instrument._effects.set_diagnostic_mode("off")
 	check(not instrument._effects.is_processing(), "POWER diagnostic disables only visual processing")
-	for mode in ["no-aa", "no-halos", "no-particles", "full"]:
+	for mode in ["no-aa", "no-halos", "no-particles", "legacy", "full"]:
 		instrument._effects.set_diagnostic_mode(mode)
 		check(instrument._effects.is_processing() and instrument._effects.diagnostic_mode == mode, "POWER diagnostic mode retains active effects: " + mode)
 	instrument._effects.set_diagnostic_mode("invalid")
@@ -956,6 +956,17 @@ func _run() -> void:
 	var phase_before: float = instrument._effects.phase
 	instrument._effects._process(0.2)
 	check(instrument._effects.phase > phase_before and snapshot == model.readings(), "Visual phase cannot change model")
+	var batches = instrument._effects._particles
+	check(batches.tail_count > 0 and batches.dot_count > 0 and batches.tail_count <= batches._tail_buffer.size() / 8 and batches.dot_count <= batches._dot_buffer.size() / 8, "Particle batches have bounded live instances")
+	check(instrument._effects._halos.visible and batches.visible, "FULL enables both retained layers")
+	instrument._effects.set_diagnostic_mode("legacy")
+	check(not instrument._effects._halos.visible and not batches.visible, "Legacy and retained renderers are mutually exclusive")
+	instrument._effects.set_diagnostic_mode("full")
+	var first_route: Dictionary = batches._routes[0]
+	var reference_offset: float = fposmod(instrument._effects.phase * 52.0 + first_route.offset, 42.0)
+	if reference_offset <= first_route.length:
+		var expected_dot: Vector2 = first_route.start + first_route.direction * reference_offset
+		check(Vector2(batches._dot_buffer[3], batches._dot_buffer[7]).is_equal_approx(expected_dot), "Batched dot uses original phase and direction")
 	model.set_geothermal_factor(0.0)
 	app._refresh_overview()
 	var discharging_route := _route(instrument._effects.geometry.routes, "BAT-A/AC")

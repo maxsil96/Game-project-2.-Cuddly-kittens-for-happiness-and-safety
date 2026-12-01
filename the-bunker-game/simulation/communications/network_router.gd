@@ -183,7 +183,13 @@ func change_local_bridge(key: String, remove: bool) -> bool:
 		return false
 	var accepted := configuration.remove_bridge(key) if remove else configuration.disable_bridge(key)
 	if accepted:
-		_invalidate_service_uplink(bridge.binding.uplink)
+		var uplink: String = bridge.binding.uplink
+		_invalidate_service_uplink(uplink)
+		if _chain_active(uplink):
+			var chain: Dictionary = _chains[uplink]
+			var identity := ConnectionRecords.bridge_identity(_directory, chain.binding, chain.path.nodes, chain.path.edges)
+			if identity.get("key", "") == key:
+				_stop_chain(uplink, "INTERRUPTED")
 		_invalidate_local()
 	return accepted
 
@@ -953,7 +959,7 @@ func _finish_chain(uplink: String) -> void:
 
 # Returns a monotonic selection identity, or zero on rejection. No bytes
 # are spent here. A busy native or substantive service uplink rejects initial submission
-# (the transitional scheduler remains active until migration).
+# (lightweight VERIFY may yield to accepted operator intent).
 func begin_connection_chain(uplink: String, nodes: Array, edges: Array, desired: String,
 		bindings: Dictionary) -> int:
 	if _chain_active(uplink) or _control.has(uplink) or (_pending.has(uplink) and _pending[uplink].kind != "VERIFY"):

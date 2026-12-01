@@ -15,6 +15,7 @@ class NetworkMap extends Control:
 	var predictions: Dictionary = {}
 	var selection_kind := "node"
 	var selection_id := "MERIDIAN"
+	var preview_edges: Array = []
 	var _scale_factor := 1.0
 	var _origin := Vector2.ZERO
 	var _hit_nodes: Dictionary = {}
@@ -135,7 +136,7 @@ class NetworkMap extends Control:
 			var a := _point(edge.a)
 			var b := _point(edge.b)
 			_hit_edges[id] = [a,b]
-			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", [])
+			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", []) or id in preview_edges
 			var ink := bright if is_selected else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border))
 			if active_edges.has(id):
 				draw_line(a, b, ink, 3.0 if is_selected else 1.8, true)
@@ -352,6 +353,7 @@ func _stamp(seconds: int) -> String:
 	return "T+%03d:%02d:%02d" % [floori(float(seconds) / 3600.0), floori(float(seconds % 3600) / 60.0), seconds % 60]
 
 func _refresh_selection() -> void:
+	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id)
 	var now: int = _snapshot.now
 	var pending: Array = _snapshot.pending
@@ -486,6 +488,7 @@ func command_slots() -> Dictionary:
 		slots[3] = {"caption":"CANCEL","action":"cancel_chain","target":active.binding.uplink,"id":active.id}
 		return slots
 	if not _selection.is_empty():
+		slots[2] = {"caption":"CLEAR","action":"clear"}
 		if not _selection.path.edges.is_empty() or _selection.binding.uplink != "HF-01":
 			var selected := _selection.duplicate(true)
 			selected["desired"] = "ENABLED"

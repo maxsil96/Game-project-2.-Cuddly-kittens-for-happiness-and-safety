@@ -9,6 +9,10 @@ const STATUS_REPORT_TTL := 300
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var _world: Infrastructure
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
+const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
+# Owned here; only model/transport callers use this internal boundary.
+var configuration: LocalConfiguration
 var _known_catalogue: Catalogue
 var _scenario_fixture: RefCounted
 var _directory: Dictionary
@@ -33,6 +37,7 @@ func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fi
 	_scenario_fixture = scenario_fixture
 	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
 	_directory = Infrastructure.directory_for(_known_catalogue, scenario_fixture)
+	configuration = LocalConfiguration.new(_directory)
 	for id in _directory.nodes:
 		_records[id] = {"evidence": {}, "report": {}}
 
@@ -86,6 +91,7 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 			_records[id] = {"evidence": {}, "report": {}}
 	_known_catalogue = candidate
 	_directory = replacement
+	configuration.replace_known_directory(replacement)
 	# No new transaction, service request, or byte accounting here.
 	_invalidate_local()
 
@@ -113,6 +119,23 @@ func prefer(id: String, uplink: String) -> bool:
 		return false
 	_preferred[id] = uplink
 	return true
+
+# Convert descriptors from local equipment owners using only the known directory.
+# Configuration identity deliberately excludes transient readiness/LOS.
+func connection_bindings(descriptors: Array[Dictionary]) -> Dictionary:
+	var result := {}
+	for descriptor in descriptors:
+		var binding := ConnectionRecords.binding(_directory, descriptor.uplink,
+			descriptor.target, descriptor.rack, descriptor.get("channel", ""), descriptor.get("transmitter", ""))
+		if not binding.is_empty():
+			result[binding.uplink] = binding
+	return result
+
+func reconcile_connection_bindings(bindings: Dictionary) -> void:
+	configuration.reconcile_bindings(bindings)
+
+func invalidate_connection_uplink(uplink: String) -> void:
+	configuration.invalidate_uplink(uplink)
 
 func refresh_local(now: int, links: Array[Dictionary]) -> void:
 	_now = now
@@ -587,12 +610,13 @@ func export_state() -> Dictionary:
 	var snapshot := {}
 	for field in SAVE_FIELDS:
 		snapshot[field] = get(field)
+	snapshot["connection_configuration"] = configuration.export_records()
 	return snapshot.duplicate(true)
 
 # The caller supplies links derived from already restored local owners.
 # Validate without running refresh_local(), scheduling or actual exchanges.
-func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary]) -> bool:
-	if now < 0 or snapshot.size() != SAVE_FIELDS.size() or snapshot.get("_now") != now or snapshot.get("_uplinks") != links:
+func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bindings: Dictionary = {}) -> bool:
+	if now < 0 or snapshot.size() != SAVE_FIELDS.size() + 1 or not snapshot.get("connection_configuration") is Dictionary or snapshot.get("_now") != now or snapshot.get("_uplinks") != links:
 		return false
 	var candidate = get_script().new(_world, _known_catalogue, _scenario_fixture)
 	for field in SAVE_FIELDS:
@@ -615,6 +639,12 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary]) -> 
 			candidate.set(field, detached[field])
 	if not candidate._valid_saved_state():
 		return false
+	var historical := _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	if not candidate.configuration.restore_records(snapshot.connection_configuration, now, historical):
+		return false
+	if not candidate.configuration.consistent_remote(_world.export_connection_configuration()) or not candidate.configuration.consistent_bindings(bindings):
+		return false
+	configuration = candidate.configuration
 	_uplinks = candidate._uplinks
 	_manual = candidate._manual
 	_queries = candidate._queries

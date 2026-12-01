@@ -47,7 +47,7 @@ static func local_record(directory: Dictionary, edge_id: String, desired: String
 static func binding(directory: Dictionary, uplink: String, target: String, rack: String,
 		channel: String = "", transmitter: String = "") -> Dictionary:
 	var nodes: Dictionary = directory.get("nodes", {})
-	if rack.is_empty() or not nodes.has(target):
+	if rack not in ["NET-01", "NET-02"] or not nodes.has(target):
 		return {}
 	var orbital: bool = nodes[target].kind == "ORBITAL"
 	match uplink:
@@ -121,8 +121,7 @@ static func bridge_identity(directory: Dictionary, local_binding: Dictionary,
 		return {}
 	# Explicit ordered array makes the key independent of dictionary insertion
 	# order and avoids delimiter ambiguity. Store structured fields alongside it.
-	var key := JSON.stringify([local_binding.uplink, local_binding.target, local_binding.rack,
-		local_binding.channel, local_binding.transmitter, orbital_hops])
+	var key := bridge_key(local_binding, orbital_hops)
 	return {"key": key, "binding": local_binding.duplicate(true), "orbital_hops": orbital_hops}
 
 # Activation describes operator intent, never confirmed remote state or
@@ -137,3 +136,63 @@ static func bridge_record(directory: Dictionary, local_binding: Dictionary,
 		return {}
 	identity["activation"] = activation
 	return identity
+
+static func bridge_key(local_binding: Dictionary, orbital_hops: Array) -> String:
+	return JSON.stringify([local_binding.uplink, local_binding.target, local_binding.rack,
+		local_binding.channel, local_binding.transmitter, orbital_hops])
+
+# Ground paths are intentionally not stored in bridge identity. Validate the
+# ordered orbital segments and the intervening compatible ground connectivity
+# without consulting actual availability, local configuration or predictions.
+static func _ground_reachable(directory: Dictionary, start: String, finish: String) -> bool:
+	if start == finish:
+		return true
+	if directory.nodes[start].kind == "ORBITAL" or directory.nodes[finish].kind == "ORBITAL":
+		return false
+	var seen := {}
+	seen[start] = true
+	var queue: Array[String] = [start]
+	while not queue.is_empty():
+		var node: String = queue.pop_front()
+		if not directory.nodes[node].forward:
+			continue
+		for edge_id in directory.edges:
+			if edge_kind(directory, edge_id) != "GROUND":
+				continue
+			var edge: Dictionary = directory.edges[edge_id]
+			var other: String = edge.b if edge.a == node else (edge.a if edge.b == node else "")
+			if other.is_empty() or seen.has(other):
+				continue
+			if other == finish:
+				return true
+			seen[other] = true
+			queue.append(other)
+	return false
+
+static func valid_bridge_record(directory: Dictionary, key: String, value: Variant) -> bool:
+	if not value is Dictionary or value.size() != 4 or value.get("key") != key or not value.get("binding") is Dictionary or not value.get("orbital_hops") is Array or value.get("activation") not in ACTIVATION_STATES:
+		return false
+	if not valid_binding(directory, value.binding) or value.orbital_hops.size() >= directory.nodes.size():
+		return false
+	if value.binding.uplink == "HF-01" and value.orbital_hops.is_empty():
+		return false
+	var tail: String = value.binding.target
+	var seen_edges := {}
+	var departed := {}
+	for hop in value.orbital_hops:
+		if not hop is Array or hop.size() != 3:
+			return false
+		for part in hop:
+			if not part is String:
+				return false
+		if seen_edges.has(hop[0]) or edge_kind(directory, hop[0]) != "ORBITAL":
+			return false
+		var edge: Dictionary = directory.edges[hop[0]]
+		if not ((edge.a == hop[1] and edge.b == hop[2]) or (edge.b == hop[1] and edge.a == hop[2])):
+			return false
+		if not _ground_reachable(directory, tail, hop[1]) or not directory.nodes[hop[1]].forward or (tail != hop[1] and not directory.nodes[tail].forward) or departed.has(hop[1]) or departed.has(hop[2]):
+			return false
+		seen_edges[hop[0]] = true
+		departed[hop[1]] = true
+		tail = hop[2]
+	return key == bridge_key(value.binding, value.orbital_hops)

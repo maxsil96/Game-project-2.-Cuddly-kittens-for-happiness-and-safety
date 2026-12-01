@@ -14,6 +14,8 @@ const EDGES := {
 	"T03": {"a": "RLY-02", "b": "WX-01", "rate": 256, "latency": 1, "windows": []},
 }
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
+var _configuration: RemoteConfiguration
 var orbital_catalogue: Catalogue
 var _scenario_fixture: RefCounted
 var _definitions: Dictionary
@@ -30,6 +32,7 @@ func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> 
 	var definitions := directory_for(orbital_catalogue, scenario_fixture)
 	_definitions = definitions.nodes
 	_edge_definitions = definitions.edges
+	_configuration = RemoteConfiguration.new(definitions)
 	for id in _definitions:
 		_nodes[id] = {"online": true, "beacon": true, "receiver": true,
 			"forward": _definitions[id].forward, "dishes": _definitions[id].dishes, "loss": 0.0}
@@ -189,14 +192,27 @@ func accept_upload(destination: String, terminal: String, sequence: int, payload
 func uploaded_record(destination: String, terminal: String) -> Dictionary:
 	return _uploads.get(destination + "/" + terminal, {}).duplicate(true)
 
+# Configuration receipt is an internal delivery boundary, not a local
+# equipment command. The exchange engine must validate delivery first.
+func receive_connection_request(request: Dictionary, now: int) -> Dictionary:
+	return _configuration.receive_delivered(request, now)
+
+func configured_edge_state(id: String) -> String:
+	return _configuration.state(id)
+
+# For detached cross-owner validation only; not operator telemetry.
+func export_connection_configuration() -> Dictionary:
+	return _configuration.export_records()
+
 # Static topology and orbital definitions come from the scenario. Preserve
 # remote conditions and accepted upload records even without local ACK.
 func export_state() -> Dictionary:
 	return {"nodes": _nodes.duplicate(true), "edges": _edges.duplicate(true),
-		"relay_seconds": _relay_seconds, "uploads": _uploads.duplicate(true)}
+		"relay_seconds": _relay_seconds, "uploads": _uploads.duplicate(true),
+		"connection_configuration": _configuration.export_records()}
 
 func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds: int) -> bool:
-	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 4 or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
+	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 5 or not snapshot.get("connection_configuration") is Dictionary or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
 		return false
 	if snapshot.relay_seconds < 0 or snapshot.relay_seconds > playable_seconds:
 		return false
@@ -227,6 +243,10 @@ func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds
 			return false
 		if not record.get("payload") is PackedByteArray or record.payload.is_empty():
 			return false
+	var configuration := RemoteConfiguration.new({"nodes": _definitions, "edges": _edge_definitions})
+	if not configuration.restore_records(snapshot.connection_configuration, scenario_seconds):
+		return false
+	_configuration = configuration
 	_nodes = nodes.duplicate(true)
 	_edges = edges.duplicate(true)
 	_relay_seconds = snapshot.relay_seconds

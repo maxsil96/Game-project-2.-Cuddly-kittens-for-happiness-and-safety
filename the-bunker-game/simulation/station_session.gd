@@ -190,6 +190,8 @@ func hf_command(action: String, value: String = "") -> Dictionary:
 		"query":
 			accepted = model.request_status()
 	if accepted:
+		if action == "disconnect":
+			state.network.invalidate_connection_uplink("HF-01")
 		state.refresh_communications_power()
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "HF-01 / %s / %s" % [action.to_upper(),
@@ -235,6 +237,8 @@ func satellite_data_command(action: String, target: String, value: String = "") 
 					"equipment": state.communications.readings()}
 				accepted = model.request_upload(JSON.stringify(record).to_utf8_buffer(), state.scenario_seconds())
 	if accepted:
+		if action == "disconnect":
+			state.network.invalidate_connection_uplink("SAT-LR" if state.satellites.long_range_active() else target)
 		state.refresh_communications_power()
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),

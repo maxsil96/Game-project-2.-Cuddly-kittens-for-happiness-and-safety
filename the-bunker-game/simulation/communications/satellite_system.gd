@@ -421,6 +421,21 @@ func alert_conditions() -> Array[Dictionary]:
 			"observation": _ice_alert_observations[id]})
 	return result
 
+# Only the active mode's tracked configuration participates. No RF sample,
+# power availability or current rack readiness enters the stable identity.
+func network_binding_descriptors() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if long_range_active():
+		if _long_range_tracking and not _long_range_target.is_empty() and not _long_range_data.rack.is_empty():
+			result.append({"uplink": LONG_RANGE_ID, "target": _long_range_target,
+				"rack": _long_range_data.rack, "transmitter": _long_range_tx})
+		return result
+	for unit in _units:
+		var data = _data[unit.id]
+		if unit.track_requested and not unit.target.is_empty() and not data.rack.is_empty():
+			result.append({"uplink": unit.id, "target": unit.target, "rack": data.rack})
+	return result
+
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = []
 	if long_range_active():

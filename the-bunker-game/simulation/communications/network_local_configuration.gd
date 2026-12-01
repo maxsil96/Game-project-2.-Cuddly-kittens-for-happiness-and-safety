@@ -4,6 +4,9 @@ extends RefCounted
 ## The later transport owns path/geometry/readiness checks and byte timing.
 const Records = preload("res://simulation/communications/network_connection_records.gd")
 var _directory: Dictionary
+# Identities previously known locally; only immutable directory definitions
+# enter this register, never hidden conditions or the actual world directory.
+var _historical: Dictionary
 var _records: Dictionary = {}
 var _pending: Dictionary = {}
 var _bridges: Dictionary = {}
@@ -11,6 +14,7 @@ var _sequence := 0
 
 func _init(known_directory: Dictionary) -> void:
 	_directory = known_directory.duplicate(true)
+	_historical = known_directory.duplicate(true)
 
 func _known(edge: String) -> bool:
 	return not Records.edge_kind(_directory, edge).is_empty()
@@ -153,6 +157,8 @@ func bridge_reading(key: String) -> Dictionary:
 # rediscovered, and require explicit activation of affected bridges.
 func replace_known_directory(directory: Dictionary) -> void:
 	_directory = directory.duplicate(true)
+	_historical.nodes.merge(_directory.nodes, true)
+	_historical.edges.merge(_directory.edges, true)
 	for edge in _pending:
 		if not _known(edge) and _pending[edge].phase == "IN_FLIGHT":
 			_pending[edge].phase = "UNCERTAIN"
@@ -160,7 +166,149 @@ func replace_known_directory(directory: Dictionary) -> void:
 		if not _bridge_known(bridge) and bridge.activation == "ACTIVE_INTENT":
 			bridge.activation = "DORMANT"
 
-# Detached owner data for future validated restoration, not UI readings.
+# Detached owner data for validated restoration, not UI readings.
 func export_records() -> Dictionary:
 	return {"sequence": _sequence, "records": _records.duplicate(true),
-		"pending": _pending.duplicate(true), "bridges": _bridges.duplicate(true)}
+		"pending": _pending.duplicate(true), "bridges": _bridges.duplicate(true),
+		"known_history": {"nodes": _historical.nodes.keys(), "edges": _historical.edges.keys()}}
+
+# Restore the local historical identity register from fixed scenario
+# definitions, not remote equipment state. It is not a displayed directory.
+func restore_records(snapshot: Dictionary, now: int, definitions: Dictionary) -> bool:
+	if now < 0 or snapshot.size() != 5 or not snapshot.get("sequence") is int or snapshot.sequence < 0:
+		return false
+	for field in ["records", "pending", "bridges", "known_history"]:
+		if not snapshot.get(field) is Dictionary:
+			return false
+	var history: Dictionary = snapshot.known_history
+	if history.size() != 2 or not history.get("nodes") is Array or not history.get("edges") is Array:
+		return false
+	var historical := {"nodes": {}, "edges": {}}
+	for field in ["nodes", "edges"]:
+		for id in history[field]:
+			if not id is String or not definitions[field].has(id) or historical[field].has(id):
+				return false
+			historical[field][id] = definitions[field][id]
+		for id in _directory[field]:
+			if not historical[field].has(id):
+				return false
+	for edge in historical.edges:
+		if Records.edge_kind(historical, edge).is_empty():
+			return false
+	var records: Dictionary = snapshot.records
+	var pending: Dictionary = snapshot.pending
+	var bridges: Dictionary = snapshot.bridges
+	var sequences := {}
+	for edge in records:
+		if not edge is String:
+			return false
+		var record: Variant = records[edge]
+		if not record is Dictionary or record.size() != 4 or record.get("edge") != edge or not record.get("desired") is String or not record.get("observed") is String or not record.get("observed_at") is int or record.observed_at > now:
+			return false
+		if Records.local_record(historical, edge, record.desired, record.observed, record.observed_at) != record or record.observed == "ABSENT":
+			return false
+		if record.observed == "UNKNOWN" and record.desired != "ENABLED":
+			return false
+		if pending.has(edge) and record.desired == record.observed:
+			return false
+		# A settled record must reflect an acknowledged enabled/disabled
+		# configuration. Confirmed removal has no retained local record.
+		if not pending.has(edge) and (record.desired == "REMOVE" or record.desired != record.observed):
+			return false
+	for edge in pending:
+		if not records.has(edge):
+			return false
+		var operation: Variant = pending[edge]
+		if not operation is Dictionary or operation.size() != 4 or not operation.get("request") is Dictionary or operation.get("phase") not in ["QUEUED", "IN_FLIGHT", "UNCERTAIN"]:
+			return false
+		var request: Dictionary = operation.request
+		if request.size() != 3 or request.get("edge") != edge or request.get("desired") != records[edge].desired or not request.get("sequence") is int or request.sequence < 1 or request.sequence > snapshot.sequence or sequences.has(request.sequence):
+			return false
+		sequences[request.sequence] = true
+		if not operation.get("first_sent_at") is int or not operation.get("last_sent_at") is int:
+			return false
+		if operation.phase == "QUEUED":
+			if operation.first_sent_at != -1 or operation.last_sent_at != -1:
+				return false
+		elif operation.first_sent_at < 0 or operation.first_sent_at < int(records[edge].observed_at) or operation.last_sent_at < operation.first_sent_at or operation.last_sent_at > now:
+			return false
+		if operation.phase == "IN_FLIGHT" and not _known(edge):
+			return false
+	var active_bindings := {}
+	for key in bridges:
+		if not key is String or not Records.valid_bridge_record(historical, key, bridges[key]):
+			return false
+		var bridge: Dictionary = bridges[key]
+		if bridge.activation != "ACTIVE_INTENT":
+			continue
+		if not _bridge_known(bridge):
+			return false
+		var uplink: String = bridge.binding.uplink
+		if active_bindings.has(uplink) and active_bindings[uplink] != bridge.binding:
+			return false
+		active_bindings[uplink] = bridge.binding
+		for hop in bridge.orbital_hops:
+			var record: Dictionary = records.get(hop[0], {})
+			if record.get("desired") != "ENABLED" or record.get("observed") != "ENABLED" or pending.has(hop[0]):
+				return false
+	_sequence = snapshot.sequence
+	_records = records.duplicate(true)
+	_pending = pending.duplicate(true)
+	_bridges = bridges.duplicate(true)
+	_historical = historical.duplicate(true)
+	return true
+
+# Save validation only: compare both owners on the detached station. Never
+# expose the remote ledger or use it to update the operator's observations.
+func consistent_remote(remote: Dictionary) -> bool:
+	var seen_sequences := {}
+	for edge in remote:
+		var result: Dictionary = remote[edge]
+		if result.sequence > _sequence or not _historical.edges.has(edge):
+			return false
+		seen_sequences[result.sequence] = edge
+	for edge in _pending:
+		var operation: Dictionary = _pending[edge]
+		var request: Dictionary = operation.request
+		if seen_sequences.has(request.sequence) and seen_sequences[request.sequence] != edge:
+			return false
+		var result: Dictionary = remote.get(edge, {})
+		if result.is_empty():
+			if _records[edge].observed != "UNKNOWN":
+				return false
+			continue
+		if result.sequence > request.sequence:
+			return false
+		if result.sequence == request.sequence:
+			if operation.phase == "QUEUED" or result.desired != request.desired or result.committed_at < operation.first_sent_at:
+				return false
+		else:
+			var observation: Dictionary = _records[edge]
+			if observation.observed == "UNKNOWN":
+				if result.state != "ABSENT":
+					return false
+			elif result.state != observation.observed or result.committed_at > observation.observed_at:
+				return false
+	for edge in _records:
+		if _pending.has(edge):
+			continue
+		var result: Dictionary = remote.get(edge, {})
+		if result.is_empty() or result.state != _records[edge].observed or result.committed_at > _records[edge].observed_at:
+			return false
+	for edge in remote:
+		if not _records.has(edge) and remote[edge].state != "ABSENT":
+			return false
+	return true
+
+# Active intent must still have the exact physical binding at a save boundary.
+# Suspended sessions (LOS, power, rack contention) may retain that binding.
+func consistent_bindings(bindings: Dictionary) -> bool:
+	for bridge in _bridges.values():
+		if bridge.activation == "ACTIVE_INTENT" and bindings.get(bridge.binding.uplink, {}) != bridge.binding:
+			return false
+	return true
+
+func reconcile_bindings(bindings: Dictionary) -> void:
+	for bridge in _bridges.values():
+		if bridge.activation == "ACTIVE_INTENT" and bindings.get(bridge.binding.uplink, {}) != bridge.binding:
+			bridge.activation = "DORMANT"

@@ -87,6 +87,7 @@ func _run() -> void:
 	_test_satellite_data()
 	_test_network_connection_records()
 	_test_network_configuration_operations()
+	_test_network_configuration_persistence()
 	_test_network()
 	_test_remote_dish()
 	_test_parallel_routes()
@@ -191,8 +192,8 @@ func _test_save_transport_and_observations() -> void:
 	replacement.playable_seconds = 13
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
-	unsupported.format_version = 999
-	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Unsupported version cannot replace prior file")
+	unsupported.format_version = 1
+	check(SaveStore.FORMAT_VERSION == 2 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace version 2 file")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -215,6 +216,21 @@ func _test_save_transport_and_observations() -> void:
 		check(not store.read_slot(1).ok, "Truncated file rejected")
 	else:
 		check(false, "Open save for truncation fixture")
+	# Version 1 with a valid transport checksum is incompatible, not corrupt.
+	var legacy_payload := var_to_bytes(unsupported)
+	var legacy_hash := HashingContext.new()
+	check(legacy_hash.start(HashingContext.HASH_SHA256) == OK and legacy_hash.update(legacy_payload) == OK, "Hash legacy envelope fixture")
+	var legacy_digest := legacy_hash.finish()
+	file = FileAccess.open(path, FileAccess.WRITE)
+	if file != null:
+		file.store_32(SaveStore.MAGIC)
+		file.store_32(legacy_payload.size())
+		file.store_buffer(legacy_digest)
+		file.store_buffer(legacy_payload)
+		file.close()
+		check(store.read_slot(1).get("error") == "UNSUPPORTED SAVE VERSION", "Reject readable version 1 without migration")
+	else:
+		check(false, "Open legacy envelope fixture")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
 
@@ -1067,6 +1083,9 @@ func _test_network_configuration_operations() -> void:
 	changed.desired = "ENABLED"
 	check(remote.receive_delivered(changed, now + 18).is_empty(), "Sequence reuse with different action rejected")
 	check(not local.receive_ack(removed, now + 18), "Stale removal ACK ignored")
+	var reused := remove.duplicate(true)
+	reused.edge = "T02"
+	check(remote.receive_delivered(reused, now + 18).is_empty(), "Reject retained sequence reused on another edge")
 
 	# Explicitly configured shared orbital edges are not separate remote
 	# copies for each local bridge. No hidden relay or satellite gets exposed.
@@ -1117,6 +1136,108 @@ func _test_network_configuration_operations() -> void:
 	var reading := local.bridge_reading(a)
 	reading.activation = "ACTIVE_INTENT"
 	check(local.bridge_reading(a).activation == "DISABLED", "Local reading detached")
+
+# Exercise complete owner/save-file integration at the delivery boundary.
+# This intentionally injects delivered requests/ACKs; actual RF and chain
+# timing are covered by the future transport implementation, not this test.
+func _test_network_configuration_persistence() -> void:
+	var live := Session.new()
+	var state := live.state
+	var now := state.scenario_seconds()
+	var local := state.network.configuration
+	var world := state.external_world
+	check(world.configured_edge_state("T01") == "ABSENT" and local.export_records().records.is_empty(), "Reconstruction owner starts empty")
+	check(live.satellite_command("mode", "SAT-01", "LONG RANGE").accepted, "Persistence fixture shared mode")
+	check(live.satellite_command("target", "SAT-01", "HEO-001").accepted, "Persistence fixture target")
+	check(live.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Persistence fixture rack")
+	check(live.satellite_command("track", "SAT-01").accepted, "Persistence fixture tracking")
+	var bindings := state.network_bindings()
+	check(bindings.has("SAT-LR"), "Shared equipment binding from owner")
+	for edge in ["X01", "S01W"]:
+		var request := local.request_change(edge, "ENABLED")
+		check(not request.is_empty(), "Persistence fixture queue " + edge)
+		var ack := world.receive_connection_request(local.dispatch(edge, now), now)
+		check(local.receive_ack(ack, now), "Persistence fixture confirm " + edge)
+	var key := local.activate_bridge(bindings.get("SAT-LR", {}), ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"])
+	if key.is_empty():
+		check(false, "Persistence fixture active bridge")
+		live.free()
+		return
+	var pending := local.request_change("T02", "ENABLED")
+	var remote_ack := world.receive_connection_request(local.dispatch("T02", now), now)
+	check(not remote_ack.is_empty() and local.interrupt("T02", int(pending.get("sequence", -1))), "Remote commits before lost ACK")
+	check(not local.configured_for_use("T02") and world.configured_edge_state("T02") == "ENABLED", "Different actual and known state before save")
+	check(not state.network.readings().edges["T02"].authorized, "New configuration does not alter legacy forwarding")
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var copy := State.new()
+	var problem := copy.restore_candidate(snapshot)
+	check(problem.is_empty() and copy.export_state() == snapshot, "Restore nonempty configuration owners exactly: " + problem)
+	if not problem.is_empty():
+		live.free()
+		return
+	check(copy.network.configuration.edge_reading("T02").operation.phase == "UNCERTAIN" and not copy.network.configuration.configured_for_use("T02"), "Restore no fabricated ACK")
+	check(copy.network.configuration.bridge_reading(key).activation == "ACTIVE_INTENT", "Restore active intent despite unavailable RF")
+	var invalid := snapshot.duplicate(true)
+	invalid.external_world.connection_configuration["T02"].committed_at = now + 1
+	check(not State.new().restore_candidate(invalid).is_empty(), "Reject future remote mutation")
+	invalid = snapshot.duplicate(true)
+	invalid.external_world.connection_configuration["T02"].sequence = pending.sequence + 1
+	check(not State.new().restore_candidate(invalid).is_empty(), "Reject cross-owner mutation sequence")
+	invalid = snapshot.duplicate(true)
+	invalid.external_world.connection_configuration.erase("X01")
+	check(not State.new().restore_candidate(invalid).is_empty(), "Reject confirmed local edge without remote commit")
+	invalid = snapshot.duplicate(true)
+	invalid.network.connection_configuration.pending["T02"].first_sent_at = now + 1
+	check(not State.new().restore_candidate(invalid).is_empty(), "Reject invalid pending timing")
+	invalid = snapshot.duplicate(true)
+	invalid.network.connection_configuration.bridges[key].binding.rack = "NET-02"
+	check(not State.new().restore_candidate(invalid).is_empty(), "Reject inconsistent bridge identity")
+	invalid = snapshot.duplicate(true)
+	invalid.network.connection_configuration.known_history.nodes.append("UNKNOWN-OBJECT")
+	check(not State.new().restore_candidate(invalid).is_empty(), "Reject unsupported historical identity")
+	# Same operation is reconciled identically after restoration.
+	for candidate in [state, copy]:
+		var retry: Dictionary = candidate.network.configuration.dispatch("T02", now)
+		check(retry == pending, "Retry exact saved identity")
+		var ack: Dictionary = candidate.external_world.receive_connection_request(retry, now)
+		check(ack == remote_ack and candidate.network.configuration.receive_ack(ack, now), "Reconcile original remote commit")
+	check(state.export_state() == copy.export_state(), "Continuation after uncertain remote commit is identical")
+	# Equipment transitions invalidate intent but do not erase remote state.
+	check(live.satellite_command("hold", "SAT-01").accepted, "Hold tracked equipment")
+	check(local.bridge_reading(key).activation == "DORMANT", "Hold invalidates automatic activation")
+	check(live.satellite_command("track", "SAT-01").accepted and local.bridge_reading(key).activation == "DORMANT", "Tracking again cannot silently reactivate")
+	check(local.activate_bridge(state.network_bindings().get("SAT-LR", {}), ["HEO-001", "LEO-001", "WX-01"], ["X01", "S01W"]) == key, "Explicit reactivation")
+	var remove := local.request_change("S01W", "REMOVE")
+	var delivered := world.receive_connection_request(local.dispatch("S01W", now), now)
+	check(not delivered.is_empty() and not remove.is_empty(), "Removal delivered before withdrawal")
+	var ids := state.known_orbits.ids()
+	ids.erase("orbital-001")
+	check(state.revise_known_orbits(ids), "Withdraw known orbit during operation")
+	check(local.edge_reading("S01W").is_empty() and local.bridge_reading(key).is_empty(), "Unknown identities not displayed")
+	snapshot = bytes_to_var(var_to_bytes(state.export_state()))
+	var directory := "user://network_configuration_test_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	live.set_config_paused(true)
+	var saved := live.save_game(1, true, store)
+	check(saved.ok, "Save quarantined configuration through real file boundary")
+	if saved.ok:
+		var loaded := live.load_game(1, store)
+		check(loaded.ok and live.state.export_state() == snapshot, "Load quarantined configuration exactly")
+		if loaded.ok:
+			var restored := live.state
+			check(restored.external_world.configured_edge_state("S01W") == "ABSENT" and restored.network.configuration.edge_reading("S01W").is_empty(), "Remote tombstone retained without exposing withdrawn node")
+			check(restored.revise_known_orbits(OrbitCatalogue.new().ids()), "Rediscover withdrawn identity")
+			var config := restored.network.configuration
+			check(config.edge_reading("S01W").operation.phase == "UNCERTAIN" and config.bridge_reading(key).activation == "DISABLED", "Rediscovery preserves unresolved removal without activation")
+			var retry := config.dispatch("S01W", now)
+			check(retry == remove and config.receive_ack(restored.external_world.receive_connection_request(retry, now), now), "Reconcile quarantined removal after load")
+			check(config.edge_reading("S01W").configuration.is_empty(), "Confirmed removal clears local record")
+	for suffix in ["", ".bak", ".tmp"]:
+		var path := store.slot_path(1) + suffix
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+	live.free()
 
 func _test_network() -> void:
 	var session := Session.new(TimingFixture.new())

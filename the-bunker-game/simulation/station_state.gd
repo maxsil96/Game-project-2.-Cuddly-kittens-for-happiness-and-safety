@@ -121,6 +121,7 @@ func refresh_communications_power() -> void:
 	_refresh_hf_local()
 	_refresh_satellite_local()
 	network.refresh_local(scenario_seconds(), network_uplinks(scenario_seconds()))
+	network.reconcile_connection_bindings(network_bindings())
 	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
 	satellites.observe_alerts()
 	_observe_external_comms()
@@ -142,6 +143,13 @@ func revise_known_orbits(ids: Array) -> bool:
 	refresh_communications_power()
 	network.reconcile_queued_after_revision()
 	return true
+
+func network_bindings() -> Dictionary:
+	var descriptors: Array[Dictionary] = satellites.network_binding_descriptors()
+	var hf := hf_link.network_binding_descriptor()
+	if not hf.is_empty():
+		descriptors.append(hf)
+	return network.connection_bindings(descriptors)
 
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
@@ -387,7 +395,7 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID SATELLITE STATE"
 	if not _validate_restored_supply():
 		return "INCONSISTENT SUPPLY OR LOCAL READINESS"
-	if not network.restore_state(snapshot.network, now, network_uplinks(now)):
+	if not network.restore_state(snapshot.network, now, network_uplinks(now), network_bindings()):
 		return "INVALID NETWORK STATE"
 	if not electrical_diagnostics.restore_state(snapshot.electrical_diagnostics, electrical.readings(), now):
 		return "INVALID ELECTRICAL DIAGNOSTICS"

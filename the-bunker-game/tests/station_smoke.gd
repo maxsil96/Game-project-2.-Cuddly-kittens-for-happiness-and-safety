@@ -3609,11 +3609,17 @@ func _test_power_coordination_projection() -> void:
 	for session in [optimized, reference]:
 		# Direct owner input must be seen at the next elapsed boundary, not
 		# hidden by a stale demand or delivered-power cache.
-		check(session.state.electrical.assign_consumer("NET-01", "FDR-02"), "Transfer rack to unavailable bus")
+		# Bus B may be supplied by the closed tie or other available sources.
+		# Explicitly isolate the destination feeder to guarantee an outage.
+		check(session.state.electrical.set_connected("FDR-02", false), "Isolate destination feeder")
+		check(session.state.electrical.assign_consumer("NET-01", "FDR-02"), "Transfer rack to isolated feeder")
+		check(session.state.electrical.consumer_reading("NET-01").delivered_kw == 0.0, "Fixture guarantees zero delivered rack power")
 		session.advance(0.375)
 		session.advance(0.625)
+		check(session.state.communications.equipment_reading("NET-01").power_state == "UNPOWERED", "Rack observes supply interruption")
 		check(session.state.satellites.data_session("SAT-02").state == "LOST", "Rack supply interruption releases link")
 		check(session.state.electrical.assign_consumer("NET-01", "FDR-01"), "Restore rack feed")
+		check(session.state.electrical.set_connected("FDR-02", true), "Restore destination feeder configuration")
 		session.advance(10.0)
 		check(session.state.communications.is_ready("NET-01"), "Rack POST completes after restored feed")
 		check(session.hf_command("connect").accepted, "HF can reserve released rack")

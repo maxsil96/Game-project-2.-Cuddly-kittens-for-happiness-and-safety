@@ -20,6 +20,8 @@ var alert_bar: AlertBar
 var heading: Label
 var status: Label
 var time_status: Label
+var fps_status: Label
+var _fps_timer: Timer
 var mode_button: Button
 var command_menu: MenuButton
 var _menu_captions: Array[String] = []
@@ -92,6 +94,19 @@ func _ready() -> void:
 	time_status.add_theme_font_size_override("font_size", 11)
 	header.add_child(time_status)
 	time_status.hide()
+	fps_status = Label.new()
+	fps_status.add_theme_font_size_override("font_size", 11)
+	fps_status.custom_minimum_size.x = 78
+	fps_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fps_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(fps_status)
+	fps_status.hide()
+	_fps_timer = Timer.new()
+	_fps_timer.wait_time = 1.0
+	_fps_timer.ignore_time_scale = true
+	_fps_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_fps_timer.timeout.connect(_refresh_fps_overlay)
+	add_child(_fps_timer)
 	status = Label.new()
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -133,6 +148,19 @@ func _ready() -> void:
 		button.offset_bottom = button.offset_top + 69
 		button.vertical = true
 	apply_palette(_palette)
+
+func set_fps_overlay_enabled(enabled: bool) -> void:
+	fps_status.visible = enabled
+	if enabled:
+		_refresh_fps_overlay()
+		if _fps_timer.is_stopped():
+			_fps_timer.start()
+	else:
+		_fps_timer.stop()
+
+func _refresh_fps_overlay() -> void:
+	if fps_status.visible:
+		fps_status.text = "%d FPS" % Engine.get_frames_per_second()
 
 func _new_button(slot: int) -> Softkey:
 	var button := Softkey.new()

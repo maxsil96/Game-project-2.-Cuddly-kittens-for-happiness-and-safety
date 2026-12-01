@@ -167,13 +167,17 @@ func _advance_post(unit: Dictionary) -> bool:
 	return failed
 
 # Collect binary electronics demand. Heating and variable radio modes are not yet modeled.
-func requests() -> Array[Dictionary]:
+# The full form is used for installation metadata. Routine power updates
+# need only the same demand vector, without descriptions or nominal ratings.
+func requests(include_metadata: bool = true) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for unit in _equipment:
 		var demand: float = unit.rated_kw if unit.power_requested else 0.0
-		var description: String = {"rack": "NETWORK PROCESSOR", "satellite": "SATELLITE TERMINAL", "hf": "HF TRANSCEIVER", "vhf": "VHF TRANSCEIVER"}.get(unit.kind, unit.id)
-		result.append({"id": unit.id, "description": description, "requested_kw": demand, "minimum_kw": demand,
-			"nominal_kw": unit.rated_kw})
+		var request := {"id": unit.id, "requested_kw": demand, "minimum_kw": demand}
+		if include_metadata:
+			request["description"] = {"rack": "NETWORK PROCESSOR", "satellite": "SATELLITE TERMINAL", "hf": "HF TRANSCEIVER", "vhf": "VHF TRANSCEIVER"}.get(unit.kind, unit.id)
+			request["nominal_kw"] = unit.rated_kw
+		result.append(request)
 	return result
 
 func _is_powered(unit: Dictionary, delivered_kw: float) -> bool:

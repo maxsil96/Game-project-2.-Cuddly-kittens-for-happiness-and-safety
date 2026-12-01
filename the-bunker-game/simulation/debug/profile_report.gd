@@ -51,6 +51,18 @@ static func summary(result: Dictionary) -> String:
 		lines.append("SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %")
 		for row in profile.scopes:
 			lines.append("%s | %d | %.3f | %.3f | %.3f | %.3f | %.1f%%" % [row.scope, row.calls, row.inclusive_us / 1000.0, row.exclusive_us / 1000.0, row.mean_us / 1000.0, row.max_us / 1000.0, row.exclusive_percent])
+		if profile.has("solver_probe"):
+			var probe: Dictionary = profile.solver_probe
+			lines.append("SOLVER ELIGIBILITY SHADOW // ALL INTERVALS STILL SOLVED")
+			lines.append("Checks: %d / eligible: %d (%.1f%%) / verified: %d / mismatches: %d" % [probe.checks, probe.eligible, probe.eligible_percent, probe.verified, probe.mismatches])
+			lines.append("Check %.3f ms / shadow comparison %.3f ms / elapsed-step solves %.3f ms" % [probe.check_us / 1000.0, probe.comparison_us / 1000.0, probe.total_step_solve_us / 1000.0])
+			lines.append("Eligible solves %.3f ms / verified solves %.3f ms" % [probe.eligible_solve_us / 1000.0, probe.verified_solve_us / 1000.0])
+			if probe.mismatches == 0:
+				lines.append("Estimated net saving (not achieved): %.3f ms; excludes comparison/recording overhead" % (probe.estimated_net_us / 1000.0))
+			else:
+				lines.append("INVALID REUSE RULE / MISMATCHES: " + str(probe.mismatch_examples))
+			for reason in probe.rejections:
+				lines.append("Rejected / %s: %d" % [reason, probe.rejections[reason]])
 		lines.append("SLOWEST STEPS / SCENARIO SECOND | ms")
 		for spike in steps.worst:
 			lines.append("%d | %.3f" % [spike.station_second, spike.us / 1000.0])

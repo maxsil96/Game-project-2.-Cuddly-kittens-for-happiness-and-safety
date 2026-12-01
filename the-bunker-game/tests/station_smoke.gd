@@ -3450,6 +3450,19 @@ func _test_simulation_profiler() -> void:
 		check(str(runner.result.get("correctness", "")).begins_with("full-state match"), "Controlled profiler equivalence: " + case_id)
 		if runner.running:
 			runner.cancel()
+	if runner.start("nominal", 4, true, true):
+		for i in range(30):
+			if runner.running:
+				runner.tick()
+		check(not runner.running and str(runner.result.get("correctness", "")).begins_with("full-state match"), "Shadow controlled runner preserves full reference state")
+		var probe: Dictionary = runner.result.get("profile", {}).get("solver_probe", {})
+		check(probe.get("checks", 0) == 4 and probe.get("mismatches", -1) == 0, "Controlled runner reports all shadow checks")
+		check(ProfileReport.summary(runner.result).contains("SOLVER ELIGIBILITY SHADOW"), "Shadow appears in text report")
+		if runner.running:
+			runner.cancel()
+	else:
+		check(false, "Shadow controlled fixture setup")
+	check(not runner.start("nominal", 4, false, true), "Shadow requires timing capture")
 	if runner.start("nominal", 60, false):
 		runner.cancel()
 		check(not runner.running and runner.result.interrupted and runner.result.completed_seconds == 0 and runner.result.profile.is_empty(), "Controlled profiler cancels at boundary without false verification")

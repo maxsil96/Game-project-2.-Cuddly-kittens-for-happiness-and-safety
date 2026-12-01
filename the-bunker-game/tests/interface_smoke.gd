@@ -2511,6 +2511,7 @@ func _test_network_graphical_chain() -> void:
 	var page = app._network
 	var before: Dictionary = state.network.export_state()
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
+	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
 	_comms_button(page._link_rows["N/RLY-01"])
 	check(page.selected_id == "RLY-01" and page._link_rows.has("U/HF-01") and not page._link_rows.has("N/RLY-01"), "Node inspection exposes only contextual access")
 	check(not page.has_preview() and page.command_slots().get(3, {}).get("caption") == "BUILD", "Accessible node offers BUILD without starting preview")
@@ -2544,6 +2545,7 @@ func _test_network_graphical_chain() -> void:
 	check(not page.command_slots().has(5) and not page.command_slots().has(6), "Unknown final edge has no disable/remove command")
 	check(page._preview_label.text.contains("B/s"), "Preview uses model capacity")
 	check(page._preview_label.text.contains("ENDPOINT REACHED") and page._connection_rows.is_empty() and page._map.eligible_edges.is_empty(), "Nonforwarding weather endpoint shows summary without speculative links")
+	check(not page._map._edge_visible("S01", {}), "Weather endpoint does not expose unrelated satellite link")
 	page._map.selected.emit("node", "RLY-03")
 	check(page._selection.path.edges == ["T01", "T03"], "Nonforwarding endpoint rejects onward extension")
 	_comms_button(page._command_buttons[2])
@@ -2634,6 +2636,8 @@ func _test_network_fault_activity() -> void:
 	check(not state.network.readings().edges["T01"].configured, "Failed physical path has no confirmed logical connection")
 	page._map.selected.emit("node", "RLY-01")
 	check(page._inspection_view.visible and page._connection_rows["T01"].text.contains("UNCERTAIN"), "Node-local connection register retains observed unresolved operation")
+	page._nodes_button.pressed.emit()
+	check(page._link_rows.has("N/RLY-02") and page._link_rows["N/RLY-02"].text.contains("OP UNCERTAIN"), "Active overview identifies unresolved edge operation without asserting node failure")
 	app.free()
 
 

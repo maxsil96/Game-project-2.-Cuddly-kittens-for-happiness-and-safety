@@ -201,9 +201,6 @@ class NetworkMap extends Control:
 			return "DEPARTED"
 		return "REMOTE"
 
-	func _is_heo(id: String) -> bool:
-		return snapshot.nodes[id].definition.get("orbit_class", "") == "HEO"
-
 	# Draw observed/configured infrastructure and the held operator path.
 	# Unused predictions are contextual next-hop choices, not global overlays.
 	func _edge_relevant(id: String, active_edges: Dictionary) -> bool:
@@ -1178,7 +1175,8 @@ func _active_nodes() -> Dictionary:
 		if not operation.is_empty():
 			for id in [edge.a, edge.b]:
 				if _snapshot.nodes.has(id) and active.get(id, "") != "OP ACTIVE":
-					active[id] = operation.phase
+					# An uncertain edge mutation is not a node reachability failure.
+					active[id] = "OP " + str(operation.phase)
 	return active
 
 func _inspect_register_item(kind: String, id: String) -> void:

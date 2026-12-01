@@ -740,6 +740,16 @@ var _connection_register: VBoxContainer
 var _connection_rows: Dictionary = {}
 var _connection_owner := ""
 var _activity_view: VBoxContainer
+var _live_view: VBoxContainer
+var _history_view: VBoxContainer
+var _live_button: Button
+var _history_button: Button
+var _history_range: Label
+var _history_lines: Label
+var _history_newer: Button
+var _history_older: Button
+var _history_anchor: int = 0
+const HISTORY_PAGE_SIZE := 6
 var _inspection_view: VBoxContainer
 var _activity_toggle: Button
 var _inspect_toggle: Button
@@ -914,12 +924,49 @@ func _ready() -> void:
 	_activity_view = VBoxContainer.new()
 	_activity_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(_activity_view)
-	_label(_activity_view, "// LATEST CONTROL OPERATIONS", 12, "muted")
+	var activity_tabs := HBoxContainer.new()
+	_activity_view.add_child(activity_tabs)
+	_live_button = Button.new()
+	_live_button.text = "LIVE"
+	_live_button.toggle_mode = true
+	_live_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_live_button.pressed.connect(func(): _show_history(false))
+	activity_tabs.add_child(_live_button)
+	_history_button = Button.new()
+	_history_button.text = "HISTORY"
+	_history_button.toggle_mode = true
+	_history_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_history_button.pressed.connect(func(): _show_history(true))
+	activity_tabs.add_child(_history_button)
+	_live_view = VBoxContainer.new()
+	_live_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_activity_view.add_child(_live_view)
+	_label(_live_view, "// LATEST CONTROL OPERATIONS", 12, "muted")
 	_operation_register = VBoxContainer.new()
 	_operation_register.add_theme_constant_override("separation", 3)
-	_activity_view.add_child(_operation_register)
-	_label(_activity_view, "// CURRENT EXCHANGES / NOTICES", 12, "muted")
-	_activity = _label(_activity_view, "", 12, "accent")
+	_live_view.add_child(_operation_register)
+	_label(_live_view, "// CURRENT EXCHANGES / NOTICES", 12, "muted")
+	_activity = _label(_live_view, "", 12, "accent")
+	_history_view = VBoxContainer.new()
+	_history_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_activity_view.add_child(_history_view)
+	_history_range = _label(_history_view, "NO RETAINED EVENTS", 11, "muted")
+	var paging := HBoxContainer.new()
+	_history_view.add_child(paging)
+	_history_newer = Button.new()
+	_history_newer.text = "NEWER"
+	_history_newer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_history_newer.pressed.connect(func(): _page_history(-1))
+	paging.add_child(_history_newer)
+	_history_older = Button.new()
+	_history_older.text = "OLDER"
+	_history_older.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_history_older.pressed.connect(func(): _page_history(1))
+	paging.add_child(_history_older)
+	_history_lines = _label(_history_view, "", 12, "text")
+	_history_lines.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_history_lines.custom_minimum_size.x = 0
+	_show_history(false)
 	_show_activity(false)
 	for label in [_title, _detail, _record, _preview_label, _activity]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -931,6 +978,55 @@ func _show_activity(enabled: bool) -> void:
 	_activity_view.visible = enabled
 	_inspect_toggle.set_pressed_no_signal(not enabled)
 	_activity_toggle.set_pressed_no_signal(enabled)
+
+func _show_history(enabled: bool) -> void:
+	_live_view.visible = not enabled
+	_history_view.visible = enabled
+	_live_button.set_pressed_no_signal(not enabled)
+	_history_button.set_pressed_no_signal(enabled)
+	if enabled:
+		_refresh_history()
+
+func _history_index(events: Array) -> int:
+	if events.is_empty():
+		return -1
+	if _history_anchor == 0:
+		return events.size() - 1
+	for i in range(events.size() - 1, -1, -1):
+		if int(events[i].id) <= _history_anchor:
+			return maxi(i, mini(HISTORY_PAGE_SIZE - 1, events.size() - 1))
+	return mini(HISTORY_PAGE_SIZE - 1, events.size() - 1)
+
+func _page_history(direction: int) -> void:
+	var events: Array = _snapshot.get("events", [])
+	var current: int = _history_index(events)
+	if current < 0:
+		return
+	var next: int = clampi(current - direction * HISTORY_PAGE_SIZE, mini(HISTORY_PAGE_SIZE - 1, events.size() - 1), events.size() - 1)
+	_history_anchor = 0 if next == events.size() - 1 else int(events[next].id)
+	_refresh_history()
+
+func _refresh_history() -> void:
+	var events: Array = _snapshot.get("events", [])
+	var index: int = _history_index(events)
+	_history_newer.disabled = index < 0 or index == events.size() - 1
+	_history_older.disabled = index < HISTORY_PAGE_SIZE
+	if index < 0:
+		_history_range.text = "NO RETAINED EVENTS"
+		_history_lines.text = "Operator exchanges and acknowledged or uncertain outcomes appear here."
+		return
+	var last: int = maxi(0, index - HISTORY_PAGE_SIZE + 1)
+	_history_range.text = "EVENTS %d-%d / %d" % [events.size() - index, events.size() - last, events.size()]
+	var lines := PackedStringArray()
+	for i in range(index, last - 1, -1):
+		var event: Dictionary = events[i]
+		var action: String = "CONNECT" if event.action == "ENABLED" else ("DISCONNECT" if event.action == "DISABLED" else event.action)
+		var identity: String = event.target if event.uplink.is_empty() else "%s > %s" % [event.uplink, event.target]
+		if not event.edge.is_empty():
+			identity += " / " + event.edge
+		var reference: String = " #%d" % event.reference if event.reference > 0 else ""
+		lines.append("%s / %s%s\n%s\n%s / %s" % [_stamp(event.time), event.kind, reference, identity, action, event.outcome])
+	_history_lines.text = "\n\n".join(lines)
 
 func cancel_drag() -> bool:
 	var main_drag := _map.cancel_drag()
@@ -1423,6 +1519,8 @@ func _refresh_selection() -> void:
 	_refresh_link_register()
 	_refresh_connections()
 	_refresh_operations()
+	if _history_view.visible:
+		_refresh_history()
 	_pan_overview.queue_redraw()
 	var now: int = _snapshot.now
 	var pending: Array = _snapshot.pending
@@ -1462,14 +1560,17 @@ func _refresh_selection() -> void:
 		activity.append("%s > %s / %s\n%s %s" % [transaction.uplink, transaction.target,transaction.kind,transaction.phase,progress])
 	if activity.is_empty() and not pending.is_empty():
 		activity.append("NETWORK / %d ACTIVE EXCHANGES" % pending.size())
-	if not _snapshot.queued_queries.is_empty():
-		activity.append("QUEUED %d" % _snapshot.queued_queries.size())
+	for target in _snapshot.queued_queries:
+		activity.append("%s / STATUS QUEUED" % target)
+	for target in _snapshot.get("queued_verifies", []):
+		activity.append("%s / VERIFY QUEUED" % target)
 	for target in _snapshot.query_notices:
 		activity.append("%s / %s" % [target, _snapshot.query_notices[target]])
 	_activity.text = "NO CURRENT EXCHANGES" if activity.is_empty() else "\n\n".join(activity)
 	var control_pending: Array = _snapshot.control_pending
 	var queued_queries: Array = _snapshot.queued_queries
-	var active_count: int = control_pending.size() + pending.size() + queued_queries.size()
+	var queued_verifies: Array = _snapshot.get("queued_verifies", [])
+	var active_count: int = control_pending.size() + pending.size() + queued_queries.size() + queued_verifies.size()
 	_activity_toggle.text = "ACTIVITY %d" % active_count if active_count > 0 else ("ACTIVITY *" if not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
@@ -1575,6 +1676,7 @@ func selection_action(action: String) -> void:
 				selection_kind = "node"
 				selected_id = _selection.path.nodes[-1]
 		"submitted":
+			_show_history(false)
 			_show_activity(true)
 			if not _selection.is_empty():
 				selection_kind = "uplink"

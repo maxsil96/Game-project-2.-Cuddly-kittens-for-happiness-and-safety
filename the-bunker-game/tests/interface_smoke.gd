@@ -2648,6 +2648,12 @@ func _test_network_fault_activity() -> void:
 	if page._operation_rows.has("HF-01"):
 		check(page._operation_rows["HF-01"].text.contains("UNCERTAIN"), "No ACK appears as uncertain operation, not confirmed configuration")
 	check(not state.network.readings().edges["T01"].configured, "Failed physical path has no confirmed logical connection")
+	page._history_button.pressed.emit()
+	check(page._history_view.visible and not page._live_view.visible and page._history_lines.text.contains("NO ACK") and page._history_lines.text.contains("UNCERTAIN"), "History distinguishes submitted chain, no ACK and terminal uncertainty")
+	var journal: Array = state.network.readings().events
+	check(journal.size() == 3 and journal[0].outcome == "ACCEPTED", "Automatic verification does not flood operator journal")
+	page._live_button.pressed.emit()
+	check(page._live_view.visible and not page._history_view.visible, "Return to live activity without changing journal")
 	page._map.selected.emit("node", "RLY-01")
 	check(page._inspection_view.visible and page._connection_rows["T01"].text.contains("UNCERTAIN"), "Node-local connection register retains observed unresolved operation")
 	page._nodes_button.pressed.emit()

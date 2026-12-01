@@ -37,6 +37,10 @@ var _query_notices: Dictionary = {}
 var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
+# Bounded local operator journal; only actual local command/receive outcomes.
+const EVENT_LIMIT := 128
+var _events: Array = []
+var _event_sequence := 0
 
 # Derived data only, never persisted. Preserve directory insertion order in
 # adjacency lists so the scheduler's tie behavior remains unchanged.
@@ -61,6 +65,13 @@ func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fi
 	_rebuild_route_index()
 	for id in _directory.nodes:
 		_records[id] = {"evidence": {}, "report": {}}
+
+func _event(kind: String, action: String, outcome: String, uplink: String, target: String, edge: String = "", reference: int = 0) -> void:
+	_event_sequence += 1
+	_events.append({"id": _event_sequence, "time": _now, "kind": kind, "action": action,
+		"outcome": outcome, "uplink": uplink, "target": target, "edge": edge, "reference": reference})
+	if _events.size() > EVENT_LIMIT:
+		_events.pop_front()
 
 func _clear_path_cache() -> void:
 	_path_cache.clear()
@@ -127,9 +138,11 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 	for id in _manual.duplicate():
 		if not replacement.nodes.has(id):
 			_manual.erase(id)
+			_event("VERIFY", "VERIFY", "DIRECTORY WITHDRAWN", "", id)
 	for id in _queries.duplicate():
 		if not replacement.nodes.has(id):
 			_queries.erase(id)
+			_event("STATUS", "STATUS", "DIRECTORY WITHDRAWN", "", id)
 	for id in _query_notices.keys():
 		if not replacement.nodes.has(id):
 			_query_notices.erase(id)
@@ -150,10 +163,12 @@ func reconcile_queued_after_revision() -> void:
 		if _best(id, "STATUS", true, false, true).is_empty():
 			_queries.erase(id)
 			_query_notices[id] = "%s / QUERY INTERRUPTED: DIRECTORY REVISION" % id
+			_event("STATUS", "STATUS", "DIRECTORY REVISION", "", id)
 	for id in _manual.duplicate():
 		if _best(id, "VERIFY", false, false, true, true).is_empty():
 			_manual.erase(id)
 			_query_notices[id] = "%s / VERIFY INTERRUPTED: DIRECTORY REVISION" % id
+			_event("VERIFY", "VERIFY", "DIRECTORY REVISION", "", id)
 
 # Convert descriptors from local equipment owners using only the known directory.
 # Configuration identity deliberately excludes transient readiness/LOS.
@@ -184,6 +199,8 @@ func change_local_bridge(key: String, remove: bool) -> bool:
 	var accepted := configuration.remove_bridge(key) if remove else configuration.disable_bridge(key)
 	if accepted:
 		var uplink: String = bridge.binding.uplink
+		var target: String = bridge.binding.target if bridge.orbital_hops.is_empty() else bridge.orbital_hops[-1][2]
+		_event("BRIDGE", "REMOVE" if remove else "DISABLED", "LOCAL APPLIED", uplink, target)
 		_invalidate_service_uplink(uplink)
 		if _chain_active(uplink):
 			var chain: Dictionary = _chains[uplink]
@@ -876,12 +893,13 @@ func _control_current(transaction: Dictionary) -> bool:
 	var operation: Dictionary = configuration.edge_reading(transaction.request.edge).get("operation", {})
 	return not operation.is_empty() and operation.phase == "IN_FLIGHT" and operation.request == transaction.request and operation.attempt == transaction.attempt
 
-func _interrupt_control(uplink: String) -> void:
+func _interrupt_control(uplink: String, outcome: String = "INTERRUPTED", finish_chain: bool = true) -> void:
 	var transaction: Dictionary = _control[uplink]
 	var request: Dictionary = transaction.request
 	configuration.interrupt(request.edge, request.sequence, transaction.attempt)
+	_event("CONTROL", request.desired, outcome, uplink, transaction.path.nodes[-1], request.edge, request.sequence)
 	_control.erase(uplink)
-	if _chain_active(uplink):
+	if finish_chain and _chain_active(uplink):
 		_end_chain(uplink, "UNCERTAIN")
 
 # No hidden payload or drop flags in presentation. A missing transaction
@@ -922,16 +940,17 @@ func _end_chain(uplink: String, status: String) -> void:
 	var chain: Dictionary = _chains[uplink]
 	chain.status = status
 	chain.ended_at = _now
+	_event("CHAIN", chain.desired, status, uplink, chain.path.nodes[-1], "", chain.id)
 
 func _stop_chain(uplink: String, status: String) -> void:
 	if not _chain_active(uplink):
 		return
 	if _control.has(uplink):
-		_interrupt_control(uplink)
-		# Interruption after dispatch leaves unresolved local intent. An
-		# explicit cancel has its own outcome, but never rolls back intent.
-		if status != "CANCELED":
-			return
+		_interrupt_control(uplink, "CANCELED" if status == "CANCELED" else "INTERRUPTED", false)
+		# Interruption after dispatch leaves unresolved local intent. Log
+		# one terminal chain outcome, never imply rollback on cancellation.
+		_end_chain(uplink, "CANCELED" if status == "CANCELED" else "UNCERTAIN")
+		return
 	_end_chain(uplink, status)
 
 # Skip only already-confirmed prerequisites. New mutations start strictly
@@ -988,6 +1007,7 @@ func begin_connection_chain(uplink: String, nodes: Array, edges: Array, desired:
 			return 0
 	_chain_sequence += 1
 	_chains[uplink] = chain
+	_event("CHAIN", desired, "ACCEPTED", uplink, path.nodes[-1], "", chain.id)
 	if index == edges.size():
 		if _pending.has(uplink):
 			_finish(uplink, "INTERRUPTED")
@@ -1194,21 +1214,25 @@ func request_verify(id: String) -> bool:
 	if not _directory.nodes.has(id) or not _can_verify(id):
 		return false
 	_manual.append(id)
+	_event("VERIFY", "VERIFY", "QUEUED", "", id)
 	return true
 
 func request_status(id: String) -> bool:
 	if not _directory.nodes.has(id) or not _can_query(id):
 		return false
 	_query_notices.erase(id)
-	_manual.erase(id)
+	if id in _manual:
+		_manual.erase(id)
+		_event("VERIFY", "VERIFY", "SUPERSEDED", "", id)
 	var path := _best(id, "STATUS", true, true, true)
 	if not path.is_empty():
 		_begin(id, path, "STATUS")
 	else:
 		_queries.append(id)
+		_event("STATUS", "STATUS", "QUEUED", "", id)
 	return true
 
-func _begin(id: String, path: Dictionary, kind: String) -> void:
+func _begin(id: String, path: Dictionary, kind: String, manual: bool = false) -> void:
 	# Search estimates use the nominal formatted next request size. A change
 	# in its digit width changes ranking even at the same simulation time.
 	var previous_width := maxi(6, str(_sequence + 1).length())
@@ -1225,7 +1249,9 @@ func _begin(id: String, path: Dictionary, kind: String) -> void:
 		"sequence": _sequence, "phase": "TX", "bytes": 0,
 		"total": ("%s %06d" % [kind, _sequence]).to_utf8_buffer().size(),
 		"started_at": _now, "transit_seconds": 0, "reply_wait_seconds": 0,
-		"request_lost": false, "reply_lost": false, "report": {}}
+		"request_lost": false, "reply_lost": false, "report": {}, "operator": manual or kind == "STATUS"}
+	if manual or kind == "STATUS":
+		_event(kind, kind, "STARTED", path.uplink, id, "", _sequence)
 
 func _finish(uplink: String, outcome: String) -> void:
 	var transaction: Dictionary = _pending[uplink]
@@ -1246,6 +1272,8 @@ func _finish(uplink: String, outcome: String) -> void:
 	elif outcome == "NO REPLY":
 		# Only the attempted path failed. Never diagnose its intermediate hop.
 		evidence.retry_at = _now + VERIFY_PERIOD
+	if transaction.operator:
+		_event(transaction.kind, transaction.kind, "ACKNOWLEDGED" if outcome == "REACHABLE" else outcome, uplink, transaction.target, "", transaction.sequence)
 	_pending.erase(uplink)
 
 # All routed directions share the same byte budget on each remote edge.
@@ -1359,7 +1387,7 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 	if tr.request_lost or tr.reply_lost or tr.ack.is_empty():
 		tr.reply_wait_seconds += 1
 		if tr.reply_wait_seconds >= REPLY_TIMEOUT:
-			_interrupt_control(uplink)
+			_interrupt_control(uplink, "NO ACK")
 		return
 	if tr.phase == "WAIT REPLY":
 		tr.phase = "RX"
@@ -1372,6 +1400,7 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 	tr.reply_wait_seconds = 0
 	if tr.bytes == total:
 		if configuration.receive_ack(tr.ack, _now):
+			_event("CONTROL", tr.request.desired, "ACKNOWLEDGED", uplink, path.nodes[-1], tr.request.edge, tr.request.sequence)
 			_control.erase(uplink)
 			_clear_path_cache()
 			_chain_acknowledged(uplink)
@@ -1386,6 +1415,7 @@ func _schedule_manual() -> void:
 			_queries.erase(id)
 			var expired := not _best(id, "STATUS", true).is_empty()
 			_query_notices[id] = "%s / QUERY %s" % [id, "EXPIRED: INSUFFICIENT WINDOW" if expired else "INTERRUPTED: NO VERIFIED ROUTE"]
+			_event("STATUS", "STATUS", "INSUFFICIENT WINDOW" if expired else "NO VERIFIED ROUTE", "", id)
 			continue
 		var path := _best(id, "STATUS", true, true, true)
 		if not path.is_empty():
@@ -1396,11 +1426,12 @@ func _schedule_manual() -> void:
 			_manual.erase(id)
 			var expired := not _best(id, "VERIFY").is_empty()
 			_query_notices[id] = "%s / VERIFY %s" % [id, "EXPIRED OR DEFERRED" if expired else "INTERRUPTED: NO PATH"]
+			_event("VERIFY", "VERIFY", "EXPIRED OR DEFERRED" if expired else "NO PATH", "", id)
 			continue
 		var path := _best(id, "VERIFY", false, true, true, true)
 		if not path.is_empty():
 			_manual.erase(id)
-			_begin(id, path, "VERIFY")
+			_begin(id, path, "VERIFY", true)
 
 func _schedule_auto() -> void:
 	# Earliest expiry first for due, still-verified routes. Otherwise favor
@@ -1558,7 +1589,7 @@ func readings() -> Dictionary:
 	for uplink in _pending:
 		var transaction: Dictionary = _pending[uplink]
 		var row := {"uplink": uplink}
-		for key in ["target", "kind", "sequence", "phase", "bytes", "total", "reply_wait_seconds"]:
+		for key in ["target", "kind", "sequence", "phase", "bytes", "total", "reply_wait_seconds", "operator"]:
 			row[key] = transaction[key]
 		row["elapsed_seconds"] = _now - int(transaction.started_at)
 		row["transit_seconds"] = mini(int(transaction.transit_seconds), int(transaction.path.latency) * 2)
@@ -1566,14 +1597,15 @@ func readings() -> Dictionary:
 	# No pending remote payload or latent fault flag reaches presentation.
 	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
 		"pending": progress, "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
-		"query_notices": _query_notices.duplicate(true),
+		"query_notices": _query_notices.duplicate(true), "queued_verifies": _manual.duplicate(),
+		"events": _events.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
 
 # Directory geometry is reconstructed from the station-owned catalogue.
 # The router owns the ordered queues, observation records and exchange state.
 const SAVE_FIELDS := ["_uplinks", "_records", "_pending", "_sequence",
 	"_now", "_manual", "_queries", "_query_notices", "_rotation",
-	"_last_edge_bytes", "_interval_uplink_bytes", "_control", "_chains", "_chain_sequence"]
+	"_last_edge_bytes", "_interval_uplink_bytes", "_control", "_chains", "_chain_sequence", "_events", "_event_sequence"]
 const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR"]
 
 func export_state() -> Dictionary:
@@ -1722,11 +1754,13 @@ func _valid_saved_evidence(evidence: Variant, key: Variant, target: String) -> b
 	return false
 
 func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
-	if uplink not in SAVE_UPLINKS or not transaction is Dictionary or transaction.size() != 13:
+	if uplink not in SAVE_UPLINKS or not transaction is Dictionary or transaction.size() != 14 or not transaction.get("operator") is bool:
 		return false
 	if not transaction.get("target") is String or not _directory.nodes.has(transaction.target) or not _valid_saved_path(transaction.get("path"), transaction.target) or transaction.path.uplink != uplink or not _known_path_valid(transaction.path):
 		return false
 	if transaction.get("kind") not in ["VERIFY", "STATUS"] or transaction.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"]:
+		return false
+	if transaction.kind == "STATUS" and not transaction.operator:
 		return false
 	for field in ["sequence", "bytes", "total", "started_at", "transit_seconds", "reply_wait_seconds"]:
 		if not transaction.get(field) is int or transaction[field] < 0:
@@ -1890,12 +1924,59 @@ func _valid_saved_chains(bindings: Dictionary) -> bool:
 			return false
 	return true
 
+func _valid_saved_events(historical: Dictionary) -> bool:
+	if _event_sequence < 0 or _events.size() != mini(_event_sequence, EVENT_LIMIT):
+		return false
+	var previous_id: int = _event_sequence - _events.size()
+	var previous_time: int = -1
+	for event in _events:
+		if not event is Dictionary or event.size() != 9:
+			return false
+		for field in ["id", "time", "reference"]:
+			if not event.get(field) is int or event[field] < 0:
+				return false
+		for field in ["kind", "action", "outcome", "uplink", "target", "edge"]:
+			if not event.get(field) is String:
+				return false
+		if event.id != previous_id + 1 or event.time < previous_time or event.time > _now or not historical.nodes.has(event.target):
+			return false
+		if not event.uplink.is_empty() and event.uplink not in SAVE_UPLINKS:
+			return false
+		match event.kind:
+			"CHAIN":
+				if event.action not in ConnectionRecords.DESIRED_STATES or event.outcome not in ["ACCEPTED", "COMPLETE", "UNCERTAIN", "INTERRUPTED", "CANCELED"] or event.reference <= 0 or event.reference > _chain_sequence or event.uplink.is_empty() or not event.edge.is_empty():
+					return false
+			"CONTROL":
+				if event.action not in ConnectionRecords.DESIRED_STATES or event.outcome not in ["ACKNOWLEDGED", "NO ACK", "INTERRUPTED", "CANCELED"] or event.reference <= 0 or event.uplink.is_empty() or not historical.edges.has(event.edge):
+					return false
+				var edge: Dictionary = historical.edges[event.edge]
+				if event.target not in [edge.a, edge.b]:
+					return false
+			"BRIDGE":
+				if event.action not in ["REMOVE", "DISABLED"] or event.outcome != "LOCAL APPLIED" or event.reference != 0 or event.uplink.is_empty() or not event.edge.is_empty():
+					return false
+			"VERIFY", "STATUS":
+				if event.action != event.kind or not event.edge.is_empty() or event.outcome not in ["QUEUED", "STARTED", "ACKNOWLEDGED", "NO REPLY", "INTERRUPTED", "DIRECTORY WITHDRAWN", "DIRECTORY REVISION", "SUPERSEDED", "INSUFFICIENT WINDOW", "NO VERIFIED ROUTE", "EXPIRED OR DEFERRED", "NO PATH"]:
+					return false
+				if event.outcome in ["STARTED", "ACKNOWLEDGED", "NO REPLY", "INTERRUPTED"]:
+					if event.reference <= 0 or event.reference > _sequence or event.uplink.is_empty():
+						return false
+				elif event.reference != 0 or not event.uplink.is_empty():
+					return false
+			_:
+				return false
+		previous_id = event.id
+		previous_time = event.time
+	return true
+
 func _valid_saved_state() -> bool:
 	if _now < 0 or _sequence < 0 or _rotation < 0 or _rotation >= SAVE_UPLINKS.size():
 		return false
 	# Historic records for withdrawn known nodes survive, but the live graph
 	# must never gain an undisclosed actual node through save restoration.
 	var historical: Dictionary = _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	if not _valid_saved_events(historical):
+		return false
 	for id in _directory.nodes:
 		if not _records.has(id):
 			return false

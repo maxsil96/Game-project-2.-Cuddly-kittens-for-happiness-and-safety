@@ -162,6 +162,11 @@ func activate_network_bridge(uplink: String, nodes: Array, edges: Array) -> Stri
 func reconstructed_network_candidates() -> Dictionary:
 	return network.reconstructed_candidates(network_bindings())
 
+# Pure preview boundary. The instrument supplies only ordered identities
+# and requested action; equipment identity is always derived here.
+func preview_network_chain(uplink: String, nodes: Array, edges: Array, desired: String = "ENABLED") -> Dictionary:
+	return network.connection_chain_preview(uplink, nodes, edges, desired, network_bindings())
+
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
 	links.append_array(satellites.network_uplinks(now))

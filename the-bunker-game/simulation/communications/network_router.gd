@@ -661,6 +661,111 @@ func reconstructed_path_deliverable(path: Dictionary, bindings: Dictionary) -> b
 			return false
 	return _actual(path)
 
+# Construct an exact explicitly selected path from current local equipment
+# and known definitions. Caller never supplies rate, latency or remote truth.
+# A preview may contain unconfirmed or out-of-contact hops; the transport
+# eligibility boundary below rejects them as appropriate.
+func _selected_connection_path(binding: Dictionary, nodes: Array, edges: Array, bindings: Dictionary) -> Dictionary:
+	if not ConnectionRecords.valid_binding(_directory, binding) or bindings.get(binding.uplink, {}) != binding:
+		return {}
+	if nodes.is_empty() or nodes.size() != edges.size() + 1 or nodes[0] != binding.target or not nodes[-1] is String:
+		return {}
+	var link := _local_link(binding.uplink, binding.target)
+	if link.is_empty() or int(link.rate) <= 0 or int(link.get("remaining", -1)) == 0:
+		return {}
+	var rate: int = link.rate
+	var latency: int = link.get("latency", 1)
+	for id in edges:
+		if not id is String or not _directory.edges.has(id):
+			return {}
+		var edge: Dictionary = _directory.edges[id]
+		rate = mini(rate, int(edge.rate))
+		latency += int(edge.latency)
+	var path := {"uplink": binding.uplink, "nodes": nodes.duplicate(true),
+		"edges": edges.duplicate(true), "rate": rate, "latency": latency}
+	return path if _valid_saved_path(path, nodes[-1]) else {}
+
+# Nonmutating chain preview. ENABLED may establish several successive hops;
+# DISABLED/REMOVE concern only the final selected edge, reached via the prefix.
+# A zero-edge satellite selection is an activation-only preview, not a mutation.
+# Neither preview nor its returned binding constitutes an accepted command.
+func connection_chain_preview(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> Dictionary:
+	if desired not in ConnectionRecords.DESIRED_STATES:
+		return {}
+	if edges.is_empty() and (desired != "ENABLED" or uplink == "HF-01"):
+		return {}
+	var binding: Dictionary = bindings.get(uplink, {})
+	var path := _selected_connection_path(binding, nodes, edges, bindings)
+	if path.is_empty():
+		return {}
+	var steps: Array[Dictionary] = []
+	var prefix_confirmed := true
+	var prefix_contact := true
+	var link := _local_link(uplink, binding.target)
+	for index in range(edges.size()):
+		var id: String = edges[index]
+		var observation := configuration.edge_reading(id)
+		var operation: Dictionary = observation.operation
+		var record: Dictionary = observation.configuration
+		var confirmed := configuration.configured_for_use(id)
+		var selected_action: String = desired if index == edges.size() - 1 else "ENABLED"
+		var action_required := not confirmed if selected_action == "ENABLED" else record.get("observed", "") != selected_action or selected_action == "REMOVE"
+		# Nonfinal steps in a disable/remove path are prerequisites only.
+		var prerequisite := desired != "ENABLED" and index < edges.size() - 1
+		var state := "CONFIRMED" if confirmed else "REQUIRED"
+		if prerequisite and not confirmed:
+			state = "PREFIX REQUIRED"
+		elif not operation.is_empty():
+			state = "RETRY" if operation.request.desired == selected_action and operation.phase in ["QUEUED", "UNCERTAIN"] else "PENDING"
+		elif selected_action != "ENABLED":
+			state = "ABSENT" if record.is_empty() else ("REQUIRED" if action_required else "CONFIRMED")
+		var contact := _predicted_remaining(id, _now)
+		prefix_contact = prefix_contact and contact != 0
+		steps.append({"edge": id, "from": nodes[index], "to": nodes[index + 1],
+			"state": state, "desired": selected_action, "prerequisite": prerequisite,
+			"prefix_confirmed": prefix_confirmed, "contact_available": prefix_contact,
+			"observed": record.get("observed", "UNKNOWN"), "remaining": contact})
+		prefix_confirmed = prefix_confirmed and confirmed
+	return {"binding": binding.duplicate(true), "path": path, "desired": desired,
+		"steps": steps, "remaining": _candidate_window(path, link),
+		"native_busy": bool(link.get("busy", true))}
+
+# Internal control-plane eligibility, deliberately separate from ordinary
+# forwarding. Every hop before the final candidate must be confirmed.
+# The explicit selection can traverse its own confirmed orbital prefix
+# before the completed bridge is activated; no implicit bridge discovery.
+# Caller supplies the pinned selection binding and fresh owner bindings.
+# Busy/rack arbitration and actual attempt identity are transport duties.
+func connection_control_path(binding: Dictionary, nodes: Array, edges: Array,
+		bindings: Dictionary) -> Dictionary:
+	if edges.is_empty():
+		return {}
+	var path := _selected_connection_path(binding, nodes, edges, bindings)
+	if path.is_empty():
+		return {}
+	for index in range(edges.size()):
+		var id: String = edges[index]
+		if not _predicted_edge(id, _now):
+			return {}
+		if index < edges.size() - 1 and not configuration.configured_for_use(id):
+			return {}
+	return path
+
+# Delivery-only check: the final candidate is exempt from logical ENABLED
+# on both request and ACK, including after a remote disable/remove commits.
+# All earlier edges must still be actually enabled and physically usable.
+# No result of this method is exposed as preflight or a received ACK.
+func connection_control_deliverable(binding: Dictionary, nodes: Array, edges: Array,
+		bindings: Dictionary) -> bool:
+	var path := connection_control_path(binding, nodes, edges, bindings)
+	if path.is_empty():
+		return false
+	for index in range(edges.size() - 1):
+		if _world.configured_edge_state(edges[index]) != "ENABLED":
+			return false
+	return _actual(path)
+
 func _paths(target: String) -> Array[Dictionary]:
 	if not _path_cache_ready:
 		_build_path_cache()

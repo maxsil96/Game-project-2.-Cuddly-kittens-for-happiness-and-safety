@@ -181,6 +181,7 @@ func _run() -> void:
 	_test_bounded_forwarding()
 	_test_forwarding_review_regressions()
 	_test_reconstructed_forwarding()
+	_test_connection_control_preview()
 	_test_reconstructed_orbital_window()
 	_test_remote_dish()
 	_test_parallel_routes()
@@ -1623,6 +1624,74 @@ func _contains_reconstructed_route(routes: Dictionary, target: String, uplink: S
 
 # Inject complete delivery/ACK boundaries; no artificial RF timing or
 # observation is manufactured by the reconstructed planner itself.
+func _test_connection_control_preview() -> void:
+	var world := Infrastructure.new(null, ReconstructionFixture.new())
+	var router := NetworkRouter.new(world, null, ReconstructionFixture.new())
+	var now := 259200
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 96),
+		_fixture_link("SAT-01", "ORB-A", 32768, 500)]
+	router.refresh_local(now, links)
+	var bindings := router.connection_bindings([
+		{"uplink": "HF-01", "target": "RLY-01", "rack": "NET-01", "channel": "A"},
+		{"uplink": "SAT-01", "target": "ORB-A", "rack": "NET-02"}])
+	var binding: Dictionary = bindings["HF-01"]
+	var nodes := ["RLY-01", "RLY-02", "RLY-03"]
+	var edges := ["T01", "T02"]
+	var before := router.export_state()
+	var actual_before := world.export_state()
+	var preview := router.connection_chain_preview("HF-01", nodes, edges, "ENABLED", bindings)
+	check(not preview.is_empty() and preview.steps.size() == 2, "Preview explicitly selected unconfirmed chain")
+	if preview.is_empty():
+		return
+	check(preview.steps[0].state == "REQUIRED" and preview.steps[0].prefix_confirmed and not preview.steps[1].prefix_confirmed, "Preview distinguishes candidate and unconfirmed prefix")
+	check(preview.path.rate == 80 and preview.path.latency == 3, "Preview derives bottleneck and latency")
+	preview.path.nodes.clear()
+	preview.binding.rack = "NET-02"
+	check(router.export_state() == before and world.export_state() == actual_before and nodes.size() == 3 and binding.rack == "NET-01", "Preview is detached and nonmutating")
+	check(router.connection_chain_preview("HF-01", nodes, ["T02", "T01"], "ENABLED", bindings).is_empty(), "Reject incompatible ordered edges")
+	check(router.connection_chain_preview("HF-01", ["RLY-01", "RLY-02", "RLY-01"], ["T01", "T01"], "ENABLED", bindings).is_empty(), "Reject cyclic chain")
+	check(router.connection_chain_preview("HF-01", ["RLY-01", "UNKNOWN"], ["T01"], "ENABLED", bindings).is_empty(), "Reject unknown identity")
+	check(router.connection_control_path(binding, nodes, edges, bindings).is_empty(), "Unconfirmed prefix bars second mutation")
+	var first_nodes := nodes.slice(0, 2)
+	var first_edges := edges.slice(0, 1)
+	check(not router.connection_control_path(binding, first_nodes, first_edges, bindings).is_empty(), "First unconfigured candidate eligible for control")
+	check(not router.connection_control_deliverable(binding, first_nodes, first_edges, bindings), "Hidden physical failure prevents delivery not preview")
+	world.set_edge_enabled("T01", true)
+	var local := router.configuration
+	var request := local.request_change("T01", "ENABLED")
+	check(not request.is_empty() and router.connection_control_deliverable(binding, first_nodes, first_edges, bindings), "Pending candidate does not block its own control traffic")
+	var ack := world.receive_connection_request(local.dispatch("T01", now), now)
+	check(not ack.is_empty() and router.connection_control_path(binding, nodes, edges, bindings).is_empty(), "Unreceived ACK cannot advance chain prefix")
+	check(local.receive_ack(ack, now), "Fixture receives first ACK")
+	check(router.connection_control_deliverable(binding, nodes, edges, bindings), "Confirmed prefix and unconfigured final hop eligible")
+	var changed := bindings.duplicate(true)
+	changed["HF-01"].rack = "NET-02"
+	check(router.connection_control_path(binding, nodes, edges, changed).is_empty(), "Pinned selection rejects different live binding")
+	request = local.request_change("T01", "REMOVE")
+	check(not request.is_empty() and router.connection_control_path(binding, nodes, edges, bindings).is_empty(), "Pending removal blocks onward control prefix")
+	ack = world.receive_connection_request(local.dispatch("T01", now), now)
+	check(world.configured_edge_state("T01") == "ABSENT" and router.connection_control_deliverable(binding, first_nodes, first_edges, bindings), "Removal ACK can return across logically absent candidate")
+	check(local.receive_ack(ack, now), "Fixture receives removal ACK")
+	# Explicit satellite construction can use its confirmed ordered prefix
+	# without enabling ordinary forwarding or silently activating a bridge.
+	var sat_binding: Dictionary = bindings["SAT-01"]
+	check(not router.connection_chain_preview("SAT-01", ["ORB-A"], [], "ENABLED", bindings).is_empty(), "Direct satellite activation preview")
+	check(not router.connection_control_path(sat_binding, ["ORB-A", "RLY-03"], ["O1"], bindings).is_empty(), "Explicit orbital candidate before bridge activation")
+	request = local.request_change("O1", "ENABLED")
+	check(not request.is_empty() and local.receive_ack(world.receive_connection_request(local.dispatch("O1", now), now), now), "Confirm explicit orbital prefix fixture")
+	var sat_nodes := ["ORB-A", "RLY-03", "ORB-B"]
+	var sat_edges := ["O1", "O2"]
+	check(router.connection_control_deliverable(sat_binding, sat_nodes, sat_edges, bindings), "Control can extend confirmed selected orbital prefix before activation")
+	check(not router.reconstructed_candidates(bindings).has("ORB-B"), "Control exception cannot enable ordinary forwarding")
+	links[1].remaining = 0
+	router.refresh_local(now, links)
+	check(router.connection_control_path(sat_binding, sat_nodes, sat_edges, bindings).is_empty(), "No control traffic at local LOS")
+	# Actual disabled prefix stays hidden from local validation.
+	request = local.request_change("T01", "ENABLED")
+	check(not request.is_empty() and local.receive_ack(world.receive_connection_request(local.dispatch("T01", now), now), now), "Restore ground fixture")
+	var remote_only := world.receive_connection_request({"edge": "T01", "sequence": 100, "desired": "DISABLED"}, now)
+	check(not remote_only.is_empty() and not router.connection_control_path(binding, nodes, edges, bindings).is_empty() and not router.connection_control_deliverable(binding, nodes, edges, bindings), "Actual logical failure gates only control delivery")
+
 func _test_reconstructed_forwarding() -> void:
 	var world := Infrastructure.new(null, ReconstructionFixture.new())
 	var router := NetworkRouter.new(world, null, ReconstructionFixture.new())

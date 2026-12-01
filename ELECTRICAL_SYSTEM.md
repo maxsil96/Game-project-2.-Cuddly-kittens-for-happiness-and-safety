@@ -213,6 +213,7 @@ The focused model interface consists of:
 - `set_consumer_request(id, requested, minimum)` updates one consumer through the same validation as a batch.
 - `set_consumer_requests(requests)` validates an array of records with `id`, `requested_kw` and `minimum_kw`, then commits all changed values and solves once. IDs must be unique and registered. Any invalid entry rejects the entire batch. Empty and unchanged batches succeed without solving.
 - `consumer_reading(id)` returns a detached consumer reading, including its actual allocated supply.
+- `consumer_delivered_kw(id)` returns only the current forecast delivered kW for a known installed consumer. Use this scalar for dependency checks that do not need the full consumer record. Unknown IDs are a wiring/programming error, not a valid zero allocation. It does not solve, observe or advance time.
 - `readings()`: detached electrical telemetry, including feeders, consumers, equipment and interval audit.
 
 Operator commands enter through `StationSession.electrical_command(action, target, value)` for installed controls: generator start/stop, contacts, isolated feeder bus transfer, assignment/priority, PV routing, source order, power policy and auxiliary settings/routes. Model validation is authoritative; acceptance refreshes dependent equipment without advancing time, rejection reports a reason without changing state. Scenario condition, resource and demand setters are not player commands.

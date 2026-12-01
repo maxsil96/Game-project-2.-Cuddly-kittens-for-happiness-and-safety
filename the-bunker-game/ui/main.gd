@@ -527,7 +527,7 @@ func _render() -> void:
 	_balance_header = null
 	_balance_hot = false
 	_balance_pressed = false
-	_balance_snapshot.clear()
+	_balance_snapshot = {}
 	_balance_axes.clear()
 	_balance_states.clear()
 	_balance_signature.clear()
@@ -716,7 +716,7 @@ func _render() -> void:
 		shell.content.add_child(_auxiliary_page)
 		_auxiliary_page.slots_changed.connect(_update_auxiliary_slots)
 		_auxiliary_page.command_requested.connect(_auxiliary_command)
-		_auxiliary_page.refresh(station_session.state.electrical.readings())
+		_auxiliary_page.refresh(_balance_snapshot)
 		if not _aux_inspection.is_empty():
 			_auxiliary_page.inspect_local(_aux_inspection)
 			_aux_inspection = ""
@@ -733,7 +733,7 @@ func _render() -> void:
 		shell.content.add_child(_power_management)
 		_power_management.slots_changed.connect(_update_power_slots)
 		_power_management.command_requested.connect(_power_setting_command)
-		_power_management.refresh(station_session.state.electrical.readings())
+		_power_management.refresh(_balance_snapshot)
 		if not _policy_inspection.is_empty():
 			_power_management.inspect_equipment(_policy_inspection)
 			_policy_inspection = ""
@@ -746,13 +746,13 @@ func _render() -> void:
 		return
 	elif page == "distribution":
 		shell.heading.text = "MFD // DISTRIBUTION"
-		_distribution = Distribution.new(preferences.palette, _distribution_target)
+		_distribution = Distribution.new(preferences.palette, _distribution_target, _power_static_cache)
 		_distribution.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_distribution)
 		_distribution.slots_changed.connect(_update_distribution_slots)
 		_distribution.navigation_requested.connect(_distribution_destination)
 		_distribution.pointer_command.connect(_distribution_pointer_command)
-		_distribution.refresh(station_session.state.electrical.readings())
+		_distribution.refresh(_balance_snapshot)
 		_distribution.select_consumer(_feeder_selections.get(_distribution_target, ""))
 		_update_distribution_slots()
 		_update_status()
@@ -765,7 +765,7 @@ func _render() -> void:
 		_electrical_controls.selection_changed.connect(_update_control_slots)
 		_electrical_controls.related_requested.connect(_open_related_equipment)
 		_electrical_controls.command_requested.connect(_dispatch_control_command.bind(_electrical_controls))
-		_electrical_controls.refresh(station_session.state.electrical.readings())
+		_electrical_controls.refresh(_balance_snapshot)
 		_update_control_slots()
 		_update_status()
 		return
@@ -847,11 +847,11 @@ func _balance_header_input(event: InputEvent) -> void:
 				if activate:
 					_open_diagnostics()
 
-func _refresh_balance_header() -> void:
+func _refresh_balance_header(snapshot: Dictionary = {}, assessment: Dictionary = {}) -> void:
 	if not is_instance_valid(_balance_header):
 		return
-	_balance_snapshot = station_session.state.electrical.readings()
-	var report := station_session.state.electrical_report()
+	_balance_snapshot = station_session.state.electrical.readings() if snapshot.is_empty() else snapshot
+	var report := station_session.state.electrical_report(_balance_snapshot) if assessment.is_empty() else assessment
 	_balance_axes = [report.service.severity, report.condition.severity, report.resilience.severity]
 	_balance_states = [report.service.state, report.condition.state, report.resilience.state]
 	var signature: Array = [ElectricalOverview.balance_metrics(_balance_snapshot),
@@ -885,23 +885,28 @@ func _refresh_overview() -> void:
 	shell.alert_bar.refresh(active_alerts)
 	if is_instance_valid(_alert_register):
 		_alert_register.refresh(active_alerts)
-	_refresh_balance_header()
+	var electrical_snapshot: Dictionary = {}
+	var assessment: Dictionary = {}
+	if is_instance_valid(_balance_header) or is_instance_valid(_electrical_overview):
+		electrical_snapshot = station_session.state.electrical.readings()
+		assessment = station_session.state.electrical_report(electrical_snapshot)
+	_refresh_balance_header(electrical_snapshot, assessment)
 	if is_instance_valid(_overview):
 		_overview.refresh(station_session.state)
 	if is_instance_valid(_electrical_overview):
-		_electrical_overview.refresh(station_session.state.electrical.readings())
-		_electrical_overview.refresh_diagnostics(station_session.state.electrical_report())
+		_electrical_overview.refresh(electrical_snapshot)
+		_electrical_overview.refresh_diagnostics(assessment)
 	if is_instance_valid(_diagnostics_page):
-		_diagnostics_page.refresh(station_session.state.electrical_report(), station_session.state.electrical_diagnostics.history())
+		_diagnostics_page.refresh(assessment, station_session.state.electrical_diagnostics.history())
 	if is_instance_valid(_electrical_controls):
-		_electrical_controls.refresh(station_session.state.electrical.readings())
+		_electrical_controls.refresh(electrical_snapshot)
 		_update_control_slots()
 	if is_instance_valid(_distribution):
-		_distribution.refresh(station_session.state.electrical.readings())
+		_distribution.refresh(electrical_snapshot)
 	if is_instance_valid(_power_management):
-		_power_management.refresh(station_session.state.electrical.readings())
+		_power_management.refresh(electrical_snapshot)
 	if is_instance_valid(_auxiliary_page):
-		_auxiliary_page.refresh(station_session.state.electrical.readings())
+		_auxiliary_page.refresh(electrical_snapshot)
 	if is_instance_valid(_communications):
 		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings(),
 			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),

@@ -46,6 +46,7 @@ class RouteGraph extends Control:
 	var pending := ""
 	var font: Font
 	var pressed_source := ""
+	var _visual_key: Array = []
 	func _init(id: String) -> void:
 		palette = id
 		font = Palettes.technical_font()
@@ -56,7 +57,23 @@ class RouteGraph extends Control:
 		local = record
 		snapshot = readings
 		pending = preview
-		queue_redraw()
+		var key := _visual_signature()
+		if key != _visual_key:
+			_visual_key = key
+			queue_redraw()
+	func _visual_signature() -> Array:
+		if local.is_empty():
+			return []
+		var key: Array = [local.id, local.route, pending, "%.0f" % (local.soc * 100.0),
+			local.load_kw > 0.000001, _load_caption(local.load_kw)]
+		for source in SOURCES:
+			var kw := _input_kw(source)
+			key.append([_source_state(source), kw > 0.000001, _input_caption(kw) if _configured(source, local.route) else ""])
+		return key
+	func _input_caption(kw: float) -> String:
+		return "%.0f W" % (kw * 1000.0) if kw < 1.0 else "%.2f kW" % kw
+	func _load_caption(kw: float) -> String:
+		return "%.0f W" % (kw * 1000.0) if kw < 1.0 else "%.1f kW" % kw
 	func _source_rect(i: int) -> Rect2:
 		return Rect2(2, 4 + i * 30, 70, 24)
 	func _source_at(pos: Vector2) -> String:
@@ -120,7 +137,7 @@ class RouteGraph extends Control:
 			draw_string(font, rect.position + Vector2(5, 10), "BUS " + source if source in ["A", "B"] else source, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
 			draw_string(font, rect.position + Vector2(5, 21), _source_state(source), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, dim)
 			if configured:
-				draw_string(font, Vector2(112, a.y - 3), "%.0f W" % (kw * 1000.0) if kw < 1.0 else "%.2f kW" % kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
+				draw_string(font, Vector2(112, a.y - 3), _input_caption(kw), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
 			if kw > 0.000001:
 				draw_colored_polygon(PackedVector2Array([terminal, terminal + Vector2(-5, -3), terminal + Vector2(-5, 3)]), accent)
 		draw_rect(destination, Palettes.color(palette, "panel_alt"))
@@ -133,7 +150,7 @@ class RouteGraph extends Control:
 		draw_line(load_start, load_end, load_color, 2.0 if local.load_kw > 0.000001 else 1.0)
 		if local.load_kw > 0.000001:
 			draw_colored_polygon(PackedVector2Array([load_end, load_end + Vector2(-4, -5), load_end + Vector2(4, -5)]), accent)
-		draw_string(font, Vector2(destination.position.x, 110), "LOAD " + ("%.0f W" % (local.load_kw * 1000.0) if local.load_kw < 1.0 else "%.1f kW" % local.load_kw), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
+		draw_string(font, Vector2(destination.position.x, 110), "LOAD " + _load_caption(local.load_kw), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
 var palette_id: String
 var _aux: Dictionary = {}
 var _title: Label

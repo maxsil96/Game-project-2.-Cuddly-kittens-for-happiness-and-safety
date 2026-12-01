@@ -48,6 +48,7 @@ var _header_key: Array = []
 var _interaction_canvas: Control
 var _region_cache: Array[Dictionary] = []
 var _regions_dirty := true
+var _region_key: Array = []
 var selected_id := ""
 var _hover_target := ""
 var _pressed: Dictionary = {}
@@ -221,9 +222,12 @@ func refresh(snapshot: Dictionary) -> void:
 	# Retain full precision for telemetry; invalidate drawings only when the
 	# visible state changes. A one-second energy tick often changes no pixels.
 	_readings = snapshot
-	_regions_dirty = true
-	if is_instance_valid(_interaction_canvas):
-		_interaction_canvas.queue_redraw()
+	var region_key := _region_signature()
+	if region_key != _region_key:
+		_region_key = region_key
+		_regions_dirty = true
+		if is_instance_valid(_interaction_canvas):
+			_interaction_canvas.queue_redraw()
 	var next_key := _static_signature(snapshot)
 	if next_key != _static_key:
 		_static_key = next_key
@@ -576,6 +580,17 @@ func _draw_inspection_links() -> void:
 		_shape_rect(rect, _frame, false)
 		_center(rect.get_center().x, rect.get_center().y + 4, link.hint, 11, _ink)
 
+func _region_signature() -> Array:
+	if _readings.is_empty():
+		return []
+	var key: Array = [selected_id, _readings.tie.closed, _readings.solar_target, _equipment_actions(selected_id)]
+	for group in ["generators", "feeders", "banks", "panels"]:
+		var entries: Array = []
+		for unit in _readings[group]:
+			entries.append([unit.id, unit.get("bus", ""), unit.connected, unit.has("running") and unit.has("startup_remaining")])
+		key.append(entries)
+	return key
+
 func _hit_regions() -> Array[Dictionary]:
 	if _regions_dirty:
 		_region_cache = _build_hit_regions()
@@ -706,6 +721,7 @@ func select_equipment(id: String) -> void:
 	if selected_id == id:
 		return
 	selected_id = id
+	_region_key = _region_signature()
 	_regions_dirty = true
 	_invalidate_static()
 	if is_instance_valid(_interaction_canvas):

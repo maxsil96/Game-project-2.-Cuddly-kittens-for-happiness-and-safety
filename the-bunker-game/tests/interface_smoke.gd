@@ -873,6 +873,16 @@ func _run() -> void:
 	check(app._auxiliary_page._local_reading.text.contains("NET") and app._auxiliary_page._local_reading.text.contains("CHARGE:"), "Local reserve net and charging diagnostics")
 	var graph_before: Dictionary = ux_model.readings()
 	check(app._auxiliary_page._route_graph.local.id == "AUX-CTRL" and app._auxiliary_page._route_graph._configured("A", "PROTECTED") and app._auxiliary_page._route_graph._configured("B", "PROTECTED"), "Protected graph has two configured paths")
+	var route_graph = app._auxiliary_page._route_graph
+	var route_key: Array = route_graph._visual_key
+	var graph_snapshot: Dictionary = route_graph.snapshot.duplicate(true)
+	graph_snapshot.fuel_l -= 0.1
+	route_graph.update_readings(route_graph.local, graph_snapshot, route_graph.pending)
+	check(is_same(route_key, route_graph._visual_key), "Unrelated resource changes retain auxiliary route diagram")
+	graph_snapshot = graph_snapshot.duplicate(true)
+	graph_snapshot.buses.A.energized = not graph_snapshot.buses.A.energized
+	route_graph.update_readings(route_graph.local, graph_snapshot, route_graph.pending)
+	check(route_key != route_graph._visual_key, "Auxiliary bus state invalidates route diagram")
 	app._auxiliary_page._route_graph.source_selected.emit("PV")
 	check(app._auxiliary_page._pending_route == "PV" and graph_before == ux_model.readings(), "Graph source preview does not route")
 	app._auxiliary_page._route_graph.source_selected.emit("A")
@@ -982,6 +992,62 @@ func _run() -> void:
 	check(stopped_key != instrument._static_signature(operation), "Generator aborted-start glyph invalidates static presentation")
 	var cached_regions: Array = instrument._hit_regions()
 	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
+	var unrelated_regions: Dictionary = snapshot.duplicate(true)
+	unrelated_regions.fuel_l -= 0.1
+	instrument.refresh(unrelated_regions)
+	check(is_same(cached_regions, instrument._hit_regions()), "POWER unrelated telemetry retains hit regions")
+	var contact_regions: Dictionary = snapshot.duplicate(true)
+	contact_regions.tie.closed = not contact_regions.tie.closed
+	instrument.refresh(contact_regions)
+	check(not is_same(cached_regions, instrument._hit_regions()), "POWER contact change invalidates hit regions")
+	instrument.refresh(snapshot)
+	instrument.select_equipment("GT-01")
+	var ready_regions: Array = instrument._hit_regions()
+	var changed_operation: Dictionary = snapshot.duplicate(true)
+	changed_operation.generators[0].running = false
+	changed_operation.generators[0].startup_remaining = 2
+	instrument.refresh(changed_operation)
+	var startup_regions: Array = instrument._hit_regions()
+	check(not is_same(ready_regions, startup_regions) and startup_regions.any(func(region: Dictionary) -> bool: return region.key == "ctx:operate" and region.hint == "ABORT START" and region.action == "stop"), "Selected generator startup changes exact context binding")
+	instrument.refresh(snapshot)
+	instrument.select_equipment("")
+	instrument._rebuild_static_cache()
+	# Independent detail painters consume the same detached reading.
+	for category in ["storage", "solar", "switchgear"]:
+		var diagram = preload("res://ui/electrical_control_page.gd").EquipmentDiagram.new("amber", category)
+		root.add_child(diagram)
+		diagram.size = Vector2(480, 340)
+		diagram.refresh(snapshot, "")
+		var detail_key: Array = diagram._key
+		var detail_reading: Dictionary = snapshot.duplicate(true)
+		match category:
+			"storage": detail_reading.banks[0].usable_kwh += 0.1
+			"solar": detail_reading.panels[0].available_kw += 0.00000001
+			"switchgear": detail_reading.buses.A.local_charge_kw += 0.1
+		diagram.refresh(detail_reading, "")
+		check(is_same(detail_key, diagram._key), "Unshown or sub-display readings retain " + category + " diagram")
+		var changed_detail: Dictionary = detail_reading.duplicate(true)
+		match category:
+			"storage": changed_detail.banks[0].connected = not changed_detail.banks[0].connected
+			"solar": changed_detail.panels[0].connected = not changed_detail.panels[0].connected
+			"switchgear": changed_detail.tie.closed = not changed_detail.tie.closed
+		diagram.refresh(changed_detail, "")
+		check(detail_key != diagram._key, "Contact change invalidates " + category + " diagram")
+		root.remove_child(diagram)
+		diagram.queue_free()
+	var meter = preload("res://ui/power_management.gd").EnergyMeter.new("amber")
+	root.add_child(meter)
+	meter.size = Vector2(180, 20)
+	meter.update_values(0.5, 0.1, 0.9)
+	var meter_key: Array = meter._visual_key
+	meter.update_values(0.50000001, 0.1, 0.9)
+	check(is_same(meter_key, meter._visual_key) and meter.fraction == 0.50000001, "Gauge ignores subpixel redraw while retaining exact value")
+	meter.update_values(0.5, 0.2, 0.9)
+	check(meter_key != meter._visual_key, "Gauge policy marker change invalidates drawing")
+	root.remove_child(meter)
+	meter.update_values(0.6, 0.2, 0.9)
+	check(meter.fraction == 0.6 and meter._visual_key.is_empty(), "Detached meter accepts latest readings without accessing screen transform")
+	meter.queue_free()
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
 	check(_has_route(initial_routes, "GT-01") and _has_route(initial_routes, "BAT-A/AC"), "Generating and charging paths animate")
@@ -1347,6 +1413,20 @@ func _run() -> void:
 	app._input(key)
 	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Native distribution key")
 	await process_frame
+	var selector = app._distribution
+	check(is_instance_valid(selector._geometry_viewport) and selector._geometry_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and selector._geometry_viewport.gui_disable_input, "Distribution geometry cache cannot intercept input")
+	check(selector._text_canvas.draw.is_connected(selector._draw_text_layer) and selector._activity_canvas.draw.is_connected(selector._draw_activity), "Distribution text and animation have independent direct layers")
+	var selector_geometry: Array = selector._geometry_commands
+	var selector_text: Array = selector._text_commands
+	selector._process(0.2)
+	selector._hover = "feeder:FDR-01"
+	selector._invalidate_interaction()
+	check(is_same(selector_geometry, selector._geometry_commands) and is_same(selector_text, selector._text_commands), "Distribution animation and hover retain static geometry and lettering")
+	selector.hide()
+	check(not selector.is_processing(), "Hidden distribution stops animating")
+	selector.show()
+	check(selector.is_processing(), "Visible live distribution resumes")
+	selector._clear_pointer()
 	_drag_distribution(app._distribution, Vector2(27, 137), Vector2(200, 281), false)
 	check(model.readings().feeders[0].priority == 3, "Selector drag changes feeder priority atomically")
 	_drag_distribution(app._distribution, Vector2(27, 281), Vector2(200, 137), false)
@@ -1362,6 +1442,17 @@ func _run() -> void:
 	_click_schematic(app._distribution, Vector2(563, 42))
 	check(app._distribution.feeder_id == "FDR-01" and model.readings() == before_tabs, "Direct feeder tab returns to first feeder")
 	check(app._distribution.is_processing(), "Live feeder activity enabled")
+	check(not app._distribution._activity_commands.is_empty() and not app._distribution._geometry_commands.is_empty(), "Feeder detail publishes separate geometry and live activity")
+	check(is_same(app._balance_snapshot, app._distribution._snapshot), "Feeder detail and shared header reuse electrical reading")
+	var stable_geometry: Array = app._distribution._geometry_commands
+	var stable_text: Array = app._distribution._text_commands
+	var stable_order: Array = app._distribution._fixed_order
+	var unrelated: Dictionary = before_tabs.duplicate(true)
+	unrelated.fuel_l -= 0.1
+	app._distribution.refresh(unrelated)
+	check(is_same(stable_geometry, app._distribution._geometry_commands) and is_same(stable_text, app._distribution._text_commands) and is_same(stable_order, app._distribution._fixed_order), "Unrelated resource readings skip distribution row and drawing reconstruction")
+	app._refresh_overview()
+	check(is_same(app._balance_snapshot, app._distribution._snapshot), "Electrical publication shares detached reading")
 	var phase_before_distribution: float = app._distribution._phase
 	app._distribution._process(0.2)
 	check(app._distribution._phase > phase_before_distribution and model.readings() == before_tabs, "Distribution animation is presentation only")
@@ -1373,6 +1464,8 @@ func _run() -> void:
 	check(live_before == model.readings(), "Pointer cannot transfer a connected feeder")
 	_click_schematic(app._distribution, Vector2(158, 159))
 	check(not model.readings().feeders[0].connected and not app.shell.buttons[6].disabled, "Pointer contact isolates feeder")
+	check(not app._distribution.is_processing() and app._distribution._activity_commands.is_empty(), "Isolated feeder has no delivered-power animation")
+	check(stable_geometry != app._distribution._geometry_commands, "Feeder isolation invalidates cached geometry")
 	_click_schematic(app._distribution, Vector2(229, 118))
 	check(model.readings().feeders[0].bus == "B" and not model.readings().feeders[0].connected, "Pointer transfer leaves feeder isolated")
 	_click_schematic(app._distribution, Vector2(158, 159))
@@ -2238,6 +2331,9 @@ func _test_rendering_preferences() -> void:
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG direct POWER test")
 	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.is_processing(), "Direct fallback retains normal POWER animation")
 	check(not app._electrical_overview._cache_static and app._electrical_overview._static_target == app._electrical_overview, "Direct mode bypasses static texture")
+	app._open_distribution("")
+	check(not app._distribution._cache_static and not is_instance_valid(app._distribution._geometry_viewport) and app._distribution._geometry_surface.get_parent() == app._distribution, "DIRECT also bypasses distribution geometry cache")
+	check(not app._distribution._geometry_commands.is_empty() and app._distribution.is_processing(), "DIRECT distribution retains geometry and animations")
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
 	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")

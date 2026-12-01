@@ -34,19 +34,34 @@ class EnergyMeter extends Control:
 	var fraction := 0.0
 	var reserve := -1.0
 	var target := -1.0
+	var _visual_key: Array = []
 	func _init(id: String) -> void:
 		palette = id
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size.y = 12
 		resized.connect(queue_redraw)
 	func update_values(fill: float, protected: float = -1.0, goal: float = -1.0) -> void:
-		if fraction == fill and reserve == protected and target == goal:
-			return
 		fraction = fill
 		reserve = protected
 		target = goal
-		queue_redraw()
+		if not is_inside_tree():
+			# A canceled slider can finish after its page has been detached.
+			# Keep exact readings but defer screen-space work until drawing.
+			_visual_key = []
+			return
+		var key := _meter_key()
+		if key != _visual_key:
+			_visual_key = key
+			queue_redraw()
+	func _meter_key() -> Array:
+		var clamped := clampf(fraction, 0.0, 1.0)
+		# Conservative full-width bound for partial cell movement.
+		# Policy markers remain exact, as do the stored values above.
+		var pixels := size.x * (absf(get_screen_transform().get_scale().x) if is_inside_tree() else 1.0)
+		return [clamped > 0.0, clamped >= 1.0, roundi(clamped * pixels * 16.0), reserve, target]
 	func _draw() -> void:
+		# A resize or unrelated repaint uses the latest values at its actual scale.
+		_visual_key = _meter_key()
 		var rect := Rect2(Vector2.ZERO, size)
 		var policy := reserve >= 0.0 or target >= 0.0
 		var inset := 4.0 if policy else 2.0
@@ -258,7 +273,9 @@ func _sync_drop_preview() -> void:
 		var row: Dictionary = _source_rows[id]
 		var hot: bool = id == _drop_source
 		row.grip.text = "v" if hot and _snapshot.source_order.find(_drag_source) < _snapshot.source_order.find(id) else ("^" if hot else "⠿")
-		row.grip.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if hot else "muted"))
+		var grip_color := Palettes.color(palette_id, "accent" if hot else "muted")
+		if not row.grip.has_theme_color_override("font_color") or row.grip.get_theme_color("font_color") != grip_color:
+			row.grip.add_theme_color_override("font_color", grip_color)
 	_drag_note.text = ("MOVE %s %s %s" % [_drag_source, "AFTER" if _snapshot.source_order.find(_drag_source) < _snapshot.source_order.find(_drop_source) else "BEFORE", _drop_source]) if not _drop_source.is_empty() else "DRAG GRIP / RELEASE TO REORDER"
 
 func cancel_source_drag() -> bool:
@@ -522,10 +539,13 @@ func _sync() -> void:
 			row.toggle.text = "ENABLED" if value else "INHIBITED"
 		elif not row.dragging:
 			var bounds := _bounds(f)
-			row.slider.min_value = bounds.x
-			row.slider.max_value = bounds.y
+			if row.slider.min_value != bounds.x:
+				row.slider.min_value = bounds.x
+			if row.slider.max_value != bounds.y:
+				row.slider.max_value = bounds.y
 			row.slider.editable = bounds.y > bounds.x
-			row.slider.set_value_no_signal(float(value))
+			if row.slider.value != float(value):
+				row.slider.set_value_no_signal(float(value))
 			row.value.text = "%.0f %s" % [value, f.unit]
 			row.minus.disabled = float(value) <= bounds.x
 			row.plus.disabled = float(value) >= bounds.y

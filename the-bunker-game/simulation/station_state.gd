@@ -230,8 +230,8 @@ func _reconcile_alert_source(source: String) -> void:
 		# A failed submission is not evidence of recovery.
 		push_error("Invalid alert conditions: " + source)
 
-func electrical_report() -> Dictionary:
-	return ElectricalDiagnostics.summarize(electrical.readings())
+func electrical_report(snapshot: Dictionary = {}) -> Dictionary:
+	return ElectricalDiagnostics.summarize(electrical.readings() if snapshot.is_empty() else snapshot)
 
 func _refresh_satellite_local() -> void:
 	for i in range(Satellites.IDS.size()):

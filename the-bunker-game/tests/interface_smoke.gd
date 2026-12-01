@@ -1347,6 +1347,20 @@ func _run() -> void:
 	app._input(key)
 	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Native distribution key")
 	await process_frame
+	var selector = app._distribution
+	check(is_instance_valid(selector._geometry_viewport) and selector._geometry_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and selector._geometry_viewport.gui_disable_input, "Distribution geometry cache cannot intercept input")
+	check(selector._text_canvas.draw.is_connected(selector._draw_text_layer) and selector._activity_canvas.draw.is_connected(selector._draw_activity), "Distribution text and animation have independent direct layers")
+	var selector_geometry: Array = selector._geometry_commands
+	var selector_text: Array = selector._text_commands
+	selector._process(0.2)
+	selector._hover = "feeder:FDR-01"
+	selector._invalidate_interaction()
+	check(is_same(selector_geometry, selector._geometry_commands) and is_same(selector_text, selector._text_commands), "Distribution animation and hover retain static geometry and lettering")
+	selector.hide()
+	check(not selector.is_processing(), "Hidden distribution stops animating")
+	selector.show()
+	check(selector.is_processing(), "Visible live distribution resumes")
+	selector._clear_pointer()
 	_drag_distribution(app._distribution, Vector2(27, 137), Vector2(200, 281), false)
 	check(model.readings().feeders[0].priority == 3, "Selector drag changes feeder priority atomically")
 	_drag_distribution(app._distribution, Vector2(27, 281), Vector2(200, 137), false)
@@ -1362,6 +1376,8 @@ func _run() -> void:
 	_click_schematic(app._distribution, Vector2(563, 42))
 	check(app._distribution.feeder_id == "FDR-01" and model.readings() == before_tabs, "Direct feeder tab returns to first feeder")
 	check(app._distribution.is_processing(), "Live feeder activity enabled")
+	check(not app._distribution._activity_commands.is_empty() and not app._distribution._geometry_commands.is_empty(), "Feeder detail publishes separate geometry and live activity")
+	check(is_same(app._balance_snapshot, app._distribution._snapshot) or app._balance_snapshot == app._distribution._snapshot, "Feeder detail and shared header agree on electrical readings")
 	var phase_before_distribution: float = app._distribution._phase
 	app._distribution._process(0.2)
 	check(app._distribution._phase > phase_before_distribution and model.readings() == before_tabs, "Distribution animation is presentation only")
@@ -1373,6 +1389,7 @@ func _run() -> void:
 	check(live_before == model.readings(), "Pointer cannot transfer a connected feeder")
 	_click_schematic(app._distribution, Vector2(158, 159))
 	check(not model.readings().feeders[0].connected and not app.shell.buttons[6].disabled, "Pointer contact isolates feeder")
+	check(not app._distribution.is_processing() and app._distribution._activity_commands.is_empty(), "Isolated feeder has no delivered-power animation")
 	_click_schematic(app._distribution, Vector2(229, 118))
 	check(model.readings().feeders[0].bus == "B" and not model.readings().feeders[0].connected, "Pointer transfer leaves feeder isolated")
 	_click_schematic(app._distribution, Vector2(158, 159))
@@ -2238,6 +2255,9 @@ func _test_rendering_preferences() -> void:
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG direct POWER test")
 	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.is_processing(), "Direct fallback retains normal POWER animation")
 	check(not app._electrical_overview._cache_static and app._electrical_overview._static_target == app._electrical_overview, "Direct mode bypasses static texture")
+	app._open_distribution("")
+	check(not app._distribution._cache_static and not is_instance_valid(app._distribution._geometry_viewport) and app._distribution._geometry_surface.get_parent() == app._distribution, "DIRECT also bypasses distribution geometry cache")
+	check(not app._distribution._geometry_commands.is_empty() and app._distribution.is_processing(), "DIRECT distribution retains geometry and animations")
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
 	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")

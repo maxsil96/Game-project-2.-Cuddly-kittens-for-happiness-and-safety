@@ -34,27 +34,222 @@ var _border: Color
 var _warn: Color
 var _active: Color
 var _panel: Color
+var _cache_static: bool
+var _geometry_viewport: SubViewport
+var _geometry_surface: Control
+var _geometry_texture: TextureRect
+var _text_canvas: Control
+var _activity_canvas: Control
+var _interaction_canvas: Control
+var _geometry_commands: Array = []
+var _text_commands: Array = []
+var _panel_commands: Array = []
+var _activity_commands: Array = []
+var _hover_text_commands: Array = []
+var _fixed_order: Array[Dictionary] = []
 
-func _init(palette: String, target: String = "") -> void:
+func _init(palette: String, target: String = "", cache_static: bool = true) -> void:
 	palette_id = palette
+	_cache_static = cache_static
 	feeder_id = target
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 
 func _ready() -> void:
-	resized.connect(queue_redraw)
+	_create_layers()
+	resized.connect(_resize_layers)
+	get_viewport().size_changed.connect(_resize_layers)
 	mouse_exited.connect(_clear_pointer)
 	visibility_changed.connect(_update_activity)
-	set_process(false)
+	_resize_layers()
+	_rebuild_presentation()
+
+# Independent row fills, cached meter geometry, native text and activity.
+func _new_layer(layer_name: String, painter: Callable) -> Control:
+	var layer := Control.new()
+	layer.name = layer_name
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(layer)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.draw.connect(painter)
+	return layer
+
+func _create_layers() -> void:
+	if _cache_static:
+		_geometry_viewport = SubViewport.new()
+		_geometry_viewport.name = "DistributionGeometryCache"
+		_geometry_viewport.disable_3d = true
+		_geometry_viewport.transparent_bg = true
+		_geometry_viewport.gui_disable_input = true
+		_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_geometry_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+		_geometry_viewport.size_2d_override_stretch = true
+		add_child(_geometry_viewport)
+		_geometry_surface = Control.new()
+		_geometry_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_geometry_viewport.add_child(_geometry_surface)
+		_geometry_surface.draw.connect(_draw_geometry)
+		_geometry_texture = TextureRect.new()
+		_geometry_texture.name = "CachedDistributionGeometry"
+		_geometry_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_geometry_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_geometry_texture.stretch_mode = TextureRect.STRETCH_SCALE
+		var material := CanvasItemMaterial.new()
+		material.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+		_geometry_texture.material = material
+		_geometry_texture.texture = _geometry_viewport.get_texture()
+		add_child(_geometry_texture)
+		_geometry_texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	else:
+		_geometry_surface = _new_layer("DirectDistributionGeometry", _draw_geometry)
+	_text_canvas = _new_layer("DistributionText", _draw_text_layer)
+	_activity_canvas = _new_layer("DistributionActivity", _draw_activity)
+	_interaction_canvas = _new_layer("DistributionInteraction", _draw_interactions)
+
+func _resize_layers() -> void:
+	if not is_instance_valid(_geometry_surface):
+		return
+	if is_instance_valid(_geometry_viewport) and size.x > 0.0 and size.y > 0.0:
+		var screen_scale := get_screen_transform().get_scale().abs()
+		var pixels := Vector2i(clampi(ceili(size.x * screen_scale.x), 2, 4096), clampi(ceili(size.y * screen_scale.y), 2, 4096))
+		_geometry_viewport.size = pixels
+		_geometry_viewport.size_2d_override = Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
+		_geometry_surface.size = size
+	_invalidate_geometry()
+	_text_canvas.queue_redraw()
+	_activity_canvas.queue_redraw()
+	_invalidate_interaction()
+
+func _invalidate_geometry() -> void:
+	_geometry_surface.queue_redraw()
+	if is_instance_valid(_geometry_viewport):
+		_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func _invalidate_interaction() -> void:
+	queue_redraw()
+	if is_instance_valid(_interaction_canvas):
+		_interaction_canvas.queue_redraw()
+
+func _begin_layer(canvas: Control) -> bool:
+	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
+	if factor <= 0.0 or _snapshot.is_empty():
+		return false
+	canvas.draw_set_transform(canvas_origin(factor), 0.0, Vector2.ONE * factor)
+	return true
+
+func _rebuild_presentation() -> void:
+	if not is_instance_valid(_geometry_surface):
+		return
+	var old_geometry := _geometry_commands
+	var old_text := _text_commands
+	var old_panels := _panel_commands
+	var old_activity := _activity_commands
+	var old_hover_text := _hover_text_commands
+	_geometry_commands = []
+	_text_commands = []
+	_panel_commands = []
+	_activity_commands = []
+	_hover_text_commands = []
+	if not _snapshot.is_empty():
+		_collect_presentation()
+	if old_geometry != _geometry_commands:
+		_invalidate_geometry()
+	else:
+		_geometry_commands = old_geometry
+	if old_text != _text_commands:
+		_text_canvas.queue_redraw()
+	else:
+		_text_commands = old_text
+	if old_activity != _activity_commands:
+		_activity_canvas.queue_redraw()
+	else:
+		_activity_commands = old_activity
+	if old_panels != _panel_commands or old_hover_text != _hover_text_commands:
+		_invalidate_interaction()
+	if old_panels == _panel_commands:
+		_panel_commands = old_panels
+	if old_hover_text == _hover_text_commands:
+		_hover_text_commands = old_hover_text
+	_interaction_canvas.queue_redraw()
+	_update_activity()
+
+func _draw() -> void:
+	if not _begin_layer(self):
+		return
+	for panel in _panel_commands:
+		var hot: bool = panel[3] and _hover == panel[1]
+		draw_rect(panel[0], _active if panel[2] or (panel[4] and hot) else _panel)
+	draw_set_transform(Vector2.ZERO)
+
+func _draw_geometry() -> void:
+	if not _begin_layer(_geometry_surface):
+		return
+	for command in _geometry_commands:
+		match command[0]:
+			"rect":
+				_geometry_surface.draw_rect(command[1], command[2], command[3], command[4])
+			"line":
+				_geometry_surface.draw_line(command[1], command[2], command[3], command[4], true)
+			"circle":
+				_geometry_surface.draw_circle(command[1], command[2], command[3])
+	_geometry_surface.draw_set_transform(Vector2.ZERO)
+
+func _draw_text_layer() -> void:
+	if not _begin_layer(_text_canvas):
+		return
+	var font := get_theme_default_font()
+	for entry in _text_commands:
+		_text_canvas.draw_string(font, entry[0], entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, entry[2], entry[3])
+	_text_canvas.draw_set_transform(Vector2.ZERO)
+
+func _draw_activity() -> void:
+	if not _begin_layer(_activity_canvas):
+		return
+	for command in _activity_commands:
+		match command[0]:
+			"text":
+				_activity_canvas.draw_string(get_theme_default_font(), command[1], command[2], HORIZONTAL_ALIGNMENT_LEFT, -1, command[3], _live_color(command[4]))
+			"dot":
+				_activity_canvas.draw_circle(command[1], 3.0, _live_color(command[2]))
+			"flow":
+				_flow_segment(command[1], command[2], command[3], command[4])
+	_activity_canvas.draw_set_transform(Vector2.ZERO)
+
+func _draw_interactions() -> void:
+	if not _begin_layer(_interaction_canvas):
+		return
+	var canvas := _interaction_canvas
+	for panel in _panel_commands:
+		var hot: bool = panel[3] and _hover == panel[1]
+		canvas.draw_rect(panel[0], _accent if panel[2] or hot else _border, false, 2.0 if (panel[5] and hot) or panel[6] else 1.0)
+		if _drag_active and panel[7] and panel[1] == _drag_kind + ":" + _drag_id:
+			canvas.draw_rect(panel[0], _muted, false, 2.0)
+	for entry in _hover_text_commands:
+		canvas.draw_string(get_theme_default_font(), entry[0], entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, entry[2], _accent if _hover == entry[3] else _muted)
+	if not feeder_id.is_empty() and not assigning and _hover.begins_with("contact:"):
+		canvas.draw_rect(_feeder_contact_rect(), _ink, false)
+	if _drag_active:
+		if _drag_kind == "consumer" and not assigning:
+			var fixed := _fixed_feeders()
+			for i in range(fixed.size()):
+				if fixed[i].id != feeder_id:
+					var rect := _tab_rect(i)
+					canvas.draw_line(rect.position + Vector2(3, 2), rect.position + Vector2(rect.size.x - 3, 2), _accent, 2.0, true)
+		_draw_drop_preview()
+	canvas.draw_set_transform(Vector2.ZERO)
+
+# Panel metadata: rect, key, selected, enabled, hover fill, thick hover,
+# thick selection, draggable. The background and border stay native.
+func _panel_rect(rect: Rect2, key: String, selected: bool, enabled: bool, hover_fill: bool, thick_hover: bool = false, thick_selected: bool = false, draggable: bool = false) -> void:
+	_panel_commands.append([rect, key, selected, enabled, hover_fill, thick_hover, thick_selected and selected, draggable])
 
 func _clear_pointer() -> void:
 	cancel_drag()
 	_pressed = ""
 	_hover = ""
-	queue_redraw()
+	_invalidate_interaction()
 
-# Only animate actual live contacts or delivered power. Throttle the small
-# register redraw and stop entirely when hidden or electrically inactive.
+# Cancel only the uncommitted interaction.
 func cancel_drag() -> bool:
 	var had_drag := not _drag_id.is_empty()
 	if had_drag:
@@ -64,26 +259,18 @@ func cancel_drag() -> bool:
 	_drop = ""
 	_drag_active = false
 	if had_drag:
-		queue_redraw()
+		_invalidate_interaction()
 	return had_drag
 
 func _update_activity() -> void:
-	var active := false
-	if is_visible_in_tree():
-		for f in _feeders:
-			if not feeder_id.is_empty() and not assigning and f.id != feeder_id:
-				continue
-			if _state(f) == "LIVE" or f.served_kw > EPS:
-				active = true
-				break
-	set_process(active)
+	set_process(is_visible_in_tree() and not _activity_commands.is_empty())
 
 func _process(delta: float) -> void:
 	_phase = fmod(_phase + delta, 120.0)
 	_redraw_elapsed += delta
 	if _redraw_elapsed >= 1.0 / 20.0:
 		_redraw_elapsed = 0.0
-		queue_redraw()
+		_activity_canvas.queue_redraw()
 
 func _live_color(base: Color) -> Color:
 	# Never blink the text off: preserve contrast in all four palettes.
@@ -98,7 +285,7 @@ func _flow_segment(x: float, top: float, bottom: float, color: Color) -> void:
 		var a := maxf(top, y)
 		var b := minf(bottom, y + 7.0)
 		if b > a:
-			_line(Vector2(x, a), Vector2(x, b), color, 2.2)
+			_activity_canvas.draw_line(Vector2(x, a), Vector2(x, b), color, 2.2, true)
 
 func _less(a: Dictionary, b: Dictionary) -> bool:
 	return String(a.id) < String(b.id) if a.priority == b.priority else a.priority < b.priority
@@ -117,11 +304,12 @@ func refresh(snapshot: Dictionary) -> void:
 					_members.append(consumer)
 	_feeders.sort_custom(_less)
 	_members.sort_custom(_less)
+	_fixed_order = _feeders.duplicate()
+	_fixed_order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a.id) < String(b.id))
 	if _index(_members, selected_id) < 0:
 		selected_id = _members[0].id if not _members.is_empty() else ""
 		assigning = false
-	_update_activity()
-	queue_redraw()
+	_rebuild_presentation()
 	slots_changed.emit()
 
 func _index(items: Array[Dictionary], id: String) -> int:
@@ -139,9 +327,7 @@ func _selected() -> Dictionary:
 	return {} if i < 0 else _members[i]
 
 func _fixed_feeders() -> Array[Dictionary]:
-	var result := _feeders.duplicate()
-	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a.id) < String(b.id))
-	return result
+	return _fixed_order
 
 func _cmd(caption: String, action: String, target: String = "", value: Variant = null) -> Dictionary:
 	return {"caption": caption, "action": action, "target": target, "value": value}
@@ -184,29 +370,40 @@ func select_consumer(id: String) -> void:
 	if _index(_members, id) < 0:
 		return
 	selected_id = id
-	queue_redraw()
+	_rebuild_presentation()
 	slots_changed.emit()
 
 func set_assigning(value: bool) -> void:
 	assigning = value and not _selected().is_empty()
 	_clear_pointer()
-	_update_activity()
-	queue_redraw()
+	_rebuild_presentation()
 	slots_changed.emit()
 
 func show_result(result: Dictionary) -> void:
 	_result = result.message
 	_accepted = result.accepted
-	queue_redraw()
+	_rebuild_presentation()
 
 func _text(x: float, y: float, value: String, size_px: int, color: Color) -> void:
-	draw_string(_font, Vector2(x, y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, color)
+	_text_commands.append([Vector2(x, y), value, size_px, color])
 
 func _right(x: float, y: float, value: String, size_px: int, color: Color) -> void:
 	_text(x - _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x, y, value, size_px, color)
 
 func _line(a: Vector2, b: Vector2, color: Color, width: float = 1.0) -> void:
-	draw_line(a, b, color, width, true)
+	_geometry_commands.append(["line", a, b, color, width])
+
+func _rect(rect: Rect2, color: Color, filled: bool = true, width: float = -1.0) -> void:
+	_geometry_commands.append(["rect", rect, color, filled, width])
+
+func _circle(at: Vector2, radius: float, color: Color) -> void:
+	_geometry_commands.append(["circle", at, radius, color])
+
+func _live_right(x: float, y: float, value: String, size_px: int, color: Color, live: bool) -> void:
+	if live:
+		_activity_commands.append(["text", Vector2(x - _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x, y), value, size_px, color])
+	else:
+		_right(x, y, value, size_px, color)
 
 func _bar(rect: Rect2, delivered: float, requested: float, rating: float) -> void:
 	var segments := 20
@@ -215,13 +412,13 @@ func _bar(rect: Rect2, delivered: float, requested: float, rating: float) -> voi
 	var got := clampf(delivered / maxf(rating, EPS), 0.0, 1.0)
 	for i in range(segments):
 		var r := Rect2(rect.position + Vector2(i * step, 0), Vector2(step - 2, rect.size.y))
-		draw_rect(r, _border, false)
+		_rect(r, _border, false)
 		var needed := clampf(req * segments - i, 0.0, 1.0)
 		var supplied := clampf(got * segments - i, 0.0, 1.0)
 		if needed > 0.0:
-			draw_rect(Rect2(r.position, Vector2(r.size.x * needed, r.size.y)), _warn if delivered + EPS < requested else _muted)
+			_rect(Rect2(r.position, Vector2(r.size.x * needed, r.size.y)), _warn if delivered + EPS < requested else _muted)
 		if supplied > 0.0:
-			draw_rect(Rect2(r.position, Vector2(r.size.x * supplied, r.size.y)), _accent)
+			_rect(Rect2(r.position, Vector2(r.size.x * supplied, r.size.y)), _accent)
 
 func _state(f: Dictionary) -> String:
 	if not f.connected:
@@ -232,11 +429,7 @@ func _state(f: Dictionary) -> String:
 		return "DEFICIT"
 	return "LIVE"
 
-func _draw() -> void:
-	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
-	if factor <= 0.0 or _snapshot.is_empty():
-		return
-	draw_set_transform(canvas_origin(factor), 0.0, Vector2.ONE * factor)
+func _collect_presentation() -> void:
 	_font = get_theme_default_font()
 	_ink = Palettes.color(palette_id, "text_bright")
 	_accent = Palettes.color(palette_id, "accent")
@@ -257,19 +450,14 @@ func _draw() -> void:
 		_draw_selector()
 	else:
 		_draw_detail()
-	if _drag_active:
-		_draw_drop_preview()
 	_line(Vector2(12, 419), Vector2(948, 419), _border)
 	_text(12, 439, _result, 13, _accent if _accepted else _warn)
-	draw_set_transform(Vector2.ZERO)
 
 func _tab_rect(i: int) -> Rect2:
 	return Rect2(510 + i * 110, 32, 106, 21)
 
 func _draw_button(rect: Rect2, caption: String, key: String, selected: bool = false, enabled: bool = true) -> void:
-	var hot := enabled and _hover == key
-	draw_rect(rect, _active if selected or hot else _panel)
-	draw_rect(rect, _accent if selected or hot else _border, false)
+	_panel_rect(rect, key, selected, enabled, true)
 	var color := _ink if enabled or selected else _muted
 	var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	_text(rect.get_center().x - width * 0.5, rect.get_center().y + 4, caption, 12, color)
@@ -279,9 +467,7 @@ func _draw_feeder_tabs() -> void:
 	for i in range(fixed.size()):
 		var id: String = fixed[i].id
 		_draw_button(_tab_rect(i), id, "feeder:" + id, id == feeder_id, id != feeder_id)
-		if _drag_active and _drag_kind == "consumer" and id != feeder_id:
-			var rect := _tab_rect(i)
-			_line(rect.position + Vector2(3, 2), rect.position + Vector2(rect.size.x - 3, 2), _accent, 2.0)
+
 
 func _page_rect(direction: int) -> Rect2:
 	return Rect2(732 if direction < 0 else 842, 375, 106, 27)
@@ -305,7 +491,7 @@ func _selector_rows() -> Array[Dictionary]:
 func _grip(rect: Rect2) -> void:
 	for row in range(3):
 		for column in range(2):
-			draw_circle(rect.position + Vector2(7 + column * 5, rect.size.y * 0.5 - 5 + row * 5), 1.5, _muted)
+			_circle(rect.position + Vector2(7 + column * 5, rect.size.y * 0.5 - 5 + row * 5), 1.5, _muted)
 
 func _draw_drop_preview() -> void:
 	var rect := Rect2()
@@ -324,7 +510,7 @@ func _draw_drop_preview() -> void:
 		if i >= 0 and i < ROWS:
 			rect = _consumer_rect(i)
 	if rect.has_area():
-		draw_rect(rect, _accent, false, 2.0)
+		_interaction_canvas.draw_rect(rect, _accent, false, 2.0)
 		# The rank drop moves to the anchor's former position: show the
 		# insertion edge after it when moving down, before it when moving up.
 		var items := _feeders if _drag_kind == "feeder" else _members
@@ -332,11 +518,11 @@ func _draw_drop_preview() -> void:
 		if not assignment:
 			var downward := _index(items, _drag_id) < _index(items, _drop.get_slice(":", 1))
 			var edge := rect.position + Vector2(0, rect.size.y if downward else 0.0)
-			_line(edge, edge + Vector2(rect.size.x, 0), _ink, 3.0)
+			_interaction_canvas.draw_line(edge, edge + Vector2(rect.size.x, 0), _ink, 3.0, true)
 	var caption := "DRAG " + _drag_id + " / NO VALID DESTINATION"
 	if not _drop.is_empty():
 		caption = ("ASSIGN " if _drag_kind == "consumer" and _drop.begins_with("feeder:") else "REORDER ") + _drag_id + " > " + _drop.get_slice(":", 1) + " / RELEASE TO APPLY"
-	_text(12, 414, caption, 11, _accent)
+	_interaction_canvas.draw_string(get_theme_default_font(), Vector2(12, 414), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, _accent)
 
 func _draw_selector() -> void:
 	_text(22, 85, "DESTINATION / PRIORITY" if assigning else "PRIORITY / HIGHEST FIRST", 12, _muted)
@@ -351,23 +537,23 @@ func _draw_selector() -> void:
 		var state := _state(f)
 		var c := _warn if f.unserved_kw > EPS else (_accent if state == "LIVE" else _muted)
 		var current: bool = assigning and f.id == feeder_id
-		var hot: bool = _hover == "feeder:" + f.id
-		draw_rect(r, _active if hot else _panel)
-		draw_rect(r, _accent if hot else _border, false, 2.0 if hot else 1.0)
-		if not assigning and _drag_active and _drag_id == f.id:
-			draw_rect(r, _muted, false, 2.0)
+		_panel_rect(r, "feeder:" + f.id, false, not current, true, true, false, not assigning)
 		if not assigning:
 			_grip(Rect2(16, y, 22, r.size.y))
 		_text(43 if not assigning else 24, y + 25, "%02d / %s" % [_index(_feeders, f.id) + 1, f.id], 18, _muted if current else _ink)
-		_text(43 if not assigning else 24, y + 48, ("CURRENT / LOCKED" if current else "ASSIGN HERE >") if assigning else "PRIORITY", 11, _muted if current or not hot else _accent)
+		var hint := ("CURRENT / LOCKED" if current else "ASSIGN HERE >") if assigning else "PRIORITY"
+		if current:
+			_text(24, y + 48, hint, 11, _muted)
+		else:
+			_hover_text_commands.append([Vector2(24 if assigning else 43, y + 48), hint, 11, "feeder:" + f.id])
 		_line(Vector2(218, y + 15), Vector2(364, y + 15), _accent if _snapshot.buses[f.bus].energized else _muted, 2)
 		_line(Vector2(291, y + 15), Vector2(291, y + 25), c)
 		_line(Vector2(291, y + 25), Vector2(291 if f.connected else 301, y + 38), c)
 		_line(Vector2(291, y + 38), Vector2(291, y + 45), c)
 		_text(218, y + 60, "BUS " + f.bus, 12, _ink)
-		_right(364, y + 60, state, 12, _live_color(c) if state == "LIVE" else c)
+		_live_right(364, y + 60, state, 12, c, state == "LIVE")
 		if f.connected and f.served_kw > EPS:
-			_flow_segment(291, y + 16, y + 45, _ink)
+			_activity_commands.append(["flow", 291.0, y + 16, y + 45, _ink])
 		_bar(Rect2(450, y + 16, 252, 15), f.served_kw, f.demand_kw, f.capacity_kw)
 		_text(450, y + 48, "LIMIT %.0f kW" % f.capacity_kw, 12, _muted)
 		_right(935, y + 28, "%.1f / %.1f" % [f.served_kw, f.demand_kw], 18, c)
@@ -400,7 +586,7 @@ func _draw_detail() -> void:
 	if f.is_empty():
 		return
 	var c := _warn if f.unserved_kw > EPS else (_accent if _state(f) == "LIVE" else _muted)
-	draw_rect(Rect2(12, 67, 292, 338), _border, false)
+	_rect(Rect2(12, 67, 292, 338), _border, false)
 	_text(24, 89, "// FEEDER / SUPPLY PATH", 13, _accent)
 	for bus in ["A", "B"]:
 		var rect := _bus_selector_rect(bus)
@@ -414,19 +600,17 @@ func _draw_detail() -> void:
 		if selected:
 			_line(Vector2(x, 142), Vector2(158, 142), color, 2)
 	_line(Vector2(158, 142), Vector2(158, 151), c)
-	draw_circle(Vector2(158, 151), 2.5, c)
-	draw_circle(Vector2(158, 168), 2.5, c)
+	_circle(Vector2(158, 151), 2.5, c)
+	_circle(Vector2(158, 168), 2.5, c)
 	_line(Vector2(158, 151), Vector2(158 if f.connected else 172, 168), c, 2)
 	_line(Vector2(158, 168), Vector2(158, 180), c)
-	if _hover.begins_with("contact:"):
-		draw_rect(_feeder_contact_rect(), _ink, false)
-	draw_rect(Rect2(96, 180, 124, 38), c, false)
+	_rect(Rect2(96, 180, 124, 38), c, false)
 	_text(107, 204, f.id, 19, _ink)
 	_text(24, 240, "CONTACT", 13, _muted)
 	var state := _state(f)
-	_right(290, 240, ("CL / " if f.connected else "OP / ") + state, 14, _live_color(c) if state == "LIVE" else c)
+	_live_right(290, 240, ("CL / " if f.connected else "OP / ") + state, 14, c, state == "LIVE")
 	if f.connected and f.served_kw > EPS:
-		_flow_segment(158, 142, 180, _ink)
+		_activity_commands.append(["flow", 158.0, 142.0, 180.0, _ink])
 	_text(24, 255, "OPEN TO TRANSFER" if f.connected else "SELECT BUS TO TRANSFER", 10, _muted)
 	_text(24, 274, "FEEDER ORDER", 13, _muted)
 	_right(290, 274, "%02d / %02d" % [_index(_feeders, f.id) + 1, _feeders.size()], 14, _ink)
@@ -449,10 +633,7 @@ func _draw_detail() -> void:
 		var y := r.position.y
 		var selected: bool = item.id == selected_id
 		var color := _warn if item.unserved_kw > EPS else _ink
-		draw_rect(r, _active if selected else _panel)
-		draw_rect(r, _accent if selected or _hover == "consumer:" + item.id else _border, false, 2.0 if selected else 1.0)
-		if _drag_active and _drag_id == item.id:
-			draw_rect(r, _muted, false, 2.0)
+		_panel_rect(r, "consumer:" + item.id, selected, true, false, false, true, true)
 		_grip(Rect2(324, y, 20, r.size.y))
 		_text(350, y + 16, "%02d" % (start + i + 1), 14, _accent)
 		_text(380, y + 16, String(item.id).left(27), 14, _ink)
@@ -462,7 +643,7 @@ func _draw_detail() -> void:
 		_bar(Rect2(720, y + 24, 220, 8), item.delivered_kw, item.requested_kw, item.requested_kw)
 		if item.delivered_kw > EPS:
 			# Activity marker indicates delivered power, not merely a request.
-			draw_circle(Vector2(704, y + 28), 3.0, _live_color(_accent))
+			_activity_commands.append(["dot", Vector2(704, y + 28), _accent])
 	if _members.is_empty():
 		_text(331, 137, "NO REGISTERED CONSUMERS", 15, _muted)
 		_text(331, 160, "Assign a consumer from another feeder.", 13, _muted)
@@ -557,14 +738,17 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var target := _pointer_target(event.position)
 		if not _drag_id.is_empty():
-			if _canvas_point(event.position).distance_to(_drag_origin) > 6.0:
+			if not _drag_active and _canvas_point(event.position).distance_to(_drag_origin) > 6.0:
 				_drag_active = true
+				_invalidate_interaction()
 			if _drag_active:
-				_drop = _valid_drop(target)
-				queue_redraw()
+				var next_drop := _valid_drop(target)
+				if next_drop != _drop or _hover != target:
+					_drop = next_drop
+					_invalidate_interaction()
 		if _hover != target:
 			_hover = target
-			queue_redraw()
+			_invalidate_interaction()
 		return
 	if event is InputEventMouseButton:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -574,7 +758,7 @@ func _gui_input(event: InputEvent) -> void:
 				_hover = _pointer_target(event.position)
 				if _drag_active:
 					_drop = _valid_drop(_hover)
-				queue_redraw()
+				_invalidate_interaction()
 				accept_event()
 			return
 		if event.button_index != MOUSE_BUTTON_LEFT:
@@ -614,4 +798,4 @@ func _gui_input(event: InputEvent) -> void:
 		elif target.begins_with("bus:"):
 			pointer_command.emit("bus_a" if target == "bus:A" else "bus_b", feeder_id, null)
 		_hover = _pointer_target(event.position)
-		queue_redraw()
+		_invalidate_interaction()

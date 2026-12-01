@@ -33,6 +33,9 @@ var alerts := Alerts.new()
 var _alert_sources: Dictionary = {}
 var electrical := Electrical.new()
 var electrical_diagnostics := ElectricalDiagnostics.new()
+# Station owns the observer and electrical owner for this state lifetime.
+# Runtime stamp only; never saved or used to suppress full alert observation.
+var _last_electrical_history_revision := -1
 var communications := Communications.new()
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
@@ -146,7 +149,7 @@ func refresh_communications_power() -> void:
 		profiler.end_scope()
 	if profiler != null:
 		profiler.begin_scope("electrical.diagnostics")
-	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
+	_observe_electrical()
 	if profiler != null:
 		profiler.end_scope()
 	if profiler != null:
@@ -320,6 +323,25 @@ func set_communications_power(id: String, enabled: bool) -> bool:
 	refresh_communications_power()
 	return true
 
+# Coherent observation still occurs after each completed interval and command.
+# The separate pre-advance history boundary captures unsampled direct inputs
+# without touching reserve hysteresis. An identical owner revision cannot
+# introduce a history transition, so only this redundant evaluation is skipped.
+func _observe_electrical() -> void:
+	electrical_diagnostics.observe(electrical.observation_readings(), scenario_seconds())
+	_last_electrical_history_revision = electrical.observation_revision()
+
+func _sample_electrical_history() -> void:
+	var revision := electrical.observation_revision()
+	if revision == _last_electrical_history_revision:
+		return
+	if profiler != null:
+		profiler.begin_scope("electrical.history")
+	electrical_diagnostics.observe_history(electrical.observation_readings(), scenario_seconds())
+	_last_electrical_history_revision = revision
+	if profiler != null:
+		profiler.end_scope()
+
 func advance(seconds: float) -> void:
 	if is_finite(seconds) and seconds > 0.0:
 		_elapsed += seconds
@@ -327,11 +349,7 @@ func advance(seconds: float) -> void:
 		# Capture direct scenario inputs only at a whole-second boundary,
 		# not on every fractional frame. Commands already refresh explicitly.
 		if _stepped_seconds < target:
-			if profiler != null:
-				profiler.begin_scope("electrical.history")
-			electrical_diagnostics.observe_history(electrical.readings(), scenario_seconds())
-			if profiler != null:
-				profiler.end_scope()
+			_sample_electrical_history()
 		while _stepped_seconds < target:
 			if profiler != null:
 				profiler.begin_scope("station.step")
@@ -561,6 +579,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 	_comms_traffic = snapshot.traffic.duplicate(true)
 	if export_state() != snapshot:
 		return "STATION SNAPSHOT CHANGED DURING RESTORE"
+	# Restore validated the complete history against the current forecast.
+	_last_electrical_history_revision = electrical.observation_revision()
 	return ""
 
 # Verify that a zero-time dependency reconciliation would leave all saved

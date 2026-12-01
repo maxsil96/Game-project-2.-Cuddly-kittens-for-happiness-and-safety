@@ -1,5 +1,5 @@
 extends RefCounted
-## Authorized known topology and path-specific evidence. Hidden conditions are
+## Reconstructed known topology and path-specific evidence. Hidden conditions are
 ## consulted only by exchanges, never by candidate ranking or presentation.
 const VERIFY_PERIOD := 15
 const EVIDENCE_TTL := 45
@@ -9,18 +9,28 @@ const STATUS_REPORT_TTL := 300
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var _world: Infrastructure
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
+const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
+# Owned here; only model/transport callers use this internal boundary.
+var configuration: LocalConfiguration
 var _known_catalogue: Catalogue
 var _scenario_fixture: RefCounted
 var _directory: Dictionary
-var _authorized: Dictionary = {}
+var _bindings: Dictionary = {} # derived from station equipment, not saved
 var _uplinks: Array[Dictionary] = []
 var _records: Dictionary = {}
 # One transaction per uplink; alternative paths to a destination may be
 # verified concurrently. Only one status query per destination is accepted.
 var _pending: Dictionary = {}
+# Explicit single-hop configuration exchanges share the ordinary router
+# scheduler and edge budgets. Their mutation identities belong to configuration.
+var _control: Dictionary = {}
+# One active or latest completed chain per physical uplink. The chain
+# owns ordered selection/progress; the control transaction owns bytes.
+var _chains: Dictionary = {}
+var _chain_sequence := 0
 var _sequence := 0
 var _now := 0
-var _preferred: Dictionary = {}
 var _manual: Array[String] = []
 var _queries: Array[String] = []
 var _query_notices: Dictionary = {}
@@ -28,16 +38,54 @@ var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
 
+# Derived data only, never persisted. Preserve directory insertion order in
+# adjacency lists so the scheduler's tie behavior remains unchanged.
+var _adjacency: Dictionary = {}
+var _prediction_time := -1
+var _prediction_cache: Dictionary = {}
+# Bounded candidate policy, not a hop or network-size limit. Each search
+# expands at most its label quota per node per physical uplink. Distinct
+# metrics retain fast small/large exchanges and long-window alternatives.
+const VERIFY_LABELS := 3
+const STATUS_LABELS := 2
+const WINDOW_LABELS := 1
+var _path_cache: Dictionary = {}
+var _path_cache_ready := false
+
 func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
 	_world = world
 	_scenario_fixture = scenario_fixture
 	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
 	_directory = Infrastructure.directory_for(_known_catalogue, scenario_fixture)
+	configuration = LocalConfiguration.new(_directory)
+	_rebuild_route_index()
 	for id in _directory.nodes:
 		_records[id] = {"evidence": {}, "report": {}}
 
+func _clear_path_cache() -> void:
+	_path_cache.clear()
+	_path_cache_ready = false
+
+func _rebuild_route_index() -> void:
+	_adjacency.clear()
+	for node in _directory.nodes:
+		_adjacency[node] = []
+	for id in _directory.edges:
+		var edge: Dictionary = _directory.edges[id]
+		_adjacency[edge.a].append(id)
+		if edge.b != edge.a:
+			_adjacency[edge.b].append(id)
+	_prediction_time = -1
+	_prediction_cache.clear()
+	_clear_path_cache()
+
 func _predicted_remaining(id: String, now: int) -> int:
-	return Infrastructure.remaining_for(_directory.edges.get(id, {}), _known_catalogue, now)
+	if _prediction_time != now:
+		_prediction_time = now
+		_prediction_cache.clear()
+	if not _prediction_cache.has(id):
+		_prediction_cache[id] = Infrastructure.remaining_for(_directory.edges.get(id, {}), _known_catalogue, now)
+	return int(_prediction_cache[id])
 
 func _predicted_edge(id: String, now: int) -> bool:
 	return _predicted_remaining(id, now) != 0
@@ -59,19 +107,23 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 	for uplink in _pending.keys():
 		if not _path_survives_membership(_pending[uplink].path, replacement):
 			_finish(uplink, "INTERRUPTED")
+	for uplink in _control.keys():
+		if not _path_survives_membership(_control[uplink].path, replacement):
+			_interrupt_control(uplink)
+	# Retire affected displayed selections, not acknowledged configuration
+	# or unresolved mutation identities in the configuration owner.
+	for uplink in _chains.keys():
+		if not _path_survives_membership(_chains[uplink].path, replacement):
+			if _chain_active(uplink):
+				_stop_chain(uplink, "INTERRUPTED")
+			_chains.erase(uplink)
 	# Preserve received reports, retire path evidence referring to withdrawn
-	# identities. Reintroduction must not revive evidence or authorization.
+	# identities. Reintroduction must not revive evidence or activation.
 	for id in _directory.nodes:
 		var evidence: Dictionary = _records[id].evidence
 		for key in evidence.keys():
 			if not _path_survives_membership(evidence[key].path, replacement):
 				evidence.erase(key)
-	for id in _authorized.keys():
-		if not replacement.edges.has(id):
-			_authorized.erase(id)
-	for id in _preferred.keys():
-		if not replacement.nodes.has(id):
-			_preferred.erase(id)
 	for id in _manual.duplicate():
 		if not replacement.nodes.has(id):
 			_manual.erase(id)
@@ -86,6 +138,8 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 			_records[id] = {"evidence": {}, "report": {}}
 	_known_catalogue = candidate
 	_directory = replacement
+	_rebuild_route_index()
+	configuration.replace_known_directory(replacement)
 	# No new transaction, service request, or byte accounting here.
 	_invalidate_local()
 
@@ -101,20 +155,93 @@ func reconcile_queued_after_revision() -> void:
 			_manual.erase(id)
 			_query_notices[id] = "%s / VERIFY INTERRUPTED: DIRECTORY REVISION" % id
 
-func authorize(id: String, enabled: bool) -> bool:
-	if not _directory.edges.has(id) or _authorized.get(id, false) == enabled:
-		return false
-	_authorized[id] = enabled
-	_invalidate_local()
-	return true
+# Convert descriptors from local equipment owners using only the known directory.
+# Configuration identity deliberately excludes transient readiness/LOS.
+func connection_bindings(descriptors: Array[Dictionary]) -> Dictionary:
+	var result := {}
+	for descriptor in descriptors:
+		var binding := ConnectionRecords.binding(_directory, descriptor.uplink,
+			descriptor.target, descriptor.rack, descriptor.get("channel", ""), descriptor.get("transmitter", ""))
+		if not binding.is_empty():
+			result[binding.uplink] = binding
+	return result
 
-func prefer(id: String, uplink: String) -> bool:
-	if not _directory.nodes.has(id) or not uplink in ["", "HF-01", "SAT-01", "SAT-02", "SAT-LR"] or _preferred.get(id, "") == uplink:
+# Called with fresh station-owned descriptors, never UI-supplied equipment.
+func activate_connection_bridge(uplink: String, nodes: Array, edges: Array, bindings: Dictionary) -> String:
+	var binding: Dictionary = bindings.get(uplink, {})
+	if binding.is_empty():
+		return ""
+	var key := configuration.activate_bridge(binding, nodes, edges, bindings)
+	if not key.is_empty():
+		_clear_path_cache()
+	return key
+
+# A local bridge operation never mutates its shared remote connections.
+func change_local_bridge(key: String, remove: bool) -> bool:
+	var bridge := configuration.bridge_reading(key)
+	if bridge.is_empty():
 		return false
-	_preferred[id] = uplink
-	return true
+	var accepted := configuration.remove_bridge(key) if remove else configuration.disable_bridge(key)
+	if accepted:
+		var uplink: String = bridge.binding.uplink
+		_invalidate_service_uplink(uplink)
+		if _chain_active(uplink):
+			var chain: Dictionary = _chains[uplink]
+			var identity := ConnectionRecords.bridge_identity(_directory, chain.binding, chain.path.nodes, chain.path.edges)
+			if identity.get("key", "") == key:
+				_stop_chain(uplink, "INTERRUPTED")
+		_invalidate_local()
+	return accepted
+
+func bridge_readings() -> Dictionary:
+	var result := {}
+	for key in configuration.export_records().bridges:
+		var bridge := configuration.bridge_reading(key)
+		if not bridge.is_empty():
+			result[key] = bridge
+	return result
+
+func has_connection_intent(uplink: String) -> bool:
+	return configuration.has_active_intent(uplink)
+
+# Invalidate evidence on deliberate binding change even if the same
+# path could later become eligible again.
+func _invalidate_service_uplink(uplink: String) -> void:
+	for id in _directory.nodes:
+		for evidence in _records[id].evidence.values():
+			if evidence.path.uplink == uplink and evidence.outcome == "REACHABLE":
+				evidence.outcome = "INTERRUPTED"
+				evidence.outcome_at = _now
+	if _pending.has(uplink):
+		_finish(uplink, "INTERRUPTED")
+
+func reconcile_connection_bindings(bindings: Dictionary) -> void:
+	for uplink in _bindings:
+		if bindings.get(uplink, {}) != _bindings[uplink]:
+			_invalidate_service_uplink(uplink)
+	_bindings = bindings.duplicate(true)
+	configuration.reconcile_bindings(bindings)
+	_clear_path_cache()
+	for uplink in _control.keys():
+		if bindings.get(uplink, {}) != _control[uplink].binding:
+			_interrupt_control(uplink)
+	for uplink in _chains.keys():
+		if _chain_active(uplink) and bindings.get(uplink, {}) != _chains[uplink].binding:
+			_stop_chain(uplink, "INTERRUPTED")
+	_invalidate_local()
+
+func invalidate_connection_uplink(uplink: String) -> void:
+	configuration.invalidate_uplink(uplink)
+	_invalidate_service_uplink(uplink)
+	_clear_path_cache()
+	if _control.has(uplink):
+		_interrupt_control(uplink)
+	if _chain_active(uplink):
+		_stop_chain(uplink, "INTERRUPTED")
 
 func refresh_local(now: int, links: Array[Dictionary]) -> void:
+	if now != _now or links != _uplinks:
+		_clear_path_cache()
 	_now = now
 	_uplinks = links.duplicate(true)
 	_invalidate_local()
@@ -126,26 +253,25 @@ func _local_link(id: String, target: String) -> Dictionary:
 	return {}
 
 func _known_path_valid(path: Dictionary) -> bool:
-	if path.is_empty() or _local_link(path.uplink, path.nodes[0]).is_empty():
-		return false
-	for id in path.nodes:
-		if not _directory.nodes.has(id):
-			return false
-	for edge in path.edges:
-		if not _authorized.get(edge, false) or not _predicted_edge(edge, _now):
-			return false
-	return true
+	return reconstructed_path_valid(path, _bindings)
 
 func _invalidate_local() -> void:
+	_clear_path_cache()
 	for id in _directory.nodes:
 		for evidence in _records[id].evidence.values():
 			if evidence.outcome == "REACHABLE" and not _known_path_valid(evidence.path):
-				# Reauthorization or a later pass cannot resurrect old evidence.
+				# Reconnection or a later pass cannot resurrect old evidence.
 				evidence.outcome = "INTERRUPTED"
 				evidence.outcome_at = _now
 	for uplink in _pending.keys():
 		if not _known_path_valid(_pending[uplink].path):
 			_finish(uplink, "INTERRUPTED")
+	for uplink in _control.keys():
+		if not _control_current(_control[uplink]):
+			_interrupt_control(uplink)
+	for uplink in _chains.keys():
+		if _chain_active(uplink) and not _chain_current(_chains[uplink]):
+			_stop_chain(uplink, "INTERRUPTED")
 
 func _key(path: Dictionary) -> String:
 	return path.uplink + "/" + "/".join(PackedStringArray(path.nodes)) + "/" + "/".join(PackedStringArray(path.edges))
@@ -157,35 +283,795 @@ func _verified(target: String, path: Dictionary) -> bool:
 	var evidence := _evidence(target, path)
 	return not evidence.is_empty() and evidence.outcome == "REACHABLE" and _now - int(evidence.verified_at) <= EVIDENCE_TTL and _known_path_valid(path)
 
-# Simple path enumeration is deliberate for the current small graph.
-func _paths(target: String) -> Array[Dictionary]:
-	var found: Array[Dictionary] = []
-	var queue: Array[Dictionary] = []
-	for link in _uplinks:
-		if link.linked and int(link.rate) > 0 and _directory.nodes.has(link.target):
-			queue.append({"uplink": link.id, "nodes": [link.target], "edges": [],
-				"rate": int(link.rate), "latency": int(link.get("latency", 1))})
-	while not queue.is_empty():
-		var path: Dictionary = queue.pop_front()
-		var tail: String = path.nodes[-1]
-		if tail == target:
-			found.append(path)
+# A min-heap of partial paths. Duration is nondecreasing on extension,
+# window and bottleneck rate are nonincreasing. Tie-break by complete
+# path identity, independent of dictionary insertion or hidden conditions.
+func _label_before(a: Dictionary, b: Dictionary, window_first: bool) -> bool:
+	if window_first and a.window != b.window:
+		return a.window > b.window
+	if a.duration != b.duration:
+		return a.duration < b.duration
+	if a.window != b.window:
+		return a.window > b.window
+	if a.path.rate != b.path.rate:
+		return a.path.rate > b.path.rate
+	return a.key < b.key
+
+func _heap_push(heap: Array[Dictionary], label: Dictionary, window_first: bool) -> void:
+	var index := heap.size()
+	heap.append(label)
+	while index > 0:
+		var parent := (index - 1) >> 1
+		if not _label_before(label, heap[parent], window_first):
+			break
+		heap[index] = heap[parent]
+		index = parent
+	heap[index] = label
+
+func _heap_pop(heap: Array[Dictionary], window_first: bool) -> Dictionary:
+	var first: Dictionary = heap[0]
+	var last: Dictionary = heap.pop_back()
+	if heap.is_empty():
+		return first
+	var index := 0
+	while index * 2 + 1 < heap.size():
+		var child := index * 2 + 1
+		if child + 1 < heap.size() and _label_before(heap[child + 1], heap[child], window_first):
+			child += 1
+		if not _label_before(heap[child], last, window_first):
+			break
+		heap[index] = heap[child]
+		index = child
+	heap[index] = last
+	return first
+
+func _make_label(path: Dictionary, remaining: int, kind: String, stage: int = 0) -> Dictionary:
+	# Continuous windows sort above every finite window; retain -1 separately
+	# for exact minimum-window propagation.
+	return {"path": path, "remaining": remaining,
+		"window": 9223372036854775807 if remaining < 0 else remaining,
+		"duration": _duration(path, kind), "key": _key(path), "stage": stage}
+
+# Shared extension boundary for bounded, feasible and selected-prefix
+# searches. All use only known topology, confirmed intent and predictions.
+func _extensions(label: Dictionary, kind: String, allowed: Dictionary, scope: Dictionary,
+		fit_only: bool) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var path: Dictionary = label.path
+	var tail: String = path.nodes[-1]
+	if not _directory.nodes[tail].forward:
+		return result
+	var hops: Array = scope.get("orbital_hops", [])
+	for id in _adjacency[tail]:
+		if not allowed.get(id, false):
 			continue
-		if not _directory.nodes[tail].forward:
+		var edge: Dictionary = _directory.edges[id]
+		var next: String = edge.b if edge.a == tail else edge.a
+		if next in path.nodes:
 			continue
-		for id in _directory.edges:
-			if not _authorized.get(id, false) or not _predicted_edge(id, _now):
+		var stage: int = label.stage
+		if ConnectionRecords.edge_kind(_directory, id) == "ORBITAL":
+			if stage >= hops.size() or hops[stage] != [id, tail, next]:
+				continue
+			stage += 1
+		var contact := _predicted_remaining(id, _now)
+		if contact == 0:
+			continue
+		var remaining: int = label.remaining
+		if contact >= 0:
+			remaining = contact if remaining < 0 else mini(remaining, contact)
+		var child: Dictionary = path.duplicate(true)
+		child.nodes.append(next)
+		child.edges.append(id)
+		child.rate = mini(int(child.rate), int(edge.rate))
+		child.latency += int(edge.latency)
+		var extended := _make_label(child, remaining, kind, stage)
+		# A partial path that cannot fit cannot become feasible by extension.
+		if not fit_only or extended.window > extended.duration:
+			result.append(extended)
+	return result
+
+func _source_label(link: Dictionary, kind: String) -> Dictionary:
+	return _make_label({"uplink": link.id, "nodes": [link.target], "edges": [],
+		"rate": int(link.rate), "latency": int(link.get("latency", 1))},
+		int(link.get("remaining", -1)), kind)
+
+func _retain_label(result: Dictionary, label: Dictionary) -> void:
+	var tail: String = label.path.nodes[-1]
+	if not result.has(tail):
+		result[tail] = {}
+	result[tail][label.key] = label.path
+
+# Each scope contains confirmed edges and one explicit orbital sequence.
+func _collect_candidates(link: Dictionary, kind: String, quota: int, window_first: bool,
+		result: Dictionary, scope: Dictionary, fit_only: bool = false,
+		seed: Dictionary = {}) -> void:
+	var source := _source_label(link, kind) if seed.is_empty() else _make_label(seed.path, seed.remaining, kind, seed.stage)
+	if fit_only and source.window <= source.duration:
+		return
+	var heap: Array[Dictionary] = []
+	_heap_push(heap, source, window_first)
+	var accepted := {}
+	var allowed: Dictionary = scope.confirmed
+	while not heap.is_empty():
+		var label := _heap_pop(heap, window_first)
+		var tail: String = label.path.nodes[-1]
+		var stage: int = label.stage
+		var state_key := "%s/%d" % [tail, stage]
+		var count: int = accepted.get(state_key, 0)
+		if count >= quota:
+			continue
+		accepted[state_key] = count + 1
+		_retain_label(result, label)
+		for child in _extensions(label, kind, allowed, scope, fit_only):
+			var next: String = child.path.nodes[-1]
+			var next_key := "%s/%d" % [next, int(child.stage)]
+			if int(accepted.get(next_key, 0)) < quota:
+				_heap_push(heap, child, window_first)
+
+# Current known contact minimum, independent of actual configuration.
+func _candidate_window(path: Dictionary, link: Dictionary) -> int:
+	var remaining: int = link.get("remaining", -1)
+	for edge in path.edges:
+		var contact := _predicted_remaining(edge, _now)
+		if contact >= 0:
+			remaining = contact if remaining < 0 else mini(remaining, contact)
+	return remaining
+
+func _candidate_fits(path: Dictionary, link: Dictionary, kind: String) -> bool:
+	var remaining := _candidate_window(path, link)
+	return remaining < 0 or remaining > _duration(path, kind)
+
+# For unordered graphs, metric dominance is sufficient for feasibility:
+# a dominating prefix has no greater latency, no lower bottleneck rate,
+# and no shorter contact. If its continuation revisits a node, removing
+# that cycle cannot worsen these metrics. Never use this dominance across
+# ordered orbital stages, where removing a cycle could omit required hops.
+func _dominates(a: Dictionary, b: Dictionary) -> bool:
+	return a.path.latency <= b.path.latency and a.path.rate >= b.path.rate and a.window >= b.window
+
+func _collect_feasible(link: Dictionary, kind: String, missing: Dictionary,
+		result: Dictionary, scope: Dictionary) -> void:
+	var source := _source_label(link, kind)
+	if source.window <= source.duration:
+		return
+	var heap: Array[Dictionary] = []
+	_heap_push(heap, source, false)
+	var fronts := {}
+	var allowed: Dictionary = scope.confirmed
+	while not heap.is_empty() and not missing.is_empty():
+		var label := _heap_pop(heap, false)
+		var tail: String = label.path.nodes[-1]
+		var front: Array = fronts.get(tail, [])
+		var dominated := false
+		for previous in front:
+			if _dominates(previous, label):
+				dominated = true
+				break
+		if dominated:
+			continue
+		for index in range(front.size() - 1, -1, -1):
+			if _dominates(label, front[index]):
+				front.remove_at(index)
+		front.append(label)
+		fronts[tail] = front
+		if missing.has(tail):
+			_retain_label(result, label)
+			missing.erase(tail)
+		for child in _extensions(label, kind, allowed, scope, true):
+			_heap_push(heap, child, false)
+
+# Reverse reachability on the relaxed (node, ordered-hop stage) graph.
+# This deliberately ignores prior visits and is only a necessary condition
+# for a simple path. It rules out disconnected prefixes before backtracking.
+func _selected_predecessors(scope: Dictionary, target: String, required_stage: int) -> Dictionary:
+	var reachable := {}
+	var queue: Array[Dictionary] = [{"node": target, "stage": required_stage}]
+	var head := 0
+	var hops: Array = scope.orbital_hops
+	reachable["%s/%d" % [target, required_stage]] = true
+	while head < queue.size():
+		var current: Dictionary = queue[head]
+		head += 1
+		var node: String = current.node
+		var stage: int = current.stage
+		for id in _adjacency[node]:
+			if not scope.confirmed.has(id) or not _predicted_edge(id, _now):
 				continue
 			var edge: Dictionary = _directory.edges[id]
-			var next: String = edge.b if edge.a == tail else (edge.a if edge.b == tail else "")
-			if next.is_empty() or next in path.nodes:
+			var previous: String = edge.b if edge.a == node else edge.a
+			if not _directory.nodes[previous].forward:
 				continue
-			var child: Dictionary = path.duplicate(true)
-			child.nodes.append(next)
-			child.edges.append(id)
-			child.rate = mini(int(child.rate), int(edge.rate))
-			child.latency += int(edge.latency)
-			queue.append(child)
+			var previous_stage := stage
+			if ConnectionRecords.edge_kind(_directory, id) == "ORBITAL":
+				if stage <= 0 or hops[stage - 1] != [id, previous, node]:
+					continue
+				previous_stage -= 1
+			var key := "%s/%d" % [previous, previous_stage]
+			if not reachable.has(key):
+				reachable[key] = true
+				queue.append({"node": previous, "stage": previous_stage})
+	return reachable
+
+# A selected bridge may need a different simple-path history to complete
+# its ordered sequence. Search only for a missing selected prefix (or a
+# missing feasible continuation), never enumerate all global routes.
+# Depth-first work is limited to the explicit scope; fail quickly if a
+# required orbital edge is unconfirmed or outside its contact window.
+func _find_selected_path(link: Dictionary, scope: Dictionary, target: String,
+		required_stage: int, kind: String, fit_only: bool) -> Dictionary:
+	var hops: Array = scope.orbital_hops
+	for index in range(required_stage):
+		var id: String = hops[index][0]
+		if not scope.confirmed.has(id) or not _predicted_edge(id, _now):
+			return {}
+	var source := _source_label(link, kind)
+	if fit_only and source.window <= source.duration:
+		return {}
+	var reachable := _selected_predecessors(scope, target, required_stage)
+	if not reachable.has("%s/0" % link.target):
+		return {}
+	var stack: Array[Dictionary] = [source]
+	while not stack.is_empty():
+		var label: Dictionary = stack.pop_back()
+		var tail: String = label.path.nodes[-1]
+		var stage: int = label.stage
+		if tail == target:
+			if stage == required_stage:
+				return label
+			# A simple path cannot return to its destination.
+			continue
+		var children := _extensions(label, kind, scope.confirmed, scope, fit_only)
+		# Prefer shorter extensions, with stable identity tie-break. Reject
+		# early visits to mandatory future nodes: they cannot be revisited.
+		children.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _label_before(a, b, false))
+		for index in range(children.size() - 1, -1, -1):
+			var child: Dictionary = children[index]
+			var progress: int = child.stage
+			if progress > required_stage or not reachable.has("%s/%d" % [child.path.nodes[-1], progress]):
+				continue
+			var possible := true
+			for future in range(progress, required_stage):
+				var hop: Array = hops[future]
+				if hop[2] in child.path.nodes or (hop[1] in child.path.nodes and (future != progress or hop[1] != child.path.nodes[-1])):
+					possible = false
+					break
+			if possible:
+				stack.append(child)
+	return {}
+
+# Keep every valid prefix of a recovered witness, not just its final
+# destination. Reconstruct the rate/latency from current known inputs.
+func _retain_witness(result: Dictionary, witness: Dictionary, link: Dictionary, kind: String) -> void:
+	var prefix: Dictionary = _source_label(link, kind).path
+	_retain_label(result, _make_label(prefix, _candidate_window(prefix, link), kind))
+	for index in range(witness.path.edges.size()):
+		var id: String = witness.path.edges[index]
+		var edge: Dictionary = _directory.edges[id]
+		var child: Dictionary = prefix.duplicate(true)
+		child.nodes.append(witness.path.nodes[index + 1])
+		child.edges.append(id)
+		child.rate = mini(int(child.rate), int(edge.rate))
+		child.latency += int(edge.latency)
+		_retain_label(result, _make_label(child, _candidate_window(child, link), kind))
+		prefix = child
+
+func _has_prefix(paths: Dictionary, edge: String, link: Dictionary, kind: String) -> bool:
+	for path in paths.values():
+		if edge in path.edges and (kind.is_empty() or _candidate_fits(path, link, kind)):
+			return true
+	return false
+
+# Merge one selected scope at a time: an alternative from a different
+# bridge cannot suppress recovery of an explicitly selected prefix.
+func _search_scope(link: Dictionary, result: Dictionary, scope: Dictionary) -> void:
+	var selected := {}
+	_collect_candidates(link, "VERIFY", VERIFY_LABELS, false, selected, scope)
+	_collect_candidates(link, "STATUS", STATUS_LABELS, false, selected, scope)
+	_collect_candidates(link, "VERIFY", WINDOW_LABELS, true, selected, scope)
+	var hops: Array = scope.get("orbital_hops", [])
+	for index in range(hops.size()):
+		var hop: Array = hops[index]
+		var target: String = hop[2]
+		if _has_prefix(selected.get(target, {}), hop[0], link, ""):
+			continue
+		var witness := _find_selected_path(link, scope, target, index + 1, "VERIFY", false)
+		if not witness.is_empty():
+			# Preserve the recovered path and its onward forwarding options.
+			_retain_witness(selected, witness, link, "VERIFY")
+			_collect_candidates(link, "VERIFY", VERIFY_LABELS, false, selected, scope, false, witness)
+			_collect_candidates(link, "STATUS", STATUS_LABELS, false, selected, scope, false, witness)
+			_collect_candidates(link, "VERIFY", WINDOW_LABELS, true, selected, scope, false, witness)
+	for kind in ["VERIFY", "STATUS"]:
+		var missing := {}
+		for target in selected:
+			var fits := false
+			for path in selected[target].values():
+				if _candidate_fits(path, link, kind):
+					fits = true
+					break
+			if not fits:
+				missing[target] = true
+		if hops.is_empty():
+			if not missing.is_empty():
+				_collect_feasible(link, kind, missing, selected, scope)
+		else:
+			if not missing.is_empty():
+				_collect_candidates(link, kind, 1, false, selected, scope, true)
+			for index in range(hops.size()):
+				var hop: Array = hops[index]
+				var target: String = hop[2]
+				if _has_prefix(selected.get(target, {}), hop[0], link, kind):
+					continue
+				var witness := _find_selected_path(link, scope, target, index + 1, kind, true)
+				if not witness.is_empty():
+					_retain_witness(selected, witness, link, kind)
+					_collect_candidates(link, kind, 1, false, selected, scope, true, witness)
+			# A feasible bridge prefix alone does not guarantee feasible
+			# onward forwarding. Recover missing fit at previewed targets
+			# in the same scope, only if the ordinary fit pass failed.
+			for target in missing:
+				var found := false
+				for path in selected.get(target, {}).values():
+					if _candidate_fits(path, link, kind):
+						found = true
+						break
+				if found:
+					continue
+				for stage in range(hops.size() + 1):
+					var continuation := _find_selected_path(link, scope, target, stage, kind, true)
+					if not continuation.is_empty():
+						_retain_witness(selected, continuation, link, kind)
+						_collect_candidates(link, kind, 1, false, selected, scope, true, continuation)
+						break
+	for target in selected:
+		if not result.has(target):
+			result[target] = {}
+		result[target].merge(selected[target], true)
+
+# Share a single derived candidate index across destinations. The ordinary
+# passes remain bounded; feasibility recovery adds at most one candidate
+# per missing target and kind in an unordered scope.
+func _build_path_cache() -> void:
+	_path_cache.clear()
+	var candidates := reconstructed_candidates(_bindings)
+	for target in candidates:
+		var indexed := {}
+		for path in candidates[target]:
+			indexed[_key(path)] = path
+		_path_cache[target] = indexed
+	_path_cache_ready = true
+
+# Pure batch planning from confirmed configuration and explicit bridges.
+func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
+	var confirmed := {}
+	for edge in _directory.edges:
+		if configuration.configured_for_use(edge):
+			confirmed[edge] = true
+	var result := {}
+	for link in _uplinks:
+		if not link.linked or int(link.rate) <= 0 or int(link.get("remaining", -1)) == 0:
+			continue
+		var binding: Dictionary = bindings.get(link.id, {})
+		if not ConnectionRecords.valid_binding(_directory, binding) or binding.uplink != link.id or binding.target != link.target:
+			continue
+		var scopes: Array = []
+		if link.id == "HF-01":
+			scopes.append([])
+		for bridge in configuration.active_bridges(binding):
+			scopes.append(bridge.orbital_hops)
+		for hops in scopes:
+			var scope := {"confirmed": confirmed, "orbital_hops": hops}
+			_search_scope(link, result, scope)
+	for target in result.keys():
+		result[target] = result[target].values()
+	# Paths belong only to this batch, not to an authoritative or reused cache.
+	return result
+
+# Revalidate any retained or selected path at the next transport boundary.
+# This is eligibility, NOT proof of reception. An existing verified path
+# need not appear in the bounded candidate set to remain eligible. The
+# transport must pin its equipment/activation identity separately; this
+# check alone does not establish continuity across a deliberate rebind.
+func reconstructed_path_valid(path: Dictionary, bindings: Dictionary) -> bool:
+	if not path.get("nodes") is Array or path.nodes.is_empty() or not path.nodes[-1] is String:
+		return false
+	if not _valid_saved_path(path, path.nodes[-1]):
+		return false
+	var link := _local_link(path.uplink, path.nodes[0])
+	if link.is_empty() or int(link.rate) <= 0 or int(link.get("remaining", -1)) == 0:
+		return false
+	var binding: Dictionary = bindings.get(path.uplink, {})
+	if not ConnectionRecords.valid_binding(_directory, binding) or binding.uplink != path.uplink or binding.target != path.nodes[0]:
+		return false
+	var hops: Array = []
+	for index in range(path.edges.size()):
+		var edge: String = path.edges[index]
+		if not configuration.configured_for_use(edge) or not _predicted_edge(edge, _now):
+			return false
+		if ConnectionRecords.edge_kind(_directory, edge) == "ORBITAL":
+			hops.append([edge, path.nodes[index], path.nodes[index + 1]])
+	if path.uplink == "HF-01" and hops.is_empty():
+		return true
+	for bridge in configuration.active_bridges(binding):
+		if hops.size() <= bridge.orbital_hops.size() and hops == bridge.orbital_hops.slice(0, hops.size()):
+			return true
+	return false
+
+# Internal delivery check for the subsequent timed exchange engine only.
+# Do not call from candidate ranking, preview, or presentation. Actual
+# configuration is independent of observed configuration and physical RF.
+func reconstructed_path_deliverable(path: Dictionary, bindings: Dictionary) -> bool:
+	if not reconstructed_path_valid(path, bindings):
+		return false
+	for edge in path.edges:
+		if _world.configured_edge_state(edge) != "ENABLED":
+			return false
+	return _actual(path)
+
+# Construct an exact explicitly selected path from current local equipment
+# and known definitions. Caller never supplies rate, latency or remote truth.
+# A preview may contain unconfirmed or out-of-contact hops; the transport
+# eligibility boundary below rejects them as appropriate.
+func _selected_connection_path(binding: Dictionary, nodes: Array, edges: Array, bindings: Dictionary) -> Dictionary:
+	if not ConnectionRecords.valid_binding(_directory, binding) or bindings.get(binding.uplink, {}) != binding:
+		return {}
+	if nodes.is_empty() or nodes.size() != edges.size() + 1 or nodes[0] != binding.target or not nodes[-1] is String:
+		return {}
+	var link := _local_link(binding.uplink, binding.target)
+	if link.is_empty() or int(link.rate) <= 0 or int(link.get("remaining", -1)) == 0:
+		return {}
+	var rate: int = link.rate
+	var latency: int = link.get("latency", 1)
+	for id in edges:
+		if not id is String or not _directory.edges.has(id):
+			return {}
+		var edge: Dictionary = _directory.edges[id]
+		rate = mini(rate, int(edge.rate))
+		latency += int(edge.latency)
+	var path := {"uplink": binding.uplink, "nodes": nodes.duplicate(true),
+		"edges": edges.duplicate(true), "rate": rate, "latency": latency}
+	return path if _valid_saved_path(path, nodes[-1]) else {}
+
+# Nonmutating chain preview. ENABLED may establish several successive hops;
+# DISABLED/REMOVE concern only the final selected edge, reached via the prefix.
+# A zero-edge satellite selection is an activation-only preview, not a mutation.
+# Neither preview nor its returned binding constitutes an accepted command.
+func connection_chain_preview(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> Dictionary:
+	if desired not in ConnectionRecords.DESIRED_STATES:
+		return {}
+	if edges.is_empty() and (desired != "ENABLED" or uplink == "HF-01"):
+		return {}
+	var binding: Dictionary = bindings.get(uplink, {})
+	var path := _selected_connection_path(binding, nodes, edges, bindings)
+	if path.is_empty():
+		return {}
+	var steps: Array[Dictionary] = []
+	var prefix_confirmed := true
+	var prefix_contact := true
+	var link := _local_link(uplink, binding.target)
+	for index in range(edges.size()):
+		var id: String = edges[index]
+		var observation := configuration.edge_reading(id)
+		var operation: Dictionary = observation.operation
+		var record: Dictionary = observation.configuration
+		var confirmed := configuration.configured_for_use(id)
+		var selected_action: String = desired if index == edges.size() - 1 else "ENABLED"
+		var action_required: bool = not confirmed if selected_action == "ENABLED" else record.get("observed", "") != selected_action or selected_action == "REMOVE"
+		# Nonfinal steps in a disable/remove path are prerequisites only.
+		var prerequisite := desired != "ENABLED" and index < edges.size() - 1
+		var state := "CONFIRMED" if confirmed else "REQUIRED"
+		if prerequisite and not confirmed:
+			state = "PREFIX REQUIRED"
+		elif not operation.is_empty():
+			state = "RETRY" if operation.request.desired == selected_action and operation.phase in ["QUEUED", "UNCERTAIN"] else "PENDING"
+		elif selected_action != "ENABLED":
+			state = "ABSENT" if record.is_empty() else ("REQUIRED" if action_required else "CONFIRMED")
+		var contact := _predicted_remaining(id, _now)
+		prefix_contact = prefix_contact and contact != 0
+		steps.append({"edge": id, "from": nodes[index], "to": nodes[index + 1],
+			"state": state, "desired": selected_action, "prerequisite": prerequisite,
+			"prefix_confirmed": prefix_confirmed, "contact_available": prefix_contact,
+			"observed": record.get("observed", "UNKNOWN"), "remaining": contact})
+		prefix_confirmed = prefix_confirmed and confirmed
+	return {"binding": binding.duplicate(true), "path": path, "desired": desired,
+		"steps": steps, "remaining": _candidate_window(path, link),
+		"native_busy": bool(link.get("busy", true))}
+
+# Internal control-plane eligibility, deliberately separate from ordinary
+# forwarding. Every hop before the final candidate must be confirmed.
+# The explicit selection can traverse its own confirmed orbital prefix
+# before the completed bridge is activated; no implicit bridge discovery.
+# Caller supplies the pinned selection binding and fresh owner bindings.
+# Busy/rack arbitration and actual attempt identity are transport duties.
+func connection_control_path(binding: Dictionary, nodes: Array, edges: Array,
+		bindings: Dictionary) -> Dictionary:
+	if edges.is_empty():
+		return {}
+	var path := _selected_connection_path(binding, nodes, edges, bindings)
+	if path.is_empty():
+		return {}
+	for index in range(edges.size()):
+		var id: String = edges[index]
+		if not _predicted_edge(id, _now):
+			return {}
+		if index < edges.size() - 1 and not configuration.configured_for_use(id):
+			return {}
+	return path
+
+# Delivery-only check: the final candidate is exempt from logical ENABLED
+# on both request and ACK, including after a remote disable/remove commits.
+# All earlier edges must still be actually enabled and physically usable.
+# No result of this method is exposed as preflight or a received ACK.
+func connection_control_deliverable(binding: Dictionary, nodes: Array, edges: Array,
+		bindings: Dictionary) -> bool:
+	var path := connection_control_path(binding, nodes, edges, bindings)
+	if path.is_empty():
+		return false
+	for index in range(edges.size() - 1):
+		if _world.configured_edge_state(edges[index]) != "ENABLED":
+			return false
+	return _actual(path)
+
+# Fictional protocol frames: deterministic UTF-8 arrays with explicit type,
+# edge, operation identity and action; ACK also carries result and commit time.
+# Byte offsets refer to these exact frames, not a nominal packet size.
+static func _control_request_size(request: Dictionary) -> int:
+	return JSON.stringify(["CONFIG", request.edge, request.sequence, request.desired]).to_utf8_buffer().size()
+
+static func _control_ack_size(ack: Dictionary) -> int:
+	return JSON.stringify(["CONFIG ACK", ack.edge, ack.sequence, ack.desired, ack.state, ack.committed_at]).to_utf8_buffer().size()
+
+# Submit exactly one selected candidate hop (the last edge). Busy uplinks
+# reject without creating intent. Explicit retries use the same unresolved
+# operation identity; this does not implement automatic retry policy.
+func begin_connection_exchange(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> bool:
+	if _chain_active(uplink):
+		return false
+	return _begin_control(uplink, nodes, edges, desired, bindings)
+
+func _begin_control(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary, chain_id: int = 0) -> bool:
+	if desired not in ConnectionRecords.DESIRED_STATES or _control.has(uplink) or (_pending.has(uplink) and _pending[uplink].kind != "VERIFY"):
+		return false
+	var binding: Dictionary = bindings.get(uplink, {})
+	var path := connection_control_path(binding, nodes, edges, bindings)
+	if path.is_empty():
+		return false
+	var link := _local_link(uplink, binding.target)
+	if link.get("busy", true):
+		return false
+	var edge: String = edges[-1]
+	var operation: Dictionary = configuration.edge_reading(edge).operation
+	if not operation.is_empty():
+		if operation.phase not in ["QUEUED", "UNCERTAIN"] or operation.request.desired != desired:
+			return false
+	else:
+		if configuration.request_change(edge, desired).is_empty():
+			return false
+	var request := configuration.dispatch(edge, _now)
+	if request.is_empty():
+		return false
+	operation = configuration.edge_reading(edge).operation
+	if _pending.has(uplink):
+		_finish(uplink, "INTERRUPTED")
+	_control[uplink] = {"binding": binding.duplicate(true), "path": path,
+		"request": request, "attempt": int(operation.attempt), "started_at": _now,
+		"chain_id": chain_id, "phase": "TX", "bytes": 0, "transit_seconds": 0, "reply_wait_seconds": 0,
+		"request_lost": false, "reply_lost": false, "ack": {}}
+	# A newly pending disable/remove immediately invalidates other control
+	# prefixes. No time, bytes, or actual mutation are advanced by submit.
+	_invalidate_local()
+	return true
+
+func _control_current(transaction: Dictionary) -> bool:
+	var binding: Dictionary = transaction.binding
+	var path: Dictionary = transaction.path
+	# Current binding continuity is reconciled separately at equipment
+	# transitions. This check is for local link, prefix and attempt identity.
+	if connection_control_path(binding, path.nodes, path.edges, {binding.uplink: binding}).is_empty():
+		return false
+	var operation: Dictionary = configuration.edge_reading(transaction.request.edge).get("operation", {})
+	return not operation.is_empty() and operation.phase == "IN_FLIGHT" and operation.request == transaction.request and operation.attempt == transaction.attempt
+
+func _interrupt_control(uplink: String) -> void:
+	var transaction: Dictionary = _control[uplink]
+	var request: Dictionary = transaction.request
+	configuration.interrupt(request.edge, request.sequence, transaction.attempt)
+	_control.erase(uplink)
+	if _chain_active(uplink):
+		_end_chain(uplink, "UNCERTAIN")
+
+# No hidden payload or drop flags in presentation. A missing transaction
+# is not proof of success; consult the local operation and observation.
+func connection_exchange_readings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for uplink in _control:
+		var tr: Dictionary = _control[uplink]
+		var total := _control_ack_size(tr.ack) if tr.phase == "RX" else _control_request_size(tr.request)
+		result.append({"uplink": uplink, "edge": tr.request.edge, "sequence": tr.request.sequence,
+			"attempt": tr.attempt, "phase": tr.phase, "bytes": tr.bytes, "total": total,
+			"elapsed_seconds": _now - int(tr.started_at)})
+	return result
+
+func _chain_active(uplink: String) -> bool:
+	return _chains.has(uplink) and _chains[uplink].status == "ACTIVE"
+
+func _chain_action(chain: Dictionary) -> String:
+	return chain.desired if int(chain.next_index) == chain.path.edges.size() - 1 else "ENABLED"
+
+# Completed prefix is checked at each command and elapsed boundary. Future
+# contacts are not required until their selected step is reached.
+func _chain_current(chain: Dictionary) -> bool:
+	var binding: Dictionary = chain.binding
+	var path: Dictionary = chain.path
+	var current := _selected_connection_path(binding, path.nodes, path.edges, {binding.uplink: binding})
+	if current.is_empty():
+		return false
+	for index in range(int(chain.next_index)):
+		var edge: String = path.edges[index]
+		if not configuration.configured_for_use(edge) or not _predicted_edge(edge, _now):
+			return false
+	if int(chain.next_index) < path.edges.size():
+		return _predicted_edge(path.edges[chain.next_index], _now)
+	return true
+
+func _end_chain(uplink: String, status: String) -> void:
+	var chain: Dictionary = _chains[uplink]
+	chain.status = status
+	chain.ended_at = _now
+
+func _stop_chain(uplink: String, status: String) -> void:
+	if not _chain_active(uplink):
+		return
+	if _control.has(uplink):
+		_interrupt_control(uplink)
+		# Interruption after dispatch leaves unresolved local intent. An
+		# explicit cancel has its own outcome, but never rolls back intent.
+		if status != "CANCELED":
+			return
+	_end_chain(uplink, status)
+
+# Skip only already-confirmed prerequisites. New mutations start strictly
+# in order, and a pending mutation never counts as completed.
+func _skip_confirmed(chain: Dictionary) -> void:
+	while int(chain.next_index) < chain.path.edges.size():
+		var edge: String = chain.path.edges[chain.next_index]
+		if _chain_action(chain) != "ENABLED" or not configuration.configured_for_use(edge) or not _predicted_edge(edge, _now):
+			break
+		chain.next_index += 1
+
+func _finish_chain(uplink: String) -> void:
+	var chain: Dictionary = _chains[uplink]
+	if chain.desired == "ENABLED":
+		if not _chain_current(chain):
+			_end_chain(uplink, "INTERRUPTED")
+			return
+		var identity := ConnectionRecords.bridge_identity(_directory, chain.binding, chain.path.nodes, chain.path.edges)
+		if not identity.is_empty():
+			if configuration.activate_bridge(chain.binding, chain.path.nodes, chain.path.edges, {uplink: chain.binding}).is_empty():
+				_end_chain(uplink, "INTERRUPTED")
+				return
+	_clear_path_cache()
+	_end_chain(uplink, "COMPLETE")
+
+# Returns a monotonic selection identity, or zero on rejection. No bytes
+# are spent here. A busy native or substantive service uplink rejects initial submission
+# (lightweight VERIFY may yield to accepted operator intent).
+func begin_connection_chain(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> int:
+	if _chain_active(uplink) or _control.has(uplink) or (_pending.has(uplink) and _pending[uplink].kind != "VERIFY"):
+		return 0
+	var preview := connection_chain_preview(uplink, nodes, edges, desired, bindings)
+	if preview.is_empty() or preview.native_busy:
+		return 0
+	var binding: Dictionary = preview.binding
+	var path: Dictionary = preview.path
+	var chain := {"id": _chain_sequence + 1, "binding": binding, "path": path,
+		"desired": desired, "next_index": 0, "status": "ACTIVE",
+		"started_at": _now, "ended_at": -1}
+	_skip_confirmed(chain)
+	if not _chain_current(chain):
+		return 0
+	var index: int = chain.next_index
+	if index == edges.size():
+		# No configuration mutation is needed. A fully confirmed explicit
+		# orbital selection may activate, but HF ground-only is a no-op.
+		if desired != "ENABLED" or ConnectionRecords.bridge_identity(_directory, binding, nodes, edges).is_empty():
+			return 0
+	else:
+		if desired != "ENABLED" and index != edges.size() - 1:
+			return 0
+		if not _begin_control(uplink, nodes.slice(0, index + 2), edges.slice(0, index + 1), _chain_action(chain), bindings, chain.id):
+			return 0
+	_chain_sequence += 1
+	_chains[uplink] = chain
+	if index == edges.size():
+		if _pending.has(uplink):
+			_finish(uplink, "INTERRUPTED")
+		_finish_chain(uplink)
+	return _chain_sequence
+
+func cancel_connection_chain(uplink: String, id: int) -> bool:
+	if not _chain_active(uplink) or _chains[uplink].id != id:
+		return false
+	_stop_chain(uplink, "CANCELED")
+	return true
+
+# Advance only after a fully received ACK accepted by the local owner.
+# Subsequent hops are started at the end of the current simulation second
+# and cannot spend bytes until the next interval.
+func _chain_acknowledged(uplink: String) -> void:
+	if not _chain_active(uplink):
+		return
+	var chain: Dictionary = _chains[uplink]
+	chain.next_index += 1
+	if chain.next_index == chain.path.edges.size():
+		_finish_chain(uplink)
+
+func _schedule_chains() -> void:
+	var uplinks := _chains.keys()
+	uplinks.sort()
+	for uplink in uplinks:
+		if not _chain_active(uplink) or _control.has(uplink):
+			continue
+		var chain: Dictionary = _chains[uplink]
+		if not _chain_current(chain):
+			_stop_chain(uplink, "INTERRUPTED")
+			continue
+		_skip_confirmed(chain)
+		if not _chain_current(chain):
+			_stop_chain(uplink, "INTERRUPTED")
+			continue
+		if chain.next_index == chain.path.edges.size():
+			_finish_chain(uplink)
+			continue
+		var binding: Dictionary = chain.binding
+		var link := _local_link(uplink, binding.target)
+		# An ACK is consumed only on a free interval, and chains reserve
+		# their uplink. Do not retain an ambiguous undispatched active step.
+		if link.get("busy", true) or _pending.has(uplink):
+			_stop_chain(uplink, "INTERRUPTED")
+			continue
+		var index: int = chain.next_index
+		if not _begin_control(uplink, chain.path.nodes.slice(0, index + 2),
+				chain.path.edges.slice(0, index + 1), _chain_action(chain), {uplink: binding}, chain.id):
+			_stop_chain(uplink, "INTERRUPTED")
+
+func connection_chain_readings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var uplinks := _chains.keys()
+	uplinks.sort()
+	for uplink in uplinks:
+		var row: Dictionary = _chains[uplink].duplicate(true)
+		# Only the selected known path and progress, not transport drop
+		# flags or the unreceived remote result, reach the instrument.
+		result.append(row)
+	return result
+
+func _paths(target: String) -> Array[Dictionary]:
+	if not _path_cache_ready:
+		_build_path_cache()
+	var found: Array[Dictionary] = []
+	var candidates: Dictionary = _path_cache.get(target, {})
+	found.assign(candidates.values())
+	# A previously proven route may fall outside the bounded search's
+	# selected alternatives. Preserve currently valid evidence and capacity,
+	# without promoting any unobserved remote condition or rewriting history.
+	if not _records.has(target):
+		return found
+	for key in _records[target].evidence:
+		if candidates.has(key):
+			continue
+		var evidence: Dictionary = _records[target].evidence[key]
+		if not _verified(target, evidence.path):
+			continue
+		var retained: Dictionary = evidence.path.duplicate(true)
+		retained.rate = _capacity(retained)
+		if retained.rate > 0:
+			found.append(retained)
 	return found
 
 func _duration(path: Dictionary, kind: String) -> int:
@@ -203,7 +1089,7 @@ func _fits(path: Dictionary, kind: String) -> bool:
 
 func _available(path: Dictionary) -> bool:
 	var local := _local_link(path.uplink, path.nodes[0])
-	return not local.is_empty() and not local.get("busy", true) and not _pending.has(path.uplink)
+	return not local.is_empty() and not local.get("busy", true) and not _pending.has(path.uplink) and not _control.has(path.uplink) and not _chain_active(path.uplink)
 
 func _cooldown(target: String, path: Dictionary) -> bool:
 	var evidence := _evidence(target, path)
@@ -212,11 +1098,6 @@ func _cooldown(target: String, path: Dictionary) -> bool:
 func _better(target: String, a: Dictionary, b: Dictionary, kind: String) -> bool:
 	if b.is_empty():
 		return true
-	var preferred: String = _preferred.get(target, "")
-	var ap: bool = a.uplink == preferred
-	var bp: bool = b.uplink == preferred
-	if ap != bp:
-		return ap
 	var av := _verified(target, a)
 	var bv := _verified(target, b)
 	if av != bv:
@@ -290,7 +1171,12 @@ func request_status(id: String) -> bool:
 	return true
 
 func _begin(id: String, path: Dictionary, kind: String) -> void:
+	# Search estimates use the nominal formatted next request size. A change
+	# in its digit width changes ranking even at the same simulation time.
+	var previous_width := maxi(6, str(_sequence + 1).length())
 	_sequence += 1
+	if maxi(6, str(_sequence + 1).length()) != previous_width:
+		_clear_path_cache()
 	var key := _key(path)
 	var evidence: Dictionary = _records[id].evidence
 	if not evidence.has(key):
@@ -340,7 +1226,7 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 	var transaction: Dictionary = _pending[uplink]
 	var path: Dictionary = transaction.path
 	var local := _local_link(uplink, path.nodes[0])
-	var actual := _actual(path)
+	var actual := reconstructed_path_deliverable(path, _bindings)
 	if transaction.phase == "TRANSIT":
 		if transaction.transit_seconds < int(path.latency):
 			transaction.request_lost = transaction.request_lost or not actual
@@ -391,6 +1277,69 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 			if transaction.bytes == transaction.total:
 				_finish(uplink, "REACHABLE")
 
+# Same interval/latency convention as native routed VERIFY/STATUS. Local
+# bytes are observable even when a hidden fault drops the request. Actual
+# state is consulted only here, never by command acceptance or previews.
+func _advance_control(uplink: String, budgets: Dictionary) -> void:
+	var tr: Dictionary = _control[uplink]
+	if not _control_current(tr):
+		_interrupt_control(uplink)
+		return
+	var path: Dictionary = tr.path
+	var binding: Dictionary = tr.binding
+	var local := _local_link(uplink, path.nodes[0])
+	var actual := connection_control_deliverable(binding, path.nodes, path.edges, {uplink: binding})
+	if tr.phase == "TRANSIT":
+		if int(tr.transit_seconds) < int(path.latency):
+			tr.request_lost = tr.request_lost or not actual
+		else:
+			tr.reply_lost = tr.reply_lost or not actual
+		tr.transit_seconds += 1
+		if tr.transit_seconds == path.latency and not tr.request_lost:
+			tr.ack = _world.receive_connection_request(tr.request, _now)
+			tr.reply_lost = tr.ack.is_empty()
+		if tr.transit_seconds == int(path.latency) * 2:
+			tr.phase = "WAIT REPLY"
+		return
+	if tr.phase in ["WAIT REPLY", "RX"]:
+		tr.reply_lost = tr.reply_lost or not actual
+	if local.get("busy", true):
+		return
+	var opportunity := _byte_opportunity(path, local, budgets)
+	if opportunity <= 0:
+		return
+	if tr.phase == "TX":
+		var total := _control_request_size(tr.request)
+		var count := mini(opportunity, total - int(tr.bytes))
+		_spend(path, budgets, count)
+		_record_interval_bytes(uplink, "tx", count)
+		tr.bytes += count
+		tr.request_lost = tr.request_lost or not actual
+		if tr.bytes == total:
+			tr.phase = "TRANSIT"
+		return
+	if tr.request_lost or tr.reply_lost or tr.ack.is_empty():
+		tr.reply_wait_seconds += 1
+		if tr.reply_wait_seconds >= REPLY_TIMEOUT:
+			_interrupt_control(uplink)
+		return
+	if tr.phase == "WAIT REPLY":
+		tr.phase = "RX"
+		tr.bytes = 0
+	var total := _control_ack_size(tr.ack)
+	var count := mini(opportunity, total - int(tr.bytes))
+	_spend(path, budgets, count)
+	_record_interval_bytes(uplink, "rx", count)
+	tr.bytes += count
+	tr.reply_wait_seconds = 0
+	if tr.bytes == total:
+		if configuration.receive_ack(tr.ack, _now):
+			_control.erase(uplink)
+			_clear_path_cache()
+			_chain_acknowledged(uplink)
+		else:
+			_interrupt_control(uplink)
+
 func _schedule_manual() -> void:
 	# Requests stay queued while the path is busy, but cancel when no suitable
 	# path remains. Other destinations are not blocked by the queue head.
@@ -422,7 +1371,7 @@ func _schedule_auto() -> void:
 	while true:
 		var free_link := false
 		for link in _uplinks:
-			if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id):
+			if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id) and not _control.has(link.id) and not _chain_active(link.id):
 				free_link = true
 				break
 		if not free_link:
@@ -468,15 +1417,20 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	for edge in _directory.edges:
 		budgets[edge] = int(_directory.edges[edge].rate)
 	var active := _pending.keys()
+	active.append_array(_control.keys())
 	active.sort()
 	# Stable rotating service order avoids a permanently favored uplink.
 	for i in range(active.size()):
 		var uplink: String = active[posmod(i + _rotation, active.size())]
-		_advance_pending(uplink, budgets)
+		if _control.has(uplink):
+			_advance_control(uplink, budgets)
+		elif _pending.has(uplink):
+			_advance_pending(uplink, budgets)
 	_rotation = posmod(_rotation + 1, maxi(1, active.size()))
 	_last_edge_bytes.clear()
 	for edge in budgets:
 		_last_edge_bytes[edge] = int(_directory.edges[edge].rate) - int(budgets[edge])
+	_schedule_chains()
 	_schedule_manual()
 	_schedule_auto()
 
@@ -548,8 +1502,8 @@ func readings() -> Dictionary:
 			status = "NO ROUTE"
 		var observation := _status_observation(record)
 		nodes[id] = {"definition": _directory.nodes[id].duplicate(true), "status": status,
-			"verified_at": latest, "path": verified_path, "candidate": candidate,
-			"report": record.report.duplicate(true), "preferred": _preferred.get(id, ""),
+			"verified_at": latest, "path": verified_path.duplicate(true), "candidate": candidate.duplicate(true),
+			"report": record.report.duplicate(true),
 			"route_observations": _route_observations(id), "equipment_observation": observation,
 			"services": {"STATUS": {"configuration": "ON DEMAND", "data_quality": observation.quality}},
 			"can_verify": _can_verify(id), "can_query": _can_query(id),
@@ -557,7 +1511,8 @@ func readings() -> Dictionary:
 	var edges := {}
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id].duplicate(true)
-		edge["authorized"] = _authorized.get(id, false)
+		edge["configured"] = configuration.configured_for_use(id)
+		edge["connection"] = configuration.edge_reading(id)
 		edge["predicted"] = _predicted_edge(id, _now)
 		edge["remaining"] = _predicted_remaining(id, _now)
 		edges[id] = edge
@@ -572,27 +1527,28 @@ func readings() -> Dictionary:
 		progress.append(row)
 	# No pending remote payload or latent fault flag reaches presentation.
 	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
-		"pending": progress, "now": _now, "queued_queries": _queries.duplicate(),
+		"pending": progress, "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
 
 # Directory geometry is reconstructed from the station-owned catalogue.
 # The router owns the ordered queues, observation records and exchange state.
-const SAVE_FIELDS := ["_authorized", "_uplinks", "_records", "_pending", "_sequence",
-	"_now", "_preferred", "_manual", "_queries", "_query_notices", "_rotation",
-	"_last_edge_bytes", "_interval_uplink_bytes"]
+const SAVE_FIELDS := ["_uplinks", "_records", "_pending", "_sequence",
+	"_now", "_manual", "_queries", "_query_notices", "_rotation",
+	"_last_edge_bytes", "_interval_uplink_bytes", "_control", "_chains", "_chain_sequence"]
 const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR"]
 
 func export_state() -> Dictionary:
 	var snapshot := {}
 	for field in SAVE_FIELDS:
 		snapshot[field] = get(field)
+	snapshot["connection_configuration"] = configuration.export_records()
 	return snapshot.duplicate(true)
 
 # The caller supplies links derived from already restored local owners.
 # Validate without running refresh_local(), scheduling or actual exchanges.
-func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary]) -> bool:
-	if now < 0 or snapshot.size() != SAVE_FIELDS.size() or snapshot.get("_now") != now or snapshot.get("_uplinks") != links:
+func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bindings: Dictionary = {}) -> bool:
+	if now < 0 or snapshot.size() != SAVE_FIELDS.size() + 1 or not snapshot.get("connection_configuration") is Dictionary or snapshot.get("_now") != now or snapshot.get("_uplinks") != links:
 		return false
 	var candidate = get_script().new(_world, _known_catalogue, _scenario_fixture)
 	for field in SAVE_FIELDS:
@@ -613,14 +1569,27 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary]) -> 
 	for field in SAVE_FIELDS:
 		if field not in ["_uplinks", "_manual", "_queries"]:
 			candidate.set(field, detached[field])
-	if not candidate._valid_saved_state():
+	var historical := _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	if not candidate.configuration.restore_records(snapshot.connection_configuration, now, historical):
 		return false
+	if not candidate.configuration.consistent_remote(_world.export_connection_configuration()) or not candidate.configuration.consistent_bindings(bindings):
+		return false
+	candidate._bindings = bindings.duplicate(true)
+	if not candidate._valid_saved_state() or not candidate._valid_saved_control(bindings) or not candidate._valid_saved_chains(bindings):
+		return false
+	configuration = candidate.configuration
+	_bindings = candidate._bindings
 	_uplinks = candidate._uplinks
 	_manual = candidate._manual
 	_queries = candidate._queries
 	for field in SAVE_FIELDS:
 		if field not in ["_uplinks", "_manual", "_queries"]:
 			set(field, candidate.get(field))
+	# Restore may replace configuration, links and time on an existing owner.
+	# Derived route data is not part of the save schema.
+	_prediction_time = -1
+	_prediction_cache.clear()
+	_clear_path_cache()
 	return true
 
 static func _saved_rate_limit(uplink: String) -> int:
@@ -755,6 +1724,134 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			return transaction.total == reply_size
 	return false
 
+# Called only on detached restore after both configuration owners have
+# been validated. An in-transit ACK must match the actual remote ledger;
+# this cross-check never turns it into a local observation.
+func _valid_saved_control(bindings: Dictionary) -> bool:
+	var remote := _world.export_connection_configuration()
+	var edges_seen := {}
+	for uplink in _control:
+		var tr: Variant = _control[uplink]
+		if uplink not in SAVE_UPLINKS or _pending.has(uplink) or not tr is Dictionary or tr.size() != 13:
+			return false
+		if not tr.get("binding") is Dictionary or not ConnectionRecords.valid_binding(_directory, tr.binding) or tr.binding.uplink != uplink or bindings.get(uplink, {}) != tr.binding:
+			return false
+		if not tr.get("path") is Dictionary or not tr.path.get("nodes") is Array or tr.path.nodes.is_empty() or not tr.path.nodes[-1] is String or not _valid_saved_path(tr.path, tr.path.nodes[-1]) or tr.path.uplink != uplink or tr.path.edges.is_empty():
+			return false
+		if not tr.get("request") is Dictionary or tr.request.size() != 3 or tr.request.get("edge") != tr.path.edges[-1] or not tr.request.get("sequence") is int or tr.request.sequence <= 0 or tr.request.get("desired") not in ConnectionRecords.DESIRED_STATES or edges_seen.has(tr.request.edge):
+			return false
+		edges_seen[tr.request.edge] = true
+		for field in ["attempt", "started_at", "bytes", "transit_seconds", "reply_wait_seconds", "chain_id"]:
+			if not tr.get(field) is int or tr[field] < 0:
+				return false
+		if tr.attempt < 1 or tr.started_at > _now or tr.reply_wait_seconds >= REPLY_TIMEOUT or tr.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"] or not tr.get("request_lost") is bool or not tr.get("reply_lost") is bool or not tr.get("ack") is Dictionary:
+			return false
+		if not _control_current(tr):
+			return false
+		var operation: Dictionary = configuration.edge_reading(tr.request.edge).operation
+		if operation.last_sent_at != tr.started_at:
+			return false
+		var latency: int = tr.path.latency
+		var transit: int = tr.transit_seconds
+		var request_size := _control_request_size(tr.request)
+		var elapsed: int = _now - int(tr.started_at)
+		var max_rate := _saved_rate_limit(uplink)
+		for edge in tr.path.edges:
+			max_rate = mini(max_rate, int(_directory.edges[edge].rate))
+		var min_request_seconds := ceili(float(request_size) / maxi(1, max_rate))
+		if transit > latency * 2 or transit > elapsed:
+			return false
+		if tr.phase == "TX":
+			if ceili(float(tr.bytes) / maxi(1, max_rate)) > elapsed:
+				return false
+		elif min_request_seconds + transit + int(tr.reply_wait_seconds) > elapsed:
+			return false
+		var ledger: Dictionary = remote.get(tr.request.edge, {})
+		if ledger.get("sequence", -1) == tr.request.sequence and tr.attempt == 1 and (transit < latency or tr.request_lost or tr.ack.is_empty()):
+			return false
+		if not tr.ack.is_empty():
+			if tr.request_lost or transit < latency or tr.ack != remote.get(tr.request.edge, {}) or tr.ack.get("sequence") != tr.request.sequence or tr.ack.get("desired") != tr.request.desired:
+				return false
+			if tr.ack.committed_at < operation.first_sent_at or tr.ack.committed_at > _now:
+				return false
+			# A retry may return a commit from an earlier attempt,
+			# even one interrupted at this same timestamp.
+			if tr.attempt == 1 and tr.ack.committed_at < int(tr.started_at) + min_request_seconds + latency:
+				return false
+		elif transit >= latency and not tr.request_lost and not tr.reply_lost:
+			return false
+		match tr.phase:
+			"TX":
+				if tr.bytes >= request_size or transit != 0 or tr.reply_wait_seconds != 0 or tr.reply_lost or not tr.ack.is_empty() or (tr.bytes == 0 and tr.request_lost):
+					return false
+			"TRANSIT":
+				if tr.bytes != request_size or transit >= latency * 2 or tr.reply_wait_seconds != 0 or (transit < latency and tr.reply_lost):
+					return false
+			"WAIT REPLY":
+				if tr.bytes != request_size or transit != latency * 2 or (tr.reply_wait_seconds > 0 and not tr.request_lost and not tr.reply_lost and not tr.ack.is_empty()):
+					return false
+			"RX":
+				if (tr.reply_wait_seconds > 0 and not tr.reply_lost) or tr.ack.is_empty() or transit != latency * 2 or tr.bytes <= 0 or tr.bytes >= _control_ack_size(tr.ack) or min_request_seconds + transit + ceili(float(tr.bytes) / maxi(1, max_rate)) + int(tr.reply_wait_seconds) > elapsed:
+					return false
+			_:
+				return false
+	# The reverse relationship is mandatory too: a dispatched operation
+	# without a transport cannot complete or be explicitly retried.
+	var operations: Dictionary = configuration.export_records().pending
+	for edge in operations:
+		if operations[edge].phase == "IN_FLIGHT" and not edges_seen.has(edge):
+			return false
+	return true
+
+# Chain records are bounded to one selection per uplink. Terminal records
+# describe historical outcomes; subsequent mutations may change live edges.
+func _valid_saved_chains(bindings: Dictionary) -> bool:
+	if _chain_sequence < 0:
+		return false
+	var seen := {}
+	for uplink in _chains:
+		var chain: Variant = _chains[uplink]
+		if uplink not in SAVE_UPLINKS or not chain is Dictionary or chain.size() != 8:
+			return false
+		if not chain.get("id") is int or chain.id <= 0 or chain.id > _chain_sequence or seen.has(chain.id):
+			return false
+		seen[chain.id] = true
+		if not chain.get("binding") is Dictionary or not ConnectionRecords.valid_binding(_directory, chain.binding) or chain.binding.uplink != uplink:
+			return false
+		if not chain.get("path") is Dictionary or not chain.path.get("nodes") is Array or chain.path.nodes.is_empty() or not chain.path.nodes[-1] is String or not _valid_saved_path(chain.path, chain.path.nodes[-1]) or chain.path.uplink != uplink or chain.path.nodes[0] != chain.binding.target:
+			return false
+		if chain.get("desired") not in ConnectionRecords.DESIRED_STATES or chain.get("status") not in ["ACTIVE", "COMPLETE", "INTERRUPTED", "UNCERTAIN", "CANCELED"]:
+			return false
+		var length: int = chain.path.edges.size()
+		for field in ["next_index", "started_at", "ended_at"]:
+			if not chain.get(field) is int:
+				return false
+		if chain.next_index < 0 or chain.next_index > length or chain.started_at < 0 or chain.started_at > _now:
+			return false
+		if length == 0 and (chain.desired != "ENABLED" or uplink == "HF-01"):
+			return false
+		if chain.desired != "ENABLED" and chain.next_index < length - 1:
+			return false
+		if chain.status == "ACTIVE":
+			if chain.ended_at != -1 or chain.next_index >= length or bindings.get(uplink, {}) != chain.binding or _pending.has(uplink) or not _chain_current(chain):
+				return false
+			# ACK completion schedules the next step before publishing the
+			# interval. Every saved active chain must own a live transport.
+			if not _control.has(uplink):
+				return false
+			var tr: Dictionary = _control[uplink]
+			if tr.chain_id != chain.id or tr.binding != chain.binding or tr.path.nodes != chain.path.nodes.slice(0, chain.next_index + 2) or tr.path.edges != chain.path.edges.slice(0, chain.next_index + 1) or tr.request.desired != _chain_action(chain) or tr.started_at < chain.started_at:
+				return false
+		elif chain.ended_at < chain.started_at or chain.ended_at > _now or (chain.status == "COMPLETE" and chain.next_index != length):
+			return false
+		elif chain.status in ["UNCERTAIN", "CANCELED"] and chain.next_index >= length:
+			return false
+	for uplink in _control:
+		var chain_id: int = _control[uplink].chain_id
+		if chain_id != 0 and (not _chain_active(uplink) or _chains[uplink].id != chain_id):
+			return false
+	return true
+
 func _valid_saved_state() -> bool:
 	if _now < 0 or _sequence < 0 or _rotation < 0 or _rotation >= SAVE_UPLINKS.size():
 		return false
@@ -775,12 +1872,6 @@ func _valid_saved_state() -> bool:
 		for key in record.evidence:
 			if not _valid_saved_evidence(record.evidence[key], key, id):
 				return false
-	for id in _authorized:
-		if not _directory.edges.has(id) or not _authorized[id] is bool:
-			return false
-	for id in _preferred:
-		if not _directory.nodes.has(id) or _preferred[id] not in ["", "HF-01", "SAT-01", "SAT-02", "SAT-LR"]:
-			return false
 	for queue in [_manual, _queries]:
 		var seen := {}
 		for id in queue:

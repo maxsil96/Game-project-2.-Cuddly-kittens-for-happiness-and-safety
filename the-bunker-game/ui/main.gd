@@ -54,6 +54,7 @@ var _catalogue_terminal := "SAT-01"
 var _catalogue_commands: Dictionary = {}
 var _network_kind := "node"
 var _network_selection := "MERIDIAN"
+var _network_pan := NetworkPage.NetworkMap.DEFAULT_PAN
 var _network_commands: Dictionary = {}
 var _satellite_data_commands: Dictionary = {}
 var _satellite_commands: Dictionary = {}
@@ -282,6 +283,7 @@ func _remember_workspace() -> void:
 	if is_instance_valid(_network):
 		position["kind"] = _network.selection_kind
 		position["selection"] = _network.selected_id
+		position["pan"] = _network._map.pan
 	_workspaces[_subsystem_for(_rendered_page)] = position
 
 func _switch_subsystem(destination: String) -> void:
@@ -317,6 +319,7 @@ func _switch_subsystem(destination: String) -> void:
 		"network":
 			_network_kind = position.get("kind", "node")
 			_network_selection = position.get("selection", "MERIDIAN")
+			_network_pan = position.get("pan", NetworkPage.NetworkMap.DEFAULT_PAN)
 	_resume_context = position if instrument == position.get("page", "") else {}
 	page = instrument
 	_render()
@@ -638,10 +641,12 @@ func _render() -> void:
 		return
 	elif page == "network":
 		shell.heading.text = "MFD // EXTERNAL NETWORK"
-		_network = NetworkPage.new(preferences.palette, _network_kind, _network_selection)
+		_network = NetworkPage.new(preferences.palette, _network_kind, _network_selection, _network_pan)
 		_network.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_network)
 		_network.selection_changed.connect(_update_network_slots)
+		_network.preview_provider = station_session.state.preview_network_chain
+		_network.command_requested.connect(_dispatch_context)
 		_refresh_overview()
 		_update_status()
 		return
@@ -897,7 +902,9 @@ func _refresh_overview() -> void:
 		_catalogue.refresh(station_session.state.satellites.readings(now), station_session.state.known_orbit_revision, now, station_session.state.satellites.contacts.catalogue_record)
 		_update_catalogue_slots()
 	if is_instance_valid(_network):
-		_network.refresh(station_session.state.network.readings(), station_session.state.satellites.contacts.predictions(station_session.state.scenario_seconds()))
+		var now := station_session.state.scenario_seconds()
+		var contacts = station_session.state.satellites.contacts
+		_network.refresh(station_session.state.network.readings(), contacts.predictions(now), contacts.predictions(now - 60))
 		_update_network_slots()
 
 # Cancel only uncommitted pointer drags; never issue equipment commands.
@@ -905,6 +912,8 @@ func _cancel_active_drag() -> bool:
 	if is_instance_valid(_distribution) and _distribution.cancel_drag():
 		return true
 	if is_instance_valid(_power_management) and _power_management.cancel_preview():
+		return true
+	if is_instance_valid(_network) and _network.cancel_drag():
 		return true
 	return false
 
@@ -1460,6 +1469,7 @@ func _reset_loaded_workspaces() -> void:
 	_satellite_show_leo = true
 	_network_kind = "node"
 	_network_selection = "MERIDIAN"
+	_network_pan = NetworkPage.NetworkMap.DEFAULT_PAN
 
 func _select_palette(id: String) -> void:
 	if page != "settings" or _quit_confirmation or _session_view_open or id not in Palettes.IDS or preferences.palette == id:
@@ -1723,8 +1733,9 @@ func _update_network_slots() -> void:
 		return
 	_network_kind = _network.selection_kind
 	_network_selection = _network.selected_id
+	_network_pan = _network._map.pan
 	var commands := _network.command_slots()
-	if commands == _network_commands and _actions[7] == "communications":
+	if commands == _network_commands and _actions[7] == ("network_command" if commands.has(7) else "communications"):
 		_sync_softkey_bindings()
 		return
 	_network_commands = commands
@@ -1732,7 +1743,8 @@ func _update_network_slots() -> void:
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	for slot in commands:
 		_bind(captions,slot,commands[slot].caption,"network_command")
-	_bind(captions,7,"BACK","communications")
+	if not commands.has(7):
+		_bind(captions,7,"BACK","communications")
 	_configure_context(captions, preferences.keyboard_compatibility)
 
 func _dispatch_network(slot: int) -> void:
@@ -1744,6 +1756,17 @@ func _dispatch_network(slot: int) -> void:
 			_network.cycle_selection(-1 if command.action == "prev" else 1)
 		"kind":
 			_network.cycle_kind()
+		"start", "add_hop", "undo", "clear":
+			_network.selection_action(command.action)
+		"submit":
+			var result := station_session.network_chain_submit(command.preview)
+			if result.accepted:
+				_network.selection_action("clear")
+			_network.show_result(result)
+		"cancel_chain":
+			_network.show_result(station_session.network_chain_cancel(command.target, command.id))
+		"bridge_disable", "bridge_remove":
+			_network.show_result(station_session.network_bridge_command(command.target, command.action == "bridge_remove"))
 		_:
 			var result := station_session.network_command(command.action,command.target,command.get("value",""))
 			_network.show_result(result)

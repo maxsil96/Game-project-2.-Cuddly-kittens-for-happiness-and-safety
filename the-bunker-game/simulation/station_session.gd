@@ -186,10 +186,12 @@ func hf_command(action: String, value: String = "") -> Dictionary:
 		"connect":
 			accepted = model.request_connect()
 		"disconnect":
-			accepted = model.request_disconnect()
+			accepted = model.request_disconnect() or state.network.has_connection_intent("HF-01")
 		"query":
 			accepted = model.request_status()
 	if accepted:
+		if action == "disconnect":
+			state.network.invalidate_connection_uplink("HF-01")
 		state.refresh_communications_power()
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "HF-01 / %s / %s" % [action.to_upper(),
@@ -226,7 +228,7 @@ func satellite_data_command(action: String, target: String, value: String = "") 
 			"connect":
 				accepted = model.connect_session()
 			"disconnect":
-				accepted = model.disconnect_session()
+				accepted = model.disconnect_session() or state.network.has_connection_intent("SAT-LR" if state.satellites.long_range_active() else target)
 			"download":
 				accepted = model.request_download()
 			"upload":
@@ -235,24 +237,45 @@ func satellite_data_command(action: String, target: String, value: String = "") 
 					"equipment": state.communications.readings()}
 				accepted = model.request_upload(JSON.stringify(record).to_utf8_buffer(), state.scenario_seconds())
 	if accepted:
+		if action == "disconnect":
+			state.network.invalidate_connection_uplink("SAT-LR" if state.satellites.long_range_active() else target)
 		state.refresh_communications_power()
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
 
-func network_command(action: String, target: String, value: String = "") -> Dictionary:
+func network_command(action: String, target: String, _value: String = "") -> Dictionary:
 	var accepted := false
 	match action:
-		"authorize", "revoke":
-			accepted = state.network.authorize(target, action == "authorize")
 		"verify":
 			accepted = state.network.request_verify(target)
 		"query":
 			accepted = state.network.request_status(target)
-		"prefer":
-			accepted = state.network.prefer(target, value)
 	if accepted:
 		state.refresh_communications_power()
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
+
+# Validated model-facing NETWORK commands. The graphical instrument will
+# bind to these after the legacy workflow is retired.
+func network_chain_submit(preview: Dictionary) -> Dictionary:
+	var id := state.submit_network_chain(preview)
+	if id > 0:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	return {"accepted": id > 0, "chain_id": id, "message": "NETWORK / SUBMIT SELECTION / %s" % ["ACCEPTED" if id > 0 else "REJECTED: INVALID STATE OR SELECTION"]}
+
+func network_chain_cancel(uplink: String, id: int) -> Dictionary:
+	var accepted: bool = state.network.cancel_connection_chain(uplink, id)
+	if accepted:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	return {"accepted": accepted, "message": "NETWORK / CANCEL / %s" % ["ACCEPTED" if accepted else "REJECTED: NO MATCHING ACTIVE CHAIN"]}
+
+func network_bridge_command(key: String, remove: bool) -> Dictionary:
+	var accepted := state.network.change_local_bridge(key, remove)
+	if accepted:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	return {"accepted": accepted, "message": "NETWORK / LOCAL BRIDGE %s / %s" % ["REMOVE" if remove else "DISCONNECT", "ACCEPTED" if accepted else "REJECTED"]}

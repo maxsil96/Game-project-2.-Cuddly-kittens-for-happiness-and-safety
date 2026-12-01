@@ -71,6 +71,7 @@ func _run() -> void:
 	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
+	await _test_network_graphical_chain()
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
@@ -405,26 +406,183 @@ func _run() -> void:
 	app._dispatch(2)
 	app._dispatch(7)
 	app._dispatch(7)
-	# Network map and MFD-only selection use the same authorization command.
+	# Network map selects compatible edges without mutating configuration.
 	app._dispatch(1)
 	check(app.shell.buttons[8].command == "NETWORK", "Network available from COMMS")
 	app._dispatch(8)
 	check(app.page == "network" and app._network.selected_id == "MERIDIAN", "Network map opened")
-	check(NetworkPage.NetworkMap.StationDiagram.EXTERIOR == Diagram.EXTERIOR, "Same production station asset")
+	var map = app._network._map
+	check(NetworkPage.NetworkMap.TERRAIN.get_size() == Vector2(2880, 450), "Imported panorama has exact authored dimensions")
+	check(NetworkPage.NetworkMap.STATION != Diagram.EXTERIOR, "NETWORK uses independent rear-facing station illustration")
+	check(map._station_rect().size.is_equal_approx(Vector2(100, 75) * (2.0 / 3.0)), "NETWORK station reduced by one third")
+	check((map._station_rect().position + map._station_rect().size * NetworkPage.NetworkMap.STATION_FOOT).is_equal_approx(map.ground_point("MERIDIAN")), "Smaller station retains exact ground anchor")
+	var overview = app._network._pan_overview
+	check(overview.get_parent() != map.get_parent() and app._network._control_strip.get_parent() == map.get_parent(), "Pan controls in right panel; dedicated strip remains beneath topology")
+	# Test exact overview geometry and pointer-to-pan transform without
+	# depending on container layout settling during headless navigation.
+	var probe := NetworkPage.PanoramaOverview.new()
+	var geometry_map := NetworkPage.NetworkMap.new()
+	geometry_map.snapshot = map.snapshot
+	geometry_map.size = Vector2(960, 450)
+	probe.map = geometry_map
+	probe.size = Vector2(240, 56)
+	var bounds := probe._bounds()
+	var view := probe.viewport_box()
+	check(is_equal_approx(view.size.x, bounds.size.x / 3.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 634.0 / 2880.0), "Reference overview box shows exact viewport")
+	# Taller panel at the same width: both axes scale by 1.5, while
+	# visible terrain shrinks horizontally from 960 to 640 units.
+	geometry_map.size = Vector2(960, 675)
+	check(is_equal_approx(geometry_map.view_scale(), 1.5) and geometry_map.visible_extent().is_equal_approx(Vector2(640, 450)), "Height-based uniform enlargement fills taller map without stretching")
+	check((geometry_map.visible_extent() * geometry_map.view_scale()).is_equal_approx(geometry_map.size), "Artwork fills available map screen")
+	view = probe.viewport_box()
+	check(is_equal_approx(view.size.x, bounds.size.x * 640.0 / 2880.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 634.0 / 2880.0), "Overview follows actual narrower terrain crop")
+	probe._grab_offset = view.size.x * 0.5
+	probe._pan_to(bounds.end.x)
+	check(is_equal_approx(geometry_map.pan, 2240.0), "Overview clicks clamp at dynamic right limit")
+	probe._pan_to(bounds.position.x)
+	check(is_zero_approx(geometry_map.pan), "Overview clicks clamp at left limit")
+	probe._grab_offset = view.size.x * 0.25
+	probe._pan_to(bounds.position.x + bounds.size.x * 0.5 + probe._grab_offset)
+	check(is_equal_approx(geometry_map.pan, 1440.0), "Overview drag preserves grabbed offset")
+	var right_clip := geometry_map._clip_segment(Vector2(600, 200), Vector2(900, 200))
+	check(right_clip.size() == 2 and right_clip[1].is_equal_approx(Vector2(640, 200)), "Connections clipped at enlarged map's actual right boundary")
+	var orbit_resize: Vector2 = geometry_map._point("ORB-01")
+	geometry_map.set_pan(3000.0)
+	check(geometry_map._point("ORB-01") == orbit_resize and is_equal_approx(geometry_map.pan + geometry_map.visible_extent().x, 2880.0), "Orbital marks stay fixed during enlarged pan; full terrain reachable")
+	geometry_map.size = Vector2(960, 450)
+	geometry_map._viewport_resized()
+	check(is_equal_approx(geometry_map.pan, 1920.0), "Resize reclamps previously valid pan to new extent")
+	# Use an actual tree-owned control for GUI acceptance. The hit
+	# regions and scale are deterministic, independent of render timing.
+	root.add_child(geometry_map)
+	geometry_map.size = Vector2(960, 675)
+	geometry_map.set_pan(634.0)
+	geometry_map._scale_factor = geometry_map.view_scale()
+	geometry_map._origin = Vector2.ZERO
+	geometry_map._clear_hits()
+	var pan_press := InputEventMouseButton.new()
+	pan_press.button_index = MOUSE_BUTTON_LEFT
+	pan_press.pressed = true
+	pan_press.position = Vector2(300, 330)
+	geometry_map._gui_input(pan_press)
+	check(geometry_map._dragging, "Blank map starts pointer pan")
+	var pan_motion := InputEventMouseMotion.new()
+	pan_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	pan_motion.position = Vector2(450, 390)
+	geometry_map._gui_input(pan_motion)
+	check(is_equal_approx(geometry_map.pan, 534.0), "Map drag follows horizontal motion at uniform scale")
+	check(is_equal_approx(probe.viewport_box().position.x, bounds.position.x + bounds.size.x * 534.0 / 2880.0), "Main map drag synchronizes overview geometry")
+	pan_motion.position = Vector2(1500, 390)
+	geometry_map._gui_input(pan_motion)
+	check(is_zero_approx(geometry_map.pan), "Background drag clamps at left extent")
+	pan_motion.position = Vector2(1350, 390)
+	geometry_map._gui_input(pan_motion)
+	check(is_equal_approx(geometry_map.pan, 100.0), "Reverse drag responds immediately after clamp")
+	pan_press.pressed = false
+	geometry_map._gui_input(pan_press)
+	check(not geometry_map._dragging, "Release ends map drag")
+	geometry_map._hit_nodes["MERIDIAN"] = Rect2(190, 210, 40, 40)
+	var picked: Array = []
+	geometry_map.selected.connect(func(kind: String, id: String): picked.append([kind, id]))
+	pan_press.pressed = true
+	geometry_map._gui_input(pan_press)
+	check(not geometry_map._dragging and picked == [["node", "MERIDIAN"]], "Node selection retains priority over dragging")
+	geometry_map._clear_hits()
+	geometry_map._hit_edges["T01"] = [Vector2(190, 220), Vector2(210, 220)]
+	geometry_map._gui_input(pan_press)
+	check(not geometry_map._dragging and picked.back() == ["edge", "T01"], "Edge selection retains priority over dragging")
+	geometry_map._clear_hits()
+	geometry_map._gui_input(pan_press)
+	check(geometry_map.cancel_drag() and not geometry_map._dragging, "Cancel stops presentation drag")
+	probe.free()
+	geometry_map.free()
+	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
+	check(is_equal_approx(map.pan, 634.0) and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
+	var orbit_before: Vector2 = map._point("ORB-01")
+	var original_network: Dictionary = app.station_session.state.network.export_state()
+	map.set_pan(0.0)
+	check(map.ground_point("MERIDIAN") == Vector2(864, 318) and map._point("ORB-01") == orbit_before, "Ground anchor stays authored and orbital layer fixed")
+	map.set_pan(3000.0)
+	check(is_equal_approx(map.pan, map.pan_limit()) and is_equal_approx(map.pan + map.visible_extent().x, 2880.0) and map._point("ORB-01") == orbit_before, "Dynamic pan clamps; ground moves, orbit does not")
+	var clipped: Array = map._clip_segment(Vector2(-20, 200), Vector2(200, 200))
+	check(clipped.size() == 2 and clipped[0].is_equal_approx(Vector2(0, 200)) and clipped[1].is_equal_approx(Vector2(200, 200)), "Clip offscreen mixed-layer connections")
+	# Contact classification uses predictions, not acquired RF or evidence.
+	var visible_test := NetworkPage.NetworkMap.new()
+	visible_test.predictions = {"ORB-01": {"visible": false, "seconds_to_start": 120}, "ORB-02": {"visible": false, "seconds_to_start": 121}}
+	check(visible_test._local_contact("ORB-01") == "APPROACH" and visible_test._local_contact("ORB-02") == "REMOTE", "Contact lead boundary")
+	visible_test._recent["ORB-02"] = true
+	check(visible_test._local_contact("ORB-02") == "DEPARTED", "Contact linger")
+	visible_test.predictions["ORB-01"].visible = true
+	check(visible_test._local_contact("ORB-01") == "VISIBLE", "Current prediction overrides lead")
+	# Minimal known directory: both HEOs persist even when neither
+	# has a local contact, while an unrelated remote LEO stays filtered.
+	visible_test.snapshot = {"nodes": {
+		"HEO-001": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO"}},
+		"HEO-002": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO"}},
+		"LEO-020": {"definition": {"kind": "ORBITAL", "orbit_class": "LEO"}}},
+		"edges": {}, "uplinks": [], "bridges": {}, "chains": []}
+	visible_test._update_visibility()
+	check(visible_test._shown.has("HEO-001") and visible_test._shown.has("HEO-002") and not visible_test._shown.has("LEO-020"), "Both known HEOs remain shown outside local contact")
+	check(visible_test._local_contact("HEO-002") == "REMOTE", "HEO display does not grant local visibility")
+	# Persistent HEO glyphs must not automatically expose idle dashed
+	# links. All exceptions preserve existing presentation/model semantics.
+	visible_test.snapshot.nodes["RLY-01"] = {"definition": {"kind": "RELAY"}}
+	visible_test.snapshot.edges["X01"] = {"a": "HEO-002", "b": "RLY-01", "configured": false,
+		"predicted": true, "connection": {"operation": {}}}
+	visible_test.snapshot.edges["X02"] = {"a": "HEO-002", "b": "LEO-020", "configured": false,
+		"predicted": false, "connection": {"operation": {}}}
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X01", {}), "Remote HEO hides unused candidate edge even when both endpoints displayed")
+	visible_test.show_all_satellites = true
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X02", {}), "ALL SAT exposes glyphs without restoring unused remote HEO lines")
+	visible_test.show_all_satellites = false
+	visible_test.predictions["HEO-002"] = {"visible": false, "seconds_to_start": 120}
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X01", {}), "Approaching HEO retains normal connection overlay")
+	visible_test.predictions["HEO-002"].visible = true
+	check(visible_test._edge_visible("X01", {}), "Visible HEO retains normal connection overlay")
+	visible_test.predictions["HEO-002"] = {"visible": false, "seconds_to_start": 121}
+	visible_test._recent["HEO-002"] = true
+	check(not visible_test._edge_visible("X01", {}), "Departed HEO suppresses idle connection overlay")
+	visible_test._recent.clear()
+	visible_test.selection_kind = "node"
+	visible_test.selection_id = "HEO-002"
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X01", {}) and visible_test._edge_visible("X02", {}), "Selected HEO reveals compatible connections for inspection")
+	visible_test.selection_id = "MERIDIAN"
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X01", {}) and not visible_test._shown.has("LEO-020"), "Deselecting HEO restores default filter")
+	check(visible_test._edge_visible("X01", {"X01": true}), "Verified indirect route retains edge without local HEO contact")
+	visible_test.snapshot.edges["X01"].configured = true
+	check(visible_test._edge_visible("X01", {}), "Retained configured edge remains inspectable")
+	visible_test.snapshot.edges["X01"].configured = false
+	visible_test.snapshot.edges["X01"].connection.operation = {"phase": "IN_FLIGHT"}
+	check(visible_test._edge_visible("X01", {}), "Pending control edge remains visible")
+	visible_test.snapshot.edges["X01"].connection.operation = {}
+	visible_test.preview_nodes = ["HEO-002"]
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X02", {}), "Construction tail exposes next hop even outside HEO local window")
+	visible_test.preview_nodes.clear()
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X01", {}), "Ending construction restores idle filter")
+	visible_test.free()
+	check(app.station_session.state.network.export_state() == original_network, "Pan changes no simulation state")
+	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
 	app._dispatch(2)
 	check(app._network.selection_kind == "edge" and app._network.selected_id == "T01", "MFD link selection")
-	app._dispatch(3)
-	check(app.station_session.state.network.readings().edges["T01"].authorized, "Authorize by MFD")
+	check(not app.station_session.state.network.readings().edges["T01"].configured, "Selecting an edge does not establish it")
 	app._network._map.selected.emit("edge","S01")
-	check(app._network.selected_id == "S01" and app.shell.buttons[3].command == "AUTHORIZE", "Pointer edge selection")
-	app._dispatch(3)
-	check(app.station_session.state.network.readings().edges["S01"].authorized, "Authorize selected satellite edge")
+	check(app._network.selected_id == "S01" and not app._network.command_slots().has(3), "Pointer edge selection requires explicit local path")
+	check(not app.station_session.state.network.readings().edges["S01"].configured, "No automatic satellite establishment")
 	app._network._map.selected.emit("node","WX-01")
 	check(app._network._title.text.contains("WX-01") and app._network._record.text.contains("NO STATUS REPORT"), "No invented remote telemetry")
+	var selected_pan: float = app._network._map.pan
+	check(selected_pan > NetworkPage.NetworkMap.DEFAULT_PAN, "Inspecting offscreen ground node focuses terrain")
 	for id in Palettes.IDS:
 		app.preferences.palette = id
 		app._render()
-		check(app._network.palette_id == id and app._network.selected_id == "WX-01", "Map palette and selection preserved")
+		check(app._network.palette_id == id and app._network.selected_id == "WX-01" and app._network._map.pan == selected_pan, "Map palette, selection and pan preserved")
 	app.preferences.palette = "spacecraft_blue"
 	app._render()
 	_right_click()
@@ -2288,6 +2446,71 @@ func _comms_button(button: Button) -> void:
 	button.button_down.emit()
 	button.pressed.emit()
 
+func _test_network_graphical_chain() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	var session = app.station_session
+	session.set_physics_process(false)
+	var state = session.state
+	state.external_world.set_edge_enabled("T01", true)
+	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Graphical chain fixture HF")
+	session.advance(3.0)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	app._dispatch_context(8)
+	await process_frame
+	check(app.page == "network", "SYS opens NETWORK for graphical construction")
+	if app.page != "network":
+		app.free()
+		return
+	var page = app._network
+	var before: Dictionary = state.network.export_state()
+	check(page._link_rows.has("U/HF-01"), "Configured uplink has direct inspection row")
+	page._map.selected.emit("uplink", "HF-01")
+	page._map.selected.emit("edge", "T01")
+	page._map.selected.emit("edge", "T03")
+	check(page.has_preview() and page._selection.get("path", {}).get("edges", []) == ["T01", "T03"], "Graphical multi-hop selection")
+	if not page.has_preview():
+		app.free()
+		return
+	check(not page.command_slots().has(5) and not page.command_slots().has(6), "Unknown final edge has no disable/remove command")
+	check(page._preview_label.text.contains("B/s"), "Preview uses model capacity")
+	page._map.selected.emit("edge", "T02")
+	check(page._selection.path.edges == ["T01", "T03"], "Nonforwarding endpoint rejects onward extension")
+	_comms_button(page._command_buttons[2])
+	check(page._selection.path.edges == ["T01"] and page._map.eligible_edges.has("T03"), "UNDO removes last hop and restores extension choices")
+	page._map.selected.emit("edge", "T03")
+	check(state.network.export_state() == before, "Construction and undo are nonmutating")
+	var held = page._command_buttons[4]
+	held.button_down.emit()
+	_comms_button(page._command_buttons[2])
+	held.pressed.emit()
+	check(state.network.export_state() == before, "Changed held CONNECT cannot submit shorter path")
+	page._map.selected.emit("edge", "T03")
+	_comms_button(page._command_buttons[4])
+	check(not page.has_preview() and not page._active_chain("HF-01").is_empty(), "Direct SYS CONNECT starts timed chain")
+	if page._active_chain("HF-01").is_empty():
+		app.free()
+		return
+	check(page._map.chain_marks().get("T01", []) == ["1/2 TX"] and page._map.chain_marks().get("T03", []) == ["2/2 NEXT"], "Map marks current and future hops separately from verified routes")
+	page._map.selected.emit("uplink", "HF-01")
+	check(not page.has_preview() and page.command_slots().get(3, {}).get("action") == "cancel_chain", "Active chain inspection takes precedence over new preview")
+	for i in range(70):
+		if page._active_chain("HF-01").is_empty():
+			break
+		session.advance(1.0)
+	var readings: Dictionary = state.network.readings()
+	check(readings.edges["T01"].configured and readings.edges["T03"].configured, "Timed graphical chain establishes both terrestrial hops")
+	page._map.selected.emit("uplink", "HF-01")
+	page._map.selected.emit("edge", "T01")
+	check(page.command_slots().has(5) and page.command_slots().has(6), "Confirmed final edge exposes deliberate disable/remove")
+	_right_click()
+	check(app.page == "network" and not page.has_preview(), "BACK cancels new preview in SYS without removing confirmed edges")
+	app.free()
+
+
 func _test_comms_operator_interaction() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2799,10 +3022,31 @@ func _test_long_range_overview() -> void:
 	check(app.page == "network" and app._network._ids("uplink") == ["SAT-LR"], "NETWORK lists the configured shared uplink once")
 	app._network.select_item("uplink", "SAT-LR")
 	check(app._network._detail.text.contains("PAIRED SAT-01/02") and app._network._title.text.contains("HEO-001"), "Shared link inspection")
+	check(app._network.command_slots()[3].action == "start", "Start explicit shared uplink selection")
+	var before_preview: Dictionary = state.network.export_state()
+	app._network._map.selected.emit("uplink", "SAT-LR")
+	check(app._network.has_preview() and app._network.command_slots()[4].action == "submit", "Map uplink starts explicit direct bridge preview")
+	check(state.network.export_state() == before_preview, "Map construction does not mutate network")
+	_right_click()
+	check(app.page == "network" and not app._network.has_preview(), "Right-click cancels preview in place")
+	check(state.network.export_state() == before_preview, "Cancel leaves network unchanged")
+	app._network._map.selected.emit("uplink", "SAT-LR")
+	check(app._network._command_buttons[4].visible, "Direct CONNECT button available")
+	check(app._network.command_slots()[4].action == "submit", "Explicit direct bridge activation offered")
+	app._dispatch(4)
+	check(state.network.has_connection_intent("SAT-LR"), "Direct shared bridge activated through NETWORK")
+	var bridge_keys: Array[String] = app._network._ids("bridge")
+	check(bridge_keys.size() == 1 and app._network._link_rows.has("B/" + bridge_keys[0]), "Retained local bridge has pointer inspection row")
+	if not bridge_keys.is_empty() and app._network._link_rows.has("B/" + bridge_keys[0]):
+		_comms_button(app._network._link_rows["B/" + bridge_keys[0]])
+		check(app._network.selection_kind == "bridge" and app._network.command_slots().get(4, {}).get("action") == "bridge_remove", "Bridge row exposes local-only management")
+		var retained: Dictionary = app._network._snapshot.bridges[bridge_keys[0]]
+		check(app._network._map.bridge_uses_current_uplink(retained, "SAT-LR"), "Bridge highlight matches exact current binding")
+		var other_binding: Dictionary = retained.duplicate(true)
+		other_binding.binding.rack = "NET-02"
+		check(not app._network._map.bridge_uses_current_uplink(other_binding, "SAT-LR"), "Different retained binding does not highlight current uplink")
 	app._network.select_item("node", "HEO-001")
-	check(app._network.command_slots()[5].value == "HF-01", "Coupled preference cycles AUTO to HF")
-	app.station_session.network_command("prefer", "HEO-001", "HF-01")
-	check(app._network.command_slots()[5].value == "SAT-LR", "Coupled preference includes SAT-LR rather than individual dishes")
+	check(not app._network.command_slots().has(5), "No obsolete uplink preference command")
 	_right_click()
 	await process_frame
 	app._set_contextual_mode(false)

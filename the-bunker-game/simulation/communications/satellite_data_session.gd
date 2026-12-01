@@ -73,6 +73,10 @@ func connect_session() -> bool:
 	_elapsed = 0
 	return true
 
+# Station checks retained active bridge intent before calling this.
+func reacquire_session() -> bool:
+	return state == "LOST" and _verified_at >= 0 and connect_session()
+
 # Directory withdrawal is not an operator disconnect. Retained records survive.
 func invalidate_target() -> void:
 	if active():

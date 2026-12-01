@@ -1,46 +1,253 @@
 extends VBoxContainer
 ## A schematic, not geographic coordinates. All operational marks use model readings.
 signal selection_changed
+signal command_requested(slot: int)
+const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
 
 class NetworkMap extends Control:
 	signal selected(kind: String, id: String)
 	const Colors = preload("res://ui/palettes.gd")
-	const StationDiagram = preload("res://ui/station_link_diagram.gd")
-	const CANVAS := Vector2(960, 330)
-	const STATION_RECT := Rect2(38, 185, 112, 112)
-	const GROUND := [Vector2(10, 137), Vector2(690, 101), Vector2(950, 270), Vector2(202, 321)]
+	signal pan_changed(value: float)
+	const TERRAIN = preload("res://assets/illustrations/network_terrain.svg")
+	const STATION = preload("res://assets/illustrations/network_station.svg")
+	const CANVAS := Vector2(960, 450)
+	const PANORAMA := Vector2(2880, 450)
+	const DEFAULT_PAN := 634.0
+	# v07 design guides, in SVG viewBox units. These are illustrative
+	# placement choices, never radio geometry or simulated coordinates.
+	const GROUND_ANCHORS := {"MERIDIAN": Vector2(864, 318),
+		"RLY-01": Vector2(702.9, 296.48), "RLY-02": Vector2(1370, 275),
+		"RLY-03": Vector2(1850, 275), "WX-01": Vector2(2525, 350)}
+	const STATION_SIZE := Vector2(100, 75) * (2.0 / 3.0)
+	const STATION_FOOT := Vector2(64, 67) / Vector2(128, 96)
+	const STATION_COMMS := Vector2(86.36, 36.43) / Vector2(128, 96)
 	var palette_id := "amber"
 	var snapshot: Dictionary = {}
 	var predictions: Dictionary = {}
 	var selection_kind := "node"
 	var selection_id := "MERIDIAN"
+	var preview_edges: Array = []
+	var preview_nodes: Array = []
+	var eligible_edges: Array = []
+	var preview_uplink := ""
+	var show_all_satellites := false
+	var pan := DEFAULT_PAN
+	var _recent: Dictionary = {}
+	var _shown: Dictionary = {}
+	var _context_pins: Dictionary = {}
 	var _scale_factor := 1.0
 	var _origin := Vector2.ZERO
 	var _hit_nodes: Dictionary = {}
 	var _hit_edges: Dictionary = {}
 	var _hit_uplinks: Dictionary = {}
+	var _dragging := false
+	var _drag_last_x := 0.0
 
-	func refresh(value: Dictionary, contacts: Array[Dictionary], kind: String, id: String) -> void:
+	func refresh(value: Dictionary, contacts: Array[Dictionary], kind: String, id: String,
+			earlier: Array[Dictionary] = []) -> void:
 		snapshot = value
 		predictions.clear()
+		_recent.clear()
 		for contact in contacts:
 			predictions[contact.id] = contact
+		for contact in earlier:
+			var end: Variant = contact.get("end")
+			if end is int and end <= int(snapshot.now) and end > int(snapshot.now) - 60:
+				_recent[contact.id] = true
 		selection_kind = kind
 		selection_id = id
+		_update_visibility()
 		queue_redraw()
+
+	# CANVAS is the original composition reference, not a fixed crop.
+	# Scale to the available height; use the same scalar for both axes.
+	# A wider-than-panorama screen simply centers the entire panorama.
+	func view_scale() -> float:
+		return size.y / PANORAMA.y if size.y > 0.0 else 1.0
+
+	func visible_extent() -> Vector2:
+		if size.x <= 0.0 or size.y <= 0.0:
+			return CANVAS
+		return Vector2(minf(size.x / view_scale(), PANORAMA.x), PANORAMA.y)
+
+	func pan_limit() -> float:
+		return maxf(0.0, PANORAMA.x - visible_extent().x)
+
+	func _ready() -> void:
+		resized.connect(_viewport_resized)
+		_viewport_resized()
+
+	func _viewport_resized() -> void:
+		cancel_drag()
+		set_pan(pan)
+		_clear_hits()
+		queue_redraw()
+
+	func _clear_hits() -> void:
+		_hit_nodes.clear()
+		_hit_edges.clear()
+		_hit_uplinks.clear()
+
+	func set_pan(value: float) -> void:
+		var next := clampf(value, 0.0, pan_limit())
+		if is_equal_approx(next, pan):
+			return
+		pan = next
+		_clear_hits()
+		queue_redraw()
+		pan_changed.emit(pan)
+
+	func ground_point(id: String) -> Vector2:
+		# Future known ground nodes without an authored anchor use the
+		# existing illustrative directory position as a fallback.
+		var anchor: Vector2 = GROUND_ANCHORS.get(id, Vector2.ZERO)
+		if not GROUND_ANCHORS.has(id):
+			var p: Vector2 = snapshot.nodes[id].definition.position
+			anchor = Vector2(80 + p.x * 2720, 205 + p.y * 190)
+		return anchor - Vector2(pan, 0)
+
+	func _station_rect() -> Rect2:
+		return Rect2(ground_point("MERIDIAN") - STATION_SIZE * STATION_FOOT, STATION_SIZE)
 
 	func _point(id: String) -> Vector2:
 		if id == "MERIDIAN":
-			return STATION_RECT.position + STATION_RECT.size * (StationDiagram.ART_COMMS_ANCHOR / StationDiagram.ART_SIZE)
+			return _station_rect().position + STATION_SIZE * STATION_COMMS
 		var definition: Dictionary = snapshot.nodes[id].definition
-		var p: Vector2 = definition.position
 		if definition.kind == "ORBITAL":
+			# Keep both orbital groups fixed to the screen, not the
+			# panorama. Adapt their horizontal spacing when it resizes.
+			var width_ratio := visible_extent().x / CANVAS.x
 			if definition.has("orbital_id"):
-				var serial := int(String(definition.orbital_id).get_slice("-", 1)) - 1
-				return Vector2(30.0 + float(serial) * 42.8, 43.0)
-			return Vector2(p.x * 960.0, 43.0)
-		return Vector2(65.0 + p.x * 880.0, 95.0 + p.y * 260.0)
+				var serial := int(String(definition.orbital_id).get_slice("-", 1))
+				if definition.get("orbit_class", "") == "HEO":
+					return Vector2((270.0 if serial == 21 else 690.0) * width_ratio, 37.0)
+				return Vector2((45.0 + float(serial - 1) * 45.7) * width_ratio, 94.0 if serial % 2 == 1 else 112.0)
+			return Vector2(definition.position.x * visible_extent().x, 94.0)
+		return ground_point(id)
+
+	func focus_node(id: String) -> void:
+		if id != "MERIDIAN" and (not snapshot.nodes.has(id) or snapshot.nodes[id].definition.kind == "ORBITAL"):
+			return
+		var p := ground_point(id)
+		var width := visible_extent().x
+		var margin := minf(45.0, width * 0.25)
+		if p.x < margin or p.x > width - margin:
+			set_pan(pan + p.x - width * 0.5)
+
+	func _local_contact(id: String) -> String:
+		var contact: Dictionary = predictions.get(id, {})
+		if contact.get("visible", false):
+			return "VISIBLE"
+		var aos: Variant = contact.get("seconds_to_start")
+		if aos is int and aos <= 120:
+			return "APPROACH"
+		if _recent.has(id):
+			return "DEPARTED"
+		return "REMOTE"
+
+	func _is_heo(id: String) -> bool:
+		return snapshot.nodes[id].definition.get("orbit_class", "") == "HEO"
+
+	# Persistent HEO markers do not by themselves reveal every compatible
+	# edge. Preserve actual route evidence, configuration and operator
+	# construction/inspection context independently of local geometry.
+	func _edge_visible(id: String, active_edges: Dictionary) -> bool:
+		var edge: Dictionary = snapshot.edges[id]
+		if not _shown.has(edge.a) or not _shown.has(edge.b):
+			return false
+		if edge.configured or not edge.connection.operation.is_empty() or active_edges.has(id) or id in preview_edges:
+			return true
+		if selection_kind == "edge" and selection_id == id:
+			return true
+		if not preview_nodes.is_empty() and preview_nodes[-1] in [edge.a, edge.b]:
+			return true
+		for chain in snapshot.chains:
+			if chain.status == "ACTIVE" and id in chain.path.edges:
+				return true
+		if selection_kind == "bridge":
+			var bridge: Dictionary = snapshot.bridges.get(selection_id, {})
+			for hop in bridge.get("orbital_hops", []):
+				if hop[0] == id:
+					return true
+		for endpoint in [edge.a, edge.b]:
+			if not _is_heo(endpoint):
+				continue
+			if selection_kind == "node" and selection_id == endpoint:
+				continue
+			if _local_contact(endpoint) not in ["VISIBLE", "APPROACH"]:
+				return false
+		return true
+
+	func _update_visibility() -> void:
+		_shown = {"MERIDIAN": true}
+		for id in snapshot.nodes:
+			var definition: Dictionary = snapshot.nodes[id].definition
+			if definition.kind != "ORBITAL" or definition.get("orbit_class", "") == "HEO" or show_all_satellites or _local_contact(id) != "REMOTE":
+				_shown[id] = true
+		var context := {}
+		if selection_kind == "node" and snapshot.nodes.has(selection_id):
+			context[selection_id] = true
+		elif selection_kind == "edge" and snapshot.edges.has(selection_id):
+			var edge: Dictionary = snapshot.edges[selection_id]
+			context[edge.a] = true
+			context[edge.b] = true
+		if not preview_nodes.is_empty():
+			for id in preview_nodes:
+				context[id] = true
+		else:
+			_context_pins.clear()
+		# Expand only the selected site / HEO and current preview tail,
+		# never recursively through the graph.
+		var origins := context.duplicate()
+		for id in snapshot.edges:
+			var edge: Dictionary = snapshot.edges[id]
+			var inspecting_heo: bool = selection_kind == "node" and selection_id in [edge.a, edge.b] and _is_heo(selection_id)
+			if edge.configured or not edge.connection.operation.is_empty() or id in preview_edges or inspecting_heo or (edge.predicted and (origins.has(edge.a) or origins.has(edge.b))):
+				context[edge.a] = true
+				context[edge.b] = true
+			# During explicit chain construction show every compatible
+			# next hop, including those outside the present window.
+			if not preview_nodes.is_empty() and preview_nodes[-1] in [edge.a, edge.b]:
+				context[edge.a] = true
+				context[edge.b] = true
+		for link in snapshot.uplinks:
+			if link.configured:
+				context[link.target] = true
+		for bridge in snapshot.bridges.values():
+			context[bridge.binding.target] = true
+			for hop in bridge.orbital_hops:
+				context[hop[1]] = true
+				context[hop[2]] = true
+		for chain in snapshot.chains:
+			if chain.status == "ACTIVE":
+				for id in chain.path.nodes:
+					context[id] = true
+		if not preview_nodes.is_empty():
+			_context_pins.merge(context, true)
+		_shown.merge(context, true)
+		_shown.merge(_context_pins, true)
+
+	# Clip mixed-layer segments to the logical map viewport before drawing
+	# or recording hit regions. The ground translation is never applied to
+	# orbital positions.
+	func _clip_segment(a: Vector2, b: Vector2) -> Array:
+		var delta := b - a
+		var lo := 0.0
+		var hi := 1.0
+		var extent := visible_extent()
+		for axis in range(2):
+			if absf(delta[axis]) < 0.00001:
+				if a[axis] < 0 or a[axis] > extent[axis]:
+					return []
+				continue
+			var first: float = -a[axis] / delta[axis]
+			var last: float = (extent[axis] - a[axis]) / delta[axis]
+			lo = maxf(lo, minf(first, last))
+			hi = minf(hi, maxf(first, last))
+			if lo > hi:
+				return []
+		return [a + delta * lo, a + delta * hi]
 
 	func _label(at: Vector2, value: String, ink: Color, font_size: int = 13) -> void:
 		draw_string(get_theme_default_font(), at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
@@ -88,11 +295,38 @@ class NetworkMap extends Control:
 				draw_line(p + Vector2(0,-7), p + Vector2(0,7), ink, 1.3)
 				draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
 
+	# A retained bridge may belong to a previously tracked target or rack.
+	func bridge_uses_current_uplink(bridge: Dictionary, uplink: String) -> bool:
+		var binding: Dictionary = bridge.get("binding", {})
+		return not binding.is_empty() and binding.get("uplink", "") == uplink and snapshot.get("bindings", {}).get(uplink, {}) == binding
+
+	# Explicit operation phase marks are distinct from verified-route lines.
+	func chain_marks() -> Dictionary:
+		var marks := {}
+		for chain in snapshot.get("chains", []):
+			if chain.status != "ACTIVE":
+				continue
+			for i in range(chain.path.edges.size()):
+				var id: String = chain.path.edges[i]
+				var phase := "READY" if i < int(chain.next_index) else ("NEXT" if i > int(chain.next_index) else "WAIT")
+				if i == int(chain.next_index):
+					for tr in snapshot.get("control_pending", []):
+						if tr.uplink == chain.binding.uplink and tr.edge == id:
+							phase = tr.phase
+							break
+				if not marks.has(id):
+					marks[id] = []
+				marks[id].append("%d/%d %s" % [i + 1, chain.path.edges.size(), phase])
+		return marks
+
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
-		_scale_factor = minf(size.x / CANVAS.x, size.y / CANVAS.y)
-		_origin = (size - CANVAS * _scale_factor) * 0.5
+		_scale_factor = view_scale()
+		var extent := visible_extent()
+		var spare := size - extent * _scale_factor
+		_origin = Vector2(maxf(0.0, spare.x) * 0.5, 0.0)
+		draw_rect(Rect2(Vector2.ZERO, size), Colors.color(palette_id, "panel"))
 		draw_set_transform(_origin, 0.0, Vector2.ONE * _scale_factor)
 		var border := Colors.color(palette_id, "border")
 		var muted := Colors.color(palette_id, "muted")
@@ -103,24 +337,22 @@ class NetworkMap extends Control:
 		_hit_nodes.clear()
 		_hit_edges.clear()
 		_hit_uplinks.clear()
-		draw_colored_polygon(PackedVector2Array(GROUND), fill)
-		var outline := PackedVector2Array(GROUND)
-		outline.append(outline[0])
-		draw_polyline(outline, border, 1.0, true)
-		for i in range(1, 10):
-			var t := float(i) / 10.0
-			draw_line(GROUND[0].lerp(GROUND[3], t), GROUND[1].lerp(GROUND[2], t), border, 0.6, true)
-			draw_line(GROUND[0].lerp(GROUND[1], t), GROUND[3].lerp(GROUND[2], t), border, 0.6, true)
-		if predictions.size() > 2:
-			draw_rect(Rect2(7, 5, 946, 79), border, false, 1.0)
-			_label(Vector2(14, 19), "// ORBITAL DIRECTORY / GEOMETRIC CONTACTS", muted, 11)
-		else:
-			draw_polyline(PackedVector2Array([Vector2(580, 6),Vector2(950,6),Vector2(950,96),Vector2(580,96)]), border, 1)
-			_label(Vector2(586, 19), "// ORBITAL CONTACTS / PREDICTED", muted, 11)
-			_label(Vector2(12, 20), "GROUND NETWORK / NTS", muted, 13)
+		# One cached imported texture; no live vector rasterization or
+		# per-frame terrain mesh. Tint monochrome artwork with the palette.
+		draw_rect(Rect2(Vector2.ZERO, extent), fill)
+		draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, extent), Rect2(Vector2(pan, 0), extent), muted)
+		draw_line(Vector2(8, 66), Vector2(extent.x - 8, 66), border, 0.8)
+		_label(Vector2(12, 17), "HEO // LOGICAL", muted, 12)
+		_label(Vector2(12, 82), "LEO", muted, 12)
+		_label(Vector2(12, 166), "REGIONAL RELIEF / NTS", muted, 12)
 		var active_edges := {}
 		var active_uplinks := {}
 		var selected_path: Dictionary = {}
+		var marks := chain_marks()
+		var inspected_bridge: Dictionary = snapshot.bridges.get(selection_id, {}) if selection_kind == "bridge" else {}
+		var bridge_edges: Array = []
+		for hop in inspected_bridge.get("orbital_hops", []):
+			bridge_edges.append(hop[0])
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			if node.status != "REACHABLE":
@@ -132,19 +364,35 @@ class NetworkMap extends Control:
 				selected_path = node.path
 		for id in snapshot.edges:
 			var edge: Dictionary = snapshot.edges[id]
-			var a := _point(edge.a)
-			var b := _point(edge.b)
-			_hit_edges[id] = [a,b]
-			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", [])
-			var ink := bright if is_selected else (accent if active_edges.has(id) else (muted if edge.authorized and edge.predicted else border))
+			if not _edge_visible(id, active_edges):
+				continue
+			var segment := _clip_segment(_point(edge.a), _point(edge.b))
+			if segment.is_empty():
+				continue
+			var a: Vector2 = segment[0]
+			var b: Vector2 = segment[1]
+			_hit_edges[id] = segment
+			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", []) or id in preview_edges or id in bridge_edges
+			var eligible: bool = id in eligible_edges
+			var operating: bool = not edge.connection.operation.is_empty()
+			var ink := bright if is_selected else (warning if operating else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border)))
+			if eligible and not is_selected:
+				ink = bright
 			if active_edges.has(id):
-				draw_line(a, b, ink, 3.0 if is_selected else 1.8, true)
+				draw_line(a, b, ink, 3.0 if is_selected or eligible else 1.8, true)
 			else:
-				_dash(a, b, ink, 2.2 if is_selected else 1.2, 8.0 if edge.authorized else 3.0)
+				_dash(a, b, ink, 2.2 if is_selected or eligible else 1.2, 5.0 if operating else (8.0 if edge.configured else 3.0))
 			var mid := (a + b) * 0.5
-			if (not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or active_edges.has(id):
+			if (not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or eligible or active_edges.has(id):
 				draw_rect(Rect2(mid - Vector2(17, 9), Vector2(34,18)), fill)
 				_label(mid + Vector2(-13,4), id, ink, 11)
+			if marks.has(id):
+				var mark: String = marks[id][0] if marks[id].size() == 1 else "%d OPS" % marks[id].size()
+				var mark_width := float(mark.length()) * 7.0 + 8.0
+				var mark_at := mid + Vector2(-mark_width * 0.5, 11)
+				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), fill)
+				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), warning, false, 1.0)
+				_label(mark_at + Vector2(4, 11), mark, warning, 11)
 		for link in snapshot.uplinks:
 			if not link.configured or not snapshot.nodes.has(link.target):
 				continue
@@ -153,8 +401,13 @@ class NetworkMap extends Control:
 			var offset := Vector2(0, 0) if link.id == "HF-01" or link.id == "SAT-LR" else Vector2(0, -7 if link.id == "SAT-01" else 7)
 			a += offset
 			b += offset
-			_hit_uplinks[link.id] = [a,b]
-			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id
+			var segment := _clip_segment(a, b)
+			if segment.is_empty():
+				continue
+			a = segment[0]
+			b = segment[1]
+			_hit_uplinks[link.id] = segment
+			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id or preview_uplink == link.id or bridge_uses_current_uplink(inspected_bridge, link.id)
 			var ink := bright if is_selected else (accent if link.linked else muted)
 			if link.linked:
 				draw_line(a,b,ink,3.0 if is_selected else 1.8,true)
@@ -163,26 +416,55 @@ class NetworkMap extends Control:
 			var mid := a.lerp(b, 0.30)
 			draw_rect(Rect2(mid - Vector2(24,9),Vector2(48,18)),fill)
 			_label(mid + Vector2(-21,4),link.id,ink,11)
-		draw_texture_rect(StationDiagram.EXTERIOR, STATION_RECT, false, bright)
-		_hit_nodes["MERIDIAN"] = STATION_RECT
-		_label(Vector2(25, 309), "MERIDIAN", bright, 14)
-		if selection_kind == "node" and selection_id == "MERIDIAN":
-			_brackets(STATION_RECT.get_center(), 57, bright)
+		var station_rect := _station_rect()
+		if Rect2(Vector2.ZERO, extent).has_point(ground_point("MERIDIAN")):
+			draw_texture_rect(STATION, station_rect, false, bright)
+			_hit_nodes["MERIDIAN"] = station_rect
+			_label(ground_point("MERIDIAN") + Vector2(-33, 22), "MERIDIAN", bright, 15)
+			if selection_kind == "node" and selection_id == "MERIDIAN":
+				_brackets(station_rect.get_center(), 34, bright)
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			var p := _point(id)
+			if not _shown.has(id) or not Rect2(Vector2.ZERO, extent).has_point(p):
+				continue
 			var orbital: bool = node.definition.kind == "ORBITAL"
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
-			if orbital and node.definition.has("orbital_id"):
-				var prediction: Dictionary = predictions.get(id, {})
+			if orbital:
 				var selected_here: bool = selection_kind == "node" and selection_id == id
-				var lit: bool = prediction.get("visible", false) or node.status == "REACHABLE"
-				draw_rect(Rect2(p - Vector2(8, 8), Vector2(16, 16)), ink if lit else fill)
-				draw_rect(Rect2(p - Vector2(8, 8), Vector2(16, 16)), ink, false, 1.2)
+				var contact := _local_contact(id)
+				var heo: bool = node.definition.get("orbit_class", "") == "HEO"
+				var mark := Rect2(p - Vector2(8, 8), Vector2(16, 16))
+				if heo:
+					# Same contact convention as the COMMS sky view.
+					# Fill represents local predicted visibility, not RF
+					# reception or a verified end-to-end route.
+					var diamond := PackedVector2Array([p + Vector2(0, -8), p + Vector2(8, 0), p + Vector2(0, 8), p + Vector2(-8, 0)])
+					var contact_ink := bright if contact == "VISIBLE" else muted
+					draw_colored_polygon(diamond, contact_ink if contact == "VISIBLE" else fill)
+					diamond.append(diamond[0])
+					draw_polyline(diamond, contact_ink, 1.5, true)
+					if node.status == "REACHABLE":
+						draw_arc(p, 12.0, 0, TAU, 24, accent, 1.2, true)
+				else:
+					if node.status == "REACHABLE":
+						draw_rect(mark.grow(3), accent, false, 1.5)
+					draw_rect(mark, ink if contact == "VISIBLE" else fill)
+					draw_rect(mark, ink, false, 1.2)
+				var state_ink := muted if heo else ink
+				if contact == "APPROACH":
+					draw_polyline(PackedVector2Array([p + Vector2(-5, 1), p + Vector2(0, -4), p + Vector2(5, 1)]), state_ink, 1.4)
+				elif contact == "DEPARTED":
+					draw_line(p + Vector2(-5, 2), p + Vector2(5, 2), state_ink, 1.4)
+				elif contact == "REMOTE":
+					draw_line(p + Vector2(-4, 0), p + Vector2(4, 0), state_ink, 1.3)
 				if selected_here:
 					_brackets(p, 14.0, bright)
-				_hit_nodes[id] = Rect2(p - Vector2(20, 14), Vector2(40, 43))
-				_label(p + Vector2(-15, 21), ("H" + id.right(2)) if node.definition.get("orbit_class", "") == "HEO" else id.right(3), ink, 11)
+				_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
+				if heo:
+					_label(p + Vector2(-22, 21), "H%s / %s" % [id.right(2), "VISIBLE" if contact == "VISIBLE" else ("AOS" if contact == "APPROACH" else "LOS" if contact == "DEPARTED" else "N/A")], bright if contact == "VISIBLE" else muted, 12)
+				else:
+					_label(p + Vector2(-15, 21), id.right(3), ink, 12)
 				continue
 			_glyph(node.definition.kind, p, ink, fill)
 			if node.status == "REACHABLE":
@@ -197,24 +479,40 @@ class NetworkMap extends Control:
 				_brackets(p, 36 if orbital else 25, bright)
 			_hit_nodes[id] = Rect2(p - Vector2(40,22), Vector2(80,58))
 			_label(p + Vector2(-25, 28), id, ink, 13)
-			if orbital:
-				var prediction: Dictionary = predictions.get(id,{})
-				var timing := "--"
-				if not prediction.is_empty():
-					timing = ("LOS " if prediction.visible else "AOS ") + _duration(prediction.seconds_remaining if prediction.visible else prediction.seconds_to_start)
-				var local_status := ""
-				for link in snapshot.uplinks:
-					if link.target == id and link.linked:
-						local_status = " LINK"
-				_label(p + Vector2(-42,43),timing + local_status,ink,11)
-			else:
-				_label(p + Vector2(-29,42),node.status,ink,11)
+			_label(p + Vector2(-29,42),node.status,ink,11)
 		draw_set_transform(Vector2.ZERO)
+		draw_rect(Rect2(Vector2.ZERO, size), border, false, 1)
+
+	func cancel_drag() -> bool:
+		if not _dragging:
+			return false
+		_dragging = false
+		mouse_default_cursor_shape = Control.CURSOR_ARROW
+		return true
 
 	func _gui_input(event: InputEvent) -> void:
-		if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		if event is InputEventMouseMotion:
+			if not _dragging:
+				return
+			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+				cancel_drag()
+				return
+			# Incremental deltas avoid a dead zone after hitting a pan limit.
+			# Screen motion is converted through the uniform artwork scale.
+			var dx: float = event.position.x - _drag_last_x
+			_drag_last_x = event.position.x
+			set_pan(pan - dx / maxf(view_scale(), 0.001))
+			accept_event()
+			return
+		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if not event.pressed:
+			if cancel_drag():
+				accept_event()
 			return
 		var p: Vector2 = (event.position - _origin) / maxf(_scale_factor,0.001)
+		if not Rect2(Vector2.ZERO, visible_extent()).has_point(p):
+			return
 		for id in _hit_nodes:
 			if _hit_nodes[id].has_point(p):
 				selected.emit("node",id)
@@ -235,23 +533,128 @@ class NetworkMap extends Control:
 		if not best_id.is_empty():
 			selected.emit(best_kind,best_id)
 			accept_event()
+			return
+		# Only empty background initiates a drag. Existing hit regions
+		# retain their normal selection behavior; no command is emitted.
+		_dragging = true
+		_drag_last_x = event.position.x
+		mouse_default_cursor_shape = Control.CURSOR_DRAG
+		accept_event()
+
+# Compact overview of the complete ground panorama. Orbital markers do
+# not belong here: they stay fixed in the main view as the ground pans.
+class PanoramaOverview extends Control:
+	const Colors = preload("res://ui/palettes.gd")
+	var map: NetworkMap
+	var palette_id := "amber"
+	var dragging := false
+	var _grab_offset := 0.0
+
+	func _bounds() -> Rect2:
+		var usable := Vector2(maxf(size.x - 8.0, 1.0), maxf(size.y - 8.0, 1.0))
+		var scale_factor := minf(usable.x / NetworkMap.PANORAMA.x, usable.y / NetworkMap.PANORAMA.y)
+		var extent := NetworkMap.PANORAMA * scale_factor
+		return Rect2((size - extent) * 0.5, extent)
+
+	func viewport_box() -> Rect2:
+		var bounds := _bounds()
+		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
+		var left := map.pan if is_instance_valid(map) else NetworkMap.DEFAULT_PAN
+		var extent := map.visible_extent() if is_instance_valid(map) else NetworkMap.CANVAS
+		return Rect2(bounds.position + Vector2(left * scale_factor, 0), extent * scale_factor)
+
+	func _draw() -> void:
+		if not is_instance_valid(map):
+			return
+		var bounds := _bounds()
+		var border := Colors.color(palette_id, "border")
+		var bright := Colors.color(palette_id, "text_bright")
+		var muted := Colors.color(palette_id, "muted")
+		var accent := Colors.color(palette_id, "accent")
+		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
+		draw_rect(bounds, Colors.color(palette_id, "background"))
+		# Subdued miniature relief plus simple installation marks, rather
+		# than a second full-detail topology or RF display.
+		var relief := muted
+		relief.a = 0.45
+		draw_texture_rect(NetworkMap.TERRAIN, bounds, false, relief)
+		for index in [1, 2]:
+			var x := bounds.position.x + NetworkMap.CANVAS.x * float(index) * scale_factor
+			draw_line(Vector2(x, bounds.position.y), Vector2(x, bounds.end.y), border, 1)
+		var view := viewport_box()
+		var highlight := accent
+		highlight.a = 0.13
+		draw_rect(view, highlight)
+		var meridian := bounds.position + NetworkMap.GROUND_ANCHORS["MERIDIAN"] * scale_factor
+		draw_colored_polygon(PackedVector2Array([meridian + Vector2(0,-4), meridian + Vector2(4,0),
+			meridian + Vector2(0,4), meridian + Vector2(-4,0)]), bright)
+		for id in map.snapshot.get("nodes", {}):
+			if map.snapshot.nodes[id].definition.kind == "ORBITAL":
+				continue
+			var p := bounds.position + (map.ground_point(id) + Vector2(map.pan,0)) * scale_factor
+			draw_rect(Rect2(p - Vector2(2,2), Vector2(4,4)), muted)
+		draw_rect(bounds, border, false, 1.0)
+		draw_rect(view, accent, false, 1.5)
+
+	func _pan_to(pointer_x: float) -> void:
+		var bounds := _bounds()
+		map.set_pan((pointer_x - bounds.position.x - _grab_offset) * NetworkMap.PANORAMA.x / bounds.size.x)
+
+	func cancel_drag() -> bool:
+		var was_dragging := dragging
+		dragging = false
+		return was_dragging
+
+	func _gui_input(event: InputEvent) -> void:
+		if not is_instance_valid(map):
+			return
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				if not _bounds().has_point(event.position):
+					return
+				var view := viewport_box()
+				_grab_offset = event.position.x - view.position.x if view.has_point(event.position) else view.size.x * 0.5
+				dragging = true
+				_pan_to(event.position.x)
+			else:
+				dragging = false
+			accept_event()
+		elif event is InputEventMouseMotion and dragging:
+			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+				dragging = false
+				return
+			_pan_to(event.position.x)
+			accept_event()
+
 
 var palette_id: String
 var selection_kind := "node"
 var selected_id := "MERIDIAN"
 var _snapshot: Dictionary = {}
 var _predictions: Array[Dictionary] = []
+var _earlier_predictions: Array[Dictionary] = []
+var _initial_pan := NetworkMap.DEFAULT_PAN
+var _pan_overview: PanoramaOverview
+var _control_strip: PanelContainer
 var _map: NetworkMap
 var _title: Label
 var _detail: Label
 var _record: Label
 var _result: Label
 var _activity: Label
+# Held, unsubmitted selection is presentation state only.
+var _selection: Dictionary = {}
+var _preview_label: Label
+var _command_buttons: Dictionary = {}
+var _link_register: VBoxContainer
+var _link_rows: Dictionary = {}
+var preview_provider: Callable
 
-func _init(palette: String, kind: String, id: String) -> void:
+func _init(palette: String, kind: String, id: String, pan: float = NetworkMap.DEFAULT_PAN) -> void:
 	palette_id = palette
 	selection_kind = kind
 	selected_id = id
+	_initial_pan = clampf(pan, 0.0, NetworkMap.PANORAMA.x)
 
 func _label(parent: Control, value: String, font_size: int, role: String) -> Label:
 	var label := Label.new()
@@ -263,32 +666,123 @@ func _label(parent: Control, value: String, font_size: int, role: String) -> Lab
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 4)
+	var workspace := HBoxContainer.new()
+	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	workspace.add_theme_constant_override("separation", 8)
+	add_child(workspace)
+	var topology := VBoxContainer.new()
+	topology.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	topology.size_flags_stretch_ratio = 2.35
+	topology.add_theme_constant_override("separation", 3)
+	workspace.add_child(topology)
 	_map = NetworkMap.new()
 	_map.palette_id = palette_id
-	_map.custom_minimum_size = Vector2(300,250)
+	_map.pan = _initial_pan
+	_map.clip_contents = true
+	_map.custom_minimum_size = Vector2(300, 220)
 	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_map.selected.connect(select_item)
-	add_child(_map)
-	_label(self,"SOLID VERIFIED   LONG DASH AUTHORIZED   SHORT DASH KNOWN   BRACKETS SELECTED",11,"muted")
-	add_child(HSeparator.new())
-	_title = _label(self,"",15,"text_bright")
-	var detail := HBoxContainer.new()
-	detail.add_theme_constant_override("separation",16)
-	add_child(detail)
-	_detail = _label(detail,"",12,"text")
-	_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_detail.size_flags_stretch_ratio = 1.15
-	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_record = _label(detail,"",12,"muted")
-	_record.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_record.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_activity = _label(self,"",12,"accent")
-	_result = _label(self,"COMMAND CHANNEL READY",12,"muted")
-	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_map.selected.connect(_select_map_item)
+	topology.add_child(_map)
+	# Reserve a fixed command row so selection cannot resize the map.
+	_control_strip = PanelContainer.new()
+	_control_strip.custom_minimum_size.y = 28
+	topology.add_child(_control_strip)
+	var strip := VBoxContainer.new()
+	strip.add_theme_constant_override("separation", 2)
+	_control_strip.add_child(strip)
+	var legend := _label(strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
+	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var controls := HBoxContainer.new()
+	controls.custom_minimum_size.y = 25
+	strip.add_child(controls)
+	for slot in [2, 3, 4, 5, 6, 7]:
+		var button := CommandButton.new()
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 11)
+		button.command_pressed.connect(func(): command_requested.emit(slot))
+		button.hide()
+		controls.add_child(button)
+		_command_buttons[slot] = button
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_stretch_ratio = 1.0
+	panel.custom_minimum_size.x = 225
+	workspace.add_child(panel)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 4)
+	panel.add_child(right)
+	_label(right, "// REGION / PAN", 12, "muted")
+	_pan_overview = PanoramaOverview.new()
+	_pan_overview.map = _map
+	_pan_overview.palette_id = palette_id
+	_pan_overview.custom_minimum_size.y = 52
+	_pan_overview.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pan_overview.mouse_default_cursor_shape = Control.CURSOR_HSIZE
+	right.add_child(_pan_overview)
+	var navigation := HBoxContainer.new()
+	right.add_child(navigation)
+	var home := Button.new()
+	home.text = "MERIDIAN"
+	home.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home.pressed.connect(func(): _map.set_pan(NetworkMap.DEFAULT_PAN))
+	navigation.add_child(home)
+	var filter := Button.new()
+	filter.text = "ALL SAT"
+	filter.toggle_mode = true
+	filter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	filter.toggled.connect(func(enabled: bool):
+		_map.show_all_satellites = enabled
+		_refresh_selection()
+	)
+	navigation.add_child(filter)
+	_map.pan_changed.connect(func(_value: float):
+		_pan_overview.queue_redraw()
+		selection_changed.emit()
+	)
+	_map.resized.connect(_pan_overview.queue_redraw)
+	right.add_child(HSeparator.new())
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(scroll)
+	var inspection := VBoxContainer.new()
+	inspection.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspection.add_theme_constant_override("separation", 7)
+	scroll.add_child(inspection)
+	_label(inspection, "// UPLINK / BRIDGE", 12, "muted")
+	_link_register = VBoxContainer.new()
+	_link_register.add_theme_constant_override("separation", 2)
+	inspection.add_child(_link_register)
+	_label(inspection, "// INSPECTION REGISTER", 12, "muted")
+	_title = _label(inspection, "", 15, "text_bright")
+	_detail = _label(inspection, "", 12, "text")
+	_record = _label(inspection, "", 12, "muted")
+	_preview_label = _label(inspection, "", 12, "text_bright")
+	_activity = _label(inspection, "", 12, "accent")
+	_result = _label(inspection, "COMMAND CHANNEL READY", 12, "muted")
+	for label in [_title, _detail, _record, _preview_label, _activity, _result]:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.custom_minimum_size.x = 0
 
-func refresh(snapshot: Dictionary, predictions: Array[Dictionary]) -> void:
+func cancel_drag() -> bool:
+	var main_drag := _map.cancel_drag()
+	var overview_drag := _pan_overview.cancel_drag()
+	return main_drag or overview_drag
+
+func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Array[Dictionary] = []) -> void:
 	_snapshot = snapshot
 	_predictions = predictions
+	_earlier_predictions = earlier
+	if not _selection.is_empty():
+		var binding: Dictionary = _selection.binding
+		if _snapshot.bindings.get(binding.uplink, {}) != binding or not _snapshot.nodes.has(_selection.path.nodes[-1]):
+			_selection.clear()
+		else:
+			for edge in _selection.path.edges:
+				if not _snapshot.edges.has(edge):
+					_selection.clear()
+					break
 	if selected_id not in _ids(selection_kind):
 		selection_kind = "node"
 		selected_id = "MERIDIAN"
@@ -303,6 +797,9 @@ func _ids(kind: String) -> Array[String]:
 	elif kind == "edge":
 		for id in _snapshot.get("edges",{}):
 			ids.append(id)
+	elif kind == "bridge":
+		for key in _snapshot.get("bridges", {}):
+			ids.append(key)
 	else:
 		for link in _snapshot.get("uplinks",[]):
 			if link.configured:
@@ -314,8 +811,95 @@ func select_item(kind: String, id: String) -> void:
 		return
 	selection_kind = kind
 	selected_id = id
+	if kind == "node":
+		_map.focus_node(id)
 	_refresh_selection()
 	selection_changed.emit()
+
+# Map selection edits a local preview only; model commands require explicit submission.
+func _select_map_item(kind: String, id: String) -> void:
+	if id not in _ids(kind):
+		return
+	select_item(kind, id)
+	if kind == "uplink" and _selection.is_empty() and _can_start(id):
+		selection_action("start")
+	elif kind == "edge" and not _extension().is_empty():
+		selection_action("add_hop")
+
+func has_preview() -> bool:
+	return not _selection.is_empty()
+
+func _active_chain(id: String) -> Dictionary:
+	for chain in _snapshot.get("chains", []):
+		if chain.status == "ACTIVE" and chain.binding.uplink == id:
+			return chain
+	return {}
+
+func _can_start(id: String) -> bool:
+	if not _snapshot.get("bindings", {}).has(id) or not _active_chain(id).is_empty():
+		return false
+	for link in _snapshot.uplinks:
+		if link.id == id:
+			return link.linked
+	return false
+
+# Rows retain their identity across telemetry refreshes. They inspect rather
+# than implicitly submitting or activating anything, including dormant bridges.
+func _refresh_link_register() -> void:
+	var entries := {}
+	for link in _snapshot.uplinks:
+		if not link.configured:
+			continue
+		var chain := _active_chain(link.id)
+		var status: String = link.state if chain.is_empty() else "OP %d/%d" % [int(chain.next_index) + 1, chain.path.edges.size()]
+		entries["U/" + link.id] = {"kind": "uplink", "id": link.id, "text": "%s > %s / %s" % [link.id, link.target, status]}
+	for key in _snapshot.bridges:
+		var bridge: Dictionary = _snapshot.bridges[key]
+		var tail: String = bridge.binding.target if bridge.orbital_hops.is_empty() else bridge.orbital_hops[-1][2]
+		entries["B/" + key] = {"kind": "bridge", "id": key, "text": "BR %s > %s / %s" % [bridge.binding.uplink, tail, "INTENT" if bridge.activation == "ACTIVE_INTENT" else bridge.activation]}
+	if entries.is_empty():
+		entries["EMPTY"] = {"kind": "", "id": "", "text": "NO CONFIGURED UPLINKS"}
+	for key in _link_rows.keys():
+		if not entries.has(key):
+			var old: Button = _link_rows[key]
+			_link_register.remove_child(old)
+			old.queue_free()
+			_link_rows.erase(key)
+	var index := 0
+	for key in entries:
+		var entry: Dictionary = entries[key]
+		if not _link_rows.has(key):
+			var button := CommandButton.new()
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.toggle_mode = true
+			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			button.add_theme_font_size_override("font_size", 11)
+			var kind: String = entry.kind
+			var id: String = entry.id
+			button.command_pressed.connect(func(): select_item(kind, id))
+			_link_register.add_child(button)
+			_link_rows[key] = button
+		var row = _link_rows[key]
+		_link_register.move_child(row, index)
+		index += 1
+		row.text = entry.text
+		row.tooltip_text = entry.text
+		row.disabled = entry.kind.is_empty()
+		row.set_pressed_no_signal(selection_kind == entry.kind and selected_id == entry.id)
+		row.set_command_binding([] if row.disabled else [entry.kind, entry.id])
+
+func _sync_command_buttons() -> void:
+	var commands := command_slots()
+	for slot in _command_buttons:
+		var button = _command_buttons[slot]
+		var command: Dictionary = commands.get(slot, {})
+		# Navigation/selection remains available through the map and softkeys.
+		if command.get("action", "") in ["prev", "next", "kind", "add_hop"]:
+			command = {}
+		button.visible = not command.is_empty()
+		button.disabled = command.is_empty()
+		button.text = command.get("caption", "")
+		button.set_command_binding([] if command.is_empty() else [command, selection_kind, selected_id])
 
 func cycle_selection(direction: int) -> void:
 	var ids := _ids(selection_kind)
@@ -323,8 +907,8 @@ func cycle_selection(direction: int) -> void:
 		select_item(selection_kind, ids[posmod(ids.find(selected_id)+direction,ids.size())])
 
 func cycle_kind() -> void:
-	var kinds := ["node","edge","uplink"]
-	for offset in range(1,4):
+	var kinds := ["node","edge","uplink","bridge"]
+	for offset in range(1,kinds.size() + 1):
 		var kind: String = kinds[posmod(kinds.find(selection_kind)+offset,kinds.size())]
 		var ids := _ids(kind)
 		if not ids.is_empty():
@@ -335,10 +919,40 @@ func _stamp(seconds: int) -> String:
 	return "T+%03d:%02d:%02d" % [floori(float(seconds) / 3600.0), floori(float(seconds % 3600) / 60.0), seconds % 60]
 
 func _refresh_selection() -> void:
-	_map.refresh(_snapshot,_predictions,selection_kind,selected_id)
+	if _snapshot.is_empty():
+		return
+	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
+	_map.preview_nodes = [] if _selection.is_empty() else _selection.path.nodes.duplicate()
+	_map.eligible_edges.clear()
+	_map.preview_uplink = "" if _selection.is_empty() else _selection.binding.uplink
+	if not _selection.is_empty():
+		for edge_id in _snapshot.edges:
+			if not _extension_for(edge_id).is_empty():
+				_map.eligible_edges.append(edge_id)
+	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
+	_sync_command_buttons()
+	_refresh_link_register()
+	_pan_overview.queue_redraw()
 	var now: int = _snapshot.now
 	var pending: Array = _snapshot.pending
 	var activity := PackedStringArray()
+	for chain in _snapshot.chains:
+		if chain.status == "ACTIVE" or chain.binding.uplink == selected_id:
+			activity.append("%s / CHAIN %d/%d / %s" % [chain.binding.uplink, chain.next_index, chain.path.edges.size(), chain.status])
+	for tr in _snapshot.control_pending:
+		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
+	_preview_label.text = "SELECT LOCAL UPLINK TO BUILD CONNECTION" if _selection.is_empty() else "SELECTION: %s > %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
+	if not _selection.is_empty() and preview_provider.is_valid():
+		var preview: Dictionary = preview_provider.call(_selection.binding.uplink, _selection.path.nodes, _selection.path.edges)
+		if not preview.is_empty():
+			var path: Dictionary = preview.path
+			_preview_label.text += "\n%d B/s / %d s / WINDOW %s" % [path.rate, path.latency, "PERSISTENT" if preview.remaining < 0 else "%d s" % preview.remaining]
+			for step in preview.steps:
+				_preview_label.text += "\n%s / %s%s" % [step.edge, step.state, "" if step.contact_available else " / NO CONTACT"]
+			if preview.native_busy:
+				_preview_label.text += "\nNATIVE TRANSFER BUSY"
+		elif not _selection.path.edges.is_empty():
+			_preview_label.text += "\nINVALID SELECTION"
 	for transaction in pending:
 		if transaction.target == selected_id or transaction.uplink == selected_id:
 			var progress := "%d/%d B" % [transaction.bytes,transaction.total]
@@ -352,14 +966,25 @@ func _refresh_selection() -> void:
 	if _snapshot.query_notices.has(selected_id):
 		activity.append(_snapshot.query_notices[selected_id])
 	_activity.text = "AUTO VERIFICATION / IDLE" if activity.is_empty() else " / ".join(activity)
-	_activity.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
 		_title.text = "%s / %s <-> %s" % [selected_id,edge.a,edge.b]
-		_detail.text = "%s / %s\nNOMINAL CAPACITY %d B/s / HOP %d s" % ["AUTHORIZED" if edge.authorized else "NOT AUTHORIZED","PREDICTED AVAILABLE" if edge.predicted else "OUTSIDE WINDOW",edge.rate,edge.latency]
+		_detail.text = "%s / %s\nNOMINAL CAPACITY %d B/s / HOP %d s" % ["CONFIRMED" if edge.configured else "NOT CONFIRMED","PREDICTED AVAILABLE" if edge.predicted else "OUTSIDE WINDOW",edge.rate,edge.latency]
 		if edge.remaining > 0:
 			_detail.text += " / LOS %d s" % edge.remaining
-		_record.text = "Directory and prediction only.\nEnd-to-end verification determines actual reachability."
+		var record: Dictionary = edge.connection.configuration
+		var operation: Dictionary = edge.connection.operation
+		_record.text = "OBSERVED %s / INTENT %s" % [record.get("observed", "UNKNOWN"),record.get("desired", "--")]
+		if not operation.is_empty():
+			_record.text += " / " + operation.phase
+	elif selection_kind == "bridge":
+		var bridge: Dictionary = _snapshot.bridges[selected_id]
+		_title.text = "%s / LOCAL BRIDGE / %s" % [bridge.binding.uplink,bridge.activation]
+		var hops := PackedStringArray([bridge.binding.target])
+		for hop in bridge.orbital_hops:
+			hops.append("%s > %s" % [hop[1],hop[2]])
+		_detail.text = " / ".join(hops)
+		_record.text = "LOCAL DISCONNECT/REMOVE RETAINS SHARED REMOTE CONNECTIONS"
 	elif selection_kind == "uplink":
 		for link in _snapshot.uplinks:
 			if link.id == selected_id:
@@ -372,18 +997,19 @@ func _refresh_selection() -> void:
 		_title.text = "MERIDIAN / LOCAL UPLINK REGISTER"
 		var lines := PackedStringArray()
 		for link in _snapshot.uplinks:
-			lines.append("%s  %s  %s" % [link.id,link.target if link.configured else "--",link.state])
+			if not link.configured:
+				lines.append("%s / %s" % [link.id, link.state])
 		_detail.text = "\n".join(lines)
 		_record.text = "Normal external service is separate.\nSelect a known node or connection."
 	else:
 		var node: Dictionary = _snapshot.nodes[selected_id]
 		_title.text = "%s / %s / %s" % [selected_id,node.definition.get("orbit_class", node.definition.kind),node.status]
 		var path: Dictionary = node.path if node.status == "REACHABLE" else node.candidate
-		var route := "NO AUTHORIZED CANDIDATE"
+		var route := "NO CONFIGURED ROUTE"
 		if not path.is_empty():
 			route = "%s > %s\n%s %d B/s / %d s" % [path.uplink," > ".join(PackedStringArray(path.nodes)),"VERIFIED" if node.status == "REACHABLE" else "CANDIDATE",path.rate,path.latency]
 		var window := "PERSISTENT" if node.remaining < 0 else "%d s" % node.remaining
-		_detail.text = route + "\nWINDOW %s / PREFERRED %s" % [window if not path.is_empty() else "--", node.preferred if not node.preferred.is_empty() else "AUTO"]
+		_detail.text = route + "\nWINDOW %s" % [window if not path.is_empty() else "--"]
 		if node.definition.has("orbital_id"):
 			for contact in _predictions:
 				if contact.id == selected_id:
@@ -396,24 +1022,111 @@ func _refresh_selection() -> void:
 		else:
 			_record.text += "\nNO STATUS REPORT RECEIVED"
 
+# The provisional schematic supports an explicit ordered selection from
+# a chosen local uplink. It never picks another satellite automatically.
+func _extension() -> String:
+	if selection_kind != "edge":
+		return ""
+	return _extension_for(selected_id)
+
+func _extension_for(id: String) -> String:
+	if _selection.is_empty():
+		return ""
+	var edge: Dictionary = _snapshot.edges.get(id, {})
+	if edge.is_empty():
+		return ""
+	var tail: String = _selection.path.nodes[-1]
+	if not _snapshot.nodes[tail].definition.forward:
+		return ""
+	var next: String = edge.b if edge.a == tail else (edge.a if edge.b == tail else "")
+	return next if not next.is_empty() and not next in _selection.path.nodes else ""
+
+func selection_action(action: String) -> void:
+	match action:
+		"start":
+			var binding: Dictionary = _snapshot.bindings.get(selected_id, {})
+			if not binding.is_empty() and _can_start(selected_id) and _selection.is_empty():
+				_selection = {"binding": binding.duplicate(true), "path": {"nodes": [binding.target], "edges": []}}
+		"add_hop":
+			var next := _extension()
+			if not next.is_empty():
+				_selection.path.nodes.append(next)
+				_selection.path.edges.append(selected_id)
+		"undo":
+			if not _selection.is_empty() and not _selection.path.edges.is_empty():
+				_selection.path.edges.pop_back()
+				_selection.path.nodes.pop_back()
+		"clear":
+			_selection.clear()
+	_refresh_selection()
+	selection_changed.emit()
+
+# Only retained configuration can be disabled or removed; an uncertain
+# mutation must be retried under the same desired action. These are local
+# presentation gates, not a substitute for the model's submission checks.
+func _can_mutate_final(desired: String) -> bool:
+	if _selection.is_empty() or _selection.path.edges.is_empty() or not _active_chain(_selection.binding.uplink).is_empty():
+		return false
+	var edges: Array = _selection.path.edges
+	for i in range(edges.size() - 1):
+		var prefix: Dictionary = _snapshot.edges[edges[i]]
+		if not prefix.configured or not prefix.predicted:
+			return false
+	var final_edge: Dictionary = _snapshot.edges[edges[-1]]
+	if not final_edge.predicted:
+		return false
+	var op: Dictionary = final_edge.connection.operation
+	if not op.is_empty():
+		return op.phase in ["QUEUED", "UNCERTAIN"] and op.request.desired == desired
+	var record: Dictionary = final_edge.connection.configuration
+	return not record.is_empty() and not (record.desired == desired and record.observed == desired)
+
 func command_slots() -> Dictionary:
 	var slots := {0: {"caption":"PREV","action":"prev"},1: {"caption":"NEXT","action":"next"},2: {"caption":"SELECT","action":"kind"}}
 	if _snapshot.is_empty():
 		return slots
-	if selection_kind == "edge":
-		var edge: Dictionary = _snapshot.edges[selected_id]
-		slots[3] = {"caption":"REVOKE" if edge.authorized else "AUTHORIZE","action":"revoke" if edge.authorized else "authorize","target":selected_id}
+	if selection_kind == "uplink":
+		for link in _snapshot.uplinks:
+			if link.id == selected_id and _can_start(selected_id) and _selection.is_empty():
+				slots[3] = {"caption":"START","action":"start","binding":_snapshot.bindings[selected_id]}
+	elif not _extension().is_empty():
+		slots[3] = {"caption":"ADD HOP","action":"add_hop","binding":_selection.duplicate(true),"target":selected_id}
+	if selection_kind == "bridge" and _selection.is_empty():
+		var bridge: Dictionary = _snapshot.bridges[selected_id]
+		if bridge.activation != "DISABLED":
+			slots[3] = {"caption":"DISCON","action":"bridge_disable","target":selected_id}
+		slots[4] = {"caption":"REMOVE","action":"bridge_remove","target":selected_id}
+		return slots
+	var active: Dictionary = {}
+	for chain in _snapshot.chains:
+		if chain.status == "ACTIVE" and (chain.binding.uplink == selected_id or (not _selection.is_empty() and chain.binding.uplink == _selection.binding.uplink)):
+			active = chain
+			break
+	if not active.is_empty() and _selection.is_empty():
+		slots[3] = {"caption":"CANCEL OP","action":"cancel_chain","target":active.binding.uplink,"id":active.id}
+		return slots
+	if not _selection.is_empty():
+		slots.erase(2)
+		if not _selection.path.edges.is_empty():
+			slots[2] = {"caption":"UNDO","action":"undo","preview":_selection.duplicate(true)}
+		slots[7] = {"caption":"CANCEL","action":"clear","preview":_selection.duplicate(true)}
+		if _active_chain(_selection.binding.uplink).is_empty() and (not _selection.path.edges.is_empty() or _selection.binding.uplink != "HF-01"):
+			var selected := _selection.duplicate(true)
+			selected["desired"] = "ENABLED"
+			slots[4] = {"caption":"CONNECT","action":"submit","preview":selected}
+		for desired in ["DISABLED", "REMOVE"]:
+			if _can_mutate_final(desired):
+				var mutation := _selection.duplicate(true)
+				mutation["desired"] = desired
+				var slot := 5 if desired == "DISABLED" else 6
+				slots[slot] = {"caption":"DISCON" if desired == "DISABLED" else "REMOVE","action":"submit","preview":mutation}
+
 	elif selection_kind == "node" and selected_id != "MERIDIAN":
 		var node: Dictionary = _snapshot.nodes[selected_id]
 		if node.can_verify:
-			slots[3] = {"caption":"VERIFY","action":"verify","target":selected_id}
+			slots[3] = {"caption":"TEST","action":"verify","target":selected_id}
 		if node.can_query:
 			slots[4] = {"caption":"QUERY","action":"query","target":selected_id}
-		var choices := [""]
-		for link in _snapshot.uplinks:
-			choices.append(link.id)
-		var next: String = choices[posmod(choices.find(node.preferred)+1,choices.size())]
-		slots[5] = {"caption":"PREFER","action":"prefer","target":selected_id,"value":next,"binding":[node.preferred, choices]}
 	return slots
 
 func show_result(result: Dictionary) -> void:

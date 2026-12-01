@@ -121,6 +121,7 @@ func refresh_communications_power() -> void:
 	_refresh_hf_local()
 	_refresh_satellite_local()
 	network.refresh_local(scenario_seconds(), network_uplinks(scenario_seconds()))
+	network.reconcile_connection_bindings(network_bindings())
 	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
 	satellites.observe_alerts()
 	_observe_external_comms()
@@ -142,6 +143,47 @@ func revise_known_orbits(ids: Array) -> bool:
 	refresh_communications_power()
 	network.reconcile_queued_after_revision()
 	return true
+
+func network_bindings() -> Dictionary:
+	var descriptors: Array[Dictionary] = satellites.network_binding_descriptors()
+	var hf := hf_link.network_binding_descriptor()
+	if not hf.is_empty():
+		descriptors.append(hf)
+	return network.connection_bindings(descriptors)
+
+# Internal validated activation boundary for the forthcoming chain executor.
+# No activation uses a caller-supplied rack, target or antenna role.
+func activate_network_bridge(uplink: String, nodes: Array, edges: Array) -> String:
+	return network.activate_connection_bridge(uplink, nodes, edges, network_bindings())
+
+# Internal planner entry with current station-owned equipment identities.
+# The legacy NETWORK instrument is not switched over until timed commands
+# and exchanges are integrated.
+func reconstructed_network_candidates() -> Dictionary:
+	return network.reconstructed_candidates(network_bindings())
+
+# Pure preview boundary. The instrument supplies only ordered identities
+# and requested action; equipment identity is always derived here.
+func preview_network_chain(uplink: String, nodes: Array, edges: Array, desired: String = "ENABLED") -> Dictionary:
+	return network.connection_chain_preview(uplink, nodes, edges, desired, network_bindings())
+
+# Internal single-mutation submission; chain and session commands follow.
+func begin_network_exchange(uplink: String, nodes: Array, edges: Array, desired: String) -> bool:
+	return network.begin_connection_exchange(uplink, nodes, edges, desired, network_bindings())
+
+# Reconstruct the held preview at submission. Its old rate, status and
+# remaining window are advisory; the pinned equipment identity must match.
+func submit_network_chain(preview: Dictionary) -> int:
+	if not preview.get("binding") is Dictionary or not preview.get("path") is Dictionary or not preview.get("desired") is String:
+		return 0
+	var binding: Dictionary = preview.binding
+	var path: Dictionary = preview.path
+	if not binding.get("uplink") is String or not path.get("nodes") is Array or not path.get("edges") is Array:
+		return 0
+	var bindings := network_bindings()
+	if bindings.get(binding.uplink, {}) != binding:
+		return 0
+	return network.begin_connection_chain(binding.uplink, path.nodes, path.edges, preview.desired, bindings)
 
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
@@ -186,6 +228,28 @@ func _refresh_satellite_local() -> void:
 		satellites.refresh_data_local(id, communications.is_ready(rack), _rack_free(rack, id))
 	var shared_rack: String = satellites.long_range_session().rack
 	satellites.refresh_long_range_local(communications.is_ready(shared_rack), _rack_free(shared_rack, Satellites.LONG_RANGE_ID))
+
+# Retry only a previously linked retained bridge, with current native
+# readiness. Rack ownership is reconciled after each registration.
+func _reacquire_network_satellites(start_links: Array[Dictionary]) -> bool:
+	# Publish a newly lost native session and release its reservation before
+	# attempting recovery on a subsequent elapsed boundary. Do not mask the
+	# loss or consult hidden receiver availability to decide when to retry.
+	var previously_lost: Array[String] = []
+	for link in start_links:
+		if link.state == "LOST":
+			previously_lost.append(link.id)
+	var bindings := network_bindings()
+	if satellites.long_range_active():
+		return "SAT-LR" in previously_lost and bindings.has("SAT-LR") and network.has_connection_intent("SAT-LR") and satellites.long_range_session().reacquire_session()
+	var started := false
+	for id in Satellites.IDS:
+		if id in previously_lost and bindings.has(id) and network.has_connection_intent(id):
+			if satellites.data_session(id).reacquire_session():
+				started = true
+				_refresh_satellite_local()
+				_refresh_hf_local()
+	return started
 
 func _refresh_hf_local() -> void:
 	var rack := hf_link.assigned_rack()
@@ -237,6 +301,7 @@ func advance(seconds: float) -> void:
 			# A native transfer that finished this second already used its interval.
 			for i in range(end_links.size()):
 				end_links[i].busy = end_links[i].busy or start_links[i].busy
+			network.reconcile_connection_bindings(network_bindings())
 			network.advance_interval(scenario_seconds() + 1, end_links)
 			_capture_comms_traffic(scenario_seconds() + 1, racks)
 			var post_failure_observed := communications.advance_interval(allocation)
@@ -246,6 +311,8 @@ func advance(seconds: float) -> void:
 			if post_failure_observed and _alert_sources.has(ELECTRONICS_ALERT_SOURCE):
 				_reconcile_alert_source(ELECTRONICS_ALERT_SOURCE)
 			refresh_communications_power()
+			if _reacquire_network_satellites(start_links):
+				refresh_communications_power()
 
 func _capture_comms_traffic(now: int, racks: Dictionary) -> void:
 	var routed := network.interval_bytes()
@@ -387,7 +454,7 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID SATELLITE STATE"
 	if not _validate_restored_supply():
 		return "INCONSISTENT SUPPLY OR LOCAL READINESS"
-	if not network.restore_state(snapshot.network, now, network_uplinks(now)):
+	if not network.restore_state(snapshot.network, now, network_uplinks(now), network_bindings()):
 		return "INVALID NETWORK STATE"
 	if not electrical_diagnostics.restore_state(snapshot.electrical_diagnostics, electrical.readings(), now):
 		return "INVALID ELECTRICAL DIAGNOSTICS"

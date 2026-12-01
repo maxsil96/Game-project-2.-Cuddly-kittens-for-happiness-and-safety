@@ -248,6 +248,12 @@ func is_linked() -> bool:
 func _update_network_rate() -> void:
 	_network_rate = mini(_rate_bytes_per_second(float(_measurement.snr_db)), _rate_bytes_per_second(_uplink_snr()))
 
+# Local configuration only; loss of readiness or carrier does not change it.
+func network_binding_descriptor() -> Dictionary:
+	if _channel != RELAY_CHANNEL or _rack.is_empty():
+		return {}
+	return {"uplink": "HF-01", "target": RELAY_ID, "rack": _rack, "channel": _channel}
+
 func network_uplink() -> Dictionary:
 	var rate := _network_rate if is_linked() else 0
 	return {"id": "HF-01", "target": RELAY_ID, "linked": is_linked(), "state": _state,

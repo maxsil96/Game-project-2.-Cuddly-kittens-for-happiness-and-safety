@@ -9,6 +9,14 @@ const SCENARIO_START_SECONDS := 3 * 86400
 const INITIAL_COMMS_OUTAGE_SECONDS := 3 * 86400
 const ELECTRONICS_ALERT_SOURCE := "communications.electronics"
 
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+var profiler: Profiler
+
+func set_profiler(capture: Profiler) -> void:
+	profiler = capture
+	electrical.profiler = capture
+	satellites.contacts.profiler = capture
+
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
@@ -113,19 +121,47 @@ func _communications_allocation() -> Dictionary:
 
 # Commands re-solve without integrating time. Publish a coherent current supply.
 func refresh_communications_power() -> void:
+	if profiler != null:
+		profiler.begin_scope("station.reconcile")
+	if profiler != null:
+		profiler.begin_scope("station.demand")
 	_collect_communications_requests()
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("station.readiness")
 	communications.refresh_supply(_communications_allocation())
 	_refresh_hf_local()
 	_refresh_satellite_local()
 	# Recompute availability after any interrupted reservation is released.
 	_refresh_hf_local()
 	_refresh_satellite_local()
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("network.reconcile")
 	network.refresh_local(scenario_seconds(), network_uplinks(scenario_seconds()))
 	network.reconcile_connection_bindings(network_bindings())
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("electrical.diagnostics")
 	electrical_diagnostics.observe(electrical.readings(), scenario_seconds())
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("station.observations")
 	satellites.observe_alerts()
 	_observe_external_comms()
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.begin_scope("station.alerts")
 	_refresh_alerts()
+	if profiler != null:
+		profiler.end_scope()
+	if profiler != null:
+		profiler.end_scope()
 
 # Scenario/developer transaction, not an operator command. Only membership of
 # the fixed LEO/HEO baseline is supported; ephemeris edits/discovery later.
@@ -291,16 +327,34 @@ func advance(seconds: float) -> void:
 		# Capture direct scenario inputs only at a whole-second boundary,
 		# not on every fractional frame. Commands already refresh explicitly.
 		if _stepped_seconds < target:
+			if profiler != null:
+				profiler.begin_scope("electrical.history")
 			electrical_diagnostics.observe_history(electrical.readings(), scenario_seconds())
+			if profiler != null:
+				profiler.end_scope()
 		while _stepped_seconds < target:
+			if profiler != null:
+				profiler.begin_scope("station.step")
+			if profiler != null:
+				profiler.begin_scope("station.demand")
 			_collect_communications_requests()
+			if profiler != null:
+				profiler.end_scope()
 			# step() integrates the current solution, then forecasts the next one.
 			# Preserve the allocation before stepping to give both models the same interval.
+			if profiler != null:
+				profiler.begin_scope("station.readiness")
 			var allocation := _communications_allocation()
 			communications.refresh_supply(allocation)
 			_refresh_hf_local()
 			_refresh_satellite_local()
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("electrical.step")
 			electrical.step()
+			if profiler != null:
+				profiler.end_scope()
 			# Link tasks use equipment readiness during this interval, not readiness
 			# newly achieved by POST at its end.
 			var start_links := network_uplinks(scenario_seconds())
@@ -309,17 +363,41 @@ func advance(seconds: float) -> void:
 				racks[id] = satellites.data_session(id).rack if not satellites.long_range_active() else ""
 			if satellites.long_range_active():
 				racks[Satellites.LONG_RANGE_ID] = satellites.long_range_session().rack
+			if profiler != null:
+				profiler.begin_scope("external.advance")
 			external_world.advance_interval()
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("hf.advance")
 			hf_link.advance_interval(scenario_seconds() + 1)
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("satellite.advance")
 			satellites.advance_interval(scenario_seconds() + 1, environment.conditions(), allocation)
+			if profiler != null:
+				profiler.end_scope()
 			var end_links := network_uplinks(scenario_seconds() + 1)
 			# A native transfer that finished this second already used its interval.
 			for i in range(end_links.size()):
 				end_links[i].busy = end_links[i].busy or start_links[i].busy
+			if profiler != null:
+				profiler.begin_scope("network.advance")
 			network.reconcile_connection_bindings(network_bindings())
 			network.advance_interval(scenario_seconds() + 1, end_links)
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("station.traffic")
 			_capture_comms_traffic(scenario_seconds() + 1, racks)
+			if profiler != null:
+				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("communications.advance")
 			var post_failure_observed := communications.advance_interval(allocation)
+			if profiler != null:
+				profiler.end_scope()
 			_stepped_seconds += 1
 			# Establish observed failures before the next allocation can make
 			# them stale. The session publishes only after both reconciliations.
@@ -328,6 +406,9 @@ func advance(seconds: float) -> void:
 			refresh_communications_power()
 			if _reacquire_network_satellites(start_links):
 				refresh_communications_power()
+			if profiler != null:
+				var duration := profiler.end_scope()
+				profiler.record_step(duration, scenario_seconds())
 
 func _capture_comms_traffic(now: int, racks: Dictionary) -> void:
 	var routed := network.interval_bytes()

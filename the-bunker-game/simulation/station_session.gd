@@ -272,3 +272,10 @@ func network_chain_cancel(uplink: String, id: int) -> Dictionary:
 		state.refresh_communications_power()
 		readings_changed.emit()
 	return {"accepted": accepted, "message": "NETWORK / CANCEL / %s" % ["ACCEPTED" if accepted else "REJECTED: NO MATCHING ACTIVE CHAIN"]}
+
+func network_bridge_command(key: String, remove: bool) -> Dictionary:
+	var accepted := state.network.change_local_bridge(key, remove)
+	if accepted:
+		state.refresh_communications_power()
+		readings_changed.emit()
+	return {"accepted": accepted, "message": "NETWORK / LOCAL BRIDGE %s / %s" % ["REMOVE" if remove else "DISCONNECT", "ACCEPTED" if accepted else "REJECTED"]}

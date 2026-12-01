@@ -176,6 +176,25 @@ func activate_connection_bridge(uplink: String, nodes: Array, edges: Array, bind
 		_clear_path_cache()
 	return key
 
+# A local bridge operation never mutates its shared remote connections.
+func change_local_bridge(key: String, remove: bool) -> bool:
+	var bridge := configuration.bridge_reading(key)
+	if bridge.is_empty():
+		return false
+	var accepted := configuration.remove_bridge(key) if remove else configuration.disable_bridge(key)
+	if accepted:
+		_invalidate_service_uplink(bridge.binding.uplink)
+		_invalidate_local()
+	return accepted
+
+func bridge_readings() -> Dictionary:
+	var result := {}
+	for key in configuration.export_records().bridges:
+		var bridge := configuration.bridge_reading(key)
+		if not bridge.is_empty():
+			result[key] = bridge
+	return result
+
 func has_connection_intent(uplink: String) -> bool:
 	return configuration.has_active_intent(uplink)
 
@@ -1502,7 +1521,7 @@ func readings() -> Dictionary:
 		progress.append(row)
 	# No pending remote payload or latent fault flag reaches presentation.
 	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
-		"pending": progress, "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "now": _now, "queued_queries": _queries.duplicate(),
+		"pending": progress, "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
 

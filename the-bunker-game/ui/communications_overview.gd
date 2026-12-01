@@ -20,6 +20,8 @@ const ANTENNA_STATUS_WIDTH := 196.0
 const RACK_STACK_WIDTH := 86.0
 var _holder: Control
 var _canvas: Control
+var _header_canvas: Control
+var _diagram_key: Array = []
 var _traffic_canvas: Control
 var _rf_wave_canvas: Control
 var _path_glyphs: Array[Node2D] = []
@@ -28,7 +30,6 @@ var _controls: Dictionary = {}
 var _heat_labels: Dictionary = {}
 var _predictions: Array = []
 var _shared_sat: Dictionary = {}
-var _network_snapshot: Dictionary = {}
 var _assignment := ""
 var _assignment_original := ""
 var _assignment_generation := 0
@@ -69,6 +70,12 @@ func _ready() -> void:
 	_holder.add_child(_canvas)
 	_canvas.draw.connect(_draw_diagram)
 	_canvas.gui_input.connect(_diagram_input)
+	_header_canvas = Control.new()
+	_header_canvas.name = "CommsHeader"
+	_header_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_header_canvas.size = Vector2(CANVAS.x, 38)
+	_canvas.add_child(_header_canvas)
+	_header_canvas.draw.connect(_draw_header)
 	# Only the small live effects rebuild their draw commands each frame.
 	# Inherit the diagram's logical coordinates and scaling; stay below controls.
 	_traffic_canvas = Control.new()
@@ -413,13 +420,12 @@ func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary,
 			view.can_transfer = false
 			view.transfer = "IDLE"
 	super.refresh(devices, electrical, hf, scenario_now, local)
-	_canvas.queue_redraw()
+	_header_canvas.queue_redraw()
 
 func _coupled() -> bool:
 	return _shared_sat.get("mode", "STANDARD") == "LONG RANGE"
 
 func refresh_network(snapshot: Dictionary) -> void:
-	_network_snapshot = snapshot
 	var active: Array[String] = []
 	if _hf_snapshot.get("transfer", "") in ["TX REQUEST", "WAIT REPLY", "RX RESPONSE"]:
 		var h := _hf_snapshot
@@ -443,7 +449,9 @@ func refresh_network(snapshot: Dictionary) -> void:
 	for txn in snapshot.get("pending", []):
 		var progress := _byte_progress(txn.bytes,txn.total) if txn.phase in ["TX","RX"] else ""
 		active.append(str(txn.uplink)+" / "+str(txn.target)+" "+str(txn.kind)+"\n"+str(txn.phase)+progress)
-	_active_exchanges = active.size()
+	if _active_exchanges != active.size():
+		_active_exchanges = active.size()
+		_header_canvas.queue_redraw()
 	_exchange_label.text = "EXCHANGES / %02d" % _active_exchanges
 	for i in range(_exchange_rows.size()):
 		var entry: String = active[i] if i < active.size() else ("NONE" if i == 0 else "")
@@ -451,7 +459,6 @@ func refresh_network(snapshot: Dictionary) -> void:
 		_exchange_phases[i].text = entry.get_slice("\n",1) if entry.contains("\n") else ""
 		_exchange_rows[i].tooltip_text = entry
 		_exchange_phases[i].tooltip_text = entry
-	_canvas.queue_redraw()
 
 func _byte_progress(bytes: int, total: int) -> String:
 	if total <= 0:
@@ -523,7 +530,7 @@ func _sync_rows() -> void:
 		total += float(sat.heater_requested_kw)
 		supplied += float(sat.heater_kw)
 	_summary.text = "SUPPLY %.2f / %.2f kW" % [supplied, total]
-	_canvas.queue_redraw()
+	_invalidate_diagram_if_changed()
 
 func _capture_row(id: String, row: Button) -> void:
 	row.set_meta("held_generation", _assignment_generation)
@@ -875,7 +882,6 @@ func execute_command(cmd: Dictionary) -> void:
 	match cmd.action:
 		"more":
 			_bank = (_bank + 1) % (3 if selected_id.begins_with("SAT") else 2)
-			_canvas.queue_redraw()
 			selection_changed.emit()
 		"assign":
 			var id: String = cmd.target
@@ -1069,7 +1075,7 @@ func refresh_live(traffic: Dictionary, active_alerts: Array[Dictionary]) -> void
 		if not _traffic_matches(id, _traffic_pulses[id]):
 			_traffic_pulses.erase(id)
 	set_process(not _traffic_pulses.is_empty() and is_visible_in_tree())
-	_canvas.queue_redraw() # Stale fault/ice labels are static telemetry.
+	_invalidate_diagram_if_changed()
 	_sync_traffic_visuals()
 
 func _visibility_changed() -> void:
@@ -1365,13 +1371,14 @@ func _draw_traffic() -> void:
 				_traffic_canvas.draw_string(get_theme_default_font(),_status_point(id)+Vector2(0,15),"I/O",HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("accent"))
 				break
 
-func _draw_diagram() -> void:
+# Keep changing countdowns and exchange counts out of the equipment canvas.
+func _header_text(pos: Vector2, value: String, font_size: int, role: String) -> void:
+	_header_canvas.draw_string(get_theme_default_font(), pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _ink(role))
+
+func _draw_header() -> void:
 	var frame := _ink("border")
-	var bright := _ink("text_bright")
-	var muted := _ink("muted")
-	var accent := _ink("accent")
-	_text_at(Vector2(8, 17), "COMMUNICATIONS", 19, "text_bright")
-	_canvas.draw_line(Vector2(0,38), Vector2(960,38), frame)
+	_header_text(Vector2(8, 17), "COMMUNICATIONS", 19, "text_bright")
+	_header_canvas.draw_line(Vector2(0,38), Vector2(960,38), frame)
 	var ready := 0
 	var linked := 0
 	var free := 0
@@ -1392,9 +1399,9 @@ func _draw_diagram() -> void:
 	var values := ["%d/%d READY" % [ready,_devices.size()], "%d LINKED" % linked, "%d FREE" % free]
 	for i in range(3):
 		var x := 240.0+i*96
-		_canvas.draw_rect(Rect2(x,2,96,33), frame, false)
-		_text_at(Vector2(x+5,13), ["EQUIPMENT","LINK","PROCESSING"][i], 10, "muted")
-		_text_at(Vector2(x+5,29), values[i], 12, "text")
+		_header_canvas.draw_rect(Rect2(x,2,96,33), frame, false)
+		_header_text(Vector2(x+5,13), ["EQUIPMENT","LINK","PROCESSING"][i], 10, "muted")
+		_header_text(Vector2(x+5,29), values[i], 12, "text")
 	var next_aos: Dictionary = {}
 	var next_los: Dictionary = {}
 	for p in _predictions:
@@ -1406,11 +1413,45 @@ func _draw_diagram() -> void:
 	for i in range(2):
 		var p: Dictionary = next_aos if i==0 else next_los
 		var x := 536.0+i*138
-		_text_at(Vector2(x,13), "NEXT AOS / PRED" if i==0 else "NEXT LOS / PRED", 10, "muted")
+		_header_text(Vector2(x,13), "NEXT AOS / PRED" if i==0 else "NEXT LOS / PRED", 10, "muted")
 		var seconds: int = p.get("seconds_to_start" if i==0 else "seconds_remaining",0)
-		_text_at(Vector2(x,29), "--" if p.is_empty() else "%s %02d:%02d" % [p.id, seconds/60, seconds%60], 13, "text_bright")
-	_text_at(Vector2(816,13), "ACTIVE EXCHANGES", 10, "muted")
-	_text_at(Vector2(816,29), "%02d" % _active_exchanges, 15, "text_bright")
+		_header_text(Vector2(x,29), "--" if p.is_empty() else "%s %02d:%02d" % [p.id, seconds/60, seconds%60], 13, "text_bright")
+	_header_text(Vector2(816,13), "ACTIVE EXCHANGES", 10, "muted")
+	_header_text(Vector2(816,29), "%02d" % _active_exchanges, 15, "text_bright")
+
+# All fields consumed by the body drawing, reduced to their visible states.
+# Do not include countdowns, raw signal levels, or transfer byte counts.
+func _body_signature() -> Array:
+	var key: Array = [selected_id, _assignment, _assignment_original, _assignment_valid(),
+		_coupled(), _shared_sat.get("data", {}).get("active", false),
+		_stale_faults.duplicate(), _stale_ice.duplicate()]
+	for unit in _devices:
+		key.append([unit.id, unit.operation_state,
+			unit.get("sequence_elapsed", 0) if unit.operation_state == "INITIALIZING" else 0,
+			unit.get("sequence_total", 0) if unit.operation_state == "INITIALIZING" else 0])
+	for id in UPLINKS:
+		var data := _uplink_data(id)
+		key.append([id, data.get("rack", ""), data.get("active", false)])
+		if _sat_snapshot.has(id):
+			var s: Dictionary = _sat_snapshot[id]
+			key.append([_ice_band(s.get("ice")), s.get("ice_interlock"), s.get("motion"),
+				s.get("azimuth_deg") != null, s.get("measurement", {}).get("carrier", false),
+				posmod(_scenario_now, 3) if s.get("motion") in ["SLEW", "PREPOSITION"] else 0])
+		elif id == "HF-01":
+			key.append(_hf_snapshot.get("measurement", {}).get("carrier", false))
+	return key
+
+func _invalidate_diagram_if_changed() -> void:
+	var key := _body_signature()
+	if key != _diagram_key:
+		_diagram_key = key
+		_canvas.queue_redraw()
+
+func _draw_diagram() -> void:
+	var frame := _ink("border")
+	var bright := _ink("text_bright")
+	var muted := _ink("muted")
+	var accent := _ink("accent")
 	_draw_logical_paths()
 	if _coupled():
 		# Pair bracket lives in the free gutter between the two antenna assets.

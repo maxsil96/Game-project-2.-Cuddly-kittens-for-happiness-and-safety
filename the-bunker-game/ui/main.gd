@@ -908,7 +908,7 @@ func _refresh_overview() -> void:
 			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),
 			station_session.state.satellites.readings(station_session.state.scenario_seconds()))
 		if _communications is CommunicationsOverview:
-			(_communications as CommunicationsOverview).refresh_network(station_session.state.network.readings())
+			(_communications as CommunicationsOverview).refresh_network({"pending": station_session.state.network.pending_exchange_readings()})
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
 		_update_communications_slots()
 	if is_instance_valid(_hf_link):

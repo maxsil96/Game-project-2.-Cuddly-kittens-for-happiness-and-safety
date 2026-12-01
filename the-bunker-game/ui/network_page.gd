@@ -49,6 +49,7 @@ class NetworkMap extends Control:
 	var _hover: Array = []
 	var _dragging := false
 	var _drag_last_x := 0.0
+	var _visual_key: Array = []
 
 	func refresh(value: Dictionary, contacts: Array[Dictionary], kind: String, id: String,
 			earlier: Array[Dictionary] = []) -> void:
@@ -64,7 +65,40 @@ class NetworkMap extends Control:
 		selection_kind = kind
 		selection_id = id
 		_update_visibility()
-		queue_redraw()
+		var key := _visual_signature()
+		if key != _visual_key:
+			_visual_key = key
+			queue_redraw()
+
+	# Compare only map-visible semantics. Registers still receive the complete
+	# snapshot every refresh, including all ages, byte counts and capacities.
+	func _visual_signature() -> Array:
+		var active_edges := {}
+		var key: Array = [selection_kind, selection_id, preview_edges.duplicate(),
+			preview_nodes.duplicate(), eligible_edges.duplicate(), eligible_nodes.duplicate(),
+			preview_uplink, preview_prefix_count, _shown.duplicate(), chain_marks()]
+		for id in snapshot.nodes:
+			var node: Dictionary = snapshot.nodes[id]
+			if node.status == "REACHABLE":
+				for edge in node.path.get("edges", []):
+					active_edges[edge] = true
+			if _shown.has(id):
+				key.append([id, node.definition.duplicate(true), node.status, _local_contact(id),
+					node.path.get("edges", []).duplicate() if node.status == "REACHABLE" else [],
+					node.path.get("uplink", "") if node.status == "REACHABLE" else ""])
+		for id in snapshot.edges:
+			if not _edge_visible(id, active_edges):
+				continue
+			var edge: Dictionary = snapshot.edges[id]
+			key.append([id, edge.a, edge.b, edge.configured, edge.predicted,
+				not edge.connection.operation.is_empty(), edge.has("orbital_id"), edge.has("crosslink")])
+		for link in snapshot.uplinks:
+			if link.configured:
+				key.append([link.id, link.target, link.linked])
+		if selection_kind == "bridge":
+			var bridge: Dictionary = snapshot.bridges.get(selection_id, {})
+			key.append([bridge.duplicate(true), bridge_uses_current_uplink(bridge, bridge.get("binding", {}).get("uplink", ""))])
+		return key
 
 	# CANVAS is the original composition reference, not a fixed crop.
 	# Scale to the available height; use the same scalar for both axes.
@@ -299,9 +333,13 @@ class NetworkMap extends Control:
 			return
 		var direction := (b - a) / length
 		var offset := 0.0
+		var segments := PackedVector2Array()
 		while offset < length:
-			draw_line(a + direction * offset, a + direction * minf(length, offset + dash), ink, width, true)
+			segments.append(a + direction * offset)
+			segments.append(a + direction * minf(length, offset + dash))
 			offset += dash * 2.0
+		if not segments.is_empty():
+			draw_multiline(segments, ink, width, true)
 
 	func _brackets(p: Vector2, r: float, ink: Color) -> void:
 		for x in [-1.0, 1.0]:
@@ -711,6 +749,7 @@ var palette_id: String
 var selection_kind := "node"
 var selected_id := "MERIDIAN"
 var _snapshot: Dictionary = {}
+var _pan_ground_key: Array = []
 var _predictions: Array[Dictionary] = []
 var _earlier_predictions: Array[Dictionary] = []
 var _initial_pan := NetworkMap.DEFAULT_PAN
@@ -1522,7 +1561,14 @@ func _refresh_selection() -> void:
 	_refresh_operations()
 	if _history_view.visible:
 		_refresh_history()
-	_pan_overview.queue_redraw()
+	# Miniature redraws for pan/size and ground directory changes only.
+	var ground_key: Array = []
+	for id in _snapshot.nodes:
+		if _snapshot.nodes[id].definition.kind != "ORBITAL":
+			ground_key.append([id, _snapshot.nodes[id].definition.position])
+	if ground_key != _pan_ground_key:
+		_pan_ground_key = ground_key
+		_pan_overview.queue_redraw()
 	var now: int = _snapshot.now
 	var pending: Array = _snapshot.pending
 	var activity := PackedStringArray()

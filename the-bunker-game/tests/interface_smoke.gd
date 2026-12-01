@@ -2586,6 +2586,11 @@ func _test_comms_live_indications() -> void:
 	check(comms._pulse_count(0) == 0 and comms._pulse_count(1) == 1 and comms._pulse_count(1000000) == 3, "Bounded pulse count")
 	check(comms._traffic_canvas.get_parent() == comms._canvas and comms._traffic_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._traffic_canvas.size == comms.CANVAS, "Traffic layer inherits diagram transform without intercepting input")
 	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._canvas.draw.is_connected(comms._draw_diagram), "Static and traffic drawings have separate CanvasItems")
+	check(comms._header_canvas.draw.is_connected(comms._draw_header) and comms._header_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE, "COMMS countdown header has its own noninteractive canvas")
+	var body_key: Array = comms._diagram_key
+	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
+	check(is_same(body_key, comms._diagram_key), "Exchange register refresh retains equipment diagram")
+	check(app.station_session.state.network.pending_exchange_readings() == app.station_session.state.network.readings().pending, "Narrow exchange projection matches full network reading")
 	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
 	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
@@ -2656,6 +2661,9 @@ func _test_network_graphical_chain() -> void:
 		return
 	var page = app._network
 	var before: Dictionary = state.network.export_state()
+	var visual_key: Array = page._map._visual_key
+	page.refresh(state.network.readings(), page._predictions, page._earlier_predictions)
+	check(is_same(visual_key, page._map._visual_key), "Identical network map state retains visual key")
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
 	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
 	_comms_button(page._link_rows["N/RLY-01"])

@@ -1,0 +1,238 @@
+{
+	"batches": 246,
+	"budget_us": 12000,
+	"case": "distress",
+	"completed_seconds": 600,
+	"correctness": "full-state match (unprofiled single-step reference)",
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"engine": "4.7.2-stable (official)",
+	"fps_limit": 60,
+	"instrumented": true,
+	"interrupted": false,
+	"logical_cpus": 4,
+	"max_batch_us": 18964,
+	"max_fps": 60,
+	"max_frame_gap_us": 44405,
+	"mismatched_owners": [],
+	"mode": "graphical_single_sliced",
+	"os": "Windows",
+	"phase_at_end": "verify",
+	"power_static_cache": true,
+	"profile": {
+		"exclusive_total_us": 3617158,
+		"frames": {
+			"count": 245,
+			"max_gap_us": 44405
+		},
+		"scopes": [
+			{
+				"calls": 600,
+				"exclusive_percent": 22.0789912964819,
+				"exclusive_us": 798632,
+				"inclusive_us": 798632,
+				"max_us": 2022,
+				"mean_us": 1331.05333333333,
+				"scope": "electrical.diagnostics"
+			},
+			{
+				"calls": 1200,
+				"exclusive_percent": 18.7185630265529,
+				"exclusive_us": 677080,
+				"inclusive_us": 677080,
+				"max_us": 1662,
+				"mean_us": 564.233333333333,
+				"scope": "station.readiness"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 12.857027533771,
+				"exclusive_us": 465059,
+				"inclusive_us": 465059,
+				"max_us": 1233,
+				"mean_us": 775.098333333333,
+				"scope": "electrical.solve"
+			},
+			{
+				"calls": 1200,
+				"exclusive_percent": 8.75997122602883,
+				"exclusive_us": 316862,
+				"inclusive_us": 316862,
+				"max_us": 1154,
+				"mean_us": 264.051666666667,
+				"scope": "station.demand"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 8.64684373754202,
+				"exclusive_us": 312770,
+				"inclusive_us": 312770,
+				"max_us": 861,
+				"mean_us": 521.283333333333,
+				"scope": "station.alerts"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 7.38201095998571,
+				"exclusive_us": 267019,
+				"inclusive_us": 267019,
+				"max_us": 723,
+				"mean_us": 445.031666666667,
+				"scope": "satellite.advance"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 6.58069124987076,
+				"exclusive_us": 238034,
+				"inclusive_us": 238034,
+				"max_us": 978,
+				"mean_us": 396.723333333333,
+				"scope": "network.advance"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 5.41104369784234,
+				"exclusive_us": 195726,
+				"inclusive_us": 3617158,
+				"max_us": 7743,
+				"mean_us": 6028.59666666667,
+				"scope": "station.step"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 4.02368378710579,
+				"exclusive_us": 145543,
+				"inclusive_us": 145543,
+				"max_us": 613,
+				"mean_us": 242.571666666667,
+				"scope": "network.reconcile"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 1.87868486806493,
+				"exclusive_us": 67955,
+				"inclusive_us": 533014,
+				"max_us": 1399,
+				"mean_us": 888.356666666667,
+				"scope": "electrical.step"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 1.17302036571253,
+				"exclusive_us": 42430,
+				"inclusive_us": 1820758,
+				"max_us": 4091,
+				"mean_us": 3034.59666666667,
+				"scope": "station.reconcile"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 1.12762561104602,
+				"exclusive_us": 40788,
+				"inclusive_us": 40788,
+				"max_us": 720,
+				"mean_us": 67.98,
+				"scope": "station.traffic"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 0.715202377114851,
+				"exclusive_us": 25870,
+				"inclusive_us": 25870,
+				"max_us": 265,
+				"mean_us": 43.1166666666667,
+				"scope": "communications.advance"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 0.279418261519126,
+				"exclusive_us": 10107,
+				"inclusive_us": 10107,
+				"max_us": 59,
+				"mean_us": 16.845,
+				"scope": "station.observations"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 0.207842731780033,
+				"exclusive_us": 7518,
+				"inclusive_us": 7518,
+				"max_us": 99,
+				"mean_us": 12.53,
+				"scope": "external.advance"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 0.159379269581257,
+				"exclusive_us": 5765,
+				"inclusive_us": 5765,
+				"max_us": 67,
+				"mean_us": 9.60833333333333,
+				"scope": "hf.advance"
+			}
+		],
+		"steps": {
+			"count": 600,
+			"max_us": 7743,
+			"mean_us": 6028.59666666667,
+			"median_us": 5974,
+			"p95_us": 6870,
+			"p99_us": 7091,
+			"sample_count": 600,
+			"samples_truncated": false,
+			"total_us": 3617158,
+			"worst": [
+				{
+					"station_second": 259790,
+					"us": 7743
+				},
+				{
+					"station_second": 259784,
+					"us": 7453
+				},
+				{
+					"station_second": 259789,
+					"us": 7268
+				},
+				{
+					"station_second": 259750,
+					"us": 7227
+				},
+				{
+					"station_second": 259774,
+					"us": 7125
+				},
+				{
+					"station_second": 259778,
+					"us": 7118
+				},
+				{
+					"station_second": 259798,
+					"us": 7091
+				},
+				{
+					"station_second": 259494,
+					"us": 7068
+				},
+				{
+					"station_second": 259446,
+					"us": 7058
+				},
+				{
+					"station_second": 259777,
+					"us": 7047
+				}
+			]
+		}
+	},
+	"requested_seconds": 600,
+	"resolution": "(1067.0, 600.0)",
+	"revision": "93bdfba5b171746a91c38af2ea7f0771c38fa0af",
+	"schema": 1,
+	"time_rate": 1,
+	"utc": "2026-12-01T22:11:05",
+	"verified_seconds": 600,
+	"vsync": true,
+	"wall_us": 7041500,
+	"work_us": 3655945
+}

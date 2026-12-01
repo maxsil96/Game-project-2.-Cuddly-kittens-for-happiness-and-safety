@@ -71,6 +71,7 @@ func _run() -> void:
 	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
+	await _test_network_graphical_chain()
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
@@ -2445,6 +2446,71 @@ func _comms_button(button: Button) -> void:
 	button.button_down.emit()
 	button.pressed.emit()
 
+func _test_network_graphical_chain() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	var session = app.station_session
+	session.set_physics_process(false)
+	var state = session.state
+	state.external_world.set_edge_enabled("T01", true)
+	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Graphical chain fixture HF")
+	session.advance(3.0)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	app._dispatch_context(8)
+	await process_frame
+	check(app.page == "network", "SYS opens NETWORK for graphical construction")
+	if app.page != "network":
+		app.free()
+		return
+	var page = app._network
+	var before: Dictionary = state.network.export_state()
+	check(page._link_rows.has("U/HF-01"), "Configured uplink has direct inspection row")
+	page._map.selected.emit("uplink", "HF-01")
+	page._map.selected.emit("edge", "T01")
+	page._map.selected.emit("edge", "T03")
+	check(page.has_preview() and page._selection.get("path", {}).get("edges", []) == ["T01", "T03"], "Graphical multi-hop selection")
+	if not page.has_preview():
+		app.free()
+		return
+	check(not page.command_slots().has(5) and not page.command_slots().has(6), "Unknown final edge has no disable/remove command")
+	check(page._preview_label.text.contains("B/s"), "Preview uses model capacity")
+	page._map.selected.emit("edge", "T02")
+	check(page._selection.path.edges == ["T01", "T03"], "Nonforwarding endpoint rejects onward extension")
+	_comms_button(page._command_buttons[2])
+	check(page._selection.path.edges == ["T01"] and page._map.eligible_edges.has("T03"), "UNDO removes last hop and restores extension choices")
+	page._map.selected.emit("edge", "T03")
+	check(state.network.export_state() == before, "Construction and undo are nonmutating")
+	var held = page._command_buttons[4]
+	held.button_down.emit()
+	_comms_button(page._command_buttons[2])
+	held.pressed.emit()
+	check(state.network.export_state() == before, "Changed held CONNECT cannot submit shorter path")
+	page._map.selected.emit("edge", "T03")
+	_comms_button(page._command_buttons[4])
+	check(not page.has_preview() and not page._active_chain("HF-01").is_empty(), "Direct SYS CONNECT starts timed chain")
+	if page._active_chain("HF-01").is_empty():
+		app.free()
+		return
+	check(page._map.chain_marks().get("T01", []) == ["1/2 TX"] and page._map.chain_marks().get("T03", []) == ["2/2 NEXT"], "Map marks current and future hops separately from verified routes")
+	page._map.selected.emit("uplink", "HF-01")
+	check(not page.has_preview() and page.command_slots().get(3, {}).get("action") == "cancel_chain", "Active chain inspection takes precedence over new preview")
+	for i in range(70):
+		if page._active_chain("HF-01").is_empty():
+			break
+		session.advance(1.0)
+	var readings: Dictionary = state.network.readings()
+	check(readings.edges["T01"].configured and readings.edges["T03"].configured, "Timed graphical chain establishes both terrestrial hops")
+	page._map.selected.emit("uplink", "HF-01")
+	page._map.selected.emit("edge", "T01")
+	check(page.command_slots().has(5) and page.command_slots().has(6), "Confirmed final edge exposes deliberate disable/remove")
+	_right_click()
+	check(app.page == "network" and not page.has_preview(), "BACK cancels new preview in SYS without removing confirmed edges")
+	app.free()
+
+
 func _test_comms_operator_interaction() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2969,6 +3035,11 @@ func _test_long_range_overview() -> void:
 	check(app._network.command_slots()[4].action == "submit", "Explicit direct bridge activation offered")
 	app._dispatch(4)
 	check(state.network.has_connection_intent("SAT-LR"), "Direct shared bridge activated through NETWORK")
+	var bridge_keys: Array[String] = app._network._ids("bridge")
+	check(bridge_keys.size() == 1 and app._network._link_rows.has("B/" + bridge_keys[0]), "Retained local bridge has pointer inspection row")
+	if not bridge_keys.is_empty() and app._network._link_rows.has("B/" + bridge_keys[0]):
+		_comms_button(app._network._link_rows["B/" + bridge_keys[0]])
+		check(app._network.selection_kind == "bridge" and app._network.command_slots().get(4, {}).get("action") == "bridge_remove", "Bridge row exposes local-only management")
 	app._network.select_item("node", "HEO-001")
 	check(not app._network.command_slots().has(5), "No obsolete uplink preference command")
 	_right_click()

@@ -48,7 +48,6 @@ var _header_key: Array = []
 var _interaction_canvas: Control
 var _region_cache: Array[Dictionary] = []
 var _regions_dirty := true
-var _initial_effects_mode := "full"
 var selected_id := ""
 var _hover_target := ""
 var _pressed: Dictionary = {}
@@ -57,10 +56,9 @@ var _double_inspect := false
 var _command_result := ""
 var _command_accepted := true
 
-func _init(id: String = "amber", effects_mode: String = "full", cache_static: bool = true) -> void:
+func _init(id: String = "amber", cache_static: bool = true) -> void:
 	palette_id = id
 	_cache_static = cache_static
-	_initial_effects_mode = effects_mode
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 
@@ -80,7 +78,6 @@ func _ready() -> void:
 	_interaction_canvas.draw.connect(_draw_interactions)
 	_effects = FlowEffects.new()
 	_effects.palette_id = palette_id
-	_effects.set_diagnostic_mode(_initial_effects_mode)
 	add_child(_effects)
 	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_refresh_effects()
@@ -265,19 +262,21 @@ func _static_signature(r: Dictionary) -> Array:
 		_flow_sign(r.tie.power_kw)]
 	var aux: Dictionary = r.auxiliary
 	key.append([aux.mode, aux.status, "%.0f/%.1f/%.1f/%.1f" % [aux.soc * 100.0, aux.output_kw.A, aux.output_kw.B, aux.charge_kw],
-		aux.outputs.A, aux.outputs.B, aux.charge_feed, aux.remaining_seconds, "%.1f" % aux.recovery_kw,
+		aux.outputs.A, aux.outputs.B, aux.charge_feed, aux.remaining_seconds,
+		"%+.1f" % (aux.output_kw.A + aux.output_kw.B + aux.recovery_kw - aux.charge_kw),
 		_flow_sign(aux.output_kw.A - (aux.charge_kw if aux.charge_feed == "A" else 0.0)),
 		_flow_sign(aux.output_kw.B - (aux.charge_kw if aux.charge_feed == "B" else 0.0))])
 	for bus in ["A", "B"]:
 		var info: Dictionary = r.buses[bus]
 		key.append([info.energized, "%.1f/%.1f/%.1f/%.1f/%.1f" % [info.generation_kw,
-			info.demand_kw, info.served_kw, info.generation_headroom_kw, info.unserved_kw], info.unserved_kw > EPS, "%.2f" % info.local_charge_kw])
+			info.demand_kw, info.served_kw, info.generation_headroom_kw, info.unserved_kw], info.unserved_kw > EPS, info.local_charge_kw > EPS])
 	for unit in r.generators:
 		key.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated, unit.startup_remaining,
-			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS])
+			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS,
+			Diagnostics.generator_operation(unit), Diagnostics.equipment_condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0)])
 	for load in r.feeders:
 		key.append([load.id, load.bus, load.connected, _feeder_value(load), load.priority,
-			load.served_kw > EPS, load.served_kw + EPS < load.demand_kw])
+			load.served_kw > EPS, load.unserved_kw > EPS])
 	for bank in r.banks:
 		key.append([bank.id, bank.bus, bank.connected, bank.status,
 			"%.1f/%+.2f/%.1f/%.0f/%.2f" % [bank.soc * 100.0, bank.storage_power_kw,
@@ -288,6 +287,10 @@ func _static_signature(r: Dictionary) -> Array:
 		key.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS])
 	if not selected_id.is_empty():
 		key.append(_selected_record())
+		if selected_id.begins_with("GT-"):
+			key.append(r.geothermal_factor)
+		elif selected_id == "PV-CTRL":
+			key.append("%.2f" % r.solar_available_kw)
 	return key
 
 func _motion_signature(r: Dictionary) -> Array:
@@ -1196,16 +1199,11 @@ func _right(pos: Vector2, value: String, font_size: int, color: Color) -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_text(pos - Vector2(width, 0), value, font_size, color)
 
-# The static schematic remains cached. The normal renderer retains halos and
-# batches particle transforms; the legacy mode is an A/B reference only.
+# Retained outlines and batched transforms, independent of static text/geometry.
 class FlowEffects:
 	extends Control
 
 	const VIRTUAL_SIZE := Vector2(960, 450)
-	const TRACE_SPEED := 52.0
-	const TRACE_SPACING := 42.0
-	const DIAGNOSTIC_MODES := ["full", "off", "no-aa", "no-halos", "no-particles", "legacy"]
-	var diagnostic_mode := "full"
 	var palette_id := "amber"
 	var geometry: Dictionary = {}
 	var phase := 0.0
@@ -1233,17 +1231,6 @@ class FlowEffects:
 		geometry = value
 		_sync_layers()
 		_update_processing()
-		if diagnostic_mode == "legacy" or not is_processing():
-			queue_redraw()
-
-	func set_diagnostic_mode(mode: String) -> void:
-		if mode not in DIAGNOSTIC_MODES or mode == diagnostic_mode:
-			return
-		diagnostic_mode = mode
-		if is_inside_tree():
-			_sync_layers()
-			_update_processing()
-			queue_redraw()
 
 	func _fit_layers() -> void:
 		var factor := minf(size.x / VIRTUAL_SIZE.x, size.y / VIRTUAL_SIZE.y)
@@ -1251,89 +1238,26 @@ class FlowEffects:
 		for layer in [_halos, _particles]:
 			layer.position = origin
 			layer.scale = Vector2.ONE * factor
-		queue_redraw()
 
 	func _sync_layers() -> void:
 		if not is_instance_valid(_halos) or not is_instance_valid(_particles):
 			return
-		var retained := diagnostic_mode not in ["off", "legacy"]
-		_halos.visible = retained and diagnostic_mode != "no-halos"
-		_particles.visible = retained and diagnostic_mode != "no-particles"
-		_halos.configure(geometry.get("pulses", []), diagnostic_mode != "no-aa")
-		_particles.configure(geometry.get("routes", []), diagnostic_mode != "no-aa")
+		_halos.configure(geometry.get("pulses", []))
+		_particles.configure(geometry.get("routes", []))
 		_update_layers()
 
 	func _update_layers() -> void:
-		if _halos.visible:
-			var breath := 0.5 + 0.5 * sin(phase * TAU / 2.5)
-			_halos.self_modulate.a = lerpf(0.06, 0.24, breath)
-		if _particles.visible:
-			_particles.animate(phase)
+		var breath := 0.5 + 0.5 * sin(phase * TAU / 2.5)
+		_halos.self_modulate.a = lerpf(0.06, 0.24, breath)
+		_particles.animate(phase)
 
 	func _update_processing() -> void:
-		set_process(is_visible_in_tree() and diagnostic_mode != "off" and not geometry.is_empty()
-			and ((diagnostic_mode != "no-particles" and not geometry.routes.is_empty())
-				or (diagnostic_mode != "no-halos" and not geometry.pulses.is_empty())))
+		set_process(is_visible_in_tree() and not geometry.is_empty()
+			and (not geometry.routes.is_empty() or not geometry.pulses.is_empty()))
 
 	func _process(delta: float) -> void:
-		# Frame-synchronous motion: no secondary 30 Hz accumulator to produce
-		# uneven frame intervals or an extra redraw at the simulation boundary.
 		phase = fmod(phase + delta, 210.0)
-		if diagnostic_mode == "legacy":
-			queue_redraw()
-		else:
-			_update_layers()
-
-	func _draw() -> void:
-		if geometry.is_empty() or diagnostic_mode != "legacy":
-			return
-		var factor := minf(size.x / VIRTUAL_SIZE.x, size.y / VIRTUAL_SIZE.y)
-		if factor <= 0.0:
-			return
-		draw_set_transform((size - VIRTUAL_SIZE * factor) * 0.5, 0.0, Vector2.ONE * factor)
-		var accent := Palettes.color(palette_id, "accent")
-		var bright := Palettes.color(palette_id, "text_bright")
-		var warning := Palettes.color(palette_id, "warning")
-		# Slow, shallow phosphor breathing. Preserve a solid static trace.
-		var breath := 0.5 + 0.5 * sin(phase * TAU / 2.5)
-		var antialiased := diagnostic_mode != "no-aa"
-		if diagnostic_mode != "no-halos":
-			for symbol in geometry.pulses:
-				var color := warning if symbol.get("warning", false) else accent
-				var halo := Color(color, lerpf(0.06, 0.24, breath))
-				match symbol.kind:
-					"line":
-						draw_line(symbol.a, symbol.b, halo, 5.5, antialiased)
-					"circle":
-						draw_arc(symbol.center, symbol.radius, 0.0, TAU, 32, halo, 4.0, antialiased)
-					"rect":
-						draw_rect(symbol.rect, halo, false, 3.5)
-		if diagnostic_mode != "no-particles":
-			for route in geometry.routes:
-				_draw_trace(route, accent, bright)
-		draw_set_transform(Vector2.ZERO)
-
-	func _draw_trace(route: Dictionary, accent: Color, bright: Color) -> void:
-		var start: Vector2 = route.from
-		var end: Vector2 = route.to
-		var length := start.distance_to(end)
-		if length <= 0.0:
-			return
-		var direction := (end - start) / length
-		# Identical visual speed for every nonzero flow; the numeric kW readings
-		# carry magnitude. Offset by stable ID to avoid a global synchronized flash.
-		var offset := fposmod(phase * TRACE_SPEED + float(posmod(String(route.id).hash(), 42)), TRACE_SPACING)
-		var distance := offset
-		while distance <= length + 6.0:
-			var tail := clampf(distance - 6.0, 0.0, length)
-			var head := clampf(distance, 0.0, length)
-			if head > tail:
-				draw_line(start + direction * tail, start + direction * head, Color(accent, 0.22), 5.0, diagnostic_mode != "no-aa")
-				draw_line(start + direction * tail, start + direction * head, Color(bright, 0.85), 2.0, diagnostic_mode != "no-aa")
-			if distance <= length:
-				draw_circle(start + direction * distance, 1.7, bright)
-			distance += TRACE_SPACING
-
+		_update_layers()
 
 # One retained drawing for the equipment outlines. The animation updates a
 # single modulation value, rather than rebuilding arcs/lines every frame.
@@ -1341,13 +1265,10 @@ class RetainedHalos:
 	extends Node2D
 	var palette_id := "amber"
 	var _symbols: Array = []
-	var _aa := true
-
-	func configure(symbols: Array, antialiased: bool) -> void:
-		if symbols == _symbols and antialiased == _aa:
+	func configure(symbols: Array) -> void:
+		if symbols == _symbols:
 			return
 		_symbols = symbols
-		_aa = antialiased
 		queue_redraw()
 
 	func _draw() -> void:
@@ -1357,14 +1278,14 @@ class RetainedHalos:
 			var color := warning if symbol.get("warning", false) else accent
 			match symbol.kind:
 				"line":
-					draw_line(symbol.a, symbol.b, Color(color, 1.0), 5.5, _aa)
+					draw_line(symbol.a, symbol.b, Color(color, 1.0), 5.5, true)
 				"circle":
-					draw_arc(symbol.center, symbol.radius, 0.0, TAU, 32, Color(color, 1.0), 4.0, _aa)
+					draw_arc(symbol.center, symbol.radius, 0.0, TAU, 32, Color(color, 1.0), 4.0, true)
 				"rect":
 					draw_rect(symbol.rect, Color(color, 1.0), false, 3.5)
 
 # Two 2D instanced batches: a combined luminous tail, and its bright dot.
-# Textures are generated once per palette/AA mode, no shaders or readbacks.
+# Textures are generated once per instrument palette, no shaders or readbacks.
 # Only transforms change per frame; clipped tail lengths remain exact.
 class BatchedParticles:
 	extends Node2D
@@ -1376,7 +1297,6 @@ class BatchedParticles:
 	var palette_id := "amber"
 	var _routes: Array[Dictionary] = []
 	var _route_key: Array = []
-	var _aa := true
 	var _tails: MultiMeshInstance2D
 	var _dots: MultiMeshInstance2D
 	var _tail_buffer := PackedFloat32Array()
@@ -1404,10 +1324,7 @@ class BatchedParticles:
 		add_child(batch)
 		return batch
 
-	func configure(routes: Array, antialiased: bool) -> void:
-		if antialiased != _aa:
-			_aa = antialiased
-			_update_textures()
+	func configure(routes: Array) -> void:
 		var key: Array = []
 		for route in routes:
 			# Actual kW belongs to telemetry, not animation geometry.
@@ -1451,8 +1368,8 @@ class BatchedParticles:
 		var tail := Image.create_empty(4, 56, false, Image.FORMAT_RGBA8)
 		for y in range(tail.get_height()):
 			var distance := absf((float(y) + 0.5) * TAIL_HEIGHT / tail.get_height() - TAIL_HEIGHT * 0.5)
-			var outer := clampf(3.0 - distance, 0.0, 1.0) if _aa else (1.0 if distance <= 2.5 else 0.0)
-			var inner := clampf(1.5 - distance, 0.0, 1.0) if _aa else (1.0 if distance <= 1.0 else 0.0)
+			var outer := clampf(3.0 - distance, 0.0, 1.0)
+			var inner := clampf(1.5 - distance, 0.0, 1.0)
 			var color := Color(accent, 0.22 * outer).blend(Color(bright, 0.85 * inner))
 			# Keep edge RGB valid under linear texture filtering.
 			if color.a == 0.0:

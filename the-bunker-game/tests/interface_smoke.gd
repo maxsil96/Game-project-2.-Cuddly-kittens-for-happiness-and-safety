@@ -954,18 +954,20 @@ func _run() -> void:
 	check(is_same(geometry_commands, instrument._geometry_commands) and is_same(text_commands, instrument._text_commands) and instrument._header_key[0] == instrument.balance_metrics(numeric_only), "Header-only reading changes retain geometry and body lettering")
 	instrument.refresh(snapshot)
 	instrument._rebuild_static_cache()
+	var tiny: Dictionary = snapshot.duplicate(true)
+	tiny.buses.A.local_charge_kw = 0.0
+	var zero_key: Array = instrument._static_signature(tiny)
+	tiny.buses.A.local_charge_kw = 0.003
+	check(zero_key != instrument._static_signature(tiny), "Sub-display-precision local auxiliary flow invalidates geometry")
+	var condition: Dictionary = snapshot.duplicate(true)
+	condition.generators[0].health = 1.0
+	var healthy_key: Array = instrument._static_signature(condition)
+	condition.generators[0].health = 0.9
+	check(healthy_key != instrument._static_signature(condition), "Generator condition glyph participates in static signature")
 	var cached_regions: Array = instrument._hit_regions()
 	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
 	var initial_routes: Array = instrument._effects.geometry.routes
 	check(instrument._effects.is_processing() and not initial_routes.is_empty(), "Active instrument animates")
-	var diagnostic_geometry: Dictionary = instrument._effects.geometry
-	instrument._effects.set_diagnostic_mode("off")
-	check(not instrument._effects.is_processing(), "POWER diagnostic disables only visual processing")
-	for mode in ["no-aa", "no-halos", "no-particles", "legacy", "full"]:
-		instrument._effects.set_diagnostic_mode(mode)
-		check(instrument._effects.is_processing() and instrument._effects.diagnostic_mode == mode, "POWER diagnostic mode retains active effects: " + mode)
-	instrument._effects.set_diagnostic_mode("invalid")
-	check(instrument._effects.diagnostic_mode == "full" and is_same(diagnostic_geometry, instrument._effects.geometry) and snapshot == model.readings(), "POWER diagnostics do not replace flow geometry or alter simulation")
 	check(_has_route(initial_routes, "GT-01") and _has_route(initial_routes, "BAT-A/AC"), "Generating and charging paths animate")
 	check(not _has_route(initial_routes, "GT-03") and not _has_route(initial_routes, "DG-01") and not _has_route(initial_routes, "BT-01"), "Standby and open tie do not animate")
 	var charging_route := _route(initial_routes, "BAT-A/AC")
@@ -975,10 +977,7 @@ func _run() -> void:
 	check(instrument._effects.phase > phase_before and snapshot == model.readings(), "Visual phase cannot change model")
 	var batches = instrument._effects._particles
 	check(batches.tail_count > 0 and batches.dot_count > 0 and batches.tail_count <= batches._tail_buffer.size() / 8 and batches.dot_count <= batches._dot_buffer.size() / 8, "Particle batches have bounded live instances")
-	check(instrument._effects._halos.visible and batches.visible, "FULL enables both retained layers")
-	instrument._effects.set_diagnostic_mode("legacy")
-	check(not instrument._effects._halos.visible and not batches.visible, "Legacy and retained renderers are mutually exclusive")
-	instrument._effects.set_diagnostic_mode("full")
+	check(instrument._effects._halos.visible and batches.visible, "Normal rendering enables both retained layers")
 	var first_route: Dictionary = batches._routes[0]
 	var reference_offset: float = fposmod(instrument._effects.phase * 52.0 + first_route.offset, 42.0)
 	if reference_offset <= first_route.length:
@@ -2166,7 +2165,7 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
-			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, "full")
+			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true)
 			shell.content.add_child(debug)
 			await process_frame
 			await process_frame
@@ -2216,16 +2215,15 @@ func _test_rendering_preferences() -> void:
 	app._dispatch(6)
 	var snapshot: Dictionary = app.station_session.state.export_state()
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
-	check(_press_config_button(app, "OFF") and app._power_effects_mode == "off", "DEBUG selects POWER mode")
 	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
 	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
 	app._dispatch(7)
 	check(app.page == "settings" and not app._debug_view_open, "DEBUG right rail returns to CONFIG")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG direct POWER test")
-	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.diagnostic_mode == "off" and not app._electrical_overview._effects.is_processing(), "Selected debug mode reaches new POWER instrument")
+	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.is_processing(), "Direct fallback retains normal POWER animation")
 	check(not app._electrical_overview._cache_static and app._electrical_overview._static_target == app._electrical_overview, "Direct mode bypasses static texture")
 	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "FULL") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
 	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
 	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
@@ -2256,7 +2254,7 @@ func _test_rendering_preferences() -> void:
 	root.add_child(restarted)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_effects_mode == "full" and restarted._power_static_cache and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._power_static_cache and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -2592,6 +2590,22 @@ func _test_comms_live_indications() -> void:
 	check(is_same(body_key, comms._diagram_key), "Exchange register refresh retains equipment diagram")
 	check(app.station_session.state.network.pending_exchange_readings() == app.station_session.state.network.readings().pending, "Narrow exchange projection matches full network reading")
 	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
+	# Detached presentation fixture: ice density must invalidate the body,
+	# while changes within the same hatch band must not.
+	var original_sat: Dictionary = comms._sat_snapshot
+	comms._sat_snapshot = original_sat.duplicate(true)
+	comms._sat_snapshot["SAT-01"].ice = 0.0
+	comms._invalidate_diagram_if_changed()
+	var dry_key: Array = comms._diagram_key
+	comms._sat_snapshot["SAT-01"].ice = 0.1
+	comms._invalidate_diagram_if_changed()
+	check(dry_key != comms._diagram_key, "Ice onset invalidates equipment diagram")
+	var ice_key: Array = comms._diagram_key
+	comms._sat_snapshot["SAT-01"].ice = 0.11
+	comms._invalidate_diagram_if_changed()
+	check(is_same(ice_key, comms._diagram_key), "Same ice band retains diagram")
+	comms._sat_snapshot = original_sat
+	comms._invalidate_diagram_if_changed()
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
 	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
 	comms._controls["HF-01/channel"].button_down.emit()
@@ -2664,6 +2678,14 @@ func _test_network_graphical_chain() -> void:
 	var visual_key: Array = page._map._visual_key
 	page.refresh(state.network.readings(), page._predictions, page._earlier_predictions)
 	check(is_same(visual_key, page._map._visual_key), "Identical network map state retains visual key")
+	var map_snapshot: Dictionary = state.network.readings()
+	var contacts: Array[Dictionary] = [{"id": "ORB-01", "visible": true}]
+	page._map.refresh(map_snapshot, contacts, "node", "MERIDIAN")
+	var visible_key: Array = page._map._visual_key
+	contacts = [{"id": "ORB-01", "visible": false, "seconds_to_start": 100}]
+	page._map.refresh(map_snapshot, contacts, "node", "MERIDIAN")
+	check(visible_key != page._map._visual_key, "Orbital contact transition invalidates map")
+	page._map.refresh(map_snapshot, page._predictions, page.selection_kind, page.selected_id, page._earlier_predictions)
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
 	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
 	_comms_button(page._link_rows["N/RLY-01"])

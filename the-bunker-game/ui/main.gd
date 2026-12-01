@@ -99,7 +99,6 @@ var _menu_context: Array = []
 var _quit_confirmation := false
 var _debug_view_open := false
 # Developer-only presentation state, independent of preferences and station saves.
-var _power_effects_mode := "full"
 var _power_static_cache := true
 var _save_store := SaveStore.new()
 var _session_view_open := false
@@ -580,7 +579,7 @@ func _render() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_power_effects_mode if _debug_view_open else "", _power_static_cache)
+			_debug_view_open, _power_static_cache)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -601,7 +600,7 @@ func _render() -> void:
 			_bind(captions, 7, "BACK", "home")
 	elif page == "electrical":
 		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
-		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_effects_mode, _power_static_cache)
+		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_static_cache)
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
 		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
@@ -1328,10 +1327,7 @@ func _bind(captions: Array[String], slot: int, caption: String, action: String) 
 
 func _configuration_setting(kind: String, value: Variant) -> void:
 	if _debug_view_open:
-		if page == "settings" and kind == "power_effects" and value is String and value in ElectricalOverview.FlowEffects.DIAGNOSTIC_MODES:
-			_power_effects_mode = value
-			_render()
-		elif page == "settings" and kind == "power_static_cache" and value is bool:
+		if page == "settings" and kind == "power_static_cache" and value is bool:
 			_power_static_cache = value
 			_render()
 		return

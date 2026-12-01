@@ -467,6 +467,32 @@ func _byte_progress(bytes: int, total: int) -> String:
 		return " %.1f/%.1f KiB" % [bytes/1024.0,total/1024.0]
 	return " %d/%dB" % [bytes,total]
 
+func _register_caption(unit: Dictionary, _link: String, _selected: bool) -> String:
+	var id: String = unit.id
+	var link := "--"
+	if id == "HF-01":
+		link = _link_status()
+		if not _hf_snapshot.channel.is_empty():
+			link = "CH " + str(_hf_snapshot.channel) + " / " + link
+	elif _sat_snapshot.has(id):
+		var sat: Dictionary = _sat_snapshot[id]
+		link = str(sat.data.state) if sat.data.state != "IDLE" else str(sat.contact)
+		if not sat.target.is_empty():
+			link = str(sat.target) + " / " + ("AUTO" if sat.track_requested else "HOLD") + " / " + link
+		if _coupled():
+			link = (String(sat.target) if not sat.target.is_empty() else "HEO --") + " / " + String(sat.contact)
+	if id in ANTENNAS:
+		var caption: String = id
+		if _coupled() and _sat_snapshot.has(id):
+			caption += " " + String(_sat_snapshot[id].role)
+		return "%s / %s\n%s" % [caption, unit.operation_state, "LOCAL ONLY" if id == "VHF-01" else link]
+	else:
+		var owner := _rack_owner(id)
+		var condition := "FREE" if owner.is_empty() and unit.operation_state == "READY" else (owner if not owner.is_empty() else "UNAVAILABLE")
+		if not _assignment.is_empty() and id == _assignment_original:
+			condition = "CURRENT"
+		return "%s\n%s\n%s" % [id, unit.operation_state, condition]
+
 func _sync_rows() -> void:
 	if not _choice_source.is_empty() and not _choice_valid():
 		_clear_choice()
@@ -484,37 +510,15 @@ func _sync_rows() -> void:
 				row.pressed.disconnect(select_device.bind(id))
 			row.button_down.connect(_capture_row.bind(id,row))
 			row.pressed.connect(_row_pressed.bind(id,row))
-			row.add_theme_font_size_override("font_size", 11)
+			row.add_theme_font_size_override("font_size", 11 if id in ANTENNAS else 10)
 			row.alignment = HORIZONTAL_ALIGNMENT_CENTER
 			row.custom_minimum_size = Vector2.ZERO
 		# The parent register replaces the normal style when selection changes.
 		_compact_button(row)
-		var link := "--"
-		if id == "HF-01":
-			link = _link_status()
-			if not _hf_snapshot.channel.is_empty():
-				link = "CH " + str(_hf_snapshot.channel) + " / " + link
-		elif _sat_snapshot.has(id):
-			var sat: Dictionary = _sat_snapshot[id]
-			link = str(sat.data.state) if sat.data.state != "IDLE" else str(sat.contact)
-			if not sat.target.is_empty():
-				link = str(sat.target) + " / " + ("AUTO" if sat.track_requested else "HOLD") + " / " + link
-			if _coupled():
-				link = (String(sat.target) if not sat.target.is_empty() else "HEO --") + " / " + String(sat.contact)
 		if id in ANTENNAS:
-			var caption: String = id
-			if _coupled() and _sat_snapshot.has(id):
-				caption += " " + String(_sat_snapshot[id].role)
-			row.text = "%s / %s\n%s" % [caption, unit.operation_state, "LOCAL ONLY" if id == "VHF-01" else link]
 			row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 216)
 			row.size = Vector2(ANTENNA_STATUS_WIDTH, 35)
 		else:
-			row.add_theme_font_size_override("font_size", 10)
-			var owner := _rack_owner(id)
-			var condition := "FREE" if owner.is_empty() and unit.operation_state == "READY" else (owner if not owner.is_empty() else "UNAVAILABLE")
-			if not _assignment.is_empty() and id == _assignment_original:
-				condition = "CURRENT"
-			row.text = "%s\n%s\n%s" % [id, unit.operation_state, condition]
 			row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
 			row.size = Vector2(RACK_STACK_WIDTH, 52)
 		row.tooltip_text = row.text + ("\nOPEN SAT CTRL" if id.begins_with("SAT") else ("\nOPEN HF LINK" if id == "HF-01" else "\nOPEN EQUIP"))

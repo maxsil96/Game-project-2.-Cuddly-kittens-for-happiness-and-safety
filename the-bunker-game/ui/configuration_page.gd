@@ -17,10 +17,10 @@ var _session_view: Dictionary
 var _vsync_enabled: bool
 var _fps_limit: int
 var _show_fps: bool
-var _debug_mode: String
+var _debug_open: bool
 var _power_static_cache: bool
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_mode: String = "", power_static_cache: bool = true) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -30,7 +30,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_vsync_enabled = vsync_enabled
 	_fps_limit = fps_limit
 	_show_fps = show_fps
-	_debug_mode = debug_mode
+	_debug_open = debug_open
 	_power_static_cache = power_static_cache
 
 func _ready() -> void:
@@ -40,7 +40,7 @@ func _ready() -> void:
 		_build_quit()
 	elif not _session_view.is_empty():
 		_build_session()
-	elif not _debug_mode.is_empty():
+	elif _debug_open:
 		_build_debug()
 	else:
 		_build_configuration()
@@ -119,13 +119,6 @@ func _build_debug() -> void:
 	_label("DEVELOPER / DEBUG", 25, "text_bright")
 	_label("SIMULATION PAUSED // Session-only diagnostics; reset on restart.", 14, "accent")
 	_label("POWER / RENDERING", 18, "text_bright")
-	var row := _row("ANIMATION MODE")
-	var modes := ["full", "off", "no-aa", "no-halos", "no-particles", "legacy"]
-	var captions := ["FULL", "OFF", "NO AA", "NO HALOS", "NO PARTICLES", "LEGACY"]
-	for i in range(modes.size()):
-		_setting(row, captions[i], "power_effects", modes[i], _debug_mode == modes[i])
-	_label("FULL: optimized renderer. LEGACY: original renderer for comparison. OFF: static diagram only. NO AA: disable animated line/arc antialiasing. NO HALOS: moving traces only. NO PARTICLES: equipment halos only.", 14, "muted")
-	_label("CURRENT MODE: " + _debug_mode.to_upper(), 14, "accent")
 	var cache_row := _row("STATIC SCHEMATIC")
 	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache)
 	_setting(cache_row, "DIRECT", "power_static_cache", false, not _power_static_cache)

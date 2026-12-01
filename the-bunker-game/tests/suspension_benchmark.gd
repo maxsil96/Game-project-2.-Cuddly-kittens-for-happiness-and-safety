@@ -1,0 +1,241 @@
+extends SceneTree
+## Opt-in feasibility probe for main 72300b7; not gameplay or a CI gate.
+## Run from the repository root after importing the project:
+## godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=all
+## Modes: bulk, single, publish, sliced, all. Cases: nominal, active.
+## --budget-ms=12 --stop-after=120 (sliced only; synthetic manual stop)
+const State = preload("res://simulation/station_state.gd")
+const Session = preload("res://simulation/station_session.gd")
+const Alerts = preload("res://simulation/station_alerts.gd")
+var failures: int = 0
+var publications: int = 0
+var read_us: int = 0
+var sink: Dictionary = {}
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _arg(name: String, fallback: String) -> String:
+	var prefix := "--" + name + "="
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with(prefix):
+			return arg.trim_prefix(prefix)
+	return fallback
+
+func _check(condition: bool, message: String) -> bool:
+	if not condition:
+		failures += 1
+		printerr("FAIL: ", message)
+	return condition
+
+func _accepted(result: Dictionary) -> bool:
+	return _check(bool(result.get("accepted", false)), str(result.get("message", "command rejected")))
+
+func _baseline(case_id: String) -> Dictionary:
+	var session := Session.new()
+	# Not attached to the tree: no independent physics advancement.
+	if case_id == "active":
+		# Production geometry, based on the existing LEO-010 station smoke case.
+		_accepted(session.satellite_command("target", "SAT-02", "LEO-010"))
+		_accepted(session.satellite_command("track", "SAT-02"))
+		_accepted(session.satellite_data_command("rack", "SAT-02", "NET-01"))
+		_accepted(session.hf_command("channel", "A"))
+		_accepted(session.hf_command("rack", "NET-02"))
+		_accepted(session.hf_command("connect"))
+		session.advance(180.0)
+		_accepted(session.satellite_data_command("connect", "SAT-02"))
+		session.advance(4.0)
+		_check(session.state.satellites.data_session("SAT-02").state == "LINKED", "production satellite linked")
+		_check(session.state.hf_link.is_linked(), "production HF linked")
+		_accepted(session.satellite_data_command("download", "SAT-02"))
+		_accepted(session.hf_command("query"))
+	# Binary-exact fraction exercises continuation without rounding ambiguity.
+	session.advance(0.375)
+	var snapshot := session.state.export_state()
+	session.free()
+	return snapshot
+
+func _publish(state: State) -> void:
+	# Representative MAIN reading construction, not actual instrument rendering.
+	var start := Time.get_ticks_usec()
+	sink = {"alerts": state.alerts.readings(), "electrical": state.electrical_report(),
+		"clock": state.station_datetime(), "outage": state.comms_outage_seconds(),
+		"power": state.power_status, "comms": state.external_comms_status}
+	read_us += Time.get_ticks_usec() - start
+	publications += 1
+
+func _measure(mode: String, baseline: Dictionary, seconds: int, budget_us: int, stop_after: int) -> Dictionary:
+	var session := Session.new()
+	var state := session.state
+	var problem := state.restore_candidate(baseline)
+	if not _check(problem.is_empty(), "restore baseline: " + problem):
+		session.free()
+		return {}
+	var start_step := state.elapsed_seconds()
+	publications = 0
+	read_us = 0
+	if mode == "publish":
+		session.readings_changed.connect(_publish.bind(state))
+	var done := 0
+	var batch_count := 0
+	var max_batch_us := 0
+	var max_frame_gap_us := 0
+	var work_us := 0
+	var max_step_us := 0
+	var previous_frame_us := Time.get_ticks_usec()
+	var wall_start := previous_frame_us
+	var target := seconds if stop_after <= 0 else mini(seconds, stop_after)
+	var interrupted := false
+	if mode == "bulk":
+		state.advance(float(target))
+		done = target
+		work_us = Time.get_ticks_usec() - wall_start
+	elif mode == "sliced":
+		# One whole-second call per step. Yield between wall-time-budgeted batches.
+		# Alert polling is intentionally included; this is a conservative prototype.
+		var prior: Dictionary = _alert_severities(state)
+		while done < target:
+			var batch_start := Time.get_ticks_usec()
+			while done < target:
+				var step_start := Time.get_ticks_usec()
+				state.advance(1.0)
+				var current: Dictionary = _alert_severities(state)
+				# Exercise per-step transition detection without auto-waking this throughput test.
+				var _transition := _first_transition(prior, current, Alerts.Severity.WARNING)
+				prior = current
+				done += 1
+				max_step_us = maxi(max_step_us, Time.get_ticks_usec() - step_start)
+				if Time.get_ticks_usec() - batch_start >= budget_us:
+					break
+			var batch_us := Time.get_ticks_usec() - batch_start
+			work_us += batch_us
+			max_batch_us = maxi(max_batch_us, batch_us)
+			batch_count += 1
+			await process_frame
+			var now := Time.get_ticks_usec()
+			max_frame_gap_us = maxi(max_frame_gap_us, now - previous_frame_us)
+			previous_frame_us = now
+			# Optional real input when run with a focused graphical Godot window.
+			if Input.is_key_pressed(KEY_ESCAPE):
+				interrupted = true
+				break
+	else:
+		for i in range(target):
+			if mode == "publish":
+				session.advance(1.0)
+			else:
+				state.advance(1.0)
+			done += 1
+		work_us = Time.get_ticks_usec() - wall_start
+	var wall_us := Time.get_ticks_usec() - wall_start
+	var final := state.export_state()
+	_check(state.elapsed_seconds() == start_step + done, mode + ": exact completed steps")
+	_check(is_equal_approx(float(final.clock.elapsed), float(baseline.clock.elapsed) + done), mode + ": fractional clock retained")
+	print(JSON.stringify({"mode": mode, "steps": done, "wall_s": wall_us / 1000000.0,
+		"steps_per_s": done * 1000000.0 / maxf(1.0, float(wall_us)),
+		"work_s": work_us / 1000000.0, "publications": publications, "reading_s": read_us / 1000000.0,
+		"batches": batch_count, "max_batch_ms": max_batch_us / 1000.0,
+		"max_step_ms": max_step_us / 1000.0, "max_frame_gap_ms": max_frame_gap_us / 1000.0,
+		"interrupted": interrupted or (stop_after > 0 and done < seconds)}))
+	session.free()
+	return {"snapshot": final, "done": done, "interrupted": interrupted}
+
+func _alert_severities(state: State) -> Dictionary:
+	var result := {}
+	for record in state.alerts.readings():
+		result[record.key] = int(record.severity)
+	return result
+
+func _first_transition(prior: Dictionary, current: Dictionary, minimum: int) -> String:
+	# Illustrative severity-only policy, not the approved final wake policy.
+	for key in current:
+		if int(current[key]) >= minimum and (not prior.has(key) or int(current[key]) > int(prior[key])):
+			return str(key)
+	return ""
+
+func _wake_probe() -> void:
+	# Synthetic source only in an isolated test state; no production faults invented.
+	# Initial warning must not wake; a transient one-second warning at +3 must.
+	var state := State.new()
+	var ref := weakref(state)
+	var collector := func() -> Array:
+		var t: int = ref.get_ref().elapsed_seconds()
+		var records: Array = [{"id": "EXISTING", "severity": Alerts.Severity.WARNING,
+			"caption": "TEST EXISTING", "description": "Benchmark fixture"}]
+		if t == 3:
+			records.append({"id": "TRANSIENT", "severity": Alerts.Severity.WARNING,
+				"caption": "TEST TRANSIENT", "description": "Benchmark fixture"})
+		return records
+	if not _check(state.register_alert_source("benchmark", collector), "register synthetic alert source"):
+		return
+	state.advance(0.375)
+	var prior := _alert_severities(state)
+	var stopped := -1
+	# Check after each complete second. Ignore unrelated station alerts in this probe.
+	for i in range(10):
+		# Starting at +0.375, reach the next whole-second boundary exactly.
+		state.advance(0.625 if i == 0 else 1.0)
+		var current := _alert_severities(state)
+		var fixture_prior := {}
+		var fixture_current := {}
+		for key in prior:
+			if str(key).begins_with("benchmark/"):
+				fixture_prior[key] = prior[key]
+		for key in current:
+			if str(key).begins_with("benchmark/"):
+				fixture_current[key] = current[key]
+		if _first_transition(fixture_prior, fixture_current, Alerts.Severity.WARNING) == "benchmark/TRANSIENT":
+			stopped = state.elapsed_seconds()
+			break
+		prior = current
+	_check(stopped == 3, "transient alert stops on first observed second")
+	_check(float(state.export_state().clock.elapsed) == 3.0, "wake stops at exact boundary, no fractional overshoot")
+	state.advance(1.0)
+	_check(not _alert_severities(state).has("benchmark/TRANSIENT"), "transient clears on next interval")
+	print("WAKE_PROBE stop_step=", stopped, " (synthetic alert; not a sleep implementation)")
+
+func _run() -> void:
+	var seconds := _arg("seconds", "600").to_int()
+	var case_id := _arg("case", "nominal")
+	var mode := _arg("mode", "all")
+	var budget_ms := _arg("budget-ms", "12").to_int()
+	var stop_after := _arg("stop-after", "0").to_int()
+	if seconds < 1 or seconds > 36000 or budget_ms < 1 or budget_ms > 100 or stop_after < 0 or (stop_after > 0 and mode != "sliced") or case_id not in ["nominal", "active"] or mode not in ["all", "bulk", "single", "publish", "sliced"]:
+		printerr("Invalid arguments")
+		quit(2)
+		return
+	print("SUSPENSION_BENCH ", JSON.stringify({"engine": Engine.get_version_info().string,
+		"os": OS.get_name(), "cpu": OS.get_processor_name(), "logical_cpus": OS.get_processor_count(),
+		"case": case_id, "seconds": seconds, "mode": mode, "budget_ms": budget_ms}))
+	var baseline := _baseline(case_id)
+	if failures > 0:
+		quit(1)
+		return
+	var reference: Dictionary = {}
+	var modes: Array = ["bulk", "single", "publish", "sliced"] if mode == "all" else [mode]
+	for selected in modes:
+		print("BEGIN ", selected)
+		var result: Dictionary = await _measure(str(selected), baseline, seconds, budget_ms * 1000, stop_after)
+		if result.is_empty():
+			quit(1)
+			return
+		if result.done < seconds:
+			# Independent continuation to the exact stopped point (outside timed run).
+			var expected := State.new()
+			var problem := expected.restore_candidate(baseline)
+			_check(problem.is_empty(), "interruption reference restore")
+			if problem.is_empty():
+				expected.advance(float(result.done))
+				_check(result.snapshot == expected.export_state(), "interrupted complete state equals reference at stop")
+		elif reference.is_empty():
+			reference = result.snapshot
+		else:
+			var mismatches: Array = []
+			for key in reference:
+				if reference[key] != result.snapshot.get(key):
+					mismatches.append(key)
+			_check(mismatches.is_empty(), str(selected) + " full-state mismatch owners: " + str(mismatches))
+			print("EQUIVALENCE ", selected, " owners_mismatched=", mismatches)
+	_wake_probe()
+	print("SUSPENSION_BENCH_RESULT failures=", failures)
+	quit(0 if failures == 0 else 1)

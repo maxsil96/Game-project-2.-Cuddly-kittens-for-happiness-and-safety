@@ -2133,6 +2133,14 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
+			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, "full")
+			shell.content.add_child(debug)
+			await process_frame
+			await process_frame
+			for child in debug.find_children("*", "Button", true, false):
+				check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace")
+			shell.content.remove_child(debug)
+			debug.queue_free()
 			var slots: Array[Dictionary] = [
 				{"slot": 1, "status": "AVAILABLE", "saved_at": 1796036400, "playable_seconds": 128937},
 				{"slot": 2, "status": "INVALID", "error": "UNSUPPORTED SAVE VERSION"},
@@ -2174,6 +2182,16 @@ func _test_rendering_preferences() -> void:
 	check(Engine.max_fps == 60 and not app.shell.fps_status.visible, "Startup applies cap and hides overlay")
 	app._dispatch(6)
 	var snapshot: Dictionary = app.station_session.state.export_state()
+	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
+	check(_press_config_button(app, "OFF") and app._power_effects_mode == "off", "DEBUG selects POWER mode")
+	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
+	app._dispatch(7)
+	check(app.page == "settings" and not app._debug_view_open, "DEBUG right rail returns to CONFIG")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG direct POWER test")
+	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.diagnostic_mode == "off" and not app._electrical_overview._effects.is_processing(), "Selected debug mode reaches new POWER instrument")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "FULL") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and pointer back")
+	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
 	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
 	for limit in [60, 90, 120, 30]:
@@ -2203,6 +2221,7 @@ func _test_rendering_preferences() -> void:
 	root.add_child(restarted)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
+	check(restarted._power_effects_mode == "full" and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")

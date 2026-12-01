@@ -97,6 +97,9 @@ var _resume_context: Dictionary = {}
 var _context_bindings: Array[Array] = []
 var _menu_context: Array = []
 var _quit_confirmation := false
+var _debug_view_open := false
+# Developer-only presentation state, independent of preferences and station saves.
+var _power_effects_mode := "full"
 var _save_store := SaveStore.new()
 var _session_view_open := false
 var _save_slot := 1
@@ -483,6 +486,10 @@ func _dispatch_context(slot: int) -> void:
 			_cancel_session()
 		"session":
 			_open_session_view()
+		"debug":
+			_open_debug_view()
+		"close_debug":
+			_close_debug_view()
 	_flash_context(slot)
 
 func _save_and_render() -> void:
@@ -494,6 +501,7 @@ func _render() -> void:
 	station_session.set_config_paused(page == "settings")
 	if page != "settings":
 		_quit_confirmation = false
+		_debug_view_open = false
 		_clear_session_view()
 	shell.invalidate_pointer_presses()
 	_menu_context.clear()
@@ -570,7 +578,8 @@ func _render() -> void:
 		shell.heading.text = "MFD // CONFIGURATION"
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
-			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps)
+			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
+			_power_effects_mode if _debug_view_open else "")
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -578,6 +587,8 @@ func _render() -> void:
 			_bind(captions, 7, "CANCEL", "cancel_quit")
 		elif _session_view_open:
 			_bind(captions, 7, "CANCEL", "cancel_session")
+		elif _debug_view_open:
+			_bind(captions, 7, "CANCEL", "close_debug")
 		else:
 			# Retain the existing optional contextual setting shortcuts.
 			_bind(captions, 0, "PALETTE", "palette")
@@ -585,10 +596,11 @@ func _render() -> void:
 			_bind(captions, 2, "KEYBOARD", "keyboard")
 			_bind(captions, 3, "TIME 5X" if station_session.time_rate() == 1 else "TIME 1X", "time_rate")
 			_bind(captions, 4, "SAVE/LOAD", "session")
+			_bind(captions, 5, "DEBUG", "debug")
 			_bind(captions, 7, "BACK", "home")
 	elif page == "electrical":
 		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
-		_electrical_overview = ElectricalOverview.new(preferences.palette)
+		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_effects_mode)
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
 		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
@@ -1314,6 +1326,11 @@ func _bind(captions: Array[String], slot: int, caption: String, action: String) 
 	_actions[slot] = action
 
 func _configuration_setting(kind: String, value: Variant) -> void:
+	if _debug_view_open:
+		if page == "settings" and kind == "power_effects" and value is String and value in ElectricalOverview.FlowEffects.DIAGNOSTIC_MODES:
+			_power_effects_mode = value
+			_render()
+		return
 	match kind:
 		"palette":
 			if value is String:
@@ -1337,7 +1354,17 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
+	if _debug_view_open and action not in ["close_debug", "test_power"]:
+		return
 	match action:
+		"debug":
+			_open_debug_view()
+		"close_debug":
+			_close_debug_view()
+		"test_power":
+			if page == "settings" and _debug_view_open:
+				page = "electrical"
+				_render()
 		"exit":
 			_exit_config()
 		"quit":
@@ -1361,6 +1388,18 @@ func _configuration_action(action: String) -> void:
 		"refresh_slots":
 			_refresh_save_slots()
 
+func _open_debug_view() -> void:
+	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open:
+		return
+	_debug_view_open = true
+	_render()
+
+func _close_debug_view() -> void:
+	if page != "settings" or not _debug_view_open:
+		return
+	_debug_view_open = false
+	_render()
+
 func _session_view_data() -> Dictionary:
 	if not _session_view_open:
 		return {}
@@ -1376,7 +1415,7 @@ func _clear_session_view() -> void:
 	_save_slot = 1
 
 func _open_session_view() -> void:
-	if page != "settings" or _quit_confirmation or _session_view_open:
+	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open:
 		return
 	_session_view_open = true
 	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
@@ -1486,26 +1525,26 @@ func _reset_loaded_workspaces() -> void:
 	_network_pan = NetworkPage.NetworkMap.DEFAULT_PAN
 
 func _select_palette(id: String) -> void:
-	if page != "settings" or _quit_confirmation or _session_view_open or id not in Palettes.IDS or preferences.palette == id:
+	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open or id not in Palettes.IDS or preferences.palette == id:
 		return
 	preferences.palette = id
 	_save_and_render()
 
 func _select_resolution(index: int) -> void:
-	if page != "settings" or _quit_confirmation or _session_view_open or index < 0 or index >= Preferences.RESOLUTIONS.size() or preferences.resolution_index == index:
+	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open or index < 0 or index >= Preferences.RESOLUTIONS.size() or preferences.resolution_index == index:
 		return
 	preferences.resolution_index = index
 	_save_and_render()
 	_apply_resolution()
 
 func _select_keyboard(enabled: bool) -> void:
-	if page != "settings" or _quit_confirmation or _session_view_open or preferences.keyboard_compatibility == enabled:
+	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open or preferences.keyboard_compatibility == enabled:
 		return
 	preferences.keyboard_compatibility = enabled
 	_save_and_render()
 
 func _select_rendering_preference(kind: String, value: Variant) -> void:
-	if page != "settings" or _quit_confirmation or _session_view_open:
+	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open:
 		return
 	match kind:
 		"vsync":
@@ -1541,17 +1580,17 @@ func _apply_rendering_preferences() -> void:
 		_vsync_notice = "VSYNC REQUEST NOT SUPPORTED"
 
 func _select_time_rate(rate: int) -> void:
-	if page != "settings" or _quit_confirmation or _session_view_open:
+	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open:
 		return
 	if station_session.set_time_rate(rate):
 		_render()
 
 func _exit_config() -> void:
-	if page == "settings" and not _quit_confirmation and not _session_view_open:
+	if page == "settings" and not _quit_confirmation and not _session_view_open and not _debug_view_open:
 		_navigate_parent()
 
 func _request_quit() -> void:
-	if page == "settings" and not _quit_confirmation and not _session_view_open:
+	if page == "settings" and not _quit_confirmation and not _session_view_open and not _debug_view_open:
 		_quit_confirmation = true
 		_render()
 

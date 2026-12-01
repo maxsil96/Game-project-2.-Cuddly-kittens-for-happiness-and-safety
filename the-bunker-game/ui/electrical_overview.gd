@@ -30,6 +30,7 @@ var _frame: Color
 var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
+var _initial_effects_mode := "full"
 var selected_id := ""
 var _hover_target := ""
 var _pressed: Dictionary = {}
@@ -38,8 +39,9 @@ var _double_inspect := false
 var _command_result := ""
 var _command_accepted := true
 
-func _init(id: String = "amber") -> void:
+func _init(id: String = "amber", effects_mode: String = "full") -> void:
 	palette_id = id
+	_initial_effects_mode = effects_mode
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 
@@ -48,11 +50,7 @@ func _ready() -> void:
 	mouse_exited.connect(_clear_hover)
 	_effects = FlowEffects.new()
 	_effects.palette_id = palette_id
-	# Temporary A/B switch for diagnosing the rendering path on real hardware.
-	# Not a gameplay setting, not saved, and normal visuals are the default.
-	for argument in OS.get_cmdline_user_args():
-		if argument.begins_with("--power-effects="):
-			_effects.set_diagnostic_mode(argument.get_slice("=", 1))
+	_effects.set_diagnostic_mode(_initial_effects_mode)
 	add_child(_effects)
 	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_refresh_effects()

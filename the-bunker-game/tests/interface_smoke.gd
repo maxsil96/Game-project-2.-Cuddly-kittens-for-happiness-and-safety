@@ -956,14 +956,30 @@ func _run() -> void:
 	instrument._rebuild_static_cache()
 	var tiny: Dictionary = snapshot.duplicate(true)
 	tiny.buses.A.local_charge_kw = 0.0
-	var zero_key: Array = instrument._static_signature(tiny)
-	tiny.buses.A.local_charge_kw = 0.003
-	check(zero_key != instrument._static_signature(tiny), "Sub-display-precision local auxiliary flow invalidates geometry")
+	instrument.refresh(tiny)
+	instrument._rebuild_static_cache()
+	var zero_key: Array = instrument._static_key
+	var zero_shapes: Array = instrument._geometry_commands
+	var small_flow: Dictionary = tiny.duplicate(true)
+	small_flow.buses.A.local_charge_kw = 0.003
+	instrument.refresh(small_flow)
+	instrument._rebuild_static_cache()
+	check(zero_key != instrument._static_key and zero_shapes != instrument._geometry_commands, "Sub-display-precision local auxiliary flow invalidates geometry")
+	instrument.refresh(snapshot)
+	instrument._rebuild_static_cache()
 	var condition: Dictionary = snapshot.duplicate(true)
 	condition.generators[0].health = 1.0
+	condition.geothermal_factor = 1.0
 	var healthy_key: Array = instrument._static_signature(condition)
 	condition.generators[0].health = 0.9
 	check(healthy_key != instrument._static_signature(condition), "Generator condition glyph participates in static signature")
+	var operation: Dictionary = snapshot.duplicate(true)
+	operation.generators[0].running = false
+	operation.generators[0].startup_remaining = 0
+	operation.generators[0].startup_result = ""
+	var stopped_key: Array = instrument._static_signature(operation)
+	operation.generators[0].startup_result = "ABORTED / TEST"
+	check(stopped_key != instrument._static_signature(operation), "Generator aborted-start glyph invalidates static presentation")
 	var cached_regions: Array = instrument._hit_regions()
 	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
 	var initial_routes: Array = instrument._effects.geometry.routes
@@ -2606,6 +2622,21 @@ func _test_comms_live_indications() -> void:
 	check(is_same(ice_key, comms._diagram_key), "Same ice band retains diagram")
 	comms._sat_snapshot = original_sat
 	comms._invalidate_diagram_if_changed()
+	var previous_hf: Dictionary = comms._hf_snapshot
+	comms._hf_snapshot = previous_hf.duplicate(true)
+	comms._hf_snapshot.rack = ""
+	comms._invalidate_diagram_if_changed()
+	var unassigned_key: Array = comms._diagram_key
+	comms._hf_snapshot.rack = "NET-01"
+	comms._invalidate_diagram_if_changed()
+	check(unassigned_key != comms._diagram_key, "Rack assignment invalidates COMMS diagram")
+	comms._hf_snapshot = previous_hf
+	comms._sync_rows()
+	var row: Button = comms._rows["HF-01"]
+	var row_caption := row.text
+	var row_style := row.get_theme_stylebox("normal")
+	comms._sync_rows()
+	check(row.text == row_caption and is_same(row_style, row.get_theme_stylebox("normal")), "Unchanged COMMS register preserves caption and style")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
 	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
 	comms._controls["HF-01/channel"].button_down.emit()
@@ -2685,6 +2716,20 @@ func _test_network_graphical_chain() -> void:
 	contacts = [{"id": "ORB-01", "visible": false, "seconds_to_start": 100}]
 	page._map.refresh(map_snapshot, contacts, "node", "MERIDIAN")
 	check(visible_key != page._map._visual_key, "Orbital contact transition invalidates map")
+	var configured: Dictionary = map_snapshot.duplicate(true)
+	configured.edges["T01"].configured = false
+	page._map.refresh(configured, contacts, "node", "RLY-01")
+	var potential_key: Array = page._map._visual_key
+	var changed_connection: Dictionary = configured.duplicate(true)
+	changed_connection.edges["T01"].configured = true
+	page._map.refresh(changed_connection, contacts, "node", "RLY-01")
+	check(potential_key != page._map._visual_key, "Configured connection invalidates network map")
+	var evidence_key: Array = page._map._visual_key
+	var verified: Dictionary = changed_connection.duplicate(true)
+	verified.nodes["RLY-02"].status = "REACHABLE"
+	verified.nodes["RLY-02"].path = {"edges": ["T01"], "uplink": "HF-01"}
+	page._map.refresh(verified, contacts, "node", "RLY-01")
+	check(evidence_key != page._map._visual_key, "Verified-route evidence invalidates network map")
 	page._map.refresh(map_snapshot, page._predictions, page.selection_kind, page.selected_id, page._earlier_predictions)
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
 	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")

@@ -174,7 +174,7 @@ func _rebuild_static_cache() -> void:
 		_geometry_resize_pending = false
 		_static_surface.queue_redraw()
 		_static_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	var header: Array = [] if _readings.is_empty() else [balance_metrics(_readings), _readings.ac_installed_kw, _diag_axes, _diag_states]
+	var header: Array = [] if _readings.is_empty() else [balance_metrics(_readings), "%.0f" % _readings.ac_installed_kw, _diag_axes, _diag_states]
 	var lettering_changed := _next_text != _text_commands
 	var header_changed := header != _header_key
 	if lettering_changed:

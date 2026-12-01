@@ -521,7 +521,9 @@ func _sync_rows() -> void:
 		else:
 			row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
 			row.size = Vector2(RACK_STACK_WIDTH, 52)
-		row.tooltip_text = row.text + ("\nOPEN SAT CTRL" if id.begins_with("SAT") else ("\nOPEN HF LINK" if id == "HF-01" else "\nOPEN EQUIP"))
+		var hint := row.text + ("\nOPEN SAT CTRL" if id.begins_with("SAT") else ("\nOPEN HF LINK" if id == "HF-01" else "\nOPEN EQUIP"))
+		if row.tooltip_text != hint:
+			row.tooltip_text = hint
 		row.disabled = not _choice_source.is_empty() or (not _assignment.is_empty() and (id not in RACKS or id == _assignment_original))
 	_update_buttons()
 	var total := 0.0

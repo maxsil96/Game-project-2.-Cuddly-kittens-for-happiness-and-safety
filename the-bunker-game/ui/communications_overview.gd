@@ -21,9 +21,8 @@ const RACK_STACK_WIDTH := 86.0
 var _holder: Control
 var _canvas: Control
 var _traffic_canvas: Control
-var _hf_wave_canvas: Control
+var _rf_wave_canvas: Control
 var _path_glyphs: Array[Node2D] = []
-var _rf_glyphs: Dictionary = {}
 var _traffic_visual_key: Array = []
 var _controls: Dictionary = {}
 var _heat_labels: Dictionary = {}
@@ -78,11 +77,11 @@ func _ready() -> void:
 	_traffic_canvas.size = CANVAS
 	_canvas.add_child(_traffic_canvas)
 	_traffic_canvas.draw.connect(_draw_traffic)
-	_hf_wave_canvas = Control.new()
-	_hf_wave_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hf_wave_canvas.size = CANVAS
-	_traffic_canvas.add_child(_hf_wave_canvas)
-	_hf_wave_canvas.draw.connect(_draw_hf_wave)
+	_rf_wave_canvas = Control.new()
+	_rf_wave_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rf_wave_canvas.size = CANVAS
+	_traffic_canvas.add_child(_rf_wave_canvas)
+	_rf_wave_canvas.draw.connect(_draw_rf_waves)
 	# Maximum three arrows per direction per physical uplink.
 	for i in range(UPLINKS.size() * 6):
 		var glyph := TrafficGlyph.new()
@@ -90,13 +89,6 @@ func _ready() -> void:
 		_traffic_canvas.add_child(glyph)
 		glyph.hide()
 		_path_glyphs.append(glyph)
-	for id in ["SAT-01", "SAT-02"]:
-		var glyph := TrafficGlyph.new()
-		glyph.ink = _ink("text_bright")
-		glyph.rf = true
-		_traffic_canvas.add_child(glyph)
-		glyph.hide()
-		_rf_glyphs[id] = glyph
 	_holder.gui_input.connect(_blank_workspace_input)
 	_holder.resized.connect(_fit_canvas)
 	_fit_canvas()
@@ -1321,37 +1313,38 @@ func _animate_traffic() -> void:
 		index = _animate_path_pulses(path,sample.rx,false,index)
 	for i in range(index, _path_glyphs.size()):
 		_path_glyphs[i].hide()
-	for id in _rf_glyphs:
-		var glyph: Node2D = _rf_glyphs[id]
+	# RF wave radius/width changes, unlike fixed link arrows. Keep their
+	# small isolated draw to preserve constant stroke thickness at all phases.
+	var rf_active := false
+	for id in UPLINKS:
+		var sample := _terminal_pulse(id)
+		if sample.get("tx",0)>0 or sample.get("rx",0)>0:
+			rf_active = true
+			break
+	_rf_wave_canvas.visible = rf_active
+	if rf_active:
+		_rf_wave_canvas.queue_redraw()
+
+func _draw_rf_waves() -> void:
+	for id in UPLINKS:
 		var sample := _terminal_pulse(id)
 		var tx: bool = sample.get("tx",0)>0
 		var rx: bool = sample.get("rx",0)>0
-		glyph.visible = tx or rx
-		if not glyph.visible:
+		if not tx and not rx:
 			continue
 		var origin := _anchor(id,"rf_origin")
-		var d := (_anchor(id,"rf_axis")-origin).normalized()
-		var t := clampf(_traffic_age/PULSE_SECONDS,0.0,1.0)
-		var distance := lerpf(5.0,30.0,t if tx else 1.0-t)
-		glyph.position = origin + d*distance
-		glyph.rotation = (d if tx else -d).angle()
-		# Width expands with distance, while the chevron's depth remains fixed.
-		glyph.scale = Vector2(1.0, distance*0.32)
-	# HF radius changes with constant line thickness; retain only this tiny
-	# dynamic draw rather than rebuilding the complete traffic diagram.
-	var hf := _terminal_pulse("HF-01")
-	var hf_active: bool = hf.get("tx",0)>0 or hf.get("rx",0)>0
-	_hf_wave_canvas.visible = hf_active
-	if hf_active:
-		_hf_wave_canvas.queue_redraw()
-
-func _draw_hf_wave() -> void:
-	var sample := _terminal_pulse("HF-01")
-	var tx: bool = sample.get("tx",0)>0
-	if not tx and sample.get("rx",0)<=0:
-		return
-	var radius := lerpf(8.0,25.0,_traffic_age/PULSE_SECONDS if tx else 1.0-_traffic_age/PULSE_SECONDS)
-	_hf_wave_canvas.draw_arc(_anchor("HF-01","rf_origin"),radius,PI,TAU,20,_ink("text_bright"),1.6,true)
+		if id == "HF-01":
+			var radius := lerpf(8.0,25.0,_traffic_age/PULSE_SECONDS if tx else 1.0-_traffic_age/PULSE_SECONDS)
+			_rf_wave_canvas.draw_arc(origin,radius,PI,TAU,20,_ink("text_bright"),1.6,true)
+		else:
+			var d := (_anchor(id,"rf_axis")-origin).normalized()
+			var side := d.orthogonal()
+			var t := clampf(_traffic_age/PULSE_SECONDS,0.0,1.0)
+			var distance := lerpf(5.0,30.0,t if tx else 1.0-t)
+			var mid := origin+d*distance
+			var width := distance*0.32
+			var forward := d if tx else -d
+			_rf_wave_canvas.draw_polyline(PackedVector2Array([mid-forward*3.0+side*width,mid,mid-forward*3.0-side*width]),_ink("text_bright"),1.4,true)
 
 func _draw_traffic() -> void:
 	for id in UPLINKS:
@@ -1462,9 +1455,5 @@ func _draw_diagram() -> void:
 class TrafficGlyph:
 	extends Node2D
 	var ink := Color.WHITE
-	var rf := false
-
 	func _draw() -> void:
-		var depth := 3.0 if rf else 5.0
-		var half_width := 1.0 if rf else 2.6
-		draw_polyline(PackedVector2Array([Vector2(-depth,half_width),Vector2.ZERO,Vector2(-depth,-half_width)]),ink,1.4 if rf else 1.7,true)
+		draw_polyline(PackedVector2Array([Vector2(-5.0,2.6),Vector2.ZERO,Vector2(-5.0,-2.6)]),ink,1.7,true)

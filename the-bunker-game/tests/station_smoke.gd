@@ -78,6 +78,13 @@ class ReconstructionFixture extends RefCounted:
 			result.edges[row[0]] = {"a": row[1], "b": row[2], "rate": 128, "latency": 1, "windows": []}
 		return result
 
+# Shared low-rate ground prefix to force byte contention between uplinks.
+class ControlContentionFixture extends ReconstructionFixture:
+	func augment_directory(directory: Dictionary) -> Dictionary:
+		var result := super.augment_directory(directory)
+		result.edges["T01"].rate = 16
+		return result
+
 # Counterexamples from the 3A.4 review, independent of production geometry.
 class ForwardingReviewFixture extends RefCounted:
 	var ordered: bool
@@ -182,6 +189,9 @@ func _run() -> void:
 	_test_forwarding_review_regressions()
 	_test_reconstructed_forwarding()
 	_test_connection_control_preview()
+	_test_timed_connection_exchange()
+	_test_control_contention()
+	_test_control_station_restore()
 	_test_reconstructed_orbital_window()
 	_test_remote_dish()
 	_test_parallel_routes()
@@ -287,7 +297,7 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 3 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	check(SaveStore.FORMAT_VERSION == 4 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -1691,6 +1701,185 @@ func _test_connection_control_preview() -> void:
 	check(not request.is_empty() and local.receive_ack(world.receive_connection_request(local.dispatch("T01", now), now), now), "Restore ground fixture")
 	var remote_only := world.receive_connection_request({"edge": "T01", "sequence": 100, "desired": "DISABLED"}, now)
 	check(not remote_only.is_empty() and not router.connection_control_path(binding, nodes, edges, bindings).is_empty() and not router.connection_control_deliverable(binding, nodes, edges, bindings), "Actual logical failure gates only control delivery")
+
+func _test_timed_connection_exchange() -> void:
+	var fixture := ReconstructionFixture.new()
+	var world := Infrastructure.new(null, fixture)
+	var router := NetworkRouter.new(world, null, fixture)
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 16)]
+	var bindings := router.connection_bindings([{"uplink": "HF-01", "target": "RLY-01", "rack": "NET-01", "channel": "A"}])
+	var nodes := ["RLY-01", "RLY-02"]
+	var edges := ["T01"]
+	var now := 259200
+	world.set_edge_enabled("T01", true)
+	router.refresh_local(now, links)
+	var local := router.configuration
+	var initial := router.export_state()
+	links[0].busy = true
+	router.refresh_local(now, links)
+	check(not router.begin_connection_exchange("HF-01", nodes, edges, "ENABLED", bindings) and local.export_records().records.is_empty(), "Native busy rejects without creating intent")
+	links[0].busy = false
+	router.refresh_local(now, links)
+	check(router.export_state() == initial, "Rejected submission leaves authoritative state unchanged")
+	check(router.begin_connection_exchange("HF-01", nodes, edges, "ENABLED", bindings), "Submit timed candidate")
+	check(world.configured_edge_state("T01") == "ABSENT" and router.interval_bytes().is_empty(), "Submission cannot spend bytes or commit remote mutation")
+	var request: Dictionary = local.edge_reading("T01").operation.request
+	check(not router.begin_connection_exchange("HF-01", nodes, edges, "REMOVE", bindings), "One control exchange per uplink")
+	# Native occupancy after submission pauses byte transfer without
+	# discarding the active attempt or consuming the shared edge budget.
+	links[0].busy = true
+	now += 1
+	router.advance_interval(now, links)
+	check(router.interval_bytes().is_empty() and router.connection_exchange_readings()[0].bytes == 0, "Busy native transfer pauses active control TX")
+	links[0].busy = false
+	router.refresh_local(now, links)
+	var saw_commit := false
+	var phases := {}
+	var tx := 0
+	var rx := 0
+	for step in range(24):
+		var snapshot := router.export_state()
+		if not snapshot["_control"].has("HF-01"):
+			break
+		var tr: Dictionary = snapshot["_control"]["HF-01"]
+		phases[tr.phase] = true
+		var clone := NetworkRouter.new(world, null, fixture)
+		check(clone.restore_state(snapshot, now, links, bindings) and clone.export_state() == snapshot, "Restore exact timed control phase " + tr.phase)
+		var invalid := snapshot.duplicate(true)
+		invalid["_control"]["HF-01"].attempt += 1
+		check(not clone.restore_state(invalid, now, links, bindings), "Reject stale transport attempt")
+		invalid = snapshot.duplicate(true)
+		invalid["_control"]["HF-01"].bytes = 99999
+		check(not clone.restore_state(invalid, now, links, bindings), "Reject impossible control byte offset")
+		if not tr.ack.is_empty():
+			saw_commit = true
+			check(world.configured_edge_state("T01") == "ENABLED" and not local.configured_for_use("T01"), "Remote commit precedes local ACK")
+			invalid = snapshot.duplicate(true)
+			invalid["_control"]["HF-01"].ack.committed_at += 1
+			check(not clone.restore_state(invalid, now, links, bindings), "Reject forged in-transit ACK")
+		now += 1
+		router.advance_interval(now, links)
+		var traffic: Dictionary = router.interval_bytes().get("HF-01", {})
+		tx += int(traffic.get("tx", 0))
+		rx += int(traffic.get("rx", 0))
+		check(int(traffic.get("tx", 0)) + int(traffic.get("rx", 0)) <= 16, "Control uses uplink byte budget")
+		check(int(router.readings().edge_bytes_last_interval.get("T01", 0)) <= 80, "Control uses shared edge budget")
+	check(saw_commit and phases.has("TX") and phases.has("TRANSIT") and phases.has("WAIT REPLY") and phases.has("RX"), "Timed exchange exercises all phases")
+	check(local.configured_for_use("T01"), "Only fully received ACK enables local forwarding")
+	var committed: Dictionary = world.export_connection_configuration()["T01"]
+	check(tx == NetworkRouter._control_request_size(request) and rx == NetworkRouter._control_ack_size(committed), "Exact request and ACK traffic")
+	# Let legacy probe finish before submitting the deliberate removal.
+	for step in range(30):
+		if router.export_state()["_pending"].is_empty():
+			break
+		now += 1
+		router.advance_interval(now, links)
+	check(router.begin_connection_exchange("HF-01", nodes, edges, "REMOVE", bindings), "Submit removal through candidate")
+	var remove: Dictionary = local.edge_reading("T01").operation.request
+	check(not local.configured_for_use("T01"), "Removal bars ordinary forwarding immediately")
+	for step in range(24):
+		now += 1
+		router.advance_interval(now, links)
+		if world.configured_edge_state("T01") == "ABSENT":
+			break
+	check(world.configured_edge_state("T01") == "ABSENT" and not local.edge_reading("T01").operation.is_empty(), "Removal delivered before acknowledgment")
+	router.invalidate_connection_uplink("HF-01")
+	check(router.connection_exchange_readings().is_empty() and local.edge_reading("T01").operation.phase == "UNCERTAIN", "Deliberate stop interrupts even same binding")
+	for step in range(30):
+		if router.export_state()["_pending"].is_empty():
+			break
+		now += 1
+		router.advance_interval(now, links)
+	check(router.begin_connection_exchange("HF-01", nodes, edges, "REMOVE", bindings), "Explicit retry after lost acknowledgment")
+	check(local.edge_reading("T01").operation.request == remove and local.edge_reading("T01").operation.attempt == 2, "Retry pins original operation and new attempt")
+	for step in range(24):
+		now += 1
+		router.advance_interval(now, links)
+		if router.connection_exchange_readings().is_empty():
+			break
+	check(local.edge_reading("T01").operation.is_empty() and local.edge_reading("T01").configuration.is_empty(), "Removal ACK traverses absent final edge")
+	check(world.export_connection_configuration()["T01"].sequence == remove.sequence, "Retry does not duplicate remote mutation")
+	# Hidden physical failure is accepted locally, but cannot create a commit.
+	for step in range(30):
+		if router.export_state()["_pending"].is_empty():
+			break
+		now += 1
+		router.advance_interval(now, links)
+	world.set_edge_enabled("T01", false)
+	check(router.begin_connection_exchange("HF-01", nodes, edges, "ENABLED", bindings), "Hidden failure cannot reject command")
+	for step in range(40):
+		now += 1
+		router.advance_interval(now, links)
+		if router.connection_exchange_readings().is_empty():
+			break
+	check(local.edge_reading("T01").operation.phase == "UNCERTAIN" and world.configured_edge_state("T01") == "ABSENT", "No reply leaves uncertain intent without remote mutation")
+
+func _test_control_contention() -> void:
+	var fixture := ControlContentionFixture.new()
+	var world := Infrastructure.new(null, fixture)
+	var router := NetworkRouter.new(world, null, fixture)
+	var now := 259200
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 96),
+		_fixture_link("SAT-01", "ORB-A", 32768, 500)]
+	var bindings := router.connection_bindings([
+		{"uplink": "HF-01", "target": "RLY-01", "rack": "NET-01", "channel": "A"},
+		{"uplink": "SAT-01", "target": "ORB-A", "rack": "NET-02"}])
+	router.refresh_local(now, links)
+	world.set_edge_enabled("T01", true)
+	var local := router.configuration
+	for edge in ["T01", "O4"]:
+		check(not local.request_change(edge, "ENABLED").is_empty(), "Seed confirmed contention prefix")
+		check(local.receive_ack(world.receive_connection_request(local.dispatch(edge, now), now), now), "Receive contention prefix ACK")
+	check(router.begin_connection_exchange("HF-01", ["RLY-01", "RLY-02", "RLY-03"], ["T01", "T02"], "ENABLED", bindings), "HF control over shared edge")
+	check(router.begin_connection_exchange("SAT-01", ["ORB-A", "RLY-02", "RLY-01", "RLY-03"], ["O4", "T01", "G13"], "ENABLED", bindings), "Satellite control over shared reverse edge")
+	for step in range(40):
+		now += 1
+		router.advance_interval(now, links)
+		check(int(router.readings().edge_bytes_last_interval.get("T01", 0)) <= 16, "Shared control TX/RX never overspends common edge")
+		if router.connection_exchange_readings().is_empty():
+			break
+	check(local.configured_for_use("T02") and local.configured_for_use("G13"), "Both contending controls eventually complete")
+	# Fresh fixture for prefix invalidation at zero simulated time.
+	world = Infrastructure.new(null, fixture)
+	router = NetworkRouter.new(world, null, fixture)
+	router.refresh_local(now, links)
+	world.set_edge_enabled("T01", true)
+	local = router.configuration
+	check(not local.request_change("T01", "ENABLED").is_empty(), "Queue prefix fixture")
+	check(local.receive_ack(world.receive_connection_request(local.dispatch("T01", now), now), now), "Confirm prefix fixture")
+	check(router.begin_connection_exchange("HF-01", ["RLY-01", "RLY-02", "RLY-03"], ["T01", "T02"], "ENABLED", bindings), "Begin dependent control")
+	check(not local.request_change("T01", "REMOVE").is_empty(), "Remove prerequisite")
+	router.refresh_local(now, links)
+	check(router.connection_exchange_readings().is_empty() and local.edge_reading("T02").operation.phase == "UNCERTAIN", "Pending prefix removal interrupts exact dependent attempt")
+
+func _test_control_station_restore() -> void:
+	var session := Session.new()
+	var state := session.state
+	check(state.external_world.set_edge_enabled("T01", true), "Station timed control fixture healthy edge")
+	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Station timed control fixture HF")
+	session.advance(3.0)
+	for step in range(20):
+		if state.network.export_state()["_pending"].is_empty():
+			break
+		session.advance(1.0)
+	if not state.begin_network_exchange("HF-01", ["RLY-01", "RLY-02"], ["T01"], "ENABLED"):
+		check(false, "Station submits timed control using equipment owners")
+		session.free()
+		return
+	# Save at the remote commit boundary, before any received ACK.
+	session.advance(3.0)
+	var snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var copy := State.new()
+	var problem := copy.restore_candidate(snapshot)
+	check(problem.is_empty() and copy.export_state() == snapshot, "Whole station restores in-flight control: " + problem)
+	check(state.external_world.configured_edge_state("T01") == "ENABLED" and not state.network.configuration.configured_for_use("T01"), "Whole station save separates commit and ACK")
+	if problem.is_empty():
+		for step in range(12):
+			session.advance(1.0)
+			copy.advance(1.0)
+			check(copy.export_state() == state.export_state(), "Restored station continues exact control traffic and clocks")
+		check(copy.network.configuration.configured_for_use("T01"), "Restored station receives ACK")
+	session.free()
 
 func _test_reconstructed_forwarding() -> void:
 	var world := Infrastructure.new(null, ReconstructionFixture.new())

@@ -167,6 +167,10 @@ func reconstructed_network_candidates() -> Dictionary:
 func preview_network_chain(uplink: String, nodes: Array, edges: Array, desired: String = "ENABLED") -> Dictionary:
 	return network.connection_chain_preview(uplink, nodes, edges, desired, network_bindings())
 
+# Internal single-mutation submission; chain and session commands follow.
+func begin_network_exchange(uplink: String, nodes: Array, edges: Array, desired: String) -> bool:
+	return network.begin_connection_exchange(uplink, nodes, edges, desired, network_bindings())
+
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
 	links.append_array(satellites.network_uplinks(now))
@@ -261,6 +265,7 @@ func advance(seconds: float) -> void:
 			# A native transfer that finished this second already used its interval.
 			for i in range(end_links.size()):
 				end_links[i].busy = end_links[i].busy or start_links[i].busy
+			network.reconcile_connection_bindings(network_bindings())
 			network.advance_interval(scenario_seconds() + 1, end_links)
 			_capture_comms_traffic(scenario_seconds() + 1, racks)
 			var post_failure_observed := communications.advance_interval(allocation)

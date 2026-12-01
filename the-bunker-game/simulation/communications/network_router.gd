@@ -22,6 +22,9 @@ var _records: Dictionary = {}
 # One transaction per uplink; alternative paths to a destination may be
 # verified concurrently. Only one status query per destination is accepted.
 var _pending: Dictionary = {}
+# Explicit single-hop configuration exchanges share the ordinary router
+# scheduler and edge budgets. Their mutation identities belong to configuration.
+var _control: Dictionary = {}
 var _sequence := 0
 var _now := 0
 var _preferred: Dictionary = {}
@@ -101,6 +104,9 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 	for uplink in _pending.keys():
 		if not _path_survives_membership(_pending[uplink].path, replacement):
 			_finish(uplink, "INTERRUPTED")
+	for uplink in _control.keys():
+		if not _path_survives_membership(_control[uplink].path, replacement):
+			_interrupt_control(uplink)
 	# Preserve received reports, retire path evidence referring to withdrawn
 	# identities. Reintroduction must not revive evidence or authorization.
 	for id in _directory.nodes:
@@ -182,9 +188,14 @@ func has_connection_intent(uplink: String) -> bool:
 
 func reconcile_connection_bindings(bindings: Dictionary) -> void:
 	configuration.reconcile_bindings(bindings)
+	for uplink in _control.keys():
+		if bindings.get(uplink, {}) != _control[uplink].binding:
+			_interrupt_control(uplink)
 
 func invalidate_connection_uplink(uplink: String) -> void:
 	configuration.invalidate_uplink(uplink)
+	if _control.has(uplink):
+		_interrupt_control(uplink)
 
 func refresh_local(now: int, links: Array[Dictionary]) -> void:
 	if now != _now or links != _uplinks:
@@ -220,6 +231,9 @@ func _invalidate_local() -> void:
 	for uplink in _pending.keys():
 		if not _known_path_valid(_pending[uplink].path):
 			_finish(uplink, "INTERRUPTED")
+	for uplink in _control.keys():
+		if not _control_current(_control[uplink]):
+			_interrupt_control(uplink)
 
 func _key(path: Dictionary) -> String:
 	return path.uplink + "/" + "/".join(PackedStringArray(path.nodes)) + "/" + "/".join(PackedStringArray(path.edges))
@@ -766,6 +780,78 @@ func connection_control_deliverable(binding: Dictionary, nodes: Array, edges: Ar
 			return false
 	return _actual(path)
 
+# Fictional protocol frames: deterministic UTF-8 arrays with explicit type,
+# edge, operation identity and action; ACK also carries result and commit time.
+# Byte offsets refer to these exact frames, not a nominal packet size.
+static func _control_request_size(request: Dictionary) -> int:
+	return JSON.stringify(["CONFIG", request.edge, request.sequence, request.desired]).to_utf8_buffer().size()
+
+static func _control_ack_size(ack: Dictionary) -> int:
+	return JSON.stringify(["CONFIG ACK", ack.edge, ack.sequence, ack.desired, ack.state, ack.committed_at]).to_utf8_buffer().size()
+
+# Submit exactly one selected candidate hop (the last edge). Busy uplinks
+# reject without creating intent. Explicit retries use the same unresolved
+# operation identity; this does not implement automatic retry policy.
+func begin_connection_exchange(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> bool:
+	if desired not in ConnectionRecords.DESIRED_STATES or _pending.has(uplink) or _control.has(uplink):
+		return false
+	var binding: Dictionary = bindings.get(uplink, {})
+	var path := connection_control_path(binding, nodes, edges, bindings)
+	if path.is_empty():
+		return false
+	var link := _local_link(uplink, binding.target)
+	if link.get("busy", true):
+		return false
+	var edge: String = edges[-1]
+	var operation: Dictionary = configuration.edge_reading(edge).operation
+	if not operation.is_empty():
+		if operation.phase not in ["QUEUED", "UNCERTAIN"] or operation.request.desired != desired:
+			return false
+	else:
+		if configuration.request_change(edge, desired).is_empty():
+			return false
+	var request := configuration.dispatch(edge, _now)
+	if request.is_empty():
+		return false
+	operation = configuration.edge_reading(edge).operation
+	_control[uplink] = {"binding": binding.duplicate(true), "path": path,
+		"request": request, "attempt": int(operation.attempt), "started_at": _now,
+		"phase": "TX", "bytes": 0, "transit_seconds": 0, "reply_wait_seconds": 0,
+		"request_lost": false, "reply_lost": false, "ack": {}}
+	# A newly pending disable/remove immediately invalidates other control
+	# prefixes. No time, bytes, or actual mutation are advanced by submit.
+	_invalidate_local()
+	return true
+
+func _control_current(transaction: Dictionary) -> bool:
+	var binding: Dictionary = transaction.binding
+	var path: Dictionary = transaction.path
+	# Current binding continuity is reconciled separately at equipment
+	# transitions. This check is for local link, prefix and attempt identity.
+	if connection_control_path(binding, path.nodes, path.edges, {binding.uplink: binding}).is_empty():
+		return false
+	var operation: Dictionary = configuration.edge_reading(transaction.request.edge).get("operation", {})
+	return not operation.is_empty() and operation.phase == "IN_FLIGHT" and operation.request == transaction.request and operation.attempt == transaction.attempt
+
+func _interrupt_control(uplink: String) -> void:
+	var transaction: Dictionary = _control[uplink]
+	var request: Dictionary = transaction.request
+	configuration.interrupt(request.edge, request.sequence, transaction.attempt)
+	_control.erase(uplink)
+
+# No hidden payload or drop flags in presentation. A missing transaction
+# is not proof of success; consult the local operation and observation.
+func connection_exchange_readings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for uplink in _control:
+		var tr: Dictionary = _control[uplink]
+		var total := _control_ack_size(tr.ack) if tr.phase == "RX" else _control_request_size(tr.request)
+		result.append({"uplink": uplink, "edge": tr.request.edge, "sequence": tr.request.sequence,
+			"attempt": tr.attempt, "phase": tr.phase, "bytes": tr.bytes, "total": total,
+			"elapsed_seconds": _now - int(tr.started_at)})
+	return result
+
 func _paths(target: String) -> Array[Dictionary]:
 	if not _path_cache_ready:
 		_build_path_cache()
@@ -804,7 +890,7 @@ func _fits(path: Dictionary, kind: String) -> bool:
 
 func _available(path: Dictionary) -> bool:
 	var local := _local_link(path.uplink, path.nodes[0])
-	return not local.is_empty() and not local.get("busy", true) and not _pending.has(path.uplink)
+	return not local.is_empty() and not local.get("busy", true) and not _pending.has(path.uplink) and not _control.has(path.uplink)
 
 func _cooldown(target: String, path: Dictionary) -> bool:
 	var evidence := _evidence(target, path)
@@ -997,6 +1083,67 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 			if transaction.bytes == transaction.total:
 				_finish(uplink, "REACHABLE")
 
+# Same interval/latency convention as native routed VERIFY/STATUS. Local
+# bytes are observable even when a hidden fault drops the request. Actual
+# state is consulted only here, never by command acceptance or previews.
+func _advance_control(uplink: String, budgets: Dictionary) -> void:
+	var tr: Dictionary = _control[uplink]
+	if not _control_current(tr):
+		_interrupt_control(uplink)
+		return
+	var path: Dictionary = tr.path
+	var binding: Dictionary = tr.binding
+	var local := _local_link(uplink, path.nodes[0])
+	var actual := connection_control_deliverable(binding, path.nodes, path.edges, {uplink: binding})
+	if tr.phase == "TRANSIT":
+		if int(tr.transit_seconds) < int(path.latency):
+			tr.request_lost = tr.request_lost or not actual
+		else:
+			tr.reply_lost = tr.reply_lost or not actual
+		tr.transit_seconds += 1
+		if tr.transit_seconds == path.latency and not tr.request_lost:
+			tr.ack = _world.receive_connection_request(tr.request, _now)
+			tr.reply_lost = tr.ack.is_empty()
+		if tr.transit_seconds == int(path.latency) * 2:
+			tr.phase = "WAIT REPLY"
+		return
+	if tr.phase in ["WAIT REPLY", "RX"]:
+		tr.reply_lost = tr.reply_lost or not actual
+	if local.get("busy", true):
+		return
+	var opportunity := _byte_opportunity(path, local, budgets)
+	if opportunity <= 0:
+		return
+	if tr.phase == "TX":
+		var total := _control_request_size(tr.request)
+		var count := mini(opportunity, total - int(tr.bytes))
+		_spend(path, budgets, count)
+		_record_interval_bytes(uplink, "tx", count)
+		tr.bytes += count
+		tr.request_lost = tr.request_lost or not actual
+		if tr.bytes == total:
+			tr.phase = "TRANSIT"
+		return
+	if tr.request_lost or tr.reply_lost or tr.ack.is_empty():
+		tr.reply_wait_seconds += 1
+		if tr.reply_wait_seconds >= REPLY_TIMEOUT:
+			_interrupt_control(uplink)
+		return
+	if tr.phase == "WAIT REPLY":
+		tr.phase = "RX"
+		tr.bytes = 0
+	var total := _control_ack_size(tr.ack)
+	var count := mini(opportunity, total - int(tr.bytes))
+	_spend(path, budgets, count)
+	_record_interval_bytes(uplink, "rx", count)
+	tr.bytes += count
+	tr.reply_wait_seconds = 0
+	if tr.bytes == total:
+		if configuration.receive_ack(tr.ack, _now):
+			_control.erase(uplink)
+		else:
+			_interrupt_control(uplink)
+
 func _schedule_manual() -> void:
 	# Requests stay queued while the path is busy, but cancel when no suitable
 	# path remains. Other destinations are not blocked by the queue head.
@@ -1028,7 +1175,7 @@ func _schedule_auto() -> void:
 	while true:
 		var free_link := false
 		for link in _uplinks:
-			if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id):
+			if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id) and not _control.has(link.id):
 				free_link = true
 				break
 		if not free_link:
@@ -1074,11 +1221,15 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	for edge in _directory.edges:
 		budgets[edge] = int(_directory.edges[edge].rate)
 	var active := _pending.keys()
+	active.append_array(_control.keys())
 	active.sort()
 	# Stable rotating service order avoids a permanently favored uplink.
 	for i in range(active.size()):
 		var uplink: String = active[posmod(i + _rotation, active.size())]
-		_advance_pending(uplink, budgets)
+		if _control.has(uplink):
+			_advance_control(uplink, budgets)
+		elif _pending.has(uplink):
+			_advance_pending(uplink, budgets)
 	_rotation = posmod(_rotation + 1, maxi(1, active.size()))
 	_last_edge_bytes.clear()
 	for edge in budgets:
@@ -1178,7 +1329,7 @@ func readings() -> Dictionary:
 		progress.append(row)
 	# No pending remote payload or latent fault flag reaches presentation.
 	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
-		"pending": progress, "now": _now, "queued_queries": _queries.duplicate(),
+		"pending": progress, "control_pending": connection_exchange_readings(), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
 
@@ -1186,7 +1337,7 @@ func readings() -> Dictionary:
 # The router owns the ordered queues, observation records and exchange state.
 const SAVE_FIELDS := ["_authorized", "_uplinks", "_records", "_pending", "_sequence",
 	"_now", "_preferred", "_manual", "_queries", "_query_notices", "_rotation",
-	"_last_edge_bytes", "_interval_uplink_bytes"]
+	"_last_edge_bytes", "_interval_uplink_bytes", "_control"]
 const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR"]
 
 func export_state() -> Dictionary:
@@ -1226,6 +1377,8 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	if not candidate.configuration.restore_records(snapshot.connection_configuration, now, historical):
 		return false
 	if not candidate.configuration.consistent_remote(_world.export_connection_configuration()) or not candidate.configuration.consistent_bindings(bindings):
+		return false
+	if not candidate._valid_saved_control(bindings):
 		return false
 	configuration = candidate.configuration
 	_uplinks = candidate._uplinks
@@ -1372,6 +1525,79 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			var reply_size: int = report.text.to_utf8_buffer().size() if transaction.kind == "STATUS" else ("ACK %06d" % transaction.sequence).to_utf8_buffer().size()
 			return transaction.total == reply_size
 	return false
+
+# Called only on detached restore after both configuration owners have
+# been validated. An in-transit ACK must match the actual remote ledger;
+# this cross-check never turns it into a local observation.
+func _valid_saved_control(bindings: Dictionary) -> bool:
+	var remote := _world.export_connection_configuration()
+	var edges_seen := {}
+	for uplink in _control:
+		var tr: Variant = _control[uplink]
+		if uplink not in SAVE_UPLINKS or _pending.has(uplink) or not tr is Dictionary or tr.size() != 12:
+			return false
+		if not tr.get("binding") is Dictionary or not ConnectionRecords.valid_binding(_directory, tr.binding) or tr.binding.uplink != uplink or bindings.get(uplink, {}) != tr.binding:
+			return false
+		if not tr.get("path") is Dictionary or not tr.path.get("nodes") is Array or tr.path.nodes.is_empty() or not tr.path.nodes[-1] is String or not _valid_saved_path(tr.path, tr.path.nodes[-1]) or tr.path.uplink != uplink or tr.path.edges.is_empty():
+			return false
+		if not tr.get("request") is Dictionary or tr.request.size() != 3 or tr.request.get("edge") != tr.path.edges[-1] or not tr.request.get("sequence") is int or tr.request.sequence <= 0 or tr.request.get("desired") not in ConnectionRecords.DESIRED_STATES or edges_seen.has(tr.request.edge):
+			return false
+		edges_seen[tr.request.edge] = true
+		for field in ["attempt", "started_at", "bytes", "transit_seconds", "reply_wait_seconds"]:
+			if not tr.get(field) is int or tr[field] < 0:
+				return false
+		if tr.attempt < 1 or tr.started_at > _now or tr.reply_wait_seconds >= REPLY_TIMEOUT or tr.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"] or not tr.get("request_lost") is bool or not tr.get("reply_lost") is bool or not tr.get("ack") is Dictionary:
+			return false
+		if not _control_current(tr):
+			return false
+		var operation: Dictionary = configuration.edge_reading(tr.request.edge).operation
+		if operation.last_sent_at != tr.started_at:
+			return false
+		var latency: int = tr.path.latency
+		var transit: int = tr.transit_seconds
+		var request_size := _control_request_size(tr.request)
+		var elapsed: int = _now - int(tr.started_at)
+		var max_rate := _saved_rate_limit(uplink)
+		for edge in tr.path.edges:
+			max_rate = mini(max_rate, int(_directory.edges[edge].rate))
+		var min_request_seconds := ceili(float(request_size) / maxi(1, max_rate))
+		if transit > latency * 2 or transit > elapsed:
+			return false
+		if tr.phase == "TX":
+			if ceili(float(tr.bytes) / maxi(1, max_rate)) > elapsed:
+				return false
+		elif min_request_seconds + transit + int(tr.reply_wait_seconds) > elapsed:
+			return false
+		var ledger: Dictionary = remote.get(tr.request.edge, {})
+		if ledger.get("sequence", -1) == tr.request.sequence and tr.attempt == 1 and (transit < latency or tr.request_lost or tr.ack.is_empty()):
+			return false
+		if not tr.ack.is_empty():
+			if tr.request_lost or transit < latency or tr.ack != remote.get(tr.request.edge, {}) or tr.ack.get("sequence") != tr.request.sequence or tr.ack.get("desired") != tr.request.desired:
+				return false
+			if tr.ack.committed_at < operation.first_sent_at or tr.ack.committed_at > _now:
+				return false
+			# A retry may return a commit from an earlier attempt,
+			# even one interrupted at this same timestamp.
+			if tr.attempt == 1 and tr.ack.committed_at < int(tr.started_at) + min_request_seconds + latency:
+				return false
+		elif transit >= latency and not tr.request_lost and not tr.reply_lost:
+			return false
+		match tr.phase:
+			"TX":
+				if tr.bytes >= request_size or transit != 0 or tr.reply_wait_seconds != 0 or tr.reply_lost or not tr.ack.is_empty():
+					return false
+			"TRANSIT":
+				if tr.bytes != request_size or transit >= latency * 2 or tr.reply_wait_seconds != 0 or (transit < latency and tr.reply_lost):
+					return false
+			"WAIT REPLY":
+				if tr.bytes != request_size or transit != latency * 2:
+					return false
+			"RX":
+				if tr.ack.is_empty() or transit != latency * 2 or tr.bytes <= 0 or tr.bytes >= _control_ack_size(tr.ack) or min_request_seconds + transit + ceili(float(tr.bytes) / maxi(1, max_rate)) + int(tr.reply_wait_seconds) > elapsed:
+					return false
+			_:
+				return false
+	return true
 
 func _valid_saved_state() -> bool:
 	if _now < 0 or _sequence < 0 or _rotation < 0 or _rotation >= SAVE_UPLINKS.size():

@@ -23,12 +23,12 @@ var _max_batch_us := 0
 var _max_frame_gap_us := 0
 var _batches := 0
 
-func start(case_id: String, seconds: int, instrumented: bool) -> bool:
-	if running or seconds < 1 or seconds > 36000:
+func start(case_id: String, seconds: int, instrumented: bool, solver_probe: bool = false) -> bool:
+	if running or seconds < 1 or seconds > 36000 or (solver_probe and not instrumented):
 		return false
 	result = Report.metadata()
 	result.merge({"mode": "graphical_single_sliced", "case": case_id, "requested_seconds": seconds,
-		"instrumented": instrumented, "budget_us": BUDGET_US, "correctness": "not checked"})
+		"instrumented": instrumented, "solver_probe_enabled": solver_probe, "budget_us": BUDGET_US, "correctness": "not checked"})
 	var fixture := Workloads.baseline(case_id)
 	if not fixture.ok:
 		result["correctness"] = "setup failed: " + str(fixture.error)
@@ -49,7 +49,7 @@ func start(case_id: String, seconds: int, instrumented: bool) -> bool:
 	_max_batch_us = 0
 	_max_frame_gap_us = 0
 	_batches = 0
-	_capture = Profiler.new() if instrumented else null
+	_capture = Profiler.new(solver_probe) if instrumented else null
 	_state.set_profiler(_capture)
 	phase = "measure"
 	running = true
@@ -119,6 +119,8 @@ func cancel() -> void:
 
 func _finish(interrupted: bool, correctness: String) -> void:
 	_state.set_profiler(null)
+	if _capture != null and _capture.solver_probe_mismatches() > 0:
+		correctness = "FAIL: solver shadow mismatch / " + correctness
 	result.merge({"completed_seconds": done, "verified_seconds": verified,
 		"work_us": _work_us, "wall_us": _wall_us, "batches": _batches,
 		"max_batch_us": _max_batch_us, "max_frame_gap_us": _max_frame_gap_us,

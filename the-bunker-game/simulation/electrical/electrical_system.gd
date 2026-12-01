@@ -214,6 +214,14 @@ func set_consumer_requests(requests: Array) -> bool:
 func consumer_reading(id: String) -> Dictionary:
 	return _find(_consumers, id).duplicate(true)
 
+# Scalar model-to-model query for installed consumers. Unlike the public
+# detached record this does not copy unrelated configuration or readings.
+# Unknown IDs are a wiring/programming error, not a valid zero allocation.
+func consumer_delivered_kw(id: String) -> float:
+	var consumer := _find(_consumers, id)
+	assert(not consumer.is_empty(), "Unknown installed electrical consumer: " + id)
+	return consumer.delivered_kw
+
 # Operator configuration; an installed selector moves exactly one consumer
 # atomically (break-before-make, no modeled transient or dual bus path).
 func assign_consumer(id: String, feeder: String) -> bool:

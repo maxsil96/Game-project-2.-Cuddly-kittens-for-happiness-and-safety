@@ -646,6 +646,7 @@ func _render() -> void:
 		shell.content.add_child(_network)
 		_network.selection_changed.connect(_update_network_slots)
 		_network.preview_provider = station_session.state.preview_network_chain
+		_network.readiness_provider = station_session.state.network_chain_rejection
 		_network.access_provider = station_session.state.network_construction_access
 		_network.command_requested.connect(_dispatch_context)
 		_refresh_overview()

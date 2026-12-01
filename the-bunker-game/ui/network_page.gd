@@ -734,6 +734,7 @@ var _controls: HBoxContainer
 var _link_register: VBoxContainer
 var _link_rows: Dictionary = {}
 var preview_provider: Callable
+var readiness_provider: Callable
 var access_provider: Callable
 var _access_options: Array = []
 var _connection_register: VBoxContainer
@@ -1553,6 +1554,13 @@ func _refresh_selection() -> void:
 				_preview_label.text += "\nNATIVE TRANSFER BUSY"
 		elif not _selection.path.edges.is_empty():
 			_preview_label.text += "\nINVALID SELECTION"
+	if not _selection.is_empty() and readiness_provider.is_valid():
+		for slot in [4, 5, 6]:
+			var command: Dictionary = command_slots().get(slot, {})
+			if command.get("action") != "submit":
+				continue
+			var reason: String = readiness_provider.call(command.preview)
+			_preview_label.text += "\n%s / %s" % [command.caption, "READY TO SUBMIT" if reason.is_empty() else reason]
 	for transaction in pending:
 		var progress := "%d/%d B" % [transaction.bytes,transaction.total]
 		if transaction.phase == "WAIT REPLY":
@@ -1571,7 +1579,7 @@ func _refresh_selection() -> void:
 	var queued_queries: Array = _snapshot.queued_queries
 	var queued_verifies: Array = _snapshot.get("queued_verifies", [])
 	var active_count: int = control_pending.size() + pending.size() + queued_queries.size() + queued_verifies.size()
-	_activity_toggle.text = "ACTIVITY %d" % active_count if active_count > 0 else ("ACTIVITY *" if not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
+	_activity_toggle.text = "ACTIVITY %d" % active_count if active_count > 0 else ("ACTIVITY *" if not _snapshot.get("events", []).is_empty() or not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
 		_title.text = "%s / %s <-> %s" % [selected_id,edge.a,edge.b]

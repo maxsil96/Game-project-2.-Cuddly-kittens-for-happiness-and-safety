@@ -1960,6 +1960,7 @@ func _test_connection_chain_execution() -> void:
 		return
 	check(not router.cancel_connection_chain("HF-01", id + 1), "Stale cancel cannot stop active selection")
 	check(not router.begin_connection_exchange("HF-01", nodes, edges, "ENABLED", bindings), "Chain reserves its uplink")
+	check(router.connection_chain_rejection("HF-01", nodes, edges, "ENABLED", bindings) == "CONTROL OPERATION ACTIVE", "Explain occupied control uplink")
 	var saw_second := false
 	for step in range(80):
 		var snapshot := router.export_state()
@@ -2116,7 +2117,9 @@ func _test_connection_chain_station() -> void:
 	var invalid := preview.duplicate(true)
 	invalid.binding.rack = "NET-02"
 	var before := state.export_state()
-	check(not live.network_chain_submit(invalid).accepted and state.export_state() == before, "Reject stale held equipment binding atomically")
+	var rejected := live.network_chain_submit(invalid)
+	check(not rejected.accepted and rejected.message.contains("EQUIPMENT BINDING CHANGED") and state.export_state() == before, "Reject stale held equipment binding atomically with local reason")
+	check(state.network_chain_rejection(preview).is_empty() and state.export_state() == before, "Readiness check is nonmutating")
 	var result := live.network_chain_submit(preview)
 	check(result.accepted, "Session submits validated preview")
 	if not result.accepted:

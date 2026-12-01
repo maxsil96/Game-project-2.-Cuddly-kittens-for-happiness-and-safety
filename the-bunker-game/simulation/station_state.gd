@@ -176,6 +176,18 @@ func begin_network_exchange(uplink: String, nodes: Array, edges: Array, desired:
 
 # Reconstruct the held preview at submission. Its old rate, status and
 # remaining window are advisory; the pinned equipment identity must match.
+func network_chain_rejection(preview: Dictionary) -> String:
+	if not preview.get("binding") is Dictionary or not preview.get("path") is Dictionary or not preview.get("desired") is String:
+		return "INVALID SELECTION"
+	var binding: Dictionary = preview.binding
+	var path: Dictionary = preview.path
+	if not binding.get("uplink") is String or not path.get("nodes") is Array or not path.get("edges") is Array:
+		return "INVALID SELECTION"
+	var bindings := network_bindings()
+	if bindings.get(binding.uplink, {}) != binding:
+		return "EQUIPMENT BINDING CHANGED"
+	return network.connection_chain_rejection(binding.uplink, path.nodes, path.edges, preview.desired, bindings)
+
 func submit_network_chain(preview: Dictionary) -> int:
 	if not preview.get("binding") is Dictionary or not preview.get("path") is Dictionary or not preview.get("desired") is String:
 		return 0

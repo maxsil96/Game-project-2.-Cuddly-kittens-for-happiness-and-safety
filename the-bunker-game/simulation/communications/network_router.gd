@@ -976,33 +976,78 @@ func _finish_chain(uplink: String) -> void:
 	_clear_path_cache()
 	_end_chain(uplink, "COMPLETE")
 
-# Returns a monotonic selection identity, or zero on rejection. No bytes
-# are spent here. A busy native or substantive service uplink rejects initial submission
-# (lightweight VERIFY may yield to accepted operator intent).
-func begin_connection_chain(uplink: String, nodes: Array, edges: Array, desired: String,
-		bindings: Dictionary) -> int:
-	if _chain_active(uplink) or _control.has(uplink) or (_pending.has(uplink) and _pending[uplink].kind != "VERIFY"):
-		return 0
+# Pure admission check shared by the preview and submission. Only current
+# local binding, configuration, predicted geometry and occupancy are used.
+# Future unestablished hops are not required to remain in contact yet.
+func _prepare_chain(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> Dictionary:
+	if desired not in ConnectionRecords.DESIRED_STATES:
+		return {"reason": "UNKNOWN COMMAND"}
+	if _chain_active(uplink) or _control.has(uplink):
+		return {"reason": "CONTROL OPERATION ACTIVE"}
+	if _pending.has(uplink) and _pending[uplink].kind != "VERIFY":
+		return {"reason": "STATUS EXCHANGE ACTIVE"}
+	var binding: Dictionary = bindings.get(uplink, {})
+	if not ConnectionRecords.valid_binding(_directory, binding):
+		return {"reason": "NO VALID EQUIPMENT BINDING"}
+	var link := _local_link(uplink, binding.target)
+	if link.is_empty() or int(link.get("rate", 0)) <= 0 or int(link.get("remaining", -1)) == 0:
+		return {"reason": "LOCAL UPLINK UNAVAILABLE"}
+	if edges.is_empty() and (desired != "ENABLED" or uplink == "HF-01"):
+		return {"reason": "SELECT A DESTINATION"}
 	var preview := connection_chain_preview(uplink, nodes, edges, desired, bindings)
-	if preview.is_empty() or preview.native_busy:
-		return 0
-	var binding: Dictionary = preview.binding
+	if preview.is_empty():
+		return {"reason": "INVALID OR WITHDRAWN PATH"}
+	if preview.native_busy:
+		return {"reason": "NATIVE TRANSFER BUSY"}
 	var path: Dictionary = preview.path
-	var chain := {"id": _chain_sequence + 1, "binding": binding, "path": path,
+	var chain := {"id": _chain_sequence + 1, "binding": preview.binding, "path": path,
 		"desired": desired, "next_index": 0, "status": "ACTIVE",
 		"started_at": _now, "ended_at": -1}
 	_skip_confirmed(chain)
 	if not _chain_current(chain):
-		return 0
+		for step in range(mini(int(chain.next_index) + 1, edges.size())):
+			if not _predicted_edge(edges[step], _now):
+				return {"reason": "%s / NO PREDICTED CONTACT" % edges[step]}
+		return {"reason": "CONTROL PREFIX UNAVAILABLE"}
 	var index: int = chain.next_index
 	if index == edges.size():
-		# No configuration mutation is needed. A fully confirmed explicit
-		# orbital selection may activate, but HF ground-only is a no-op.
 		if desired != "ENABLED" or ConnectionRecords.bridge_identity(_directory, binding, nodes, edges).is_empty():
-			return 0
+			return {"reason": "NO CONFIGURATION CHANGE REQUIRED"}
 	else:
 		if desired != "ENABLED" and index != edges.size() - 1:
-			return 0
+			return {"reason": "%s / PREFIX NOT CONFIRMED" % edges[index]}
+		var edge: String = edges[index]
+		var action := _chain_action(chain)
+		var reading := configuration.edge_reading(edge)
+		var operation: Dictionary = reading.operation
+		var record: Dictionary = reading.configuration
+		if not operation.is_empty():
+			if operation.phase not in ["QUEUED", "UNCERTAIN"]:
+				return {"reason": "%s / MUTATION IN PROGRESS" % edge}
+			if operation.request.desired != action:
+				return {"reason": "%s / RESOLVE PREVIOUS MUTATION" % edge}
+		elif record.is_empty() and action != "ENABLED":
+			return {"reason": "%s / NO RETAINED CONFIGURATION" % edge}
+		elif not record.is_empty() and record.desired == action and record.observed == action:
+			return {"reason": "%s / ALREADY %s" % [edge, action]}
+	return {"reason": "", "chain": chain}
+
+func connection_chain_rejection(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> String:
+	return _prepare_chain(uplink, nodes, edges, desired, bindings).reason
+
+# Returns the monotonic selection identity, or zero on rejection.
+# Transport still validates the exact mutation before committing intent.
+func begin_connection_chain(uplink: String, nodes: Array, edges: Array, desired: String,
+		bindings: Dictionary) -> int:
+	var prepared := _prepare_chain(uplink, nodes, edges, desired, bindings)
+	if not prepared.reason.is_empty():
+		return 0
+	var chain: Dictionary = prepared.chain
+	var path: Dictionary = chain.path
+	var index: int = chain.next_index
+	if index < edges.size():
 		if not _begin_control(uplink, nodes.slice(0, index + 2), edges.slice(0, index + 1), _chain_action(chain), bindings, chain.id):
 			return 0
 	_chain_sequence += 1
@@ -1209,6 +1254,32 @@ func _can_query(id: String) -> bool:
 		if transaction.target == id and transaction.kind == "STATUS":
 			return false
 	return not _best(id, "STATUS", true, false, true).is_empty()
+
+func service_rejection(action: String, id: String) -> String:
+	if not _directory.nodes.has(id):
+		return "UNKNOWN NODE"
+	if action == "verify":
+		if id in _manual:
+			return "VERIFY ALREADY QUEUED"
+		if _best(id, "VERIFY").is_empty():
+			return "NO CONFIGURED ROUTE"
+		if _best(id, "VERIFY", false, false, false, true).is_empty():
+			return "PATH EXCHANGE ACTIVE"
+		if not _can_verify(id):
+			return "CONTACT WINDOW OR RETRY COOLDOWN"
+	elif action == "query":
+		if id in _queries:
+			return "STATUS ALREADY QUEUED"
+		for transaction in _pending.values():
+			if transaction.target == id and transaction.kind == "STATUS":
+				return "STATUS EXCHANGE ACTIVE"
+		if _best(id, "STATUS", true).is_empty():
+			return "NO VERIFIED ROUTE"
+		if not _can_query(id):
+			return "CONTACT WINDOW OR RETRY COOLDOWN"
+	else:
+		return "UNKNOWN COMMAND"
+	return ""
 
 func request_verify(id: String) -> bool:
 	if not _directory.nodes.has(id) or not _can_verify(id):

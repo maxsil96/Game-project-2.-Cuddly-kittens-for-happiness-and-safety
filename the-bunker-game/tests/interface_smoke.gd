@@ -2634,7 +2634,7 @@ func _test_network_fault_activity() -> void:
 		app.free()
 		return
 	_comms_button(page._connection_rows["T01"])
-	check(page.command_slots().has(4), "Hidden failure does not preflight-reject valid connection selection")
+	check(page.command_slots().has(4) and page._preview_label.text.contains("CONNECT / READY TO SUBMIT"), "Hidden failure does not preflight-reject valid connection selection")
 	if not page.command_slots().has(4):
 		app.free()
 		return

@@ -254,8 +254,9 @@ func network_command(action: String, target: String, _value: String = "") -> Dic
 	if accepted:
 		state.refresh_communications_power()
 		readings_changed.emit()
+	var reason: String = "" if accepted else state.network.service_rejection(action, target)
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
-		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
+		"ACCEPTED" if accepted else "REJECTED: " + (reason if not reason.is_empty() else "STATE CHANGED")]}
 
 # Validated model-facing NETWORK commands. The graphical instrument will
 # bind to these after the legacy workflow is retired.
@@ -264,14 +265,25 @@ func network_chain_submit(preview: Dictionary) -> Dictionary:
 	if id > 0:
 		state.refresh_communications_power()
 		readings_changed.emit()
-	return {"accepted": id > 0, "chain_id": id, "message": "NETWORK / SUBMIT SELECTION / %s" % ["ACCEPTED" if id > 0 else "REJECTED: INVALID STATE OR SELECTION"]}
+	var binding: Dictionary = preview.get("binding", {}) if preview.get("binding") is Dictionary else {}
+	var path: Dictionary = preview.get("path", {}) if preview.get("path") is Dictionary else {}
+	var nodes: Array = path.get("nodes", []) if path.get("nodes") is Array else []
+	var target: String = str(nodes[-1]) if not nodes.is_empty() else "UNKNOWN"
+	var action: String = str(preview.get("desired", "COMMAND"))
+	if action == "ENABLED":
+		action = "CONNECT"
+	elif action == "DISABLED":
+		action = "DISCONNECT"
+	var reason: String = "" if id > 0 else state.network_chain_rejection(preview)
+	return {"accepted": id > 0, "chain_id": id, "message": "%s > %s / %s / %s" % [binding.get("uplink", "?"), target, action,
+		"ACCEPTED / CHECK ACTIVITY" if id > 0 else "REJECTED: " + (reason if not reason.is_empty() else "STATE CHANGED DURING SUBMISSION")]}
 
 func network_chain_cancel(uplink: String, id: int) -> Dictionary:
 	var accepted: bool = state.network.cancel_connection_chain(uplink, id)
 	if accepted:
 		state.refresh_communications_power()
 		readings_changed.emit()
-	return {"accepted": accepted, "message": "NETWORK / CANCEL / %s" % ["ACCEPTED" if accepted else "REJECTED: NO MATCHING ACTIVE CHAIN"]}
+	return {"accepted": accepted, "message": "%s / CANCEL OP / %s" % [uplink, "ACCEPTED" if accepted else "REJECTED: NO MATCHING ACTIVE CHAIN"]}
 
 func network_bridge_command(key: String, remove: bool) -> Dictionary:
 	var accepted := state.network.change_local_bridge(key, remove)

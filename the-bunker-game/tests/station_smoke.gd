@@ -300,7 +300,9 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 7 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	check(SaveStore.FORMAT_VERSION == 8 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = 7
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject pre-journal version 7 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -1960,6 +1962,7 @@ func _test_connection_chain_execution() -> void:
 		return
 	check(not router.cancel_connection_chain("HF-01", id + 1), "Stale cancel cannot stop active selection")
 	check(not router.begin_connection_exchange("HF-01", nodes, edges, "ENABLED", bindings), "Chain reserves its uplink")
+	check(router.connection_chain_rejection("HF-01", nodes, edges, "ENABLED", bindings) == "CONTROL OPERATION ACTIVE", "Explain occupied control uplink")
 	var saw_second := false
 	for step in range(80):
 		var snapshot := router.export_state()
@@ -1989,6 +1992,8 @@ func _test_connection_chain_execution() -> void:
 		now += 1
 		router.advance_interval(now, links)
 	check(saw_second and router.connection_chain_readings()[0].status == "UNCERTAIN", "Stop on first unconfirmed hop")
+	var events: Array = router.readings().events
+	check(events.size() == 4 and events[0].outcome == "ACCEPTED" and events[1].edge == "T01" and events[1].outcome == "ACKNOWLEDGED" and events[2].edge == "T02" and events[2].outcome == "NO ACK" and events[3].outcome == "UNCERTAIN", "Journal records partial success and observed timeout, not hidden fault cause")
 	check(local.configured_for_use("T01") and world.configured_edge_state("T02") == "ABSENT" and local.edge_reading("T02").operation.phase == "UNCERTAIN", "Retain partial success after hidden fault")
 	var retry: Dictionary = local.edge_reading("T02").operation.request
 	world.set_edge_enabled("T02", true)
@@ -2006,6 +2011,7 @@ func _test_connection_chain_execution() -> void:
 		if router.connection_chain_readings()[0].status != "ACTIVE":
 			break
 	check(router.connection_chain_readings()[0].status == "COMPLETE" and local.configured_for_use("T02"), "Complete explicitly resubmitted chain")
+	check(router.readings().events[0].reference == id and router.readings().events[-1].reference == next_id, "New chain does not overwrite prior operation journal")
 	# Remove targets only the final selected edge, never the prefix.
 	for step in range(30):
 		if router.export_state()["_pending"].is_empty():
@@ -2113,7 +2119,9 @@ func _test_connection_chain_station() -> void:
 	var invalid := preview.duplicate(true)
 	invalid.binding.rack = "NET-02"
 	var before := state.export_state()
-	check(not live.network_chain_submit(invalid).accepted and state.export_state() == before, "Reject stale held equipment binding atomically")
+	var rejected := live.network_chain_submit(invalid)
+	check(not rejected.accepted and rejected.message.contains("EQUIPMENT BINDING CHANGED") and state.export_state() == before, "Reject stale held equipment binding atomically with local reason")
+	check(state.network_chain_rejection(preview).is_empty() and state.export_state() == before, "Readiness check is nonmutating")
 	var result := live.network_chain_submit(preview)
 	check(result.accepted, "Session submits validated preview")
 	if not result.accepted:
@@ -3115,6 +3123,10 @@ func _test_router_persistence() -> void:
 		for transaction in snapshot["_pending"].values():
 			phases[transaction.phase] = true
 		var invalid := snapshot.duplicate(true)
+		if not invalid["_events"].is_empty():
+			invalid["_events"][0].time = now + 1
+			check(not restored.restore_state(invalid, now, links, bindings) and restored.export_state() == snapshot, "Reject future journal event atomically")
+			invalid = snapshot.duplicate(true)
 		invalid["_rotation"] = 99
 		check(not restored.restore_state(invalid, now, links, bindings) and restored.export_state() == snapshot, "Reject invalid rotation atomically")
 		if not snapshot["_pending"].is_empty():
@@ -3157,6 +3169,21 @@ func _test_router_persistence() -> void:
 		if saw_wait and failed_at >= 0 and saw_retry:
 			break
 	check(saw_wait and failed_at >= 0 and saw_retry, "Fixture reaches partial timeout, NO REPLY and subsequent retry")
+	# Exercise journal retention independently of transport scheduling.
+	for i in range(NetworkRouter.EVENT_LIMIT + 10):
+		router._event("VERIFY", "VERIFY", "QUEUED", "", "RLY-01")
+	var bounded: Array = router.readings().events
+	check(bounded.size() == NetworkRouter.EVENT_LIMIT and bounded[-1].id - bounded[0].id == NetworkRouter.EVENT_LIMIT - 1, "Bounded monotonic operator journal")
+	var retained := router.export_state()
+	check(restored.restore_state(retained, now, links, bindings) and restored.export_state() == retained, "Retained journal restores exactly")
+	var invalid_journal := retained.duplicate(true)
+	invalid_journal["_events"][-1].id += 1
+	check(not restored.restore_state(invalid_journal, now, links, bindings) and restored.export_state() == retained, "Reject nonmonotonic event identity atomically")
+	invalid_journal = retained.duplicate(true)
+	invalid_journal["_events"][-1].target = "UNREVEALED-NODE"
+	check(not restored.restore_state(invalid_journal, now, links, bindings) and restored.export_state() == retained, "Reject event for an unknown node")
+	bounded[-1].outcome = "CORRUPTED DISPLAY COPY"
+	check(router.export_state() == retained, "Presentation receives a detached event journal")
 
 func _test_catalogue_persistence() -> void:
 	var original := State.new()

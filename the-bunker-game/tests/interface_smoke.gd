@@ -72,6 +72,7 @@ func _run() -> void:
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
 	await _test_network_graphical_chain()
+	await _test_network_fault_activity()
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
@@ -489,8 +490,28 @@ func _run() -> void:
 	check(not geometry_map._dragging and picked == [["node", "MERIDIAN"]], "Node selection retains priority over dragging")
 	geometry_map._clear_hits()
 	geometry_map._hit_edges["T01"] = [Vector2(190, 220), Vector2(210, 220)]
+	geometry_map._record_label("edge", "T01", Rect2(190, 210, 20, 20))
 	geometry_map._gui_input(pan_press)
-	check(not geometry_map._dragging and picked.back() == ["edge", "T01"], "Edge selection retains priority over dragging")
+	check(geometry_map._dragging and picked.size() == 1, "Connection lines and labels permit immediate background pan")
+	geometry_map.cancel_drag()
+	geometry_map._hit_glyphs["MERIDIAN"] = Rect2(190, 210, 20, 20)
+	geometry_map._gui_input(pan_press)
+	check(picked.back() == ["node", "MERIDIAN"] and not geometry_map._dragging, "Node glyph overrides connection indicator")
+	var build_hits: Array = []
+	geometry_map.build_requested.connect(func(id: String): build_hits.append(id))
+	geometry_map._hit_glyphs.clear()
+	geometry_map._hit_glyphs["RLY-01"] = Rect2(190, 210, 20, 20)
+	pan_press.double_click = true
+	geometry_map._gui_input(pan_press)
+	check(build_hits == ["RLY-01"], "Double-click dispatches node BUILD shortcut")
+	pan_press.double_click = false
+	geometry_map._hit_glyphs.clear()
+	geometry_map._hit_glyphs["MERIDIAN"] = Rect2(190, 210, 20, 20)
+	pan_motion.position = pan_press.position
+	geometry_map._gui_input(pan_motion)
+	check(geometry_map._hovering("node", "MERIDIAN") and not geometry_map._dragging, "Hover uses same hit priority without starting a drag")
+	geometry_map._clear_hover()
+	check(geometry_map._hover.is_empty(), "Hover clear has no selection effect")
 	geometry_map._clear_hits()
 	geometry_map._gui_input(pan_press)
 	check(geometry_map.cancel_drag() and not geometry_map._dragging, "Cancel stops presentation drag")
@@ -518,7 +539,7 @@ func _run() -> void:
 	# has a local contact, while an unrelated remote LEO stays filtered.
 	visible_test.snapshot = {"nodes": {
 		"HEO-001": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO"}},
-		"HEO-002": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO"}},
+		"HEO-002": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO", "forward": true}},
 		"LEO-020": {"definition": {"kind": "ORBITAL", "orbit_class": "LEO"}}},
 		"edges": {}, "uplinks": [], "bridges": {}, "chains": []}
 	visible_test._update_visibility()
@@ -539,31 +560,58 @@ func _run() -> void:
 	visible_test.show_all_satellites = false
 	visible_test.predictions["HEO-002"] = {"visible": false, "seconds_to_start": 120}
 	visible_test._update_visibility()
-	check(visible_test._edge_visible("X01", {}), "Approaching HEO retains normal connection overlay")
+	check(not visible_test._edge_visible("X01", {}), "Approaching HEO glyph does not expose unrelated idle lines")
 	visible_test.predictions["HEO-002"].visible = true
-	check(visible_test._edge_visible("X01", {}), "Visible HEO retains normal connection overlay")
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X01", {}), "Visible HEO glyph does not expose unrelated idle lines")
 	visible_test.predictions["HEO-002"] = {"visible": false, "seconds_to_start": 121}
-	visible_test._recent["HEO-002"] = true
-	check(not visible_test._edge_visible("X01", {}), "Departed HEO suppresses idle connection overlay")
-	visible_test._recent.clear()
 	visible_test.selection_kind = "node"
 	visible_test.selection_id = "HEO-002"
 	visible_test._update_visibility()
-	check(visible_test._edge_visible("X01", {}) and visible_test._edge_visible("X02", {}), "Selected HEO reveals compatible connections for inspection")
+	check(visible_test._edge_visible("X01", {}) and not visible_test._edge_visible("X02", {}), "Selected forwarding node shows only presently predicted compatible links")
+	check(not visible_test._shown.has("LEO-020"), "Inspection does not reveal unavailable neighbors")
+	visible_test.snapshot.edges["X02"].predicted = true
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X02", {}) and visible_test._shown.has("LEO-020"), "Inspection reveals a currently predicted remote neighbor")
+	visible_test.snapshot.edges["X02"].predicted = false
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X02", {}) and not visible_test._shown.has("LEO-020"), "Expired inspection candidate disappears without accumulating pins")
+	visible_test.snapshot.nodes["WX-01"] = {"definition": {"kind": "WEATHER", "forward": false}}
+	visible_test.snapshot.edges["X03"] = {"a": "WX-01", "b": "HEO-002", "configured": false, "predicted": true, "connection": {"operation": {}}}
+	visible_test.selection_id = "WX-01"
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X03", {}), "Non-forwarding node inspection has no speculative onward links")
+	visible_test.selection_kind = "edge"
+	visible_test.selection_id = "X02"
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X02", {}) and visible_test._shown.has("LEO-020"), "Explicit inspection preserves even unavailable selected edge")
+	visible_test.selection_kind = "node"
 	visible_test.selection_id = "MERIDIAN"
 	visible_test._update_visibility()
-	check(not visible_test._edge_visible("X01", {}) and not visible_test._shown.has("LEO-020"), "Deselecting HEO restores default filter")
+	check(not visible_test._shown.has("LEO-020"), "Leaving explicit inspection removes unrelated glyph")
 	check(visible_test._edge_visible("X01", {"X01": true}), "Verified indirect route retains edge without local HEO contact")
 	visible_test.snapshot.edges["X01"].configured = true
-	check(visible_test._edge_visible("X01", {}), "Retained configured edge remains inspectable")
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X01", {}), "Retained configured edge remains visible")
 	visible_test.snapshot.edges["X01"].configured = false
 	visible_test.snapshot.edges["X01"].connection.operation = {"phase": "IN_FLIGHT"}
+	visible_test._update_visibility()
 	check(visible_test._edge_visible("X01", {}), "Pending control edge remains visible")
 	visible_test.snapshot.edges["X01"].connection.operation = {}
 	visible_test.preview_nodes = ["HEO-002"]
+	visible_test.eligible_edges = ["X01", "X02"]
 	visible_test._update_visibility()
-	check(visible_test._edge_visible("X02", {}), "Construction tail exposes next hop even outside HEO local window")
+	check(visible_test._edge_visible("X01", {}) and not visible_test._edge_visible("X02", {}) and not visible_test._shown.has("LEO-020"), "Only predicted compatible next hops shown during BUILD")
+	visible_test.snapshot.edges["X02"].predicted = true
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X02", {}) and visible_test._shown.has("LEO-020"), "Available remote candidate revealed without local visibility")
+	visible_test.preview_nodes.append("RLY-01")
+	visible_test.preview_edges = ["X01"]
+	visible_test.eligible_edges.clear()
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X01", {}) and not visible_test._edge_visible("X02", {}) and not visible_test._shown.has("LEO-020"), "New endpoint drops old candidates without accumulated pins")
 	visible_test.preview_nodes.clear()
+	visible_test.preview_edges.clear()
 	visible_test._update_visibility()
 	check(not visible_test._edge_visible("X01", {}), "Ending construction restores idle filter")
 	visible_test.free()
@@ -572,10 +620,17 @@ func _run() -> void:
 	app._dispatch(2)
 	check(app._network.selection_kind == "edge" and app._network.selected_id == "T01", "MFD link selection")
 	check(not app.station_session.state.network.readings().edges["T01"].configured, "Selecting an edge does not establish it")
-	app._network._map.selected.emit("edge","S01")
-	check(app._network.selected_id == "S01" and not app._network.command_slots().has(3), "Pointer edge selection requires explicit local path")
+	app._network.select_item("node","ORB-01")
+	check(not app._network._connection_rows.has("S01"), "Default inspection hides unconfigured speculative connection")
+	app._network._all_links_button.set_pressed_no_signal(true)
+	app._network._all_links_button.toggled.emit(true)
+	_comms_button(app._network._connection_rows["S01"])
+	check(app._network.selected_id == "S01" and not app._network.command_slots().has(3), "Node register edge selection requires explicit local access")
 	check(not app.station_session.state.network.readings().edges["S01"].configured, "No automatic satellite establishment")
-	app._network._map.selected.emit("node","WX-01")
+	map.set_pan(680.0)
+	app._network._map.selected.emit("node","RLY-01")
+	check(is_equal_approx(map.pan, 680.0), "Map selection does not recenter a visible node near its edge")
+	app._network.select_item("node","WX-01")
 	check(app._network._title.text.contains("WX-01") and app._network._record.text.contains("NO STATUS REPORT"), "No invented remote telemetry")
 	var selected_pan: float = app._network._map.pan
 	check(selected_pan > NetworkPage.NetworkMap.DEFAULT_PAN, "Inspecting offscreen ground node focuses terrain")
@@ -2467,35 +2522,64 @@ func _test_network_graphical_chain() -> void:
 		return
 	var page = app._network
 	var before: Dictionary = state.network.export_state()
-	check(page._link_rows.has("U/HF-01"), "Configured uplink has direct inspection row")
-	page._map.selected.emit("uplink", "HF-01")
-	page._map.selected.emit("edge", "T01")
-	page._map.selected.emit("edge", "T03")
+	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
+	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
+	_comms_button(page._link_rows["N/RLY-01"])
+	check(page.selected_id == "RLY-01" and page._link_rows.has("U/HF-01") and not page._link_rows.has("N/RLY-01"), "Node inspection exposes only contextual access")
+	check(not page.has_preview() and page.command_slots().get(3, {}).get("caption") == "BUILD", "Accessible node offers BUILD without starting preview")
+	check(page._map._edge_visible("T01", {}) and not page._map._edge_visible("T03", {}), "Selected relay previews only its own predicted connections before BUILD")
+	check(state.network.export_state() == before, "Inspection contact overlay makes no network changes")
+	page._map.build_requested.emit("RLY-01")
+	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Node BUILD shortcut exposes compatible next destination")
+	check(not page._link_register.visible and not page._title.visible and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
+	page._open_choices([{"kind": "edge", "id": "T01"}, {"kind": "edge", "id": "T03"}])
+	check(page._choice.visible and page.command_slots().get(7, {}).get("action") == "clear_choice", "Ambiguous selection exposes explicit choice and cancel")
+	_right_click()
+	check(page.has_preview() and page._choices.is_empty(), "Cancel choice preserves construction preview")
+	# Presentation-only parallel-edge fixture. Do not insert this candidate
+	# into the actual network model or submit it to the transport.
+	page._snapshot.edges["T01_ALT"] = page._snapshot.edges["T01"].duplicate(true)
+	page._map.selected.emit("node", "RLY-02")
+	check(page._choices.size() == 2 and page._selection.path.edges.is_empty(), "Parallel compatible edges require explicit destination-link selection")
+	var choice_index := -1
+	for i in range(page._choices.size()):
+		if page._choices[i].id == "T01":
+			choice_index = i + 1
+	if choice_index > 0:
+		page._choose_target(choice_index)
+	check(page._selection.path.edges == ["T01"], "Explicit target choice appends exactly the chosen edge")
+	page._snapshot.edges.erase("T01_ALT")
+	_comms_button(page._command_buttons[2])
+	page._map.selected.emit("node", "RLY-02")
+	_comms_button(page._connection_rows["T03"])
 	check(page.has_preview() and page._selection.get("path", {}).get("edges", []) == ["T01", "T03"], "Graphical multi-hop selection")
 	if not page.has_preview():
 		app.free()
 		return
 	check(not page.command_slots().has(5) and not page.command_slots().has(6), "Unknown final edge has no disable/remove command")
 	check(page._preview_label.text.contains("B/s"), "Preview uses model capacity")
-	page._map.selected.emit("edge", "T02")
+	check(page._preview_label.text.contains("ENDPOINT REACHED") and page._connection_rows.is_empty() and page._map.eligible_edges.is_empty(), "Nonforwarding weather endpoint shows summary without speculative links")
+	check(not page._map._edge_visible("S01", {}), "Weather endpoint does not expose unrelated satellite link")
+	page._map.selected.emit("node", "RLY-03")
 	check(page._selection.path.edges == ["T01", "T03"], "Nonforwarding endpoint rejects onward extension")
 	_comms_button(page._command_buttons[2])
 	check(page._selection.path.edges == ["T01"] and page._map.eligible_edges.has("T03"), "UNDO removes last hop and restores extension choices")
-	page._map.selected.emit("edge", "T03")
+	page._map.selected.emit("node", "WX-01")
 	check(state.network.export_state() == before, "Construction and undo are nonmutating")
 	var held = page._command_buttons[4]
 	held.button_down.emit()
 	_comms_button(page._command_buttons[2])
 	held.pressed.emit()
 	check(state.network.export_state() == before, "Changed held CONNECT cannot submit shorter path")
-	page._map.selected.emit("edge", "T03")
+	page._map.selected.emit("node", "WX-01")
 	_comms_button(page._command_buttons[4])
 	check(not page.has_preview() and not page._active_chain("HF-01").is_empty(), "Direct SYS CONNECT starts timed chain")
+	check(page.selection_kind == "uplink" and page.selected_id == "HF-01", "Accepted command focuses operation source without panning")
 	if page._active_chain("HF-01").is_empty():
 		app.free()
 		return
 	check(page._map.chain_marks().get("T01", []) == ["1/2 TX"] and page._map.chain_marks().get("T03", []) == ["2/2 NEXT"], "Map marks current and future hops separately from verified routes")
-	page._map.selected.emit("uplink", "HF-01")
+	page.select_item("uplink", "HF-01")
 	check(not page.has_preview() and page.command_slots().get(3, {}).get("action") == "cancel_chain", "Active chain inspection takes precedence over new preview")
 	for i in range(70):
 		if page._active_chain("HF-01").is_empty():
@@ -2503,11 +2587,98 @@ func _test_network_graphical_chain() -> void:
 		session.advance(1.0)
 	var readings: Dictionary = state.network.readings()
 	check(readings.edges["T01"].configured and readings.edges["T03"].configured, "Timed graphical chain establishes both terrestrial hops")
-	page._map.selected.emit("uplink", "HF-01")
-	page._map.selected.emit("edge", "T01")
+	page._map.selected.emit("node", "WX-01")
+	check(page._connection_rows.has("T03") and page._connection_rows.size() == 1, "Weather endpoint inspection only lists retained connection")
+	page._nodes_button.pressed.emit()
+	check(page._link_rows.has("N/WX-01") and not page._link_rows.has("U/HF-01"), "NODES returns to active node overview without changing network")
+	page._map.selected.emit("node", "RLY-02")
+	_comms_button(page._command_buttons[3])
+	check(page.has_preview() and page._selection.get("prefix_count", -1) == 1 and not page.command_slots().has(2), "Remote node build pins confirmed access prefix; UNDO cannot remove it")
+	_right_click()
+	page._map.selected.emit("node", "RLY-01")
+	_comms_button(page._connection_rows["T01"])
+	check(page.command_slots().get(3, {}).get("action") == "manage_edge", "Node connection register exposes explicit management")
+	_comms_button(page._command_buttons[3])
 	check(page.command_slots().has(5) and page.command_slots().has(6), "Confirmed final edge exposes deliberate disable/remove")
+	var managed: Dictionary = page._selection.duplicate(true)
+	page._map.selected.emit("node", "WX-01")
+	check(page._selection == managed and not page.command_slots().has(2), "MANAGE pins exact final edge and does not permit accidental extension or undo")
 	_right_click()
 	check(app.page == "network" and not page.has_preview(), "BACK cancels new preview in SYS without removing confirmed edges")
+	app.free()
+
+
+func _test_network_fault_activity() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	var session = app.station_session
+	session.set_physics_process(false)
+	var state = session.state
+	check(not state.external_world.edge_available("T01", state.scenario_seconds()), "Scenario retains initial T01 physical fault")
+	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Fault activity fixture HF")
+	session.advance(3.0)
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	app._dispatch_context(8)
+	await process_frame
+	if app.page != "network":
+		check(false, "Fault fixture opens NETWORK")
+		app.free()
+		return
+	var page = app._network
+	page._map.build_requested.emit("RLY-01")
+	check(page.has_preview() and page._connection_rows.has("T01"), "Known compatible T01 remains selectable despite hidden fault")
+	if not page.has_preview() or not page._connection_rows.has("T01"):
+		app.free()
+		return
+	_comms_button(page._connection_rows["T01"])
+	check(page.command_slots().has(4) and page._preview_label.text.contains("CONNECT / READY TO SUBMIT"), "Hidden failure does not preflight-reject valid connection selection")
+	if not page.command_slots().has(4):
+		app.free()
+		return
+	_comms_button(page._command_buttons[4])
+	check(page._activity_view.visible and not page._active_chain("HF-01").is_empty(), "Accepted CONNECT opens activity view")
+	for i in range(60):
+		if page._active_chain("HF-01").is_empty():
+			break
+		session.advance(1.0)
+	check(page._operation_rows.has("HF-01"), "Latest operation retained in activity register")
+	if page._operation_rows.has("HF-01"):
+		check(page._operation_rows["HF-01"].text.contains("UNCERTAIN"), "No ACK appears as uncertain operation, not confirmed configuration")
+	check(not state.network.readings().edges["T01"].configured, "Failed physical path has no confirmed logical connection")
+	page._history_button.pressed.emit()
+	check(page._history_view.visible and not page._live_view.visible and page._history_lines.text.contains("NO ACK") and page._history_lines.text.contains("UNCERTAIN"), "History distinguishes submitted chain, no ACK and terminal uncertainty")
+	var journal: Array = state.network.readings().events
+	check(journal.size() == 3 and journal[0].outcome == "ACCEPTED", "Automatic verification does not flood operator journal")
+	# Presentation-only fixture verifies stable paging during a new event.
+	var rows: Array = []
+	for i in range(13):
+		var entry: Dictionary = journal[0].duplicate(true)
+		entry.id = i + 1
+		entry.reference = i + 1
+		rows.append(entry)
+	page._snapshot.events = rows
+	page._refresh_history()
+	check(page._history_range.text == "EVENTS 1-6 / 13", "Newest six journal events displayed")
+	page._history_older.pressed.emit()
+	var anchor: int = page._history_anchor
+	var prior_text: String = page._history_lines.text
+	var incoming: Dictionary = rows[-1].duplicate(true)
+	incoming.id = 14
+	incoming.reference = 14
+	rows.append(incoming)
+	page._refresh_history()
+	check(page._history_anchor == anchor and page._history_lines.text == prior_text, "Older journal page remains stable as events arrive")
+	page._snapshot.events = journal
+	page._history_anchor = 0
+	page._live_button.pressed.emit()
+	check(page._live_view.visible and not page._history_view.visible and state.network.readings().events == journal, "Return to live activity without changing journal")
+	page._map.selected.emit("node", "RLY-01")
+	check(page._inspection_view.visible and page._connection_rows["T01"].text.contains("UNCERTAIN"), "Node-local connection register retains observed unresolved operation")
+	page._nodes_button.pressed.emit()
+	check(page._link_rows.has("N/RLY-02") and page._link_rows["N/RLY-02"].text.contains("OP UNCERTAIN"), "Active overview identifies unresolved edge operation without asserting node failure")
 	app.free()
 
 
@@ -3024,19 +3195,23 @@ func _test_long_range_overview() -> void:
 	check(app._network._detail.text.contains("PAIRED SAT-01/02") and app._network._title.text.contains("HEO-001"), "Shared link inspection")
 	check(app._network.command_slots()[3].action == "start", "Start explicit shared uplink selection")
 	var before_preview: Dictionary = state.network.export_state()
-	app._network._map.selected.emit("uplink", "SAT-LR")
-	check(app._network.has_preview() and app._network.command_slots()[4].action == "submit", "Map uplink starts explicit direct bridge preview")
+	app._network.select_item("uplink", "SAT-LR")
+	check(not app._network.has_preview(), "Map uplink only inspects")
+	_comms_button(app._network._command_buttons[3])
+	check(app._network.has_preview() and app._network.command_slots()[4].action == "submit", "BUILD starts explicit direct bridge preview")
 	check(state.network.export_state() == before_preview, "Map construction does not mutate network")
 	_right_click()
 	check(app.page == "network" and not app._network.has_preview(), "Right-click cancels preview in place")
 	check(state.network.export_state() == before_preview, "Cancel leaves network unchanged")
-	app._network._map.selected.emit("uplink", "SAT-LR")
+	app._network.select_item("uplink", "SAT-LR")
+	_comms_button(app._network._command_buttons[3])
 	check(app._network._command_buttons[4].visible, "Direct CONNECT button available")
 	check(app._network.command_slots()[4].action == "submit", "Explicit direct bridge activation offered")
 	app._dispatch(4)
 	check(state.network.has_connection_intent("SAT-LR"), "Direct shared bridge activated through NETWORK")
 	var bridge_keys: Array[String] = app._network._ids("bridge")
-	check(bridge_keys.size() == 1 and app._network._link_rows.has("B/" + bridge_keys[0]), "Retained local bridge has pointer inspection row")
+	app._network._map.selected.emit("node", "HEO-001")
+	check(bridge_keys.size() == 1 and app._network._link_rows.has("B/" + bridge_keys[0]), "Retained local bridge has contextual node inspection row")
 	if not bridge_keys.is_empty() and app._network._link_rows.has("B/" + bridge_keys[0]):
 		_comms_button(app._network._link_rows["B/" + bridge_keys[0]])
 		check(app._network.selection_kind == "bridge" and app._network.command_slots().get(4, {}).get("action") == "bridge_remove", "Bridge row exposes local-only management")
@@ -3046,7 +3221,8 @@ func _test_long_range_overview() -> void:
 		other_binding.binding.rack = "NET-02"
 		check(not app._network._map.bridge_uses_current_uplink(other_binding, "SAT-LR"), "Different retained binding does not highlight current uplink")
 	app._network.select_item("node", "HEO-001")
-	check(not app._network.command_slots().has(5), "No obsolete uplink preference command")
+	for command in app._network.command_slots().values():
+		check(command.caption != "PREFER", "No obsolete uplink preference command")
 	_right_click()
 	await process_frame
 	app._set_contextual_mode(false)

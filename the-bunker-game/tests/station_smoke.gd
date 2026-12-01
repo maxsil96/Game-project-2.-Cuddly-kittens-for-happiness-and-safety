@@ -1,6 +1,7 @@
 extends SceneTree
 const TimingFixture = preload("res://tests/orbital_timing_fixture.gd")
 const State = preload("res://simulation/station_state.gd")
+const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
 const ProfileReport = preload("res://simulation/debug/profile_report.gd")
@@ -25,6 +26,15 @@ const ElectricalConfig = preload("res://simulation/electrical/electrical_config.
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
 var notifications := 0
+
+# Exercise the original observation route independently of the narrow
+# input projection and revision optimization, with the full assessment.
+class FullReadingObservationStation extends State:
+	func _observe_electrical() -> void:
+		electrical_diagnostics.observe(electrical.readings(), scenario_seconds(), true)
+
+	func _sample_electrical_history() -> void:
+		electrical_diagnostics.observe_history(electrical.readings(), scenario_seconds(), true)
 
 class FailingSaveStore extends SaveStore:
 	var fail_install := false
@@ -169,6 +179,7 @@ func _run() -> void:
 	_test_post_at_power_loss()
 	_test_alert_collectors_read_only()
 	_test_electrical_diagnostics()
+	_test_electrical_observation_optimization()
 	_test_auxiliary_ride_through()
 	_test_atomic_communications_requests()
 	_test_orbital_foundation()
@@ -3432,3 +3443,101 @@ func _test_simulation_profiler() -> void:
 		DirAccess.remove_absolute(path)
 		DirAccess.remove_absolute(txt)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
+func _check_electrical_observation_reference(optimized: State, reference: State, context: String) -> void:
+	check(optimized.export_state() == reference.export_state(), "Electrical observation full state: " + context)
+	check(optimized.electrical.readings() == reference.electrical.readings(), "Electrical forecast equivalence: " + context)
+	var full := optimized.electrical.readings()
+	var narrow := optimized.electrical.observation_readings()
+	check(ElectricalDiagnostics.summarize(narrow) == ElectricalDiagnostics.summarize(full), "Narrow observation fields reproduce detailed report: " + context)
+
+func _test_electrical_observation_optimization() -> void:
+	var optimized := State.new()
+	var reference := FullReadingObservationStation.new()
+	var capture := Profiler.new()
+	optimized.set_profiler(capture)
+	_check_electrical_observation_reference(optimized, reference, "initial")
+	var sample := optimized.electrical.observation_readings()
+	var before := optimized.electrical.observation_readings()
+	sample.generators[0].health = 0.0
+	sample.banks[0].usable_kwh = 0.0
+	sample.auxiliary.outputs.A = false
+	sample.auxiliary.output_kw.A = -999.0
+	sample.buses.A.energized = not sample.buses.A.energized
+	check(optimized.electrical.observation_readings() == before, "Observation projection remains detached")
+
+	for station in [optimized, reference]:
+		station.advance(0.375)
+		station.advance(0.625)
+		station.advance(2.0)
+	_check_electrical_observation_reference(optimized, reference, "fractional and bulk nominal")
+	check(not capture.report().scopes.any(func(row: Dictionary) -> bool: return row.scope == "electrical.history"), "Already observed forecast skips duplicate pre-advance history")
+
+	# Scenario edits deliberately bypass the station command boundary. History
+	# must observe the old-time condition before progression, while alerts and
+	# their reserve hysteresis change only at the coherent end boundary.
+	for station in [optimized, reference]:
+		station.electrical.set_geothermal_factor(0.25)
+		station.electrical.set_equipment_health("GT-02", 0.5)
+		station.electrical.set_equipment_health("PV-01", 0.0)
+		station.electrical.set_battery_energy("BAT-A", 24.9)
+		station.electrical.set_local_aux_route("AUX-CTRL", "OFF")
+		station.electrical.set_local_aux_energy("AUX-CTRL", 0.00001)
+		station.advance(0.25)
+	_check_electrical_observation_reference(optimized, reference, "unsampled fractional edits")
+	var prior_time := optimized.scenario_seconds()
+	for station in [optimized, reference]:
+		station.advance(0.75)
+	_check_electrical_observation_reference(optimized, reference, "direct edits observed at pre-advance boundary")
+	check(optimized.electrical_diagnostics.history().any(func(event: Dictionary) -> bool:
+		return event.target == "GT-02" and event.channel == "CONDITION" and event.value == "DEGRADED" and event.scenario_seconds == prior_time), "Direct input history retains old-time timestamp")
+	var history_samples: int = 0
+	for row in capture.report().scopes:
+		if row.scope == "electrical.history":
+			history_samples = row.calls
+	check(history_samples == 1, "Changed forecast takes one pre-advance history sample")
+
+	for station in [optimized, reference]:
+		station.electrical.set_local_aux_route("AUX-CTRL", "PROTECTED")
+		station.electrical.set_local_aux_energy("AUX-CTRL", 0.3)
+		station.electrical.set_battery_energy("BAT-A", 27.0)
+		station.electrical.set_connected("FDR-01", false)
+		station.refresh_communications_power()
+	_check_electrical_observation_reference(optimized, reference, "command-boundary isolation and recovery")
+	for station in [optimized, reference]:
+		station.electrical.set_connected("FDR-01", true)
+		station.electrical.set_tie_closed(false)
+		station.electrical.set_fuel_l(0.05)
+		station.electrical.set_generator_running("DG-01", true)
+		station.refresh_communications_power()
+		station.advance(7.0)
+	_check_electrical_observation_reference(optimized, reference, "diesel startup, isolated buses and fuel depletion")
+	for station in [optimized, reference]:
+		station.electrical.set_auxiliary_setting("aux_mode", "MANUAL")
+		station.electrical.set_auxiliary_energy(0.001)
+		station.electrical.set_power_setting("BAT-A", "discharge_limit_kw", 0.0)
+		station.refresh_communications_power()
+		station.advance(3.0)
+	_check_electrical_observation_reference(optimized, reference, "buffer depletion and export inhibition")
+	for station in [optimized, reference]:
+		station.electrical.set_geothermal_factor(1.0)
+		station.electrical.set_equipment_health("GT-02", 1.0)
+		station.electrical.set_equipment_health("PV-01", 1.0)
+		station.electrical.set_power_setting("BAT-A", "discharge_limit_kw", 100.0)
+		station.electrical.set_battery_energy("BAT-A", 31.0)
+		station.electrical.set_tie_closed(true)
+		station.electrical.set_auxiliary_setting("aux_mode", "AUTO")
+		station.refresh_communications_power()
+		station.advance(2.375)
+	_check_electrical_observation_reference(optimized, reference, "hysteresis recovery and fractional continuation")
+	optimized.set_profiler(null)
+	var snapshot := optimized.export_state()
+	var restored := State.new()
+	var restored_reference := FullReadingObservationStation.new()
+	var problem := restored.restore_candidate(snapshot)
+	var reference_problem := restored_reference.restore_candidate(snapshot)
+	check(problem.is_empty() and reference_problem.is_empty(), "Restore optimized observer: " + problem + " / " + reference_problem)
+	if problem.is_empty() and reference_problem.is_empty():
+		restored.advance(8.625)
+		restored_reference.advance(8.625)
+		_check_electrical_observation_reference(restored, restored_reference, "restored continuation")

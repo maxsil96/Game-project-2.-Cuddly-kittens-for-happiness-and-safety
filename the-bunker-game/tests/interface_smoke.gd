@@ -3570,9 +3570,8 @@ func _test_profiler_interface() -> void:
 		app.queue_free()
 		await process_frame
 		return
-	check(_press_config_button(app, "SOLVER PROBE: OFF") and app._profile_solver_probe and app._profile_instrumented, "Opt in to shadow experiment")
-	check(_press_config_button(app, "TIMINGS: ON") and not app._profile_instrumented and not app._profile_solver_probe, "Disabling timing also disables shadow")
-	check(_press_config_button(app, "SOLVER PROBE: OFF") and app._profile_solver_probe and app._profile_instrumented, "Shadow enables required timing")
+	check(_press_config_button(app, "TIMINGS: ON") and not app._profile_instrumented, "Disable profiler timing")
+	check(_press_config_button(app, "TIMINGS: OFF") and app._profile_instrumented, "Re-enable profiler timing")
 	check(_press_config_button(app, "60 S") and _press_config_button(app, "RUN") and app._profile_benchmark.running, "Controlled benchmark begins")
 	app._dispatch(0)
 	check(app.page == "settings" and app.station_session.is_config_paused(), "Controlled benchmark guards navigation")

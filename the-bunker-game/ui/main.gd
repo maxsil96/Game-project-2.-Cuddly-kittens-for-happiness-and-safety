@@ -105,7 +105,11 @@ var _session_slots: Array[Dictionary] = []
 var _session_feedback := ""
 var _session_failed := false
 
+var _previous_max_fps := 0
+var _vsync_notice := ""
+
 func _ready() -> void:
+	_previous_max_fps = Engine.max_fps
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		_notice = "PREFERENCES UNREADABLE — DEFAULTS LOADED"
@@ -123,8 +127,13 @@ func _ready() -> void:
 	shell.alert_bar.open_requested.connect(_open_alerts_from_bar)
 	if not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless":
 		get_window().min_size = Vector2i(640, 375)
+	_apply_rendering_preferences()
 	_render()
 	_apply_resolution()
+
+func _exit_tree() -> void:
+	# Engine.max_fps is process-global; release our setting if the controller is removed.
+	Engine.max_fps = _previous_max_fps
 
 func _input(event: InputEvent) -> void:
 	# Right-click is a pointer alias for the contextual top-right softkey.
@@ -560,7 +569,8 @@ func _render() -> void:
 	elif page == "settings":
 		shell.heading.text = "MFD // CONFIGURATION"
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
-			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data())
+			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
+			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -1317,6 +1327,8 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 		"time_rate":
 			if value is int:
 				_select_time_rate(value)
+		"vsync", "fps_limit", "show_fps":
+			_select_rendering_preference(kind, value)
 		"save_slot":
 			if value is int and page == "settings" and _session_view_open and _session_confirmation.is_empty() and value >= 1 and value <= SaveStore.SLOT_COUNT:
 				_save_slot = value
@@ -1492,6 +1504,42 @@ func _select_keyboard(enabled: bool) -> void:
 	preferences.keyboard_compatibility = enabled
 	_save_and_render()
 
+func _select_rendering_preference(kind: String, value: Variant) -> void:
+	if page != "settings" or _quit_confirmation or _session_view_open:
+		return
+	match kind:
+		"vsync":
+			if not value is bool or value == preferences.vsync_enabled:
+				return
+			preferences.vsync_enabled = value
+		"fps_limit":
+			if not value is int or value not in Preferences.FPS_LIMITS or value == preferences.fps_limit:
+				return
+			preferences.fps_limit = value
+		"show_fps":
+			if not value is bool or value == preferences.show_fps:
+				return
+			preferences.show_fps = value
+		_:
+			return
+	_apply_rendering_preferences()
+	_save_and_render()
+
+func _apply_rendering_preferences() -> void:
+	Engine.max_fps = preferences.fps_limit
+	shell.set_fps_overlay_enabled(preferences.show_fps)
+	_vsync_notice = ""
+	if DisplayServer.get_name() == "headless":
+		return
+	if Engine.is_embedded_in_editor():
+		_vsync_notice = "EDITOR EMBEDDED — VSYNC SAVED FOR STANDALONE"
+		return
+	var requested := DisplayServer.VSYNC_ENABLED if preferences.vsync_enabled else DisplayServer.VSYNC_DISABLED
+	if DisplayServer.window_get_vsync_mode() != requested:
+		DisplayServer.window_set_vsync_mode(requested)
+	if DisplayServer.window_get_vsync_mode() != requested:
+		_vsync_notice = "VSYNC REQUEST NOT SUPPORTED"
+
 func _select_time_rate(rate: int) -> void:
 	if page != "settings" or _quit_confirmation or _session_view_open:
 		return
@@ -1519,7 +1567,11 @@ func _confirm_quit() -> void:
 func _update_status() -> void:
 	shell.time_status.text = "PAUSED / %d×" % station_session.time_rate() if station_session.is_config_paused() else "TIME %d×" % station_session.time_rate()
 	shell.time_status.show()
-	shell.status.text = " | ".join(PackedStringArray([_notice, _resolution_notice])) if not _notice.is_empty() and not _resolution_notice.is_empty() else _notice + _resolution_notice
+	var notices := PackedStringArray()
+	for notice in [_vsync_notice, _notice, _resolution_notice]:
+		if not notice.is_empty():
+			notices.append(notice)
+	shell.status.text = " | ".join(notices)
 
 func _apply_resolution() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -1555,6 +1607,7 @@ func _apply_resolution() -> void:
 		_resolution_notice = "WINDOW %d × %d" % [window.size.x, window.size.y]
 		if window.size != requested:
 			_resolution_notice += " (DISPLAY LIMIT)"
+	_apply_rendering_preferences()
 	_update_status()
 
 func _update_communications_slots() -> void:

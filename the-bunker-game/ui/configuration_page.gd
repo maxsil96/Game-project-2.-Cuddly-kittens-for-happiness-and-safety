@@ -14,14 +14,20 @@ var _keyboard_compatibility: bool
 var _time_rate: int
 var _confirming_quit: bool
 var _session_view: Dictionary
+var _vsync_enabled: bool
+var _fps_limit: int
+var _show_fps: bool
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
 	_time_rate = time_rate
 	_confirming_quit = confirming_quit
 	_session_view = session_view.duplicate(true)
+	_vsync_enabled = vsync_enabled
+	_fps_limit = fps_limit
+	_show_fps = show_fps
 
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -84,10 +90,15 @@ func _build_configuration() -> void:
 	var keyboard_row := _row("F1–F10 ALIASES")
 	_setting(keyboard_row, "ENABLED", "keyboard", true, _keyboard_compatibility)
 	_setting(keyboard_row, "DISABLED", "keyboard", false, not _keyboard_compatibility)
+	var rendering_row := _row("RENDERING")
+	_setting(rendering_row, "VSYNC: ON" if _vsync_enabled else "VSYNC: OFF", "vsync", not _vsync_enabled, _vsync_enabled)
+	var next_limit: int = Preferences.FPS_LIMITS[(Preferences.FPS_LIMITS.find(_fps_limit) + 1) % Preferences.FPS_LIMITS.size()]
+	_setting(rendering_row, "FPS LIMIT: %d" % _fps_limit, "fps_limit", next_limit, false)
+	_setting(rendering_row, "FPS OVERLAY: ON" if _show_fps else "FPS OVERLAY: OFF", "show_fps", not _show_fps, _show_fps)
 	var speed_row := _row("SIMULATION SPEED")
 	_setting(speed_row, "1×", "time_rate", 1, _time_rate == 1)
 	_setting(speed_row, "5×", "time_rate", 5, _time_rate == 5)
-	_label("Native MFD keys remain enabled. Selected simulation speed takes effect when leaving CONFIG.", 13, "muted")
+	_label("Native MFD keys remain enabled. Simulation speed applies on exit. VSync may further limit FPS.", 13, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

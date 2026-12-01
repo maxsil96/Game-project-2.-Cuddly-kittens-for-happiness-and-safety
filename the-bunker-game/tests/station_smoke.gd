@@ -1,6 +1,9 @@
 extends SceneTree
 const TimingFixture = preload("res://tests/orbital_timing_fixture.gd")
 const State = preload("res://simulation/station_state.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
+const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const OrbitGeometry = preload("res://simulation/communications/orbital_geometry.gd")
 const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const OrbitBaseline = preload("res://simulation/communications/orbital_baseline.gd")
@@ -150,6 +153,7 @@ func _run() -> void:
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_session_time_control()
+	_test_simulation_profiler()
 	_test_save_transport_and_observations()
 	_test_save_recovery()
 	_test_comms_owner_persistence()
@@ -3369,4 +3373,62 @@ func _test_save_recovery() -> void:
 	for file_path in [path, backup]:
 		if FileAccess.file_exists(file_path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
+func _test_simulation_profiler() -> void:
+	var profiled := State.new(TimingFixture.new())
+	var reference := State.new(TimingFixture.new())
+	var capture := Profiler.new()
+	profiled.set_profiler(capture)
+	profiled.advance(0.375)
+	reference.advance(0.375)
+	for i in range(4):
+		profiled.advance(1.0)
+		reference.advance(1.0)
+	var snapshot := profiled.export_state()
+	var report := capture.report()
+	check(snapshot == reference.export_state(), "Profiler preserves complete state")
+	check(report.steps.count == 4 and report.steps.sample_count == 4, "Profiler counts completed steps only")
+	var by_id := {}
+	var exclusive_sum := 0
+	for row in report.scopes:
+		by_id[row.scope] = row
+		exclusive_sum += int(row.exclusive_us)
+		check(row.inclusive_us >= row.exclusive_us and row.calls > 0, "Profiler nested scope accounting")
+	check(by_id.has("electrical.solve") and by_id.has("station.step") and by_id.has("electrical.diagnostics"), "Profiler exposes model cost and solver calls")
+	check(exclusive_sum == report.exclusive_total_us, "Profiler exclusive totals reconcile")
+	check(profiled.export_state() == snapshot, "Report generation is read-only")
+	profiled.set_profiler(null)
+	profiled.advance(1.0)
+	reference.advance(1.0)
+	check(profiled.export_state() == reference.export_state() and capture.report().steps.count == 4, "Detached capture stops without affecting advancement")
+
+	var runner := ProfileBenchmark.new()
+	for case_id in ["nominal", "distress"]:
+		if not runner.start(case_id, 4, true):
+			check(false, "Profiler fixture setup " + case_id + ": " + str(runner.result))
+			continue
+		for i in range(20):
+			if runner.running:
+				runner.tick()
+		check(not runner.running and runner.result.get("completed_seconds", 0) == 4 and runner.result.get("verified_seconds", 0) == 4, "Controlled profiler completes measure and reference")
+		check(str(runner.result.get("correctness", "")).begins_with("full-state match"), "Controlled profiler equivalence: " + case_id)
+		if runner.running:
+			runner.cancel()
+	if runner.start("nominal", 60, false):
+		runner.cancel()
+		check(not runner.running and runner.result.interrupted and runner.result.completed_seconds == 0 and runner.result.profile.is_empty(), "Controlled profiler cancels at boundary without false verification")
+	else:
+		check(false, "Uninstrumented profiler fixture setup")
+	var directory := "user://profiler_test_%d" % OS.get_process_id()
+	var written := ProfileReport.write(runner.result, directory)
+	check(bool(written.ok), "Profiler report export")
+	if written.ok:
+		var path: String = written.path
+		var loaded: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		check(loaded is Dictionary and loaded.get("case") == runner.result.get("case"), "Profiler JSON round-trip")
+		var txt := path.get_basename() + ".txt"
+		check(FileAccess.get_file_as_string(txt).contains("SIMULATION PROFILE"), "Profiler TXT export")
+		DirAccess.remove_absolute(path)
+		DirAccess.remove_absolute(txt)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))

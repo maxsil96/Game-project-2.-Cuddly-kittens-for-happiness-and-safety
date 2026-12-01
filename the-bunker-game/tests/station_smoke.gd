@@ -16,6 +16,8 @@ const DataSession = preload("res://simulation/communications/satellite_data_sess
 const SatelliteContacts = preload("res://simulation/communications/satellite_contacts.gd")
 const NetworkRouter = preload("res://simulation/communications/network_router.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
+const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
+const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
 const HF_RECEIVER_ALERT := "communications.electronics/HF-01/POST/receiver"
 var failures := 0
@@ -84,6 +86,7 @@ func _run() -> void:
 	_test_satellites()
 	_test_satellite_data()
 	_test_network_connection_records()
+	_test_network_configuration_operations()
 	_test_network()
 	_test_remote_dish()
 	_test_parallel_routes()
@@ -1006,6 +1009,114 @@ func _test_network_connection_records() -> void:
 	check(not ConnectionRecords.remote_record(world.directory(), "X01", "ENABLED").is_empty(), "Actual compatibility survives local withdrawal")
 	heo.rack = "CHANGED"
 	check(bridge.binding.rack == "NET-02", "Record detaches caller-owned binding")
+
+# Detached delivery/acknowledgment boundary tests. Calls to receive_delivered
+# and receive_ack explicitly represent completed transport deliveries; they
+# do not pretend to exercise RF, time stepping or byte budgets.
+func _test_network_configuration_operations() -> void:
+	var world := Infrastructure.new(OrbitCatalogue.new(true))
+	var known := Infrastructure.directory_for(OrbitCatalogue.new())
+	var remote := RemoteConfiguration.new(world.directory())
+	var local := LocalConfiguration.new(known)
+	var now := 259200
+	check(remote.state("T01") == "ABSENT" and local.edge_reading("T01").configuration.is_empty(), "Initially reconstructed network is empty")
+	check(remote.state("NOT-KNOWN").is_empty(), "Unknown actual identity rejected")
+	var request := local.request_change("T01", "ENABLED")
+	if request.is_empty():
+		check(false, "Queue compatible operation")
+		return
+	check(remote.state("T01") == "ABSENT" and not local.configured_for_use("T01"), "Queue changes intent only")
+	check(local.request_change("T01", "REMOVE").is_empty(), "Conflicting operation serialized")
+	var sent := local.dispatch("T01", now)
+	check(sent == request and local.dispatch("T01", now).is_empty(), "Single dispatch per in-flight attempt")
+	var ack := remote.receive_delivered(sent, now + 2)
+	if ack.is_empty():
+		check(false, "Receive modeled remote delivery")
+		return
+	check(remote.state("T01") == "ENABLED" and not local.configured_for_use("T01"), "Remote commit not local confirmation")
+	check(not world.edge_available("T01", now), "Detached logical commit does not alter physical world")
+	check(local.interrupt("T01", int(request.sequence)), "Lost acknowledgment marks uncertain")
+	check(local.edge_reading("T01").operation.phase == "UNCERTAIN" and local.edge_reading("T01").configuration.observed == "UNKNOWN", "Lost acknowledgment not inferred failure or success")
+	check(local.request_change("T01", "DISABLED").is_empty(), "Uncertain operation blocks conflicting mutation")
+	check(local.dispatch("T01", now + 5) == request, "Retry preserves operation identity")
+	var duplicate := remote.receive_delivered(request, now + 6)
+	check(duplicate == ack and remote.export_records().size() == 1, "Duplicate returns original commit without new remote mutation")
+	var wrong := ack.duplicate(true)
+	wrong.state = "DISABLED"
+	check(not local.receive_ack(wrong, now + 7), "Wrong result not accepted")
+	wrong = ack.duplicate(true)
+	wrong.committed_at = now + 100
+	check(not local.receive_ack(wrong, now + 7), "Future acknowledgment rejected")
+	check(local.receive_ack(duplicate, now + 7) and local.configured_for_use("T01"), "Received matching ACK enables local configured use")
+	check(not local.receive_ack(ack, now + 8), "Duplicate ACK cannot create a new observation")
+	check(local.request_change("T01", "ENABLED").is_empty(), "Confirmed same-state request is no-op")
+	var disable := local.request_change("T01", "DISABLED")
+	check(not disable.is_empty() and not local.configured_for_use("T01") and remote.state("T01") == "ENABLED", "Disable immediately bars local use, not remote truth")
+	var disabled := remote.receive_delivered(local.dispatch("T01", now + 9), now + 10)
+	check(not disabled.is_empty() and local.receive_ack(disabled, now + 11), "Disable confirmed by delivery and ACK")
+	check(remote.state("T01") == "DISABLED" and local.edge_reading("T01").configuration.observed == "DISABLED", "Retained disabled configuration")
+	check(remote.receive_delivered(request, now + 12).is_empty() and remote.state("T01") == "DISABLED", "Delayed older operation cannot undo disable")
+	var remove := local.request_change("T01", "REMOVE")
+	var removed := remote.receive_delivered(local.dispatch("T01", now + 13), now + 14)
+	check(not removed.is_empty() and local.interrupt("T01", int(remove.get("sequence", -1))), "Removal ACK lost after remote effect")
+	check(remote.state("T01") == "ABSENT" and local.edge_reading("T01").configuration.desired == "REMOVE", "Retain uncertain deletion intent")
+	check(local.dispatch("T01", now + 15) == remove and local.receive_ack(remote.receive_delivered(remove, now + 16), now + 17), "Retry deletion reconciles without duplicating mutation")
+	check(local.edge_reading("T01").configuration.is_empty() and remote.export_records().size() == 1, "Confirmed removal leaves bounded remote tombstone")
+	check(remote.receive_delivered(disable, now + 18).is_empty(), "Tombstone rejects obsolete replay")
+	var changed := remove.duplicate(true)
+	changed.desired = "ENABLED"
+	check(remote.receive_delivered(changed, now + 18).is_empty(), "Sequence reuse with different action rejected")
+	check(not local.receive_ack(removed, now + 18), "Stale removal ACK ignored")
+
+	# Explicitly configured shared orbital edges are not separate remote
+	# copies for each local bridge. No hidden relay or satellite gets exposed.
+	for edge in ["X01", "S01W"]:
+		var operation := local.request_change(edge, "ENABLED")
+		check(not operation.is_empty(), "Queue orbital hop " + edge)
+		var result := remote.receive_delivered(local.dispatch(edge, now + 20), now + 21)
+		check(local.receive_ack(result, now + 22), "Confirm orbital hop " + edge)
+	var first := ConnectionRecords.binding(known, "SAT-LR", "HEO-001", "NET-01", "", "SAT-01")
+	var second := ConnectionRecords.binding(known, "SAT-01", "LEO-001", "NET-02")
+	var nodes := ["HEO-001", "LEO-001", "WX-01"]
+	var edges := ["X01", "S01W"]
+	var a := local.activate_bridge(first, nodes, edges)
+	check(not a.is_empty(), "Activate explicitly confirmed bridge")
+	# Equipment change is an explicit event before a new binding is selected.
+	local.invalidate_uplink("SAT-LR")
+	var b := local.activate_bridge(second, ["LEO-001", "WX-01"], ["S01W"])
+	if a.is_empty() or b.is_empty():
+		check(false, "Retain distinct bridge bindings")
+		return
+	check(a != b and local.bridge_reading(a).activation == "DORMANT", "Old binding remains dormant after equipment invalidation")
+	check(local.disable_bridge(a) and local.bridge_reading(b).activation == "ACTIVE_INTENT", "Disable one bridge without disabling other shared edge use")
+	check(local.configured_for_use("S01W") and remote.state("S01W") == "ENABLED", "Bridge disable does not mutate shared remote edge")
+	check(local.activate_bridge(first, nodes, edges) == a, "Explicit activation reuses identity")
+	var changed_binding := ConnectionRecords.binding(known, "SAT-LR", "HEO-001", "NET-02", "", "SAT-02")
+	var changed_key := local.activate_bridge(changed_binding, nodes, edges)
+	check(not changed_key.is_empty() and changed_key != a and local.bridge_reading(a).activation == "DORMANT", "Different binding on same uplink invalidates earlier activation")
+	check(local.activate_bridge(first, nodes, edges) == a and local.bridge_reading(changed_key).activation == "DORMANT", "Explicit return does not reactivate other bindings")
+	var orbital_remove := local.request_change("S01W", "REMOVE")
+	check(not orbital_remove.is_empty() and not local.configured_for_use("S01W"), "Global edge removal bars shared use")
+	check(local.bridge_reading(a).activation == "DISABLED" and local.bridge_reading(b).activation == "DISABLED", "Global edge removal disables all dependent bridges")
+	check(local.activate_bridge(first, nodes, edges).is_empty(), "Cannot activate with unresolved hop")
+	var in_flight := local.dispatch("S01W", now + 23)
+	var remote_ack := remote.receive_delivered(in_flight, now + 24)
+	var ids := OrbitCatalogue.new().ids()
+	ids.erase("orbital-001")
+	var revised := Infrastructure.directory_for(OrbitCatalogue.new(false, ids))
+	local.replace_known_directory(revised)
+	check(local.edge_reading("S01W").is_empty() and local.bridge_reading(a).is_empty(), "Catalogue withdrawal quarantines identities")
+	check(local.dispatch("S01W", now + 25).is_empty() and not local.receive_ack(remote_ack, now + 25), "No dispatch or observation for withdrawn edge")
+	check(remote.state("S01W") == "ABSENT", "Withdrawal does not undo remote removal")
+	local.replace_known_directory(known)
+	check(local.edge_reading("S01W").operation.phase == "UNCERTAIN" and local.bridge_reading(a).activation == "DISABLED", "Rediscovery preserves unresolved intent without reactivation")
+	check(local.dispatch("S01W", now + 26) == orbital_remove and local.receive_ack(remote.receive_delivered(orbital_remove, now + 27), now + 28), "Reconcile exact operation after rediscovery")
+	var snapshot := remote.export_records()
+	snapshot["X01"].state = "ABSENT"
+	check(remote.state("X01") == "ENABLED", "Remote export detached")
+	var reading := local.bridge_reading(a)
+	reading.activation = "ACTIVE_INTENT"
+	check(local.bridge_reading(a).activation == "DISABLED", "Local reading detached")
 
 func _test_network() -> void:
 	var session := Session.new(TimingFixture.new())

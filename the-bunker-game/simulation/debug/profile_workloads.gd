@@ -7,6 +7,8 @@ static func baseline(case_id: String) -> Dictionary:
 	if case_id not in CASES:
 		return {"ok": false, "error": "UNKNOWN WORKLOAD"}
 	var session := Session.new()
+	# Both benchmark paths start from a fixture prepared by the original solver.
+	session.state.electrical.force_full_solve_for_test = true
 	var errors: Array[String] = []
 	# Unattached session: no scene-tree physics advancement.
 	if case_id == "active":

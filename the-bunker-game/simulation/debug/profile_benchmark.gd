@@ -28,7 +28,8 @@ func start(case_id: String, seconds: int, instrumented: bool, solver_probe: bool
 		return false
 	result = Report.metadata()
 	result.merge({"mode": "graphical_single_sliced", "case": case_id, "requested_seconds": seconds,
-		"instrumented": instrumented, "solver_probe_enabled": solver_probe, "budget_us": BUDGET_US, "correctness": "not checked"})
+		"instrumented": instrumented, "solver_probe_enabled": solver_probe, "solver_mode": "shadow" if solver_probe else "conditional",
+		"budget_us": BUDGET_US, "correctness": "not checked"})
 	var fixture := Workloads.baseline(case_id)
 	if not fixture.ok:
 		result["correctness"] = "setup failed: " + str(fixture.error)
@@ -85,6 +86,7 @@ func tick() -> void:
 			phase = "prepare reference"
 	elif phase == "prepare reference":
 		_reference = State.new()
+		_reference.electrical.force_full_solve_for_test = true
 		var problem := _reference.restore_candidate(_baseline)
 		if not problem.is_empty():
 			_finish(false, "reference restore failed: " + problem)
@@ -107,9 +109,11 @@ func tick() -> void:
 				mismatches.append("owner keys")
 			if _state.elapsed_seconds() != int(_baseline.clock.stepped_seconds) + done:
 				mismatches.append("elapsed step count")
+			if _state.electrical.readings() != _reference.electrical.readings():
+				mismatches.append("electrical forecast")
 			result["mismatched_owners"] = mismatches
 			var matches := mismatches.is_empty()
-			_finish(false, "full-state match (unprofiled single-step reference)" if matches else "FAIL: reference mismatch")
+			_finish(false, "full-state and electrical forecast match (unconditional single-step reference)" if matches else "FAIL: reference mismatch")
 
 func cancel() -> void:
 	if running:

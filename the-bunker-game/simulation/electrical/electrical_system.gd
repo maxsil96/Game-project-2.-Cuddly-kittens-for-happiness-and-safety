@@ -1000,11 +1000,14 @@ func _solver_probe_reason(before: Dictionary, after: Dictionary) -> String:
 # Physical energy, elapsed audit and startup timers are not compared to the
 # preceding second; any solver-induced change is detected by these snapshots.
 func _solver_probe_snapshot() -> Dictionary:
-	return {"readings": readings(), "state": export_state()}
+	var raw_local_reasons := {}
+	for local in _local_aux:
+		raw_local_reasons[local.id] = local.charge_reason
+	return {"readings": readings(), "state": export_state(), "raw_local_reasons": raw_local_reasons}
 
 func _solver_probe_differences(before: Dictionary, after: Dictionary) -> Array[String]:
 	var differences: Array[String] = []
-	for owner in ["readings", "state"]:
+	for owner in before:
 		for key in before[owner]:
 			if not after[owner].has(key) or before[owner][key] != after[owner][key]:
 				differences.append(owner + "." + str(key))

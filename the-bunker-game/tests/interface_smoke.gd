@@ -413,6 +413,28 @@ func _run() -> void:
 	var map = app._network._map
 	check(NetworkPage.NetworkMap.TERRAIN.get_size() == Vector2(2880, 450), "Imported panorama has exact authored dimensions")
 	check(NetworkPage.NetworkMap.STATION != Diagram.EXTERIOR, "NETWORK uses independent rear-facing station illustration")
+	check(map._station_rect().size.is_equal_approx(Vector2(100, 75) * (2.0 / 3.0)), "NETWORK station reduced by one third")
+	check((map._station_rect().position + map._station_rect().size * NetworkPage.NetworkMap.STATION_FOOT).is_equal_approx(map.ground_point("MERIDIAN")), "Smaller station retains exact ground anchor")
+	var overview = app._network._pan_overview
+	check(overview.get_parent() != map.get_parent() and app._network._control_strip.get_parent() == map.get_parent(), "Pan controls in right panel; dedicated strip remains beneath topology")
+	# Test exact overview geometry and pointer-to-pan transform without
+	# depending on container layout settling during headless navigation.
+	var probe := NetworkPage.PanoramaOverview.new()
+	probe.map = map
+	probe.size = Vector2(240, 56)
+	var bounds := probe._bounds()
+	var view := probe.viewport_box()
+	check(is_equal_approx(view.size.x, bounds.size.x / 3.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 634.0 / 2880.0), "Overview box shows exact viewport")
+	probe._grab_offset = view.size.x * 0.5
+	probe._pan_to(bounds.end.x)
+	check(is_equal_approx(map.pan, NetworkPage.NetworkMap.MAX_PAN), "Overview clicks clamp at right limit")
+	probe._pan_to(bounds.position.x)
+	check(is_zero_approx(map.pan), "Overview clicks clamp at left limit")
+	probe._grab_offset = view.size.x * 0.25
+	probe._pan_to(bounds.position.x + bounds.size.x * 0.5 + probe._grab_offset)
+	check(is_equal_approx(map.pan, 1440.0), "Overview drag preserves grabbed offset")
+	probe.free()
+	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
 	check(map.pan == 634.0 and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
 	var orbit_before: Vector2 = map._point("ORB-01")
 	var original_network: Dictionary = app.station_session.state.network.export_state()

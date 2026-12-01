@@ -18,9 +18,9 @@ class NetworkMap extends Control:
 	const GROUND_ANCHORS := {"MERIDIAN": Vector2(864, 318),
 		"RLY-01": Vector2(702.9, 296.48), "RLY-02": Vector2(1370, 275),
 		"RLY-03": Vector2(1850, 275), "WX-01": Vector2(2525, 350)}
-	const STATION_SIZE := Vector2(100, 75)
+	const STATION_SIZE := Vector2(100, 75) * (2.0 / 3.0)
 	const STATION_FOOT := Vector2(64, 67) / Vector2(128, 96)
-	const STATION_COMMS := Vector2(74, 16) / Vector2(128, 96)
+	const STATION_COMMS := Vector2(86.36, 36.43) / Vector2(128, 96)
 	var palette_id := "amber"
 	var snapshot: Dictionary = {}
 	var predictions: Dictionary = {}
@@ -226,7 +226,11 @@ class NetworkMap extends Control:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
 		_scale_factor = minf(size.x / CANVAS.x, size.y / CANVAS.y)
-		_origin = (size - CANVAS * _scale_factor) * 0.5
+		# The screen fills the workspace; aspect-fit artwork stays aligned
+		# to its lower edge above the reserved control strip.
+		var spare := size - CANVAS * _scale_factor
+		_origin = Vector2(spare.x * 0.5, spare.y)
+		draw_rect(Rect2(Vector2.ZERO, size), Colors.color(palette_id, "panel"))
 		draw_set_transform(_origin, 0.0, Vector2.ONE * _scale_factor)
 		var border := Colors.color(palette_id, "border")
 		var muted := Colors.color(palette_id, "muted")
@@ -241,7 +245,6 @@ class NetworkMap extends Control:
 		# per-frame terrain mesh. Tint monochrome artwork with the palette.
 		draw_rect(Rect2(Vector2.ZERO, CANVAS), fill)
 		draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, CANVAS), Rect2(Vector2(pan, 0), CANVAS), muted)
-		draw_rect(Rect2(Vector2.ZERO, CANVAS), border, false, 1)
 		draw_line(Vector2(8, 66), Vector2(952, 66), border, 0.8)
 		_label(Vector2(12, 17), "HEO // LOGICAL", muted, 12)
 		_label(Vector2(12, 82), "LEO", muted, 12)
@@ -306,9 +309,9 @@ class NetworkMap extends Control:
 		if Rect2(Vector2.ZERO, CANVAS).has_point(ground_point("MERIDIAN")):
 			draw_texture_rect(STATION, station_rect, false, bright)
 			_hit_nodes["MERIDIAN"] = station_rect
-			_label(ground_point("MERIDIAN") + Vector2(-33, 24), "MERIDIAN", bright, 15)
+			_label(ground_point("MERIDIAN") + Vector2(-33, 22), "MERIDIAN", bright, 15)
 			if selection_kind == "node" and selection_id == "MERIDIAN":
-				_brackets(station_rect.get_center(), 42, bright)
+				_brackets(station_rect.get_center(), 34, bright)
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			var p := _point(id)
@@ -350,6 +353,7 @@ class NetworkMap extends Control:
 			_label(p + Vector2(-25, 28), id, ink, 13)
 			_label(p + Vector2(-29,42),node.status,ink,11)
 		draw_set_transform(Vector2.ZERO)
+		draw_rect(Rect2(Vector2.ZERO, size), border, false, 1)
 
 	func _gui_input(event: InputEvent) -> void:
 		if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
@@ -378,6 +382,86 @@ class NetworkMap extends Control:
 			selected.emit(best_kind,best_id)
 			accept_event()
 
+# Compact overview of the complete ground panorama. Orbital markers do
+# not belong here: they stay fixed in the main view as the ground pans.
+class PanoramaOverview extends Control:
+	const Colors = preload("res://ui/palettes.gd")
+	var map: NetworkMap
+	var palette_id := "amber"
+	var dragging := false
+	var _grab_offset := 0.0
+
+	func _bounds() -> Rect2:
+		var usable := Vector2(maxf(size.x - 8.0, 1.0), maxf(size.y - 8.0, 1.0))
+		var scale_factor := minf(usable.x / NetworkMap.PANORAMA.x, usable.y / NetworkMap.PANORAMA.y)
+		var extent := NetworkMap.PANORAMA * scale_factor
+		return Rect2((size - extent) * 0.5, extent)
+
+	func viewport_box() -> Rect2:
+		var bounds := _bounds()
+		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
+		var left := map.pan if is_instance_valid(map) else NetworkMap.DEFAULT_PAN
+		return Rect2(bounds.position + Vector2(left * scale_factor, 0), NetworkMap.CANVAS * scale_factor)
+
+	func _draw() -> void:
+		if not is_instance_valid(map):
+			return
+		var bounds := _bounds()
+		var border := Colors.color(palette_id, "border")
+		var bright := Colors.color(palette_id, "text_bright")
+		var muted := Colors.color(palette_id, "muted")
+		var accent := Colors.color(palette_id, "accent")
+		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
+		draw_rect(bounds, Colors.color(palette_id, "background"))
+		# Subdued miniature relief plus simple installation marks, rather
+		# than a second full-detail topology or RF display.
+		var relief := muted
+		relief.a = 0.45
+		draw_texture_rect(NetworkMap.TERRAIN, bounds, false, relief)
+		for index in [1, 2]:
+			var x := bounds.position.x + NetworkMap.CANVAS.x * float(index) * scale_factor
+			draw_line(Vector2(x, bounds.position.y), Vector2(x, bounds.end.y), border, 1)
+		var view := viewport_box()
+		var highlight := accent
+		highlight.a = 0.13
+		draw_rect(view, highlight)
+		var meridian := bounds.position + NetworkMap.GROUND_ANCHORS["MERIDIAN"] * scale_factor
+		draw_colored_polygon(PackedVector2Array([meridian + Vector2(0,-4), meridian + Vector2(4,0),
+			meridian + Vector2(0,4), meridian + Vector2(-4,0)]), bright)
+		for id in map.snapshot.get("nodes", {}):
+			if map.snapshot.nodes[id].definition.kind == "ORBITAL":
+				continue
+			var p := bounds.position + (map.ground_point(id) + Vector2(map.pan,0)) * scale_factor
+			draw_rect(Rect2(p - Vector2(2,2), Vector2(4,4)), muted)
+		draw_rect(bounds, border, false, 1.0)
+		draw_rect(view, accent, false, 1.5)
+
+	func _pan_to(pointer_x: float) -> void:
+		var bounds := _bounds()
+		map.set_pan((pointer_x - bounds.position.x - _grab_offset) * NetworkMap.PANORAMA.x / bounds.size.x)
+
+	func _gui_input(event: InputEvent) -> void:
+		if not is_instance_valid(map):
+			return
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				if not _bounds().has_point(event.position):
+					return
+				var view := viewport_box()
+				_grab_offset = event.position.x - view.position.x if view.has_point(event.position) else view.size.x * 0.5
+				dragging = true
+				_pan_to(event.position.x)
+			else:
+				dragging = false
+			accept_event()
+		elif event is InputEventMouseMotion and dragging:
+			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+				dragging = false
+				return
+			_pan_to(event.position.x)
+			accept_event()
+
+
 var palette_id: String
 var selection_kind := "node"
 var selected_id := "MERIDIAN"
@@ -385,7 +469,8 @@ var _snapshot: Dictionary = {}
 var _predictions: Array[Dictionary] = []
 var _earlier_predictions: Array[Dictionary] = []
 var _initial_pan := NetworkMap.DEFAULT_PAN
-var _pan_slider: HSlider
+var _pan_overview: PanoramaOverview
+var _control_strip: PanelContainer
 var _map: NetworkMap
 var _title: Label
 var _detail: Label
@@ -429,43 +514,54 @@ func _ready() -> void:
 	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map.selected.connect(select_item)
 	topology.add_child(_map)
-	var navigation := HBoxContainer.new()
-	topology.add_child(navigation)
-	var home := Button.new()
-	home.text = "MERIDIAN"
-	home.pressed.connect(func(): _map.set_pan(NetworkMap.DEFAULT_PAN))
-	navigation.add_child(home)
-	_pan_slider = HSlider.new()
-	_pan_slider.min_value = 0
-	_pan_slider.max_value = NetworkMap.MAX_PAN
-	_pan_slider.step = 1
-	_pan_slider.value = _initial_pan
-	_pan_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pan_slider.custom_minimum_size = Vector2(100, 25)
-	_pan_slider.value_changed.connect(_map.set_pan)
-	_map.pan_changed.connect(func(value: float):
-		_pan_slider.set_value_no_signal(value)
-		selection_changed.emit()
-	)
-	navigation.add_child(_pan_slider)
-	var filter := Button.new()
-	filter.text = "ALL SAT"
-	filter.toggle_mode = true
-	filter.toggled.connect(func(enabled: bool):
-		_map.show_all_satellites = enabled
-		_refresh_selection()
-	)
-	navigation.add_child(filter)
-	var legend := _label(topology, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO/HEO: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
+	# Keep a dedicated strip beneath the enlarged topology screen for
+	# future local controls. For now it carries the existing legend.
+	_control_strip = PanelContainer.new()
+	_control_strip.custom_minimum_size.y = 28
+	topology.add_child(_control_strip)
+	var legend := _label(_control_strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO/HEO: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
 	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_stretch_ratio = 1.0
 	panel.custom_minimum_size.x = 225
 	workspace.add_child(panel)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 4)
+	panel.add_child(right)
+	_label(right, "// REGION / PAN", 12, "muted")
+	_pan_overview = PanoramaOverview.new()
+	_pan_overview.map = _map
+	_pan_overview.palette_id = palette_id
+	_pan_overview.custom_minimum_size.y = 52
+	_pan_overview.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pan_overview.mouse_default_cursor_shape = Control.CURSOR_HSIZE
+	right.add_child(_pan_overview)
+	var navigation := HBoxContainer.new()
+	right.add_child(navigation)
+	var home := Button.new()
+	home.text = "MERIDIAN"
+	home.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home.pressed.connect(func(): _map.set_pan(NetworkMap.DEFAULT_PAN))
+	navigation.add_child(home)
+	var filter := Button.new()
+	filter.text = "ALL SAT"
+	filter.toggle_mode = true
+	filter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	filter.toggled.connect(func(enabled: bool):
+		_map.show_all_satellites = enabled
+		_refresh_selection()
+	)
+	navigation.add_child(filter)
+	_map.pan_changed.connect(func(_value: float):
+		_pan_overview.queue_redraw()
+		selection_changed.emit()
+	)
+	right.add_child(HSeparator.new())
 	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	right.add_child(scroll)
 	var inspection := VBoxContainer.new()
 	inspection.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspection.add_theme_constant_override("separation", 7)
@@ -551,6 +647,7 @@ func _refresh_selection() -> void:
 	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
 	_map.preview_nodes = [] if _selection.is_empty() else _selection.path.nodes.duplicate()
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
+	_pan_overview.queue_redraw()
 	var now: int = _snapshot.now
 	var pending: Array = _snapshot.pending
 	var activity := PackedStringArray()

@@ -996,39 +996,15 @@ func _solver_reuse_reason(before: Dictionary, after: Dictionary) -> String:
 			return key + " constraint changed"
 	return ""
 
-# Compare complete public forecast and persistent model state AFTER
-# integration, immediately before and after the unconditional solver.
-# Physical energy, elapsed audit and startup timers are not compared to the
-# preceding second; any solver-induced change is detected by these snapshots.
-func _solver_probe_snapshot() -> Dictionary:
-	var raw_local_reasons := {}
-	for local in _local_aux:
-		raw_local_reasons[local.id] = local.charge_reason
-	return {"readings": readings(), "state": export_state(), "raw_local_reasons": raw_local_reasons}
-
-func _solver_probe_differences(before: Dictionary, after: Dictionary) -> Array[String]:
-	var differences: Array[String] = []
-	for owner in before:
-		for key in before[owner]:
-			if not after[owner].has(key) or before[owner][key] != after[owner][key]:
-				differences.append(owner + "." + str(key))
-		if before[owner].size() != after[owner].size():
-			differences.append(owner + ".keys")
-	return differences
-
 # Exactly one fixed interval. The station clock determines how many steps elapse.
 func step() -> void:
-	var probe := profiler != null and profiler.solver_probe_enabled
-	var evaluate := probe or not force_full_solve_for_test
 	var before_inputs: Dictionary
-	var check_us := 0
-	var check_scope := "electrical.solver_probe.check" if probe else "electrical.reuse_check"
-	if evaluate:
+	if not force_full_solve_for_test:
 		if profiler != null:
-			profiler.begin_scope(check_scope)
+			profiler.begin_scope("electrical.reuse_check")
 		before_inputs = _solver_reuse_inputs()
 		if profiler != null:
-			check_us = profiler.end_scope()
+			profiler.end_scope()
 	var hours := _hours()
 	var stored_before := 0.0
 	var stored_after := 0.0
@@ -1089,7 +1065,7 @@ func step() -> void:
 		"aux_input_kwh": aux_input, "aux_output_kwh": aux_output,
 		"local_load_kwh": local_load,
 		"balance_error_kwh": generation + solar - served - local_load - (stored_after - stored_before) - losses}
-	if not evaluate:
+	if force_full_solve_for_test:
 		_solve()
 		if profiler != null:
 			profiler.record_solver_execution("reference")
@@ -1097,43 +1073,22 @@ func step() -> void:
 	# A rejected start boundary cannot become eligible in this interval.
 	# Avoid constructing the second signature in that case.
 	if profiler != null:
-		profiler.begin_scope(check_scope)
+		profiler.begin_scope("electrical.reuse_check")
 	var reason: String = before_inputs.reason
 	if reason.is_empty():
 		reason = _solver_reuse_reason(before_inputs, _solver_reuse_inputs())
 	if profiler != null:
-		check_us += profiler.end_scope()
-	if not probe:
-		if reason.is_empty():
-			# Physical state and the latest interval audit still changed.
-			# Existing consumers, flows and latches remain valid for the
-			# next interval; publish the observation revision even on reuse.
-			_observation_revision += 1
-			if profiler != null:
-				profiler.record_solver_execution("reused")
-		else:
-			_solve()
-			if profiler != null:
-				profiler.record_solver_execution("fallback", reason)
-		return
-	# Explicit shadow capture still executes every solve and compares only
-	# eligible predictions. No expensive snapshots on the ordinary path.
-	var before_forecast: Dictionary
-	var comparison_us := 0
+		profiler.end_scope()
 	if reason.is_empty():
-		profiler.begin_scope("electrical.solver_probe.compare")
-		before_forecast = _solver_probe_snapshot()
-		comparison_us = profiler.end_scope()
-	var solve_start := Time.get_ticks_usec()
-	_solve()
-	var solve_us := Time.get_ticks_usec() - solve_start
-	var differences: Array[String] = []
-	if reason.is_empty():
-		profiler.begin_scope("electrical.solver_probe.compare")
-		differences = _solver_probe_differences(before_forecast, _solver_probe_snapshot())
-		comparison_us += profiler.end_scope()
-	profiler.record_solver_probe(reason, differences, check_us, comparison_us, solve_us)
-	profiler.record_solver_execution("shadow")
+		# Resource evolution and interval accounting still occurred. Keep the
+		# coherent allocation and advance the observation revision.
+		_observation_revision += 1
+		if profiler != null:
+			profiler.record_solver_execution("reused")
+	else:
+		_solve()
+		if profiler != null:
+			profiler.record_solver_execution("fallback", reason)
 
 func all_demand_served() -> bool:
 	for load in _feeders:

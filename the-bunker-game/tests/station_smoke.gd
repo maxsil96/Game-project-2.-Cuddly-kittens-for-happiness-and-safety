@@ -1210,12 +1210,17 @@ func _test_network_configuration_persistence() -> void:
 	check(not State.new().restore_candidate(invalid).is_empty(), "Reject inconsistent bridge identity")
 	invalid = snapshot.duplicate(true)
 	var wrong_bridge: Dictionary = invalid.network.connection_configuration.bridges[key]
+	wrong_bridge.binding.rack = "NET-02"
 	var wrong_key := ConnectionRecords.bridge_key(wrong_bridge.binding, wrong_bridge.orbital_hops)
 	wrong_bridge.key = wrong_key
 	invalid.network.connection_configuration.bridges.erase(key)
 	invalid.network.connection_configuration.bridges[wrong_key] = wrong_bridge
-	# The key is now canonical but binding is wrong for restored equipment.
-	check(not State.new().restore_candidate(invalid).is_empty(), "Reject canonical bridge with wrong live binding")
+	# The identity is canonical and the alternate rack exists, but active
+	# intent must match restored equipment. Dormant intent may retain it.
+	check(wrong_key != key, "Alternate binding fixture has distinct identity")
+	check(State.new().restore_candidate(invalid) == "INVALID NETWORK STATE", "Reject canonical bridge with wrong live binding")
+	wrong_bridge.activation = "DORMANT"
+	check(State.new().restore_candidate(invalid).is_empty(), "Accept canonical dormant bridge with different binding")
 	invalid = snapshot.duplicate(true)
 	var seq: int = invalid.external_world.connection_configuration["X01"].sequence
 	invalid.external_world.connection_configuration["X01"].sequence = invalid.external_world.connection_configuration["S01W"].sequence

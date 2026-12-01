@@ -128,6 +128,7 @@ func _build_debug() -> void:
 	add_child(spacer)
 	var actions := HBoxContainer.new()
 	add_child(actions)
+	_action(actions, "PROFILER", "profiler")
 	_action(actions, "TEST POWER / RESUME", "test_power")
 	_action(actions, "BACK TO CONFIG", "close_debug")
 

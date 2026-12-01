@@ -109,7 +109,6 @@ var _profile_capture: SimulationProfiler
 var _profile_case := "nominal"
 var _profile_seconds := 600
 var _profile_instrumented := true
-var _profile_solver_probe := false
 var _profile_result: Dictionary = {}
 var _profile_metadata: Dictionary = {}
 var _profile_feedback := ""
@@ -615,7 +614,7 @@ func _render() -> void:
 		return
 	elif page == "settings" and _profiler_open:
 		shell.heading.text = "MFD // CONFIGURATION / PROFILER"
-		_profiler_page = ProfilerPage.new(preferences.palette, _profile_case, _profile_seconds, _profile_instrumented, _profile_solver_probe)
+		_profiler_page = ProfilerPage.new(preferences.palette, _profile_case, _profile_seconds, _profile_instrumented)
 		_profiler_page.action_requested.connect(_profiler_action)
 		shell.content.add_child(_profiler_page)
 		_update_profiler_page()
@@ -1465,7 +1464,7 @@ func _profile_environment() -> Dictionary:
 		"power_static_cache": _power_static_cache}
 
 func _start_live_profile() -> void:
-	_profile_capture = SimulationProfiler.new(_profile_solver_probe)
+	_profile_capture = SimulationProfiler.new()
 	_profile_metadata = ProfileReport.metadata()
 	_profile_metadata.merge(_profile_environment())
 	_profile_start_second = station_session.state.elapsed_seconds()
@@ -1485,9 +1484,8 @@ func _finish_live_profile() -> void:
 		"start_playable_second": _profile_start_second,
 		"completed_seconds": station_session.state.elapsed_seconds() - _profile_start_second,
 		"wall_us": duration, "work_us": measurements.exclusive_total_us,
-		"solver_probe_enabled": _profile_capture.solver_probe_enabled,
-		"solver_mode": "shadow" if _profile_capture.solver_probe_enabled else "conditional",
-		"correctness": "FAIL: solver shadow mismatch (live gameplay)" if _profile_capture.solver_probe_mismatches() > 0 else "not checked (live gameplay)",
+		"solver_mode": "conditional",
+		"correctness": "not checked (live gameplay)",
 		"interrupted": false, "profile": measurements})
 	_profile_capture = null
 	_profile_feedback = "LIVE CAPTURE STOPPED / EXPORT FROM PROFILER"
@@ -1547,21 +1545,13 @@ func _profiler_action(action: String, value: Variant) -> void:
 		"instrumented":
 			if value is bool:
 				_profile_instrumented = value
-				if not _profile_instrumented:
-					_profile_solver_probe = false
-				_render()
-		"solver_probe":
-			if value is bool:
-				_profile_solver_probe = value
-				if _profile_solver_probe:
-					_profile_instrumented = true
 				_render()
 		"capture":
 			_start_live_profile()
 		"run":
 			_profile_metadata = _profile_environment()
 			_profile_feedback = ""
-			if _profile_benchmark.start(_profile_case, _profile_seconds, _profile_instrumented, _profile_solver_probe):
+			if _profile_benchmark.start(_profile_case, _profile_seconds, _profile_instrumented):
 				set_process(true)
 			else:
 				_finish_benchmark_profile()

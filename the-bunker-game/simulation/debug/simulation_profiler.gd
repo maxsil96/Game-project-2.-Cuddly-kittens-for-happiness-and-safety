@@ -18,6 +18,16 @@ var _frame_max := 0
 # Temporary, explicitly selected electrical eligibility experiment.
 # No experiment counters or timing values enter authoritative model state.
 var solver_probe_enabled := false
+# Elapsed intervals only. The electrical.solve scope also includes command solves.
+var _solver_execution := {"steps": 0, "reused": 0, "fallback": 0,
+	"reference": 0, "shadow": 0, "fallback_reasons": {}}
+
+func record_solver_execution(kind: String, reason: String = "") -> void:
+	_solver_execution.steps += 1
+	_solver_execution[kind] += 1
+	if kind == "fallback":
+		var reasons: Dictionary = _solver_execution.fallback_reasons
+		reasons[reason] = int(reasons.get(reason, 0)) + 1
 var _solver_probe := {"checks": 0, "eligible": 0, "verified": 0, "mismatches": 0,
 	"check_us": 0, "comparison_us": 0, "eligible_solve_us": 0,
 	"verified_solve_us": 0, "total_step_solve_us": 0,
@@ -114,7 +124,8 @@ func report() -> Dictionary:
 			"p95_us": _percentile(sorted, 0.95), "p99_us": _percentile(sorted, 0.99),
 			"max_us": _step_max, "sample_count": sorted.size(), "samples_truncated": _step_count > SAMPLE_LIMIT,
 			"worst": _spikes.duplicate(true)},
-		"frames": {"count": _frame_count, "max_gap_us": _frame_max}}
+		"frames": {"count": _frame_count, "max_gap_us": _frame_max},
+		"solver_execution": _solver_execution.duplicate(true)}
 	if solver_probe_enabled:
 		var probe := _solver_probe.duplicate(true)
 		probe["eligible_percent"] = 100.0 * int(probe.eligible) / maxi(1, int(probe.checks))

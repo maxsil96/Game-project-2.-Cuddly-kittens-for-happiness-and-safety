@@ -19,7 +19,7 @@ class NetworkMap extends Control:
 		"RLY-01": Vector2(702.9, 296.48), "RLY-02": Vector2(1370, 275),
 		"RLY-03": Vector2(1850, 275), "WX-01": Vector2(2525, 350)}
 	const STATION_SIZE := Vector2(100, 75)
-	const STATION_FOOT := Vector2(64, 76) / Vector2(128, 96)
+	const STATION_FOOT := Vector2(64, 67) / Vector2(128, 96)
 	const STATION_COMMS := Vector2(74, 16) / Vector2(128, 96)
 	var palette_id := "amber"
 	var snapshot: Dictionary = {}
@@ -168,8 +168,8 @@ class NetworkMap extends Control:
 				if a[axis] < 0 or a[axis] > CANVAS[axis]:
 					return []
 				continue
-			var first := -a[axis] / delta[axis]
-			var last := (CANVAS[axis] - a[axis]) / delta[axis]
+			var first: float = -a[axis] / delta[axis]
+			var last: float = (CANVAS[axis] - a[axis]) / delta[axis]
 			lo = maxf(lo, minf(first, last))
 			hi = minf(hi, maxf(first, last))
 			if lo > hi:
@@ -443,12 +443,18 @@ func _ready() -> void:
 	_pan_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pan_slider.custom_minimum_size = Vector2(100, 25)
 	_pan_slider.value_changed.connect(_map.set_pan)
-	_map.pan_changed.connect(func(value: float): _pan_slider.set_value_no_signal(value); selection_changed.emit())
+	_map.pan_changed.connect(func(value: float):
+		_pan_slider.set_value_no_signal(value)
+		selection_changed.emit()
+	)
 	navigation.add_child(_pan_slider)
 	var filter := Button.new()
 	filter.text = "ALL SAT"
 	filter.toggle_mode = true
-	filter.toggled.connect(func(enabled: bool): _map.show_all_satellites = enabled; _refresh_selection())
+	filter.toggled.connect(func(enabled: bool):
+		_map.show_all_satellites = enabled
+		_refresh_selection()
+	)
 	navigation.add_child(filter)
 	var legend := _label(topology, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO/HEO: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
 	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

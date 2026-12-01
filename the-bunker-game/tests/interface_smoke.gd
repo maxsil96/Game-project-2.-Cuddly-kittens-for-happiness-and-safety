@@ -415,12 +415,22 @@ func _run() -> void:
 	check(NetworkPage.NetworkMap.STATION != Diagram.EXTERIOR, "NETWORK uses independent rear-facing station illustration")
 	check(map.pan == 634.0 and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
 	var orbit_before: Vector2 = map._point("ORB-01")
-	var original_network := app.station_session.state.network.export_state()
+	var original_network: Dictionary = app.station_session.state.network.export_state()
 	map.set_pan(0.0)
 	check(map.ground_point("MERIDIAN") == Vector2(864, 318) and map._point("ORB-01") == orbit_before, "Leftmost view keeps Meridian near right edge; orbit fixed")
 	map.set_pan(3000.0)
 	check(map.pan == 1920.0 and map.ground_point("MERIDIAN").x < 0 and map._point("ORB-01") == orbit_before, "Pan clamps; ground moves, orbit does not")
-	check(map._clip_segment(Vector2(-20, 200), Vector2(200, 200)) == [Vector2(0, 200), Vector2(200, 200)], "Clip offscreen mixed-layer connections")
+	var clipped: Array = map._clip_segment(Vector2(-20, 200), Vector2(200, 200))
+	check(clipped.size() == 2 and clipped[0].is_equal_approx(Vector2(0, 200)) and clipped[1].is_equal_approx(Vector2(200, 200)), "Clip offscreen mixed-layer connections")
+	# Contact classification uses predictions, not acquired RF or evidence.
+	var visible_test := NetworkPage.NetworkMap.new()
+	visible_test.predictions = {"ORB-01": {"visible": false, "seconds_to_start": 120}, "ORB-02": {"visible": false, "seconds_to_start": 121}}
+	check(visible_test._local_contact("ORB-01") == "APPROACH" and visible_test._local_contact("ORB-02") == "REMOTE", "Contact lead boundary")
+	visible_test._recent["ORB-02"] = true
+	check(visible_test._local_contact("ORB-02") == "DEPARTED", "Contact linger")
+	visible_test.predictions["ORB-01"].visible = true
+	check(visible_test._local_contact("ORB-01") == "VISIBLE", "Current prediction overrides lead")
+	visible_test.free()
 	check(app.station_session.state.network.export_state() == original_network, "Pan changes no simulation state")
 	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
 	app._dispatch(2)

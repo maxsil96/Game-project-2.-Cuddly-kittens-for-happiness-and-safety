@@ -8,7 +8,6 @@ var _palette: String
 var _case: String
 var _seconds: int
 var _instrumented: bool
-var _solver_probe: bool
 var _select_buttons: Array[Button] = []
 var _capture_button: Button
 var _run_button: Button
@@ -21,12 +20,11 @@ var _summary: TextEdit
 var _last_summary := ""
 var _feedback: Label
 
-func _init(palette: String, case_id: String, seconds: int, instrumented: bool, solver_probe: bool = false) -> void:
+func _init(palette: String, case_id: String, seconds: int, instrumented: bool) -> void:
 	_palette = palette
 	_case = case_id
 	_seconds = seconds
 	_instrumented = instrumented
-	_solver_probe = solver_probe
 
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -49,7 +47,6 @@ func _ready() -> void:
 	var actions := HBoxContainer.new()
 	add_child(actions)
 	_select_buttons.append(_button(actions, "TIMINGS: ON" if _instrumented else "TIMINGS: OFF", "instrumented", not _instrumented, _instrumented))
-	_select_buttons.append(_button(actions, "SOLVER PROBE: ON" if _solver_probe else "SOLVER PROBE: OFF", "solver_probe", not _solver_probe, _solver_probe))
 	_run_button = _button(actions, "RUN", "run")
 	_cancel_button = _button(actions, "CANCEL RUN", "cancel")
 	_status = _label("READY // LIVE STATION PAUSED", 13, "accent")

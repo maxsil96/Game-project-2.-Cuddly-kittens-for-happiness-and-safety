@@ -539,7 +539,7 @@ func _run() -> void:
 	# has a local contact, while an unrelated remote LEO stays filtered.
 	visible_test.snapshot = {"nodes": {
 		"HEO-001": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO"}},
-		"HEO-002": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO"}},
+		"HEO-002": {"definition": {"kind": "ORBITAL", "orbit_class": "HEO", "forward": true}},
 		"LEO-020": {"definition": {"kind": "ORBITAL", "orbit_class": "LEO"}}},
 		"edges": {}, "uplinks": [], "bridges": {}, "chains": []}
 	visible_test._update_visibility()
@@ -568,7 +568,19 @@ func _run() -> void:
 	visible_test.selection_kind = "node"
 	visible_test.selection_id = "HEO-002"
 	visible_test._update_visibility()
-	check(not visible_test._edge_visible("X01", {}) and not visible_test._edge_visible("X02", {}), "Idle node inspection does not expand speculative overlays")
+	check(visible_test._edge_visible("X01", {}) and not visible_test._edge_visible("X02", {}), "Selected forwarding node shows only presently predicted compatible links")
+	check(not visible_test._shown.has("LEO-020"), "Inspection does not reveal unavailable neighbors")
+	visible_test.snapshot.edges["X02"].predicted = true
+	visible_test._update_visibility()
+	check(visible_test._edge_visible("X02", {}) and visible_test._shown.has("LEO-020"), "Inspection reveals a currently predicted remote neighbor")
+	visible_test.snapshot.edges["X02"].predicted = false
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X02", {}) and not visible_test._shown.has("LEO-020"), "Expired inspection candidate disappears without accumulating pins")
+	visible_test.snapshot.nodes["WX-01"] = {"definition": {"kind": "WEATHER", "forward": false}}
+	visible_test.snapshot.edges["X03"] = {"a": "WX-01", "b": "HEO-002", "configured": false, "predicted": true, "connection": {"operation": {}}}
+	visible_test.selection_id = "WX-01"
+	visible_test._update_visibility()
+	check(not visible_test._edge_visible("X03", {}), "Non-forwarding node inspection has no speculative onward links")
 	visible_test.selection_kind = "edge"
 	visible_test.selection_id = "X02"
 	visible_test._update_visibility()
@@ -2515,6 +2527,8 @@ func _test_network_graphical_chain() -> void:
 	_comms_button(page._link_rows["N/RLY-01"])
 	check(page.selected_id == "RLY-01" and page._link_rows.has("U/HF-01") and not page._link_rows.has("N/RLY-01"), "Node inspection exposes only contextual access")
 	check(not page.has_preview() and page.command_slots().get(3, {}).get("caption") == "BUILD", "Accessible node offers BUILD without starting preview")
+	check(page._map._edge_visible("T01", {}) and not page._map._edge_visible("T03", {}), "Selected relay previews only its own predicted connections before BUILD")
+	check(state.network.export_state() == before, "Inspection contact overlay makes no network changes")
 	page._map.build_requested.emit("RLY-01")
 	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Node BUILD shortcut exposes compatible next destination")
 	check(not page._link_register.visible and not page._title.visible and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")

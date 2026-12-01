@@ -201,8 +201,19 @@ class NetworkMap extends Control:
 			return "DEPARTED"
 		return "REMOTE"
 
-	# Draw observed/configured infrastructure and the held operator path.
-	# Unused predictions are contextual next-hop choices, not global overlays.
+	# Inspection reveals current predicted neighbors of a forwarding node.
+	# BUILD instead uses its pinned path and noncyclic next-hop choices.
+	# Neither preview is evidence of physical delivery or command readiness.
+	func _inspection_candidate(id: String) -> bool:
+		if not preview_nodes.is_empty() or selection_kind != "node":
+			return false
+		var node: Dictionary = snapshot.nodes.get(selection_id, {})
+		if not node.get("definition", {}).get("forward", false):
+			return false
+		var edge: Dictionary = snapshot.edges[id]
+		return edge.predicted and selection_id in [edge.a, edge.b]
+
+	# Draw observed/configured infrastructure and contextual predictions.
 	func _edge_relevant(id: String, active_edges: Dictionary) -> bool:
 		var edge: Dictionary = snapshot.edges[id]
 		if edge.configured or not edge.connection.operation.is_empty() or active_edges.has(id) or id in preview_edges:
@@ -217,7 +228,7 @@ class NetworkMap extends Control:
 			for hop in bridge.get("orbital_hops", []):
 				if hop[0] == id:
 					return true
-		return not preview_nodes.is_empty() and id in eligible_edges and edge.predicted
+		return _inspection_candidate(id) or (not preview_nodes.is_empty() and id in eligible_edges and edge.predicted)
 
 	func _edge_visible(id: String, active_edges: Dictionary) -> bool:
 		var edge: Dictionary = snapshot.edges[id]
@@ -403,10 +414,13 @@ class NetworkMap extends Control:
 			_hit_edges[id] = segment
 			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", []) or id in preview_edges or id in bridge_edges
 			var eligible: bool = id in eligible_edges
+			var inspection_candidate: bool = _inspection_candidate(id)
 			var in_preview: bool = preview_edges.find(id) >= preview_prefix_count and id in preview_edges
 			var hovered := _hovering("edge", id)
 			var operating: bool = not edge.connection.operation.is_empty()
 			var ink := bright if is_selected else (warning if operating else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border)))
+			if inspection_candidate and not is_selected and not operating and not active_edges.has(id) and not edge.configured:
+				ink = muted
 			if eligible and not is_selected:
 				ink = bright if edge.predicted else muted
 			if hovered:
@@ -420,7 +434,7 @@ class NetworkMap extends Control:
 			if active_edges.has(id):
 				draw_line(a, b, ink, 3.0 if is_selected or eligible or hovered else 1.8, true)
 			else:
-				_dash(a, b, ink, 2.2 if is_selected or eligible or hovered else 1.2, 5.0 if operating else (8.0 if edge.configured else 3.0))
+				_dash(a, b, ink, 2.2 if is_selected or eligible or hovered else (1.8 if inspection_candidate else 1.2), 5.0 if operating else (8.0 if edge.configured else 3.0))
 			var mid := (a + b) * 0.5
 			if (not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or eligible or active_edges.has(id):
 				var caption: String = "%s [%d]" % [id, preview_edges.find(id) + 1 - preview_prefix_count] if in_preview else id
@@ -779,7 +793,7 @@ func _ready() -> void:
 	var strip := VBoxContainer.new()
 	strip.add_theme_constant_override("separation", 2)
 	_control_strip.add_child(strip)
-	_mode_label = _label(strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
+	_mode_label = _label(strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH POTENTIAL\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
 	_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_controls = HBoxContainer.new()
 	_controls.custom_minimum_size.y = 25
@@ -1415,7 +1429,7 @@ func _refresh_selection() -> void:
 	var activity := PackedStringArray()
 	for tr in _snapshot.control_pending:
 		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
-	_mode_label.text = "INSPECT / SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH KNOWN\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size() - int(_selection.get("prefix_count", 0)), _selection.path.nodes[-1]]
+	_mode_label.text = "INSPECT / SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH POTENTIAL\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size() - int(_selection.get("prefix_count", 0)), _selection.path.nodes[-1]]
 	_preview_label.text = "SELECT A NODE / BUILD TO CONSTRUCT" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
 	if _selection.is_empty() and selection_kind == "node" and selected_id != "MERIDIAN" and _access_options.is_empty():
 		_preview_label.text = "BUILD / NO CONFIRMED CONTROL ACCESS" if _snapshot.nodes[selected_id].definition.forward else "ENDPOINT / NO FORWARDING CAPABILITY"

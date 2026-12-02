@@ -150,10 +150,15 @@ func position() -> Dictionary:
 	return {"category": category, "selection": selected_id, "newest_first": newest_first,
 		"scroll": _viewer_scroll.scroll_vertical if is_instance_valid(_viewer_scroll) else 0}
 
+func _matches_category(record: Dictionary, filter: String) -> bool:
+	if record.routine:
+		return filter == "ROUTINE"
+	return filter == "ALL" or record.category == filter
+
 func _filtered() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for record in _records:
-		if category == "ALL" or (category == "ROUTINE" and record.routine) or (not record.routine and record.category == category):
+		if _matches_category(record, category):
 			result.append(record)
 	if not newest_first:
 		result.reverse()
@@ -178,10 +183,10 @@ func _sync_register() -> void:
 	for name in FILTERS:
 		var count := 0
 		for record in _records:
-			if name == "ALL" or (name == "ROUTINE" and record.routine) or (not record.routine and record.category == name):
+			if _matches_category(record, name):
 				count += 1
 		var button: Button = _categories[name]
-		button.text = "%s  %d" % [name, count]
+		button.text = "%s  %d" % ["ALL DOCS" if name == "ALL" else name, count]
 		button.set_pressed_no_signal(category == name)
 	for i in range(ROWS):
 		var row = _rows[i]

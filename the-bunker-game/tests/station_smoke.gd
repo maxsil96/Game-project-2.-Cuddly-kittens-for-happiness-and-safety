@@ -3709,7 +3709,22 @@ func _test_local_data_archive() -> void:
 	var invalid := saved.duplicate(true)
 	invalid.archive.records["sample.correspondence.v1"].definition = "unknown"
 	check(not State.new(TimingFixture.new()).restore_candidate(invalid).is_empty(), "Reject unavailable authored definition")
-	var later := state.scenario_seconds() + 600
+	var now := state.scenario_seconds()
+	var generated := {"title": "Short expiry fixture", "category": "ENVIRONMENTAL", "size": 20, "fields": {"sample": 1}}
+	check(state.archive.receive_generated("fixture.a", generated, "TEST", now, now, now + 1, now + 2), "Accept distinct generated observation")
+	generated.fields.sample = 2
+	check(state.archive.receive_generated("fixture.b", generated, "TEST", now, now, now + 1, now + 3), "Accept second generated observation")
+	check(state.archive.record("fixture.a").fields.sample == 1 and not state.archive.receive_generated("fixture.a", generated, "TEST", now, now, now + 1, now + 2), "Immutable generated values and duplicate identity rejection")
+	var partitioned := State.new(TimingFixture.new())
+	check(partitioned.restore_candidate(state.export_state()).is_empty(), "Restore distinct pending expiry deadlines")
+	state.advance(1.0)
+	check(state.archive.contains("fixture.a") and state.archive.contains("fixture.b"), "Retain before expiry")
+	state.advance(1.0)
+	check(not state.archive.contains("fixture.a") and state.archive.contains("fixture.b"), "Expire at exact station boundary with no instrument")
+	state.advance(1.0)
+	partitioned.advance(3.0)
+	check(partitioned.export_state() == state.export_state() and state.archive.readings().size() == 6, "Partitioned/restored advance has identical archive outcomes")
+	var later := now + 600
 	state.archive.advance_to(later - 1)
 	check(state.archive.contains("sample.weather.live"), "Routine sample retained before expiry")
 	state.archive.advance_to(later)

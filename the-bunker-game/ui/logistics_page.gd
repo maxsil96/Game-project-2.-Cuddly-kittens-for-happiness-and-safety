@@ -16,6 +16,11 @@ const DESCRIPTIONS := {
 }
 const CANVAS := Vector2(960, 440)
 const FACILITY_RECTS := [Rect2(40, 137, 240, 150), Rect2(360, 137, 240, 150), Rect2(680, 137, 240, 150)]
+const DEPOT_RECT := Rect2(65, 63, 190, 32)
+const SUMMARY_RECTS := [Rect2(536, 62, 122, 54), Rect2(667, 62, 122, 54), Rect2(798, 62, 122, 54)]
+const ACTIVITY_RECT := Rect2(40, 338, 880, 94)
+const ACTIVITY_COLUMNS := [Rect2(40, 338, 280, 94), Rect2(320, 338, 320, 94), Rect2(640, 338, 280, 94)]
+const UNKNOWN := "—"
 var palette_id: String
 var instrument: String
 var facility_buttons: Dictionary = {}
@@ -71,6 +76,10 @@ func _caption(at: Vector2, value: String, pixels: int = 14, role: String = "text
 func _center(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
 	_caption(at - Vector2(width * 0.5, 0), value, pixels, role)
+
+func _right(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	_caption(at - Vector2(width, 0), value, pixels, role)
 
 func _frame(rect: Rect2, role: String = "border") -> void:
 	draw_rect(rect, _color("panel"))
@@ -152,8 +161,9 @@ func _draw() -> void:
 	if instrument != "logistics":
 		_draw_detail()
 		return
-	# Depot directly above reclamation; preserve the upper-right workspace.
-	_frame(Rect2(65, 63, 190, 32))
+	# Depot directly above reclamation; compact supervision register at upper right.
+	_frame(DEPOT_RECT)
+	_draw_supervision()
 	_center(Vector2(160, 83), "STRATEGIC DEPOT", 14, "muted")
 	_rail(PackedVector2Array([Vector2(160, 95), Vector2(160, 137)]))
 	_rail(PackedVector2Array([Vector2(255, 79), Vector2(480, 79), Vector2(480, 137)]))
@@ -169,19 +179,47 @@ func _draw() -> void:
 		_center(Vector2(rect.get_center().x, 269), "NO TELEMETRY", 14, "muted")
 	_center(Vector2(320, 194), "STOCK", 12, "muted")
 	_center(Vector2(640, 194), "SUPPLY", 12, "muted")
-	# Separate station boundary endpoints avoid a fictitious physical floorplan.
-	_rail(PackedVector2Array([Vector2(160, 350), Vector2(160, 287)]))
-	_rail(PackedVector2Array([Vector2(480, 287), Vector2(480, 350)]))
-	_rail(PackedVector2Array([Vector2(746, 287), Vector2(746, 350)]), true)
-	_rail(PackedVector2Array([Vector2(854, 350), Vector2(854, 287)]), true)
-	_caption(Vector2(173, 312), "RETURNS", 13, "muted")
-	_caption(Vector2(493, 312), "DISPATCH", 13, "muted")
-	_caption(Vector2(690, 307), "OUT", 12, "muted")
-	_caption(Vector2(690, 324), "—", 14, "text")
-	_caption(Vector2(866, 307), "DUE BACK", 12, "muted")
-	_caption(Vector2(866, 324), "—", 14, "text")
-	_frame(Rect2(40, 350, 880, 42))
-	_center(Vector2(480, 375), "WIDER STATION / MATERIAL & SERVICE BOUNDARY", 15, "text")
+	# Separate station-facing paths terminate at the relevant register column.
+	var boundary_y := ACTIVITY_RECT.position.y
+	_rail(PackedVector2Array([Vector2(160, boundary_y), Vector2(160, 287)]))
+	_rail(PackedVector2Array([Vector2(480, 287), Vector2(480, boundary_y)]))
+	_rail(PackedVector2Array([Vector2(746, 287), Vector2(746, boundary_y)]), true)
+	_rail(PackedVector2Array([Vector2(854, boundary_y), Vector2(854, 287)]), true)
+	_caption(Vector2(173, 313), "RETURNS", 13, "muted")
+	_caption(Vector2(493, 313), "DISPATCH", 13, "muted")
+	_right(Vector2(735, 313), "OUT", 12, "muted")
+	_caption(Vector2(864, 313), "RETURN", 12, "muted")
+	_draw_station_activity()
+
+func _draw_supervision() -> void:
+	# Presentation-only fields. No invented counts or countdowns; populate
+	# from owner readings once internal transport and servicing are implemented.
+	var captions := ["INTERNAL MOVES", "SERVICE QUEUE", "NEXT INSPECTION"]
+	for index in range(SUMMARY_RECTS.size()):
+		var rect: Rect2 = SUMMARY_RECTS[index]
+		_frame(rect)
+		_center(Vector2(rect.get_center().x, rect.position.y + 16), captions[index], 12, "muted")
+		draw_line(rect.position + Vector2(6, 22), Vector2(rect.end.x - 6, rect.position.y + 22), _color("border"))
+		_center(Vector2(rect.get_center().x, rect.position.y + 43), UNKNOWN, 18, "muted")
+
+func _activity_column(index: int, heading: String, labels: Array, values: Array) -> void:
+	var rect: Rect2 = ACTIVITY_COLUMNS[index]
+	_caption(rect.position + Vector2(10, 17), heading, 14, "text_bright")
+	for row in range(labels.size()):
+		var baseline := rect.position.y + 40 + row * 19
+		_caption(Vector2(rect.position.x + 10, baseline), labels[row], 13, "text")
+		_right(Vector2(rect.end.x - 10, baseline), values[row], 14, "muted")
+
+func _draw_station_activity() -> void:
+	# A station-boundary register, not a fourth selectable facility.
+	_frame(ACTIVITY_RECT)
+	draw_line(Vector2(40, 362), Vector2(920, 362), _color("border"))
+	for index in range(1, ACTIVITY_COLUMNS.size()):
+		var column: Rect2 = ACTIVITY_COLUMNS[index]
+		draw_line(column.position, Vector2(column.position.x, column.end.y), _color("border"))
+	_activity_column(0, "MATERIAL RETURNS", ["IN TRANSIT", "NEXT RECEIPT ETA"], [UNKNOWN, UNKNOWN])
+	_activity_column(1, "SUPPLY DISPATCH", ["IN TRANSIT", "NEXT DELIVERY ETA"], [UNKNOWN, UNKNOWN])
+	_activity_column(2, "SERVICE DRONES", ["AWAY (INSP / REP)", "RETURNING / DUE BACK", "NEXT RETURN ETA"], [UNKNOWN + " / " + UNKNOWN, UNKNOWN + " / " + UNKNOWN, UNKNOWN])
 
 func _draw_detail() -> void:
 	var index := ORDER.find(instrument)

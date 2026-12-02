@@ -1063,6 +1063,7 @@ func _refresh_overview() -> void:
 		var now := station_session.state.scenario_seconds()
 		var contacts = station_session.state.satellites.contacts
 		_network.refresh(station_session.state.network.readings(), contacts.predictions(now), contacts.predictions(now - 60))
+		_network.refresh_traffic(station_session.state.network.route_traffic(), station_session.state.communications_traffic())
 		_update_network_slots()
 
 # Cancel only uncommitted pointer drags; never issue equipment commands.

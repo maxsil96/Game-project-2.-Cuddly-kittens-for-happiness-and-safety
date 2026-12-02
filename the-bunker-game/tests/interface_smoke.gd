@@ -2744,6 +2744,56 @@ func _test_comms_live_indications() -> void:
 		check(scope in scope_ids, "Live capture exposes " + scope)
 	check(comms._predictions == state.satellites.contacts.timing_predictions(state.scenario_seconds()), "COMMS overview receives timing-only constellation")
 	check(state.export_state() == before, "COMMS refresh profiling preserves station state")
+	var full_supply := state.electrical.readings()
+	for unit in state.communications.readings():
+		var expected: Dictionary = {}
+		for consumer in full_supply.consumers:
+			if consumer.id == unit.id:
+				expected = consumer
+				break
+		check(not expected.is_empty() and comms._consumers.get(unit.id, {}) == expected, "Narrow COMMS supply record parity " + unit.id)
+	check(comms._consumers.size() == state.communications.readings().size(), "COMMS receives only equipment supply records")
+	var retained_styles := {}
+	for key in ["HF-01/port", "SAT-01/port", "SAT-02/port", "NET-01/port", "NET-02/port", "SAT-01/off", "SAT-01/anti", "SAT-01/deice"]:
+		var button: Button = comms._controls[key]
+		var slot := "normal" if key.begins_with("NET") else "disabled"
+		var style := button.get_theme_stylebox(slot) as StyleBoxFlat
+		retained_styles[key] = style
+		check(style.content_margin_left == 3.0 and style.content_margin_right == 3.0 and style.content_margin_top == 2.0 and style.content_margin_bottom == 2.0, "Compact resource margins " + key)
+	var header_key: Array = comms._header_key
+	var original_summary: String = comms._summary.text
+	var port_button: Button = comms._controls["HF-01/port"]
+	var port_binding: Dictionary = port_button.get_meta("command")
+	port_button.button_down.emit()
+	app._refresh_overview()
+	check(is_same(header_key, comms._header_key) and comms._summary.text == original_summary, "Unchanged COMMS refresh retains header and final supply caption")
+	check(is_same(port_binding, port_button.get_meta("command")) and port_button.has_meta("held_command"), "Unchanged COMMS refresh preserves held command")
+	port_button.remove_meta("held_command")
+	for key in retained_styles:
+		var button: Button = comms._controls[key]
+		var slot := "normal" if key.begins_with("NET") else "disabled"
+		check(is_same(retained_styles[key], button.get_theme_stylebox(slot)), "Unchanged compact resource identity " + key)
+	# Exercise genuine style transitions using detached presentation inputs.
+	var saved_sat: Dictionary = comms._sat_snapshot
+	comms._sat_snapshot = saved_sat.duplicate(true)
+	var old_mode: String = saved_sat["SAT-01"].heater_mode
+	var next_mode := "OFF" if old_mode != "OFF" else "ANTI-ICE"
+	var heater: Button = comms._controls["SAT-01/off" if next_mode == "OFF" else "SAT-01/anti"]
+	var previous_style := heater.get_theme_stylebox("disabled")
+	comms._sat_snapshot["SAT-01"].heater_mode = next_mode
+	comms._update_buttons()
+	var changed_style := heater.get_theme_stylebox("disabled") as StyleBoxFlat
+	check(not is_same(previous_style, changed_style) and changed_style.bg_color == Palettes.color(comms.palette_id, "active_bg") and heater.disabled, "Changed heater mode updates retained style and eligibility")
+	comms._sat_snapshot = saved_sat
+	comms._update_buttons()
+	check(is_same(previous_style, heater.get_theme_stylebox("disabled")), "Returned heater state reuses original compact resource")
+	var previous_predictions: Array = comms._predictions
+	comms._predictions = [{"id": "ORB-01", "visible": false, "seconds_to_start": 123, "seconds_remaining": 0}]
+	comms._invalidate_header_if_changed()
+	check(comms._header_key[3] == "ORB-01 02:03" and comms._header_key[4] == "--", "Changed contact header preserves countdown rendering")
+	comms._predictions = previous_predictions
+	comms._invalidate_header_if_changed()
+	check(comms._header_key == header_key and state.export_state() == before, "Presentation fixture restores header without changing station")
 	if comms.palette_id == "amber":
 		check(comms._ice_hatch_color().is_equal_approx(Color.html("#69b9ec")), "Amber icing uses blue hatch ink")
 	check(comms._ice_band(null) == 0 and comms._ice_band(0.049) == 0 and comms._ice_band(0.05) == 1 and comms._ice_band(1.0) == 5, "Observed icing hatch starts at five percent")

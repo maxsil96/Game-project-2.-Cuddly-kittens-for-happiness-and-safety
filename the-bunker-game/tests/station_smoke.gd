@@ -2443,7 +2443,7 @@ func _test_shared_route_capacity() -> void:
 		router.advance_interval(start + i,links)
 		var snapshot: Dictionary = router.readings()
 		var used: Dictionary = snapshot.edge_bytes_last_interval
-		var visual := router.route_traffic()
+		var visual: Dictionary = router.route_traffic()
 		var projected := {}
 		var uplink_projected := {}
 		check(visual.interval_end == start + i, "Route animation sample follows authoritative interval")

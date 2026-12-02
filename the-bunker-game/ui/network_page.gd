@@ -169,8 +169,10 @@ class NetworkMap extends Control:
 	func _finish_initial_pan() -> void:
 		# Container sorting can schedule nested sorts in the same deferred
 		# queue. The next frame boundary observes their resulting extent.
+		if not is_inside_tree() or not _initial_pan_pending:
+			return
 		await get_tree().process_frame
-		if _initial_pan_pending:
+		if is_inside_tree() and _initial_pan_pending:
 			_initial_pan_pending = false
 			_apply_pan(_requested_initial_pan)
 

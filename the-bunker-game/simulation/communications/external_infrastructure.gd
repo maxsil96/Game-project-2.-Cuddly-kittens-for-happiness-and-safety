@@ -12,7 +12,8 @@ const NODES := {
 const EDGES := {
 	"T02": {"a": "RLY-02", "b": "RLY-03", "rate": 128, "latency": 1, "windows": []},
 	"T03": {"a": "RLY-02", "b": "WX-01", "rate": 256, "latency": 1, "windows": []},
-	# T01 is retired: route around the Meridian escarpment via RLY-04.
+	# T01 is retired. RLY-01 now occupies the unobstructed channel A site;
+	# T04 serves the occluded RLY-04 site and T05 serves the regional relay.
 	"T04": {"a": "RLY-01", "b": "RLY-04", "rate": 80, "latency": 1, "windows": []},
 	"T05": {"a": "RLY-01", "b": "RLY-02", "rate": 128, "latency": 1, "windows": []},
 }

@@ -212,7 +212,6 @@ var _smart_ids: Array[String] = []
 var _smart_rows: Array[Button] = []
 var _smart_heading: Label
 var _smart_status: Label
-var _smart_apply: Button
 var _smart_cancel: Button
 var _forecast: Callable
 var _now := 0
@@ -338,7 +337,6 @@ func _ready() -> void:
 	var target_actions := HBoxContainer.new()
 	target_actions.add_theme_constant_override("separation", 3)
 	register.add_child(target_actions)
-	_smart_apply = _control(target_actions)
 	_smart_cancel = _control(target_actions)
 	var right := _panel(body, 1.1)
 	_normal_readings = right
@@ -485,18 +483,23 @@ func _target_shortcut() -> void:
 	_open_target("")
 
 func _sky_target(id: String) -> void:
-	if _rack_preview:
+	_confirm_contact(id)
+
+# Same two deliberate activations for sky, list and contextual selection.
+# No timer: touch and physical softkeys may confirm at their own pace.
+func _confirm_contact(id: String) -> void:
+	if _rack_preview or not _target_allowed():
 		return
 	if not _target_preview:
 		_open_target(id)
-	elif not id.is_empty():
-		if id == _candidate and _preview_valid():
-			if id == _original_target:
-				cancel_preview()
-			else:
-				execute_command(_command("","target_apply",id))
-		else:
+	elif not id.is_empty() and _preview_valid() and id in _choice_ids:
+		if id != _candidate:
 			_pick_target(id)
+			return
+		var changed: bool = id != _original_target
+		cancel_preview()
+		if changed:
+			command_requested.emit(_command("", "target", id))
 
 func _open_target(id: String) -> void:
 	if not _target_allowed() or _preview_active():
@@ -543,19 +546,18 @@ func execute_command(cmd: Dictionary) -> void:
 				_update_leo_toggle()
 				_sky.queue_redraw()
 		"smart_pick":
-			if _target_preview:
+			_confirm_contact(cmd.value)
+		"target_pick":
+			if _rack_preview:
 				_pick_target(cmd.value)
 			else:
-				_open_target(cmd.value)
-		"target_pick":
-			_pick_target(cmd.value)
+				_confirm_contact(cmd.value)
 		"target_apply":
-			if _preview_valid() and cmd.value == _candidate and _candidate in _choice_ids and _candidate != _original_target:
-				var chosen := _candidate
-				var action := "rack" if _rack_preview else "target"
-				var value := _rack_value(chosen) if _rack_preview else chosen
+			# APPLY remains for processor assignment only.
+			if _rack_preview and _preview_valid() and cmd.value == _candidate and _candidate in _choice_ids and _candidate != _original_target:
+				var value := _rack_value(_candidate)
 				cancel_preview()
-				command_requested.emit(_command("",action,value))
+				command_requested.emit(_command("", "rack", value))
 		"cancel":
 			cancel_preview()
 		_:
@@ -612,8 +614,9 @@ func _refresh_smart() -> void:
 		row.add_theme_stylebox_override("normal", style)
 		row.add_theme_stylebox_override("disabled", style)
 		row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "text" if id != _unit.target else "text_bright"))
-	_smart_status.text = "PENDING %s" % (_candidate if not _candidate.is_empty() else "--") if _target_preview else ("DROP FIRST" if _unit.data.active else ("HOLD FIRST" if _unit.track_requested else "SELECT CONTACT"))
-	_set_button(_smart_apply,"APPLY","target_apply",_candidate,_target_preview and _preview_valid() and not _candidate.is_empty() and _candidate != _original_target)
+	_smart_status.text = "RESELECT %s" % (_candidate if not _candidate.is_empty() else "CONTACT") if _target_preview else ("DROP FIRST" if _unit.data.active else ("HOLD FIRST" if _unit.track_requested else "SELECT TWICE"))
+	_smart_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_smart_cancel.visible = _target_preview
 	_set_button(_smart_cancel,"CANCEL","cancel","",_target_preview)
 	_sky.register_ids = _smart_ids.duplicate()
 	_sky.show_terrain = not _sky.predictions.is_empty() and _sky.predictions[0].has("orbital_id")
@@ -799,8 +802,6 @@ func command_slots() -> Dictionary:
 		slots[7] = _command("CANCEL","cancel","")
 		for i in range(_smart_ids.size()):
 			slots[i] = _command(_smart_ids[i],"target_pick",_smart_ids[i])
-		if not _candidate.is_empty() and _candidate != _original_target:
-			slots[5 if _smart_ids.size() > 2 else 2] = _command("APPLY","target_apply",_candidate)
 		return slots
 	if not _unit.track_requested and not _unit.data.active:
 		var ids := _directory()
@@ -837,6 +838,8 @@ func _command(caption: String, action: String, value: String) -> Dictionary:
 		binding.append(_pair.get("tx", ""))
 	if action in ["track", "hold", "target", "smart_pick"] or (action in ["target_pick", "target_apply"] and not _rack_preview):
 		binding.append(_unit.get("target", ""))
+		if action == "smart_pick" or (action == "target_pick" and not _rack_preview):
+			binding.append(_preview_generation)
 	elif action in ["connect", "disconnect"]:
 		binding.append(_unit.get("target", ""))
 		binding.append(_unit.get("data", {}).get("rack", ""))

@@ -107,7 +107,7 @@ Newly completed POST cannot retroactively enable link activity, generator startu
 
 ### Shared physical servicing (planned)
 
-[LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) owns the station-wide resource philosophy and [shared servicing responsibilities](LOGISTICS_SYSTEM.md#inspection-maintenance-and-ownership). LOGISTICS owns shared service operations and dedicated automated service units; equipment owners retain actual equipment condition and local mechanisms. Assign each operation one owner, coordinate actual dependencies and apply repair outcomes through validated equipment-owner interfaces. Concrete contracts follow the first relevant implementation.
+[LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) owns the station-wide resource philosophy and [shared servicing responsibilities](LOGISTICS_SYSTEM.md#inspection-maintenance-and-ownership). LOGISTICS owns shared service operations and dedicated automated service units; equipment owners retain actual equipment condition and local mechanisms. Assign each operation one owner, coordinate actual dependencies and apply repair outcomes through validated equipment-owner interfaces. The existing LOGISTICS overview and developer activity preview are presentation only: no logistics owner participates in the station interval, demand batch, alerts or persistence yet. Concrete simulation contracts follow the first relevant gameplay implementation.
 
 ### Installing a new simulation domain
 

@@ -6,7 +6,6 @@ signal command_requested(slot: int)
 signal open_requested(id: String)
 const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
-const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 
 class NetworkMap extends Control:
 	signal selected(kind: String, id: String)
@@ -14,6 +13,7 @@ class NetworkMap extends Control:
 	signal ambiguous(candidates: Array)
 	signal background_clicked
 	const Colors = preload("res://ui/palettes.gd")
+	const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 	signal pan_changed(value: float)
 	const TERRAIN = preload("res://assets/illustrations/network_terrain.svg")
 	const STATION = preload("res://assets/illustrations/network_station.svg")
@@ -68,6 +68,7 @@ class NetworkMap extends Control:
 	var _traffic_layer: Node2D
 	var _traffic_glyphs: Array[Node2D] = []
 	var _visual_key: Array = []
+	var _orbital_key: Array = []
 	var _orbital_layer: Node2D
 	var _border_layer: Node2D
 	var draw_profiler_source: Callable
@@ -90,9 +91,27 @@ class NetworkMap extends Control:
 		if key != _visual_key:
 			_visual_key = key
 			queue_redraw()
+			if is_instance_valid(_border_layer):
+				_border_layer.queue_redraw()
+			_rebuild_traffic_segments()
+		var orbital_key := _orbital_signature()
+		if orbital_key != _orbital_key:
+			_orbital_key = orbital_key
 			if is_instance_valid(_orbital_layer):
 				_orbital_layer.queue_redraw()
-			_rebuild_traffic_segments()
+
+	# Only fields used by orbital glyph drawing; ground/edge progress does
+	# not invalidate this fixed layer. Hover and resize have explicit paths.
+	func _orbital_signature() -> Array:
+		var key: Array = [palette_id]
+		for id in snapshot.nodes:
+			var node: Dictionary = snapshot.nodes[id]
+			if node.definition.kind != "ORBITAL" or not _shown.has(id):
+				continue
+			key.append([id, node.definition.duplicate(true), node.status, _local_contact(id),
+				selection_kind == "node" and selection_id == id,
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes])
+		return key
 
 	# Compare only map-visible semantics. Registers still receive the complete
 	# snapshot every refresh, including all ages, byte counts and capacities.
@@ -914,6 +933,7 @@ class RouteTrafficGlyph extends Node2D:
 # not belong here: they stay fixed in the main view as the ground pans.
 class PanoramaOverview extends Control:
 	const Colors = preload("res://ui/palettes.gd")
+	const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 	var map: NetworkMap
 	var palette_id := "amber"
 	var dragging := false
@@ -935,6 +955,9 @@ class PanoramaOverview extends Control:
 	func _draw() -> void:
 		if not is_instance_valid(map):
 			return
+		var capture: Profiler = map.draw_profiler_source.call() if map.draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_minimap")
 		var bounds := _bounds()
 		var border := Colors.color(palette_id, "border")
 		var bright := Colors.color(palette_id, "text_bright")
@@ -964,6 +987,8 @@ class PanoramaOverview extends Control:
 			draw_rect(Rect2(p - Vector2(2,2), Vector2(4,4)), muted)
 		draw_rect(bounds, border, false, 1.0)
 		draw_rect(view, accent, false, 1.5)
+		if capture != null:
+			capture.end_scope()
 
 	func _pan_to(pointer_x: float) -> void:
 		var bounds := _bounds()

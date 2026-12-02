@@ -228,6 +228,9 @@ func toggle_log() -> void:
 	_workspace.visible = not expanded_log
 	_log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL if expanded_log else Control.SIZE_FILL
 	_log_button.text = "COLLAPSE" if expanded_log else "EXPAND"
+	_console.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if expanded_log else TextServer.AUTOWRAP_OFF
+	_console.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if expanded_log else TextServer.OVERRUN_TRIM_ELLIPSIS
+	_log_scroll.scroll_vertical = 0
 	for button in _buttons.values():
 		button.cancel_command_press()
 	_sync()

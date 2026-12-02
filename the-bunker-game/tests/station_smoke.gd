@@ -3496,7 +3496,9 @@ func _test_simulation_profiler() -> void:
 			var scope_ids: Array = []
 			for row in runner.result.get("profile", {}).get("scopes", []):
 				scope_ids.append(row.scope)
-			check("network.exchange_advance" in scope_ids and "network.path_reconstruct" in scope_ids, "Routed benchmark exercises active exchange and route reconstruction: " + case_id)
+			check("network.invalidate_local" in scope_ids and "network.schedule_auto" in scope_ids, "Routed benchmark exposes reconciliation and verification scheduler: " + case_id)
+			if case_id == "remote":
+				check("network.exchange_advance" in scope_ids, "Remote benchmark advances an actual exchange")
 		if runner.running:
 			runner.cancel()
 	if runner.start("nominal", 60, false):

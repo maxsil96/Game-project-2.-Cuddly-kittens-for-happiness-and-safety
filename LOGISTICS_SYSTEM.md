@@ -39,10 +39,10 @@ The working facility concept comprises three primary logistics facilities, suppo
 | Strategic depot | Long-term strategic material reserves; supplies both reclamation and warehouse directly for replenishment without requiring recovered materials. |
 | Warehouse | Automated storage and retrieval of usable operational supplies and replacement assemblies; receives reclamation output and fulfills dispatches to the service center or other station equipment. |
 | Reclamation center | Receives recovered station materials and strategic depot inputs; processes, recovers or refurbishes materials and returns usable output to the warehouse. |
-| Service center | Coordinates shared inspection and physical servicing; controls, houses, maintains and dispatches dedicated service units, including inspection and repair drones. May include fixed workshop and servicing machinery. |
+| Service center | Coordinates shared inspection and physical servicing; operates separate inspection and repair drone bays and a material handoff station. See [service center design](#service-center-and-drone-operations). |
 | Shared distribution infrastructure | Transfers materials and assemblies between facilities and the wider station, including return flows; not a fourth primary facility. |
 
-Preserve meaningful partial independence between the facilities and distinguish unavailable capacity from ordinary inactivity. Do not apply a single logistics-wide condition value as the sole gate for every function. For example, a warehouse interruption need not prevent an inspection requiring no supplied parts, and an unavailable reclamation center need not immediately stop service units or dispatch of existing usable warehouse stock. The depot is an abstracted supply source, not a general resource economy. The exact equipment, installed capacities, transport mechanics, dependencies and recovery provisions remain open; the conceptual arrangement is not a physical floor plan.
+Preserve meaningful partial independence between the facilities and distinguish unavailable capacity from ordinary inactivity. Do not apply a single logistics-wide condition value as the sole gate for every function. For example, a warehouse interruption need not prevent an inspection requiring no supplied parts, and an unavailable reclamation center need not immediately stop service units or dispatch of existing usable warehouse stock. The depot is an abstracted supply source, not a general resource economy. Installed capacities, detailed equipment mechanisms, transport mechanics and unresolved dependencies remain open; the conceptual arrangement is not a physical floor plan.
 
 ## Warehousing, reclamation and distribution
 
@@ -71,6 +71,7 @@ Reserve integrated automated physical repair for major heavy machinery rather th
 | Geothermal generating machinery | Integrated automatic inspection and repair capabilities |
 | Diesel backup generator or its eventual replacement | Integrated automatic inspection and repair capabilities |
 | Major TECHNICAL machinery | Integrated capabilities where appropriate; identify the specific installations during technical-system design |
+| Inspection and repair drone bays | Integrated maintenance with an exceptional powered minimum-recovery capability; see [bay recovery](#bay-recovery-and-fleet-replacement) |
 | Simpler equipment, e.g. switchgear | External routine physical inspection and repair; built-in operational monitoring/diagnostics as supported |
 
 The list establishes the intended distinction, not a complete equipment inventory or a universal fault model. Sophisticated diagnostics alone do not imply physical self-repair. Exact local mechanisms, supported fault classes and the remaining heavy machinery equipped with them are equipment-specific decisions.
@@ -83,13 +84,13 @@ The maintenance hardware itself can fail or degrade independently of the primary
 
 Separate actual physical condition, observable operational symptoms and diagnosed causes. For example, a switchgear contact that fails to move as commanded may immediately produce a position mismatch or unexpected circuit behavior. The equipment owner reports that evidence without revealing the precise mechanical cause until an applicable physical inspection or other sufficiently capable diagnostic method identifies it. Do not prescribe a particular installed contact or fault mechanism here.
 
-Local monitoring, local automated inspection and external drone inspection are distinct evidence sources. Record the last successful external inspection and its timestamp for each covered equipment target; show this information when viewing that equipment. Retain the last known physical findings and their age when inspection becomes overdue or unavailable, clearly distinguishing stale/unverified information from current operational telemetry. Do not refresh an observation merely because a scheduled deadline has elapsed. Inspection reveals only conditions within its actual coverage; a fault can exist before it is detected.
+Local monitoring, local automated inspection and external drone inspection are distinct evidence sources. Record the last successfully acquired external inspection and its acquisition timestamp for each covered equipment target; show the latest received result and its original acquisition time when viewing that equipment. A completed inspection whose report has not yet been received does not update operator knowledge. Retain the last known physical findings and their age when inspection becomes overdue or unavailable, clearly distinguishing stale/unverified information from current operational telemetry. Do not refresh an observation merely because a scheduled deadline has elapsed. Inspection reveals only conditions within its actual coverage; a fault can exist before it is detected.
 
 ### External inspection service
 
 Inspection drones are a distinct type from repair drones. Routinely inspect all equipment requiring external physical inspection, including the integrated maintenance hardware above. Equipment-specific cadence and coverage can differ. The service center coordinates the external schedule autonomously; the operator can also request a targeted inspection without waiting for the normal rota. Such a request is expedited work, not instantaneous diagnosis: it remains subject to available capacity, dispatch/travel time and inspection prerequisites.
 
-Routine inspections may be abstracted as scheduled equipment inspections fulfilled through available service capacity, without individual persistent work orders or explicit drone journeys for every ordinary check. A functioning service center with sufficient available inspection capacity maintains the intended schedule. Reduced capacity delays work; absent usable capacity prevents new inspections from being fulfilled. Do not require the entire installed fleet to be available for any work to progress. Targeted work and routine work must share the same capacity without double-counting committed units.
+Routine inspections may be abstracted as scheduled equipment inspections fulfilled through available service capacity, without individual persistent work orders or explicit drone journeys for every ordinary check. Individually modeled inspection drones assigned to abstract routine duty contribute effective inspection capacity, rather than following explicit equipment-to-equipment journeys. Effective capacity includes ordinary travel, charging and turnaround. Sufficient capacity maintains the intended schedule; fewer contributing drones delay work, and zero usable capacity prevents new inspection fulfillment. Already distributed routine work can continue autonomously during a service center outage within its endurance and other prerequisites; see [outage behavior](#autonomous-operations-and-observation-loss). Do not require the entire installed fleet to be available for any work to progress. Targeted work and routine work must share the same capacity without double-counting committed units.
 
 The service center must expose aggregate schedule health so the operator does not have to inspect every instrument to discover overdue work. Report inspection delays and overdue coverage, with a means of identifying affected equipment; exact register fields, delay statistics and prioritization rules remain to be designed. Preserve the distinction between intended due time and delayed fulfillment so overdue work is not hidden by pushing the schedule forward. Restored capacity permits overdue work to resume; it does not instantly refresh every equipment observation.
 
@@ -112,7 +113,66 @@ Distinguish diagnosis, operational recovery (restart or reconfiguration), workar
 
 Develop the service center first, with real shared servicing behavior and explicit equipment-owner boundaries. A minimal integration contract should cover stable target identity, supported service, eligibility/prerequisites, inspection outcome, accepted completion and subsequent observations. These are responsibilities, not finalized method signatures. The station coordinator mediates explicit requests and outcomes; equipment owners need not duplicate the shared schedule or repair queue, and LOGISTICS need not know the internal workings of every machine.
 
-Use clearly identified development/test fixtures where other equipment owners do not yet implement faults and servicing. Integrate at least one real equipment owner early enough to validate the contract before broad adoption by other subsystem development work. Do not introduce permanent fictional test equipment, a universal component-level damage model, or a generic repair framework in advance of demonstrated need. Exact interfaces, lifecycle states, fleet sizes, dispatch/travel/turnaround durations, power and charging dependencies remain open.
+Use clearly identified development/test fixtures where other equipment owners do not yet implement faults and servicing. Integrate at least one real equipment owner early enough to validate the contract before broad adoption by other subsystem development work. Do not introduce permanent fictional test equipment, a universal component-level damage model, or a generic repair framework in advance of demonstrated need. Concrete interfaces, fleet sizes, scheduling algorithm, dispatch/travel/turnaround durations and electrical ratings remain open.
+
+## Service center and drone operations
+
+Agreed working design; not yet implemented. The service center is the first functional logistics facility to develop. Model its equipment and individually identifiable drones, but abstract routine operations and physical travel. No detailed robot navigation, component-level damage simulation or general manufacturing economy is required.
+
+### Physical equipment and capacity
+
+| Equipment | Responsibilities |
+| --- | --- |
+| Inspection drone bay | Accommodates its assigned inspection fleet; docking, charging, diagnostics, specialized repair and replacement assembly. |
+| Repair drone bay | Corresponding functions for the distinct repair fleet. |
+| Material handoff station | Receives and stages abstracted supplies delivered from the warehouse for collection by drones and use by bay machinery. |
+
+The bays have integrated automated maintenance and independently meaningful availability. Distinguish charging, repair, production and dispatch capabilities where their loss has different operational consequences. A failed material handoff may interrupt material-dependent operations without necessarily stopping inspection or work that already has the required materials. Shared coordination and reporting are service center functions; exact controller hardware and division of electrical consumers remain to be designed.
+
+Each bay has a finite assigned fleet capacity, not merely a count of occupied physical docks. Deployed, returning, disabled and repair-bound drones continue to occupy their assigned slots. Reserve an available slot for each accepted replacement production operation until resolved; do not allow existing assigned units plus reserved production slots to exceed installed capacity. Each produced unit has its own identity and cannot inherit an abandoned unit's outstanding assignments or inspection evidence.
+
+### Drone state and readiness
+
+Model stable individual identity, drone type, assigned bay, condition/readiness, operational state and any explicit assignment. The normal operational distinctions are:
+
+| State | Meaning |
+| --- | --- |
+| Ready | Available for assignment. |
+| Routine | Contributing to an abstract routine service pool (initially inspection). |
+| Assigned | Committed to an explicit inspection, repair or retrieval operation, including required travel. |
+| Returning | Returning to the assigned bay. |
+| Turnaround | Docked, restoring charge and ordinary readiness. |
+| Disabled | Unable to return or work independently; awaiting recovery or abandonment. |
+| Retrieving | Disabled drone is the subject of an active retrieval operation. |
+| Bay repair | Undergoing specialized repair in its bay. |
+
+These are operational distinctions rather than required enum names or a complete transition graph. Keep task progress separate from unit availability where needed. A drone may contribute to only one capacity-consuming operation at a time; a targeted assignment removes its routine contribution for the period of commitment. Do not equate an available fleet slot with an available drone.
+
+Initially abstract energy as readiness, timed powered turnaround and bounded autonomous endurance rather than continuous individual battery charge. Explicit dispatches require sufficient readiness for the supported assignment. Normal charging and travel of routine drones are included in effective capacity; do not simulate every charging cycle. Loss of sustained charging capability must eventually reduce routine capacity (e.g. through endurance deadlines), not stop all drones instantaneously or permit indefinite activity. Exact duration, recharge and interruption rules remain to be designed. Detailed battery modeling is deferred unless justified by gameplay.
+
+### Disabled drone retrieval and abandonment
+
+Drones are complex equipment: full repair is performed only in the appropriate bay. A repair drone can recover a disabled drone in the field by restoring sufficient mobility for its return; it does not restore normal service readiness there.
+
+The operator can request retrieval of a disabled drone. Abstract retrieval as a timed operation that occupies one available repair drone until the disabled unit has been returned to its bay. Then release the retrieving repair drone for ordinary readiness/turnaround and begin the recovered unit's timed bay repair when prerequisites permit. The disabled unit retains its slot throughout. Interrupted retrieval must not silently complete or free capacity before the relevant outcome; exact interruption and recovery rules follow the operation design.
+
+The operator may instead explicitly **ABANDON** a disabled drone after confirmation. This irreversibly removes it from the recoverable fleet and releases its assigned slot. Abandonment authorizes replacement production in that slot, including reservation of capacity while production is pending or active. Validate identity, eligibility and conflicting retrieval commitments; abandonment must not leave an orphaned assignment or allow a later recovery of the removed unit. Replacement is a timed bay operation, not immediate respawn. Producing a new drone from scratch should take longer than ordinary retrieval and bay repair under comparable functioning conditions. Exact durations, material costs, cancellation semantics and automatic replenishment of other empty slots remain open.
+
+### Bay recovery and fleet replacement
+
+The two drone bays have an exceptional autonomous minimum-recovery guarantee. Given sufficient delivered electrical power over time, each must restore enough of its own functionality to enable the player to recover the fleet, even if no drones are available. This minimum recovery cannot require an external drone or an unavailable external material delivery. Represent it as a credible local maintenance capability with elapsed progress; do not grant instantaneous restoration or require the player to solve the same circular dependency first.
+
+Distinguish inoperative, minimum-functional and fully operational capability. Minimum functionality must permit drone production and specialized servicing at least at limited capacity, with the essential readiness/dispatch capabilities needed to recover the fleet. Full functionality may require further servicing or supplies. Drone production uses abstracted warehouse materials as appropriate; distinguish the guaranteed local recovery of the bay from ordinary supply-dependent fleet production. Check that the actual minimum fleet recovery path is feasible under its material and other station dependencies; do not introduce a requirement for an existing drone to manufacture its replacement. The guarantee concerns powered bay recovery and avoiding drone-fleet deadlocks, not unconditional restoration of the entire station or its electrical supply. Exact recovery mechanisms, throughput and power requirements remain to be designed.
+
+Together, powered autonomous bay recovery and operator-authorized abandonment/replacement address the case in which every drone of a fleet is disabled and every slot remains assigned. Test both a full disabled fleet with a working bay and loss of all repair drones with damaged bays. Preserve meaningful loss, repair time and degraded capacity; do not silently create extra units or delete disabled units to make recovery possible.
+
+### Autonomous operations and observation loss
+
+Dispatched drones are autonomous. A service center power or reporting outage is not by itself a reason to stop already committed inspections, repairs, retrieval or return travel. They can continue within their remaining endurance, actual task prerequisites and local capabilities. Existing distributed routine inspection work likewise continues while its drones can sustain it; do not distribute new assignments through unavailable coordination infrastructure. New dispatch requires functioning dispatch capability. Charging, bay repair and production require their actual powered machinery and applicable supplies. A drone's own failure or loss of a task prerequisite can interrupt work independently of the center.
+
+Distinguish completion of physical work from receipt of its report. Retain inspection findings acquired during an outage pending delivery through the relevant functioning observation path. On restoration, reconcile the actual fleet and service state and deliver retained valid findings with their original acquisition timestamps; do not resample past conditions as if observed earlier. The equipment owner may independently report current operational evidence (including restored functionality) through its own functioning telemetry.
+
+When the service center's relevant telemetry is unavailable, live drone assignments, service progress, countdowns and ETAs must be unavailable in the service center and in equipment instruments that depend on those readings. Previously received information may remain visible if marked stale with its observation time; do not extrapolate it as live progress or expose hidden completions. Preserve pending reports and distinguish completed, reported and still-pending work across save/load. Exact reporting path, retention bounds and delivery ordering follow the concrete integration contract.
 
 ## Relationship to TECHNICAL systems
 
@@ -124,13 +184,13 @@ Use explicit dependency interfaces. For example, logistics machinery may require
 
 Design shared servicing infrastructure with credible recovery paths so a single damaged service dependency does not inadvertently prevent all further repairs. Identify circular dependencies during design and verify meaningful degraded operation and recovery as applicable. Possible approaches include redundancy, independently serviceable modules, local servicing mechanisms and limited autonomous recovery.
 
-Slow autonomous restoration of a severely degraded warehouse to a minimum functional level is an exploratory option, not an approved mechanic. Such a capability could permit gradual recovery without immediately restoring full service or every other subsystem. Any implementation must have a credible modeled basis and defined prerequisites rather than spontaneous regeneration. The agreed objective is to avoid unintended dependency deadlocks, not unconditional recovery from all failures. Exact recovery guarantees, minimum capabilities and dependencies remain undecided.
+Slow autonomous restoration of a severely degraded warehouse to a minimum functional level is an exploratory option, not an approved mechanic. Such a capability could permit gradual recovery without immediately restoring full service or every other subsystem. Any implementation must have a credible modeled basis and defined prerequisites rather than spontaneous regeneration. The agreed general objective is to avoid unintended dependency deadlocks, not unconditional recovery from all failures. The [powered drone-bay minimum recovery and fleet replacement guarantee](#bay-recovery-and-fleet-replacement) is an explicit exception to the otherwise equipment-specific recovery design; the warehouse recovery option remains exploratory. Other minimum capabilities and dependencies remain undecided.
 
 ## Unattended operation, observations and persistence
 
 Logistics processes use the same station timeline and causal rules during attended operation and terminal suspension. Configured inspections, replenishment, distribution and servicing progress only when their actual prerequisites permit. Failures, interruptions and completion remain meaningful when the operator is absent. Do not use sleep-specific repair shortcuts or infer that elapsed time alone guarantees successful work.
 
-Apply the [simulation development contract](ARCHITECTURE.md#simulation-development-contract) before implementing each substantial model. Prefer scheduled inspection deadlines and capacity-aware fulfillment for routine work, and explicit deadlines or accumulated active progress for targeted inspections and repairs. Use proportionate analytical advancement where justified; avoid modeling individual vehicle journeys or creating work orders merely to represent routine activity. Account for changes in dependencies at their actual boundaries, avoid unnecessary per-second scans and preserve coherent state and progress across save/load. Integrate actual delivered power through the existing electrical contract when a consumer is introduced. Use observed conditions for alerts and resumption reports; do not expose hidden truth or invent events. Follow the established persistence and verification contracts.
+Apply the [simulation development contract](ARCHITECTURE.md#simulation-development-contract) before implementing each substantial model. Prefer scheduled inspection deadlines and capacity-aware fulfillment for routine work, and explicit deadlines or accumulated active progress for targeted inspections, repairs, retrieval, turnaround, bay recovery and replacement production. Account for endurance, capacity, delivered power and observation-path transitions at their actual boundaries. Use proportionate analytical advancement where justified; avoid modeling individual vehicle journeys or creating work orders merely to represent routine activity. Account for changes in dependencies at their actual boundaries, avoid unnecessary per-second scans and preserve coherent state and progress across save/load. Integrate actual delivered power through the existing electrical contract when a consumer is introduced. Use observed conditions for alerts and resumption reports; do not expose hidden truth or invent events. Follow the established persistence and verification contracts.
 
 ## Operator instruments and development scope
 
@@ -165,7 +225,7 @@ As mechanics become available, distinguish idle, active, constrained, interrupte
 
 ### Service center supervision (agreed direction)
 
-The functional service center instrument will expose distinct inspection and repair availability, explicit service operations where modeled, and routine inspection schedule health, including overdue coverage/delays and affected equipment. Equipment instruments show their own external inspection timestamp and applicable findings, and expose supported inspection/repair requests through validated interfaces. The overview remains aggregate. Exact controls, layouts and readings follow the concrete model; the current graphical draft has no live servicing telemetry.
+The functional service center instrument will expose separate bay capabilities, fleet slot occupancy and individual drone readiness/assignments, material handoff availability, explicit operation status (including retrieval, bay repair and production), and routine inspection schedule health with overdue coverage/delays and affected equipment. Provide eligible retrieval and confirmed abandonment/replacement controls. Equipment instruments show their own external inspection timestamp and applicable findings, and expose supported inspection/repair requests through validated interfaces. Mark service information unavailable or stale when its reporting path fails, as specified above. The overview remains aggregate. Exact controls, layouts and readings follow the concrete model; the current graphical draft has no live servicing telemetry.
 
 ### Facility navigation
 
@@ -201,12 +261,12 @@ Begin with the service center and its shared inspection and repair capabilities,
 
 ## Deferred decisions
 
-- Installed warehouse, workshop and reclamation machinery; capacities, operational stock categories, processing and return benefits.
-- Inspection/repair drone fleet sizes, readiness, lifecycle, actual capabilities, charging/power and other dependencies; exact fixed and equipment-integrated maintenance mechanisms and remaining eligible machinery.
-- Inspection methods and cadence, coverage, capacity accounting, overdue metrics, travel/operation timings, interruption, prioritization, and fault-specific automatic/manual authorization rules.
-- Concrete equipment-owner servicing interfaces, simulation/persistence contract and initial integration target.
-- Preventative maintenance, repair outcomes, distribution abstraction and spatial accessibility.
-- Recovery mechanisms for the logistics infrastructure itself.
+- Installed warehouse and reclamation machinery; capacities, operational stock categories, processing and return benefits; detailed service center machinery and concurrency limits.
+- Fleet sizes and initial composition, exact readiness/transition rules, endurance and turnaround values, electrical demand and allocation, integrated maintenance mechanisms and remaining eligible machinery.
+- Inspection cadence/coverage, capacity accounting, overdue metrics, travel and operation timings, interruption, prioritization, and fault-specific automatic/manual authorization rules.
+- Minimum bay recovery mechanism, power/time/throughput and viable supply dependencies; replacement and retrieval costs, abandonment eligibility and production cancellation/other empty-slot policy.
+- Concrete equipment-owner servicing and reporting interfaces, bounded pending evidence retention/delivery, simulation/persistence contract and initial integration target.
+- Preventative maintenance, repair outcomes, distribution abstraction, spatial accessibility and recovery of other logistics infrastructure.
 - Future security integration and detailed utility dependencies.
 - Detailed facility instruments, observable flow/count semantics, final visual composition and gameplay balancing.
 

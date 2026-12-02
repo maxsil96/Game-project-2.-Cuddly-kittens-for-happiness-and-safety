@@ -648,9 +648,10 @@ func _run() -> void:
 	visible_test.free()
 	check(app.station_session.state.network.export_state() == original_network, "Pan changes no simulation state")
 	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
+	var first_edge: String = app._network._ids("edge")[0]
 	app._dispatch(2)
-	check(app._network.selection_kind == "edge" and app._network.selected_id == "T01", "MFD link selection")
-	check(not app.station_session.state.network.readings().edges["T01"].configured, "Selecting an edge does not establish it")
+	check(app._network.selection_kind == "edge" and app._network.selected_id == first_edge, "MFD link selection follows current directory order")
+	check(not app.station_session.state.network.readings().edges[first_edge].configured and app.station_session.state.network.export_state() == original_network, "Selecting an edge does not establish it")
 	app._network.select_item("node","ORB-01")
 	check(not app._network._connection_rows.has("S01"), "Default inspection hides unconfigured speculative connection")
 	app._network._all_links_button.set_pressed_no_signal(true)
@@ -2774,10 +2775,9 @@ func _test_comms_live_indications() -> void:
 	check(row.text == row_caption and is_same(row_style, row.get_theme_stylebox("normal")), "Unchanged COMMS register preserves caption and style")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
 	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
-	comms._controls["HF-01/channel"].button_down.emit()
-	comms._controls["HF-01/channel"].pressed.emit()
-	_comms_button(comms._controls["choice/row0"])
-	_comms_button(comms._controls["register/inspect"])
+	check(app.station_session.state.hf_link.readings().channel == "A", "Native traffic fixture starts on channel A")
+	# The preset is already configured. Reapplying it would be disabled
+	# and leave a selection preview open, blocking assignment.
 	comms._controls["HF-01/assign"].button_down.emit()
 	comms._controls["HF-01/assign"].pressed.emit()
 	comms._rows["NET-01"].button_down.emit()
@@ -3911,8 +3911,8 @@ func _test_remote_node_interface() -> void:
 		var status_fixture: Dictionary = fixture_snapshot.duplicate(true)
 		status_fixture.node.report = {}
 		status_fixture.node.equipment_observation = {"quality": "UNKNOWN", "report": {}}
-		instrument.service = "STATUS"
 		instrument.refresh(status_fixture, {})
+		instrument.select_service("STATUS")
 		check(instrument._status_tiles.visible and instrument._status_values["SAT TERMINALS"].text == "--", "Unknown STATUS leaves equipment readings blank: " + palette)
 		status_fixture = status_fixture.duplicate(true)
 		status_fixture.node.report = {"received_at": state.scenario_seconds(), "text": "FIXTURE STATUS", "equipment": {"functioning_sat_terminals": 0, "forwarding": false}}

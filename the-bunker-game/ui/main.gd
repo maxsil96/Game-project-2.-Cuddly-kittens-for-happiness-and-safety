@@ -1083,7 +1083,12 @@ func _refresh_overview() -> void:
 			capture.begin_scope("ui.comms_page")
 			capture.begin_scope("ui.comms_readings")
 		var devices: Array[Dictionary] = station_session.state.communications.readings()
-		var supply: Dictionary = station_session.state.electrical.readings()
+		# COMMS/EQUIP consume only their individual supply records. Do not
+		# construct unrelated generators, storage or distribution readings.
+		var consumers: Array[Dictionary] = []
+		for unit in devices:
+			consumers.append(station_session.state.electrical.consumer_reading(unit.id))
+		var supply := {"consumers": consumers}
 		var hf: Dictionary = station_session.state.hf_link.readings()
 		var now := station_session.state.scenario_seconds()
 		var satellite: Dictionary = station_session.state.satellites.readings(now, false)

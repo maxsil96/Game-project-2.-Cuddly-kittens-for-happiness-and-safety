@@ -14,6 +14,10 @@ var selected_content := ""
 var _snapshot: Dictionary = {}
 var _possessed: Dictionary = {}
 var _title: Label
+var _identity: NodeIdentity
+var _route_metrics: Label
+var _record_info: Label
+var _cache_summary: Label
 var _connection: Label
 var _route: Label
 var _service_stamp: Label
@@ -75,9 +79,17 @@ func _ready() -> void:
 	var header := _panel(self)
 	var line := HBoxContainer.new()
 	header.add_child(line)
-	_title = _label(line, target + " // REMOTE ACCESS", 17, "text_bright")
-	_connection = _label(line, "UNVERIFIED", 14, "warning")
+	_identity = NodeIdentity.new()
+	_identity.palette_id = palette_id
+	_identity.custom_minimum_size = Vector2(34, 30)
+	line.add_child(_identity)
+	_title = _label(line, target + " // REMOTE ACCESS", 15, "text_bright")
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_connection = _label(line, "UNVERIFIED", 12, "warning")
+	_connection.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_connection.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_route_metrics = _label(header, "", 11, "accent")
+	_route_metrics.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_route = _label(header, "", 11, "muted")
 	_route.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var workspace := HBoxContainer.new()
@@ -85,8 +97,8 @@ func _ready() -> void:
 	workspace.add_theme_constant_override("separation", 6)
 	add_child(workspace)
 	var sidebar := _panel(workspace)
-	sidebar.get_parent().custom_minimum_size.x = 174
-	_label(sidebar, "// SERVICE REGISTER", 12, "accent")
+	sidebar.get_parent().custom_minimum_size.x = 132
+	_label(sidebar, "// SERVICES", 12, "accent")
 	for name in ["OVERVIEW", "STATUS", "REPOSITORY"]:
 		var button := _button(sidebar, name, select_service.bind(name))
 		button.toggle_mode = true
@@ -94,6 +106,11 @@ func _ready() -> void:
 		_service_buttons[name] = button
 	_service_stamp = _label(sidebar, "", 11, "muted")
 	_service_stamp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sidebar.add_child(spacer)
+	_cache_summary = _label(sidebar, "", 11, "muted")
+	_cache_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var main := _panel(workspace, true)
 	_heading = _label(main, "", 14, "accent")
 	var scroll := ScrollContainer.new()
@@ -108,6 +125,9 @@ func _ready() -> void:
 	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_entries = VBoxContainer.new()
 	body.add_child(_entries)
+	_record_info = _label(body, "", 11, "muted")
+	_record_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_record_info.hide()
 	_progress = _label(main, "", 11, "text_bright")
 	_progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_bar = ProgressBar.new()
@@ -236,7 +256,9 @@ func _sync() -> void:
 	var node: Dictionary = _snapshot.node
 	var observations: Dictionary = _snapshot.observations
 	var kind: String = node.definition.kind
-	_title.text = "%s  //  %s TERMINAL" % [target, "ORBITAL" if kind == "ORBITAL" else kind]
+	_identity.configure(kind, node.definition.get("orbit_class", ""))
+	_title.text = "%s / %s" % [target, node.definition.get("orbit_class", kind) if kind == "ORBITAL" else kind]
+	_title.tooltip_text = _title.text
 	var active := false
 	var active_path: Dictionary = {}
 	var selected_job := _job("DOWNLOAD", selected_content) if service == "REPOSITORY" else {}
@@ -253,7 +275,10 @@ func _sync() -> void:
 	var route: Dictionary = active_path if active else node.path
 	_connection.text = "REACHABLE" if _reachable() else ("TRANSFER ACTIVE / UNVERIFIED" if active else "OFFLINE / " + str(node.status))
 	_connection.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if _reachable() else "warning"))
-	_route.text = "NO VERIFIED ROUTE / LOCAL WORKSPACE" if route.is_empty() else "%s %s  /  %d B/s  /  %d s ONE WAY  /  %s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency, " > ".join(PackedStringArray(route.nodes))]
+	_connection.tooltip_text = _connection.text
+	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  %d B/s  |  %d s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency]
+	_route_metrics.tooltip_text = _route_metrics.text
+	_route.text = "PATH // NOT AVAILABLE" if route.is_empty() else "MERIDIAN > " + " > ".join(PackedStringArray(route.nodes))
 	_route.tooltip_text = _route.text
 	var reported := _reported()
 	for name in _service_buttons:
@@ -265,9 +290,17 @@ func _sync() -> void:
 	_service_stamp.text = "REGISTER NOT LOADED" if register.is_empty() else "REGISTER RECEIVED\n" + _stamp(register.received_at)
 	_heading.text = "// " + service
 	var entries: Array = observations.get("INDEX", {}).get("data", {}).get("entries", [])
+	_cache_summary.text = "LOCAL CACHE\n%d SERVICE(S)\n%d LOCAL RECORD(S)" % [observations.size(), _possessed.size()]
 	_entries.visible = service == "REPOSITORY"
+	_record_info.hide()
 	if service == "REPOSITORY":
 		_sync_entries(entries)
+		for entry in entries:
+			if entry.id != selected_content:
+				continue
+			_record_info.show()
+			_record_info.text = "ID // %s\n%s / %d B / ISSUED %s" % [entry.id, entry.get("category", "DOCUMENT"), entry.size, _stamp(entry.get("issued_at", -1))]
+			break
 	_commands.clear()
 	if service == "OVERVIEW":
 		_details.text = "LOCAL REMOTE ACCESS SOFTWARE\nNODE: %s  /  CLASS: %s\nFORWARDING: %s\n\n%s" % [target, kind, "SUPPORTED" if node.definition.forward else "ENDPOINT", "Request the remote service register." if register.is_empty() else "Received services remain available locally. Refresh to request updated information."]
@@ -302,6 +335,7 @@ func _sync() -> void:
 	for event in _snapshot.events:
 		lines.append("%s  %s  %s  %s" % [_stamp(event.time), event.action, event.outcome, event.uplink])
 	_console.text = "\n".join(lines) if not lines.is_empty() else "NO RETAINED EXCHANGES"
+	_console.tooltip_text = _console.text
 	for slot in _buttons:
 		var button: CommandButton = _buttons[slot]
 		var command: Dictionary = _commands.get(slot, {})
@@ -376,3 +410,38 @@ func show_result(result: Dictionary) -> void:
 	_notice.text = result.message
 	_notice.tooltip_text = result.message
 	_notice.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if result.accepted else "warning"))
+
+
+# Small palette-native identity mark, drawn only when the known class changes.
+class NodeIdentity extends Control:
+	var palette_id := "amber"
+	var _kind := ""
+	var _orbit := ""
+
+	func configure(kind: String, orbit: String) -> void:
+		if kind == _kind and orbit == _orbit:
+			return
+		_kind = kind
+		_orbit = orbit
+		queue_redraw()
+
+	func _draw() -> void:
+		var ink := Palettes.color(palette_id, "text_bright")
+		var border := Palettes.color(palette_id, "border")
+		var p := size * 0.5
+		draw_rect(Rect2(Vector2(1, 1), size - Vector2(2, 2)), border, false, 1.0)
+		match _kind:
+			"ORBITAL":
+				if _orbit == "HEO":
+					draw_polyline(PackedVector2Array([p + Vector2(0,-10), p + Vector2(10,0), p + Vector2(0,10), p + Vector2(-10,0), p + Vector2(0,-10)]), ink, 1.5, true)
+				else:
+					draw_rect(Rect2(p - Vector2(5,8), Vector2(10,16)), ink, false, 1.5)
+					draw_rect(Rect2(p - Vector2(14,4), Vector2(7,8)), ink, false, 1.0)
+					draw_rect(Rect2(p + Vector2(7,-4), Vector2(7,8)), ink, false, 1.0)
+			"WEATHER":
+				draw_arc(p, 10, 0, TAU, 24, ink, 1.5, true)
+				draw_polyline(PackedVector2Array([p + Vector2(-7,2), p + Vector2(-3,-4), p, p + Vector2(4,4), p + Vector2(7,-2)]), ink, 1.3, true)
+			_:
+				draw_polyline(PackedVector2Array([p + Vector2(0,-10), p + Vector2(10,8), p + Vector2(-10,8), p + Vector2(0,-10)]), ink, 1.5, true)
+				draw_line(p + Vector2(0,-5), p + Vector2(0,5), ink, 1.3)
+				draw_line(p + Vector2(-4,1), p + Vector2(4,1), ink, 1.3)

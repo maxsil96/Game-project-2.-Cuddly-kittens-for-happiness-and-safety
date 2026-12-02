@@ -3761,6 +3761,23 @@ func _test_data_archive_interface() -> void:
 	app.queue_free()
 	await process_frame
 
+# Compare actual shared drawing inputs/visibility against a full register,
+# without changing selection, pan or authoritative state.
+func _check_docked_map_projection(app: Control, state: State) -> void:
+	var map: NetworkPage.NetworkMap = app._remote_map
+	var narrow: Dictionary = map.snapshot
+	var visual_key: Array = map._visual_signature()
+	var shown: Dictionary = map._shown.duplicate()
+	var marks: Dictionary = map.chain_marks()
+	var now := state.scenario_seconds()
+	var contacts := state.satellites.contacts
+	var current := contacts.timing_predictions(now)
+	var earlier := contacts.timing_predictions(now - 60)
+	map.refresh(state.network.readings(), current, "node", map.selection_id, earlier)
+	check(map._visual_signature() == visual_key and map._shown == shown and map.chain_marks() == marks, "Docked map drawing semantics match full NETWORK register")
+	map.refresh(narrow, current, "node", map.selection_id, earlier)
+	check(map._visual_signature() == visual_key and not map.snapshot.has("events"), "Docked map returns to narrow projection")
+
 func _test_remote_node_interface() -> void:
 	var app = Scene.instantiate()
 	var session := Session.new(TimingFixture.new(false))
@@ -3803,8 +3820,17 @@ func _test_remote_node_interface() -> void:
 	var scope_ids: Array = []
 	for row in capture.report().scopes:
 		scope_ids.append(row.scope)
-	for scope in ["ui.network_page", "ui.remote_map", "ui.remote_terminal", "ui.network_predictions", "network.full_readings", "network.remote_readings"]:
+	for scope in ["ui.network_page", "ui.remote_map", "ui.remote_terminal", "ui.network_predictions", "network.full_readings", "network.map_readings", "network.remote_readings"]:
 		check(scope in scope_ids, "Live capture exposes " + scope)
+	var remote_capture := Profiler.new()
+	state.set_profiler(remote_capture)
+	app._refresh_overview()
+	state.set_profiler(null)
+	var remote_scopes: Array = []
+	for row in remote_capture.report().scopes:
+		remote_scopes.append(row.scope)
+	check("network.map_readings" in remote_scopes and "network.full_readings" not in remote_scopes, "Docked map never requests full NETWORK register")
+	_check_docked_map_projection(app, state)
 	check(state.export_state() == before, "Instrument profiling does not change station state")
 	await process_frame
 	await process_frame

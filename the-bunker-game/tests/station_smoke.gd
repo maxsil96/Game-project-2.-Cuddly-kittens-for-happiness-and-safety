@@ -2566,7 +2566,49 @@ func _test_network_report_freshness() -> void:
 
 # Offline candidate parity and discrete half-open contact semantics. The live
 # station still runs the original two-target fixture until integration.
+# Compare the timing-only presentation API against the original full geometry
+# path, including past queries, exact boundaries and catalogue withdrawal.
+func _check_timing_prediction(contacts: SatelliteContacts, id: String, now: int) -> void:
+	var full := contacts.prediction(id, now)
+	var narrow := contacts.timing_prediction(id, now)
+	for key in ["azimuth_deg", "azimuth_valid", "elevation_deg", "range_km"]:
+		full.erase(key)
+	check(narrow == full, "Timing-only contact parity " + id + "/" + str(now))
+
+func _test_timing_predictions() -> void:
+	var known := OrbitCatalogue.new()
+	var contacts := SatelliteContacts.new(null, known)
+	for id in known.ids():
+		var protocol := known.protocol_id(id)
+		var windows: Array = OrbitBaseline.RECORDS[id].windows
+		for now in [0, -60, 259200, OrbitGeometry.CYCLE_SECONDS - 1, OrbitGeometry.CYCLE_SECONDS, 10000 * OrbitGeometry.CYCLE_SECONDS]:
+			_check_timing_prediction(contacts, protocol, int(now))
+		if not windows.is_empty():
+			var aos: int = int(windows[0][0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			var los: int = int(windows[0][1]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			for now in [aos - 1, aos, los - 1, los, los + 59, los + 60]:
+				_check_timing_prediction(contacts, protocol, int(now))
+	var full := contacts.predictions(259200)
+	var timing := contacts.timing_predictions(259200)
+	check(full.size() == timing.size(), "Timing projection preserves catalogue membership")
+	for index in range(timing.size()):
+		check(full[index].id == timing[index].id, "Timing projection preserves catalogue order")
+	contacts.replace_known_catalogue(OrbitCatalogue.new(false, OrbitBaseline.PUBLISHED_IDS))
+	check(contacts.timing_prediction("HEO-001", 259200).is_empty() and contacts.timing_predictions(259200).size() == 20, "Timing projection respects catalogue withdrawal")
+	var fixture := SatelliteContacts.new(null, null, TimingFixture.new())
+	for id in fixture.targets():
+		for now in [0, 15, 359, 360, 419, 420, 7200]:
+			_check_timing_prediction(fixture, id, int(now))
+	var state := State.new()
+	var before := state.export_state()
+	var full_reading := state.satellites.readings(259200)
+	var overview := state.satellites.readings(259200, false)
+	check(overview.units == full_reading.units and overview.long_range == full_reading.long_range, "Overview retains exact equipment readings")
+	check(overview.predictions == state.satellites.contacts.timing_predictions(259200), "Overview uses timing-only constellation")
+	check(state.export_state() == before, "Timing-only reads do not change authoritative state")
+
 func _test_orbital_foundation() -> void:
+	_test_timing_predictions()
 	var known := OrbitCatalogue.new()
 	var world := OrbitCatalogue.new(true)
 	check(known.ids().size() == 22 and world.ids().size() == 22, "Independent initial orbital catalogues")

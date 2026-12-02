@@ -1999,7 +1999,7 @@ func _test_logistics_layout() -> void:
 			for button in overview.facility_buttons.values():
 				check(workspace.encloses(button.get_global_rect()) and button.size.x > 100.0 and button.size.y > 60.0, "Logistics facility target fits: " + palette)
 			check(overview.find_children("*", "Button", true, false).size() == 3, "Reserved command wells are not interactive controls")
-			check(overview._glyphs.size() == LogisticsPage.ROUTE_POINTS.size() and overview._endpoint_glows.size() == overview._glyphs.size() and not overview._activity_layer.visible, "Bounded retained effects hidden by default")
+			check(overview._glyphs.size() == LogisticsPage.ROUTE_POINTS.size() and overview._endpoint_glows.size() == overview._glyphs.size() and overview._route_highlights.size() == overview._glyphs.size() and not overview._activity_layer.visible, "Bounded retained effects hidden by default")
 			check(not overview.is_processing(), "No recurring work for static logistics schematic")
 			shell.content.remove_child(overview)
 			overview.queue_free()
@@ -2022,7 +2022,14 @@ func _test_logistics_preview() -> void:
 	check(overview.preview_activity and overview.is_processing() and overview._activity_layer.visible, "All logistics paths animate only in preview")
 	var glyph = overview._glyphs[0]
 	var glow = overview._endpoint_glows[0]
+	var highlight = overview._route_highlights[0]
 	var path = overview._paths[0]
+	for index in range(overview._paths.size()):
+		var route = overview._paths[index]
+		var edges = overview._route_highlights[index]
+		var half_width: float = LogisticsPage.RAIL_HALF_WIDTH if LogisticsPage.ROUTE_KINDS[index] == 0 else LogisticsPage.GUIDEWAY_HALF_WIDTH
+		var edge_offset: float = half_width + LogisticsPage.HIGHLIGHT_OFFSET
+		check(edges.left == LogisticsPage.offset_rail(route.points, -edge_offset) and edges.right == LogisticsPage.offset_rail(route.points, edge_offset), "Activity highlight follows full outer route edges")
 	var long_path = overview._paths[1]
 	var short_distance: float = path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
 	var long_distance: float = long_path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
@@ -2030,23 +2037,26 @@ func _test_logistics_preview() -> void:
 	overview._preview_seconds = LogisticsPage.PREVIEW_DISPATCH_SECONDS * 0.5
 	overview._place_preview_glyphs()
 	check(glyph.visible and glyph.modulate.a > 0.0 and glyph.modulate.a < 1.0 and glow.visible and glow.position.is_equal_approx(path.points[0]), "Dispatch fades in carrier at source glow")
-	check(not overview._glyphs[1].visible, "Routes start staggered")
+	check(highlight.visible and is_equal_approx(highlight.modulate.a, LogisticsPage.HIGHLIGHT_OPACITY * 0.5), "Dispatch ramps route highlight")
+	check(not overview._glyphs[1].visible and not overview._route_highlights[1].visible, "Routes start staggered")
 	overview._preview_seconds = LogisticsPage.PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds * 0.25
 	overview._place_preview_glyphs()
 	var position_before: Vector2 = glyph.position
 	overview._process(path.preview_travel_seconds * 0.25)
 	check(glyph.visible and not glow.visible and not glyph.position.is_equal_approx(position_before) and overview._glyphs[0] == glyph, "Travel moves retained glyph without endpoint glow")
+	check(highlight.visible and is_equal_approx(highlight.modulate.a, LogisticsPage.HIGHLIGHT_OPACITY), "Transit holds route highlight steady")
 	var acceptance_start: float = LogisticsPage.PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds
 	overview._preview_seconds = acceptance_start + LogisticsPage.PREVIEW_ACCEPT_SECONDS * 0.25
 	overview._place_preview_glyphs()
 	check(glyph.visible and glyph.modulate.a < 1.0 and glow.visible and glow.position.is_equal_approx(path.points[path.points.size() - 1]), "Delivery fades carrier into destination glow")
+	check(highlight.visible and is_equal_approx(highlight.modulate.a, LogisticsPage.HIGHLIGHT_OPACITY * 0.75), "Acceptance fades route highlight")
 	var idle_start: float = acceptance_start + LogisticsPage.PREVIEW_ACCEPT_SECONDS
 	overview._preview_seconds = idle_start + LogisticsPage.preview_idle_seconds(0) * 0.5
 	overview._place_preview_glyphs()
-	check(not glyph.visible and not glow.visible, "Completed transfer leaves an idle interval")
+	check(not glyph.visible and not glow.visible and not highlight.visible, "Completed transfer leaves an unlit idle interval")
 	overview._preview_seconds = idle_start + LogisticsPage.preview_idle_seconds(0) + LogisticsPage.PREVIEW_DISPATCH_SECONDS * 0.5
 	overview._place_preview_glyphs()
-	check(glyph.visible and glow.visible and glow.position.is_equal_approx(path.points[0]) and overview._endpoint_glows[0] == glow, "Next dispatch reuses the same carrier and endpoint glow")
+	check(glyph.visible and glow.visible and glow.position.is_equal_approx(path.points[0]) and overview._endpoint_glows[0] == glow and overview._route_highlights[0] == highlight and highlight.visible, "Next dispatch reuses carrier, endpoint glow and route highlight")
 	overview.hide()
 	check(not overview.is_processing() and not overview._activity_layer.visible, "Hidden logistics preview suspends effects")
 	overview.show()

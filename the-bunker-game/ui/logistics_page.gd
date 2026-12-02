@@ -46,6 +46,10 @@ const PREVIEW_IDLE_SECONDS := 1.2
 const PREVIEW_IDLE_VARIATION := 0.25
 const PREVIEW_STAGGER_SECONDS := 0.37
 const GLYPH_MARGIN := 7.0
+const RAIL_HALF_WIDTH := 3.0
+const GUIDEWAY_HALF_WIDTH := 4.0
+const HIGHLIGHT_OFFSET := 1.0
+const HIGHLIGHT_OPACITY := 0.85
 const DEPOT_RECT := Rect2(65, 63, 190, 32)
 const SUMMARY_RECTS := [Rect2(536, 53, 122, 50), Rect2(667, 53, 122, 50), Rect2(798, 53, 122, 50)]
 const ACTIVITY_RECT := Rect2(40, 332, 880, 68)
@@ -64,6 +68,7 @@ var _activity_layer: Node2D
 var _paths: Array[TransportPath] = []
 var _glyphs: Array[TransportGlyph] = []
 var _endpoint_glows: Array[EndpointGlow] = []
+var _route_highlights: Array[RouteHighlight] = []
 var _preview_seconds := 0.0
 
 func _init(palette: String = "amber", destination: String = "logistics", preview: bool = false) -> void:
@@ -165,7 +170,7 @@ static func route_marks(points: PackedVector2Array, half_width: float, pitch: fl
 func _draw_route(points: PackedVector2Array, guideway: bool, service: bool = false) -> void:
 	# Full-length static tracks. Direction is conveyed by actual movement.
 	var tint := _color("muted") if service else _color("border_bright")
-	var half_width := 4.0 if guideway else 3.0
+	var half_width := GUIDEWAY_HALF_WIDTH if guideway else RAIL_HALF_WIDTH
 	draw_polyline(offset_rail(points, -half_width), tint, 1.0, true)
 	draw_polyline(offset_rail(points, half_width), tint, 1.0, true)
 	var marks := route_marks(points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0)
@@ -191,6 +196,17 @@ func _build_activity_layer() -> void:
 	for index in range(ROUTE_POINTS.size()):
 		var path := TransportPath.new(PackedVector2Array(ROUTE_POINTS[index]))
 		_paths.append(path)
+		var highlight := RouteHighlight.new()
+		var half_width := RAIL_HALF_WIDTH if ROUTE_KINDS[index] == 0 else GUIDEWAY_HALF_WIDTH
+		var edge := half_width + HIGHLIGHT_OFFSET
+		highlight.left = offset_rail(path.points, -edge)
+		highlight.right = offset_rail(path.points, edge)
+		highlight.ink = _color("accent")
+		highlight.hide()
+		_activity_layer.add_child(highlight)
+		# Keep every route highlight behind every moving carrier and halo.
+		_activity_layer.move_child(highlight, index)
+		_route_highlights.append(highlight)
 		var glow := EndpointGlow.new()
 		glow.ink = _color("accent")
 		glow.hide()
@@ -225,16 +241,18 @@ func _process(delta: float) -> void:
 	_place_preview_glyphs()
 
 func _place_preview_glyphs() -> void:
-	# One retained carrier and one reusable endpoint glow per route. No
+	# One retained carrier, endpoint glow and edge highlight per route. No
 	# per-transfer allocation or redraw; only transforms, opacity and visibility.
 	for index in range(_paths.size()):
 		var path := _paths[index]
 		var glyph := _glyphs[index]
 		var glow := _endpoint_glows[index]
+		var highlight := _route_highlights[index]
 		var elapsed := _preview_seconds - float(index) * PREVIEW_STAGGER_SECONDS
 		if elapsed < 0.0:
 			glyph.hide()
 			glow.hide()
+			highlight.set_strength(0.0)
 			continue
 		var cycle := PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds + PREVIEW_ACCEPT_SECONDS + preview_idle_seconds(index)
 		var phase := fposmod(elapsed, cycle)
@@ -244,21 +262,25 @@ func _place_preview_glyphs() -> void:
 			glyph.modulate.a = progress
 			glyph.show()
 			glow.present(path.points[0], sin(progress * PI), 0.8 + progress * 0.3)
+			highlight.set_strength(progress * HIGHLIGHT_OPACITY)
 		elif phase < PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds:
 			var progress := (phase - PREVIEW_DISPATCH_SECONDS) / path.preview_travel_seconds
 			path.place(glyph, lerpf(GLYPH_MARGIN, path.length - GLYPH_MARGIN, progress))
 			glyph.modulate.a = 1.0
 			glyph.show()
 			glow.hide()
+			highlight.set_strength(HIGHLIGHT_OPACITY)
 		elif phase < PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds + PREVIEW_ACCEPT_SECONDS:
 			var progress := (phase - PREVIEW_DISPATCH_SECONDS - path.preview_travel_seconds) / PREVIEW_ACCEPT_SECONDS
 			path.place(glyph, path.length - GLYPH_MARGIN)
 			glyph.modulate.a = maxf(0.0, 1.0 - progress * 2.0)
 			glyph.visible = progress < 0.5
 			glow.present(path.points[path.points.size() - 1], 1.0 - progress, 0.85 + progress * 0.35)
+			highlight.set_strength((1.0 - progress) * HIGHLIGHT_OPACITY)
 		else:
 			glyph.hide()
 			glow.hide()
+			highlight.set_strength(0.0)
 
 static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
@@ -431,3 +453,20 @@ class EndpointGlow:
 		draw_circle(Vector2.ZERO, 7.0, Color(ink, 0.20), true, -1.0, true)
 		draw_circle(Vector2.ZERO, 4.0, Color(ink, 0.48), true, -1.0, true)
 		draw_circle(Vector2.ZERO, 2.5, ink, true, -1.0, true)
+
+# Retained accent strokes follow the outer track edges, including bends.
+# The static patterned infrastructure stays visible during idle intervals.
+class RouteHighlight:
+	extends Node2D
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	var ink := Color.WHITE
+
+	func set_strength(strength: float) -> void:
+		modulate.a = clampf(strength, 0.0, 1.0)
+		visible = strength > 0.0
+
+	func _draw() -> void:
+		for edge in [left, right]:
+			draw_polyline(edge, Color(ink, 0.18), 3.0, true)
+			draw_polyline(edge, ink, 1.3, true)

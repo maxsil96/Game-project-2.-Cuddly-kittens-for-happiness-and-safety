@@ -15,9 +15,9 @@ var profiler: Profiler
 func set_profiler(capture: Profiler) -> void:
 	profiler = capture
 	electrical.profiler = capture
-	satellites.contacts.profiler = capture
 
 const Alerts = preload("res://simulation/station_alerts.gd")
+const Archive = preload("res://simulation/data/data_archive.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
@@ -29,6 +29,7 @@ const NetworkRouter = preload("res://simulation/communications/network_router.gd
 const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 
 var alerts := Alerts.new()
+var archive := Archive.new()
 # Explicit source collectors owned by station composition; no global registry.
 var _alert_sources: Dictionary = {}
 var electrical := Electrical.new()
@@ -421,6 +422,7 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				profiler.end_scope()
 			_stepped_seconds += 1
+			archive.advance_to(scenario_seconds())
 			# Establish observed failures before the next allocation can make
 			# them stale. The session publishes only after both reconciliations.
 			if post_failure_observed and _alert_sources.has(ELECTRONICS_ALERT_SOURCE):
@@ -497,7 +499,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive"]
 
 func export_state() -> Dictionary:
 	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
@@ -509,7 +511,7 @@ func export_state() -> Dictionary:
 		"electrical": electrical.export_state(), "electrical_diagnostics": electrical_diagnostics.export_state(),
 		"communications": communications.export_state(), "external_world": external_world.export_state(),
 		"hf_link": hf_link.export_state(), "satellites": satellites.export_state(),
-		"network": network.export_state(), "alerts": alerts.export_state()}
+		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -558,6 +560,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 	storage_status = statuses.storage as Status
 	_external_outage_observation = observation
 	var now := scenario_seconds()
+	if not archive.restore_state(snapshot.archive, now):
+		return "INVALID LOCAL DATA ARCHIVE"
 	if not environment.restore_state(snapshot.environment):
 		return "INVALID ENVIRONMENT"
 	if not electrical.restore_state(snapshot.electrical):

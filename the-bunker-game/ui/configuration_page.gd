@@ -117,7 +117,7 @@ func _build_configuration() -> void:
 
 func _build_debug() -> void:
 	_label("DEVELOPER / DEBUG", 25, "text_bright")
-	_label("SIMULATION PAUSED // Session-only diagnostics; reset on restart.", 14, "accent")
+	_label("SIMULATION PAUSED // Explicit developer actions.", 14, "accent")
 	_label("POWER / RENDERING", 18, "text_bright")
 	var cache_row := _row("STATIC SCHEMATIC")
 	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache)
@@ -130,6 +130,8 @@ func _build_debug() -> void:
 	add_child(actions)
 	_action(actions, "PROFILER", "profiler")
 	_action(actions, "TEST POWER / RESUME", "test_power")
+	_action(actions, "DATA SAMPLES", "test_data")
+	_label("DATA SAMPLES adds labelled local example files; records may persist in saves.", 12, "muted")
 	_action(actions, "BACK TO CONFIG", "close_debug")
 
 func _build_quit() -> void:

@@ -21,11 +21,9 @@ var _contact: Label
 var _rate: Label
 var _transfer: Label
 var _progress: ProgressBar
-var _download: Label
 var _upload: Label
 var _result: Label
 var _session_button: Button
-var _get_button: Button
 var _send_button: Button
 var _inhibitor: Label
 var _traffic: Label
@@ -146,13 +144,9 @@ func _ready() -> void:
 	_traffic = _label(left,"",11,"text")
 	var actions := HBoxContainer.new()
 	left.add_child(actions)
-	_get_button = _button(actions)
 	_send_button = _button(actions)
 	_build_rack_register(left.get_parent())
 	var right := _panel(body)
-	_label(right, "// RECEIVED EPHEMERIS ARCHIVE", 13, "accent")
-	_download = _record(right)
-	right.add_child(HSeparator.new())
 	_label(right, "// DIAGNOSTIC UPLOAD / LAST ACK", 13, "accent")
 	_upload = _record(right)
 	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
@@ -283,7 +277,6 @@ func _update_controls() -> void:
 	var data: Dictionary = _unit.data
 	_path.disabled = data.active or _rack_preview
 	_set_button(_session_button,"DROP SESSION" if data.active else "CONNECT","disconnect" if data.active else "connect","",not _rack_preview and (data.active or data.can_connect))
-	_set_button(_get_button,"GET EPH","download","",not _rack_preview and data.can_transfer)
 	_set_button(_send_button,"SEND DIAG","upload","",not _rack_preview and data.can_transfer)
 	var reason := ""
 	if not data.active and not data.can_connect:
@@ -376,11 +369,6 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 	_traffic.text = "LAST INTERVAL / --\nNATIVE TX -- / RX --\nROUTED TX -- / RX --"
 	if int(traffic.get("interval_end",-1)) >= 0 and not data.rack.is_empty() and interval.get("rack","") == data.rack:
 		_traffic.text = "LAST INTERVAL / %s\nNATIVE TX %d B / RX %d B\nROUTED TX %d B / RX %d B" % [_stamp(int(traffic.interval_end)),int(interval.get("native_tx",0)),int(interval.get("native_rx",0)),int(interval.get("routed_tx",0)),int(interval.get("routed_rx",0))]
-	var received: Dictionary = data.last_download
-	if received.is_empty():
-		_download.text = "NO ARCHIVE RECEIVED"
-	else:
-		_download.text = "%s / REQ %06d\n%d RECORDS / %d B\nISSUED   %s\nRECEIVED %s\nAGE      %d s\nFIRST RECORD: %s" % [received.source, received.sequence, received.rows, received.bytes, _stamp(received.issued_at), _stamp(received.received_at), maxi(0, now - int(received.received_at)), received.preview]
 	var uploaded: Dictionary = data.last_upload
 	if uploaded.is_empty():
 		_upload.text = "NO ACKNOWLEDGED UPLOAD"
@@ -414,7 +402,6 @@ func command_slots() -> Dictionary:
 	elif data.can_connect:
 		slots[2] = _command("CONNECT", "connect")
 	if data.can_transfer:
-		slots[3] = _command("GET EPH", "download")
 		slots[4] = _command("SEND DIAG", "upload")
 	return slots
 
@@ -423,7 +410,7 @@ func _command(caption: String, action: String, value: String = "") -> Dictionary
 	var binding: Array = [_long_range]
 	if _long_range:
 		binding.append(_pair.get("tx", ""))
-	if action in ["connect", "disconnect", "download", "upload"]:
+	if action in ["connect", "disconnect", "upload"]:
 		binding.append(_unit.get("target", ""))
 		binding.append(_unit.get("data", {}).get("rack", ""))
 	elif action in ["rack", "rack_pick", "rack_apply"]:

@@ -77,6 +77,7 @@ func _run() -> void:
 	await _test_profiler_interface()
 	await _test_save_load_interface()
 	await _test_main_layout()
+	await _test_data_archive_interface()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_shared_softkey_holds()
@@ -399,21 +400,21 @@ func _run() -> void:
 	_comms_button(app._satellite_data._session_button)
 	check(app._satellite_data._headline.text.contains("REGISTERING"), "Timed registration displayed")
 	app.station_session.advance(3.0)
-	check(app.shell.buttons[3].command == "GET EPH" and app.shell.buttons[4].command == "SEND DIAG", "Verified session enables data commands")
-	_comms_button(app._satellite_data._get_button)
+	check(app.shell.buttons[3].disabled and app.shell.buttons[4].command == "SEND DIAG", "Verified session exposes upload without retired download")
+	_comms_button(app._satellite_data._send_button)
 	_right_click()
 	check(app.page == "satellite", "Right-click returns to tracking")
 	check(app._satellite._rack_box.disabled and app._satellite._orb_box.disabled and app._satellite._orb_box.text.contains("LINKED"), "Active session diagram and configuration lock")
 	app.station_session.advance(30.0)
 	app._dispatch(6)
-	check(app._satellite_data._download.text.contains("RECORDS") and app._satellite_data._transfer.text.contains("ACKNOWLEDGED"), "Data received off-page")
+	check(app._satellite_data._upload.text.contains("ACCEPTED") and app._satellite_data._transfer.text.contains("ACKNOWLEDGED"), "Upload acknowledged off-page")
 	_comms_button(app._satellite_data._send_button)
 	app.station_session.advance(6.0)
 	check(app._satellite_data._upload.text.contains("ACCEPTED"), "Remote upload acknowledgment visible")
 	for id in Palettes.IDS:
 		app.preferences.palette = id
 		app._render()
-		check(app._satellite_data.palette_id == id and app._satellite_data._download.text.contains("RECORDS"), "Data page palette and report preserved")
+		check(app._satellite_data.palette_id == id and app._satellite_data._upload.text.contains("ACCEPTED"), "Data page palette and report preserved")
 	app.preferences.palette = "spacecraft_blue"
 	app._render()
 	app._dispatch(2)
@@ -1737,14 +1738,14 @@ func _test_subsystem_navigation() -> void:
 	await process_frame
 	app.station_session.set_physics_process(false)
 	check(not app._contextual_mode and app.page == "home", "New session defaults to MAIN subsystem mode")
-	var captions := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG"]
+	var captions := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG"]
 	for i in range(7):
 		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
-	check(app.shell.buttons[0].subsystem_active and app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active and unused slots disabled")
+	check(app.shell.buttons[0].subsystem_active and not app.shell.buttons[3].disabled and app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active, DATA available and unused slot disabled")
 	var before: Dictionary = app.station_session.state.electrical.readings()
 	_tap_button_signals(app.shell.buttons[1])
 	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
-	# Independent instrument menu uses context slot 3, never the global ALERTS key.
+	# Independent instrument menu uses context slot 3, never the global DATA key.
 	app.shell.command_menu.about_to_popup.emit()
 	app.shell.command_menu.get_popup().id_pressed.emit(3)
 	check(app.page == "electrical_control" and app._control_section == "storage", "Pointer command in subsystem mode")
@@ -2252,7 +2253,7 @@ func _test_configuration_layout() -> void:
 	shell.time_status.text = "PAUSED / 5×"
 	shell.time_status.show()
 	shell.status.text = "PREFERENCES SAVED"
-	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG", "BACK", "", ""]
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG", "BACK", "", ""]
 	var contexts: Array[String] = ["PALETTE", "RESOLUTION", "KEYBOARD", "TIME 1X", "", "", "", "BACK", "", ""]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
@@ -2607,7 +2608,17 @@ func _test_alert_instruments() -> void:
 	state.alerts = Alerts.new()
 	app._refresh_overview()
 	check(bar._items.is_empty(), "Empty synthetic fixture")
-	check(app.shell.buttons[3].command == "ALERTS", "MAIN native alert entry")
+	check(app.shell.buttons[3].command == "DATA", "DATA replaces MAIN alert shortcut")
+	var empty_link: Rect2 = bar._hits[-1].rect
+	var empty_click := InputEventMouseButton.new()
+	empty_click.button_index = MOUSE_BUTTON_LEFT
+	empty_click.position = empty_link.get_center()
+	empty_click.pressed = true
+	bar._gui_input(empty_click)
+	empty_click.pressed = false
+	bar._gui_input(empty_click)
+	check(app.page == "alerts", "Alert footer register entry remains available with no active conditions")
+	app._dispatch(7)
 	var conditions: Array = []
 	for i in range(12):
 		conditions.append({"id": "TEST-%02d" % i, "severity": Alerts.Severity.WARNING if i == 0 else Alerts.Severity.CAUTION,
@@ -2618,8 +2629,8 @@ func _test_alert_instruments() -> void:
 	await process_frame
 	check(bar._items.size() == 12 and bar.hidden_count > 0, "Global bar overflow")
 	check(bar._hits[0].key == "synthetic/TEST-00", "Highest severity displayed first")
-	app._dispatch(3)
-	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "MFD opens register")
+	bar.open_requested.emit("")
+	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "Persistent footer opens register")
 	app._dispatch(4)
 	check(app._alert_register.selected_key() == "synthetic/TEST-06", "Native page navigation")
 	app._dispatch(0)
@@ -3167,7 +3178,7 @@ func _test_satellite_instrument_navigation() -> void:
 	_comms_button(data_page._rack_rows[2])
 	_comms_button(data_page._apply)
 	check(state.satellites.data_session("SAT-01").rack.is_empty(), "SAT DATA explicit clear")
-	check(data_page._session_button.disabled and data_page._get_button.disabled, "Unconfigured terminal cannot connect or transfer")
+	check(data_page._session_button.disabled and data_page._send_button.disabled, "Unconfigured terminal cannot connect or transfer")
 	app._satellite_data._nav_buttons["SAT-02"].pressed.emit()
 	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "Terminal switch stays on data instrument")
 	app._satellite_data._nav_buttons["satellite"].pressed.emit()
@@ -3541,7 +3552,7 @@ func _test_long_range_overview() -> void:
 	var rx: Dictionary = comms._terminal_pulse("SAT-01")
 	check(comms._traffic_pulses.has("SAT-LR") and not comms._traffic_pulses.has("SAT-02") and tx.get("tx", 0) > 0 and tx.get("rx", 0) == 0 and rx.get("tx", 0) == 0, "One actual TX sample projected only onto assigned transmitting dish")
 	# Presentation-only RX observation fixture: validate projection without
-	# downloading the multi-megabyte archive in an interface test.
+	# requiring an unrelated receive service in an interface test.
 	var next_interval: int = state.communications_traffic().interval_end + 1
 	var no_alerts: Array[Dictionary] = []
 	comms.refresh_live({"interval_end": next_interval, "uplinks": {"SAT-LR": {"rack": "NET-01", "native_tx": 0, "native_rx": 19}}}, no_alerts)
@@ -3590,3 +3601,103 @@ func _test_profiler_interface() -> void:
 	await process_frame
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _test_data_archive_interface() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(3)
+	check(app.page == "data" and app._archive_page._open.disabled, "DATA available with empty local archive")
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	check(app.page == "data_software" and app._archive_page.software_selection.is_empty() and not app._archive_page._software_rows["demo.firmware"].visible, "Normal SOFTWARE contains no fabricated installed entries")
+	_right_click()
+	check(app.page == "data", "BACK from SOFTWARE returns to ARCHIVE index")
+	app._dispatch(6)
+	app._open_debug_view()
+	app._configuration_action("test_data")
+	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[3].detail == "UNREAD 5", "Explicit developer sample provisioning and unread indicator")
+	check(app._archive_page._visible.size() == 5 and app._archive_page._categories["ROUTINE"].text.contains("1"), "Default documents exclude routine records")
+	app._archive_page.select_record("sample.software.v1")
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
+	check(app._archive_page.selected_id == "sample.software.v1" and app._archive_page.category == "ALL", "Archive restores non-first selection across workspace change")
+	var before: Dictionary = app.station_session.state.export_state()
+	app._archive_page.set_category("CORRESPONDENCE")
+	check(app._archive_page.selected_id == "sample.correspondence.v1" and app.station_session.state.export_state() == before, "Filter and select without reading or network mutation")
+	app._archive_page._open.button_down.emit()
+	app._archive_page.set_category("SOFTWARE")
+	app._archive_page._open.button_up.emit()
+	app._archive_page._open.pressed.emit()
+	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read a different record after category change")
+	app._archive_page.set_category("CORRESPONDENCE")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[3].detail == "UNREAD 4", "Open exact record and mark read")
+	check(app.station_session.state.network.export_state() == before.network, "Offline read does not send network traffic")
+	check(app._archive_page._categories["CORRESPONDENCE"].visible and app._archive_page._workspace_buttons["SOFTWARE"].visible and app._archive_page._viewer_scroll.visible, "Reader retains directory and workspace navigation")
+	var read_state: Dictionary = app.station_session.state.export_state()
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	check(app.page == "data_software" and app._archive_page._software_details.text.contains("NOT INSTALLED"), "Software samples are explicitly noninstalled examples")
+	app._archive_page.select_software("demo.utility")
+	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Utility inspection has no unimplemented execution command")
+	app._dispatch(0)
+	app._dispatch(3)
+	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Resume software workspace and selection")
+	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
+	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive tab restores remembered reader")
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	check(app._archive_page.software_selection == "demo.utility", "Independent software selection persists across tabs")
+	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
+	check(app.station_session.state.export_state() == read_state, "Workspace navigation and software inspection do not mutate station state")
+	_right_click()
+	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.selected_id == "sample.correspondence.v1", "BACK restores archive selection")
+	# A double-click cannot follow a row binding that changed away and back.
+	var old_row = app._archive_page._rows[0]
+	var first_click := InputEventMouseButton.new()
+	first_click.button_index = MOUSE_BUTTON_LEFT
+	first_click.pressed = true
+	old_row.gui_input.emit(first_click)
+	_tap_button_signals(old_row)
+	app._archive_page.set_category("SOFTWARE")
+	app._archive_page.set_category("CORRESPONDENCE")
+	first_click.double_click = true
+	old_row.gui_input.emit(first_click)
+	_tap_button_signals(old_row)
+	check(app.page == "data", "Rebound row cannot inherit earlier double-click")
+	app._archive_page.set_category("ROUTINE")
+	var row = app._archive_page._rows[0]
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	row.gui_input.emit(click)
+	_tap_button_signals(row)
+	check(app.page == "data", "Single row click only selects")
+	click.double_click = true
+	row.gui_input.emit(click)
+	_tap_button_signals(row)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Double-click opens exact generated sample viewer")
+	app._dispatch(0)
+	app._dispatch(3)
+	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume remembered record viewer")
+	app._dispatch(3)
+	check(app.page == "data", "Active DATA key returns to register")
+	app._archive_page.set_category("CORRESPONDENCE")
+	_tap_button_signals(app._archive_page._open)
+	app._archive_page.set_category("SOFTWARE")
+	check(app.page == "data" and app._archive_page.category == "SOFTWARE" and app._archive_page.selected_id == "sample.software.v1", "Category change in reader opens chosen index without reading")
+	_tap_button_signals(app._archive_page._open)
+	app._archive_page._index_button.pressed.emit()
+	check(app.page == "data" and app._archive_page.selected_id == "sample.software.v1", "Explicit RECORD INDEX restores selection")
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	app._dispatch(3)
+	check(app.page == "data", "Active DATA shortcut returns from SOFTWARE to archive overview")
+	app._archive_page.set_category("ROUTINE")
+	_tap_button_signals(app._archive_page._open)
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	app.station_session.state.archive.advance_to(app.station_session.state.scenario_seconds() + 600)
+	app._refresh_archive()
+	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
+	check(app.page == "data" and app._archive_page.category == "ROUTINE" and app._archive_page.selected_id.is_empty(), "Expired remembered reader returns to valid empty index")
+	app.queue_free()
+	await process_frame

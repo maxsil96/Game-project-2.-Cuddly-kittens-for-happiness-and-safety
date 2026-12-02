@@ -27,9 +27,6 @@ var _bytes := 0
 var _total := 0
 var _payload := PackedByteArray()
 var _issued_at := -1
-var _rows := 0
-var _last_download: Dictionary = {}
-var _download_bytes := PackedByteArray()
 var _last_upload: Dictionary = {}
 var _interval_tx := 0
 var _interval_rx := 0
@@ -43,7 +40,7 @@ func active() -> bool:
 	return state in ["REGISTERING", "LINKED"]
 
 func transferring() -> bool:
-	return _transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]
+	return _transfer in ["TRANSFER", "WAIT ACK"]
 
 func configure_rack(id: String) -> bool:
 	if active() or not id in ["", "NET-01", "NET-02"] or rack == id:
@@ -103,14 +100,6 @@ func _drop(next: String, why: String) -> void:
 func can_transfer() -> bool:
 	return state == "LINKED" and not transferring()
 
-func request_download() -> bool:
-	if not can_transfer():
-		return false
-	_begin("DOWNLOAD")
-	_transfer = "REQUEST"
-	_phase_wait = 2 if _long_range else 1
-	return true
-
 func request_upload(payload: PackedByteArray, now: int) -> bool:
 	if not can_transfer() or payload.is_empty():
 		return false
@@ -126,7 +115,6 @@ func _begin(direction: String) -> void:
 	_direction = direction
 	_bytes = 0
 	_total = 0
-	_rows = 0
 	_issued_at = -1
 	_payload = PackedByteArray()
 
@@ -184,46 +172,22 @@ func advance_observed_interval(now: int, endpoint: String, prediction: Dictionar
 		return
 	_observe_capacity(now, up, down)
 	match _transfer:
-		"REQUEST":
-			_phase_wait -= 1
-			if _phase_wait > 0:
-				return
-			# Remote service builds actual forecast records, not fictitious observed history.
-			var archive: Dictionary = contacts.ephemeris_archive(_target, now)
-			_payload = archive.payload
-			_rows = archive.rows
-			_issued_at = now
-			_total = _payload.size()
-			_transfer = "TRANSFER"
 		"TRANSFER":
 			var before := _bytes
 			_bytes = mini(_total, _bytes + _native_rate())
-			if _direction == "UPLOAD":
-				_interval_tx += _bytes - before
-			else:
-				_interval_rx += _bytes - before
+			_interval_tx += _bytes - before
 			if _bytes == _total:
-				if _direction == "UPLOAD":
-					contacts.accept_upload(_target, endpoint, _sequence, _payload, now)
-				else:
-					_download_bytes = _payload.duplicate()
-					_last_download = {"source": _target, "sequence": _sequence, "bytes": _total,
-						"rows": _rows, "issued_at": _issued_at, "received_at": now,
-						"preview": _download_bytes.get_string_from_utf8().get_slice("\n", 1)}
+				contacts.accept_upload(_target, endpoint, _sequence, _payload, now)
 				_transfer = "WAIT ACK"
 				_phase_wait = 2 if _long_range else 1
 		"WAIT ACK":
 			_phase_wait -= 1
 			if _phase_wait > 0:
 				return
-			if _direction == "UPLOAD":
-				_last_upload = {"destination": _target, "sequence": _sequence, "bytes": _total,
-					"issued_at": _issued_at, "acknowledged_at": now}
+			_last_upload = {"destination": _target, "sequence": _sequence, "bytes": _total,
+				"issued_at": _issued_at, "acknowledged_at": now}
 			_transfer = "ACKNOWLEDGED"
 			_payload = PackedByteArray()
-
-func downloaded_payload() -> PackedByteArray:
-	return _download_bytes.duplicate()
 
 func interval_bytes() -> Dictionary:
 	return {"tx": _interval_tx, "rx": _interval_rx}
@@ -236,7 +200,7 @@ func readings() -> Dictionary:
 		"registration_required": LONG_REGISTER_SECONDS if _long_range else REGISTER_SECONDS,
 		"registration_timeout": LONG_REGISTER_TIMEOUT if _long_range else REGISTER_TIMEOUT, "transfer": _transfer,
 		"direction": _direction, "sequence": _sequence, "bytes": _bytes, "total": _total,
-		"last_download": _last_download.duplicate(true), "last_upload": _last_upload.duplicate(true)}
+		"last_upload": _last_upload.duplicate(true)}
 
 func network_rate() -> int:
 	return mini(_uplink_rate, _downlink_rate)
@@ -246,8 +210,7 @@ func network_rate() -> int:
 const SAVE_FIELDS := ["rack", "rack_ready", "rack_free", "state", "reason",
 	"_target", "_rf_ready", "_carrier_locked", "_registration", "_elapsed",
 	"_verified_at", "_uplink_rate", "_downlink_rate", "_transfer", "_direction",
-	"_sequence", "_bytes", "_total", "_payload", "_issued_at", "_rows",
-	"_last_download", "_download_bytes", "_last_upload", "_interval_tx",
+	"_sequence", "_bytes", "_total", "_payload", "_issued_at", "_last_upload", "_interval_tx",
 	"_interval_rx", "_long_range", "_phase_wait"]
 
 func export_state() -> Dictionary:
@@ -271,12 +234,12 @@ func restore_state(snapshot: Dictionary, now: int) -> bool:
 		set(field, detached[field])
 	return true
 
-func _valid_saved_record(record: Dictionary, now: int, download: bool) -> bool:
+func _valid_saved_record(record: Dictionary, now: int) -> bool:
 	if record.is_empty():
 		return true
-	var endpoint := "source" if download else "destination"
-	var end_time := "received_at" if download else "acknowledged_at"
-	if record.size() != (7 if download else 5) or not record.get(endpoint) is String or record[endpoint].is_empty():
+	var endpoint := "destination"
+	var end_time := "acknowledged_at"
+	if record.size() != 5 or not record.get(endpoint) is String or record[endpoint].is_empty():
 		return false
 	if not record.get("sequence") is int or record.sequence < 1 or record.sequence > _sequence:
 		return false
@@ -284,8 +247,6 @@ func _valid_saved_record(record: Dictionary, now: int, download: bool) -> bool:
 		return false
 	if record.issued_at < 0 or record.issued_at > record[end_time] or record[end_time] > now:
 		return false
-	if download:
-		return record.get("rows") is int and record.rows >= 0 and record.get("preview") is String and record.bytes == _download_bytes.size() and record.preview == _download_bytes.get_string_from_utf8().get_slice("\n", 1)
 	return true
 
 func _valid_saved_state(now: int) -> bool:
@@ -311,36 +272,30 @@ func _valid_saved_state(now: int) -> bool:
 		return false
 	# Carrier loss may precede the next timed link observation. Do not
 	# synthesize a LOST transition merely because a saved carrier is absent.
-	if _transfer not in ["IDLE", "REQUEST", "TRANSFER", "WAIT ACK", "ACKNOWLEDGED", "INTERRUPTED"] or (transferring() and state != "LINKED"):
+	if _transfer not in ["IDLE", "TRANSFER", "WAIT ACK", "ACKNOWLEDGED", "INTERRUPTED"] or (transferring() and state != "LINKED"):
 		return false
-	if _sequence < 0 or _bytes < 0 or _total < 0 or _bytes > _total or _rows < 0 or _issued_at < -1 or _issued_at > now or _phase_wait < 0 or _phase_wait > max_wait:
+	if _sequence < 0 or _bytes < 0 or _total < 0 or _bytes > _total or _issued_at < -1 or _issued_at > now or _phase_wait < 0 or _phase_wait > max_wait:
 		return false
-	if _interval_tx < 0 or _interval_tx > max_rate or _interval_rx < 0 or _interval_rx > max_rate or (_interval_tx > 0 and _interval_rx > 0):
+	if _interval_tx < 0 or _interval_tx > max_rate or _interval_rx != 0:
 		return false
-	if not _valid_saved_record(_last_download, now, true) or not _valid_saved_record(_last_upload, now, false):
-		return false
-	if _last_download.is_empty() != _download_bytes.is_empty():
+	if not _valid_saved_record(_last_upload, now):
 		return false
 	if _sequence == 0:
-		return _transfer == "IDLE" and _direction.is_empty() and _total == 0 and _issued_at == -1 and _rows == 0 and _phase_wait == 0 and _payload.is_empty() and _last_download.is_empty() and _last_upload.is_empty()
-	if _direction not in ["UPLOAD", "DOWNLOAD"] or _transfer == "IDLE" or (_direction == "UPLOAD" and _rows != 0):
+		return _transfer == "IDLE" and _direction.is_empty() and _total == 0 and _issued_at == -1 and _phase_wait == 0 and _payload.is_empty() and _last_upload.is_empty()
+	if _direction != "UPLOAD" or _transfer == "IDLE":
 		return false
 	match _transfer:
-		"REQUEST":
-			return _direction == "DOWNLOAD" and _total == 0 and _issued_at == -1 and _rows == 0 and _phase_wait > 0 and _payload.is_empty()
 		"TRANSFER":
 			return _total > 0 and _bytes < _total and _payload.size() == _total and _issued_at >= 0 and _phase_wait == 0
 		"WAIT ACK":
 			if _total <= 0 or _bytes != _total or _payload.size() != _total or _issued_at < 0 or _phase_wait <= 0:
 				return false
-			if _direction == "DOWNLOAD":
-				return _last_download.get("sequence") == _sequence and _last_download.get("source") == _target and _last_download.get("issued_at") == _issued_at and _last_download.get("rows") == _rows and _payload == _download_bytes
 			return true
 		"ACKNOWLEDGED":
 			if _total <= 0 or _bytes != _total or not _payload.is_empty() or _phase_wait != 0 or _issued_at < 0:
 				return false
-			var record := _last_download if _direction == "DOWNLOAD" else _last_upload
+			var record := _last_upload
 			return record.get("sequence") == _sequence and record.get("bytes") == _total and record.get("issued_at") == _issued_at
 		"INTERRUPTED":
-			return _payload.is_empty() and _phase_wait == 0 and (_issued_at >= 0 or (_direction == "DOWNLOAD" and _total == 0))
+			return _payload.is_empty() and _phase_wait == 0 and _issued_at >= 0 and _total > 0
 	return false

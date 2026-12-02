@@ -53,6 +53,23 @@ func _publish_readings() -> void:
 	if capture != null:
 		capture.end_scope()
 
+# Read state is authoritative local metadata, not a network request.
+func open_archive_record(id: String) -> bool:
+	if not state.archive.contains(id):
+		return false
+	if state.archive.mark_read(id):
+		_publish_readings()
+	return true
+
+# Explicit paused developer command; no fictional receipt in normal play.
+func load_archive_samples() -> int:
+	if not _config_paused:
+		return 0
+	var added := state.archive.load_samples(state.scenario_seconds())
+	if added > 0:
+		_publish_readings()
+	return added
+
 # Session file operations are allowed only at the paused application boundary.
 # The same session node and its signal connections survive a successful load.
 func save_game(slot: int, overwrite: bool = false, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
@@ -238,8 +255,6 @@ func satellite_data_command(action: String, target: String, value: String = "") 
 				accepted = model.connect_session()
 			"disconnect":
 				accepted = model.disconnect_session() or state.network.has_connection_intent("SAT-LR" if state.satellites.long_range_active() else target)
-			"download":
-				accepted = model.request_download()
 			"upload":
 				# Actual observed local equipment register, not latent scenario truth.
 				var record := {"station": StationState.STATION_NAME, "issued_at": state.scenario_seconds(),

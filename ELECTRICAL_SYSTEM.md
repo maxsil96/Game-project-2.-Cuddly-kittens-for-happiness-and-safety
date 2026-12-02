@@ -29,7 +29,7 @@ The intended primary plant is a binary-cycle Organic Rankine Cycle (ORC) system.
 
 BAT-A provides routine storage and bridging; BAT-B can remain isolated to preserve an independent recovery reserve. Independent battery condition tracking is an intended equipment-development capability, not currently modeled.
 
-The diesel is intended as a relatively low-maintenance backup capable of supporting normal station demand, limited by fuel. Solar makes a small supplementary contribution appropriate to polar conditions and provides a DC recovery path even without main AC supply. The panels correspond to the station exterior illustration.
+The current diesel model provides backup generation capable of supporting normal station demand, limited by its finite fuel stock. This is a provisional backup configuration; the eventual technology or replenishment mechanism must be reconsidered under the [station-wide resource philosophy](LOGISTICS_SYSTEM.md#resource-philosophy--station-wide) before detailed backup machinery development. Solar makes a small supplementary contribution appropriate to polar conditions and provides a DC recovery path even without main AC supply. The panels correspond to the station exterior illustration.
 
 ### Initial scenario
 

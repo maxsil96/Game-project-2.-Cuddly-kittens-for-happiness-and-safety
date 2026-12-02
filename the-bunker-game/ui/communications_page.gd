@@ -199,7 +199,7 @@ func _sync_rows() -> void:
 			row.add_theme_color_override("font_color", ink)
 		if not _row_selected.has(unit.id) or _row_selected[unit.id] != selected:
 			_row_selected[unit.id] = selected
-			row.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if selected else "panel", "accent" if selected else "border"))
+			_apply_row_style(row, selected)
 		if unit.operation_state == "READY":
 			ready += 1
 		elif unit.operation_state == "DEGRADED":
@@ -212,7 +212,19 @@ func _sync_rows() -> void:
 	for sat in _sat_snapshot.values():
 		demand += float(sat.heater_requested_kw)
 		delivered += float(sat.heater_kw)
-	_summary.text = "READY %02d/%02d   DEGRADED %02d   POWERED %02d   SUPPLY %.2f / %.2f kW" % [ready, _devices.size(), degraded, powered, delivered, demand]
+	var summary := _summary_caption(ready, degraded, powered, delivered, demand)
+	if _summary.text != summary:
+		_summary.text = summary
+
+func _summary_caption(ready: int, degraded: int, powered: int, delivered: float, demand: float) -> String:
+	return "READY %02d/%02d   DEGRADED %02d   POWERED %02d   SUPPLY %.2f / %.2f kW" % [ready, _devices.size(), degraded, powered, delivered, demand]
+
+func _apply_row_style(row: Button, selected: bool) -> void:
+	row.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if selected else "panel", "accent" if selected else "border"))
+
+func _set_label_ink(label: Label, ink: Color) -> void:
+	if not label.has_theme_color_override("font_color") or label.get_theme_color("font_color") != ink:
+		label.add_theme_color_override("font_color", ink)
 
 func _update_detail() -> void:
 	var unit := _device()
@@ -220,7 +232,7 @@ func _update_detail() -> void:
 		return
 	_detail_title.text = "%s / %s" % [unit.id, TYPES[unit.kind]]
 	_status.text = "%s   //   %s" % [unit.operation_state, unit.power_state]
-	_status.add_theme_color_override("font_color", Palettes.color(palette_id, _role(unit.operation_state)))
+	_set_label_ink(_status, Palettes.color(palette_id, _role(unit.operation_state)))
 	var supply: Dictionary = _consumers.get(unit.id, {})
 	_power.text = "FEED %s    %.2f / %.2f kW    RESTART %s" % [supply.get("feeder_id", "--"), unit.delivered_kw, supply.get("requested_kw", 0.0), "AUTO" if unit.auto_restart else "MANUAL"]
 	var heading := "POST / NOT RUN"
@@ -239,7 +251,7 @@ func _update_detail() -> void:
 		if line.visible:
 			var test: Dictionary = unit.tests[i]
 			line.text = "%02d  %-25s %s" % [i + 1, test.label, test.result]
-			line.add_theme_color_override("font_color", Palettes.color(palette_id, _role(test.result)))
+			_set_label_ink(line, Palettes.color(palette_id, _role(test.result)))
 	_update_hf_detail()
 	_update_sat_detail()
 
@@ -250,7 +262,7 @@ func _update_hf_detail() -> void:
 	var hf := _hf_snapshot
 	var status := _link_status()
 	_hf_status.text = "%s / %s" % [hf.relay_id, status]
-	_hf_status.add_theme_color_override("font_color", Palettes.color(palette_id, _role(status)))
+	_set_label_ink(_hf_status, Palettes.color(palette_id, _role(status)))
 	var channel: String = "CH-" + hf.channel if not hf.channel.is_empty() else "--"
 	var rack: String = hf.rack if not hf.rack.is_empty() else "--"
 	_hf_config.text = "PRESET %s   NET %s / %s" % [channel, rack, ("READY" if hf.rack_free else "RESERVED") if hf.rack_ready else "NOT READY"]
@@ -283,7 +295,7 @@ func _update_sat_detail() -> void:
 	var sat: Dictionary = _sat_snapshot[selected_id]
 	_sat_status.text = "%s / %s / %s" % [sat.target if not sat.target.is_empty() else "--", sat.contact, sat.motion]
 	_sat_status.text += " / DATA " + str(sat.data.state)
-	_sat_status.add_theme_color_override("font_color", Palettes.color(palette_id, _role(sat.motion) if sat.motion in ["ICE LOCK", "DRIVE FAULT"] else _role(sat.contact)))
+	_set_label_ink(_sat_status, Palettes.color(palette_id, _role(sat.motion) if sat.motion in ["ICE LOCK", "DRIVE FAULT"] else _role(sat.contact)))
 	var ice: String = "--" if sat.ice == null else "%.1f%%" % (float(sat.ice) * 100.0)
 	_sat_heat.text = "%s %s %.2f/%.2f kW   ICE %s" % [sat.heater_id, sat.heater_mode, sat.heater_kw, sat.heater_requested_kw, ice]
 	var prediction: Dictionary = sat.prediction
@@ -323,4 +335,4 @@ func _command(caption: String, action: String) -> Dictionary:
 
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message
-	_result.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if result.accepted else "warning"))
+	_set_label_ink(_result, Palettes.color(palette_id, "accent" if result.accepted else "warning"))

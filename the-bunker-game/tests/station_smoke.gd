@@ -2443,8 +2443,23 @@ func _test_shared_route_capacity() -> void:
 		router.advance_interval(start + i,links)
 		var snapshot: Dictionary = router.readings()
 		var used: Dictionary = snapshot.edge_bytes_last_interval
+		var visual := router.route_traffic()
+		var projected := {}
+		var uplink_projected := {}
+		check(visual.interval_end == start + i, "Route animation sample follows authoritative interval")
+		for sample in visual.routes:
+			check(sample.bytes > 0 and sample.direction in ["tx", "rx"] and sample.nodes.size() == sample.edges.size() + 1, "Positive local grant has ordered path and direction")
+			for edge in sample.edges:
+				projected[edge] = projected.get(edge, 0) + sample.bytes
+			if not uplink_projected.has(sample.uplink):
+				uplink_projected[sample.uplink] = {"tx": 0, "rx": 0}
+			uplink_projected[sample.uplink][sample.direction] += sample.bytes
+		check(uplink_projected == router.interval_bytes(), "Map traffic exactly matches actual routed uplink bytes")
 		for edge in used:
 			check(int(used[edge]) <= int(snapshot.edges[edge].rate), "Shared edge aggregate byte budget " + edge)
+			check(int(projected.get(edge, 0)) == int(used[edge]), "Map traffic matches shared edge grant")
+		visual.routes.clear()
+		check(router.route_traffic().routes.size() >= uplink_projected.size(), "Animation reading is detached")
 		saturated = saturated or int(used["T02"]) == 128
 	check(saturated, "Concurrent replies exercise the common 128 B/s limit")
 	check(router.readings().nodes["RLY-01"].report.get("source","") == "RLY-01", "First shared-path reply completes")
@@ -3923,6 +3938,7 @@ func _test_remote_archive_acquisition() -> void:
 		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
 			break
 	check(state.network.readings().nodes["WX-01"].path.get("edges", []) == ["T05", "T03"], "WX-01 acquired through the new ground route")
+	check(state.network.readings().nodes["RLY-04"].candidate.is_empty(), "Occluded relay has no direct HF route without explicit T04 establishment")
 	var discovery := session.remote_command("discover", "WX-01")
 	check(discovery.accepted, "Session admits remote discovery")
 	if not discovery.accepted:

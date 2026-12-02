@@ -2283,7 +2283,7 @@ func _refresh_remote_map() -> void:
 		capture.begin_scope("ui.remote_map")
 	var now := station_session.state.scenario_seconds()
 	var contacts = station_session.state.satellites.contacts
-	var reading := station_session.state.network.readings()
+	var reading := station_session.state.network.map_readings()
 	if capture != null:
 		capture.begin_scope("ui.network_predictions")
 	var current: Array[Dictionary] = contacts.timing_predictions(now)

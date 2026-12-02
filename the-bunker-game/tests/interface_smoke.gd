@@ -2927,7 +2927,18 @@ func _test_network_pan_layout() -> void:
 	await process_frame
 	await process_frame
 	check(not map._initial_pan_pending and is_equal_approx(map.pan, 2100.0), "Restoration retains pan beyond provisional reference limit")
-	var orbit_before := map._point("ORB-01")
+	# Use an actual production catalogue entry displayed by this map,
+	# rather than a legacy timing-fixture protocol identifier.
+	var orbital_id := ""
+	for id in snapshot.nodes:
+		if snapshot.nodes[id].definition.kind == "ORBITAL" and map._shown.has(id):
+			orbital_id = id
+			break
+	check(not orbital_id.is_empty(), "Production map exposes a known orbital for pan regression")
+	if orbital_id.is_empty():
+		map.free()
+		return
+	var orbit_before := map._point(orbital_id)
 	var draw_counts := {"map": 0, "orbitals": 0}
 	map.draw.connect(func(): draw_counts.map += 1)
 	map._orbital_layer.draw.connect(func(): draw_counts.orbitals += 1)
@@ -2938,7 +2949,7 @@ func _test_network_pan_layout() -> void:
 	# horizontal motion must not regenerate the fixed orbital graphics.
 	if draw_counts.map > 0:
 		check(draw_counts.orbitals == 0, "Pan redraw retains fixed orbital CanvasItem")
-	check(map._point("ORB-01") == orbit_before and is_equal_approx(map.pan, 120.0), "Stable viewport preserves orbital position during deferred pan")
+	check(map._point(orbital_id) == orbit_before and is_equal_approx(map.pan, 120.0), "Stable viewport preserves orbital position during deferred pan")
 	map.size = Vector2(960, 450)
 	map.set_pan(3000.0)
 	check(is_equal_approx(map.pan, 1920.0), "Settled viewport retains actual resize and pan limits")
@@ -2952,7 +2963,17 @@ func _test_network_pan_layout() -> void:
 	await process_frame
 	check(is_equal_approx(superseded.pan, 80.0) and not superseded._initial_pan_pending, "Explicit pan supersedes initial restoration")
 	superseded.free()
-	check(state.export_state() == before, "Isolated deferred drawing does not mutate simulation")
+	# Exercise the exact destruction race: the next-frame callback has
+	# already been connected, but the instrument is closed before emission.
+	var closed := NetworkPage.NetworkMap.new()
+	closed.restore_initial_pan(2100.0)
+	root.add_child(closed)
+	closed._schedule_initial_pan()
+	check(process_frame.is_connected(closed._finish_initial_pan), "Restoration has a lifetime-bound frame callback")
+	closed.free()
+	await process_frame
+	await process_frame
+	check(state.export_state() == before, "Isolated deferred drawing and early closure do not mutate simulation")
 
 func _test_network_graphical_chain() -> void:
 	var app = Scene.instantiate()

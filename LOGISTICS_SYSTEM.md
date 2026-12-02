@@ -2,7 +2,7 @@
 
 ## Design intent and scope
 
-**Agreed working design; not implemented.** LOGISTICS is Meridian's planned major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including any dedicated automated inspection and repair drones that are eventually introduced. It does not imply that drones perform all maintenance or that every machine requires an external service unit.
+**Agreed working design; not implemented.** LOGISTICS is Meridian's planned major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including any dedicated automated inspection and repair drones that are eventually introduced. It does not imply that drones perform all maintenance or that every machine requires an external service unit. The facility arrangement and instrument direction below are agreed working designs, subject to revision as the station's systems and overall gameplay become a more coherent experience.
 
 Meridian was provisioned for years, potentially decades, of isolation. Extensive strategic stores, workshops and reclamation infrastructure provide the setting justification for continued servicing without a general material economy. Healthy logistics should operate largely autonomously. The operator supervises capabilities and intervenes when condition, throughput, accessibility or competing priorities warrant it.
 
@@ -28,11 +28,25 @@ The implemented finite diesel fuel stock is a legacy exception to be revisited b
 
 Do not introduce inventories of individual bearings, motors, circuit boards, fasteners or other routine parts by default. A repair may simply require an available service capability. Operational availability is distinct from the existence of sufficient strategic reserves.
 
+## Physical infrastructure
+
+The working facility concept comprises three primary logistics facilities, supported by a large strategic depot and shared internal distribution infrastructure. Distinguish the strategic reserve depot from the operational warehouse: the depot holds the long-term reserves from which replenishment is supported, while the warehouse provides ready-to-use operational supplies. The depot does not introduce a tracked finite inventory or a fourth equally prominent operator instrument.
+
+| Facility | Primary responsibilities |
+| --- | --- |
+| Strategic depot | Long-term strategic material reserves; supplies the reclamation center for replenishment without requiring recovered materials. |
+| Warehouse | Automated storage and retrieval of usable operational supplies and replacement assemblies; receives reclamation output and fulfills dispatches to the service center or other station equipment. |
+| Reclamation center | Receives recovered station materials and strategic depot inputs; processes, recovers or refurbishes materials and returns usable output to the warehouse. |
+| Service center | Coordinates shared inspection and physical servicing; controls, houses, maintains and dispatches dedicated service units, including inspection and repair drones. May include fixed workshop and servicing machinery. |
+| Shared distribution infrastructure | Transfers materials and assemblies between facilities and the wider station, including return flows; not a fourth primary facility. |
+
+Preserve meaningful partial independence between the facilities and distinguish unavailable capacity from ordinary inactivity. Do not apply a single logistics-wide condition value as the sole gate for every function. For example, a warehouse interruption need not prevent an inspection requiring no supplied parts, and an unavailable reclamation center need not immediately stop service units or dispatch of existing usable warehouse stock. The depot is an abstracted supply source, not a general resource economy. The exact equipment, installed capacities, internal transport methods, dependencies and recovery provisions remain open; the conceptual arrangement is not a physical floor plan.
+
 ## Warehousing, reclamation and distribution
 
 The automated warehouse provides usable supplies and replacement assemblies. Its availability, capacity and fulfillment of requests depend on functioning equipment and relevant dependencies. Reservation, dispatch, delivery and return may be modeled when meaningful; do not require individual routine authorizations or a fully simulated warehouse.
 
-Meridian's solid-material reclamation infrastructure recovers damaged assemblies and discarded or spent materials. Recovered material is returned to usable stock through abstracted processing or refurbishment. The strategic reserves compensate for material that is lost, inaccessible or not recoverable.
+Meridian's solid-material reclamation infrastructure recovers damaged assemblies and discarded or spent materials. Recovered material is returned to usable stock through abstracted processing or refurbishment. The strategic depot supplies material to the reclamation center, compensating for material that is lost, inaccessible or not recoverable. This establishes the intended material-flow direction, not detailed processing recipes or a decision about every possible degraded-mode supply path.
 
 **Returned materials accelerate replenishment; they are not a mandatory input.** When the necessary service infrastructure is functioning, replenishment from strategic reserves alone must remain possible. Recovery of discarded materials can improve fulfillment time or throughput. Even with no returned materials, including when discarded materials are inaccessible, an otherwise functioning replenishment service must retain a positive replenishment capability when stock needs restoring. Unavailable service infrastructure may interrupt replenishment; lack of returns alone must not. Operational stocks should increase over simulated time according to actual available service rather than appear instantaneously as a UI effect. The exact relationship between returns, processing and replenishment remains open.
 
@@ -74,9 +88,33 @@ Apply the [simulation development contract](ARCHITECTURE.md#simulation-developme
 
 ## Operator instruments and development scope
 
-LOGISTICS is intended as a major subsystem of the unified MFD. Candidate workspaces are warehouse/service availability, reclamation, distribution and maintenance/inspection. These are possible groupings, not required separate pages. Exact layout, navigation and softkey assignment are deferred. Provide useful operational readings, status, configuration and intervention where warranted; do not add controls without underlying capabilities.
+LOGISTICS is intended as a major subsystem of the unified MFD. Its agreed first overview is an equipment-oriented flow schematic, centered on graphical representations of the WAREHOUSE, RECLAMATION CENTER and SERVICE CENTER. Show the strategic depot as a subordinate supply source and the wider station as an abstract external destination/source within the schematic; neither requires an equally prominent facility graphic. This is a functional topology, not a literal floor plan or a detailed map of every destination.
 
-Develop incrementally against concrete gameplay. A possible first slice is a persistent equipment fault, observable discovery, a validated maintenance request, timed servicing and equipment-owner restoration. A candidate for design discussion is an electrical contact that fails to move as commanded: distinguish requested switching, actual contact position, latent fault condition and observed evidence under electrical ownership. Shared servicing, if selected for that scenario, must have explicit prerequisites and progress, with restoration applied through the equipment owner and verified by subsequent observations. The candidate does not establish a particular installed contact, initiating event, repair method, timing or required first implementation. Establish the initial logistics infrastructure and servicing concept before committing to the mechanic or instrument layout. Do not build generic repair, inventory, transport or equipment frameworks in advance of a demonstrated need.
+### Overview flow and activity
+
+Illustrate the following directed relationships. Use graphical paths and directional indications that distinguish material movement from service-unit movement. The wider station may be represented by separate inbound and outbound boundary indications rather than named equipment nodes.
+
+| From | To | Meaning |
+| --- | --- | --- |
+| Strategic depot | Reclamation center | Strategic reserve inputs for replenishment |
+| Wider station | Reclamation center | Returned materials and recoverable assemblies |
+| Reclamation center | Warehouse | Recovered or processed usable stock |
+| Warehouse | Service center | Supplies and replacement assemblies for servicing |
+| Warehouse | Wider station | Direct supply dispatches to station systems |
+| Service center | Wider station | Outbound inspection and repair drones |
+| Wider station | Service center | Returning service units |
+
+Show observable facility availability and operational activity, and distinguish idle, active, constrained, interrupted and unavailable evidence where the underlying models support those distinctions. Material-flow graphics should show actual dispatches, transfers or receipt activity when implemented, not merely the existence of a conceptual connection. At overview level show aggregate service-unit activity: numbers being dispatched and expected back, distinguishing inspection and repair units where meaningful; docked/available counts and other relevant summary readings may be added when supported. Distinguish a unit awaiting return from a unit actively returning where that information is available. Do not require per-drone destinations, pathfinding or movement simulation merely to animate the overview. Exact units, transfer-rate/count semantics, animation and visual composition remain subject to the concrete models and instrument design.
+
+### Facility navigation
+
+Each of the three primary facility graphics is a direct pointer navigation target opening its corresponding dedicated instrument (WAREHOUSE, RECLAMATION CENTER or SERVICE CENTER). Selection is navigation, not an equipment command; do not require a separate confirmation to open the instrument. Retain the existing shared MFD shell, remembered workspace behavior and fixed BACK hierarchy; BACK from a facility instrument returns to LOGISTICS overview, as does the active subsystem shortcut under the normal MFD rules. Use the existing pointer-first interaction and physical softkey conventions. The depot and station-boundary graphics are informational in the initial overview; dedicated depot/distribution workspaces are not required. Exact softkey slot assignment and detailed sub-instrument contents remain deferred.
+
+### Preliminary graphical implementation boundary
+
+A first graphical draft may establish the overview, three facility graphics, directed flow paths and navigable preliminary facility instruments before the corresponding simulation models exist. Keep the distinction between static facility descriptions/topology and unavailable live telemetry explicit. Do not fabricate active transfers, healthy equipment, drone counts, stock levels, work orders or progress, or offer nonfunctional equipment commands as working controls. Live activity and animations must be driven by detached model readings when implemented; any separate developer demonstration must be clearly identified and must not affect gameplay state. Follow the established visual, resolution, palette, input and performance contracts. Detailed facility controls and live simulation are subsequent design work; this graphical draft does not require new persisted simulation state.
+
+Develop incrementally against concrete gameplay. A possible first slice is a persistent equipment fault, observable discovery, a validated maintenance request, timed servicing and equipment-owner restoration. A candidate for design discussion is an electrical contact that fails to move as commanded: distinguish requested switching, actual contact position, latent fault condition and observed evidence under electrical ownership. Shared servicing, if selected for that scenario, must have explicit prerequisites and progress, with restoration applied through the equipment owner and verified by subsequent observations. The candidate does not establish a particular installed contact, initiating event, repair method, timing or required first implementation. Establish the specific servicing concept and equipment dependencies before committing to the mechanic; the preliminary overview does not settle those decisions. Do not build generic repair, inventory, transport or equipment frameworks in advance of a demonstrated need.
 
 ## Deferred decisions
 
@@ -86,6 +124,6 @@ Develop incrementally against concrete gameplay. A possible first slice is a per
 - Preventative maintenance, repair outcomes, distribution abstraction and spatial accessibility.
 - Recovery mechanisms for the logistics infrastructure itself.
 - Future security integration and detailed utility dependencies.
-- Instrument organization, presentation, performance measurements and gameplay balancing.
+- Detailed facility instruments, exact overview composition and graphical assets, softkey assignment, observable flow/count semantics, performance measurements and gameplay balancing.
 
 Resolve these when the relevant feature is designed. No implementation is authorized merely by listing a candidate.

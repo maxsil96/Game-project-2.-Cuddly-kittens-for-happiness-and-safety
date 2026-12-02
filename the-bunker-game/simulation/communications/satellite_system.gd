@@ -357,7 +357,9 @@ func advance_interval(now: int, weather: Dictionary, allocation: Dictionary) -> 
 	if coupled:
 		_advance_long_range(now, shared_prediction, shared_actual)
 
-func readings(now: int) -> Dictionary:
+# The overview needs constellation contact timing, not pointing markers.
+# Keep per-terminal readings and the default full projection unchanged.
+func readings(now: int, include_constellation_geometry: bool = true) -> Dictionary:
 	var result := {}
 	for unit in _units:
 		var snapshot: Dictionary = unit.duplicate(true)
@@ -375,7 +377,8 @@ func readings(now: int) -> Dictionary:
 			snapshot.azimuth_deg = null
 			snapshot.elevation_deg = null
 		result[unit.id] = snapshot
-	return {"units": result, "predictions": contacts.predictions(now), "long_range": long_range_readings()}
+	var predictions := contacts.predictions(now) if include_constellation_geometry else contacts.timing_predictions(now)
+	return {"units": result, "predictions": predictions, "long_range": long_range_readings()}
 
 func data_session(id: String) -> RefCounted:
 	return _data.get(id)

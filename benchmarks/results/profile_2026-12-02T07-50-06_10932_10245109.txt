@@ -1,0 +1,43 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: headless_bulk / workload: network / instrumented: true
+Completed seconds: 600 / wall seconds: 5.334 / measured work seconds: 5.334
+Correctness: clock checks; no cross-partition comparison / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 052b81ee5780525cf7049445fdf45ff51034e684
+Electrical solver mode: conditional
+Simulated s / wall s: 112.48
+Steps: 600 / median 8.622 ms / P95 11.784 ms / P99 12.687 ms / max 13.093 ms
+Frame max gap: 0.000 ms; percentile samples: 600
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+network.invalidate_local | 2400 | 1189.909 | 1189.909 | 0.496 | 1.133 | 22.4%
+electrical.diagnostics | 600 | 660.275 | 660.275 | 1.100 | 1.460 | 12.4%
+station.step | 600 | 5321.036 | 535.116 | 8.868 | 13.093 | 10.1%
+station.readiness | 1200 | 480.441 | 480.441 | 0.400 | 1.222 | 9.0%
+network.path_reconstruct | 221 | 421.563 | 421.563 | 1.908 | 2.604 | 7.9%
+satellite.advance | 600 | 397.033 | 397.033 | 0.662 | 1.069 | 7.5%
+network.reconcile | 600 | 884.048 | 308.234 | 1.473 | 2.552 | 5.8%
+network.advance | 600 | 1654.074 | 223.685 | 2.757 | 6.638 | 4.2%
+station.demand | 1200 | 214.615 | 214.615 | 0.179 | 0.468 | 4.0%
+network.schedule_auto | 600 | 622.339 | 200.776 | 1.037 | 4.180 | 3.8%
+network.exchange_advance | 600 | 190.745 | 190.745 | 0.318 | 0.747 | 3.6%
+station.alerts | 600 | 158.056 | 158.056 | 0.263 | 0.635 | 3.0%
+electrical.reuse_check | 1200 | 131.080 | 131.080 | 0.109 | 0.337 | 2.5%
+electrical.step | 600 | 187.990 | 56.910 | 0.313 | 0.550 | 1.1%
+station.traffic | 600 | 42.491 | 42.491 | 0.071 | 0.194 | 0.8%
+station.reconcile | 600 | 2140.235 | 34.797 | 3.567 | 4.606 | 0.7%
+communications.advance | 600 | 32.989 | 32.989 | 0.055 | 0.099 | 0.6%
+hf.advance | 600 | 23.467 | 23.467 | 0.039 | 0.071 | 0.4%
+station.observations | 600 | 8.746 | 8.746 | 0.015 | 0.030 | 0.2%
+external.advance | 600 | 6.898 | 6.898 | 0.011 | 0.069 | 0.1%
+network.schedule_remote | 600 | 3.210 | 3.210 | 0.005 | 0.023 | 0.1%
+Elapsed solver intervals: 600 / reused 600 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259537 | 13.093
+259717 | 12.898
+259507 | 12.886
+259687 | 12.870
+259627 | 12.836
+259597 | 12.750
+259777 | 12.687
+259552 | 12.643
+259681 | 12.637
+259501 | 12.464

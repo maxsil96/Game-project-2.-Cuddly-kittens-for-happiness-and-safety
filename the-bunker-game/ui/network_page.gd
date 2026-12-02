@@ -1502,6 +1502,13 @@ func _refresh_operations() -> void:
 
 func _sync_command_buttons() -> void:
 	var commands := command_slots()
+	# OPEN is the primary node action. Keep legacy contextual slot identities
+	# (including BUILD and REMOVE), but put OPEN first in the pointer strip.
+	var open_button: Control = _command_buttons[6]
+	var primary: bool = commands.get(6, {}).get("action") == "open_node"
+	var desired_index := 1 if primary else 5
+	if open_button.get_index() != desired_index:
+		_controls.move_child(open_button, desired_index)
 	_choice.visible = not _choices.is_empty()
 	for slot in _command_buttons:
 		var button = _command_buttons[slot]

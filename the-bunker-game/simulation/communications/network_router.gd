@@ -12,6 +12,8 @@ const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd"
 const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+var profiler: Profiler
 var remote_services := RemoteServices.new()
 # Owned here; only model/transport callers use this internal boundary.
 var configuration: LocalConfiguration
@@ -281,6 +283,8 @@ func _known_path_valid(path: Dictionary) -> bool:
 	return reconstructed_path_valid(path, _bindings)
 
 func _invalidate_local() -> void:
+	if profiler != null:
+		profiler.begin_scope("network.invalidate_local")
 	_clear_path_cache()
 	for id in _directory.nodes:
 		for evidence in _records[id].evidence.values():
@@ -297,6 +301,8 @@ func _invalidate_local() -> void:
 	for uplink in _chains.keys():
 		if _chain_active(uplink) and not _chain_current(_chains[uplink]):
 			_stop_chain(uplink, "INTERRUPTED")
+	if profiler != null:
+		profiler.end_scope()
 
 func _key(path: Dictionary) -> String:
 	return path.uplink + "/" + "/".join(PackedStringArray(path.nodes)) + "/" + "/".join(PackedStringArray(path.edges))
@@ -669,6 +675,8 @@ func _build_path_cache() -> void:
 
 # Pure batch planning from confirmed configuration and explicit bridges.
 func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
+	if profiler != null:
+		profiler.begin_scope("network.path_reconstruct")
 	var confirmed := {}
 	for edge in _directory.edges:
 		if configuration.configured_for_use(edge):
@@ -691,6 +699,8 @@ func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
 	for target in result.keys():
 		result[target] = result[target].values()
 	# Paths belong only to this batch, not to an authoritative or reused cache.
+	if profiler != null:
+		profiler.end_scope()
 	return result
 
 # Revalidate any retained or selected path at the next transport boundary.
@@ -1715,20 +1725,31 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	active.append_array(_control.keys())
 	active.sort()
 	# Stable rotating service order avoids a permanently favored uplink.
+	if profiler != null and not active.is_empty():
+		profiler.begin_scope("network.exchange_advance")
 	for i in range(active.size()):
 		var uplink: String = active[posmod(i + _rotation, active.size())]
 		if _control.has(uplink):
 			_advance_control(uplink, budgets)
 		elif _pending.has(uplink):
 			_advance_pending(uplink, budgets)
+	if profiler != null and not active.is_empty():
+		profiler.end_scope()
 	_rotation = posmod(_rotation + 1, maxi(1, active.size()))
 	_last_edge_bytes.clear()
 	for edge in budgets:
 		_last_edge_bytes[edge] = int(_directory.edges[edge].rate) - int(budgets[edge])
 	_schedule_chains()
 	_schedule_manual()
+	if profiler != null:
+		profiler.begin_scope("network.schedule_remote")
 	_schedule_remote()
+	if profiler != null:
+		profiler.end_scope()
+		profiler.begin_scope("network.schedule_auto")
 	_schedule_auto()
+	if profiler != null:
+		profiler.end_scope()
 
 func _capacity(path: Dictionary) -> int:
 	var link := _local_link(path.uplink, path.nodes[0])
@@ -1828,6 +1849,8 @@ func _node_reading(id: String, full: bool = true) -> Dictionary:
 func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	if not known_remote_node(id):
 		return {}
+	if profiler != null:
+		profiler.begin_scope("network.remote_readings")
 	var node := _node_reading(id, false)
 	var jobs := {}
 	for job_id in remote_services.jobs:
@@ -1864,10 +1887,15 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	for sample in _route_traffic:
 		if not sample.nodes.is_empty() and sample.nodes[-1] == id:
 			traffic[sample.direction] += sample.bytes
-	return {"node": node, "observations": remote_services.observations.get(id, {}).duplicate(true),
+	var result := {"node": node, "observations": remote_services.observations.get(id, {}).duplicate(true),
 		"jobs": jobs, "events": events, "status_progress": status_progress, "traffic": traffic}
+	if profiler != null:
+		profiler.end_scope()
+	return result
 
 func readings() -> Dictionary:
+	if profiler != null:
+		profiler.begin_scope("network.full_readings")
 	var nodes := {}
 	for id in _directory.nodes:
 		nodes[id] = _node_reading(id)
@@ -1880,11 +1908,14 @@ func readings() -> Dictionary:
 		edge["remaining"] = _predicted_remaining(id, _now)
 		edges[id] = edge
 	# No pending remote payload or latent fault flag reaches presentation.
-	return {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
+	var result := {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
 		"pending": pending_exchange_readings(), "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true), "queued_verifies": _manual.duplicate(),
 		"events": _events.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
+	if profiler != null:
+		profiler.end_scope()
+	return result
 
 # Directory geometry is reconstructed from the station-owned catalogue.
 # The router owns the ordered queues, observation records and exchange state.

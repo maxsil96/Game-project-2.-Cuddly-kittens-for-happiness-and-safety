@@ -15,6 +15,7 @@ var profiler: Profiler
 func set_profiler(capture: Profiler) -> void:
 	profiler = capture
 	electrical.profiler = capture
+	network.profiler = capture
 
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Archive = preload("res://simulation/data/data_archive.gd")

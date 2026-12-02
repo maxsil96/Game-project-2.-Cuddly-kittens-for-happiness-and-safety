@@ -1,0 +1,491 @@
+extends Control
+## Preliminary read-only logistics instrument. All geometry is conceptual.
+## No facility telemetry, service simulation, or gameplay timers exist yet.
+signal facility_requested(destination: String)
+const Palettes = preload("res://ui/palettes.gd")
+const CommandButton = preload("res://ui/command_button.gd")
+const FACILITIES := {
+	"logistics_reclamation": "RECLAMATION CENTER",
+	"logistics_warehouse": "WAREHOUSE",
+	"logistics_service": "SERVICE CENTER"
+}
+const ORDER := ["logistics_reclamation", "logistics_warehouse", "logistics_service"]
+const DESCRIPTIONS := {
+	"logistics_reclamation": ["Receives returned material and strategic reserve feed.", "Processes usable stock for the warehouse."],
+	"logistics_warehouse": ["Stores operational supplies and replacement assemblies.", "Dispatches to the service center and wider station."],
+	"logistics_service": ["Coordinates shared inspection and physical maintenance.", "Houses, maintains and dispatches service units."]
+}
+const CANVAS := Vector2(960, 440)
+const FACILITY_RECTS := [Rect2(26, 132, 264, 158), Rect2(348, 132, 264, 158), Rect2(670, 132, 264, 158)]
+const ART_SIZE := Vector2(156, 80)
+# White/alpha SVG textures, palette tinted and aspect fitted. Fixed filenames
+# are the drop-in asset contract; no runtime SVG parsing or file discovery.
+const ART := [
+	preload("res://assets/illustrations/logistics_reclamation.svg"),
+	preload("res://assets/illustrations/logistics_warehouse.svg"),
+	preload("res://assets/illustrations/logistics_service.svg")
+]
+# One shared set of directed centerlines for static tracks and moving glyphs.
+# 0 = overhead cargo, 1 = floor cargo, 2 = service unit.
+const ROUTE_POINTS := [
+	[Vector2(245, 95), Vector2(245, 132)],
+	[Vector2(255, 79), Vector2(480, 79), Vector2(480, 132)],
+	[Vector2(290, 211), Vector2(348, 211)],
+	[Vector2(612, 211), Vector2(670, 211)],
+	[Vector2(158, 332), Vector2(158, 290)],
+	[Vector2(480, 290), Vector2(480, 332)],
+	[Vector2(746, 290), Vector2(746, 332)],
+	[Vector2(854, 332), Vector2(854, 290)]
+]
+const ROUTE_KINDS := [0, 0, 0, 0, 1, 1, 2, 2]
+# Visual timing only: longer routes travel faster, but take longer overall.
+const PREVIEW_BASE_TRAVEL := 0.65
+const PREVIEW_LONG_ROUTE_SPEED := 75.0
+const PREVIEW_DISPATCH_SECONDS := 0.32
+const PREVIEW_ACCEPT_SECONDS := 0.48
+const PREVIEW_IDLE_SECONDS := 1.2
+const PREVIEW_IDLE_VARIATION := 0.25
+const PREVIEW_STAGGER_SECONDS := 0.37
+const GLYPH_MARGIN := 7.0
+const RAIL_HALF_WIDTH := 3.0
+const GUIDEWAY_HALF_WIDTH := 4.0
+const HIGHLIGHT_OFFSET := 1.0
+const HIGHLIGHT_OPACITY := 0.85
+const DEPOT_RECT := Rect2(65, 63, 190, 32)
+const SUMMARY_RECTS := [Rect2(536, 53, 122, 50), Rect2(667, 53, 122, 50), Rect2(798, 53, 122, 50)]
+const ACTIVITY_RECT := Rect2(40, 332, 880, 68)
+const ACTIVITY_COLUMNS := [Rect2(40, 332, 280, 68), Rect2(320, 332, 320, 68), Rect2(640, 332, 280, 68)]
+const COMMAND_STRIP := Rect2(40, 404, 880, 28)
+const COMMAND_BAYS := [Rect2(46, 407, 211, 22), Rect2(265, 407, 211, 22), Rect2(484, 407, 211, 22), Rect2(703, 407, 211, 22)]
+const UNKNOWN := "—"
+var palette_id: String
+var instrument: String
+var facility_buttons: Dictionary = {}
+var _font: Font
+var _scale := 1.0
+var _offset := Vector2.ZERO
+var preview_activity := false
+var _activity_layer: Node2D
+var _paths: Array[TransportPath] = []
+var _glyphs: Array[TransportGlyph] = []
+var _endpoint_glows: Array[EndpointGlow] = []
+var _route_highlights: Array[RouteHighlight] = []
+var _preview_seconds := 0.0
+
+func _init(palette: String = "amber", destination: String = "logistics", preview: bool = false) -> void:
+	palette_id = palette
+	instrument = destination
+	preview_activity = preview and destination == "logistics"
+	_font = Palettes.technical_font()
+	custom_minimum_size = Vector2(0, 0)
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	clip_contents = true
+
+func _ready() -> void:
+	set_process(false)
+	if instrument == "logistics":
+		for index in range(ORDER.size()):
+			var destination: String = ORDER[index]
+			var button := CommandButton.new()
+			button.name = destination
+			button.focus_mode = Control.FOCUS_NONE
+			button.set_command_binding([instrument, destination])
+			button.tooltip_text = "OPEN " + FACILITIES[destination]
+			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			for style in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+				var box := StyleBoxFlat.new()
+				box.draw_center = false
+				box.border_color = _color("accent")
+				box.set_border_width_all(0 if style == "normal" else 2)
+				button.add_theme_stylebox_override(style, box)
+			button.command_pressed.connect(func() -> void: facility_requested.emit(destination))
+			add_child(button)
+			facility_buttons[destination] = button
+		for points in ROUTE_POINTS:
+			_paths.append(TransportPath.new(PackedVector2Array(points)))
+		visibility_changed.connect(_sync_preview)
+	resized.connect(_layout)
+	_layout()
+	_sync_preview()
+
+func _layout() -> void:
+	_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
+	_offset = (size - CANVAS * _scale) * 0.5
+	if is_instance_valid(_activity_layer):
+		_activity_layer.position = _offset
+		_activity_layer.scale = Vector2.ONE * _scale
+	for index in range(ORDER.size()):
+		if facility_buttons.has(ORDER[index]):
+			var button: Button = facility_buttons[ORDER[index]]
+			var rect: Rect2 = FACILITY_RECTS[index]
+			button.position = _offset + rect.position * _scale
+			button.size = rect.size * _scale
+	queue_redraw()
+
+func _color(role: String) -> Color:
+	return Palettes.color(palette_id, role)
+
+func _caption(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	draw_string(_font, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, _color(role))
+
+func _center(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	_caption(at - Vector2(width * 0.5, 0), value, pixels, role)
+
+func _right(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	_caption(at - Vector2(width, 0), value, pixels, role)
+
+func _frame(rect: Rect2, role: String = "border") -> void:
+	draw_rect(rect, _color("panel"))
+	draw_rect(rect, _color(role), false, 1.0)
+
+# Offset a continuous centerline equally to either side. Use a miter at bends
+# so the rails meet instead of drawing disconnected, one-sided segments.
+static func offset_rail(points: PackedVector2Array, distance: float) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for i in range(points.size()):
+		var before := (points[i] - points[i - 1]).normalized().orthogonal() if i > 0 else (points[1] - points[0]).normalized().orthogonal()
+		var after := (points[i + 1] - points[i]).normalized().orthogonal() if i < points.size() - 1 else before
+		var miter := (before + after).normalized()
+		var projection := miter.dot(after)
+		result.append(points[i] + (miter * (distance / projection) if absf(projection) > 0.001 else after * distance))
+	return result
+
+# Generate pairs of endpoints for a single multiline draw. Leave the bends
+# and endpoints clear; use perpendicular cross-ties or diagonal lane hatching.
+static func route_marks(points: PackedVector2Array, half_width: float, pitch: float, slant: float) -> PackedVector2Array:
+	var marks := PackedVector2Array()
+	for i in range(points.size() - 1):
+		var start := points[i]
+		var segment := points[i + 1] - start
+		var length := segment.length()
+		var tangent := segment.normalized()
+		var normal := tangent.orthogonal()
+		var margin := 5.0 + absf(slant)
+		var distance := margin
+		while distance <= length - margin:
+			var center := start + tangent * distance
+			marks.append(center - normal * half_width - tangent * slant)
+			marks.append(center + normal * half_width + tangent * slant)
+			distance += pitch
+	return marks
+
+func _draw_route(points: PackedVector2Array, guideway: bool, service: bool = false) -> void:
+	# Full-length static tracks. Direction is conveyed by actual movement.
+	var tint := _color("muted") if service else _color("border_bright")
+	var half_width := GUIDEWAY_HALF_WIDTH if guideway else RAIL_HALF_WIDTH
+	draw_polyline(offset_rail(points, -half_width), tint, 1.0, true)
+	draw_polyline(offset_rail(points, half_width), tint, 1.0, true)
+	var marks := route_marks(points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0)
+	if not marks.is_empty():
+		draw_multiline(marks, tint, 1.0, true)
+
+static func fitted_art(available: Rect2, source_size: Vector2) -> Rect2:
+	var factor := minf(available.size.x / source_size.x, available.size.y / source_size.y)
+	var extent := source_size * factor
+	return Rect2(available.get_center() - extent * 0.5, extent)
+
+static func facility_art_rect(rect: Rect2, source_size: Vector2 = ART_SIZE) -> Rect2:
+	return fitted_art(Rect2(rect.position + Vector2(10, 5), rect.size - Vector2(20, 33)), source_size)
+
+func _draw_facility_art(index: int, rect: Rect2) -> void:
+	var texture: Texture2D = ART[index]
+	draw_texture_rect(texture, facility_art_rect(rect, texture.get_size()), false, _color("text_bright"))
+
+func _build_activity_layer() -> void:
+	_activity_layer = Node2D.new()
+	_activity_layer.name = "TransportEffects"
+	add_child(_activity_layer)
+	_activity_layer.position = _offset
+	_activity_layer.scale = Vector2.ONE * _scale
+	for index in range(_paths.size()):
+		var path := _paths[index]
+		var highlight := RouteHighlight.new()
+		var half_width := RAIL_HALF_WIDTH if ROUTE_KINDS[index] == 0 else GUIDEWAY_HALF_WIDTH
+		var edge := half_width + HIGHLIGHT_OFFSET
+		highlight.left = offset_rail(path.points, -edge)
+		highlight.right = offset_rail(path.points, edge)
+		highlight.ink = _color("accent")
+		highlight.hide()
+		_activity_layer.add_child(highlight)
+		# Keep every route highlight behind every moving carrier and halo.
+		_activity_layer.move_child(highlight, index)
+		_route_highlights.append(highlight)
+		var glow := EndpointGlow.new()
+		glow.ink = _color("accent")
+		glow.hide()
+		_activity_layer.add_child(glow)
+		_endpoint_glows.append(glow)
+		var glyph := TransportGlyph.new()
+		glyph.kind = ROUTE_KINDS[index]
+		glyph.ink = _color("accent") if glyph.kind == 2 else _color("text_bright")
+		glyph.background = _color("background")
+		_activity_layer.add_child(glyph)
+		_glyphs.append(glyph)
+
+func set_preview_activity(enabled: bool) -> void:
+	var next := enabled and instrument == "logistics"
+	if preview_activity == next:
+		return
+	preview_activity = next
+	_preview_seconds = 0.0
+	_sync_preview()
+	queue_redraw()
+
+func _sync_preview() -> void:
+	var visible_now := is_visible_in_tree()
+	if not visible_now:
+		for button in facility_buttons.values():
+			button.cancel_command_press()
+	var active := preview_activity and visible_now and not _paths.is_empty()
+	# Normal gameplay never allocates demo-only CanvasItems. On explicit
+	# activation create the bounded pool once, then retain it for this page.
+	if active and not is_instance_valid(_activity_layer):
+		_build_activity_layer()
+	set_process(active)
+	if is_instance_valid(_activity_layer):
+		_activity_layer.visible = active
+	if active:
+		_place_preview_glyphs()
+
+func _process(delta: float) -> void:
+	if not preview_activity or not is_visible_in_tree():
+		_sync_preview()
+		return
+	_preview_seconds += delta
+	_place_preview_glyphs()
+
+func _place_preview_glyphs() -> void:
+	# One retained carrier, endpoint glow and edge highlight per route. No
+	# per-transfer allocation or redraw; only transforms, opacity and visibility.
+	for index in range(_paths.size()):
+		var path := _paths[index]
+		var glyph := _glyphs[index]
+		var glow := _endpoint_glows[index]
+		var highlight := _route_highlights[index]
+		var elapsed := _preview_seconds - float(index) * PREVIEW_STAGGER_SECONDS
+		if elapsed < 0.0:
+			glyph.hide()
+			glow.hide()
+			highlight.set_strength(0.0)
+			continue
+		var cycle := PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds + PREVIEW_ACCEPT_SECONDS + preview_idle_seconds(index)
+		var phase := fposmod(elapsed, cycle)
+		if phase < PREVIEW_DISPATCH_SECONDS:
+			var progress := phase / PREVIEW_DISPATCH_SECONDS
+			path.place(glyph, GLYPH_MARGIN)
+			glyph.modulate.a = progress
+			glyph.show()
+			glow.present(path.points[0], sin(progress * PI), 0.8 + progress * 0.3)
+			highlight.set_strength(progress * HIGHLIGHT_OPACITY)
+		elif phase < PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds:
+			var progress := (phase - PREVIEW_DISPATCH_SECONDS) / path.preview_travel_seconds
+			path.place(glyph, lerpf(GLYPH_MARGIN, path.length - GLYPH_MARGIN, progress))
+			glyph.modulate.a = 1.0
+			glyph.show()
+			glow.hide()
+			highlight.set_strength(HIGHLIGHT_OPACITY)
+		elif phase < PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds + PREVIEW_ACCEPT_SECONDS:
+			var progress := (phase - PREVIEW_DISPATCH_SECONDS - path.preview_travel_seconds) / PREVIEW_ACCEPT_SECONDS
+			path.place(glyph, path.length - GLYPH_MARGIN)
+			glyph.modulate.a = maxf(0.0, 1.0 - progress * 2.0)
+			glyph.visible = progress < 0.5
+			glow.present(path.points[path.points.size() - 1], 1.0 - progress, 0.85 + progress * 0.35)
+			highlight.set_strength((1.0 - progress) * HIGHLIGHT_OPACITY)
+		else:
+			glyph.hide()
+			glow.hide()
+			highlight.set_strength(0.0)
+
+static func preview_idle_seconds(index: int) -> float:
+	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
+
+func _draw() -> void:
+	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
+	# Match the open electrical/communications workspace: title, thin rule,
+	# and local instrument frames rather than an enclosing panel.
+	_caption(Vector2(12, 27), "LOGISTICS" if instrument == "logistics" else str(FACILITIES.get(instrument, "")), 24, "text_bright")
+	draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
+	if preview_activity:
+		_right(Vector2(952, 27), "DEBUG / DEMO ACTIVITY", 14, "warning")
+	if instrument != "logistics":
+		_draw_detail()
+		return
+	# Depot directly above reclamation; compact supervision register at upper right.
+	_frame(DEPOT_RECT)
+	_draw_supervision()
+	_center(Vector2(160, 83), "STRATEGIC DEPOT", 14, "muted")
+	# Same cached centerlines drive both infrastructure and effects.
+	for index in range(_paths.size()):
+		_draw_route(_paths[index].points, ROUTE_KINDS[index] != 0, ROUTE_KINDS[index] == 2)
+	for i in range(ORDER.size()):
+		var rect: Rect2 = FACILITY_RECTS[i]
+		# External headings and a narrow telemetry footer leave the body for art.
+		_caption(rect.position + Vector2(8, -8), FACILITIES[ORDER[i]], 15, "text_bright")
+		draw_rect(rect, _color("border"), false, 1.0)
+		_draw_facility_art(i, rect)
+		draw_line(Vector2(rect.position.x + 8, rect.end.y - 24), Vector2(rect.end.x - 8, rect.end.y - 24), _color("border"))
+		_caption(Vector2(rect.position.x + 10, rect.end.y - 8), "STATUS", 12, "muted")
+		_right(Vector2(rect.end.x - 10, rect.end.y - 8), "NO TELEMETRY", 12, "muted")
+	_center(Vector2(319, 199), "STOCK", 12, "muted")
+	_center(Vector2(641, 199), "SUPPLY", 12, "muted")
+	# All station-facing transport is depicted as floor guideways. Service
+	# lanes remain distinct through their tint and separate direction labels.
+	_caption(Vector2(170, 315), "RETURNS", 13, "muted")
+	_caption(Vector2(492, 315), "DISPATCH", 13, "muted")
+	_right(Vector2(735, 315), "OUT", 12, "muted")
+	_caption(Vector2(866, 315), "RETURN", 12, "muted")
+	_draw_station_activity()
+	_draw_command_strip()
+
+func _draw_supervision() -> void:
+	# Presentation-only fields. No invented counts or countdowns; populate
+	# from owner readings once internal transport and servicing are implemented.
+	var captions := ["INTERNAL MOVES", "SERVICE QUEUE", "NEXT INSPECTION"]
+	for index in range(SUMMARY_RECTS.size()):
+		var rect: Rect2 = SUMMARY_RECTS[index]
+		_frame(rect)
+		_center(Vector2(rect.get_center().x, rect.position.y + 16), captions[index], 12, "muted")
+		draw_line(rect.position + Vector2(6, 22), Vector2(rect.end.x - 6, rect.position.y + 22), _color("border"))
+		_center(Vector2(rect.get_center().x, rect.position.y + 42), UNKNOWN, 18, "muted")
+
+func _activity_column(index: int, heading: String, labels: Array, values: Array) -> void:
+	var rect: Rect2 = ACTIVITY_COLUMNS[index]
+	_caption(rect.position + Vector2(10, 17), heading, 14, "text_bright")
+	for row in range(labels.size()):
+		var baseline := rect.position.y + 34 + row * 14
+		_caption(Vector2(rect.position.x + 10, baseline), labels[row], 13, "text")
+		_right(Vector2(rect.end.x - 10, baseline), values[row], 14, "muted")
+
+func _draw_station_activity() -> void:
+	# A station-boundary register, not a fourth selectable facility.
+	_frame(ACTIVITY_RECT)
+	draw_line(Vector2(ACTIVITY_RECT.position.x, ACTIVITY_RECT.position.y + 20), Vector2(ACTIVITY_RECT.end.x, ACTIVITY_RECT.position.y + 20), _color("border"))
+	for index in range(1, ACTIVITY_COLUMNS.size()):
+		var column: Rect2 = ACTIVITY_COLUMNS[index]
+		draw_line(column.position, Vector2(column.position.x, column.end.y), _color("border"))
+	_activity_column(0, "MATERIAL RETURNS", ["IN TRANSIT", "NEXT RECEIPT ETA"], [UNKNOWN, UNKNOWN])
+	_activity_column(1, "SUPPLY DISPATCH", ["IN TRANSIT", "NEXT DELIVERY ETA"], [UNKNOWN, UNKNOWN])
+	_activity_column(2, "SERVICE DRONES", ["AWAY (INSP / REP)", "RETURNING / DUE BACK", "NEXT RETURN ETA"], [UNKNOWN + " / " + UNKNOWN, UNKNOWN + " / " + UNKNOWN, UNKNOWN])
+
+func _draw_command_strip() -> void:
+	# Empty panel wells reserve space only. No button nodes, input targets,
+	# captions or implied equipment commands until capabilities exist.
+	_frame(COMMAND_STRIP)
+	for rect in COMMAND_BAYS:
+		draw_rect(rect, _color("border"), false, 1.0)
+
+func _draw_detail() -> void:
+	var index := ORDER.find(instrument)
+	if index < 0:
+		return
+	_frame(Rect2(22, 75, 270, 212), "border_bright")
+	_center(Vector2(157, 101), FACILITIES[instrument], 17, "text_bright")
+	var texture: Texture2D = ART[index]
+	draw_texture_rect(texture, fitted_art(Rect2(36, 118, 242, 145), texture.get_size()), false, _color("text_bright"))
+	_frame(Rect2(310, 75, 628, 212))
+	_caption(Vector2(328, 102), "// FACILITY ROLE", 15, "accent")
+	var lines: Array = DESCRIPTIONS[instrument]
+	for i in range(lines.size()):
+		_caption(Vector2(328, 135 + i * 24), lines[i], 15, "text")
+	_caption(Vector2(328, 220), "STATUS: NO TELEMETRY", 17, "muted")
+	_caption(Vector2(328, 250), "OPERATIONAL CONTROLS NOT IMPLEMENTED", 14, "muted")
+	_frame(Rect2(22, 308, 916, 93))
+	_caption(Vector2(39, 338), "LIVE OPERATIONS", 15, "accent")
+	_caption(Vector2(39, 370), "Readings and controls will be provided by the simulation owner.", 15, "muted")
+	_caption(Vector2(22, 425), "BACK / LOGISTICS TO RETURN TO OVERVIEW", 13, "accent")
+
+# Arc-length parameterization is prepared once. Corners are traversed at
+# constant speed without per-frame path allocation, geometry or redraws.
+class TransportPath:
+	extends RefCounted
+	var points: PackedVector2Array
+	var spans := PackedFloat32Array()
+	var length := 0.0
+	var preview_travel_seconds := 0.0
+
+	func _init(centerline: PackedVector2Array) -> void:
+		points = centerline
+		for i in range(points.size() - 1):
+			var span := points[i].distance_to(points[i + 1])
+			spans.append(span)
+			length += span
+		preview_travel_seconds = PREVIEW_BASE_TRAVEL + maxf(0.0, length - 2.0 * GLYPH_MARGIN) / PREVIEW_LONG_ROUTE_SPEED
+
+	func place(glyph: Node2D, distance: float) -> void:
+		var remaining := clampf(distance, 0.0, length)
+		for i in range(spans.size()):
+			var span: float = spans[i]
+			if remaining <= span or i == spans.size() - 1:
+				var direction := points[i + 1] - points[i]
+				glyph.position = points[i].lerp(points[i + 1], clampf(remaining / span, 0.0, 1.0))
+				glyph.rotation = direction.angle()
+				return
+			remaining -= span
+
+# Small retained glyphs travel along the route centerlines. Overhead cargo
+# is a suspended pod, floor cargo a loaded cart, and service a mobile unit.
+class TransportGlyph:
+	extends Node2D
+	var kind := 0
+	var ink := Color.WHITE
+	var background := Color.BLACK
+
+	func _draw() -> void:
+		if kind == 0:
+			draw_rect(Rect2(-6, -4, 12, 8), background)
+			draw_rect(Rect2(-6, -4, 12, 8), ink, false, 1.3)
+			draw_line(Vector2(-2, -3), Vector2(-2, 3), ink)
+			draw_line(Vector2(2, -3), Vector2(2, 3), ink)
+		elif kind == 1:
+			draw_rect(Rect2(-6, -3.5, 12, 7), background)
+			draw_rect(Rect2(-6, -3.5, 12, 7), ink, false, 1.2)
+			draw_rect(Rect2(-4, -5, 3, 2), ink)
+			draw_rect(Rect2(2, -5, 3, 2), ink)
+			draw_rect(Rect2(-4, 3, 3, 2), ink)
+			draw_rect(Rect2(2, 3, 3, 2), ink)
+		else:
+			draw_rect(Rect2(-5, -4, 10, 8), background)
+			draw_rect(Rect2(-5, -4, 10, 8), ink, false, 1.2)
+			draw_line(Vector2(-3, -5), Vector2(3, -5), ink, 2.0)
+			draw_line(Vector2(-3, 5), Vector2(3, 5), ink, 2.0)
+			draw_circle(Vector2(2, 0), 1.5, ink)
+
+# Small palette-aware halo: retained concentric geometry instead of a shader,
+# particles or an expensive fullscreen glow pass. One node serves both ends.
+class EndpointGlow:
+	extends Node2D
+	var ink := Color.WHITE
+
+	func present(at: Vector2, strength: float, extent: float) -> void:
+		position = at
+		scale = Vector2.ONE * extent
+		modulate.a = clampf(strength, 0.0, 1.0)
+		show()
+
+	func _draw() -> void:
+		draw_circle(Vector2.ZERO, 10.0, Color(ink, 0.12), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 7.0, Color(ink, 0.20), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 4.0, Color(ink, 0.48), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 2.5, ink, true, -1.0, true)
+
+# Retained accent strokes follow the outer track edges, including bends.
+# The static patterned infrastructure stays visible during idle intervals.
+class RouteHighlight:
+	extends Node2D
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	var ink := Color.WHITE
+
+	func set_strength(strength: float) -> void:
+		var alpha := clampf(strength, 0.0, 1.0)
+		if not is_equal_approx(modulate.a, alpha):
+			modulate.a = alpha
+		if visible != (alpha > 0.0):
+			visible = alpha > 0.0
+
+	func _draw() -> void:
+		for edge in [left, right]:
+			draw_polyline(edge, Color(ink, 0.18), 3.0, true)
+			draw_polyline(edge, ink, 1.3, true)

@@ -1,0 +1,214 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="624" height="320" viewBox="0 0 156 80">
+  <title>Meridian warehouse / sectional storage and retrieval hall v10</title>
+  <desc>Front elevation of automated cassette storage, travelling stacker crane, foreground telescopic transfer shuttle and fixed handoff cradle. Illustrated retrieval position is conceptual, not live activity.</desc>
+  <g fill="none" stroke="#ffffff" stroke-linecap="square" stroke-linejoin="miter">
+    <g id="foundation">
+      <rect x="5" y="70" width="146" height="3" stroke-width="1.15" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.025"/>
+      <path d="M7 73 V75 H149 V73 M15 73 V75 M43 73 V75 M78 73 V75 M113 73 V75 M141 73 V75" stroke-width="0.65" stroke-opacity="0.42"/>
+      <path id="lower-travel-track" d="M10 71.5 H146" stroke-width="0.55" stroke-opacity="0.68"/>
+    </g>
+    <g id="overhead-transfer-gallery">
+      <path d="M70 14 H7 V5 H145 L149 9 V14 H86" stroke-width="1.15" stroke-opacity="0.95"/>
+      <path d="M10 8 H143 L146 10.5 V11 H10 Z" stroke-width="0.7" stroke-opacity="0.67"/>
+      <path d="M12 8 V11 M12 8 L31 11" stroke-width="0.53" stroke-opacity="0.39"/>
+      <path d="M31 8 V11 M31 11 L50 8" stroke-width="0.53" stroke-opacity="0.39"/>
+      <path d="M50 8 V11 M50 8 L69 11" stroke-width="0.53" stroke-opacity="0.39"/>
+      <path d="M69 8 V11 M69 11 L88 8" stroke-width="0.53" stroke-opacity="0.39"/>
+      <path d="M88 8 V11 M88 8 L107 11" stroke-width="0.53" stroke-opacity="0.39"/>
+      <path d="M107 8 V11 M107 11 L126 8" stroke-width="0.53" stroke-opacity="0.39"/>
+      <path d="M126 8 V11 M126 8 L145 11" stroke-width="0.53" stroke-opacity="0.39"/>
+      <path d="M145 9.7 V11" stroke-width="0.53" stroke-opacity="0.39"/>
+      <rect x="8" y="14" width="2" height="4" stroke-width="0.85" stroke-opacity="0.82"/>
+      <rect x="56" y="14" width="2" height="4" stroke-width="0.85" stroke-opacity="0.82"/>
+      <rect x="98" y="14" width="2" height="4" stroke-width="0.85" stroke-opacity="0.82"/>
+      <rect x="146" y="14" width="2" height="4" stroke-width="0.85" stroke-opacity="0.82"/>
+      <path id="upper-travel-guide" d="M11 12.5 H70 M86 12.5 H145" stroke-width="0.55" stroke-opacity="0.66"/>
+    </g>
+    <g id="left-storage-bank">
+      <g id="left-frame">
+        <rect x="8" y="18" width="2" height="49" stroke-width="0.82" stroke-opacity="0.83" fill="#ffffff" fill-opacity="0.025"/>
+        <rect x="7.5" y="67" width="3" height="3" stroke-width="0.65" stroke-opacity="0.59"/>
+        <path d="M25 18 V67" stroke-width="1.35" stroke-opacity="0.78"/>
+        <rect x="23.5" y="67" width="3" height="3" stroke-width="0.65" stroke-opacity="0.59"/>
+        <path d="M41 18 V67" stroke-width="1.35" stroke-opacity="0.78"/>
+        <rect x="39.5" y="67" width="3" height="3" stroke-width="0.65" stroke-opacity="0.59"/>
+        <path stroke-width="0.82" stroke-opacity="0.83" fill="none" d="M56.000 18.000 L58.000 18.000 L58.000 36.421 M58.000 50.280 L58.000 67.000 L56.000 67.000 L56.000 50.280 M56.000 36.020 L56.000 18.000"/>
+        <rect x="55.5" y="67" width="3" height="3" stroke-width="0.65" stroke-opacity="0.59"/>
+        <path d="M10 18.45 H24" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M26 18.45 H40" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M42 18.45 H56" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M10 33.45 H24" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M26 33.45 H40" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M42 33.45 H56" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M10 48.45 H24" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M26 48.45 H40" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path stroke-width="1.05" stroke-opacity="0.78" fill="none" d="M42 48.45 H44.72"/>
+        <path d="M10 63.45 H24" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M26 63.45 H40" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M42 63.45 H56" stroke-width="1.05" stroke-opacity="0.78"/>
+      </g>
+      <g id="left-cargo-cassettes">
+        <path d="M10.7 24.2 L12.3 22.6 H21.7 L23.3 24.2 V30.2 H10.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <path d="M14.8 27.1 h4.4" stroke-width="0.67" stroke-opacity="0.67"/>
+        <rect x="11.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="16.075" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="20.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M26.7 24.2 L28.3 22.6 H37.7 L39.3 24.2 V30.2 H26.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <rect x="28.7" y="26.05" width="8.6" height="2.4" stroke-width="0.58" stroke-opacity="0.54"/>
+        <rect x="27.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="32.074999999999996" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="36.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M42.7 24.2 L44.3 22.6 H53.7 L55.3 24.2 V30.2 H42.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <path d="M47 27.3 h4" stroke-width="0.67" stroke-opacity="0.67"/>
+        <rect x="43.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="48.074999999999996" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="52.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M10.7 39.2 L12.3 37.6 H21.7 L23.3 39.2 V45.2 H10.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <rect x="12.7" y="41.05" width="8.6" height="2.4" stroke-width="0.58" stroke-opacity="0.54"/>
+        <rect x="11.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="16.075" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="20.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M26.7 39.2 L28.3 37.6 H37.7 L39.3 39.2 V45.2 H26.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <path d="M31 42.3 h4" stroke-width="0.67" stroke-opacity="0.67"/>
+        <rect x="27.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="32.074999999999996" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="36.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path stroke-width="0.52" stroke-opacity="0.26" fill="none" d="M43.600 36.100 L47.735 36.100 M44.826 46.600 L43.600 46.600 L43.600 36.100 M43.600 36.100 L45.920 38.356"/>
+        <path stroke-width="0.58" stroke-opacity="0.38" fill="none" d="M43.000 46.600 L44.826 46.600"/>
+        <path d="M11.6 51.1 H22.4 V61.6 H11.6 Z M11.6 51.1 L22.4 61.6" stroke-width="0.52" stroke-opacity="0.26"/>
+        <path d="M11 61.6 h12" stroke-width="0.58" stroke-opacity="0.38"/>
+        <path d="M26.7 54.2 L28.3 52.6 H37.7 L39.3 54.2 V60.2 H26.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <path d="M30.8 57.1 h4.4" stroke-width="0.67" stroke-opacity="0.67"/>
+        <rect x="27.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="32.074999999999996" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="36.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M42.7 54.2 L44.3 52.6 H53.7 L55.3 54.2 V60.2 H42.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <rect x="44.7" y="56.05" width="8.6" height="2.4" stroke-width="0.58" stroke-opacity="0.54"/>
+        <rect x="43.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="48.074999999999996" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="52.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+      </g>
+    </g>
+    <g id="right-storage-bank">
+      <g id="right-frame">
+        <rect x="96" y="18" width="2" height="49" stroke-width="0.82" stroke-opacity="0.83" fill="#ffffff" fill-opacity="0.025"/>
+        <rect x="95.5" y="67" width="3" height="3" stroke-width="0.65" stroke-opacity="0.59"/>
+        <path d="M113 18 V67" stroke-width="1.35" stroke-opacity="0.78"/>
+        <rect x="111.5" y="67" width="3" height="3" stroke-width="0.65" stroke-opacity="0.59"/>
+        <path d="M129 18 V67" stroke-width="1.35" stroke-opacity="0.78"/>
+        <rect x="127.5" y="67" width="3" height="3" stroke-width="0.65" stroke-opacity="0.59"/>
+        <rect x="144" y="18" width="2" height="49" stroke-width="0.82" stroke-opacity="0.83" fill="#ffffff" fill-opacity="0.025"/>
+        <rect x="143.5" y="67" width="3" height="3" stroke-width="0.65" stroke-opacity="0.59"/>
+        <path d="M98 18.45 H112" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M114 18.45 H128" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M130 18.45 H144" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M98 33.45 H112" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M114 33.45 H128" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M130 33.45 H144" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M98 48.45 H112" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M114 48.45 H128" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M130 48.45 H144" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M98 63.45 H112" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M114 63.45 H128" stroke-width="1.05" stroke-opacity="0.78"/>
+        <path d="M130 63.45 H144" stroke-width="1.05" stroke-opacity="0.78"/>
+      </g>
+      <g id="right-cargo-cassettes">
+        <path d="M98.7 24.2 L100.3 22.6 H109.7 L111.3 24.2 V30.2 H98.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <rect x="100.7" y="26.05" width="8.6" height="2.4" stroke-width="0.58" stroke-opacity="0.54"/>
+        <rect x="99.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="104.075" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="108.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M115.6 21.1 H126.4 V31.6 H115.6 Z M115.6 21.1 L126.4 31.6" stroke-width="0.52" stroke-opacity="0.26"/>
+        <path d="M115 31.6 h12" stroke-width="0.58" stroke-opacity="0.38"/>
+        <path d="M130.7 24.2 L132.3 22.6 H141.7 L143.3 24.2 V30.2 H130.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <path d="M134.8 27.1 h4.4" stroke-width="0.67" stroke-opacity="0.67"/>
+        <rect x="131.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="136.07500000000002" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="140.675" y="30.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M98.7 39.2 L100.3 37.6 H109.7 L111.3 39.2 V45.2 H98.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <path d="M103 42.3 h4" stroke-width="0.67" stroke-opacity="0.67"/>
+        <rect x="99.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="104.075" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="108.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M114.7 39.2 L116.3 37.6 H125.7 L127.3 39.2 V45.2 H114.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <path d="M118.8 42.1 h4.4" stroke-width="0.67" stroke-opacity="0.67"/>
+        <rect x="115.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="120.075" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="124.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M130.7 39.2 L132.3 37.6 H141.7 L143.3 39.2 V45.2 H130.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <rect x="132.7" y="41.05" width="8.6" height="2.4" stroke-width="0.58" stroke-opacity="0.54"/>
+        <rect x="131.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="136.07500000000002" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="140.675" y="45.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M98.7 54.2 L100.3 52.6 H109.7 L111.3 54.2 V60.2 H98.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <path d="M102.8 57.1 h4.4" stroke-width="0.67" stroke-opacity="0.67"/>
+        <rect x="99.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="104.075" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="108.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M114.7 54.2 L116.3 52.6 H125.7 L127.3 54.2 V60.2 H114.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <rect x="116.7" y="56.05" width="8.6" height="2.4" stroke-width="0.58" stroke-opacity="0.54"/>
+        <rect x="115.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="120.075" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="124.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <path d="M130.7 54.2 L132.3 52.6 H141.7 L143.3 54.2 V60.2 H130.7 Z" stroke-width="0.78" stroke-opacity="0.78" fill="#ffffff" fill-opacity=".025"/>
+        <path d="M135 57.3 h4" stroke-width="0.67" stroke-opacity="0.67"/>
+        <rect x="131.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="136.07500000000002" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+        <rect x="140.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
+      </g>
+    </g>
+    <g id="handoff-cradle">
+      <title>Fixed stock handoff cradle behind crane travel plane</title>
+      <!-- Raised lateral stops and three bearing pads at the bottom shelf height, separated by recessed fork channels. -->
+      <path d="M69.2 62.9 V58.9 H71.2 V61.4 M84.8 61.4 V58.9 H86.8 V62.9" stroke-width="0.85" stroke-opacity="0.94"/>
+      <path d="M69.2 63 H74.6 V64.2 H77 V63 H79 V64.2 H81.4 V63 H86.8" stroke-width="0.83" stroke-opacity="0.89"/>
+      <path d="M69.2 63 V65.2 H86.8 V63" stroke-width="0.92" stroke-opacity="0.91" fill="#ffffff" fill-opacity="0.025"/>
+      <path d="M71 65.2 V67 M85 65.2 V67 M71 66.7 H85" stroke-width="0.73" stroke-opacity="0.7"/>
+    </g>
+    <g id="retrieval-gantry">
+      <title>Rack-face travelling stacker crane with depth-oriented telescopic forks</title>
+      <g id="upper-guide-bogie">
+        <path d="M70 12.2 H86 V16.2 H83.2 V17.6 H72.8 V16.2 H70 Z" stroke-width="0.85" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.035"/>
+        <path d="M72 14.1 H76 M80 14.1 H84" stroke-width="0.6" stroke-opacity="0.72"/>
+      </g>
+      <g id="hoist-drive">
+        <path d="M65 17.6 H91 L93 19.6 V24 H63 V19.6 Z" stroke-width="1.1" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.035"/>
+        <rect x="67" y="19.4" width="7" height="2.8" stroke-width="0.68" stroke-opacity="0.75"/>
+        <circle cx="86" cy="20.8" r="1.8" stroke-width="0.72" stroke-opacity="0.83"/>
+        <circle cx="86" cy="20.8" r="0.65" stroke-width="0.52" stroke-opacity="0.65"/>
+      </g>
+      <g id="continuous-mast-guides">
+        <!-- Split only at the moving bearing shoes, not at cargo or imaginary openings. -->
+        <path d="M64 24 H67 V39.4 M64 24 V39.4 M64 51 V67 M67 51 V67 M89 24 H92 V39.4 M89 24 V39.4 M89 51 V67 M92 51 V67" stroke-width="0.92" stroke-opacity="0.9"/>
+        <path d="M65.5 25 V38.5 M90.5 25 V38.5 M65.5 52 V66 M90.5 52 V66" stroke-width="0.54" stroke-opacity="0.52"/>
+        <!-- Lift suspension paths meet the carriage; the cargo space stays clear. -->
+        <path d="M69 24 V39.4 M87 24 V39.4" stroke-width="0.62" stroke-opacity="0.55"/>
+      </g>
+      <g id="moving-lift-carriage">
+        <rect x="62.5" y="39.4" width="6.3" height="7.5" stroke-width="0.95" stroke-opacity="0.92" fill="#ffffff" fill-opacity=".035"/>
+        <rect x="87.2" y="39.4" width="6.3" height="11.6" stroke-width="0.95" stroke-opacity="0.92" fill="#ffffff" fill-opacity=".035"/>
+        <path d="M64.3 41.5 H67 M89 41.5 H91.7 M89 48.8 H91.7" stroke-width="0.58" stroke-opacity="0.66"/>
+        <path d="M61 46.9 H87.2 V51 H61 V49.8" stroke-width="0.95" stroke-opacity="0.96" fill="#ffffff" fill-opacity=".035"/>
+        <path d="M64 49.5 H84.8" stroke-width="0.58" stroke-opacity="0.62"/>
+        <g id="extended-transfer-platform">
+          <path d="M45.2 46.9 H61 V49.8 H45.2 Z" stroke-width="0.9" stroke-opacity="0.94" fill="#ffffff" fill-opacity=".035"/>
+          <path d="M47.2 48.45 H59.4" stroke-width="0.55" stroke-opacity="0.65"/>
+          <path d="M57.8 47 V49.7" stroke-width="0.65" stroke-opacity="0.8"/>
+        </g>
+      </g>
+      <g id="carried-cassette" transform="translate(-25.30 -1.10)">
+        <path d="M71.7 39.2 L73.3 37.6 H82.7 L84.3 39.2 V45.2 H71.7 Z" stroke-width="0.88" stroke-opacity="0.94" fill="#ffffff" fill-opacity="0.045"/>
+        <path d="M72.9 39.85 H83.1" stroke-width="0.55" stroke-opacity="0.55"/>
+        <rect x="73.7" y="41.05" width="8.6" height="2.4" stroke-width="0.62" stroke-opacity="0.65"/>
+        <path d="M72.5 45.2 V48 H74.5 V45.2 M77 45.2 V48 H79 V45.2 M81.5 45.2 V48 H83.5 V45.2" stroke-width="0.62" stroke-opacity="0.78"/>
+      </g>
+      <g id="lower-travel-bogie">
+        <!-- Drive chassis runs along the foundation rail, in front of the stationary handoff cradle. -->
+        <path d="M63 67 H93 L95 69 V70 H61 V69 Z" stroke-width="1.0" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.035"/>
+        <path d="M64.7 68.5 H69.4 M86.6 68.5 H91.3" stroke-width="0.58" stroke-opacity="0.65"/>
+        <path d="M64.7 70 V71.5 H69.2 V70 M86.8 70 V71.5 H91.3 V70" stroke-width="0.75" stroke-opacity="0.9"/>
+      </g>
+    </g>
+  </g>
+</svg>

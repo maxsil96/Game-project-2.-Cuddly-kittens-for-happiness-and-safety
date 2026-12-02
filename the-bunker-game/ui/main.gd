@@ -30,6 +30,7 @@ const NetworkPage = preload("res://ui/network_page.gd")
 const RemoteNodePage = preload("res://ui/remote_node_page.gd")
 const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
+const LogisticsPage = preload("res://ui/logistics_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -38,6 +39,7 @@ var _alert_register: AlertRegister
 var _alert_selection := ""
 var _overview: Overview
 var _archive_page: DataPage
+var _logistics_page: LogisticsPage
 var _data_position: Dictionary = {}
 var _data_view_id := ""
 var _data_archive_view_id := ""
@@ -95,7 +97,7 @@ var _control_selection := ""
 var _control_commands: Dictionary = {}
 # Instrument ownership, not visit history. Feeder detail shares the
 # distribution page script but has the selector as its immediate parent.
-const PARENTS := {"data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
+const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
@@ -105,8 +107,8 @@ var _notice := ""
 var _resolution_notice := ""
 var _resolution_generation := 0
 # Contextual mappings are retained independently of the displayed bottom bank.
-const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "data", "", "", "settings"]
-const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG"]
+const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "", "logistics", "data", "settings"]
+const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG"]
 var _actions: Array[String] = []
 var _context_captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 var _contextual_mode := false
@@ -133,6 +135,7 @@ var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _power_static_cache := true
+var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
 var _session_view_open := false
 var _save_slot := 1
@@ -525,6 +528,11 @@ func _dispatch_context(slot: int) -> void:
 		_flash_context(slot)
 		return
 	match action:
+		"logistics", "logistics_warehouse", "logistics_reclamation", "logistics_service":
+			if action == "logistics":
+				_switch_subsystem("logistics")
+			elif page == "logistics":
+				_open_logistics_facility(action, _logistics_page)
 		"data":
 			_switch_subsystem("data")
 		"settings":
@@ -616,6 +624,7 @@ func _render() -> void:
 	shell.alert_bar.refresh(station_session.state.alerts.readings())
 	_alert_register = null
 	_archive_page = null
+	_logistics_page = null
 	_data_commands.clear()
 	_overview = null
 	_balance_header = null
@@ -660,7 +669,18 @@ func _render() -> void:
 		_build_balance_header()
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
-	if page in ["data", "data_record", "data_software"]:
+	if page == "logistics" or page in LogisticsPage.FACILITIES:
+		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
+		_logistics_page = LogisticsPage.new(preferences.palette, page, _logistics_activity_preview)
+		_logistics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_logistics_page)
+		_logistics_page.facility_requested.connect(_open_logistics_facility.bind(_logistics_page))
+		if page == "logistics":
+			_bind(captions, 0, "RECLAM.", "logistics_reclamation")
+			_bind(captions, 1, "WAREHOUSE", "logistics_warehouse")
+			_bind(captions, 2, "SERVICE", "logistics_service")
+		_bind(captions, 7, "BACK", PARENTS[page])
+	elif page in ["data", "data_record", "data_software"]:
 		shell.heading.text = "MFD // LOCAL DATA"
 		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_selection)
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -697,7 +717,7 @@ func _render() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache)
+			_debug_view_open, _power_static_cache, _logistics_activity_preview)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -949,7 +969,8 @@ func _render() -> void:
 		_refresh_overview()
 		_bind(captions, 0, "ELECTRICAL", "electrical")
 		_bind(captions, 1, "COMMS", "communications")
-		_bind(captions, 3, "DATA", "data")
+		_bind(captions, 4, "LOGISTICS", "logistics")
+		_bind(captions, 5, "DATA", "data")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
 	_configure_context(captions, preferences.keyboard_compatibility)
@@ -1175,6 +1196,12 @@ func _cancel_navigation_previews() -> void:
 		if not overview._choice_source.is_empty():
 			overview._cancel_choice()
 
+func _open_logistics_facility(destination: String, source: LogisticsPage) -> void:
+	if page != "logistics" or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or destination not in LogisticsPage.FACILITIES:
+		return
+	page = destination
+	_render()
+
 func _navigate_parent() -> void:
 	if page == "distribution" and not _distribution_target.is_empty():
 		_open_distribution("")
@@ -1204,10 +1231,14 @@ func _refresh_archive() -> void:
 		_archive_page.refresh(station_session.state.archive.readings(), station_session.state.archive.revision)
 
 func _update_data_indicator() -> void:
-	if not is_instance_valid(shell) or shell.buttons.size() < 4:
+	if not is_instance_valid(shell) or shell.buttons.size() < 7:
 		return
 	var count: int = station_session.state.archive.unread_count()
-	shell.buttons[3].set_detail("UNREAD %d" % count if shell.buttons[3].command == "DATA" and count > 0 else "")
+	# Follow the displayed DATA shortcut, including MAIN contextual mode.
+	# Clear old details when a different instrument reuses a physical slot.
+	for slot in range(7):
+		var button = shell.buttons[slot]
+		button.set_detail("UNREAD %d" % count if button.command == "DATA" and count > 0 else "")
 
 func _update_data_slots() -> void:
 	if page not in ["data", "data_record", "data_software"] or not is_instance_valid(_archive_page):
@@ -1590,6 +1621,9 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 		if page == "settings" and kind == "power_static_cache" and value is bool:
 			_power_static_cache = value
 			_render()
+		elif page == "settings" and kind == "logistics_activity_preview" and value is bool and value != _logistics_activity_preview:
+			_logistics_activity_preview = value
+			_render()
 		return
 	match kind:
 		"palette":
@@ -1677,7 +1711,7 @@ func _close_debug_view() -> void:
 func _profile_environment() -> Dictionary:
 	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
 		"fps_limit": preferences.fps_limit, "resolution": str(get_viewport_rect().size),
-		"power_static_cache": _power_static_cache}
+		"power_static_cache": _power_static_cache, "logistics_activity_preview": _logistics_activity_preview}
 
 func _start_live_profile() -> void:
 	_profile_capture = SimulationProfiler.new()
@@ -1893,6 +1927,7 @@ func _open_save_folder() -> void:
 # Loaded world state does not inherit equipment selections or previews from
 # the old session. CONFIG and application preferences remain in effect.
 func _reset_loaded_workspaces() -> void:
+	_logistics_activity_preview = false
 	_data_position.clear()
 	_data_view_id = ""
 	_data_archive_view_id = ""

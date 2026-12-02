@@ -16,6 +16,7 @@ const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const LogisticsPage = preload("res://ui/logistics_page.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -82,6 +83,9 @@ func _run() -> void:
 	await _test_data_archive_interface()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
+	await _test_logistics_navigation()
+	await _test_logistics_layout()
+	await _test_logistics_preview()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -1778,10 +1782,10 @@ func _test_subsystem_navigation() -> void:
 	await process_frame
 	app.station_session.set_physics_process(false)
 	check(not app._contextual_mode and app.page == "home", "New session defaults to MAIN subsystem mode")
-	var captions := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG"]
+	var captions := ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG"]
 	for i in range(7):
 		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
-	check(app.shell.buttons[0].subsystem_active and not app.shell.buttons[3].disabled and app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active, DATA available and unused slot disabled")
+	check(app.shell.buttons[0].subsystem_active and app.shell.buttons[3].disabled and not app.shell.buttons[4].disabled and not app.shell.buttons[5].disabled, "MAIN active, TECHNICAL slot reserved, LOGISTICS and DATA available")
 	var before: Dictionary = app.station_session.state.electrical.readings()
 	_tap_button_signals(app.shell.buttons[1])
 	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
@@ -1902,6 +1906,194 @@ func _test_subsystem_navigation() -> void:
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Alert destination becomes remembered COMMS workspace")
 	app._dispatch(7)
 	check(app.page == "communications", "BACK from alert inspection follows fixed parent in subsystem mode")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_navigation() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var before: Dictionary = app.station_session.state.export_state()
+	_press_native(KEY_F18)
+	check(app.page == "home", "Reserved TECHNICAL key has no destination")
+	_press_native(KEY_F19)
+	check(app.page == "logistics" and app.shell.buttons[4].subsystem_active, "LOGISTICS subsystem entry")
+	for destination in ["logistics_reclamation", "logistics_warehouse", "logistics_service"]:
+		await process_frame
+		var overview = app._logistics_page
+		check(overview.facility_buttons.size() == 3, "Three facility navigation targets")
+		for button in overview.facility_buttons.values():
+			check(app.shell.content.get_global_rect().encloses(button.get_global_rect()), "Logistics target within workspace")
+		var target: Button = overview.facility_buttons[destination]
+		target.pressed.emit()
+		check(app.page == "logistics", "Facility command requires a captured press")
+		_tap_button_signals(target)
+		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Direct facility navigation")
+		overview.facility_requested.emit("logistics_warehouse")
+		check(app.page == destination, "Stale overview cannot navigate")
+		app._dispatch(0)
+		app._dispatch(4)
+		check(app.page == destination, "Remember logistics facility workspace")
+		app._dispatch(7)
+		check(app.page == "logistics", "Facility BACK returns to overview")
+		if is_instance_valid(overview):
+			overview.facility_requested.emit("logistics_warehouse")
+			check(app.page == "logistics", "Stale overview cannot navigate a replacement overview")
+	var held_overview = app._logistics_page
+	var held: Button = held_overview.facility_buttons["logistics_service"]
+	held.button_down.emit()
+	held_overview.hide()
+	held_overview.show()
+	held.button_up.emit()
+	held.pressed.emit()
+	check(app.page == "logistics", "Hidden facility command cancels held press")
+	_tap_button_signals(held)
+	app._dispatch(4)
+	check(app.page == "logistics", "Active logistics shortcut returns to overview")
+	app._dispatch(7)
+	check(app.page == "home", "Logistics overview BACK returns to MAIN")
+	check(app.station_session.state.export_state() == before, "Preliminary logistics navigation does not mutate simulation")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_layout() -> void:
+	var bounds := Rect2(Vector2.ZERO, LogisticsPage.CANVAS)
+	for rect in LogisticsPage.SUMMARY_RECTS:
+		check(bounds.encloses(rect) and not rect.intersects(LogisticsPage.DEPOT_RECT), "Supervision readout fits above facilities")
+		for facility in LogisticsPage.FACILITY_RECTS:
+			check(not rect.intersects(facility.grow_individual(0.0, 24.0, 0.0, 0.0)), "Supervision readout clears facility and external caption")
+	check(bounds.encloses(LogisticsPage.ACTIVITY_RECT), "Station activity register fits canvas")
+	for facility in LogisticsPage.FACILITY_RECTS:
+		check(not facility.intersects(LogisticsPage.ACTIVITY_RECT), "Station activity does not overlap facility target")
+	for column in LogisticsPage.ACTIVITY_COLUMNS:
+		check(LogisticsPage.ACTIVITY_RECT.encloses(column), "Activity column fits station register")
+	check(bounds.encloses(LogisticsPage.COMMAND_STRIP) and not LogisticsPage.COMMAND_STRIP.intersects(LogisticsPage.ACTIVITY_RECT), "Reserved command strip fits below activity")
+	for bay in LogisticsPage.COMMAND_BAYS:
+		check(LogisticsPage.COMMAND_STRIP.encloses(bay), "Reserved well fits command strip")
+	for index in range(LogisticsPage.FACILITY_RECTS.size()):
+		var facility: Rect2 = LogisticsPage.FACILITY_RECTS[index]
+		var texture: Texture2D = LogisticsPage.ART[index]
+		var art := LogisticsPage.facility_art_rect(facility, texture.get_size())
+		check(texture.get_width() > 0 and texture.get_height() > 0 and is_equal_approx(art.size.aspect(), texture.get_size().aspect()), "Facility texture is imported and aspect fitted")
+		var available := Rect2(facility.position + Vector2(10, 5), facility.size - Vector2(20, 33))
+		check(available.grow(0.01).encloses(art) and art.end.y <= facility.end.y - 24.0 and art.size.x > 0.0 and art.size.y > 0.0, "Imported artwork clears footer and fits available rectangle")
+		for source_size in [Vector2(320, 624), Vector2(1024, 160), Vector2(256, 256)]:
+			var alternative := LogisticsPage.facility_art_rect(facility, source_size)
+			check(available.grow(0.01).encloses(alternative) and is_equal_approx(alternative.size.aspect(), source_size.aspect()), "Alternative SVG aspect ratio remains drop-in compatible")
+		check(not facility.intersects(LogisticsPage.COMMAND_STRIP), "Facility target clears reserved commands")
+	# Straight and bent full-length tracks share a centerline with activity glyphs.
+	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
+		var left := LogisticsPage.offset_rail(points, -2.0)
+		var right := LogisticsPage.offset_rail(points, 2.0)
+		for i in range(points.size()):
+			check(((left[i] + right[i]) * 0.5).is_equal_approx(points[i]), "Cargo rail is symmetric about centerline")
+		var path := LogisticsPage.TransportPath.new(points)
+		var glyph := Node2D.new()
+		path.place(glyph, 0.0)
+		check(glyph.position.is_equal_approx(points[0]), "Transfer path begins at source")
+		path.place(glyph, path.length)
+		check(glyph.position.is_equal_approx(points[points.size() - 1]), "Transfer path ends at destination")
+		glyph.free()
+	var straight := PackedVector2Array([Vector2.ZERO, Vector2(60, 0)])
+	var ties := LogisticsPage.route_marks(straight, 3.0, 13.0, 0.0)
+	var hatches := LogisticsPage.route_marks(straight, 3.5, 11.0, 3.0)
+	check(ties.size() >= 2 and ties.size() % 2 == 0 and hatches.size() >= 2 and hatches.size() % 2 == 0, "Both route styles have paired markings")
+	if ties.size() >= 2 and hatches.size() >= 2:
+		check(is_equal_approx(ties[0].x, ties[1].x) and not is_equal_approx(hatches[0].x, hatches[1].x), "Rail ties perpendicular and guideway hatches diagonal")
+	var shell := Shell.new()
+	root.add_child(shell)
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			var overview := LogisticsPage.new(palette)
+			overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(overview)
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			for button in overview.facility_buttons.values():
+				check(workspace.encloses(button.get_global_rect()) and button.size.x > 100.0 and button.size.y > 60.0, "Logistics facility target fits: " + palette)
+			check(overview.find_children("*", "Button", true, false).size() == 3, "Reserved command wells are not interactive controls")
+			check(overview._paths.size() == LogisticsPage.ROUTE_POINTS.size() and overview._activity_layer == null and overview._glyphs.is_empty() and overview._endpoint_glows.is_empty() and overview._route_highlights.is_empty(), "Static overview allocates no preview effects")
+			check(not overview.is_processing(), "No recurring work for static logistics schematic")
+			shell.content.remove_child(overview)
+			overview.queue_free()
+	shell.queue_free()
+	await process_frame
+
+func _test_logistics_preview() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var before: Dictionary = app.station_session.state.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	check(not app._logistics_activity_preview and _press_config_button(app, "PREVIEW ON"), "Explicit developer activity preview toggle")
+	check(app._logistics_activity_preview, "Preview enabled in controller only")
+	app._dispatch(4)
+	var overview = app._logistics_page
+	check(overview.preview_activity and overview.is_processing() and overview._activity_layer.visible, "All logistics paths animate only in preview")
+	check(overview._glyphs.size() == LogisticsPage.ROUTE_POINTS.size() and overview._endpoint_glows.size() == overview._glyphs.size() and overview._route_highlights.size() == overview._glyphs.size(), "Preview pool is bounded to one of each effect per route")
+	var glyph = overview._glyphs[0]
+	var glow = overview._endpoint_glows[0]
+	var highlight = overview._route_highlights[0]
+	var path = overview._paths[0]
+	for index in range(overview._paths.size()):
+		var route = overview._paths[index]
+		var edges = overview._route_highlights[index]
+		var half_width: float = LogisticsPage.RAIL_HALF_WIDTH if LogisticsPage.ROUTE_KINDS[index] == 0 else LogisticsPage.GUIDEWAY_HALF_WIDTH
+		var edge_offset: float = half_width + LogisticsPage.HIGHLIGHT_OFFSET
+		check(edges.left == LogisticsPage.offset_rail(route.points, -edge_offset) and edges.right == LogisticsPage.offset_rail(route.points, edge_offset), "Activity highlight follows full outer route edges")
+	var long_path = overview._paths[1]
+	var short_distance: float = path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
+	var long_distance: float = long_path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
+	check(long_path.preview_travel_seconds > path.preview_travel_seconds and long_distance / long_path.preview_travel_seconds > short_distance / path.preview_travel_seconds, "Longer routes take longer but move faster")
+	overview._preview_seconds = LogisticsPage.PREVIEW_DISPATCH_SECONDS * 0.5
+	overview._place_preview_glyphs()
+	check(glyph.visible and glyph.modulate.a > 0.0 and glyph.modulate.a < 1.0 and glow.visible and glow.position.is_equal_approx(path.points[0]), "Dispatch fades in carrier at source glow")
+	check(highlight.visible and is_equal_approx(highlight.modulate.a, LogisticsPage.HIGHLIGHT_OPACITY * 0.5), "Dispatch ramps route highlight")
+	check(not overview._glyphs[1].visible and not overview._route_highlights[1].visible, "Routes start staggered")
+	overview._preview_seconds = LogisticsPage.PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds * 0.25
+	overview._place_preview_glyphs()
+	var position_before: Vector2 = glyph.position
+	overview._process(path.preview_travel_seconds * 0.25)
+	check(glyph.visible and not glow.visible and not glyph.position.is_equal_approx(position_before) and overview._glyphs[0] == glyph, "Travel moves retained glyph without endpoint glow")
+	check(highlight.visible and is_equal_approx(highlight.modulate.a, LogisticsPage.HIGHLIGHT_OPACITY), "Transit holds route highlight steady")
+	var acceptance_start: float = LogisticsPage.PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds
+	overview._preview_seconds = acceptance_start + LogisticsPage.PREVIEW_ACCEPT_SECONDS * 0.25
+	overview._place_preview_glyphs()
+	check(glyph.visible and glyph.modulate.a < 1.0 and glow.visible and glow.position.is_equal_approx(path.points[path.points.size() - 1]), "Delivery fades carrier into destination glow")
+	check(highlight.visible and is_equal_approx(highlight.modulate.a, LogisticsPage.HIGHLIGHT_OPACITY * 0.75), "Acceptance fades route highlight")
+	var idle_start: float = acceptance_start + LogisticsPage.PREVIEW_ACCEPT_SECONDS
+	overview._preview_seconds = idle_start + LogisticsPage.preview_idle_seconds(0) * 0.5
+	overview._place_preview_glyphs()
+	check(not glyph.visible and not glow.visible and not highlight.visible, "Completed transfer leaves an unlit idle interval")
+	overview._preview_seconds = idle_start + LogisticsPage.preview_idle_seconds(0) + LogisticsPage.PREVIEW_DISPATCH_SECONDS * 0.5
+	overview._place_preview_glyphs()
+	check(glyph.visible and glow.visible and glow.position.is_equal_approx(path.points[0]) and overview._endpoint_glows[0] == glow and overview._route_highlights[0] == highlight and highlight.visible, "Next dispatch reuses carrier, endpoint glow and route highlight")
+	overview.hide()
+	check(not overview.is_processing() and not overview._activity_layer.visible, "Hidden logistics preview suspends effects")
+	overview.show()
+	check(overview.is_processing(), "Visible preview resumes")
+	overview.set_preview_activity(false)
+	check(not overview.is_processing() and not overview._activity_layer.visible, "In-place preview disable stops effects")
+	overview.set_preview_activity(true)
+	check(overview.is_processing() and overview._glyphs[0] == glyph and overview._endpoint_glows[0] == glow and overview._route_highlights[0] == highlight, "In-place preview enable reuses bounded pool")
+	_tap_button_signals(overview.facility_buttons["logistics_warehouse"])
+	check(not app._logistics_page.is_processing() and not app._logistics_page.preview_activity, "Facility detail does not animate overview effects")
+	app._dispatch(7)
+	check(app._logistics_page.is_processing(), "Return to preview overview")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "PREVIEW OFF"), "Disable developer preview")
+	app._dispatch(4)
+	check(not app._logistics_page.is_processing() and app._logistics_page._activity_layer == null, "Disabled preview has no recurring work or allocated effect layer")
+	check(app.station_session.state.export_state() == before, "Preview and navigation do not mutate station state")
 	app.queue_free()
 	await process_frame
 
@@ -2305,7 +2497,7 @@ func _test_configuration_layout() -> void:
 	shell.time_status.text = "PAUSED / 5×"
 	shell.time_status.show()
 	shell.status.text = "PREFERENCES SAVED"
-	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG", "BACK", "", ""]
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG", "BACK", "", ""]
 	var contexts: Array[String] = ["PALETTE", "RESOLUTION", "KEYBOARD", "TIME 1X", "", "", "", "BACK", "", ""]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
@@ -2660,7 +2852,7 @@ func _test_alert_instruments() -> void:
 	state.alerts = Alerts.new()
 	app._refresh_overview()
 	check(bar._items.is_empty(), "Empty synthetic fixture")
-	check(app.shell.buttons[3].command == "DATA", "DATA replaces MAIN alert shortcut")
+	check(app.shell.buttons[5].command == "DATA" and app.shell.buttons[4].command == "LOGISTICS" and app.shell.buttons[3].disabled, "MAIN contextual logistics and DATA shortcuts")
 	var empty_link: Rect2 = bar._hits[-1].rect
 	var empty_click := InputEventMouseButton.new()
 	empty_click.button_index = MOUSE_BUTTON_LEFT
@@ -3844,7 +4036,7 @@ func _test_data_archive_interface() -> void:
 	app.station_session.set_physics_process(false)
 	root.add_child(app)
 	await process_frame
-	app._dispatch(3)
+	_press_native(KEY_F20)
 	check(app.page == "data" and app._archive_page._open.disabled, "DATA available with empty local archive")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	check(app.page == "data_software" and app._archive_page.software_selection.is_empty() and not app._archive_page._software_rows["demo.firmware"].visible, "Normal SOFTWARE contains no fabricated installed entries")
@@ -3853,7 +4045,7 @@ func _test_data_archive_interface() -> void:
 	app._dispatch(6)
 	app._open_debug_view()
 	app._configuration_action("test_data")
-	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[3].detail == "UNREAD 5", "Explicit developer sample provisioning and unread indicator")
+	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[5].detail == "UNREAD 5" and app.shell.buttons[4].detail.is_empty() and app.shell.buttons[3].detail.is_empty(), "Explicit developer sample provisioning and unread indicator on new DATA slot")
 	check(app._archive_page._visible.size() == 5 and app._archive_page._categories["ROUTINE"].text.contains("1"), "Default documents exclude routine records")
 	app._archive_page.select_record("sample.software.v1")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
@@ -3869,7 +4061,7 @@ func _test_data_archive_interface() -> void:
 	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read a different record after category change")
 	app._archive_page.set_category("CORRESPONDENCE")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[3].detail == "UNREAD 4", "Open exact record and mark read")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Open exact record and mark read")
 	check(app.station_session.state.network.export_state() == before.network, "Offline read does not send network traffic")
 	check(app._archive_page._categories["CORRESPONDENCE"].visible and app._archive_page._workspace_buttons["SOFTWARE"].visible and app._archive_page._viewer_scroll.visible, "Reader retains directory and workspace navigation")
 	var read_state: Dictionary = app.station_session.state.export_state()
@@ -3878,7 +4070,7 @@ func _test_data_archive_interface() -> void:
 	app._archive_page.select_software("demo.utility")
 	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Utility inspection has no unimplemented execution command")
 	app._dispatch(0)
-	app._dispatch(3)
+	app._dispatch(5)
 	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Resume software workspace and selection")
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive tab restores remembered reader")
@@ -3914,9 +4106,9 @@ func _test_data_archive_interface() -> void:
 	_tap_button_signals(row)
 	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Double-click opens exact generated sample viewer")
 	app._dispatch(0)
-	app._dispatch(3)
+	app._dispatch(5)
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume remembered record viewer")
-	app._dispatch(3)
+	app._dispatch(5)
 	check(app.page == "data", "Active DATA key returns to register")
 	app._archive_page.set_category("CORRESPONDENCE")
 	_tap_button_signals(app._archive_page._open)
@@ -3926,7 +4118,7 @@ func _test_data_archive_interface() -> void:
 	app._archive_page._index_button.pressed.emit()
 	check(app.page == "data" and app._archive_page.selected_id == "sample.software.v1", "Explicit RECORD INDEX restores selection")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._dispatch(3)
+	app._dispatch(5)
 	check(app.page == "data", "Active DATA shortcut returns from SOFTWARE to archive overview")
 	app._archive_page.set_category("ROUTINE")
 	_tap_button_signals(app._archive_page._open)

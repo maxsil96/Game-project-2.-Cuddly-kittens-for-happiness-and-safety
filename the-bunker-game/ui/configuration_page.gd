@@ -19,8 +19,9 @@ var _fps_limit: int
 var _show_fps: bool
 var _debug_open: bool
 var _power_static_cache: bool
+var _logistics_activity_preview: bool
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -32,6 +33,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_show_fps = show_fps
 	_debug_open = debug_open
 	_power_static_cache = power_static_cache
+	_logistics_activity_preview = logistics_activity_preview
 
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -123,6 +125,10 @@ func _build_debug() -> void:
 	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache)
 	_setting(cache_row, "DIRECT", "power_static_cache", false, not _power_static_cache)
 	_label("CACHED retains POWER and DISTRIBUTION geometry with direct text. DIRECT bypasses both geometry caches.", 13, "muted")
+	var logistics_row := _row("LOGISTICS ACTIVITY")
+	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
+	_setting(logistics_row, "PREVIEW ON", "logistics_activity_preview", true, _logistics_activity_preview)
+	_label("Visual demo only; open LOGISTICS to inspect. No simulated transfers.", 12, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

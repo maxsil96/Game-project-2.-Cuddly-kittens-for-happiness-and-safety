@@ -2,7 +2,9 @@
 
 ## Design intent and scope
 
-**Agreed working design; not implemented.** LOGISTICS is Meridian's planned major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including any dedicated automated inspection and repair drones that are eventually introduced. It does not imply that drones perform all maintenance or that every machine requires an external service unit.
+**Status:** graphical overview, preliminary facility instruments and developer activity preview implemented; logistics simulation and operational controls not implemented.
+
+LOGISTICS is Meridian's major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including any dedicated automated inspection and repair drones that are eventually introduced. It does not imply that drones perform all maintenance or that every machine requires an external service unit. The facility arrangement and instrument direction below are agreed working designs, subject to revision as the station's systems and overall gameplay become a more coherent experience.
 
 Meridian was provisioned for years, potentially decades, of isolation. Extensive strategic stores, workshops and reclamation infrastructure provide the setting justification for continued servicing without a general material economy. Healthy logistics should operate largely autonomously. The operator supervises capabilities and intervenes when condition, throughput, accessibility or competing priorities warrant it.
 
@@ -28,15 +30,29 @@ The implemented finite diesel fuel stock is a legacy exception to be revisited b
 
 Do not introduce inventories of individual bearings, motors, circuit boards, fasteners or other routine parts by default. A repair may simply require an available service capability. Operational availability is distinct from the existence of sufficient strategic reserves.
 
+## Physical infrastructure
+
+The working facility concept comprises three primary logistics facilities, supported by a large strategic depot and shared internal distribution infrastructure. Distinguish the strategic reserve depot from the operational warehouse: the depot holds the long-term reserves from which replenishment is supported, while the warehouse provides ready-to-use operational supplies. The depot does not introduce a tracked finite inventory or a fourth equally prominent operator instrument.
+
+| Facility | Primary responsibilities |
+| --- | --- |
+| Strategic depot | Long-term strategic material reserves; supplies both reclamation and warehouse directly for replenishment without requiring recovered materials. |
+| Warehouse | Automated storage and retrieval of usable operational supplies and replacement assemblies; receives reclamation output and fulfills dispatches to the service center or other station equipment. |
+| Reclamation center | Receives recovered station materials and strategic depot inputs; processes, recovers or refurbishes materials and returns usable output to the warehouse. |
+| Service center | Coordinates shared inspection and physical servicing; controls, houses, maintains and dispatches dedicated service units, including inspection and repair drones. May include fixed workshop and servicing machinery. |
+| Shared distribution infrastructure | Transfers materials and assemblies between facilities and the wider station, including return flows; not a fourth primary facility. |
+
+Preserve meaningful partial independence between the facilities and distinguish unavailable capacity from ordinary inactivity. Do not apply a single logistics-wide condition value as the sole gate for every function. For example, a warehouse interruption need not prevent an inspection requiring no supplied parts, and an unavailable reclamation center need not immediately stop service units or dispatch of existing usable warehouse stock. The depot is an abstracted supply source, not a general resource economy. The exact equipment, installed capacities, transport mechanics, dependencies and recovery provisions remain open; the conceptual arrangement is not a physical floor plan.
+
 ## Warehousing, reclamation and distribution
 
 The automated warehouse provides usable supplies and replacement assemblies. Its availability, capacity and fulfillment of requests depend on functioning equipment and relevant dependencies. Reservation, dispatch, delivery and return may be modeled when meaningful; do not require individual routine authorizations or a fully simulated warehouse.
 
-Meridian's solid-material reclamation infrastructure recovers damaged assemblies and discarded or spent materials. Recovered material is returned to usable stock through abstracted processing or refurbishment. The strategic reserves compensate for material that is lost, inaccessible or not recoverable.
+Meridian's solid-material reclamation infrastructure recovers damaged assemblies and discarded or spent materials. Recovered material is returned to usable stock through abstracted processing or refurbishment. The strategic depot supplies material to the reclamation center and directly to the warehouse, compensating for material that is lost, inaccessible or not recoverable. This establishes the intended material-flow direction, not detailed processing recipes or a decision about every possible degraded-mode supply path.
 
 **Returned materials accelerate replenishment; they are not a mandatory input.** When the necessary service infrastructure is functioning, replenishment from strategic reserves alone must remain possible. Recovery of discarded materials can improve fulfillment time or throughput. Even with no returned materials, including when discarded materials are inaccessible, an otherwise functioning replenishment service must retain a positive replenishment capability when stock needs restoring. Unavailable service infrastructure may interrupt replenishment; lack of returns alone must not. Operational stocks should increase over simulated time according to actual available service rather than appear instantaneously as a UI effect. The exact relationship between returns, processing and replenishment remains open.
 
-Internal distribution delivers supplies and replacement assemblies and returns material for reclamation. Model service time, accessibility and transport availability only to the extent required by actual gameplay. Physical vehicle movement, detailed routing, recipes, material composition and a universal manufacturing or transport simulation are not requirements. Normal deliveries and reclamation should be autonomous; expose meaningful priorities, interruptions and service status.
+Internal distribution delivers supplies and replacement assemblies and returns material for reclamation. The working transport concept combines overhead suspended cargo carriers between logistics facilities, floor-based transport to and from the wider station, and local automated handling bots or machinery within facilities. Dedicated service units remain visually and functionally distinct. Detailed transport mechanics and local handling equipment are deferred. Model service time, accessibility and transport availability only to the extent required by actual gameplay. Physical vehicle movement, detailed routing, recipes, material composition and a universal manufacturing or transport simulation are not requirements. Normal deliveries and reclamation should be autonomous; expose meaningful priorities, interruptions and service status.
 
 Ammunition is the established example of a future quantitative operational stock. If the contemplated sentry systems are developed, preserve the gameplay intent of visible decreasing local ammunition counters, limited ready-to-use warehouse reserves, and replenishment over simulated time through logistics. Temporary exhaustion is meaningful; campaign-wide material exhaustion is not intended. Recovery of spent materials follows the same abstracted reclamation policy. Defensive equipment, its behavior, capacities and details of resupply remain undecided; this example does not authorize implementation.
 
@@ -74,9 +90,66 @@ Apply the [simulation development contract](ARCHITECTURE.md#simulation-developme
 
 ## Operator instruments and development scope
 
-LOGISTICS is intended as a major subsystem of the unified MFD. Candidate workspaces are warehouse/service availability, reclamation, distribution and maintenance/inspection. These are possible groupings, not required separate pages. Exact layout, navigation and softkey assignment are deferred. Provide useful operational readings, status, configuration and intervention where warranted; do not add controls without underlying capabilities.
+The implemented overview is an equipment-oriented flow schematic with reclamation, warehouse and service center in one row. The subordinate strategic depot above reclamation feeds both reclamation and warehouse. The wider station is represented by station-facing activity registers, not another facility. This is a functional topology, not a literal floor plan or a map of individual destinations.
 
-Develop incrementally against concrete gameplay. A possible first slice is a persistent equipment fault, observable discovery, a validated maintenance request, timed servicing and equipment-owner restoration. That is an illustration of the shared contract, not approval of a drone-based implementation, particular fault or required first PR. Do not build generic repair, inventory, transport or equipment frameworks in advance of a demonstrated need.
+### Overview flow and activity
+
+The implemented schematic represents the following directed relationships; actual transfers are not yet simulated.
+
+| From | To | Meaning |
+| --- | --- | --- |
+| Strategic depot | Reclamation center | Strategic reserve inputs for processing |
+| Strategic depot | Warehouse | Direct strategic reserve supply |
+| Wider station | Reclamation center | Returned materials and recoverable assemblies |
+| Reclamation center | Warehouse | Recovered or processed usable stock |
+| Warehouse | Service center | Supplies and replacement assemblies for servicing |
+| Warehouse | Wider station | Direct supply dispatches to station systems |
+| Service center | Wider station | Outbound inspection and repair drones |
+| Wider station | Service center | Returning service units |
+
+The preliminary readout layout provides the following presentation targets. All numerical readings are currently unavailable; the fields do not establish mandatory model quantities.
+
+| Region | Readings |
+| --- | --- |
+| Facility footers | Local availability and operating status |
+| Supervision | Internal moves, service queue, next inspection |
+| Material returns | In transit, next receipt ETA |
+| Supply dispatch | In transit, next delivery ETA |
+| Service drones | Away (inspection / repair), returning / due back, next return ETA |
+
+As mechanics become available, distinguish idle, active, constrained, interrupted and unavailable evidence. Count only operations in the relevant scope: internal moves are distinct from station-facing dispatches/returns; returning units are a subset of away units, and returning and expected-back counts must not be added together. ETAs estimate the next relevant arrival or return in station simulated time, not a guarantee of work without prerequisites. Unknown readings remain unavailable, not zero or idle. No aggregate strategic reserve percentage is shown. Docked/available units and other summary readings may be added when justified; detailed destinations, assignments and work orders belong in the relevant facility instruments. Refine or remove fields when concrete gameplay establishes useful semantics.
+
+### Facility navigation
+
+Each primary facility opens its dedicated preliminary instrument directly. The depot and station-facing registers are informational, not additional selectable facilities. Facility detail pages currently show artwork and static role descriptions, with unavailable telemetry and no operational controls. Follow the [MFD logistics navigation contract](MFD_INTERFACE.md#logistics-navigation) for pointer and softkey behavior.
+
+### Preliminary graphical implementation boundary
+
+The overview uses external facility captions, compact status footers and aspect-fitted illustrations. The reserved command strip is noninteractive until validated operator commands exist. Normal gameplay displays NO TELEMETRY and unavailable values; it does not fabricate healthy equipment, transfers, work orders or progress. No logistics simulation owner, electrical demand, alert producer or persisted logistics state is introduced by this instrument.
+
+#### Facility artwork contract
+
+Production directory: `the-bunker-game/assets/illustrations/` (Godot: `res://assets/illustrations/`).
+
+| Facility | Replaceable SVG |
+| --- | --- |
+| Reclamation center | `logistics_reclamation.svg` |
+| Warehouse | `logistics_warehouse.svg` |
+| Service center | `logistics_service.svg` |
+
+Use self-contained white/alpha artwork on a transparent background. Recommended intrinsic size is 624 × 320 px with a zero-origin 156 × 80 viewBox; other positive dimensions and aspect ratios are supported. Keep linework legible at 1024 × 600. The preloaded texture is centered, aspect-fitted and palette-tinted in both overview and detail instruments. The game owns captions, borders, status and route geometry; panel-level connections do not require embedded anchors or selection metadata. Replace the SVG at its existing path, preserve import metadata and follow the [asset workflow](VISUAL_DIRECTION.md#asset-workflow).
+
+#### Transport presentation and developer preview
+
+Suspended cargo rails use cross-ties; station-facing floor guideways use diagonal hatching, with locally distinct service-unit lanes. Static routes have no arrowheads. Moving carriers convey direction; outer-edge highlights illuminate during activity, with a source glow at dispatch and a destination glow at acceptance. The base track remains visible when idle. Highlighting indicates activity, not route health or power.
+
+The [developer preview](MFD_INTERFACE.md#retained-instrument-controls-contextual-mode) demonstrates all eight routes using staggered dispatch, length-sensitive transit, acceptance and idle phases. Its label distinguishes it from live operations. Presentation timing constants reside in `ui/logistics_page.gd`; they are not simulated travel durations or gameplay timers.
+
+Retain the static schematic independently of effects. Cache route geometry and lengths; allocate the bounded carrier/halo/highlight pool only on visible preview activation, reuse the objects, and update transforms, opacity and visibility without per-frame static redraws. Disable recurring work on hidden instruments or when preview is off. Live effects must eventually consume detached owner observations, not initiate or advance transfers. Use bounded representative glyphs rather than requiring a graphical object or physical movement model for every simulated vehicle. The preview does not supply numerical telemetry or mutate station state.
+
+### Incremental gameplay development
+
+Develop incrementally against concrete gameplay. A possible first slice is a persistent equipment fault, observable discovery, a validated maintenance request, timed servicing and equipment-owner restoration. A candidate for design discussion is an electrical contact that fails to move as commanded: distinguish requested switching, actual contact position, latent fault condition and observed evidence under electrical ownership. Shared servicing, if selected for that scenario, must have explicit prerequisites and progress, with restoration applied through the equipment owner and verified by subsequent observations. The candidate does not establish a particular installed contact, initiating event, repair method, timing or required first implementation. Establish the specific servicing concept and equipment dependencies before committing to the mechanic; the preliminary overview does not settle those decisions. Do not build generic repair, inventory, transport or equipment frameworks in advance of a demonstrated need.
 
 ## Deferred decisions
 
@@ -86,6 +159,6 @@ Develop incrementally against concrete gameplay. A possible first slice is a per
 - Preventative maintenance, repair outcomes, distribution abstraction and spatial accessibility.
 - Recovery mechanisms for the logistics infrastructure itself.
 - Future security integration and detailed utility dependencies.
-- Instrument organization, presentation, performance measurements and gameplay balancing.
+- Detailed facility instruments, observable flow/count semantics, final visual composition and gameplay balancing.
 
 Resolve these when the relevant feature is designed. No implementation is authorized merely by listing a candidate.

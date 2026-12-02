@@ -1103,11 +1103,23 @@ func _refresh_overview() -> void:
 		_refresh_remote_node()
 		_refresh_remote_map()
 	if is_instance_valid(_network):
+		var capture := station_session.state.profiler
+		if capture != null:
+			capture.begin_scope("ui.network_page")
 		var now := station_session.state.scenario_seconds()
 		var contacts = station_session.state.satellites.contacts
-		_network.refresh(station_session.state.network.readings(), contacts.predictions(now), contacts.predictions(now - 60))
+		var reading := station_session.state.network.readings()
+		if capture != null:
+			capture.begin_scope("ui.network_predictions")
+		var current: Array[Dictionary] = contacts.predictions(now)
+		var earlier: Array[Dictionary] = contacts.predictions(now - 60)
+		if capture != null:
+			capture.end_scope()
+		_network.refresh(reading, current, earlier)
 		_network.refresh_traffic(station_session.state.network.route_traffic(), station_session.state.communications_traffic())
 		_update_network_slots()
+		if capture != null:
+			capture.end_scope()
 
 # Cancel only uncommitted pointer drags; never issue equipment commands.
 func _cancel_active_drag() -> bool:
@@ -2252,18 +2264,35 @@ func _focus_remote_map() -> void:
 func _refresh_remote_map() -> void:
 	if not is_instance_valid(_remote_map):
 		return
+	var capture := station_session.state.profiler
+	if capture != null:
+		capture.begin_scope("ui.remote_map")
 	var now := station_session.state.scenario_seconds()
 	var contacts = station_session.state.satellites.contacts
-	_remote_map.refresh(station_session.state.network.readings(), contacts.predictions(now), "node", _remote_target, contacts.predictions(now - 60))
+	var reading := station_session.state.network.readings()
+	if capture != null:
+		capture.begin_scope("ui.network_predictions")
+	var current: Array[Dictionary] = contacts.predictions(now)
+	var earlier: Array[Dictionary] = contacts.predictions(now - 60)
+	if capture != null:
+		capture.end_scope()
+	_remote_map.refresh(reading, current, "node", _remote_target, earlier)
 	if not _remote_map_focused:
 		_focus_remote_map()
 	_remote_map.refresh_traffic(station_session.state.network.route_traffic(), station_session.state.communications_traffic())
+	if capture != null:
+		capture.end_scope()
 
 func _refresh_remote_node() -> void:
 	if not is_instance_valid(_remote_node):
 		return
+	var capture := station_session.state.profiler
+	if capture != null:
+		capture.begin_scope("ui.remote_terminal")
 	var snapshot := station_session.state.network.remote_node_reading(_remote_node.target, _remote_node.expanded_log)
 	if snapshot.is_empty():
+		if capture != null:
+			capture.end_scope()
 		# Known-catalogue withdrawal invalidates this workspace.
 		_remote_target = ""
 		page = "network"
@@ -2275,6 +2304,8 @@ func _refresh_remote_node() -> void:
 			possessed[entry.id] = true
 	_remote_node.refresh(snapshot, possessed)
 	_update_remote_slots()
+	if capture != null:
+		capture.end_scope()
 
 func _update_remote_slots() -> void:
 	if page != "remote_node" or not is_instance_valid(_remote_node):

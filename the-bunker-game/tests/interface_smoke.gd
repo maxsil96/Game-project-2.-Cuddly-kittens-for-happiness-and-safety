@@ -2955,7 +2955,8 @@ func _test_network_pan_layout() -> void:
 	miniature.map = map
 	miniature.size = Vector2(240, 56)
 	root.add_child(miniature)
-	map.pan_changed.connect(func(_value: float): miniature.sync_viewport())
+	# Lifetime-bound callbacks also allow freeing the preview before the map.
+	map.pan_changed.connect(miniature.sync_viewport.unbind(1))
 	map.resized.connect(miniature.sync_viewport)
 	map.set_pan(634.0)
 	await process_frame

@@ -39,6 +39,9 @@ class NetworkMap extends Control:
 	var preview_uplink := ""
 	var preview_prefix_count := 0
 	var show_all_satellites := false
+	# Narrow read-only remote workspace: retain selected/route-relevant
+	# orbitals, rather than squeezing the entire constellation into a strip.
+	var context_only := false
 	var pan := DEFAULT_PAN
 	var _recent: Dictionary = {}
 	var _shown: Dictionary = {}
@@ -320,6 +323,19 @@ class NetworkMap extends Control:
 			if chain.status == "ACTIVE":
 				for id in chain.path.nodes:
 					_shown[id] = true
+
+		if context_only:
+			var relevant := {}
+			relevant[selection_id] = true
+			var selected: Dictionary = snapshot.nodes.get(selection_id, {})
+			for id in selected.get("path", {}).get("nodes", []):
+				relevant[id] = true
+			for link in snapshot.uplinks:
+				if link.configured:
+					relevant[link.target] = true
+			for id in _shown.keys():
+				if snapshot.nodes.has(id) and snapshot.nodes[id].definition.kind == "ORBITAL" and not relevant.has(id):
+					_shown.erase(id)
 
 	# Clip mixed-layer segments to the logical map viewport before drawing
 	# or recording hit regions. The ground translation is never applied to

@@ -105,6 +105,10 @@ The sequence in `simulation/station_state.gd` is the authoritative integration b
 
 Newly completed POST cannot retroactively enable link activity, generator startup cannot retroactively supply generation, and thawing cannot retroactively enable dish movement. Satellite RF observations use interval-end geometry, position and ice state; RF recovery need not wait for mechanical movement. There is no delivery at LOS. Accepted electrical and communications commands reconcile present dependencies and publish readings without spending resources or advancing operations. See [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md) for session, routing, evidence and remote-world ownership; those domain algorithms do not belong in this integration sequence.
 
+### Shared physical servicing (planned)
+
+[LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) owns the station-wide resource philosophy and [shared servicing responsibilities](LOGISTICS_SYSTEM.md#inspection-maintenance-and-ownership). LOGISTICS owns shared service operations and dedicated automated service units; equipment owners retain actual equipment condition and local mechanisms. Assign each operation one owner, coordinate actual dependencies and apply repair outcomes through validated equipment-owner interfaces. Concrete contracts follow the first relevant implementation.
+
 ### Installing a new simulation domain
 
 Use the existing explicit composition, commands and update order rather than adding an independent process callback or a second station clock. The following are logical integration responsibilities, not a new interface, mandatory class hierarchy or fixed universal phase scheduler:

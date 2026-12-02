@@ -290,7 +290,7 @@ func _sync() -> void:
 	_service_stamp.text = "REGISTER NOT LOADED" if register.is_empty() else "REGISTER RECEIVED\n" + _stamp(register.received_at)
 	_heading.text = "// " + service
 	var entries: Array = observations.get("INDEX", {}).get("data", {}).get("entries", [])
-	_cache_summary.text = "LOCAL CACHE\n%d SERVICE(S)\n%d LOCAL RECORD(S)" % [observations.size(), _possessed.size()]
+	_cache_summary.text = "LOCAL CACHE\n%d CACHE ENTRIES\n%d LOCAL RECORD(S)" % [observations.size(), _possessed.size()]
 	_entries.visible = service == "REPOSITORY"
 	_record_info.hide()
 	if service == "REPOSITORY":

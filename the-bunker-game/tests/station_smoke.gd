@@ -257,9 +257,19 @@ func _run() -> void:
 	check(state.elapsed_seconds() == 1 and state.scenario_seconds() == 259201, "Accumulated second advances both time references")
 	state.advance(-20.0)
 	check(state.elapsed_seconds() == 1, "Negative delta rejected")
-	state.advance(57600.0 - 1.0)
-	check(state.station_datetime().day == 13 and state.station_datetime().hour == 0, "Calendar day rollover")
-	check(state.comms_outage_seconds() == 259200 + 57600, "Outage ages with station time")
+	# Shift only this fixture's calendar epoch, not the simulation clock or
+	# any subsystem timestamps. Exercise midnight with ordinary advancement
+	# instead of running the entire station for 16 hours just to test a date.
+	var original_epoch: int = state._epoch_unix
+	state._epoch_unix = Time.get_unix_time_from_datetime_string("2026-02-12T23:59:00") - state.scenario_seconds()
+	state.advance(59.0)
+	var before_midnight := state.station_datetime()
+	check(before_midnight.day == 12 and before_midnight.hour == 23 and before_midnight.minute == 59 and before_midnight.second == 59, "Calendar immediately before day rollover")
+	state.advance(1.0)
+	var midnight := state.station_datetime()
+	check(midnight.day == 13 and midnight.hour == 0 and midnight.minute == 0 and midnight.second == 0, "Calendar day rollover")
+	check(state.elapsed_seconds() == 61 and state.scenario_seconds() == 259261 and state.comms_outage_seconds() == 259261, "Outage ages with station time")
+	state._epoch_unix = original_epoch
 	var session := Session.new(TimingFixture.new())
 	root.add_child(session)
 	session.set_physics_process(false)

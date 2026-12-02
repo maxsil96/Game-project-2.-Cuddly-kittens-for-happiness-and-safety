@@ -30,6 +30,7 @@ const NetworkPage = preload("res://ui/network_page.gd")
 const RemoteNodePage = preload("res://ui/remote_node_page.gd")
 const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
+const LogisticsPage = preload("res://ui/logistics_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -38,6 +39,7 @@ var _alert_register: AlertRegister
 var _alert_selection := ""
 var _overview: Overview
 var _archive_page: DataPage
+var _logistics_page: LogisticsPage
 var _data_position: Dictionary = {}
 var _data_view_id := ""
 var _data_archive_view_id := ""
@@ -95,7 +97,7 @@ var _control_selection := ""
 var _control_commands: Dictionary = {}
 # Instrument ownership, not visit history. Feeder detail shares the
 # distribution page script but has the selector as its immediate parent.
-const PARENTS := {"data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
+const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
@@ -105,8 +107,8 @@ var _notice := ""
 var _resolution_notice := ""
 var _resolution_generation := 0
 # Contextual mappings are retained independently of the displayed bottom bank.
-const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "data", "", "", "settings"]
-const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG"]
+const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "data", "logistics", "", "settings"]
+const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "LOGISTICS", "", "CONFIG"]
 var _actions: Array[String] = []
 var _context_captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 var _contextual_mode := false
@@ -525,6 +527,11 @@ func _dispatch_context(slot: int) -> void:
 		_flash_context(slot)
 		return
 	match action:
+		"logistics", "logistics_warehouse", "logistics_reclamation", "logistics_service":
+			if action == "logistics":
+				_switch_subsystem("logistics")
+			elif page == "logistics":
+				_open_logistics_facility(action, _logistics_page)
 		"data":
 			_switch_subsystem("data")
 		"settings":
@@ -616,6 +623,7 @@ func _render() -> void:
 	shell.alert_bar.refresh(station_session.state.alerts.readings())
 	_alert_register = null
 	_archive_page = null
+	_logistics_page = null
 	_data_commands.clear()
 	_overview = null
 	_balance_header = null
@@ -660,7 +668,18 @@ func _render() -> void:
 		_build_balance_header()
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
-	if page in ["data", "data_record", "data_software"]:
+	if page == "logistics" or page in LogisticsPage.FACILITIES:
+		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
+		_logistics_page = LogisticsPage.new(preferences.palette, page)
+		_logistics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_logistics_page)
+		_logistics_page.facility_requested.connect(_open_logistics_facility.bind(_logistics_page))
+		if page == "logistics":
+			_bind(captions, 0, "RECLAM.", "logistics_reclamation")
+			_bind(captions, 1, "WAREHOUSE", "logistics_warehouse")
+			_bind(captions, 2, "SERVICE", "logistics_service")
+		_bind(captions, 7, "BACK", PARENTS[page])
+	elif page in ["data", "data_record", "data_software"]:
 		shell.heading.text = "MFD // LOCAL DATA"
 		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_selection)
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -950,6 +969,7 @@ func _render() -> void:
 		_bind(captions, 0, "ELECTRICAL", "electrical")
 		_bind(captions, 1, "COMMS", "communications")
 		_bind(captions, 3, "DATA", "data")
+		_bind(captions, 4, "LOGISTICS", "logistics")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
 	_configure_context(captions, preferences.keyboard_compatibility)
@@ -1174,6 +1194,12 @@ func _cancel_navigation_previews() -> void:
 			overview._cancel_assignment()
 		if not overview._choice_source.is_empty():
 			overview._cancel_choice()
+
+func _open_logistics_facility(destination: String, source: LogisticsPage) -> void:
+	if page != "logistics" or not is_instance_valid(source) or source != _logistics_page or destination not in LogisticsPage.FACILITIES:
+		return
+	page = destination
+	_render()
 
 func _navigate_parent() -> void:
 	if page == "distribution" and not _distribution_target.is_empty():

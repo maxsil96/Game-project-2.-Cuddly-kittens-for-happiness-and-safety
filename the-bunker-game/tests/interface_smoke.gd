@@ -82,6 +82,7 @@ func _run() -> void:
 	await _test_data_archive_interface()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
+	await _test_logistics_navigation()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -1778,10 +1779,10 @@ func _test_subsystem_navigation() -> void:
 	await process_frame
 	app.station_session.set_physics_process(false)
 	check(not app._contextual_mode and app.page == "home", "New session defaults to MAIN subsystem mode")
-	var captions := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG"]
+	var captions := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "LOGISTICS", "", "CONFIG"]
 	for i in range(7):
 		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
-	check(app.shell.buttons[0].subsystem_active and not app.shell.buttons[3].disabled and app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active, DATA available and unused slot disabled")
+	check(app.shell.buttons[0].subsystem_active and not app.shell.buttons[3].disabled and not app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active, DATA and LOGISTICS available, unused slot disabled")
 	var before: Dictionary = app.station_session.state.electrical.readings()
 	_tap_button_signals(app.shell.buttons[1])
 	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
@@ -1902,6 +1903,39 @@ func _test_subsystem_navigation() -> void:
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Alert destination becomes remembered COMMS workspace")
 	app._dispatch(7)
 	check(app.page == "communications", "BACK from alert inspection follows fixed parent in subsystem mode")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_navigation() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var before: Dictionary = app.station_session.state.export_state()
+	app._dispatch(4)
+	check(app.page == "logistics" and app.shell.buttons[4].subsystem_active, "LOGISTICS subsystem entry")
+	for destination in ["logistics_reclamation", "logistics_warehouse", "logistics_service"]:
+		await process_frame
+		var overview = app._logistics_page
+		check(overview.facility_buttons.size() == 3, "Three facility navigation targets")
+		for button in overview.facility_buttons.values():
+			check(app.shell.content.get_global_rect().encloses(button.get_global_rect()), "Logistics target within workspace")
+		overview.facility_buttons[destination].pressed.emit()
+		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Direct facility navigation")
+		overview.facility_requested.emit("logistics_warehouse")
+		check(app.page == destination, "Stale overview cannot navigate")
+		app._dispatch(0)
+		app._dispatch(4)
+		check(app.page == destination, "Remember logistics facility workspace")
+		app._dispatch(7)
+		check(app.page == "logistics", "Facility BACK returns to overview")
+	app._logistics_page.facility_buttons["logistics_service"].pressed.emit()
+	app._dispatch(4)
+	check(app.page == "logistics", "Active logistics shortcut returns to overview")
+	app._dispatch(7)
+	check(app.page == "home", "Logistics overview BACK returns to MAIN")
+	check(app.station_session.state.export_state() == before, "Preliminary logistics navigation does not mutate simulation")
 	app.queue_free()
 	await process_frame
 

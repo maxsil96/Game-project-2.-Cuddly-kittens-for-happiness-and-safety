@@ -554,8 +554,39 @@ func _run() -> void:
 	check(is_equal_approx(map.pan, 634.0) and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
 	var orbit_before: Vector2 = map._point("ORB-01")
 	var original_network: Dictionary = app.station_session.state.network.export_state()
+	var pan_notifications: Array = []
+	var selection_notifications: Array = []
+	app._network.pan_changed.connect(func(value: float): pan_notifications.append(value))
+	app._network.selection_changed.connect(func(): selection_notifications.append(true))
+	var orbital_key: Array = map._orbital_key
+	var original_commands: Dictionary = app._network_commands.duplicate(true)
+	var pan_capture := Profiler.new()
+	app.station_session.state.set_profiler(pan_capture)
 	map.set_pan(0.0)
+	app.station_session.state.set_profiler(null)
+	check(pan_notifications == [0.0] and selection_notifications.is_empty() and app._network_pan == 0.0, "Pure pan remembers workspace without selection notification")
+	check(app._network_commands == original_commands and is_same(map._orbital_key, orbital_key), "Pure pan retains command and orbital state")
+	check(map._orbital_layer.get_parent() == map and map._border_layer.get_index() < map._traffic_layer.get_index(), "Fixed orbital marks and frame remain below retained traffic")
+	var pan_scopes: Array = []
+	for row in pan_capture.report().scopes:
+		pan_scopes.append(row.scope)
+	check("ui.network_pan" in pan_scopes and "network.full_readings" not in pan_scopes, "Pan capture does not query simulation readings")
 	check(map.ground_point("MERIDIAN") == Vector2(864, 318) and map._point("ORB-01") == orbit_before, "Ground anchor stays authored and orbital layer fixed")
+	# Real deferred drawing: isolate panning from the initial pending redraw.
+	await process_frame
+	await process_frame
+	var draw_counts := {"map": 0, "orbitals": 0}
+	map.draw.connect(func(): draw_counts.map += 1)
+	map._orbital_layer.draw.connect(func(): draw_counts.orbitals += 1)
+	map.set_pan(120.0)
+	await process_frame
+	await process_frame
+	# Headless display may omit CanvasItem draws; when it draws, the
+	# independent orbital layer must not redraw for horizontal movement.
+	if draw_counts.map > 0:
+		check(draw_counts.orbitals == 0, "Pan redraw retains fixed orbital CanvasItem")
+	map.set_pan(0.0)
+	check(app.station_session.state.network.export_state() == original_network, "Deferred pan does not mutate simulation")
 	map.set_pan(3000.0)
 	check(is_equal_approx(map.pan, map.pan_limit()) and is_equal_approx(map.pan + map.visible_extent().x, 2880.0) and map._point("ORB-01") == orbit_before, "Dynamic pan clamps; ground moves, orbit does not")
 	var clipped: Array = map._clip_segment(Vector2(-20, 200), Vector2(200, 200))

@@ -3765,6 +3765,18 @@ func _test_remote_node_interface() -> void:
 	if id.is_empty():
 		app.free()
 		return
+	var cached := state.export_state()
+	# A held acquisition cannot survive a change of service context.
+	var held: Button = app._remote_node._buttons[3]
+	held.button_down.emit()
+	_comms_button(app._remote_node._service_buttons["OVERVIEW"])
+	_comms_button(app._remote_node._service_buttons["REPOSITORY"])
+	held.button_up.emit()
+	held.pressed.emit()
+	check(state.export_state() == cached, "Cached service navigation cancels a held acquisition without traffic")
+	_right_click()
+	app._network._map.open_requested.emit("WX-01")
+	check(app.page == "remote_node" and app._remote_node.service == "REPOSITORY" and state.export_state() == cached, "Reopen loaded service restores context without downloading again")
 	_comms_button(app._remote_node._buttons[3])
 	for step in range(30):
 		session.advance(1.0)
@@ -3772,6 +3784,25 @@ func _test_remote_node_interface() -> void:
 		if job.get("received", 0) > 0:
 			break
 	check(app._remote_node._bar.visible and app._remote_node._bar.value > 0 and not state.archive.contains(id), "Actual partial reception drives progress indicator")
+	# The same real active-transfer snapshot is laid out in each palette
+	# without extra model advancement or relying on a host display.
+	var fixture_snapshot := state.network.remote_node_reading("WX-01")
+	var layout_shell := Shell.new()
+	root.add_child(layout_shell)
+	layout_shell.size = Vector2(1024, 600)
+	for palette in Palettes.IDS:
+		layout_shell.apply_palette(palette)
+		var instrument := preload("res://ui/remote_node_page.gd").new(palette, "WX-01", {"service": "REPOSITORY", "content": id})
+		instrument.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		layout_shell.content.add_child(instrument)
+		instrument.refresh(fixture_snapshot, {})
+		await process_frame
+		await process_frame
+		var workspace: Rect2 = layout_shell.content.get_global_rect()
+		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._console.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
+		layout_shell.content.remove_child(instrument)
+		instrument.free()
+	layout_shell.free()
 	check(session.hf_command("disconnect").accepted and app._remote_node._connection.text.contains("OFFLINE"), "Loss of route keeps terminal open and visibly offline")
 	check(app._remote_node._entry_buttons.has(id) and app._remote_node.caption(3).is_empty() and app._remote_node.caption(4) == "CANCEL", "Offline directory and partial transfer retained")
 	var offline := state.export_state()

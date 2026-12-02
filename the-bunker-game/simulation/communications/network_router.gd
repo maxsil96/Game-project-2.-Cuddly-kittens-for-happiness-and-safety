@@ -39,6 +39,9 @@ var _query_notices: Dictionary = {}
 var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
+# Presentation-only projection of actual local byte grants, never saved.
+var _route_traffic: Array[Dictionary] = []
+var _route_traffic_interval := -1
 # Bounded local operator journal; only actual local command/receive outcomes.
 const EVENT_LIMIT := 128
 var _events: Array = []
@@ -1524,7 +1527,7 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 			var count := mini(opportunity, int(transaction.total) - int(transaction.bytes))
 			_spend(path, budgets, count)
 			transaction.bytes += count
-			_record_interval_bytes(uplink, "tx", count)
+			_record_interval_bytes(uplink, "tx", count, path)
 			transaction.request_lost = transaction.request_lost or not actual
 			if transaction.bytes == transaction.total:
 				transaction.phase = "TRANSIT"
@@ -1544,7 +1547,7 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 			var count := mini(opportunity, int(transaction.total) - int(transaction.bytes))
 			_spend(path, budgets, count)
 			transaction.bytes += count
-			_record_interval_bytes(uplink, "rx", count)
+			_record_interval_bytes(uplink, "rx", count, path)
 			transaction.reply_wait_seconds = 0
 			if transaction.has("job_id"):
 				remote_services.receive_progress(transaction.job_id, transaction.report, transaction.bytes, _now)
@@ -1593,7 +1596,7 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 		var total := _control_request_size(tr.request)
 		var count := mini(opportunity, total - int(tr.bytes))
 		_spend(path, budgets, count)
-		_record_interval_bytes(uplink, "tx", count)
+		_record_interval_bytes(uplink, "tx", count, path)
 		tr.bytes += count
 		tr.request_lost = tr.request_lost or not actual
 		if tr.bytes == total:
@@ -1610,7 +1613,7 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 	var total := _control_ack_size(tr.ack)
 	var count := mini(opportunity, total - int(tr.bytes))
 	_spend(path, budgets, count)
-	_record_interval_bytes(uplink, "rx", count)
+	_record_interval_bytes(uplink, "rx", count, path)
 	tr.bytes += count
 	tr.reply_wait_seconds = 0
 	if tr.bytes == total:
@@ -1684,18 +1687,26 @@ func _schedule_auto() -> void:
 			return
 		_begin(selected, best, "VERIFY")
 
-func _record_interval_bytes(uplink: String, direction: String, count: int) -> void:
+func _record_interval_bytes(uplink: String, direction: String, count: int, path: Dictionary) -> void:
 	if count <= 0:
 		return
 	if not _interval_uplink_bytes.has(uplink):
 		_interval_uplink_bytes[uplink] = {"tx": 0, "rx": 0}
 	_interval_uplink_bytes[uplink][direction] += count
+	# The selected path is an intended route for TX, not proof of remote
+	# delivery. No hidden actual-world outcome enters this projection.
+	_route_traffic.append({"uplink": uplink, "nodes": path.nodes.duplicate(), "edges": path.edges.duplicate(), "direction": direction, "bytes": count})
+
+func route_traffic() -> Dictionary:
+	return {"interval_end": _route_traffic_interval, "routes": _route_traffic.duplicate(true)}
 
 func interval_bytes() -> Dictionary:
 	return _interval_uplink_bytes.duplicate(true)
 
 func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	_interval_uplink_bytes.clear()
+	_route_traffic.clear()
+	_route_traffic_interval = now
 	refresh_local(now, links)
 	var budgets := {}
 	for edge in _directory.edges:
@@ -1928,6 +1939,8 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	for field in SAVE_FIELDS:
 		if field not in ["_uplinks", "_manual", "_queries"]:
 			set(field, candidate.get(field))
+	_route_traffic.clear()
+	_route_traffic_interval = -1
 	# Restore may replace configuration, links and time on an existing owner.
 	# Derived route data is not part of the save schema.
 	_prediction_time = -1

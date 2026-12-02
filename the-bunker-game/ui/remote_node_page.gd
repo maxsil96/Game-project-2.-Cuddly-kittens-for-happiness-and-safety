@@ -177,6 +177,7 @@ func select_service(name: String) -> void:
 	if name != "OVERVIEW" and name not in _reported():
 		return
 	if name == service:
+		_service_buttons[name].set_pressed_no_signal(true)
 		return
 	for button in _entry_buttons.values():
 		button.cancel_command_press()

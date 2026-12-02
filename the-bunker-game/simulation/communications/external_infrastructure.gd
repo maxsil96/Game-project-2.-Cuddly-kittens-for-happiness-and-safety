@@ -1,10 +1,10 @@
 extends RefCounted
 ## Actual remote conditions. The directory is an independent historical record.
 const NODES := {
-	"RLY-01": {"kind": "RELAY", "position": Vector2(0.20, 0.34), "dishes": 0, "forward": true},
+	"RLY-01": {"kind": "RELAY", "position": Vector2(0.235294, 0.026316), "dishes": 0, "forward": true},
 	"RLY-02": {"kind": "RELAY", "position": Vector2(0.47, 0.27), "dishes": 0, "forward": true},
 	"RLY-03": {"kind": "RELAY", "position": Vector2(0.68, 0.65), "dishes": 1, "forward": true},
-	"RLY-04": {"kind": "RELAY", "position": Vector2(0.235294, 0.026316), "dishes": 0, "forward": true},
+	"RLY-04": {"kind": "RELAY", "position": Vector2(0.20, 0.34), "dishes": 0, "forward": true},
 	"WX-01": {"kind": "WEATHER", "position": Vector2(0.82, 0.37), "dishes": 1, "forward": false},
 }
 # Bidirectional compatible potential links. Remote contact schedules use the
@@ -14,7 +14,7 @@ const EDGES := {
 	"T03": {"a": "RLY-02", "b": "WX-01", "rate": 256, "latency": 1, "windows": []},
 	# T01 is retired: route around the Meridian escarpment via RLY-04.
 	"T04": {"a": "RLY-01", "b": "RLY-04", "rate": 80, "latency": 1, "windows": []},
-	"T05": {"a": "RLY-04", "b": "RLY-02", "rate": 128, "latency": 1, "windows": []},
+	"T05": {"a": "RLY-01", "b": "RLY-02", "rate": 128, "latency": 1, "windows": []},
 }
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")

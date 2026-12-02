@@ -2731,7 +2731,7 @@ func _test_comms_live_indications() -> void:
 	app._set_contextual_mode(false)
 	app._dispatch(2)
 	var comms = app._communications
-	var state := app.station_session.state
+	var state: State = app.station_session.state
 	var before := state.export_state()
 	var capture := Profiler.new()
 	state.set_profiler(capture)

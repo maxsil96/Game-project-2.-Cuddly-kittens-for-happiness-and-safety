@@ -88,6 +88,7 @@ func _run() -> void:
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
 	await _test_network_graphical_chain()
+	await _test_remote_node_interface()
 	await _test_network_fault_activity()
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
@@ -514,12 +515,12 @@ func _run() -> void:
 	geometry_map._gui_input(pan_press)
 	check(picked.back() == ["node", "MERIDIAN"] and not geometry_map._dragging, "Node glyph overrides connection indicator")
 	var build_hits: Array = []
-	geometry_map.build_requested.connect(func(id: String): build_hits.append(id))
+	geometry_map.open_requested.connect(func(id: String): build_hits.append(id))
 	geometry_map._hit_glyphs.clear()
 	geometry_map._hit_glyphs["RLY-01"] = Rect2(190, 210, 20, 20)
 	pan_press.double_click = true
 	geometry_map._gui_input(pan_press)
-	check(build_hits == ["RLY-01"], "Double-click dispatches node BUILD shortcut")
+	check(build_hits == ["RLY-01"], "Double-click dispatches node OPEN shortcut")
 	pan_press.double_click = false
 	geometry_map._hit_glyphs.clear()
 	geometry_map._hit_glyphs["MERIDIAN"] = Rect2(190, 210, 20, 20)
@@ -2846,8 +2847,8 @@ func _test_network_graphical_chain() -> void:
 	check(not page.has_preview() and page.command_slots().get(3, {}).get("caption") == "BUILD", "Accessible node offers BUILD without starting preview")
 	check(page._map._edge_visible("T01", {}) and not page._map._edge_visible("T03", {}), "Selected relay previews only its own predicted connections before BUILD")
 	check(state.network.export_state() == before, "Inspection contact overlay makes no network changes")
-	page._map.build_requested.emit("RLY-01")
-	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Node BUILD shortcut exposes compatible next destination")
+	_comms_button(page._command_buttons[3])
+	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Explicit node BUILD exposes compatible next destination")
 	check(not page._link_register.visible and not page._title.visible and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
 	page._open_choices([{"kind": "edge", "id": "T01"}, {"kind": "edge", "id": "T03"}])
 	check(page._choice.visible and page.command_slots().get(7, {}).get("action") == "clear_choice", "Ambiguous selection exposes explicit choice and cancel")
@@ -2945,7 +2946,8 @@ func _test_network_fault_activity() -> void:
 		app.free()
 		return
 	var page = app._network
-	page._map.build_requested.emit("RLY-01")
+	page.select_item("node", "RLY-01")
+	_comms_button(page._command_buttons[3])
 	check(page.has_preview() and page._connection_rows.has("T01"), "Known compatible T01 remains selectable despite hidden fault")
 	if not page.has_preview() or not page._connection_rows.has("T01"):
 		app.free()
@@ -3700,4 +3702,111 @@ func _test_data_archive_interface() -> void:
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
 	check(app.page == "data" and app._archive_page.category == "ROUTINE" and app._archive_page.selected_id.is_empty(), "Expired remembered reader returns to valid empty index")
 	app.queue_free()
+	await process_frame
+
+func _test_remote_node_interface() -> void:
+	var app = Scene.instantiate()
+	var session := Session.new(TimingFixture.new())
+	app.station_session = session
+	root.add_child(app)
+	await process_frame
+	session.set_physics_process(false)
+	var state := session.state
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	app._dispatch_context(8)
+	if app.page != "network":
+		check(false, "Remote fixture opens NETWORK")
+		app.free()
+		return
+	app._network.select_item("node", "WX-01")
+	var original_pan: float = app._network._map.pan
+	var before := state.export_state()
+	check(app._network.command_slots().get(6, {}).get("action") == "open_node" and app._network._command_buttons[6].visible, "Offline endpoint offers pointer OPEN")
+	_comms_button(app._network._command_buttons[6])
+	check(app.page == "remote_node" and app._remote_node.target == "WX-01" and app._remote_node._connection.text.contains("OFFLINE"), "OPEN reaches local offline terminal")
+	if app.page != "remote_node":
+		app.free()
+		return
+	check(state.export_state() == before and not app._remote_node._service_buttons["REPOSITORY"].visible, "Uncontacted offline node creates no request or undiscovered service")
+	_right_click()
+	check(app.page == "network" and app._network.selected_id == "WX-01" and is_equal_approx(app._network._map.pan, original_pan), "BACK retains map selection and pan")
+	app._network._map.open_requested.emit("WX-01")
+	check(app.page == "remote_node" and state.export_state() == before, "Double-click opens offline terminal without constructing routes")
+	_right_click()
+	state.external_world.set_edge_enabled("T01", true)
+	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote instrument fixture HF")
+	session.advance(15.0)
+	check(session.network_chain_submit(state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "WX-01"], ["T01", "T03"])).accepted, "Remote instrument fixture established ground chain")
+	session.advance(55.0)
+	app._network.select_item("node", "WX-01")
+	_comms_button(app._network._command_buttons[6])
+	if app.page != "remote_node":
+		check(false, "Open verified remote node")
+		app.free()
+		return
+	check(not app._remote_node._job("DISCOVER").is_empty(), "First reachable OPEN conditionally requests service register")
+	for step in range(35):
+		session.advance(1.0)
+		if app._remote_node._service_buttons["REPOSITORY"].visible:
+			break
+	check(app._remote_node._service_buttons["REPOSITORY"].visible, "Reported repository becomes visible only after response")
+	if not app._remote_node._service_buttons["REPOSITORY"].visible:
+		app.free()
+		return
+	_comms_button(app._remote_node._service_buttons["REPOSITORY"])
+	check(app._remote_node.service == "REPOSITORY" and not app._remote_node._job("INDEX").is_empty(), "First service entry requests unloaded repository")
+	for step in range(35):
+		session.advance(1.0)
+		if not app._remote_node.selected_content.is_empty():
+			break
+	var id: String = app._remote_node.selected_content
+	check(not id.is_empty() and not state.archive.contains(id) and app._remote_node.caption(3) == "DOWNLOAD", "Directory lists acquired descriptor without local possession")
+	if id.is_empty():
+		app.free()
+		return
+	_comms_button(app._remote_node._buttons[3])
+	for step in range(30):
+		session.advance(1.0)
+		var job: Dictionary = app._remote_node._job("DOWNLOAD", id)
+		if job.get("received", 0) > 0:
+			break
+	check(app._remote_node._bar.visible and app._remote_node._bar.value > 0 and not state.archive.contains(id), "Actual partial reception drives progress indicator")
+	check(session.hf_command("disconnect").accepted and app._remote_node._connection.text.contains("OFFLINE"), "Loss of route keeps terminal open and visibly offline")
+	check(app._remote_node._entry_buttons.has(id) and app._remote_node.caption(3).is_empty() and app._remote_node.caption(4) == "CANCEL", "Offline directory and partial transfer retained")
+	var offline := state.export_state()
+	_comms_button(app._remote_node._service_buttons["OVERVIEW"])
+	_comms_button(app._remote_node._service_buttons["REPOSITORY"])
+	check(state.export_state() == offline, "Cached offline browsing generates no network exchanges")
+	app._dispatch(0)
+	app._dispatch(2)
+	check(app.page == "remote_node" and app._remote_node.service == "REPOSITORY" and app._remote_node.selected_content == id and state.export_state() == offline, "Remember COMMS remote workspace across subsystem switches")
+	check(session.hf_command("connect").accepted, "Remote fixture reconnect")
+	for step in range(55):
+		session.advance(1.0)
+		if app._remote_node.caption(3) == "RESUME":
+			break
+	check(app._remote_node.caption(3) == "RESUME", "Reconnected terminal offers explicit resume")
+	if app._remote_node.caption(3) != "RESUME":
+		app.free()
+		return
+	_comms_button(app._remote_node._buttons[3])
+	app._dispatch(0)
+	for step in range(180):
+		session.advance(1.0)
+		if state.archive.contains(id):
+			break
+	check(state.archive.contains(id), "Acquisition completes while remote instrument is closed")
+	app._dispatch(2)
+	check(app.page == "remote_node" and app._remote_node.caption(3) == "VIEW LOCAL", "Completed document exposes exact local viewer shortcut")
+	if app.page != "remote_node" or app._remote_node.caption(3) != "VIEW LOCAL":
+		app.free()
+		return
+	session.hf_command("disconnect")
+	var network_before := state.network.export_state()
+	_comms_button(app._remote_node._buttons[3])
+	check(app.page == "data_record" and app._archive_page.viewer_id == id and state.archive.record(id).read and state.network.export_state() == network_before, "VIEW LOCAL opens exact offline DATA record without network traffic")
+	_right_click()
+	check(app.page == "data", "DATA reader BACK follows its own hierarchy")
+	app.free()
 	await process_frame

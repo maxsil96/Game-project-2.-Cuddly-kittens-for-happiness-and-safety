@@ -4026,7 +4026,13 @@ func _test_remote_service_transport() -> void:
 			check(not copy.restore_state(invalid, now, links, bindings), "Reject progress inconsistent with transport frame")
 			var transaction: Dictionary = snapshot._pending["HF-01"]
 			invalid = snapshot.duplicate(true)
-			invalid.remote_services.jobs[download].last_rx_at = transaction.report.issued_at
+			var premature_rx: int = int(transaction.report.issued_at) + int(transaction.path.latency)
+			invalid.remote_services.jobs[download].last_rx_at = premature_rx
+			# Keep the old internal evidence ordering consistent, so this
+			# specifically exercises the new causal arrival boundary.
+			var evidence: Dictionary = invalid._records["WX-01"].evidence[copy._key(transaction.path)]
+			evidence.verified_at = premature_rx
+			evidence.outcome_at = premature_rx
 			check(not copy.restore_state(invalid, now, links, bindings), "Reject inbound progress predating modeled reply arrival")
 			# A busy verified path can retain queued metadata, but revision
 			# reconciliation must stop it when the last route disappears.

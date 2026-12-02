@@ -69,9 +69,12 @@ static func response_bytes(request: Dictionary, reply: Dictionary) -> int:
 # Conservative protocol-size estimates use local request/descriptor only.
 static func estimated_response_bytes(request: Dictionary, partial: bool = false) -> int:
 	match request.kind:
-		"DISCOVER": return 128
-		"INDEX": return 192
-		"DOWNLOAD": return FRAME_BYTES + (1 if partial else int(request.size) - int(request.offset))
+		"DISCOVER":
+			return 128
+		"INDEX":
+			return 192
+		"DOWNLOAD":
+			return FRAME_BYTES + (1 if partial else int(request.size) - int(request.offset))
 	return 0
 
 func descriptor(target: String, content: String) -> Dictionary:
@@ -236,7 +239,7 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 			for entry in records.get("INDEX", {}).get("data", {}).get("entries", []):
 				if entry.id == request.content and entry.size == request.size:
 					matching = true
-			if not matching or job.received < request.offset or job.received > request.size:
+			if not matching or job.received < request.offset or job.received > request.size or (job.received > request.offset and job.last_rx_at < 0):
 				return false
 		elif job.received != 0 or job.state in ["INTERRUPTED", "RECEIVED"]:
 			return false

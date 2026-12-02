@@ -2731,6 +2731,19 @@ func _test_comms_live_indications() -> void:
 	app._set_contextual_mode(false)
 	app._dispatch(2)
 	var comms = app._communications
+	var state := app.station_session.state
+	var before := state.export_state()
+	var capture := Profiler.new()
+	state.set_profiler(capture)
+	app._refresh_overview()
+	state.set_profiler(null)
+	var scope_ids: Array = []
+	for row in capture.report().scopes:
+		scope_ids.append(row.scope)
+	for scope in ["ui.comms_page", "ui.comms_readings", "ui.comms_refresh"]:
+		check(scope in scope_ids, "Live capture exposes " + scope)
+	check(comms._predictions == state.satellites.contacts.timing_predictions(state.scenario_seconds()), "COMMS overview receives timing-only constellation")
+	check(state.export_state() == before, "COMMS refresh profiling preserves station state")
 	if comms.palette_id == "amber":
 		check(comms._ice_hatch_color().is_equal_approx(Color.html("#69b9ec")), "Amber icing uses blue hatch ink")
 	check(comms._ice_band(null) == 0 and comms._ice_band(0.049) == 0 and comms._ice_band(0.05) == 1 and comms._ice_band(1.0) == 5, "Observed icing hatch starts at five percent")
@@ -3772,6 +3785,8 @@ func _test_remote_node_interface() -> void:
 	var capture := Profiler.new()
 	state.set_profiler(capture)
 	app._refresh_overview()
+	check(app._network._predictions == state.satellites.contacts.timing_predictions(state.scenario_seconds()), "NETWORK uses timing-only constellation")
+	check(app._network._earlier_predictions == state.satellites.contacts.timing_predictions(state.scenario_seconds() - 60), "NETWORK preserves recent LOS timing")
 	check(app._network.command_slots().get(6, {}).get("action") == "open_node" and app._network._command_buttons[6].visible, "Offline endpoint offers pointer OPEN")
 	_comms_button(app._network._command_buttons[6])
 	check(app.page == "remote_node" and app._remote_node.target == "WX-01" and app._remote_node._connection.text.contains("OFFLINE"), "OPEN reaches local offline terminal")
@@ -3780,6 +3795,10 @@ func _test_remote_node_interface() -> void:
 		return
 	check(state.export_state() == before and not app._remote_node._service_buttons["REPOSITORY"].visible, "Uncontacted offline node creates no request or undiscovered service")
 	app._refresh_overview()
+	var expected_contacts := {}
+	for contact in state.satellites.contacts.timing_predictions(state.scenario_seconds()):
+		expected_contacts[contact.id] = contact
+	check(app._remote_map.predictions == expected_contacts, "Docked map uses timing-only constellation")
 	state.set_profiler(null)
 	var scope_ids: Array = []
 	for row in capture.report().scopes:

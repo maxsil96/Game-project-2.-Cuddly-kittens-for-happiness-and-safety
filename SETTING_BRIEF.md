@@ -28,6 +28,8 @@ The bunker is a substantial but not enormous, predominantly above-ground structu
 
 The operator occupies a relatively comfortable habitat pod in the innermost part of the facility. From there, they interact with the bunker and its systems through a unified equipment interface, consistent with the diegetic interaction and lone-operator principles. The station's normal operations are largely autonomous; the precise balance of supervision and manual intervention remains to be designed.
 
+Meridian is provisioned for years, potentially decades, of isolation, with extensive strategic material reserves and automated warehousing, workshops and solid-material reclamation infrastructure. The precise installed machinery and servicing methods remain undecided. Strategic supply depletion is outside the intended gameplay abstraction; see [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md#resource-philosophy--station-wide).
+
 ## Spatial concept (provisional)
 
 The facility is conceived as a succession of layers, progressing from the exterior toward the protected habitat:

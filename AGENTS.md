@@ -36,6 +36,10 @@ Consult [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md) when developing com
 
 Consult [DATA_SYSTEM.md](DATA_SYSTEM.md) when developing local content, virtual files, information acquisition/processing or the DATA instrument. Distinguish agreed design from implemented behavior; follow the existing simulation and ownership contracts.
 
+## Logistics and resource philosophy
+
+Consult [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) for the station-wide replenishable-resource policy and when developing physical maintenance, inspection/repair drones, equipment-integrated servicing, warehousing, solid-material reclamation or distribution. Distinguish shared logistics responsibilities from equipment-owned condition and local mechanisms; repair implementation and exact logistics infrastructure remain undecided.
+
 ## Station-wide alerts
 
 Consult [ALERT_SYSTEM.md](ALERT_SYSTEM.md) when introducing or changing subsystem alerts, their condition logic or the shared alert instruments. Subsystems own their alert policy; reuse local diagnostics where applicable and submit observable conditions through the shared framework.

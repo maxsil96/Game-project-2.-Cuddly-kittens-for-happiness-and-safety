@@ -16,9 +16,9 @@ var sequence := 0
 static func valid_request(request: Variant) -> bool:
 	if not request is Dictionary or request.size() != 5:
 		return false
-	if not request.get("target") is String or request.target.is_empty() or request.get("kind") not in KINDS:
+	if not request.get("target") is String or request.target.is_empty() or request.target.length() > 160 or request.get("kind") not in KINDS:
 		return false
-	if not request.get("content") is String or not request.get("size") is int or not request.get("offset") is int:
+	if not request.get("content") is String or request.content.length() > 160 or not request.get("size") is int or not request.get("offset") is int:
 		return false
 	if request.kind == "DOWNLOAD":
 		return not request.content.is_empty() and request.size > 0 and request.size <= 1000000000 and request.offset >= 0 and request.offset < request.size
@@ -81,27 +81,35 @@ func descriptor(target: String, content: String) -> Dictionary:
 			return entry.duplicate(true)
 	return {}
 
-func prepare(kind: String, target: String, content: String = "") -> Dictionary:
-	if kind not in KINDS:
-		return {}
-	var request := {"kind": kind, "target": target, "content": content, "size": 0, "offset": 0}
-	if kind == "INDEX" and "REPOSITORY" not in observations.get(target, {}).get("DISCOVER", {}).get("data", {}).get("services", []):
-		return {}
-	if kind == "DOWNLOAD":
-		var entry := descriptor(target, content)
-		if entry.is_empty():
-			return {}
-		request.size = entry.size
-	if not valid_request(request) or jobs.size() >= JOB_LIMIT:
-		return {}
+func request_rejection(kind: String, target: String, content: String = "") -> String:
+	if kind not in KINDS or target.is_empty() or target.length() > 160 or content.length() > 160 or (kind != "DOWNLOAD" and not content.is_empty()):
+		return "UNKNOWN REQUEST"
+	if kind == "INDEX":
+		var discovered: Dictionary = observations.get(target, {}).get("DISCOVER", {})
+		if discovered.is_empty():
+			return "SERVICE REGISTER NOT LOADED"
+		if "REPOSITORY" not in discovered.data.services:
+			return "REPOSITORY NOT REPORTED"
+	if kind == "DOWNLOAD" and descriptor(target, content).is_empty():
+		return "CONTENT DESCRIPTOR NOT LOADED"
 	for job in jobs.values():
 		if job.request.kind == kind and job.request.target == target and job.request.content == content:
-			return {}
-	return request
+			return "REQUEST ALREADY RETAINED"
+	if jobs.size() >= JOB_LIMIT:
+		return "REMOTE JOB QUEUE FULL"
+	return ""
+
+func prepare(kind: String, target: String, content: String = "") -> Dictionary:
+	if not request_rejection(kind, target, content).is_empty():
+		return {}
+	var request := {"kind": kind, "target": target, "content": content, "size": 0, "offset": 0}
+	if kind == "DOWNLOAD":
+		request.size = descriptor(target, content).size
+	return request if valid_request(request) else {}
 
 func enqueue(request: Dictionary, now: int) -> int:
 	# The router has checked a viable known route; no bytes sent here.
-	if prepare(request.kind, request.target, request.content) != request:
+	if not valid_request(request) or prepare(request.kind, request.target, request.content) != request:
 		return 0
 	sequence += 1
 	jobs[sequence] = {"request": request.duplicate(true), "state": "QUEUED",
@@ -212,7 +220,7 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 			return false
 		if job.state in ["QUEUED", "ACTIVE"] and not known.has(request.target):
 			return false
-		var key := [request.target, request.kind, request.content]
+		var key := "%s/%s/%s" % [request.target, request.kind, request.content]
 		if seen.has(key):
 			return false
 		seen[key] = true

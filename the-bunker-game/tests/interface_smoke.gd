@@ -313,7 +313,7 @@ func _run() -> void:
 	check(app._communications._hf_signal.text.contains("NO TELEMETRY"), "No fabricated receiver observations")
 	app._dispatch(6)
 	check(app.page == "hf_link" and app.shell.buttons[2].disabled and app.shell.buttons[3].disabled, "Unconfigured link cannot connect or query")
-	app._dispatch(0)
+	check(app._hf_link._snapshot.channel == "A", "HF starts on known preset")
 	app._dispatch(1)
 	check(app.shell.buttons[2].command == "CONNECT", "Configured ready local equipment permits acquisition")
 	_comms_button(app._hf_link._connect_button)

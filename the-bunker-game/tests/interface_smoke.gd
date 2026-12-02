@@ -89,6 +89,7 @@ func _run() -> void:
 	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
+	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
 	await _test_remote_node_interface()
 	await _test_network_fault_activity()
@@ -572,21 +573,6 @@ func _run() -> void:
 		pan_scopes.append(row.scope)
 	check("ui.network_pan" in pan_scopes and "network.full_readings" not in pan_scopes, "Pan capture does not query simulation readings")
 	check(map.ground_point("MERIDIAN") == Vector2(864, 318) and map._point("ORB-01") == orbit_before, "Ground anchor stays authored and orbital layer fixed")
-	# Real deferred drawing: isolate panning from the initial pending redraw.
-	await process_frame
-	await process_frame
-	var draw_counts := {"map": 0, "orbitals": 0}
-	map.draw.connect(func(): draw_counts.map += 1)
-	map._orbital_layer.draw.connect(func(): draw_counts.orbitals += 1)
-	map.set_pan(120.0)
-	await process_frame
-	await process_frame
-	# Headless display may omit CanvasItem draws; when it draws, the
-	# independent orbital layer must not redraw for horizontal movement.
-	if draw_counts.map > 0:
-		check(draw_counts.orbitals == 0, "Pan redraw retains fixed orbital CanvasItem")
-	map.set_pan(0.0)
-	check(app.station_session.state.network.export_state() == original_network, "Deferred pan does not mutate simulation")
 	app._network._open_choices([{"kind": "node", "id": "RLY-01"}, {"kind": "node", "id": "RLY-02"}])
 	var prior_notifications := selection_notifications.size()
 	map.set_pan(80.0)
@@ -2922,6 +2908,51 @@ func _test_comms_live_indications() -> void:
 func _comms_button(button: Button) -> void:
 	button.button_down.emit()
 	button.pressed.emit()
+
+# Keep asynchronous draw/layout checks isolated from the synchronous
+# navigation fixture, whose viewport has not yet been container-sorted.
+func _test_network_pan_layout() -> void:
+	var state := State.new()
+	var snapshot := state.network.readings()
+	var now := state.scenario_seconds()
+	var contacts := state.satellites.contacts
+	var before := state.export_state()
+	var map := NetworkPage.NetworkMap.new()
+	map.restore_initial_pan(2100.0)
+	map.clip_contents = true
+	root.add_child(map)
+	map.size = Vector2(640, 450)
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	await process_frame
+	await process_frame
+	await process_frame
+	check(not map._initial_pan_pending and is_equal_approx(map.pan, 2100.0), "Restoration retains pan beyond provisional reference limit")
+	var orbit_before := map._point("ORB-01")
+	var draw_counts := {"map": 0, "orbitals": 0}
+	map.draw.connect(func(): draw_counts.map += 1)
+	map._orbital_layer.draw.connect(func(): draw_counts.orbitals += 1)
+	map.set_pan(120.0)
+	await process_frame
+	await process_frame
+	# Headless display may omit CanvasItem draws; when it draws, pure
+	# horizontal motion must not regenerate the fixed orbital graphics.
+	if draw_counts.map > 0:
+		check(draw_counts.orbitals == 0, "Pan redraw retains fixed orbital CanvasItem")
+	check(map._point("ORB-01") == orbit_before and is_equal_approx(map.pan, 120.0), "Stable viewport preserves orbital position during deferred pan")
+	map.size = Vector2(960, 450)
+	map.set_pan(3000.0)
+	check(is_equal_approx(map.pan, 1920.0), "Settled viewport retains actual resize and pan limits")
+	map.free()
+	var superseded := NetworkPage.NetworkMap.new()
+	superseded.restore_initial_pan(2100.0)
+	root.add_child(superseded)
+	superseded.size = Vector2(640, 450)
+	superseded.set_pan(80.0)
+	await process_frame
+	await process_frame
+	check(is_equal_approx(superseded.pan, 80.0) and not superseded._initial_pan_pending, "Explicit pan supersedes initial restoration")
+	superseded.free()
+	check(state.export_state() == before, "Isolated deferred drawing does not mutate simulation")
 
 func _test_network_graphical_chain() -> void:
 	var app = Scene.instantiate()

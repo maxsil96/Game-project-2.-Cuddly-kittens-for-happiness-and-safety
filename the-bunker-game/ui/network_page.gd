@@ -45,6 +45,8 @@ class NetworkMap extends Control:
 	# orbitals, rather than squeezing the entire constellation into a strip.
 	var context_only := false
 	var pan := DEFAULT_PAN
+	var _initial_pan_pending := false
+	var _requested_initial_pan := DEFAULT_PAN
 	var _recent: Dictionary = {}
 	var _shown: Dictionary = {}
 	var _scale_factor := 1.0
@@ -157,6 +159,21 @@ class NetworkMap extends Control:
 	func pan_limit() -> float:
 		return maxf(0.0, PANORAMA.x - visible_extent().x)
 
+	# A reconstructed container initially has a provisional (often zero)
+	# extent. Preserve the workspace's requested pan until layout settles.
+	func restore_initial_pan(value: float) -> void:
+		_requested_initial_pan = clampf(value, 0.0, PANORAMA.x)
+		pan = _requested_initial_pan
+		_initial_pan_pending = true
+
+	func _finish_initial_pan() -> void:
+		# Container sorting can schedule nested sorts in the same deferred
+		# queue. The next frame boundary observes their resulting extent.
+		await get_tree().process_frame
+		if _initial_pan_pending:
+			_initial_pan_pending = false
+			_apply_pan(_requested_initial_pan)
+
 	func _ready() -> void:
 		set_process(false)
 		# Parent retains terrain/connection/ground drawing. Fixed orbital
@@ -175,11 +192,19 @@ class NetworkMap extends Control:
 		visibility_changed.connect(_traffic_visibility)
 		resized.connect(_viewport_resized)
 		mouse_exited.connect(_clear_hover)
-		_viewport_resized()
+		_viewport_resized(true)
+		if _initial_pan_pending:
+			call_deferred("_finish_initial_pan")
 
-	func _viewport_resized() -> void:
+	func _viewport_resized(initial: bool = false) -> void:
 		cancel_drag()
-		set_pan(pan)
+		if _initial_pan_pending:
+			# Do not clamp against the fallback reference extent in _ready.
+			# Real resizes may temporarily clamp, but retain the request.
+			if not initial and size.x > 0.0 and size.y > 0.0:
+				_apply_pan(_requested_initial_pan)
+		else:
+			_apply_pan(pan)
 		_clear_hits()
 		queue_redraw()
 		if is_instance_valid(_orbital_layer):
@@ -251,6 +276,11 @@ class NetworkMap extends Control:
 		return result
 
 	func set_pan(value: float) -> void:
+		# An explicit operator pan supersedes the deferred restoration.
+		_initial_pan_pending = false
+		_apply_pan(value)
+
+	func _apply_pan(value: float) -> void:
 		var next := clampf(value, 0.0, pan_limit())
 		if is_equal_approx(next, pan):
 			return
@@ -1104,7 +1134,7 @@ func _ready() -> void:
 	workspace.add_child(topology)
 	_map = NetworkMap.new()
 	_map.palette_id = palette_id
-	_map.pan = _initial_pan
+	_map.restore_initial_pan(_initial_pan)
 	_map.clip_contents = true
 	_map.custom_minimum_size = Vector2(300, 220)
 	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL

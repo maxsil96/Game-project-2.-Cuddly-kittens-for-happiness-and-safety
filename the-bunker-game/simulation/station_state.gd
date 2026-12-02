@@ -18,6 +18,7 @@ func set_profiler(capture: Profiler) -> void:
 
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Archive = preload("res://simulation/data/data_archive.gd")
+const Authored = preload("res://simulation/data/authored_documents.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
@@ -422,6 +423,7 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				profiler.end_scope()
 			_stepped_seconds += 1
+			_commit_remote_receipts()
 			archive.advance_to(scenario_seconds())
 			# Establish observed failures before the next allocation can make
 			# them stale. The session publishes only after both reconciliations.
@@ -433,6 +435,21 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				var duration := profiler.end_scope()
 				profiler.record_step(duration, scenario_seconds())
+
+# A completed content receipt belongs to DATA in this same whole-second
+# station boundary, before any UI publication or save. Link loss and
+# subsequent commands cannot revoke already committed content.
+func _commit_remote_receipts() -> void:
+	if not network.remote_services.has_completed_receipts():
+		return
+	var receipts := network.remote_services.completed_receipts()
+	for id in receipts:
+		var receipt: Dictionary = receipts[id]
+		if not archive.commit_remote_receipt(receipt, scenario_seconds()):
+			push_error("Invalid completed remote receipt: " + str(id))
+			continue
+		if not network.remote_services.retire_receipt(id, receipt):
+			push_error("Remote receipt retirement failed: " + str(id))
 
 func _capture_comms_traffic(now: int, racks: Dictionary) -> void:
 	var routed := network.interval_bytes()
@@ -578,6 +595,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INCONSISTENT SUPPLY OR LOCAL READINESS"
 	if not network.restore_state(snapshot.network, now, network_uplinks(now), network_bindings()):
 		return "INVALID NETWORK STATE"
+	if not _valid_remote_archive_boundary():
+		return "INCONSISTENT REMOTE ARCHIVE RECEIPT"
 	if not electrical_diagnostics.restore_state(snapshot.electrical_diagnostics, electrical.readings(), now):
 		return "INVALID ELECTRICAL DIAGNOSTICS"
 	if not alerts.restore_state(snapshot.alerts, now) or not _validate_restored_alerts():
@@ -590,6 +609,23 @@ func restore_candidate(snapshot: Dictionary) -> String:
 	# Restore validated the complete history against the current forecast.
 	_last_electrical_history_revision = electrical.observation_revision()
 	return ""
+
+# A saved station is always outside the internal router-to-DATA handoff.
+# Validate the cross-owner identities without receiving or reading content.
+func _valid_remote_archive_boundary() -> bool:
+	var services := network.remote_services
+	if services.has_completed_receipts():
+		return false
+	for job in services.jobs.values():
+		if job.request.kind == "DOWNLOAD" and archive.contains(job.request.content):
+			return false
+	for id in Authored.DEFINITIONS:
+		if not archive.contains(id):
+			continue
+		var definition := Authored.definition(id)
+		if services.descriptor(definition.source, id) != definition.descriptor:
+			return false
+	return true
 
 # Verify that a zero-time dependency reconciliation would leave all saved
 # owner state unchanged. This runs only on the detached candidate, never

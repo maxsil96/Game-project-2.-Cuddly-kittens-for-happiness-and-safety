@@ -186,6 +186,13 @@ func reconcile_queued_after_revision() -> void:
 			_manual.erase(id)
 			_query_notices[id] = "%s / VERIFY INTERRUPTED: DIRECTORY REVISION" % id
 			_event("VERIFY", "VERIFY", "DIRECTORY REVISION", "", id)
+	# Like manual requests, remote intent must be reconciled at this
+	# zero-time transaction boundary, not silently start a new exchange.
+	# Keep jobs whose verified routes still fit, even if presently busy.
+	for id in remote_services.queued_ids():
+		var request: Dictionary = remote_services.jobs[id].request
+		if not _directory.nodes.has(request.target) or _remote_best(request, false).is_empty():
+			_finish_remote_queued(id, "NO VERIFIED ROUTE")
 
 # Convert descriptors from local equipment owners using only the known directory.
 # Configuration identity deliberately excludes transient readiness/LOS.
@@ -2214,11 +2221,13 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 	if is_remote:
 		var received: int = request.offset
 		if transaction.phase == "RX":
-			if report.is_empty() or transaction.bytes <= 0 or job.last_rx_at <= transaction.started_at:
+			# The report is issued on outbound delivery; the remaining
+			# return transit completes before the first eligible RX interval.
+			if report.is_empty() or transaction.bytes <= 0 or job.last_rx_at <= int(report.issued_at) + latency:
 				return false
 			if request.kind == "DOWNLOAD" and report.accepted:
 				received += maxi(0, int(transaction.bytes) - RemoteServices.FRAME_BYTES)
-				if transaction.bytes >= RemoteServices.FRAME_BYTES and (evidence.outcome != "REACHABLE" or evidence.verified_at <= transaction.started_at or evidence.verified_at > job.last_rx_at):
+				if transaction.bytes >= RemoteServices.FRAME_BYTES and (evidence.outcome != "REACHABLE" or evidence.verified_at <= int(report.issued_at) + latency or evidence.verified_at > job.last_rx_at):
 					return false
 		elif job.last_rx_at != -1:
 			return false

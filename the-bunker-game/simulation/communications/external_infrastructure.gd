@@ -15,6 +15,7 @@ const EDGES := {
 }
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
+const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
 var _configuration: RemoteConfiguration
 var orbital_catalogue: Catalogue
 var _scenario_fixture: RefCounted
@@ -189,9 +190,9 @@ func status_payload(id: String, sequence: int, now: int) -> Dictionary:
 # Application service reply at modeled outbound delivery only. Static
 # authored descriptors are not part of the locally known topology directory.
 func remote_service_reply(request: Dictionary, now: int) -> Dictionary:
-	if not receiver_available(request.target):
+	if not RemoteServices.valid_request(request) or not receiver_available(request.target):
 		return {}
-	return preload("res://simulation/communications/remote_service_records.gd").reply_for(request, now)
+	return RemoteServices.reply_for(request, now)
 
 func accept_upload(destination: String, terminal: String, sequence: int, payload: PackedByteArray, now: int) -> void:
 	_uploads[destination + "/" + terminal] = {"sequence": sequence, "received_at": now, "payload": payload.duplicate()}

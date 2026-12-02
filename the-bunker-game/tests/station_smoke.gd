@@ -4024,6 +4024,22 @@ func _test_remote_service_transport() -> void:
 			var invalid := snapshot.duplicate(true)
 			invalid.remote_services.jobs[download].received += 1
 			check(not copy.restore_state(invalid, now, links, bindings), "Reject progress inconsistent with transport frame")
+			var transaction: Dictionary = snapshot._pending["HF-01"]
+			invalid = snapshot.duplicate(true)
+			invalid.remote_services.jobs[download].last_rx_at = transaction.report.issued_at
+			check(not copy.restore_state(invalid, now, links, bindings), "Reject inbound progress predating modeled reply arrival")
+			# A busy verified path can retain queued metadata, but revision
+			# reconciliation must stop it when the last route disappears.
+			var queued: int = copy.request_remote("DISCOVER", "WX-01").id
+			check(queued > 0 and copy.remote_services.jobs.get(queued, {}).get("state") == "QUEUED", "Busy established path retains metadata request")
+			var queued_snapshot := copy.export_state()
+			copy.reconcile_queued_after_revision()
+			check(copy.export_state() == queued_snapshot, "Directory reconciliation keeps still-viable busy request without starting an exchange")
+			var unavailable: Array[Dictionary] = links.duplicate(true)
+			unavailable[0].remaining = 0
+			copy.refresh_local(now, unavailable)
+			copy.reconcile_queued_after_revision()
+			check(not copy.remote_services.jobs.has(queued) and copy.remote_services.jobs[download].state == "INTERRUPTED" and copy.remote_services.jobs[download].received == job.received, "Directory reconciliation stops metadata without discarding partial content")
 			restored_once = true
 		if job.get("state") == "ACTIVE" and job.received > 0 and not paused_once and links[0].remaining > 3:
 			var prior: int = job.received

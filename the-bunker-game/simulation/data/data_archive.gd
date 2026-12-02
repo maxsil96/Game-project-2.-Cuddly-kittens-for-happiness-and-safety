@@ -1,0 +1,165 @@
+extends RefCounted
+## Local committed information only; no simulated transport or host filesystem.
+const Examples = preload("res://simulation/data/archive_examples.gd")
+const CATEGORIES := ["ENVIRONMENTAL", "INFRASTRUCTURE", "SOFTWARE", "CORRESPONDENCE", "DOCUMENTS"]
+var _records: Dictionary = {}
+var _next_expiry := -1
+var _unread := 0
+var revision := 0
+
+func unread_count() -> int:
+	return _unread
+
+func _valid_text(value: Variant, limit: int) -> bool:
+	return value is String and not value.strip_edges().is_empty() and value.length() <= limit
+
+func _valid_generated(value: Variant) -> bool:
+	if not value is Dictionary or value.size() != 4:
+		return false
+	if not _valid_text(value.get("title"), 160) or value.get("category") not in CATEGORIES or not value.get("size") is int or value.size <= 0 or value.size > 1000000000:
+		return false
+	if not value.get("fields") is Dictionary or value.fields.is_empty() or value.fields.size() > 64:
+		return false
+	for key in value.fields:
+		if not _valid_text(key, 80):
+			return false
+		var field: Variant = value.fields[key]
+		if field is float:
+			if not is_finite(field):
+				return false
+		elif field is String:
+			if field.length() > 2048:
+				return false
+		elif not field is int and not field is bool:
+			return false
+	return true
+
+func _valid_record(id: Variant, record: Variant, now: int) -> bool:
+	if not _valid_text(id, 160) or not record is Dictionary or record.size() != 10:
+		return false
+	if not _valid_text(record.get("source"), 160) or not record.get("read") is bool or not record.get("sample") is bool:
+		return false
+	for key in ["issued_at", "received_at", "valid_until", "expires_at"]:
+		if not record.get(key) is int:
+			return false
+	if record.issued_at < 0 or record.received_at < record.issued_at or record.received_at > now:
+		return false
+	if record.valid_until != -1 and record.valid_until < record.issued_at:
+		return false
+	if record.expires_at != -1 and (record.expires_at <= now or record.expires_at <= record.received_at):
+		return false
+	if not record.get("definition") is String or not record.get("generated") is Dictionary or not record.get("routine") is bool:
+		return false
+	if record.routine != (record.expires_at != -1):
+		return false
+	if record.definition.is_empty():
+		return _valid_generated(record.generated)
+	# Content definition is versioned by its stable key. The only installed
+	# authored definitions in this slice are explicitly labelled samples.
+	return id == record.definition and Examples.AUTHORED.has(record.definition) and record.sample and not record.routine and record.generated.is_empty()
+
+func _store(id: String, record: Dictionary, now: int) -> bool:
+	if _records.has(id) or not _valid_record(id, record, now):
+		return false
+	_records[id] = record.duplicate(true)
+	if not record.routine and not record.read:
+		_unread += 1
+	if record.expires_at >= 0 and (_next_expiry < 0 or record.expires_at < _next_expiry):
+		_next_expiry = record.expires_at
+	revision += 1
+	return true
+
+# Commit boundaries for future trusted transport/producer integrations.
+# No caller may infer successful receipt from a UI selection.
+func receive_authored(id: String, source: String, issued: int, now: int, sample: bool = false) -> bool:
+	return _store(id, {"definition": id, "generated": {}, "source": source, "issued_at": issued,
+		"received_at": now, "valid_until": -1, "expires_at": -1, "read": false,
+		"sample": sample, "routine": false}, now)
+
+func receive_generated(id: String, content: Dictionary, source: String, issued: int, now: int,
+		valid_until: int, expires_at: int, sample: bool = false) -> bool:
+	return _store(id, {"definition": "", "generated": content, "source": source, "issued_at": issued,
+		"received_at": now, "valid_until": valid_until, "expires_at": expires_at, "read": false,
+		"sample": sample, "routine": expires_at != -1}, now)
+
+func contains(id: String) -> bool:
+	return _records.has(id)
+
+func mark_read(id: String) -> bool:
+	if not _records.has(id) or _records[id].read:
+		return false
+	_records[id].read = true
+	if not _records[id].routine:
+		_unread -= 1
+	revision += 1
+	return true
+
+# Cheap ordinary boundary: only inspect records when a deadline is due.
+func advance_to(now: int) -> void:
+	if _next_expiry < 0 or now < _next_expiry:
+		return
+	_next_expiry = -1
+	for id in _records.keys():
+		var expiry: int = _records[id].expires_at
+		if expiry < 0:
+			continue
+		if expiry <= now:
+			_records.erase(id)
+			revision += 1
+		elif _next_expiry < 0 or expiry < _next_expiry:
+			_next_expiry = expiry
+
+func record(id: String) -> Dictionary:
+	if not _records.has(id):
+		return {}
+	var value: Dictionary = _records[id].duplicate(true)
+	var content: Dictionary = value.generated if value.definition.is_empty() else Examples.AUTHORED[value.definition]
+	value["id"] = id
+	value["title"] = content.title
+	value["category"] = content.category
+	value["size"] = content.size
+	value["body"] = content.get("body", "")
+	value["fields"] = content.get("fields", {}).duplicate(true)
+	value.erase("generated")
+	return value
+
+func readings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in _records:
+		result.append(record(id))
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.received_at > b.received_at if a.received_at != b.received_at else a.id < b.id)
+	return result
+
+# Explicit developer fixture. No network receipt is fabricated. Sample
+# lifetime is a fixture choice, not a future weather service policy.
+func load_samples(now: int) -> int:
+	var added := 0
+	for id in Examples.AUTHORED:
+		if receive_authored(id, "LOCAL SAMPLE", now, now, true):
+			added += 1
+	if receive_generated("sample.weather.live", Examples.ROUTINE, "LOCAL SAMPLE", now, now, now + 300, now + 600, true):
+		added += 1
+	return added
+
+func export_state() -> Dictionary:
+	return {"records": _records.duplicate(true)}
+
+func restore_state(snapshot: Dictionary, now: int) -> bool:
+	if snapshot.size() != 1 or not snapshot.get("records") is Dictionary:
+		return false
+	var records: Dictionary = snapshot.records
+	for id in records:
+		if not _valid_record(id, records[id], now):
+			return false
+	_records = records.duplicate(true)
+	_next_expiry = -1
+	_unread = 0
+	for id in _records:
+		var value: Dictionary = _records[id]
+		if not value.routine and not value.read:
+			_unread += 1
+		if value.expires_at >= 0 and (_next_expiry < 0 or value.expires_at < _next_expiry):
+			_next_expiry = value.expires_at
+	revision += 1
+	return true

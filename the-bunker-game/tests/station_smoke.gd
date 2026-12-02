@@ -185,6 +185,7 @@ func _run() -> void:
 	check(initial_sats.units["SAT-01"].ice_interlock and not initial_sats.units["SAT-02"].ice_interlock, "Initial interlocks match observed icing")
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
+	_test_local_data_archive()
 	_test_session_time_control()
 	_test_simulation_profiler()
 	_test_conditional_solver_trajectory()
@@ -342,7 +343,7 @@ func _test_save_transport_and_observations() -> void:
 	unsupported.format_version = 1
 	check(SaveStore.FORMAT_VERSION == 9 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
 	unsupported.format_version = 8
-	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject pre-journal version 7 without replacing current save")
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 8 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -3688,3 +3689,29 @@ func _test_conditional_solver_trajectory() -> void:
 		restored.advance(30.375)
 		restored_reference.advance(30.375)
 		_check_electrical_observation_reference(restored, restored_reference, "conditional restored continuation")
+
+func _test_local_data_archive() -> void:
+	var session := Session.new(TimingFixture.new())
+	var state := session.state
+	check(state.archive.readings().is_empty() and session.load_archive_samples() == 0, "Empty normal archive; sample provisioning requires paused developer command")
+	session.set_config_paused(true)
+	check(session.load_archive_samples() == 6 and session.load_archive_samples() == 0, "Load five authored categories and one routine sample without duplicates")
+	check(state.archive.unread_count() == 5, "Routine sample does not count as unread documentation")
+	var before := state.export_state()
+	var records := state.archive.readings()
+	records[0].title = "modified detached copy"
+	check(state.export_state() == before, "Archive readings are detached")
+	check(session.open_archive_record("sample.correspondence.v1") and state.archive.unread_count() == 4, "Explicit read updates unread count")
+	check(session.open_archive_record("sample.correspondence.v1") and not session.open_archive_record("missing") and state.archive.unread_count() == 4, "Repeat read and missing identity")
+	var saved := state.export_state()
+	var restored := State.new(TimingFixture.new())
+	check(restored.restore_candidate(saved).is_empty() and restored.export_state() == saved and restored.archive.unread_count() == 4, "Archive persistence and rebuilt unread count")
+	var invalid := saved.duplicate(true)
+	invalid.archive.records["sample.correspondence.v1"].definition = "unknown"
+	check(not State.new(TimingFixture.new()).restore_candidate(invalid).is_empty(), "Reject unavailable authored definition")
+	var later := state.scenario_seconds() + 600
+	state.archive.advance_to(later - 1)
+	check(state.archive.contains("sample.weather.live"), "Routine sample retained before expiry")
+	state.archive.advance_to(later)
+	check(not state.archive.contains("sample.weather.live") and state.archive.readings().size() == 5 and state.archive.unread_count() == 4, "Routine expiry does not remove durable documents or alter unread count")
+	session.free()

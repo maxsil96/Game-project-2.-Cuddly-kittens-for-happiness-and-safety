@@ -37,7 +37,10 @@ static func legacy_ground(directory: Dictionary) -> Dictionary:
 	return result
 
 func initial_disabled_edges() -> Array[String]:
-	return ["T01"] if legacy_topology else []
+	var disabled: Array[String] = []
+	if legacy_topology:
+		disabled.append("T01")
+	return disabled
 
 func targets() -> Array[String]:
 	var result: Array[String] = []

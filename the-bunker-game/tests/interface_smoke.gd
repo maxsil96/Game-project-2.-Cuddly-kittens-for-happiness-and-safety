@@ -3741,14 +3741,14 @@ func _test_remote_node_interface() -> void:
 	app._network.select_item("node", "RLY-01")
 	check(app._network._snapshot.nodes.has("RLY-04") and not app._network._snapshot.edges.has("T01"), "Map shows the new relay and no retired direct edge")
 	_comms_button(app._network._command_buttons[3])
-	check(app._network.has_preview() and app._network._map.eligible_nodes.has("RLY-04") and not app._network._map.eligible_nodes.has("RLY-02"), "RLY-01 can build only toward its terrain-compatible upstream relay")
+	check(app._network.has_preview() and app._network._map.eligible_nodes.has("RLY-04") and app._network._map.eligible_nodes.has("RLY-02"), "Channel A relay can build toward both adjacent relays")
 	if not app._network.has_preview():
 		app.free()
 		return
-	for relay in ["RLY-04", "RLY-02", "WX-01"]:
+	for relay in ["RLY-02", "WX-01"]:
 		app._network._map.selected.emit("node", relay)
-	check(app._network._selection.get("path", {}).get("edges", []) == ["T04", "T05", "T03"], "Graphical construction follows the new three-hop terrestrial route")
-	if app._network._selection.get("path", {}).get("edges", []) != ["T04", "T05", "T03"]:
+	check(app._network._selection.get("path", {}).get("edges", []) == ["T05", "T03"], "Graphical construction follows the new two-hop terrestrial route")
+	if app._network._selection.get("path", {}).get("edges", []) != ["T05", "T03"]:
 		app.free()
 		return
 	_comms_button(app._network._command_buttons[4])

@@ -1781,10 +1781,10 @@ func _test_subsystem_navigation() -> void:
 	await process_frame
 	app.station_session.set_physics_process(false)
 	check(not app._contextual_mode and app.page == "home", "New session defaults to MAIN subsystem mode")
-	var captions := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "LOGISTICS", "", "CONFIG"]
+	var captions := ["MAIN", "ELECTRICAL", "COMMS", "LOGISTICS", "", "DATA", "CONFIG"]
 	for i in range(7):
 		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
-	check(app.shell.buttons[0].subsystem_active and not app.shell.buttons[3].disabled and not app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active, DATA and LOGISTICS available, unused slot disabled")
+	check(app.shell.buttons[0].subsystem_active and not app.shell.buttons[3].disabled and app.shell.buttons[4].disabled and not app.shell.buttons[5].disabled, "MAIN active, LOGISTICS and DATA available, unused slot disabled")
 	var before: Dictionary = app.station_session.state.electrical.readings()
 	_tap_button_signals(app.shell.buttons[1])
 	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
@@ -1915,8 +1915,8 @@ func _test_logistics_navigation() -> void:
 	await process_frame
 	app.station_session.set_physics_process(false)
 	var before: Dictionary = app.station_session.state.export_state()
-	app._dispatch(4)
-	check(app.page == "logistics" and app.shell.buttons[4].subsystem_active, "LOGISTICS subsystem entry")
+	_press_native(KEY_F18)
+	check(app.page == "logistics" and app.shell.buttons[3].subsystem_active, "LOGISTICS subsystem entry")
 	for destination in ["logistics_reclamation", "logistics_warehouse", "logistics_service"]:
 		await process_frame
 		var overview = app._logistics_page
@@ -1924,16 +1924,16 @@ func _test_logistics_navigation() -> void:
 		for button in overview.facility_buttons.values():
 			check(app.shell.content.get_global_rect().encloses(button.get_global_rect()), "Logistics target within workspace")
 		overview.facility_buttons[destination].pressed.emit()
-		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Direct facility navigation")
+		check(app.page == destination and app.shell.buttons[3].subsystem_active, "Direct facility navigation")
 		overview.facility_requested.emit("logistics_warehouse")
 		check(app.page == destination, "Stale overview cannot navigate")
 		app._dispatch(0)
-		app._dispatch(4)
+		app._dispatch(3)
 		check(app.page == destination, "Remember logistics facility workspace")
 		app._dispatch(7)
 		check(app.page == "logistics", "Facility BACK returns to overview")
 	app._logistics_page.facility_buttons["logistics_service"].pressed.emit()
-	app._dispatch(4)
+	app._dispatch(3)
 	check(app.page == "logistics", "Active logistics shortcut returns to overview")
 	app._dispatch(7)
 	check(app.page == "home", "Logistics overview BACK returns to MAIN")
@@ -1942,6 +1942,16 @@ func _test_logistics_navigation() -> void:
 	await process_frame
 
 func _test_logistics_layout() -> void:
+	# Straight and bent tracks share the same centerline as the arrowhead.
+	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
+		var left := LogisticsPage.offset_rail(points, -2.0)
+		var right := LogisticsPage.offset_rail(points, 2.0)
+		for i in range(points.size()):
+			check(((left[i] + right[i]) * 0.5).is_equal_approx(points[i]), "Cargo rail is symmetric about centerline")
+		var arrow := LogisticsPage.arrow_points(points)
+		var end: Vector2 = points[points.size() - 1]
+		var direction: Vector2 = (end - points[points.size() - 2]).normalized()
+		check(arrow[1].is_equal_approx(end - direction * 3.0) and ((arrow[0] + arrow[2]) * 0.5).is_equal_approx(arrow[1] - direction * 9.0), "Arrow tip and wings centered on route")
 	var shell := Shell.new()
 	root.add_child(shell)
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
@@ -2362,7 +2372,7 @@ func _test_configuration_layout() -> void:
 	shell.time_status.text = "PAUSED / 5×"
 	shell.time_status.show()
 	shell.status.text = "PREFERENCES SAVED"
-	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG", "BACK", "", ""]
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "LOGISTICS", "", "DATA", "CONFIG", "BACK", "", ""]
 	var contexts: Array[String] = ["PALETTE", "RESOLUTION", "KEYBOARD", "TIME 1X", "", "", "", "BACK", "", ""]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
@@ -2717,7 +2727,7 @@ func _test_alert_instruments() -> void:
 	state.alerts = Alerts.new()
 	app._refresh_overview()
 	check(bar._items.is_empty(), "Empty synthetic fixture")
-	check(app.shell.buttons[3].command == "DATA", "DATA replaces MAIN alert shortcut")
+	check(app.shell.buttons[5].command == "DATA" and app.shell.buttons[3].command == "LOGISTICS", "MAIN contextual logistics and DATA shortcuts")
 	var empty_link: Rect2 = bar._hits[-1].rect
 	var empty_click := InputEventMouseButton.new()
 	empty_click.button_index = MOUSE_BUTTON_LEFT
@@ -3901,7 +3911,7 @@ func _test_data_archive_interface() -> void:
 	app.station_session.set_physics_process(false)
 	root.add_child(app)
 	await process_frame
-	app._dispatch(3)
+	_press_native(KEY_F20)
 	check(app.page == "data" and app._archive_page._open.disabled, "DATA available with empty local archive")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	check(app.page == "data_software" and app._archive_page.software_selection.is_empty() and not app._archive_page._software_rows["demo.firmware"].visible, "Normal SOFTWARE contains no fabricated installed entries")
@@ -3910,7 +3920,7 @@ func _test_data_archive_interface() -> void:
 	app._dispatch(6)
 	app._open_debug_view()
 	app._configuration_action("test_data")
-	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[3].detail == "UNREAD 5", "Explicit developer sample provisioning and unread indicator")
+	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[5].detail == "UNREAD 5" and app.shell.buttons[3].detail.is_empty(), "Explicit developer sample provisioning and unread indicator on new DATA slot")
 	check(app._archive_page._visible.size() == 5 and app._archive_page._categories["ROUTINE"].text.contains("1"), "Default documents exclude routine records")
 	app._archive_page.select_record("sample.software.v1")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
@@ -3926,7 +3936,7 @@ func _test_data_archive_interface() -> void:
 	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read a different record after category change")
 	app._archive_page.set_category("CORRESPONDENCE")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[3].detail == "UNREAD 4", "Open exact record and mark read")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Open exact record and mark read")
 	check(app.station_session.state.network.export_state() == before.network, "Offline read does not send network traffic")
 	check(app._archive_page._categories["CORRESPONDENCE"].visible and app._archive_page._workspace_buttons["SOFTWARE"].visible and app._archive_page._viewer_scroll.visible, "Reader retains directory and workspace navigation")
 	var read_state: Dictionary = app.station_session.state.export_state()
@@ -3935,7 +3945,7 @@ func _test_data_archive_interface() -> void:
 	app._archive_page.select_software("demo.utility")
 	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Utility inspection has no unimplemented execution command")
 	app._dispatch(0)
-	app._dispatch(3)
+	app._dispatch(5)
 	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Resume software workspace and selection")
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive tab restores remembered reader")
@@ -3971,9 +3981,9 @@ func _test_data_archive_interface() -> void:
 	_tap_button_signals(row)
 	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Double-click opens exact generated sample viewer")
 	app._dispatch(0)
-	app._dispatch(3)
+	app._dispatch(5)
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume remembered record viewer")
-	app._dispatch(3)
+	app._dispatch(5)
 	check(app.page == "data", "Active DATA key returns to register")
 	app._archive_page.set_category("CORRESPONDENCE")
 	_tap_button_signals(app._archive_page._open)
@@ -3983,7 +3993,7 @@ func _test_data_archive_interface() -> void:
 	app._archive_page._index_button.pressed.emit()
 	check(app.page == "data" and app._archive_page.selected_id == "sample.software.v1", "Explicit RECORD INDEX restores selection")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._dispatch(3)
+	app._dispatch(5)
 	check(app.page == "data", "Active DATA shortcut returns from SOFTWARE to archive overview")
 	app._archive_page.set_category("ROUTINE")
 	_tap_button_signals(app._archive_page._open)

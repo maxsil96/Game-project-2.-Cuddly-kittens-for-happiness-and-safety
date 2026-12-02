@@ -107,8 +107,8 @@ var _notice := ""
 var _resolution_notice := ""
 var _resolution_generation := 0
 # Contextual mappings are retained independently of the displayed bottom bank.
-const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "data", "logistics", "", "settings"]
-const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "LOGISTICS", "", "CONFIG"]
+const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "logistics", "", "data", "settings"]
+const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "LOGISTICS", "", "DATA", "CONFIG"]
 var _actions: Array[String] = []
 var _context_captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 var _contextual_mode := false
@@ -968,8 +968,8 @@ func _render() -> void:
 		_refresh_overview()
 		_bind(captions, 0, "ELECTRICAL", "electrical")
 		_bind(captions, 1, "COMMS", "communications")
-		_bind(captions, 3, "DATA", "data")
-		_bind(captions, 4, "LOGISTICS", "logistics")
+		_bind(captions, 3, "LOGISTICS", "logistics")
+		_bind(captions, 5, "DATA", "data")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
 	_configure_context(captions, preferences.keyboard_compatibility)
@@ -1230,10 +1230,14 @@ func _refresh_archive() -> void:
 		_archive_page.refresh(station_session.state.archive.readings(), station_session.state.archive.revision)
 
 func _update_data_indicator() -> void:
-	if not is_instance_valid(shell) or shell.buttons.size() < 4:
+	if not is_instance_valid(shell) or shell.buttons.size() < 7:
 		return
 	var count: int = station_session.state.archive.unread_count()
-	shell.buttons[3].set_detail("UNREAD %d" % count if shell.buttons[3].command == "DATA" and count > 0 else "")
+	# Follow the displayed DATA shortcut, including MAIN contextual mode.
+	# Clear old details when a different instrument reuses a physical slot.
+	for slot in range(7):
+		var button = shell.buttons[slot]
+		button.set_detail("UNREAD %d" % count if button.command == "DATA" and count > 0 else "")
 
 func _update_data_slots() -> void:
 	if page not in ["data", "data_record", "data_software"] or not is_instance_valid(_archive_page):

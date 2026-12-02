@@ -76,38 +76,36 @@ func _frame(rect: Rect2, role: String = "border") -> void:
 	draw_rect(rect, _color("panel"))
 	draw_rect(rect, _color(role), false, 1.0)
 
+# Offset a continuous centerline equally to either side. Use a miter at bends
+# so the rails meet instead of drawing disconnected, one-sided segments.
+static func offset_rail(points: PackedVector2Array, distance: float) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for i in range(points.size()):
+		var before := (points[i] - points[i - 1]).normalized().orthogonal() if i > 0 else (points[1] - points[0]).normalized().orthogonal()
+		var after := (points[i + 1] - points[i]).normalized().orthogonal() if i < points.size() - 1 else before
+		var miter := (before + after).normalized()
+		var projection := miter.dot(after)
+		result.append(points[i] + (miter * (distance / projection) if absf(projection) > 0.001 else after * distance))
+	return result
+
+static func arrow_points(points: PackedVector2Array) -> PackedVector2Array:
+	var end := points[points.size() - 1]
+	var direction := (end - points[points.size() - 2]).normalized()
+	var tip := end - direction * 3.0
+	var base := tip - direction * 9.0
+	var wing := direction.orthogonal() * 5.0
+	return PackedVector2Array([base + wing, tip, base - wing])
+
 func _rail(points: PackedVector2Array, service: bool = false) -> void:
 	# Static schematic: no moving cargo or drones without model evidence.
 	var tint := _color("muted") if service else _color("border_bright")
-	for i in range(points.size() - 1):
-		var a := points[i]
-		var b := points[i + 1]
-		if service:
-			draw_dashed_line(a, b, tint, 1.5, 5.0)
-		else:
-			draw_line(a, b, tint, 1.5)
-			var normal := (b - a).normalized().orthogonal() * 3.0
-			draw_line(a + normal, b + normal, tint, 1.0)
-	var end := points[points.size() - 1]
-	var direction := (end - points[points.size() - 2]).normalized()
-	var wing := direction.orthogonal() * 5.0
-	draw_polyline(PackedVector2Array([end - direction * 10.0 + wing, end, end - direction * 10.0 - wing]), tint, 1.5)
-
-# Legend silhouettes identify future activity glyphs; they are not reported units.
-func _cargo_symbol(at: Vector2) -> void:
-	var ink := _color("muted")
-	draw_line(at + Vector2(0, -8), at + Vector2(30, -8), ink, 2.0)
-	draw_line(at + Vector2(15, -8), at + Vector2(15, -3), ink)
-	draw_rect(Rect2(at + Vector2(5, -3), Vector2(20, 12)), ink, false)
-	draw_line(at + Vector2(11, -3), at + Vector2(11, 9), ink)
-	draw_line(at + Vector2(19, -3), at + Vector2(19, 9), ink)
-
-func _service_symbol(at: Vector2) -> void:
-	var ink := _color("muted")
-	draw_line(at + Vector2(5, 0), at + Vector2(25, 0), ink, 2.0)
-	draw_rect(Rect2(at + Vector2(11, -4), Vector2(8, 8)), ink, false)
-	for x in [5, 25]:
-		draw_circle(at + Vector2(x, 0), 4, ink, false, 1.0)
+	if service:
+		for i in range(points.size() - 1):
+			draw_dashed_line(points[i], points[i + 1], tint, 1.5, 5.0)
+	else:
+		draw_polyline(offset_rail(points, -2.0), tint, 1.0, true)
+		draw_polyline(offset_rail(points, 2.0), tint, 1.0, true)
+	draw_polyline(arrow_points(points), tint, 1.5, true)
 
 func _art(index: int, origin: Vector2) -> void:
 	# Replace these simple placeholder drawings with facility SVGs when available.
@@ -147,24 +145,26 @@ func _art(index: int, origin: Vector2) -> void:
 
 func _draw() -> void:
 	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
-	_frame(Rect2(1, 1, 958, 438))
-	_caption(Vector2(17, 26), "// LOGISTICS / " + ("OVERVIEW" if instrument == "logistics" else str(FACILITIES.get(instrument, ""))), 19, "text_bright")
-	_caption(Vector2(17, 47), "SCHEMATIC ONLY  /  LIVE TELEMETRY NOT IMPLEMENTED", 13, "muted")
-	draw_line(Vector2(16, 55), Vector2(944, 55), _color("border"))
+	# Match the open electrical/communications workspace: title, thin rule,
+	# and local instrument frames rather than an enclosing panel.
+	_caption(Vector2(12, 27), "LOGISTICS" if instrument == "logistics" else str(FACILITIES.get(instrument, "")), 24, "text_bright")
+	draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
 	if instrument != "logistics":
 		_draw_detail()
 		return
-	# Minor depot above the three equal-prominence primary facilities.
-	_frame(Rect2(284, 67, 232, 32))
-	_center(Vector2(400, 87), "STRATEGIC DEPOT", 14, "muted")
-	_rail(PackedVector2Array([Vector2(350, 99), Vector2(350, 116), Vector2(160, 116), Vector2(160, 137)]))
-	_rail(PackedVector2Array([Vector2(450, 99), Vector2(450, 116), Vector2(480, 116), Vector2(480, 137)]))
+	# Depot directly above reclamation; preserve the upper-right workspace.
+	_frame(Rect2(65, 63, 190, 32))
+	_center(Vector2(160, 83), "STRATEGIC DEPOT", 14, "muted")
+	_rail(PackedVector2Array([Vector2(160, 95), Vector2(160, 137)]))
+	_rail(PackedVector2Array([Vector2(255, 79), Vector2(480, 79), Vector2(480, 137)]))
 	_rail(PackedVector2Array([Vector2(280, 207), Vector2(360, 207)]))
 	_rail(PackedVector2Array([Vector2(600, 207), Vector2(680, 207)]))
 	for i in range(ORDER.size()):
 		var rect: Rect2 = FACILITY_RECTS[i]
-		_frame(rect, "border_bright")
+		# Thin local equipment frame, with a caption rule like other instruments.
+		draw_rect(rect, _color("border"), false, 1.0)
 		_center(Vector2(rect.get_center().x, 158), FACILITIES[ORDER[i]], 16, "text_bright")
+		draw_line(Vector2(rect.position.x + 8, 165), Vector2(rect.end.x - 8, 165), _color("border"))
 		_art(i, Vector2(rect.get_center().x - 78, 171))
 		_center(Vector2(rect.get_center().x, 269), "NO TELEMETRY", 14, "muted")
 	_center(Vector2(320, 194), "STOCK", 12, "muted")
@@ -182,11 +182,6 @@ func _draw() -> void:
 	_caption(Vector2(866, 324), "—", 14, "text")
 	_frame(Rect2(40, 350, 880, 42))
 	_center(Vector2(480, 375), "WIDER STATION / MATERIAL & SERVICE BOUNDARY", 15, "text")
-	_cargo_symbol(Vector2(20, 409))
-	_caption(Vector2(58, 415), "CARGO RAIL", 13, "muted")
-	_service_symbol(Vector2(280, 409))
-	_caption(Vector2(318, 415), "SERVICE UNITS", 13, "muted")
-	_caption(Vector2(612, 415), "SELECT FACILITY TO OPEN", 13, "accent")
 
 func _draw_detail() -> void:
 	var index := ORDER.find(instrument)

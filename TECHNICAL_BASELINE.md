@@ -147,6 +147,14 @@ The read-only remote-node map now uses `network.map_readings`, a focused detache
 
 Compare `network.map_readings` (new scope) against the former `network.full_readings` inside `ui.remote_map`, as well as total G3/G4 refresh costs. Regression compares all projected fields against the full reading on nominal and production ACTIVE/REMOTE/NETWORK checkpoints, verifies detachment, and compares actual docked-map visibility/signatures/chain markings during offline access, discovery, reception and route loss. An isolated remote refresh must not invoke the full NETWORK reading. Runtime verification and measured savings pending.
 
+#### COMMS overview presentation optimization
+
+COMMS/EQUIP request only their individual electrical consumer records (identical detached values to the full electrical snapshot). COMMS retains final compact style resources by palette/fill/border, avoids replacing the same theme slot or command metadata, assigns fixed row geometry on installation, avoids alternating intermediate/final tooltip and summary captions, and retains header draw state when rendered counts/countdowns are unchanged. Existing body signature and actual-byte traffic layers remain separate. Genuine heater/rack/selection/command transitions retain their original admission, press/release and visual behavior. No generic/global theme cache or gameplay change.
+
+The existing synchronous scopes `ui.comms_readings`, `ui.comms_refresh` and `ui.comms_page` remain. Opt-in deferred CanvasItem draw callbacks add `ui.comms_draw_body`, `ui.comms_draw_header`, `ui.comms_draw_traffic` and `ui.comms_draw_rf`; their call counts and CPU draw-command construction times are separate from synchronous refresh and still exclude engine layout outside these callbacks, render submission and GPU time. Resolve the current station capture attachment at draw time; ending a capture stops subsequent measurements. A zero-traffic capture need not include RF draws. Compare G5 at the same settings; do not infer sustained FPS recovery from source inspection. If lag remains after this pass, use the new scope distribution and actual frame intervals before pursuing further rendering changes.
+
+Interface regression checks supply parity, unchanged resource identity/margins, held command retention, changed heater style/eligibility and reuse, exact header countdown changes, capture attachment/detachment, and unchanged station state, alongside existing traffic and interaction tests. Runtime and measured FPS verification pending.
+
 ### Historical simulation performance evidence
 
 The following records preserve the measurement sequence and reasoning from the initial investigation. They describe their tested revisions, not current requirements, pending work or a mandatory development sequence. Current instructions and baseline appear above; raw JSON/TXT reports are retained in [benchmarks/results](benchmarks/results/README.md).

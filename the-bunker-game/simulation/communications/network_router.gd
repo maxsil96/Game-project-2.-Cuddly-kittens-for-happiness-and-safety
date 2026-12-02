@@ -1380,7 +1380,7 @@ func cancel_remote(id: int) -> bool:
 	var job: Dictionary = remote_services.jobs.get(id, {})
 	if job.is_empty() or job.state == "RECEIVED" or not _directory.nodes.has(job.request.target):
 		return false
-	for uplink in _pending:
+	for uplink in _pending.keys():
 		if _pending[uplink].get("job_id", 0) == id:
 			_finish(uplink, "CANCELED")
 			return true
@@ -2025,7 +2025,7 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 	if is_remote:
 		var received: int = request.offset
 		if transaction.phase == "RX":
-			if report.is_empty() or job.last_rx_at <= transaction.started_at:
+			if report.is_empty() or transaction.bytes <= 0 or job.last_rx_at <= transaction.started_at:
 				return false
 			if request.kind == "DOWNLOAD" and report.accepted:
 				received += maxi(0, int(transaction.bytes) - RemoteServices.FRAME_BYTES)

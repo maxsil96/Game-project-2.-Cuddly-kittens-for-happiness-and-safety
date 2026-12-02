@@ -1769,43 +1769,86 @@ func pending_exchange_readings() -> Array[Dictionary]:
 		progress.append(row)
 	return progress
 
+# One-node projection for the local remote instrument; do not rebuild
+# the whole NETWORK map or expose any actual remote conditions.
+func known_remote_node(id: String) -> bool:
+	return _directory.nodes.has(id)
+
+func _node_reading(id: String) -> Dictionary:
+	var record: Dictionary = _records[id]
+	var candidate := _best(id)
+	var verified_path := _best(id, "VERIFY", true)
+	var latest := -1
+	var last_outcome := "KNOWN"
+	var outcome_at := -1
+	var stale := false
+	for evidence in record.evidence.values():
+		latest = maxi(latest, int(evidence.verified_at))
+		if evidence.outcome == "REACHABLE" and _known_path_valid(evidence.path) and _now - int(evidence.verified_at) > EVIDENCE_TTL:
+			stale = true
+		if int(evidence.outcome_at) > outcome_at:
+			outcome_at = evidence.outcome_at
+			last_outcome = evidence.outcome
+	var status := "KNOWN"
+	if not verified_path.is_empty():
+		status = "REACHABLE"
+		latest = int(_evidence(id, verified_path).verified_at)
+	elif stale:
+		status = "STALE"
+	elif candidate.is_empty() and not record.evidence.is_empty():
+		status = "NO ROUTE"
+	elif last_outcome == "NO REPLY":
+		status = "NO REPLY"
+	elif not record.evidence.is_empty() and latest >= 0:
+		status = "NO ROUTE"
+	var observation := _status_observation(record)
+	return {"definition": _directory.nodes[id].duplicate(true), "status": status,
+		"verified_at": latest, "path": verified_path.duplicate(true), "candidate": candidate.duplicate(true),
+		"report": record.report.duplicate(true),
+		"route_observations": _route_observations(id), "equipment_observation": observation,
+		"services": {"STATUS": {"configuration": "ON DEMAND", "data_quality": observation.quality}},
+		"can_verify": _can_verify(id), "can_query": _can_query(id),
+		"remaining": _remaining(verified_path if status == "REACHABLE" else candidate)}
+
+func remote_node_reading(id: String) -> Dictionary:
+	if not known_remote_node(id):
+		return {}
+	var node := _node_reading(id)
+	var jobs := {}
+	for job_id in remote_services.jobs:
+		var job: Dictionary = remote_services.jobs[job_id]
+		if job.request.target == id:
+			jobs[job_id] = job.duplicate(true)
+	for uplink in _pending:
+		var tr: Dictionary = _pending[uplink]
+		if tr.target != id or not tr.has("job_id"):
+			continue
+		var job: Dictionary = jobs[tr.job_id]
+		job["path"] = tr.path.duplicate(true)
+		job.path.rate = _capacity(tr.path)
+		job["phase"] = tr.phase
+		job["bytes"] = tr.bytes
+		job["total"] = tr.total
+	var events: Array = []
+	for index in range(_events.size() - 1, -1, -1):
+		var event: Dictionary = _events[index]
+		if event.target == id and event.kind in ["REMOTE", "STATUS", "VERIFY"]:
+			events.push_front(event.duplicate(true))
+			if events.size() == 5:
+				break
+	var status_progress: Dictionary = {}
+	for tr in _pending.values():
+		if tr.target == id and tr.kind == "STATUS":
+			status_progress = {"phase": tr.phase, "bytes": tr.bytes, "total": tr.total, "uplink": tr.path.uplink}
+	if status_progress.is_empty() and id in _queries:
+		status_progress = {"phase": "QUEUED"}
+	return {"node": node, "observations": remote_services.observations.get(id, {}).duplicate(true),
+		"jobs": jobs, "events": events, "status_progress": status_progress, "now": _now}
+
 func readings() -> Dictionary:
 	var nodes := {}
 	for id in _directory.nodes:
-		var record: Dictionary = _records[id]
-		var candidate := _best(id)
-		var verified_path := _best(id, "VERIFY", true)
-		var latest := -1
-		var last_outcome := "KNOWN"
-		var outcome_at := -1
-		var stale := false
-		for evidence in record.evidence.values():
-			latest = maxi(latest, int(evidence.verified_at))
-			if evidence.outcome == "REACHABLE" and _known_path_valid(evidence.path) and _now - int(evidence.verified_at) > EVIDENCE_TTL:
-				stale = true
-			if int(evidence.outcome_at) > outcome_at:
-				outcome_at = evidence.outcome_at
-				last_outcome = evidence.outcome
-		var status := "KNOWN"
-		if not verified_path.is_empty():
-			status = "REACHABLE"
-			latest = int(_evidence(id, verified_path).verified_at)
-		elif stale:
-			status = "STALE"
-		elif candidate.is_empty() and not record.evidence.is_empty():
-			status = "NO ROUTE"
-		elif last_outcome == "NO REPLY":
-			status = "NO REPLY"
-		elif not record.evidence.is_empty() and latest >= 0:
-			status = "NO ROUTE"
-		var observation := _status_observation(record)
-		nodes[id] = {"definition": _directory.nodes[id].duplicate(true), "status": status,
-			"verified_at": latest, "path": verified_path.duplicate(true), "candidate": candidate.duplicate(true),
-			"report": record.report.duplicate(true),
-			"route_observations": _route_observations(id), "equipment_observation": observation,
-			"services": {"STATUS": {"configuration": "ON DEMAND", "data_quality": observation.quality}},
-			"can_verify": _can_verify(id), "can_query": _can_query(id),
-			"remaining": _remaining(verified_path if status == "REACHABLE" else candidate)}
+		nodes[id] = _node_reading(id)
 	var edges := {}
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id].duplicate(true)

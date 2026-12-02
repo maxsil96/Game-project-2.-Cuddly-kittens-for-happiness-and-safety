@@ -10,6 +10,7 @@ class NetworkMap extends Control:
 	signal selected(kind: String, id: String)
 	signal open_requested(id: String)
 	signal ambiguous(candidates: Array)
+	signal background_clicked
 	const Colors = preload("res://ui/palettes.gd")
 	signal pan_changed(value: float)
 	const TERRAIN = preload("res://assets/illustrations/network_terrain.svg")
@@ -20,8 +21,8 @@ class NetworkMap extends Control:
 	# v07 design guides, in SVG viewBox units. These are illustrative
 	# placement choices, never radio geometry or simulated coordinates.
 	const GROUND_ANCHORS := {"MERIDIAN": Vector2(864, 318),
-		"RLY-01": Vector2(702.9, 296.48), "RLY-02": Vector2(1370, 275),
-		"RLY-03": Vector2(1850, 275), "RLY-04": Vector2(720, 210),
+		"RLY-01": Vector2(720, 210), "RLY-02": Vector2(1370, 275),
+		"RLY-03": Vector2(1850, 275), "RLY-04": Vector2(702.9, 296.48),
 		"WX-01": Vector2(2525, 350)}
 	const STATION_SIZE := Vector2(100, 75) * (2.0 / 3.0)
 	const STATION_FOOT := Vector2(64, 67) / Vector2(128, 96)
@@ -51,6 +52,16 @@ class NetworkMap extends Control:
 	var _hover: Array = []
 	var _dragging := false
 	var _drag_last_x := 0.0
+	var _drag_start := Vector2.ZERO
+	var _drag_moved := false
+	const TRAFFIC_SECONDS := 0.8
+	const TRAFFIC_LIMIT := 160
+	var _traffic_interval := -2
+	var _traffic_age := 0.0
+	var _traffic_routes: Array = []
+	var _traffic_segments: Array = []
+	var _traffic_layer: Node2D
+	var _traffic_glyphs: Array[Node2D] = []
 	var _visual_key: Array = []
 
 	func refresh(value: Dictionary, contacts: Array[Dictionary], kind: String, id: String,
@@ -71,6 +82,7 @@ class NetworkMap extends Control:
 		if key != _visual_key:
 			_visual_key = key
 			queue_redraw()
+			_rebuild_traffic_segments()
 
 	# Compare only map-visible semantics. Registers still receive the complete
 	# snapshot every refresh, including all ages, byte counts and capacities.
@@ -117,6 +129,11 @@ class NetworkMap extends Control:
 		return maxf(0.0, PANORAMA.x - visible_extent().x)
 
 	func _ready() -> void:
+		set_process(false)
+		_traffic_layer = Node2D.new()
+		_traffic_layer.name = "RouteTrafficEffects"
+		add_child(_traffic_layer)
+		visibility_changed.connect(_traffic_visibility)
 		resized.connect(_viewport_resized)
 		mouse_exited.connect(_clear_hover)
 		_viewport_resized()
@@ -126,6 +143,7 @@ class NetworkMap extends Control:
 		set_pan(pan)
 		_clear_hits()
 		queue_redraw()
+		_rebuild_traffic_segments()
 
 	func _clear_hits() -> void:
 		_hit_nodes.clear()
@@ -188,6 +206,7 @@ class NetworkMap extends Control:
 		_clear_hits()
 		queue_redraw()
 		pan_changed.emit(pan)
+		_rebuild_traffic_segments()
 
 	func ground_point(id: String) -> Vector2:
 		# Future known ground nodes without an authored anchor use the
@@ -531,7 +550,7 @@ class NetworkMap extends Control:
 			_hit_glyphs["MERIDIAN"] = station_rect
 			_record_label("node", "MERIDIAN", Rect2(ground_point("MERIDIAN") + Vector2(-33, 6), Vector2(80, 18)))
 			_label(ground_point("MERIDIAN") + Vector2(-33, 22), "MERIDIAN", bright, 15)
-			if (selection_kind == "node" and selection_id == "MERIDIAN") or _hovering("node", "MERIDIAN"):
+			if _hovering("node", "MERIDIAN"):
 				_brackets(station_rect.get_center(), 34, bright)
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
@@ -628,6 +647,7 @@ class NetworkMap extends Control:
 				return
 			# Incremental deltas avoid a dead zone after hitting a pan limit.
 			# Screen motion is converted through the uniform artwork scale.
+			_drag_moved = _drag_moved or event.position.distance_to(_drag_start) > 4.0
 			var dx: float = event.position.x - _drag_last_x
 			_drag_last_x = event.position.x
 			set_pan(pan - dx / maxf(view_scale(), 0.001))
@@ -636,7 +656,10 @@ class NetworkMap extends Control:
 		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if not event.pressed:
+			var clicked := _dragging and not _drag_moved and event.position.distance_to(_drag_start) <= 4.0
 			if cancel_drag():
+				if clicked and preview_nodes.is_empty():
+					background_clicked.emit()
 				accept_event()
 			return
 		var p: Vector2 = (event.position - _origin) / maxf(_scale_factor,0.001)
@@ -657,9 +680,136 @@ class NetworkMap extends Control:
 		# Only empty background initiates a drag. Existing hit regions
 		# retain their normal selection behavior; no command is emitted.
 		_dragging = true
+		_drag_moved = false
+		_drag_start = event.position
 		_drag_last_x = event.position.x
 		mouse_default_cursor_shape = Control.CURSOR_DRAG
 		accept_event()
+
+	# One fresh interval's local byte grants. Never replay a historical
+	# interval on page entry, and never animate predicted/queued traffic.
+	func refresh_traffic(sample: Dictionary, native: Dictionary = {}) -> void:
+		var interval: int = sample.get("interval_end", -1)
+		if _traffic_interval == -2:
+			_traffic_interval = interval
+			return
+		if interval <= _traffic_interval:
+			return
+		_traffic_interval = interval
+		_traffic_age = 0.0
+		_traffic_routes = sample.get("routes", []).duplicate(true)
+		if native.get("interval_end", -1) == interval:
+			for link in snapshot.get("uplinks", []):
+				if not link.linked or not snapshot.nodes.has(link.target):
+					continue
+				var row: Dictionary = native.get("uplinks", {}).get(link.id, {})
+				for direction in ["tx", "rx"]:
+					if row.get("native_" + direction, 0) > 0:
+						_traffic_routes.append({"uplink": link.id, "nodes": [link.target], "edges": [], "direction": direction, "bytes": row["native_" + direction]})
+		_rebuild_traffic_segments()
+
+	func _traffic_visibility() -> void:
+		if not is_visible_in_tree():
+			_traffic_routes.clear()
+			_traffic_segments.clear()
+			_traffic_interval = -2
+			_animate_traffic()
+			set_process(false)
+
+	func _rebuild_traffic_segments() -> void:
+		if not is_instance_valid(_traffic_layer):
+			return
+		_traffic_segments.clear()
+		var used := {}
+		var factor := view_scale()
+		var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
+		_traffic_layer.position = origin
+		_traffic_layer.scale = Vector2.ONE * factor
+		for route in _traffic_routes:
+			if route.bytes <= 0 or route.nodes.is_empty():
+				continue
+			var link_found := false
+			for link in snapshot.get("uplinks", []):
+				if link.id == route.uplink and link.linked and link.target == route.nodes[0]:
+					link_found = true
+					break
+			if not link_found:
+				continue
+			for i in range(route.nodes.size()):
+				var a_id: String = "MERIDIAN" if i == 0 else route.nodes[i - 1]
+				var b_id: String = route.nodes[i]
+				if not snapshot.nodes.has(b_id) or (i > 0 and not snapshot.nodes.has(a_id)):
+					continue
+				if i > 0 and (i - 1 >= route.edges.size() or not snapshot.edges.has(route.edges[i - 1])):
+					continue
+				var key := [route.uplink if i == 0 else route.edges[i - 1], a_id, b_id, route.direction]
+				if used.has(key):
+					continue
+				used[key] = true
+				var a := _point(a_id)
+				var b := _point(b_id)
+				if i == 0 and route.uplink in ["SAT-01", "SAT-02"]:
+					var offset := Vector2(0, -7 if route.uplink == "SAT-01" else 7)
+					a += offset
+					b += offset
+				if route.direction == "rx":
+					var swap := a
+					a = b
+					b = swap
+				var clipped := _clip_segment(a, b)
+				if clipped.is_empty() or a.distance_to(b) < 1.0:
+					continue
+				# Use the full segment for motion, not its clipped endpoints,
+				# so panning never changes the represented direction.
+				_traffic_segments.append({"a": a, "b": b, "angle": (b - a).angle(), "count": clampi(ceili(float(route.bytes) / 32.0), 1, 4)})
+				if _traffic_segments.size() >= TRAFFIC_LIMIT:
+					break
+			if _traffic_segments.size() >= TRAFFIC_LIMIT:
+				break
+		_animate_traffic()
+		set_process(is_visible_in_tree() and not _traffic_segments.is_empty() and _traffic_age < TRAFFIC_SECONDS)
+
+	func _process(delta: float) -> void:
+		_traffic_age += delta
+		if _traffic_age >= TRAFFIC_SECONDS:
+			_traffic_routes.clear()
+			_traffic_segments.clear()
+			set_process(false)
+		_animate_traffic()
+
+	func _animate_traffic() -> void:
+		if not is_instance_valid(_traffic_layer):
+			return
+		var index := 0
+		var extent := Rect2(Vector2.ZERO, visible_extent())
+		for segment in _traffic_segments:
+			for i in range(segment.count):
+				if index >= TRAFFIC_LIMIT:
+					break
+				var progress := fposmod(_traffic_age / TRAFFIC_SECONDS + float(i) / float(segment.count), 1.0)
+				var p: Vector2 = segment.a.lerp(segment.b, progress)
+				if not extent.has_point(p):
+					continue
+				if index >= _traffic_glyphs.size():
+					var glyph := RouteTrafficGlyph.new()
+					glyph.ink = Colors.color(palette_id, "text_bright")
+					_traffic_layer.add_child(glyph)
+					_traffic_glyphs.append(glyph)
+				var glyph: Node2D = _traffic_glyphs[index]
+				glyph.position = p
+				glyph.rotation = segment.angle
+				glyph.show()
+				index += 1
+		for i in range(index, _traffic_glyphs.size()):
+			_traffic_glyphs[i].hide()
+
+# Retained fixed geometry, same pooled transform-only technique as COMMS.
+# Never redraw the terrain or topology every animation frame.
+class RouteTrafficGlyph extends Node2D:
+	var ink := Color.WHITE
+
+	func _draw() -> void:
+		draw_polyline(PackedVector2Array([Vector2(-6, -3.2), Vector2.ZERO, Vector2(-6, 3.2)]), ink, 2.0, true)
 
 # Compact overview of the complete ground panorama. Orbital markers do
 # not belong here: they stay fixed in the main view as the ground pans.
@@ -837,6 +987,7 @@ func _ready() -> void:
 	_map.selected.connect(_select_map_item)
 	_map.open_requested.connect(_double_open)
 	_map.ambiguous.connect(_open_choices)
+	_map.background_clicked.connect(_deselect_map)
 	topology.add_child(_map)
 	# Reserve a fixed command row so selection cannot resize the map.
 	_control_strip = PanelContainer.new()
@@ -1110,6 +1261,9 @@ func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Arra
 		selected_id = "MERIDIAN"
 	_refresh_selection()
 
+func refresh_traffic(sample: Dictionary, native: Dictionary = {}) -> void:
+	_map.refresh_traffic(sample, native)
+
 func _ids(kind: String) -> Array[String]:
 	var ids: Array[String] = []
 	if kind == "node":
@@ -1150,6 +1304,12 @@ func select_item(kind: String, id: String, focus: bool = true) -> void:
 
 # Inspection is the default. BUILD from the selected node uses a pinned
 # confirmed access prefix; clicking a destination appends one explicit hop.
+func _deselect_map() -> void:
+	if not _selection.is_empty():
+		return
+	select_item("node", "MERIDIAN", false)
+	_show_activity(false)
+
 func _select_map_item(kind: String, id: String) -> void:
 	if kind != "node" or id not in _ids(kind):
 		return
@@ -1583,7 +1743,7 @@ func _refresh_selection() -> void:
 	var activity := PackedStringArray()
 	for tr in _snapshot.control_pending:
 		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
-	_mode_label.text = "INSPECT / SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH POTENTIAL\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size() - int(_selection.get("prefix_count", 0)), _selection.path.nodes[-1]]
+	_mode_label.text = "INSPECT / SOLID VERIFIED / DASH CONFIGURED OR POTENTIAL / ARROWS I/O\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size() - int(_selection.get("prefix_count", 0)), _selection.path.nodes[-1]]
 	_preview_label.text = "SELECT NODE / OPEN SERVICES / BUILD ROUTES" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
 	if _selection.is_empty() and selection_kind == "node" and selected_id != "MERIDIAN" and _access_options.is_empty():
 		_preview_label.text = "OPEN / NO CONFIRMED BUILD ACCESS" if _snapshot.nodes[selected_id].definition.forward else "OPEN / ENDPOINT — NO FORWARDING"

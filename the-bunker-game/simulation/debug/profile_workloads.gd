@@ -25,7 +25,7 @@ static func baseline(case_id: String) -> Dictionary:
 			errors.append("SAT-02 NOT LINKED")
 		if not session.state.hf_link.is_linked():
 			errors.append("HF NOT LINKED")
-		_accept(session.satellite_data_command("download", "SAT-02"), errors)
+		_accept(session.satellite_data_command("upload", "SAT-02"), errors)
 		_accept(session.hf_command("query"), errors)
 	elif case_id == "distress":
 		# Deliberate scenario inputs, not player commands or changes to the live station.

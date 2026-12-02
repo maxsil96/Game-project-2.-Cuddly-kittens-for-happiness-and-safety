@@ -238,8 +238,6 @@ func satellite_data_command(action: String, target: String, value: String = "") 
 				accepted = model.connect_session()
 			"disconnect":
 				accepted = model.disconnect_session() or state.network.has_connection_intent("SAT-LR" if state.satellites.long_range_active() else target)
-			"download":
-				accepted = model.request_download()
 			"upload":
 				# Actual observed local equipment register, not latent scenario truth.
 				var record := {"station": StationState.STATION_NAME, "issued_at": state.scenario_seconds(),

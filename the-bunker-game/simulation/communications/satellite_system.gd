@@ -565,7 +565,7 @@ func _valid_saved_endpoint(session: DataSession, id: String, now: int) -> bool:
 	var world_directory: Dictionary = contacts.world.directory().nodes
 	# Retained reports can refer to a target withdrawn from the known
 	# catalogue. Check the actual installed endpoint, not today's knowledge.
-	for record in [session._last_download, session._last_upload]:
+	for record in [session._last_upload]:
 		if not record.is_empty():
 			var target: String = record.get("source", record.get("destination", ""))
 			if not world_directory.has(target) or (id == LONG_RANGE_ID) != target.begins_with("HEO-"):

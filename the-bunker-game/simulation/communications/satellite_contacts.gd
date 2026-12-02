@@ -1,11 +1,10 @@
 extends RefCounted
-## Station-known pass predictions, actual RF geometry and public ephemeris service.
+## Station-known pass predictions and actual RF geometry.
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var world: Infrastructure
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
 var _known: Catalogue
-var _published: Catalogue
 var _targets: Array[String] = []
 var _scenario_fixture: RefCounted
 
@@ -16,8 +15,6 @@ func _init(infrastructure: Infrastructure = null, known: Catalogue = null, scena
 	if _scenario_fixture != null:
 		_targets.assign(_scenario_fixture.call("targets"))
 	else:
-		# Initial independently provisioned remote public ephemeris service.
-		_published = Catalogue.new(false, Catalogue.Baseline.PUBLISHED_IDS)
 		_update_targets()
 
 func _update_targets() -> void:
@@ -25,7 +22,7 @@ func _update_targets() -> void:
 	for id in _known.ids():
 		_targets.append(_known.protocol_id(id))
 
-# Station-owned membership transaction only; published service is independent.
+# Station-owned membership transaction only.
 func replace_known_catalogue(candidate: Catalogue) -> void:
 	_known = candidate
 	_track_cache.clear()
@@ -90,44 +87,6 @@ func receiver_available(id: String) -> bool:
 
 func uplink_snr(id: String, downlink_snr: float) -> float:
 	return downlink_snr - 3.0 - world.uplink_loss(id)
-
-# Build an actual 24-hour ephemeris table at one-second resolution during
-# contact windows. Skip gaps rather than sample the whole day.
-const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
-var profiler: Profiler
-
-func ephemeris_archive(source: String, now: int) -> Dictionary:
-	if profiler != null:
-		profiler.begin_scope("satellite.ephemeris_archive")
-	var lines := PackedStringArray(["source,scenario_s,target,az_deg,el_deg"])
-	var rows := 0
-	var archive_ids: Array[String] = _targets.duplicate()
-	if _published != null:
-		archive_ids.clear()
-		for object_id in _published.ids():
-			archive_ids.append(_published.protocol_id(object_id))
-	for id in archive_ids:
-		var time := now
-		var limit := now + 86400
-		var object_id := _published.object_id(id) if _published != null else ""
-		while time < limit:
-			var pass_info := prediction(id, time) if _published == null else _orbital_prediction(_published, id, time)
-			if pass_info.is_empty():
-				break
-			if not pass_info.visible:
-				time = int(pass_info.start)
-				continue
-			# One window search per pass, not per sample. Keep the 1 s CSV contract.
-			var end := mini(limit, int(pass_info.end))
-			while time < end:
-				var point := prediction(id, time) if _published == null else _published.pointing_at(object_id, time)
-				lines.append("%s,%d,%s,%.2f,%.2f" % [source, time, id, point.azimuth_deg, point.elevation_deg])
-				rows += 1
-				time += 1
-	var result := {"payload": ("\n".join(lines) + "\n").to_utf8_buffer(), "rows": rows}
-	if profiler != null:
-		profiler.end_scope()
-	return result
 
 # The actual received upload is stored at the remote endpoint before its
 # acknowledgment reaches Meridian. This is a last-record store, not a queue.

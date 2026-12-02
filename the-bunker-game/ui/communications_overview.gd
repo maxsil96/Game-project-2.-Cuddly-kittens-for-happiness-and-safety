@@ -158,7 +158,7 @@ func _ready() -> void:
 			_heat_labels[id] = _placed_label(Rect2(x+16, 67, 208, 14), 11, "text")
 			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			_make_button_row(id, ["target", "track", "connect", "power"], 253, 50)
-			_make_button_row(id, ["assign", "download", "upload"], 278, 62)
+			_make_button_row(id, ["assign", "upload"], 278, 62)
 		elif id == "HF-01":
 			_make_button_row(id, ["channel", "connect", "power", "assign"], 253, 50)
 			_make_button_row(id, ["query"], 278, 80)
@@ -712,13 +712,12 @@ func _update_buttons() -> void:
 			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty(), [s.target] + pair_binding)
 			_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect, link_binding)
 			_button(id, "assign", data.rack if not data.rack.is_empty() else "NO NET", "local", "assign", data.rack, not data.active, pair_binding)
-			_button(id, "download", "GET EPH", "data", "download", "", data.can_transfer, link_binding)
 			_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer, link_binding)
 			# One shared command bank, independent of which dish is TX.
 			if shared_bay:
 				_button(id, "track", "SAT CTRL", "navigation", "satellite", "", true, pair_binding)
 				_button(id, "connect", "SAT DATA", "navigation", "satellite_data", "", true, pair_binding)
-			for key in ["assign", "download", "upload"]:
+			for key in ["assign", "upload"]:
 				var button: Button = _controls[id+"/"+key]
 				button.visible = not shared_bay
 				if shared_bay:
@@ -983,7 +982,7 @@ func command_slots() -> Dictionary:
 			elif _bank == 1:
 				keys = ["target", "track", "off", "anti", "deice"]
 			else:
-				keys = ["connect", "assign", "download", "upload"]
+				keys = ["connect", "assign", "", "upload"]
 			for i in range(keys.size()):
 				_native_control(slots, i+2, keys[i])
 			if keys.size() < 5:
@@ -991,7 +990,7 @@ func command_slots() -> Dictionary:
 	return slots
 
 func _native_control(slots: Dictionary, slot: int, key: String) -> void:
-	var source := "SAT-01" if _coupled() and selected_id.begins_with("SAT") and key in ["track", "connect", "assign", "download", "upload"] else selected_id
+	var source := "SAT-01" if _coupled() and selected_id.begins_with("SAT") and key in ["track", "connect", "assign", "upload"] else selected_id
 	var b: Button = _controls.get(source + "/" + key)
 	if b != null and b.visible and not b.disabled:
 		var cmd: Dictionary = b.get_meta("command").duplicate()

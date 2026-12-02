@@ -399,21 +399,21 @@ func _run() -> void:
 	_comms_button(app._satellite_data._session_button)
 	check(app._satellite_data._headline.text.contains("REGISTERING"), "Timed registration displayed")
 	app.station_session.advance(3.0)
-	check(app.shell.buttons[3].command == "GET EPH" and app.shell.buttons[4].command == "SEND DIAG", "Verified session enables data commands")
-	_comms_button(app._satellite_data._get_button)
+	check(app.shell.buttons[3].disabled and app.shell.buttons[4].command == "SEND DIAG", "Verified session exposes upload without retired download")
+	_comms_button(app._satellite_data._send_button)
 	_right_click()
 	check(app.page == "satellite", "Right-click returns to tracking")
 	check(app._satellite._rack_box.disabled and app._satellite._orb_box.disabled and app._satellite._orb_box.text.contains("LINKED"), "Active session diagram and configuration lock")
 	app.station_session.advance(30.0)
 	app._dispatch(6)
-	check(app._satellite_data._download.text.contains("RECORDS") and app._satellite_data._transfer.text.contains("ACKNOWLEDGED"), "Data received off-page")
+	check(app._satellite_data._upload.text.contains("ACCEPTED") and app._satellite_data._transfer.text.contains("ACKNOWLEDGED"), "Upload acknowledged off-page")
 	_comms_button(app._satellite_data._send_button)
 	app.station_session.advance(6.0)
 	check(app._satellite_data._upload.text.contains("ACCEPTED"), "Remote upload acknowledgment visible")
 	for id in Palettes.IDS:
 		app.preferences.palette = id
 		app._render()
-		check(app._satellite_data.palette_id == id and app._satellite_data._download.text.contains("RECORDS"), "Data page palette and report preserved")
+		check(app._satellite_data.palette_id == id and app._satellite_data._upload.text.contains("ACCEPTED"), "Data page palette and report preserved")
 	app.preferences.palette = "spacecraft_blue"
 	app._render()
 	app._dispatch(2)
@@ -3541,7 +3541,7 @@ func _test_long_range_overview() -> void:
 	var rx: Dictionary = comms._terminal_pulse("SAT-01")
 	check(comms._traffic_pulses.has("SAT-LR") and not comms._traffic_pulses.has("SAT-02") and tx.get("tx", 0) > 0 and tx.get("rx", 0) == 0 and rx.get("tx", 0) == 0, "One actual TX sample projected only onto assigned transmitting dish")
 	# Presentation-only RX observation fixture: validate projection without
-	# downloading the multi-megabyte archive in an interface test.
+	# requiring an unrelated receive service in an interface test.
 	var next_interval: int = state.communications_traffic().interval_end + 1
 	var no_alerts: Array[Dictionary] = []
 	comms.refresh_live({"interval_end": next_interval, "uplinks": {"SAT-LR": {"rack": "NET-01", "native_tx": 0, "native_rx": 19}}}, no_alerts)

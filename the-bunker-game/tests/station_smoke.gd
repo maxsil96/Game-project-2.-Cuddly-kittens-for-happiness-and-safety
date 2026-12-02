@@ -340,8 +340,8 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 8 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
-	unsupported.format_version = 7
+	check(SaveStore.FORMAT_VERSION == 9 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = 8
 	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject pre-journal version 7 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
@@ -686,25 +686,14 @@ func _test_satellite_data() -> void:
 	check(data.state == "REGISTERING", "Registration takes elapsed time")
 	check(data.readings().rate_bps == 0 and data.network_rate() == 0, "Unverified session has no capacity")
 	session.advance(1.0)
-	check(data.state == "LINKED" and data.readings().last_download.is_empty(), "Verified two-way session, no automatic download")
+	check(data.state == "LINKED" and data.readings().last_upload.is_empty(), "Verified two-way session, no automatic transfer")
 	var downlink_rate: int = data.readings().rate_bps
 	check(downlink_rate > data.network_rate() and data.network_rate() > 0, "COMMS-001 first LINKED interval publishes native downlink and routed capacity")
 	check(data.interval_bytes() == {"tx": 0, "rx": 0}, "Registration publishes capacity without native byte movement")
-	check(session.satellite_data_command("download", "SAT-01").accepted, "Request archive")
-	check(data.readings().rate_bps == downlink_rate, "Download immediately presents verified downlink capacity")
-	session.advance(1.0)
-	check(data.readings().total > 100000 and data.readings().bytes == 0, "Actual remote archive byte count, no instantaneous receipt")
-	session.advance(1.0)
-	check(data.readings().bytes > 0 and data.readings().bytes < data.readings().total, "Elapsed bandwidth-limited transfer")
+	var before_removed := state.export_state()
+	check(not session.satellite_data_command("download", "SAT-01").accepted and state.export_state() == before_removed, "Retired download command rejected without mutation")
+	session.advance(62.0)
 	_check_satellite_snapshot(state, TimingFixture.new())
-	var download_sample: Dictionary = state.communications_traffic().uplinks["SAT-01"]
-	check(download_sample.rack == "NET-01" and download_sample.native_rx == data.readings().bytes and download_sample.native_tx == 0 and download_sample.routed_tx == 0 and download_sample.routed_rx == 0, "Satellite download chunk and native priority")
-	session.advance(60.0)
-	var report: Dictionary = data.readings().last_download
-	check(data.readings().transfer == "ACKNOWLEDGED" and report.get("rows", 0) > 9000, "Archive acknowledged")
-	check(data.downloaded_payload().size() == report.get("bytes", -1), "Received archive is retained actual data")
-	_check_satellite_snapshot(state, TimingFixture.new())
-	check(data.downloaded_payload().get_string_from_utf8().begins_with("source,scenario_s,target"), "Received CSV contents")
 	check(data.readings().rate_bps > data.network_rate(), "Downlink has more capacity than uplink in the fixture")
 	check(session.satellite_data_command("upload", "SAT-01").accepted, "Upload actual station diagnostics")
 	check(data.readings().rate_bps == data.network_rate() and data.network_rate() > 0, "COMMS-001 upload immediately presents verified uplink capacity")
@@ -735,13 +724,15 @@ func _test_satellite_data() -> void:
 	check(not session.satellite_data_command("rack", "SAT-02", "").accepted, "Repeated satellite clear rejected")
 	var end: int = sats.readings(state.scenario_seconds()).units["SAT-01"].prediction.end
 	session.advance(float(end - state.scenario_seconds() - 2))
-	check(session.satellite_data_command("download", "SAT-01").accepted, "Late transfer request")
+	var late_payload := PackedByteArray()
+	late_payload.resize(100000)
+	check(data.request_upload(late_payload, state.scenario_seconds()), "Late upload request")
 	session.advance(2.0)
 	check(data.state == "LOST" and data.readings().transfer == "INTERRUPTED", "Contact end interrupts unfinished transfer")
 	check(data.readings().rate_bps == 0 and data.network_rate() == 0, "Contact loss clears verified capacity")
 	var loss: Dictionary = state.communications_traffic().uplinks["SAT-01"]
 	check(loss.native_tx == 0 and loss.native_rx == 0 and loss.routed_tx == 0 and loss.routed_rx == 0, "LOS interval contains no bytes")
-	check(data.readings().last_download == report, "Prior completed archive retained")
+	check(data.readings().last_upload.get("sequence", -1) == uploaded.sequence, "Prior acknowledged upload retained")
 	check(state.external_comms_status == State.Status.FAULT, "Auxiliary satellite session does not restore normal network")
 	session.free()
 

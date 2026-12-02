@@ -3458,6 +3458,7 @@ func _test_simulation_profiler() -> void:
 		profiled.advance(1.0)
 		reference.advance(1.0)
 	var snapshot := profiled.export_state()
+	check(profiled.network.readings() == reference.network.readings() and profiled.network.remote_node_reading("WX-01") == reference.network.remote_node_reading("WX-01"), "Timing attachment preserves detached network projections")
 	var report := capture.report()
 	check(snapshot == reference.export_state(), "Profiler preserves complete state")
 	check(report.steps.count == 4 and report.steps.sample_count == 4, "Profiler counts completed steps only")
@@ -3470,6 +3471,8 @@ func _test_simulation_profiler() -> void:
 	check(by_id.has("electrical.reuse_check") and by_id.has("station.step") and by_id.has("electrical.diagnostics"), "Profiler exposes model and validity-check cost")
 	check(report.solver_execution.steps == 4 and report.solver_execution.reused + report.solver_execution.fallback == 4, "Profiler accounts for every elapsed solver decision")
 	check(exclusive_sum == report.exclusive_total_us, "Profiler exclusive totals reconcile")
+	for scope in ["network.path_reconstruct", "network.invalidate_local", "network.schedule_remote", "network.schedule_auto", "network.full_readings", "network.remote_readings"]:
+		check(by_id.has(scope), "Profiler exposes " + scope)
 	check(profiled.export_state() == snapshot, "Report generation is read-only")
 	profiled.set_profiler(null)
 	profiled.advance(1.0)
@@ -3477,7 +3480,7 @@ func _test_simulation_profiler() -> void:
 	check(profiled.export_state() == reference.export_state() and capture.report().steps.count == 4, "Detached capture stops without affecting advancement")
 
 	var runner := ProfileBenchmark.new()
-	for case_id in ["nominal", "distress"]:
+	for case_id in ["nominal", "active", "remote", "network", "distress"]:
 		if not runner.start(case_id, 4, true):
 			check(false, "Profiler fixture setup " + case_id + ": " + str(runner.result))
 			continue
@@ -3489,6 +3492,11 @@ func _test_simulation_profiler() -> void:
 		var execution: Dictionary = runner.result.get("profile", {}).get("solver_execution", {})
 		check(execution.get("steps", 0) == 4 and execution.get("reused", 0) + execution.get("fallback", 0) == 4, "Controlled runner reports elapsed solver outcomes")
 		check(ProfileReport.summary(runner.result).contains("Elapsed solver intervals"), "Solver outcomes appear in text report")
+		if case_id in ["remote", "network"]:
+			var scope_ids: Array = []
+			for row in runner.result.get("profile", {}).get("scopes", []):
+				scope_ids.append(row.scope)
+			check("network.exchange_advance" in scope_ids and "network.path_reconstruct" in scope_ids, "Routed benchmark exercises active exchange and route reconstruction: " + case_id)
 		if runner.running:
 			runner.cancel()
 	if runner.start("nominal", 60, false):

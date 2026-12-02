@@ -1432,16 +1432,20 @@ func _finish(uplink: String, outcome: String) -> void:
 	var transaction: Dictionary = _pending[uplink]
 	var record: Dictionary = _records[transaction.target]
 	var evidence: Dictionary = record.evidence[_key(transaction.path)]
+	# An accepted document proves the request/response round trip at its
+	# complete response header, not anew at the end of a long inbound stream.
+	var header_verified: bool = outcome == "REACHABLE" and transaction.kind == "DOWNLOAD" and transaction.report.accepted
 	# A deliberate cancellation is not a new negative path observation.
-	if outcome != "CANCELED":
+	if outcome != "CANCELED" and not header_verified:
 		evidence.outcome = outcome
 		evidence.outcome_at = _now
 	if transaction.kind == "STATUS":
 		_query_notices[transaction.target] = "%s / QUERY %s" % [transaction.target, "ACKNOWLEDGED" if outcome == "REACHABLE" else outcome]
 	if outcome == "REACHABLE":
-		evidence.verified_at = _now
-		evidence.retry_at = -1
-		evidence.path = transaction.path.duplicate(true)
+		if not header_verified:
+			evidence.verified_at = _now
+			evidence.retry_at = -1
+			evidence.path = transaction.path.duplicate(true)
 		if transaction.kind == "STATUS":
 			record.report = transaction.report.duplicate(true)
 			record.report["received_at"] = _now
@@ -1528,6 +1532,13 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 			transaction.reply_wait_seconds = 0
 			if transaction.has("job_id"):
 				remote_services.receive_progress(transaction.job_id, transaction.report, transaction.bytes, _now)
+				if transaction.kind == "DOWNLOAD" and transaction.report.accepted and transaction.bytes - count < RemoteServices.FRAME_BYTES and transaction.bytes >= RemoteServices.FRAME_BYTES:
+					var evidence := _evidence(transaction.target, path)
+					evidence.outcome = "REACHABLE"
+					evidence.outcome_at = _now
+					evidence.verified_at = _now
+					evidence.retry_at = -1
+					evidence.path = path.duplicate(true)
 			if transaction.bytes == transaction.total:
 				_finish(uplink, "REACHABLE")
 
@@ -2002,6 +2013,8 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 				return false
 			if request.kind == "DOWNLOAD" and report.accepted:
 				received += maxi(0, int(transaction.bytes) - RemoteServices.FRAME_BYTES)
+				if transaction.bytes >= RemoteServices.FRAME_BYTES and (evidence.outcome != "REACHABLE" or evidence.verified_at <= transaction.started_at or evidence.verified_at > job.last_rx_at):
+					return false
 		elif job.last_rx_at != -1:
 			return false
 		if job.received != received:

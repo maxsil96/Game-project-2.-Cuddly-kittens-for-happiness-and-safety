@@ -29,6 +29,11 @@ var _viewer_meta: Label
 var _viewer_body: Label
 var _viewer_scroll: ScrollContainer
 var _initial_scroll := 0
+var _header_counts: Label
+var _header_mode: Label
+var _last_row_id := ""
+var _last_row_index := -1
+var _header_sort: Button
 
 func _init(palette: String, position: Dictionary = {}, view_id: String = "") -> void:
 	palette_id = palette
@@ -58,35 +63,64 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 	parent.add_child(button)
 	return button
 
+func _panel(parent: Control, expand: bool = false) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", Palettes.style(palette_id, "background", "border_bright"))
+	if expand:
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 4)
+	panel.add_child(stack)
+	return stack
+
+func _build_header() -> void:
+	var header := _panel(self)
+	var top := HBoxContainer.new()
+	header.add_child(top)
+	_label(top, "DATA", 22, "text_bright").size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_header_mode = _label(top, "// LOCAL ARCHIVE" if viewer_id.is_empty() else "// RECORD READER", 14, "accent")
+	_header_mode.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer)
+	_header_counts = _label(top, "", 12, "text_bright")
+	_header_counts.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var lower := HBoxContainer.new()
+	header.add_child(lower)
+	_label(lower, "MERIDIAN / LOCAL RECORDS", 11, "muted")
+	_summary = _label(lower, "", 12, "accent")
+	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if viewer_id.is_empty():
+		_header_sort = _button(lower, "NEWEST FIRST", toggle_sort)
+		_header_sort.custom_minimum_size.x = 130
+	else:
+		_label(lower, "LOCAL VIEW", 11, "muted").horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
+	_build_header()
 	if not viewer_id.is_empty():
 		_build_viewer()
 		return
-	var title_row := HBoxContainer.new()
-	add_child(title_row)
-	_label(title_row, "DATA // LOCAL ARCHIVE", 20, "text_bright")
-	_summary = _label(title_row, "", 12, "muted")
-	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 8)
 	add_child(body)
-	var sidebar := VBoxContainer.new()
-	sidebar.custom_minimum_size.x = 166
-	body.add_child(sidebar)
-	_label(sidebar, "// CATEGORY", 12, "accent")
+	var sidebar := _panel(body)
+	sidebar.get_parent().custom_minimum_size.x = 182
+	_label(sidebar, "// DIRECTORY", 12, "accent")
 	for name in FILTERS:
 		var button := _button(sidebar, name, set_category.bind(name))
 		button.custom_minimum_size.y = 31
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
 		_categories[name] = button
-	var register := VBoxContainer.new()
-	register.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var register := _panel(body, true)
 	register.add_theme_constant_override("separation", 3)
-	body.add_child(register)
-	_label(register, "RECEIVED           RECORD / STATE", 12, "muted")
+	_label(register, "// RECORD INDEX", 12, "accent")
+	_label(register, "  RECEIVED        STATE      TITLE", 12, "muted")
 	for i in range(ROWS):
 		var row := CommandButton.new()
 		row.focus_mode = Control.FOCUS_NONE
@@ -94,6 +128,7 @@ func _ready() -> void:
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		row.add_theme_font_size_override("font_size", 13)
+		row.gui_input.connect(_row_input.bind(i))
 		row.command_pressed.connect(_choose_row.bind(i))
 		register.add_child(row)
 		_rows.append(row)
@@ -101,28 +136,30 @@ func _ready() -> void:
 	register.add_child(actions)
 	_newer = _button(actions, "PREV PAGE", change_page.bind(-1))
 	_older = _button(actions, "NEXT PAGE", change_page.bind(1))
-	_sort = _button(actions, "", toggle_sort)
+	_sort = _header_sort
 	_open = CommandButton.new()
 	_open.text = "OPEN RECORD"
 	_open.focus_mode = Control.FOCUS_NONE
 	_open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_open.command_pressed.connect(open_selected)
 	actions.add_child(_open)
-	_metadata = _label(register, "", 12, "text")
+	var metadata := _panel(self)
+	_label(metadata, "// SELECTED RECORD", 11, "accent")
+	_metadata = _label(metadata, "", 12, "text")
 	_metadata.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sync_register()
 
 func _build_viewer() -> void:
-	_label(self, "DATA // RECORD VIEW", 18, "accent")
-	_viewer_title = _label(self, "", 20, "text_bright")
+	var record_panel := _panel(self, true)
+	_viewer_title = _label(record_panel, "", 20, "text_bright")
 	_viewer_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_viewer_meta = _label(self, "", 12, "muted")
+	_viewer_meta = _label(record_panel, "", 12, "muted")
 	_viewer_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(HSeparator.new())
+	record_panel.add_child(HSeparator.new())
 	_viewer_scroll = ScrollContainer.new()
 	_viewer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_viewer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(_viewer_scroll)
+	record_panel.add_child(_viewer_scroll)
 	_viewer_body = _label(_viewer_scroll, "", 15, "text")
 	_viewer_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_restore_scroll.call_deferred()
@@ -141,6 +178,7 @@ func refresh(records: Array[Dictionary], current_revision: int) -> void:
 		return
 	revision = current_revision
 	_records = records
+	_sync_header_counts()
 	if not viewer_id.is_empty():
 		_sync_viewer()
 	else:
@@ -167,7 +205,50 @@ func _filtered() -> Array[Dictionary]:
 func _state_text(record: Dictionary) -> String:
 	return "ROUTINE" if record.routine else ("READ" if record.read else "UNREAD")
 
+func _sync_header_counts() -> void:
+	var docs := 0
+	var unread := 0
+	var routine := 0
+	for record in _records:
+		if record.routine:
+			routine += 1
+		else:
+			docs += 1
+			if not record.read:
+				unread += 1
+	_header_counts.text = "DOCS %02d   UNREAD %02d   ROUTINE %02d" % [docs, unread, routine]
+
+func _style_selection(button: Button, selected: bool) -> void:
+	if button.has_meta("archive_selected") and button.get_meta("archive_selected") == selected:
+		return
+	button.set_meta("archive_selected", selected)
+	var normal := Palettes.style(palette_id, "text_bright" if selected else "background", "accent" if selected else "border")
+	var hover := Palettes.style(palette_id, "text_bright" if selected else "panel_alt", "accent")
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", normal if selected else hover)
+	for role in ["font_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(role, Palettes.color(palette_id, "background" if selected else "text_bright"))
+
+func _bind_row(row: CommandButton, id: String, index: int) -> void:
+	if String(row.get_meta("record_id", "")) != id:
+		if _last_row_index == index:
+			_last_row_index = -1
+			_last_row_id = ""
+		row.set_meta("double_id", "")
+	row.set_meta("record_id", id)
+	row.set_command_binding([] if id.is_empty() else ["select", id])
+
+func _row_input(event: InputEvent, index: int) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		var row: CommandButton = _rows[index]
+		var id: String = row.get_meta("record_id", "")
+		# A double-click is only an extension of a successfully selected
+		# identical row. The CommandButton release still validates the binding.
+		row.set_meta("double_id", id if event.double_click and not row.disabled and not id.is_empty() and _last_row_id == id and _last_row_index == index else "")
+
 func _sync_register() -> void:
+	_sync_header_counts()
 	_visible = _filtered()
 	_index = -1
 	for i in range(_visible.size()):
@@ -188,19 +269,22 @@ func _sync_register() -> void:
 		var button: Button = _categories[name]
 		button.text = "%s  %d" % ["ALL DOCS" if name == "ALL" else name, count]
 		button.set_pressed_no_signal(category == name)
+		_style_selection(button, category == name)
 	for i in range(ROWS):
 		var row = _rows[i]
 		var at: int = first + i
 		if at >= _visible.size():
 			row.text = "—"
 			row.disabled = true
-			row.set_command_binding([])
+			_bind_row(row, "", i)
+			_style_selection(row, false)
 			continue
 		var record: Dictionary = _visible[at]
 		row.disabled = false
-		row.text = "%s %s  [%s] %s%s" % [">" if at == _index else " ", _stamp(record.received_at), _state_text(record), record.title, " / SAMPLE" if record.sample else ""]
+		row.text = "%s %s  %-8s  %s%s" % [">" if at == _index else " ", _stamp(record.received_at), _state_text(record), record.title, " / SAMPLE" if record.sample else ""]
 		row.tooltip_text = record.title
-		row.set_command_binding(["select", record.id])
+		_bind_row(row, record.id, i)
+		_style_selection(row, at == _index)
 	_open.disabled = _index < 0
 	_open.set_command_binding([] if _index < 0 else ["open", selected_id])
 	_newer.disabled = first == 0
@@ -219,6 +303,7 @@ func _sync_viewer() -> void:
 	for record in _records:
 		if record.id != viewer_id:
 			continue
+		_summary.text = record.category + " / " + _state_text(record)
 		_viewer_title.text = record.title
 		_viewer_meta.text = _metadata_text(record)
 		var lines := PackedStringArray()
@@ -226,6 +311,7 @@ func _sync_viewer() -> void:
 			lines.append("%s: %s" % [key, record.fields[key]])
 		_viewer_body.text = record.body if not record.body.is_empty() else "\n".join(lines)
 		return
+	_summary.text = "RECORD EXPIRED / UNAVAILABLE"
 	_viewer_title.text = "RECORD NOT RETAINED"
 	_viewer_meta.text = "LOCAL ARCHIVE"
 	_viewer_body.text = "The selected record is no longer available. Return to the register."
@@ -233,6 +319,8 @@ func _sync_viewer() -> void:
 func set_category(name: String) -> void:
 	if name not in FILTERS or not viewer_id.is_empty():
 		return
+	_last_row_id = ""
+	_last_row_index = -1
 	category = name
 	_sync_register()
 
@@ -246,7 +334,15 @@ func select_record(id: String) -> void:
 func _choose_row(index: int) -> void:
 	var first: int = floori(_index / float(ROWS)) * ROWS if _index >= 0 else 0
 	if first + index < _visible.size():
-		select_record(_visible[first + index].id)
+		var id: String = _visible[first + index].id
+		var row: CommandButton = _rows[index]
+		var double_open: bool = String(row.get_meta("double_id", "")) == id and _last_row_id == id and _last_row_index == index
+		row.set_meta("double_id", "")
+		select_record(id)
+		_last_row_id = id
+		_last_row_index = index
+		if double_open:
+			open_selected()
 
 func move_selection(direction: int) -> void:
 	if _index >= 0:
@@ -258,6 +354,8 @@ func change_page(direction: int) -> void:
 		select_record(_visible[clampi(first + direction * ROWS, 0, _visible.size() - 1)].id)
 
 func toggle_sort() -> void:
+	_last_row_id = ""
+	_last_row_index = -1
 	newest_first = not newest_first
 	_sync_register()
 

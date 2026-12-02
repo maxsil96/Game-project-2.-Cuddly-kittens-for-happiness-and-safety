@@ -95,8 +95,8 @@ var _notice := ""
 var _resolution_notice := ""
 var _resolution_generation := 0
 # Contextual mappings are retained independently of the displayed bottom bank.
-const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "alerts", "data", "", "settings"]
-const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "DATA", "", "CONFIG"]
+const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "data", "", "", "settings"]
+const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG"]
 var _actions: Array[String] = []
 var _context_captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 var _contextual_mode := false
@@ -192,7 +192,7 @@ func _input(event: InputEvent) -> void:
 func _subsystem_for(instrument: String) -> String:
 	while PARENTS.has(instrument) and PARENTS[instrument] != "home":
 		instrument = PARENTS[instrument]
-	return instrument if instrument in SUBSYSTEM_PAGES and not instrument.is_empty() else "home"
+	return instrument if instrument == "alerts" or (instrument in SUBSYSTEM_PAGES and not instrument.is_empty()) else "home"
 
 func _set_contextual_mode(enabled: bool) -> void:
 	if _contextual_mode == enabled:
@@ -859,8 +859,7 @@ func _render() -> void:
 		_refresh_overview()
 		_bind(captions, 0, "ELECTRICAL", "electrical")
 		_bind(captions, 1, "COMMS", "communications")
-		_bind(captions, 3, "ALERTS", "alert_open")
-		_bind(captions, 4, "DATA", "data")
+		_bind(captions, 3, "DATA", "data")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
 	_configure_context(captions, preferences.keyboard_compatibility)
@@ -1081,10 +1080,10 @@ func _refresh_archive() -> void:
 		_archive_page.refresh(station_session.state.archive.readings(), station_session.state.archive.revision)
 
 func _update_data_indicator() -> void:
-	if not is_instance_valid(shell) or shell.buttons.size() < 5:
+	if not is_instance_valid(shell) or shell.buttons.size() < 4:
 		return
 	var count: int = station_session.state.archive.unread_count()
-	shell.buttons[4].set_detail("UNREAD %d" % count if shell.buttons[4].command == "DATA" and count > 0 else "")
+	shell.buttons[3].set_detail("UNREAD %d" % count if shell.buttons[3].command == "DATA" and count > 0 else "")
 
 func _update_data_slots() -> void:
 	if page not in ["data", "data_record"] or not is_instance_valid(_archive_page):

@@ -1738,14 +1738,14 @@ func _test_subsystem_navigation() -> void:
 	await process_frame
 	app.station_session.set_physics_process(false)
 	check(not app._contextual_mode and app.page == "home", "New session defaults to MAIN subsystem mode")
-	var captions := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "DATA", "", "CONFIG"]
+	var captions := ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG"]
 	for i in range(7):
 		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
-	check(app.shell.buttons[0].subsystem_active and not app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active, DATA available and unused slot disabled")
+	check(app.shell.buttons[0].subsystem_active and not app.shell.buttons[3].disabled and app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active, DATA available and unused slot disabled")
 	var before: Dictionary = app.station_session.state.electrical.readings()
 	_tap_button_signals(app.shell.buttons[1])
 	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
-	# Independent instrument menu uses context slot 3, never the global ALERTS key.
+	# Independent instrument menu uses context slot 3, never the global DATA key.
 	app.shell.command_menu.about_to_popup.emit()
 	app.shell.command_menu.get_popup().id_pressed.emit(3)
 	check(app.page == "electrical_control" and app._control_section == "storage", "Pointer command in subsystem mode")
@@ -2253,7 +2253,7 @@ func _test_configuration_layout() -> void:
 	shell.time_status.text = "PAUSED / 5×"
 	shell.time_status.show()
 	shell.status.text = "PREFERENCES SAVED"
-	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG", "BACK", "", ""]
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "DATA", "", "", "CONFIG", "BACK", "", ""]
 	var contexts: Array[String] = ["PALETTE", "RESOLUTION", "KEYBOARD", "TIME 1X", "", "", "", "BACK", "", ""]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
@@ -2608,7 +2608,17 @@ func _test_alert_instruments() -> void:
 	state.alerts = Alerts.new()
 	app._refresh_overview()
 	check(bar._items.is_empty(), "Empty synthetic fixture")
-	check(app.shell.buttons[3].command == "ALERTS", "MAIN native alert entry")
+	check(app.shell.buttons[3].command == "DATA", "DATA replaces MAIN alert shortcut")
+	var empty_link: Rect2 = bar._hits[-1].rect
+	var empty_click := InputEventMouseButton.new()
+	empty_click.button_index = MOUSE_BUTTON_LEFT
+	empty_click.position = empty_link.get_center()
+	empty_click.pressed = true
+	bar._gui_input(empty_click)
+	empty_click.pressed = false
+	bar._gui_input(empty_click)
+	check(app.page == "alerts", "Alert footer register entry remains available with no active conditions")
+	app._dispatch(7)
 	var conditions: Array = []
 	for i in range(12):
 		conditions.append({"id": "TEST-%02d" % i, "severity": Alerts.Severity.WARNING if i == 0 else Alerts.Severity.CAUTION,
@@ -2619,8 +2629,8 @@ func _test_alert_instruments() -> void:
 	await process_frame
 	check(bar._items.size() == 12 and bar.hidden_count > 0, "Global bar overflow")
 	check(bar._hits[0].key == "synthetic/TEST-00", "Highest severity displayed first")
-	app._dispatch(3)
-	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "MFD opens register")
+	bar.open_requested.emit("")
+	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "Persistent footer opens register")
 	app._dispatch(4)
 	check(app._alert_register.selected_key() == "synthetic/TEST-06", "Native page navigation")
 	app._dispatch(0)
@@ -3598,12 +3608,12 @@ func _test_data_archive_interface() -> void:
 	app.station_session.set_physics_process(false)
 	root.add_child(app)
 	await process_frame
-	app._dispatch(4)
+	app._dispatch(3)
 	check(app.page == "data" and app._archive_page._open.disabled, "DATA available with empty local archive")
 	app._dispatch(6)
 	app._open_debug_view()
 	app._configuration_action("test_data")
-	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[4].detail == "UNREAD 5", "Explicit developer sample provisioning and unread indicator")
+	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[3].detail == "UNREAD 5", "Explicit developer sample provisioning and unread indicator")
 	check(app._archive_page._visible.size() == 5 and app._archive_page._categories["ROUTINE"].text.contains("1"), "Default documents exclude routine records")
 	var before: Dictionary = app.station_session.state.export_state()
 	app._archive_page.set_category("CORRESPONDENCE")
@@ -3615,17 +3625,26 @@ func _test_data_archive_interface() -> void:
 	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read a different record after category change")
 	app._archive_page.set_category("CORRESPONDENCE")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[4].detail == "UNREAD 4", "Open exact record and mark read")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[3].detail == "UNREAD 4", "Open exact record and mark read")
 	check(app.station_session.state.network.export_state() == before.network, "Offline read does not send network traffic")
 	_right_click()
 	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.selected_id == "sample.correspondence.v1", "BACK restores archive selection")
 	app._archive_page.set_category("ROUTINE")
-	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Structured generated sample viewer")
+	var row = app._archive_page._rows[0]
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	row.gui_input.emit(click)
+	_tap_button_signals(row)
+	check(app.page == "data", "Single row click only selects")
+	click.double_click = true
+	row.gui_input.emit(click)
+	_tap_button_signals(row)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Double-click opens exact generated sample viewer")
 	app._dispatch(0)
-	app._dispatch(4)
+	app._dispatch(3)
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume remembered record viewer")
-	app._dispatch(4)
+	app._dispatch(3)
 	check(app.page == "data", "Active DATA key returns to register")
 	app.queue_free()
 	await process_frame

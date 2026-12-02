@@ -836,6 +836,7 @@ func _render() -> void:
 		_remote_node.command_requested.connect(_remote_pointer_command.bind(_remote_node))
 		_remote_node.view_local_requested.connect(_remote_view_local.bind(_remote_node))
 		_remote_node.selection_changed.connect(_update_remote_slots)
+		_remote_node.log_changed.connect(_refresh_remote_node)
 		_refresh_remote_node()
 		_refresh_remote_map()
 		_update_status()
@@ -2261,7 +2262,7 @@ func _refresh_remote_map() -> void:
 func _refresh_remote_node() -> void:
 	if not is_instance_valid(_remote_node):
 		return
-	var snapshot := station_session.state.network.remote_node_reading(_remote_node.target)
+	var snapshot := station_session.state.network.remote_node_reading(_remote_node.target, _remote_node.expanded_log)
 	if snapshot.is_empty():
 		# Known-catalogue withdrawal invalidates this workspace.
 		_remote_target = ""

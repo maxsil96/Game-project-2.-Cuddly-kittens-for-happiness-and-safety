@@ -21,7 +21,8 @@ class NetworkMap extends Control:
 	# placement choices, never radio geometry or simulated coordinates.
 	const GROUND_ANCHORS := {"MERIDIAN": Vector2(864, 318),
 		"RLY-01": Vector2(702.9, 296.48), "RLY-02": Vector2(1370, 275),
-		"RLY-03": Vector2(1850, 275), "WX-01": Vector2(2525, 350)}
+		"RLY-03": Vector2(1850, 275), "RLY-04": Vector2(720, 210),
+		"WX-01": Vector2(2525, 350)}
 	const STATION_SIZE := Vector2(100, 75) * (2.0 / 3.0)
 	const STATION_FOOT := Vector2(64, 67) / Vector2(128, 96)
 	const STATION_COMMS := Vector2(86.36, 36.43) / Vector2(128, 96)

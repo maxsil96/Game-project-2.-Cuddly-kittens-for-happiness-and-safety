@@ -304,14 +304,17 @@ class NetworkMap extends Control:
 		if capture != null:
 			capture.end_scope()
 
-	func ground_point(id: String) -> Vector2:
+	func ground_anchor(id: String) -> Vector2:
 		# Future known ground nodes without an authored anchor use the
 		# existing illustrative directory position as a fallback.
 		var anchor: Vector2 = GROUND_ANCHORS.get(id, Vector2.ZERO)
 		if not GROUND_ANCHORS.has(id):
 			var p: Vector2 = snapshot.nodes[id].definition.position
 			anchor = Vector2(80 + p.x * 2720, 205 + p.y * 190)
-		return anchor - Vector2(pan, 0)
+		return anchor
+
+	func ground_point(id: String) -> Vector2:
+		return ground_anchor(id) - Vector2(pan, 0)
 
 	func _station_rect() -> Rect2:
 		return Rect2(ground_point("MERIDIAN") - STATION_SIZE * STATION_FOOT, STATION_SIZE)
@@ -975,6 +978,10 @@ class PanoramaOverview extends Control:
 	var palette_id := "amber"
 	var dragging := false
 	var _grab_offset := 0.0
+	var _view_fill: Node2D
+	var _marks: Node2D
+	var _view_outline: Node2D
+	var _view_size := Vector2.ZERO
 
 	func _bounds() -> Rect2:
 		var usable := Vector2(maxf(size.x - 8.0, 1.0), maxf(size.y - 8.0, 1.0))
@@ -989,6 +996,52 @@ class PanoramaOverview extends Control:
 		var extent := map.visible_extent() if is_instance_valid(map) else NetworkMap.CANVAS
 		return Rect2(bounds.position + Vector2(left * scale_factor, 0), extent * scale_factor)
 
+	# Preserve original compositing: relief, translucent viewport fill,
+	# stationary installations/frame, then the viewport outline.
+	func _ready() -> void:
+		_view_fill = Node2D.new()
+		_view_fill.name = "ViewportFill"
+		add_child(_view_fill)
+		_view_fill.draw.connect(_draw_view_fill)
+		_marks = Node2D.new()
+		_marks.name = "InstallationMarks"
+		add_child(_marks)
+		_marks.draw.connect(_draw_marks)
+		_view_outline = Node2D.new()
+		_view_outline.name = "ViewportOutline"
+		add_child(_view_outline)
+		_view_outline.draw.connect(_draw_view_outline)
+		resized.connect(_resize_layers)
+		_resize_layers()
+
+	func _resize_layers() -> void:
+		queue_redraw()
+		invalidate_ground()
+		sync_viewport()
+
+	func invalidate_ground() -> void:
+		if is_instance_valid(_marks):
+			_marks.queue_redraw()
+
+	func sync_viewport() -> void:
+		if not is_instance_valid(map) or not is_instance_valid(_view_fill):
+			return
+		var view := viewport_box()
+		_view_fill.position = view.position
+		_view_outline.position = view.position
+		if _view_size != view.size:
+			_view_size = view.size
+			_view_fill.queue_redraw()
+			_view_outline.queue_redraw()
+
+	func _draw_view_fill() -> void:
+		var highlight := Colors.color(palette_id, "accent")
+		highlight.a = 0.13
+		_view_fill.draw_rect(Rect2(Vector2.ZERO, _view_size), highlight)
+
+	func _draw_view_outline() -> void:
+		_view_outline.draw_rect(Rect2(Vector2.ZERO, _view_size), Colors.color(palette_id, "accent"), false, 1.5)
+
 	func _draw() -> void:
 		if not is_instance_valid(map):
 			return
@@ -997,33 +1050,38 @@ class PanoramaOverview extends Control:
 			capture.begin_scope("ui.network_draw_minimap")
 		var bounds := _bounds()
 		var border := Colors.color(palette_id, "border")
-		var bright := Colors.color(palette_id, "text_bright")
 		var muted := Colors.color(palette_id, "muted")
-		var accent := Colors.color(palette_id, "accent")
 		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
 		draw_rect(bounds, Colors.color(palette_id, "background"))
-		# Subdued miniature relief plus simple installation marks, rather
-		# than a second full-detail topology or RF display.
 		var relief := muted
 		relief.a = 0.45
 		draw_texture_rect(NetworkMap.TERRAIN, bounds, false, relief)
 		for index in [1, 2]:
 			var x := bounds.position.x + NetworkMap.CANVAS.x * float(index) * scale_factor
 			draw_line(Vector2(x, bounds.position.y), Vector2(x, bounds.end.y), border, 1)
-		var view := viewport_box()
-		var highlight := accent
-		highlight.a = 0.13
-		draw_rect(view, highlight)
+		if capture != null:
+			capture.end_scope()
+
+	func _draw_marks() -> void:
+		if not is_instance_valid(map):
+			return
+		var capture: Profiler = map.draw_profiler_source.call() if map.draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_minimap_marks")
+		var bounds := _bounds()
+		var border := Colors.color(palette_id, "border")
+		var bright := Colors.color(palette_id, "text_bright")
+		var muted := Colors.color(palette_id, "muted")
+		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
 		var meridian := bounds.position + NetworkMap.GROUND_ANCHORS["MERIDIAN"] * scale_factor
-		draw_colored_polygon(PackedVector2Array([meridian + Vector2(0,-4), meridian + Vector2(4,0),
+		_marks.draw_colored_polygon(PackedVector2Array([meridian + Vector2(0,-4), meridian + Vector2(4,0),
 			meridian + Vector2(0,4), meridian + Vector2(-4,0)]), bright)
 		for id in map.snapshot.get("nodes", {}):
 			if map.snapshot.nodes[id].definition.kind == "ORBITAL":
 				continue
-			var p := bounds.position + (map.ground_point(id) + Vector2(map.pan,0)) * scale_factor
-			draw_rect(Rect2(p - Vector2(2,2), Vector2(4,4)), muted)
-		draw_rect(bounds, border, false, 1.0)
-		draw_rect(view, accent, false, 1.5)
+			var p := bounds.position + map.ground_anchor(id) * scale_factor
+			_marks.draw_rect(Rect2(p - Vector2(2,2), Vector2(4,4)), muted)
+		_marks.draw_rect(bounds, border, false, 1.0)
 		if capture != null:
 			capture.end_scope()
 
@@ -1219,10 +1277,10 @@ func _ready() -> void:
 			_clear_choices()
 			_sync_command_buttons()
 			selection_changed.emit()
-		_pan_overview.queue_redraw()
+		_pan_overview.sync_viewport()
 		pan_changed.emit(value)
 	)
-	_map.resized.connect(_pan_overview.queue_redraw)
+	_map.resized.connect(_pan_overview.sync_viewport)
 	right.add_child(HSeparator.new())
 	var tabs := HBoxContainer.new()
 	right.add_child(tabs)
@@ -1894,14 +1952,14 @@ func _refresh_selection() -> void:
 	_refresh_operations()
 	if _history_view.visible:
 		_refresh_history()
-	# Miniature redraws for pan/size and ground directory changes only.
+	# Stationary overview marks depend on directory and size, not pan.
 	var ground_key: Array = []
 	for id in _snapshot.nodes:
 		if _snapshot.nodes[id].definition.kind != "ORBITAL":
 			ground_key.append([id, _snapshot.nodes[id].definition.position])
 	if ground_key != _pan_ground_key:
 		_pan_ground_key = ground_key
-		_pan_overview.queue_redraw()
+		_pan_overview.invalidate_ground()
 	var now: int = _snapshot.now
 	var pending: Array = _snapshot.pending
 	var activity := PackedStringArray()

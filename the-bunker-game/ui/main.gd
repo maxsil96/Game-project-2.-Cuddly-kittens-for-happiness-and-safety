@@ -752,6 +752,7 @@ func _render() -> void:
 		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS" if page == "communications" else "MFD // EQUIPMENT / POST"
 		if page == "communications":
 			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
+			comms_overview.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 			comms_overview._explicitly_deselected = resume.get("deselected", false)
 			comms_overview.command_requested.connect(_dispatch_comms_pointer.bind(comms_overview))
 			_communications = comms_overview

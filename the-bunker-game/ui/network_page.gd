@@ -166,12 +166,17 @@ class NetworkMap extends Control:
 		pan = _requested_initial_pan
 		_initial_pan_pending = true
 
-	func _finish_initial_pan() -> void:
-		# Container sorting can schedule nested sorts in the same deferred
-		# queue. The next frame boundary observes their resulting extent.
+	func _schedule_initial_pan() -> void:
+		# Wait for the next frame boundary without suspending a method on
+		# this instance. A bound signal connection is removed automatically
+		# when the instrument is freed during navigation.
 		if not is_inside_tree() or not _initial_pan_pending:
 			return
-		await get_tree().process_frame
+		var frame := get_tree().process_frame
+		if not frame.is_connected(_finish_initial_pan):
+			frame.connect(_finish_initial_pan, Object.CONNECT_ONE_SHOT)
+
+	func _finish_initial_pan() -> void:
 		if is_inside_tree() and _initial_pan_pending:
 			_initial_pan_pending = false
 			_apply_pan(_requested_initial_pan)
@@ -196,7 +201,7 @@ class NetworkMap extends Control:
 		mouse_exited.connect(_clear_hover)
 		_viewport_resized(true)
 		if _initial_pan_pending:
-			call_deferred("_finish_initial_pan")
+			call_deferred("_schedule_initial_pan")
 
 	func _viewport_resized(initial: bool = false) -> void:
 		cancel_drag()

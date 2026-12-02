@@ -135,6 +135,7 @@ var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _power_static_cache := true
+var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
 var _session_view_open := false
 var _save_slot := 1
@@ -670,7 +671,7 @@ func _render() -> void:
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	if page == "logistics" or page in LogisticsPage.FACILITIES:
 		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
-		_logistics_page = LogisticsPage.new(preferences.palette, page)
+		_logistics_page = LogisticsPage.new(preferences.palette, page, _logistics_activity_preview)
 		_logistics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_logistics_page)
 		_logistics_page.facility_requested.connect(_open_logistics_facility.bind(_logistics_page))
@@ -716,7 +717,7 @@ func _render() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache)
+			_debug_view_open, _power_static_cache, _logistics_activity_preview)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -1620,6 +1621,9 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 		if page == "settings" and kind == "power_static_cache" and value is bool:
 			_power_static_cache = value
 			_render()
+		elif page == "settings" and kind == "logistics_activity_preview" and value is bool:
+			_logistics_activity_preview = value
+			_render()
 		return
 	match kind:
 		"palette":
@@ -1923,6 +1927,7 @@ func _open_save_folder() -> void:
 # Loaded world state does not inherit equipment selections or previews from
 # the old session. CONFIG and application preferences remain in effect.
 func _reset_loaded_workspaces() -> void:
+	_logistics_activity_preview = false
 	_data_position.clear()
 	_data_view_id = ""
 	_data_archive_view_id = ""

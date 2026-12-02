@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="624" height="320" viewBox="0 0 156 80">
+  <title>Warehouse / temporary illustration</title>
+  <g fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="5" y="4" width="146" height="70" stroke-opacity="0.65"/>
+    <rect x="9" y="8" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M12 20h13" stroke-opacity="0.65"/>
+    <rect x="32" y="8" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M35 20h13" stroke-opacity="0.65"/>
+    <rect x="55" y="8" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M58 20h13" stroke-opacity="0.65"/>
+    <rect x="78" y="8" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M81 20h13" stroke-opacity="0.65"/>
+    <rect x="101" y="8" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M104 20h13" stroke-opacity="0.65"/>
+    <rect x="124" y="8" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M127 20h13" stroke-opacity="0.65"/>
+    <rect x="9" y="30" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M12 42h13" stroke-opacity="0.65"/>
+    <rect x="32" y="30" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M35 42h13" stroke-opacity="0.65"/>
+    <rect x="55" y="30" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M58 42h13" stroke-opacity="0.65"/>
+    <rect x="78" y="30" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M81 42h13" stroke-opacity="0.65"/>
+    <rect x="101" y="30" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M104 42h13" stroke-opacity="0.65"/>
+    <rect x="124" y="30" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M127 42h13" stroke-opacity="0.65"/>
+    <rect x="9" y="52" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M12 64h13" stroke-opacity="0.65"/>
+    <rect x="32" y="52" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M35 64h13" stroke-opacity="0.65"/>
+    <rect x="55" y="52" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M58 64h13" stroke-opacity="0.65"/>
+    <rect x="78" y="52" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M81 64h13" stroke-opacity="0.65"/>
+    <rect x="101" y="52" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M104 64h13" stroke-opacity="0.65"/>
+    <rect x="124" y="52" width="19" height="17" fill="#ffffff" fill-opacity="0.08"/><path d="M127 64h13" stroke-opacity="0.65"/>
+  </g>
+</svg>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="624" height="320" viewBox="0 0 156 80">
+  <title>Service center / temporary illustration</title>
+  <g fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="9" y="10" width="42" height="60" fill="#ffffff" fill-opacity="0.08"/><rect x="16" y="21" width="28" height="33" stroke-opacity="0.65"/><path d="M15 61h30" stroke-width="1.5" stroke-opacity="0.65"/>
+    <rect x="57" y="10" width="42" height="60" fill="#ffffff" fill-opacity="0.08"/><rect x="64" y="21" width="28" height="33" stroke-opacity="0.65"/><path d="M63 61h30" stroke-width="1.5" stroke-opacity="0.65"/>
+    <rect x="105" y="10" width="42" height="60" fill="#ffffff" fill-opacity="0.08"/><rect x="112" y="21" width="28" height="33" stroke-opacity="0.65"/><path d="M111 61h30" stroke-width="1.5" stroke-opacity="0.65"/>
+    <path d="M5 76H151"/>
+  </g>
+</svg>

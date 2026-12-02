@@ -85,6 +85,7 @@ func _run() -> void:
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
 	await _test_logistics_layout()
+	await _test_logistics_preview()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -1957,22 +1958,26 @@ func _test_logistics_layout() -> void:
 	check(bounds.encloses(LogisticsPage.COMMAND_STRIP) and not LogisticsPage.COMMAND_STRIP.intersects(LogisticsPage.ACTIVITY_RECT), "Reserved command strip fits below activity")
 	for bay in LogisticsPage.COMMAND_BAYS:
 		check(LogisticsPage.COMMAND_STRIP.encloses(bay), "Reserved well fits command strip")
-	for facility in LogisticsPage.FACILITY_RECTS:
-		var art := LogisticsPage.facility_art_rect(facility)
+	for index in range(LogisticsPage.FACILITY_RECTS.size()):
+		var facility: Rect2 = LogisticsPage.FACILITY_RECTS[index]
+		var texture: Texture2D = LogisticsPage.ART[index]
+		var art := LogisticsPage.facility_art_rect(facility, texture.get_size())
+		check(texture.get_width() > 0 and texture.get_height() > 0 and is_equal_approx(art.size.aspect(), texture.get_size().aspect()), "Facility texture is imported and aspect fitted")
 		check(facility.encloses(art) and art.end.y <= facility.end.y - 24.0 and art.size.x > LogisticsPage.ART_SIZE.x, "Enlarged artwork clears status footer")
 		check(not facility.intersects(LogisticsPage.COMMAND_STRIP), "Facility target clears reserved commands")
-	# Straight and bent tracks share the same centerline as the arrowhead.
+	# Straight and bent full-length tracks share a centerline with activity glyphs.
 	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
 		var left := LogisticsPage.offset_rail(points, -2.0)
 		var right := LogisticsPage.offset_rail(points, 2.0)
 		for i in range(points.size()):
 			check(((left[i] + right[i]) * 0.5).is_equal_approx(points[i]), "Cargo rail is symmetric about centerline")
-		var arrow := LogisticsPage.arrow_points(points)
-		var end: Vector2 = points[points.size() - 1]
-		var direction: Vector2 = (end - points[points.size() - 2]).normalized()
-		check(arrow[1].is_equal_approx(end - direction * 3.0) and ((arrow[0] + arrow[2]) * 0.5).is_equal_approx(arrow[1] - direction * 9.0), "Arrow tip and wings centered on route")
-		var body := LogisticsPage.route_body(points)
-		check(body[body.size() - 1].is_equal_approx((arrow[0] + arrow[2]) * 0.5), "Patterned track ends at arrow base")
+		var path := LogisticsPage.TransportPath.new(points)
+		var glyph := Node2D.new()
+		path.place(glyph, 0.0)
+		check(glyph.position.is_equal_approx(points[0]), "Transfer path begins at source")
+		path.place(glyph, path.length)
+		check(glyph.position.is_equal_approx(points[points.size() - 1]), "Transfer path ends at destination")
+		glyph.free()
 	var straight := PackedVector2Array([Vector2.ZERO, Vector2(60, 0)])
 	var ties := LogisticsPage.route_marks(straight, 3.0, 13.0, 0.0)
 	var hatches := LogisticsPage.route_marks(straight, 3.5, 11.0, 3.0)
@@ -1993,11 +1998,47 @@ func _test_logistics_layout() -> void:
 			var workspace: Rect2 = shell.content.get_global_rect()
 			for button in overview.facility_buttons.values():
 				check(workspace.encloses(button.get_global_rect()) and button.size.x > 100.0 and button.size.y > 60.0, "Logistics facility target fits: " + palette)
-			check(overview.get_child_count() == 3, "Reserved command wells are not interactive controls")
+			check(overview.find_children("*", "Button", true, false).size() == 3, "Reserved command wells are not interactive controls")
+			check(overview._glyphs.size() == LogisticsPage.ROUTE_POINTS.size() and not overview._activity_layer.visible, "Bounded retained effects hidden by default")
 			check(not overview.is_processing(), "No recurring work for static logistics schematic")
 			shell.content.remove_child(overview)
 			overview.queue_free()
 	shell.queue_free()
+	await process_frame
+
+func _test_logistics_preview() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var before: Dictionary = app.station_session.state.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	check(not app._logistics_activity_preview and _press_config_button(app, "PREVIEW ON"), "Explicit developer activity preview toggle")
+	check(app._logistics_activity_preview, "Preview enabled in controller only")
+	app._dispatch(4)
+	var overview = app._logistics_page
+	check(overview.preview_activity and overview.is_processing() and overview._activity_layer.visible, "All logistics paths animate only in preview")
+	var glyph = overview._glyphs[0]
+	var position_before: Vector2 = glyph.position
+	overview._process(0.1)
+	check(not glyph.position.is_equal_approx(position_before) and overview._glyphs[0] == glyph, "Preview moves retained glyph")
+	overview.hide()
+	check(not overview.is_processing() and not overview._activity_layer.visible, "Hidden logistics preview suspends effects")
+	overview.show()
+	check(overview.is_processing(), "Visible preview resumes")
+	overview.facility_buttons["logistics_warehouse"].pressed.emit()
+	check(not app._logistics_page.is_processing() and not app._logistics_page.preview_activity, "Facility detail does not animate overview effects")
+	app._dispatch(7)
+	check(app._logistics_page.is_processing(), "Return to preview overview")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "PREVIEW OFF"), "Disable developer preview")
+	app._dispatch(4)
+	check(not app._logistics_page.is_processing() and not app._logistics_page._activity_layer.visible, "Disabled preview has no recurring work")
+	check(app.station_session.state.export_state() == before, "Preview and navigation do not mutate station state")
+	app.queue_free()
 	await process_frame
 
 func _test_shared_softkey_holds() -> void:

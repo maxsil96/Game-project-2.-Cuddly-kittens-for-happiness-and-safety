@@ -516,7 +516,7 @@ func _test_hf_link() -> void:
 	session.set_physics_process(false)
 	var link = session.state.hf_link
 	var initial: Dictionary = link.readings()
-	check(initial.channel.is_empty() and initial.rack.is_empty() and initial.measurement.is_empty(), "HF begins unconfigured and unobserved")
+	check(initial.channel == "A" and initial.rack.is_empty() and initial.measurement.is_empty(), "HF begins tuned to channel A but unassigned and unobserved")
 	check(session.state.communications_traffic().interval_end == -1, "No initial traffic interval")
 	check(not session.hf_command("connect").accepted and not session.hf_command("query").accepted, "Reject unconfigured acquisition and query")
 	check(not session.hf_command("channel", "INVALID").accepted and not session.hf_command("rack", "SAT-01").accepted, "Reject invalid HF configuration")
@@ -1974,7 +1974,7 @@ func _test_control_station_restore() -> void:
 	var session := Session.new()
 	var state := session.state
 	check(state.external_world.set_edge_enabled("T04", true), "Station timed control fixture healthy edge")
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Station timed control fixture HF")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Station timed control fixture HF")
 	session.advance(3.0)
 	for step in range(20):
 		if state.network.export_state()["_pending"].is_empty():
@@ -2161,7 +2161,7 @@ func _test_connection_chain_station() -> void:
 	var live := Session.new()
 	var state := live.state
 	state.external_world.set_edge_enabled("T04", true)
-	check(live.hf_command("channel", "A").accepted and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Chain station fixture HF")
+	check(live.state.hf_link.readings().channel == "A" and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Chain station fixture HF")
 	live.advance(3.0)
 	for step in range(30):
 		if state.network.export_state()["_pending"].is_empty():
@@ -3054,7 +3054,7 @@ func _test_comms_owner_persistence() -> void:
 	var hf := HFLink.new(world)
 	var hf_copy := HFLink.new(world_copy)
 	world.set_relay_condition(true, true, true)
-	check(hf.configure_channel("A") and hf.configure_rack("NET-01"), "HF persistence fixture configuration")
+	check(hf.readings().channel == "A" and hf.configure_rack("NET-01"), "HF persistence fixture configuration")
 	hf.refresh_local(true, true)
 	check(hf.request_connect(), "HF persistence fixture connects")
 	for i in range(3):
@@ -3324,7 +3324,7 @@ func _test_station_persistence() -> void:
 	var old_state := live.state
 	check(live.load_game(1, store).ok and live.state != old_state and live.state.export_state() == baseline, "Initial station file swaps complete state")
 	live.set_config_paused(false)
-	check(live.hf_command("channel", "A").accepted and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Station save fixture HF connection")
+	check(live.state.hf_link.readings().channel == "A" and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Station save fixture HF connection")
 	live.advance(3.0)
 	check(live.hf_command("query").accepted, "Station save fixture native query")
 	live.advance(2.375)
@@ -3642,7 +3642,7 @@ func _test_power_coordination_projection() -> void:
 		check(session.satellite_command("target", "SAT-02", "LEO-010").accepted, "Choose satellite")
 		check(session.satellite_command("track", "SAT-02").accepted, "Begin tracking")
 		check(session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Assign satellite rack")
-		check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted, "Assign shared HF rack")
+		check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted, "Assign shared HF rack")
 		session.advance(180.0)
 		check(session.satellite_data_command("connect", "SAT-02").accepted, "Begin satellite registration")
 		session.advance(4.0)
@@ -3928,7 +3928,7 @@ func _test_remote_archive_acquisition() -> void:
 	var before := state.export_state()
 	check(not session.remote_command("download", "WX-01", document_id).accepted and state.export_state() == before, "Unseen remote revision cannot enter DATA")
 	check(state.archive.readings().is_empty(), "No authored content in normal initial archive")
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote archive fixture HF")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote archive fixture HF")
 	session.advance(15.0)
 	check(state.external_world.edge_available("T04", state.scenario_seconds()) and state.external_world.edge_available("T05", state.scenario_seconds()), "New terrain-aware ground path initially healthy")
 	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "WX-01"], ["T05", "T03"])

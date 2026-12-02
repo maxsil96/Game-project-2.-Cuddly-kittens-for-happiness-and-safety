@@ -1825,7 +1825,7 @@ func _node_reading(id: String, full: bool = true) -> Dictionary:
 		"can_verify": _can_verify(id), "can_query": _can_query(id),
 		"remaining": _remaining(verified_path if status == "REACHABLE" else candidate)}
 
-func remote_node_reading(id: String) -> Dictionary:
+func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	if not known_remote_node(id):
 		return {}
 	var node := _node_reading(id, false)
@@ -1849,7 +1849,7 @@ func remote_node_reading(id: String) -> Dictionary:
 		var event: Dictionary = _events[index]
 		if event.target == id and event.kind in ["REMOTE", "STATUS", "VERIFY"]:
 			events.push_front(event.duplicate(true))
-			if events.size() == 5:
+			if events.size() == (24 if expanded_log else 5):
 				break
 	var status_progress: Dictionary = {}
 	for tr in _pending.values():
@@ -1859,8 +1859,13 @@ func remote_node_reading(id: String) -> Dictionary:
 			status_progress = {"phase": tr.phase, "bytes": tr.bytes, "total": tr.total, "path": path}
 	if status_progress.is_empty() and id in _queries:
 		status_progress = {"phase": "QUEUED"}
+	# Actual local byte grants for exchanges addressed to this node only.
+	var traffic := {"tx": 0, "rx": 0}
+	for sample in _route_traffic:
+		if not sample.nodes.is_empty() and sample.nodes[-1] == id:
+			traffic[sample.direction] += sample.bytes
 	return {"node": node, "observations": remote_services.observations.get(id, {}).duplicate(true),
-		"jobs": jobs, "events": events, "status_progress": status_progress}
+		"jobs": jobs, "events": events, "status_progress": status_progress, "traffic": traffic}
 
 func readings() -> Dictionary:
 	var nodes := {}

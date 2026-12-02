@@ -371,7 +371,7 @@ func _run() -> void:
 	check(app._satellite._target_preview and app._satellite._unit.target.is_empty(), "Target field opens nonmutating register")
 	_comms_button(app._satellite._smart_rows[app._satellite._smart_ids.find("ORB-01")])
 	check(app._satellite._unit.target.is_empty(), "Target selection remains pending")
-	_comms_button(app._satellite._smart_apply)
+	_comms_button(app._satellite._smart_rows[app._satellite._smart_ids.find("ORB-01")])
 	check(app._satellite._orb_box.text.contains("ORB-01") and app._satellite._rack_box.text.contains("NET-01"), "Pointer target and rack use dispatch")
 	app._dispatch(2)
 	app._dispatch(5)
@@ -3183,8 +3183,8 @@ func _test_satellite_instrument_navigation() -> void:
 	else:
 		page._orb_box.pressed.emit()
 		_comms_button(page._smart_rows[page._smart_ids.find("ORB-01")])
-		_comms_button(page._smart_apply)
-	check(state.satellites.readings(now).units["SAT-01"].target == "ORB-01", "Apply or repeated marker click commits selected target")
+		_comms_button(page._smart_rows[page._smart_ids.find("ORB-01")])
+	check(state.satellites.readings(now).units["SAT-01"].target == "ORB-01", "Repeated register or marker click commits selected target")
 	_comms_button(page._track_button)
 	check(state.satellites.readings(now).units["SAT-01"].track_requested and not page._sky.selectable, "Direct tracking inhibits sky target selection")
 	_comms_button(page._heat_buttons[2])
@@ -3332,15 +3332,17 @@ func _test_production_orbital_instruments() -> void:
 		check(not page._sky._hit(marker).begins_with("HEO-"), "HEO markers cannot initiate ordinary dish selection")
 	_comms_button(page._smart_rows[0])
 	check(page._candidate == "LEO-017" and not page._selection_overlay.visible and page._normal_readings.modulate.a == 1.0, "Smart contact preview keeps tracking panel visible")
-	page._smart_apply.button_down.emit()
+	var held_contact: Button = page._smart_rows[0]
+	held_contact.button_down.emit()
 	_comms_button(page._smart_rows[1])
-	page._smart_apply.pressed.emit()
-	check(page._unit.target.is_empty(), "Held smart APPLY cannot commit a replacement candidate")
+	held_contact.pressed.emit()
+	check(page._unit.target.is_empty() and page._candidate == "LEO-010", "Held contact confirmation cannot commit a replacement candidate")
 	_comms_button(page._smart_cancel)
 	check(not page._target_preview and page._unit.target.is_empty(), "Contact CANCEL discards preview")
 	_comms_button(page._smart_rows[0])
-	_comms_button(page._smart_apply)
-	check(page._unit.target == "LEO-017" and not page._sky.trajectory.is_empty(), "Contact APPLY uses normal command boundary")
+	check(not page.command_slots().values().any(func(command: Dictionary) -> bool: return command.caption == "APPLY"), "Target preview has no APPLY action")
+	_comms_button(page._smart_rows[0])
+	check(page._unit.target == "LEO-017" and not page._sky.trajectory.is_empty(), "Repeated contact selection uses normal command boundary")
 	page._nav_buttons["satellite_data"].pressed.emit()
 	await process_frame
 	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "SAT DATA preserves terminal")
@@ -3446,7 +3448,7 @@ func _test_long_range_instruments() -> void:
 	check(page._sky.show_leo, "Restore secondary LEO display")
 	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
 	check(page._candidate == "HEO-001" and page._unit.target.is_empty(), "HEO preview does not configure either dish")
-	_comms_button(page._smart_apply)
+	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
 	check(page._unit.target == "HEO-001" and model.readings(state.scenario_seconds()).units["SAT-01"].target == "HEO-001", "One shared target applied")
 	check(not page._sky.trajectory.is_empty(), "Selected HEO pass traced")
 	_comms_button(page._role_button)
@@ -3470,7 +3472,7 @@ func _test_long_range_instruments() -> void:
 	await process_frame
 	page = app._satellite
 	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
-	_comms_button(page._smart_apply)
+	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
 	_comms_button(page._track_button)
 	check(page._mode_button.disabled and page._unit.track_requested, "Shared tracking inhibits mode switch")
 	page._nav_buttons["satellite_data"].pressed.emit()
@@ -3771,6 +3773,13 @@ func _test_remote_node_interface() -> void:
 	check(is_instance_valid(app._remote_map) and app._remote_map.selection_id == "WX-01" and app._remote_map.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Remote workspace keeps an actual read-only node map")
 	check(app._remote_map.get_global_rect().end.x <= app._remote_node.get_global_rect().position.x and app._remote_map.visible_extent().x < 960.0, "Left map remains visible alongside docked terminal")
 	check(app._remote_node._identity._kind == "WEATHER" and app._remote_node._cache_summary.text.contains("0 LOCAL"), "Known class insignia and truthful empty cache")
+	check(app._remote_node._org_mark._kind == "PMO" and app._remote_node._organization.text.begins_with("DRAFT ID"), "Provisional organization mark is explicitly noncanonical")
+	check(app._remote_node._tx.text == "TX 0 B" and app._remote_node._rx.text == "RX 0 B", "Offline terminal does not fabricate byte activity")
+	check(app._remote_node._service_buttons["OVERVIEW"].icon != null, "Service register displays palette-native icons")
+	_comms_button(app._remote_node._log_button)
+	check(app._remote_node.expanded_log and not app._remote_node._workspace.visible and app._remote_node.command_slots().is_empty(), "Expanded log is read-only and hides service actions")
+	_comms_button(app._remote_node._log_button)
+	check(not app._remote_node.expanded_log and app._remote_node._workspace.visible and state.export_state() == before, "Log collapse restores service workspace without simulation mutation")
 	_right_click()
 	check(app.page == "network" and app._network.selected_id == "WX-01" and is_equal_approx(app._network._map.pan, original_pan), "BACK retains map selection and pan")
 	app._network._map.open_requested.emit("WX-01")
@@ -3866,6 +3875,13 @@ func _test_remote_node_interface() -> void:
 		if job.get("received", 0) > 0:
 			break
 	check(app._remote_node._bar.visible and app._remote_node._bar.value > 0 and not state.archive.contains(id), "Actual partial reception drives progress indicator")
+	var activity: Dictionary = state.network.remote_node_reading("WX-01").traffic
+	check(activity.rx > 0 and app._remote_node._rx.text == "RX %d B" % activity.rx, "RX annunciator reflects actual destination byte grants")
+	var log_before := state.export_state()
+	_comms_button(app._remote_node._log_button)
+	check(app._remote_node.expanded_log and app._remote_node._console.text.contains("REF ") and state.export_state() == log_before, "Expanded exchange console exposes retained references without traffic")
+	_comms_button(app._remote_node._log_button)
+	check(app._remote_node.caption(4) == "CANCEL" and state.export_state() == log_before, "Collapsing journal restores actual transfer commands")
 	# The same real active-transfer snapshot is laid out in each palette
 	# without extra model advancement or relying on a host display.
 	var fixture_snapshot := state.network.remote_node_reading("WX-01")

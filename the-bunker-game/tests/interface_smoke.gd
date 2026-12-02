@@ -77,6 +77,7 @@ func _run() -> void:
 	await _test_profiler_interface()
 	await _test_save_load_interface()
 	await _test_main_layout()
+	await _test_data_archive_interface()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_shared_softkey_holds()
@@ -1737,10 +1738,10 @@ func _test_subsystem_navigation() -> void:
 	await process_frame
 	app.station_session.set_physics_process(false)
 	check(not app._contextual_mode and app.page == "home", "New session defaults to MAIN subsystem mode")
-	var captions := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG"]
+	var captions := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "DATA", "", "CONFIG"]
 	for i in range(7):
 		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
-	check(app.shell.buttons[0].subsystem_active and app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active and unused slots disabled")
+	check(app.shell.buttons[0].subsystem_active and not app.shell.buttons[4].disabled and app.shell.buttons[5].disabled, "MAIN active, DATA available and unused slot disabled")
 	var before: Dictionary = app.station_session.state.electrical.readings()
 	_tap_button_signals(app.shell.buttons[1])
 	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
@@ -3167,7 +3168,7 @@ func _test_satellite_instrument_navigation() -> void:
 	_comms_button(data_page._rack_rows[2])
 	_comms_button(data_page._apply)
 	check(state.satellites.data_session("SAT-01").rack.is_empty(), "SAT DATA explicit clear")
-	check(data_page._session_button.disabled and data_page._get_button.disabled, "Unconfigured terminal cannot connect or transfer")
+	check(data_page._session_button.disabled and data_page._send_button.disabled, "Unconfigured terminal cannot connect or transfer")
 	app._satellite_data._nav_buttons["SAT-02"].pressed.emit()
 	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "Terminal switch stays on data instrument")
 	app._satellite_data._nav_buttons["satellite"].pressed.emit()
@@ -3590,3 +3591,34 @@ func _test_profiler_interface() -> void:
 	await process_frame
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _test_data_archive_interface() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(4)
+	check(app.page == "data" and app._archive_page._open.disabled, "DATA available with empty local archive")
+	app._dispatch(6)
+	app._open_debug_view()
+	app._configuration_action("test_data")
+	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[4].detail == "UNREAD 5", "Explicit developer sample provisioning and unread indicator")
+	var before: Dictionary = app.station_session.state.export_state()
+	app._archive_page.set_category("CORRESPONDENCE")
+	check(app._archive_page.selected_id == "sample.correspondence.v1" and app.station_session.state.export_state() == before, "Filter and select without reading or network mutation")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[4].detail == "UNREAD 4", "Open exact record and mark read")
+	check(app.station_session.state.network.export_state() == before.network, "Offline read does not send network traffic")
+	_right_click()
+	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.selected_id == "sample.correspondence.v1", "BACK restores archive selection")
+	app._archive_page.set_category("ROUTINE")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Structured generated sample viewer")
+	app._dispatch(0)
+	app._dispatch(4)
+	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume remembered record viewer")
+	app._dispatch(4)
+	check(app.page == "data", "Active DATA key returns to register")
+	app.queue_free()
+	await process_frame

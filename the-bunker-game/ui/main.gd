@@ -27,6 +27,7 @@ const SatellitePage = preload("res://ui/satellite_page.gd")
 const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
+const DataPage = preload("res://ui/data_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -34,6 +35,10 @@ var station_session: Session
 var _alert_register: AlertRegister
 var _alert_selection := ""
 var _overview: Overview
+var _archive_page: DataPage
+var _data_position: Dictionary = {}
+var _data_view_id := ""
+var _data_commands: Dictionary = {}
 var _balance_header: Control
 var _balance_snapshot: Dictionary = {}
 var _balance_axes: Array = []
@@ -80,7 +85,7 @@ var _control_selection := ""
 var _control_commands: Dictionary = {}
 # Instrument ownership, not visit history. Feeder detail shares the
 # distribution page script but has the selector as its immediate parent.
-const PARENTS := {"alerts": "home", "settings": "home", "electrical": "home",
+const PARENTS := {"data": "home", "data_record": "data", "alerts": "home", "settings": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
@@ -90,8 +95,8 @@ var _notice := ""
 var _resolution_notice := ""
 var _resolution_generation := 0
 # Contextual mappings are retained independently of the displayed bottom bank.
-const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "alerts", "", "", "settings"]
-const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "", "", "CONFIG"]
+const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "alerts", "data", "", "settings"]
+const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "ALERTS", "DATA", "", "CONFIG"]
 var _actions: Array[String] = []
 var _context_captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 var _contextual_mode := false
@@ -211,6 +216,7 @@ func _apply_softkey_layout() -> void:
 		active_slot = SUBSYSTEM_PAGES.find(_subsystem_for(page))
 	_sync_softkey_bindings()
 	shell.configure_slots(captions, preferences.keyboard_compatibility, active_slot)
+	_update_data_indicator()
 	shell.configure_context_controls(_context_captions, _contextual_mode)
 
 # Tiles and CMDS use the same context. Keep each tile's identity independent of
@@ -236,6 +242,8 @@ func _context_binding(slot: int) -> Array:
 
 func _command_context(slot: int, action: String) -> Variant:
 	match action:
+		"data_action":
+			return [_data_commands.get(slot, []), _archive_page.position()]
 		"control":
 			return [_control_commands[slot], _electrical_controls.selected_id]
 		"distribution_command":
@@ -320,6 +328,10 @@ func _remember_workspace() -> void:
 		position["kind"] = _network.selection_kind
 		position["selection"] = _network.selected_id
 		position["pan"] = _network._map.pan
+	if is_instance_valid(_archive_page):
+		_data_position = _archive_page.position()
+		position["archive"] = _data_position.duplicate(true)
+		position["record"] = _archive_page.viewer_id
 	_workspaces[_subsystem_for(_rendered_page)] = position
 
 func _switch_subsystem(destination: String) -> void:
@@ -336,6 +348,11 @@ func _switch_subsystem(destination: String) -> void:
 		instrument = destination
 		position = {}
 	match instrument:
+		"data", "data_record":
+			_data_position = position.get("archive", _data_position)
+			_data_view_id = position.get("record", "")
+			if instrument == "data_record" and not station_session.state.archive.contains(_data_view_id):
+				instrument = "data"
 		"electrical_control":
 			_control_section = position.get("section", "geo")
 			_control_selection = position.get("selection", "")
@@ -414,6 +431,11 @@ func _dispatch_context(slot: int) -> void:
 			_catalogue.execute_command(_catalogue_commands[slot])
 		_flash_context(slot)
 		return
+	if action == "data_action":
+		if is_instance_valid(_archive_page) and _data_commands.has(slot):
+			_archive_page.execute(_data_commands[slot][1])
+		_flash_context(slot)
+		return
 	if action == "network_command":
 		_dispatch_network(slot)
 		_flash_context(slot)
@@ -473,6 +495,8 @@ func _dispatch_context(slot: int) -> void:
 		_flash_context(slot)
 		return
 	match action:
+		"data":
+			_switch_subsystem("data")
 		"settings":
 			page = "settings"
 			_render()
@@ -561,6 +585,8 @@ func _render() -> void:
 	shell.apply_palette(preferences.palette)
 	shell.alert_bar.refresh(station_session.state.alerts.readings())
 	_alert_register = null
+	_archive_page = null
+	_data_commands.clear()
 	_overview = null
 	_balance_header = null
 	_balance_hot = false
@@ -600,7 +626,18 @@ func _render() -> void:
 		_build_balance_header()
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
-	if page == "alerts":
+	if page in ["data", "data_record"]:
+		shell.heading.text = "MFD // LOCAL DATA"
+		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "")
+		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_archive_page)
+		_archive_page.open_requested.connect(_open_data_record.bind(_archive_page))
+		_archive_page.slots_changed.connect(_update_data_slots)
+		_refresh_archive()
+		_update_data_slots()
+		_update_status()
+		return
+	elif page == "alerts":
 		shell.heading.text = "MFD // STATION ALERT REGISTER"
 		_alert_register = AlertRegister.new(preferences.palette, _valid_alert_destination)
 		_alert_register.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -823,6 +860,7 @@ func _render() -> void:
 		_bind(captions, 0, "ELECTRICAL", "electrical")
 		_bind(captions, 1, "COMMS", "communications")
 		_bind(captions, 3, "ALERTS", "alert_open")
+		_bind(captions, 4, "DATA", "data")
 		_bind(captions, 6, "CONFIG", "settings")
 		_bind(captions, 8, "CFG", "settings")
 	_configure_context(captions, preferences.keyboard_compatibility)
@@ -926,6 +964,8 @@ func _comms_rack_conditions(terminal: String) -> Dictionary:
 	return conditions
 
 func _refresh_overview() -> void:
+	_refresh_archive()
+	_update_data_indicator()
 	var active_alerts := station_session.state.alerts.readings()
 	shell.alert_bar.refresh(active_alerts)
 	if is_instance_valid(_alert_register):
@@ -1035,6 +1075,34 @@ func _open_alert_register(key: String = "") -> void:
 		_render()
 	if not key.is_empty():
 		_alert_register.select_key(key)
+
+func _refresh_archive() -> void:
+	if is_instance_valid(_archive_page) and _archive_page.revision != station_session.state.archive.revision:
+		_archive_page.refresh(station_session.state.archive.readings(), station_session.state.archive.revision)
+
+func _update_data_indicator() -> void:
+	if not is_instance_valid(shell) or shell.buttons.size() < 5:
+		return
+	var count: int = station_session.state.archive.unread_count()
+	shell.buttons[4].set_detail("UNREAD %d" % count if shell.buttons[4].command == "DATA" and count > 0 else "")
+
+func _update_data_slots() -> void:
+	if page not in ["data", "data_record"] or not is_instance_valid(_archive_page):
+		return
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	_data_commands = _archive_page.command_slots()
+	for slot in _data_commands:
+		_bind(captions, slot, _data_commands[slot][0], "data_action")
+	_bind(captions, 7, "BACK", "data_back")
+	_configure_context(captions, preferences.keyboard_compatibility)
+
+func _open_data_record(id: String, source: DataPage) -> void:
+	if page != "data" or source != _archive_page or not station_session.open_archive_record(id):
+		return
+	_data_view_id = id
+	page = "data_record"
+	_render()
 
 func _update_alert_slots() -> void:
 	if page != "alerts" or not is_instance_valid(_alert_register):
@@ -1406,7 +1474,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data"]:
 		return
 	match action:
 		"debug":
@@ -1416,6 +1484,12 @@ func _configuration_action(action: String) -> void:
 		"profiler":
 			if page == "settings" and _debug_view_open:
 				_profiler_open = true
+				_render()
+		"test_data":
+			if page == "settings" and _debug_view_open:
+				station_session.load_archive_samples()
+				_data_position = {}
+				page = "data"
 				_render()
 		"test_power":
 			if page == "settings" and _debug_view_open:
@@ -1677,6 +1751,8 @@ func _open_save_folder() -> void:
 # Loaded world state does not inherit equipment selections or previews from
 # the old session. CONFIG and application preferences remain in effect.
 func _reset_loaded_workspaces() -> void:
+	_data_position.clear()
+	_data_view_id = ""
 	_workspaces.clear()
 	_resume_context.clear()
 	_rendered_page = ""

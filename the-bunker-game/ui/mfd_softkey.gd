@@ -8,6 +8,12 @@ var key_hint := ""
 var vertical := false
 var flashing := false
 var subsystem_active := false
+var detail := ""
+
+func set_detail(value: String) -> void:
+	if detail != value:
+		detail = value
+		queue_redraw()
 
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
@@ -62,7 +68,10 @@ func _draw() -> void:
 		var hint_baseline := 3.0 + font.get_ascent(hint_size)
 		draw_string(font, Vector2(7, hint_baseline), key_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hint_size, fg if down else muted)
 		if active:
-			draw_rect(Rect2(extent.x - 15, 5, 8, 4), fg if down else accent)
+			if detail.is_empty():
+				draw_rect(Rect2(extent.x - 15, 5, 8, 4), fg if down else accent)
+			else:
+				draw_string(font, Vector2(32, hint_baseline), detail, HORIZONTAL_ALIGNMENT_RIGHT, maxf(0, extent.x - 39), hint_size, fg if down else accent)
 			# Align the command's full font metrics above the lower feedback line.
 			var baseline := extent.y - 6.0 - font.get_descent(command_size)
 			draw_string(font, Vector2(4, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 8, command_size, fg)

@@ -5,6 +5,8 @@ const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
 const Baseline = preload("res://simulation/communications/orbital_baseline.gd")
 
 var _records: Dictionary = {}
+var _protocol_ids: Dictionary = {}
+var _object_ids: Dictionary = {}
 var _remote: Dictionary = {}
 var _crosslinks: Dictionary = {}
 
@@ -26,6 +28,11 @@ func _init(world_catalogue: bool = false, known_ids: Variant = null) -> void:
 		var record: Dictionary = Baseline.RECORDS[id].duplicate(true)
 		assert(Geometry.valid_elements(record) and valid_windows(record.windows), "Invalid baked orbital record: " + String(id))
 		_records[id] = record
+		var serial := int(String(id).get_slice("-", 1))
+		var protocol := "LEO-%03d" % serial if serial <= 20 else "HEO-%03d" % (serial - 20)
+		assert(not _object_ids.has(protocol), "Duplicate orbital protocol identity")
+		_protocol_ids[id] = protocol
+		_object_ids[protocol] = id
 	# Each catalogue owns detached compatible contact records, never live world data.
 	for site in Baseline.REMOTE_SITES:
 		var source: Dictionary = Baseline.REMOTE_SITES[site]
@@ -91,18 +98,35 @@ static func contact_at(windows: Array, now: int, offset: int = 0) -> Dictionary:
 		result.seconds_remaining = null
 		return result
 	var phase := Geometry.cycle_phase(now, offset)
-	for shift in [-cycle, 0, cycle]:
-		for item in windows:
-			var start: int = int(item[0]) + int(shift)
-			var end: int = int(item[1]) + int(shift)
-			if end <= phase:
-				continue
-			result.visible = start <= phase
-			result.start = now + start - phase
-			result.end = now + end - phase
-			result.seconds_to_start = maxi(0, start - phase)
-			result.seconds_remaining = end - phase if result.visible else 0
-			return result
+	# Validated half-open windows have strictly increasing ends. Only the
+	# last interval can survive from the previous cycle. Otherwise find the
+	# first end strictly after phase, or wrap to the next cycle's first.
+	var last: Array = windows[-1]
+	var shift := 0
+	var item: Array
+	if int(last[1]) - cycle > phase:
+		item = last
+		shift = -cycle
+	else:
+		var low := 0
+		var high := windows.size()
+		while low < high:
+			var mid := low + ((high - low) >> 1)
+			if int(windows[mid][1]) <= phase:
+				low = mid + 1
+			else:
+				high = mid
+		if low == windows.size():
+			low = 0
+			shift = cycle
+		item = windows[low]
+	var start: int = int(item[0]) + shift
+	var end: int = int(item[1]) + shift
+	result.visible = start <= phase
+	result.start = now + start - phase
+	result.end = now + end - phase
+	result.seconds_to_start = maxi(0, start - phase)
+	result.seconds_remaining = end - phase if result.visible else 0
 	return result
 
 # Known local contact timing only. No analytic pointing or marker allocation.
@@ -214,16 +238,10 @@ func crosslink_visible(id: String, now: int) -> bool:
 # Fixed initial protocol identities. A future display rename must not change
 # this alias or the stable internal object ID.
 func protocol_id(id: String) -> String:
-	if not _records.has(id):
-		return ""
-	var serial := int(id.get_slice("-", 1))
-	return "LEO-%03d" % serial if serial <= 20 else "HEO-%03d" % (serial - 20)
+	return _protocol_ids.get(id, "")
 
 func object_id(protocol: String) -> String:
-	for id in _records:
-		if protocol_id(id) == protocol:
-			return String(id)
-	return ""
+	return _object_ids.get(protocol, "")
 
 # Direct analytical pointing for a known record; no contact search or UI marker.
 func pointing_at(id: String, now: int) -> Dictionary:

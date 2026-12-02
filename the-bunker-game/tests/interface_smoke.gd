@@ -16,6 +16,7 @@ const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const LogisticsPage = preload("res://ui/logistics_page.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -83,6 +84,7 @@ func _run() -> void:
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
+	await _test_logistics_layout()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -1937,6 +1939,27 @@ func _test_logistics_navigation() -> void:
 	check(app.page == "home", "Logistics overview BACK returns to MAIN")
 	check(app.station_session.state.export_state() == before, "Preliminary logistics navigation does not mutate simulation")
 	app.queue_free()
+	await process_frame
+
+func _test_logistics_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			var overview := LogisticsPage.new(palette)
+			overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(overview)
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			for button in overview.facility_buttons.values():
+				check(workspace.encloses(button.get_global_rect()) and button.size.x > 100.0 and button.size.y > 60.0, "Logistics facility target fits: " + palette)
+			check(not overview.is_processing(), "No recurring work for static logistics schematic")
+			shell.content.remove_child(overview)
+			overview.queue_free()
+	shell.queue_free()
 	await process_frame
 
 func _test_shared_softkey_holds() -> void:

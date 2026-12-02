@@ -93,6 +93,22 @@ func _rail(points: PackedVector2Array, service: bool = false) -> void:
 	var wing := direction.orthogonal() * 5.0
 	draw_polyline(PackedVector2Array([end - direction * 10.0 + wing, end, end - direction * 10.0 - wing]), tint, 1.5)
 
+# Legend silhouettes identify future activity glyphs; they are not reported units.
+func _cargo_symbol(at: Vector2) -> void:
+	var ink := _color("muted")
+	draw_line(at + Vector2(0, -8), at + Vector2(30, -8), ink, 2.0)
+	draw_line(at + Vector2(15, -8), at + Vector2(15, -3), ink)
+	draw_rect(Rect2(at + Vector2(5, -3), Vector2(20, 12)), ink, false)
+	draw_line(at + Vector2(11, -3), at + Vector2(11, 9), ink)
+	draw_line(at + Vector2(19, -3), at + Vector2(19, 9), ink)
+
+func _service_symbol(at: Vector2) -> void:
+	var ink := _color("muted")
+	draw_line(at + Vector2(5, 0), at + Vector2(25, 0), ink, 2.0)
+	draw_rect(Rect2(at + Vector2(11, -4), Vector2(8, 8)), ink, false)
+	for x in [5, 25]:
+		draw_circle(at + Vector2(x, 0), 4, ink, false, 1.0)
+
 func _art(index: int, origin: Vector2) -> void:
 	# Replace these simple placeholder drawings with facility SVGs when available.
 	var ink := _color("text")
@@ -166,8 +182,10 @@ func _draw() -> void:
 	_caption(Vector2(866, 324), "—", 14, "text")
 	_frame(Rect2(40, 350, 880, 42))
 	_center(Vector2(480, 375), "WIDER STATION / MATERIAL & SERVICE BOUNDARY", 15, "text")
-	_caption(Vector2(20, 415), "DOUBLE LINE: CARGO RAIL", 12, "muted")
-	_caption(Vector2(310, 415), "DASHED: SERVICE UNITS", 12, "muted")
+	_cargo_symbol(Vector2(20, 409))
+	_caption(Vector2(58, 415), "CARGO RAIL", 13, "muted")
+	_service_symbol(Vector2(280, 409))
+	_caption(Vector2(318, 415), "SERVICE UNITS", 13, "muted")
 	_caption(Vector2(612, 415), "SELECT FACILITY TO OPEN", 13, "accent")
 
 func _draw_detail() -> void:

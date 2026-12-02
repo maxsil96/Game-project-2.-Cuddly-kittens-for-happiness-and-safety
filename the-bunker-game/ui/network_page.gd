@@ -2,12 +2,13 @@ extends VBoxContainer
 ## A schematic, not geographic coordinates. All operational marks use model readings.
 signal selection_changed
 signal command_requested(slot: int)
+signal open_requested(id: String)
 const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
 
 class NetworkMap extends Control:
 	signal selected(kind: String, id: String)
-	signal build_requested(id: String)
+	signal open_requested(id: String)
 	signal ambiguous(candidates: Array)
 	const Colors = preload("res://ui/palettes.gd")
 	signal pan_changed(value: float)
@@ -643,8 +644,8 @@ class NetworkMap extends Control:
 		var candidates := hit_candidates(p)
 		if not candidates.is_empty():
 			if candidates.size() == 1:
-				if event.double_click and preview_nodes.is_empty() and candidates[0].id != "MERIDIAN":
-					build_requested.emit(candidates[0].id)
+				if event.double_click and preview_nodes.is_empty() and candidates[0].kind == "node" and candidates[0].id != "MERIDIAN":
+					open_requested.emit(candidates[0].id)
 				else:
 					selected.emit(candidates[0].kind, candidates[0].id)
 			else:
@@ -833,7 +834,7 @@ func _ready() -> void:
 	_map.custom_minimum_size = Vector2(300, 220)
 	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map.selected.connect(_select_map_item)
-	_map.build_requested.connect(_double_build)
+	_map.open_requested.connect(_double_open)
 	_map.ambiguous.connect(_open_choices)
 	topology.add_child(_map)
 	# Reserve a fixed command row so selection cannot resize the map.
@@ -1167,12 +1168,12 @@ func _select_map_item(kind: String, id: String) -> void:
 				candidates.append({"kind": "hop", "id": edge})
 			_open_choices(candidates)
 
-func _double_build(id: String) -> void:
-	if not _selection.is_empty() or id == "MERIDIAN":
+func _double_open(id: String) -> void:
+	if not _selection.is_empty() or id == "MERIDIAN" or not _snapshot.get("nodes", {}).has(id):
 		return
 	select_item("node", id, false)
 	_show_activity(false)
-	selection_action("build_node")
+	open_requested.emit(id)
 
 func _access_to(id: String) -> Array:
 	if not access_provider.is_valid() or not _snapshot.nodes.has(id) or not _snapshot.nodes[id].definition.forward:
@@ -1575,9 +1576,9 @@ func _refresh_selection() -> void:
 	for tr in _snapshot.control_pending:
 		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
 	_mode_label.text = "INSPECT / SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH POTENTIAL\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size() - int(_selection.get("prefix_count", 0)), _selection.path.nodes[-1]]
-	_preview_label.text = "SELECT A NODE / BUILD TO CONSTRUCT" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
+	_preview_label.text = "SELECT NODE / OPEN SERVICES / BUILD ROUTES" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
 	if _selection.is_empty() and selection_kind == "node" and selected_id != "MERIDIAN" and _access_options.is_empty():
-		_preview_label.text = "BUILD / NO CONFIRMED CONTROL ACCESS" if _snapshot.nodes[selected_id].definition.forward else "ENDPOINT / NO FORWARDING CAPABILITY"
+		_preview_label.text = "OPEN / NO CONFIRMED BUILD ACCESS" if _snapshot.nodes[selected_id].definition.forward else "OPEN / ENDPOINT — NO FORWARDING"
 	if building and not _selection.has("managed_edge"):
 		var tail: String = _selection.path.nodes[-1]
 		if not _snapshot.nodes[tail].definition.forward:
@@ -1809,6 +1810,7 @@ func command_slots() -> Dictionary:
 			slots[3] = {"caption":"MANAGE","action":"manage_edge","target":selected_id,"access":_access_options.duplicate(true)}
 	elif selection_kind == "node" and selected_id != "MERIDIAN":
 		var node: Dictionary = _snapshot.nodes[selected_id]
+		slots[6] = {"caption":"OPEN","action":"open_node","target":selected_id}
 		if not _access_options.is_empty():
 			slots[3] = {"caption":"BUILD","action":"build_node","target":selected_id,"access":_access_options.duplicate(true)}
 		if node.can_verify:

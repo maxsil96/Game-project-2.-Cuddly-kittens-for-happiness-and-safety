@@ -19,6 +19,7 @@ const Satellites = preload("res://simulation/communications/satellite_system.gd"
 const DataSession = preload("res://simulation/communications/satellite_data_session.gd")
 const SatelliteContacts = preload("res://simulation/communications/satellite_contacts.gd")
 const NetworkRouter = preload("res://simulation/communications/network_router.gd")
+const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
 const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
@@ -240,6 +241,8 @@ func _run() -> void:
 	_test_remote_dish()
 	_test_parallel_routes()
 	_test_route_evidence()
+	_test_remote_service_transport()
+	_test_remote_service_queue()
 	_test_shared_route_capacity()
 	_test_route_scheduling()
 	_test_routed_reply_timing()
@@ -341,9 +344,9 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 9 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
-	unsupported.format_version = 8
-	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 8 without replacing current save")
+	check(SaveStore.FORMAT_VERSION == 10 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = 9
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 9 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -3730,3 +3733,130 @@ func _test_local_data_archive() -> void:
 	state.archive.advance_to(later)
 	check(not state.archive.contains("sample.weather.live") and state.archive.readings().size() == 5 and state.archive.unread_count() == 4, "Routine expiry does not remove durable documents or alter unread count")
 	session.free()
+
+# Remote services must use the existing router, not UI timers or hidden
+# remote descriptors. Exercise completion, limited windows and restore.
+func _test_remote_service_transport() -> void:
+	var world := Infrastructure.new(null, TimingFixture.new())
+	var router := NetworkRouter.new(world, null, TimingFixture.new())
+	var now := 259200
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 80)]
+	router.refresh_local(now, links)
+	var bindings := _fixture_bindings(router, links)
+	var before := router.export_state()
+	check(router.request_remote("DISCOVER", "WX-01").id == 0 and router.export_state() == before, "Offline discovery creates no queued request")
+	check(router.request_remote("DOWNLOAD", "WX-01", RemoteServices.DOCUMENT_ID).id == 0 and router.export_state() == before, "Unreceived descriptor cannot admit download")
+	world.set_edge_enabled("T01", true)
+	_seed_network_edges(router, world, ["T01", "T03"], now)
+	router.refresh_local(now, links)
+	check(router.request_verify("WX-01"), "Remote service fixture requests verification")
+	for step in range(25):
+		now += 1
+		router.advance_interval(now, links)
+		if router.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	var discovery: int = router.request_remote("DISCOVER", "WX-01").id
+	check(discovery > 0 and not router.remote_readings().observations.has("WX-01"), "Discovery admission does not publish remote capability")
+	if discovery <= 0:
+		return
+	for step in range(35):
+		now += 1
+		router.advance_interval(now, links)
+		if not router.remote_services.jobs.has(discovery):
+			break
+	var knowledge: Dictionary = router.remote_readings().observations.get("WX-01", {})
+	check(knowledge.get("DISCOVER", {}).get("data", {}).get("services", []) == ["STATUS", "REPOSITORY"], "Service discovery arrives through transport")
+	var index: int = router.request_remote("INDEX", "WX-01").id
+	check(index > 0 and not knowledge.has("INDEX"), "Repository is a separate acquisition")
+	if index <= 0:
+		return
+	for step in range(35):
+		now += 1
+		router.advance_interval(now, links)
+		if not router.remote_services.jobs.has(index):
+			break
+	var descriptor := router.remote_services.descriptor("WX-01", RemoteServices.DOCUMENT_ID)
+	check(descriptor == RemoteServices.DOCUMENT and not descriptor.has("body"), "Received immutable descriptor contains no document body")
+	if descriptor.is_empty():
+		return
+	var cached := router.remote_readings().observations
+	# Predicted window is deliberately too short for the full file but long
+	# enough to exchange framing and make useful progress.
+	links[0].remaining = 30
+	router.refresh_local(now, links)
+	var download: int = router.request_remote("DOWNLOAD", "WX-01", RemoteServices.DOCUMENT_ID).id
+	check(download > 0, "Short contact admits resumable content")
+	if download <= 0:
+		return
+	var restored_once := false
+	var paused_once := false
+	for step in range(30):
+		now += 1
+		links[0].remaining -= 1
+		router.advance_interval(now, links)
+		var job: Dictionary = router.remote_services.jobs.get(download, {})
+		if job.get("state") == "ACTIVE" and job.received > 0 and not restored_once:
+			var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+			var copy := NetworkRouter.new(world, null, TimingFixture.new())
+			check(copy.restore_state(snapshot, now, links, bindings) and copy.export_state() == snapshot, "In-flight content and received cache restore exactly")
+			var invalid := snapshot.duplicate(true)
+			invalid.remote_services.jobs[download].received += 1
+			check(not copy.restore_state(invalid, now, links, bindings), "Reject progress inconsistent with transport frame")
+			restored_once = true
+		if job.get("state") == "ACTIVE" and job.received > 0 and not paused_once and links[0].remaining > 3:
+			var prior: int = job.received
+			now += 1
+			links[0].remaining -= 1
+			links[0].busy = true
+			router.advance_interval(now, links)
+			check(router.remote_services.jobs[download].received == prior, "Native busy interval grants no remote content bytes")
+			links[0].busy = false
+			paused_once = true
+		if links[0].remaining == 0:
+			break
+		var bytes: Dictionary = router.interval_bytes()
+		var traffic: Dictionary = bytes.get("HF-01", {})
+		check(int(traffic.get("tx", 0)) + int(traffic.get("rx", 0)) <= 80, "Remote exchange obeys physical uplink grant")
+	check(restored_once and paused_once, "Exercise partial receive, restore and native contention")
+	var partial: Dictionary = router.remote_services.jobs.get(download, {})
+	check(partial.get("state") == "INTERRUPTED" and partial.get("received", 0) > 0 and partial.get("received", 0) < descriptor.size, "LOS retains only partial content progress")
+	if partial.get("state") != "INTERRUPTED":
+		return
+	var offset: int = partial.received
+	check(router.remote_readings().observations == cached and not router.resume_remote(download), "Offline metadata survives and resume requires a viable route")
+	links[0].remaining = -1
+	router.refresh_local(now, links)
+	for step in range(35):
+		now += 1
+		router.advance_interval(now, links)
+		if router.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	check(router.remote_services.jobs[download].state == "INTERRUPTED" and router.remote_services.jobs[download].received == offset, "Reconnection alone cannot resume transfer")
+	check(router.resume_remote(download), "Explicit resume selects eligible established route")
+	for step in range(150):
+		now += 1
+		router.advance_interval(now, links)
+		if router.remote_services.jobs[download].state == "RECEIVED":
+			break
+	var complete: Dictionary = router.remote_services.jobs[download]
+	check(complete.state == "RECEIVED" and complete.received == descriptor.size and complete.receipt.id == descriptor.id, "Completed transfer retains compact receipt for archive integration")
+	check(complete.request.offset == offset and router.request_remote("DOWNLOAD", "WX-01", descriptor.id).id == 0, "Resume preserves identity and prevents duplicate outstanding receipt")
+	var final_snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+	var final_copy := NetworkRouter.new(world, null, TimingFixture.new())
+	check(final_copy.restore_state(final_snapshot, now, links, bindings) and final_copy.export_state() == final_snapshot, "Completed receipt and retained observations survive restore")
+	# Presentation snapshots are detached, including nested metadata.
+	var detached := router.remote_readings()
+	detached.observations.clear()
+	check(router.remote_readings().observations == cached, "Remote readings cannot mutate authoritative cache")
+
+func _test_remote_service_queue() -> void:
+	var owner := RemoteServices.new()
+	for i in range(RemoteServices.JOB_LIMIT):
+		var target := "NODE-%d" % i
+		var request := owner.prepare("DISCOVER", target)
+		check(owner.enqueue(request, 100) == i + 1, "Bounded remote queue accepts unique local intent")
+	check(owner.prepare("DISCOVER", "NODE-0").is_empty(), "Duplicate request rejected")
+	check(owner.prepare("DISCOVER", "OVERFLOW").is_empty(), "Bounded remote queue rejects overflow")
+	check(owner.queued_ids() == range(1, RemoteServices.JOB_LIMIT + 1), "Stable queue order")
+	owner.finish(1, "CANCELED", {}, 100)
+	check(not owner.prepare("DISCOVER", "OVERFLOW").is_empty(), "Explicit cancellation frees queue slot")

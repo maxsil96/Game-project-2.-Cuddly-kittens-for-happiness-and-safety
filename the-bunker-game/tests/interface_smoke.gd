@@ -2160,7 +2160,7 @@ func _test_comms_command_holds() -> void:
 	check(data.readings().state == "REGISTERING" and data.rack == "NET-02", "A fresh COMMS CONNECT uses the displayed processor")
 
 	var hf = session.state.hf_link
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted, "Configure HF on a free processor")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted, "Configure HF on a free processor")
 	comms.select_device("HF-01")
 	_press_native(KEY_F22)
 	point = tile.get_global_rect().get_center()
@@ -2817,7 +2817,7 @@ func _test_network_graphical_chain() -> void:
 	session.set_physics_process(false)
 	var state = session.state
 	state.external_world.set_edge_enabled("T01", true)
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Graphical chain fixture HF")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Graphical chain fixture HF")
 	session.advance(3.0)
 	app._set_contextual_mode(false)
 	app._dispatch(2)
@@ -2949,7 +2949,7 @@ func _test_network_fault_activity() -> void:
 	session.set_physics_process(false)
 	var state = session.state
 	check(not state.external_world.edge_available("T01", state.scenario_seconds()), "Scenario retains initial T01 physical fault")
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Fault activity fixture HF")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Fault activity fixture HF")
 	session.advance(3.0)
 	app._set_contextual_mode(false)
 	app._dispatch(2)
@@ -3222,12 +3222,16 @@ func _test_hf_instrument() -> void:
 	var state = app.station_session.state
 	var hf = state.hf_link
 	var now: int = state.scenario_seconds()
-	check(page._meters.values == [null,null,null] and page._connect_button.disabled, "Unconfigured receiver has no fabricated measurement")
+	check(page._meters.values == [null,null,null] and page._connect_button.disabled, "Initial tuned receiver has no fabricated measurement or processor")
 	_comms_button(page._channel_button)
 	_comms_button(page._choice_rows[1])
-	check(hf.readings().channel.is_empty() and page._candidate == "B", "Channel browsing is nonmutating")
+	check(hf.readings().channel == "A" and page._candidate == "B", "Channel browsing is nonmutating")
 	_right_click()
 	check(app.page == "hf_link" and page._choice_key.is_empty(), "HF right-click cancels preview")
+	_comms_button(page._channel_button)
+	_comms_button(page._choice_rows[1])
+	_comms_button(page._apply)
+	check(hf.readings().channel == "B", "Explicit retune from default channel A")
 	_comms_button(page._channel_button)
 	_comms_button(page._choice_rows[0])
 	_comms_button(page._apply)
@@ -3751,7 +3755,7 @@ func _test_remote_node_interface() -> void:
 	app._network._map.open_requested.emit("WX-01")
 	check(app.page == "remote_node" and state.export_state() == before, "Double-click opens offline terminal without constructing routes")
 	_right_click()
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote instrument fixture HF")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote instrument fixture HF")
 	session.advance(15.0)
 	# Exercise the production terrestrial topology using the real map
 	# commands, not a fixture repair or a pre-established connection.

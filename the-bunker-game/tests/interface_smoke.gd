@@ -12,6 +12,7 @@ const Session = preload("res://simulation/station_session.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 var failures := 0
@@ -3761,6 +3762,9 @@ func _test_remote_node_interface() -> void:
 	check(app._network.selected_id == "MERIDIAN" and is_equal_approx(app._network._map.pan, original_pan), "Background deselection returns to node overview without recentering")
 	app._network.select_item("node", "WX-01")
 	var before := state.export_state()
+	var capture := Profiler.new()
+	state.set_profiler(capture)
+	app._refresh_overview()
 	check(app._network.command_slots().get(6, {}).get("action") == "open_node" and app._network._command_buttons[6].visible, "Offline endpoint offers pointer OPEN")
 	_comms_button(app._network._command_buttons[6])
 	check(app.page == "remote_node" and app._remote_node.target == "WX-01" and app._remote_node._connection.text.contains("OFFLINE"), "OPEN reaches local offline terminal")
@@ -3768,6 +3772,14 @@ func _test_remote_node_interface() -> void:
 		app.free()
 		return
 	check(state.export_state() == before and not app._remote_node._service_buttons["REPOSITORY"].visible, "Uncontacted offline node creates no request or undiscovered service")
+	app._refresh_overview()
+	state.set_profiler(null)
+	var scope_ids: Array = []
+	for row in capture.report().scopes:
+		scope_ids.append(row.scope)
+	for scope in ["ui.network_page", "ui.remote_map", "ui.remote_terminal", "ui.network_predictions", "network.full_readings", "network.remote_readings"]:
+		check(scope in scope_ids, "Live capture exposes " + scope)
+	check(state.export_state() == before, "Instrument profiling does not change station state")
 	await process_frame
 	await process_frame
 	check(is_instance_valid(app._remote_map) and app._remote_map.selection_id == "WX-01" and app._remote_map.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Remote workspace keeps an actual read-only node map")

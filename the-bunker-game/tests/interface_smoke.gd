@@ -13,6 +13,7 @@ const SaveStore = preload("res://persistence/save_store.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 var failures := 0
@@ -3620,6 +3621,12 @@ func _test_profiler_interface() -> void:
 		app.queue_free()
 		await process_frame
 		return
+	for case_id in ProfileWorkloads.CASES:
+		check(_press_config_button(app, case_id.to_upper()) and app._profile_case == case_id and app._profiler_page._case == case_id, "Select profiler workload: " + case_id)
+	app._profiler_action("case", "unknown")
+	check(app._profile_case == ProfileWorkloads.CASES[-1], "Reject unknown profiler workload")
+	check(_press_config_button(app, "NOMINAL") and app._profile_case == "nominal", "Return to nominal benchmark")
+	check(app.station_session.state.export_state() == baseline, "Workload selection does not change live station")
 	check(_press_config_button(app, "TIMINGS: ON") and not app._profile_instrumented, "Disable profiler timing")
 	check(_press_config_button(app, "TIMINGS: OFF") and app._profile_instrumented, "Re-enable profiler timing")
 	check(_press_config_button(app, "60 S") and _press_config_button(app, "RUN") and app._profile_benchmark.running, "Controlled benchmark begins")

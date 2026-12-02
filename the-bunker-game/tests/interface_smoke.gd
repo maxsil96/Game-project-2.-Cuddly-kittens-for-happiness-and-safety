@@ -3822,12 +3822,33 @@ func _test_remote_node_interface() -> void:
 		app.free()
 		return
 	_comms_button(app._remote_node._buttons[3])
+	var resumed_job: Dictionary = app._remote_node._job("DOWNLOAD", id)
+	var resumed_ok: bool = resumed_job.get("state") in ["ACTIVE", "QUEUED"]
+	check(resumed_ok, "Pointer RESUME accepts the retained job: " + app._remote_node._notice.text)
+	if not resumed_ok:
+		app.free()
+		return
 	app._dispatch(0)
-	for step in range(180):
+	check(app.page == "home" and not is_instance_valid(app._remote_node) and not session.is_config_paused(), "Remote instrument closes without pausing station")
+	# The nominal HF bottleneck is 48 B/s, not the 80 B/s terrestrial
+	# edge. Remaining content plus header takes ~171 seconds; TX,
+	# round-trip propagation and a preceding VERIFY can exceed 180.
+	# Bound the test with a modest scheduling margin, and exit as soon
+	# as the actual receipt commits. Do not change simulated time/rate.
+	for step in range(240):
 		session.advance(1.0)
 		if state.archive.contains(id):
 			break
-	check(state.archive.contains(id), "Acquisition completes while remote instrument is closed")
+		var retained: Dictionary = state.network.remote_services.jobs.get(resumed_job.id, {})
+		if retained.get("state") == "INTERRUPTED":
+			break
+	var completed: bool = state.archive.contains(id)
+	if not completed:
+		var evidence := state.network.remote_node_reading("WX-01")
+		check(false, "Acquisition completes while remote instrument is closed: jobs=%s; events=%s; HF=%s" % [str(evidence.jobs), str(evidence.events), str(state.hf_link.readings())])
+		app.free()
+		return
+	check(not state.network.remote_services.jobs.has(resumed_job.id), "Background receipt retires the exact resumed job")
 	app._dispatch(2)
 	check(app.page == "remote_node" and app._remote_node.caption(3) == "VIEW LOCAL", "Completed document exposes exact local viewer shortcut")
 	if app.page != "remote_node" or app._remote_node.caption(3) != "VIEW LOCAL":

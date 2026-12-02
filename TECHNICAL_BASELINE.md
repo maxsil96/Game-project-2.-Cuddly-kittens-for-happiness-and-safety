@@ -157,9 +157,39 @@ Interface regression checks supply parity, unchanged resource identity/margins, 
 
 #### NETWORK panning optimization
 
-A pure horizontal pan updates remembered workspace position without invoking the selection/softkey controller path. Preserve the existing cancellation of geometric ambiguity choices and their command refresh; access choices and BUILD previews are unaffected. The fixed LEO/HEO glyphs use their own retained CanvasItem with a narrow displayed-value signature and explicit hover/resize invalidation. The parent retains its original terrain texture crop, ground installations, clipped connections and hit geometry; orbital marks, frame and measured traffic are layered above it. Idle pan does not rebuild traffic segments. Active routes retain the original direction, clipping and animation age, including when a previously offscreen path comes into view. No new model work or render cadence change.
+A pure horizontal pan updates remembered workspace position without invoking the selection/softkey controller path. Preserve the existing cancellation of geometric ambiguity choices and their command refresh; access choices and BUILD previews are unaffected. The fixed LEO/HEO glyphs use their own retained CanvasItem with a narrow displayed-value signature and explicit hover/resize invalidation. The initial pass retained the original terrain texture crop, ground installations, clipped connections and hit geometry in the parent, with orbital marks, frame and measured traffic layered above it. The follow-up below further separates ground installations and miniature marks. Idle pan does not rebuild traffic segments. Active routes retain the original direction, clipping and animation age, including when a previously offscreen path comes into view. No new model work or render cadence change.
 
 New opt-in scopes: `ui.network_pan` (synchronous pan/callback work), `ui.network_draw_map`, `ui.network_draw_orbitals`, `ui.network_draw_minimap` (deferred CPU drawing commands). Compare G1 scrolling and G1 idle with the previous captures, including similar pan motion and viewport settings. Orbital redraw count should not track pure pan count; it can still change with live contacts, selection, hover or resize. Ground/connection drawing and miniature redraw costs remain measured candidates for subsequent work, not presumed bottlenecks. Regression verifies independent pan notifications, command identity and workspace position, geometric ambiguity cancellation, fixed orbital layer retention when draw callbacks execute, and unchanged network state. Existing geometry, drag, BUILD and traffic tests remain. Runtime/visual verification and matched performance measurements pending.
+
+#### First optimization pass — comparative evidence (2 December 2026)
+
+Owner-provided reports at `052b81e` on the same Windows N4200/Godot 4.7.2 laptop; original headless `66f22cc`, live `cddd237`. All 600-second bulk cases completed with zero reported failures (clock checks only). Manual CI passed on the first pass after pan restoration/runtime corrections, as reported by owner.
+
+| Case | Uninstrumented wall before → after (s) | Instrumented wall before → after (s) | Invalidation exclusive before → after (ms) |
+| --- | ---: | ---: | ---: |
+| NOMINAL | 3.236 → 2.367 | 2.637 → 2.549 | 117.682 → 114.66 |
+| ACTIVE | 4.591 → 4.058 | 4.305 → 4.276 | 319.522 → 273.97 |
+| REMOTE | 3.767 → 3.449 | 4.019 → 3.734 | 1082.458 → 770.56 |
+| NETWORK | 5.688 → 5.459 | 5.932 → 5.334 | 1650.375 → 1189.91 |
+
+All instrumented runs retain 2400 invalidation calls. REMOTE/NETWORK exclusive invalidation fell 28.8%/27.9%; retain structural proof reuse. Overall headless throughput increased in these samples but host variation limits causal attribution, particularly NOMINAL. Still far from the suspension objective; deeper simulation work deferred to a dedicated pass.
+
+| Capture (new timestamp UTC) | Duration before → after (s) | FPS before → after | Mean refresh before → after (ms) |
+| --- | ---: | ---: | ---: |
+| G1 scrolling (08:02:09) | 45.6 → 36.0 | 56.36 → 54.09 | 24.908 → 16.859 |
+| G1 idle (08:02:43) | 41.5 → 22.0 | 58.59 → 58.43 | 23.821 → 16.962 |
+| G2 traffic (08:05:49) | 56.9 → 32.1 | 56.44 → 57.63 | 33.755 → 21.540 |
+| G3 terminal idle (08:06:51) | 54.2 → 31.2 | 57.70 → 58.33 | 27.073 → 14.038 (map) |
+| G4 download (08:08:01) | 37.2 → 31.0 | 56.67 → 57.84 | 27.883 → 14.190 (map) |
+| G5 COMMS idle (08:08:48) | 44.6 → 23.5 | 50.95 → 57.49 | — → 8.759 |
+
+Live settings match reported 1067 × 600, 60 FPS cap, VSync on, 1x. Labels matched by chronological order; manual capture duration, route/time state, navigation and pan intensity are not controlled. Owner reports scrolling felt smoother with noticeably higher observed FPS and notes differing navigation/pan frequency may explain lower whole-capture G1 average. Treat this as positive playtest evidence; no confirmed panning regression. The measured 422 pan calls averaged 0.049 ms; 423 main map and miniature draws averaged 2.777 and 1.000 ms, respectively, and the orbital layer drew once. This confirms retained orbitals and cheap controller callbacks and motivates remaining presentation optimization independently of the ambiguous FPS comparison. Timing prediction scopes fell to ~6.6–6.9 ms from ~12.4–14.0 ms; remote map refresh roughly halved. G5 idle COMMS drew body once, header 24 times; mean reading and refresh 4.361/4.355 ms, header draw 1.801 ms. Maximum capture gap decreased from 397 to 217 ms, but cannot attribute max gaps to an operation. No GPU measurement or claim of locked 60 FPS.
+
+#### Targeted follow-up — retained regional/ground marks and indexed orbital lookups
+
+Retain the miniature relief/background, stationary installation/frame marks, and viewport fill/outline separately; pure horizontal pan changes only fill/outline positions. Resize changes viewport rectangle dimensions; directory changes invalidate installation marks. Main ground installation marks now draw in panorama coordinates on their own translated/scaled layer; preserve exact visible-center culling, original geometry, color, status, selection, hover, BUILD marks, stacking, hit rectangles and clipping. A stable visible set moves without new draw commands; crop crossings, visible-state changes and viewport resize redraw. Terrain crop and clipped links retain the original drawing path, not a new route rendering policy. New optional scopes `ui.network_draw_ground` and `ui.network_draw_minimap_marks`; `ui.network_draw_map` and `ui.network_draw_minimap` now cover narrower drawing work, so compare combined calls/time rather than individual scopes in isolation.
+
+Immutable known/world catalogue snapshots index their own exact protocol aliases bidirectionally and search ordered validated contact windows by end (including previous-cycle seam and next-cycle wrap). Local, remote and crosslink semantics remain exact. Independent test oracle compares old linear and indexed search at all baked boundaries and synthetic edge cases, with offset and negative/long times; existing geometry/equivalence tests retained. Interface regression checks transform, original crop invalidation, state changes, viewport size and draw retention. These are source-reviewed changes, not runtime-verified or measured yet. Fresh manual CI and focused G1 pan/idle, G3/G4 and orbital timing comparisons are sufficient before final review; repeat connected headless cases to detect effects of the shared contact lookup change.
 
 ### Historical simulation performance evidence
 

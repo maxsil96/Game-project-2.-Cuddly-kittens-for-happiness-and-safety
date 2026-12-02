@@ -26,6 +26,7 @@ const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
 const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
+const RemoteNodePage = preload("res://ui/remote_node_page.gd")
 const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
 
@@ -59,6 +60,10 @@ var _hf_link: HFLinkPage
 var _satellite: SatellitePage
 var _satellite_data: SatelliteDataPage
 var _network: NetworkPage
+var _remote_node: RemoteNodePage
+var _remote_target := ""
+var _remote_positions: Dictionary = {}
+var _remote_commands: Dictionary = {}
 var _catalogue: CataloguePage
 var _catalogue_selection := ""
 var _catalogue_terminal := "SAT-01"
@@ -91,7 +96,7 @@ const PARENTS := {"data": "home", "data_record": "data", "data_software": "data"
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
-	"satellite": "communications", "satellite_data": "satellite", "network": "communications", "catalogue": "communications"}
+	"satellite": "communications", "satellite_data": "satellite", "network": "communications", "remote_node": "network", "catalogue": "communications"}
 var page := "home"
 var _notice := ""
 var _resolution_notice := ""
@@ -276,6 +281,8 @@ func _command_context(slot: int, action: String) -> Variant:
 			return [_satellite_data_commands[slot], _satellite_data.terminal_id]
 		"network_command":
 			return [_network_commands[slot], _network.selection_kind, _network.selected_id]
+		"remote_command":
+			return [_remote_commands[slot], _remote_node.target, _remote_node.service]
 		"catalogue_command":
 			return _catalogue_commands.get(slot, {})
 		"alert_inspect":
@@ -330,6 +337,9 @@ func _remember_workspace() -> void:
 		position["kind"] = _network.selection_kind
 		position["selection"] = _network.selected_id
 		position["pan"] = _network._map.pan
+	if is_instance_valid(_remote_node):
+		_remote_positions[_remote_node.target] = _remote_node.position()
+		position["target"] = _remote_node.target
 	if is_instance_valid(_archive_page):
 		if _archive_page.workspace == "SOFTWARE":
 			_data_software_selection = _archive_page.software_selection
@@ -379,6 +389,10 @@ func _switch_subsystem(destination: String) -> void:
 		"catalogue":
 			_catalogue_selection = position.get("selection", _catalogue_selection)
 			_catalogue_terminal = position.get("terminal", _catalogue_terminal)
+		"remote_node":
+			_remote_target = position.get("target", "")
+			if not station_session.state.network.known_remote_node(_remote_target):
+				instrument = "network"
 		"network":
 			_network_kind = position.get("kind", "node")
 			_network_selection = position.get("selection", "MERIDIAN")
@@ -442,6 +456,11 @@ func _dispatch_context(slot: int) -> void:
 	if action == "data_action":
 		if is_instance_valid(_archive_page) and _data_commands.has(slot):
 			_archive_page.execute(_data_commands[slot][1])
+		_flash_context(slot)
+		return
+	if action == "remote_command":
+		if is_instance_valid(_remote_node) and _remote_commands.has(slot):
+			_remote_node.execute_slot(slot)
 		_flash_context(slot)
 		return
 	if action == "network_command":
@@ -616,6 +635,8 @@ func _render() -> void:
 	_satellite = null
 	_satellite_data = null
 	_network = null
+	_remote_node = null
+	_remote_commands.clear()
 	_catalogue = null
 	_catalogue_commands.clear()
 	_network_commands.clear()
@@ -763,7 +784,19 @@ func _render() -> void:
 		_network.readiness_provider = station_session.state.network_chain_rejection
 		_network.access_provider = station_session.state.network_construction_access
 		_network.command_requested.connect(_dispatch_context)
+		_network.open_requested.connect(_open_remote_node.bind(_network))
 		_refresh_overview()
+		_update_status()
+		return
+	elif page == "remote_node":
+		shell.heading.text = "MFD // REMOTE ACCESS TERMINAL"
+		_remote_node = RemoteNodePage.new(preferences.palette, _remote_target, _remote_positions.get(_remote_target, {}))
+		_remote_node.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(_remote_node)
+		_remote_node.command_requested.connect(_remote_pointer_command.bind(_remote_node))
+		_remote_node.view_local_requested.connect(_remote_view_local.bind(_remote_node))
+		_remote_node.selection_changed.connect(_update_remote_slots)
+		_refresh_remote_node()
 		_update_status()
 		return
 	elif page == "hf_link":
@@ -1024,6 +1057,8 @@ func _refresh_overview() -> void:
 		var now := station_session.state.scenario_seconds()
 		_catalogue.refresh(station_session.state.satellites.readings(now), station_session.state.known_orbit_revision, now, station_session.state.satellites.contacts.catalogue_record)
 		_update_catalogue_slots()
+	if is_instance_valid(_remote_node):
+		_refresh_remote_node()
 	if is_instance_valid(_network):
 		var now := station_session.state.scenario_seconds()
 		var contacts = station_session.state.satellites.contacts
@@ -1802,6 +1837,8 @@ func _reset_loaded_workspaces() -> void:
 	_network_kind = "node"
 	_network_selection = "MERIDIAN"
 	_network_pan = NetworkPage.NetworkMap.DEFAULT_PAN
+	_remote_target = ""
+	_remote_positions.clear()
 
 func _select_palette(id: String) -> void:
 	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open or id not in Palettes.IDS or preferences.palette == id:
@@ -2125,6 +2162,8 @@ func _dispatch_network(slot: int) -> void:
 		return
 	var command: Dictionary = _network_commands[slot]
 	match command.action:
+		"open_node":
+			_open_remote_node(command.target, _network)
 		"prev", "next":
 			_network.cycle_selection(-1 if command.action == "prev" else 1)
 		"kind":
@@ -2143,6 +2182,75 @@ func _dispatch_network(slot: int) -> void:
 		_:
 			var result := station_session.network_command(command.action,command.target,command.get("value",""))
 			_network.show_result(result)
+
+func _open_remote_node(id: String, source: NetworkPage) -> void:
+	if page != "network" or source != _network or source.has_preview() or not station_session.state.network.known_remote_node(id):
+		return
+	_network_kind = source.selection_kind
+	_network_selection = source.selected_id
+	_network_pan = source._map.pan
+	_remote_target = id
+	page = "remote_node"
+	_render()
+	if is_instance_valid(_remote_node):
+		_remote_node.initial_discovery()
+
+func _refresh_remote_node() -> void:
+	if not is_instance_valid(_remote_node):
+		return
+	var snapshot := station_session.state.network.remote_node_reading(_remote_node.target)
+	if snapshot.is_empty():
+		# Known-catalogue withdrawal invalidates this workspace.
+		_remote_target = ""
+		page = "network"
+		_render()
+		return
+	var possessed := {}
+	for entry in snapshot.observations.get("INDEX", {}).get("data", {}).get("entries", []):
+		if station_session.state.archive.contains(entry.id):
+			possessed[entry.id] = true
+	_remote_node.refresh(snapshot, possessed)
+	_update_remote_slots()
+
+func _update_remote_slots() -> void:
+	if page != "remote_node" or not is_instance_valid(_remote_node):
+		return
+	var commands := _remote_node.command_slots()
+	if commands == _remote_commands and _actions[7] == "remote_back":
+		_sync_softkey_bindings()
+		return
+	_remote_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "remote_command")
+	_bind(captions, 7, "BACK", "remote_back")
+	_configure_context(captions, preferences.keyboard_compatibility)
+
+func _remote_pointer_command(command: Dictionary, source: RemoteNodePage) -> void:
+	if page != "remote_node" or source != _remote_node or command.target != source.target:
+		return
+	var result: Dictionary
+	if command.action == "query":
+		result = station_session.network_command("query", command.target)
+	else:
+		result = station_session.remote_command(command.action, command.target, command.content, command.job_id)
+	if source == _remote_node:
+		source.show_result(result)
+		_refresh_remote_node()
+
+func _remote_view_local(id: String, source: RemoteNodePage) -> void:
+	if page != "remote_node" or source != _remote_node or not station_session.state.archive.contains(id):
+		return
+	# Explicit cross-subsystem jump; DATA retains its own fixed BACK parent.
+	_data_position["category"] = "ALL"
+	_data_position["selection"] = id
+	_data_position["scroll"] = 0
+	_data_view_id = id
+	if not station_session.open_archive_record(id):
+		return
+	page = "data_record"
+	_render()
 
 func _open_catalogue(terminal: String = "") -> void:
 	if terminal in ["SAT-01", "SAT-02"]:

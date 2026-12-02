@@ -1954,6 +1954,13 @@ func _test_logistics_layout() -> void:
 		check(not facility.intersects(LogisticsPage.ACTIVITY_RECT), "Station activity does not overlap facility target")
 	for column in LogisticsPage.ACTIVITY_COLUMNS:
 		check(LogisticsPage.ACTIVITY_RECT.encloses(column), "Activity column fits station register")
+	check(bounds.encloses(LogisticsPage.COMMAND_STRIP) and not LogisticsPage.COMMAND_STRIP.intersects(LogisticsPage.ACTIVITY_RECT), "Reserved command strip fits below activity")
+	for bay in LogisticsPage.COMMAND_BAYS:
+		check(LogisticsPage.COMMAND_STRIP.encloses(bay), "Reserved well fits command strip")
+	for facility in LogisticsPage.FACILITY_RECTS:
+		var art := LogisticsPage.facility_art_rect(facility)
+		check(facility.encloses(art) and art.end.y <= facility.end.y - 24.0 and art.size.x > LogisticsPage.ART_SIZE.x, "Enlarged artwork clears status footer")
+		check(not facility.intersects(LogisticsPage.COMMAND_STRIP), "Facility target clears reserved commands")
 	# Straight and bent tracks share the same centerline as the arrowhead.
 	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
 		var left := LogisticsPage.offset_rail(points, -2.0)
@@ -1964,6 +1971,14 @@ func _test_logistics_layout() -> void:
 		var end: Vector2 = points[points.size() - 1]
 		var direction: Vector2 = (end - points[points.size() - 2]).normalized()
 		check(arrow[1].is_equal_approx(end - direction * 3.0) and ((arrow[0] + arrow[2]) * 0.5).is_equal_approx(arrow[1] - direction * 9.0), "Arrow tip and wings centered on route")
+		var body := LogisticsPage.route_body(points)
+		check(body[body.size() - 1].is_equal_approx((arrow[0] + arrow[2]) * 0.5), "Patterned track ends at arrow base")
+	var straight := PackedVector2Array([Vector2.ZERO, Vector2(60, 0)])
+	var ties := LogisticsPage.route_marks(straight, 3.0, 13.0, 0.0)
+	var hatches := LogisticsPage.route_marks(straight, 3.5, 11.0, 3.0)
+	check(ties.size() >= 2 and ties.size() % 2 == 0 and hatches.size() >= 2 and hatches.size() % 2 == 0, "Both route styles have paired markings")
+	if ties.size() >= 2 and hatches.size() >= 2:
+		check(is_equal_approx(ties[0].x, ties[1].x) and not is_equal_approx(hatches[0].x, hatches[1].x), "Rail ties perpendicular and guideway hatches diagonal")
 	var shell := Shell.new()
 	root.add_child(shell)
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
@@ -1978,6 +1993,7 @@ func _test_logistics_layout() -> void:
 			var workspace: Rect2 = shell.content.get_global_rect()
 			for button in overview.facility_buttons.values():
 				check(workspace.encloses(button.get_global_rect()) and button.size.x > 100.0 and button.size.y > 60.0, "Logistics facility target fits: " + palette)
+			check(overview.get_child_count() == 3, "Reserved command wells are not interactive controls")
 			check(not overview.is_processing(), "No recurring work for static logistics schematic")
 			shell.content.remove_child(overview)
 			overview.queue_free()

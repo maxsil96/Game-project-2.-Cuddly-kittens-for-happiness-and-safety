@@ -3,6 +3,9 @@ extends "res://ui/communications_page.gd"
 signal command_requested(command: Dictionary)
 const ArtGeometry = preload("res://ui/comms_asset_geometry.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+# Query the current owner attachment at draw time; never keep an ended capture.
+var draw_profiler_source: Callable
 const UPLINKS := ["SAT-01", "SAT-02", "HF-01"]
 const PULSE_SECONDS := 0.82
 const ICE_ONSET := 0.05
@@ -1348,6 +1351,9 @@ func _animate_traffic() -> void:
 		_rf_wave_canvas.queue_redraw()
 
 func _draw_rf_waves() -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.comms_draw_rf")
 	for id in UPLINKS:
 		var sample := _terminal_pulse(id)
 		var tx: bool = sample.get("tx",0)>0
@@ -1367,8 +1373,13 @@ func _draw_rf_waves() -> void:
 			var width := distance*0.32
 			var forward := d if tx else -d
 			_rf_wave_canvas.draw_polyline(PackedVector2Array([mid-forward*3.0+side*width,mid,mid-forward*3.0-side*width]),_ink("text_bright"),1.4,true)
+	if capture != null:
+		capture.end_scope()
 
 func _draw_traffic() -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.comms_draw_traffic")
 	for id in UPLINKS:
 		var sample := _terminal_pulse(id)
 		var tx: bool = sample.get("tx",0)>0
@@ -1386,6 +1397,8 @@ func _draw_traffic() -> void:
 			if _traffic_pulses[terminal].rack == id:
 				_traffic_canvas.draw_string(get_theme_default_font(),_status_point(id)+Vector2(0,15),"I/O",HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("accent"))
 				break
+	if capture != null:
+		capture.end_scope()
 
 # Keep changing countdowns and exchange counts out of the equipment canvas.
 func _header_text(pos: Vector2, value: String, font_size: int, role: String) -> void:
@@ -1434,6 +1447,9 @@ func _invalidate_header_if_changed() -> void:
 		_header_canvas.queue_redraw()
 
 func _draw_header() -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.comms_draw_header")
 	var frame := _ink("border")
 	_header_text(Vector2(8, 17), "COMMUNICATIONS", 19, "text_bright")
 	_header_canvas.draw_line(Vector2(0,38), Vector2(960,38), frame)
@@ -1449,6 +1465,8 @@ func _draw_header() -> void:
 		_header_text(Vector2(x,29), values[3+i], 13, "text_bright")
 	_header_text(Vector2(816,13), "ACTIVE EXCHANGES", 10, "muted")
 	_header_text(Vector2(816,29), values[5], 15, "text_bright")
+	if capture != null:
+		capture.end_scope()
 
 # All fields consumed by the body drawing, reduced to their visible states.
 # Do not include countdowns, raw signal levels, or transfer byte counts.
@@ -1479,6 +1497,9 @@ func _invalidate_diagram_if_changed() -> void:
 		_canvas.queue_redraw()
 
 func _draw_diagram() -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.comms_draw_body")
 	var frame := _ink("border")
 	var bright := _ink("text_bright")
 	var muted := _ink("muted")
@@ -1521,7 +1542,8 @@ func _draw_diagram() -> void:
 	_text_at(Vector2(494,316),"INFORMATION REGISTER",10,"muted")
 	if not _assignment.is_empty():
 		_text_at(Vector2(8,335),"ROUTE "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment)+" / SELECT RACK",11,"accent")
-
+	if capture != null:
+		capture.end_scope()
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 class TrafficGlyph:

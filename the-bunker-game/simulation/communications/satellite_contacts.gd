@@ -78,6 +78,33 @@ func predictions(now: int) -> Array[Dictionary]:
 		result.append(prediction(id, now))
 	return result
 
+# Same known intermittent contact semantics as prediction(), but no orbital
+# pointing work for the logical network map and overview countdowns.
+func timing_prediction(id: String, now: int) -> Dictionary:
+	if id not in _targets:
+		return {}
+	if _scenario_fixture != null:
+		var full: Dictionary = _scenario_fixture.call("prediction", id, now)
+		var timing := {}
+		for key in ["id", "orbital_id", "designation", "long_range", "start", "end", "visible", "seconds_to_start", "seconds_remaining"]:
+			if full.has(key):
+				timing[key] = full[key]
+		return timing
+	var object_id := _known.object_id(id)
+	var window := _known.contact_window(object_id, now)
+	if window.is_empty() or not window.has_contact or window.continuous:
+		return {}
+	return {"id": id, "orbital_id": object_id, "designation": window.designation,
+		"long_range": id.begins_with("HEO-"), "start": window.start, "end": window.end,
+		"visible": window.visible, "seconds_to_start": window.seconds_to_start,
+		"seconds_remaining": window.seconds_remaining}
+
+func timing_predictions(now: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in _targets:
+		result.append(timing_prediction(id, now))
+	return result
+
 # Remote receive capability and asymmetric propagation are scenario conditions.
 func set_receiver(id: String, enabled: bool, loss_db: float = 0.0) -> bool:
 	return id in _targets and world.set_receiver(id, enabled, loss_db)

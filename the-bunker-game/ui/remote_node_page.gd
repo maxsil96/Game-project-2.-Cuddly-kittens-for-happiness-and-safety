@@ -1,0 +1,348 @@
+extends VBoxContainer
+## Local remote-access instrument. All remote data comes from detached
+## observations; navigation and presentation never advance the transport.
+signal command_requested(command: Dictionary)
+signal view_local_requested(id: String)
+signal selection_changed
+const Palettes = preload("res://ui/palettes.gd")
+const CommandButton = preload("res://ui/command_button.gd")
+
+var palette_id: String
+var target: String
+var service := "OVERVIEW"
+var selected_content := ""
+var _snapshot: Dictionary = {}
+var _possessed: Dictionary = {}
+var _title: Label
+var _connection: Label
+var _route: Label
+var _service_stamp: Label
+var _heading: Label
+var _details: Label
+var _entries: VBoxContainer
+var _entry_buttons: Dictionary = {}
+var _entry_ids: Array = []
+var _service_buttons: Dictionary = {}
+var _progress: Label
+var _bar: ProgressBar
+var _console: Label
+var _notice: Label
+var _buttons: Dictionary = {}
+var _commands: Dictionary = {}
+
+func _init(palette: String, node: String, context: Dictionary = {}) -> void:
+	palette_id = palette
+	target = node
+	service = context.get("service", "OVERVIEW")
+	selected_content = context.get("content", "")
+
+func position() -> Dictionary:
+	return {"service": service, "content": selected_content}
+
+func _label(parent: Control, text: String, pixels: int, role: String = "text") -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", pixels)
+	label.add_theme_color_override("font_color", Palettes.color(palette_id, role))
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(label)
+	return label
+
+func _panel(parent: Control, expand: bool = false) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", Palettes.style(palette_id, "background", "border_bright"))
+	if expand:
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 3)
+	panel.add_child(stack)
+	return stack
+
+func _button(parent: Control, caption: String, callback: Callable) -> CommandButton:
+	var button := CommandButton.new()
+	button.text = caption
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 12)
+	button.custom_minimum_size.y = 25
+	button.command_pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
+func _ready() -> void:
+	add_theme_constant_override("separation", 5)
+	var header := _panel(self)
+	var line := HBoxContainer.new()
+	header.add_child(line)
+	_title = _label(line, target + " // REMOTE ACCESS", 17, "text_bright")
+	_connection = _label(line, "UNVERIFIED", 14, "warning")
+	_connection.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_route = _label(header, "", 11, "muted")
+	_route.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var workspace := HBoxContainer.new()
+	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	workspace.add_theme_constant_override("separation", 6)
+	add_child(workspace)
+	var sidebar := _panel(workspace)
+	sidebar.get_parent().custom_minimum_size.x = 174
+	_label(sidebar, "// SERVICE REGISTER", 12, "accent")
+	for name in ["OVERVIEW", "STATUS", "REPOSITORY"]:
+		var button := _button(sidebar, name, select_service.bind(name))
+		button.toggle_mode = true
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_service_buttons[name] = button
+	_service_stamp = _label(sidebar, "", 11, "muted")
+	_service_stamp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var main := _panel(workspace, true)
+	_heading = _label(main, "", 14, "accent")
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	main.add_child(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 3)
+	scroll.add_child(body)
+	_details = _label(body, "", 12)
+	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_entries = VBoxContainer.new()
+	body.add_child(_entries)
+	_progress = _label(main, "", 11, "text_bright")
+	_progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bar = ProgressBar.new()
+	_bar.custom_minimum_size.y = 10
+	_bar.show_percentage = false
+	main.add_child(_bar)
+	var actions := HBoxContainer.new()
+	main.add_child(actions)
+	for slot in [2, 3, 4, 5]:
+		var button := _button(actions, "", execute_slot.bind(slot))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_buttons[slot] = button
+		button.hide()
+	var log := _panel(self)
+	_label(log, "// LOCAL EXCHANGE LOG", 11, "accent")
+	_console = _label(log, "", 11, "muted")
+	_console.custom_minimum_size.y = 73
+	_console.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_notice = _label(self, "LOCAL TERMINAL READY", 11, "muted")
+	_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+func _stamp(seconds: int) -> String:
+	if seconds < 0:
+		return "NOT RECEIVED"
+	return "T+%02d:%02d:%02d" % [seconds / 3600, (seconds / 60) % 60, seconds % 60]
+
+func _reported() -> Array:
+	return _snapshot.get("observations", {}).get("DISCOVER", {}).get("data", {}).get("services", [])
+
+func _job(kind: String, content: String = "") -> Dictionary:
+	var jobs: Dictionary = _snapshot.get("jobs", {})
+	for id in jobs:
+		var job: Dictionary = jobs[id]
+		if job.request.kind == kind and job.request.content == content:
+			var result := job.duplicate(true)
+			result["id"] = id
+			return result
+	return {}
+
+func _reachable() -> bool:
+	return _snapshot.get("node", {}).get("status") == "REACHABLE"
+
+func _command(action: String, content: String = "", job_id: int = 0) -> Dictionary:
+	return {"action": action, "target": target, "content": content, "job_id": job_id}
+
+# Called only on an explicit OPEN, never from periodic refresh or workspace
+# restoration. Unreachable nodes remain entirely local.
+func initial_discovery() -> void:
+	if _reachable() and not _snapshot.get("observations", {}).has("DISCOVER") and _job("DISCOVER").is_empty():
+		command_requested.emit(_command("discover"))
+
+func select_service(name: String) -> void:
+	if name != "OVERVIEW" and name not in _reported():
+		return
+	if name == service:
+		return
+	service = name
+	_sync()
+	selection_changed.emit()
+	if not _reachable():
+		return
+	if name == "REPOSITORY" and not _snapshot.observations.has("INDEX") and _job("INDEX").is_empty():
+		command_requested.emit(_command("index"))
+	elif name == "STATUS" and _snapshot.node.report.is_empty() and _snapshot.node.can_query:
+		command_requested.emit(_command("query"))
+
+func select_content(id: String) -> void:
+	if id not in _entry_ids:
+		return
+	selected_content = id
+	_sync()
+	selection_changed.emit()
+
+func refresh(snapshot: Dictionary, possessed: Dictionary) -> void:
+	if snapshot == _snapshot and possessed == _possessed:
+		return
+	_snapshot = snapshot
+	_possessed = possessed
+	if service != "OVERVIEW" and service not in _reported():
+		service = "OVERVIEW"
+	_sync()
+
+func _sync_entries(entries: Array) -> void:
+	var ids: Array = []
+	for entry in entries:
+		ids.append(entry.id)
+	if ids != _entry_ids:
+		for child in _entries.get_children():
+			_entries.remove_child(child)
+			child.queue_free()
+		_entry_buttons.clear()
+		_entry_ids = ids
+		for id in ids:
+			var button := _button(_entries, "", select_content.bind(id))
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.toggle_mode = true
+			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			button.set_command_binding([target, "REPOSITORY", id])
+			_entry_buttons[id] = button
+	if selected_content not in ids:
+		selected_content = "" if ids.is_empty() else ids[0]
+	for entry in entries:
+		var button: CommandButton = _entry_buttons[entry.id]
+		var job := _job("DOWNLOAD", entry.id)
+		var status: String = "LOCAL" if _possessed.has(entry.id) else job.get("state", "REMOTE")
+		button.text = "%s  //  %s  /  %d B" % [entry.title, status, entry.size]
+		button.set_pressed_no_signal(entry.id == selected_content)
+
+func _sync() -> void:
+	if _snapshot.is_empty():
+		return
+	var node: Dictionary = _snapshot.node
+	var observations: Dictionary = _snapshot.observations
+	var kind: String = node.definition.kind
+	_title.text = "%s  //  %s TERMINAL" % [target, "ORBITAL" if kind == "ORBITAL" else kind]
+	var active := false
+	var active_path: Dictionary = {}
+	for job in _snapshot.jobs.values():
+		if job.state == "ACTIVE":
+			active = true
+			active_path = job.get("path", {})
+			break
+	var route: Dictionary = active_path if active else node.path
+	_connection.text = "REACHABLE" if _reachable() else ("TRANSFER ACTIVE / UNVERIFIED" if active else "OFFLINE / " + str(node.status))
+	_connection.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if _reachable() else "warning"))
+	_route.text = "NO VERIFIED ROUTE / LOCAL WORKSPACE" if route.is_empty() else "%s %s  /  %d B/s  /  %d s ONE WAY  /  %s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency, " > ".join(PackedStringArray(route.nodes))]
+	_route.tooltip_text = _route.text
+	var reported := _reported()
+	for name in _service_buttons:
+		var button: CommandButton = _service_buttons[name]
+		button.visible = name == "OVERVIEW" or name in reported
+		button.set_pressed_no_signal(name == service)
+		button.set_command_binding([target, name] if button.visible else [])
+	var register: Dictionary = observations.get("DISCOVER", {})
+	_service_stamp.text = "REGISTER NOT LOADED" if register.is_empty() else "REGISTER RECEIVED\n" + _stamp(register.received_at)
+	_heading.text = "// " + service
+	var entries: Array = observations.get("INDEX", {}).get("data", {}).get("entries", [])
+	_entries.visible = service == "REPOSITORY"
+	if service == "REPOSITORY":
+		_sync_entries(entries)
+	_commands.clear()
+	if service == "OVERVIEW":
+		_details.text = "LOCAL REMOTE ACCESS SOFTWARE\nNODE: %s  /  CLASS: %s\nFORWARDING: %s\n\n%s" % [target, kind, "SUPPORTED" if node.definition.forward else "ENDPOINT", "Request the remote service register." if register.is_empty() else "Received services remain available locally. Refresh to request updated information."]
+		if _reachable() and _job("DISCOVER").is_empty():
+			_commands[2] = _command("discover")
+	elif service == "STATUS":
+		var report: Dictionary = node.report
+		_details.text = "STATUS NOT RECEIVED" if report.is_empty() else "%s / RECEIVED %s\n\n%s" % [node.equipment_observation.quality, _stamp(report.received_at), report.text]
+		if node.can_query:
+			_commands[2] = _command("query")
+	elif service == "REPOSITORY":
+		var index: Dictionary = observations.get("INDEX", {})
+		_details.text = "DIRECTORY NOT LOADED" if index.is_empty() else "DIRECTORY RECEIVED %s  /  %d RECORD(S)\nSelect a record to acquire or open its local copy." % [_stamp(index.received_at), entries.size()]
+		if _reachable() and _job("INDEX").is_empty():
+			_commands[2] = _command("index")
+		var job := _job("DOWNLOAD", selected_content)
+		if _possessed.has(selected_content):
+			_commands[3] = _command("view_local", selected_content)
+		elif not selected_content.is_empty():
+			if job.is_empty() and _reachable():
+				_commands[3] = _command("download", selected_content)
+			elif job.get("state") == "INTERRUPTED" and _reachable():
+				_commands[3] = _command("resume", selected_content, job.id)
+			if not job.is_empty() and job.state != "RECEIVED":
+				_commands[4] = _command("cancel", selected_content, job.id)
+	# Metadata requests may also be canceled explicitly.
+	var pending := _job("DISCOVER" if service == "OVERVIEW" else "INDEX") if service != "STATUS" else {}
+	if not pending.is_empty():
+		_commands[5] = _command("cancel", "", pending.id)
+	_sync_progress()
+	var lines := PackedStringArray()
+	for event in _snapshot.events:
+		lines.append("%s  %s  %s  %s" % [_stamp(event.time), event.action, event.outcome, event.uplink])
+	_console.text = "\n".join(lines) if not lines.is_empty() else "NO RETAINED EXCHANGES"
+	for slot in _buttons:
+		var button: CommandButton = _buttons[slot]
+		var command: Dictionary = _commands.get(slot, {})
+		button.visible = not command.is_empty()
+		button.disabled = command.is_empty()
+		button.text = caption(slot)
+		button.set_command_binding([] if command.is_empty() else [command, service])
+
+func _sync_progress() -> void:
+	var lines := PackedStringArray()
+	var progress := -1.0
+	for job in _snapshot.jobs.values():
+		var request: Dictionary = job.request
+		var text: String = "%s / %s" % [request.kind, job.get("phase", job.state)]
+		if request.kind == "DOWNLOAD":
+			text += " / %d / %d B" % [job.received, request.size]
+			if request.content == selected_content or progress < 0:
+				progress = float(job.received) / float(request.size)
+		if job.state == "ACTIVE":
+			var path: Dictionary = job.path
+			text += " / %s %d B/s" % [path.uplink, path.rate]
+			if request.kind != "DOWNLOAD":
+				text += " / %d / %d B" % [job.bytes, job.total]
+				if progress < 0 and job.phase in ["TX", "RX"]:
+					progress = float(job.bytes) / float(maxi(1, job.total))
+		lines.append(text)
+	var status: Dictionary = _snapshot.status_progress
+	if not status.is_empty():
+		lines.append("STATUS / " + str(status.phase))
+	_progress.text = "\n".join(lines) if not lines.is_empty() else "NO ACTIVE OR RETAINED TRANSFERS"
+	_bar.visible = progress >= 0
+	_bar.value = clampf(progress, 0, 1) * 100.0
+
+func caption(slot: int) -> String:
+	var action: String = _commands.get(slot, {}).get("action", "")
+	match action:
+		"discover", "query", "index": return "REFRESH" if (service == "OVERVIEW" and _snapshot.observations.has("DISCOVER")) or (service == "STATUS" and not _snapshot.node.report.is_empty()) or (service == "REPOSITORY" and _snapshot.observations.has("INDEX")) else "REQUEST"
+		"view_local": return "VIEW LOCAL"
+		"download": return "DOWNLOAD"
+		"resume": return "RESUME"
+		"cancel": return "CANCEL REQ" if slot == 5 else "CANCEL"
+	return ""
+
+func command_slots() -> Dictionary:
+	var result := {}
+	for slot in _commands:
+		var command: Dictionary = _commands[slot].duplicate(true)
+		command["caption"] = caption(slot)
+		result[slot] = command
+	return result
+
+func execute_slot(slot: int) -> void:
+	var command: Dictionary = _commands.get(slot, {})
+	if command.is_empty():
+		return
+	if command.action == "view_local":
+		view_local_requested.emit(command.content)
+	else:
+		command_requested.emit(command.duplicate(true))
+
+func show_result(result: Dictionary) -> void:
+	_notice.text = result.message
+	_notice.tooltip_text = result.message
+	_notice.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if result.accepted else "warning"))

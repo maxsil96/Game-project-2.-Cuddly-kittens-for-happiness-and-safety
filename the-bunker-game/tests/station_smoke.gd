@@ -2610,8 +2610,67 @@ func _test_timing_predictions() -> void:
 	check(overview.predictions == state.satellites.contacts.timing_predictions(259200), "Overview uses timing-only constellation")
 	check(state.export_state() == before, "Timing-only reads do not change authoritative state")
 
+# Independent linear oracle for the original contact selection algorithm.
+func _linear_contact_reference(windows: Array, now: int, offset: int) -> Dictionary:
+	var result := {"visible": false, "has_contact": not windows.is_empty(), "continuous": false,
+		"start": null, "end": null, "seconds_to_start": null, "seconds_remaining": 0}
+	if windows.is_empty():
+		return result
+	var cycle := OrbitGeometry.CYCLE_SECONDS
+	if windows.size() == 1 and windows[0] == [0, cycle]:
+		result.visible = true
+		result.continuous = true
+		result.seconds_to_start = 0
+		result.seconds_remaining = null
+		return result
+	var phase := OrbitGeometry.cycle_phase(now, offset)
+	for shift in [-cycle, 0, cycle]:
+		for item in windows:
+			var start: int = int(item[0]) + int(shift)
+			var end: int = int(item[1]) + int(shift)
+			if end <= phase:
+				continue
+			result.visible = start <= phase
+			result.start = now + start - phase
+			result.end = now + end - phase
+			result.seconds_to_start = maxi(0, start - phase)
+			result.seconds_remaining = end - phase if result.visible else 0
+			return result
+	return result
+
+func _test_indexed_contact_windows() -> void:
+	var cycle := OrbitGeometry.CYCLE_SECONDS
+	var sets: Array = [[], [[0, cycle]], [[100, 200]], [[20, 50], [cycle - 10, cycle + 15]]]
+	for id in OrbitBaseline.RECORDS:
+		sets.append(OrbitBaseline.RECORDS[id].windows)
+	for site in OrbitBaseline.REMOTE_SITES.values():
+		for windows in site.windows.values():
+			sets.append(windows)
+	for edge in OrbitBaseline.CROSSLINKS.values():
+		sets.append(edge.windows)
+	for windows in sets:
+		check(OrbitCatalogue.valid_windows(windows), "Indexed search fixture uses canonical windows")
+		var times: Array = [-cycle - 1, -60, -1, 0, 1, cycle - 1, cycle, cycle + 1, 10000 * cycle]
+		for window in windows:
+			for boundary in window:
+				for delta in [-1, 0, 1]:
+					times.append(int(boundary) + delta)
+		for phase_time in times:
+			for offset in [0, OrbitBaseline.SCENARIO_PHASE_OFFSET]:
+				var now: int = int(phase_time) - int(offset)
+				check(OrbitCatalogue.contact_at(windows, now, offset) == _linear_contact_reference(windows, now, offset), "Indexed window parity at " + str(now))
+	var known := OrbitCatalogue.new()
+	var subset := OrbitCatalogue.new(false, ["orbital-017"])
+	for id in known.ids():
+		var serial := int(id.get_slice("-", 1))
+		var alias := "LEO-%03d" % serial if serial <= 20 else "HEO-%03d" % (serial - 20)
+		check(known.protocol_id(id) == alias and known.object_id(alias) == id, "Indexed protocol identity " + id)
+	check(subset.protocol_id("orbital-021").is_empty() and subset.object_id("HEO-001").is_empty() and subset.object_id("LEO-017") == "orbital-017", "Index respects exact catalogue membership")
+	check(known.object_id("LEO-999").is_empty() and known.protocol_id("unknown").is_empty(), "Index rejects unknown identities")
+
 func _test_orbital_foundation() -> void:
 	_test_timing_predictions()
+	_test_indexed_contact_windows()
 	var known := OrbitCatalogue.new()
 	var world := OrbitCatalogue.new(true)
 	check(known.ids().size() == 22 and world.ids().size() == 22, "Independent initial orbital catalogues")

@@ -113,6 +113,8 @@ func _ready() -> void:
 	_bar = ProgressBar.new()
 	_bar.custom_minimum_size.y = 10
 	_bar.show_percentage = false
+	_bar.add_theme_stylebox_override("background", Palettes.style(palette_id, "panel_alt", "border"))
+	_bar.add_theme_stylebox_override("fill", Palettes.style(palette_id, "active_bg", "accent"))
 	main.add_child(_bar)
 	var actions := HBoxContainer.new()
 	main.add_child(actions)

@@ -1,0 +1,43 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: headless_bulk / workload: remote / instrumented: true
+Completed seconds: 600 / wall seconds: 3.734 / measured work seconds: 3.734
+Correctness: clock checks; no cross-partition comparison / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 052b81ee5780525cf7049445fdf45ff51034e684
+Electrical solver mode: conditional
+Simulated s / wall s: 160.69
+Steps: 600 / median 5.963 ms / P95 8.114 ms / P99 8.275 ms / max 8.885 ms
+Frame max gap: 0.000 ms; percentile samples: 600
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+network.invalidate_local | 2400 | 770.559 | 770.559 | 0.321 | 1.108 | 20.7%
+electrical.diagnostics | 600 | 654.854 | 654.854 | 1.091 | 1.364 | 17.6%
+station.readiness | 1200 | 453.126 | 453.126 | 0.378 | 0.608 | 12.2%
+satellite.advance | 600 | 249.847 | 249.847 | 0.416 | 0.589 | 6.7%
+station.alerts | 600 | 232.310 | 232.310 | 0.387 | 1.040 | 6.2%
+station.demand | 1200 | 214.614 | 214.614 | 0.179 | 0.299 | 5.8%
+station.step | 600 | 3720.734 | 197.286 | 6.201 | 8.885 | 5.3%
+network.advance | 600 | 896.805 | 193.649 | 1.495 | 4.133 | 5.2%
+network.exchange_advance | 600 | 144.803 | 144.803 | 0.241 | 0.571 | 3.9%
+electrical.reuse_check | 1200 | 131.185 | 131.185 | 0.109 | 0.178 | 3.5%
+network.reconcile | 600 | 486.900 | 112.731 | 0.812 | 1.067 | 3.0%
+network.path_reconstruct | 72 | 98.152 | 98.152 | 1.363 | 2.081 | 2.6%
+network.schedule_auto | 600 | 156.675 | 58.523 | 0.261 | 2.788 | 1.6%
+electrical.step | 600 | 188.322 | 57.137 | 0.314 | 0.389 | 1.5%
+station.traffic | 600 | 40.776 | 40.776 | 0.068 | 0.110 | 1.1%
+station.reconcile | 600 | 1790.997 | 33.983 | 2.985 | 3.607 | 0.9%
+communications.advance | 600 | 33.039 | 33.039 | 0.055 | 0.104 | 0.9%
+hf.advance | 600 | 22.869 | 22.869 | 0.038 | 0.087 | 0.6%
+station.observations | 600 | 9.102 | 9.102 | 0.015 | 0.055 | 0.2%
+external.advance | 600 | 6.901 | 6.901 | 0.012 | 0.033 | 0.2%
+network.schedule_remote | 600 | 5.288 | 5.288 | 0.009 | 0.055 | 0.1%
+Elapsed solver intervals: 600 / reused 600 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259628 | 8.885
+259602 | 8.470
+259520 | 8.426
+259790 | 8.419
+259466 | 8.376
+259844 | 8.278
+259556 | 8.275
+259668 | 8.248
+259494 | 8.230
+259764 | 8.227

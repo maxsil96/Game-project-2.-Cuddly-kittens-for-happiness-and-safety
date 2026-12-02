@@ -161,6 +161,26 @@ func active_bridges(binding: Dictionary) -> Array[Dictionary]:
 			result.append(bridge.duplicate(true))
 	return result
 
+# Eligibility-only query: never copy bridge records or create prefix slices.
+# Preserve active_bridges()'s known-directory and exact-binding gates.
+func has_active_bridge_prefix(binding: Dictionary, hops: Array) -> bool:
+	if not Records.valid_binding(_directory, binding):
+		return false
+	for bridge in _bridges.values():
+		if bridge.activation != "ACTIVE_INTENT" or bridge.binding != binding or not _bridge_known(bridge):
+			continue
+		var selected: Array = bridge.orbital_hops
+		if hops.size() > selected.size():
+			continue
+		var matches := true
+		for index in range(hops.size()):
+			if hops[index] != selected[index]:
+				matches = false
+				break
+		if matches:
+			return true
+	return false
+
 func has_active_intent(uplink: String) -> bool:
 	for bridge in _bridges.values():
 		if bridge.binding.uplink == uplink and bridge.activation == "ACTIVE_INTENT":

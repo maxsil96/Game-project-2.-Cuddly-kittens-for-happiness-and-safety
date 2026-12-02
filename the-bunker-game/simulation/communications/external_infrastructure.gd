@@ -1,20 +1,25 @@
 extends RefCounted
 ## Actual remote conditions. The directory is an independent historical record.
 const NODES := {
-	"RLY-01": {"kind": "RELAY", "position": Vector2(0.20, 0.34), "dishes": 0, "forward": true},
+	"RLY-01": {"kind": "RELAY", "position": Vector2(0.235294, 0.026316), "dishes": 0, "forward": true},
 	"RLY-02": {"kind": "RELAY", "position": Vector2(0.47, 0.27), "dishes": 0, "forward": true},
 	"RLY-03": {"kind": "RELAY", "position": Vector2(0.68, 0.65), "dishes": 1, "forward": true},
+	"RLY-04": {"kind": "RELAY", "position": Vector2(0.20, 0.34), "dishes": 0, "forward": true},
 	"WX-01": {"kind": "WEATHER", "position": Vector2(0.82, 0.37), "dishes": 1, "forward": false},
 }
 # Bidirectional compatible potential links. Remote contact schedules use the
 # same scenario-clock cycle as the local orbital directory.
 const EDGES := {
-	"T01": {"a": "RLY-01", "b": "RLY-02", "rate": 80, "latency": 1, "windows": []},
 	"T02": {"a": "RLY-02", "b": "RLY-03", "rate": 128, "latency": 1, "windows": []},
 	"T03": {"a": "RLY-02", "b": "WX-01", "rate": 256, "latency": 1, "windows": []},
+	# T01 is retired. RLY-01 now occupies the unobstructed channel A site;
+	# T04 serves the occluded RLY-04 site and T05 serves the regional relay.
+	"T04": {"a": "RLY-01", "b": "RLY-04", "rate": 80, "latency": 1, "windows": []},
+	"T05": {"a": "RLY-01", "b": "RLY-02", "rate": 128, "latency": 1, "windows": []},
 }
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
+const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
 var _configuration: RemoteConfiguration
 var orbital_catalogue: Catalogue
 var _scenario_fixture: RefCounted
@@ -37,7 +42,12 @@ func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> 
 		_nodes[id] = {"online": true, "beacon": true, "receiver": true,
 			"forward": _definitions[id].forward, "dishes": _definitions[id].dishes, "loss": 0.0}
 	for id in _edge_definitions:
-		_edges[id] = id != "T01"
+		_edges[id] = true
+	# Hidden failures in regression scenarios are injected separately from
+	# the directory. All production terrestrial links start physically available.
+	if _scenario_fixture != null and _scenario_fixture.has_method("initial_disabled_edges"):
+		for id in _scenario_fixture.call("initial_disabled_edges"):
+			set_edge_enabled(id, false)
 
 # Initial scenario topology from the supplied catalogue, independent of world
 # equipment state. The router calls this with the station-known catalogue.
@@ -111,7 +121,8 @@ func uplink_loss(id: String) -> float:
 func set_relay_condition(beacon: bool, receiver: bool, upstream: bool) -> void:
 	set_beacon("RLY-01", beacon)
 	set_receiver("RLY-01", receiver)
-	set_edge_enabled("T01", upstream)
+	for id in _relay_upstream_edges():
+		set_edge_enabled(id, upstream)
 
 func advance_interval() -> void:
 	_relay_seconds = _relay_seconds + 1 if receiver_available("RLY-01") else 0
@@ -119,8 +130,24 @@ func advance_interval() -> void:
 func relay_uptime() -> int:
 	return _relay_seconds
 
+# Native HF status describes physical upstream availability at its direct
+# relay, not a configured or verified route to a distant service.
+func _relay_upstream_edges() -> Array[String]:
+	var result: Array[String] = []
+	for id in _edge_definitions:
+		var edge: Dictionary = _edge_definitions[id]
+		if not edge.has("orbital_id") and not edge.has("crosslink") and edge.windows.is_empty() and "RLY-01" in [edge.a, edge.b]:
+			if _definitions[edge.a].kind != "ORBITAL" and _definitions[edge.b].kind != "ORBITAL":
+				result.append(id)
+	return result
+
 func relay_upstream() -> bool:
-	return _edges["T01"] and receiver_available("RLY-02")
+	for id in _relay_upstream_edges():
+		var edge: Dictionary = _edge_definitions[id]
+		var neighbor: String = edge.b if edge.a == "RLY-01" else edge.a
+		if _edges[id] and receiver_available(neighbor):
+			return true
+	return false
 
 # Pure predicted remaining time from the supplied catalogue and definition.
 # -1 = persistent/continuous, 0 = unavailable at this scenario second.
@@ -185,6 +212,13 @@ func status_payload(id: String, sequence: int, now: int) -> Dictionary:
 		"equipment": {"functioning_sat_terminals": int(unit.dishes), "forwarding": bool(unit.forward)},
 		"text": "%s / STATUS ACK %06d\nSERVICE: RESPONDING\nFUNCTIONING SAT TERMINALS: %d\nFORWARDING: %s" % [
 			id, sequence, unit.dishes, "ENABLED" if unit.forward else "DISABLED"]}
+
+# Application service reply at modeled outbound delivery only. Static
+# authored descriptors are not part of the locally known topology directory.
+func remote_service_reply(request: Dictionary, now: int) -> Dictionary:
+	if not RemoteServices.valid_request(request) or not receiver_available(request.target):
+		return {}
+	return RemoteServices.reply_for(request, now)
 
 func accept_upload(destination: String, terminal: String, sequence: int, payload: PackedByteArray, now: int) -> void:
 	_uploads[destination + "/" + terminal] = {"sequence": sequence, "received_at": now, "payload": payload.duplicate()}

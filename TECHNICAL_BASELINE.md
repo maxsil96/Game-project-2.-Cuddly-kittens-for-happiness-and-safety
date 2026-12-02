@@ -38,21 +38,21 @@ No fixed general performance budget, frame-rate target or requirement to maintai
 
 ### Simulation advancement baseline
 
-Current measured baseline: the consolidated electrical hybrid pilot at `1bdbf8f869e0ffef9cf4d28d52bb8b75fc5599e0`, Windows Intel Pentium N4200, Godot 4.7.2. The first pilot is complete. These measurements are evidence for the [simulation development contract](ARCHITECTURE.md#simulation-development-contract), not universal performance requirements or permission to simplify gameplay.
+Latest measured ten-hour electrical checkpoint: the consolidated electrical hybrid pilot at `1bdbf8f869e0ffef9cf4d28d52bb8b75fc5599e0`, Windows Intel Pentium N4200, Godot 4.7.2. The first pilot is complete. These measurements are evidence for the [simulation development contract](ARCHITECTURE.md#simulation-development-contract), not universal performance requirements or permission to simplify gameplay.
 
-| Current verification / workload | Result |
+| Electrical checkpoint / workload | Result |
 | --- | --- |
 | Ten-hour nominal headless bulk | 145.324 s conditional vs 168.032 s unconditional (13.51% less wall time; exact final state and electrical forecast match) |
 | Initial historical ten-hour checkpoint | 179.698 s; current conditional run is 19.13% shorter, subject to cross-revision variability |
 | 600 s nominal same-build comparison | Approximately 12% less wall time; 600/600 reused in the instrumented run |
 | 600 s distress repeated comparison | No reproducible material wall-time penalty; 22 reuse / 578 fallback intervals in the instrumented run |
-| Provisional ten-hour suspension objective | Less than 30 s including normal suspension overhead; approximately 4.84x current raw throughput still needed |
+| Provisional ten-hour suspension objective | Less than 30 s including normal suspension overhead; approximately 4.84x that measured raw throughput still needed |
 
 See the [final ten-hour checkpoint](#final-ten-hour-nominal-checkpoint) and historical measurements for revision identity, full precision and limitations. The current coordinator still executes ordered one-second intervals; conditional electrical solving, narrow observation and power-coordination paths are implemented. Terminal suspension, actual wake responsiveness and analytical/global interval skipping are not implemented. Further optimization is driven by concrete new features and measured bottlenecks, not obligatory migration. ARM64/cyberdeck performance is not established by laptop results.
 
 #### Current reproducible benchmark commands
 
-Run from the repository root after import with the pinned engine (PowerShell; set `$godot` to the Godot console executable). The [headless benchmark](the-bunker-game/tests/suspension_benchmark.gd) supports nominal, active and distress cases.
+Run from the repository root after import with the pinned engine (PowerShell; set `$godot` to the Godot console executable). The [headless benchmark](the-bunker-game/tests/suspension_benchmark.gd) supports nominal, active, remote, network and distress cases.
 
 ```powershell
 # Compare advancement partitions, including publication and sliced execution.
@@ -66,13 +66,13 @@ Run from the repository root after import with the pinned engine (PowerShell; se
 & $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=36000 --case=nominal --mode=bulk --solver-compare=1 --export=1
 ```
 
-The paired option is bulk-only; it measures conditional and unconditional electrical paths separately from the same reference-prepared fixture, checks final persisted station state and electrical forecast outside timing, and exports separate reports. It does not independently verify every new owner or all intermediate transitions. The older shadow-only option has been retired. The active case now exercises a satellite diagnostic upload and HF query after retirement of the provisional GET EPH CSV download. Historical active workload measurements involved different work; do not compare them directly as a measured speedup. Preserve the historical reports.
+The paired option is bulk-only; it measures conditional and unconditional electrical paths separately from the same reference-prepared fixture, checks final persisted station state and electrical forecast outside timing, and exports separate reports. It does not independently verify every new owner or all intermediate transitions. The active case exercises a satellite diagnostic upload and HF query; historical reports may refer to a retired native CSV download. Historical active workload measurements involved different work; do not compare them directly as a measured speedup. Preserve the historical reports.
 
 ### Simulation profiler
 
 The opt-in development profiler instruments owner-local simulation boundaries in `simulation/debug/`, with explicit attachment to a station and its electrical owner. Timing is off by default, is not persisted or used in model decisions, and does not change the existing integration cadence. Measured scopes include station steps, demand/readiness, electrical solve and resource work, diagnostics/history, external infrastructure, HF/satellite/network advancement, observations/alerts and synchronous readings publication. Nested inclusive/exclusive timing separates child work from its caller; exclusive percentages are of total measured scope time, not total wall-clock or rendering time. Invocation counts, means, maxima, step percentiles (first 36,000 samples), slowest ten step timestamps and frame-start gaps are retained in bounded aggregates. Interactive measurements include ordinary command-triggered measured work and synchronous instrument updates, not GPU rendering times or every uninstrumented operation.
 
-Use CONFIG → DEBUG → PROFILER for an interactive capture or controlled benchmark. Workload choices share the headless fixture definitions: nominal, active HF query/satellite diagnostic upload, and electrical distress (explicit geothermal derating and low primary battery energy). Controlled durations: 60, 600, 3,600 or 36,000 simulated seconds. The graphical runner advances single seconds with a 12 ms target wall-time batch budget, leaves the live station paused, and compares exported state and the derived electrical forecast to an independent uninstrumented single-step reference using unconditional electrical solving; setup, reference execution and reporting are excluded from measured wall/work times. This checks the measured path against the reference at the final boundary, including profiling noninterference and conditional electrical equivalence, not equivalence across different partitions or correctness of every gameplay feature. Cancelled or failed setup/verification is reported as such, never as a successful equivalence test. Individual operations and fixture preparation can still block; a wall-time batch budget is not a hard latency bound.
+Use CONFIG → DEBUG → PROFILER for an interactive capture or controlled benchmark. Workload choices share the headless fixture definitions: nominal, active HF query/satellite diagnostic upload, remote (real WX-01 document partially receiving through a verified HF ground route), network (concurrent verified HF and SAT-02/LEO-010 weather routes), and electrical distress (explicit geothermal derating and low primary battery energy). All routed fixtures use production topology, catalogue, validated station commands and actual exchanges, not preseeded evidence. Preparation is outside measured execution; fixture setup fails if the intended state is not reached. A remote acquisition can finish during a run and an orbital route can expire; these are finite representative scenarios, not constant saturated stress tests. Controlled durations: 60, 600, 3,600 or 36,000 simulated seconds. The graphical runner advances single seconds with a 12 ms target wall-time batch budget, leaves the live station paused, and compares exported state and the derived electrical forecast to an independent uninstrumented single-step reference using unconditional electrical solving; setup, reference execution and reporting are excluded from measured wall/work times. This checks the measured path against the reference at the final boundary, including profiling noninterference and conditional electrical equivalence, not equivalence across different partitions or correctness of every gameplay feature. Cancelled or failed setup/verification is reported as such, never as a successful equivalence test. Individual operations and fixture preparation can still block; a wall-time batch budget is not a hard latency bound.
 
 Use TIMINGS OFF for an uninstrumented graphical comparison. Compare identical workloads, duration, instrumentation setting and rendering settings. Graphical wall time includes scheduling and VSync/FPS cap effects; work time measures execution of batches. Interactive work time is the sum of measured exclusive scopes, rather than a whole-run CPU total. For raw headless throughput use the current benchmark commands above; for a detailed headless profile and report:
 
@@ -88,9 +88,92 @@ Export JSON/TXT from the GUI to [benchmarks/results](benchmarks/results/README.m
 
 Follow the [simulation development and verification contracts](ARCHITECTURE.md#simulation-development-contract). A substantial recurring or scalable operation should have a focused measurement when existing scopes do not expose its cost. Prefer explicit capture attachment via `StationState.set_profiler()` and existing owner references. The capture is nullable and session-local; balance `begin_scope("domain.operation")` and `end_scope()` on every path, and leave the ordinary path free of timing allocations and expensive reporting. Use stable descriptive scope names. Add counters only for meaningful invocation, reuse or fallback behavior. Do not make gameplay depend on profiler state or host time.
 
-Add or extend reproducible fixture scenarios in `simulation/debug/profile_workloads.gd` when existing nominal, active and distress cases do not exercise a substantial new workload. Construct a detached station using validated inputs and commands; verify that intended operating states, dependencies and pending operations are actually present. Keep the fixture setup outside measured execution. When appropriate exercise normal, active and adverse regimes at representative equipment/operation counts; do not require new scenarios for every small feature. Extend the owner and station regression tests (and reference comparisons where appropriate) separately from the benchmark. A fixture or reference that shares the same new algorithm cannot independently prove that algorithm's correctness.
+Add or extend reproducible fixture scenarios in `simulation/debug/profile_workloads.gd` when existing nominal, active, remote, network and distress cases do not exercise a substantial new workload. Construct a detached station using validated inputs and commands; verify that intended operating states, dependencies and pending operations are actually present. Keep the fixture setup outside measured execution. When appropriate exercise normal, active and adverse regimes at representative equipment/operation counts; do not require new scenarios for every small feature. Extend the owner and station regression tests (and reference comparisons where appropriate) separately from the benchmark. A fixture or reference that shares the same new algorithm cannot independently prove that algorithm's correctness.
 
 Compare matching engine, revision, inputs, duration, execution mode and instrumentation. Examine absolute cost, invocation count, inclusive/exclusive timing, worst steps and scaling as well as total work and wall time. Compare uninstrumented throughput to establish actual benefit. Use short runs first; repeat anomalous or small differences and reserve long runs and target-hardware requests for substantial changes or milestones. Report what the workload verifies and what it does not. No hardware-dependent timing CI gate or fixed per-owner budget is established.
+
+### Communications performance verification
+
+Use the same pinned engine and host as the prior low-end laptop measurements. Use uninstrumented 600-second bulk comparisons and separate instrumented profiles before and after a substantive change. Capture exact Git HEAD and keep the JSON/TXT reports. Do not compare instrumented times directly against uninstrumented throughput. Run the fixture regressions first; no host timing threshold in CI.
+
+```powershell
+foreach ($case in @("nominal", "active", "remote", "network")) {
+    & $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=$case --mode=bulk --export=1
+    & $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=$case --mode=bulk --profile=1 --export=1
+}
+```
+
+For short interactive comparisons, arm a live capture from CONFIG → DEBUG → PROFILER, visit the intended page and remain there for a fixed representative duration; return to CONFIG to end capture and export. Use 1x, matching palette, resolution, VSync and frame cap. Record observed FPS separately on NETWORK (idle, panning and traffic), WX-01 remote terminal (idle and download), and COMMS idle. Match initial state, navigation, input frequency and duration where practical; an expanded console capture is optional. The isolated graphical benchmark does not render these instruments.
+
+Focused scopes for integrated comparisons:
+
+| Concern | Scopes |
+| --- | --- |
+| Route search and invalidation | `network.path_reconstruct`, `network.invalidate_local` |
+| Exchange and scheduling | `network.exchange_advance`, `network.schedule_remote`, `network.schedule_auto` |
+| Projections | `network.full_readings`, `network.map_readings`, `network.remote_readings`, `ui.network_predictions` |
+| Synchronous instruments | `ui.network_page`, `ui.remote_map`, `ui.remote_terminal`, `ui.comms_page`, `ui.comms_readings`, `ui.comms_refresh` |
+| Panning and deferred drawing | `ui.network_pan`, `ui.network_draw_map`, `ui.network_draw_orbitals`, `ui.network_draw_ground`, `ui.network_draw_minimap`, `ui.network_draw_minimap_marks`, `ui.comms_draw_body`, `ui.comms_draw_header`, `ui.comms_draw_traffic`, `ui.comms_draw_rf` |
+
+Inclusive scopes may overlap; compare exclusive costs or matching inclusive boundaries, not sums of nested work. Deferred CanvasItem callbacks measure CPU draw-command construction, not GPU work, render submission or all engine layout. Capture attachment is nullable, nonpersistent and gameplay-neutral; resolve the current attachment at draw time rather than holding a stopped capture. Idle COMMS need not produce RF draws. Since retained ground/miniature layers split scopes, compare combined calls/time with historical totals. Small instrumented deltas require uninstrumented confirmation.
+
+For planner-only scaling, run `& $godot --headless --path the-bunker-game --script res://tests/network_benchmark.gd` from the repository root. The opt-in benchmark compares reconstructed 22-satellite and synthetic 50-satellite planner batches at 1x/5x, with HF and explicitly selected HEO bridges. Planner-only timing does not measure integrated exchanges, rendered FPS or cyberdeck performance.
+
+The communications specification owns the current [route validity](COMMUNICATIONS_SYSTEM.md#routing-and-evidence), [map layers](COMMUNICATIONS_SYSTEM.md#network--reconstruction-and-further-development), [remote projections](COMMUNICATIONS_SYSTEM.md#unified-remote-node-interaction) and [orbital lookup](COMMUNICATIONS_SYSTEM.md#analytical-predictions-and-terrain) contracts. Do not retain time-dependent route ranking across intervals without independent dependency analysis. Current regressions compare structural proof reuse against the original validator over ACTIVE (90 s), REMOTE (90 s) and NETWORK (240 s) workloads; compare detached map fields and selected-node/aggregate job projections; verify supply/style parity, held commands, contact boundaries against a linear oracle, crop/resize/lifetime and draw retention where headless callbacks execute. These are finite equivalence checks, not proof of arbitrary topologies or rendered parity.
+
+#### Measured pre-optimization baseline
+
+Owner-provided JSON/TXT captures in `benchmarks/results/`, Windows Pentium N4200, Godot 4.7.2. Headless revision `66f22cc`, 600 simulated seconds per case, bulk, zero reported benchmark failures (clock checks; not full-state cross-partition comparison). The timings-on/off pairs are separate runs and show host variability; use matched comparisons rather than treating their difference as instrumentation overhead.
+
+| Workload | Uninstrumented wall (s) | Instrumented wall (s) | Invalidation exclusive (ms / share) |
+| --- | ---: | ---: | ---: |
+| NOMINAL | 3.236 | 2.637 | 117.682 / 4.48% |
+| ACTIVE | 4.591 | 4.305 | 319.522 / 7.44% |
+| REMOTE | 3.767 | 4.019 | 1082.458 / 27.03% |
+| NETWORK | 5.688 | 5.932 | 1650.375 / 27.88% |
+
+Each profile recorded 2400 invalidation calls. REMOTE starts during a partial download, not a sustained repeated-download workload. Route reconstruction was significant in ACTIVE and NETWORK; remote scheduler exclusive cost was below 0.15% in all four cases.
+
+Interactive revision `cddd237`, reported viewport 1067 × 600, 1x, 60 FPS cap, VSync on. Capture labels supplied by owner, in report timestamp order (UTC, 2 December 2026). Approximate capture-average frame rate is recorded frame gaps divided by wall duration, including navigation; the maximum gap is not attributable to a particular operation. Scope costs are mean inclusive times per invocation, not whole-frame or GPU measurements.
+
+| Capture / report UTC | Duration (s) | Approx. FPS | Max frame gap (ms) | Map/page refresh (ms) | Terminal refresh (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| G1 scrolling / 04:58:31 | 45.6 | 56.4 | 154.1 | 24.91 | — |
+| G1 idle / 04:59:42 | 41.5 | 58.6 | 146.2 | 23.82 | — |
+| G2 traffic / 05:03:51 | 56.9 | 56.4 | 175.5 | 33.75 | — |
+| G3 terminal idle / 05:05:58 | 54.2 | 57.7 | 171.9 | 27.07 | 4.12 |
+| G4 download / 05:07:37 | 37.2 | 56.7 | 181.4 | 27.88 | 5.84 |
+| G5 COMMS idle / 05:09:25 | 44.6 | 50.9 | 397.4 | — | — |
+
+G1 scrolling includes pointer panning (reported FPS drops); G5 had no connections or traffic. G5 publication averaged 20.38 ms but its internal COMMS cost was not separately scoped in this baseline. Network prediction work averaged 12.40–14.00 ms per map refresh; docked map accounted for 83–87% of the combined map/terminal cost. At this baseline, drawing and input costs were not isolated. The measured first pass below addresses timing-only projections, narrower map reads, reconciliation and COMMS/panning presentation.
+
+#### First optimization pass — comparative evidence (2 December 2026)
+
+Owner-provided reports at `052b81e` on the same Windows N4200/Godot 4.7.2 laptop; original headless `66f22cc`, live `cddd237`. All 600-second bulk cases completed with zero reported failures (clock checks only). Manual CI passed on the first pass after pan restoration/runtime corrections, as reported by owner.
+
+| Case | Uninstrumented wall before → after (s) | Instrumented wall before → after (s) | Invalidation exclusive before → after (ms) |
+| --- | ---: | ---: | ---: |
+| NOMINAL | 3.236 → 2.367 | 2.637 → 2.549 | 117.682 → 114.66 |
+| ACTIVE | 4.591 → 4.058 | 4.305 → 4.276 | 319.522 → 273.97 |
+| REMOTE | 3.767 → 3.449 | 4.019 → 3.734 | 1082.458 → 770.56 |
+| NETWORK | 5.688 → 5.459 | 5.932 → 5.334 | 1650.375 → 1189.91 |
+
+All instrumented runs retain 2400 invalidation calls. REMOTE/NETWORK exclusive invalidation fell 28.8%/27.9%; retain structural proof reuse. Overall headless throughput increased in these samples but host variation limits causal attribution, particularly NOMINAL. Still far from the suspension objective; deeper simulation work deferred to a dedicated pass.
+
+| Capture (new timestamp UTC) | Duration before → after (s) | FPS before → after | Mean refresh before → after (ms) |
+| --- | ---: | ---: | ---: |
+| G1 scrolling (08:02:09) | 45.6 → 36.0 | 56.36 → 54.09 | 24.908 → 16.859 |
+| G1 idle (08:02:43) | 41.5 → 22.0 | 58.59 → 58.43 | 23.821 → 16.962 |
+| G2 traffic (08:05:49) | 56.9 → 32.1 | 56.44 → 57.63 | 33.755 → 21.540 |
+| G3 terminal idle (08:06:51) | 54.2 → 31.2 | 57.70 → 58.33 | 27.073 → 14.038 (map) |
+| G4 download (08:08:01) | 37.2 → 31.0 | 56.67 → 57.84 | 27.883 → 14.190 (map) |
+| G5 COMMS idle (08:08:48) | 44.6 → 23.5 | 50.95 → 57.49 | — → 8.759 |
+
+Live settings match reported 1067 × 600, 60 FPS cap, VSync on, 1x. Labels matched by chronological order; manual capture duration, route/time state, navigation and pan intensity are not controlled. Owner reports scrolling felt smoother with noticeably higher observed FPS and notes differing navigation/pan frequency may explain lower whole-capture G1 average. Treat this as positive playtest evidence; no confirmed panning regression. The measured 422 pan calls averaged 0.049 ms; 423 main map and miniature draws averaged 2.777 and 1.000 ms, respectively, and the orbital layer drew once. This confirms retained orbitals and cheap controller callbacks and motivates remaining presentation optimization independently of the ambiguous FPS comparison. Timing prediction scopes fell to ~6.6–6.9 ms from ~12.4–14.0 ms; remote map refresh roughly halved. G5 idle COMMS drew body once, header 24 times; mean reading and refresh 4.361/4.355 ms, header draw 1.801 ms. Maximum capture gap decreased from 397 to 217 ms, but cannot attribute max gaps to an operation. No GPU measurement or claim of locked 60 FPS.
+
+#### Subsequent communications optimization checkpoint
+
+Manual CI [46839976643](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/46839976643) passed at `8d90484`, including indexed contact-window and retained-layer regressions. Further comparative captures were deliberately deferred. Additional gains from indexed identity/window lookups and retained ground/miniature rendering are not yet measured; no claim of locked 60 FPS or target-hardware visual parity. For a future focused comparison, repeat G1 panning/idle and G3/G4, inspect combined map drawing scopes and prediction costs, and repeat connected headless cases. The earlier capture data and benchmark pairs remain evidence for the measured first pass, not for later revisions.
 
 ### Historical simulation performance evidence
 
@@ -321,6 +404,6 @@ Archived headless Linux x86-64 profiles and endurance results provide comparativ
 
 ## Continuous integration
 
-The workflow runs only on pushes to main, normally after a PR merge. On Ubuntu Linux it checks the COMMS geometry and runs the geometry validator regressions before installing the SHA-256-verified Godot 4.7.2 stable release. It then imports the project and runs the station, electrical and interface smoke tests. Nonzero exit status, missing smoke success summaries or reported engine/script errors fail the job. Superseded runs for the same ref are canceled. Keep the engine pin and checksum in sync. See the [Godot smoke tests workflow](.github/workflows/godot-smoke.yml).
+The workflow is manual-only (`workflow_dispatch`); ordinary pushes and merges do not trigger it. On Ubuntu Linux it checks the COMMS geometry and runs the geometry validator regressions before installing the SHA-256-verified Godot 4.7.2 stable release. It then imports the project and runs the station, electrical and interface smoke tests. Nonzero exit status, missing smoke success summaries or reported engine/script errors fail the job. Superseded runs for the same ref are canceled. Keep the engine pin and checksum in sync. See the [Godot smoke tests workflow](.github/workflows/godot-smoke.yml).
 
-Before merging, run `python3 tools/generate_comms_geometry.py --check` and `python3 -m unittest discover -s tools -p 'test_generate_comms_geometry.py'` from the repository root, then import the project and run the three Godot smoke scripts. CI covers headless Linux regressions. The offline orbital-baseline generator has a separate `python3 tools/generate_orbital_baseline.py --check` mode (requires NumPy); use it when changing its inputs or generated orbital data. It is not currently a CI step. Graphical, Windows/Linux ARM64 export and target-hardware validation are separate. Keep generated script UIDs and asset import metadata in Git and keep the `.godot` cache out of it.
+Before merging, run `python3 tools/generate_comms_geometry.py --check` and `python3 -m unittest discover -s tools -p 'test_generate_comms_geometry.py'` from the repository root, then import the project and run the three Godot smoke scripts. CI covers headless Linux regressions through explicit manual `workflow_dispatch` only (GitHub Actions → Godot smoke tests → Run workflow → select the tested branch, or `gh workflow run godot-smoke.yml --ref <branch>`). Ordinary pushes and merges do not run it automatically; request a successful run on the intended revision before merging. Routine smoke tests should exercise short representative boundary workloads; reserve long-duration advances for opt-in benchmarks. The offline orbital-baseline generator has a separate `python3 tools/generate_orbital_baseline.py --check` mode (requires NumPy); use it when changing its inputs or generated orbital data. It is not currently a CI step. Graphical, Windows/Linux ARM64 export and target-hardware validation are separate. Keep generated script UIDs and asset import metadata in Git and keep the `.godot` cache out of it.

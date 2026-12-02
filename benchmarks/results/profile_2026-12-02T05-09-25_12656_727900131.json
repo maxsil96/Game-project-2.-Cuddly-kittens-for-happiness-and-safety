@@ -1,0 +1,275 @@
+{
+	"case": "live_session",
+	"completed_seconds": 44,
+	"correctness": "not checked (live gameplay)",
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"engine": "4.7.2-stable (official)",
+	"fps_limit": 60,
+	"instrumented": true,
+	"interrupted": false,
+	"logical_cpus": 4,
+	"max_fps": 60,
+	"mode": "interactive",
+	"os": "Windows",
+	"power_static_cache": true,
+	"profile": {
+		"exclusive_total_us": 1236668,
+		"frames": {
+			"count": 2272,
+			"max_gap_us": 397410
+		},
+		"scopes": [
+			{
+				"calls": 44,
+				"exclusive_percent": 72.5053935251822,
+				"exclusive_us": 896651,
+				"inclusive_us": 896651,
+				"max_us": 34777,
+				"mean_us": 20378.4318181818,
+				"scope": "session.readings_publication"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 4.80977918083107,
+				"exclusive_us": 59481,
+				"inclusive_us": 59481,
+				"max_us": 1839,
+				"mean_us": 1351.84090909091,
+				"scope": "electrical.diagnostics"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 4.21568278632584,
+				"exclusive_us": 52134,
+				"inclusive_us": 340017,
+				"max_us": 11538,
+				"mean_us": 7727.65909090909,
+				"scope": "station.step"
+			},
+			{
+				"calls": 88,
+				"exclusive_percent": 3.72088547613426,
+				"exclusive_us": 46015,
+				"inclusive_us": 46015,
+				"max_us": 745,
+				"mean_us": 522.897727272727,
+				"scope": "station.readiness"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 3.42743565775131,
+				"exclusive_us": 42386,
+				"inclusive_us": 42386,
+				"max_us": 3352,
+				"mean_us": 963.318181818182,
+				"scope": "satellite.advance"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 2.39530739050416,
+				"exclusive_us": 29622,
+				"inclusive_us": 38003,
+				"max_us": 1219,
+				"mean_us": 863.704545454546,
+				"scope": "network.reconcile"
+			},
+			{
+				"calls": 88,
+				"exclusive_percent": 1.98662858584519,
+				"exclusive_us": 24568,
+				"inclusive_us": 24568,
+				"max_us": 545,
+				"mean_us": 279.181818181818,
+				"scope": "station.demand"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 1.64029472744504,
+				"exclusive_us": 20285,
+				"inclusive_us": 30423,
+				"max_us": 943,
+				"mean_us": 691.431818181818,
+				"scope": "network.advance"
+			},
+			{
+				"calls": 176,
+				"exclusive_percent": 1.38032196191702,
+				"exclusive_us": 17070,
+				"inclusive_us": 17070,
+				"max_us": 328,
+				"mean_us": 96.9886363636364,
+				"scope": "network.invalidate_local"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 1.265092975641,
+				"exclusive_us": 15645,
+				"inclusive_us": 15645,
+				"max_us": 664,
+				"mean_us": 355.568181818182,
+				"scope": "station.alerts"
+			},
+			{
+				"calls": 88,
+				"exclusive_percent": 1.04126572370272,
+				"exclusive_us": 12877,
+				"inclusive_us": 12877,
+				"max_us": 263,
+				"mean_us": 146.329545454545,
+				"scope": "electrical.reuse_check"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 0.474905148350244,
+				"exclusive_us": 5873,
+				"inclusive_us": 18750,
+				"max_us": 548,
+				"mean_us": 426.136363636364,
+				"scope": "electrical.step"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 0.284393224373882,
+				"exclusive_us": 3517,
+				"inclusive_us": 3517,
+				"max_us": 138,
+				"mean_us": 79.9318181818182,
+				"scope": "station.traffic"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 0.280188377155389,
+				"exclusive_us": 3465,
+				"inclusive_us": 153576,
+				"max_us": 4678,
+				"mean_us": 3490.36363636364,
+				"scope": "station.reconcile"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 0.238463354756491,
+				"exclusive_us": 2949,
+				"inclusive_us": 2949,
+				"max_us": 96,
+				"mean_us": 67.0227272727273,
+				"scope": "communications.advance"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 0.0937195755045008,
+				"exclusive_us": 1159,
+				"inclusive_us": 1159,
+				"max_us": 58,
+				"mean_us": 26.3409090909091,
+				"scope": "hf.advance"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 0.0880592042488364,
+				"exclusive_us": 1089,
+				"inclusive_us": 1089,
+				"max_us": 59,
+				"mean_us": 24.75,
+				"scope": "network.schedule_remote"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 0.0713206778213716,
+				"exclusive_us": 882,
+				"inclusive_us": 882,
+				"max_us": 31,
+				"mean_us": 20.0454545454545,
+				"scope": "station.observations"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 0.0517519657660746,
+				"exclusive_us": 640,
+				"inclusive_us": 640,
+				"max_us": 19,
+				"mean_us": 14.5454545454545,
+				"scope": "external.advance"
+			},
+			{
+				"calls": 44,
+				"exclusive_percent": 0.029110480743417,
+				"exclusive_us": 360,
+				"inclusive_us": 360,
+				"max_us": 10,
+				"mean_us": 8.18181818181818,
+				"scope": "network.schedule_auto"
+			}
+		],
+		"solver_execution": {
+			"fallback": 0,
+			"fallback_reasons": {},
+			"reference": 0,
+			"reused": 44,
+			"steps": 44
+		},
+		"steps": {
+			"count": 44,
+			"max_us": 11538,
+			"mean_us": 7727.65909090909,
+			"median_us": 7584,
+			"p95_us": 8697,
+			"p99_us": 11538,
+			"sample_count": 44,
+			"samples_truncated": false,
+			"total_us": 340017,
+			"worst": [
+				{
+					"station_second": 259614,
+					"us": 11538
+				},
+				{
+					"station_second": 259632,
+					"us": 9629
+				},
+				{
+					"station_second": 259617,
+					"us": 8697
+				},
+				{
+					"station_second": 259640,
+					"us": 8496
+				},
+				{
+					"station_second": 259629,
+					"us": 8254
+				},
+				{
+					"station_second": 259625,
+					"us": 8196
+				},
+				{
+					"station_second": 259631,
+					"us": 8160
+				},
+				{
+					"station_second": 259633,
+					"us": 8152
+				},
+				{
+					"station_second": 259612,
+					"us": 8055
+				},
+				{
+					"station_second": 259635,
+					"us": 7991
+				}
+			]
+		}
+	},
+	"resolution": "(1067.0, 600.0)",
+	"revision": "cddd2375a403c506273d6e3f1962fa66377ca28d",
+	"schema": 1,
+	"solver_mode": "conditional",
+	"start_playable_second": 402,
+	"time_rate": 1,
+	"utc": "2026-12-02T05:08:36",
+	"vsync": true,
+	"wall_us": 44594742,
+	"work_us": 1236668
+}

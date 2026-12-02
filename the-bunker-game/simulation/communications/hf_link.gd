@@ -21,7 +21,7 @@ var _tx_loss_db := 0.0
 var _noise_dbm := -108.0
 
 # Configured local state and observed link state.
-var _channel := ""
+var _channel := RELAY_CHANNEL
 var _rack := ""
 var _hf_ready := false
 var _rack_ready := false

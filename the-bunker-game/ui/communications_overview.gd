@@ -3,6 +3,9 @@ extends "res://ui/communications_page.gd"
 signal command_requested(command: Dictionary)
 const ArtGeometry = preload("res://ui/comms_asset_geometry.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+# Query the current owner attachment at draw time; never keep an ended capture.
+var draw_profiler_source: Callable
 const UPLINKS := ["SAT-01", "SAT-02", "HF-01"]
 const PULSE_SECONDS := 0.82
 const ICE_ONSET := 0.05
@@ -22,6 +25,9 @@ var _holder: Control
 var _canvas: Control
 var _header_canvas: Control
 var _diagram_key: Array = []
+var _header_key: Array = []
+# Immutable styles scoped to this instrument and its palette.
+var _compact_styles: Dictionary = {}
 var _traffic_canvas: Control
 var _rf_wave_canvas: Control
 var _path_glyphs: Array[Node2D] = []
@@ -214,6 +220,21 @@ func _compact_button(b: Button) -> void:
 			compact.content_margin_bottom = 2.0
 			b.add_theme_stylebox_override(state, compact)
 
+# Reuse final compact resources, not full-margin styles followed by a
+# second override. Only replace a theme slot when its resource changes.
+func _set_compact_style(b: Button, state: String, fill: String, border: String) -> void:
+	var key := [palette_id, fill, border]
+	if not _compact_styles.has(key):
+		var style := Palettes.style(palette_id, fill, border)
+		style.content_margin_left = 3.0
+		style.content_margin_right = 3.0
+		style.content_margin_top = 2.0
+		style.content_margin_bottom = 2.0
+		_compact_styles[key] = style
+	var retained: StyleBox = _compact_styles[key]
+	if not b.has_theme_stylebox_override(state) or not is_same(b.get_theme_stylebox(state), retained):
+		b.add_theme_stylebox_override(state, retained)
+
 func _make_button(id: String, key: String, rect: Rect2) -> void:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
@@ -240,21 +261,25 @@ func _pointer_command(b: Button) -> void:
 		select_device(cmd.target)
 	execute_command(cmd)
 
-func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool) -> void:
+func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool, tooltip: String = "") -> void:
 	if b.has_meta("held_command") and (not enabled or b.get_meta("held_command") != cmd):
 		b.remove_meta("held_command")
-	b.text = caption
-	b.disabled = not enabled
-	b.set_meta("command",cmd)
-	b.tooltip_text = caption
+	if b.text != caption:
+		b.text = caption
+	if b.disabled == enabled:
+		b.disabled = not enabled
+	if not b.has_meta("command") or b.get_meta("command") != cmd:
+		b.set_meta("command",cmd)
+	var hint := caption if tooltip.is_empty() else tooltip
+	if b.tooltip_text != hint:
+		b.tooltip_text = hint
 
 func _button(id: String, key: String, caption: String, domain: String, action: String, value: String, enabled: bool, binding: Array = []) -> void:
 	var b: Button = _controls[id + "/" + key]
 	var command := {"domain": domain, "action": action, "target": id, "value": value}
 	if not binding.is_empty():
 		command["binding"] = binding
-	_set_control(b, caption, command, enabled and not _preview_active())
-	b.tooltip_text = caption + " / " + id
+	_set_control(b, caption, command, enabled and not _preview_active(), caption + " / " + id)
 
 func _preview_active() -> bool:
 	return not _assignment.is_empty() or not _choice_source.is_empty()
@@ -363,7 +388,7 @@ func _update_choice_register() -> void:
 	_sat_detail.hide()
 	_detail_title.text = _choice_source+" / "+("TARGET SELECT" if _choice_key == "target" else "CHANNEL SELECT")
 	_status.text = "CURRENT: "+(_choice_original if not _choice_original.is_empty() else "--")
-	_status.add_theme_color_override("font_color",_ink("accent"))
+	_set_label_ink(_status, _ink("accent"))
 	_power.text = "PENDING: "+(_choice_candidate if not _choice_candidate.is_empty() else "--")+"  (* CURRENT)"
 	for i in range(CHOICES_PER_PAGE):
 		var b: Button = _controls["choice/row"+str(i)]
@@ -375,8 +400,7 @@ func _update_choice_register() -> void:
 		_set_control(b,_choice_row_text(value),{"domain":"local","action":"choice_pick","target":_choice_source,"value":value},true)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var chosen := value == _choice_candidate
-		b.add_theme_stylebox_override("normal",Palettes.style(palette_id,"active_bg" if chosen else "panel","accent" if chosen else "border"))
-		_compact_button(b)
+		_set_compact_style(b, "normal", "active_bg" if chosen else "panel", "accent" if chosen else "border")
 	var pages := ceili(float(_choice_values.size())/CHOICES_PER_PAGE)
 	for key in ["prev","next"]:
 		var b: Button = _controls["choice/"+key]
@@ -420,7 +444,7 @@ func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary,
 			view.can_transfer = false
 			view.transfer = "IDLE"
 	super.refresh(devices, electrical, hf, scenario_now, local)
-	_header_canvas.queue_redraw()
+	_invalidate_header_if_changed()
 
 func _coupled() -> bool:
 	return _shared_sat.get("mode", "STANDARD") == "LONG RANGE"
@@ -451,7 +475,7 @@ func refresh_network(snapshot: Dictionary) -> void:
 		active.append(str(txn.uplink)+" / "+str(txn.target)+" "+str(txn.kind)+"\n"+str(txn.phase)+progress)
 	if _active_exchanges != active.size():
 		_active_exchanges = active.size()
-		_header_canvas.queue_redraw()
+		_invalidate_header_if_changed()
 	_exchange_label.text = "EXCHANGES / %02d" % _active_exchanges
 	for i in range(_exchange_rows.size()):
 		var entry: String = active[i] if i < active.size() else ("NONE" if i == 0 else "")
@@ -513,30 +537,27 @@ func _sync_rows() -> void:
 			row.add_theme_font_size_override("font_size", 11 if id in ANTENNAS else 10)
 			row.alignment = HORIZONTAL_ALIGNMENT_CENTER
 			row.custom_minimum_size = Vector2.ZERO
-		# The parent register replaces the normal style when selection changes.
-		_compact_button(row)
-		if id in ANTENNAS:
-			row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 216)
-			row.size = Vector2(ANTENNA_STATUS_WIDTH, 35)
-		else:
-			row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
-			row.size = Vector2(RACK_STACK_WIDTH, 52)
+			_compact_button(row)
+			if id in ANTENNAS:
+				row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 216)
+				row.size = Vector2(ANTENNA_STATUS_WIDTH, 35)
+			else:
+				row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
+				row.size = Vector2(RACK_STACK_WIDTH, 52)
+		# Parent selection styling is replaced with its final compact form.
+		_set_compact_style(row, "normal", "active_bg" if id == selected_id else "panel", "accent" if id == selected_id else "border")
 		var hint := row.text + ("\nOPEN SAT CTRL" if id.begins_with("SAT") else ("\nOPEN HF LINK" if id == "HF-01" else "\nOPEN EQUIP"))
 		if row.tooltip_text != hint:
 			row.tooltip_text = hint
 		row.disabled = not _choice_source.is_empty() or (not _assignment.is_empty() and (id not in RACKS or id == _assignment_original))
 	_update_buttons()
-	var total := 0.0
-	var supplied := 0.0
-	for unit in _devices:
-		var consumer: Dictionary = _consumers.get(unit.id, {})
-		total += float(consumer.get("requested_kw", 0.0))
-		supplied += float(consumer.get("delivered_kw", 0.0))
-	for sat in _sat_snapshot.values():
-		total += float(sat.heater_requested_kw)
-		supplied += float(sat.heater_kw)
-	_summary.text = "SUPPLY %.2f / %.2f kW" % [supplied, total]
 	_invalidate_diagram_if_changed()
+
+func _summary_caption(_ready: int, _degraded: int, _powered: int, delivered: float, demand: float) -> String:
+	return "SUPPLY %.2f / %.2f kW" % [delivered, demand]
+
+func _apply_row_style(row: Button, selected: bool) -> void:
+	_set_compact_style(row, "normal", "active_bg" if selected else "panel", "accent" if selected else "border")
 
 func _capture_row(id: String, row: Button) -> void:
 	row.set_meta("held_generation", _assignment_generation)
@@ -733,25 +754,18 @@ func _update_buttons() -> void:
 			var data := _uplink_data(id)
 			var port: Button = _controls[id+"/port"]
 			var binding: Array = [] if id == "HF-01" else [_coupled(), _shared_sat.get("tx", "") if _coupled() else ""]
-			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
-			var source_style := Palettes.style(palette_id,"active_bg" if id == _assignment else "background","accent" if id == _assignment else "border")
-			port.add_theme_stylebox_override("disabled",source_style)
-			_compact_button(port)
-			port.tooltip_text = "PROCESSOR ROUTING / "+("SAT-LR" if _coupled() and id.begins_with("SAT") else id)
+			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false), "PROCESSOR ROUTING / "+("SAT-LR" if _coupled() and id.begins_with("SAT") else id))
+			_set_compact_style(port, "disabled", "active_bg" if id == _assignment else "background", "accent" if id == _assignment else "border")
 		elif id in RACKS:
 			var port: Button = _controls[id+"/port"]
 			var routing := not _assignment.is_empty()
-			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
-			port.add_theme_stylebox_override("normal",Palettes.style(palette_id,"active_bg" if routing and id != _assignment_original else "panel","accent" if routing and id != _assignment_original else "border"))
-			_compact_button(port)
-			port.tooltip_text = id+" / "+_rack_condition(id)
+			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original), id+" / "+_rack_condition(id))
+			_set_compact_style(port, "normal", "active_bg" if routing and id != _assignment_original else "panel", "accent" if routing and id != _assignment_original else "border")
 		if _sat_snapshot.has(id):
 			for i in range(3):
 				var heater: Button = _controls[id+"/"+["off","anti","deice"][i]]
 				var chosen: bool = _sat_snapshot[id].heater_mode == ["OFF","ANTI-ICE","DE-ICE"][i]
-				var style := Palettes.style(palette_id,"active_bg" if chosen else "background","accent" if chosen else "border")
-				heater.add_theme_stylebox_override("disabled",style)
-				_compact_button(heater)
+				_set_compact_style(heater, "disabled", "active_bg" if chosen else "background", "accent" if chosen else "border")
 
 func _rack_owner(id: String) -> String:
 	if _coupled() and _shared_sat.data.active and _shared_sat.data.rack == id:
@@ -1337,6 +1351,9 @@ func _animate_traffic() -> void:
 		_rf_wave_canvas.queue_redraw()
 
 func _draw_rf_waves() -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.comms_draw_rf")
 	for id in UPLINKS:
 		var sample := _terminal_pulse(id)
 		var tx: bool = sample.get("tx",0)>0
@@ -1356,8 +1373,13 @@ func _draw_rf_waves() -> void:
 			var width := distance*0.32
 			var forward := d if tx else -d
 			_rf_wave_canvas.draw_polyline(PackedVector2Array([mid-forward*3.0+side*width,mid,mid-forward*3.0-side*width]),_ink("text_bright"),1.4,true)
+	if capture != null:
+		capture.end_scope()
 
 func _draw_traffic() -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.comms_draw_traffic")
 	for id in UPLINKS:
 		var sample := _terminal_pulse(id)
 		var tx: bool = sample.get("tx",0)>0
@@ -1375,15 +1397,16 @@ func _draw_traffic() -> void:
 			if _traffic_pulses[terminal].rack == id:
 				_traffic_canvas.draw_string(get_theme_default_font(),_status_point(id)+Vector2(0,15),"I/O",HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("accent"))
 				break
+	if capture != null:
+		capture.end_scope()
 
 # Keep changing countdowns and exchange counts out of the equipment canvas.
 func _header_text(pos: Vector2, value: String, font_size: int, role: String) -> void:
 	_header_canvas.draw_string(get_theme_default_font(), pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _ink(role))
 
-func _draw_header() -> void:
-	var frame := _ink("border")
-	_header_text(Vector2(8, 17), "COMMUNICATIONS", 19, "text_bright")
-	_header_canvas.draw_line(Vector2(0,38), Vector2(960,38), frame)
+# One exact rendered-value signature supplies the draw callback. No redraw
+# for unchanged countdowns/counts, even on repeated command publications.
+func _header_values() -> Array:
 	var ready := 0
 	var linked := 0
 	var free := 0
@@ -1402,11 +1425,6 @@ func _draw_header() -> void:
 			if s.data.state == "LINKED":
 				linked += 1
 	var values := ["%d/%d READY" % [ready,_devices.size()], "%d LINKED" % linked, "%d FREE" % free]
-	for i in range(3):
-		var x := 240.0+i*96
-		_header_canvas.draw_rect(Rect2(x,2,96,33), frame, false)
-		_header_text(Vector2(x+5,13), ["EQUIPMENT","LINK","PROCESSING"][i], 10, "muted")
-		_header_text(Vector2(x+5,29), values[i], 12, "text")
 	var next_aos: Dictionary = {}
 	var next_los: Dictionary = {}
 	for p in _predictions:
@@ -1417,12 +1435,38 @@ func _draw_header() -> void:
 			next_aos = p
 	for i in range(2):
 		var p: Dictionary = next_aos if i==0 else next_los
+		var seconds: int = p.get("seconds_to_start" if i==0 else "seconds_remaining",0)
+		values.append("--" if p.is_empty() else "%s %02d:%02d" % [p.id, seconds/60, seconds%60])
+	values.append("%02d" % _active_exchanges)
+	return values
+
+func _invalidate_header_if_changed() -> void:
+	var key := _header_values()
+	if key != _header_key:
+		_header_key = key
+		_header_canvas.queue_redraw()
+
+func _draw_header() -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.comms_draw_header")
+	var frame := _ink("border")
+	_header_text(Vector2(8, 17), "COMMUNICATIONS", 19, "text_bright")
+	_header_canvas.draw_line(Vector2(0,38), Vector2(960,38), frame)
+	var values := _header_values()
+	for i in range(3):
+		var x := 240.0+i*96
+		_header_canvas.draw_rect(Rect2(x,2,96,33), frame, false)
+		_header_text(Vector2(x+5,13), ["EQUIPMENT","LINK","PROCESSING"][i], 10, "muted")
+		_header_text(Vector2(x+5,29), values[i], 12, "text")
+	for i in range(2):
 		var x := 536.0+i*138
 		_header_text(Vector2(x,13), "NEXT AOS / PRED" if i==0 else "NEXT LOS / PRED", 10, "muted")
-		var seconds: int = p.get("seconds_to_start" if i==0 else "seconds_remaining",0)
-		_header_text(Vector2(x,29), "--" if p.is_empty() else "%s %02d:%02d" % [p.id, seconds/60, seconds%60], 13, "text_bright")
+		_header_text(Vector2(x,29), values[3+i], 13, "text_bright")
 	_header_text(Vector2(816,13), "ACTIVE EXCHANGES", 10, "muted")
-	_header_text(Vector2(816,29), "%02d" % _active_exchanges, 15, "text_bright")
+	_header_text(Vector2(816,29), values[5], 15, "text_bright")
+	if capture != null:
+		capture.end_scope()
 
 # All fields consumed by the body drawing, reduced to their visible states.
 # Do not include countdowns, raw signal levels, or transfer byte counts.
@@ -1453,6 +1497,9 @@ func _invalidate_diagram_if_changed() -> void:
 		_canvas.queue_redraw()
 
 func _draw_diagram() -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.comms_draw_body")
 	var frame := _ink("border")
 	var bright := _ink("text_bright")
 	var muted := _ink("muted")
@@ -1495,7 +1542,8 @@ func _draw_diagram() -> void:
 	_text_at(Vector2(494,316),"INFORMATION REGISTER",10,"muted")
 	if not _assignment.is_empty():
 		_text_at(Vector2(8,335),"ROUTE "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment)+" / SELECT RACK",11,"accent")
-
+	if capture != null:
+		capture.end_scope()
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 class TrafficGlyph:

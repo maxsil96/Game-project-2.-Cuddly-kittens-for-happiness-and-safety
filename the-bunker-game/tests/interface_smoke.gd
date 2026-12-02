@@ -12,6 +12,8 @@ const Session = preload("res://simulation/station_session.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 var failures := 0
@@ -87,7 +89,9 @@ func _run() -> void:
 	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
 	await _test_comms_live_indications()
+	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
+	await _test_remote_node_interface()
 	await _test_network_fault_activity()
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
@@ -312,7 +316,7 @@ func _run() -> void:
 	check(app._communications._hf_signal.text.contains("NO TELEMETRY"), "No fabricated receiver observations")
 	app._dispatch(6)
 	check(app.page == "hf_link" and app.shell.buttons[2].disabled and app.shell.buttons[3].disabled, "Unconfigured link cannot connect or query")
-	app._dispatch(0)
+	check(app._hf_link._snapshot.channel == "A", "HF starts on known preset")
 	app._dispatch(1)
 	check(app.shell.buttons[2].command == "CONNECT", "Configured ready local equipment permits acquisition")
 	_comms_button(app._hf_link._connect_button)
@@ -370,7 +374,7 @@ func _run() -> void:
 	check(app._satellite._target_preview and app._satellite._unit.target.is_empty(), "Target field opens nonmutating register")
 	_comms_button(app._satellite._smart_rows[app._satellite._smart_ids.find("ORB-01")])
 	check(app._satellite._unit.target.is_empty(), "Target selection remains pending")
-	_comms_button(app._satellite._smart_apply)
+	_comms_button(app._satellite._smart_rows[app._satellite._smart_ids.find("ORB-01")])
 	check(app._satellite._orb_box.text.contains("ORB-01") and app._satellite._rack_box.text.contains("NET-01"), "Pointer target and rack use dispatch")
 	app._dispatch(2)
 	app._dispatch(5)
@@ -477,6 +481,8 @@ func _run() -> void:
 	geometry_map._scale_factor = geometry_map.view_scale()
 	geometry_map._origin = Vector2.ZERO
 	geometry_map._clear_hits()
+	var empty_clicks: Array = []
+	geometry_map.background_clicked.connect(func(): empty_clicks.append(true))
 	var pan_press := InputEventMouseButton.new()
 	pan_press.button_index = MOUSE_BUTTON_LEFT
 	pan_press.pressed = true
@@ -497,7 +503,19 @@ func _run() -> void:
 	check(is_equal_approx(geometry_map.pan, 100.0), "Reverse drag responds immediately after clamp")
 	pan_press.pressed = false
 	geometry_map._gui_input(pan_press)
-	check(not geometry_map._dragging, "Release ends map drag")
+	check(not geometry_map._dragging and empty_clicks.is_empty(), "Release ends map drag without deselecting")
+	pan_press.pressed = true
+	geometry_map._gui_input(pan_press)
+	pan_press.pressed = false
+	geometry_map._gui_input(pan_press)
+	check(empty_clicks.size() == 1, "Blank click emits deselection on release")
+	geometry_map.preview_nodes = ["RLY-01"]
+	pan_press.pressed = true
+	geometry_map._gui_input(pan_press)
+	pan_press.pressed = false
+	geometry_map._gui_input(pan_press)
+	check(empty_clicks.size() == 1, "Blank click preserves BUILD preview")
+	geometry_map.preview_nodes.clear()
 	geometry_map._hit_nodes["MERIDIAN"] = Rect2(190, 210, 40, 40)
 	var picked: Array = []
 	geometry_map.selected.connect(func(kind: String, id: String): picked.append([kind, id]))
@@ -514,12 +532,12 @@ func _run() -> void:
 	geometry_map._gui_input(pan_press)
 	check(picked.back() == ["node", "MERIDIAN"] and not geometry_map._dragging, "Node glyph overrides connection indicator")
 	var build_hits: Array = []
-	geometry_map.build_requested.connect(func(id: String): build_hits.append(id))
+	geometry_map.open_requested.connect(func(id: String): build_hits.append(id))
 	geometry_map._hit_glyphs.clear()
 	geometry_map._hit_glyphs["RLY-01"] = Rect2(190, 210, 20, 20)
 	pan_press.double_click = true
 	geometry_map._gui_input(pan_press)
-	check(build_hits == ["RLY-01"], "Double-click dispatches node BUILD shortcut")
+	check(build_hits == ["RLY-01"], "Double-click dispatches node OPEN shortcut")
 	pan_press.double_click = false
 	geometry_map._hit_glyphs.clear()
 	geometry_map._hit_glyphs["MERIDIAN"] = Rect2(190, 210, 20, 20)
@@ -537,8 +555,29 @@ func _run() -> void:
 	check(is_equal_approx(map.pan, 634.0) and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
 	var orbit_before: Vector2 = map._point("ORB-01")
 	var original_network: Dictionary = app.station_session.state.network.export_state()
+	var pan_notifications: Array = []
+	var selection_notifications: Array = []
+	app._network.pan_changed.connect(func(value: float): pan_notifications.append(value))
+	app._network.selection_changed.connect(func(): selection_notifications.append(true))
+	var orbital_key: Array = map._orbital_key
+	var original_commands: Dictionary = app._network_commands.duplicate(true)
+	var pan_capture := Profiler.new()
+	app.station_session.state.set_profiler(pan_capture)
 	map.set_pan(0.0)
+	app.station_session.state.set_profiler(null)
+	check(pan_notifications == [0.0] and selection_notifications.is_empty() and app._network_pan == 0.0, "Pure pan remembers workspace without selection notification")
+	check(app._network_commands == original_commands and is_same(map._orbital_key, orbital_key), "Pure pan retains command and orbital state")
+	check(map._orbital_layer.get_parent() == map and map._border_layer.get_index() < map._traffic_layer.get_index(), "Fixed orbital marks and frame remain below retained traffic")
+	var pan_scopes: Array = []
+	for row in pan_capture.report().scopes:
+		pan_scopes.append(row.scope)
+	check("ui.network_pan" in pan_scopes and "network.full_readings" not in pan_scopes, "Pan capture does not query simulation readings")
 	check(map.ground_point("MERIDIAN") == Vector2(864, 318) and map._point("ORB-01") == orbit_before, "Ground anchor stays authored and orbital layer fixed")
+	app._network._open_choices([{"kind": "node", "id": "RLY-01"}, {"kind": "node", "id": "RLY-02"}])
+	var prior_notifications := selection_notifications.size()
+	map.set_pan(80.0)
+	check(app._network._choices.is_empty() and selection_notifications.size() == prior_notifications + 1 and app._network_pan == 80.0, "Pan still cancels geometric ambiguity and republishes commands once")
+	map.set_pan(0.0)
 	map.set_pan(3000.0)
 	check(is_equal_approx(map.pan, map.pan_limit()) and is_equal_approx(map.pan + map.visible_extent().x, 2880.0) and map._point("ORB-01") == orbit_before, "Dynamic pan clamps; ground moves, orbit does not")
 	var clipped: Array = map._clip_segment(Vector2(-20, 200), Vector2(200, 200))
@@ -633,9 +672,10 @@ func _run() -> void:
 	visible_test.free()
 	check(app.station_session.state.network.export_state() == original_network, "Pan changes no simulation state")
 	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
+	var first_edge: String = app._network._ids("edge")[0]
 	app._dispatch(2)
-	check(app._network.selection_kind == "edge" and app._network.selected_id == "T01", "MFD link selection")
-	check(not app.station_session.state.network.readings().edges["T01"].configured, "Selecting an edge does not establish it")
+	check(app._network.selection_kind == "edge" and app._network.selected_id == first_edge, "MFD link selection follows current directory order")
+	check(not app.station_session.state.network.readings().edges[first_edge].configured and app.station_session.state.network.export_state() == original_network, "Selecting an edge does not establish it")
 	app._network.select_item("node","ORB-01")
 	check(not app._network._connection_rows.has("S01"), "Default inspection hides unconfigured speculative connection")
 	app._network._all_links_button.set_pressed_no_signal(true)
@@ -2061,6 +2101,18 @@ func _test_satellite_command_holds() -> void:
 		session.satellite_command("track", "SAT-01")
 	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "Prepare carrier acquisition")
 	session.advance(185.0)
+	check(data.can_connect() and not antenna._session_button.disabled and antenna._session_button.text == "CONNECT", "SAT CTRL exposes the actual session eligibility")
+	# Same command stays bound to the exact target and processor.
+	var ctrl_connect: Button = antenna._session_button
+	ctrl_connect.button_down.emit()
+	_press_native(KEY_F23)
+	ctrl_connect.pressed.emit()
+	check(not data.active(), "Held CTRL CONNECT rejects a changed processor")
+	_press_native(KEY_F23)
+	_comms_button(ctrl_connect)
+	check(data.active() and antenna._session_button.text == "DROP" and app.page == "satellite", "Direct SAT CTRL CONNECT starts timed registration in place")
+	_comms_button(ctrl_connect)
+	check(not data.active() and antenna._session_button.text == "CONNECT", "Direct SAT CTRL DROP releases the same session")
 	_press_native(KEY_F21)
 	await process_frame
 	await process_frame
@@ -2145,7 +2197,7 @@ func _test_comms_command_holds() -> void:
 	check(data.readings().state == "REGISTERING" and data.rack == "NET-02", "A fresh COMMS CONNECT uses the displayed processor")
 
 	var hf = session.state.hf_link
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted, "Configure HF on a free processor")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted, "Configure HF on a free processor")
 	comms.select_device("HF-01")
 	_press_native(KEY_F22)
 	point = tile.get_global_rect().get_center()
@@ -2701,6 +2753,71 @@ func _test_comms_live_indications() -> void:
 	app._set_contextual_mode(false)
 	app._dispatch(2)
 	var comms = app._communications
+	var state: State = app.station_session.state
+	var before := state.export_state()
+	var capture := Profiler.new()
+	state.set_profiler(capture)
+	check(comms.draw_profiler_source.is_valid() and is_same(comms.draw_profiler_source.call(), capture), "COMMS draw timing obtains current capture")
+	app._refresh_overview()
+	state.set_profiler(null)
+	check(comms.draw_profiler_source.call() == null, "COMMS deferred draws cannot retain an ended capture")
+	var scope_ids: Array = []
+	for row in capture.report().scopes:
+		scope_ids.append(row.scope)
+	for scope in ["ui.comms_page", "ui.comms_readings", "ui.comms_refresh"]:
+		check(scope in scope_ids, "Live capture exposes " + scope)
+	check(comms._predictions == state.satellites.contacts.timing_predictions(state.scenario_seconds()), "COMMS overview receives timing-only constellation")
+	check(state.export_state() == before, "COMMS refresh profiling preserves station state")
+	var full_supply := state.electrical.readings()
+	for unit in state.communications.readings():
+		var expected: Dictionary = {}
+		for consumer in full_supply.consumers:
+			if consumer.id == unit.id:
+				expected = consumer
+				break
+		check(not expected.is_empty() and comms._consumers.get(unit.id, {}) == expected, "Narrow COMMS supply record parity " + unit.id)
+	check(comms._consumers.size() == state.communications.readings().size(), "COMMS receives only equipment supply records")
+	var retained_styles := {}
+	for key in ["HF-01/port", "SAT-01/port", "SAT-02/port", "NET-01/port", "NET-02/port", "SAT-01/off", "SAT-01/anti", "SAT-01/deice"]:
+		var button: Button = comms._controls[key]
+		var slot := "normal" if key.begins_with("NET") else "disabled"
+		var style := button.get_theme_stylebox(slot) as StyleBoxFlat
+		retained_styles[key] = style
+		check(style.content_margin_left == 3.0 and style.content_margin_right == 3.0 and style.content_margin_top == 2.0 and style.content_margin_bottom == 2.0, "Compact resource margins " + key)
+	var header_key: Array = comms._header_key
+	var original_summary: String = comms._summary.text
+	var port_button: Button = comms._controls["HF-01/port"]
+	var port_binding: Dictionary = port_button.get_meta("command")
+	port_button.button_down.emit()
+	app._refresh_overview()
+	check(is_same(header_key, comms._header_key) and comms._summary.text == original_summary, "Unchanged COMMS refresh retains header and final supply caption")
+	check(is_same(port_binding, port_button.get_meta("command")) and port_button.has_meta("held_command"), "Unchanged COMMS refresh preserves held command")
+	port_button.remove_meta("held_command")
+	for key in retained_styles:
+		var button: Button = comms._controls[key]
+		var slot := "normal" if key.begins_with("NET") else "disabled"
+		check(is_same(retained_styles[key], button.get_theme_stylebox(slot)), "Unchanged compact resource identity " + key)
+	# Exercise genuine style transitions using detached presentation inputs.
+	var saved_sat: Dictionary = comms._sat_snapshot
+	comms._sat_snapshot = saved_sat.duplicate(true)
+	var old_mode: String = saved_sat["SAT-01"].heater_mode
+	var next_mode := "OFF" if old_mode != "OFF" else "ANTI-ICE"
+	var heater: Button = comms._controls["SAT-01/off" if next_mode == "OFF" else "SAT-01/anti"]
+	var previous_style := heater.get_theme_stylebox("disabled")
+	comms._sat_snapshot["SAT-01"].heater_mode = next_mode
+	comms._update_buttons()
+	var changed_style := heater.get_theme_stylebox("disabled") as StyleBoxFlat
+	check(not is_same(previous_style, changed_style) and changed_style.bg_color == Palettes.color(comms.palette_id, "active_bg") and heater.disabled, "Changed heater mode updates retained style and eligibility")
+	comms._sat_snapshot = saved_sat
+	comms._update_buttons()
+	check(is_same(previous_style, heater.get_theme_stylebox("disabled")), "Returned heater state reuses original compact resource")
+	var previous_predictions: Array = comms._predictions
+	comms._predictions = [{"id": "ORB-01", "visible": false, "seconds_to_start": 123, "seconds_remaining": 0}]
+	comms._invalidate_header_if_changed()
+	check(comms._header_key[3] == "ORB-01 02:03" and comms._header_key[4] == "--", "Changed contact header preserves countdown rendering")
+	comms._predictions = previous_predictions
+	comms._invalidate_header_if_changed()
+	check(comms._header_key == header_key and state.export_state() == before, "Presentation fixture restores header without changing station")
 	if comms.palette_id == "amber":
 		check(comms._ice_hatch_color().is_equal_approx(Color.html("#69b9ec")), "Amber icing uses blue hatch ink")
 	check(comms._ice_band(null) == 0 and comms._ice_band(0.049) == 0 and comms._ice_band(0.05) == 1 and comms._ice_band(1.0) == 5, "Observed icing hatch starts at five percent")
@@ -2747,10 +2864,9 @@ func _test_comms_live_indications() -> void:
 	check(row.text == row_caption and is_same(row_style, row.get_theme_stylebox("normal")), "Unchanged COMMS register preserves caption and style")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
 	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
-	comms._controls["HF-01/channel"].button_down.emit()
-	comms._controls["HF-01/channel"].pressed.emit()
-	_comms_button(comms._controls["choice/row0"])
-	_comms_button(comms._controls["register/inspect"])
+	check(app.station_session.state.hf_link.readings().channel == "A", "Native traffic fixture starts on channel A")
+	# The preset is already configured. Reapplying it would be disabled
+	# and leave a selection preview open, blocking assignment.
 	comms._controls["HF-01/assign"].button_down.emit()
 	comms._controls["HF-01/assign"].pressed.emit()
 	comms._rows["NET-01"].button_down.emit()
@@ -2793,6 +2909,109 @@ func _comms_button(button: Button) -> void:
 	button.button_down.emit()
 	button.pressed.emit()
 
+# Keep asynchronous draw/layout checks isolated from the synchronous
+# navigation fixture, whose viewport has not yet been container-sorted.
+func _test_network_pan_layout() -> void:
+	var state := State.new()
+	var snapshot := state.network.readings()
+	var now := state.scenario_seconds()
+	var contacts := state.satellites.contacts
+	var before := state.export_state()
+	var map := NetworkPage.NetworkMap.new()
+	map.restore_initial_pan(2100.0)
+	map.clip_contents = true
+	root.add_child(map)
+	map.size = Vector2(640, 450)
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	await process_frame
+	await process_frame
+	await process_frame
+	check(not map._initial_pan_pending and is_equal_approx(map.pan, 2100.0), "Restoration retains pan beyond provisional reference limit")
+	# Use an actual production catalogue entry displayed by this map,
+	# rather than a legacy timing-fixture protocol identifier.
+	var orbital_id := ""
+	for id in snapshot.nodes:
+		if snapshot.nodes[id].definition.kind == "ORBITAL" and map._shown.has(id):
+			orbital_id = id
+			break
+	check(not orbital_id.is_empty(), "Production map exposes a known orbital for pan regression")
+	if orbital_id.is_empty():
+		map.free()
+		return
+	var orbit_before := map._point(orbital_id)
+	var draw_counts := {"map": 0, "orbitals": 0}
+	map.draw.connect(func(): draw_counts.map += 1)
+	map._orbital_layer.draw.connect(func(): draw_counts.orbitals += 1)
+	map.set_pan(120.0)
+	await process_frame
+	await process_frame
+	# Headless display may omit CanvasItem draws; when it draws, pure
+	# horizontal motion must not regenerate the fixed orbital graphics.
+	if draw_counts.map > 0:
+		check(draw_counts.orbitals == 0, "Pan redraw retains fixed orbital CanvasItem")
+	check(map._point(orbital_id) == orbit_before and is_equal_approx(map.pan, 120.0), "Stable viewport preserves orbital position during deferred pan")
+	# The main map and regional preview share the original pan geometry.
+	var miniature := NetworkPage.PanoramaOverview.new()
+	miniature.map = map
+	miniature.size = Vector2(240, 56)
+	root.add_child(miniature)
+	# Lifetime-bound callbacks also allow freeing the preview before the map.
+	map.pan_changed.connect(miniature.sync_viewport.unbind(1))
+	map.resized.connect(miniature.sync_viewport)
+	map.set_pan(634.0)
+	await process_frame
+	await process_frame
+	var ground_key: Array = map._ground_key
+	var view_size: Vector2 = miniature._view_size
+	var layer_counts := {"ground": 0, "miniature": 0, "marks": 0, "fill": 0, "outline": 0}
+	map._ground_layer.draw.connect(func(): layer_counts.ground += 1)
+	miniature.draw.connect(func(): layer_counts.miniature += 1)
+	miniature._marks.draw.connect(func(): layer_counts.marks += 1)
+	miniature._view_fill.draw.connect(func(): layer_counts.fill += 1)
+	miniature._view_outline.draw.connect(func(): layer_counts.outline += 1)
+	map.set_pan(644.0)
+	check(is_same(ground_key, map._ground_key) and map._ground_layer.position.is_equal_approx(Vector2(-644, 0)), "Pan within visible ground set retains panorama geometry")
+	check(miniature._view_fill.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_outline.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_size == view_size, "Miniature moves both viewport layers without rebuilding rectangle")
+	await process_frame
+	await process_frame
+	check(layer_counts == {"ground": 0, "miniature": 0, "marks": 0, "fill": 0, "outline": 0}, "Stable crop retains ground and miniature drawing commands")
+	# Crossing the original visibility boundary must remove ground glyphs.
+	map.set_pan(0.0)
+	check(map._ground_key != ground_key and map._ground_layer.position == Vector2.ZERO, "Crossing crop boundary invalidates ground marks")
+	map.set_pan(634.0)
+	var changed := snapshot.duplicate(true)
+	changed.nodes["RLY-01"].status = "NO REPLY"
+	map.refresh(changed, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	check(map._ground_key != ground_key, "Visible ground status change invalidates retained marks")
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	check(map._ground_key == ground_key, "Restored ground readings recover original display signature")
+	map.size = Vector2(960, 450)
+	check(miniature._view_size != view_size and miniature._view_size.is_equal_approx(miniature.viewport_box().size), "Resize changes retained miniature viewport width")
+	miniature.free()
+	map.set_pan(3000.0)
+	check(is_equal_approx(map.pan, 1920.0), "Settled viewport retains actual resize and pan limits")
+	map.free()
+	var superseded := NetworkPage.NetworkMap.new()
+	superseded.restore_initial_pan(2100.0)
+	root.add_child(superseded)
+	superseded.size = Vector2(640, 450)
+	superseded.set_pan(80.0)
+	await process_frame
+	await process_frame
+	check(is_equal_approx(superseded.pan, 80.0) and not superseded._initial_pan_pending, "Explicit pan supersedes initial restoration")
+	superseded.free()
+	# Exercise the exact destruction race: the next-frame callback has
+	# already been connected, but the instrument is closed before emission.
+	var closed := NetworkPage.NetworkMap.new()
+	closed.restore_initial_pan(2100.0)
+	root.add_child(closed)
+	closed._schedule_initial_pan()
+	check(process_frame.is_connected(closed._finish_initial_pan), "Restoration has a lifetime-bound frame callback")
+	closed.free()
+	await process_frame
+	await process_frame
+	check(state.export_state() == before, "Isolated deferred drawing and early closure do not mutate simulation")
+
 func _test_network_graphical_chain() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2802,7 +3021,7 @@ func _test_network_graphical_chain() -> void:
 	session.set_physics_process(false)
 	var state = session.state
 	state.external_world.set_edge_enabled("T01", true)
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Graphical chain fixture HF")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Graphical chain fixture HF")
 	session.advance(3.0)
 	app._set_contextual_mode(false)
 	app._dispatch(2)
@@ -2846,8 +3065,8 @@ func _test_network_graphical_chain() -> void:
 	check(not page.has_preview() and page.command_slots().get(3, {}).get("caption") == "BUILD", "Accessible node offers BUILD without starting preview")
 	check(page._map._edge_visible("T01", {}) and not page._map._edge_visible("T03", {}), "Selected relay previews only its own predicted connections before BUILD")
 	check(state.network.export_state() == before, "Inspection contact overlay makes no network changes")
-	page._map.build_requested.emit("RLY-01")
-	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Node BUILD shortcut exposes compatible next destination")
+	_comms_button(page._command_buttons[3])
+	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Explicit node BUILD exposes compatible next destination")
 	check(not page._link_register.visible and not page._title.visible and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
 	page._open_choices([{"kind": "edge", "id": "T01"}, {"kind": "edge", "id": "T03"}])
 	check(page._choice.visible and page.command_slots().get(7, {}).get("action") == "clear_choice", "Ambiguous selection exposes explicit choice and cancel")
@@ -2934,7 +3153,7 @@ func _test_network_fault_activity() -> void:
 	session.set_physics_process(false)
 	var state = session.state
 	check(not state.external_world.edge_available("T01", state.scenario_seconds()), "Scenario retains initial T01 physical fault")
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Fault activity fixture HF")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Fault activity fixture HF")
 	session.advance(3.0)
 	app._set_contextual_mode(false)
 	app._dispatch(2)
@@ -2945,7 +3164,8 @@ func _test_network_fault_activity() -> void:
 		app.free()
 		return
 	var page = app._network
-	page._map.build_requested.emit("RLY-01")
+	page.select_item("node", "RLY-01")
+	_comms_button(page._command_buttons[3])
 	check(page.has_preview() and page._connection_rows.has("T01"), "Known compatible T01 remains selectable despite hidden fault")
 	if not page.has_preview() or not page._connection_rows.has("T01"):
 		app.free()
@@ -3044,6 +3264,10 @@ func _test_comms_operator_interaction() -> void:
 	check(comms._controls["SAT-01/target"].disabled and comms._rows["SAT-01"].text.contains("AUTO"), "Tracking intent visible and target protected")
 	_comms_button(comms._controls["SAT-01/track"])
 	check(not comms._controls["SAT-01/target"].disabled, "HOLD enables target selection")
+	check(hf.readings().channel == "A" and comms._controls["HF-01/channel"].text == "CH A", "Overview shows initial HF preset")
+	_comms_button(comms._controls["HF-01/channel"])
+	_comms_button(comms._controls["choice/row1"])
+	_comms_button(comms._controls["register/inspect"])
 	_comms_button(comms._controls["HF-01/channel"])
 	_comms_button(comms._controls["choice/row0"])
 	_comms_button(comms._controls["register/inspect"])
@@ -3151,8 +3375,8 @@ func _test_satellite_instrument_navigation() -> void:
 	else:
 		page._orb_box.pressed.emit()
 		_comms_button(page._smart_rows[page._smart_ids.find("ORB-01")])
-		_comms_button(page._smart_apply)
-	check(state.satellites.readings(now).units["SAT-01"].target == "ORB-01", "Apply or repeated marker click commits selected target")
+		_comms_button(page._smart_rows[page._smart_ids.find("ORB-01")])
+	check(state.satellites.readings(now).units["SAT-01"].target == "ORB-01", "Repeated register or marker click commits selected target")
 	_comms_button(page._track_button)
 	check(state.satellites.readings(now).units["SAT-01"].track_requested and not page._sky.selectable, "Direct tracking inhibits sky target selection")
 	_comms_button(page._heat_buttons[2])
@@ -3206,12 +3430,16 @@ func _test_hf_instrument() -> void:
 	var state = app.station_session.state
 	var hf = state.hf_link
 	var now: int = state.scenario_seconds()
-	check(page._meters.values == [null,null,null] and page._connect_button.disabled, "Unconfigured receiver has no fabricated measurement")
+	check(page._meters.values == [null,null,null] and page._connect_button.disabled, "Initial tuned receiver has no fabricated measurement or processor")
 	_comms_button(page._channel_button)
 	_comms_button(page._choice_rows[1])
-	check(hf.readings().channel.is_empty() and page._candidate == "B", "Channel browsing is nonmutating")
+	check(hf.readings().channel == "A" and page._candidate == "B", "Channel browsing is nonmutating")
 	_right_click()
 	check(app.page == "hf_link" and page._choice_key.is_empty(), "HF right-click cancels preview")
+	_comms_button(page._channel_button)
+	_comms_button(page._choice_rows[1])
+	_comms_button(page._apply)
+	check(hf.readings().channel == "B", "Explicit retune from default channel A")
 	_comms_button(page._channel_button)
 	_comms_button(page._choice_rows[0])
 	_comms_button(page._apply)
@@ -3296,15 +3524,17 @@ func _test_production_orbital_instruments() -> void:
 		check(not page._sky._hit(marker).begins_with("HEO-"), "HEO markers cannot initiate ordinary dish selection")
 	_comms_button(page._smart_rows[0])
 	check(page._candidate == "LEO-017" and not page._selection_overlay.visible and page._normal_readings.modulate.a == 1.0, "Smart contact preview keeps tracking panel visible")
-	page._smart_apply.button_down.emit()
+	var held_contact: Button = page._smart_rows[0]
+	held_contact.button_down.emit()
 	_comms_button(page._smart_rows[1])
-	page._smart_apply.pressed.emit()
-	check(page._unit.target.is_empty(), "Held smart APPLY cannot commit a replacement candidate")
+	held_contact.pressed.emit()
+	check(page._unit.target.is_empty() and page._candidate == "LEO-010", "Held contact confirmation cannot commit a replacement candidate")
 	_comms_button(page._smart_cancel)
 	check(not page._target_preview and page._unit.target.is_empty(), "Contact CANCEL discards preview")
 	_comms_button(page._smart_rows[0])
-	_comms_button(page._smart_apply)
-	check(page._unit.target == "LEO-017" and not page._sky.trajectory.is_empty(), "Contact APPLY uses normal command boundary")
+	check(not page.command_slots().values().any(func(command: Dictionary) -> bool: return command.caption == "APPLY"), "Target preview has no APPLY action")
+	_comms_button(page._smart_rows[0])
+	check(page._unit.target == "LEO-017" and not page._sky.trajectory.is_empty(), "Repeated contact selection uses normal command boundary")
 	page._nav_buttons["satellite_data"].pressed.emit()
 	await process_frame
 	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "SAT DATA preserves terminal")
@@ -3410,7 +3640,7 @@ func _test_long_range_instruments() -> void:
 	check(page._sky.show_leo, "Restore secondary LEO display")
 	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
 	check(page._candidate == "HEO-001" and page._unit.target.is_empty(), "HEO preview does not configure either dish")
-	_comms_button(page._smart_apply)
+	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
 	check(page._unit.target == "HEO-001" and model.readings(state.scenario_seconds()).units["SAT-01"].target == "HEO-001", "One shared target applied")
 	check(not page._sky.trajectory.is_empty(), "Selected HEO pass traced")
 	_comms_button(page._role_button)
@@ -3434,7 +3664,7 @@ func _test_long_range_instruments() -> void:
 	await process_frame
 	page = app._satellite
 	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
-	_comms_button(page._smart_apply)
+	_comms_button(page._smart_rows[page._smart_ids.find("HEO-001")])
 	_comms_button(page._track_button)
 	check(page._mode_button.disabled and page._unit.track_requested, "Shared tracking inhibits mode switch")
 	page._nav_buttons["satellite_data"].pressed.emit()
@@ -3581,6 +3811,12 @@ func _test_profiler_interface() -> void:
 		app.queue_free()
 		await process_frame
 		return
+	for case_id in ProfileWorkloads.CASES:
+		check(_press_config_button(app, case_id.to_upper()) and app._profile_case == case_id and app._profiler_page._case == case_id, "Select profiler workload: " + case_id)
+	app._profiler_action("case", "unknown")
+	check(app._profile_case == ProfileWorkloads.CASES[-1], "Reject unknown profiler workload")
+	check(_press_config_button(app, "NOMINAL") and app._profile_case == "nominal", "Return to nominal benchmark")
+	check(app.station_session.state.export_state() == baseline, "Workload selection does not change live station")
 	check(_press_config_button(app, "TIMINGS: ON") and not app._profile_instrumented, "Disable profiler timing")
 	check(_press_config_button(app, "TIMINGS: OFF") and app._profile_instrumented, "Re-enable profiler timing")
 	check(_press_config_button(app, "60 S") and _press_config_button(app, "RUN") and app._profile_benchmark.running, "Controlled benchmark begins")
@@ -3700,4 +3936,296 @@ func _test_data_archive_interface() -> void:
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
 	check(app.page == "data" and app._archive_page.category == "ROUTINE" and app._archive_page.selected_id.is_empty(), "Expired remembered reader returns to valid empty index")
 	app.queue_free()
+	await process_frame
+
+# Compare actual shared drawing inputs/visibility against a full register,
+# without changing selection, pan or authoritative state.
+func _check_docked_map_projection(app: Control, state: State) -> void:
+	var map: NetworkPage.NetworkMap = app._remote_map
+	var narrow: Dictionary = map.snapshot
+	var visual_key: Array = map._visual_signature()
+	var shown: Dictionary = map._shown.duplicate()
+	var marks: Dictionary = map.chain_marks()
+	var now := state.scenario_seconds()
+	var contacts := state.satellites.contacts
+	var current := contacts.timing_predictions(now)
+	var earlier := contacts.timing_predictions(now - 60)
+	map.refresh(state.network.readings(), current, "node", map.selection_id, earlier)
+	check(map._visual_signature() == visual_key and map._shown == shown and map.chain_marks() == marks, "Docked map drawing semantics match full NETWORK register")
+	map.refresh(narrow, current, "node", map.selection_id, earlier)
+	check(map._visual_signature() == visual_key and not map.snapshot.has("events"), "Docked map returns to narrow projection")
+
+func _test_remote_node_interface() -> void:
+	var app = Scene.instantiate()
+	var session := Session.new(TimingFixture.new(false))
+	app.station_session = session
+	root.add_child(app)
+	await process_frame
+	session.set_physics_process(false)
+	var state := session.state
+	app._set_contextual_mode(false)
+	app._dispatch(2)
+	app._dispatch_context(8)
+	if app.page != "network":
+		check(false, "Remote fixture opens NETWORK")
+		app.free()
+		return
+	app._network.select_item("node", "WX-01")
+	var original_pan: float = app._network._map.pan
+	app._network._map.background_clicked.emit()
+	check(app._network.selected_id == "MERIDIAN" and is_equal_approx(app._network._map.pan, original_pan), "Background deselection returns to node overview without recentering")
+	app._network.select_item("node", "WX-01")
+	var before := state.export_state()
+	var capture := Profiler.new()
+	state.set_profiler(capture)
+	app._refresh_overview()
+	check(app._network._predictions == state.satellites.contacts.timing_predictions(state.scenario_seconds()), "NETWORK uses timing-only constellation")
+	check(app._network._earlier_predictions == state.satellites.contacts.timing_predictions(state.scenario_seconds() - 60), "NETWORK preserves recent LOS timing")
+	check(app._network.command_slots().get(6, {}).get("action") == "open_node" and app._network._command_buttons[6].visible, "Offline endpoint offers pointer OPEN")
+	_comms_button(app._network._command_buttons[6])
+	check(app.page == "remote_node" and app._remote_node.target == "WX-01" and app._remote_node._connection.text.contains("OFFLINE"), "OPEN reaches local offline terminal")
+	if app.page != "remote_node":
+		app.free()
+		return
+	check(state.export_state() == before and not app._remote_node._service_buttons["REPOSITORY"].visible, "Uncontacted offline node creates no request or undiscovered service")
+	app._refresh_overview()
+	var expected_contacts := {}
+	for contact in state.satellites.contacts.timing_predictions(state.scenario_seconds()):
+		expected_contacts[contact.id] = contact
+	check(app._remote_map.predictions == expected_contacts, "Docked map uses timing-only constellation")
+	state.set_profiler(null)
+	var scope_ids: Array = []
+	for row in capture.report().scopes:
+		scope_ids.append(row.scope)
+	for scope in ["ui.network_page", "ui.remote_map", "ui.remote_terminal", "ui.network_predictions", "network.full_readings", "network.map_readings", "network.remote_readings"]:
+		check(scope in scope_ids, "Live capture exposes " + scope)
+	var remote_capture := Profiler.new()
+	state.set_profiler(remote_capture)
+	app._refresh_overview()
+	state.set_profiler(null)
+	var remote_scopes: Array = []
+	for row in remote_capture.report().scopes:
+		remote_scopes.append(row.scope)
+	check("network.map_readings" in remote_scopes and "network.full_readings" not in remote_scopes, "Docked map never requests full NETWORK register")
+	_check_docked_map_projection(app, state)
+	check(state.export_state() == before, "Instrument profiling does not change station state")
+	await process_frame
+	await process_frame
+	check(is_instance_valid(app._remote_map) and app._remote_map.selection_id == "WX-01" and app._remote_map.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Remote workspace keeps an actual read-only node map")
+	check(app._remote_map.get_global_rect().end.x <= app._remote_node.get_global_rect().position.x and app._remote_map.visible_extent().x < 960.0, "Left map remains visible alongside docked terminal")
+	check(app._remote_node._identity._kind == "WEATHER" and app._remote_node._cache_summary.text.contains("0 LOCAL"), "Known class insignia and truthful empty cache")
+	check(app._remote_node._org_mark._kind == "PMO" and app._remote_node._organization.text.begins_with("DRAFT ID"), "Provisional organization mark is explicitly noncanonical")
+	check(app._remote_node._tx.text == "TX 0 B" and app._remote_node._rx.text == "RX 0 B", "Offline terminal does not fabricate byte activity")
+	check(app._remote_node._service_buttons["OVERVIEW"].icon != null, "Service register displays palette-native icons")
+	_comms_button(app._remote_node._log_button)
+	check(app._remote_node.expanded_log and not app._remote_node._workspace.visible and app._remote_node.command_slots().is_empty(), "Expanded log is read-only and hides service actions")
+	_comms_button(app._remote_node._log_button)
+	check(not app._remote_node.expanded_log and app._remote_node._workspace.visible and state.export_state() == before, "Log collapse restores service workspace without simulation mutation")
+	_right_click()
+	check(app.page == "network" and app._network.selected_id == "WX-01" and is_equal_approx(app._network._map.pan, original_pan), "BACK retains map selection and pan")
+	app._network._map.open_requested.emit("WX-01")
+	check(app.page == "remote_node" and state.export_state() == before, "Double-click opens offline terminal without constructing routes")
+	_right_click()
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote instrument fixture HF")
+	session.advance(15.0)
+	# Exercise the production terrestrial topology using the real map
+	# commands, not a fixture repair or a pre-established connection.
+	app._network.select_item("node", "RLY-01")
+	check(app._network._snapshot.nodes.has("RLY-04") and not app._network._snapshot.edges.has("T01"), "Map shows the new relay and no retired direct edge")
+	check(app._network._map.ground_point("RLY-01").y < app._network._map.ground_point("RLY-04").y, "Channel A relay occupies the unobstructed upper site")
+	_comms_button(app._network._command_buttons[3])
+	check(app._network.has_preview() and app._network._map.eligible_nodes.has("RLY-04") and app._network._map.eligible_nodes.has("RLY-02"), "Channel A relay can build toward both adjacent relays")
+	if not app._network.has_preview():
+		app.free()
+		return
+	for relay in ["RLY-02", "WX-01"]:
+		app._network._map.selected.emit("node", relay)
+	check(app._network._selection.get("path", {}).get("edges", []) == ["T05", "T03"], "Graphical construction follows the new two-hop terrestrial route")
+	if app._network._selection.get("path", {}).get("edges", []) != ["T05", "T03"]:
+		app.free()
+		return
+	_comms_button(app._network._command_buttons[4])
+	for step in range(100):
+		session.advance(1.0)
+		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	check(state.network.readings().nodes["WX-01"].status == "REACHABLE", "New ground chain establishes verified weather station access")
+	# Exercise the retained animation using a fresh deterministic sample on
+	# the real map. Direction, pan transforms and expiry are presentation.
+	var map = app._network._map
+	var epoch: int = state.scenario_seconds()
+	var sample := {"interval_end": epoch + 1, "routes": [{"uplink": "HF-01", "nodes": ["RLY-01"], "edges": [], "direction": "tx", "bytes": 48}]}
+	map.focus_node("RLY-01")
+	map.refresh_traffic(sample)
+	check(map._traffic_segments.size() == 1 and map.is_processing() and map._traffic_segments[0].a == map._point("MERIDIAN") and map._traffic_segments[0].b == map._point("RLY-01"), "TX arrows follow outbound route")
+	sample.interval_end += 1
+	sample.routes[0].direction = "rx"
+	map.refresh_traffic(sample)
+	check(map._traffic_segments.size() == 1 and map._traffic_segments[0].a == map._point("RLY-01"), "RX arrows reverse direction")
+	var pool_size: int = map._traffic_glyphs.size()
+	var key: Array = map._visual_key.duplicate(true)
+	map._process(0.1)
+	check(map._traffic_glyphs.size() == pool_size and map._visual_key == key, "Animation reuses retained glyphs and leaves static topology unchanged")
+	map._process(1.0)
+	check(not map.is_processing() and map._traffic_segments.is_empty(), "Traffic animation expires and idles")
+	# Reset only the synthetic sample gate before continuing real gameplay.
+	map._traffic_interval = epoch
+
+	app._network.select_item("node", "WX-01")
+	_comms_button(app._network._command_buttons[6])
+	if app.page != "remote_node":
+		check(false, "Open verified remote node")
+		app.free()
+		return
+	check(not app._remote_node._job("DISCOVER").is_empty(), "First reachable OPEN conditionally requests service register")
+	_check_docked_map_projection(app, state)
+	for step in range(35):
+		session.advance(1.0)
+		if app._remote_node._service_buttons["REPOSITORY"].visible:
+			break
+	check(app._remote_node._service_buttons["REPOSITORY"].visible, "Reported repository becomes visible only after response")
+	if not app._remote_node._service_buttons["REPOSITORY"].visible:
+		app.free()
+		return
+	_comms_button(app._remote_node._service_buttons["REPOSITORY"])
+	check(app._remote_node.service == "REPOSITORY" and not app._remote_node._job("INDEX").is_empty(), "First service entry requests unloaded repository")
+	for step in range(35):
+		session.advance(1.0)
+		if not app._remote_node.selected_content.is_empty():
+			break
+	var id: String = app._remote_node.selected_content
+	check(not id.is_empty() and not state.archive.contains(id) and app._remote_node.caption(3) == "DOWNLOAD", "Directory lists acquired descriptor without local possession")
+	if id.is_empty():
+		app.free()
+		return
+	var cached := state.export_state()
+	# A held acquisition cannot survive a change of service context.
+	var held: Button = app._remote_node._buttons[3]
+	held.button_down.emit()
+	_comms_button(app._remote_node._service_buttons["OVERVIEW"])
+	_comms_button(app._remote_node._service_buttons["REPOSITORY"])
+	held.button_up.emit()
+	held.pressed.emit()
+	check(state.export_state() == cached, "Cached service navigation cancels a held acquisition without traffic")
+	_right_click()
+	app._network._map.open_requested.emit("WX-01")
+	check(app.page == "remote_node" and app._remote_node.service == "REPOSITORY" and state.export_state() == cached, "Reopen loaded service restores context without downloading again")
+	_comms_button(app._remote_node._buttons[3])
+	for step in range(30):
+		session.advance(1.0)
+		var job: Dictionary = app._remote_node._job("DOWNLOAD", id)
+		if job.get("received", 0) > 0:
+			break
+	check(app._remote_node._bar.visible and app._remote_node._bar.value > 0 and not state.archive.contains(id), "Actual partial reception drives progress indicator")
+	_check_docked_map_projection(app, state)
+	var activity: Dictionary = state.network.remote_node_reading("WX-01").traffic
+	check(activity.rx > 0 and app._remote_node._rx.text == "RX %d B" % activity.rx, "RX annunciator reflects actual destination byte grants")
+	var log_before := state.export_state()
+	_comms_button(app._remote_node._log_button)
+	check(app._remote_node.expanded_log and app._remote_node._console.text.contains("REF ") and state.export_state() == log_before, "Expanded exchange console exposes retained references without traffic")
+	_comms_button(app._remote_node._log_button)
+	check(app._remote_node.caption(4) == "CANCEL" and state.export_state() == log_before, "Collapsing journal restores actual transfer commands")
+	# The same real active-transfer snapshot is laid out in each palette
+	# without extra model advancement or relying on a host display.
+	var fixture_snapshot := state.network.remote_node_reading("WX-01")
+	var layout_shell := Shell.new()
+	root.add_child(layout_shell)
+	layout_shell.size = Vector2(1024, 600)
+	for palette in Palettes.IDS:
+		layout_shell.apply_palette(palette)
+		var instrument := preload("res://ui/remote_node_page.gd").new(palette, "WX-01", {"service": "REPOSITORY", "content": id})
+		var dock := HBoxContainer.new()
+		dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		layout_shell.content.add_child(dock)
+		var map_space := Control.new()
+		map_space.custom_minimum_size.x = 206
+		dock.add_child(map_space)
+		instrument.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		instrument.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dock.add_child(instrument)
+		instrument.refresh(fixture_snapshot, {})
+		await process_frame
+		await process_frame
+		var workspace: Rect2 = layout_shell.content.get_global_rect()
+		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._console.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
+		check(workspace.encloses(instrument._route_metrics.get_global_rect()) and workspace.encloses(instrument._identity.get_global_rect()) and workspace.encloses(instrument._record_info.get_global_rect()), "Docked terminal readouts fit base resolution: " + palette)
+		# Detached presentation fixture: a STATUS report may be absent,
+		# current or stale independently of the connection and directory.
+		var status_fixture: Dictionary = fixture_snapshot.duplicate(true)
+		status_fixture.node.report = {}
+		status_fixture.node.equipment_observation = {"quality": "UNKNOWN", "report": {}}
+		instrument.refresh(status_fixture, {})
+		instrument.select_service("STATUS")
+		check(instrument._status_tiles.visible and instrument._status_values["SAT TERMINALS"].text == "--", "Unknown STATUS leaves equipment readings blank: " + palette)
+		status_fixture = status_fixture.duplicate(true)
+		status_fixture.node.report = {"received_at": state.scenario_seconds(), "text": "FIXTURE STATUS", "equipment": {"functioning_sat_terminals": 0, "forwarding": false}}
+		status_fixture.node.equipment_observation = {"quality": "CURRENT", "report": status_fixture.node.report.duplicate(true)}
+		instrument.refresh(status_fixture, {})
+		check(instrument._status_values["SAT TERMINALS"].text == "0 / 1" and instrument._status_values["FORWARDING"].text == "DISABLED", "Status tiles display received equipment rather than installation defaults: " + palette)
+		status_fixture = status_fixture.duplicate(true)
+		status_fixture.node.equipment_observation.quality = "STALE"
+		instrument.refresh(status_fixture, {})
+		check(instrument._details.text.begins_with("STALE") and instrument._status_values["SAT TERMINALS"].text == "0 / 1", "Stale STATUS retains its reported values and quality: " + palette)
+		layout_shell.content.remove_child(dock)
+		dock.free()
+	layout_shell.free()
+	check(session.hf_command("disconnect").accepted and app._remote_node._connection.text.contains("OFFLINE"), "Loss of route keeps terminal open and visibly offline")
+	_check_docked_map_projection(app, state)
+	check(app._remote_node._entry_buttons.has(id) and app._remote_node.caption(3).is_empty() and app._remote_node.caption(4) == "CANCEL", "Offline directory and partial transfer retained")
+	var offline := state.export_state()
+	_comms_button(app._remote_node._service_buttons["OVERVIEW"])
+	_comms_button(app._remote_node._service_buttons["REPOSITORY"])
+	check(state.export_state() == offline, "Cached offline browsing generates no network exchanges")
+	app._dispatch(0)
+	app._dispatch(2)
+	check(app.page == "remote_node" and app._remote_node.service == "REPOSITORY" and app._remote_node.selected_content == id and state.export_state() == offline, "Remember COMMS remote workspace across subsystem switches")
+	check(session.hf_command("connect").accepted, "Remote fixture reconnect")
+	for step in range(80):
+		session.advance(1.0)
+		if app._remote_node.caption(3) == "RESUME":
+			break
+	check(app._remote_node.caption(3) == "RESUME", "Reconnected terminal offers explicit resume")
+	if app._remote_node.caption(3) != "RESUME":
+		app.free()
+		return
+	_comms_button(app._remote_node._buttons[3])
+	var resumed_job: Dictionary = app._remote_node._job("DOWNLOAD", id)
+	var resumed_ok: bool = resumed_job.get("state") in ["ACTIVE", "QUEUED"]
+	check(resumed_ok, "Pointer RESUME accepts the retained job: " + app._remote_node._notice.text)
+	if not resumed_ok:
+		app.free()
+		return
+	app._dispatch(0)
+	check(app.page == "home" and not is_instance_valid(app._remote_node) and not session.is_config_paused(), "Remote instrument closes without pausing station")
+	# The nominal HF bottleneck is 48 B/s, not the 80 B/s terrestrial
+	# edge. Remaining content plus header takes ~171 seconds; TX,
+	# round-trip propagation and a preceding VERIFY can exceed 180.
+	# Bound the test with a modest scheduling margin, and exit as soon
+	# as the actual receipt commits. Do not change simulated time/rate.
+	for step in range(240):
+		session.advance(1.0)
+		if state.archive.contains(id):
+			break
+		var retained: Dictionary = state.network.remote_services.jobs.get(resumed_job.id, {})
+		if retained.get("state") == "INTERRUPTED":
+			break
+	var completed: bool = state.archive.contains(id)
+	if not completed:
+		var evidence := state.network.remote_node_reading("WX-01")
+		check(false, "Acquisition completes while remote instrument is closed: jobs=%s; events=%s; HF=%s" % [str(evidence.jobs), str(evidence.events), str(state.hf_link.readings())])
+		app.free()
+		return
+	check(not state.network.remote_services.jobs.has(resumed_job.id), "Background receipt retires the exact resumed job")
+	app._dispatch(2)
+	check(app.page == "remote_node" and app._remote_node.caption(3) == "VIEW LOCAL", "Completed document exposes exact local viewer shortcut")
+	if app.page != "remote_node" or app._remote_node.caption(3) != "VIEW LOCAL":
+		app.free()
+		return
+	session.hf_command("disconnect")
+	var network_before := state.network.export_state()
+	_comms_button(app._remote_node._buttons[3])
+	check(app.page == "data_record" and app._archive_page.viewer_id == id and state.archive.record(id).read and state.network.export_state() == network_before, "VIEW LOCAL opens exact offline DATA record without network traffic")
+	_right_click()
+	check(app.page == "data", "DATA reader BACK follows its own hierarchy")
+	app.free()
 	await process_frame

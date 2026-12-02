@@ -1,6 +1,7 @@
 extends RefCounted
 ## Local committed information only; no simulated transport or host filesystem.
 const Examples = preload("res://simulation/data/archive_examples.gd")
+const Authored = preload("res://simulation/data/authored_documents.gd")
 const CATEGORIES := ["ENVIRONMENTAL", "INFRASTRUCTURE", "SOFTWARE", "CORRESPONDENCE", "DOCUMENTS"]
 var _records: Dictionary = {}
 var _next_expiry := -1
@@ -53,10 +54,14 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 	if record.routine != (record.expires_at != -1):
 		return false
 	if record.definition.is_empty():
-		return _valid_generated(record.generated)
-	# Content definition is versioned by its stable key. The only installed
-	# authored definitions in this slice are explicitly labelled samples.
-	return id == record.definition and Examples.AUTHORED.has(record.definition) and record.sample and not record.routine and record.generated.is_empty()
+		# Reserve canonical authored identities for their actual revision.
+		return not Authored.DEFINITIONS.has(id) and _valid_generated(record.generated)
+	if id != record.definition or record.routine or not record.generated.is_empty():
+		return false
+	if record.sample:
+		return Examples.AUTHORED.has(id)
+	var definition := Authored.definition(id)
+	return not definition.is_empty() and record.source == definition.source and record.issued_at == definition.descriptor.issued_at and record.valid_until == -1 and record.expires_at == -1
 
 func _store(id: String, record: Dictionary, now: int) -> bool:
 	if _records.has(id) or not _valid_record(id, record, now):
@@ -69,12 +74,26 @@ func _store(id: String, record: Dictionary, now: int) -> bool:
 	revision += 1
 	return true
 
-# Commit boundaries for future trusted transport/producer integrations.
+# Commit boundaries for trusted transport/producer integrations.
 # No caller may infer successful receipt from a UI selection.
 func receive_authored(id: String, source: String, issued: int, now: int, sample: bool = false) -> bool:
 	return _store(id, {"definition": id, "generated": {}, "source": source, "issued_at": issued,
 		"received_at": now, "valid_until": -1, "expires_at": -1, "read": false,
 		"sample": sample, "routine": false}, now)
+
+# Consume only a completed validated transport receipt at the station
+# interval boundary. Duplicate possession is a successful idempotent handoff,
+# never a replacement of the original record or its local read state.
+func commit_remote_receipt(receipt: Dictionary, now: int) -> bool:
+	if receipt.size() != 5 or not receipt.get("id") is String or not receipt.get("source") is String or not receipt.get("size") is int or not receipt.get("issued_at") is int or not receipt.get("received_at") is int:
+		return false
+	var definition := Authored.definition(receipt.id)
+	if definition.is_empty() or receipt.source != definition.source or receipt.size != definition.descriptor.size or receipt.issued_at != definition.descriptor.issued_at or receipt.received_at != now:
+		return false
+	if contains(receipt.id):
+		var existing: Dictionary = _records[receipt.id]
+		return existing.definition == receipt.id and not existing.sample and existing.source == receipt.source and existing.issued_at == receipt.issued_at and existing.received_at <= now
+	return receive_authored(receipt.id, receipt.source, receipt.issued_at, now)
 
 func receive_generated(id: String, content: Dictionary, source: String, issued: int, now: int,
 		valid_until: int, expires_at: int, sample: bool = false) -> bool:
@@ -113,7 +132,14 @@ func record(id: String) -> Dictionary:
 	if not _records.has(id):
 		return {}
 	var value: Dictionary = _records[id].duplicate(true)
-	var content: Dictionary = value.generated if value.definition.is_empty() else Examples.AUTHORED[value.definition]
+	var content: Dictionary = value.generated
+	if not value.definition.is_empty():
+		if value.sample:
+			content = Examples.AUTHORED[value.definition]
+		else:
+			var definition := Authored.definition(value.definition)
+			content = definition.descriptor.duplicate(true)
+			content["body"] = definition.body
 	value["id"] = id
 	value["title"] = content.title
 	value["category"] = content.category

@@ -8,6 +8,7 @@ const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const ProfilerPage = preload("res://ui/simulation_profiler_page.gd")
 const SimulationProfiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
+const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -26,6 +27,7 @@ const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
 const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
+const RemoteNodePage = preload("res://ui/remote_node_page.gd")
 const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
 
@@ -59,6 +61,12 @@ var _hf_link: HFLinkPage
 var _satellite: SatellitePage
 var _satellite_data: SatelliteDataPage
 var _network: NetworkPage
+var _remote_node: RemoteNodePage
+var _remote_map: NetworkPage.NetworkMap
+var _remote_map_focused := false
+var _remote_target := ""
+var _remote_positions: Dictionary = {}
+var _remote_commands: Dictionary = {}
 var _catalogue: CataloguePage
 var _catalogue_selection := ""
 var _catalogue_terminal := "SAT-01"
@@ -91,7 +99,7 @@ const PARENTS := {"data": "home", "data_record": "data", "data_software": "data"
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
-	"satellite": "communications", "satellite_data": "satellite", "network": "communications", "catalogue": "communications"}
+	"satellite": "communications", "satellite_data": "satellite", "network": "communications", "remote_node": "network", "catalogue": "communications"}
 var page := "home"
 var _notice := ""
 var _resolution_notice := ""
@@ -276,6 +284,8 @@ func _command_context(slot: int, action: String) -> Variant:
 			return [_satellite_data_commands[slot], _satellite_data.terminal_id]
 		"network_command":
 			return [_network_commands[slot], _network.selection_kind, _network.selected_id]
+		"remote_command":
+			return [_remote_commands[slot], _remote_node.target, _remote_node.service]
 		"catalogue_command":
 			return _catalogue_commands.get(slot, {})
 		"alert_inspect":
@@ -330,6 +340,9 @@ func _remember_workspace() -> void:
 		position["kind"] = _network.selection_kind
 		position["selection"] = _network.selected_id
 		position["pan"] = _network._map.pan
+	if is_instance_valid(_remote_node):
+		_remote_positions[_remote_node.target] = _remote_node.position()
+		position["target"] = _remote_node.target
 	if is_instance_valid(_archive_page):
 		if _archive_page.workspace == "SOFTWARE":
 			_data_software_selection = _archive_page.software_selection
@@ -379,6 +392,10 @@ func _switch_subsystem(destination: String) -> void:
 		"catalogue":
 			_catalogue_selection = position.get("selection", _catalogue_selection)
 			_catalogue_terminal = position.get("terminal", _catalogue_terminal)
+		"remote_node":
+			_remote_target = position.get("target", "")
+			if not station_session.state.network.known_remote_node(_remote_target):
+				instrument = "network"
 		"network":
 			_network_kind = position.get("kind", "node")
 			_network_selection = position.get("selection", "MERIDIAN")
@@ -442,6 +459,11 @@ func _dispatch_context(slot: int) -> void:
 	if action == "data_action":
 		if is_instance_valid(_archive_page) and _data_commands.has(slot):
 			_archive_page.execute(_data_commands[slot][1])
+		_flash_context(slot)
+		return
+	if action == "remote_command":
+		if is_instance_valid(_remote_node) and _remote_commands.has(slot):
+			_remote_node.execute_slot(slot)
 		_flash_context(slot)
 		return
 	if action == "network_command":
@@ -616,6 +638,10 @@ func _render() -> void:
 	_satellite = null
 	_satellite_data = null
 	_network = null
+	_remote_node = null
+	_remote_map = null
+	_remote_map_focused = false
+	_remote_commands.clear()
 	_catalogue = null
 	_catalogue_commands.clear()
 	_network_commands.clear()
@@ -726,6 +752,7 @@ func _render() -> void:
 		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS" if page == "communications" else "MFD // EQUIPMENT / POST"
 		if page == "communications":
 			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
+			comms_overview.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 			comms_overview._explicitly_deselected = resume.get("deselected", false)
 			comms_overview.command_requested.connect(_dispatch_comms_pointer.bind(comms_overview))
 			_communications = comms_overview
@@ -759,11 +786,64 @@ func _render() -> void:
 		_network.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_network)
 		_network.selection_changed.connect(_update_network_slots)
+		_network.pan_changed.connect(func(value: float): _network_pan = value)
+		_network._map.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 		_network.preview_provider = station_session.state.preview_network_chain
 		_network.readiness_provider = station_session.state.network_chain_rejection
 		_network.access_provider = station_session.state.network_construction_access
 		_network.command_requested.connect(_dispatch_context)
+		_network.open_requested.connect(_open_remote_node.bind(_network))
 		_refresh_overview()
+		_update_status()
+		return
+	elif page == "remote_node":
+		shell.heading.text = "MFD // EXTERNAL NETWORK / REMOTE ACCESS"
+		var workspace := HBoxContainer.new()
+		workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		workspace.add_theme_constant_override("separation", 6)
+		shell.content.add_child(workspace)
+		var map_frame := PanelContainer.new()
+		map_frame.custom_minimum_size.x = 206
+		var map_style := Palettes.style(preferences.palette, "panel", "border")
+		map_style.content_margin_left = 4
+		map_style.content_margin_right = 4
+		map_frame.add_theme_stylebox_override("panel", map_style)
+		workspace.add_child(map_frame)
+		var context := VBoxContainer.new()
+		context.add_theme_constant_override("separation", 3)
+		map_frame.add_child(context)
+		var map_heading := Label.new()
+		map_heading.text = "NETWORK / " + _remote_target
+		map_heading.add_theme_font_size_override("font_size", 11)
+		map_heading.add_theme_color_override("font_color", Palettes.color(preferences.palette, "accent"))
+		map_heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		context.add_child(map_heading)
+		_remote_map = NetworkPage.NetworkMap.new()
+		_remote_map.palette_id = preferences.palette
+		_remote_map.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
+		_remote_map.context_only = true
+		_remote_map.pan = _network_pan
+		_remote_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_remote_map.clip_contents = true
+		_remote_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		context.add_child(_remote_map)
+		_remote_map.resized.connect(_focus_remote_map)
+		var map_back := Button.new()
+		map_back.text = "RETURN TO NETWORK"
+		map_back.focus_mode = Control.FOCUS_NONE
+		map_back.add_theme_font_size_override("font_size", 11)
+		map_back.pressed.connect(_dispatch_context.bind(7))
+		context.add_child(map_back)
+		_remote_node = RemoteNodePage.new(preferences.palette, _remote_target, _remote_positions.get(_remote_target, {}))
+		_remote_node.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_remote_node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		workspace.add_child(_remote_node)
+		_remote_node.command_requested.connect(_remote_pointer_command.bind(_remote_node))
+		_remote_node.view_local_requested.connect(_remote_view_local.bind(_remote_node))
+		_remote_node.selection_changed.connect(_update_remote_slots)
+		_remote_node.log_changed.connect(_refresh_remote_node)
+		_refresh_remote_node()
+		_refresh_remote_map()
 		_update_status()
 		return
 	elif page == "hf_link":
@@ -1002,13 +1082,31 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_auxiliary_page):
 		_auxiliary_page.refresh(electrical_snapshot)
 	if is_instance_valid(_communications):
-		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings(),
-			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),
-			station_session.state.satellites.readings(station_session.state.scenario_seconds()))
+		var capture := station_session.state.profiler
+		if capture != null:
+			capture.begin_scope("ui.comms_page")
+			capture.begin_scope("ui.comms_readings")
+		var devices: Array[Dictionary] = station_session.state.communications.readings()
+		# COMMS/EQUIP consume only their individual supply records. Do not
+		# construct unrelated generators, storage or distribution readings.
+		var consumers: Array[Dictionary] = []
+		for unit in devices:
+			consumers.append(station_session.state.electrical.consumer_reading(unit.id))
+		var supply := {"consumers": consumers}
+		var hf: Dictionary = station_session.state.hf_link.readings()
+		var now := station_session.state.scenario_seconds()
+		var satellite: Dictionary = station_session.state.satellites.readings(now, false)
+		if capture != null:
+			capture.end_scope()
+			capture.begin_scope("ui.comms_refresh")
+		_communications.refresh(devices, supply, hf, now, satellite)
 		if _communications is CommunicationsOverview:
 			(_communications as CommunicationsOverview).refresh_network({"pending": station_session.state.network.pending_exchange_readings()})
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
 		_update_communications_slots()
+		if capture != null:
+			capture.end_scope()
+			capture.end_scope()
 	if is_instance_valid(_hf_link):
 		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),_comms_rack_conditions("HF-01"),station_session.state.communications_traffic())
 		_update_hf_slots()
@@ -1024,11 +1122,27 @@ func _refresh_overview() -> void:
 		var now := station_session.state.scenario_seconds()
 		_catalogue.refresh(station_session.state.satellites.readings(now), station_session.state.known_orbit_revision, now, station_session.state.satellites.contacts.catalogue_record)
 		_update_catalogue_slots()
+	if is_instance_valid(_remote_node):
+		_refresh_remote_node()
+		_refresh_remote_map()
 	if is_instance_valid(_network):
+		var capture := station_session.state.profiler
+		if capture != null:
+			capture.begin_scope("ui.network_page")
 		var now := station_session.state.scenario_seconds()
 		var contacts = station_session.state.satellites.contacts
-		_network.refresh(station_session.state.network.readings(), contacts.predictions(now), contacts.predictions(now - 60))
+		var reading := station_session.state.network.readings()
+		if capture != null:
+			capture.begin_scope("ui.network_predictions")
+		var current: Array[Dictionary] = contacts.timing_predictions(now)
+		var earlier: Array[Dictionary] = contacts.timing_predictions(now - 60)
+		if capture != null:
+			capture.end_scope()
+		_network.refresh(reading, current, earlier)
+		_network.refresh_traffic(station_session.state.network.route_traffic(), station_session.state.communications_traffic())
 		_update_network_slots()
+		if capture != null:
+			capture.end_scope()
 
 # Cancel only uncommitted pointer drags; never issue equipment commands.
 func _cancel_active_drag() -> bool:
@@ -1637,7 +1751,7 @@ func _profiler_action(action: String, value: Variant) -> void:
 			_profiler_open = false
 			_render()
 		"case":
-			if value is String and value in ["nominal", "active", "distress"]:
+			if value is String and value in ProfileWorkloads.CASES:
 				_profile_case = value
 				_render()
 		"seconds":
@@ -1802,6 +1916,8 @@ func _reset_loaded_workspaces() -> void:
 	_network_kind = "node"
 	_network_selection = "MERIDIAN"
 	_network_pan = NetworkPage.NetworkMap.DEFAULT_PAN
+	_remote_target = ""
+	_remote_positions.clear()
 
 func _select_palette(id: String) -> void:
 	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open or id not in Palettes.IDS or preferences.palette == id:
@@ -2069,8 +2185,8 @@ func _satellite_pointer_command(command: Dictionary, source: SatellitePage) -> v
 	if page != "satellite" or not is_instance_valid(_satellite) or source != _satellite or source._preview_active():
 		return
 	var result: Dictionary
-	if command.action == "rack":
-		result = station_session.satellite_data_command("rack", _satellite.terminal_id, command.value)
+	if command.action in ["rack", "connect", "disconnect"]:
+		result = station_session.satellite_data_command(command.action, _satellite.terminal_id, command.value)
 	else:
 		result = station_session.satellite_command(command.action, _satellite.terminal_id, command.value)
 	_satellite.show_result(result)
@@ -2125,6 +2241,8 @@ func _dispatch_network(slot: int) -> void:
 		return
 	var command: Dictionary = _network_commands[slot]
 	match command.action:
+		"open_node":
+			_open_remote_node(command.target, _network)
 		"prev", "next":
 			_network.cycle_selection(-1 if command.action == "prev" else 1)
 		"kind":
@@ -2143,6 +2261,114 @@ func _dispatch_network(slot: int) -> void:
 		_:
 			var result := station_session.network_command(command.action,command.target,command.get("value",""))
 			_network.show_result(result)
+
+func _open_remote_node(id: String, source: NetworkPage) -> void:
+	if page != "network" or source != _network or source.has_preview() or not station_session.state.network.known_remote_node(id):
+		return
+	_network_kind = source.selection_kind
+	_network_selection = source.selected_id
+	_network_pan = source._map.pan
+	_remote_target = id
+	page = "remote_node"
+	_render()
+	if is_instance_valid(_remote_node):
+		_remote_node.initial_discovery()
+
+# Context-only reuse of the real map: no construction register, commands,
+# input capture or mutation of the parent map's remembered pan.
+func _focus_remote_map() -> void:
+	if not is_instance_valid(_remote_map) or _remote_map.snapshot.is_empty() or _remote_map.size.y <= 0.0:
+		return
+	if _remote_map.snapshot.nodes.has(_remote_target) and _remote_map.snapshot.nodes[_remote_target].definition.kind != "ORBITAL":
+		var point := _remote_map.ground_point(_remote_target)
+		_remote_map.set_pan(_remote_map.pan + point.x - _remote_map.visible_extent().x * 0.5)
+	_remote_map_focused = true
+
+func _refresh_remote_map() -> void:
+	if not is_instance_valid(_remote_map):
+		return
+	var capture := station_session.state.profiler
+	if capture != null:
+		capture.begin_scope("ui.remote_map")
+	var now := station_session.state.scenario_seconds()
+	var contacts = station_session.state.satellites.contacts
+	var reading := station_session.state.network.map_readings()
+	if capture != null:
+		capture.begin_scope("ui.network_predictions")
+	var current: Array[Dictionary] = contacts.timing_predictions(now)
+	var earlier: Array[Dictionary] = contacts.timing_predictions(now - 60)
+	if capture != null:
+		capture.end_scope()
+	_remote_map.refresh(reading, current, "node", _remote_target, earlier)
+	if not _remote_map_focused:
+		_focus_remote_map()
+	_remote_map.refresh_traffic(station_session.state.network.route_traffic(), station_session.state.communications_traffic())
+	if capture != null:
+		capture.end_scope()
+
+func _refresh_remote_node() -> void:
+	if not is_instance_valid(_remote_node):
+		return
+	var capture := station_session.state.profiler
+	if capture != null:
+		capture.begin_scope("ui.remote_terminal")
+	var snapshot := station_session.state.network.remote_node_reading(_remote_node.target, _remote_node.expanded_log)
+	if snapshot.is_empty():
+		if capture != null:
+			capture.end_scope()
+		# Known-catalogue withdrawal invalidates this workspace.
+		_remote_target = ""
+		page = "network"
+		_render()
+		return
+	var possessed := {}
+	for entry in snapshot.observations.get("INDEX", {}).get("data", {}).get("entries", []):
+		if station_session.state.archive.contains(entry.id):
+			possessed[entry.id] = true
+	_remote_node.refresh(snapshot, possessed)
+	_update_remote_slots()
+	if capture != null:
+		capture.end_scope()
+
+func _update_remote_slots() -> void:
+	if page != "remote_node" or not is_instance_valid(_remote_node):
+		return
+	var commands := _remote_node.command_slots()
+	if commands == _remote_commands and _actions[7] == "remote_back":
+		_sync_softkey_bindings()
+		return
+	_remote_commands = commands
+	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+	_actions = ["", "", "", "", "", "", "", "", "", ""]
+	for slot in commands:
+		_bind(captions, slot, commands[slot].caption, "remote_command")
+	_bind(captions, 7, "BACK", "remote_back")
+	_configure_context(captions, preferences.keyboard_compatibility)
+
+func _remote_pointer_command(command: Dictionary, source: RemoteNodePage) -> void:
+	if page != "remote_node" or source != _remote_node or command.target != source.target:
+		return
+	var result: Dictionary
+	if command.action == "query":
+		result = station_session.network_command("query", command.target)
+	else:
+		result = station_session.remote_command(command.action, command.target, command.content, command.job_id)
+	if source == _remote_node:
+		source.show_result(result)
+		_refresh_remote_node()
+
+func _remote_view_local(id: String, source: RemoteNodePage) -> void:
+	if page != "remote_node" or source != _remote_node or not station_session.state.archive.contains(id):
+		return
+	# Explicit cross-subsystem jump; DATA retains its own fixed BACK parent.
+	_data_position["category"] = "ALL"
+	_data_position["selection"] = id
+	_data_position["scroll"] = 0
+	_data_view_id = id
+	if not station_session.open_archive_record(id):
+		return
+	page = "data_record"
+	_render()
 
 func _open_catalogue(terminal: String = "") -> void:
 	if terminal in ["SAT-01", "SAT-02"]:

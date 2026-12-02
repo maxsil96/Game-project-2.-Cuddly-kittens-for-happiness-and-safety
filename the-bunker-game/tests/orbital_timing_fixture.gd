@@ -20,13 +20,35 @@ const EDGES := {
 	"S02": {"a": "ORB-02", "b": "RLY-03", "rate": 16384, "latency": 1, "windows": [[315, 505], [4170, 4370]]},
 }
 
+# Retain the former small ground graph only for deterministic legacy
+# timing/contention tests. New acquisition tests use the current scenario
+# ground graph with these same independent orbital windows.
+var legacy_topology: bool
+
+func _init(use_legacy_topology: bool = true) -> void:
+	legacy_topology = use_legacy_topology
+
+static func legacy_ground(directory: Dictionary) -> Dictionary:
+	var result := directory.duplicate(true)
+	result.nodes.erase("RLY-04")
+	result.edges.erase("T04")
+	result.edges.erase("T05")
+	result.edges["T01"] = {"a": "RLY-01", "b": "RLY-02", "rate": 80, "latency": 1, "windows": []}
+	return result
+
+func initial_disabled_edges() -> Array[String]:
+	var disabled: Array[String] = []
+	if legacy_topology:
+		disabled.append("T01")
+	return disabled
+
 func targets() -> Array[String]:
 	var result: Array[String] = []
 	result.assign(TARGETS)
 	return result
 
 func augment_directory(directory: Dictionary) -> Dictionary:
-	var result := directory.duplicate(true)
+	var result := legacy_ground(directory) if legacy_topology else directory.duplicate(true)
 	result.nodes.merge(NODES.duplicate(true))
 	result.edges.merge(EDGES.duplicate(true))
 	for id in EDGES:

@@ -1,15 +1,19 @@
 extends VBoxContainer
 ## A schematic, not geographic coordinates. All operational marks use model readings.
 signal selection_changed
+signal pan_changed(value: float)
 signal command_requested(slot: int)
+signal open_requested(id: String)
 const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
 
 class NetworkMap extends Control:
 	signal selected(kind: String, id: String)
-	signal build_requested(id: String)
+	signal open_requested(id: String)
 	signal ambiguous(candidates: Array)
+	signal background_clicked
 	const Colors = preload("res://ui/palettes.gd")
+	const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 	signal pan_changed(value: float)
 	const TERRAIN = preload("res://assets/illustrations/network_terrain.svg")
 	const STATION = preload("res://assets/illustrations/network_station.svg")
@@ -19,8 +23,9 @@ class NetworkMap extends Control:
 	# v07 design guides, in SVG viewBox units. These are illustrative
 	# placement choices, never radio geometry or simulated coordinates.
 	const GROUND_ANCHORS := {"MERIDIAN": Vector2(864, 318),
-		"RLY-01": Vector2(702.9, 296.48), "RLY-02": Vector2(1370, 275),
-		"RLY-03": Vector2(1850, 275), "WX-01": Vector2(2525, 350)}
+		"RLY-01": Vector2(720, 210), "RLY-02": Vector2(1370, 275),
+		"RLY-03": Vector2(1850, 275), "RLY-04": Vector2(702.9, 296.48),
+		"WX-01": Vector2(2525, 350)}
 	const STATION_SIZE := Vector2(100, 75) * (2.0 / 3.0)
 	const STATION_FOOT := Vector2(64, 67) / Vector2(128, 96)
 	const STATION_COMMS := Vector2(86.36, 36.43) / Vector2(128, 96)
@@ -36,7 +41,12 @@ class NetworkMap extends Control:
 	var preview_uplink := ""
 	var preview_prefix_count := 0
 	var show_all_satellites := false
+	# Narrow read-only remote workspace: retain selected/route-relevant
+	# orbitals, rather than squeezing the entire constellation into a strip.
+	var context_only := false
 	var pan := DEFAULT_PAN
+	var _initial_pan_pending := false
+	var _requested_initial_pan := DEFAULT_PAN
 	var _recent: Dictionary = {}
 	var _shown: Dictionary = {}
 	var _scale_factor := 1.0
@@ -49,7 +59,23 @@ class NetworkMap extends Control:
 	var _hover: Array = []
 	var _dragging := false
 	var _drag_last_x := 0.0
+	var _drag_start := Vector2.ZERO
+	var _drag_moved := false
+	const TRAFFIC_SECONDS := 0.8
+	const TRAFFIC_LIMIT := 160
+	var _traffic_interval := -2
+	var _traffic_age := 0.0
+	var _traffic_routes: Array = []
+	var _traffic_segments: Array = []
+	var _traffic_layer: Node2D
+	var _traffic_glyphs: Array[Node2D] = []
 	var _visual_key: Array = []
+	var _orbital_key: Array = []
+	var _ground_key: Array = []
+	var _ground_layer: Node2D
+	var _orbital_layer: Node2D
+	var _border_layer: Node2D
+	var draw_profiler_source: Callable
 
 	func refresh(value: Dictionary, contacts: Array[Dictionary], kind: String, id: String,
 			earlier: Array[Dictionary] = []) -> void:
@@ -69,6 +95,28 @@ class NetworkMap extends Control:
 		if key != _visual_key:
 			_visual_key = key
 			queue_redraw()
+			if is_instance_valid(_border_layer):
+				_border_layer.queue_redraw()
+			_rebuild_traffic_segments()
+		_sync_ground_layer()
+		var orbital_key := _orbital_signature()
+		if orbital_key != _orbital_key:
+			_orbital_key = orbital_key
+			if is_instance_valid(_orbital_layer):
+				_orbital_layer.queue_redraw()
+
+	# Only fields used by orbital glyph drawing; ground/edge progress does
+	# not invalidate this fixed layer. Hover and resize have explicit paths.
+	func _orbital_signature() -> Array:
+		var key: Array = [palette_id]
+		for id in snapshot.nodes:
+			var node: Dictionary = snapshot.nodes[id]
+			if node.definition.kind != "ORBITAL" or not _shown.has(id):
+				continue
+			key.append([id, node.definition.duplicate(true), node.status, _local_contact(id),
+				selection_kind == "node" and selection_id == id,
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes])
+		return key
 
 	# Compare only map-visible semantics. Registers still receive the complete
 	# snapshot every refresh, including all ages, byte counts and capacities.
@@ -114,16 +162,74 @@ class NetworkMap extends Control:
 	func pan_limit() -> float:
 		return maxf(0.0, PANORAMA.x - visible_extent().x)
 
+	# A reconstructed container initially has a provisional (often zero)
+	# extent. Preserve the workspace's requested pan until layout settles.
+	func restore_initial_pan(value: float) -> void:
+		_requested_initial_pan = clampf(value, 0.0, PANORAMA.x)
+		pan = _requested_initial_pan
+		_initial_pan_pending = true
+
+	func _schedule_initial_pan() -> void:
+		# Wait for the next frame boundary without suspending a method on
+		# this instance. A bound signal connection is removed automatically
+		# when the instrument is freed during navigation.
+		if not is_inside_tree() or not _initial_pan_pending:
+			return
+		var frame := get_tree().process_frame
+		if not frame.is_connected(_finish_initial_pan):
+			frame.connect(_finish_initial_pan, Object.CONNECT_ONE_SHOT)
+
+	func _finish_initial_pan() -> void:
+		if is_inside_tree() and _initial_pan_pending:
+			_initial_pan_pending = false
+			_apply_pan(_requested_initial_pan)
+
 	func _ready() -> void:
+		set_process(false)
+		# Parent draws terrain and clipped links. Ground marks retain their
+		# panorama geometry; orbital marks, frame and traffic draw above.
+		_ground_layer = Node2D.new()
+		_ground_layer.name = "GroundInstallationMarks"
+		add_child(_ground_layer)
+		_ground_layer.draw.connect(_draw_ground)
+		_orbital_layer = Node2D.new()
+		_orbital_layer.name = "FixedOrbitalMarks"
+		add_child(_orbital_layer)
+		_orbital_layer.draw.connect(_draw_orbitals)
+		_border_layer = Node2D.new()
+		_border_layer.name = "MapFrame"
+		add_child(_border_layer)
+		_border_layer.draw.connect(_draw_frame)
+		_traffic_layer = Node2D.new()
+		_traffic_layer.name = "RouteTrafficEffects"
+		add_child(_traffic_layer)
+		visibility_changed.connect(_traffic_visibility)
 		resized.connect(_viewport_resized)
 		mouse_exited.connect(_clear_hover)
-		_viewport_resized()
+		_viewport_resized(true)
+		if _initial_pan_pending:
+			call_deferred("_schedule_initial_pan")
 
-	func _viewport_resized() -> void:
+	func _viewport_resized(initial: bool = false) -> void:
 		cancel_drag()
-		set_pan(pan)
+		if _initial_pan_pending:
+			# Do not clamp against the fallback reference extent in _ready.
+			# Real resizes may temporarily clamp, but retain the request.
+			if not initial and size.x > 0.0 and size.y > 0.0:
+				_apply_pan(_requested_initial_pan)
+		else:
+			_apply_pan(pan)
 		_clear_hits()
 		queue_redraw()
+		if is_instance_valid(_orbital_layer):
+			_orbital_layer.queue_redraw()
+		if is_instance_valid(_border_layer):
+			_border_layer.queue_redraw()
+		_sync_ground_layer()
+		# A layer that drew at zero size may have no retained commands yet.
+		if is_instance_valid(_ground_layer):
+			_ground_layer.queue_redraw()
+		_rebuild_traffic_segments()
 
 	func _clear_hits() -> void:
 		_hit_nodes.clear()
@@ -135,8 +241,18 @@ class NetworkMap extends Control:
 
 	func _clear_hover() -> void:
 		if not _hover.is_empty():
+			var orbital_hover := _has_orbital_hover(_hover)
 			_hover.clear()
 			queue_redraw()
+			_sync_ground_layer()
+			if orbital_hover and is_instance_valid(_orbital_layer):
+				_orbital_layer.queue_redraw()
+
+	func _has_orbital_hover(items: Array) -> bool:
+		for item in items:
+			if snapshot.get("nodes", {}).get(item.id, {}).get("definition", {}).get("kind", "") == "ORBITAL":
+				return true
+		return false
 
 	func _hovering(kind: String, id: String) -> bool:
 		return {"kind": kind, "id": id} in _hover
@@ -179,22 +295,39 @@ class NetworkMap extends Control:
 		return result
 
 	func set_pan(value: float) -> void:
+		# An explicit operator pan supersedes the deferred restoration.
+		_initial_pan_pending = false
+		_apply_pan(value)
+
+	func _apply_pan(value: float) -> void:
 		var next := clampf(value, 0.0, pan_limit())
 		if is_equal_approx(next, pan):
 			return
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_pan")
 		pan = next
 		_clear_hits()
 		queue_redraw()
+		_sync_ground_layer()
 		pan_changed.emit(pan)
+		# No active routes means there is no moving geometry to rebuild.
+		if not _traffic_routes.is_empty():
+			_rebuild_traffic_segments()
+		if capture != null:
+			capture.end_scope()
 
-	func ground_point(id: String) -> Vector2:
+	func ground_anchor(id: String) -> Vector2:
 		# Future known ground nodes without an authored anchor use the
 		# existing illustrative directory position as a fallback.
 		var anchor: Vector2 = GROUND_ANCHORS.get(id, Vector2.ZERO)
 		if not GROUND_ANCHORS.has(id):
 			var p: Vector2 = snapshot.nodes[id].definition.position
 			anchor = Vector2(80 + p.x * 2720, 205 + p.y * 190)
-		return anchor - Vector2(pan, 0)
+		return anchor
+
+	func ground_point(id: String) -> Vector2:
+		return ground_anchor(id) - Vector2(pan, 0)
 
 	func _station_rect() -> Rect2:
 		return Rect2(ground_point("MERIDIAN") - STATION_SIZE * STATION_FOOT, STATION_SIZE)
@@ -300,6 +433,19 @@ class NetworkMap extends Control:
 				for id in chain.path.nodes:
 					_shown[id] = true
 
+		if context_only:
+			var relevant := {}
+			relevant[selection_id] = true
+			var selected: Dictionary = snapshot.nodes.get(selection_id, {})
+			for id in selected.get("path", {}).get("nodes", []):
+				relevant[id] = true
+			for link in snapshot.uplinks:
+				if link.configured:
+					relevant[link.target] = true
+			for id in _shown.keys():
+				if snapshot.nodes.has(id) and snapshot.nodes[id].definition.kind == "ORBITAL" and not relevant.has(id):
+					_shown.erase(id)
+
 	# Clip mixed-layer segments to the logical map viewport before drawing
 	# or recording hit regions. The ground translation is never applied to
 	# orbital positions.
@@ -321,8 +467,9 @@ class NetworkMap extends Control:
 				return []
 		return [a + delta * lo, a + delta * hi]
 
-	func _label(at: Vector2, value: String, ink: Color, font_size: int = 13) -> void:
-		draw_string(get_theme_default_font(), at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+	func _label(at: Vector2, value: String, ink: Color, font_size: int = 13, layer: CanvasItem = null) -> void:
+		var target: CanvasItem = self if layer == null else layer
+		target.draw_string(get_theme_default_font(), at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
 
 	func _duration(seconds: int) -> String:
 		return "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
@@ -341,35 +488,27 @@ class NetworkMap extends Control:
 		if not segments.is_empty():
 			draw_multiline(segments, ink, width, true)
 
-	func _brackets(p: Vector2, r: float, ink: Color) -> void:
+	func _brackets(p: Vector2, r: float, ink: Color, layer: CanvasItem = null) -> void:
+		var target: CanvasItem = self if layer == null else layer
 		for x in [-1.0, 1.0]:
 			for y in [-1.0, 1.0]:
 				var corner := p + Vector2(x, y) * r
-				draw_line(corner, corner - Vector2(x * 7, 0), ink, 2.0)
-				draw_line(corner, corner - Vector2(0, y * 7), ink, 2.0)
+				target.draw_line(corner, corner - Vector2(x * 7, 0), ink, 2.0)
+				target.draw_line(corner, corner - Vector2(0, y * 7), ink, 2.0)
 
-	func _glyph(kind: String, p: Vector2, ink: Color, fill: Color) -> void:
+	func _draw_ground_glyph(kind: String, p: Vector2, ink: Color, fill: Color) -> void:
 		match kind:
-			"ORBITAL":
-				draw_rect(Rect2(p - Vector2(9, 12), Vector2(18, 24)), fill)
-				draw_rect(Rect2(p - Vector2(9, 12), Vector2(18, 24)), ink, false, 1.6)
-				for x in [-31.0, 14.0]:
-					draw_rect(Rect2(p + Vector2(x, -7), Vector2(17, 14)), fill)
-					draw_rect(Rect2(p + Vector2(x, -7), Vector2(17, 14)), ink, false, 1.3)
-					draw_line(p + Vector2(x + 8.5, -7), p + Vector2(x + 8.5, 7), ink)
-				draw_line(p + Vector2(-14, 0), p + Vector2(-9, 0), ink)
-				draw_line(p + Vector2(9, 0), p + Vector2(14, 0), ink)
 			"WEATHER":
-				draw_circle(p, 15, fill)
-				draw_arc(p, 15, 0, TAU, 32, ink, 1.6, true)
-				draw_polyline(PackedVector2Array([p+Vector2(-10,3), p+Vector2(-5,-4), p, p+Vector2(5,5), p+Vector2(10,-3)]), ink, 1.5, true)
+				_ground_layer.draw_circle(p, 15, fill)
+				_ground_layer.draw_arc(p, 15, 0, TAU, 32, ink, 1.6, true)
+				_ground_layer.draw_polyline(PackedVector2Array([p+Vector2(-10,3), p+Vector2(-5,-4), p, p+Vector2(5,5), p+Vector2(10,-3)]), ink, 1.5, true)
 			_:
 				var shape := PackedVector2Array([p+Vector2(0,-16), p+Vector2(15,12), p+Vector2(-15,12)])
-				draw_colored_polygon(shape, fill)
+				_ground_layer.draw_colored_polygon(shape, fill)
 				shape.append(shape[0])
-				draw_polyline(shape, ink, 1.6, true)
-				draw_line(p + Vector2(0,-7), p + Vector2(0,7), ink, 1.3)
-				draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
+				_ground_layer.draw_polyline(shape, ink, 1.6, true)
+				_ground_layer.draw_line(p + Vector2(0,-7), p + Vector2(0,7), ink, 1.3)
+				_ground_layer.draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
 
 	# A retained bridge may belong to a previously tracked target or rack.
 	func bridge_uses_current_uplink(bridge: Dictionary, uplink: String) -> bool:
@@ -398,6 +537,9 @@ class NetworkMap extends Control:
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_map")
 		_scale_factor = view_scale()
 		var extent := visible_extent()
 		var spare := size - extent * _scale_factor
@@ -424,7 +566,6 @@ class NetworkMap extends Control:
 		_label(Vector2(12, 82), "LEO", muted, 12)
 		_label(Vector2(12, 166), "REGIONAL RELIEF / NTS", muted, 12)
 		var active_edges := {}
-		var active_uplinks := {}
 		var selected_path: Dictionary = {}
 		var marks := chain_marks()
 		var inspected_bridge: Dictionary = snapshot.bridges.get(selection_id, {}) if selection_kind == "bridge" else {}
@@ -437,7 +578,6 @@ class NetworkMap extends Control:
 				continue
 			for edge in node.path.get("edges", []):
 				active_edges[edge] = true
-			active_uplinks[node.path.get("uplink", "")] = true
 			if selection_kind == "node" and selection_id == id:
 				selected_path = node.path
 		for id in snapshot.edges:
@@ -522,89 +662,182 @@ class NetworkMap extends Control:
 				draw_rect(label_rect, bright, false, 1.0)
 			_label(mid + Vector2(-21,4),link.id,ink,11)
 			_record_label("uplink", link.id, label_rect)
+		# Record node hits in the same directory order as the original map.
 		var station_rect := _station_rect()
 		if Rect2(Vector2.ZERO, extent).has_point(ground_point("MERIDIAN")):
-			draw_texture_rect(STATION, station_rect, false, bright)
 			_hit_nodes["MERIDIAN"] = station_rect
 			_hit_glyphs["MERIDIAN"] = station_rect
 			_record_label("node", "MERIDIAN", Rect2(ground_point("MERIDIAN") + Vector2(-33, 6), Vector2(80, 18)))
-			_label(ground_point("MERIDIAN") + Vector2(-33, 22), "MERIDIAN", bright, 15)
-			if (selection_kind == "node" and selection_id == "MERIDIAN") or _hovering("node", "MERIDIAN"):
-				_brackets(station_rect.get_center(), 34, bright)
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			var p := _point(id)
 			if not _shown.has(id) or not Rect2(Vector2.ZERO, extent).has_point(p):
 				continue
-			var orbital: bool = node.definition.kind == "ORBITAL"
+			if node.definition.kind == "ORBITAL":
+				var heo: bool = node.definition.get("orbit_class", "") == "HEO"
+				_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
+				_hit_glyphs[id] = Rect2(p - Vector2(8, 8), Vector2(16, 16))
+				_record_label("node", id, Rect2(p + Vector2(-22 if heo else -15, 9), Vector2(90 if heo else 31, 15)))
+			else:
+				_hit_nodes[id] = Rect2(p - Vector2(40,22), Vector2(80,58))
+				_hit_glyphs[id] = Rect2(p - Vector2(22,22), Vector2(44,44))
+				_record_label("node", id, Rect2(p + Vector2(-29, 22), Vector2(80, 24)))
+		draw_set_transform(Vector2.ZERO)
+		if capture != null:
+			capture.end_scope()
+
+	# Retain geometry in panorama coordinates. The original center-in-crop
+	# rule is preserved, including at the edges; only crossings or changed
+	# displayed states invalidate the drawing. A pan within the same set
+	# of visible installations changes just the layer transform.
+	func _ground_signature() -> Array:
+		var key: Array = [palette_id]
+		if snapshot.is_empty():
+			return key
+		var crop := Rect2(Vector2.ZERO, visible_extent())
+		if crop.has_point(ground_point("MERIDIAN")):
+			key.append(["MERIDIAN", _hovering("node", "MERIDIAN")])
+		for id in snapshot.nodes:
+			var node: Dictionary = snapshot.nodes[id]
+			if node.definition.kind == "ORBITAL" or not _shown.has(id) or not crop.has_point(ground_point(id)):
+				continue
+			key.append([id, node.definition.kind, ground_anchor(id), node.status,
+				selection_kind == "node" and selection_id == id, _hovering("node", id),
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes])
+		return key
+
+	func _sync_ground_layer() -> void:
+		if not is_instance_valid(_ground_layer):
+			return
+		var factor := view_scale()
+		var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
+		_ground_layer.position = origin - Vector2(pan * factor, 0)
+		_ground_layer.scale = Vector2.ONE * factor
+		var key := _ground_signature()
+		if key != _ground_key:
+			_ground_key = key
+			_ground_layer.queue_redraw()
+
+	func _draw_ground() -> void:
+		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
+			return
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_ground")
+		var crop := Rect2(Vector2.ZERO, visible_extent())
+		var muted := Colors.color(palette_id, "muted")
+		var bright := Colors.color(palette_id, "text_bright")
+		var accent := Colors.color(palette_id, "accent")
+		var warning := Colors.color(palette_id, "warning")
+		var fill := Colors.color(palette_id, "panel")
+		if crop.has_point(ground_point("MERIDIAN")):
+			var anchor := ground_anchor("MERIDIAN")
+			var station_rect := Rect2(anchor - STATION_SIZE * STATION_FOOT, STATION_SIZE)
+			_ground_layer.draw_texture_rect(STATION, station_rect, false, bright)
+			_label(anchor + Vector2(-33, 22), "MERIDIAN", bright, 15, _ground_layer)
+			if _hovering("node", "MERIDIAN"):
+				_brackets(station_rect.get_center(), 34, bright, _ground_layer)
+		for id in snapshot.nodes:
+			var node: Dictionary = snapshot.nodes[id]
+			if node.definition.kind == "ORBITAL" or not _shown.has(id) or not crop.has_point(ground_point(id)):
+				continue
+			var p := ground_anchor(id)
 			var tail: bool = not preview_nodes.is_empty() and preview_nodes[-1] == id
 			var candidate: bool = id in eligible_nodes
 			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
-			if orbital:
-				var selected_here: bool = selection_kind == "node" and selection_id == id
-				var contact := _local_contact(id)
-				var heo: bool = node.definition.get("orbit_class", "") == "HEO"
-				var mark := Rect2(p - Vector2(8, 8), Vector2(16, 16))
-				if heo:
-					# Same contact convention as the COMMS sky view.
-					# Fill represents local predicted visibility, not RF
-					# reception or a verified end-to-end route.
-					var diamond := PackedVector2Array([p + Vector2(0, -8), p + Vector2(8, 0), p + Vector2(0, 8), p + Vector2(-8, 0)])
-					var contact_ink := bright if contact == "VISIBLE" else muted
-					draw_colored_polygon(diamond, contact_ink if contact == "VISIBLE" else fill)
-					diamond.append(diamond[0])
-					draw_polyline(diamond, contact_ink, 1.5, true)
-					if node.status == "REACHABLE":
-						draw_arc(p, 12.0, 0, TAU, 24, accent, 1.2, true)
-				else:
-					if node.status == "REACHABLE":
-						draw_rect(mark.grow(3), accent, false, 1.5)
-					draw_rect(mark, ink if contact == "VISIBLE" else fill)
-					draw_rect(mark, ink, false, 1.2)
-				var state_ink := muted if heo else ink
-				if contact == "APPROACH":
-					draw_polyline(PackedVector2Array([p + Vector2(-5, 1), p + Vector2(0, -4), p + Vector2(5, 1)]), state_ink, 1.4)
-				elif contact == "DEPARTED":
-					draw_line(p + Vector2(-5, 2), p + Vector2(5, 2), state_ink, 1.4)
-				elif contact == "REMOTE":
-					draw_line(p + Vector2(-4, 0), p + Vector2(4, 0), state_ink, 1.3)
-				if selected_here or hovered:
-					_brackets(p, 14.0, bright)
-				if tail:
-					draw_arc(p, 18.0, 0, TAU, 28, bright, 1.5, true)
-				elif candidate:
-					_brackets(p, 18.0, muted)
-				_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
-				_hit_glyphs[id] = mark
-				_record_label("node", id, Rect2(p + Vector2(-22 if heo else -15, 9), Vector2(90 if heo else 31, 15)))
-				if heo:
-					_label(p + Vector2(-22, 21), "H%s / %s" % [id.right(2), "VISIBLE" if contact == "VISIBLE" else ("AOS" if contact == "APPROACH" else "LOS" if contact == "DEPARTED" else "N/A")], bright if contact == "VISIBLE" else muted, 12)
-				else:
-					_label(p + Vector2(-15, 21), id.right(3), ink, 12)
-				continue
-			_glyph(node.definition.kind, p, ink, fill)
+			_draw_ground_glyph(node.definition.kind, p, ink, fill)
 			if node.status == "REACHABLE":
-				draw_arc(p, 21 if not orbital else 35, 0, TAU, 40, ink, 1.2, true)
+				_ground_layer.draw_arc(p, 21, 0, TAU, 40, ink, 1.2, true)
 			elif node.status == "STALE":
-				draw_arc(p, 21, 0.2, PI-0.2, 16, ink, 1.3, true)
-				draw_arc(p, 21, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
+				_ground_layer.draw_arc(p, 21, 0.2, PI-0.2, 16, ink, 1.3, true)
+				_ground_layer.draw_arc(p, 21, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
 			elif node.status == "NO REPLY":
-				draw_line(p+Vector2(-22,-18),p+Vector2(-13,-9),ink,2)
-				draw_line(p+Vector2(-22,-9),p+Vector2(-13,-18),ink,2)
+				_ground_layer.draw_line(p+Vector2(-22,-18),p+Vector2(-13,-9),ink,2)
+				_ground_layer.draw_line(p+Vector2(-22,-9),p+Vector2(-13,-18),ink,2)
 			if (selection_kind == "node" and selection_id == id) or hovered:
-				_brackets(p, 25, bright)
+				_brackets(p, 25, bright, _ground_layer)
 			if tail:
-				draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
+				_ground_layer.draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
 			elif candidate:
-				_brackets(p, 29.0, muted)
-			_hit_nodes[id] = Rect2(p - Vector2(40,22), Vector2(80,58))
-			_hit_glyphs[id] = Rect2(p - Vector2(22,22), Vector2(44,44))
-			_record_label("node", id, Rect2(p + Vector2(-29, 22), Vector2(80, 24)))
-			_label(p + Vector2(-25, 28), id, ink, 13)
-			_label(p + Vector2(-29,42),node.status,ink,11)
-		draw_set_transform(Vector2.ZERO)
-		draw_rect(Rect2(Vector2.ZERO, size), border, false, 1)
+				_brackets(p, 29.0, muted, _ground_layer)
+			_label(p + Vector2(-25, 28), id, ink, 13, _ground_layer)
+			_label(p + Vector2(-29,42),node.status,ink,11, _ground_layer)
+		if capture != null:
+			capture.end_scope()
+
+	# Fixed orbital drawing is independent of horizontal pan. Its hit
+	# rectangles are still recorded by the parent in the original order.
+	func _draw_orbitals() -> void:
+		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
+			return
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_orbitals")
+		var factor := view_scale()
+		var extent := visible_extent()
+		var origin := Vector2(maxf(0.0, size.x - extent.x * factor) * 0.5, 0.0)
+		_orbital_layer.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
+		var muted := Colors.color(palette_id, "muted")
+		var bright := Colors.color(palette_id, "text_bright")
+		var accent := Colors.color(palette_id, "accent")
+		var warning := Colors.color(palette_id, "warning")
+		var fill := Colors.color(palette_id, "panel")
+		for id in snapshot.nodes:
+			var node: Dictionary = snapshot.nodes[id]
+			if node.definition.kind != "ORBITAL" or not _shown.has(id):
+				continue
+			var p := _point(id)
+			if not Rect2(Vector2.ZERO, extent).has_point(p):
+				continue
+			var tail: bool = not preview_nodes.is_empty() and preview_nodes[-1] == id
+			var candidate: bool = id in eligible_nodes
+			var hovered := _hovering("node", id)
+			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
+			var selected_here: bool = selection_kind == "node" and selection_id == id
+			var contact := _local_contact(id)
+			var heo: bool = node.definition.get("orbit_class", "") == "HEO"
+			var mark := Rect2(p - Vector2(8, 8), Vector2(16, 16))
+			if heo:
+				# Same contact convention as the COMMS sky view.
+				# Fill represents local predicted visibility, not RF
+				# reception or a verified end-to-end route.
+				var diamond := PackedVector2Array([p + Vector2(0, -8), p + Vector2(8, 0), p + Vector2(0, 8), p + Vector2(-8, 0)])
+				var contact_ink := bright if contact == "VISIBLE" else muted
+				_orbital_layer.draw_colored_polygon(diamond, contact_ink if contact == "VISIBLE" else fill)
+				diamond.append(diamond[0])
+				_orbital_layer.draw_polyline(diamond, contact_ink, 1.5, true)
+				if node.status == "REACHABLE":
+					_orbital_layer.draw_arc(p, 12.0, 0, TAU, 24, accent, 1.2, true)
+			else:
+				if node.status == "REACHABLE":
+					_orbital_layer.draw_rect(mark.grow(3), accent, false, 1.5)
+				_orbital_layer.draw_rect(mark, ink if contact == "VISIBLE" else fill)
+				_orbital_layer.draw_rect(mark, ink, false, 1.2)
+			var state_ink := muted if heo else ink
+			if contact == "APPROACH":
+				_orbital_layer.draw_polyline(PackedVector2Array([p + Vector2(-5, 1), p + Vector2(0, -4), p + Vector2(5, 1)]), state_ink, 1.4)
+			elif contact == "DEPARTED":
+				_orbital_layer.draw_line(p + Vector2(-5, 2), p + Vector2(5, 2), state_ink, 1.4)
+			elif contact == "REMOTE":
+				_orbital_layer.draw_line(p + Vector2(-4, 0), p + Vector2(4, 0), state_ink, 1.3)
+			if selected_here or hovered:
+				_brackets(p, 14.0, bright, _orbital_layer)
+			if tail:
+				_orbital_layer.draw_arc(p, 18.0, 0, TAU, 28, bright, 1.5, true)
+			elif candidate:
+				_brackets(p, 18.0, muted, _orbital_layer)
+			if heo:
+				_label(p + Vector2(-22, 21), "H%s / %s" % [id.right(2), "VISIBLE" if contact == "VISIBLE" else ("AOS" if contact == "APPROACH" else "LOS" if contact == "DEPARTED" else "N/A")], bright if contact == "VISIBLE" else muted, 12, _orbital_layer)
+			else:
+				_label(p + Vector2(-15, 21), id.right(3), ink, 12, _orbital_layer)
+		_orbital_layer.draw_set_transform(Vector2.ZERO)
+		if capture != null:
+			capture.end_scope()
+
+	func _draw_frame() -> void:
+		if not snapshot.is_empty():
+			_border_layer.draw_rect(Rect2(Vector2.ZERO, size), Colors.color(palette_id, "border"), false, 1)
 
 	func cancel_drag() -> bool:
 		if not _dragging:
@@ -618,14 +851,19 @@ class NetworkMap extends Control:
 			if not _dragging:
 				var candidates := hit_candidates((event.position - _origin) / maxf(_scale_factor, 0.001))
 				if candidates != _hover:
+					var orbital_hover := _has_orbital_hover(_hover) or _has_orbital_hover(candidates)
 					_hover = candidates
 					queue_redraw()
+					_sync_ground_layer()
+					if orbital_hover and is_instance_valid(_orbital_layer):
+						_orbital_layer.queue_redraw()
 				return
 			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 				cancel_drag()
 				return
 			# Incremental deltas avoid a dead zone after hitting a pan limit.
 			# Screen motion is converted through the uniform artwork scale.
+			_drag_moved = _drag_moved or event.position.distance_to(_drag_start) > 4.0
 			var dx: float = event.position.x - _drag_last_x
 			_drag_last_x = event.position.x
 			set_pan(pan - dx / maxf(view_scale(), 0.001))
@@ -634,7 +872,10 @@ class NetworkMap extends Control:
 		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if not event.pressed:
+			var clicked: bool = _dragging and not _drag_moved and event.position.distance_to(_drag_start) <= 4.0
 			if cancel_drag():
+				if clicked and preview_nodes.is_empty():
+					background_clicked.emit()
 				accept_event()
 			return
 		var p: Vector2 = (event.position - _origin) / maxf(_scale_factor,0.001)
@@ -643,8 +884,8 @@ class NetworkMap extends Control:
 		var candidates := hit_candidates(p)
 		if not candidates.is_empty():
 			if candidates.size() == 1:
-				if event.double_click and preview_nodes.is_empty() and candidates[0].id != "MERIDIAN":
-					build_requested.emit(candidates[0].id)
+				if event.double_click and preview_nodes.is_empty() and candidates[0].kind == "node" and candidates[0].id != "MERIDIAN":
+					open_requested.emit(candidates[0].id)
 				else:
 					selected.emit(candidates[0].kind, candidates[0].id)
 			else:
@@ -655,18 +896,150 @@ class NetworkMap extends Control:
 		# Only empty background initiates a drag. Existing hit regions
 		# retain their normal selection behavior; no command is emitted.
 		_dragging = true
+		_drag_moved = false
+		_drag_start = event.position
 		_drag_last_x = event.position.x
 		mouse_default_cursor_shape = Control.CURSOR_DRAG
 		accept_event()
+
+	# One fresh interval's local byte grants. Never replay a historical
+	# interval on page entry, and never animate predicted/queued traffic.
+	func refresh_traffic(sample: Dictionary, native: Dictionary = {}) -> void:
+		var interval: int = sample.get("interval_end", -1)
+		if _traffic_interval == -2:
+			_traffic_interval = interval
+			return
+		if interval <= _traffic_interval:
+			return
+		_traffic_interval = interval
+		_traffic_age = 0.0
+		_traffic_routes = sample.get("routes", []).duplicate(true)
+		if native.get("interval_end", -1) == interval:
+			for link in snapshot.get("uplinks", []):
+				if not link.linked or not snapshot.nodes.has(link.target):
+					continue
+				var row: Dictionary = native.get("uplinks", {}).get(link.id, {})
+				for direction in ["tx", "rx"]:
+					if row.get("native_" + direction, 0) > 0:
+						_traffic_routes.append({"uplink": link.id, "nodes": [link.target], "edges": [], "direction": direction, "bytes": row["native_" + direction]})
+		_rebuild_traffic_segments()
+
+	func _traffic_visibility() -> void:
+		if not is_visible_in_tree():
+			_traffic_routes.clear()
+			_traffic_segments.clear()
+			_traffic_interval = -2
+			_animate_traffic()
+			set_process(false)
+
+	func _rebuild_traffic_segments() -> void:
+		if not is_instance_valid(_traffic_layer):
+			return
+		_traffic_segments.clear()
+		var used := {}
+		var factor := view_scale()
+		var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
+		_traffic_layer.position = origin
+		_traffic_layer.scale = Vector2.ONE * factor
+		for route in _traffic_routes:
+			if route.bytes <= 0 or route.nodes.is_empty():
+				continue
+			var link_found := false
+			for link in snapshot.get("uplinks", []):
+				if link.id == route.uplink and link.linked and link.target == route.nodes[0]:
+					link_found = true
+					break
+			if not link_found:
+				continue
+			for i in range(route.nodes.size()):
+				var a_id: String = "MERIDIAN" if i == 0 else route.nodes[i - 1]
+				var b_id: String = route.nodes[i]
+				if not snapshot.nodes.has(b_id) or (i > 0 and not snapshot.nodes.has(a_id)):
+					continue
+				if i > 0 and (i - 1 >= route.edges.size() or not snapshot.edges.has(route.edges[i - 1])):
+					continue
+				var key := [route.uplink if i == 0 else route.edges[i - 1], a_id, b_id, route.direction]
+				if used.has(key):
+					continue
+				used[key] = true
+				var a := _point(a_id)
+				var b := _point(b_id)
+				if i == 0 and route.uplink in ["SAT-01", "SAT-02"]:
+					var offset := Vector2(0, -7 if route.uplink == "SAT-01" else 7)
+					a += offset
+					b += offset
+				if route.direction == "rx":
+					var swap := a
+					a = b
+					b = swap
+				var clipped := _clip_segment(a, b)
+				if clipped.is_empty() or a.distance_to(b) < 1.0:
+					continue
+				# Use the full segment for motion, not its clipped endpoints,
+				# so panning never changes the represented direction.
+				_traffic_segments.append({"a": a, "b": b, "angle": (b - a).angle(), "count": clampi(ceili(float(route.bytes) / 32.0), 1, 4)})
+				if _traffic_segments.size() >= TRAFFIC_LIMIT:
+					break
+			if _traffic_segments.size() >= TRAFFIC_LIMIT:
+				break
+		_animate_traffic()
+		set_process(is_visible_in_tree() and not _traffic_segments.is_empty() and _traffic_age < TRAFFIC_SECONDS)
+
+	func _process(delta: float) -> void:
+		_traffic_age += delta
+		if _traffic_age >= TRAFFIC_SECONDS:
+			_traffic_routes.clear()
+			_traffic_segments.clear()
+			set_process(false)
+		_animate_traffic()
+
+	func _animate_traffic() -> void:
+		if not is_instance_valid(_traffic_layer):
+			return
+		var index := 0
+		var extent := Rect2(Vector2.ZERO, visible_extent())
+		for segment in _traffic_segments:
+			for i in range(segment.count):
+				if index >= TRAFFIC_LIMIT:
+					break
+				var progress := fposmod(_traffic_age / TRAFFIC_SECONDS + float(i) / float(segment.count), 1.0)
+				var p: Vector2 = segment.a.lerp(segment.b, progress)
+				if not extent.has_point(p):
+					continue
+				if index >= _traffic_glyphs.size():
+					var glyph := RouteTrafficGlyph.new()
+					glyph.ink = Colors.color(palette_id, "text_bright")
+					_traffic_layer.add_child(glyph)
+					_traffic_glyphs.append(glyph)
+				var glyph: Node2D = _traffic_glyphs[index]
+				glyph.position = p
+				glyph.rotation = segment.angle
+				glyph.show()
+				index += 1
+		for i in range(index, _traffic_glyphs.size()):
+			_traffic_glyphs[i].hide()
+
+# Retained fixed geometry, same pooled transform-only technique as COMMS.
+# Never redraw the terrain or topology every animation frame.
+class RouteTrafficGlyph extends Node2D:
+	var ink := Color.WHITE
+
+	func _draw() -> void:
+		draw_polyline(PackedVector2Array([Vector2(-6, -3.2), Vector2.ZERO, Vector2(-6, 3.2)]), ink, 2.0, true)
 
 # Compact overview of the complete ground panorama. Orbital markers do
 # not belong here: they stay fixed in the main view as the ground pans.
 class PanoramaOverview extends Control:
 	const Colors = preload("res://ui/palettes.gd")
+	const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 	var map: NetworkMap
 	var palette_id := "amber"
 	var dragging := false
 	var _grab_offset := 0.0
+	var _view_fill: Node2D
+	var _marks: Node2D
+	var _view_outline: Node2D
+	var _view_size := Vector2.ZERO
 
 	func _bounds() -> Rect2:
 		var usable := Vector2(maxf(size.x - 8.0, 1.0), maxf(size.y - 8.0, 1.0))
@@ -681,38 +1054,94 @@ class PanoramaOverview extends Control:
 		var extent := map.visible_extent() if is_instance_valid(map) else NetworkMap.CANVAS
 		return Rect2(bounds.position + Vector2(left * scale_factor, 0), extent * scale_factor)
 
+	# Preserve original compositing: relief, translucent viewport fill,
+	# stationary installations/frame, then the viewport outline.
+	func _ready() -> void:
+		_view_fill = Node2D.new()
+		_view_fill.name = "ViewportFill"
+		add_child(_view_fill)
+		_view_fill.draw.connect(_draw_view_fill)
+		_marks = Node2D.new()
+		_marks.name = "InstallationMarks"
+		add_child(_marks)
+		_marks.draw.connect(_draw_marks)
+		_view_outline = Node2D.new()
+		_view_outline.name = "ViewportOutline"
+		add_child(_view_outline)
+		_view_outline.draw.connect(_draw_view_outline)
+		resized.connect(_resize_layers)
+		_resize_layers()
+
+	func _resize_layers() -> void:
+		queue_redraw()
+		invalidate_ground()
+		sync_viewport()
+
+	func invalidate_ground() -> void:
+		if is_instance_valid(_marks):
+			_marks.queue_redraw()
+
+	func sync_viewport() -> void:
+		if not is_instance_valid(map) or not is_instance_valid(_view_fill):
+			return
+		var view := viewport_box()
+		_view_fill.position = view.position
+		_view_outline.position = view.position
+		if _view_size != view.size:
+			_view_size = view.size
+			_view_fill.queue_redraw()
+			_view_outline.queue_redraw()
+
+	func _draw_view_fill() -> void:
+		var highlight := Colors.color(palette_id, "accent")
+		highlight.a = 0.13
+		_view_fill.draw_rect(Rect2(Vector2.ZERO, _view_size), highlight)
+
+	func _draw_view_outline() -> void:
+		_view_outline.draw_rect(Rect2(Vector2.ZERO, _view_size), Colors.color(palette_id, "accent"), false, 1.5)
+
 	func _draw() -> void:
 		if not is_instance_valid(map):
 			return
+		var capture: Profiler = map.draw_profiler_source.call() if map.draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_minimap")
 		var bounds := _bounds()
 		var border := Colors.color(palette_id, "border")
-		var bright := Colors.color(palette_id, "text_bright")
 		var muted := Colors.color(palette_id, "muted")
-		var accent := Colors.color(palette_id, "accent")
 		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
 		draw_rect(bounds, Colors.color(palette_id, "background"))
-		# Subdued miniature relief plus simple installation marks, rather
-		# than a second full-detail topology or RF display.
 		var relief := muted
 		relief.a = 0.45
 		draw_texture_rect(NetworkMap.TERRAIN, bounds, false, relief)
 		for index in [1, 2]:
 			var x := bounds.position.x + NetworkMap.CANVAS.x * float(index) * scale_factor
 			draw_line(Vector2(x, bounds.position.y), Vector2(x, bounds.end.y), border, 1)
-		var view := viewport_box()
-		var highlight := accent
-		highlight.a = 0.13
-		draw_rect(view, highlight)
+		if capture != null:
+			capture.end_scope()
+
+	func _draw_marks() -> void:
+		if not is_instance_valid(map):
+			return
+		var capture: Profiler = map.draw_profiler_source.call() if map.draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_minimap_marks")
+		var bounds := _bounds()
+		var border := Colors.color(palette_id, "border")
+		var bright := Colors.color(palette_id, "text_bright")
+		var muted := Colors.color(palette_id, "muted")
+		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
 		var meridian := bounds.position + NetworkMap.GROUND_ANCHORS["MERIDIAN"] * scale_factor
-		draw_colored_polygon(PackedVector2Array([meridian + Vector2(0,-4), meridian + Vector2(4,0),
+		_marks.draw_colored_polygon(PackedVector2Array([meridian + Vector2(0,-4), meridian + Vector2(4,0),
 			meridian + Vector2(0,4), meridian + Vector2(-4,0)]), bright)
 		for id in map.snapshot.get("nodes", {}):
 			if map.snapshot.nodes[id].definition.kind == "ORBITAL":
 				continue
-			var p := bounds.position + (map.ground_point(id) + Vector2(map.pan,0)) * scale_factor
-			draw_rect(Rect2(p - Vector2(2,2), Vector2(4,4)), muted)
-		draw_rect(bounds, border, false, 1.0)
-		draw_rect(view, accent, false, 1.5)
+			var p := bounds.position + map.ground_anchor(id) * scale_factor
+			_marks.draw_rect(Rect2(p - Vector2(2,2), Vector2(4,4)), muted)
+		_marks.draw_rect(bounds, border, false, 1.0)
+		if capture != null:
+			capture.end_scope()
 
 	func _pan_to(pointer_x: float) -> void:
 		var bounds := _bounds()
@@ -828,13 +1257,14 @@ func _ready() -> void:
 	workspace.add_child(topology)
 	_map = NetworkMap.new()
 	_map.palette_id = palette_id
-	_map.pan = _initial_pan
+	_map.restore_initial_pan(_initial_pan)
 	_map.clip_contents = true
 	_map.custom_minimum_size = Vector2(300, 220)
 	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map.selected.connect(_select_map_item)
-	_map.build_requested.connect(_double_build)
+	_map.open_requested.connect(_double_open)
 	_map.ambiguous.connect(_open_choices)
+	_map.background_clicked.connect(_deselect_map)
 	topology.add_child(_map)
 	# Reserve a fixed command row so selection cannot resize the map.
 	_control_strip = PanelContainer.new()
@@ -898,14 +1328,17 @@ func _ready() -> void:
 		_refresh_selection()
 	)
 	navigation.add_child(filter)
-	_map.pan_changed.connect(func(_value: float):
+	_map.pan_changed.connect(func(value: float):
+		# Pan is presentation context, not a selection change. Only a
+		# canceled geometric ambiguity changes the available commands.
 		if not _choices.is_empty() and _choices[0].kind != "access":
 			_clear_choices()
 			_sync_command_buttons()
-		_pan_overview.queue_redraw()
-		selection_changed.emit()
+			selection_changed.emit()
+		_pan_overview.sync_viewport()
+		pan_changed.emit(value)
 	)
-	_map.resized.connect(_pan_overview.queue_redraw)
+	_map.resized.connect(_pan_overview.sync_viewport)
 	right.add_child(HSeparator.new())
 	var tabs := HBoxContainer.new()
 	right.add_child(tabs)
@@ -1108,6 +1541,9 @@ func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Arra
 		selected_id = "MERIDIAN"
 	_refresh_selection()
 
+func refresh_traffic(sample: Dictionary, native: Dictionary = {}) -> void:
+	_map.refresh_traffic(sample, native)
+
 func _ids(kind: String) -> Array[String]:
 	var ids: Array[String] = []
 	if kind == "node":
@@ -1148,6 +1584,12 @@ func select_item(kind: String, id: String, focus: bool = true) -> void:
 
 # Inspection is the default. BUILD from the selected node uses a pinned
 # confirmed access prefix; clicking a destination appends one explicit hop.
+func _deselect_map() -> void:
+	if not _selection.is_empty():
+		return
+	select_item("node", "MERIDIAN", false)
+	_show_activity(false)
+
 func _select_map_item(kind: String, id: String) -> void:
 	if kind != "node" or id not in _ids(kind):
 		return
@@ -1167,12 +1609,12 @@ func _select_map_item(kind: String, id: String) -> void:
 				candidates.append({"kind": "hop", "id": edge})
 			_open_choices(candidates)
 
-func _double_build(id: String) -> void:
-	if not _selection.is_empty() or id == "MERIDIAN":
+func _double_open(id: String) -> void:
+	if not _selection.is_empty() or id == "MERIDIAN" or not _snapshot.get("nodes", {}).has(id):
 		return
 	select_item("node", id, false)
 	_show_activity(false)
-	selection_action("build_node")
+	open_requested.emit(id)
 
 func _access_to(id: String) -> Array:
 	if not access_provider.is_valid() or not _snapshot.nodes.has(id) or not _snapshot.nodes[id].definition.forward:
@@ -1501,6 +1943,13 @@ func _refresh_operations() -> void:
 
 func _sync_command_buttons() -> void:
 	var commands := command_slots()
+	# OPEN is the primary node action. Keep legacy contextual slot identities
+	# (including BUILD and REMOVE), but put OPEN first in the pointer strip.
+	var open_button: Control = _command_buttons[6]
+	var primary: bool = commands.get(6, {}).get("action") == "open_node"
+	var desired_index := 1 if primary else 5
+	if open_button.get_index() != desired_index:
+		_controls.move_child(open_button, desired_index)
 	_choice.visible = not _choices.is_empty()
 	for slot in _command_buttons:
 		var button = _command_buttons[slot]
@@ -1561,23 +2010,23 @@ func _refresh_selection() -> void:
 	_refresh_operations()
 	if _history_view.visible:
 		_refresh_history()
-	# Miniature redraws for pan/size and ground directory changes only.
+	# Stationary overview marks depend on directory and size, not pan.
 	var ground_key: Array = []
 	for id in _snapshot.nodes:
 		if _snapshot.nodes[id].definition.kind != "ORBITAL":
 			ground_key.append([id, _snapshot.nodes[id].definition.position])
 	if ground_key != _pan_ground_key:
 		_pan_ground_key = ground_key
-		_pan_overview.queue_redraw()
+		_pan_overview.invalidate_ground()
 	var now: int = _snapshot.now
 	var pending: Array = _snapshot.pending
 	var activity := PackedStringArray()
 	for tr in _snapshot.control_pending:
 		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
-	_mode_label.text = "INSPECT / SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH POTENTIAL\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size() - int(_selection.get("prefix_count", 0)), _selection.path.nodes[-1]]
-	_preview_label.text = "SELECT A NODE / BUILD TO CONSTRUCT" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
+	_mode_label.text = "INSPECT / SOLID VERIFIED / DASH CONFIGURED OR POTENTIAL / ARROWS I/O\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size() - int(_selection.get("prefix_count", 0)), _selection.path.nodes[-1]]
+	_preview_label.text = "SELECT NODE / OPEN SERVICES / BUILD ROUTES" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
 	if _selection.is_empty() and selection_kind == "node" and selected_id != "MERIDIAN" and _access_options.is_empty():
-		_preview_label.text = "BUILD / NO CONFIRMED CONTROL ACCESS" if _snapshot.nodes[selected_id].definition.forward else "ENDPOINT / NO FORWARDING CAPABILITY"
+		_preview_label.text = "OPEN / NO CONFIRMED BUILD ACCESS" if _snapshot.nodes[selected_id].definition.forward else "OPEN / ENDPOINT — NO FORWARDING"
 	if building and not _selection.has("managed_edge"):
 		var tail: String = _selection.path.nodes[-1]
 		if not _snapshot.nodes[tail].definition.forward:
@@ -1809,6 +2258,7 @@ func command_slots() -> Dictionary:
 			slots[3] = {"caption":"MANAGE","action":"manage_edge","target":selected_id,"access":_access_options.duplicate(true)}
 	elif selection_kind == "node" and selected_id != "MERIDIAN":
 		var node: Dictionary = _snapshot.nodes[selected_id]
+		slots[6] = {"caption":"OPEN","action":"open_node","target":selected_id}
 		if not _access_options.is_empty():
 			slots[3] = {"caption":"BUILD","action":"build_node","target":selected_id,"access":_access_options.duplicate(true)}
 		if node.can_verify:

@@ -1,0 +1,7 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: headless_bulk / workload: network / instrumented: false
+Completed seconds: 600 / wall seconds: 5.688 / measured work seconds: 5.688
+Correctness: clock checks; no cross-partition comparison / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 66f22ccb9efdd5eefa29afce0703f356c52ed343
+Electrical solver mode: conditional
+Simulated s / wall s: 105.49

@@ -282,6 +282,39 @@ func network_command(action: String, target: String, _value: String = "") -> Dic
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: " + (reason if not reason.is_empty() else "STATE CHANGED")]}
 
+# Exact operator intent from the future remote instrument. Requests may
+# acquire only reported services/descriptors. Held resume/cancel actions
+# must still identify the same retained node, revision and job.
+func remote_command(action: String, target: String, content: String = "", job_id: int = 0) -> Dictionary:
+	var accepted := false
+	var id := 0
+	var reason := "INVALID REMOTE COMMAND"
+	match action:
+		"discover", "index", "download":
+			if job_id == 0:
+				if action == "download" and state.archive.contains(content):
+					reason = "REVISION ALREADY POSSESSED"
+				else:
+					var request := state.network.request_remote(action.to_upper(), target, content)
+					id = request.id
+					reason = request.reason
+					accepted = id > 0
+		"resume", "cancel":
+			var job: Dictionary = state.network.remote_services.jobs.get(job_id, {})
+			reason = "NO MATCHING RETAINED JOB"
+			if not job.is_empty() and job.request.target == target and job.request.content == content:
+				if action == "resume" and not state.archive.contains(content):
+					accepted = state.network.resume_remote(job_id)
+					reason = "NO VIABLE RESUME ROUTE OR JOB STATE CHANGED"
+				elif action == "cancel":
+					accepted = state.network.cancel_remote(job_id)
+					reason = "JOB CANNOT BE CANCELED"
+				id = job_id if accepted else 0
+	if accepted:
+		state.refresh_communications_power()
+		_publish_readings()
+	return {"accepted": accepted, "job_id": id, "message": "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]}
+
 # Validated model-facing NETWORK commands. The graphical instrument will
 # bind to these after the legacy workflow is retired.
 func network_chain_submit(preview: Dictionary) -> Dictionary:

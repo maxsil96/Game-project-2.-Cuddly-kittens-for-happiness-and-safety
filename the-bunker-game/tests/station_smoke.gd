@@ -4,6 +4,7 @@ const State = preload("res://simulation/station_state.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
+const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const OrbitGeometry = preload("res://simulation/communications/orbital_geometry.gd")
 const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
@@ -19,6 +20,7 @@ const Satellites = preload("res://simulation/communications/satellite_system.gd"
 const DataSession = preload("res://simulation/communications/satellite_data_session.gd")
 const SatelliteContacts = preload("res://simulation/communications/satellite_contacts.gd")
 const NetworkRouter = preload("res://simulation/communications/network_router.gd")
+const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
 const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
@@ -73,8 +75,11 @@ class FailingSaveStore extends SaveStore:
 # Explicit cyclic terrestrial graph: many simple paths, but no production
 # topology change. Short finite window, fast alternate, and ten-layer mesh.
 class RoutingMeshFixture extends RefCounted:
+	func initial_disabled_edges() -> Array[String]:
+		return ["T01"]
+
 	func augment_directory(directory: Dictionary) -> Dictionary:
-		var result := directory.duplicate(true)
+		var result := TimingFixture.legacy_ground(directory)
 		for index in range(10):
 			for branch in ["A", "B"]:
 				var id := "MESH-%02d-%s" % [index, branch]
@@ -104,8 +109,11 @@ class RoutingMeshFixture extends RefCounted:
 # Fixed small fixture for bridge identity and terrestrial alternates.
 # Orbital contacts are explicitly scripted/continuous in this fixture.
 class ReconstructionFixture extends RefCounted:
+	func initial_disabled_edges() -> Array[String]:
+		return ["T01"]
+
 	func augment_directory(directory: Dictionary) -> Dictionary:
-		var result := directory.duplicate(true)
+		var result := TimingFixture.legacy_ground(directory)
 		for id in ["ORB-A", "ORB-B"]:
 			result.nodes[id] = {"kind": "ORBITAL", "position": Vector2.ZERO, "dishes": 0, "forward": true}
 		for row in [["G13", "RLY-01", "RLY-03"], ["O1", "ORB-A", "RLY-03"],
@@ -144,8 +152,11 @@ class ForwardingReviewFixture extends RefCounted:
 			_edge(directory, tail, next, remaining if index == length else -1)
 			tail = next
 
+	func initial_disabled_edges() -> Array[String]:
+		return ["T01"]
+
 	func augment_directory(directory: Dictionary) -> Dictionary:
-		var result := directory.duplicate(true)
+		var result := TimingFixture.legacy_ground(directory)
 		if not ordered:
 			for index in range(3):
 				_arm(result, "SHORT-%d" % index, 2, 7)
@@ -240,6 +251,9 @@ func _run() -> void:
 	_test_remote_dish()
 	_test_parallel_routes()
 	_test_route_evidence()
+	_test_remote_service_transport()
+	_test_remote_service_queue()
+	_test_remote_archive_acquisition()
 	_test_shared_route_capacity()
 	_test_route_scheduling()
 	_test_routed_reply_timing()
@@ -254,9 +268,19 @@ func _run() -> void:
 	check(state.elapsed_seconds() == 1 and state.scenario_seconds() == 259201, "Accumulated second advances both time references")
 	state.advance(-20.0)
 	check(state.elapsed_seconds() == 1, "Negative delta rejected")
-	state.advance(57600.0 - 1.0)
-	check(state.station_datetime().day == 13 and state.station_datetime().hour == 0, "Calendar day rollover")
-	check(state.comms_outage_seconds() == 259200 + 57600, "Outage ages with station time")
+	# Shift only this fixture's calendar epoch, not the simulation clock or
+	# any subsystem timestamps. Exercise midnight with ordinary advancement
+	# instead of running the entire station for 16 hours just to test a date.
+	var original_epoch: int = state._epoch_unix
+	state._epoch_unix = Time.get_unix_time_from_datetime_string("2026-02-12T23:59:00") - state.scenario_seconds()
+	state.advance(59.0)
+	var before_midnight := state.station_datetime()
+	check(before_midnight.day == 12 and before_midnight.hour == 23 and before_midnight.minute == 59 and before_midnight.second == 59, "Calendar immediately before day rollover")
+	state.advance(1.0)
+	var midnight := state.station_datetime()
+	check(midnight.day == 13 and midnight.hour == 0 and midnight.minute == 0 and midnight.second == 0, "Calendar day rollover")
+	check(state.elapsed_seconds() == 61 and state.scenario_seconds() == 259261 and state.comms_outage_seconds() == 259261, "Outage ages with station time")
+	state._epoch_unix = original_epoch
 	var session := Session.new(TimingFixture.new())
 	root.add_child(session)
 	session.set_physics_process(false)
@@ -341,9 +365,9 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 9 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
-	unsupported.format_version = 8
-	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 8 without replacing current save")
+	check(SaveStore.FORMAT_VERSION == 12 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = 11
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 11 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -493,7 +517,7 @@ func _test_hf_link() -> void:
 	session.set_physics_process(false)
 	var link = session.state.hf_link
 	var initial: Dictionary = link.readings()
-	check(initial.channel.is_empty() and initial.rack.is_empty() and initial.measurement.is_empty(), "HF begins unconfigured and unobserved")
+	check(initial.channel == "A" and initial.rack.is_empty() and initial.measurement.is_empty(), "HF begins tuned to channel A but unassigned and unobserved")
 	check(session.state.communications_traffic().interval_end == -1, "No initial traffic interval")
 	check(not session.hf_command("connect").accepted and not session.hf_command("query").accepted, "Reject unconfigured acquisition and query")
 	check(not session.hf_command("channel", "INVALID").accepted and not session.hf_command("rack", "SAT-01").accepted, "Reject invalid HF configuration")
@@ -1106,20 +1130,20 @@ func _test_alert_collectors_read_only() -> void:
 func _test_network_connection_records() -> void:
 	var world := Infrastructure.new(OrbitCatalogue.new(true))
 	var known := Infrastructure.directory_for(OrbitCatalogue.new())
-	check(ConnectionRecords.edge_kind(known, "T01") == "GROUND", "Stable ground edge identity")
+	check(ConnectionRecords.edge_kind(known, "T04") == "GROUND", "Stable ground edge identity")
 	check(ConnectionRecords.edge_kind(known, "X01") == "ORBITAL" and ConnectionRecords.edge_kind(known, "S01W") == "ORBITAL", "Classify orbital hops")
 	check(ConnectionRecords.edge_kind(known, "MISSING").is_empty(), "Reject unknown edge")
-	var actual := ConnectionRecords.remote_record(world.directory(), "T01", "ABSENT")
-	var intent := ConnectionRecords.local_record(known, "T01", "ENABLED")
-	check(actual == {"edge": "T01", "state": "ABSENT"}, "Actual logical configuration separate from physical fault")
-	check(intent == {"edge": "T01", "desired": "ENABLED", "observed": "UNKNOWN", "observed_at": -1, "observed_sequence": -1}, "Intent does not establish remote state")
-	check(not world.edge_available("T01", 259200), "Physical T01 failure remains independent")
-	check(world.set_edge_enabled("T01", true) and world.edge_available("T01", 259200) and actual.state == "ABSENT", "Physical repair does not create logical configuration")
-	var removal := ConnectionRecords.local_record(known, "T01", "REMOVE", "ENABLED", 259200, 1)
+	var actual := ConnectionRecords.remote_record(world.directory(), "T04", "ABSENT")
+	var intent := ConnectionRecords.local_record(known, "T04", "ENABLED")
+	check(actual == {"edge": "T04", "state": "ABSENT"}, "Actual logical configuration separate from physical fault")
+	check(intent == {"edge": "T04", "desired": "ENABLED", "observed": "UNKNOWN", "observed_at": -1, "observed_sequence": -1}, "Intent does not establish remote state")
+	check(world.set_edge_enabled("T04", false) and not world.edge_available("T04", 259200), "Injected physical T04 failure remains independent")
+	check(world.set_edge_enabled("T04", true) and world.edge_available("T04", 259200) and actual.state == "ABSENT", "Physical repair does not create logical configuration")
+	var removal := ConnectionRecords.local_record(known, "T04", "REMOVE", "ENABLED", 259200, 1)
 	check(removal.desired == "REMOVE" and removal.observed == "ENABLED", "Unconfirmed removal retains earlier observation")
-	check(ConnectionRecords.local_record(known, "T01", "ENABLED", "UNKNOWN", 0).is_empty(), "Unknown observation has no received time")
-	check(ConnectionRecords.local_record(known, "T01", "ENABLED", "ENABLED", -1).is_empty(), "Observed configuration requires received time")
-	check(ConnectionRecords.remote_record(known, "T01", "UNKNOWN").is_empty(), "Unknown is not actual remote state")
+	check(ConnectionRecords.local_record(known, "T04", "ENABLED", "UNKNOWN", 0).is_empty(), "Unknown observation has no received time")
+	check(ConnectionRecords.local_record(known, "T04", "ENABLED", "ENABLED", -1).is_empty(), "Observed configuration requires received time")
+	check(ConnectionRecords.remote_record(known, "T04", "UNKNOWN").is_empty(), "Unknown is not actual remote state")
 	check(ConnectionRecords.remote_record(known, "MISSING", "ENABLED").is_empty(), "Remote identity must be compatible")
 
 	var hf := ConnectionRecords.binding(known, "HF-01", "RLY-01", "NET-01", "A")
@@ -1130,7 +1154,7 @@ func _test_network_connection_records() -> void:
 	check(ConnectionRecords.binding(known, "SAT-LR", "LEO-001", "NET-02", "", "SAT-01").is_empty(), "Coupled terminal rejects LEO binding")
 	check(ConnectionRecords.binding(known, "HF-01", "RLY-01", "NET-01", "B").is_empty(), "HF incompatible channel")
 	check(ConnectionRecords.binding(known, "SAT-LR", "HEO-001", "", "", "SAT-01").is_empty(), "Empty rack invalid")
-	check(ConnectionRecords.bridge_identity(known, hf, ["RLY-01", "RLY-02"], ["T01"]).is_empty(), "Ground-only HF is not an orbital bridge")
+	check(ConnectionRecords.bridge_identity(known, hf, ["RLY-01", "RLY-04"], ["T04"]).is_empty(), "Ground-only HF is not an orbital bridge")
 	var direct := ConnectionRecords.bridge_identity(known, leo, ["LEO-001"], [])
 	check(not direct.is_empty() and direct.orbital_hops.is_empty(), "Direct orbital access has stable bridge identity")
 	var path := ["HEO-001", "LEO-001", "WX-01"]
@@ -1151,7 +1175,7 @@ func _test_network_connection_records() -> void:
 	check(ConnectionRecords.bridge_identity(known, hf, path, hops).is_empty(), "Reject path starting at different uplink target")
 	# Ground forwarding changes do not create a new orbital bridge identity.
 	var from_hf := ConnectionRecords.bridge_identity(known, hf,
-		["RLY-01", "RLY-02", "RLY-03", "LEO-001"], ["T01", "T02", "S01R"])
+		["RLY-01", "RLY-02", "RLY-03", "LEO-001"], ["T05", "T02", "S01R"])
 	check(not from_hf.is_empty() and from_hf.orbital_hops == [["S01R", "RLY-03", "LEO-001"]], "Ground prefix omitted from orbital identity")
 	var alternate := known.duplicate(true)
 	alternate.edges["TEST-GROUND"] = {"a": "RLY-01", "b": "RLY-03"}
@@ -1176,27 +1200,28 @@ func _test_network_configuration_operations() -> void:
 	var remote := RemoteConfiguration.new(world.directory())
 	var local := LocalConfiguration.new(known)
 	var now := 259200
-	check(remote.state("T01") == "ABSENT" and local.edge_reading("T01").configuration.is_empty(), "Initially reconstructed network is empty")
+	check(world.set_edge_enabled("T04", false), "Inject physical fault separately from configuration")
+	check(remote.state("T04") == "ABSENT" and local.edge_reading("T04").configuration.is_empty(), "Initially reconstructed network is empty")
 	check(remote.state("NOT-KNOWN").is_empty(), "Unknown actual identity rejected")
-	var request := local.request_change("T01", "ENABLED")
+	var request := local.request_change("T04", "ENABLED")
 	if request.is_empty():
 		check(false, "Queue compatible operation")
 		return
-	check(remote.state("T01") == "ABSENT" and not local.configured_for_use("T01"), "Queue changes intent only")
-	check(local.request_change("T01", "REMOVE").is_empty(), "Conflicting operation serialized")
-	var sent := local.dispatch("T01", now)
-	check(sent == request and local.dispatch("T01", now).is_empty(), "Single dispatch per in-flight attempt")
+	check(remote.state("T04") == "ABSENT" and not local.configured_for_use("T04"), "Queue changes intent only")
+	check(local.request_change("T04", "REMOVE").is_empty(), "Conflicting operation serialized")
+	var sent := local.dispatch("T04", now)
+	check(sent == request and local.dispatch("T04", now).is_empty(), "Single dispatch per in-flight attempt")
 	var ack := remote.receive_delivered(sent, now + 2)
 	if ack.is_empty():
 		check(false, "Receive modeled remote delivery")
 		return
-	check(remote.state("T01") == "ENABLED" and not local.configured_for_use("T01"), "Remote commit not local confirmation")
-	check(not world.edge_available("T01", now), "Detached logical commit does not alter physical world")
-	check(local.interrupt("T01", int(request.sequence), 1), "Lost acknowledgment marks uncertain")
-	check(local.edge_reading("T01").operation.phase == "UNCERTAIN" and local.edge_reading("T01").configuration.observed == "UNKNOWN", "Lost acknowledgment not inferred failure or success")
-	check(local.request_change("T01", "DISABLED").is_empty(), "Uncertain operation blocks conflicting mutation")
-	check(local.dispatch("T01", now + 5) == request, "Retry preserves operation identity")
-	check(local.edge_reading("T01").operation.attempt == 2 and not local.interrupt("T01", int(request.sequence), 1), "Stale timeout cannot interrupt new attempt")
+	check(remote.state("T04") == "ENABLED" and not local.configured_for_use("T04"), "Remote commit not local confirmation")
+	check(not world.edge_available("T04", now), "Detached logical commit does not alter physical world")
+	check(local.interrupt("T04", int(request.sequence), 1), "Lost acknowledgment marks uncertain")
+	check(local.edge_reading("T04").operation.phase == "UNCERTAIN" and local.edge_reading("T04").configuration.observed == "UNKNOWN", "Lost acknowledgment not inferred failure or success")
+	check(local.request_change("T04", "DISABLED").is_empty(), "Uncertain operation blocks conflicting mutation")
+	check(local.dispatch("T04", now + 5) == request, "Retry preserves operation identity")
+	check(local.edge_reading("T04").operation.attempt == 2 and not local.interrupt("T04", int(request.sequence), 1), "Stale timeout cannot interrupt new attempt")
 	var duplicate := remote.receive_delivered(request, now + 6)
 	check(duplicate == ack and remote.export_records().size() == 1, "Duplicate returns original commit without new remote mutation")
 	var wrong := ack.duplicate(true)
@@ -1205,21 +1230,21 @@ func _test_network_configuration_operations() -> void:
 	wrong = ack.duplicate(true)
 	wrong.committed_at = now + 100
 	check(not local.receive_ack(wrong, now + 7), "Future acknowledgment rejected")
-	check(local.receive_ack(duplicate, now + 7) and local.configured_for_use("T01"), "Received matching ACK enables local configured use")
+	check(local.receive_ack(duplicate, now + 7) and local.configured_for_use("T04"), "Received matching ACK enables local configured use")
 	check(not local.receive_ack(ack, now + 8), "Duplicate ACK cannot create a new observation")
-	check(local.request_change("T01", "ENABLED").is_empty(), "Confirmed same-state request is no-op")
-	var disable := local.request_change("T01", "DISABLED")
-	check(not disable.is_empty() and not local.configured_for_use("T01") and remote.state("T01") == "ENABLED", "Disable immediately bars local use, not remote truth")
-	var disabled := remote.receive_delivered(local.dispatch("T01", now + 9), now + 10)
+	check(local.request_change("T04", "ENABLED").is_empty(), "Confirmed same-state request is no-op")
+	var disable := local.request_change("T04", "DISABLED")
+	check(not disable.is_empty() and not local.configured_for_use("T04") and remote.state("T04") == "ENABLED", "Disable immediately bars local use, not remote truth")
+	var disabled := remote.receive_delivered(local.dispatch("T04", now + 9), now + 10)
 	check(not disabled.is_empty() and local.receive_ack(disabled, now + 11), "Disable confirmed by delivery and ACK")
-	check(remote.state("T01") == "DISABLED" and local.edge_reading("T01").configuration.observed == "DISABLED", "Retained disabled configuration")
-	check(remote.receive_delivered(request, now + 12).is_empty() and remote.state("T01") == "DISABLED", "Delayed older operation cannot undo disable")
-	var remove := local.request_change("T01", "REMOVE")
-	var removed := remote.receive_delivered(local.dispatch("T01", now + 13), now + 14)
-	check(not removed.is_empty() and local.interrupt("T01", int(remove.get("sequence", -1)), 1), "Removal ACK lost after remote effect")
-	check(remote.state("T01") == "ABSENT" and local.edge_reading("T01").configuration.desired == "REMOVE", "Retain uncertain deletion intent")
-	check(local.dispatch("T01", now + 15) == remove and local.receive_ack(remote.receive_delivered(remove, now + 16), now + 17), "Retry deletion reconciles without duplicating mutation")
-	check(local.edge_reading("T01").configuration.is_empty() and remote.export_records().size() == 1, "Confirmed removal leaves bounded remote tombstone")
+	check(remote.state("T04") == "DISABLED" and local.edge_reading("T04").configuration.observed == "DISABLED", "Retained disabled configuration")
+	check(remote.receive_delivered(request, now + 12).is_empty() and remote.state("T04") == "DISABLED", "Delayed older operation cannot undo disable")
+	var remove := local.request_change("T04", "REMOVE")
+	var removed := remote.receive_delivered(local.dispatch("T04", now + 13), now + 14)
+	check(not removed.is_empty() and local.interrupt("T04", int(remove.get("sequence", -1)), 1), "Removal ACK lost after remote effect")
+	check(remote.state("T04") == "ABSENT" and local.edge_reading("T04").configuration.desired == "REMOVE", "Retain uncertain deletion intent")
+	check(local.dispatch("T04", now + 15) == remove and local.receive_ack(remote.receive_delivered(remove, now + 16), now + 17), "Retry deletion reconciles without duplicating mutation")
+	check(local.edge_reading("T04").configuration.is_empty() and remote.export_records().size() == 1, "Confirmed removal leaves bounded remote tombstone")
 	check(remote.receive_delivered(disable, now + 18).is_empty(), "Tombstone rejects obsolete replay")
 	var changed := remove.duplicate(true)
 	changed.desired = "ENABLED"
@@ -1243,7 +1268,7 @@ func _test_network_configuration_operations() -> void:
 	var untouched := local.export_records()
 	check(local.activate_bridge(first, nodes, edges, {}).is_empty() and local.export_records() == untouched, "Missing current binding rejects activation atomically")
 	var hf := ConnectionRecords.binding(known, "HF-01", "RLY-01", "NET-01", "A")
-	check(local.configured_for_use("S01R") and local.activate_bridge(hf, ["RLY-01", "RLY-02", "RLY-03", "LEO-001"], ["T01", "T02", "S01R"], {"HF-01": hf}).is_empty(), "Confirmed orbital hop cannot bypass unconfirmed ground prefix")
+	check(local.configured_for_use("S01R") and local.activate_bridge(hf, ["RLY-01", "RLY-02", "RLY-03", "LEO-001"], ["T05", "T02", "S01R"], {"HF-01": hf}).is_empty(), "Confirmed orbital hop cannot bypass unconfirmed ground prefix")
 	var a := local.activate_bridge(first, nodes, edges, {"SAT-LR": first})
 	check(not a.is_empty(), "Activate explicitly confirmed bridge")
 	# Equipment change is an explicit event before a new binding is selected.
@@ -1297,7 +1322,7 @@ func _test_network_configuration_persistence() -> void:
 	var now := state.scenario_seconds()
 	var local := state.network.configuration
 	var world := state.external_world
-	check(world.configured_edge_state("T01") == "ABSENT" and local.export_records().records.is_empty(), "Reconstruction owner starts empty")
+	check(world.configured_edge_state("T04") == "ABSENT" and local.export_records().records.is_empty(), "Reconstruction owner starts empty")
 	check(live.satellite_command("mode", "SAT-01", "LONG RANGE").accepted, "Persistence fixture shared mode")
 	check(live.satellite_command("target", "SAT-01", "HEO-001").accepted, "Persistence fixture target")
 	check(live.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Persistence fixture rack")
@@ -1322,7 +1347,7 @@ func _test_network_configuration_persistence() -> void:
 	check(not remote_ack.is_empty() and local.interrupt("T02", int(pending.get("sequence", -1)), 1), "Remote commits before lost ACK")
 	check(not local.configured_for_use("T02") and world.configured_edge_state("T02") == "ENABLED", "Different actual and known state before save")
 	check(not state.network.readings().edges["T02"].configured, "Unreceived ACK cannot enable forwarding")
-	check(not local.request_change("T01", "ENABLED").is_empty(), "Independent queued operation")
+	check(not local.request_change("T04", "ENABLED").is_empty(), "Independent queued operation")
 	var independent := local.request_change("T03", "ENABLED")
 	check(not independent.is_empty() and not local.dispatch("T03", now).is_empty() and local.interrupt("T03", independent.sequence, 1), "Independent interrupted operation without delivery")
 	var snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
@@ -1333,7 +1358,7 @@ func _test_network_configuration_persistence() -> void:
 		live.free()
 		return
 	check(copy.network.configuration.edge_reading("T02").operation.phase == "UNCERTAIN" and not copy.network.configuration.configured_for_use("T02"), "Restore no fabricated ACK")
-	check(copy.network.configuration.edge_reading("T01").operation.phase == "QUEUED" and copy.network.configuration.edge_reading("T03").operation.phase == "UNCERTAIN", "Independent operation phases restored")
+	check(copy.network.configuration.edge_reading("T04").operation.phase == "QUEUED" and copy.network.configuration.edge_reading("T03").operation.phase == "UNCERTAIN", "Independent operation phases restored")
 	check(copy.network.configuration.bridge_reading(key).activation == "ACTIVE_INTENT", "Restore active intent despite unavailable RF")
 	var invalid := snapshot.duplicate(true)
 	invalid.network.connection_configuration.pending["T03"].phase = "IN_FLIGHT"
@@ -1949,14 +1974,14 @@ func _test_control_contention() -> void:
 func _test_control_station_restore() -> void:
 	var session := Session.new()
 	var state := session.state
-	check(state.external_world.set_edge_enabled("T01", true), "Station timed control fixture healthy edge")
-	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Station timed control fixture HF")
+	check(state.external_world.set_edge_enabled("T04", true), "Station timed control fixture healthy edge")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Station timed control fixture HF")
 	session.advance(3.0)
 	for step in range(20):
 		if state.network.export_state()["_pending"].is_empty():
 			break
 		session.advance(1.0)
-	if not state.begin_network_exchange("HF-01", ["RLY-01", "RLY-02"], ["T01"], "ENABLED"):
+	if not state.begin_network_exchange("HF-01", ["RLY-01", "RLY-04"], ["T04"], "ENABLED"):
 		check(false, "Station submits timed control using equipment owners")
 		session.free()
 		return
@@ -1966,13 +1991,13 @@ func _test_control_station_restore() -> void:
 	var copy := State.new()
 	var problem := copy.restore_candidate(snapshot)
 	check(problem.is_empty() and copy.export_state() == snapshot, "Whole station restores in-flight control: " + problem)
-	check(state.external_world.configured_edge_state("T01") == "ENABLED" and not state.network.configuration.configured_for_use("T01"), "Whole station save separates commit and ACK")
+	check(state.external_world.configured_edge_state("T04") == "ENABLED" and not state.network.configuration.configured_for_use("T04"), "Whole station save separates commit and ACK")
 	if problem.is_empty():
 		for step in range(12):
 			session.advance(1.0)
 			copy.advance(1.0)
 			check(copy.export_state() == state.export_state(), "Restored station continues exact control traffic and clocks")
-		check(copy.network.configuration.configured_for_use("T01"), "Restored station receives ACK")
+		check(copy.network.configuration.configured_for_use("T04"), "Restored station receives ACK")
 	session.free()
 
 func _test_connection_chain_execution() -> void:
@@ -2136,14 +2161,14 @@ func _test_connection_chain_interruption() -> void:
 func _test_connection_chain_station() -> void:
 	var live := Session.new()
 	var state := live.state
-	state.external_world.set_edge_enabled("T01", true)
-	check(live.hf_command("channel", "A").accepted and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Chain station fixture HF")
+	state.external_world.set_edge_enabled("T04", true)
+	check(live.state.hf_link.readings().channel == "A" and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Chain station fixture HF")
 	live.advance(3.0)
 	for step in range(30):
 		if state.network.export_state()["_pending"].is_empty():
 			break
 		live.advance(1.0)
-	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "RLY-03"], ["T01", "T02"])
+	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "RLY-03"], ["T05", "T02"])
 	if preview.is_empty():
 		check(false, "Station creates chain preview")
 		live.free()
@@ -2169,7 +2194,7 @@ func _test_connection_chain_station() -> void:
 			live.advance(1.0)
 			copy.advance(1.0)
 			check(copy.export_state() == state.export_state(), "Chain continuation preserves station state and traffic")
-		check(copy.network.configuration.configured_for_use("T01") and copy.network.configuration.configured_for_use("T02") and copy.network.connection_chain_readings()[0].status == "COMPLETE", "Restored chain completes both hops")
+		check(copy.network.configuration.configured_for_use("T05") and copy.network.configuration.configured_for_use("T02") and copy.network.connection_chain_readings()[0].status == "COMPLETE", "Restored chain completes both hops")
 	live.free()
 
 func _test_reconstructed_forwarding() -> void:
@@ -2186,6 +2211,7 @@ func _test_reconstructed_forwarding() -> void:
 		{"uplink": "SAT-01", "target": "ORB-A", "rack": "NET-02"},
 		{"uplink": "SAT-02", "target": "ORB-B", "rack": "NET-01"}])
 	router.refresh_local(now, links)
+	router.reconcile_connection_bindings(bindings)
 	check(router.reconstructed_candidates(bindings).keys() == ["RLY-01"], "Empty reconstruction has only HF access without confirmed edges or active bridges")
 	world.set_edge_enabled("T01", true)
 	var request := local.request_change("T01", "ENABLED")
@@ -2207,6 +2233,7 @@ func _test_reconstructed_forwarding() -> void:
 	check(not _contains_reconstructed_route(routes, "WX-01", "SAT-01", splice.edges) and not router.reconstructed_path_valid(splice, bindings), "Never splice separate selected orbital sequences")
 	var prefix := {"uplink": "SAT-01", "nodes": ["ORB-A", "RLY-03", "RLY-02", "RLY-01"], "edges": ["O1", "T02", "T01"], "rate": 80, "latency": 4}
 	check(_contains_reconstructed_route(routes, "RLY-01", "SAT-01", prefix.edges) and router.reconstructed_path_valid(prefix, bindings), "Selected orbital prefix can forward over confirmed ground network")
+	check(router._known_path_valid(prefix) and not router._known_path_valid(splice), "Cached structural validation respects ordered orbital prefixes")
 	for target in routes:
 		for path in routes[target]:
 			check(router.reconstructed_path_valid(path, bindings), "All emitted candidates pass transport eligibility")
@@ -2221,11 +2248,11 @@ func _test_reconstructed_forwarding() -> void:
 	check(not router.reconstructed_path_valid(prefix, stale_bindings) and not _contains_reconstructed_route(router.reconstructed_candidates(stale_bindings), "ORB-B", "SAT-01", ["O1", "O2"]), "Exact current equipment binding required")
 	links[1].linked = false
 	router.refresh_local(now, links)
-	check(not router.reconstructed_path_valid(prefix, bindings) and local.has_active_intent("SAT-01"), "Transient loss suspends forwarding without erasing activation")
+	check(not router.reconstructed_path_valid(prefix, bindings) and not router._known_path_valid(prefix) and local.has_active_intent("SAT-01"), "Transient loss suspends forwarding without erasing activation or reusing stale eligibility")
 	links[1].linked = true
 	router.refresh_local(now, links)
-	check(router.reconstructed_path_valid(prefix, bindings), "Same returned native link can reuse retained activation")
-	check(local.disable_bridge(first) and not router.reconstructed_path_valid(prefix, bindings), "Same-second bridge disable bars its prefix")
+	check(router.reconstructed_path_valid(prefix, bindings) and router._known_path_valid(prefix), "Same returned native link can reuse retained activation")
+	check(local.disable_bridge(first) and not router.reconstructed_path_valid(prefix, bindings) and not router._known_path_valid(prefix), "Same-second bridge disable bars its prefix despite cached structural proof")
 	check(_contains_reconstructed_route(router.reconstructed_candidates(bindings), "WX-01", "SAT-01", ["O4", "O5", "O3"]), "Other active bridge survives local disable")
 	links[0].linked = false
 	links[2].linked = true
@@ -2419,8 +2446,23 @@ func _test_shared_route_capacity() -> void:
 		router.advance_interval(start + i,links)
 		var snapshot: Dictionary = router.readings()
 		var used: Dictionary = snapshot.edge_bytes_last_interval
+		var visual: Dictionary = router.route_traffic()
+		var projected := {}
+		var uplink_projected := {}
+		check(visual.interval_end == start + i, "Route animation sample follows authoritative interval")
+		for sample in visual.routes:
+			check(sample.bytes > 0 and sample.direction in ["tx", "rx"] and sample.nodes.size() == sample.edges.size() + 1, "Positive local grant has ordered path and direction")
+			for edge in sample.edges:
+				projected[edge] = projected.get(edge, 0) + sample.bytes
+			if not uplink_projected.has(sample.uplink):
+				uplink_projected[sample.uplink] = {"tx": 0, "rx": 0}
+			uplink_projected[sample.uplink][sample.direction] += sample.bytes
+		check(uplink_projected == router.interval_bytes(), "Map traffic exactly matches actual routed uplink bytes")
 		for edge in used:
 			check(int(used[edge]) <= int(snapshot.edges[edge].rate), "Shared edge aggregate byte budget " + edge)
+			check(int(projected.get(edge, 0)) == int(used[edge]), "Map traffic matches shared edge grant")
+		visual.routes.clear()
+		check(router.route_traffic().routes.size() >= uplink_projected.size(), "Animation reading is detached")
 		saturated = saturated or int(used["T02"]) == 128
 	check(saturated, "Concurrent replies exercise the common 128 B/s limit")
 	check(router.readings().nodes["RLY-01"].report.get("source","") == "RLY-01", "First shared-path reply completes")
@@ -2527,7 +2569,108 @@ func _test_network_report_freshness() -> void:
 
 # Offline candidate parity and discrete half-open contact semantics. The live
 # station still runs the original two-target fixture until integration.
+# Compare the timing-only presentation API against the original full geometry
+# path, including past queries, exact boundaries and catalogue withdrawal.
+func _check_timing_prediction(contacts: SatelliteContacts, id: String, now: int) -> void:
+	var full := contacts.prediction(id, now)
+	var narrow := contacts.timing_prediction(id, now)
+	for key in ["azimuth_deg", "azimuth_valid", "elevation_deg", "range_km"]:
+		full.erase(key)
+	check(narrow == full, "Timing-only contact parity " + id + "/" + str(now))
+
+func _test_timing_predictions() -> void:
+	var known := OrbitCatalogue.new()
+	var contacts := SatelliteContacts.new(null, known)
+	for id in known.ids():
+		var protocol := known.protocol_id(id)
+		var windows: Array = OrbitBaseline.RECORDS[id].windows
+		for now in [0, -60, 259200, OrbitGeometry.CYCLE_SECONDS - 1, OrbitGeometry.CYCLE_SECONDS, 10000 * OrbitGeometry.CYCLE_SECONDS]:
+			_check_timing_prediction(contacts, protocol, int(now))
+		if not windows.is_empty():
+			var aos: int = int(windows[0][0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			var los: int = int(windows[0][1]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
+			for now in [aos - 1, aos, los - 1, los, los + 59, los + 60]:
+				_check_timing_prediction(contacts, protocol, int(now))
+	var full := contacts.predictions(259200)
+	var timing := contacts.timing_predictions(259200)
+	check(full.size() == timing.size(), "Timing projection preserves catalogue membership")
+	for index in range(timing.size()):
+		check(full[index].id == timing[index].id, "Timing projection preserves catalogue order")
+	contacts.replace_known_catalogue(OrbitCatalogue.new(false, OrbitBaseline.PUBLISHED_IDS))
+	check(contacts.timing_prediction("HEO-001", 259200).is_empty() and contacts.timing_predictions(259200).size() == 20, "Timing projection respects catalogue withdrawal")
+	var fixture := SatelliteContacts.new(null, null, TimingFixture.new())
+	for id in fixture.targets():
+		for now in [0, 15, 359, 360, 419, 420, 7200]:
+			_check_timing_prediction(fixture, id, int(now))
+	var state := State.new()
+	var before := state.export_state()
+	var full_reading := state.satellites.readings(259200)
+	var overview := state.satellites.readings(259200, false)
+	check(overview.units == full_reading.units and overview.long_range == full_reading.long_range, "Overview retains exact equipment readings")
+	check(overview.predictions == state.satellites.contacts.timing_predictions(259200), "Overview uses timing-only constellation")
+	check(state.export_state() == before, "Timing-only reads do not change authoritative state")
+
+# Independent linear oracle for the original contact selection algorithm.
+func _linear_contact_reference(windows: Array, now: int, offset: int) -> Dictionary:
+	var result := {"visible": false, "has_contact": not windows.is_empty(), "continuous": false,
+		"start": null, "end": null, "seconds_to_start": null, "seconds_remaining": 0}
+	if windows.is_empty():
+		return result
+	var cycle := OrbitGeometry.CYCLE_SECONDS
+	if windows.size() == 1 and windows[0] == [0, cycle]:
+		result.visible = true
+		result.continuous = true
+		result.seconds_to_start = 0
+		result.seconds_remaining = null
+		return result
+	var phase := OrbitGeometry.cycle_phase(now, offset)
+	for shift in [-cycle, 0, cycle]:
+		for item in windows:
+			var start: int = int(item[0]) + int(shift)
+			var end: int = int(item[1]) + int(shift)
+			if end <= phase:
+				continue
+			result.visible = start <= phase
+			result.start = now + start - phase
+			result.end = now + end - phase
+			result.seconds_to_start = maxi(0, start - phase)
+			result.seconds_remaining = end - phase if result.visible else 0
+			return result
+	return result
+
+func _test_indexed_contact_windows() -> void:
+	var cycle := OrbitGeometry.CYCLE_SECONDS
+	var sets: Array = [[], [[0, cycle]], [[100, 200]], [[20, 50], [cycle - 10, cycle + 15]]]
+	for id in OrbitBaseline.RECORDS:
+		sets.append(OrbitBaseline.RECORDS[id].windows)
+	for site in OrbitBaseline.REMOTE_SITES.values():
+		for windows in site.windows.values():
+			sets.append(windows)
+	for edge in OrbitBaseline.CROSSLINKS.values():
+		sets.append(edge.windows)
+	for windows in sets:
+		check(OrbitCatalogue.valid_windows(windows), "Indexed search fixture uses canonical windows")
+		var times: Array = [-cycle - 1, -60, -1, 0, 1, cycle - 1, cycle, cycle + 1, 10000 * cycle]
+		for window in windows:
+			for boundary in window:
+				for delta in [-1, 0, 1]:
+					times.append(int(boundary) + delta)
+		for phase_time in times:
+			for offset in [0, OrbitBaseline.SCENARIO_PHASE_OFFSET]:
+				var now: int = int(phase_time) - int(offset)
+				check(OrbitCatalogue.contact_at(windows, now, offset) == _linear_contact_reference(windows, now, offset), "Indexed window parity at " + str(now))
+	var known := OrbitCatalogue.new()
+	var subset := OrbitCatalogue.new(false, ["orbital-017"])
+	for id in known.ids():
+		var serial := int(id.get_slice("-", 1))
+		var alias := "LEO-%03d" % serial if serial <= 20 else "HEO-%03d" % (serial - 20)
+		check(known.protocol_id(id) == alias and known.object_id(alias) == id, "Indexed protocol identity " + id)
+	check(subset.protocol_id("orbital-021").is_empty() and subset.object_id("HEO-001").is_empty() and subset.object_id("LEO-017") == "orbital-017", "Index respects exact catalogue membership")
+	check(known.object_id("LEO-999").is_empty() and known.protocol_id("unknown").is_empty(), "Index rejects unknown identities")
+
 func _test_orbital_foundation() -> void:
+	_test_timing_predictions()
+	_test_indexed_contact_windows()
 	var known := OrbitCatalogue.new()
 	var world := OrbitCatalogue.new(true)
 	check(known.ids().size() == 22 and world.ids().size() == 22, "Independent initial orbital catalogues")
@@ -2649,7 +2792,11 @@ func _test_live_orbital_constellation() -> void:
 	check(snapshot.predictions.size() == 22 and state.actual_orbits.ids().size() == 22, "Production composes expanded constellation")
 	check(snapshot.predictions[0].id == "LEO-001" and state.satellites.contacts.prediction("LEO-017", start).seconds_to_start == 45, "Production uses refined opening")
 	var directory := state.network.readings()
-	check(directory.nodes.size() == 26 and directory.edges.size() == 37 and directory.nodes.has("HEO-001") and directory.nodes.has("HEO-002") and not directory.nodes.has("ORB-01"), "Known topology includes HEO and four crosslinks without legacy targets")
+	check(directory.nodes.size() == 27 and directory.edges.size() == 38 and directory.nodes.has("HEO-001") and directory.nodes.has("HEO-002") and not directory.nodes.has("ORB-01"), "Known topology includes HEO and four crosslinks without legacy targets")
+	check(directory.nodes.has("RLY-04") and not directory.edges.has("T01") and directory.edges["T04"].a == "RLY-01" and directory.edges["T04"].b == "RLY-04" and directory.edges["T05"].a == "RLY-01" and directory.edges["T05"].b == "RLY-02", "Production topology routes around escarpment without retired direct link")
+	for edge in ["T02", "T03", "T04", "T05"]:
+		check(state.external_world.edge_available(edge, start) and not directory.edges[edge].configured, "Healthy initial physical ground link still requires explicit logical establishment: " + edge)
+	check(state.external_world.relay_upstream(), "Production RLY-01 has physically available upstream relay")
 	check(not session.satellite_command("target", "SAT-02", "HEO-001").accepted and not session.satellite_command("target", "SAT-02", "ORB-01").accepted, "Reject ordinary single-dish HEO and legacy target commands")
 	var crosslink_now: int = int(OrbitBaseline.CROSSLINKS["X01"].windows[0][0]) - OrbitBaseline.SCENARIO_PHASE_OFFSET
 	check(state.external_world.edge_available("X01", crosslink_now), "Actual compatible crosslink is usable during geometry window")
@@ -3011,7 +3158,7 @@ func _test_comms_owner_persistence() -> void:
 	var hf := HFLink.new(world)
 	var hf_copy := HFLink.new(world_copy)
 	world.set_relay_condition(true, true, true)
-	check(hf.configure_channel("A") and hf.configure_rack("NET-01"), "HF persistence fixture configuration")
+	check(hf.readings().channel == "A" and hf.configure_rack("NET-01"), "HF persistence fixture configuration")
 	hf.refresh_local(true, true)
 	check(hf.request_connect(), "HF persistence fixture connects")
 	for i in range(3):
@@ -3281,7 +3428,7 @@ func _test_station_persistence() -> void:
 	var old_state := live.state
 	check(live.load_game(1, store).ok and live.state != old_state and live.state.export_state() == baseline, "Initial station file swaps complete state")
 	live.set_config_paused(false)
-	check(live.hf_command("channel", "A").accepted and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Station save fixture HF connection")
+	check(live.state.hf_link.readings().channel == "A" and live.hf_command("rack", "NET-01").accepted and live.hf_command("connect").accepted, "Station save fixture HF connection")
 	live.advance(3.0)
 	check(live.hf_command("query").accepted, "Station save fixture native query")
 	live.advance(2.375)
@@ -3403,7 +3550,75 @@ func _test_save_recovery() -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
 
+# Identical initial production workloads; only the internal path validation
+# implementation differs. Compare authoritative state and visible projections
+# after successive intervals, including naturally changing contact windows.
+# The full NETWORK register is the oracle for every field consumed by the
+# shared map. Exercise the narrow read first, including its cold path cache.
+func _check_network_map_projection(state: State, label: String) -> void:
+	var before := state.export_state()
+	var map := state.network.map_readings()
+	var full := state.network.readings()
+	check(map.size() == 8 and not map.has("events") and not map.has("pending"), "Drawing projection excludes registers " + label)
+	check(map.nodes.keys() == full.nodes.keys() and map.edges.keys() == full.edges.keys(), "Map preserves directory identity and order " + label)
+	for id in full.nodes:
+		var row: Dictionary = full.nodes[id]
+		check(map.nodes.get(id, {}) == {"definition": row.definition, "status": row.status, "path": row.path}, "Map node parity " + label + "/" + id)
+	for id in full.edges:
+		var row: Dictionary = full.edges[id]
+		var expected := {}
+		for key in ["a", "b", "configured", "connection", "predicted", "orbital_id", "crosslink"]:
+			if row.has(key):
+				expected[key] = row[key]
+		check(map.edges.get(id, {}) == expected, "Map edge parity " + label + "/" + id)
+	for key in ["uplinks", "control_pending", "chains", "bindings", "bridges", "now"]:
+		check(map[key] == full[key], "Map shared field parity " + label + "/" + key)
+	# Editing any returned snapshot must not modify the model or later reads.
+	if map.nodes.has("WX-01"):
+		map.nodes["WX-01"].definition["kind"] = "ALTERED"
+		map.nodes["WX-01"].path.clear()
+	if not map.edges.is_empty():
+		var edge: Dictionary = map.edges.values()[0]
+		edge.connection.clear()
+	map.uplinks.clear()
+	check(state.network.readings() == full and state.export_state() == before, "Map projection is detached and nonmutating " + label)
+
+func _test_network_path_structure_reuse() -> void:
+	for case_id in ["active", "remote", "network"]:
+		var fixture := ProfileWorkloads.baseline(case_id)
+		check(fixture.ok, "Path structure comparison fixture " + case_id)
+		if not fixture.ok:
+			continue
+		var optimized := State.new()
+		var reference := State.new()
+		var optimized_problem := optimized.restore_candidate(fixture.snapshot)
+		var reference_problem := reference.restore_candidate(fixture.snapshot)
+		check(optimized_problem.is_empty() and reference_problem.is_empty(), "Path structure comparison restore " + case_id)
+		if not optimized_problem.is_empty() or not reference_problem.is_empty():
+			continue
+		reference.network.force_full_path_validation_for_test = true
+		var count := 240 if case_id == "network" else 90
+		var populated := false
+		for step in range(count):
+			optimized.advance(1.0)
+			reference.advance(1.0)
+			populated = populated or not optimized.network._path_structure_cache.is_empty()
+			if optimized.export_state() != reference.export_state():
+				check(false, "Path validation full-state divergence " + case_id + "/" + str(step))
+				break
+			if step % 30 == 0 or step == count - 1:
+				_check_network_map_projection(optimized, case_id + "/" + str(step))
+				check(optimized.network.readings() == reference.network.readings(), "Path validation reading parity " + case_id + "/" + str(step))
+				check(optimized.network.remote_node_reading("WX-01") == reference.network.remote_node_reading("WX-01"), "Path validation terminal parity " + case_id + "/" + str(step))
+		check(populated and optimized.network._path_structure_cache.size() <= NetworkRouter.PATH_STRUCTURE_LIMIT, "Bounded structural proof cache exercised " + case_id)
+		check(reference.network._path_structure_cache.is_empty(), "Original validation reference does not populate proof cache")
+		var saved := optimized.export_state()
+		var restored := State.new()
+		check(restored.restore_candidate(saved).is_empty() and restored.export_state() == saved and restored.network._path_structure_cache.is_empty(), "Structural proof cache excluded from persistence " + case_id)
+
 func _test_simulation_profiler() -> void:
+	_test_network_path_structure_reuse()
+	_check_network_map_projection(State.new(), "nominal")
 	var profiled := State.new(TimingFixture.new())
 	var reference := State.new(TimingFixture.new())
 	reference.electrical.force_full_solve_for_test = true
@@ -3415,6 +3630,7 @@ func _test_simulation_profiler() -> void:
 		profiled.advance(1.0)
 		reference.advance(1.0)
 	var snapshot := profiled.export_state()
+	check(profiled.network.readings() == reference.network.readings() and profiled.network.remote_node_reading("WX-01") == reference.network.remote_node_reading("WX-01"), "Timing attachment preserves detached network projections")
 	var report := capture.report()
 	check(snapshot == reference.export_state(), "Profiler preserves complete state")
 	check(report.steps.count == 4 and report.steps.sample_count == 4, "Profiler counts completed steps only")
@@ -3427,6 +3643,8 @@ func _test_simulation_profiler() -> void:
 	check(by_id.has("electrical.reuse_check") and by_id.has("station.step") and by_id.has("electrical.diagnostics"), "Profiler exposes model and validity-check cost")
 	check(report.solver_execution.steps == 4 and report.solver_execution.reused + report.solver_execution.fallback == 4, "Profiler accounts for every elapsed solver decision")
 	check(exclusive_sum == report.exclusive_total_us, "Profiler exclusive totals reconcile")
+	for scope in ["network.path_reconstruct", "network.invalidate_local", "network.schedule_remote", "network.schedule_auto", "network.full_readings", "network.remote_readings"]:
+		check(by_id.has(scope), "Profiler exposes " + scope)
 	check(profiled.export_state() == snapshot, "Report generation is read-only")
 	profiled.set_profiler(null)
 	profiled.advance(1.0)
@@ -3434,7 +3652,7 @@ func _test_simulation_profiler() -> void:
 	check(profiled.export_state() == reference.export_state() and capture.report().steps.count == 4, "Detached capture stops without affecting advancement")
 
 	var runner := ProfileBenchmark.new()
-	for case_id in ["nominal", "distress"]:
+	for case_id in ["nominal", "active", "remote", "network", "distress"]:
 		if not runner.start(case_id, 4, true):
 			check(false, "Profiler fixture setup " + case_id + ": " + str(runner.result))
 			continue
@@ -3446,6 +3664,13 @@ func _test_simulation_profiler() -> void:
 		var execution: Dictionary = runner.result.get("profile", {}).get("solver_execution", {})
 		check(execution.get("steps", 0) == 4 and execution.get("reused", 0) + execution.get("fallback", 0) == 4, "Controlled runner reports elapsed solver outcomes")
 		check(ProfileReport.summary(runner.result).contains("Elapsed solver intervals"), "Solver outcomes appear in text report")
+		if case_id in ["remote", "network"]:
+			var scope_ids: Array = []
+			for row in runner.result.get("profile", {}).get("scopes", []):
+				scope_ids.append(row.scope)
+			check("network.invalidate_local" in scope_ids and "network.schedule_auto" in scope_ids, "Routed benchmark exposes reconciliation and verification scheduler: " + case_id)
+			if case_id == "remote":
+				check("network.exchange_advance" in scope_ids, "Remote benchmark advances an actual exchange")
 		if runner.running:
 			runner.cancel()
 	if runner.start("nominal", 60, false):
@@ -3599,7 +3824,7 @@ func _test_power_coordination_projection() -> void:
 		check(session.satellite_command("target", "SAT-02", "LEO-010").accepted, "Choose satellite")
 		check(session.satellite_command("track", "SAT-02").accepted, "Begin tracking")
 		check(session.satellite_data_command("rack", "SAT-02", "NET-01").accepted, "Assign satellite rack")
-		check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted, "Assign shared HF rack")
+		check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted, "Assign shared HF rack")
 		session.advance(180.0)
 		check(session.satellite_data_command("connect", "SAT-02").accepted, "Begin satellite registration")
 		session.advance(4.0)
@@ -3729,4 +3954,294 @@ func _test_local_data_archive() -> void:
 	check(state.archive.contains("sample.weather.live"), "Routine sample retained before expiry")
 	state.archive.advance_to(later)
 	check(not state.archive.contains("sample.weather.live") and state.archive.readings().size() == 5 and state.archive.unread_count() == 4, "Routine expiry does not remove durable documents or alter unread count")
+	session.free()
+
+# Remote services must use the existing router, not UI timers or hidden
+# remote descriptors. Exercise completion, limited windows and restore.
+func _test_remote_service_transport() -> void:
+	var world := Infrastructure.new(null, TimingFixture.new())
+	var router := NetworkRouter.new(world, null, TimingFixture.new())
+	var now := 259200
+	var links: Array[Dictionary] = [_fixture_link("HF-01", "RLY-01", 80)]
+	router.refresh_local(now, links)
+	var bindings := _fixture_bindings(router, links)
+	var before := router.export_state()
+	check(router.request_remote("DISCOVER", "WX-01").id == 0 and router.export_state() == before, "Offline discovery creates no queued request")
+	check(router.request_remote("DOWNLOAD", "WX-01", RemoteServices.DOCUMENT_ID).id == 0 and router.export_state() == before, "Unreceived descriptor cannot admit download")
+	world.set_edge_enabled("T01", true)
+	_seed_network_edges(router, world, ["T01", "T03"], now)
+	router.refresh_local(now, links)
+	check(router.request_verify("WX-01"), "Remote service fixture requests verification")
+	for step in range(25):
+		now += 1
+		router.advance_interval(now, links)
+		if router.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	var discovery: int = router.request_remote("DISCOVER", "WX-01").id
+	check(discovery > 0 and not router.remote_readings().observations.has("WX-01"), "Discovery admission does not publish remote capability")
+	if discovery <= 0:
+		return
+	for step in range(35):
+		now += 1
+		router.advance_interval(now, links)
+		if not router.remote_services.jobs.has(discovery):
+			break
+	var knowledge: Dictionary = router.remote_readings().observations.get("WX-01", {})
+	check(knowledge.get("DISCOVER", {}).get("data", {}).get("services", []) == ["STATUS", "REPOSITORY"], "Service discovery arrives through transport")
+	var index: int = router.request_remote("INDEX", "WX-01").id
+	check(index > 0 and not knowledge.has("INDEX"), "Repository is a separate acquisition")
+	if index <= 0:
+		return
+	for step in range(35):
+		now += 1
+		router.advance_interval(now, links)
+		if not router.remote_services.jobs.has(index):
+			break
+	var descriptor := router.remote_services.descriptor("WX-01", RemoteServices.DOCUMENT_ID)
+	check(descriptor == RemoteServices.DOCUMENT and not descriptor.has("body"), "Received immutable descriptor contains no document body")
+	if descriptor.is_empty():
+		return
+	var cached: Dictionary = router.remote_readings().observations
+	# Predicted window is deliberately too short for the full file but long
+	# enough to exchange framing and make useful progress.
+	links[0].remaining = 30
+	router.refresh_local(now, links)
+	var download: int = router.request_remote("DOWNLOAD", "WX-01", RemoteServices.DOCUMENT_ID).id
+	check(download > 0, "Short contact admits resumable content")
+	if download <= 0:
+		return
+	var restored_once := false
+	var paused_once := false
+	for step in range(30):
+		now += 1
+		links[0].remaining -= 1
+		router.advance_interval(now, links)
+		var job: Dictionary = router.remote_services.jobs.get(download, {})
+		if job.get("state") == "ACTIVE" and job.received > 0 and not restored_once:
+			var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+			check(router.remote_readings().jobs[download] == router.remote_node_reading("WX-01").jobs[download], "Aggregate and terminal transport projections agree")
+			check(router.export_state() == snapshot, "Transport projections leave saved job unchanged")
+			var copy := NetworkRouter.new(world, null, TimingFixture.new())
+			check(copy.restore_state(snapshot, now, links, bindings) and copy.export_state() == snapshot, "In-flight content and received cache restore exactly")
+			var invalid := snapshot.duplicate(true)
+			invalid.remote_services.jobs[download].received += 1
+			check(not copy.restore_state(invalid, now, links, bindings), "Reject progress inconsistent with transport frame")
+			var transaction: Dictionary = snapshot._pending["HF-01"]
+			invalid = snapshot.duplicate(true)
+			var premature_rx: int = int(transaction.report.issued_at) + int(transaction.path.latency)
+			invalid.remote_services.jobs[download].last_rx_at = premature_rx
+			# Keep the old internal evidence ordering consistent, so this
+			# specifically exercises the new causal arrival boundary.
+			var evidence: Dictionary = invalid._records["WX-01"].evidence[copy._key(transaction.path)]
+			evidence.verified_at = premature_rx
+			evidence.outcome_at = premature_rx
+			check(not copy.restore_state(invalid, now, links, bindings), "Reject inbound progress predating modeled reply arrival")
+			# A busy verified path can retain queued metadata, but revision
+			# reconciliation must stop it when the last route disappears.
+			var queued: int = copy.request_remote("DISCOVER", "WX-01").id
+			check(queued > 0 and copy.remote_services.jobs.get(queued, {}).get("state") == "QUEUED", "Busy established path retains metadata request")
+			var queued_snapshot := copy.export_state()
+			copy.reconcile_queued_after_revision()
+			check(copy.export_state() == queued_snapshot, "Directory reconciliation keeps still-viable busy request without starting an exchange")
+			var unavailable: Array[Dictionary] = links.duplicate(true)
+			unavailable[0].remaining = 0
+			copy.refresh_local(now, unavailable)
+			copy.reconcile_queued_after_revision()
+			check(not copy.remote_services.jobs.has(queued) and copy.remote_services.jobs[download].state == "INTERRUPTED" and copy.remote_services.jobs[download].received == job.received, "Directory reconciliation stops metadata without discarding partial content")
+			restored_once = true
+		if job.get("state") == "ACTIVE" and job.received > 0 and not paused_once and links[0].remaining > 3:
+			var prior: int = job.received
+			now += 1
+			links[0].remaining -= 1
+			links[0].busy = true
+			router.advance_interval(now, links)
+			check(router.remote_services.jobs[download].received == prior, "Native busy interval grants no remote content bytes")
+			links[0].busy = false
+			paused_once = true
+		if links[0].remaining == 0:
+			break
+		var bytes: Dictionary = router.interval_bytes()
+		var traffic: Dictionary = bytes.get("HF-01", {})
+		check(int(traffic.get("tx", 0)) + int(traffic.get("rx", 0)) <= 80, "Remote exchange obeys physical uplink grant")
+	check(restored_once and paused_once, "Exercise partial receive, restore and native contention")
+	var partial: Dictionary = router.remote_services.jobs.get(download, {})
+	check(partial.get("state") == "INTERRUPTED" and partial.get("received", 0) > 0 and partial.get("received", 0) < descriptor.size, "LOS retains only partial content progress")
+	if partial.get("state") != "INTERRUPTED":
+		return
+	var offset: int = partial.received
+	check(router.remote_readings().observations == cached and not router.resume_remote(download), "Offline metadata survives and resume requires a viable route")
+	# Use a different established uplink at the next fixture contact window.
+	# The original path remains unavailable; no automatic satellite selection.
+	now = 259200 + 3370
+	links[0].linked = false
+	links.append(_fixture_link("SAT-01", "ORB-01", 128, 180))
+	router.refresh_local(now, links)
+	bindings = _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["S01"], now)
+	_fixture_bridge(router, bindings, "SAT-01", ["ORB-01", "WX-01"], ["S01"])
+	check(router.request_verify("WX-01"), "Verify new established satellite route")
+	for step in range(35):
+		now += 1
+		links[1].remaining -= 1
+		router.advance_interval(now, links)
+		if router.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	check(router.remote_services.jobs[download].state == "INTERRUPTED" and router.remote_services.jobs[download].received == offset, "Reconnection alone cannot resume transfer")
+	check(router.resume_remote(download), "Explicit resume selects eligible established route")
+	var alternate_used := false
+	for step in range(140):
+		now += 1
+		links[1].remaining -= 1
+		router.advance_interval(now, links)
+		var resumed: Dictionary = router.remote_readings().jobs[download]
+		if resumed.state == "ACTIVE":
+			alternate_used = alternate_used or resumed.get("path", {}).get("uplink", "") == "SAT-01"
+		if resumed.state == "RECEIVED":
+			break
+		if links[1].remaining <= 0:
+			break
+	check(alternate_used, "Resume uses new explicit route without changing content identity")
+	var complete: Dictionary = router.remote_services.jobs[download]
+	check(complete.state == "RECEIVED" and complete.received == descriptor.size and complete.receipt.id == descriptor.id, "Completed transfer retains compact receipt for archive integration")
+	check(complete.request.offset == offset and router.request_remote("DOWNLOAD", "WX-01", descriptor.id).id == 0, "Resume preserves identity and prevents duplicate outstanding receipt")
+	var final_snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+	var final_copy := NetworkRouter.new(world, null, TimingFixture.new())
+	check(final_copy.restore_state(final_snapshot, now, links, bindings) and final_copy.export_state() == final_snapshot, "Completed receipt and retained observations survive restore")
+	# Presentation snapshots are detached, including nested metadata.
+	var detached := router.remote_readings()
+	detached.observations.clear()
+	check(router.remote_readings().observations == cached, "Remote readings cannot mutate authoritative cache")
+
+func _test_remote_service_queue() -> void:
+	var owner := RemoteServices.new()
+	for i in range(RemoteServices.JOB_LIMIT):
+		var target := "NODE-%d" % i
+		var request := owner.prepare("DISCOVER", target)
+		check(owner.enqueue(request, 100) == i + 1, "Bounded remote queue accepts unique local intent")
+	check(owner.prepare("DISCOVER", "NODE-0").is_empty(), "Duplicate request rejected")
+	check(owner.prepare("DISCOVER", "OVERFLOW").is_empty(), "Bounded remote queue rejects overflow")
+	check(owner.queued_ids() == range(1, RemoteServices.JOB_LIMIT + 1), "Stable queue order")
+	owner.finish(1, "CANCELED", {}, 100)
+	check(not owner.prepare("DISCOVER", "OVERFLOW").is_empty(), "Explicit cancellation frees queue slot")
+
+# Real station composition: acquisition is independent of page lifetime.
+# Reuse ordinary HF setup and explicit route construction; only the
+# damaged fixture edge is restored directly by the test.
+func _test_remote_archive_acquisition() -> void:
+	var session := Session.new(TimingFixture.new(false))
+	var state := session.state
+	var document_id: String = RemoteServices.DOCUMENT_ID
+	var before := state.export_state()
+	check(not session.remote_command("download", "WX-01", document_id).accepted and state.export_state() == before, "Unseen remote revision cannot enter DATA")
+	check(state.archive.readings().is_empty(), "No authored content in normal initial archive")
+	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote archive fixture HF")
+	session.advance(15.0)
+	check(state.external_world.edge_available("T04", state.scenario_seconds()) and state.external_world.edge_available("T05", state.scenario_seconds()), "New terrain-aware ground path initially healthy")
+	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "WX-01"], ["T05", "T03"])
+	check(session.network_chain_submit(preview).accepted, "Remote archive fixture explicit ground chain")
+	for step in range(100):
+		session.advance(1.0)
+		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	check(state.network.readings().nodes["WX-01"].path.get("edges", []) == ["T05", "T03"], "WX-01 acquired through the new ground route")
+	check(state.network.readings().nodes["RLY-04"].candidate.is_empty(), "Occluded relay has no direct HF route without explicit T04 establishment")
+	var discovery := session.remote_command("discover", "WX-01")
+	check(discovery.accepted, "Session admits remote discovery")
+	if not discovery.accepted:
+		session.free()
+		return
+	for step in range(35):
+		session.advance(1.0)
+		if not state.network.remote_services.jobs.has(discovery.job_id):
+			break
+	var index := session.remote_command("index", "WX-01")
+	check(index.accepted, "Session admits previously reported repository")
+	if not index.accepted:
+		session.free()
+		return
+	for step in range(35):
+		session.advance(1.0)
+		if not state.network.remote_services.jobs.has(index.job_id):
+			break
+	check(state.network.remote_services.descriptor("WX-01", document_id) == RemoteServices.DOCUMENT and state.archive.readings().is_empty(), "Received descriptors are not locally possessed content")
+	var canceled := session.remote_command("download", "WX-01", document_id)
+	check(canceled.accepted and session.remote_command("cancel", "WX-01", document_id, canceled.job_id).accepted, "Exact cancellation retires unfinished request")
+	check(not state.network.remote_services.jobs.has(canceled.job_id) and not state.archive.contains(document_id), "Cancellation never grants local content")
+	var download := session.remote_command("download", "WX-01", document_id)
+	check(download.accepted, "Session admits exact acquired content descriptor")
+	if not download.accepted:
+		session.free()
+		return
+	var job_id: int = download.job_id
+	var snapshot := state.export_state()
+	check(not session.remote_command("cancel", "RLY-01", document_id, job_id).accepted and not session.remote_command("cancel", "WX-01", "other", job_id).accepted and not session.remote_command("download", "WX-01", document_id).accepted and state.export_state() == snapshot, "Reject stale held identities and duplicate active acquisition")
+	for step in range(40):
+		session.advance(1.0)
+		var job: Dictionary = state.network.remote_services.jobs.get(job_id, {})
+		if job.get("received", 0) > 0:
+			break
+	var partial: Dictionary = state.network.remote_services.jobs.get(job_id, {})
+	check(partial.get("state") == "ACTIVE" and partial.get("received", 0) > 0 and not state.archive.contains(document_id), "Partial reception cannot create DATA record")
+	if partial.get("state") != "ACTIVE" or partial.get("received", 0) <= 0:
+		session.free()
+		return
+	var offset: int = partial.received
+	check(session.hf_command("disconnect").accepted, "Interrupt transfer by explicit local disconnect")
+	check(state.network.remote_services.jobs[job_id].state == "INTERRUPTED" and state.network.remote_services.jobs[job_id].received == offset and not state.archive.contains(document_id), "Disconnected transfer preserves progress without committing content")
+	var interrupted_snapshot := state.export_state()
+	check(not session.remote_command("resume", "WX-01", document_id, job_id).accepted and state.export_state() == interrupted_snapshot, "Offline resume is rejected without new intent")
+	var offline_copy := State.new(TimingFixture.new(false))
+	var offline_error := offline_copy.restore_candidate(interrupted_snapshot)
+	check(offline_error.is_empty() and offline_copy.export_state() == interrupted_snapshot, "Station restores interrupted content and acquired metadata: " + offline_error)
+	check(session.hf_command("connect").accepted, "Reconnect retained ground configuration")
+	for step in range(80):
+		session.advance(1.0)
+		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	check(state.network.remote_services.jobs[job_id].state == "INTERRUPTED" and state.network.remote_services.jobs[job_id].received == offset, "Reconnection cannot silently resume document")
+	var resumed := session.remote_command("resume", "WX-01", document_id, job_id)
+	check(resumed.accepted, "Explicit session resume")
+	if not resumed.accepted:
+		session.free()
+		return
+	session.advance(12.0)
+	var pending_snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var copy := State.new(TimingFixture.new(false))
+	var problem := copy.restore_candidate(pending_snapshot)
+	check(problem.is_empty() and copy.export_state() == pending_snapshot, "Restore in-flight station content acquisition: " + problem)
+	var continued := problem.is_empty()
+	for step in range(240):
+		session.advance(1.0)
+		if continued:
+			copy.advance(1.0)
+		if state.archive.contains(document_id):
+			break
+	check(state.archive.contains(document_id) and not state.network.remote_services.jobs.has(job_id), "Complete content commits to DATA and retires job at the same station boundary")
+	if continued:
+		check(copy.export_state() == state.export_state(), "Restored acquisition continues to identical committed state")
+	if not state.archive.contains(document_id):
+		session.free()
+		return
+	var record := state.archive.record(document_id)
+	check(record.id == document_id and record.source == "WX-01" and record.size == RemoteServices.DOCUMENT.size and record.issued_at == RemoteServices.DOCUMENT.issued_at and record.received_at == state.scenario_seconds() and not record.sample and not record.read and not record.body.is_empty(), "Canonical authored receipt has exact provenance and body")
+	check(state.archive.unread_count() == 1, "New durable document is unread")
+	check(session.hf_command("disconnect").accepted and session.open_archive_record(document_id) and state.archive.unread_count() == 0, "Committed record is readable offline")
+	var read_snapshot := state.export_state()
+	var repeated_receipt := {"id": document_id, "source": "WX-01", "size": RemoteServices.DOCUMENT.size,
+		"issued_at": RemoteServices.DOCUMENT.issued_at, "received_at": state.scenario_seconds()}
+	check(state.archive.commit_remote_receipt(repeated_receipt, state.scenario_seconds()) and state.export_state() == read_snapshot, "Duplicate completed receipt is idempotent and preserves original metadata")
+	var wrong_receipt := repeated_receipt.duplicate(true)
+	wrong_receipt.size += 1
+	check(not state.archive.commit_remote_receipt(wrong_receipt, state.scenario_seconds()) and state.export_state() == read_snapshot, "Receipt must match immutable revision size")
+	check(not session.remote_command("download", "WX-01", document_id).accepted and state.export_state() == read_snapshot, "Already possessed revision cannot be downloaded again or reset read state")
+	var read_copy := State.new(TimingFixture.new(false))
+	check(read_copy.restore_candidate(read_snapshot).is_empty() and read_copy.export_state() == read_snapshot and read_copy.archive.record(document_id).read, "Committed canonical record and read status survive station save")
+	var invalid := read_snapshot.duplicate(true)
+	invalid.archive.records[document_id].source = "RLY-01"
+	check(not State.new(TimingFixture.new(false)).restore_candidate(invalid).is_empty(), "Reject altered canonical provenance")
+	invalid = read_snapshot.duplicate(true)
+	invalid.network.remote_services.observations["WX-01"].erase("INDEX")
+	check(not State.new(TimingFixture.new(false)).restore_candidate(invalid).is_empty(), "Reject possessed remote revision without acquired descriptor")
+	session.set_config_paused(true)
+	check(session.load_archive_samples() == 6 and state.archive.record(document_id).read and state.archive.readings().size() == 7, "Developer samples do not overwrite or duplicate canonical content")
 	session.free()

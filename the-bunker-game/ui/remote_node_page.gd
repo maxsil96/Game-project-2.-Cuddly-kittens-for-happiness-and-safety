@@ -1,0 +1,583 @@
+extends VBoxContainer
+## Local remote-access instrument. All remote data comes from detached
+## observations; navigation and presentation never advance the transport.
+signal command_requested(command: Dictionary)
+signal view_local_requested(id: String)
+signal selection_changed
+signal log_changed
+const Palettes = preload("res://ui/palettes.gd")
+const CommandButton = preload("res://ui/command_button.gd")
+
+var palette_id: String
+var target: String
+var service := "OVERVIEW"
+var selected_content := ""
+var _snapshot: Dictionary = {}
+var _possessed: Dictionary = {}
+var _title: Label
+var _org_mark: NodeIdentity
+var _organization: Label
+var _tx: Label
+var _rx: Label
+var _status_tiles: HBoxContainer
+var _status_values: Dictionary = {}
+var _workspace: HBoxContainer
+var _log_panel: PanelContainer
+var _log_scroll: ScrollContainer
+var _log_button: CommandButton
+var expanded_log := false
+var _identity: NodeIdentity
+var _route_metrics: Label
+var _record_info: Label
+var _cache_summary: Label
+var _connection: Label
+var _route: Label
+var _service_stamp: Label
+var _heading: Label
+var _details: Label
+var _entries: VBoxContainer
+var _entry_buttons: Dictionary = {}
+var _entry_ids: Array = []
+var _service_buttons: Dictionary = {}
+var _progress: Label
+var _bar: ProgressBar
+var _console: Label
+var _notice: Label
+var _buttons: Dictionary = {}
+var _commands: Dictionary = {}
+
+func _init(palette: String, node: String, context: Dictionary = {}) -> void:
+	palette_id = palette
+	target = node
+	service = context.get("service", "OVERVIEW")
+	selected_content = context.get("content", "")
+
+func position() -> Dictionary:
+	return {"service": service, "content": selected_content}
+
+func _label(parent: Control, text: String, pixels: int, role: String = "text") -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", pixels)
+	label.add_theme_color_override("font_color", Palettes.color(palette_id, role))
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(label)
+	return label
+
+func _panel(parent: Control, expand: bool = false) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", Palettes.style(palette_id, "background", "border_bright"))
+	if expand:
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 3)
+	panel.add_child(stack)
+	return stack
+
+func _button(parent: Control, caption: String, callback: Callable) -> CommandButton:
+	var button := CommandButton.new()
+	button.text = caption
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 12)
+	button.custom_minimum_size.y = 25
+	button.command_pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
+func _ready() -> void:
+	add_theme_constant_override("separation", 5)
+	var header := _panel(self)
+	var line := HBoxContainer.new()
+	header.add_child(line)
+	_identity = NodeIdentity.new()
+	_identity.palette_id = palette_id
+	_identity.custom_minimum_size = Vector2(34, 30)
+	line.add_child(_identity)
+	_org_mark = NodeIdentity.new()
+	_org_mark.palette_id = palette_id
+	_org_mark.custom_minimum_size = Vector2(34, 30)
+	line.add_child(_org_mark)
+	_title = _label(line, target + " // REMOTE ACCESS", 15, "text_bright")
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_connection = _label(line, "UNVERIFIED", 12, "warning")
+	_connection.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_connection.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var org_line := HBoxContainer.new()
+	header.add_child(org_line)
+	_organization = _label(org_line, "", 10, "muted")
+	_organization.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_tx = _label(org_line, "TX --", 11, "muted")
+	_rx = _label(org_line, "RX --", 11, "muted")
+	for lamp in [_tx, _rx]:
+		lamp.size_flags_horizontal = Control.SIZE_SHRINK_END
+		lamp.custom_minimum_size.x = 62
+		lamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lamp.tooltip_text = "Bytes granted to this destination in the latest completed simulation interval"
+	_route_metrics = _label(header, "", 11, "accent")
+	_route_metrics.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_route = _label(header, "", 11, "muted")
+	_route.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var workspace := HBoxContainer.new()
+	_workspace = workspace
+	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	workspace.add_theme_constant_override("separation", 6)
+	add_child(workspace)
+	var sidebar := _panel(workspace)
+	sidebar.get_parent().custom_minimum_size.x = 132
+	_label(sidebar, "// SERVICES", 12, "accent")
+	for name in ["OVERVIEW", "STATUS", "REPOSITORY"]:
+		var button := _button(sidebar, name, select_service.bind(name))
+		button.toggle_mode = true
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.icon = _service_icon(name)
+		button.expand_icon = false
+		button.add_theme_constant_override("icon_max_width", 14)
+		_service_buttons[name] = button
+	_service_stamp = _label(sidebar, "", 11, "muted")
+	_service_stamp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sidebar.add_child(spacer)
+	_cache_summary = _label(sidebar, "", 11, "muted")
+	_cache_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var main := _panel(workspace, true)
+	_heading = _label(main, "", 14, "accent")
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	main.add_child(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 3)
+	scroll.add_child(body)
+	_details = _label(body, "", 12)
+	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_tiles = HBoxContainer.new()
+	_status_tiles.add_theme_constant_override("separation", 4)
+	body.add_child(_status_tiles)
+	for field in ["CONTACT", "SAT TERMINALS", "FORWARDING"]:
+		var tile := _panel(_status_tiles, true)
+		_label(tile, field, 10, "muted")
+		var value := _label(tile, "--", 12, "text_bright")
+		value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_status_values[field] = value
+	_status_tiles.hide()
+	_entries = VBoxContainer.new()
+	body.add_child(_entries)
+	_record_info = _label(body, "", 11, "muted")
+	_record_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_record_info.hide()
+	_progress = _label(main, "", 11, "text_bright")
+	_progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bar = ProgressBar.new()
+	_bar.custom_minimum_size.y = 10
+	_bar.show_percentage = false
+	_bar.add_theme_stylebox_override("background", Palettes.style(palette_id, "panel_alt", "border"))
+	_bar.add_theme_stylebox_override("fill", Palettes.style(palette_id, "active_bg", "accent"))
+	main.add_child(_bar)
+	var actions := HBoxContainer.new()
+	main.add_child(actions)
+	for slot in [2, 3, 4, 5]:
+		var button := _button(actions, "", execute_slot.bind(slot))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_buttons[slot] = button
+		button.hide()
+	var log := _panel(self)
+	_log_panel = log.get_parent() as PanelContainer
+	var log_header := HBoxContainer.new()
+	log.add_child(log_header)
+	_label(log_header, "// LOCAL EXCHANGE LOG", 11, "accent")
+	_log_button = _button(log_header, "EXPAND", toggle_log)
+	_log_button.set_command_binding([target, "log", expanded_log])
+	_log_button.custom_minimum_size.y = 20
+	_log_button.add_theme_font_size_override("font_size", 11)
+	_log_scroll = ScrollContainer.new()
+	_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log_scroll.custom_minimum_size.y = 73
+	log.add_child(_log_scroll)
+	_console = _label(_log_scroll, "", 11, "muted")
+	_console.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_notice = _label(self, "LOCAL TERMINAL READY", 11, "muted")
+	_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+# Placeholder design identities, deliberately noncanonical presentation
+# metadata. They are never used by discovery, route or service admission.
+func _placeholder_org(kind: String, orbit: String) -> Array[String]:
+	if kind == "WEATHER":
+		return ["PMO", "POLAR METEOROLOGICAL OFFICE"]
+	if kind == "ORBITAL":
+		if orbit == "HEO":
+			return ["SCD", "STRATEGIC COMMS DIRECTORATE"]
+		return ["ONA", "ORBITAL NETWORK AUTHORITY"]
+	return ["RRS", "REGIONAL RELAY SERVICE"]
+
+func _service_icon(name: String) -> Texture2D:
+	var paths: Dictionary = {
+		"OVERVIEW": '<rect x="3" y="3" width="12" height="12"/><path d="M6 9h6M9 6v6"/>',
+		"STATUS": '<path d="M2 9h4l2-5 3 10 2-5h3"/>',
+		"REPOSITORY": '<path d="M2 5h6l2 2h6v8H2zM2 5V3h6"/>'}
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><g fill="none" stroke="#%s" stroke-width="1.4">%s</g></svg>' % [Palettes.color(palette_id, "text_bright").to_html(false), paths[name]]
+	var image := Image.new()
+	image.load_svg_from_string(svg)
+	return ImageTexture.create_from_image(image)
+
+func toggle_log() -> void:
+	expanded_log = not expanded_log
+	_workspace.visible = not expanded_log
+	_log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL if expanded_log else Control.SIZE_FILL
+	_log_button.text = "COLLAPSE" if expanded_log else "EXPAND"
+	_log_button.set_command_binding([target, "log", expanded_log])
+	_console.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if expanded_log else TextServer.AUTOWRAP_OFF
+	_console.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if expanded_log else TextServer.OVERRUN_TRIM_ELLIPSIS
+	_log_scroll.scroll_vertical = 0
+	for button in _buttons.values():
+		button.cancel_command_press()
+	_sync()
+	log_changed.emit()
+	selection_changed.emit()
+
+func _sync_status_tiles(node: Dictionary) -> void:
+	_status_tiles.visible = service == "STATUS"
+	var report: Dictionary = node.report
+	var quality: String = node.equipment_observation.quality
+	var equipment: Dictionary = report.get("equipment", {})
+	var values := {"CONTACT": "UNKNOWN" if report.is_empty() else "RESPONDED",
+		"SAT TERMINALS": "--" if report.is_empty() else "%d / %d" % [equipment.functioning_sat_terminals, node.definition.dishes],
+		"FORWARDING": "--" if report.is_empty() else ("ENABLED" if equipment.forwarding else "DISABLED")}
+	for field in _status_values:
+		var label: Label = _status_values[field]
+		label.text = values[field]
+		label.add_theme_color_override("font_color", Palettes.color(palette_id, "text_bright" if quality == "CURRENT" else "muted"))
+		label.tooltip_text = "STATUS REPORT / " + quality
+
+func _stamp(seconds: int) -> String:
+	if seconds < 0:
+		return "NOT RECEIVED"
+	return "T+%02d:%02d:%02d" % [seconds / 3600, (seconds / 60) % 60, seconds % 60]
+
+func _reported() -> Array:
+	return _snapshot.get("observations", {}).get("DISCOVER", {}).get("data", {}).get("services", [])
+
+func _job(kind: String, content: String = "") -> Dictionary:
+	var jobs: Dictionary = _snapshot.get("jobs", {})
+	for id in jobs:
+		var job: Dictionary = jobs[id]
+		if job.request.kind == kind and job.request.content == content:
+			var result := job.duplicate(true)
+			result["id"] = id
+			return result
+	return {}
+
+func _reachable() -> bool:
+	return _snapshot.get("node", {}).get("status") == "REACHABLE"
+
+func _command(action: String, content: String = "", job_id: int = 0) -> Dictionary:
+	return {"action": action, "target": target, "content": content, "job_id": job_id}
+
+# Called only on an explicit OPEN, never from periodic refresh or workspace
+# restoration. Unreachable nodes remain entirely local.
+func initial_discovery() -> void:
+	if not _reachable():
+		return
+	if not _snapshot.get("observations", {}).has("DISCOVER") and _job("DISCOVER").is_empty():
+		command_requested.emit(_command("discover"))
+	else:
+		_request_unloaded_service()
+
+func _request_unloaded_service() -> void:
+	if not _reachable():
+		return
+	if service == "REPOSITORY" and not _snapshot.observations.has("INDEX") and _job("INDEX").is_empty():
+		command_requested.emit(_command("index"))
+	elif service == "STATUS" and _snapshot.node.report.is_empty() and _snapshot.node.can_query:
+		command_requested.emit(_command("query"))
+
+func select_service(name: String) -> void:
+	if name != "OVERVIEW" and name not in _reported():
+		return
+	if name == service:
+		_service_buttons[name].set_pressed_no_signal(true)
+		return
+	for button in _entry_buttons.values():
+		button.cancel_command_press()
+	for button in _buttons.values():
+		button.cancel_command_press()
+	service = name
+	_sync()
+	selection_changed.emit()
+	_request_unloaded_service()
+
+func select_content(id: String) -> void:
+	if id not in _entry_ids:
+		return
+	selected_content = id
+	_sync()
+	selection_changed.emit()
+
+func refresh(snapshot: Dictionary, possessed: Dictionary) -> void:
+	if snapshot == _snapshot and possessed == _possessed:
+		return
+	_snapshot = snapshot
+	_possessed = possessed
+	if service != "OVERVIEW" and service not in _reported():
+		service = "OVERVIEW"
+	_sync()
+
+func _sync_entries(entries: Array) -> void:
+	var ids: Array = []
+	for entry in entries:
+		ids.append(entry.id)
+	if ids != _entry_ids:
+		for child in _entries.get_children():
+			_entries.remove_child(child)
+			child.queue_free()
+		_entry_buttons.clear()
+		_entry_ids = ids
+		for id in ids:
+			var button := _button(_entries, "", select_content.bind(id))
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.toggle_mode = true
+			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			button.set_command_binding([target, "REPOSITORY", id])
+			_entry_buttons[id] = button
+	if selected_content not in ids:
+		selected_content = "" if ids.is_empty() else ids[0]
+	for entry in entries:
+		var button: CommandButton = _entry_buttons[entry.id]
+		var job := _job("DOWNLOAD", entry.id)
+		var status: String = "LOCAL" if _possessed.has(entry.id) else job.get("state", "REMOTE")
+		button.text = "%s  //  %s  /  %d B" % [entry.title, status, entry.size]
+		button.set_pressed_no_signal(entry.id == selected_content)
+
+func _sync() -> void:
+	if _snapshot.is_empty():
+		return
+	var node: Dictionary = _snapshot.node
+	var observations: Dictionary = _snapshot.observations
+	var kind: String = node.definition.kind
+	_identity.configure(kind, node.definition.get("orbit_class", ""))
+	var org := _placeholder_org(kind, node.definition.get("orbit_class", ""))
+	_org_mark.configure(org[0], "")
+	_organization.text = "DRAFT ID / " + org[1]
+	_organization.tooltip_text = "Provisional organization artwork, not a received affiliation report"
+	var traffic: Dictionary = _snapshot.get("traffic", {})
+	for direction in ["tx", "rx"]:
+		var lamp: Label = _tx if direction == "tx" else _rx
+		var count: int = traffic.get(direction, 0)
+		lamp.text = "%s %d B" % [direction.to_upper(), count]
+		lamp.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if count > 0 else "muted"))
+	_title.text = "%s / %s" % [target, node.definition.get("orbit_class", kind) if kind == "ORBITAL" else kind]
+	_title.tooltip_text = _title.text
+	var active := false
+	var active_path: Dictionary = {}
+	var selected_job := _job("DOWNLOAD", selected_content) if service == "REPOSITORY" else {}
+	if selected_job.get("state") == "ACTIVE":
+		active_path = selected_job.path
+	else:
+		for job in _snapshot.jobs.values():
+			if job.state == "ACTIVE":
+				active_path = job.get("path", {})
+				break
+		if active_path.is_empty():
+			active_path = _snapshot.status_progress.get("path", {})
+	active = not active_path.is_empty()
+	var route: Dictionary = active_path if active else node.path
+	_connection.text = "REACHABLE" if _reachable() else ("TRANSFER ACTIVE / UNVERIFIED" if active else "OFFLINE / " + str(node.status))
+	_connection.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if _reachable() else "warning"))
+	_connection.tooltip_text = _connection.text
+	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  %d B/s  |  %d s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency]
+	_route_metrics.tooltip_text = _route_metrics.text
+	_route.text = "PATH // NOT AVAILABLE" if route.is_empty() else "MERIDIAN > " + " > ".join(PackedStringArray(route.nodes))
+	_route.tooltip_text = _route.text
+	var reported := _reported()
+	for name in _service_buttons:
+		var button: CommandButton = _service_buttons[name]
+		button.visible = name == "OVERVIEW" or name in reported
+		button.set_pressed_no_signal(name == service)
+		button.set_command_binding([target, name] if button.visible else [])
+	var register: Dictionary = observations.get("DISCOVER", {})
+	_service_stamp.text = "REGISTER NOT LOADED" if register.is_empty() else "REGISTER RECEIVED\n" + _stamp(register.received_at)
+	_heading.text = "// " + service
+	var entries: Array = observations.get("INDEX", {}).get("data", {}).get("entries", [])
+	_cache_summary.text = "LOCAL CACHE\n%d CACHE ENTRIES\n%d LOCAL RECORD(S)" % [observations.size(), _possessed.size()]
+	_entries.visible = service == "REPOSITORY"
+	_record_info.hide()
+	if service == "REPOSITORY":
+		_sync_entries(entries)
+		for entry in entries:
+			if entry.id != selected_content:
+				continue
+			_record_info.show()
+			_record_info.text = "ID // %s\n%s / %d B / ISSUED %s" % [entry.id, entry.get("category", "DOCUMENT"), entry.size, _stamp(entry.get("issued_at", -1))]
+			break
+	_sync_status_tiles(node)
+	_commands.clear()
+	if service == "OVERVIEW":
+		_details.text = "LOCAL REMOTE ACCESS SOFTWARE\nNODE: %s  /  CLASS: %s\nFORWARDING: %s\n\n%s" % [target, kind, "SUPPORTED" if node.definition.forward else "ENDPOINT", "Request the remote service register." if register.is_empty() else "Received services remain available locally. Refresh to request updated information."]
+		if _reachable() and _job("DISCOVER").is_empty():
+			_commands[2] = _command("discover")
+	elif service == "STATUS":
+		var report: Dictionary = node.report
+		_details.text = "STATUS NOT RECEIVED" if report.is_empty() else "%s / RECEIVED %s\n\n%s" % [node.equipment_observation.quality, _stamp(report.received_at), report.text]
+		if node.can_query:
+			_commands[2] = _command("query")
+	elif service == "REPOSITORY":
+		var index: Dictionary = observations.get("INDEX", {})
+		_details.text = "DIRECTORY NOT LOADED" if index.is_empty() else "DIRECTORY RECEIVED %s  /  %d RECORD(S)\nSelect a record to acquire or open its local copy." % [_stamp(index.received_at), entries.size()]
+		if _reachable() and _job("INDEX").is_empty():
+			_commands[2] = _command("index")
+		var job := _job("DOWNLOAD", selected_content)
+		if _possessed.has(selected_content):
+			_commands[3] = _command("view_local", selected_content)
+		elif not selected_content.is_empty():
+			if job.is_empty() and _reachable():
+				_commands[3] = _command("download", selected_content)
+			elif job.get("state") == "INTERRUPTED" and _reachable():
+				_commands[3] = _command("resume", selected_content, job.id)
+			if not job.is_empty() and job.state != "RECEIVED":
+				_commands[4] = _command("cancel", selected_content, job.id)
+	# Metadata requests may also be canceled explicitly.
+	var pending := _job("DISCOVER" if service == "OVERVIEW" else "INDEX") if service != "STATUS" else {}
+	if not pending.is_empty():
+		_commands[5] = _command("cancel", "", pending.id)
+	_sync_progress()
+	var lines := PackedStringArray()
+	for event in _snapshot.events:
+		if expanded_log:
+			lines.append("#%06d  %s  %s / %s  %s  %s  REF %d%s" % [event.id, _stamp(event.time), event.kind, event.action, event.outcome, event.uplink, event.reference, " / " + event.edge if not event.edge.is_empty() else ""])
+		else:
+			lines.append("%s  %s  %s  %s" % [_stamp(event.time), event.action, event.outcome, event.uplink])
+	_console.text = "\n".join(lines) if not lines.is_empty() else "NO RETAINED EXCHANGES"
+	_console.tooltip_text = _console.text
+	if expanded_log:
+		_commands.clear()
+	for slot in _buttons:
+		var button: CommandButton = _buttons[slot]
+		var command: Dictionary = _commands.get(slot, {})
+		button.visible = not command.is_empty()
+		button.disabled = command.is_empty()
+		button.text = caption(slot)
+		button.set_command_binding([] if command.is_empty() else [command, service])
+
+func _sync_progress() -> void:
+	var lines := PackedStringArray()
+	var progress := -1.0
+	for job in _snapshot.jobs.values():
+		var request: Dictionary = job.request
+		var text: String = "%s / %s" % [request.kind, job.get("phase", job.state)]
+		if request.kind == "DOWNLOAD":
+			text += " / %d / %d B" % [job.received, request.size]
+			if request.content == selected_content or progress < 0:
+				progress = float(job.received) / float(request.size)
+		if job.state == "ACTIVE":
+			var path: Dictionary = job.path
+			text += " / %s %d B/s" % [path.uplink, path.rate]
+			if request.kind != "DOWNLOAD" or job.phase == "TX":
+				text += " / FRAME %d/%d B" % [job.bytes, job.total]
+				if request.kind != "DOWNLOAD" and progress < 0 and job.phase in ["TX", "RX"]:
+					progress = float(job.bytes) / float(maxi(1, job.total))
+		if job.last_rx_at >= 0:
+			text += " / LAST RX " + _stamp(job.last_rx_at)
+		lines.append(text)
+	var status: Dictionary = _snapshot.status_progress
+	if not status.is_empty():
+		var status_line := "STATUS / " + str(status.phase)
+		if status.has("path"):
+			status_line += " / %s %d B/s / %d/%d B" % [status.path.uplink, status.path.rate, status.bytes, status.total]
+		lines.append(status_line)
+	_progress.text = "\n".join(lines) if not lines.is_empty() else "NO ACTIVE OR RETAINED TRANSFERS"
+	_bar.visible = progress >= 0
+	_bar.value = clampf(progress, 0, 1) * 100.0
+
+func caption(slot: int) -> String:
+	var action: String = _commands.get(slot, {}).get("action", "")
+	match action:
+		"discover", "query", "index":
+			return "REFRESH" if (service == "OVERVIEW" and _snapshot.observations.has("DISCOVER")) or (service == "STATUS" and not _snapshot.node.report.is_empty()) or (service == "REPOSITORY" and _snapshot.observations.has("INDEX")) else "REQUEST"
+		"view_local":
+			return "VIEW LOCAL"
+		"download":
+			return "DOWNLOAD"
+		"resume":
+			return "RESUME"
+		"cancel":
+			return "CANCEL REQ" if slot == 5 else "CANCEL"
+	return ""
+
+func command_slots() -> Dictionary:
+	var result := {}
+	for slot in _commands:
+		var command: Dictionary = _commands[slot].duplicate(true)
+		command["caption"] = caption(slot)
+		result[slot] = command
+	return result
+
+func execute_slot(slot: int) -> void:
+	var command: Dictionary = _commands.get(slot, {})
+	if command.is_empty():
+		return
+	if command.action == "view_local":
+		view_local_requested.emit(command.content)
+	else:
+		command_requested.emit(command.duplicate(true))
+
+func show_result(result: Dictionary) -> void:
+	_notice.text = result.message
+	_notice.tooltip_text = result.message
+	_notice.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if result.accepted else "warning"))
+
+
+# Small palette-native identity mark, drawn only when the known class changes.
+class NodeIdentity extends Control:
+	var palette_id := "amber"
+	var _kind := ""
+	var _orbit := ""
+
+	func configure(kind: String, orbit: String) -> void:
+		if kind == _kind and orbit == _orbit:
+			return
+		_kind = kind
+		_orbit = orbit
+		queue_redraw()
+
+	func _draw() -> void:
+		var ink := Palettes.color(palette_id, "text_bright")
+		var border := Palettes.color(palette_id, "border")
+		var p := size * 0.5
+		draw_rect(Rect2(Vector2(1, 1), size - Vector2(2, 2)), border, false, 1.0)
+		match _kind:
+			"PMO":
+				draw_arc(p, 10, 0, TAU, 24, ink, 1.4, true)
+				for i in range(3):
+					var y := float(i - 1) * 5.0
+					draw_line(p + Vector2(-7,y), p + Vector2(7,y), ink, 1.2)
+			"RRS":
+				for i in range(3):
+					var x := float(i - 1) * 8.0
+					draw_circle(p + Vector2(x, 0), 2.4, ink)
+				draw_line(p - Vector2(8,0), p + Vector2(8,0), ink, 1.1)
+			"ONA":
+				draw_arc(p, 9, 0, TAU, 24, ink, 1.2, true)
+				draw_line(p - Vector2(12, -6), p + Vector2(12,-6), ink, 1.3)
+				draw_circle(p + Vector2(8,-4), 2.0, ink)
+			"SCD":
+				draw_polyline(PackedVector2Array([p + Vector2(-10,-9), p + Vector2(10,-9), p + Vector2(7,5), p + Vector2(0,11), p + Vector2(-7,5), p + Vector2(-10,-9)]), ink, 1.5, true)
+				draw_line(p + Vector2(-5,-3), p + Vector2(0,3), ink, 1.4)
+				draw_line(p + Vector2(0,3), p + Vector2(5,-3), ink, 1.4)
+			"ORBITAL":
+				if _orbit == "HEO":
+					draw_polyline(PackedVector2Array([p + Vector2(0,-10), p + Vector2(10,0), p + Vector2(0,10), p + Vector2(-10,0), p + Vector2(0,-10)]), ink, 1.5, true)
+				else:
+					draw_rect(Rect2(p - Vector2(5,8), Vector2(10,16)), ink, false, 1.5)
+					draw_rect(Rect2(p - Vector2(14,4), Vector2(7,8)), ink, false, 1.0)
+					draw_rect(Rect2(p + Vector2(7,-4), Vector2(7,8)), ink, false, 1.0)
+			"WEATHER":
+				draw_arc(p, 10, 0, TAU, 24, ink, 1.5, true)
+				draw_polyline(PackedVector2Array([p + Vector2(-7,2), p + Vector2(-3,-4), p, p + Vector2(4,4), p + Vector2(7,-2)]), ink, 1.3, true)
+			_:
+				draw_polyline(PackedVector2Array([p + Vector2(0,-10), p + Vector2(10,8), p + Vector2(-10,8), p + Vector2(0,-10)]), ink, 1.5, true)
+				draw_line(p + Vector2(0,-5), p + Vector2(0,5), ink, 1.3)
+				draw_line(p + Vector2(-4,1), p + Vector2(4,1), ink, 1.3)

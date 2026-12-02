@@ -1,0 +1,277 @@
+{
+	"benchmark_failures": 0,
+	"budget_us": 12000,
+	"case": "nominal",
+	"completed_seconds": 600,
+	"correctness": "clock checks; no cross-partition comparison",
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "headless",
+	"engine": "4.7.2-stable (official)",
+	"instrumented": true,
+	"interrupted": false,
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"metrics": {
+		"batches": 0,
+		"interrupted": false,
+		"max_batch_ms": 0.0,
+		"max_frame_gap_ms": 0.0,
+		"max_step_ms": 0.0,
+		"mode": "bulk",
+		"publications": 0,
+		"reading_s": 0.0,
+		"steps": 600,
+		"steps_per_s": 235.413301400827,
+		"wall_s": 2.548709,
+		"work_s": 2.548709
+	},
+	"mode": "headless_bulk",
+	"os": "Windows",
+	"profile": {
+		"exclusive_total_us": 2536223,
+		"frames": {
+			"count": 0,
+			"max_gap_us": 0
+		},
+		"scopes": [
+			{
+				"calls": 600,
+				"exclusive_percent": 25.6650933297269,
+				"exclusive_us": 650924,
+				"inclusive_us": 650924,
+				"max_us": 1373,
+				"mean_us": 1084.87333333333,
+				"scope": "electrical.diagnostics"
+			},
+			{
+				"calls": 1200,
+				"exclusive_percent": 16.7245151550159,
+				"exclusive_us": 424171,
+				"inclusive_us": 424171,
+				"max_us": 589,
+				"mean_us": 353.475833333333,
+				"scope": "station.readiness"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 9.66192641577653,
+				"exclusive_us": 245048,
+				"inclusive_us": 245048,
+				"max_us": 523,
+				"mean_us": 408.413333333333,
+				"scope": "satellite.advance"
+			},
+			{
+				"calls": 1200,
+				"exclusive_percent": 8.16284687900078,
+				"exclusive_us": 207028,
+				"inclusive_us": 207028,
+				"max_us": 274,
+				"mean_us": 172.523333333333,
+				"scope": "station.demand"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 6.99031591464946,
+				"exclusive_us": 177290,
+				"inclusive_us": 2536223,
+				"max_us": 5178,
+				"mean_us": 4227.03833333333,
+				"scope": "station.step"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 6.29711977219669,
+				"exclusive_us": 159709,
+				"inclusive_us": 159709,
+				"max_us": 403,
+				"mean_us": 266.181666666667,
+				"scope": "station.alerts"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 6.10186880254615,
+				"exclusive_us": 154757,
+				"inclusive_us": 223088,
+				"max_us": 648,
+				"mean_us": 371.813333333333,
+				"scope": "network.advance"
+			},
+			{
+				"calls": 1200,
+				"exclusive_percent": 5.11098590305348,
+				"exclusive_us": 129626,
+				"inclusive_us": 129626,
+				"max_us": 372,
+				"mean_us": 108.021666666667,
+				"scope": "electrical.reuse_check"
+			},
+			{
+				"calls": 2400,
+				"exclusive_percent": 4.52093526476181,
+				"exclusive_us": 114661,
+				"inclusive_us": 114661,
+				"max_us": 147,
+				"mean_us": 47.7754166666667,
+				"scope": "network.invalidate_local"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 3.27774805291175,
+				"exclusive_us": 83131,
+				"inclusive_us": 136450,
+				"max_us": 478,
+				"mean_us": 227.416666666667,
+				"scope": "network.reconcile"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 2.25078788418842,
+				"exclusive_us": 57085,
+				"inclusive_us": 186711,
+				"max_us": 616,
+				"mean_us": 311.185,
+				"scope": "electrical.step"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 1.37968940428346,
+				"exclusive_us": 34992,
+				"inclusive_us": 34992,
+				"max_us": 213,
+				"mean_us": 58.32,
+				"scope": "station.traffic"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 1.34384870731004,
+				"exclusive_us": 34083,
+				"inclusive_us": 1340878,
+				"max_us": 2820,
+				"mean_us": 2234.79666666667,
+				"scope": "station.reconcile"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 1.12773995031194,
+				"exclusive_us": 28602,
+				"inclusive_us": 28602,
+				"max_us": 107,
+				"mean_us": 47.67,
+				"scope": "communications.advance"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 0.480951398989758,
+				"exclusive_us": 12198,
+				"inclusive_us": 12198,
+				"max_us": 38,
+				"mean_us": 20.33,
+				"scope": "hf.advance"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 0.351388659435704,
+				"exclusive_us": 8912,
+				"inclusive_us": 8912,
+				"max_us": 40,
+				"mean_us": 14.8533333333333,
+				"scope": "station.observations"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 0.276671254854167,
+				"exclusive_us": 7017,
+				"inclusive_us": 7017,
+				"max_us": 18,
+				"mean_us": 11.695,
+				"scope": "external.advance"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 0.156413690751957,
+				"exclusive_us": 3967,
+				"inclusive_us": 3967,
+				"max_us": 44,
+				"mean_us": 6.61166666666667,
+				"scope": "network.schedule_auto"
+			},
+			{
+				"calls": 600,
+				"exclusive_percent": 0.119153560235042,
+				"exclusive_us": 3022,
+				"inclusive_us": 3022,
+				"max_us": 11,
+				"mean_us": 5.03666666666667,
+				"scope": "network.schedule_remote"
+			}
+		],
+		"solver_execution": {
+			"fallback": 0,
+			"fallback_reasons": {},
+			"reference": 0,
+			"reused": 600,
+			"steps": 600
+		},
+		"steps": {
+			"count": 600,
+			"max_us": 5178,
+			"mean_us": 4227.03833333333,
+			"median_us": 4205,
+			"p95_us": 4521,
+			"p99_us": 4658,
+			"sample_count": 600,
+			"samples_truncated": false,
+			"total_us": 2536223,
+			"worst": [
+				{
+					"station_second": 259299,
+					"us": 5178
+				},
+				{
+					"station_second": 259436,
+					"us": 5082
+				},
+				{
+					"station_second": 259559,
+					"us": 4939
+				},
+				{
+					"station_second": 259610,
+					"us": 4904
+				},
+				{
+					"station_second": 259688,
+					"us": 4763
+				},
+				{
+					"station_second": 259225,
+					"us": 4665
+				},
+				{
+					"station_second": 259310,
+					"us": 4658
+				},
+				{
+					"station_second": 259300,
+					"us": 4647
+				},
+				{
+					"station_second": 259323,
+					"us": 4633
+				},
+				{
+					"station_second": 259684,
+					"us": 4619
+				}
+			]
+		}
+	},
+	"requested_seconds": 600,
+	"revision": "052b81ee5780525cf7049445fdf45ff51034e684",
+	"schema": 1,
+	"solver_mode": "conditional",
+	"utc": "2026-12-02T07:49:13",
+	"wall_us": 2548709,
+	"work_us": 2548709
+}

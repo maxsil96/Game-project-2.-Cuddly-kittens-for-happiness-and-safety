@@ -4,6 +4,7 @@ signal action_requested(action: String, value: Variant)
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
+const Workloads = preload("res://simulation/debug/profile_workloads.gd")
 var _palette: String
 var _case: String
 var _seconds: int
@@ -37,7 +38,7 @@ func _ready() -> void:
 	_label("CONTROLLED BENCHMARK // ISOLATED STATION", 15, "text_bright")
 	var cases := HBoxContainer.new()
 	add_child(cases)
-	for id in ["nominal", "active", "distress"]:
+	for id in Workloads.CASES:
 		_select_buttons.append(_button(cases, id.to_upper(), "case", id, id == _case))
 	var durations := HBoxContainer.new()
 	add_child(durations)

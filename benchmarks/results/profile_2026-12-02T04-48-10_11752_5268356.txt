@@ -1,0 +1,41 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: headless_bulk / workload: nominal / instrumented: true
+Completed seconds: 600 / wall seconds: 2.637 / measured work seconds: 2.637
+Correctness: clock checks; no cross-partition comparison / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 66f22ccb9efdd5eefa29afce0703f356c52ed343
+Electrical solver mode: conditional
+Simulated s / wall s: 227.53
+Steps: 600 / median 4.268 ms / P95 5.047 ms / P99 5.713 ms / max 6.840 ms
+Frame max gap: 0.000 ms; percentile samples: 600
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+electrical.diagnostics | 600 | 665.792 | 665.792 | 1.110 | 1.729 | 25.4%
+station.readiness | 1200 | 441.161 | 441.161 | 0.368 | 1.108 | 16.8%
+satellite.advance | 600 | 253.598 | 253.598 | 0.423 | 1.323 | 9.7%
+station.demand | 1200 | 214.658 | 214.658 | 0.179 | 0.721 | 8.2%
+station.step | 600 | 2623.974 | 187.858 | 4.373 | 6.840 | 7.2%
+station.alerts | 600 | 163.340 | 163.340 | 0.272 | 0.762 | 6.2%
+network.advance | 600 | 230.453 | 160.710 | 0.384 | 0.944 | 6.1%
+electrical.reuse_check | 1200 | 133.293 | 133.293 | 0.111 | 0.489 | 5.1%
+network.invalidate_local | 2400 | 117.682 | 117.682 | 0.049 | 0.225 | 4.5%
+network.reconcile | 600 | 142.025 | 86.828 | 0.237 | 0.680 | 3.3%
+electrical.step | 600 | 192.696 | 59.403 | 0.321 | 1.042 | 2.3%
+station.traffic | 600 | 36.622 | 36.622 | 0.061 | 0.443 | 1.4%
+station.reconcile | 600 | 1379.734 | 35.969 | 2.300 | 3.723 | 1.4%
+communications.advance | 600 | 30.718 | 30.718 | 0.051 | 0.361 | 1.2%
+hf.advance | 600 | 12.738 | 12.738 | 0.021 | 0.148 | 0.5%
+station.observations | 600 | 9.316 | 9.316 | 0.016 | 0.088 | 0.4%
+external.advance | 600 | 7.030 | 7.030 | 0.012 | 0.061 | 0.3%
+network.schedule_auto | 600 | 3.887 | 3.887 | 0.006 | 0.031 | 0.1%
+network.schedule_remote | 600 | 3.371 | 3.371 | 0.006 | 0.047 | 0.1%
+Elapsed solver intervals: 600 / reused 600 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259743 | 6.840
+259311 | 6.075
+259446 | 6.037
+259582 | 5.874
+259242 | 5.760
+259562 | 5.715
+259266 | 5.713
+259516 | 5.652
+259493 | 5.648
+259607 | 5.635

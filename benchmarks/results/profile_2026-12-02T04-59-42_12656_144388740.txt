@@ -1,0 +1,46 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: interactive / workload: live_session / instrumented: true
+Completed seconds: 42 / wall seconds: 41.508 / measured work seconds: 1.195
+Correctness: not checked (live gameplay) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev cddd2375a403c506273d6e3f1962fa66377ca28d
+Electrical solver mode: conditional
+Simulated s / wall s: 1.01
+Steps: 42 / median 5.492 ms / P95 5.904 ms / P99 6.138 ms / max 6.138 ms
+Frame max gap: 146.241 ms; percentile samples: 42
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+ui.network_predictions | 40 | 534.514 | 534.514 | 13.363 | 15.724 | 44.7%
+network.full_readings | 40 | 312.337 | 289.948 | 7.808 | 9.536 | 24.3%
+ui.network_page | 40 | 952.828 | 105.977 | 23.821 | 28.451 | 8.9%
+electrical.diagnostics | 42 | 53.144 | 53.144 | 1.265 | 1.483 | 4.4%
+station.readiness | 84 | 40.279 | 40.279 | 0.480 | 0.691 | 3.4%
+station.demand | 84 | 23.219 | 23.219 | 0.276 | 0.526 | 1.9%
+network.path_reconstruct | 40 | 22.389 | 22.389 | 0.560 | 0.679 | 1.9%
+satellite.advance | 42 | 20.865 | 20.865 | 0.497 | 0.665 | 1.7%
+station.step | 42 | 231.005 | 16.568 | 5.500 | 6.138 | 1.4%
+network.advance | 42 | 21.352 | 14.342 | 0.508 | 0.698 | 1.2%
+station.alerts | 42 | 13.417 | 13.417 | 0.319 | 0.384 | 1.1%
+electrical.reuse_check | 84 | 13.069 | 13.069 | 0.156 | 0.274 | 1.1%
+network.invalidate_local | 168 | 11.602 | 11.602 | 0.069 | 0.208 | 1.0%
+session.readings_publication | 42 | 940.511 | 11.417 | 22.393 | 28.624 | 1.0%
+network.reconcile | 42 | 12.246 | 7.063 | 0.292 | 0.384 | 0.6%
+electrical.step | 42 | 18.950 | 5.881 | 0.451 | 0.685 | 0.5%
+station.traffic | 42 | 3.012 | 3.012 | 0.072 | 0.088 | 0.3%
+station.reconcile | 42 | 112.371 | 2.969 | 2.676 | 3.222 | 0.2%
+communications.advance | 42 | 2.525 | 2.525 | 0.060 | 0.079 | 0.2%
+hf.advance | 42 | 1.044 | 1.044 | 0.025 | 0.052 | 0.1%
+station.observations | 42 | 0.768 | 0.768 | 0.018 | 0.025 | 0.1%
+external.advance | 42 | 0.647 | 0.647 | 0.015 | 0.062 | 0.1%
+network.schedule_auto | 42 | 0.318 | 0.318 | 0.008 | 0.009 | 0.0%
+network.schedule_remote | 42 | 0.273 | 0.273 | 0.006 | 0.021 | 0.0%
+Elapsed solver intervals: 42 / reused 42 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259258 | 6.138
+259255 | 5.997
+259290 | 5.904
+259279 | 5.896
+259263 | 5.858
+259293 | 5.752
+259269 | 5.728
+259278 | 5.709
+259289 | 5.644
+259273 | 5.625

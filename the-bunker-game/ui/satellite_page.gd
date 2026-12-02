@@ -815,12 +815,14 @@ func command_slots() -> Dictionary:
 		slots[4] = _command("ANTI-ICE", "heater", "ANTI-ICE")
 	if _unit.heater_mode != "DE-ICE":
 		slots[5] = _command("DE-ICE", "heater", "DE-ICE")
-	if _unit.data.active:
-		slots[6] = _command("DROP", "disconnect", "")
-	elif _unit.data.can_connect:
-		slots[6] = _command("CONNECT", "connect", "")
-	else:
-		slots[6] = _command("SAT DATA", "data", "")
+	# Keep the established SAT DATA navigation key available. When the
+	# target-selection position is free, also offer the session shortcut.
+	if not slots.has(0):
+		if _unit.data.active:
+			slots[0] = _command("DROP", "disconnect", "")
+		elif _unit.data.can_connect:
+			slots[0] = _command("CONNECT", "connect", "")
+	slots[6] = _command("SAT DATA", "data", "")
 	slots[9] = _command("CATALOGUE", "catalogue", "")
 	if not _unit.data.active:
 		slots[8] = _command("NET", "rack", "NET-02" if _unit.data.rack == "NET-01" else "NET-01")

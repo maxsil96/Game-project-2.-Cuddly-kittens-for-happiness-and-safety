@@ -8,6 +8,7 @@ const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const ProfilerPage = preload("res://ui/simulation_profiler_page.gd")
 const SimulationProfiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
+const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -1728,7 +1729,7 @@ func _profiler_action(action: String, value: Variant) -> void:
 			_profiler_open = false
 			_render()
 		"case":
-			if value is String and value in ["nominal", "active", "distress"]:
+			if value is String and value in ProfileWorkloads.CASES:
 				_profile_case = value
 				_render()
 		"seconds":

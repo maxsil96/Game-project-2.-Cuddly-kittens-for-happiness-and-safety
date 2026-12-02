@@ -1471,17 +1471,21 @@ func _schedule_remote() -> void:
 		remote_services.start(id)
 		_begin(request.target, path, request.kind, true, id)
 
+# Add live transport fields to a detached job row, never to the retained
+# service ledger. Both the aggregate and selected-node projections agree.
+func _add_job_transport_reading(job: Dictionary, transaction: Dictionary) -> void:
+	job["path"] = transaction.path.duplicate(true)
+	job.path.rate = _capacity(transaction.path)
+	job["phase"] = transaction.phase
+	job["bytes"] = transaction.bytes
+	job["total"] = transaction.total
+
 func remote_readings() -> Dictionary:
 	var result := remote_services.readings(_directory.nodes)
 	for uplink in _pending:
 		var tr: Dictionary = _pending[uplink]
 		if tr.has("job_id"):
-			var job: Dictionary = result.jobs[tr.job_id]
-			job["path"] = tr.path.duplicate(true)
-			job.path.rate = _capacity(tr.path)
-			job["phase"] = tr.phase
-			job["bytes"] = tr.bytes
-			job["total"] = tr.total
+			_add_job_transport_reading(result.jobs[tr.job_id], tr)
 	return result
 
 func _begin(id: String, path: Dictionary, kind: String, manual: bool = false, job_id: int = 0) -> void:
@@ -1958,12 +1962,7 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 		var tr: Dictionary = _pending[uplink]
 		if tr.target != id or not tr.has("job_id"):
 			continue
-		var job: Dictionary = jobs[tr.job_id]
-		job["path"] = tr.path.duplicate(true)
-		job.path.rate = _capacity(tr.path)
-		job["phase"] = tr.phase
-		job["bytes"] = tr.bytes
-		job["total"] = tr.total
+		_add_job_transport_reading(jobs[tr.job_id], tr)
 	var events: Array = []
 	for index in range(_events.size() - 1, -1, -1):
 		var event: Dictionary = _events[index]

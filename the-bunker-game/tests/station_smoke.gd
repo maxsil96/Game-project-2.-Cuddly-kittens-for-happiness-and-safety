@@ -2211,6 +2211,7 @@ func _test_reconstructed_forwarding() -> void:
 		{"uplink": "SAT-01", "target": "ORB-A", "rack": "NET-02"},
 		{"uplink": "SAT-02", "target": "ORB-B", "rack": "NET-01"}])
 	router.refresh_local(now, links)
+	router.reconcile_connection_bindings(bindings)
 	check(router.reconstructed_candidates(bindings).keys() == ["RLY-01"], "Empty reconstruction has only HF access without confirmed edges or active bridges")
 	world.set_edge_enabled("T01", true)
 	var request := local.request_change("T01", "ENABLED")
@@ -2232,6 +2233,7 @@ func _test_reconstructed_forwarding() -> void:
 	check(not _contains_reconstructed_route(routes, "WX-01", "SAT-01", splice.edges) and not router.reconstructed_path_valid(splice, bindings), "Never splice separate selected orbital sequences")
 	var prefix := {"uplink": "SAT-01", "nodes": ["ORB-A", "RLY-03", "RLY-02", "RLY-01"], "edges": ["O1", "T02", "T01"], "rate": 80, "latency": 4}
 	check(_contains_reconstructed_route(routes, "RLY-01", "SAT-01", prefix.edges) and router.reconstructed_path_valid(prefix, bindings), "Selected orbital prefix can forward over confirmed ground network")
+	check(router._known_path_valid(prefix) and not router._known_path_valid(splice), "Cached structural validation respects ordered orbital prefixes")
 	for target in routes:
 		for path in routes[target]:
 			check(router.reconstructed_path_valid(path, bindings), "All emitted candidates pass transport eligibility")
@@ -2246,11 +2248,11 @@ func _test_reconstructed_forwarding() -> void:
 	check(not router.reconstructed_path_valid(prefix, stale_bindings) and not _contains_reconstructed_route(router.reconstructed_candidates(stale_bindings), "ORB-B", "SAT-01", ["O1", "O2"]), "Exact current equipment binding required")
 	links[1].linked = false
 	router.refresh_local(now, links)
-	check(not router.reconstructed_path_valid(prefix, bindings) and local.has_active_intent("SAT-01"), "Transient loss suspends forwarding without erasing activation")
+	check(not router.reconstructed_path_valid(prefix, bindings) and not router._known_path_valid(prefix) and local.has_active_intent("SAT-01"), "Transient loss suspends forwarding without erasing activation or reusing stale eligibility")
 	links[1].linked = true
 	router.refresh_local(now, links)
-	check(router.reconstructed_path_valid(prefix, bindings), "Same returned native link can reuse retained activation")
-	check(local.disable_bridge(first) and not router.reconstructed_path_valid(prefix, bindings), "Same-second bridge disable bars its prefix")
+	check(router.reconstructed_path_valid(prefix, bindings) and router._known_path_valid(prefix), "Same returned native link can reuse retained activation")
+	check(local.disable_bridge(first) and not router.reconstructed_path_valid(prefix, bindings) and not router._known_path_valid(prefix), "Same-second bridge disable bars its prefix despite cached structural proof")
 	check(_contains_reconstructed_route(router.reconstructed_candidates(bindings), "WX-01", "SAT-01", ["O4", "O5", "O3"]), "Other active bridge survives local disable")
 	links[0].linked = false
 	links[2].linked = true
@@ -3519,9 +3521,10 @@ func _test_network_path_structure_reuse() -> void:
 				check(optimized.network.readings() == reference.network.readings(), "Path validation reading parity " + case_id + "/" + str(step))
 				check(optimized.network.remote_node_reading("WX-01") == reference.network.remote_node_reading("WX-01"), "Path validation terminal parity " + case_id + "/" + str(step))
 		check(populated and optimized.network._path_structure_cache.size() <= NetworkRouter.PATH_STRUCTURE_LIMIT, "Bounded structural proof cache exercised " + case_id)
-		check(reference.network._path_structure_cache.is_empty() or reference.network._path_structure_cache.size() <= NetworkRouter.PATH_STRUCTURE_LIMIT, "Reference cache remains bounded")
+		check(reference.network._path_structure_cache.is_empty(), "Original validation reference does not populate proof cache")
 		var saved := optimized.export_state()
-		check(optimized.restore_candidate(saved).is_empty() and optimized.export_state() == saved, "Structural proof cache excluded from persistence " + case_id)
+		var restored := State.new()
+		check(restored.restore_candidate(saved).is_empty() and restored.export_state() == saved and restored.network._path_structure_cache.is_empty(), "Structural proof cache excluded from persistence " + case_id)
 
 func _test_simulation_profiler() -> void:
 	_test_network_path_structure_reuse()

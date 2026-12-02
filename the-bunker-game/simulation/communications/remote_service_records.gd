@@ -184,6 +184,9 @@ func finish(id: int, outcome: String, reply: Dictionary, now: int) -> String:
 
 # Station coordinator owns the handoff. Retire only the exact receipt
 # after DATA has accepted it. This is not a remote acknowledgement.
+func has_completed_receipts() -> bool:
+	return not _completed.is_empty()
+
 func completed_receipts() -> Dictionary:
 	var result := {}
 	for id in _completed:

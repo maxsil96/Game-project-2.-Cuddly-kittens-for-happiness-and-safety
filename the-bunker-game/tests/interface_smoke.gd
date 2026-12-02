@@ -1948,7 +1948,7 @@ func _test_logistics_layout() -> void:
 	for rect in LogisticsPage.SUMMARY_RECTS:
 		check(bounds.encloses(rect) and not rect.intersects(LogisticsPage.DEPOT_RECT), "Supervision readout fits above facilities")
 		for facility in LogisticsPage.FACILITY_RECTS:
-			check(not rect.intersects(facility), "Supervision readout does not overlap facility target")
+			check(not rect.intersects(facility.grow_individual(0.0, 24.0, 0.0, 0.0)), "Supervision readout clears facility and external caption")
 	check(bounds.encloses(LogisticsPage.ACTIVITY_RECT), "Station activity register fits canvas")
 	for facility in LogisticsPage.FACILITY_RECTS:
 		check(not facility.intersects(LogisticsPage.ACTIVITY_RECT), "Station activity does not overlap facility target")

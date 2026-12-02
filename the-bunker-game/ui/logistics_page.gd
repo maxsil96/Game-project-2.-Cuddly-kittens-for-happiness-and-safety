@@ -18,11 +18,11 @@ const CANVAS := Vector2(960, 440)
 const FACILITY_RECTS := [Rect2(26, 132, 264, 158), Rect2(348, 132, 264, 158), Rect2(670, 132, 264, 158)]
 const ART_SIZE := Vector2(156, 80)
 const DEPOT_RECT := Rect2(65, 63, 190, 32)
-const SUMMARY_RECTS := [Rect2(536, 62, 122, 54), Rect2(667, 62, 122, 54), Rect2(798, 62, 122, 54)]
+const SUMMARY_RECTS := [Rect2(536, 53, 122, 50), Rect2(667, 53, 122, 50), Rect2(798, 53, 122, 50)]
 const ACTIVITY_RECT := Rect2(40, 332, 880, 68)
 const ACTIVITY_COLUMNS := [Rect2(40, 332, 280, 68), Rect2(320, 332, 320, 68), Rect2(640, 332, 280, 68)]
 const COMMAND_STRIP := Rect2(40, 404, 880, 28)
-const COMMAND_BAYS := [Rect2(46, 409, 211, 18), Rect2(265, 409, 211, 18), Rect2(484, 409, 211, 18), Rect2(703, 409, 211, 18)]
+const COMMAND_BAYS := [Rect2(46, 407, 211, 22), Rect2(265, 407, 211, 22), Rect2(484, 407, 211, 22), Rect2(703, 407, 211, 22)]
 const UNKNOWN := "—"
 var palette_id: String
 var instrument: String
@@ -249,7 +249,7 @@ func _draw_supervision() -> void:
 		_frame(rect)
 		_center(Vector2(rect.get_center().x, rect.position.y + 16), captions[index], 12, "muted")
 		draw_line(rect.position + Vector2(6, 22), Vector2(rect.end.x - 6, rect.position.y + 22), _color("border"))
-		_center(Vector2(rect.get_center().x, rect.position.y + 43), UNKNOWN, 18, "muted")
+		_center(Vector2(rect.get_center().x, rect.position.y + 42), UNKNOWN, 18, "muted")
 
 func _activity_column(index: int, heading: String, labels: Array, values: Array) -> void:
 	var rect: Rect2 = ACTIVITY_COLUMNS[index]

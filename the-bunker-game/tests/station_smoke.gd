@@ -3824,20 +3824,37 @@ func _test_remote_service_transport() -> void:
 		return
 	var offset: int = partial.received
 	check(router.remote_readings().observations == cached and not router.resume_remote(download), "Offline metadata survives and resume requires a viable route")
-	links[0].remaining = -1
+	# Use a different established uplink at the next fixture contact window.
+	# The original path remains unavailable; no automatic satellite selection.
+	now = 259200 + 3370
+	links[0].linked = false
+	links.append(_fixture_link("SAT-01", "ORB-01", 128, 180))
 	router.refresh_local(now, links)
+	bindings = _fixture_bindings(router, links)
+	_seed_network_edges(router, world, ["S01"], now)
+	_fixture_bridge(router, bindings, "SAT-01", ["ORB-01", "WX-01"], ["S01"])
+	check(router.request_verify("WX-01"), "Verify new established satellite route")
 	for step in range(35):
 		now += 1
+		links[1].remaining -= 1
 		router.advance_interval(now, links)
 		if router.readings().nodes["WX-01"].status == "REACHABLE":
 			break
 	check(router.remote_services.jobs[download].state == "INTERRUPTED" and router.remote_services.jobs[download].received == offset, "Reconnection alone cannot resume transfer")
 	check(router.resume_remote(download), "Explicit resume selects eligible established route")
-	for step in range(150):
+	var alternate_used := false
+	for step in range(140):
 		now += 1
+		links[1].remaining -= 1
 		router.advance_interval(now, links)
-		if router.remote_services.jobs[download].state == "RECEIVED":
+		var resumed: Dictionary = router.remote_readings().jobs[download]
+		if resumed.state == "ACTIVE":
+			alternate_used = alternate_used or resumed.get("path", {}).get("uplink", "") == "SAT-01"
+		if resumed.state == "RECEIVED":
 			break
+		if links[1].remaining <= 0:
+			break
+	check(alternate_used, "Resume uses new explicit route without changing content identity")
 	var complete: Dictionary = router.remote_services.jobs[download]
 	check(complete.state == "RECEIVED" and complete.received == descriptor.size and complete.receipt.id == descriptor.id, "Completed transfer retains compact receipt for archive integration")
 	check(complete.request.offset == offset and router.request_remote("DOWNLOAD", "WX-01", descriptor.id).id == 0, "Resume preserves identity and prevents duplicate outstanding receipt")

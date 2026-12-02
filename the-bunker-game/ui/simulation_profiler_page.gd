@@ -38,7 +38,7 @@ func _ready() -> void:
 	_label("CONTROLLED BENCHMARK // ISOLATED STATION", 15, "text_bright")
 	var cases := HBoxContainer.new()
 	add_child(cases)
-	for id in ["nominal", "active", "distress"]:
+	for id in Workloads.CASES:
 		_select_buttons.append(_button(cases, id.to_upper(), "case", id, id == _case))
 	var durations := HBoxContainer.new()
 	add_child(durations)

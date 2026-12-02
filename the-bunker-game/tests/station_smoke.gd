@@ -4,6 +4,7 @@ const State = preload("res://simulation/station_state.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
+const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const OrbitGeometry = preload("res://simulation/communications/orbital_geometry.gd")
 const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogue.gd")
@@ -3488,7 +3489,42 @@ func _test_save_recovery() -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
 
+# Identical initial production workloads; only the internal path validation
+# implementation differs. Compare authoritative state and visible projections
+# after successive intervals, including naturally changing contact windows.
+func _test_network_path_structure_reuse() -> void:
+	for case_id in ["active", "remote", "network"]:
+		var fixture := ProfileWorkloads.baseline(case_id)
+		check(fixture.ok, "Path structure comparison fixture " + case_id)
+		if not fixture.ok:
+			continue
+		var optimized := State.new()
+		var reference := State.new()
+		var optimized_problem := optimized.restore_candidate(fixture.snapshot)
+		var reference_problem := reference.restore_candidate(fixture.snapshot)
+		check(optimized_problem.is_empty() and reference_problem.is_empty(), "Path structure comparison restore " + case_id)
+		if not optimized_problem.is_empty() or not reference_problem.is_empty():
+			continue
+		reference.network.force_full_path_validation_for_test = true
+		var count := 240 if case_id == "network" else 90
+		var populated := false
+		for step in range(count):
+			optimized.advance(1.0)
+			reference.advance(1.0)
+			populated = populated or not optimized.network._path_structure_cache.is_empty()
+			if optimized.export_state() != reference.export_state():
+				check(false, "Path validation full-state divergence " + case_id + "/" + str(step))
+				break
+			if step % 30 == 0 or step == count - 1:
+				check(optimized.network.readings() == reference.network.readings(), "Path validation reading parity " + case_id + "/" + str(step))
+				check(optimized.network.remote_node_reading("WX-01") == reference.network.remote_node_reading("WX-01"), "Path validation terminal parity " + case_id + "/" + str(step))
+		check(populated and optimized.network._path_structure_cache.size() <= NetworkRouter.PATH_STRUCTURE_LIMIT, "Bounded structural proof cache exercised " + case_id)
+		check(reference.network._path_structure_cache.is_empty() or reference.network._path_structure_cache.size() <= NetworkRouter.PATH_STRUCTURE_LIMIT, "Reference cache remains bounded")
+		var saved := optimized.export_state()
+		check(optimized.restore_candidate(saved).is_empty() and optimized.export_state() == saved, "Structural proof cache excluded from persistence " + case_id)
+
 func _test_simulation_profiler() -> void:
+	_test_network_path_structure_reuse()
 	var profiled := State.new(TimingFixture.new())
 	var reference := State.new(TimingFixture.new())
 	reference.electrical.force_full_solve_for_test = true

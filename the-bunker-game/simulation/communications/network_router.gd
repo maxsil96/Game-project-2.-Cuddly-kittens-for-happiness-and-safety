@@ -1319,6 +1319,7 @@ func _remote_best(request: Dictionary, free_only: bool) -> Dictionary:
 	var best_full := false
 	var best_duration := 0
 	var best_remaining := 0
+	var best_rate := 0
 	for path in _paths(request.target):
 		if not _verified(request.target, path) or _cooldown(request.target, path) or (free_only and not _available(path)):
 			continue
@@ -1328,20 +1329,35 @@ func _remote_best(request: Dictionary, free_only: bool) -> Dictionary:
 		if not full and (request.kind != "DOWNLOAD" or remaining <= _remote_duration(path, request, true)):
 			continue
 		var window := 2147483647 if remaining < 0 else remaining
-		if best.is_empty() or (full and not best_full) or (full == best_full and (duration < best_duration or (duration == best_duration and (window > best_remaining or (window == best_remaining and _key(path) < _key(best)))))):
+		var rate := _capacity(path)
+		var better := best.is_empty() or (full and not best_full)
+		if not better and full == best_full:
+			if duration != best_duration:
+				better = duration < best_duration
+			elif window != best_remaining:
+				better = window > best_remaining
+			elif rate != best_rate:
+				better = rate > best_rate
+			else:
+				better = _key(path) < _key(best)
+		if better:
 			best = path
 			best_full = full
 			best_duration = duration
 			best_remaining = window
+			best_rate = rate
 	return best
 
 # No command knows remote capabilities beyond received observations.
 func request_remote(kind: String, target: String, content: String = "") -> Dictionary:
 	if not _directory.nodes.has(target):
 		return {"id": 0, "reason": "UNKNOWN NODE"}
+	var reason := remote_services.request_rejection(kind, target, content)
+	if not reason.is_empty():
+		return {"id": 0, "reason": reason}
 	var request := remote_services.prepare(kind, target, content)
 	if request.is_empty():
-		return {"id": 0, "reason": "UNKNOWN SERVICE, DUPLICATE OR QUEUE FULL"}
+		return {"id": 0, "reason": "INVALID REQUEST"}
 	if _remote_best(request, false).is_empty():
 		return {"id": 0, "reason": "NO VERIFIED ROUTE OR INSUFFICIENT WINDOW"}
 	var id := remote_services.enqueue(request, _now)

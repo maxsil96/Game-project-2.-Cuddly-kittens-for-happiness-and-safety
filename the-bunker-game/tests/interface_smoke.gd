@@ -2735,8 +2735,10 @@ func _test_comms_live_indications() -> void:
 	var before := state.export_state()
 	var capture := Profiler.new()
 	state.set_profiler(capture)
+	check(comms.draw_profiler_source.is_valid() and is_same(comms.draw_profiler_source.call(), capture), "COMMS draw timing obtains current capture")
 	app._refresh_overview()
 	state.set_profiler(null)
+	check(comms.draw_profiler_source.call() == null, "COMMS deferred draws cannot retain an ended capture")
 	var scope_ids: Array = []
 	for row in capture.report().scopes:
 		scope_ids.append(row.scope)

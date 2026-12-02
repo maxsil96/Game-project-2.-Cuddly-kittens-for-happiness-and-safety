@@ -1851,10 +1851,16 @@ func pending_exchange_readings() -> Array[Dictionary]:
 func known_remote_node(id: String) -> bool:
 	return _directory.nodes.has(id)
 
-func _node_reading(id: String, full: bool = true) -> Dictionary:
+# One status classifier for full registers, terminal and map. The map can
+# omit candidate ranking when no evidence exists or a verified route wins.
+func _node_route_summary(id: String, full: bool = true) -> Dictionary:
 	var record: Dictionary = _records[id]
-	var candidate := _best(id)
+	if not full and record.evidence.is_empty():
+		return {"status": "KNOWN", "verified_at": -1, "path": {}, "candidate": {}}
+	var candidate := _best(id) if full else {}
 	var verified_path := _best(id, "VERIFY", true)
+	if not full and verified_path.is_empty():
+		candidate = _best(id)
 	var latest := -1
 	var last_outcome := "KNOWN"
 	var outcome_at := -1
@@ -1878,6 +1884,15 @@ func _node_reading(id: String, full: bool = true) -> Dictionary:
 		status = "NO REPLY"
 	elif not record.evidence.is_empty() and latest >= 0:
 		status = "NO ROUTE"
+	return {"status": status, "verified_at": latest, "path": verified_path, "candidate": candidate}
+
+func _node_reading(id: String, full: bool = true) -> Dictionary:
+	var record: Dictionary = _records[id]
+	var route := _node_route_summary(id, full)
+	var status: String = route.status
+	var latest: int = route.verified_at
+	var candidate: Dictionary = route.candidate
+	var verified_path: Dictionary = route.path
 	var observation := _status_observation(record)
 	if not full:
 		return {"definition": _directory.nodes[id].duplicate(true), "status": status,
@@ -1890,6 +1905,36 @@ func _node_reading(id: String, full: bool = true) -> Dictionary:
 		"services": {"STATUS": {"configuration": "ON DEMAND", "data_quality": observation.quality}},
 		"can_verify": _can_verify(id), "can_query": _can_query(id),
 		"remaining": _remaining(verified_path if status == "REACHABLE" else candidate)}
+
+# Detached drawing-only projection. Retain all known node identities and
+# exact displayed status/path, not command eligibility, candidate lists,
+# service reports or event history. The docked map uses the same drawing
+# contract as NETWORK, including other destinations and in-progress chains.
+func map_readings() -> Dictionary:
+	if profiler != null:
+		profiler.begin_scope("network.map_readings")
+	var nodes := {}
+	for id in _directory.nodes:
+		var route := _node_route_summary(id, false)
+		nodes[id] = {"definition": _directory.nodes[id].duplicate(true),
+			"status": route.status, "path": route.path.duplicate(true)}
+	var edges := {}
+	for id in _directory.edges:
+		var definition: Dictionary = _directory.edges[id]
+		var edge := {"a": definition.a, "b": definition.b,
+			"configured": configuration.configured_for_use(id),
+			"connection": configuration.edge_reading(id),
+			"predicted": _predicted_edge(id, _now)}
+		for field in ["orbital_id", "crosslink"]:
+			if definition.has(field):
+				edge[field] = definition[field]
+		edges[id] = edge
+	var result := {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
+		"control_pending": connection_exchange_readings(), "chains": connection_chain_readings(),
+		"bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now}
+	if profiler != null:
+		profiler.end_scope()
+	return result
 
 func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	if not known_remote_node(id):

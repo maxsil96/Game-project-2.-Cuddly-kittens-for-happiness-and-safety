@@ -1078,13 +1078,26 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_auxiliary_page):
 		_auxiliary_page.refresh(electrical_snapshot)
 	if is_instance_valid(_communications):
-		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings(),
-			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),
-			station_session.state.satellites.readings(station_session.state.scenario_seconds(), false))
+		var capture := station_session.state.profiler
+		if capture != null:
+			capture.begin_scope("ui.comms_page")
+			capture.begin_scope("ui.comms_readings")
+		var devices: Array[Dictionary] = station_session.state.communications.readings()
+		var supply: Dictionary = station_session.state.electrical.readings()
+		var hf: Dictionary = station_session.state.hf_link.readings()
+		var now := station_session.state.scenario_seconds()
+		var satellite: Dictionary = station_session.state.satellites.readings(now, false)
+		if capture != null:
+			capture.end_scope()
+			capture.begin_scope("ui.comms_refresh")
+		_communications.refresh(devices, supply, hf, now, satellite)
 		if _communications is CommunicationsOverview:
 			(_communications as CommunicationsOverview).refresh_network({"pending": station_session.state.network.pending_exchange_readings()})
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
 		_update_communications_slots()
+		if capture != null:
+			capture.end_scope()
+			capture.end_scope()
 	if is_instance_valid(_hf_link):
 		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),_comms_rack_conditions("HF-01"),station_session.state.communications_traffic())
 		_update_hf_slots()

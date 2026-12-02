@@ -4,6 +4,7 @@ extends VBoxContainer
 signal command_requested(command: Dictionary)
 signal view_local_requested(id: String)
 signal selection_changed
+signal log_changed
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 
@@ -14,6 +15,17 @@ var selected_content := ""
 var _snapshot: Dictionary = {}
 var _possessed: Dictionary = {}
 var _title: Label
+var _org_mark: NodeIdentity
+var _organization: Label
+var _tx: Label
+var _rx: Label
+var _status_tiles: HBoxContainer
+var _status_values: Dictionary = {}
+var _workspace: HBoxContainer
+var _log_panel: PanelContainer
+var _log_scroll: ScrollContainer
+var _log_button: CommandButton
+var expanded_log := false
 var _identity: NodeIdentity
 var _route_metrics: Label
 var _record_info: Label
@@ -83,16 +95,32 @@ func _ready() -> void:
 	_identity.palette_id = palette_id
 	_identity.custom_minimum_size = Vector2(34, 30)
 	line.add_child(_identity)
+	_org_mark = NodeIdentity.new()
+	_org_mark.palette_id = palette_id
+	_org_mark.custom_minimum_size = Vector2(34, 30)
+	line.add_child(_org_mark)
 	_title = _label(line, target + " // REMOTE ACCESS", 15, "text_bright")
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_connection = _label(line, "UNVERIFIED", 12, "warning")
 	_connection.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_connection.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var org_line := HBoxContainer.new()
+	header.add_child(org_line)
+	_organization = _label(org_line, "", 10, "muted")
+	_organization.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_tx = _label(org_line, "TX --", 11, "muted")
+	_rx = _label(org_line, "RX --", 11, "muted")
+	for lamp in [_tx, _rx]:
+		lamp.size_flags_horizontal = Control.SIZE_SHRINK_END
+		lamp.custom_minimum_size.x = 62
+		lamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lamp.tooltip_text = "Bytes granted to this destination in the latest completed simulation interval"
 	_route_metrics = _label(header, "", 11, "accent")
 	_route_metrics.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_route = _label(header, "", 11, "muted")
 	_route.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var workspace := HBoxContainer.new()
+	_workspace = workspace
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	workspace.add_theme_constant_override("separation", 6)
 	add_child(workspace)
@@ -103,6 +131,9 @@ func _ready() -> void:
 		var button := _button(sidebar, name, select_service.bind(name))
 		button.toggle_mode = true
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.icon = _service_icon(name)
+		button.expand_icon = false
+		button.add_theme_constant_override("icon_max_width", 14)
 		_service_buttons[name] = button
 	_service_stamp = _label(sidebar, "", 11, "muted")
 	_service_stamp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -123,6 +154,16 @@ func _ready() -> void:
 	scroll.add_child(body)
 	_details = _label(body, "", 12)
 	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_tiles = HBoxContainer.new()
+	_status_tiles.add_theme_constant_override("separation", 4)
+	body.add_child(_status_tiles)
+	for field in ["CONTACT", "SAT TERMINALS", "FORWARDING"]:
+		var tile := _panel(_status_tiles, true)
+		_label(tile, field, 10, "muted")
+		var value := _label(tile, "--", 12, "text_bright")
+		value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_status_values[field] = value
+	_status_tiles.hide()
 	_entries = VBoxContainer.new()
 	body.add_child(_entries)
 	_record_info = _label(body, "", 11, "muted")
@@ -144,12 +185,68 @@ func _ready() -> void:
 		_buttons[slot] = button
 		button.hide()
 	var log := _panel(self)
-	_label(log, "// LOCAL EXCHANGE LOG", 11, "accent")
-	_console = _label(log, "", 11, "muted")
-	_console.custom_minimum_size.y = 73
+	_log_panel = log.get_parent() as PanelContainer
+	var log_header := HBoxContainer.new()
+	log.add_child(log_header)
+	_label(log_header, "// LOCAL EXCHANGE LOG", 11, "accent")
+	_log_button = _button(log_header, "EXPAND", toggle_log)
+	_log_button.custom_minimum_size.y = 20
+	_log_button.add_theme_font_size_override("font_size", 11)
+	_log_scroll = ScrollContainer.new()
+	_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log_scroll.custom_minimum_size.y = 73
+	log.add_child(_log_scroll)
+	_console = _label(_log_scroll, "", 11, "muted")
 	_console.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_notice = _label(self, "LOCAL TERMINAL READY", 11, "muted")
 	_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+# Placeholder design identities, deliberately noncanonical presentation
+# metadata. They are never used by discovery, route or service admission.
+func _placeholder_org(kind: String, orbit: String) -> Array[String]:
+	if kind == "WEATHER":
+		return ["PMO", "POLAR METEOROLOGICAL OFFICE"]
+	if kind == "ORBITAL":
+		if orbit == "HEO":
+			return ["SCD", "STRATEGIC COMMS DIRECTORATE"]
+		return ["ONA", "ORBITAL NETWORK AUTHORITY"]
+	return ["RRS", "REGIONAL RELAY SERVICE"]
+
+func _service_icon(name: String) -> Texture2D:
+	var paths: Dictionary = {
+		"OVERVIEW": '<rect x="3" y="3" width="12" height="12"/><path d="M6 9h6M9 6v6"/>',
+		"STATUS": '<path d="M2 9h4l2-5 3 10 2-5h3"/>',
+		"REPOSITORY": '<path d="M2 5h6l2 2h6v8H2zM2 5V3h6"/>'}
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><g fill="none" stroke="#%s" stroke-width="1.4">%s</g></svg>' % [Palettes.color(palette_id, "text_bright").to_html(false), paths[name]]
+	var image := Image.new()
+	image.load_svg_from_string(svg)
+	return ImageTexture.create_from_image(image)
+
+func toggle_log() -> void:
+	expanded_log = not expanded_log
+	_workspace.visible = not expanded_log
+	_log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL if expanded_log else Control.SIZE_FILL
+	_log_button.text = "COLLAPSE" if expanded_log else "EXPAND"
+	for button in _buttons.values():
+		button.cancel_command_press()
+	_sync()
+	log_changed.emit()
+	selection_changed.emit()
+
+func _sync_status_tiles(node: Dictionary) -> void:
+	_status_tiles.visible = service == "STATUS"
+	var report: Dictionary = node.report
+	var quality: String = node.equipment_observation.quality
+	var equipment: Dictionary = report.get("equipment", {})
+	var values := {"CONTACT": "UNKNOWN" if report.is_empty() else "RESPONDED",
+		"SAT TERMINALS": "--" if report.is_empty() else "%d / %d" % [equipment.functioning_sat_terminals, node.definition.dishes],
+		"FORWARDING": "--" if report.is_empty() else ("ENABLED" if equipment.forwarding else "DISABLED")}
+	for field in _status_values:
+		var label: Label = _status_values[field]
+		label.text = values[field]
+		label.add_theme_color_override("font_color", Palettes.color(palette_id, "text_bright" if quality == "CURRENT" else "muted"))
+		label.tooltip_text = "STATUS REPORT / " + quality
 
 func _stamp(seconds: int) -> String:
 	if seconds < 0:
@@ -257,6 +354,16 @@ func _sync() -> void:
 	var observations: Dictionary = _snapshot.observations
 	var kind: String = node.definition.kind
 	_identity.configure(kind, node.definition.get("orbit_class", ""))
+	var org := _placeholder_org(kind, node.definition.get("orbit_class", ""))
+	_org_mark.configure(org[0], "")
+	_organization.text = "DRAFT ID / " + org[1]
+	_organization.tooltip_text = "Provisional organization artwork, not a received affiliation report"
+	var traffic: Dictionary = _snapshot.get("traffic", {})
+	for direction in ["tx", "rx"]:
+		var lamp: Label = _tx if direction == "tx" else _rx
+		var count: int = traffic.get(direction, 0)
+		lamp.text = "%s %d B" % [direction.to_upper(), count]
+		lamp.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if count > 0 else "muted"))
 	_title.text = "%s / %s" % [target, node.definition.get("orbit_class", kind) if kind == "ORBITAL" else kind]
 	_title.tooltip_text = _title.text
 	var active := false
@@ -301,6 +408,7 @@ func _sync() -> void:
 			_record_info.show()
 			_record_info.text = "ID // %s\n%s / %d B / ISSUED %s" % [entry.id, entry.get("category", "DOCUMENT"), entry.size, _stamp(entry.get("issued_at", -1))]
 			break
+	_sync_status_tiles(node)
 	_commands.clear()
 	if service == "OVERVIEW":
 		_details.text = "LOCAL REMOTE ACCESS SOFTWARE\nNODE: %s  /  CLASS: %s\nFORWARDING: %s\n\n%s" % [target, kind, "SUPPORTED" if node.definition.forward else "ENDPOINT", "Request the remote service register." if register.is_empty() else "Received services remain available locally. Refresh to request updated information."]
@@ -333,9 +441,14 @@ func _sync() -> void:
 	_sync_progress()
 	var lines := PackedStringArray()
 	for event in _snapshot.events:
-		lines.append("%s  %s  %s  %s" % [_stamp(event.time), event.action, event.outcome, event.uplink])
+		if expanded_log:
+			lines.append("#%06d  %s  %s / %s  %s  %s  REF %d%s" % [event.id, _stamp(event.time), event.kind, event.action, event.outcome, event.uplink, event.reference, " / " + event.edge if not event.edge.is_empty() else ""])
+		else:
+			lines.append("%s  %s  %s  %s" % [_stamp(event.time), event.action, event.outcome, event.uplink])
 	_console.text = "\n".join(lines) if not lines.is_empty() else "NO RETAINED EXCHANGES"
 	_console.tooltip_text = _console.text
+	if expanded_log:
+		_commands.clear()
 	for slot in _buttons:
 		var button: CommandButton = _buttons[slot]
 		var command: Dictionary = _commands.get(slot, {})
@@ -431,6 +544,24 @@ class NodeIdentity extends Control:
 		var p := size * 0.5
 		draw_rect(Rect2(Vector2(1, 1), size - Vector2(2, 2)), border, false, 1.0)
 		match _kind:
+			"PMO":
+				draw_arc(p, 10, 0, TAU, 24, ink, 1.4, true)
+				for i in range(3):
+					var y := float(i - 1) * 5.0
+					draw_line(p + Vector2(-7,y), p + Vector2(7,y), ink, 1.2)
+			"RRS":
+				for i in range(3):
+					var x := float(i - 1) * 8.0
+					draw_circle(p + Vector2(x, 0), 2.4, ink)
+				draw_line(p - Vector2(8,0), p + Vector2(8,0), ink, 1.1)
+			"ONA":
+				draw_arc(p, 9, 0, TAU, 24, ink, 1.2, true)
+				draw_line(p - Vector2(12, -6), p + Vector2(12,-6), ink, 1.3)
+				draw_circle(p + Vector2(8,-4), 2.0, ink)
+			"SCD":
+				draw_polyline(PackedVector2Array([p + Vector2(-10,-9), p + Vector2(10,-9), p + Vector2(7,5), p + Vector2(0,11), p + Vector2(-7,5), p + Vector2(-10,-9)]), ink, 1.5, true)
+				draw_line(p + Vector2(-5,-3), p + Vector2(0,3), ink, 1.4)
+				draw_line(p + Vector2(0,3), p + Vector2(5,-3), ink, 1.4)
 			"ORBITAL":
 				if _orbit == "HEO":
 					draw_polyline(PackedVector2Array([p + Vector2(0,-10), p + Vector2(10,0), p + Vector2(0,10), p + Vector2(-10,0), p + Vector2(0,-10)]), ink, 1.5, true)

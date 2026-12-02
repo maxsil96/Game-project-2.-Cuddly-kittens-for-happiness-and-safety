@@ -226,6 +226,9 @@ class NetworkMap extends Control:
 		if is_instance_valid(_border_layer):
 			_border_layer.queue_redraw()
 		_sync_ground_layer()
+		# A layer that drew at zero size may have no retained commands yet.
+		if is_instance_valid(_ground_layer):
+			_ground_layer.queue_redraw()
 		_rebuild_traffic_segments()
 
 	func _clear_hits() -> void:

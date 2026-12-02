@@ -1774,7 +1774,7 @@ func pending_exchange_readings() -> Array[Dictionary]:
 func known_remote_node(id: String) -> bool:
 	return _directory.nodes.has(id)
 
-func _node_reading(id: String) -> Dictionary:
+func _node_reading(id: String, full: bool = true) -> Dictionary:
 	var record: Dictionary = _records[id]
 	var candidate := _best(id)
 	var verified_path := _best(id, "VERIFY", true)
@@ -1802,6 +1802,10 @@ func _node_reading(id: String) -> Dictionary:
 	elif not record.evidence.is_empty() and latest >= 0:
 		status = "NO ROUTE"
 	var observation := _status_observation(record)
+	if not full:
+		return {"definition": _directory.nodes[id].duplicate(true), "status": status,
+			"path": verified_path.duplicate(true), "report": record.report.duplicate(true),
+			"equipment_observation": observation, "can_query": _can_query(id)}
 	return {"definition": _directory.nodes[id].duplicate(true), "status": status,
 		"verified_at": latest, "path": verified_path.duplicate(true), "candidate": candidate.duplicate(true),
 		"report": record.report.duplicate(true),
@@ -1813,7 +1817,7 @@ func _node_reading(id: String) -> Dictionary:
 func remote_node_reading(id: String) -> Dictionary:
 	if not known_remote_node(id):
 		return {}
-	var node := _node_reading(id)
+	var node := _node_reading(id, false)
 	var jobs := {}
 	for job_id in remote_services.jobs:
 		var job: Dictionary = remote_services.jobs[job_id]
@@ -1839,11 +1843,13 @@ func remote_node_reading(id: String) -> Dictionary:
 	var status_progress: Dictionary = {}
 	for tr in _pending.values():
 		if tr.target == id and tr.kind == "STATUS":
-			status_progress = {"phase": tr.phase, "bytes": tr.bytes, "total": tr.total, "uplink": tr.path.uplink}
+			var path: Dictionary = tr.path.duplicate(true)
+			path.rate = _capacity(tr.path)
+			status_progress = {"phase": tr.phase, "bytes": tr.bytes, "total": tr.total, "path": path}
 	if status_progress.is_empty() and id in _queries:
 		status_progress = {"phase": "QUEUED"}
 	return {"node": node, "observations": remote_services.observations.get(id, {}).duplicate(true),
-		"jobs": jobs, "events": events, "status_progress": status_progress, "now": _now}
+		"jobs": jobs, "events": events, "status_progress": status_progress}
 
 func readings() -> Dictionary:
 	var nodes := {}

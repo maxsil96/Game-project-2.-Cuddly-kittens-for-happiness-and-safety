@@ -2950,7 +2950,43 @@ func _test_network_pan_layout() -> void:
 	if draw_counts.map > 0:
 		check(draw_counts.orbitals == 0, "Pan redraw retains fixed orbital CanvasItem")
 	check(map._point(orbital_id) == orbit_before and is_equal_approx(map.pan, 120.0), "Stable viewport preserves orbital position during deferred pan")
+	# The main map and regional preview share the original pan geometry.
+	var miniature := NetworkPage.PanoramaOverview.new()
+	miniature.map = map
+	miniature.size = Vector2(240, 56)
+	root.add_child(miniature)
+	map.pan_changed.connect(func(_value: float): miniature.sync_viewport())
+	map.resized.connect(miniature.sync_viewport)
+	map.set_pan(634.0)
+	await process_frame
+	await process_frame
+	var ground_key: Array = map._ground_key
+	var view_size: Vector2 = miniature._view_size
+	var layer_counts := {"ground": 0, "miniature": 0, "marks": 0, "fill": 0, "outline": 0}
+	map._ground_layer.draw.connect(func(): layer_counts.ground += 1)
+	miniature.draw.connect(func(): layer_counts.miniature += 1)
+	miniature._marks.draw.connect(func(): layer_counts.marks += 1)
+	miniature._view_fill.draw.connect(func(): layer_counts.fill += 1)
+	miniature._view_outline.draw.connect(func(): layer_counts.outline += 1)
+	map.set_pan(644.0)
+	check(is_same(ground_key, map._ground_key) and map._ground_layer.position.is_equal_approx(Vector2(-644, 0)), "Pan within visible ground set retains panorama geometry")
+	check(miniature._view_fill.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_outline.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_size == view_size, "Miniature moves both viewport layers without rebuilding rectangle")
+	await process_frame
+	await process_frame
+	check(layer_counts == {"ground": 0, "miniature": 0, "marks": 0, "fill": 0, "outline": 0}, "Stable crop retains ground and miniature drawing commands")
+	# Crossing the original visibility boundary must remove ground glyphs.
+	map.set_pan(0.0)
+	check(map._ground_key != ground_key and map._ground_layer.position == Vector2.ZERO, "Crossing crop boundary invalidates ground marks")
+	map.set_pan(634.0)
+	var changed := snapshot.duplicate(true)
+	changed.nodes["RLY-01"].status = "NO REPLY"
+	map.refresh(changed, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	check(map._ground_key != ground_key, "Visible ground status change invalidates retained marks")
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	check(map._ground_key == ground_key, "Restored ground readings recover original display signature")
 	map.size = Vector2(960, 450)
+	check(miniature._view_size != view_size and miniature._view_size.is_equal_approx(miniature.viewport_box().size), "Resize changes retained miniature viewport width")
+	miniature.free()
 	map.set_pan(3000.0)
 	check(is_equal_approx(map.pan, 1920.0), "Settled viewport retains actual resize and pan limits")
 	map.free()

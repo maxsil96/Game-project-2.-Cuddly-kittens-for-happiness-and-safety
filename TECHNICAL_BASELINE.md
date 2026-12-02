@@ -155,6 +155,12 @@ The existing synchronous scopes `ui.comms_readings`, `ui.comms_refresh` and `ui.
 
 Interface regression checks supply parity, unchanged resource identity/margins, held command retention, changed heater style/eligibility and reuse, exact header countdown changes, capture attachment/detachment, and unchanged station state, alongside existing traffic and interaction tests. Runtime and measured FPS verification pending.
 
+#### NETWORK panning optimization
+
+A pure horizontal pan updates remembered workspace position without invoking the selection/softkey controller path. Preserve the existing cancellation of geometric ambiguity choices and their command refresh; access choices and BUILD previews are unaffected. The fixed LEO/HEO glyphs use their own retained CanvasItem with a narrow displayed-value signature and explicit hover/resize invalidation. The parent retains its original terrain texture crop, ground installations, clipped connections and hit geometry; orbital marks, frame and measured traffic are layered above it. Idle pan does not rebuild traffic segments. Active routes retain the original direction, clipping and animation age, including when a previously offscreen path comes into view. No new model work or render cadence change.
+
+New opt-in scopes: `ui.network_pan` (synchronous pan/callback work), `ui.network_draw_map`, `ui.network_draw_orbitals`, `ui.network_draw_minimap` (deferred CPU drawing commands). Compare G1 scrolling and G1 idle with the previous captures, including similar pan motion and viewport settings. Orbital redraw count should not track pure pan count; it can still change with live contacts, selection, hover or resize. Ground/connection drawing and miniature redraw costs remain measured candidates for subsequent work, not presumed bottlenecks. Regression verifies independent pan notifications, command identity and workspace position, geometric ambiguity cancellation, fixed orbital layer retention when draw callbacks execute, and unchanged network state. Existing geometry, drag, BUILD and traffic tests remain. Runtime/visual verification and matched performance measurements pending.
+
 ### Historical simulation performance evidence
 
 The following records preserve the measurement sequence and reasoning from the initial investigation. They describe their tested revisions, not current requirements, pending work or a mandatory development sequence. Current instructions and baseline appear above; raw JSON/TXT reports are retained in [benchmarks/results](benchmarks/results/README.md).

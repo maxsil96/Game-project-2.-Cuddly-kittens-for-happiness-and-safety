@@ -186,6 +186,13 @@ func status_payload(id: String, sequence: int, now: int) -> Dictionary:
 		"text": "%s / STATUS ACK %06d\nSERVICE: RESPONDING\nFUNCTIONING SAT TERMINALS: %d\nFORWARDING: %s" % [
 			id, sequence, unit.dishes, "ENABLED" if unit.forward else "DISABLED"]}
 
+# Application service reply at modeled outbound delivery only. Static
+# authored descriptors are not part of the locally known topology directory.
+func remote_service_reply(request: Dictionary, now: int) -> Dictionary:
+	if not receiver_available(request.target):
+		return {}
+	return preload("res://simulation/communications/remote_service_records.gd").reply_for(request, now)
+
 func accept_upload(destination: String, terminal: String, sequence: int, payload: PackedByteArray, now: int) -> void:
 	_uploads[destination + "/" + terminal] = {"sequence": sequence, "received_at": now, "payload": payload.duplicate()}
 

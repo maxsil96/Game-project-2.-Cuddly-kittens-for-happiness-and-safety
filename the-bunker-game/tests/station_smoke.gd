@@ -3494,6 +3494,36 @@ func _test_save_recovery() -> void:
 # Identical initial production workloads; only the internal path validation
 # implementation differs. Compare authoritative state and visible projections
 # after successive intervals, including naturally changing contact windows.
+# The full NETWORK register is the oracle for every field consumed by the
+# shared map. Exercise the narrow read first, including its cold path cache.
+func _check_network_map_projection(state: State, label: String) -> void:
+	var before := state.export_state()
+	var map := state.network.map_readings()
+	var full := state.network.readings()
+	check(map.size() == 8 and not map.has("events") and not map.has("pending"), "Drawing projection excludes registers " + label)
+	check(map.nodes.keys() == full.nodes.keys() and map.edges.keys() == full.edges.keys(), "Map preserves directory identity and order " + label)
+	for id in full.nodes:
+		var row: Dictionary = full.nodes[id]
+		check(map.nodes.get(id, {}) == {"definition": row.definition, "status": row.status, "path": row.path}, "Map node parity " + label + "/" + id)
+	for id in full.edges:
+		var row: Dictionary = full.edges[id]
+		var expected := {}
+		for key in ["a", "b", "configured", "connection", "predicted", "orbital_id", "crosslink"]:
+			if row.has(key):
+				expected[key] = row[key]
+		check(map.edges.get(id, {}) == expected, "Map edge parity " + label + "/" + id)
+	for key in ["uplinks", "control_pending", "chains", "bindings", "bridges", "now"]:
+		check(map[key] == full[key], "Map shared field parity " + label + "/" + key)
+	# Editing any returned snapshot must not modify the model or later reads.
+	if map.nodes.has("WX-01"):
+		map.nodes["WX-01"].definition["kind"] = "ALTERED"
+		map.nodes["WX-01"].path.clear()
+	if not map.edges.is_empty():
+		var edge: Dictionary = map.edges.values()[0]
+		edge.connection.clear()
+	map.uplinks.clear()
+	check(state.network.readings() == full and state.export_state() == before, "Map projection is detached and nonmutating " + label)
+
 func _test_network_path_structure_reuse() -> void:
 	for case_id in ["active", "remote", "network"]:
 		var fixture := ProfileWorkloads.baseline(case_id)
@@ -3518,6 +3548,7 @@ func _test_network_path_structure_reuse() -> void:
 				check(false, "Path validation full-state divergence " + case_id + "/" + str(step))
 				break
 			if step % 30 == 0 or step == count - 1:
+				_check_network_map_projection(optimized, case_id + "/" + str(step))
 				check(optimized.network.readings() == reference.network.readings(), "Path validation reading parity " + case_id + "/" + str(step))
 				check(optimized.network.remote_node_reading("WX-01") == reference.network.remote_node_reading("WX-01"), "Path validation terminal parity " + case_id + "/" + str(step))
 		check(populated and optimized.network._path_structure_cache.size() <= NetworkRouter.PATH_STRUCTURE_LIMIT, "Bounded structural proof cache exercised " + case_id)
@@ -3528,6 +3559,7 @@ func _test_network_path_structure_reuse() -> void:
 
 func _test_simulation_profiler() -> void:
 	_test_network_path_structure_reuse()
+	_check_network_map_projection(State.new(), "nominal")
 	var profiled := State.new(TimingFixture.new())
 	var reference := State.new(TimingFixture.new())
 	reference.electrical.force_full_solve_for_test = true

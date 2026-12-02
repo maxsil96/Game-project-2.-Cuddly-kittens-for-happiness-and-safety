@@ -37,7 +37,14 @@ const ROUTE_POINTS := [
 	[Vector2(854, 332), Vector2(854, 290)]
 ]
 const ROUTE_KINDS := [0, 0, 0, 0, 1, 1, 2, 2]
-const PREVIEW_SPEED := 42.0
+# Visual timing only: longer routes travel faster, but take longer overall.
+const PREVIEW_BASE_TRAVEL := 0.65
+const PREVIEW_LONG_ROUTE_SPEED := 75.0
+const PREVIEW_DISPATCH_SECONDS := 0.32
+const PREVIEW_ACCEPT_SECONDS := 0.48
+const PREVIEW_IDLE_SECONDS := 1.2
+const PREVIEW_IDLE_VARIATION := 0.25
+const PREVIEW_STAGGER_SECONDS := 0.37
 const GLYPH_MARGIN := 7.0
 const DEPOT_RECT := Rect2(65, 63, 190, 32)
 const SUMMARY_RECTS := [Rect2(536, 53, 122, 50), Rect2(667, 53, 122, 50), Rect2(798, 53, 122, 50)]
@@ -56,6 +63,7 @@ var preview_activity := false
 var _activity_layer: Node2D
 var _paths: Array[TransportPath] = []
 var _glyphs: Array[TransportGlyph] = []
+var _endpoint_glows: Array[EndpointGlow] = []
 var _preview_seconds := 0.0
 
 func _init(palette: String = "amber", destination: String = "logistics", preview: bool = false) -> void:
@@ -181,7 +189,13 @@ func _build_activity_layer() -> void:
 	_activity_layer.name = "TransportEffects"
 	add_child(_activity_layer)
 	for index in range(ROUTE_POINTS.size()):
-		_paths.append(TransportPath.new(PackedVector2Array(ROUTE_POINTS[index])))
+		var path := TransportPath.new(PackedVector2Array(ROUTE_POINTS[index]))
+		_paths.append(path)
+		var glow := EndpointGlow.new()
+		glow.ink = _color("accent")
+		glow.hide()
+		_activity_layer.add_child(glow)
+		_endpoint_glows.append(glow)
 		var glyph := TransportGlyph.new()
 		glyph.kind = ROUTE_KINDS[index]
 		glyph.ink = _color("accent") if glyph.kind == 2 else _color("text_bright")
@@ -211,12 +225,43 @@ func _process(delta: float) -> void:
 	_place_preview_glyphs()
 
 func _place_preview_glyphs() -> void:
-	# Bounded preview: exactly one retained glyph per route. Only transforms
-	# change each frame; paths, drawings, text and textures are not rebuilt.
+	# One retained carrier and one reusable endpoint glow per route. No
+	# per-transfer allocation or redraw; only transforms, opacity and visibility.
 	for index in range(_paths.size()):
 		var path := _paths[index]
-		var distance := GLYPH_MARGIN + fposmod(_preview_seconds * PREVIEW_SPEED + float(index) * 19.0, path.length - 2.0 * GLYPH_MARGIN)
-		path.place(_glyphs[index], distance)
+		var glyph := _glyphs[index]
+		var glow := _endpoint_glows[index]
+		var elapsed := _preview_seconds - float(index) * PREVIEW_STAGGER_SECONDS
+		if elapsed < 0.0:
+			glyph.hide()
+			glow.hide()
+			continue
+		var cycle := PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds + PREVIEW_ACCEPT_SECONDS + preview_idle_seconds(index)
+		var phase := fposmod(elapsed, cycle)
+		if phase < PREVIEW_DISPATCH_SECONDS:
+			var progress := phase / PREVIEW_DISPATCH_SECONDS
+			path.place(glyph, GLYPH_MARGIN)
+			glyph.modulate.a = progress
+			glyph.show()
+			glow.present(path.points[0], sin(progress * PI), 0.8 + progress * 0.3)
+		elif phase < PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds:
+			var progress := (phase - PREVIEW_DISPATCH_SECONDS) / path.preview_travel_seconds
+			path.place(glyph, lerpf(GLYPH_MARGIN, path.length - GLYPH_MARGIN, progress))
+			glyph.modulate.a = 1.0
+			glyph.show()
+			glow.hide()
+		elif phase < PREVIEW_DISPATCH_SECONDS + path.preview_travel_seconds + PREVIEW_ACCEPT_SECONDS:
+			var progress := (phase - PREVIEW_DISPATCH_SECONDS - path.preview_travel_seconds) / PREVIEW_ACCEPT_SECONDS
+			path.place(glyph, path.length - GLYPH_MARGIN)
+			glyph.modulate.a = maxf(0.0, 1.0 - progress * 2.0)
+			glyph.visible = progress < 0.5
+			glow.present(path.points[path.points.size() - 1], 1.0 - progress, 0.85 + progress * 0.35)
+		else:
+			glyph.hide()
+			glow.hide()
+
+static func preview_idle_seconds(index: int) -> float:
+	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
 
 func _draw() -> void:
 	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
@@ -320,6 +365,7 @@ class TransportPath:
 	var points: PackedVector2Array
 	var spans := PackedFloat32Array()
 	var length := 0.0
+	var preview_travel_seconds := 0.0
 
 	func _init(centerline: PackedVector2Array) -> void:
 		points = centerline
@@ -327,6 +373,7 @@ class TransportPath:
 			var span := points[i].distance_to(points[i + 1])
 			spans.append(span)
 			length += span
+		preview_travel_seconds = PREVIEW_BASE_TRAVEL + maxf(0.0, length - 2.0 * GLYPH_MARGIN) / PREVIEW_LONG_ROUTE_SPEED
 
 	func place(glyph: Node2D, distance: float) -> void:
 		var remaining := clampf(distance, 0.0, length)
@@ -366,3 +413,21 @@ class TransportGlyph:
 			draw_line(Vector2(-3, -5), Vector2(3, -5), ink, 2.0)
 			draw_line(Vector2(-3, 5), Vector2(3, 5), ink, 2.0)
 			draw_circle(Vector2(2, 0), 1.5, ink)
+
+# Small palette-aware halo: retained concentric geometry instead of a shader,
+# particles or an expensive fullscreen glow pass. One node serves both ends.
+class EndpointGlow:
+	extends Node2D
+	var ink := Color.WHITE
+
+	func present(at: Vector2, strength: float, extent: float) -> void:
+		position = at
+		scale = Vector2.ONE * extent
+		modulate.a = clampf(strength, 0.0, 1.0)
+		show()
+
+	func _draw() -> void:
+		draw_circle(Vector2.ZERO, 10.0, Color(ink, 0.12), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 7.0, Color(ink, 0.20), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 4.0, Color(ink, 0.48), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 2.5, ink, true, -1.0, true)

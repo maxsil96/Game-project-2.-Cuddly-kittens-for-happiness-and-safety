@@ -3706,7 +3706,7 @@ func _test_data_archive_interface() -> void:
 
 func _test_remote_node_interface() -> void:
 	var app = Scene.instantiate()
-	var session := Session.new(TimingFixture.new())
+	var session := Session.new(TimingFixture.new(false))
 	app.station_session = session
 	root.add_child(app)
 	await process_frame
@@ -3734,11 +3734,29 @@ func _test_remote_node_interface() -> void:
 	app._network._map.open_requested.emit("WX-01")
 	check(app.page == "remote_node" and state.export_state() == before, "Double-click opens offline terminal without constructing routes")
 	_right_click()
-	state.external_world.set_edge_enabled("T01", true)
 	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote instrument fixture HF")
 	session.advance(15.0)
-	check(session.network_chain_submit(state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "WX-01"], ["T01", "T03"])).accepted, "Remote instrument fixture established ground chain")
-	session.advance(55.0)
+	# Exercise the production terrestrial topology using the real map
+	# commands, not a fixture repair or a pre-established connection.
+	app._network.select_item("node", "RLY-01")
+	check(app._network._snapshot.nodes.has("RLY-04") and not app._network._snapshot.edges.has("T01"), "Map shows the new relay and no retired direct edge")
+	_comms_button(app._network._command_buttons[3])
+	check(app._network.has_preview() and app._network._map.eligible_nodes.has("RLY-04") and not app._network._map.eligible_nodes.has("RLY-02"), "RLY-01 can build only toward its terrain-compatible upstream relay")
+	if not app._network.has_preview():
+		app.free()
+		return
+	for relay in ["RLY-04", "RLY-02", "WX-01"]:
+		app._network._map.selected.emit("node", relay)
+	check(app._network._selection.get("path", {}).get("edges", []) == ["T04", "T05", "T03"], "Graphical construction follows the new three-hop terrestrial route")
+	if app._network._selection.get("path", {}).get("edges", []) != ["T04", "T05", "T03"]:
+		app.free()
+		return
+	_comms_button(app._network._command_buttons[4])
+	for step in range(100):
+		session.advance(1.0)
+		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	check(state.network.readings().nodes["WX-01"].status == "REACHABLE", "New ground chain establishes verified weather station access")
 	app._network.select_item("node", "WX-01")
 	_comms_button(app._network._command_buttons[6])
 	if app.page != "remote_node":
@@ -3813,7 +3831,7 @@ func _test_remote_node_interface() -> void:
 	app._dispatch(2)
 	check(app.page == "remote_node" and app._remote_node.service == "REPOSITORY" and app._remote_node.selected_content == id and state.export_state() == offline, "Remember COMMS remote workspace across subsystem switches")
 	check(session.hf_command("connect").accepted, "Remote fixture reconnect")
-	for step in range(55):
+	for step in range(80):
 		session.advance(1.0)
 		if app._remote_node.caption(3) == "RESUME":
 			break

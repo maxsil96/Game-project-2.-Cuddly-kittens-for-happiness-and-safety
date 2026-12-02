@@ -190,6 +190,7 @@ func _ready() -> void:
 	log.add_child(log_header)
 	_label(log_header, "// LOCAL EXCHANGE LOG", 11, "accent")
 	_log_button = _button(log_header, "EXPAND", toggle_log)
+	_log_button.set_command_binding([target, "log", expanded_log])
 	_log_button.custom_minimum_size.y = 20
 	_log_button.add_theme_font_size_override("font_size", 11)
 	_log_scroll = ScrollContainer.new()
@@ -228,6 +229,7 @@ func toggle_log() -> void:
 	_workspace.visible = not expanded_log
 	_log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL if expanded_log else Control.SIZE_FILL
 	_log_button.text = "COLLAPSE" if expanded_log else "EXPAND"
+	_log_button.set_command_binding([target, "log", expanded_log])
 	_console.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if expanded_log else TextServer.AUTOWRAP_OFF
 	_console.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if expanded_log else TextServer.OVERRUN_TRIM_ELLIPSIS
 	_log_scroll.scroll_vertical = 0

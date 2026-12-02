@@ -3779,7 +3779,7 @@ func _test_remote_service_transport() -> void:
 	check(descriptor == RemoteServices.DOCUMENT and not descriptor.has("body"), "Received immutable descriptor contains no document body")
 	if descriptor.is_empty():
 		return
-	var cached := router.remote_readings().observations
+	var cached: Dictionary = router.remote_readings().observations
 	# Predicted window is deliberately too short for the full file but long
 	# enough to exchange framing and make useful progress.
 	links[0].remaining = 30

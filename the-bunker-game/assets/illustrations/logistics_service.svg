@@ -1,10 +1,96 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version='1.0' encoding='UTF-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" width="624" height="320" viewBox="0 0 156 80">
-  <title>Service center / temporary illustration</title>
-  <g fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="9" y="10" width="42" height="60" fill="#ffffff" fill-opacity="0.08"/><rect x="16" y="21" width="28" height="33" stroke-opacity="0.65"/><path d="M15 61h30" stroke-width="1.5" stroke-opacity="0.65"/>
-    <rect x="57" y="10" width="42" height="60" fill="#ffffff" fill-opacity="0.08"/><rect x="64" y="21" width="28" height="33" stroke-opacity="0.65"/><path d="M63 61h30" stroke-width="1.5" stroke-opacity="0.65"/>
-    <rect x="105" y="10" width="42" height="60" fill="#ffffff" fill-opacity="0.08"/><rect x="112" y="21" width="28" height="33" stroke-opacity="0.65"/><path d="M111 61h30" stroke-width="1.5" stroke-opacity="0.65"/>
-    <path d="M5 76H151"/>
+  <title>Meridian service center / frontal equipment illustration v02</title>
+  <desc>Conceptual shared service facility: two docking stations and a fixed workshop. Illustrated equipment and positions are not telemetry or installed fleet counts.</desc>
+  <g fill="none" stroke="#ffffff" stroke-width="0.95" stroke-linecap="square" stroke-linejoin="miter">
+    <g id="foundation">
+      <path d="M5 69 H151 V72 H5 Z" stroke-width="1.15"/>
+      <path d="M7 72 V74 H149 V72 M14 72 V74 M43 72 V74 M73 72 V74 M103 72 V74 M140 72 V74" stroke-opacity=".42" stroke-width=".65"/>
+      <path d="M8 66 H48 V69 H8 Z M51 66 H95 V69 H51 Z M98 66 H148 V69 H98 Z" stroke-opacity=".75"/>
+    </g>
+    <g id="common-service-gallery">
+      <path d="M7 8 H145 L149 12 V19 H7 Z" stroke-width="1.15" fill="#ffffff" fill-opacity=".025"/>
+      <path d="M10 11 H143 L146 14 V16 H10 Z" stroke-opacity=".65" stroke-width=".7"/>
+      <path d="M18 11 V16 M31 11 V16 M44 11 V16 M57 11 V16 M70 11 V16 M83 11 V16 M96 11 V16 M109 11 V16 M122 11 V16 M135 11 V16" stroke-opacity=".38" stroke-width=".65"/>
+      <path d="M12 11 L17 16 M19 16 L25 11 M32 11 L38 16 M45 16 L51 11 M58 11 L64 16 M71 16 L77 11 M84 11 L90 16 M97 16 L103 11 M110 11 L116 16 M123 16 L129 11 M136 11 L142 16" stroke-opacity=".32" stroke-width=".58"/>
+      <path d="M9 19 V66 H12 V19 M46 19 V66 H49 V19 M94 19 V66 H97 V19 M146 19 V66 H149 V19" stroke-opacity=".72"/>
+      <path d="M12 22 H46 M49 22 H94 M97 22 H146" stroke-opacity=".55" stroke-width=".65"/>
+      <path d="M12 28 L18 22 M40 22 L46 28 M49 28 L55 22 M88 22 L94 28 M97 28 L103 22 M140 22 L146 28" stroke-opacity=".55" stroke-width=".72"/>
+      <path d="M9.8 23 H11.2 M9.8 62 H11.2 M46.8 23 H48.2 M46.8 62 H48.2 M94.8 23 H96.2 M94.8 62 H96.2 M146.8 23 H148.2 M146.8 62 H148.2" stroke-width=".65" stroke-opacity=".75"/>
+    </g>
+    <g id="inspection-dock">
+      <g id="inspection-docking-hardware">
+        <path d="M14.8 61 V45 L18 42 H21 V46 H18.5 V49 M43.2 61 V45 L40 42 H37 V46 H39.5 V49" stroke-opacity=".72" stroke-width="1"/>
+        <path d="M14.8 55 H16 M42 55 H43.2 M15 61 H43 V65 H15 Z" stroke-width="1.05" fill="#ffffff" fill-opacity=".035"/>
+        <path d="M18 65 V66 M40 65 V66 M19 63 H24 M34 63 H39 M26 62.5 H32 V64 H26 Z" stroke-opacity=".56" stroke-width=".65"/>
+        <path d="M24 22 V26 H34 V22 M27 26 V29 H31 V26 M25.5 24 H32.5" stroke-opacity=".78" stroke-width=".85"/>
+        <path d="M19 30 H15 V39 M39 30 H43 V39" stroke-opacity=".43" stroke-width=".65"/>
+      </g>
+      <g id="inspection-unit">
+        <path d="M16 53 H19 V61 H16 Z M39 53 H42 V61 H39 Z" stroke-width=".9"/>
+        <path d="M16.5 55 H18.5 M16.5 58 H18.5 M39.5 55 H41.5 M39.5 58 H41.5" stroke-opacity=".55" stroke-width=".6"/>
+        <path d="M21 50 H37 L39 53 V58 H19 V53 Z" stroke-width="1.1" fill="#ffffff" fill-opacity=".045"/>
+        <path d="M19 53 H39 M23 55 H35 V56.5 H23 Z" stroke-opacity=".61" stroke-width=".65"/>
+        <path d="M25 50 V46 H33 V50 M27.5 46 V40 H30.5 V46 M27 43 H31" stroke-width=".85"/>
+        <path d="M24 33 H34 L36 35 V40 H22 V35 Z" stroke-width="1.05" fill="#ffffff" fill-opacity=".025"/>
+        <circle cx="29" cy="36.5" r="2.3" stroke-width=".85"/>
+        <circle cx="29" cy="36.5" r="1" stroke-width=".6" stroke-opacity=".65"/>
+        <path d="M23.7 36 H25 M33 35.5 H34.2 V37.5 H33 M25 39 H33" stroke-opacity=".65" stroke-width=".6"/>
+      </g>
+    </g>
+    <g id="heavy-service-dock">
+      <g id="heavy-dock-portal">
+        <path d="M54 62 V30 L59 25 H84 L89 30 V62" stroke-width="1.15"/>
+        <path d="M57 47 V31 L60 28 H83 L86 31 V47 M54 31 H57 M86 31 H89 M54 47 H57 M86 47 H89" stroke-opacity=".65" stroke-width=".7"/>
+        <path d="M54 54 H57 M86 54 H89 M53 62 H90 V66 H53 Z" stroke-width="1.05" fill="#ffffff" fill-opacity=".035"/>
+        <path d="M56 64 H63 M80 64 H87 M65 63.5 H78" stroke-opacity=".55" stroke-width=".65"/>
+        <path d="M54 59 H57 M86 59 H89" stroke-opacity=".6" stroke-width=".7"/>
+      </g>
+      <g id="service-hoist">
+        <path d="M64 22 V25 M79 22 V25" stroke-width=".9"/>
+        <path d="M67 28 H76 V32 H67 Z" stroke-width=".95" fill="#ffffff" fill-opacity=".04"/>
+        <path d="M69 30 H74 M70 32 V35 M73 32 V35" stroke-width=".7" stroke-opacity=".65"/>
+        <path d="M68.5 35 H74.5 V37 H68.5 Z M69 37 L67.5 38.5 H69 M74 37 L75.5 38.5 H74" stroke-width=".85"/>
+      </g>
+      <g id="repair-unit">
+        <path d="M59 58 H65 V62 H59 Z M78 58 H84 V62 H78 Z" stroke-width=".9"/>
+        <path d="M60 60 H64 M79 60 H83" stroke-width=".65" stroke-opacity=".6"/>
+        <path d="M61 49 H82 L85 53 V58 H58 V53 Z" stroke-width="1.1" fill="#ffffff" fill-opacity=".04"/>
+        <path d="M58 53 H85 M63 55 H80 V56.5 H63 Z" stroke-opacity=".6" stroke-width=".65"/>
+        <path d="M63 49 V43 L67 40 H76 L80 43 V49" stroke-width="1.1"/>
+        <path d="M67 44 H76 V48 H67 Z M68.5 46 H74.5" stroke-width=".75" stroke-opacity=".85"/>
+        <path d="M63 45 H60 V48 H63 M80 45 H83 V48 H80 M69 40 V39.5 H74 V40" stroke-opacity=".85" stroke-width=".8"/>
+        <path d="M61 55 H62 M81 55 H82" stroke-width=".85"/>
+      </g>
+    </g>
+    <g id="fixed-workshop">
+      <!-- Articulated fixed manipulator on a pedestal, above a workholding table. -->
+      <g id="workbench">
+        <path d="M100 54 H143 V58 H100 Z" stroke-width="1.1" fill="#ffffff" fill-opacity=".035"/>
+        <path d="M102 58 V66 H106 V58 M137 58 V66 H141 V58 M106 63 H137" stroke-opacity=".8"/>
+        <path d="M109 58 V62 H121 V58 M111 60 H119" stroke-opacity=".68" stroke-width=".7"/>
+        <path d="M103 56 H140" stroke-opacity=".45" stroke-width=".65"/>
+        <path d="M124 54 V51 H138 V54 M126 51 V48 H129 V51 M135 51 V48 H138 V51 M129 49 H135" stroke-width=".9"/>
+        <path d="M130 53 H135 M138 52 H141 M141 50.8 V53.2" stroke-width=".65" stroke-opacity=".7"/>
+      </g>
+      <g id="workshop-manipulator">
+        <path d="M102 54 V50 H116 V54 M105.1 50 V45 M110.9 50 V45 M105 52 H113" stroke-width=".95"/>
+        <path d="M108.212 39.506 L113.037 31.667 M111.023 41.236 L115.847 33.397" stroke-width="1.1"/>
+        <path d="M119.355 29.450 L131.639 33.177 M118.484 32.321 L130.768 36.048" stroke-width="1.1"/>
+        <path d="M110.4 38.6 L113.4 33.6 M120.8 31.4 L128.9 33.9" stroke-width=".65" stroke-opacity=".45"/>
+        <circle cx="108" cy="43" r="3.5" stroke-width="1.05"/>
+        <circle cx="108" cy="43" r="1.4" stroke-width=".75" stroke-opacity=".7"/>
+        <circle cx="116" cy="30" r="3.4" stroke-width="1.05"/>
+        <circle cx="116" cy="30" r="1.35" stroke-width=".75" stroke-opacity=".7"/>
+        <circle cx="133.8" cy="35.4" r="3.1" stroke-width="1.05"/>
+        <circle cx="133.8" cy="35.4" r="1.15" stroke-width=".7" stroke-opacity=".65"/>
+        <path d="M132 38 V40 H136 V38 M131 40 H137 V43.5 H131 Z M132 43.5 L130 45.5 V46.5 H131.5 M136 43.5 L138 45.5 V46.5 H136.5" stroke-width=".85"/>
+      </g>
+      <g id="tool-cabinet">
+        <path d="M140 25 H144 V42 H140 Z" stroke-opacity=".8" stroke-width=".8"/>
+        <path d="M140 30.5 H144 M140 36 H144 M141 28 H143 M141 33.5 H143 M141 39 H143" stroke-opacity=".62" stroke-width=".6"/>
+        <path d="M144 27 H146 M144 40 H146" stroke-opacity=".55" stroke-width=".65"/>
+      </g>
+    </g>
   </g>
 </svg>

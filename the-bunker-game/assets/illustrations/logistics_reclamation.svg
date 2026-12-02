@@ -1,11 +1,178 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="624" height="320" viewBox="0 0 156 80">
-  <title>Reclamation center / temporary illustration</title>
-  <g fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M16 20V12H140V20" stroke-width="1.6"/>
-    <rect x="14" y="20" width="35" height="44" fill="#ffffff" fill-opacity="0.08"/><path d="M14 30h35 M14 54h35" stroke-opacity="0.65"/>
-    <rect x="60" y="20" width="35" height="44" fill="#ffffff" fill-opacity="0.08"/><path d="M60 30h35 M60 54h35" stroke-opacity="0.65"/>
-    <rect x="106" y="20" width="35" height="44" fill="#ffffff" fill-opacity="0.08"/><path d="M106 30h35 M106 54h35" stroke-opacity="0.65"/>
-    <rect x="54" y="64" width="46" height="10" stroke-opacity="0.65"/>
-  </g>
-</svg>
+<title>Meridian / reclamation plant — v06</title><desc>Conceptual frontal elevation of an enclosed modular solid-material reclamation installation with separate returned material and reserve stock receiving and common dispatch with suspended cargo handling. Not a process specification.</desc>
+<g transform="scale(.5)" fill="none" stroke="#ffffff" stroke-linecap="square" stroke-linejoin="miter">
+<g id="foundation">
+<rect x="8" y="145" width="296" height="6" stroke-width="1.8" stroke-opacity="0.85" fill="#ffffff" fill-opacity="0.025"/>
+<path d="M12 154H300" stroke-width="0.95" stroke-opacity="0.48"/>
+<rect x="14" y="151" width="9" height="3" stroke-width="1" stroke-opacity="0.6"/>
+<rect x="56" y="151" width="9" height="3" stroke-width="1" stroke-opacity="0.6"/>
+<rect x="94" y="151" width="9" height="3" stroke-width="1" stroke-opacity="0.6"/>
+<rect x="136" y="151" width="9" height="3" stroke-width="1" stroke-opacity="0.6"/>
+<rect x="177" y="151" width="9" height="3" stroke-width="1" stroke-opacity="0.6"/>
+<rect x="218" y="151" width="9" height="3" stroke-width="1" stroke-opacity="0.6"/>
+<rect x="254" y="151" width="9" height="3" stroke-width="1" stroke-opacity="0.6"/>
+<rect x="289" y="151" width="9" height="3" stroke-width="1" stroke-opacity="0.6"/>
+</g>
+<g id="reserve-receiving">
+<path d="M10 15H61L68 22V42H10Z" stroke-width="1.8" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.03"/>
+<rect x="15" y="20" width="45" height="16" stroke-width="1.3" stroke-opacity="0.77"/>
+<rect x="19" y="23" width="10" height="10" stroke-width="1.1" stroke-opacity="0.86" fill="#ffffff" fill-opacity="0.04"/>
+<path d="M21 28h6" stroke-width="0.95" stroke-opacity="0.48"/>
+<rect x="32" y="23" width="10" height="10" stroke-width="1.1" stroke-opacity="0.86" fill="#ffffff" fill-opacity="0.04"/>
+<path d="M34 28h6" stroke-width="0.95" stroke-opacity="0.48"/>
+<rect x="45" y="23" width="10" height="10" stroke-width="1.1" stroke-opacity="0.86" fill="#ffffff" fill-opacity="0.04"/>
+<path d="M47 28h6" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M12 39H66" stroke-width="1" stroke-opacity="0.6"/>
+<path d="M14 42V64M63 42V64" stroke-width="1.8" stroke-opacity="0.9"/>
+<path d="M18 42V64M59 42V64M18 45L59 61M59 45L18 61" stroke-width="0.95" stroke-opacity="0.48"/>
+</g>
+<g id="upper-transfer-gallery">
+<path d="M68 23H232L242 29V38H68Z" stroke-width="1.8" stroke-opacity="0.93" fill="#ffffff" fill-opacity="0.025"/>
+<path d="M72 27H230L237 31V34H72" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M83 23V27M83 34V38" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M108 23V27M108 34V38" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M133 23V27M133 34V38" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M158 23V27M158 34V38" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M183 23V27M183 34V38" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M208 23V27M208 34V38" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M230 23V27M230 34V38" stroke-width="0.95" stroke-opacity="0.48"/>
+<rect x="100" y="38" width="15" height="5" stroke-width="1.3" stroke-opacity="0.8"/>
+<path d="M103 43V47M112 43V47" stroke-width="1.3" stroke-opacity="0.8"/>
+<rect x="163" y="38" width="15" height="5" stroke-width="1.3" stroke-opacity="0.8"/>
+<path d="M166 43V47M175 43V47" stroke-width="1.3" stroke-opacity="0.8"/>
+<rect x="215" y="38" width="15" height="5" stroke-width="1.3" stroke-opacity="0.8"/>
+<path d="M218 43V47M227 43V47" stroke-width="1.3" stroke-opacity="0.8"/>
+</g>
+<g id="return-receiving">
+<path d="M8 75L17 65H62L73 75V122H8Z" stroke-width="1.9" stroke-opacity="0.98" fill="#ffffff" fill-opacity="0.035"/>
+<path d="M14 79L20 72H59L67 79V102H14Z" stroke-width="1.35" stroke-opacity="0.86"/>
+<g id="returned-components">
+<path d="M19 97H62" stroke-width="1.2" stroke-opacity="0.72"/>
+<path d="M20 96V87L25 82L31 86L29 90L34 96Z" stroke-width="1.35" stroke-opacity="0.9" fill="#ffffff" fill-opacity="0.05"/>
+<path d="M24 87L29 89" stroke-width="0.9" stroke-opacity="0.55"/>
+<path d="M38 85H45L49 89V94L46 97H37L34 93V89Z" stroke-width="1.25" stroke-opacity="0.9" fill="#ffffff" fill-opacity="0.05"/>
+<circle cx="41.5" cy="91" r="2.4" stroke-width="0.95" stroke-opacity="0.7"/>
+<path d="M51 96V92H56V85H61V96Z" stroke-width="1.3" stroke-opacity="0.9" fill="#ffffff" fill-opacity="0.05"/>
+</g>
+<path d="M14 106H67M14 110H67" stroke-width="1.1" stroke-opacity="0.62"/>
+<rect x="17" y="114" width="15" height="5" stroke-width="1.05" stroke-opacity="0.72"/>
+<rect x="51" y="114" width="12" height="5" stroke-width="1.05" stroke-opacity="0.72"/>
+<rect x="13" y="122" width="7" height="23" stroke-width="1.5" stroke-opacity="0.9"/>
+<rect x="60" y="122" width="7" height="23" stroke-width="1.5" stroke-opacity="0.9"/>
+<path d="M20 125L60 141M60 125L20 141" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M73 87H83M73 102H83" stroke-width="1.8" stroke-opacity="0.92"/>
+<path d="M77 87V102" stroke-width="0.95" stroke-opacity="0.48"/>
+</g>
+<g id="reclamation-plant">
+<g id="plant-bank-1">
+<path d="M83 60L92 47H126L135 60V112L128 119H90L83 112Z" stroke-width="2" stroke-opacity="0.98" fill="#ffffff" fill-opacity="0.035"/>
+<path d="M86 60H132M86 63H132M86 108H132M86 112H132" stroke-width="1.1" stroke-opacity="0.65"/>
+<path d="M88 65V105M130 65V105" stroke-width="1.2" stroke-opacity="0.65"/>
+<g id="primary-access-hatch">
+<circle cx="109" cy="83.5" r="17" stroke-width="1.55" stroke-opacity="0.93"/>
+<circle cx="109" cy="83.5" r="12.7" stroke-width="1.0" stroke-opacity="0.62"/>
+<rect x="90.5" y="78" width="4" height="11" stroke-width="1.15" stroke-opacity="0.88"/>
+<rect x="123.5" y="78" width="4" height="11" stroke-width="1.15" stroke-opacity="0.88"/>
+<path d="M104 81H114V86H104Z" stroke-width="1.2" stroke-opacity="0.85"/>
+<circle cx="109" cy="68.5" r="0.75" stroke-width="0.9" stroke-opacity="0.72"/>
+<circle cx="109" cy="98.5" r="0.75" stroke-width="0.9" stroke-opacity="0.72"/>
+<circle cx="98.4" cy="72.9" r="0.75" stroke-width="0.9" stroke-opacity="0.72"/>
+<circle cx="119.6" cy="72.9" r="0.75" stroke-width="0.9" stroke-opacity="0.72"/>
+<circle cx="98.4" cy="94.1" r="0.75" stroke-width="0.9" stroke-opacity="0.72"/>
+<circle cx="119.6" cy="94.1" r="0.75" stroke-width="0.9" stroke-opacity="0.72"/>
+</g>
+<rect x="90" y="119" width="38" height="5" stroke-width="1.3" stroke-opacity="0.82"/>
+<rect x="92" y="124" width="7" height="9" stroke-width="1.35" stroke-opacity="0.81"/>
+<rect x="119" y="124" width="7" height="9" stroke-width="1.35" stroke-opacity="0.81"/>
+<rect x="86" y="133" width="46" height="5" stroke-width="1.55" stroke-opacity="0.9" fill="#ffffff" fill-opacity="0.025"/>
+</g>
+<g id="plant-bank-2">
+<path d="M146 60L155 47H189L198 60V112L191 119H153L146 112Z" stroke-width="2" stroke-opacity="0.98" fill="#ffffff" fill-opacity="0.035"/>
+<path d="M149 60H195M149 63H195M149 108H195M149 112H195" stroke-width="1.1" stroke-opacity="0.65"/>
+<path d="M151 65V105M193 65V105" stroke-width="1.2" stroke-opacity="0.65"/>
+<path d="M158 67H186L189 70V97L186 100H158L155 97V70Z" stroke-width="1.55" stroke-opacity="0.91" fill="#ffffff" fill-opacity="0.025"/>
+<rect x="161" y="72" width="22" height="23" stroke-width="0.95" stroke-opacity="0.53"/>
+<circle cx="158" cy="71" r="0.7" stroke-width="0.9" stroke-opacity="0.7"/>
+<circle cx="186" cy="71" r="0.7" stroke-width="0.9" stroke-opacity="0.7"/>
+<circle cx="158" cy="96" r="0.7" stroke-width="0.9" stroke-opacity="0.7"/>
+<circle cx="186" cy="96" r="0.7" stroke-width="0.9" stroke-opacity="0.7"/>
+<path d="M166 82H178V86H166Z" stroke-width="1.15" stroke-opacity="0.85"/>
+<rect x="153" y="119" width="38" height="5" stroke-width="1.3" stroke-opacity="0.82"/>
+<rect x="155" y="124" width="7" height="9" stroke-width="1.35" stroke-opacity="0.81"/>
+<rect x="182" y="124" width="7" height="9" stroke-width="1.35" stroke-opacity="0.81"/>
+<rect x="149" y="133" width="46" height="5" stroke-width="1.55" stroke-opacity="0.9" fill="#ffffff" fill-opacity="0.025"/>
+</g>
+<path d="M135 76H146M135 94H146" stroke-width="1.6" stroke-opacity="0.86"/>
+<path d="M139 76V94M143 76V94" stroke-width="0.95" stroke-opacity="0.48"/>
+<g id="auxiliary-module">
+<path d="M205 54L211 47H230L237 54V119H205Z" stroke-width="1.8" stroke-opacity="0.94" fill="#ffffff" fill-opacity="0.035"/>
+<path d="M209 56H233M209 59H233" stroke-width="0.95" stroke-opacity="0.5"/>
+<rect x="210" y="64" width="22" height="17" stroke-width="1.3" stroke-opacity="0.84"/>
+<path d="M214 68H228" stroke-width="0.95" stroke-opacity="0.55"/>
+<path d="M214 72H228" stroke-width="0.95" stroke-opacity="0.55"/>
+<path d="M214 76H228" stroke-width="0.95" stroke-opacity="0.55"/>
+<path d="M209 87H233V112H209Z" stroke-width="1.4" stroke-opacity="0.92"/>
+<path d="M212 90H230V110H212Z" stroke-width="0.95" stroke-opacity="0.52"/>
+<path d="M215 96L217 94H225L227 96V109H215Z" stroke-width="1.2" stroke-opacity="0.88" fill="#ffffff" fill-opacity="0.045"/>
+<path d="M218 100H224M217 106H225" stroke-width="0.9" stroke-opacity="0.68"/>
+<path d="M198 80H205M198 94H205" stroke-width="1.45" stroke-opacity="0.84"/>
+<rect x="209" y="119" width="7" height="14" stroke-width="1.3" stroke-opacity="0.83"/>
+<rect x="226" y="119" width="7" height="14" stroke-width="1.3" stroke-opacity="0.83"/>
+<rect x="203" y="133" width="36" height="5" stroke-width="1.5" stroke-opacity="0.88"/>
+</g>
+<rect x="79" y="138" width="164" height="7" stroke-width="1.8" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.035"/>
+<path d="M88 140V143" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M118 140V143" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M148 140V143" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M178 140V143" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M208 140V143" stroke-width="0.95" stroke-opacity="0.48"/>
+<path d="M231 140V143" stroke-width="0.95" stroke-opacity="0.48"/>
+</g>
+<g id="stock-dispatch">
+<g id="dispatch-gantry-frame">
+<path d="M246 49H297L304 55V64H246Z" stroke-width="1.8" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.035"/>
+<path d="M250 53H296L300 57V60H250Z" stroke-width="1.0" stroke-opacity="0.58"/>
+<path d="M252 53L264 60L276 53L288 60L296 53" stroke-width="0.85" stroke-opacity="0.58"/>
+<path d="M247 64V90M251 64V90M300 64V112M304 64V112" stroke-width="1.35" stroke-opacity="0.86"/>
+<path d="M247 119V138M251 119V138M300 119V138M304 119V138" stroke-width="1.35" stroke-opacity="0.86"/>
+<rect x="244" y="138" width="60" height="7" stroke-width="1.65" stroke-opacity="0.91" fill="#ffffff" fill-opacity="0.035"/>
+</g>
+<g id="dispatch-carriage">
+<rect x="278" y="64" width="19" height="7" stroke-width="1.5" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.04"/>
+<path d="M281 64V61M294 64V61" stroke-width="1.05" stroke-opacity="0.72"/>
+<rect x="284" y="71" width="7" height="11" stroke-width="1.2" stroke-opacity="0.87"/>
+<path d="M286 74V80M289 74V80" stroke-width="0.8" stroke-opacity="0.55"/>
+<path d="M279 82H296V86H279Z" stroke-width="1.35" stroke-opacity="0.94" fill="#ffffff" fill-opacity="0.04"/>
+<path d="M279 86V91H282M296 86V91H293" stroke-width="1.4" stroke-opacity="0.9"/>
+</g>
+<g id="output-cassettes">
+<path d="M254 98L257 95H269L272 98V112H254Z" stroke-width="1.5" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.045"/>
+<path d="M257 100H269V108H257Z" stroke-width="0.95" stroke-opacity="0.6"/>
+<path d="M260 103H266M257 110H269" stroke-width="0.9" stroke-opacity="0.7"/>
+<path d="M280 89L283 86H292L295 89V103H280Z" stroke-width="1.5" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.045"/>
+<path d="M283 91H292V99H283Z" stroke-width="0.95" stroke-opacity="0.6"/>
+<path d="M285 94H290M283 101H292" stroke-width="0.9" stroke-opacity="0.7"/>
+</g>
+<g id="dispatch-conveyor">
+<path d="M237 92H247V112M237 112H247" stroke-width="1.45" stroke-opacity="0.84"/>
+<path d="M240 96H247M240 108H247" stroke-width="0.9" stroke-opacity="0.5"/>
+<rect x="237" y="112" width="68" height="7" stroke-width="1.65" stroke-opacity="0.95"/>
+<circle cx="241" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="247" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="253" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="259" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="265" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="271" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="277" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="283" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="289" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="295" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<circle cx="301" cy="115.5" r="1.7" stroke-width="0.95" stroke-opacity="0.65"/>
+<path d="M255 119V136M259 119V136M291 119V136M295 119V136M259 134H291" stroke-width="1.2" stroke-opacity="0.78"/>
+<path d="M259 120L291 134M291 120L259 134" stroke-width="0.85" stroke-opacity="0.45"/>
+</g>
+</g>
+<g id="upper-structure">
+<path d="M239 28H245V38H242" stroke-width="1.05" stroke-opacity="0.65"/>
+</g>
+</g></svg>

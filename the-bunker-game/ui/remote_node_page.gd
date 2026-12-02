@@ -156,23 +156,34 @@ func _command(action: String, content: String = "", job_id: int = 0) -> Dictiona
 # Called only on an explicit OPEN, never from periodic refresh or workspace
 # restoration. Unreachable nodes remain entirely local.
 func initial_discovery() -> void:
-	if _reachable() and not _snapshot.get("observations", {}).has("DISCOVER") and _job("DISCOVER").is_empty():
+	if not _reachable():
+		return
+	if not _snapshot.get("observations", {}).has("DISCOVER") and _job("DISCOVER").is_empty():
 		command_requested.emit(_command("discover"))
+	else:
+		_request_unloaded_service()
+
+func _request_unloaded_service() -> void:
+	if not _reachable():
+		return
+	if service == "REPOSITORY" and not _snapshot.observations.has("INDEX") and _job("INDEX").is_empty():
+		command_requested.emit(_command("index"))
+	elif service == "STATUS" and _snapshot.node.report.is_empty() and _snapshot.node.can_query:
+		command_requested.emit(_command("query"))
 
 func select_service(name: String) -> void:
 	if name != "OVERVIEW" and name not in _reported():
 		return
 	if name == service:
 		return
+	for button in _entry_buttons.values():
+		button.cancel_command_press()
+	for button in _buttons.values():
+		button.cancel_command_press()
 	service = name
 	_sync()
 	selection_changed.emit()
-	if not _reachable():
-		return
-	if name == "REPOSITORY" and not _snapshot.observations.has("INDEX") and _job("INDEX").is_empty():
-		command_requested.emit(_command("index"))
-	elif name == "STATUS" and _snapshot.node.report.is_empty() and _snapshot.node.can_query:
-		command_requested.emit(_command("query"))
+	_request_unloaded_service()
 
 func select_content(id: String) -> void:
 	if id not in _entry_ids:
@@ -225,11 +236,17 @@ func _sync() -> void:
 	_title.text = "%s  //  %s TERMINAL" % [target, "ORBITAL" if kind == "ORBITAL" else kind]
 	var active := false
 	var active_path: Dictionary = {}
-	for job in _snapshot.jobs.values():
-		if job.state == "ACTIVE":
-			active = true
-			active_path = job.get("path", {})
-			break
+	var selected_job := _job("DOWNLOAD", selected_content) if service == "REPOSITORY" else {}
+	if selected_job.get("state") == "ACTIVE":
+		active_path = selected_job.path
+	else:
+		for job in _snapshot.jobs.values():
+			if job.state == "ACTIVE":
+				active_path = job.get("path", {})
+				break
+		if active_path.is_empty():
+			active_path = _snapshot.status_progress.get("path", {})
+	active = not active_path.is_empty()
 	var route: Dictionary = active_path if active else node.path
 	_connection.text = "REACHABLE" if _reachable() else ("TRANSFER ACTIVE / UNVERIFIED" if active else "OFFLINE / " + str(node.status))
 	_connection.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if _reachable() else "warning"))
@@ -303,14 +320,19 @@ func _sync_progress() -> void:
 		if job.state == "ACTIVE":
 			var path: Dictionary = job.path
 			text += " / %s %d B/s" % [path.uplink, path.rate]
-			if request.kind != "DOWNLOAD":
-				text += " / %d / %d B" % [job.bytes, job.total]
-				if progress < 0 and job.phase in ["TX", "RX"]:
+			if request.kind != "DOWNLOAD" or job.phase == "TX":
+				text += " / FRAME %d/%d B" % [job.bytes, job.total]
+				if request.kind != "DOWNLOAD" and progress < 0 and job.phase in ["TX", "RX"]:
 					progress = float(job.bytes) / float(maxi(1, job.total))
+		if job.last_rx_at >= 0:
+			text += " / LAST RX " + _stamp(job.last_rx_at)
 		lines.append(text)
 	var status: Dictionary = _snapshot.status_progress
 	if not status.is_empty():
-		lines.append("STATUS / " + str(status.phase))
+		var status_line := "STATUS / " + str(status.phase)
+		if status.has("path"):
+			status_line += " / %s %d B/s / %d/%d B" % [status.path.uplink, status.path.rate, status.bytes, status.total]
+		lines.append(status_line)
 	_progress.text = "\n".join(lines) if not lines.is_empty() else "NO ACTIVE OR RETAINED TRANSFERS"
 	_bar.visible = progress >= 0
 	_bar.value = clampf(progress, 0, 1) * 100.0
@@ -318,11 +340,16 @@ func _sync_progress() -> void:
 func caption(slot: int) -> String:
 	var action: String = _commands.get(slot, {}).get("action", "")
 	match action:
-		"discover", "query", "index": return "REFRESH" if (service == "OVERVIEW" and _snapshot.observations.has("DISCOVER")) or (service == "STATUS" and not _snapshot.node.report.is_empty()) or (service == "REPOSITORY" and _snapshot.observations.has("INDEX")) else "REQUEST"
-		"view_local": return "VIEW LOCAL"
-		"download": return "DOWNLOAD"
-		"resume": return "RESUME"
-		"cancel": return "CANCEL REQ" if slot == 5 else "CANCEL"
+		"discover", "query", "index":
+			return "REFRESH" if (service == "OVERVIEW" and _snapshot.observations.has("DISCOVER")) or (service == "STATUS" and not _snapshot.node.report.is_empty()) or (service == "REPOSITORY" and _snapshot.observations.has("INDEX")) else "REQUEST"
+		"view_local":
+			return "VIEW LOCAL"
+		"download":
+			return "DOWNLOAD"
+		"resume":
+			return "RESUME"
+		"cancel":
+			return "CANCEL REQ" if slot == 5 else "CANCEL"
 	return ""
 
 func command_slots() -> Dictionary:

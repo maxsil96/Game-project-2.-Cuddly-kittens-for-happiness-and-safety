@@ -38,6 +38,8 @@ var _overview: Overview
 var _archive_page: DataPage
 var _data_position: Dictionary = {}
 var _data_view_id := ""
+var _data_archive_view_id := ""
+var _data_software_selection := ""
 var _data_commands: Dictionary = {}
 var _balance_header: Control
 var _balance_snapshot: Dictionary = {}
@@ -85,7 +87,7 @@ var _control_selection := ""
 var _control_commands: Dictionary = {}
 # Instrument ownership, not visit history. Feeder detail shares the
 # distribution page script but has the selector as its immediate parent.
-const PARENTS := {"data": "home", "data_record": "data", "alerts": "home", "settings": "home", "electrical": "home",
+const PARENTS := {"data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
@@ -329,9 +331,14 @@ func _remember_workspace() -> void:
 		position["selection"] = _network.selected_id
 		position["pan"] = _network._map.pan
 	if is_instance_valid(_archive_page):
-		_data_position = _archive_page.position()
+		if _archive_page.workspace == "SOFTWARE":
+			_data_software_selection = _archive_page.software_selection
+		else:
+			_data_position = _archive_page.position()
+			_data_archive_view_id = _archive_page.viewer_id
 		position["archive"] = _data_position.duplicate(true)
-		position["record"] = _archive_page.viewer_id
+		position["record"] = _data_archive_view_id
+		position["software"] = _data_software_selection
 	_workspaces[_subsystem_for(_rendered_page)] = position
 
 func _switch_subsystem(destination: String) -> void:
@@ -348,8 +355,9 @@ func _switch_subsystem(destination: String) -> void:
 		instrument = destination
 		position = {}
 	match instrument:
-		"data", "data_record":
+		"data", "data_record", "data_software":
 			_data_position = position.get("archive", _data_position)
+			_data_software_selection = position.get("software", _data_software_selection)
 			_data_view_id = position.get("record", "")
 			if instrument == "data_record" and not station_session.state.archive.contains(_data_view_id):
 				instrument = "data"
@@ -626,12 +634,14 @@ func _render() -> void:
 		_build_balance_header()
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
-	if page in ["data", "data_record"]:
+	if page in ["data", "data_record", "data_software"]:
 		shell.heading.text = "MFD // LOCAL DATA"
-		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "")
+		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_selection)
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_archive_page)
 		_archive_page.open_requested.connect(_open_data_record.bind(_archive_page))
+		_archive_page.workspace_requested.connect(_switch_data_workspace.bind(_archive_page))
+		_archive_page.index_requested.connect(_open_data_index.bind(_archive_page))
 		_archive_page.slots_changed.connect(_update_data_slots)
 		_refresh_archive()
 		_update_data_slots()
@@ -1086,7 +1096,7 @@ func _update_data_indicator() -> void:
 	shell.buttons[3].set_detail("UNREAD %d" % count if shell.buttons[3].command == "DATA" and count > 0 else "")
 
 func _update_data_slots() -> void:
-	if page not in ["data", "data_record"] or not is_instance_valid(_archive_page):
+	if page not in ["data", "data_record", "data_software"] or not is_instance_valid(_archive_page):
 		return
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
@@ -1095,6 +1105,23 @@ func _update_data_slots() -> void:
 		_bind(captions, slot, _data_commands[slot][0], "data_action")
 	_bind(captions, 7, "BACK", "data_back")
 	_configure_context(captions, preferences.keyboard_compatibility)
+
+func _switch_data_workspace(workspace: String, source: DataPage) -> void:
+	if source != _archive_page or page not in ["data", "data_record", "data_software"]:
+		return
+	if workspace == "SOFTWARE" and page != "data_software":
+		page = "data_software"
+	elif workspace == "ARCHIVE" and page == "data_software":
+		_data_view_id = _data_archive_view_id
+		page = "data_record" if station_session.state.archive.contains(_data_view_id) else "data"
+	else:
+		return
+	_render()
+
+func _open_data_index(source: DataPage) -> void:
+	if source == _archive_page and page == "data_record":
+		page = "data"
+		_render()
 
 func _open_data_record(id: String, source: DataPage) -> void:
 	if page != "data" or source != _archive_page or not station_session.open_archive_record(id):
@@ -1488,6 +1515,8 @@ func _configuration_action(action: String) -> void:
 			if page == "settings" and _debug_view_open:
 				station_session.load_archive_samples()
 				_data_position = {}
+				_data_archive_view_id = ""
+				_data_software_selection = ""
 				page = "data"
 				_render()
 		"test_power":
@@ -1752,6 +1781,8 @@ func _open_save_folder() -> void:
 func _reset_loaded_workspaces() -> void:
 	_data_position.clear()
 	_data_view_id = ""
+	_data_archive_view_id = ""
+	_data_software_selection = ""
 	_workspaces.clear()
 	_resume_context.clear()
 	_rendered_page = ""

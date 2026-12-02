@@ -2,8 +2,17 @@ extends VBoxContainer
 ## Detached local archive presentation; OPEN and validated double-click request a read transition.
 signal slots_changed
 signal open_requested(id: String)
+signal workspace_requested(workspace: String)
+signal index_requested
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
+# Presentation-only examples, visible only with the explicit DATA SAMPLES fixture.
+# These are not installed software, capabilities or runtime model records.
+const SOFTWARE_EXAMPLES := {
+	"demo.firmware": {"title": "Network control firmware", "kind": "FIRMWARE", "version": "2.04 (EXAMPLE)", "target": "Network processor (example)", "description": "Illustrates equipment-specific control software. Actual installed versions and supported controls will come from the equipment owner."},
+	"demo.system": {"title": "Station information services", "kind": "SYSTEM SOFTWARE", "version": "1.08 (EXAMPLE)", "target": "Station services (example)", "description": "Illustrates shared station software. No station capability is installed or enabled by this demonstration."},
+	"demo.utility": {"title": "Data decoder", "kind": "UTILITY", "version": "1.00 (EXAMPLE)", "target": "Local records (example)", "description": "Illustrates an operator utility. A future decoder will accept a retained record and appropriate key material. Processing is not implemented."}
+}
 const ROWS := 7
 const FILTERS := ["ALL", "ROUTINE", "ENVIRONMENTAL", "INFRASTRUCTURE", "SOFTWARE", "CORRESPONDENCE", "DOCUMENTS"]
 
@@ -12,6 +21,14 @@ var revision := -1
 var category := "ALL"
 var selected_id := ""
 var viewer_id := ""
+var workspace := "ARCHIVE"
+var software_selection := ""
+var _workspace_buttons: Dictionary = {}
+var _software_rows: Dictionary = {}
+var _software_title: Label
+var _software_details: Label
+var _software_description: Label
+var _index_button: Button
 var newest_first := true
 var _records: Array[Dictionary] = []
 var _visible: Array[Dictionary] = []
@@ -35,14 +52,16 @@ var _last_row_id := ""
 var _last_row_index := -1
 var _header_sort: Button
 
-func _init(palette: String, position: Dictionary = {}, view_id: String = "") -> void:
+func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, software_id: String = "") -> void:
 	palette_id = palette
 	category = position.get("category", "ALL")
 	if category not in FILTERS:
 		category = "ALL"
 	selected_id = position.get("selection", "")
 	newest_first = position.get("newest_first", true)
-	viewer_id = view_id
+	workspace = "SOFTWARE" if software else "ARCHIVE"
+	software_selection = software_id
+	viewer_id = view_id if not software else ""
 	_initial_scroll = int(position.get("scroll", 0))
 
 func _label(parent: Control, caption: String, pixels: int, role: String) -> Label:
@@ -80,7 +99,7 @@ func _build_header() -> void:
 	var top := HBoxContainer.new()
 	header.add_child(top)
 	_label(top, "DATA", 22, "text_bright").size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_header_mode = _label(top, "// LOCAL ARCHIVE" if viewer_id.is_empty() else "// RECORD READER", 14, "accent")
+	_header_mode = _label(top, "// SOFTWARE MANAGEMENT" if workspace == "SOFTWARE" else "// LOCAL ARCHIVE", 14, "accent")
 	_header_mode.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -89,20 +108,37 @@ func _build_header() -> void:
 	_header_counts.size_flags_horizontal = Control.SIZE_SHRINK_END
 	var lower := HBoxContainer.new()
 	header.add_child(lower)
-	_label(lower, "MERIDIAN / LOCAL RECORDS", 11, "muted")
+	for name in ["ARCHIVE", "SOFTWARE"]:
+		var button := _button(lower, name, _request_workspace.bind(name))
+		button.custom_minimum_size.x = 116
+		button.toggle_mode = true
+		button.set_pressed_no_signal(workspace == name)
+		_style_selection(button, workspace == name)
+		_workspace_buttons[name] = button
 	_summary = _label(lower, "", 12, "accent")
 	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if viewer_id.is_empty():
+	if workspace == "ARCHIVE" and viewer_id.is_empty():
 		_header_sort = _button(lower, "NEWEST FIRST", toggle_sort)
 		_header_sort.custom_minimum_size.x = 130
-	else:
-		_label(lower, "LOCAL VIEW", 11, "muted").horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	elif workspace == "ARCHIVE":
+		_index_button = _button(lower, "RECORD INDEX", _request_index)
+		_index_button.custom_minimum_size.x = 130
+
+func _request_workspace(name: String) -> void:
+	for key in _workspace_buttons:
+		_workspace_buttons[key].set_pressed_no_signal(key == workspace)
+	if name != workspace:
+		workspace_requested.emit(name)
+
+func _request_index() -> void:
+	if workspace == "ARCHIVE" and not viewer_id.is_empty():
+		index_requested.emit()
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
 	_build_header()
-	if not viewer_id.is_empty():
-		_build_viewer()
+	if workspace == "SOFTWARE":
+		_build_software()
 		return
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -117,6 +153,9 @@ func _ready() -> void:
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
 		_categories[name] = button
+	if not viewer_id.is_empty():
+		_build_viewer(body)
+		return
 	var register := _panel(body, true)
 	register.add_theme_constant_override("separation", 3)
 	_label(register, "// RECORD INDEX", 12, "accent")
@@ -150,8 +189,9 @@ func _ready() -> void:
 	_metadata.max_lines_visible = 3
 	_sync_register()
 
-func _build_viewer() -> void:
-	var record_panel := _panel(self, true)
+func _build_viewer(parent: Control) -> void:
+	var record_panel := _panel(parent, true)
+	_label(record_panel, "// RECORD READER", 12, "accent")
 	_viewer_title = _label(record_panel, "", 20, "text_bright")
 	_viewer_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_viewer_meta = _label(record_panel, "", 12, "muted")
@@ -164,6 +204,71 @@ func _build_viewer() -> void:
 	_viewer_body = _label(_viewer_scroll, "", 15, "text")
 	_viewer_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_restore_scroll.call_deferred()
+
+func _build_software() -> void:
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 8)
+	add_child(body)
+	var register := _panel(body, true)
+	register.get_parent().size_flags_stretch_ratio = 1.0
+	_label(register, "// INSTALLED SOFTWARE REGISTER", 12, "accent")
+	_label(register, "NO INSTALLED-SOFTWARE MODEL", 13, "muted")
+	_label(register, "// DEVELOPMENT EXAMPLES", 12, "accent")
+	for id in SOFTWARE_EXAMPLES:
+		var item: Dictionary = SOFTWARE_EXAMPLES[id]
+		var row := _button(register, "%s / %s" % [item.kind, item.title], select_software.bind(id))
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.custom_minimum_size.y = 36
+		row.hide()
+		_software_rows[id] = row
+	var detail := _panel(body, true)
+	detail.get_parent().size_flags_stretch_ratio = 1.2
+	_label(detail, "// COMPONENT INSPECTION", 12, "accent")
+	_software_title = _label(detail, "", 18, "text_bright")
+	_software_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_software_details = _label(detail, "", 12, "muted")
+	_software_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.add_child(HSeparator.new())
+	_software_description = _label(detail, "", 14, "text")
+	_software_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var notice := _panel(self)
+	_label(notice, "SOFTWARE REGISTER / INSPECTION ONLY", 12, "accent")
+	_label(notice, "Installation, capability management and utility execution are not implemented.", 12, "muted")
+	_sync_software()
+
+func _has_software_examples() -> bool:
+	for record in _records:
+		if record.id == "sample.software.v1" and record.sample:
+			return true
+	return false
+
+func _sync_software() -> void:
+	_sync_header_counts()
+	var examples := _has_software_examples()
+	if not examples or not SOFTWARE_EXAMPLES.has(software_selection):
+		software_selection = "demo.firmware" if examples else ""
+	_summary.text = "03 EXAMPLES / INSTALLED STATE UNAVAILABLE" if examples else "INSTALLED STATE UNAVAILABLE"
+	for id in _software_rows:
+		var row: Button = _software_rows[id]
+		row.visible = examples
+		_style_selection(row, id == software_selection)
+	if software_selection.is_empty():
+		_software_title.text = "NO COMPONENT SELECTED"
+		_software_details.text = "No installed software records are available."
+		_software_description.text = "This workspace will display owner-reported software when installation and utility gameplay are implemented."
+	else:
+		var item: Dictionary = SOFTWARE_EXAMPLES[software_selection]
+		_software_title.text = item.title
+		_software_details.text = "DEVELOPMENT EXAMPLE / NOT INSTALLED\n%s\nVERSION: %s\nTARGET: %s" % [item.kind, item.version, item.target]
+		_software_description.text = item.description
+	slots_changed.emit()
+
+func select_software(id: String) -> void:
+	if workspace == "SOFTWARE" and _has_software_examples() and SOFTWARE_EXAMPLES.has(id):
+		software_selection = id
+		_sync_software()
 
 func _restore_scroll() -> void:
 	if is_instance_valid(_viewer_scroll):
@@ -179,13 +284,18 @@ func refresh(records: Array[Dictionary], current_revision: int) -> void:
 		return
 	revision = current_revision
 	_records = records
-	if not viewer_id.is_empty():
+	if workspace == "SOFTWARE":
+		_sync_software()
+	elif not viewer_id.is_empty():
 		_sync_header_counts()
+		_sync_categories()
 		_sync_viewer()
 	else:
 		_sync_register()
 
 func position() -> Dictionary:
+	if workspace == "SOFTWARE":
+		return {"software_selection": software_selection}
 	return {"category": category, "selection": selected_id, "newest_first": newest_first,
 		"scroll": _viewer_scroll.scroll_vertical if is_instance_valid(_viewer_scroll) else 0}
 
@@ -249,6 +359,17 @@ func _row_input(event: InputEvent, index: int) -> void:
 		# identical row. The CommandButton release still validates the binding.
 		row.set_meta("double_id", id if event.double_click and not row.disabled and not id.is_empty() and _last_row_id == id and _last_row_index == index else "")
 
+func _sync_categories() -> void:
+	for name in FILTERS:
+		var count := 0
+		for record in _records:
+			if _matches_category(record, name):
+				count += 1
+		var button: Button = _categories[name]
+		button.text = "%s  %d" % ["ALL DOCS" if name == "ALL" else name, count]
+		button.set_pressed_no_signal(category == name)
+		_style_selection(button, category == name)
+
 func _sync_register() -> void:
 	_sync_header_counts()
 	_visible = _filtered()
@@ -263,15 +384,7 @@ func _sync_register() -> void:
 	var first: int = floori(_index / float(ROWS)) * ROWS if _index >= 0 else 0
 	var last: int = mini(first + ROWS, _visible.size())
 	_summary.text = "%d–%d / %d RECORDS" % [first + 1 if last > 0 else 0, last, _visible.size()]
-	for name in FILTERS:
-		var count := 0
-		for record in _records:
-			if _matches_category(record, name):
-				count += 1
-		var button: Button = _categories[name]
-		button.text = "%s  %d" % ["ALL DOCS" if name == "ALL" else name, count]
-		button.set_pressed_no_signal(category == name)
-		_style_selection(button, category == name)
+	_sync_categories()
 	for i in range(ROWS):
 		var row = _rows[i]
 		var at: int = first + i
@@ -319,11 +432,15 @@ func _sync_viewer() -> void:
 	_viewer_body.text = "The selected record is no longer available. Return to the register."
 
 func set_category(name: String) -> void:
-	if name not in FILTERS or not viewer_id.is_empty():
+	if workspace != "ARCHIVE" or name not in FILTERS:
 		return
 	_last_row_id = ""
 	_last_row_index = -1
 	category = name
+	if not viewer_id.is_empty():
+		selected_id = ""
+		_request_index()
+		return
 	_sync_register()
 
 func select_record(id: String) -> void:
@@ -362,11 +479,13 @@ func toggle_sort() -> void:
 	_sync_register()
 
 func open_selected() -> void:
-	if _index >= 0:
+	if workspace == "ARCHIVE" and viewer_id.is_empty() and _index >= 0:
 		open_requested.emit(selected_id)
 
 func command_slots() -> Dictionary:
 	var slots := {}
+	if workspace == "SOFTWARE":
+		return slots
 	if not viewer_id.is_empty():
 		return slots
 	if _index > 0:

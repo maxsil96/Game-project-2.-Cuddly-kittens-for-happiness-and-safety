@@ -2076,6 +2076,18 @@ func _test_satellite_command_holds() -> void:
 		session.satellite_command("track", "SAT-01")
 	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "Prepare carrier acquisition")
 	session.advance(185.0)
+	check(data.can_connect() and not antenna._session_button.disabled and antenna._session_button.text == "CONNECT", "SAT CTRL exposes the actual session eligibility")
+	# Same command stays bound to the exact target and processor.
+	var ctrl_connect: Button = antenna._session_button
+	ctrl_connect.button_down.emit()
+	_press_native(KEY_F23)
+	ctrl_connect.pressed.emit()
+	check(not data.active(), "Held CTRL CONNECT rejects a changed processor")
+	_press_native(KEY_F23)
+	_comms_button(ctrl_connect)
+	check(data.active() and antenna._session_button.text == "DROP" and app.page == "satellite", "Direct SAT CTRL CONNECT starts timed registration in place")
+	_comms_button(ctrl_connect)
+	check(not data.active() and antenna._session_button.text == "CONNECT", "Direct SAT CTRL DROP releases the same session")
 	_press_native(KEY_F21)
 	await process_frame
 	await process_frame
@@ -3060,6 +3072,10 @@ func _test_comms_operator_interaction() -> void:
 	check(comms._controls["SAT-01/target"].disabled and comms._rows["SAT-01"].text.contains("AUTO"), "Tracking intent visible and target protected")
 	_comms_button(comms._controls["SAT-01/track"])
 	check(not comms._controls["SAT-01/target"].disabled, "HOLD enables target selection")
+	check(hf.readings().channel == "A" and comms._controls["HF-01/channel"].text == "CH A", "Overview shows initial HF preset")
+	_comms_button(comms._controls["HF-01/channel"])
+	_comms_button(comms._controls["choice/row1"])
+	_comms_button(comms._controls["register/inspect"])
 	_comms_button(comms._controls["HF-01/channel"])
 	_comms_button(comms._controls["choice/row0"])
 	_comms_button(comms._controls["register/inspect"])
@@ -3750,6 +3766,11 @@ func _test_remote_node_interface() -> void:
 		app.free()
 		return
 	check(state.export_state() == before and not app._remote_node._service_buttons["REPOSITORY"].visible, "Uncontacted offline node creates no request or undiscovered service")
+	await process_frame
+	await process_frame
+	check(is_instance_valid(app._remote_map) and app._remote_map.selection_id == "WX-01" and app._remote_map.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Remote workspace keeps an actual read-only node map")
+	check(app._remote_map.get_global_rect().end.x <= app._remote_node.get_global_rect().position.x and app._remote_map.visible_extent().x < 960.0, "Left map remains visible alongside docked terminal")
+	check(app._remote_node._identity._kind == "WEATHER" and app._remote_node._cache_summary.text.contains("0 LOCAL"), "Known class insignia and truthful empty cache")
 	_right_click()
 	check(app.page == "network" and app._network.selected_id == "WX-01" and is_equal_approx(app._network._map.pan, original_pan), "BACK retains map selection and pan")
 	app._network._map.open_requested.emit("WX-01")
@@ -3854,15 +3875,23 @@ func _test_remote_node_interface() -> void:
 	for palette in Palettes.IDS:
 		layout_shell.apply_palette(palette)
 		var instrument := preload("res://ui/remote_node_page.gd").new(palette, "WX-01", {"service": "REPOSITORY", "content": id})
+		var dock := HBoxContainer.new()
+		dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		layout_shell.content.add_child(dock)
+		var map_space := Control.new()
+		map_space.custom_minimum_size.x = 206
+		dock.add_child(map_space)
 		instrument.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		layout_shell.content.add_child(instrument)
+		instrument.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dock.add_child(instrument)
 		instrument.refresh(fixture_snapshot, {})
 		await process_frame
 		await process_frame
 		var workspace: Rect2 = layout_shell.content.get_global_rect()
 		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._console.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
-		layout_shell.content.remove_child(instrument)
-		instrument.free()
+		check(workspace.encloses(instrument._route_metrics.get_global_rect()) and workspace.encloses(instrument._identity.get_global_rect()) and workspace.encloses(instrument._record_info.get_global_rect()), "Docked terminal readouts fit base resolution: " + palette)
+		layout_shell.content.remove_child(dock)
+		dock.free()
 	layout_shell.free()
 	check(session.hf_command("disconnect").accepted and app._remote_node._connection.text.contains("OFFLINE"), "Loss of route keeps terminal open and visibly offline")
 	check(app._remote_node._entry_buttons.has(id) and app._remote_node.caption(3).is_empty() and app._remote_node.caption(4) == "CANCEL", "Offline directory and partial transfer retained")

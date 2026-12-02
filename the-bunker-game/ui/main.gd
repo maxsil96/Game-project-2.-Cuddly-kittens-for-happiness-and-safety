@@ -1080,7 +1080,7 @@ func _refresh_overview() -> void:
 	if is_instance_valid(_communications):
 		_communications.refresh(station_session.state.communications.readings(), station_session.state.electrical.readings(),
 			station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),
-			station_session.state.satellites.readings(station_session.state.scenario_seconds()))
+			station_session.state.satellites.readings(station_session.state.scenario_seconds(), false))
 		if _communications is CommunicationsOverview:
 			(_communications as CommunicationsOverview).refresh_network({"pending": station_session.state.network.pending_exchange_readings()})
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
@@ -1112,8 +1112,8 @@ func _refresh_overview() -> void:
 		var reading := station_session.state.network.readings()
 		if capture != null:
 			capture.begin_scope("ui.network_predictions")
-		var current: Array[Dictionary] = contacts.predictions(now)
-		var earlier: Array[Dictionary] = contacts.predictions(now - 60)
+		var current: Array[Dictionary] = contacts.timing_predictions(now)
+		var earlier: Array[Dictionary] = contacts.timing_predictions(now - 60)
 		if capture != null:
 			capture.end_scope()
 		_network.refresh(reading, current, earlier)
@@ -2273,8 +2273,8 @@ func _refresh_remote_map() -> void:
 	var reading := station_session.state.network.readings()
 	if capture != null:
 		capture.begin_scope("ui.network_predictions")
-	var current: Array[Dictionary] = contacts.predictions(now)
-	var earlier: Array[Dictionary] = contacts.predictions(now - 60)
+	var current: Array[Dictionary] = contacts.timing_predictions(now)
+	var earlier: Array[Dictionary] = contacts.timing_predictions(now - 60)
 	if capture != null:
 		capture.end_scope()
 	_remote_map.refresh(reading, current, "node", _remote_target, earlier)

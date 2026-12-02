@@ -786,6 +786,8 @@ func _render() -> void:
 		_network.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_network)
 		_network.selection_changed.connect(_update_network_slots)
+		_network.pan_changed.connect(func(value: float): _network_pan = value)
+		_network._map.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 		_network.preview_provider = station_session.state.preview_network_chain
 		_network.readiness_provider = station_session.state.network_chain_rejection
 		_network.access_provider = station_session.state.network_construction_access
@@ -818,6 +820,7 @@ func _render() -> void:
 		context.add_child(map_heading)
 		_remote_map = NetworkPage.NetworkMap.new()
 		_remote_map.palette_id = preferences.palette
+		_remote_map.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 		_remote_map.context_only = true
 		_remote_map.pan = _network_pan
 		_remote_map.size_flags_vertical = Control.SIZE_EXPAND_FILL

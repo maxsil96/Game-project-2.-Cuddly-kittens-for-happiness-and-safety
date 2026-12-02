@@ -11,6 +11,8 @@ var _world: Infrastructure
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
+const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
+var remote_services := RemoteServices.new()
 # Owned here; only model/transport callers use this internal boundary.
 var configuration: LocalConfiguration
 var _known_catalogue: Catalogue
@@ -146,6 +148,9 @@ func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
 	for id in _query_notices.keys():
 		if not replacement.nodes.has(id):
 			_query_notices.erase(id)
+	for job_id in remote_services.queued_ids():
+		if not replacement.nodes.has(remote_services.jobs[job_id].request.target):
+			_finish_remote_queued(job_id, "DIRECTORY WITHDRAWN")
 	for id in replacement.nodes:
 		if not _records.has(id):
 			_records[id] = {"evidence": {}, "report": {}}
@@ -986,7 +991,7 @@ func _prepare_chain(uplink: String, nodes: Array, edges: Array, desired: String,
 	if _chain_active(uplink) or _control.has(uplink):
 		return {"reason": "CONTROL OPERATION ACTIVE"}
 	if _pending.has(uplink) and _pending[uplink].kind != "VERIFY":
-		return {"reason": "STATUS EXCHANGE ACTIVE"}
+		return {"reason": "STATUS EXCHANGE ACTIVE" if _pending[uplink].kind == "STATUS" else "REMOTE EXCHANGE ACTIVE"}
 	var binding: Dictionary = bindings.get(uplink, {})
 	if not ConnectionRecords.valid_binding(_directory, binding):
 		return {"reason": "NO VALID EQUIPMENT BINDING"}
@@ -1303,7 +1308,102 @@ func request_status(id: String) -> bool:
 		_event("STATUS", "STATUS", "QUEUED", "", id)
 	return true
 
-func _begin(id: String, path: Dictionary, kind: String, manual: bool = false) -> void:
+# Remote jobs reuse the ordinary pending slot, rotating scheduler, byte
+# opportunities and path invalidation. Ranking uses only received metadata.
+func _remote_duration(path: Dictionary, request: Dictionary, partial: bool = false) -> int:
+	var rate := maxi(1, _capacity(path))
+	return ceili(float(RemoteServices.request_bytes(request)) / rate) + int(path.latency) * 2 + ceili(float(RemoteServices.estimated_response_bytes(request, partial)) / rate)
+
+func _remote_best(request: Dictionary, free_only: bool) -> Dictionary:
+	var best: Dictionary = {}
+	var best_full := false
+	var best_duration := 0
+	var best_remaining := 0
+	for path in _paths(request.target):
+		if not _verified(request.target, path) or _cooldown(request.target, path) or (free_only and not _available(path)):
+			continue
+		var remaining := _remaining(path)
+		var duration := _remote_duration(path, request)
+		var full := remaining < 0 or remaining > duration
+		if not full and (request.kind != "DOWNLOAD" or remaining <= _remote_duration(path, request, true)):
+			continue
+		var window := 2147483647 if remaining < 0 else remaining
+		if best.is_empty() or (full and not best_full) or (full == best_full and (duration < best_duration or (duration == best_duration and (window > best_remaining or (window == best_remaining and _key(path) < _key(best)))))):
+			best = path
+			best_full = full
+			best_duration = duration
+			best_remaining = window
+	return best
+
+# No command knows remote capabilities beyond received observations.
+func request_remote(kind: String, target: String, content: String = "") -> Dictionary:
+	if not _directory.nodes.has(target):
+		return {"id": 0, "reason": "UNKNOWN NODE"}
+	var request := remote_services.prepare(kind, target, content)
+	if request.is_empty():
+		return {"id": 0, "reason": "UNKNOWN SERVICE, DUPLICATE OR QUEUE FULL"}
+	if _remote_best(request, false).is_empty():
+		return {"id": 0, "reason": "NO VERIFIED ROUTE OR INSUFFICIENT WINDOW"}
+	var id := remote_services.enqueue(request, _now)
+	if id > 0:
+		_event("REMOTE", kind, "QUEUED", "", target, "", id)
+		_schedule_remote()
+	return {"id": id, "reason": "" if id > 0 else "REQUEST REJECTED"}
+
+func resume_remote(id: int) -> bool:
+	var request := remote_services.resume_request(id)
+	if request.is_empty() or not _directory.nodes.has(request.target) or _remote_best(request, false).is_empty():
+		return false
+	if not remote_services.resume(id, _now):
+		return false
+	_event("REMOTE", request.kind, "QUEUED", "", request.target, "", id)
+	_schedule_remote()
+	return true
+
+func cancel_remote(id: int) -> bool:
+	var job: Dictionary = remote_services.jobs.get(id, {})
+	if job.is_empty() or job.state == "RECEIVED" or not _directory.nodes.has(job.request.target):
+		return false
+	for uplink in _pending:
+		if _pending[uplink].get("job_id", 0) == id:
+			_finish(uplink, "CANCELED")
+			return true
+	_finish_remote_queued(id, "CANCELED")
+	return true
+
+func _finish_remote_queued(id: int, outcome: String) -> void:
+	var request: Dictionary = remote_services.jobs[id].request
+	remote_services.finish(id, outcome, {}, _now)
+	_event("REMOTE", request.kind, outcome, "", request.target, "", id)
+
+func _schedule_remote() -> void:
+	if remote_services.jobs.is_empty():
+		return
+	for id in remote_services.queued_ids():
+		var request: Dictionary = remote_services.jobs[id].request
+		if not _directory.nodes.has(request.target) or _remote_best(request, false).is_empty():
+			_finish_remote_queued(id, "NO VERIFIED ROUTE")
+			continue
+		var path := _remote_best(request, true)
+		if path.is_empty():
+			continue
+		remote_services.start(id)
+		_begin(request.target, path, request.kind, true, id)
+
+func remote_readings() -> Dictionary:
+	var result := remote_services.readings(_directory.nodes)
+	for uplink in _pending:
+		var tr: Dictionary = _pending[uplink]
+		if tr.has("job_id"):
+			var job: Dictionary = result.jobs[tr.job_id]
+			job["path"] = tr.path.duplicate(true)
+			job.path.rate = _capacity(tr.path)
+			job["phase"] = tr.phase
+			job["bytes"] = tr.bytes
+			job["total"] = tr.total
+	return result
+
+func _begin(id: String, path: Dictionary, kind: String, manual: bool = false, job_id: int = 0) -> void:
 	# Search estimates use the nominal formatted next request size. A change
 	# in its digit width changes ranking even at the same simulation time.
 	var previous_width := maxi(6, str(_sequence + 1).length())
@@ -1321,15 +1421,21 @@ func _begin(id: String, path: Dictionary, kind: String, manual: bool = false) ->
 		"total": ("%s %06d" % [kind, _sequence]).to_utf8_buffer().size(),
 		"started_at": _now, "transit_seconds": 0, "reply_wait_seconds": 0,
 		"request_lost": false, "reply_lost": false, "report": {}, "operator": manual or kind == "STATUS"}
-	if manual or kind == "STATUS":
+	if job_id > 0:
+		_pending[path.uplink]["job_id"] = job_id
+		_pending[path.uplink].total = RemoteServices.request_bytes(remote_services.jobs[job_id].request)
+		_event("REMOTE", kind, "STARTED", path.uplink, id, "", job_id)
+	elif manual or kind == "STATUS":
 		_event(kind, kind, "STARTED", path.uplink, id, "", _sequence)
 
 func _finish(uplink: String, outcome: String) -> void:
 	var transaction: Dictionary = _pending[uplink]
 	var record: Dictionary = _records[transaction.target]
 	var evidence: Dictionary = record.evidence[_key(transaction.path)]
-	evidence.outcome = outcome
-	evidence.outcome_at = _now
+	# A deliberate cancellation is not a new negative path observation.
+	if outcome != "CANCELED":
+		evidence.outcome = outcome
+		evidence.outcome_at = _now
 	if transaction.kind == "STATUS":
 		_query_notices[transaction.target] = "%s / QUERY %s" % [transaction.target, "ACKNOWLEDGED" if outcome == "REACHABLE" else outcome]
 	if outcome == "REACHABLE":
@@ -1343,7 +1449,10 @@ func _finish(uplink: String, outcome: String) -> void:
 	elif outcome == "NO REPLY":
 		# Only the attempted path failed. Never diagnose its intermediate hop.
 		evidence.retry_at = _now + VERIFY_PERIOD
-	if transaction.operator:
+	if transaction.has("job_id"):
+		var result := remote_services.finish(transaction.job_id, outcome, transaction.report, _now)
+		_event("REMOTE", transaction.kind, result, uplink, transaction.target, "", transaction.job_id)
+	elif transaction.operator:
 		_event(transaction.kind, transaction.kind, "ACKNOWLEDGED" if outcome == "REACHABLE" else outcome, uplink, transaction.target, "", transaction.sequence)
 	_pending.erase(uplink)
 
@@ -1372,7 +1481,10 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 		# Propagation continues while the local processor is busy.
 		transaction.transit_seconds += 1
 		if transaction.transit_seconds == int(path.latency) and not transaction.request_lost:
-			transaction.report = _world.status_payload(transaction.target, transaction.sequence, _now)
+			if transaction.has("job_id"):
+				transaction.report = _world.remote_service_reply(remote_services.jobs[transaction.job_id].request, _now)
+			else:
+				transaction.report = _world.status_payload(transaction.target, transaction.sequence, _now)
 			transaction.reply_lost = transaction.report.is_empty()
 		if transaction.transit_seconds >= int(path.latency) * 2:
 			transaction.phase = "WAIT REPLY"
@@ -1404,13 +1516,18 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 				return
 			if transaction.phase == "WAIT REPLY":
 				transaction.phase = "RX"
-				transaction.total = int(transaction.report.text.to_utf8_buffer().size()) if transaction.kind == "STATUS" else ("ACK %06d" % transaction.sequence).to_utf8_buffer().size()
+				if transaction.has("job_id"):
+					transaction.total = RemoteServices.response_bytes(remote_services.jobs[transaction.job_id].request, transaction.report)
+				else:
+					transaction.total = int(transaction.report.text.to_utf8_buffer().size()) if transaction.kind == "STATUS" else ("ACK %06d" % transaction.sequence).to_utf8_buffer().size()
 				transaction.bytes = 0
 			var count := mini(opportunity, int(transaction.total) - int(transaction.bytes))
 			_spend(path, budgets, count)
 			transaction.bytes += count
 			_record_interval_bytes(uplink, "rx", count)
 			transaction.reply_wait_seconds = 0
+			if transaction.has("job_id"):
+				remote_services.receive_progress(transaction.job_id, transaction.report, transaction.bytes, _now)
 			if transaction.bytes == transaction.total:
 				_finish(uplink, "REACHABLE")
 
@@ -1572,6 +1689,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 		_last_edge_bytes[edge] = int(_directory.edges[edge].rate) - int(budgets[edge])
 	_schedule_chains()
 	_schedule_manual()
+	_schedule_remote()
 	_schedule_auto()
 
 func _capacity(path: Dictionary) -> int:
@@ -1688,12 +1806,13 @@ func export_state() -> Dictionary:
 	for field in SAVE_FIELDS:
 		snapshot[field] = get(field)
 	snapshot["connection_configuration"] = configuration.export_records()
+	snapshot["remote_services"] = remote_services.export_state()
 	return snapshot.duplicate(true)
 
 # The caller supplies links derived from already restored local owners.
 # Validate without running refresh_local(), scheduling or actual exchanges.
 func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bindings: Dictionary = {}) -> bool:
-	if now < 0 or snapshot.size() != SAVE_FIELDS.size() + 1 or not snapshot.get("connection_configuration") is Dictionary or snapshot.get("_now") != now or snapshot.get("_uplinks") != links:
+	if now < 0 or snapshot.size() != SAVE_FIELDS.size() + 2 or not snapshot.get("connection_configuration") is Dictionary or snapshot.get("_now") != now or snapshot.get("_uplinks") != links:
 		return false
 	var candidate = get_script().new(_world, _known_catalogue, _scenario_fixture)
 	for field in SAVE_FIELDS:
@@ -1720,9 +1839,12 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	if not candidate.configuration.consistent_remote(_world.export_connection_configuration()) or not candidate.configuration.consistent_bindings(bindings):
 		return false
 	candidate._bindings = bindings.duplicate(true)
+	if not candidate.remote_services.restore_state(snapshot.get("remote_services"), now, historical.nodes, candidate._directory.nodes):
+		return false
 	if not candidate._valid_saved_state() or not candidate._valid_saved_control(bindings) or not candidate._valid_saved_chains(bindings):
 		return false
 	configuration = candidate.configuration
+	remote_services = candidate.remote_services
 	_bindings = candidate._bindings
 	_uplinks = candidate._uplinks
 	_manual = candidate._manual
@@ -1829,20 +1951,34 @@ func _valid_saved_evidence(evidence: Variant, key: Variant, target: String) -> b
 	return false
 
 func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
-	if uplink not in SAVE_UPLINKS or not transaction is Dictionary or transaction.size() != 14 or not transaction.get("operator") is bool:
+	if not transaction is Dictionary:
+		return false
+	var is_remote: bool = transaction.get("kind") in RemoteServices.KINDS
+	if uplink not in SAVE_UPLINKS or transaction.size() != (15 if is_remote else 14) or not transaction.get("operator") is bool:
 		return false
 	if not transaction.get("target") is String or not _directory.nodes.has(transaction.target) or not _valid_saved_path(transaction.get("path"), transaction.target) or transaction.path.uplink != uplink or not _known_path_valid(transaction.path):
 		return false
-	if transaction.get("kind") not in ["VERIFY", "STATUS"] or transaction.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"]:
+	if transaction.get("kind") not in (["VERIFY", "STATUS"] + RemoteServices.KINDS) or transaction.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"]:
 		return false
-	if transaction.kind == "STATUS" and not transaction.operator:
+	if (transaction.kind == "STATUS" or is_remote) and not transaction.operator:
 		return false
 	for field in ["sequence", "bytes", "total", "started_at", "transit_seconds", "reply_wait_seconds"]:
 		if not transaction.get(field) is int or transaction[field] < 0:
 			return false
 	if transaction.sequence < 1 or transaction.sequence > _sequence or transaction.started_at > _now or transaction.total <= 0 or transaction.bytes > transaction.total or transaction.reply_wait_seconds >= REPLY_TIMEOUT:
 		return false
-	if not transaction.get("request_lost") is bool or not transaction.get("reply_lost") is bool or not _valid_saved_report(transaction.get("report"), transaction.target, false, _directory.nodes):
+	if not transaction.get("request_lost") is bool or not transaction.get("reply_lost") is bool:
+		return false
+	var request: Dictionary = {}
+	var job: Dictionary = {}
+	if is_remote:
+		if not transaction.get("job_id") is int or not remote_services.jobs.has(transaction.job_id):
+			return false
+		job = remote_services.jobs[transaction.job_id]
+		request = job.request
+		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now):
+			return false
+	elif not _valid_saved_report(transaction.get("report"), transaction.target, false, _directory.nodes):
 		return false
 	var evidence := _evidence(transaction.target, transaction.path)
 	if evidence.is_empty() or evidence.attempt_at != transaction.started_at:
@@ -1850,13 +1986,26 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 	var latency: int = transaction.path.latency
 	var transit: int = transaction.transit_seconds
 	var request_size := ("%s %06d" % [transaction.kind, transaction.sequence]).to_utf8_buffer().size()
+	if is_remote:
+		request_size = RemoteServices.request_bytes(request)
 	var report: Dictionary = transaction.report
 	if transit > latency * 2 or transit > _now - transaction.started_at or (transaction.request_lost and not report.is_empty()):
 		return false
-	if not report.is_empty() and (report.sequence != transaction.sequence or report.issued_at <= transaction.started_at or transit < latency):
+	if not report.is_empty() and ((not is_remote and report.sequence != transaction.sequence) or report.issued_at <= transaction.started_at or transit < latency):
 		return false
 	if transit >= latency and not transaction.request_lost and not transaction.reply_lost and report.is_empty():
 		return false
+	if is_remote:
+		var received: int = request.offset
+		if transaction.phase == "RX":
+			if report.is_empty() or job.last_rx_at <= transaction.started_at:
+				return false
+			if request.kind == "DOWNLOAD" and report.accepted:
+				received += maxi(0, int(transaction.bytes) - RemoteServices.FRAME_BYTES)
+		elif job.last_rx_at != -1:
+			return false
+		if job.received != received:
+			return false
 	match transaction.phase:
 		"TX":
 			return transaction.total == request_size and transaction.bytes < transaction.total and transit == 0 and transaction.reply_wait_seconds == 0 and report.is_empty() and not transaction.reply_lost
@@ -1867,6 +2016,8 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 		"RX":
 			if report.is_empty() or transaction.request_lost or transit != latency * 2 or transaction.bytes >= transaction.total:
 				return false
+			if is_remote:
+				return transaction.total == RemoteServices.response_bytes(request, report)
 			var reply_size: int = report.text.to_utf8_buffer().size() if transaction.kind == "STATUS" else ("ACK %06d" % transaction.sequence).to_utf8_buffer().size()
 			return transaction.total == reply_size
 	return false
@@ -2032,6 +2183,13 @@ func _valid_saved_events(historical: Dictionary) -> bool:
 			"BRIDGE":
 				if event.action not in ["REMOVE", "DISABLED"] or event.outcome != "LOCAL APPLIED" or event.reference != 0 or event.uplink.is_empty() or not event.edge.is_empty():
 					return false
+			"REMOTE":
+				if event.action not in RemoteServices.KINDS or not event.edge.is_empty() or event.reference <= 0 or event.reference > remote_services.sequence or event.outcome not in ["QUEUED", "STARTED", "RECEIVED", "DENIED", "NO REPLY", "INTERRUPTED", "CANCELED", "NO VERIFIED ROUTE", "DIRECTORY WITHDRAWN"]:
+					return false
+				if event.outcome in ["STARTED", "RECEIVED", "DENIED", "NO REPLY", "INTERRUPTED"] and event.uplink.is_empty():
+					return false
+				if event.outcome in ["QUEUED", "NO VERIFIED ROUTE", "DIRECTORY WITHDRAWN"] and not event.uplink.is_empty():
+					return false
 			"VERIFY", "STATUS":
 				if event.action != event.kind or not event.edge.is_empty() or event.outcome not in ["QUEUED", "STARTED", "ACKNOWLEDGED", "NO REPLY", "INTERRUPTED", "DIRECTORY WITHDRAWN", "DIRECTORY REVISION", "SUPERSEDED", "INSUFFICIENT WINDOW", "NO VERIFIED ROUTE", "EXPIRED OR DEFERRED", "NO PATH"]:
 					return false
@@ -2079,15 +2237,23 @@ func _valid_saved_state() -> bool:
 			return false
 	var sequences := {}
 	var status_targets := {}
+	var active_jobs := {}
 	for uplink in _pending:
 		var transaction: Variant = _pending[uplink]
 		if not _valid_saved_pending(uplink, transaction) or sequences.has(transaction.sequence):
 			return false
 		sequences[transaction.sequence] = true
+		if transaction.has("job_id"):
+			if active_jobs.has(transaction.job_id):
+				return false
+			active_jobs[transaction.job_id] = true
 		if transaction.kind == "STATUS":
 			if status_targets.has(transaction.target) or transaction.target in _queries:
 				return false
 			status_targets[transaction.target] = true
+	for id in remote_services.jobs:
+		if (remote_services.jobs[id].state == "ACTIVE") != active_jobs.has(id):
+			return false
 	# Last-interval counts may predate a zero-time catalogue or mode change.
 	for edge in _last_edge_bytes:
 		if not historical.edges.has(edge) or not _last_edge_bytes[edge] is int or _last_edge_bytes[edge] < 0 or _last_edge_bytes[edge] > historical.edges[edge].rate:

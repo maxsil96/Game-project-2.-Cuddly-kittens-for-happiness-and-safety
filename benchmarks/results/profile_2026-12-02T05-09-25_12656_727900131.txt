@@ -1,0 +1,42 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: interactive / workload: live_session / instrumented: true
+Completed seconds: 44 / wall seconds: 44.595 / measured work seconds: 1.237
+Correctness: not checked (live gameplay) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev cddd2375a403c506273d6e3f1962fa66377ca28d
+Electrical solver mode: conditional
+Simulated s / wall s: 0.99
+Steps: 44 / median 7.584 ms / P95 8.697 ms / P99 11.538 ms / max 11.538 ms
+Frame max gap: 397.410 ms; percentile samples: 44
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+session.readings_publication | 44 | 896.651 | 896.651 | 20.378 | 34.777 | 72.5%
+electrical.diagnostics | 44 | 59.481 | 59.481 | 1.352 | 1.839 | 4.8%
+station.step | 44 | 340.017 | 52.134 | 7.728 | 11.538 | 4.2%
+station.readiness | 88 | 46.015 | 46.015 | 0.523 | 0.745 | 3.7%
+satellite.advance | 44 | 42.386 | 42.386 | 0.963 | 3.352 | 3.4%
+network.reconcile | 44 | 38.003 | 29.622 | 0.864 | 1.219 | 2.4%
+station.demand | 88 | 24.568 | 24.568 | 0.279 | 0.545 | 2.0%
+network.advance | 44 | 30.423 | 20.285 | 0.691 | 0.943 | 1.6%
+network.invalidate_local | 176 | 17.070 | 17.070 | 0.097 | 0.328 | 1.4%
+station.alerts | 44 | 15.645 | 15.645 | 0.356 | 0.664 | 1.3%
+electrical.reuse_check | 88 | 12.877 | 12.877 | 0.146 | 0.263 | 1.0%
+electrical.step | 44 | 18.750 | 5.873 | 0.426 | 0.548 | 0.5%
+station.traffic | 44 | 3.517 | 3.517 | 0.080 | 0.138 | 0.3%
+station.reconcile | 44 | 153.576 | 3.465 | 3.490 | 4.678 | 0.3%
+communications.advance | 44 | 2.949 | 2.949 | 0.067 | 0.096 | 0.2%
+hf.advance | 44 | 1.159 | 1.159 | 0.026 | 0.058 | 0.1%
+network.schedule_remote | 44 | 1.089 | 1.089 | 0.025 | 0.059 | 0.1%
+station.observations | 44 | 0.882 | 0.882 | 0.020 | 0.031 | 0.1%
+external.advance | 44 | 0.640 | 0.640 | 0.015 | 0.019 | 0.1%
+network.schedule_auto | 44 | 0.360 | 0.360 | 0.008 | 0.010 | 0.0%
+Elapsed solver intervals: 44 / reused 44 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259614 | 11.538
+259632 | 9.629
+259617 | 8.697
+259640 | 8.496
+259629 | 8.254
+259625 | 8.196
+259631 | 8.160
+259633 | 8.152
+259612 | 8.055
+259635 | 7.991

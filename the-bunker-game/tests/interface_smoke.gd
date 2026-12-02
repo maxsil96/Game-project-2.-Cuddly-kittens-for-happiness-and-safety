@@ -3906,6 +3906,23 @@ func _test_remote_node_interface() -> void:
 		var workspace: Rect2 = layout_shell.content.get_global_rect()
 		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._console.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
 		check(workspace.encloses(instrument._route_metrics.get_global_rect()) and workspace.encloses(instrument._identity.get_global_rect()) and workspace.encloses(instrument._record_info.get_global_rect()), "Docked terminal readouts fit base resolution: " + palette)
+		# Detached presentation fixture: a STATUS report may be absent,
+		# current or stale independently of the connection and directory.
+		var status_fixture: Dictionary = fixture_snapshot.duplicate(true)
+		status_fixture.node.report = {}
+		status_fixture.node.equipment_observation = {"quality": "UNKNOWN", "report": {}}
+		instrument.service = "STATUS"
+		instrument.refresh(status_fixture, {})
+		check(instrument._status_tiles.visible and instrument._status_values["SAT TERMINALS"].text == "--", "Unknown STATUS leaves equipment readings blank: " + palette)
+		status_fixture = status_fixture.duplicate(true)
+		status_fixture.node.report = {"received_at": state.scenario_seconds(), "text": "FIXTURE STATUS", "equipment": {"functioning_sat_terminals": 0, "forwarding": false}}
+		status_fixture.node.equipment_observation = {"quality": "CURRENT", "report": status_fixture.node.report.duplicate(true)}
+		instrument.refresh(status_fixture, {})
+		check(instrument._status_values["SAT TERMINALS"].text == "0 / 1" and instrument._status_values["FORWARDING"].text == "DISABLED", "Status tiles display received equipment rather than installation defaults: " + palette)
+		status_fixture = status_fixture.duplicate(true)
+		status_fixture.node.equipment_observation.quality = "STALE"
+		instrument.refresh(status_fixture, {})
+		check(instrument._details.text.begins_with("STALE") and instrument._status_values["SAT TERMINALS"].text == "0 / 1", "Stale STATUS retains its reported values and quality: " + palette)
 		layout_shell.content.remove_child(dock)
 		dock.free()
 	layout_shell.free()

@@ -1197,7 +1197,7 @@ func _cancel_navigation_previews() -> void:
 			overview._cancel_choice()
 
 func _open_logistics_facility(destination: String, source: LogisticsPage) -> void:
-	if page != "logistics" or not is_instance_valid(source) or source != _logistics_page or destination not in LogisticsPage.FACILITIES:
+	if page != "logistics" or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or destination not in LogisticsPage.FACILITIES:
 		return
 	page = destination
 	_render()
@@ -1621,7 +1621,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 		if page == "settings" and kind == "power_static_cache" and value is bool:
 			_power_static_cache = value
 			_render()
-		elif page == "settings" and kind == "logistics_activity_preview" and value is bool:
+		elif page == "settings" and kind == "logistics_activity_preview" and value is bool and value != _logistics_activity_preview:
 			_logistics_activity_preview = value
 			_render()
 		return
@@ -1711,7 +1711,7 @@ func _close_debug_view() -> void:
 func _profile_environment() -> Dictionary:
 	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
 		"fps_limit": preferences.fps_limit, "resolution": str(get_viewport_rect().size),
-		"power_static_cache": _power_static_cache}
+		"power_static_cache": _power_static_cache, "logistics_activity_preview": _logistics_activity_preview}
 
 func _start_live_profile() -> void:
 	_profile_capture = SimulationProfiler.new()

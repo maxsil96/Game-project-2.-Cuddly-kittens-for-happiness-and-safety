@@ -121,6 +121,10 @@ The four installed 256 × 256 SVGs use this format. Run `python3 tools/generate_
 
 The instrument owns all live effects and their observation gating. Missing telemetry must not reveal hidden ice or faults. Fixed-art RF direction is symbolic. Articulated geometry is outside v1. Verify metadata alignment, replacement behavior, palette tint and readability at 1024 × 600 before approving artwork. See COMMUNICATIONS_SYSTEM.md.
 
+### Logistics facility artwork
+
+The replaceable facility illustrations, aspect fitting, palette tint and connection ownership are specified in [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md#preliminary-graphical-implementation-boundary). These panel-level assets require no embedded anchor metadata. Keep SVG source and import metadata under version control; verify replacements in the game at its base display size.
+
 ### Remote-node visual identity
 
 The common remote-node instrument should retain Meridian's legible operating-system framing, palette, stable command placement and readable observation/command feedback. Within that shared structure, use distinct known node-class and organization iconography, header markings and restrained visual accents; satellite instruments may have a different character from terrestrial installations, with military satellites especially distinctive when their affiliation is known. Do not imply unknown affiliation, capabilities or successful access through decoration. No organization branding, specific symbols or full alternate themes are finalized. Keep variation proportional and avoid separate expensive rendering paths.

@@ -1926,7 +1926,10 @@ func _test_logistics_navigation() -> void:
 		check(overview.facility_buttons.size() == 3, "Three facility navigation targets")
 		for button in overview.facility_buttons.values():
 			check(app.shell.content.get_global_rect().encloses(button.get_global_rect()), "Logistics target within workspace")
-		overview.facility_buttons[destination].pressed.emit()
+		var target: Button = overview.facility_buttons[destination]
+		target.pressed.emit()
+		check(app.page == "logistics", "Facility command requires a captured press")
+		_tap_button_signals(target)
 		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Direct facility navigation")
 		overview.facility_requested.emit("logistics_warehouse")
 		check(app.page == destination, "Stale overview cannot navigate")
@@ -1935,7 +1938,18 @@ func _test_logistics_navigation() -> void:
 		check(app.page == destination, "Remember logistics facility workspace")
 		app._dispatch(7)
 		check(app.page == "logistics", "Facility BACK returns to overview")
-	app._logistics_page.facility_buttons["logistics_service"].pressed.emit()
+		if is_instance_valid(overview):
+			overview.facility_requested.emit("logistics_warehouse")
+			check(app.page == "logistics", "Stale overview cannot navigate a replacement overview")
+	var held_overview = app._logistics_page
+	var held: Button = held_overview.facility_buttons["logistics_service"]
+	held.button_down.emit()
+	held_overview.hide()
+	held_overview.show()
+	held.button_up.emit()
+	held.pressed.emit()
+	check(app.page == "logistics", "Hidden facility command cancels held press")
+	_tap_button_signals(held)
 	app._dispatch(4)
 	check(app.page == "logistics", "Active logistics shortcut returns to overview")
 	app._dispatch(7)
@@ -1963,7 +1977,11 @@ func _test_logistics_layout() -> void:
 		var texture: Texture2D = LogisticsPage.ART[index]
 		var art := LogisticsPage.facility_art_rect(facility, texture.get_size())
 		check(texture.get_width() > 0 and texture.get_height() > 0 and is_equal_approx(art.size.aspect(), texture.get_size().aspect()), "Facility texture is imported and aspect fitted")
-		check(facility.encloses(art) and art.end.y <= facility.end.y - 24.0 and art.size.x > LogisticsPage.ART_SIZE.x, "Enlarged artwork clears status footer")
+		var available := Rect2(facility.position + Vector2(10, 5), facility.size - Vector2(20, 33))
+		check(available.grow(0.01).encloses(art) and art.end.y <= facility.end.y - 24.0 and art.size.x > 0.0 and art.size.y > 0.0, "Imported artwork clears footer and fits available rectangle")
+		for source_size in [Vector2(320, 624), Vector2(1024, 160), Vector2(256, 256)]:
+			var alternative := LogisticsPage.facility_art_rect(facility, source_size)
+			check(available.grow(0.01).encloses(alternative) and is_equal_approx(alternative.size.aspect(), source_size.aspect()), "Alternative SVG aspect ratio remains drop-in compatible")
 		check(not facility.intersects(LogisticsPage.COMMAND_STRIP), "Facility target clears reserved commands")
 	# Straight and bent full-length tracks share a centerline with activity glyphs.
 	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
@@ -1999,7 +2017,7 @@ func _test_logistics_layout() -> void:
 			for button in overview.facility_buttons.values():
 				check(workspace.encloses(button.get_global_rect()) and button.size.x > 100.0 and button.size.y > 60.0, "Logistics facility target fits: " + palette)
 			check(overview.find_children("*", "Button", true, false).size() == 3, "Reserved command wells are not interactive controls")
-			check(overview._glyphs.size() == LogisticsPage.ROUTE_POINTS.size() and overview._endpoint_glows.size() == overview._glyphs.size() and overview._route_highlights.size() == overview._glyphs.size() and not overview._activity_layer.visible, "Bounded retained effects hidden by default")
+			check(overview._paths.size() == LogisticsPage.ROUTE_POINTS.size() and overview._activity_layer == null and overview._glyphs.is_empty() and overview._endpoint_glows.is_empty() and overview._route_highlights.is_empty(), "Static overview allocates no preview effects")
 			check(not overview.is_processing(), "No recurring work for static logistics schematic")
 			shell.content.remove_child(overview)
 			overview.queue_free()
@@ -2020,6 +2038,7 @@ func _test_logistics_preview() -> void:
 	app._dispatch(4)
 	var overview = app._logistics_page
 	check(overview.preview_activity and overview.is_processing() and overview._activity_layer.visible, "All logistics paths animate only in preview")
+	check(overview._glyphs.size() == LogisticsPage.ROUTE_POINTS.size() and overview._endpoint_glows.size() == overview._glyphs.size() and overview._route_highlights.size() == overview._glyphs.size(), "Preview pool is bounded to one of each effect per route")
 	var glyph = overview._glyphs[0]
 	var glow = overview._endpoint_glows[0]
 	var highlight = overview._route_highlights[0]
@@ -2061,7 +2080,11 @@ func _test_logistics_preview() -> void:
 	check(not overview.is_processing() and not overview._activity_layer.visible, "Hidden logistics preview suspends effects")
 	overview.show()
 	check(overview.is_processing(), "Visible preview resumes")
-	overview.facility_buttons["logistics_warehouse"].pressed.emit()
+	overview.set_preview_activity(false)
+	check(not overview.is_processing() and not overview._activity_layer.visible, "In-place preview disable stops effects")
+	overview.set_preview_activity(true)
+	check(overview.is_processing() and overview._glyphs[0] == glyph and overview._endpoint_glows[0] == glow and overview._route_highlights[0] == highlight, "In-place preview enable reuses bounded pool")
+	_tap_button_signals(overview.facility_buttons["logistics_warehouse"])
 	check(not app._logistics_page.is_processing() and not app._logistics_page.preview_activity, "Facility detail does not animate overview effects")
 	app._dispatch(7)
 	check(app._logistics_page.is_processing(), "Return to preview overview")
@@ -2069,7 +2092,7 @@ func _test_logistics_preview() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "PREVIEW OFF"), "Disable developer preview")
 	app._dispatch(4)
-	check(not app._logistics_page.is_processing() and not app._logistics_page._activity_layer.visible, "Disabled preview has no recurring work")
+	check(not app._logistics_page.is_processing() and app._logistics_page._activity_layer == null, "Disabled preview has no recurring work or allocated effect layer")
 	check(app.station_session.state.export_state() == before, "Preview and navigation do not mutate station state")
 	app.queue_free()
 	await process_frame

@@ -3,6 +3,7 @@ extends Control
 ## No facility telemetry, service simulation, or gameplay timers exist yet.
 signal facility_requested(destination: String)
 const Palettes = preload("res://ui/palettes.gd")
+const CommandButton = preload("res://ui/command_button.gd")
 const FACILITIES := {
 	"logistics_reclamation": "RECLAMATION CENTER",
 	"logistics_warehouse": "WAREHOUSE",
@@ -85,20 +86,23 @@ func _ready() -> void:
 	if instrument == "logistics":
 		for index in range(ORDER.size()):
 			var destination: String = ORDER[index]
-			var button := Button.new()
+			var button := CommandButton.new()
 			button.name = destination
+			button.focus_mode = Control.FOCUS_NONE
+			button.set_command_binding([instrument, destination])
 			button.tooltip_text = "OPEN " + FACILITIES[destination]
 			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			for style in ["normal", "hover", "pressed", "focus"]:
+			for style in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 				var box := StyleBoxFlat.new()
 				box.draw_center = false
 				box.border_color = _color("accent")
 				box.set_border_width_all(0 if style == "normal" else 2)
 				button.add_theme_stylebox_override(style, box)
-			button.pressed.connect(func() -> void: facility_requested.emit(destination))
+			button.command_pressed.connect(func() -> void: facility_requested.emit(destination))
 			add_child(button)
 			facility_buttons[destination] = button
-		_build_activity_layer()
+		for points in ROUTE_POINTS:
+			_paths.append(TransportPath.new(PackedVector2Array(points)))
 		visibility_changed.connect(_sync_preview)
 	resized.connect(_layout)
 	_layout()
@@ -193,9 +197,10 @@ func _build_activity_layer() -> void:
 	_activity_layer = Node2D.new()
 	_activity_layer.name = "TransportEffects"
 	add_child(_activity_layer)
-	for index in range(ROUTE_POINTS.size()):
-		var path := TransportPath.new(PackedVector2Array(ROUTE_POINTS[index]))
-		_paths.append(path)
+	_activity_layer.position = _offset
+	_activity_layer.scale = Vector2.ONE * _scale
+	for index in range(_paths.size()):
+		var path := _paths[index]
 		var highlight := RouteHighlight.new()
 		var half_width := RAIL_HALF_WIDTH if ROUTE_KINDS[index] == 0 else GUIDEWAY_HALF_WIDTH
 		var edge := half_width + HIGHLIGHT_OFFSET
@@ -229,7 +234,15 @@ func set_preview_activity(enabled: bool) -> void:
 	queue_redraw()
 
 func _sync_preview() -> void:
-	var active := preview_activity and is_visible_in_tree() and is_instance_valid(_activity_layer)
+	var visible_now := is_visible_in_tree()
+	if not visible_now:
+		for button in facility_buttons.values():
+			button.cancel_command_press()
+	var active := preview_activity and visible_now and not _paths.is_empty()
+	# Normal gameplay never allocates demo-only CanvasItems. On explicit
+	# activation create the bounded pool once, then retain it for this page.
+	if active and not is_instance_valid(_activity_layer):
+		_build_activity_layer()
 	set_process(active)
 	if is_instance_valid(_activity_layer):
 		_activity_layer.visible = active
@@ -237,6 +250,9 @@ func _sync_preview() -> void:
 		_place_preview_glyphs()
 
 func _process(delta: float) -> void:
+	if not preview_activity or not is_visible_in_tree():
+		_sync_preview()
+		return
 	_preview_seconds += delta
 	_place_preview_glyphs()
 
@@ -463,8 +479,11 @@ class RouteHighlight:
 	var ink := Color.WHITE
 
 	func set_strength(strength: float) -> void:
-		modulate.a = clampf(strength, 0.0, 1.0)
-		visible = strength > 0.0
+		var alpha := clampf(strength, 0.0, 1.0)
+		if not is_equal_approx(modulate.a, alpha):
+			modulate.a = alpha
+		if visible != (alpha > 0.0):
+			visible = alpha > 0.0
 
 	func _draw() -> void:
 		for edge in [left, right]:

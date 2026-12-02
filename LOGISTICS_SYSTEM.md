@@ -4,7 +4,7 @@
 
 **Status:** graphical overview, preliminary facility instruments and developer activity preview implemented; logistics simulation and operational controls not implemented.
 
-LOGISTICS is Meridian's major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including any dedicated automated inspection and repair drones that are eventually introduced. It does not imply that drones perform all maintenance or that every machine requires an external service unit. The facility arrangement and instrument direction below are agreed working designs, subject to revision as the station's systems and overall gameplay become a more coherent experience.
+LOGISTICS is Meridian's major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including distinct dedicated inspection and repair drone fleets (agreed design, not implemented). It does not imply that drones perform all maintenance or that every machine requires an external service unit. The facility arrangement and instrument direction below are agreed working designs, subject to revision as the station's systems and overall gameplay become a more coherent experience.
 
 Meridian was provisioned for years, potentially decades, of isolation. Extensive strategic stores, workshops and reclamation infrastructure provide the setting justification for continued servicing without a general material economy. Healthy logistics should operate largely autonomously. The operator supervises capabilities and intervenes when condition, throughput, accessibility or competing priorities warrant it.
 
@@ -58,17 +58,61 @@ Ammunition is the established example of a future quantitative operational stock
 
 ## Inspection, maintenance and ownership
 
-LOGISTICS owns shared physical servicing operations and infrastructure, including dedicated automated inspection drones, repair drones and other shared automated service units if introduced. These are logistics assets even when assigned to another subsystem. For shared services, LOGISTICS owns inspection schedules, work orders, assignments, service availability, progress and fulfillment. Distinguish the service performer and coordinator from the owner of the serviced equipment.
+The following is agreed working design, not implemented gameplay. Healthy equipment and servicing infrastructure should operate largely autonomously. The operator intervenes when faults, diagnostic uncertainty, degraded maintenance capabilities, competing service demands or significant damage warrant it; maintenance is not an independent repetitive task economy.
 
-The actual physical repair method is deliberately undecided. Plausible alternatives include dedicated mobile service units, fixed servicing machinery, equipment-integrated inspection and maintenance mechanisms, and combinations of these. Major machinery may have built-in servicing capabilities. Do not assume every repair requires a drone, a replacement part, a warehouse transaction or a common repair duration. No specific unit counts, movement system or mandatory fleet-management mechanic are approved.
+LOGISTICS owns shared physical servicing infrastructure, distinct inspection and repair drone fleets, external inspection schedules, shared service orders, assignments, service availability, progress and fulfillment. Equipment owners retain authority over actual physical condition, failure behavior, local interlocks, operational readiness, local maintenance mechanisms and equipment observations. LOGISTICS coordinates work and supplies but does not independently diagnose hidden equipment truth or reset equipment health.
 
-Equipment owners retain authority over their physical condition, failure behavior, local interlocks, operational readiness and observations. Equipment-integrated mechanisms remain within the relevant equipment owner unless a concrete shared service responsibility warrants another boundary. LOGISTICS may coordinate or supply those operations where appropriate without duplicating their progress or state. Equipment-integrated servicing does not inherently depend on LOGISTICS availability; require that dependency only where the mechanism actually needs a logistics service. Establish one authoritative owner for each operation and state variable; a shared service request is not permission to arbitrarily reset equipment health.
+### Equipment-integrated automated maintenance
 
-Distinguish routine monitoring and built-in self-diagnostics from a physical inspection service. Equipment-specific monitoring remains with the equipment owner; automated inspection units and shared inspection coordination belong to LOGISTICS. Meridian is intended to perform routine automated equipment inspections where appropriate, independently of player repair requests. The inspection method, coverage and cadence remain deferred; inspection can be performed by shared or built-in mechanisms as justified by the equipment. Inspections may reveal previously undetected conditions only to the extent that functioning inspection capability can observe them. Operational failures, continuous monitoring and targeted diagnostics may provide other evidence. An inspection result is not proof of conditions beyond its actual coverage. Keep physical truth separate from reported evidence, including stale or missing observations.
+Reserve integrated automated physical repair for major heavy machinery rather than every station device. The initial equipment direction is:
 
-Distinguish diagnosis, operational recovery (restart or reconfiguration), workaround (degraded operation), and physical repair. A repair may require diagnosis, isolation, access, delivered power, available service capacity, equipment readiness or logistics fulfillment. Use validated equipment-owner commands and outcomes; the affected instrument may initiate or inspect a work order without owning it. Preventative maintenance and the degree of automatic repair authorization remain open.
+| Equipment | Agreed maintenance direction |
+| --- | --- |
+| Geothermal generating machinery | Integrated automatic inspection and repair capabilities |
+| Diesel backup generator or its eventual replacement | Integrated automatic inspection and repair capabilities |
+| Major TECHNICAL machinery | Integrated capabilities where appropriate; identify the specific installations during technical-system design |
+| Simpler equipment, e.g. switchgear | External routine physical inspection and repair; built-in operational monitoring/diagnostics as supported |
 
-Maintenance supports operation and preservation of Meridian, not an independent repetitive task economy. Healthy systems should require little routine intervention. Meaningful decisions emerge from actual equipment conditions, diagnostic uncertainty, dependencies, competing service priorities, temporary workarounds and the consequences of unavailable equipment. Do not introduce arbitrary degradation or unnecessary servicing interactions solely to occupy the player's time.
+The list establishes the intended distinction, not a complete equipment inventory or a universal fault model. Sophisticated diagnostics alone do not imply physical self-repair. Exact local mechanisms, supported fault classes and the remaining heavy machinery equipped with them are equipment-specific decisions.
+
+An integrated maintenance system automatically inspects and reports the conditions within its coverage, and repairs supported faults when prerequisites permit. It may request an abstract material delivery from the warehouse for a local repair or request external inspection/repair when its capabilities are insufficient. Routine requests should generally be autonomous. Local work does not inherently depend on LOGISTICS availability unless a real service or supply is required.
+
+The maintenance hardware itself can fail or degrade independently of the primary machinery. Loss of local inspection or repair does not necessarily stop the primary machine; surviving operational sensors may still report useful evidence. External inspection drones must be able to examine both the machine and its integrated maintenance hardware, and external repair drones must be able to service supported failures of that hardware. Include the integrated maintenance systems in the routine external inspection rota even when their local capabilities are healthy. External findings can identify a need for further investigation or intervention rather than revealing all hidden conditions.
+
+### Observations and fault discovery
+
+Separate actual physical condition, observable operational symptoms and diagnosed causes. For example, a switchgear contact that fails to move as commanded may immediately produce a position mismatch or unexpected circuit behavior. The equipment owner reports that evidence without revealing the precise mechanical cause until an applicable physical inspection or other sufficiently capable diagnostic method identifies it. Do not prescribe a particular installed contact or fault mechanism here.
+
+Local monitoring, local automated inspection and external drone inspection are distinct evidence sources. Record the last successful external inspection and its timestamp for each covered equipment target; show this information when viewing that equipment. Retain the last known physical findings and their age when inspection becomes overdue or unavailable, clearly distinguishing stale/unverified information from current operational telemetry. Do not refresh an observation merely because a scheduled deadline has elapsed. Inspection reveals only conditions within its actual coverage; a fault can exist before it is detected.
+
+### External inspection service
+
+Inspection drones are a distinct type from repair drones. Routinely inspect all equipment requiring external physical inspection, including the integrated maintenance hardware above. Equipment-specific cadence and coverage can differ. The service center coordinates the external schedule autonomously; the operator can also request a targeted inspection without waiting for the normal rota. Such a request is expedited work, not instantaneous diagnosis: it remains subject to available capacity, dispatch/travel time and inspection prerequisites.
+
+Routine inspections may be abstracted as scheduled equipment inspections fulfilled through available service capacity, without individual persistent work orders or explicit drone journeys for every ordinary check. A functioning service center with sufficient available inspection capacity maintains the intended schedule. Reduced capacity delays work; absent usable capacity prevents new inspections from being fulfilled. Do not require the entire installed fleet to be available for any work to progress. Targeted work and routine work must share the same capacity without double-counting committed units.
+
+The service center must expose aggregate schedule health so the operator does not have to inspect every instrument to discover overdue work. Report inspection delays and overdue coverage, with a means of identifying affected equipment; exact register fields, delay statistics and prioritization rules remain to be designed. Preserve the distinction between intended due time and delayed fulfillment so overdue work is not hidden by pushing the schedule forward. Restored capacity permits overdue work to resume; it does not instantly refresh every equipment observation.
+
+### Repair escalation and authorization
+
+Use the following capability hierarchy where applicable; it is not a mandatory sequence for every fault.
+
+| Service | Intended behavior |
+| --- | --- |
+| Autonomous local repair | Integrated maintenance corrects supported faults with local capability. |
+| Material-assisted local repair | Local maintenance obtains abstract replacement supplies and completes the supported repair itself. |
+| External repair | Dedicated repair drones or another explicitly supported shared mechanism perform work the equipment cannot do locally. |
+| Significant recovery | Severe degradation may require operator investigation, authorization, reconfiguration or restoration of prerequisites before repair is possible. Exact mechanics deferred. |
+
+Do not require every repair to consume materials, use a drone or take a common duration. Ordinary integrated maintenance and appropriate external requests/dispatches should operate autonomously; some equipment and faults require manual repair requests, and significant external repairs generally warrant operator authorization. Leave room for meaningful manual recovery after major failures or events. The exact automatic/manual classification, dispatch priorities, required materials and eligibility are equipment-specific design decisions.
+
+Distinguish diagnosis, operational recovery (restart or reconfiguration), workaround (degraded operation) and physical repair. Work may require diagnosis, isolation, access, delivered power, available service capacity, equipment readiness or logistics fulfillment. Validate the applicable prerequisites and apply physical repair outcomes through the equipment owner. A completed service is not permission to repair unrelated faults or expose unobserved conditions. Subsequent observations establish the resulting known condition.
+
+### Shared servicing integration
+
+Develop the service center first, with real shared servicing behavior and explicit equipment-owner boundaries. A minimal integration contract should cover stable target identity, supported service, eligibility/prerequisites, inspection outcome, accepted completion and subsequent observations. These are responsibilities, not finalized method signatures. The station coordinator mediates explicit requests and outcomes; equipment owners need not duplicate the shared schedule or repair queue, and LOGISTICS need not know the internal workings of every machine.
+
+Use clearly identified development/test fixtures where other equipment owners do not yet implement faults and servicing. Integrate at least one real equipment owner early enough to validate the contract before broad adoption by other subsystem development work. Do not introduce permanent fictional test equipment, a universal component-level damage model, or a generic repair framework in advance of demonstrated need. Exact interfaces, lifecycle states, fleet sizes, dispatch/travel/turnaround durations, power and charging dependencies remain open.
 
 ## Relationship to TECHNICAL systems
 
@@ -86,7 +130,7 @@ Slow autonomous restoration of a severely degraded warehouse to a minimum functi
 
 Logistics processes use the same station timeline and causal rules during attended operation and terminal suspension. Configured inspections, replenishment, distribution and servicing progress only when their actual prerequisites permit. Failures, interruptions and completion remain meaningful when the operator is absent. Do not use sleep-specific repair shortcuts or infer that elapsed time alone guarantees successful work.
 
-Apply the [simulation development contract](ARCHITECTURE.md#simulation-development-contract) before implementing each substantial model. Prefer explicit deadlines, accumulated active progress, periodic observations or proportionate analytical advancement where appropriate. Account for changes in dependencies at their actual boundaries, avoid unnecessary per-second scans and preserve coherent state and progress across save/load. Integrate actual delivered power through the existing electrical contract when a consumer is introduced. Use observed conditions for alerts and resumption reports; do not expose hidden truth or invent events. Follow the established persistence and verification contracts.
+Apply the [simulation development contract](ARCHITECTURE.md#simulation-development-contract) before implementing each substantial model. Prefer scheduled inspection deadlines and capacity-aware fulfillment for routine work, and explicit deadlines or accumulated active progress for targeted inspections and repairs. Use proportionate analytical advancement where justified; avoid modeling individual vehicle journeys or creating work orders merely to represent routine activity. Account for changes in dependencies at their actual boundaries, avoid unnecessary per-second scans and preserve coherent state and progress across save/load. Integrate actual delivered power through the existing electrical contract when a consumer is introduced. Use observed conditions for alerts and resumption reports; do not expose hidden truth or invent events. Follow the established persistence and verification contracts.
 
 ## Operator instruments and development scope
 
@@ -119,6 +163,10 @@ The preliminary readout layout provides the following presentation targets. All 
 
 As mechanics become available, distinguish idle, active, constrained, interrupted and unavailable evidence. Count only operations in the relevant scope: internal moves are distinct from station-facing dispatches/returns; returning units are a subset of away units, and returning and expected-back counts must not be added together. ETAs estimate the next relevant arrival or return in station simulated time, not a guarantee of work without prerequisites. Unknown readings remain unavailable, not zero or idle. No aggregate strategic reserve percentage is shown. Docked/available units and other summary readings may be added when justified; detailed destinations, assignments and work orders belong in the relevant facility instruments. Refine or remove fields when concrete gameplay establishes useful semantics.
 
+### Service center supervision (agreed direction)
+
+The functional service center instrument will expose distinct inspection and repair availability, explicit service operations where modeled, and routine inspection schedule health, including overdue coverage/delays and affected equipment. Equipment instruments show their own external inspection timestamp and applicable findings, and expose supported inspection/repair requests through validated interfaces. The overview remains aggregate. Exact controls, layouts and readings follow the concrete model; the current graphical draft has no live servicing telemetry.
+
 ### Facility navigation
 
 Each primary facility opens its dedicated preliminary instrument directly. The depot and station-facing registers are informational, not additional selectable facilities. Facility detail pages currently show artwork and static role descriptions, with unavailable telemetry and no operational controls. Follow the [MFD logistics navigation contract](MFD_INTERFACE.md#logistics-navigation) for pointer and softkey behavior.
@@ -149,13 +197,14 @@ Retain the static schematic independently of effects. Cache route geometry and l
 
 ### Incremental gameplay development
 
-Develop incrementally against concrete gameplay. A possible first slice is a persistent equipment fault, observable discovery, a validated maintenance request, timed servicing and equipment-owner restoration. A candidate for design discussion is an electrical contact that fails to move as commanded: distinguish requested switching, actual contact position, latent fault condition and observed evidence under electrical ownership. Shared servicing, if selected for that scenario, must have explicit prerequisites and progress, with restoration applied through the equipment owner and verified by subsequent observations. The candidate does not establish a particular installed contact, initiating event, repair method, timing or required first implementation. Establish the specific servicing concept and equipment dependencies before committing to the mechanic; the preliminary overview does not settle those decisions. Do not build generic repair, inventory, transport or equipment frameworks in advance of a demonstrated need.
+Begin with the service center and its shared inspection and repair capabilities, following the integration direction above. A candidate first end-to-end equipment slice is a persistent failed switching operation, observable symptom, external diagnosis, validated repair request, timed fulfillment and equipment-owner restoration verified by subsequent observations. The candidate does not establish a particular installed contact, initiating event, repair method or required first integration target. Establish the concrete simulation contract, capacity/timing model and equipment dependencies before implementation; develop detailed warehouse/reclamation mechanics when needed for meaningful supply-dependent work.
 
 ## Deferred decisions
 
 - Installed warehouse, workshop and reclamation machinery; capacities, operational stock categories, processing and return benefits.
-- Dedicated service units versus fixed or equipment-integrated mechanisms; their actual capabilities, ownership boundaries, power and other dependencies.
-- Inspection methods and cadence; fault coverage, service prerequisites, operation progress, interruption, prioritization and automation policy.
+- Inspection/repair drone fleet sizes, readiness, lifecycle, actual capabilities, charging/power and other dependencies; exact fixed and equipment-integrated maintenance mechanisms and remaining eligible machinery.
+- Inspection methods and cadence, coverage, capacity accounting, overdue metrics, travel/operation timings, interruption, prioritization, and fault-specific automatic/manual authorization rules.
+- Concrete equipment-owner servicing interfaces, simulation/persistence contract and initial integration target.
 - Preventative maintenance, repair outcomes, distribution abstraction and spatial accessibility.
 - Recovery mechanisms for the logistics infrastructure itself.
 - Future security integration and detailed utility dependencies.

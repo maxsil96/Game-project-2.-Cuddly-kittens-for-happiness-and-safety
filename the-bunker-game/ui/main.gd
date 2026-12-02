@@ -816,6 +816,7 @@ func _render() -> void:
 		context.add_child(map_heading)
 		_remote_map = NetworkPage.NetworkMap.new()
 		_remote_map.palette_id = preferences.palette
+		_remote_map.context_only = true
 		_remote_map.pan = _network_pan
 		_remote_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_remote_map.clip_contents = true

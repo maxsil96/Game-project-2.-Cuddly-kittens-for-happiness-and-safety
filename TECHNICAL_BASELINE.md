@@ -66,7 +66,7 @@ Run from the repository root after import with the pinned engine (PowerShell; se
 & $godot --headless --path the-bunker-game --script res://tests/suspension_benchmark.gd -- --seconds=36000 --case=nominal --mode=bulk --solver-compare=1 --export=1
 ```
 
-The paired option is bulk-only; it measures conditional and unconditional electrical paths separately from the same reference-prepared fixture, checks final persisted station state and electrical forecast outside timing, and exports separate reports. It does not independently verify every new owner or all intermediate transitions. The older shadow-only option has been retired. The active case includes provisional satellite archive generation, with a known historically observed blocking step; do not use that isolated spike to infer normal throughput or redesign the provisional gameplay solely for optimization.
+The paired option is bulk-only; it measures conditional and unconditional electrical paths separately from the same reference-prepared fixture, checks final persisted station state and electrical forecast outside timing, and exports separate reports. It does not independently verify every new owner or all intermediate transitions. The older shadow-only option has been retired. The current active case includes provisional satellite archive generation, with a historically observed blocking step. GET EPH is approved for retirement under the [DATA design](DATA_SYSTEM.md#initial-implementation-boundary), but the current workload and profiler remain unchanged until implementation. At removal, update the active fixture and affected scopes to supported representative workloads; preserve historical reports and do not compare unlike workloads as a measured speedup.
 
 ### Simulation profiler
 

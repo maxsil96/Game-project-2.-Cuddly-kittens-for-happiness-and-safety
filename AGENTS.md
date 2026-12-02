@@ -32,6 +32,10 @@ Consult [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md) when developing generation,
 
 Consult [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md) when developing communications equipment, external relay networks, remote services or their instruments. Distinguish implemented behavior from the agreed working design.
 
+## Data system
+
+Consult [DATA_SYSTEM.md](DATA_SYSTEM.md) when developing local content, virtual files, information acquisition/processing or the DATA instrument. Distinguish agreed design from implemented behavior; follow the existing simulation and ownership contracts.
+
 ## Station-wide alerts
 
 Consult [ALERT_SYSTEM.md](ALERT_SYSTEM.md) when introducing or changing subsystem alerts, their condition logic or the shared alert instruments. Subsystems own their alert policy; reuse local diagnostics where applicable and submit observable conditions through the shared framework.

@@ -105,6 +105,16 @@ static func contact_at(windows: Array, now: int, offset: int = 0) -> Dictionary:
 			return result
 	return result
 
+# Known local contact timing only. No analytic pointing or marker allocation.
+func contact_window(id: String, now: int) -> Dictionary:
+	if not _records.has(id):
+		return {}
+	var record: Dictionary = _records[id]
+	var window := contact_at(record.windows, now, Baseline.SCENARIO_PHASE_OFFSET)
+	window["id"] = id
+	window["designation"] = record.designation
+	return window
+
 func prediction(id: String, now: int) -> Dictionary:
 	if not _records.has(id):
 		return {}

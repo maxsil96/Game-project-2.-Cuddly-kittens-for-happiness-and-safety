@@ -61,6 +61,8 @@ var _satellite: SatellitePage
 var _satellite_data: SatelliteDataPage
 var _network: NetworkPage
 var _remote_node: RemoteNodePage
+var _remote_map: NetworkPage.NetworkMap
+var _remote_map_focused := false
 var _remote_target := ""
 var _remote_positions: Dictionary = {}
 var _remote_commands: Dictionary = {}
@@ -636,6 +638,8 @@ func _render() -> void:
 	_satellite_data = null
 	_network = null
 	_remote_node = null
+	_remote_map = null
+	_remote_map_focused = false
 	_remote_commands.clear()
 	_catalogue = null
 	_catalogue_commands.clear()
@@ -789,14 +793,50 @@ func _render() -> void:
 		_update_status()
 		return
 	elif page == "remote_node":
-		shell.heading.text = "MFD // REMOTE ACCESS TERMINAL"
+		shell.heading.text = "MFD // EXTERNAL NETWORK / REMOTE ACCESS"
+		var workspace := HBoxContainer.new()
+		workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		workspace.add_theme_constant_override("separation", 6)
+		shell.content.add_child(workspace)
+		var map_frame := PanelContainer.new()
+		map_frame.custom_minimum_size.x = 206
+		var map_style := Palettes.style(preferences.palette, "panel", "border")
+		map_style.content_margin_left = 4
+		map_style.content_margin_right = 4
+		map_frame.add_theme_stylebox_override("panel", map_style)
+		workspace.add_child(map_frame)
+		var context := VBoxContainer.new()
+		context.add_theme_constant_override("separation", 3)
+		map_frame.add_child(context)
+		var map_heading := Label.new()
+		map_heading.text = "NETWORK / " + _remote_target
+		map_heading.add_theme_font_size_override("font_size", 11)
+		map_heading.add_theme_color_override("font_color", Palettes.color(preferences.palette, "accent"))
+		map_heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		context.add_child(map_heading)
+		_remote_map = NetworkPage.NetworkMap.new()
+		_remote_map.palette_id = preferences.palette
+		_remote_map.pan = _network_pan
+		_remote_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_remote_map.clip_contents = true
+		_remote_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		context.add_child(_remote_map)
+		_remote_map.resized.connect(_focus_remote_map)
+		var map_back := Button.new()
+		map_back.text = "RETURN TO NETWORK"
+		map_back.focus_mode = Control.FOCUS_NONE
+		map_back.add_theme_font_size_override("font_size", 11)
+		map_back.pressed.connect(_dispatch_context.bind(7))
+		context.add_child(map_back)
 		_remote_node = RemoteNodePage.new(preferences.palette, _remote_target, _remote_positions.get(_remote_target, {}))
 		_remote_node.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		shell.content.add_child(_remote_node)
+		_remote_node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		workspace.add_child(_remote_node)
 		_remote_node.command_requested.connect(_remote_pointer_command.bind(_remote_node))
 		_remote_node.view_local_requested.connect(_remote_view_local.bind(_remote_node))
 		_remote_node.selection_changed.connect(_update_remote_slots)
 		_refresh_remote_node()
+		_refresh_remote_map()
 		_update_status()
 		return
 	elif page == "hf_link":
@@ -1059,6 +1099,7 @@ func _refresh_overview() -> void:
 		_update_catalogue_slots()
 	if is_instance_valid(_remote_node):
 		_refresh_remote_node()
+		_refresh_remote_map()
 	if is_instance_valid(_network):
 		var now := station_session.state.scenario_seconds()
 		var contacts = station_session.state.satellites.contacts
@@ -2107,8 +2148,8 @@ func _satellite_pointer_command(command: Dictionary, source: SatellitePage) -> v
 	if page != "satellite" or not is_instance_valid(_satellite) or source != _satellite or source._preview_active():
 		return
 	var result: Dictionary
-	if command.action == "rack":
-		result = station_session.satellite_data_command("rack", _satellite.terminal_id, command.value)
+	if command.action in ["rack", "connect", "disconnect"]:
+		result = station_session.satellite_data_command(command.action, _satellite.terminal_id, command.value)
 	else:
 		result = station_session.satellite_command(command.action, _satellite.terminal_id, command.value)
 	_satellite.show_result(result)
@@ -2195,6 +2236,26 @@ func _open_remote_node(id: String, source: NetworkPage) -> void:
 	_render()
 	if is_instance_valid(_remote_node):
 		_remote_node.initial_discovery()
+
+# Context-only reuse of the real map: no construction register, commands,
+# input capture or mutation of the parent map's remembered pan.
+func _focus_remote_map() -> void:
+	if not is_instance_valid(_remote_map) or _remote_map.snapshot.is_empty() or _remote_map.size.y <= 0.0:
+		return
+	if _remote_map.snapshot.nodes.has(_remote_target) and _remote_map.snapshot.nodes[_remote_target].definition.kind != "ORBITAL":
+		var point := _remote_map.ground_point(_remote_target)
+		_remote_map.set_pan(_remote_map.pan + point.x - _remote_map.visible_extent().x * 0.5)
+	_remote_map_focused = true
+
+func _refresh_remote_map() -> void:
+	if not is_instance_valid(_remote_map):
+		return
+	var now := station_session.state.scenario_seconds()
+	var contacts = station_session.state.satellites.contacts
+	_remote_map.refresh(station_session.state.network.readings(), contacts.predictions(now), "node", _remote_target, contacts.predictions(now - 60))
+	if not _remote_map_focused:
+		_focus_remote_map()
+	_remote_map.refresh_traffic(station_session.state.network.route_traffic(), station_session.state.communications_traffic())
 
 func _refresh_remote_node() -> void:
 	if not is_instance_valid(_remote_node):

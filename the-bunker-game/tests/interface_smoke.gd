@@ -3629,6 +3629,19 @@ func _test_data_archive_interface() -> void:
 	check(app.station_session.state.network.export_state() == before.network, "Offline read does not send network traffic")
 	_right_click()
 	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.selected_id == "sample.correspondence.v1", "BACK restores archive selection")
+	# A double-click cannot follow a row binding that changed away and back.
+	var old_row = app._archive_page._rows[0]
+	var first_click := InputEventMouseButton.new()
+	first_click.button_index = MOUSE_BUTTON_LEFT
+	first_click.pressed = true
+	old_row.gui_input.emit(first_click)
+	_tap_button_signals(old_row)
+	app._archive_page.set_category("SOFTWARE")
+	app._archive_page.set_category("CORRESPONDENCE")
+	first_click.double_click = true
+	old_row.gui_input.emit(first_click)
+	_tap_button_signals(old_row)
+	check(app.page == "data", "Rebound row cannot inherit earlier double-click")
 	app._archive_page.set_category("ROUTINE")
 	var row = app._archive_page._rows[0]
 	var click := InputEventMouseButton.new()

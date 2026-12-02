@@ -1,5 +1,5 @@
 extends VBoxContainer
-## Detached local archive presentation; only OPEN requests a read transition.
+## Detached local archive presentation; OPEN and validated double-click request a read transition.
 signal slots_changed
 signal open_requested(id: String)
 const Palettes = preload("res://ui/palettes.gd")
@@ -147,6 +147,7 @@ func _ready() -> void:
 	_label(metadata, "// SELECTED RECORD", 11, "accent")
 	_metadata = _label(metadata, "", 12, "text")
 	_metadata.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_metadata.max_lines_visible = 3
 	_sync_register()
 
 func _build_viewer() -> void:
@@ -178,8 +179,8 @@ func refresh(records: Array[Dictionary], current_revision: int) -> void:
 		return
 	revision = current_revision
 	_records = records
-	_sync_header_counts()
 	if not viewer_id.is_empty():
+		_sync_header_counts()
 		_sync_viewer()
 	else:
 		_sync_register()
@@ -227,7 +228,8 @@ func _style_selection(button: Button, selected: bool) -> void:
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", normal if selected else hover)
-	for role in ["font_color", "font_hover_color", "font_pressed_color"]:
+	button.add_theme_stylebox_override("hover_pressed", normal if selected else hover)
+	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 		button.add_theme_color_override(role, Palettes.color(palette_id, "background" if selected else "text_bright"))
 
 func _bind_row(row: CommandButton, id: String, index: int) -> void:

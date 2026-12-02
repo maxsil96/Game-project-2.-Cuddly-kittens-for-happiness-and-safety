@@ -3924,6 +3924,9 @@ func _test_remote_archive_acquisition() -> void:
 		if not state.network.remote_services.jobs.has(index.job_id):
 			break
 	check(state.network.remote_services.descriptor("WX-01", document_id) == RemoteServices.DOCUMENT and state.archive.readings().is_empty(), "Received descriptors are not locally possessed content")
+	var canceled := session.remote_command("download", "WX-01", document_id)
+	check(canceled.accepted and session.remote_command("cancel", "WX-01", document_id, canceled.job_id).accepted, "Exact cancellation retires unfinished request")
+	check(not state.network.remote_services.jobs.has(canceled.job_id) and not state.archive.contains(document_id), "Cancellation never grants local content")
 	var download := session.remote_command("download", "WX-01", document_id)
 	check(download.accepted, "Session admits exact acquired content descriptor")
 	if not download.accepted:
@@ -3984,6 +3987,12 @@ func _test_remote_archive_acquisition() -> void:
 	check(state.archive.unread_count() == 1, "New durable document is unread")
 	check(session.hf_command("disconnect").accepted and session.open_archive_record(document_id) and state.archive.unread_count() == 0, "Committed record is readable offline")
 	var read_snapshot := state.export_state()
+	var repeated_receipt := {"id": document_id, "source": "WX-01", "size": RemoteServices.DOCUMENT.size,
+		"issued_at": RemoteServices.DOCUMENT.issued_at, "received_at": state.scenario_seconds()}
+	check(state.archive.commit_remote_receipt(repeated_receipt, state.scenario_seconds()) and state.export_state() == read_snapshot, "Duplicate completed receipt is idempotent and preserves original metadata")
+	var wrong_receipt := repeated_receipt.duplicate(true)
+	wrong_receipt.size += 1
+	check(not state.archive.commit_remote_receipt(wrong_receipt, state.scenario_seconds()) and state.export_state() == read_snapshot, "Receipt must match immutable revision size")
 	check(not session.remote_command("download", "WX-01", document_id).accepted and state.export_state() == read_snapshot, "Already possessed revision cannot be downloaded again or reset read state")
 	var read_copy := State.new(TimingFixture.new())
 	check(read_copy.restore_candidate(read_snapshot).is_empty() and read_copy.export_state() == read_snapshot and read_copy.archive.record(document_id).read, "Committed canonical record and read status survive station save")

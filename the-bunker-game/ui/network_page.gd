@@ -496,29 +496,19 @@ class NetworkMap extends Control:
 				target.draw_line(corner, corner - Vector2(x * 7, 0), ink, 2.0)
 				target.draw_line(corner, corner - Vector2(0, y * 7), ink, 2.0)
 
-	func _glyph(kind: String, p: Vector2, ink: Color, fill: Color, layer: CanvasItem = null) -> void:
-		var target: CanvasItem = self if layer == null else layer
+	func _draw_ground_glyph(kind: String, p: Vector2, ink: Color, fill: Color) -> void:
 		match kind:
-			"ORBITAL":
-				target.draw_rect(Rect2(p - Vector2(9, 12), Vector2(18, 24)), fill)
-				target.draw_rect(Rect2(p - Vector2(9, 12), Vector2(18, 24)), ink, false, 1.6)
-				for x in [-31.0, 14.0]:
-					target.draw_rect(Rect2(p + Vector2(x, -7), Vector2(17, 14)), fill)
-					target.draw_rect(Rect2(p + Vector2(x, -7), Vector2(17, 14)), ink, false, 1.3)
-					target.draw_line(p + Vector2(x + 8.5, -7), p + Vector2(x + 8.5, 7), ink)
-				target.draw_line(p + Vector2(-14, 0), p + Vector2(-9, 0), ink)
-				target.draw_line(p + Vector2(9, 0), p + Vector2(14, 0), ink)
 			"WEATHER":
-				target.draw_circle(p, 15, fill)
-				target.draw_arc(p, 15, 0, TAU, 32, ink, 1.6, true)
-				target.draw_polyline(PackedVector2Array([p+Vector2(-10,3), p+Vector2(-5,-4), p, p+Vector2(5,5), p+Vector2(10,-3)]), ink, 1.5, true)
+				_ground_layer.draw_circle(p, 15, fill)
+				_ground_layer.draw_arc(p, 15, 0, TAU, 32, ink, 1.6, true)
+				_ground_layer.draw_polyline(PackedVector2Array([p+Vector2(-10,3), p+Vector2(-5,-4), p, p+Vector2(5,5), p+Vector2(10,-3)]), ink, 1.5, true)
 			_:
 				var shape := PackedVector2Array([p+Vector2(0,-16), p+Vector2(15,12), p+Vector2(-15,12)])
-				target.draw_colored_polygon(shape, fill)
+				_ground_layer.draw_colored_polygon(shape, fill)
 				shape.append(shape[0])
-				target.draw_polyline(shape, ink, 1.6, true)
-				target.draw_line(p + Vector2(0,-7), p + Vector2(0,7), ink, 1.3)
-				target.draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
+				_ground_layer.draw_polyline(shape, ink, 1.6, true)
+				_ground_layer.draw_line(p + Vector2(0,-7), p + Vector2(0,7), ink, 1.3)
+				_ground_layer.draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
 
 	# A retained bridge may belong to a previously tracked target or rack.
 	func bridge_uses_current_uplink(bridge: Dictionary, uplink: String) -> bool:
@@ -576,7 +566,6 @@ class NetworkMap extends Control:
 		_label(Vector2(12, 82), "LEO", muted, 12)
 		_label(Vector2(12, 166), "REGIONAL RELIEF / NTS", muted, 12)
 		var active_edges := {}
-		var active_uplinks := {}
 		var selected_path: Dictionary = {}
 		var marks := chain_marks()
 		var inspected_bridge: Dictionary = snapshot.bridges.get(selection_id, {}) if selection_kind == "bridge" else {}
@@ -589,7 +578,6 @@ class NetworkMap extends Control:
 				continue
 			for edge in node.path.get("edges", []):
 				active_edges[edge] = true
-			active_uplinks[node.path.get("uplink", "")] = true
 			if selection_kind == "node" and selection_id == id:
 				selected_path = node.path
 		for id in snapshot.edges:
@@ -758,7 +746,7 @@ class NetworkMap extends Control:
 			var candidate: bool = id in eligible_nodes
 			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
-			_glyph(node.definition.kind, p, ink, fill, _ground_layer)
+			_draw_ground_glyph(node.definition.kind, p, ink, fill)
 			if node.status == "REACHABLE":
 				_ground_layer.draw_arc(p, 21, 0, TAU, 40, ink, 1.2, true)
 			elif node.status == "STALE":

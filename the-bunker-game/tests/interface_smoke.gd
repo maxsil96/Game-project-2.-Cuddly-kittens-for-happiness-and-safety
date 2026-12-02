@@ -3901,6 +3901,7 @@ func _test_remote_node_interface() -> void:
 		app.free()
 		return
 	check(not app._remote_node._job("DISCOVER").is_empty(), "First reachable OPEN conditionally requests service register")
+	_check_docked_map_projection(app, state)
 	for step in range(35):
 		session.advance(1.0)
 		if app._remote_node._service_buttons["REPOSITORY"].visible:
@@ -3939,6 +3940,7 @@ func _test_remote_node_interface() -> void:
 		if job.get("received", 0) > 0:
 			break
 	check(app._remote_node._bar.visible and app._remote_node._bar.value > 0 and not state.archive.contains(id), "Actual partial reception drives progress indicator")
+	_check_docked_map_projection(app, state)
 	var activity: Dictionary = state.network.remote_node_reading("WX-01").traffic
 	check(activity.rx > 0 and app._remote_node._rx.text == "RX %d B" % activity.rx, "RX annunciator reflects actual destination byte grants")
 	var log_before := state.export_state()
@@ -3991,6 +3993,7 @@ func _test_remote_node_interface() -> void:
 		dock.free()
 	layout_shell.free()
 	check(session.hf_command("disconnect").accepted and app._remote_node._connection.text.contains("OFFLINE"), "Loss of route keeps terminal open and visibly offline")
+	_check_docked_map_projection(app, state)
 	check(app._remote_node._entry_buttons.has(id) and app._remote_node.caption(3).is_empty() and app._remote_node.caption(4) == "CANCEL", "Offline directory and partial transfer retained")
 	var offline := state.export_state()
 	_comms_button(app._remote_node._service_buttons["OVERVIEW"])

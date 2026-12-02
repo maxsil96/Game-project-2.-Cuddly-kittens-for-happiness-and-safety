@@ -187,7 +187,9 @@ func _ready() -> void:
 	_metadata = _label(metadata, "", 12, "text")
 	_metadata.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_metadata.max_lines_visible = 3
-	_sync_register()
+	# The controller publishes the first detached snapshot after _ready.
+	# Do not clear the remembered selection against an empty placeholder.
+	_open.disabled = true
 
 func _build_viewer(parent: Control) -> void:
 	var record_panel := _panel(parent, true)
@@ -213,7 +215,7 @@ func _build_software() -> void:
 	var register := _panel(body, true)
 	register.get_parent().size_flags_stretch_ratio = 1.0
 	_label(register, "// INSTALLED SOFTWARE REGISTER", 12, "accent")
-	_label(register, "NO INSTALLED-SOFTWARE MODEL", 13, "muted")
+	_label(register, "INSTALLED STATE UNAVAILABLE", 13, "muted")
 	_label(register, "// DEVELOPMENT EXAMPLES", 12, "accent")
 	for id in SOFTWARE_EXAMPLES:
 		var item: Dictionary = SOFTWARE_EXAMPLES[id]
@@ -236,7 +238,7 @@ func _build_software() -> void:
 	var notice := _panel(self)
 	_label(notice, "SOFTWARE REGISTER / INSPECTION ONLY", 12, "accent")
 	_label(notice, "Installation, capability management and utility execution are not implemented.", 12, "muted")
-	_sync_software()
+	# Preserve remembered selection until the first real snapshot arrives.
 
 func _has_software_examples() -> bool:
 	for record in _records:
@@ -256,7 +258,7 @@ func _sync_software() -> void:
 		_style_selection(row, id == software_selection)
 	if software_selection.is_empty():
 		_software_title.text = "NO COMPONENT SELECTED"
-		_software_details.text = "No installed software records are available."
+		_software_details.text = "No owner-reported installed software records are available."
 		_software_description.text = "This workspace will display owner-reported software when installation and utility gameplay are implemented."
 	else:
 		var item: Dictionary = SOFTWARE_EXAMPLES[software_selection]

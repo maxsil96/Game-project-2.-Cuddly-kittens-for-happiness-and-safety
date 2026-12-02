@@ -243,6 +243,7 @@ func _run() -> void:
 	_test_route_evidence()
 	_test_remote_service_transport()
 	_test_remote_service_queue()
+	_test_remote_archive_acquisition()
 	_test_shared_route_capacity()
 	_test_route_scheduling()
 	_test_routed_reply_timing()
@@ -3887,3 +3888,111 @@ func _test_remote_service_queue() -> void:
 	check(owner.queued_ids() == range(1, RemoteServices.JOB_LIMIT + 1), "Stable queue order")
 	owner.finish(1, "CANCELED", {}, 100)
 	check(not owner.prepare("DISCOVER", "OVERFLOW").is_empty(), "Explicit cancellation frees queue slot")
+
+# Real station composition: acquisition is independent of page lifetime.
+# Reuse ordinary HF setup and explicit route construction; only the
+# damaged fixture edge is restored directly by the test.
+func _test_remote_archive_acquisition() -> void:
+	var session := Session.new(TimingFixture.new())
+	var state := session.state
+	var document_id: String = RemoteServices.DOCUMENT_ID
+	var before := state.export_state()
+	check(not session.remote_command("download", "WX-01", document_id).accepted and state.export_state() == before, "Unseen remote revision cannot enter DATA")
+	check(state.archive.readings().is_empty(), "No authored content in normal initial archive")
+	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote archive fixture HF")
+	session.advance(15.0)
+	state.external_world.set_edge_enabled("T01", true)
+	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "WX-01"], ["T01", "T03"])
+	check(session.network_chain_submit(preview).accepted, "Remote archive fixture explicit ground chain")
+	session.advance(55.0)
+	var discovery := session.remote_command("discover", "WX-01")
+	check(discovery.accepted, "Session admits remote discovery")
+	if not discovery.accepted:
+		session.free()
+		return
+	for step in range(35):
+		session.advance(1.0)
+		if not state.network.remote_services.jobs.has(discovery.job_id):
+			break
+	var index := session.remote_command("index", "WX-01")
+	check(index.accepted, "Session admits previously reported repository")
+	if not index.accepted:
+		session.free()
+		return
+	for step in range(35):
+		session.advance(1.0)
+		if not state.network.remote_services.jobs.has(index.job_id):
+			break
+	check(state.network.remote_services.descriptor("WX-01", document_id) == RemoteServices.DOCUMENT and state.archive.readings().is_empty(), "Received descriptors are not locally possessed content")
+	var download := session.remote_command("download", "WX-01", document_id)
+	check(download.accepted, "Session admits exact acquired content descriptor")
+	if not download.accepted:
+		session.free()
+		return
+	var job_id: int = download.job_id
+	var snapshot := state.export_state()
+	check(not session.remote_command("cancel", "RLY-01", document_id, job_id).accepted and not session.remote_command("cancel", "WX-01", "other", job_id).accepted and not session.remote_command("download", "WX-01", document_id).accepted and state.export_state() == snapshot, "Reject stale held identities and duplicate active acquisition")
+	for step in range(40):
+		session.advance(1.0)
+		var job: Dictionary = state.network.remote_services.jobs.get(job_id, {})
+		if job.get("received", 0) > 0:
+			break
+	var partial: Dictionary = state.network.remote_services.jobs.get(job_id, {})
+	check(partial.get("state") == "ACTIVE" and partial.get("received", 0) > 0 and not state.archive.contains(document_id), "Partial reception cannot create DATA record")
+	if partial.get("state") != "ACTIVE" or partial.get("received", 0) <= 0:
+		session.free()
+		return
+	var offset: int = partial.received
+	check(session.hf_command("disconnect").accepted, "Interrupt transfer by explicit local disconnect")
+	check(state.network.remote_services.jobs[job_id].state == "INTERRUPTED" and state.network.remote_services.jobs[job_id].received == offset and not state.archive.contains(document_id), "Disconnected transfer preserves progress without committing content")
+	var interrupted_snapshot := state.export_state()
+	check(not session.remote_command("resume", "WX-01", document_id, job_id).accepted and state.export_state() == interrupted_snapshot, "Offline resume is rejected without new intent")
+	var offline_copy := State.new(TimingFixture.new())
+	var offline_error := offline_copy.restore_candidate(interrupted_snapshot)
+	check(offline_error.is_empty() and offline_copy.export_state() == interrupted_snapshot, "Station restores interrupted content and acquired metadata: " + offline_error)
+	check(session.hf_command("connect").accepted, "Reconnect retained ground configuration")
+	for step in range(55):
+		session.advance(1.0)
+		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	check(state.network.remote_services.jobs[job_id].state == "INTERRUPTED" and state.network.remote_services.jobs[job_id].received == offset, "Reconnection cannot silently resume document")
+	var resumed := session.remote_command("resume", "WX-01", document_id, job_id)
+	check(resumed.accepted, "Explicit session resume")
+	if not resumed.accepted:
+		session.free()
+		return
+	session.advance(12.0)
+	var pending_snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var copy := State.new(TimingFixture.new())
+	var problem := copy.restore_candidate(pending_snapshot)
+	check(problem.is_empty() and copy.export_state() == pending_snapshot, "Restore in-flight station content acquisition: " + problem)
+	var continued := problem.is_empty()
+	for step in range(180):
+		session.advance(1.0)
+		if continued:
+			copy.advance(1.0)
+		if state.archive.contains(document_id):
+			break
+	check(state.archive.contains(document_id) and not state.network.remote_services.jobs.has(job_id), "Complete content commits to DATA and retires job at the same station boundary")
+	if continued:
+		check(copy.export_state() == state.export_state(), "Restored acquisition continues to identical committed state")
+	if not state.archive.contains(document_id):
+		session.free()
+		return
+	var record := state.archive.record(document_id)
+	check(record.id == document_id and record.source == "WX-01" and record.size == RemoteServices.DOCUMENT.size and record.issued_at == RemoteServices.DOCUMENT.issued_at and record.received_at == state.scenario_seconds() and not record.sample and not record.read and not record.body.is_empty(), "Canonical authored receipt has exact provenance and body")
+	check(state.archive.unread_count() == 1, "New durable document is unread")
+	check(session.hf_command("disconnect").accepted and session.open_archive_record(document_id) and state.archive.unread_count() == 0, "Committed record is readable offline")
+	var read_snapshot := state.export_state()
+	check(not session.remote_command("download", "WX-01", document_id).accepted and state.export_state() == read_snapshot, "Already possessed revision cannot be downloaded again or reset read state")
+	var read_copy := State.new(TimingFixture.new())
+	check(read_copy.restore_candidate(read_snapshot).is_empty() and read_copy.export_state() == read_snapshot and read_copy.archive.record(document_id).read, "Committed canonical record and read status survive station save")
+	var invalid := read_snapshot.duplicate(true)
+	invalid.archive.records[document_id].source = "RLY-01"
+	check(not State.new(TimingFixture.new()).restore_candidate(invalid).is_empty(), "Reject altered canonical provenance")
+	invalid = read_snapshot.duplicate(true)
+	invalid.network.remote_services.observations["WX-01"].erase("INDEX")
+	check(not State.new(TimingFixture.new()).restore_candidate(invalid).is_empty(), "Reject possessed remote revision without acquired descriptor")
+	session.set_config_paused(true)
+	check(session.load_archive_samples() == 6 and state.archive.record(document_id).read and state.archive.readings().size() == 7, "Developer samples do not overwrite or duplicate canonical content")
+	session.free()

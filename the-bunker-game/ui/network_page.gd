@@ -656,7 +656,7 @@ class NetworkMap extends Control:
 		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if not event.pressed:
-			var clicked := _dragging and not _drag_moved and event.position.distance_to(_drag_start) <= 4.0
+			var clicked: bool = _dragging and not _drag_moved and event.position.distance_to(_drag_start) <= 4.0
 			if cancel_drag():
 				if clicked and preview_nodes.is_empty():
 					background_clicked.emit()

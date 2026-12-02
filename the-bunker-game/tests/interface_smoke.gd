@@ -478,6 +478,8 @@ func _run() -> void:
 	geometry_map._scale_factor = geometry_map.view_scale()
 	geometry_map._origin = Vector2.ZERO
 	geometry_map._clear_hits()
+	var empty_clicks: Array = []
+	geometry_map.background_clicked.connect(func(): empty_clicks.append(true))
 	var pan_press := InputEventMouseButton.new()
 	pan_press.button_index = MOUSE_BUTTON_LEFT
 	pan_press.pressed = true
@@ -498,7 +500,19 @@ func _run() -> void:
 	check(is_equal_approx(geometry_map.pan, 100.0), "Reverse drag responds immediately after clamp")
 	pan_press.pressed = false
 	geometry_map._gui_input(pan_press)
-	check(not geometry_map._dragging, "Release ends map drag")
+	check(not geometry_map._dragging and empty_clicks.is_empty(), "Release ends map drag without deselecting")
+	pan_press.pressed = true
+	geometry_map._gui_input(pan_press)
+	pan_press.pressed = false
+	geometry_map._gui_input(pan_press)
+	check(empty_clicks.size() == 1, "Blank click emits deselection on release")
+	geometry_map.preview_nodes = ["RLY-01"]
+	pan_press.pressed = true
+	geometry_map._gui_input(pan_press)
+	pan_press.pressed = false
+	geometry_map._gui_input(pan_press)
+	check(empty_clicks.size() == 1, "Blank click preserves BUILD preview")
+	geometry_map.preview_nodes.clear()
 	geometry_map._hit_nodes["MERIDIAN"] = Rect2(190, 210, 40, 40)
 	var picked: Array = []
 	geometry_map.selected.connect(func(kind: String, id: String): picked.append([kind, id]))
@@ -3721,6 +3735,9 @@ func _test_remote_node_interface() -> void:
 		return
 	app._network.select_item("node", "WX-01")
 	var original_pan: float = app._network._map.pan
+	app._network._map.background_clicked.emit()
+	check(app._network.selected_id == "MERIDIAN" and is_equal_approx(app._network._map.pan, original_pan), "Background deselection returns to node overview without recentering")
+	app._network.select_item("node", "WX-01")
 	var before := state.export_state()
 	check(app._network.command_slots().get(6, {}).get("action") == "open_node" and app._network._command_buttons[6].visible, "Offline endpoint offers pointer OPEN")
 	_comms_button(app._network._command_buttons[6])
@@ -3740,6 +3757,7 @@ func _test_remote_node_interface() -> void:
 	# commands, not a fixture repair or a pre-established connection.
 	app._network.select_item("node", "RLY-01")
 	check(app._network._snapshot.nodes.has("RLY-04") and not app._network._snapshot.edges.has("T01"), "Map shows the new relay and no retired direct edge")
+	check(app._network._map.ground_point("RLY-01").y < app._network._map.ground_point("RLY-04").y, "Channel A relay occupies the unobstructed upper site")
 	_comms_button(app._network._command_buttons[3])
 	check(app._network.has_preview() and app._network._map.eligible_nodes.has("RLY-04") and app._network._map.eligible_nodes.has("RLY-02"), "Channel A relay can build toward both adjacent relays")
 	if not app._network.has_preview():
@@ -3757,6 +3775,27 @@ func _test_remote_node_interface() -> void:
 		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
 			break
 	check(state.network.readings().nodes["WX-01"].status == "REACHABLE", "New ground chain establishes verified weather station access")
+	# Exercise the retained animation using a fresh deterministic sample on
+	# the real map. Direction, pan transforms and expiry are presentation.
+	var map = app._network._map
+	var epoch: int = state.scenario_seconds()
+	var sample := {"interval_end": epoch + 1, "routes": [{"uplink": "HF-01", "nodes": ["RLY-01"], "edges": [], "direction": "tx", "bytes": 48}]}
+	map.focus_node("RLY-01")
+	map.refresh_traffic(sample)
+	check(map._traffic_segments.size() == 1 and map.is_processing() and map._traffic_segments[0].a == map._point("MERIDIAN") and map._traffic_segments[0].b == map._point("RLY-01"), "TX arrows follow outbound route")
+	sample.interval_end += 1
+	sample.routes[0].direction = "rx"
+	map.refresh_traffic(sample)
+	check(map._traffic_segments.size() == 1 and map._traffic_segments[0].a == map._point("RLY-01"), "RX arrows reverse direction")
+	var pool_size: int = map._traffic_glyphs.size()
+	var key: Array = map._visual_key.duplicate(true)
+	map._process(0.1)
+	check(map._traffic_glyphs.size() == pool_size and map._visual_key == key, "Animation reuses retained glyphs and leaves static topology unchanged")
+	map._process(1.0)
+	check(not map.is_processing() and map._traffic_segments.is_empty(), "Traffic animation expires and idles")
+	# Reset only the synthetic sample gate before continuing real gameplay.
+	map._traffic_interval = epoch
+
 	app._network.select_item("node", "WX-01")
 	_comms_button(app._network._command_buttons[6])
 	if app.page != "remote_node":

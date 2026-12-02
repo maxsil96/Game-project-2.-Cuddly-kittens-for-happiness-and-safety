@@ -4019,6 +4019,8 @@ func _test_remote_service_transport() -> void:
 		var job: Dictionary = router.remote_services.jobs.get(download, {})
 		if job.get("state") == "ACTIVE" and job.received > 0 and not restored_once:
 			var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
+			check(router.remote_readings().jobs[download] == router.remote_node_reading("WX-01").jobs[download], "Aggregate and terminal transport projections agree")
+			check(router.export_state() == snapshot, "Transport projections leave saved job unchanged")
 			var copy := NetworkRouter.new(world, null, TimingFixture.new())
 			check(copy.restore_state(snapshot, now, links, bindings) and copy.export_state() == snapshot, "In-flight content and received cache restore exactly")
 			var invalid := snapshot.duplicate(true)

@@ -4,14 +4,15 @@ extends RefCounted
 const KINDS := ["DISCOVER", "INDEX", "DOWNLOAD"]
 const JOB_LIMIT := 8
 const FRAME_BYTES := 32
-const DOCUMENT_ID := "wx01.technical.v1"
-# Provisional balance and authored definition identity. No file body in a
-# directory response or in a simulated transfer buffer.
-const DOCUMENT := {"id": DOCUMENT_ID, "title": "WX-01 — Technical Description",
-	"category": "DOCUMENTS", "size": 8192, "issued_at": 0}
+const Authored = preload("res://simulation/data/authored_documents.gd")
+# Directory responses use the same immutable revision definition as DATA.
+const DOCUMENT_ID := Authored.WX_ID
+const DOCUMENT := Authored.WX_DESCRIPTOR
 var jobs: Dictionary = {}
 var observations: Dictionary = {}
 var sequence := 0
+# Derived receipt index; ordinary intervals do no job scan when none completes.
+var _completed: Dictionary = {}
 
 static func valid_request(request: Variant) -> bool:
 	if not request is Dictionary or request.size() != 5:
@@ -167,6 +168,7 @@ func finish(id: int, outcome: String, reply: Dictionary, now: int) -> String:
 			job.state = "RECEIVED"
 			job.receipt = {"id": request.content, "source": request.target, "size": request.size,
 				"issued_at": reply.data.descriptor.issued_at, "received_at": now}
+			_completed[id] = true
 		else:
 			if not observations.has(request.target):
 				observations[request.target] = {}
@@ -179,6 +181,21 @@ func finish(id: int, outcome: String, reply: Dictionary, now: int) -> String:
 	else:
 		jobs.erase(id)
 	return "DENIED" if outcome == "REACHABLE" else outcome
+
+# Station coordinator owns the handoff. Retire only the exact receipt
+# after DATA has accepted it. This is not a remote acknowledgement.
+func completed_receipts() -> Dictionary:
+	var result := {}
+	for id in _completed:
+		result[id] = jobs[id].receipt.duplicate(true)
+	return result
+
+func retire_receipt(id: int, receipt: Dictionary) -> bool:
+	if not _completed.has(id) or jobs[id].state != "RECEIVED" or jobs[id].receipt != receipt:
+		return false
+	_completed.erase(id)
+	jobs.erase(id)
+	return true
 
 func readings(known: Dictionary) -> Dictionary:
 	var result := {"observations": {}, "jobs": {}}
@@ -253,4 +270,8 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 	sequence = snapshot.sequence
 	jobs = snapshot.jobs.duplicate(true)
 	observations = snapshot.observations.duplicate(true)
+	_completed.clear()
+	for id in jobs:
+		if jobs[id].state == "RECEIVED":
+			_completed[id] = true
 	return true

@@ -92,7 +92,7 @@ Add or extend reproducible fixture scenarios in `simulation/debug/profile_worklo
 
 Compare matching engine, revision, inputs, duration, execution mode and instrumentation. Examine absolute cost, invocation count, inclusive/exclusive timing, worst steps and scaling as well as total work and wall time. Compare uninstrumented throughput to establish actual benefit. Use short runs first; repeat anomalous or small differences and reserve long runs and target-hardware requests for substantial changes or milestones. Report what the workload verifies and what it does not. No hardware-dependent timing CI gate or fixed per-owner budget is established.
 
-### PR #66 — remote access performance baseline protocol (measurements pending)
+### PR #66 — remote access performance baseline protocol
 
 Use the same pinned engine and host as the prior low-end laptop measurements. Before optimization, run uninstrumented 600-second bulk comparisons and separate instrumented profiles; repeat the identical cases after remediation. Capture exact Git HEAD and keep the JSON/TXT reports. Do not compare instrumented times directly against uninstrumented throughput. Run the new fixture regression first; no host timing threshold in CI.
 
@@ -106,6 +106,34 @@ foreach ($case in @("nominal", "active", "remote", "network")) {
 For short interactive comparisons, arm a live capture from CONFIG → DEBUG → PROFILER, visit the intended page and remain there for a fixed representative duration; return to CONFIG to end capture and export. Use 1x, matching palette, resolution, VSync and frame cap. Record observed FPS separately on NETWORK (idle and active) and the WX-01 remote terminal (idle, download, expanded console); use identical initial state and actions where practical. The isolated graphical benchmark does not render these instruments.
 
 Focused timing scopes: `network.path_reconstruct`, `network.invalidate_local`, `network.exchange_advance`, `network.schedule_remote`, `network.schedule_auto`, `network.full_readings`, `network.remote_readings`, `ui.network_page`, `ui.remote_map`, `ui.remote_terminal`, `ui.network_predictions`. Use inclusive/exclusive timing correctly: a path reconstruction can be nested under scheduler or readings; do not sum overlapping inclusive values. UI scopes cover synchronous projection and refresh, not GPU rendering or later drawing/animation frames. Capture attachment is nullable, nonpersistent and has no gameplay effects. The profiler measures some very short calls; small instrumented deltas need confirmation through uninstrumented runs. Baseline preparation does not change transport, rendering, cache or scheduling algorithms. Broader route-cache reuse requires a separate validity analysis and correctness comparison.
+
+#### Measured pre-optimization baseline
+
+Owner-provided JSON/TXT captures in `benchmarks/results/`, Windows Pentium N4200, Godot 4.7.2. Headless revision `66f22cc`, 600 simulated seconds per case, bulk, zero reported benchmark failures (clock checks; not full-state cross-partition comparison). The timings-on/off pairs are separate runs and show host variability; use matched comparisons rather than treating their difference as instrumentation overhead.
+
+| Workload | Uninstrumented wall (s) | Instrumented wall (s) | Invalidation exclusive (ms / share) |
+| --- | ---: | ---: | ---: |
+| NOMINAL | 3.236 | 2.637 | 117.682 / 4.48% |
+| ACTIVE | 4.591 | 4.305 | 319.522 / 7.44% |
+| REMOTE | 3.767 | 4.019 | 1082.458 / 27.03% |
+| NETWORK | 5.688 | 5.932 | 1650.375 / 27.88% |
+
+Each profile recorded 2400 invalidation calls. REMOTE starts during a partial download, not a sustained repeated-download workload. Route reconstruction was significant in ACTIVE and NETWORK; remote scheduler exclusive cost was below 0.15% in all four cases.
+
+Interactive revision `cddd237`, reported viewport 1067 × 600, 1x, 60 FPS cap, VSync on. Capture labels supplied by owner, in report timestamp order (UTC, 2 December 2026). Approximate capture-average frame rate is recorded frame gaps divided by wall duration, including navigation; the maximum gap is not attributable to a particular operation. Scope costs are mean inclusive times per invocation, not whole-frame or GPU measurements.
+
+| Capture / report UTC | Duration (s) | Approx. FPS | Max frame gap (ms) | Map/page refresh (ms) | Terminal refresh (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| G1 scrolling / 04:58:31 | 45.6 | 56.4 | 154.1 | 24.91 | — |
+| G1 idle / 04:59:42 | 41.5 | 58.6 | 146.2 | 23.82 | — |
+| G2 traffic / 05:03:51 | 56.9 | 56.4 | 175.5 | 33.75 | — |
+| G3 terminal idle / 05:05:58 | 54.2 | 57.7 | 171.9 | 27.07 | 4.12 |
+| G4 download / 05:07:37 | 37.2 | 56.7 | 181.4 | 27.88 | 5.84 |
+| G5 COMMS idle / 05:09:25 | 44.6 | 50.9 | 397.4 | — | — |
+
+G1 scrolling includes pointer panning (reported FPS drops); G5 had no connections or traffic. G5 publication averaged 20.38 ms but its internal COMMS cost was not separately scoped in this baseline. Network prediction work averaged 12.40–14.00 ms per map refresh; docked map accounted for 83–87% of the combined map/terminal cost. Actual drawing and input costs remain unisolated. These observations motivate exact timing-only projections, narrower map reads, network reconciliation analysis and focused COMMS/panning investigation.
+
+Initial presentation optimization: NETWORK, docked map and COMMS constellation countdowns use a timing-only contact projection (see COMMUNICATIONS_SYSTEM). No model advancement, orbital geometry, contact windows, radio behavior, persistence or detailed sky-plot projection changed. Timing parity regression added; runtime verification and measured comparison pending. Continue comparing the same captures and headless workloads after substantive remediation.
 
 ### Historical simulation performance evidence
 

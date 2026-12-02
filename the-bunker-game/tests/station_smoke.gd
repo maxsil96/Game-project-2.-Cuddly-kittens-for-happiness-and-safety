@@ -364,9 +364,9 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 11 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
-	unsupported.format_version = 10
-	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 10 without replacing current save")
+	check(SaveStore.FORMAT_VERSION == 12 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = 11
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 11 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -1174,7 +1174,7 @@ func _test_network_connection_records() -> void:
 	check(ConnectionRecords.bridge_identity(known, hf, path, hops).is_empty(), "Reject path starting at different uplink target")
 	# Ground forwarding changes do not create a new orbital bridge identity.
 	var from_hf := ConnectionRecords.bridge_identity(known, hf,
-		["RLY-01", "RLY-04", "RLY-02", "RLY-03", "LEO-001"], ["T04", "T05", "T02", "S01R"])
+		["RLY-01", "RLY-02", "RLY-03", "LEO-001"], ["T05", "T02", "S01R"])
 	check(not from_hf.is_empty() and from_hf.orbital_hops == [["S01R", "RLY-03", "LEO-001"]], "Ground prefix omitted from orbital identity")
 	var alternate := known.duplicate(true)
 	alternate.edges["TEST-GROUND"] = {"a": "RLY-01", "b": "RLY-03"}
@@ -1267,7 +1267,7 @@ func _test_network_configuration_operations() -> void:
 	var untouched := local.export_records()
 	check(local.activate_bridge(first, nodes, edges, {}).is_empty() and local.export_records() == untouched, "Missing current binding rejects activation atomically")
 	var hf := ConnectionRecords.binding(known, "HF-01", "RLY-01", "NET-01", "A")
-	check(local.configured_for_use("S01R") and local.activate_bridge(hf, ["RLY-01", "RLY-04", "RLY-02", "RLY-03", "LEO-001"], ["T04", "T05", "T02", "S01R"], {"HF-01": hf}).is_empty(), "Confirmed orbital hop cannot bypass unconfirmed ground prefix")
+	check(local.configured_for_use("S01R") and local.activate_bridge(hf, ["RLY-01", "RLY-02", "RLY-03", "LEO-001"], ["T05", "T02", "S01R"], {"HF-01": hf}).is_empty(), "Confirmed orbital hop cannot bypass unconfirmed ground prefix")
 	var a := local.activate_bridge(first, nodes, edges, {"SAT-LR": first})
 	check(not a.is_empty(), "Activate explicitly confirmed bridge")
 	# Equipment change is an explicit event before a new binding is selected.
@@ -2167,7 +2167,7 @@ func _test_connection_chain_station() -> void:
 		if state.network.export_state()["_pending"].is_empty():
 			break
 		live.advance(1.0)
-	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-04", "RLY-02"], ["T04", "T05"])
+	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "RLY-03"], ["T05", "T02"])
 	if preview.is_empty():
 		check(false, "Station creates chain preview")
 		live.free()
@@ -2193,7 +2193,7 @@ func _test_connection_chain_station() -> void:
 			live.advance(1.0)
 			copy.advance(1.0)
 			check(copy.export_state() == state.export_state(), "Chain continuation preserves station state and traffic")
-		check(copy.network.configuration.configured_for_use("T04") and copy.network.configuration.configured_for_use("T05") and copy.network.connection_chain_readings()[0].status == "COMPLETE", "Restored chain completes both hops")
+		check(copy.network.configuration.configured_for_use("T05") and copy.network.configuration.configured_for_use("T02") and copy.network.connection_chain_readings()[0].status == "COMPLETE", "Restored chain completes both hops")
 	live.free()
 
 func _test_reconstructed_forwarding() -> void:
@@ -2674,7 +2674,7 @@ func _test_live_orbital_constellation() -> void:
 	check(snapshot.predictions[0].id == "LEO-001" and state.satellites.contacts.prediction("LEO-017", start).seconds_to_start == 45, "Production uses refined opening")
 	var directory := state.network.readings()
 	check(directory.nodes.size() == 27 and directory.edges.size() == 38 and directory.nodes.has("HEO-001") and directory.nodes.has("HEO-002") and not directory.nodes.has("ORB-01"), "Known topology includes HEO and four crosslinks without legacy targets")
-	check(directory.nodes.has("RLY-04") and not directory.edges.has("T01") and directory.edges["T04"].a == "RLY-01" and directory.edges["T04"].b == "RLY-04" and directory.edges["T05"].a == "RLY-04" and directory.edges["T05"].b == "RLY-02", "Production topology routes around escarpment without retired direct link")
+	check(directory.nodes.has("RLY-04") and not directory.edges.has("T01") and directory.edges["T04"].a == "RLY-01" and directory.edges["T04"].b == "RLY-04" and directory.edges["T05"].a == "RLY-01" and directory.edges["T05"].b == "RLY-02", "Production topology routes around escarpment without retired direct link")
 	for edge in ["T02", "T03", "T04", "T05"]:
 		check(state.external_world.edge_available(edge, start) and not directory.edges[edge].configured, "Healthy initial physical ground link still requires explicit logical establishment: " + edge)
 	check(state.external_world.relay_upstream(), "Production RLY-01 has physically available upstream relay")
@@ -3916,13 +3916,13 @@ func _test_remote_archive_acquisition() -> void:
 	check(session.hf_command("channel", "A").accepted and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote archive fixture HF")
 	session.advance(15.0)
 	check(state.external_world.edge_available("T04", state.scenario_seconds()) and state.external_world.edge_available("T05", state.scenario_seconds()), "New terrain-aware ground path initially healthy")
-	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-04", "RLY-02", "WX-01"], ["T04", "T05", "T03"])
+	var preview := state.preview_network_chain("HF-01", ["RLY-01", "RLY-02", "WX-01"], ["T05", "T03"])
 	check(session.network_chain_submit(preview).accepted, "Remote archive fixture explicit ground chain")
 	for step in range(100):
 		session.advance(1.0)
 		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
 			break
-	check(state.network.readings().nodes["WX-01"].path.get("edges", []) == ["T04", "T05", "T03"], "WX-01 acquired through the new ground route")
+	check(state.network.readings().nodes["WX-01"].path.get("edges", []) == ["T05", "T03"], "WX-01 acquired through the new ground route")
 	var discovery := session.remote_command("discover", "WX-01")
 	check(discovery.accepted, "Session admits remote discovery")
 	if not discovery.accepted:

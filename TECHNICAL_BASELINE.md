@@ -38,15 +38,15 @@ No fixed general performance budget, frame-rate target or requirement to maintai
 
 ### Simulation advancement baseline
 
-Current measured baseline: the consolidated electrical hybrid pilot at `1bdbf8f869e0ffef9cf4d28d52bb8b75fc5599e0`, Windows Intel Pentium N4200, Godot 4.7.2. The first pilot is complete. These measurements are evidence for the [simulation development contract](ARCHITECTURE.md#simulation-development-contract), not universal performance requirements or permission to simplify gameplay.
+Latest measured ten-hour electrical checkpoint: the consolidated electrical hybrid pilot at `1bdbf8f869e0ffef9cf4d28d52bb8b75fc5599e0`, Windows Intel Pentium N4200, Godot 4.7.2. The first pilot is complete. These measurements are evidence for the [simulation development contract](ARCHITECTURE.md#simulation-development-contract), not universal performance requirements or permission to simplify gameplay.
 
-| Current verification / workload | Result |
+| Electrical checkpoint / workload | Result |
 | --- | --- |
 | Ten-hour nominal headless bulk | 145.324 s conditional vs 168.032 s unconditional (13.51% less wall time; exact final state and electrical forecast match) |
 | Initial historical ten-hour checkpoint | 179.698 s; current conditional run is 19.13% shorter, subject to cross-revision variability |
 | 600 s nominal same-build comparison | Approximately 12% less wall time; 600/600 reused in the instrumented run |
 | 600 s distress repeated comparison | No reproducible material wall-time penalty; 22 reuse / 578 fallback intervals in the instrumented run |
-| Provisional ten-hour suspension objective | Less than 30 s including normal suspension overhead; approximately 4.84x current raw throughput still needed |
+| Provisional ten-hour suspension objective | Less than 30 s including normal suspension overhead; approximately 4.84x that measured raw throughput still needed |
 
 See the [final ten-hour checkpoint](#final-ten-hour-nominal-checkpoint) and historical measurements for revision identity, full precision and limitations. The current coordinator still executes ordered one-second intervals; conditional electrical solving, narrow observation and power-coordination paths are implemented. Terminal suspension, actual wake responsiveness and analytical/global interval skipping are not implemented. Further optimization is driven by concrete new features and measured bottlenecks, not obligatory migration. ARM64/cyberdeck performance is not established by laptop results.
 
@@ -88,7 +88,7 @@ Export JSON/TXT from the GUI to [benchmarks/results](benchmarks/results/README.m
 
 Follow the [simulation development and verification contracts](ARCHITECTURE.md#simulation-development-contract). A substantial recurring or scalable operation should have a focused measurement when existing scopes do not expose its cost. Prefer explicit capture attachment via `StationState.set_profiler()` and existing owner references. The capture is nullable and session-local; balance `begin_scope("domain.operation")` and `end_scope()` on every path, and leave the ordinary path free of timing allocations and expensive reporting. Use stable descriptive scope names. Add counters only for meaningful invocation, reuse or fallback behavior. Do not make gameplay depend on profiler state or host time.
 
-Add or extend reproducible fixture scenarios in `simulation/debug/profile_workloads.gd` when existing nominal, active and distress cases do not exercise a substantial new workload. Construct a detached station using validated inputs and commands; verify that intended operating states, dependencies and pending operations are actually present. Keep the fixture setup outside measured execution. When appropriate exercise normal, active and adverse regimes at representative equipment/operation counts; do not require new scenarios for every small feature. Extend the owner and station regression tests (and reference comparisons where appropriate) separately from the benchmark. A fixture or reference that shares the same new algorithm cannot independently prove that algorithm's correctness.
+Add or extend reproducible fixture scenarios in `simulation/debug/profile_workloads.gd` when existing nominal, active, remote, network and distress cases do not exercise a substantial new workload. Construct a detached station using validated inputs and commands; verify that intended operating states, dependencies and pending operations are actually present. Keep the fixture setup outside measured execution. When appropriate exercise normal, active and adverse regimes at representative equipment/operation counts; do not require new scenarios for every small feature. Extend the owner and station regression tests (and reference comparisons where appropriate) separately from the benchmark. A fixture or reference that shares the same new algorithm cannot independently prove that algorithm's correctness.
 
 Compare matching engine, revision, inputs, duration, execution mode and instrumentation. Examine absolute cost, invocation count, inclusive/exclusive timing, worst steps and scaling as well as total work and wall time. Compare uninstrumented throughput to establish actual benefit. Use short runs first; repeat anomalous or small differences and reserve long runs and target-hardware requests for substantial changes or milestones. Report what the workload verifies and what it does not. No hardware-dependent timing CI gate or fixed per-owner budget is established.
 
@@ -117,6 +117,8 @@ Focused scopes for integrated comparisons:
 
 Inclusive scopes may overlap; compare exclusive costs or matching inclusive boundaries, not sums of nested work. Deferred CanvasItem callbacks measure CPU draw-command construction, not GPU work, render submission or all engine layout. Capture attachment is nullable, nonpersistent and gameplay-neutral; resolve the current attachment at draw time rather than holding a stopped capture. Idle COMMS need not produce RF draws. Since retained ground/miniature layers split scopes, compare combined calls/time with historical totals. Small instrumented deltas require uninstrumented confirmation.
 
+For planner-only scaling, run `& $godot --headless --path the-bunker-game --script res://tests/network_benchmark.gd` from the repository root. The opt-in benchmark compares reconstructed 22-satellite and synthetic 50-satellite planner batches at 1x/5x, with HF and explicitly selected HEO bridges. Planner-only timing does not measure integrated exchanges, rendered FPS or cyberdeck performance.
+
 The communications specification owns the current [route validity](COMMUNICATIONS_SYSTEM.md#routing-and-evidence), [map layers](COMMUNICATIONS_SYSTEM.md#network--reconstruction-and-further-development), [remote projections](COMMUNICATIONS_SYSTEM.md#unified-remote-node-interaction) and [orbital lookup](COMMUNICATIONS_SYSTEM.md#analytical-predictions-and-terrain) contracts. Do not retain time-dependent route ranking across intervals without independent dependency analysis. Current regressions compare structural proof reuse against the original validator over ACTIVE (90 s), REMOTE (90 s) and NETWORK (240 s) workloads; compare detached map fields and selected-node/aggregate job projections; verify supply/style parity, held commands, contact boundaries against a linear oracle, crop/resize/lifetime and draw retention where headless callbacks execute. These are finite equivalence checks, not proof of arbitrary topologies or rendered parity.
 
 #### Measured pre-optimization baseline
@@ -143,7 +145,7 @@ Interactive revision `cddd237`, reported viewport 1067 × 600, 1x, 60 FPS cap, V
 | G4 download / 05:07:37 | 37.2 | 56.7 | 181.4 | 27.88 | 5.84 |
 | G5 COMMS idle / 05:09:25 | 44.6 | 50.9 | 397.4 | — | — |
 
-G1 scrolling includes pointer panning (reported FPS drops); G5 had no connections or traffic. G5 publication averaged 20.38 ms but its internal COMMS cost was not separately scoped in this baseline. Network prediction work averaged 12.40–14.00 ms per map refresh; docked map accounted for 83–87% of the combined map/terminal cost. Actual drawing and input costs remain unisolated. These observations motivate exact timing-only projections, narrower map reads, network reconciliation analysis and focused COMMS/panning investigation.
+G1 scrolling includes pointer panning (reported FPS drops); G5 had no connections or traffic. G5 publication averaged 20.38 ms but its internal COMMS cost was not separately scoped in this baseline. Network prediction work averaged 12.40–14.00 ms per map refresh; docked map accounted for 83–87% of the combined map/terminal cost. At this baseline, drawing and input costs were not isolated. The measured first pass below addresses timing-only projections, narrower map reads, reconciliation and COMMS/panning presentation.
 
 #### First optimization pass — comparative evidence (2 December 2026)
 

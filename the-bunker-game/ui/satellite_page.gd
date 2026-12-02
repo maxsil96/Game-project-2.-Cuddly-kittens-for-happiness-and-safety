@@ -205,6 +205,7 @@ var _choice_status: Label
 var _apply: Button
 var _cancel: Button
 var _track_button: Button
+var _session_button: Button
 var _heat_buttons: Array[Button] = []
 const SMART_ROWS := 5
 var _smart_ids: Array[String] = []
@@ -344,7 +345,11 @@ func _ready() -> void:
 	_label(right, "// TRACK CONTROL", 13, "accent")
 	_target = _label(right, "", 12, "text_bright")
 	_orientation = _label(right, "", 12, "text")
-	_track_button = _control(right)
+	var track_actions := HBoxContainer.new()
+	track_actions.add_theme_constant_override("separation", 3)
+	right.add_child(track_actions)
+	_track_button = _control(track_actions)
+	_session_button = _control(track_actions)
 	right.add_child(HSeparator.new())
 	_label(right, "// RECEIVER", 13, "accent")
 	_receiver = _label(right, "", 12, "text")
@@ -646,6 +651,9 @@ func _update_controls() -> void:
 	_orb_box.disabled = not _target_allowed() or _preview_active()
 	_rack_box.disabled = _unit.data.active or _preview_active()
 	_set_button(_track_button,"HOLD" if _unit.track_requested else "TRACK","hold" if _unit.track_requested else "track","",not _preview_active() and not _unit.target.is_empty())
+	var data: Dictionary = _unit.data
+	_set_button(_session_button, "DROP" if data.active else "CONNECT", "disconnect" if data.active else "connect", "", not _preview_active() and (data.active or data.can_connect))
+	_session_button.tooltip_text = "Drop active session" if data.active else ("Connect selected target" if data.can_connect else "Requires assigned ready processor and RF readiness; see SAT DATA")
 	for i in range(3):
 		var mode: String = ["OFF","ANTI-ICE","DE-ICE"][i]
 		var chosen: bool = _unit.heater_mode == mode
@@ -807,7 +815,12 @@ func command_slots() -> Dictionary:
 		slots[4] = _command("ANTI-ICE", "heater", "ANTI-ICE")
 	if _unit.heater_mode != "DE-ICE":
 		slots[5] = _command("DE-ICE", "heater", "DE-ICE")
-	slots[6] = _command("SAT DATA", "data", "")
+	if _unit.data.active:
+		slots[6] = _command("DROP", "disconnect", "")
+	elif _unit.data.can_connect:
+		slots[6] = _command("CONNECT", "connect", "")
+	else:
+		slots[6] = _command("SAT DATA", "data", "")
 	slots[9] = _command("CATALOGUE", "catalogue", "")
 	if not _unit.data.active:
 		slots[8] = _command("NET", "rack", "NET-02" if _unit.data.rack == "NET-01" else "NET-01")
@@ -822,6 +835,9 @@ func _command(caption: String, action: String, value: String) -> Dictionary:
 		binding.append(_pair.get("tx", ""))
 	if action in ["track", "hold", "target", "smart_pick"] or (action in ["target_pick", "target_apply"] and not _rack_preview):
 		binding.append(_unit.get("target", ""))
+	elif action in ["connect", "disconnect"]:
+		binding.append(_unit.get("target", ""))
+		binding.append(_unit.get("data", {}).get("rack", ""))
 	elif action == "rack" or (action in ["target_pick", "target_apply"] and _rack_preview):
 		binding.append(_unit.get("data", {}).get("rack", ""))
 	elif action == "heater":

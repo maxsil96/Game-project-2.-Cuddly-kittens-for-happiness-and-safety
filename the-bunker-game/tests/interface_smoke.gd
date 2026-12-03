@@ -1706,6 +1706,34 @@ func _test_electrical_maintenance() -> void:
 		check(overlay._details.rows.has(["POSITION", "OPEN"]), "Initial tie position is observed")
 		_comms_click(overlay.get_global_rect().position + popup_rect.get_center())
 		check(model.export_state() == before and overlay.selected_target == "BT-01", "Popup clicks cannot fall through to equipment commands")
+		# Find actual visible and obscured zones using the fitted geometry so
+		# this also exercises popup placement at the current aspect ratio.
+		var exposed: Dictionary = {}
+		var obscured: Dictionary = {}
+		var popup_origin: Vector2 = overlay.get_global_rect().position
+		for zone in overlay._zones:
+			if zone.get("navigation_only", false) or zone.target == "BT-01" or not String(zone.get("destination", "")).is_empty():
+				continue
+			var zone_rect: Rect2 = zone.rect
+			var center: Vector2 = overlay._origin() + zone_rect.get_center() * overlay._factor()
+			if popup_rect.has_point(center):
+				if not overlay._close_rect().has_point(center):
+					obscured = {"point": popup_origin + center, "target": zone.target}
+			elif exposed.is_empty():
+				exposed = {"point": popup_origin + center, "target": zone.target}
+		check(not exposed.is_empty() and not obscured.is_empty(), "Maintenance fixture includes visible and obscured equipment")
+		if not exposed.is_empty() and not obscured.is_empty():
+			_comms_click(obscured.point)
+			check(overlay.selected_target == "BT-01" and model.export_state() == before, "Opaque details window blocks obscured equipment")
+			_left_button(obscured.point, true)
+			_left_button(exposed.point, false)
+			check(overlay.selected_target == "BT-01" and model.export_state() == before, "A held popup press cannot become a component selection")
+			_comms_click(exposed.point)
+			check(overlay.selected_target == exposed.target and overlay._details.get("id") == exposed.target and overlay._popup.visible and model.export_state() == before, "Exposed component directly replaces the open popup without operation")
+			_comms_click(popup_origin + Vector2(4, 4))
+			check(overlay.selected_target.is_empty() and not overlay._popup.visible and model.export_state() == before, "Empty workspace dismisses the current popup safely")
+			_comms_click(tie_point)
+			check(overlay.selected_target == "BT-01", "Tie popup can be reopened after direct selection and dismissal")
 		app.station_session.electrical_command("close", "BT-01")
 		check(overlay._details.rows.has(["POSITION", "CLOSED"]), "Open popup refreshes on station publication")
 		app.station_session.electrical_command("open", "BT-01")

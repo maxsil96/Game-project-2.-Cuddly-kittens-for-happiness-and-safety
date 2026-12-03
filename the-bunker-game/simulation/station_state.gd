@@ -148,6 +148,9 @@ func logistics_allocation() -> Dictionary:
 func logistics_readings() -> Dictionary:
 	return logistics.service_readings(logistics_allocation(), scenario_seconds())
 
+func logistics_material_reading() -> Dictionary:
+	return logistics.material_reading(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))
+
 # Commands re-solve without integrating time. Publish a coherent current supply.
 func refresh_communications_power() -> void:
 	if profiler != null:

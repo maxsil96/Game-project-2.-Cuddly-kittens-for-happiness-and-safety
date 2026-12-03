@@ -2200,6 +2200,15 @@ func _test_service_center() -> void:
 			check(panel.hit_buttons.size() == 24 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
 			var diagnostic_rect: Rect2 = ServiceCenterPage.HEADER_RECTS[0]
 			check(panel._hit_rects["logistics_diagnostics"] == diagnostic_rect, "Service center entire annunciator is the diagnostic navigation target")
+			var header_factor := ServiceCenterPage.header_scale(panel.size.x)
+			var actual_diagnostic := ServiceCenterPage.header_rect(0, panel.size.x)
+			check(actual_diagnostic == ElectricalOverview.diagnostic_rect(panel.size.x) and is_equal_approx(header_factor, ElectricalOverview.header_scale(panel.size.x)), "Service center matches electrical annunciator geometry")
+			check(is_equal_approx(ServiceCenterPage.HEADER_HEIGHT, ElectricalOverview.HEADER_SIZE.y), "Service center matches electrical header height")
+			for header_index in range(ServiceCenterPage.HEADER_KEYS.size()):
+				var header_hit: Button = panel.hit_buttons[ServiceCenterPage.HEADER_KEYS[header_index]]
+				var expected_rect := ServiceCenterPage.header_rect(header_index, panel.size.x)
+				check(header_hit.position.is_equal_approx(expected_rect.position * header_factor) and header_hit.size.is_equal_approx(expected_rect.size * header_factor), "Service center header hit follows width-anchored drawing")
+			check(panel._offset.y + ServiceCenterPage.BAY_RECTS[0].position.y * panel._scale >= ServiceCenterPage.HEADER_HEIGHT * header_factor, "Service center height-fitted body clears anchored header")
 			check(not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]) and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[2]), "Service center annunciator clears adjacent header keys")
 			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.DIAGNOSTIC_PLACEHOLDER == "NO DATA", "Service center diagnostics explicitly unassessed")
 			for cell_index in range(ServiceCenterPage.DIAGNOSTIC_NAMES.size()):

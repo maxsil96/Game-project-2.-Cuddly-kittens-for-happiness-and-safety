@@ -1,6 +1,7 @@
 extends RefCounted
 ## Controlled equipment-owner callbacks; no fictional production targets.
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const DemandOracle = preload("res://tests/logistics_owner_checks.gd")
 const Rota = preload("res://simulation/logistics/inspection_rota.gd")
 
 class InspectionFixture extends RefCounted:
@@ -20,16 +21,14 @@ class InspectionFixture extends RefCounted:
 		return true
 
 static func _supply(owner: Logistics, inspection_power: bool) -> Dictionary:
-	var allocation := {}
-	for request in owner.requests(false):
-		allocation[request.id] = request.requested_kw
+	var allocation := DemandOracle.reference_supply(owner)
 	if not inspection_power:
 		allocation[Logistics.INSPECTION_BAY] = 0.0
 	return allocation
 
 static func _step(owner: Logistics, fixture: InspectionFixture, first: int, last: int, powered: bool) -> bool:
 	for now in range(first, last + 1):
-		if not owner.advance_interval(_supply(owner, powered), now, fixture.acquire, fixture.deliver):
+		if not DemandOracle.requests_match_reference(owner) or not owner.advance_interval(_supply(owner, powered), now, fixture.acquire, fixture.deliver) or not DemandOracle.requests_match_reference(owner):
 			return false
 	return true
 

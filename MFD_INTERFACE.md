@@ -12,6 +12,8 @@ Follow [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md). The primary interface is op
 
 Supplementary graphical presentation controls (such as expanding or minimizing MAIN status annotations) may be pointer-only when the underlying meaningful readings and commands are available in their normal instruments. Changing annotation visibility must not operate equipment, affect monitoring or suppress station alerts.
 
+The agreed, not-yet-implemented [equipment DETAILS layer](EQUIPMENT_DETAILS.md) adds a separate equipment selection mode to applicable instruments, preserving normal direct operation. It is independent of SYS/CTX; follow its shared popup, terminology and safe input conventions while retaining this document's hardware and navigation contract.
+
 ## Subsystem navigation and contextual softkeys
 
 - **Default subsystem mode:** the seven bottom softkeys provide fixed, globally consistent shortcuts to major implemented subsystems and appropriate station-level destinations. Highlight the active subsystem, leave unused positions inactive, and do not invent systems to fill slots. Current bottom slots 1–7: MAIN, ELECTRICAL, COMMS, inactive, LOGISTICS, DATA, CONFIG. ALERTS is accessed through the persistent footer rather than a dedicated bottom slot. Slot allocation may evolve with new subsystems. LOGISTICS has a read-only overview, preliminary warehouse/reclamation pages and a live service center; TECHNICAL is planned for bottom position 4 (F18/F4), which remains inactive until its instrument is implemented. See [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md#operator-instruments-and-development-scope).

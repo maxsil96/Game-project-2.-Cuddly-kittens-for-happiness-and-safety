@@ -140,6 +140,14 @@ func _build_configuration() -> void:
 	_action(actions, "EXIT CONFIG / MAIN", "exit")
 	_action(actions, "QUIT GAME", "quit")
 
+func _cycle_invalidation() -> void:
+	if _section_invalidation:
+		setting_requested.emit("section_invalidation", false)
+	elif _narrow_invalidation:
+		setting_requested.emit("section_invalidation", true)
+	else:
+		setting_requested.emit("narrow_invalidation", true)
+
 func _build_debug() -> void:
 	add_theme_constant_override("separation", 6)
 	_label("DEVELOPER / DEBUG", 25, "text_bright")
@@ -165,14 +173,7 @@ func _build_debug() -> void:
 	_button(factors_row, "OMIT: " + _render_omit.to_upper(), func() -> void: setting_requested.emit("render_omit", next_omit), _render_omit != "none", _native_geometry and not _batched_geometry)
 
 	var inv_label := "INV: SECT" if _section_invalidation else ("INV: ON" if _narrow_invalidation else "INV: OFF")
-	_button(factors_row, inv_label, func() -> void:
-		if _section_invalidation:
-			setting_requested.emit("section_invalidation", false)
-		elif _narrow_invalidation:
-			setting_requested.emit("section_invalidation", true)
-		else:
-			setting_requested.emit("narrow_invalidation", true)
-	, _narrow_invalidation or _section_invalidation, _shape_factor == "shapes")
+	_button(factors_row, inv_label, _cycle_invalidation, _narrow_invalidation or _section_invalidation, _shape_factor == "shapes")
 
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)

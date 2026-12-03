@@ -403,19 +403,26 @@ func _sync_live_traffic() -> void:
 	_live_layer.visible = active
 	if not active:
 		return
-	for glyph in _live_glyphs:
-		glyph.hide()
-	for highlight in _live_highlights:
-		highlight.set_strength(0.0)
+	# Track the desired visible slots and lanes without hiding and showing
+	# unchanged carriers on each publication.
+	var active_slots := 0
+	var active_routes := 0
 	for record in travel:
 		var returning: bool = record.route == "RETURN"
+		var slot := int(record.slot)
 		var path := _paths[SERVICE_RETURN_ROUTE if returning else SERVICE_OUT_ROUTE]
-		var glyph := _live_glyphs[int(record.slot)]
+		var glyph := _live_glyphs[slot]
 		glyph.set_recovery(bool(record.recovery))
 		var margin := 12.0 if glyph.recovery else GLYPH_MARGIN
 		path.place(glyph, lerpf(margin, path.length - margin, float(record.progress)))
-		glyph.show()
-		_live_highlights[1 if returning else 0].set_strength(HIGHLIGHT_OPACITY)
+		active_slots |= 1 << slot
+		active_routes |= 1 << (1 if returning else 0)
+	for slot in range(_live_glyphs.size()):
+		var visible_now := (active_slots & (1 << slot)) != 0
+		if _live_glyphs[slot].visible != visible_now:
+			_live_glyphs[slot].visible = visible_now
+	for lane in range(_live_highlights.size()):
+		_live_highlights[lane].set_strength(HIGHLIGHT_OPACITY if (active_routes & (1 << lane)) != 0 else 0.0)
 
 static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION

@@ -38,7 +38,7 @@ Keep readings, logs, charts, indicators and meaningful animation tied to actual 
 
 Use concise technical nomenclature, recognizable units, stable identifiers and aligned values. Show selection, equipment state, available commands and command results distinctly. Dense displays are encouraged where useful, but never at the expense of an operator's ability to understand the current situation.
 
-For the planned equipment-details interaction, see [EQUIPMENT_DETAILS.md](EQUIPMENT_DETAILS.md) for the agreed grid/dot overlay, selectable equipment zones and popup direction. Refine the exact graphic treatment against actual instruments and all supported palettes.
+For the planned maintenance mode, see [MAINTENANCE_INTERFACE.md](MAINTENANCE_INTERFACE.md) for the agreed grid/dot overlay, selectable equipment zones, popup and footer toggle with hazard-striped end caps and depressed active treatment. The stripes denote an interaction control rather than an alarm. Refine the exact graphic treatment against actual instruments and all supported palettes.
 
 ## Typography and symbology
 

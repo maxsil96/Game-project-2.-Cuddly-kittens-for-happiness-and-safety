@@ -140,6 +140,7 @@ var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _power_static_cache := true
 var _native_geometry := false
+var _graphics_uncapped := false
 var _workspace_geometry: WorkspaceGeometry
 var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
@@ -619,7 +620,7 @@ func _render() -> void:
 		_render_page()
 		return
 	var destination := "electrical" if page == "electrical" else "service"
-	capture.record_navigation(destination)
+	capture.record_navigation(destination, _effective_geometry_mode(destination))
 	capture.begin_scope("ui.navigation." + destination)
 	_render_page()
 	capture.end_scope()
@@ -796,7 +797,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry)
+			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -1795,6 +1796,10 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_power_static_cache = true
 			_native_geometry = true
 			_render()
+		elif page == "settings" and kind == "graphics_uncapped" and value is bool:
+			_graphics_uncapped = value
+			Engine.max_fps = 0 if _graphics_uncapped else preferences.fps_limit
+			_render()
 		elif page == "settings" and kind == "logistics_activity_preview" and value is bool and value != _logistics_activity_preview:
 			_logistics_activity_preview = value
 			_render()
@@ -1902,10 +1907,28 @@ func _close_debug_view() -> void:
 func _active_presentation_profiler() -> SimulationProfiler:
 	return _profile_capture
 
+func _effective_geometry_mode(destination: String) -> String:
+	if _native_geometry:
+		return "native"
+	return "direct" if destination == "electrical" and not _power_static_cache else "cached"
+
 func _profile_environment() -> Dictionary:
+	var graphical := DisplayServer.get_name() != "headless"
+	var root_texture_size := "unavailable"
+	if graphical and get_viewport().get_texture() != null:
+		root_texture_size = str(get_viewport().get_texture().get_size())
 	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
-		"fps_limit": preferences.fps_limit, "resolution": str(get_viewport_rect().size),
-		"power_static_cache": _power_static_cache, "geometry_mode": "native" if _native_geometry else ("cached" if _power_static_cache else "direct"), "logistics_activity_preview": _logistics_activity_preview}
+		"fps_limit": preferences.fps_limit, "max_fps": Engine.max_fps, "resolution": str(get_viewport_rect().size),
+		"window_size": str(get_window().size), "root_texture_size": root_texture_size,
+		"vsync_reported": str(DisplayServer.window_get_vsync_mode()) if graphical else "unavailable",
+		"rendering_method": RenderingServer.get_current_rendering_method() if graphical else "headless",
+		"rendering_driver": RenderingServer.get_current_rendering_driver_name() if graphical else "headless",
+		"gpu": RenderingServer.get_video_adapter_name() if graphical else "unavailable",
+		"gpu_api": RenderingServer.get_video_adapter_api_version() if graphical else "unavailable",
+		"gpu_driver_info": Array(OS.get_video_adapter_driver_info()) if graphical else [],
+		"palette": preferences.palette, "embedded": Engine.is_embedded_in_editor(),
+		"power_static_cache": _power_static_cache, "geometry_mode": _effective_geometry_mode("electrical"),
+		"service_geometry_mode": _effective_geometry_mode("service"), "logistics_activity_preview": _logistics_activity_preview}
 
 func _start_live_profile() -> void:
 	_profile_capture = SimulationProfiler.new()
@@ -1940,7 +1963,12 @@ func _process(_delta: float) -> void:
 	if _profile_capture != null:
 		var now := Time.get_ticks_usec()
 		if _profile_frame_us > 0:
-			_profile_capture.record_frame_gap(now - _profile_frame_us)
+			if _profile_capture.record_frame_gap(now - _profile_frame_us) and DisplayServer.get_name() != "headless":
+				var viewport := get_viewport()
+				_profile_capture.record_canvas_sample(
+					viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+					viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
+					viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))
 		_profile_frame_us = now
 	elif _profile_benchmark.running:
 		_profile_benchmark.tick()
@@ -2191,7 +2219,7 @@ func _select_rendering_preference(kind: String, value: Variant) -> void:
 	_save_and_render()
 
 func _apply_rendering_preferences() -> void:
-	Engine.max_fps = preferences.fps_limit
+	Engine.max_fps = 0 if _graphics_uncapped else preferences.fps_limit
 	shell.set_fps_overlay_enabled(preferences.show_fps)
 	_vsync_notice = ""
 	if DisplayServer.get_name() == "headless":

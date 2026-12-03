@@ -1371,6 +1371,8 @@ class TieFaultEffect:
 	var palette_id := "amber"
 	var phase := 0.0
 	var _fault_active := false
+	# Presentation-only latch; -1 forces the initial pose.
+	var _applied_pose := -1
 	var _layer: Node2D
 	var _closed_blade: Node2D
 	var _open_blade: Node2D
@@ -1422,11 +1424,12 @@ class TieFaultEffect:
 
 	func _update_pose() -> void:
 		var closed := phase < STEP
-		if _closed_blade.visible != closed:
-			_closed_blade.visible = closed
-			_open_blade.visible = not closed
-		elif _open_blade.visible == closed:
-			_open_blade.visible = not closed
+		var pose := int(closed)
+		if pose == _applied_pose:
+			return
+		_applied_pose = pose
+		_closed_blade.visible = closed
+		_open_blade.visible = not closed
 		_message.self_modulate.a = 1.0 if closed else 0.45
 
 	func _draw_blade(blade: Node2D, closed: bool) -> void:

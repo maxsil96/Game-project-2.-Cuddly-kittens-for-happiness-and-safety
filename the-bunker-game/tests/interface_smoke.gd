@@ -16,6 +16,7 @@ const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
@@ -98,6 +99,7 @@ func _run() -> void:
 	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
 	await _test_electrical_maintenance()
+	await _test_maintenance_resize()
 	await _test_comms_live_indications()
 	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
@@ -1695,8 +1697,35 @@ func _test_electrical_maintenance() -> void:
 		if not zone.get("navigation_only", false):
 			keys.append(zone.target)
 	check(keys.size() == 27 and keys.count("PV-CTRL") == 3 and not keys.has("GT-01"), "Maintenance includes 27 representations with shared PV controller and deferred generator bodies")
-	for target in ["BT-01", "GT-01/OUTPUT-CONTACT", "DG-01/OUTPUT-CONTACT", "BAT-A/AC-ISOLATOR", "BAT-A", "FDR-01/ISOLATOR", "FDR-01", "PV-01/DC-ISOLATOR", "PV-01", "AUX-01"]:
-		check(keys.has(target), "Installed maintenance target " + target)
+	var snapshot: Dictionary = model.readings()
+	var expected: Array[String] = ["BT-01", "PV-CTRL", "AUX-01"]
+	for generator in snapshot.generators:
+		expected.append(String(generator.id) + "/OUTPUT-CONTACT")
+	for group in ["feeders", "banks", "panels"]:
+		var role: String = {"feeders": "ISOLATOR", "banks": "AC-ISOLATOR", "panels": "DC-ISOLATOR"}[group]
+		for record in snapshot[group]:
+			expected.append(record.id)
+			expected.append(String(record.id) + "/" + role)
+	check(expected.size() == 25, "Fixture has 25 distinct maintenance identities")
+	for target in expected:
+		check(keys.count(target) == (3 if target == "PV-CTRL" else 1), "Installed maintenance target representation count " + target)
+		var description := MaintenanceObservations.describe(snapshot, target)
+		check(MaintenanceObservations.supports_target(snapshot, target) and description.get("id") == target and not description.get("rows", []).is_empty(), "Installed target resolves to operational readings " + target)
+		check(description.get("condition") == "NOT ASSESSED" and description.get("inspection") == "NOT IMPLEMENTED" and description.get("servicing") == "NOT IMPLEMENTED", "Installed target does not invent physical evidence " + target)
+	for target in ["", "/", "/BAT-A", "BAT-A/", "BAT-A//AC-ISOLATOR", "BAT-A/AC-ISOLATOR/", "GT-01/OUTPUT-CONTACT/EXTRA", " BAT-A", "BAT-A ", "bat-a", "BAT-X", "FDR-99", "PV-99/DC-ISOLATOR", "GT-99/OUTPUT-CONTACT", "GT-01", "DG-01", "GT-01/ISOLATOR", "BAT-A/DC-ISOLATOR", "FDR-01/OUTPUT-CONTACT", "PV-CTRL/DC-ISOLATOR", "BT-01/ISOLATOR", "AUX-01/OUTPUT-CONTACT"]:
+		check(not MaintenanceObservations.supports_target(snapshot, target) and MaintenanceObservations.describe(snapshot, target).is_empty(), "Unsupported or malformed maintenance target rejected: " + target)
+	check(not MaintenanceObservations.supports_target({}, "BT-01") and MaintenanceObservations.describe({}, "BAT-A").is_empty(), "Missing snapshot cannot establish a maintenance target")
+	var removed: Dictionary = snapshot.duplicate(true)
+	removed.banks.clear()
+	check(not MaintenanceObservations.supports_target(removed, "BAT-A") and MaintenanceObservations.describe(removed, "BAT-A/AC-ISOLATOR").is_empty(), "Removed equipment cannot retain an aggregate or contact identity")
+	for zone in overlay._zones:
+		if zone.get("navigation_only", false):
+			continue
+		var zone_rect: Rect2 = zone.rect
+		_click_schematic(overview, zone_rect.get_center())
+		check(overlay.selected_key == zone.key and overlay.selected_target == zone.target and overlay._details.get("id") == zone.target and overlay._popup.visible, "Each installed maintenance representation opens correct popup: " + String(zone.key))
+		overlay.close_popup()
+	check(model.export_state() == before and model.readings() == snapshot, "Observation resolution and all maintenance selections leave installed state unchanged")
 	var tie_point: Vector2 = overlay.get_global_rect().position + overlay._origin() + Vector2(480, 157) * overlay._factor()
 	_comms_click(tie_point)
 	check(overlay.selected_target == "BT-01" and overlay._details.get("inspection") == "NOT IMPLEMENTED" and model.export_state() == before, "Tie maintenance click opens actual detached details without operation")
@@ -1783,6 +1812,48 @@ func _test_electrical_maintenance() -> void:
 	app._dispatch(7)
 	check(app.page == "home", "Inactive overview BACK follows normal hierarchy")
 	app.queue_free()
+	await process_frame
+
+func _test_maintenance_resize() -> void:
+	# A standalone overview allows deterministic logical sizes independent of
+	# the runner window. No model publication occurs between the two layouts.
+	var model = State.new(TimingFixture.new()).electrical
+	var probe := ElectricalOverview.new("amber", false)
+	probe.size = Vector2(960, 450)
+	root.add_child(probe)
+	await process_frame
+	probe.refresh(model.readings())
+	probe.set_maintenance_mode(true)
+	await process_frame
+	var overlay = probe._maintenance
+	var destinations: Array = []
+	probe.command_requested.connect(func(action: String, target: String) -> void: destinations.append([action, target]))
+	var old_rect: Rect2 = ElectricalOverview.diagnostic_rect(probe.size.x)
+	var old_point := old_rect.get_center() * ElectricalOverview.header_scale(probe.size.x)
+	check(overlay._binding_at(old_point).get("key") == "diagnostics", "Maintenance diagnostic binding matches initial header")
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = old_point
+	event.pressed = true
+	probe._gui_input(event)
+	var region_signature: Array = probe._region_key.duplicate(true)
+	probe.size = Vector2(1360, 450)
+	await process_frame
+	var new_rect: Rect2 = ElectricalOverview.diagnostic_rect(probe.size.x)
+	var new_point := new_rect.get_center() * ElectricalOverview.header_scale(probe.size.x)
+	check(probe._region_key == region_signature and new_rect != old_rect, "Resize changes header geometry without a model update")
+	check(overlay._zone_by_key("diagnostics").get("rect") == new_rect and overlay._binding_at(new_point).get("key") == "diagnostics", "Maintenance diagnostic region immediately follows resized header")
+	check(overlay._binding_at(old_point).get("key") != "diagnostics", "Old maintenance diagnostic position no longer binds navigation")
+	event.position = new_point
+	event.pressed = false
+	probe._gui_input(event)
+	check(destinations.is_empty(), "Resize invalidates a held maintenance navigation click")
+	event.pressed = true
+	probe._gui_input(event)
+	event.pressed = false
+	probe._gui_input(event)
+	check(destinations == [["inspect_diagnostics", "POWER"]], "New diagnostic header position activates the correct navigation")
+	probe.queue_free()
 	await process_frame
 
 func _test_electrical_pointer_access() -> void:

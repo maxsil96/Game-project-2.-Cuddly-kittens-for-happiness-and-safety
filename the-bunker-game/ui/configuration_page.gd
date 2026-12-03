@@ -20,10 +20,11 @@ var _show_fps: bool
 var _debug_open: bool
 var _power_static_cache: bool
 var _native_geometry: bool
+var _graphics_uncapped: bool
 var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", native_geometry: bool = false) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", native_geometry: bool = false, graphics_uncapped: bool = false) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -36,6 +37,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_debug_open = debug_open
 	_power_static_cache = power_static_cache
 	_native_geometry = native_geometry
+	_graphics_uncapped = graphics_uncapped
 	_logistics_activity_preview = logistics_activity_preview
 	_logistics_debug_preset = logistics_debug_preset
 
@@ -110,7 +112,7 @@ func _build_configuration() -> void:
 	var speed_row := _row("SIMULATION SPEED")
 	_setting(speed_row, "1×", "time_rate", 1, _time_rate == 1)
 	_setting(speed_row, "5×", "time_rate", 5, _time_rate == 5)
-	_label("Native MFD keys remain enabled. Simulation speed applies on exit. VSync may further limit FPS.", 13, "muted")
+	_label("DEBUG cap override active; saved FPS limit applies when restored. VSync may still limit FPS." if _graphics_uncapped else "Native MFD keys remain enabled. Simulation speed applies on exit. VSync may further limit FPS.", 13, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)
@@ -130,7 +132,8 @@ func _build_debug() -> void:
 	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache and not _native_geometry)
 	_setting(cache_row, "DIRECT", "power_static_cache", false, not _power_static_cache)
 	_setting(cache_row, "NATIVE", "native_geometry", true, _native_geometry)
-	_label("NATIVE: layered POWER / SERVICE CENTER. DIRECT: legacy POWER / DISTRIBUTION only.", 13, "muted")
+	_setting(cache_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
+	_label("NATIVE: POWER / SERVICE CENTER. DIRECT: legacy POWER / DISTRIBUTION. CAP: session override.", 13, "muted")
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
 	_setting(logistics_row, "PREVIEW ON", "logistics_activity_preview", true, _logistics_activity_preview)

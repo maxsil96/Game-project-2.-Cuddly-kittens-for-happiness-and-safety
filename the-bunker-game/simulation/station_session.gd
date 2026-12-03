@@ -228,9 +228,9 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
 	return {"accepted": accepted, "message": message}
 
-# Recovery commands are available only for currently observed, eligible
-# disabled units. Reject stale target identity or unavailable supply without
-# mutation or publication. Abandonment additionally requires confirmation.
+# Service commands require an observed eligible disabled unit or vacant slot.
+# Reject stale targets or unavailable supply without mutation/publication.
+# Abandonment additionally requires confirmation.
 func logistics_command(action: String, target: String, confirmed: bool = false) -> Dictionary:
 	var accepted := false
 	if not _config_paused:

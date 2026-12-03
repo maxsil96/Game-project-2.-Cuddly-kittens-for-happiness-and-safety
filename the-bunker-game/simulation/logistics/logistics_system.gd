@@ -237,8 +237,45 @@ func recovery_actions(id: String, allocation: Dictionary) -> Array[String]:
 	actions.append("abandon")
 	return actions
 
-# Explicit irreversible authorization. An empty string is a reserved slot,
-# never a spare installed drone. Every empty slot has exactly one queued job.
+# Slots may be vacant, assigned or reserved by one construction job.
+static func slot_target(bay_id: String, slot: int) -> String:
+	return "%s:slot:%d" % [bay_id, slot]
+
+func _slot_reserved(bay: Dictionary, slot: int) -> bool:
+	for job in bay.production:
+		if job.slot == slot:
+			return true
+	return false
+
+# Explicit construction authorization for an observed, genuinely vacant slot.
+# Canonical target keys, power and queue capacity are revalidated at dispatch.
+func request_build(target: String, allocation: Dictionary) -> bool:
+	var parts := target.split(":")
+	if parts.size() != 3 or parts[0] not in BAY_IDS or parts[1] != "slot" or not parts[2].is_valid_int():
+		return false
+	var bay_id: String = parts[0]
+	var slot := int(parts[2])
+	if slot < 0 or slot >= SLOT_COUNT or target != slot_target(bay_id, slot) or not _bay_available(bay_id, allocation):
+		return false
+	var bay: Dictionary = _bays[bay_id]
+	if bay.slots[slot] != "" or _slot_reserved(bay, slot):
+		return false
+	bay.production.append({"slot": slot, "remaining": PRODUCTION_SECONDS})
+	return true
+
+# Scenario-only permanent loss of an already stranded, unreserved unit.
+# Unlike abandonment, this leaves a known vacancy without authorizing work.
+func lose_disabled_drone_for_scenario(id: String) -> bool:
+	var bay_id := _bay_for_drone(id)
+	if bay_id.is_empty() or not _drones[id].disabled or _being_retrieved(id):
+		return false
+	var bay: Dictionary = _bays[bay_id]
+	bay.slots[bay.slots.find(id)] = ""
+	_drones.erase(id)
+	return true
+
+# Explicit irreversible abandonment atomically removes the unit and reserves
+# its slot for replacement; the operator need not issue BUILD afterwards.
 func abandon_drone(id: String, confirmed: bool, allocation: Dictionary) -> bool:
 	if not confirmed or not _drones.has(id) or not _drones[id].disabled or _being_retrieved(id):
 		return false
@@ -472,10 +509,13 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 			var id: String = bay.slots[index]
 			var row := {"slot": index, "id": id}
 			if id.is_empty():
+				row["state"] = "VACANT"
+				row["actions"] = ["build"]
 				for queue_index in range(bay.production.size()):
 					var job: Dictionary = bay.production[queue_index]
 					if job.slot == index:
 						row["state"] = "BUILDING" if queue_index == 0 else "QUEUED"
+						row["actions"] = []
 						row["remaining"] = job.remaining
 						row["queue_position"] = queue_index + 1
 						break
@@ -522,7 +562,7 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 		reading["slots"] = slots
 		reading["capacity"] = SLOT_COUNT
 		reading["dock_limit"] = _dock_limit(bay)
-		reading["assigned"] = SLOT_COUNT - bay.production.size()
+		reading["assigned"] = SLOT_COUNT - bay.slots.count("")
 		reading["production_count"] = bay.production.size()
 	var schedule := {"available": bays[INSPECTION_BAY].available}
 	if schedule.available:
@@ -551,8 +591,8 @@ static func _bounded_int(value: Variant, low: int, high: int) -> bool:
 	return value is int and value >= low and value <= high
 
 # Validate the complete current owner schema before replacing any live data.
-# Every installed slot contains one canonical live identity or exactly one
-# replacement reservation. Serial counters prevent identity reuse.
+# Slots contain a canonical live identity, a reserved vacancy, or a genuine
+# unreserved vacancy. Serial counters prevent identity reuse.
 func restore_state(snapshot: Dictionary, now: int = 0) -> bool:
 	if snapshot.size() != 8 or not snapshot.get("retrievals") is Dictionary or not snapshot.get("missions") is Dictionary or not snapshot.get("pending_services") is Array or not snapshot.get("next_order") is int or snapshot.next_order < 1 or not snapshot.get("rota") is Dictionary or not snapshot.get("bays") is Dictionary or not snapshot.get("drones") is Dictionary or not snapshot.get("material_pickup_operational") is bool:
 		return false
@@ -585,8 +625,6 @@ func restore_state(snapshot: Dictionary, now: int = 0) -> bool:
 			if not id is String:
 				return false
 			if id.is_empty():
-				if not reserved.has(slot):
-					return false
 				continue
 			var prefix := "ID-" if bay_id == INSPECTION_BAY else "RD-"
 			if not id.begins_with(prefix) or not id.substr(3).is_valid_int() or seen.has(id):

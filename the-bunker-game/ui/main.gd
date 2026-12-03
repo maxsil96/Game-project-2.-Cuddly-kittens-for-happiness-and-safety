@@ -139,6 +139,7 @@ var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _power_static_cache := true
+var _native_geometry := false
 var _workspace_geometry: WorkspaceGeometry
 var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
@@ -724,10 +725,10 @@ func _render_page() -> void:
 		shell.heading.text = "MFD // LOGISTICS / SERVICE CENTER"
 		if navigation_capture != null:
 			navigation_capture.begin_scope("ui.service.initialize")
-		var service := ServiceCenterPage.new(preferences.palette, page)
+		var service := ServiceCenterPage.new(preferences.palette, page, _native_geometry)
 		_logistics_page = service
 		service.presentation_profiler = _active_presentation_profiler
-		if page == ServiceCenterPage.SERVICE:
+		if page == ServiceCenterPage.SERVICE and not _native_geometry:
 			service.workspace_geometry = _workspace_geometry
 		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(service)
@@ -795,7 +796,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset())
+			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -818,9 +819,9 @@ func _render_page() -> void:
 		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
 		if navigation_capture != null:
 			navigation_capture.begin_scope("ui.electrical.initialize")
-		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_static_cache)
+		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_static_cache, _native_geometry)
 		_electrical_overview.presentation_profiler = _active_presentation_profiler
-		if _power_static_cache:
+		if _power_static_cache and not _native_geometry:
 			_electrical_overview.workspace_geometry = _workspace_geometry
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
@@ -1788,6 +1789,11 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 	if _debug_view_open:
 		if page == "settings" and kind == "power_static_cache" and value is bool:
 			_power_static_cache = value
+			_native_geometry = false
+			_render()
+		elif page == "settings" and kind == "native_geometry" and value is bool and value:
+			_power_static_cache = true
+			_native_geometry = true
 			_render()
 		elif page == "settings" and kind == "logistics_activity_preview" and value is bool and value != _logistics_activity_preview:
 			_logistics_activity_preview = value
@@ -1899,7 +1905,7 @@ func _active_presentation_profiler() -> SimulationProfiler:
 func _profile_environment() -> Dictionary:
 	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
 		"fps_limit": preferences.fps_limit, "resolution": str(get_viewport_rect().size),
-		"power_static_cache": _power_static_cache, "logistics_activity_preview": _logistics_activity_preview}
+		"power_static_cache": _power_static_cache, "geometry_mode": "native" if _native_geometry else ("cached" if _power_static_cache else "direct"), "logistics_activity_preview": _logistics_activity_preview}
 
 func _start_live_profile() -> void:
 	_profile_capture = SimulationProfiler.new()

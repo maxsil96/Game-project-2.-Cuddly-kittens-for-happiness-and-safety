@@ -1,6 +1,7 @@
 extends RefCounted
 ## Equipment fixture owns the fault, physical completion and received reports.
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const DemandOracle = preload("res://tests/logistics_owner_checks.gd")
 
 class ServiceFixture extends RefCounted:
 	var eligible := true
@@ -37,9 +38,7 @@ class ServiceFixture extends RefCounted:
 		return true
 
 static func _supply(owner: Logistics, inspection: bool = true, repair: bool = true) -> Dictionary:
-	var allocation := {}
-	for request in owner.requests(false):
-		allocation[request.id] = request.requested_kw
+	var allocation := DemandOracle.reference_supply(owner)
 	if not inspection:
 		allocation[Logistics.INSPECTION_BAY] = 0.0
 	if not repair:
@@ -48,7 +47,7 @@ static func _supply(owner: Logistics, inspection: bool = true, repair: bool = tr
 
 static func _step(owner: Logistics, fixture: ServiceFixture, first: int, last: int, inspection: bool = true, repair: bool = true) -> bool:
 	for now in range(first, last + 1):
-		if not owner.advance_interval(_supply(owner, inspection, repair), now, fixture.acquire, fixture.deliver, fixture.repair, fixture.deliver_result):
+		if not DemandOracle.requests_match_reference(owner) or not owner.advance_interval(_supply(owner, inspection, repair), now, fixture.acquire, fixture.deliver, fixture.repair, fixture.deliver_result) or not DemandOracle.requests_match_reference(owner):
 			return false
 	return true
 

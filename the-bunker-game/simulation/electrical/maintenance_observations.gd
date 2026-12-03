@@ -73,7 +73,9 @@ static func describe(readings: Dictionary, target: String) -> Dictionary:
 	match resolved.kind:
 		"tie":
 			name = "BUS TIE CONTACT"
-			rows = [_row("TERMINALS", "A / B"), _row("POSITION", _position(record.closed)), _row("TRANSFER", "%+.1f kW" % record.power_kw), _row("RATING", "%.0f kW" % record.capacity_kw)]
+			rows = [_row("TERMINALS", "A / B"), _row("POSITION", _position(record.closed)), _row("COMMAND", _position(record.get("commanded_closed", record.closed))), _row("TRANSFER", "%+.1f kW" % record.power_kw), _row("RATING", "%.0f kW" % record.capacity_kw)]
+			if record.get("position_mismatch", false):
+				rows.append(_row("POSITION FEEDBACK", "MISMATCH"))
 		"generator_contact":
 			name = "GENERATOR OUTPUT CONTACT"
 			rows = [_row("GENERATOR", parent), _row("BUS", record.bus), _row("POSITION", _position(record.connected)), _row("OUTPUT", "%.1f kW" % record.output_kw)]

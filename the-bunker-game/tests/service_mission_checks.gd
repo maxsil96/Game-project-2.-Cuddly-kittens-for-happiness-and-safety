@@ -117,9 +117,15 @@ static func run(check: Callable) -> void:
 	fixture = ServiceFixture.new()
 	request = owner.request_service(Logistics.REPAIR, "C", 0, _supply(owner), fixture.can_service)
 	check.call(request == {"order": 1, "drone": "RD-01"} and owner.requests()[1].requested_kw == 12.0, "Service repair dispatch with adequate partial charge")
+	var bay: Dictionary = owner.service_readings(_supply(owner), 0).bays[Logistics.REPAIR_BAY]
+	check.call(bay.docked == 5 and bay.assigned == 6 and not bay.slots[0].docked and bay.slots[0].state == "DISPATCH", "Service repair outbound occupancy")
 	check.call(_step(owner, fixture, 1, 39, true, false) and fixture.broken and fixture.repairs.is_empty(), "Service repair cannot complete early")
+	bay = owner.service_readings(_supply(owner), 39).bays[Logistics.REPAIR_BAY]
+	check.call(not bay.slots[0].docked and bay.slots[0].state == "WORK", "Service repair working occupancy")
 	check.call(_step(owner, fixture, 40, 40, true, false) and not fixture.broken and fixture.repairs == [{"target": "C", "at": 40}], "Service actual repair completes during bay outage")
 	check.call(fixture.results.is_empty(), "Service hidden repair outcome while bay offline")
+	bay = owner.service_readings(_supply(owner), 40).bays[Logistics.REPAIR_BAY]
+	check.call(not bay.slots[0].docked and bay.slots[0].state == "RETURNING", "Service repair returning occupancy")
 	snapshot = owner.export_state()
 	restored = Logistics.new([], 0, ["C", "D"])
 	check.call(restored.restore_state(snapshot, 40), "Service restore after physical repair")
@@ -129,6 +135,8 @@ static func run(check: Callable) -> void:
 	check.call(owner.export_state() == restored.export_state() and restored_fixture.repairs.is_empty(), "Service restoration never reapplies completed repair")
 	check.call(owner.request_service(Logistics.REPAIR, "D", 70, _supply(owner), fixture.can_service).is_empty(), "Service unreconciled outcome blocks new same-kind dispatch")
 	check.call(_step(owner, fixture, 71, 71) and fixture.results.size() == 1 and fixture.results[0].success, "Service repair receipt on power restoration")
+	bay = owner.service_readings(_supply(owner), 71).bays[Logistics.REPAIR_BAY]
+	check.call(bay.docked == 6 and bay.slots[0].docked and bay.slots[0].state == "CHARGING", "Service repair return occupancy")
 	fixture.broken = true
 	fixture.allow_repair = false
 	request = owner.request_service(Logistics.REPAIR, "D", 71, _supply(owner), fixture.can_service)

@@ -2309,7 +2309,7 @@ func _test_logistics_debug() -> void:
 	check(service.selected_id == "RBAY-01:slot:0" and build.visible and not build.disabled, "Developer observed vacant slot exposes build")
 	var cancel: Button = service.hit_buttons["RBAY-01:cancel"]
 	check(not cancel.visible and cancel.disabled, "Developer vacant slot exposes BUILD without CANCEL")
-	var before := app.station_session.state.export_state()
+	var before: Dictionary = app.station_session.state.export_state()
 	build.button_down.emit()
 	_tap_button_signals(service.hit_buttons["RBAY-01:slot:1"])
 	_tap_button_signals(service.hit_buttons["RBAY-01:abandon"])

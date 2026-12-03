@@ -12,7 +12,10 @@ const SUBPAGES := {
 }
 const HEADER_KEYS := ["logistics_diagnostics", "logistics_schedule", "logistics_material"]
 const HEADER_CAPTIONS := ["DIAGNOSTICS", "SCHEDULE", "MAT. STATUS"]
-const HEADER_RECTS := [Rect2(315, 3, 329, 34), Rect2(656, 5, 143, 30), Rect2(805, 5, 143, 30)]
+# Same 960-wide, 38-high independently anchored strip as ELECTRICAL.
+const HEADER_HEIGHT := 38.0
+const HEADER_RECTS := [Rect2(244, 1, 270, 34), Rect2(522, 1, 210, 34), Rect2(740, 1, 210, 34)]
+const CHARGE_SEGMENTS := 10
 const DIAGNOSTIC_NAMES := ["INSPECTION", "REPAIR", "MATERIAL"]
 const DIAGNOSTIC_PLACEHOLDER := "NO DATA"
 const BAY_RECTS := [Rect2(12, 48, 318, 382), Rect2(630, 48, 318, 382)]
@@ -84,14 +87,36 @@ func _add_hit(key: String, rect: Rect2, callback: Callable, hint: String) -> voi
 	hit_buttons[key] = button
 	_hit_rects[key] = rect
 
+static func header_scale(width: float) -> float:
+	return minf(1.0, width / CANVAS.x)
+
+static func header_right_shift(width: float) -> float:
+	return maxf(0.0, width - CANVAS.x)
+
+static func header_rect(index: int, width: float) -> Rect2:
+	var rect: Rect2 = HEADER_RECTS[index]
+	rect.position.x += header_right_shift(width)
+	return rect
+
 func _layout() -> void:
-	_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
-	_offset = (size - CANVAS * _scale) * 0.5
+	var factor := header_scale(size.x)
+	var header_pixels := HEADER_HEIGHT * factor
+	var body_height := CANVAS.y - HEADER_HEIGHT
+	var available := maxf(0.0, size.y - header_pixels)
+	_scale = maxf(0.001, minf(size.x / CANVAS.x, available / body_height))
+	_offset = Vector2((size.x - CANVAS.x * _scale) * 0.5,
+		header_pixels + (available - body_height * _scale) * 0.5 - HEADER_HEIGHT * _scale)
 	for key in hit_buttons:
 		var button: Button = hit_buttons[key]
-		var rect: Rect2 = _hit_rects[key]
-		button.position = _offset + rect.position * _scale
-		button.size = rect.size * _scale
+		var header_index := HEADER_KEYS.find(key)
+		if header_index >= 0:
+			var rect := header_rect(header_index, size.x)
+			button.position = rect.position * factor
+			button.size = rect.size * factor
+		else:
+			var rect: Rect2 = _hit_rects[key]
+			button.position = _offset + rect.position * _scale
+			button.size = rect.size * _scale
 	queue_redraw()
 
 func _visibility_changed() -> void:
@@ -224,19 +249,30 @@ func command_feedback(result: Dictionary) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
-	_caption(Vector2(12, 28), "SERVICE CENTER" if instrument == SERVICE else str(SUBPAGES.get(instrument, "")), 24, "text_bright")
-	draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
+	_draw_header()
+	draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
 	if instrument != SERVICE:
 		_draw_placeholder()
+	else:
+		for index in range(Model.BAY_IDS.size()):
+			_draw_bay(index)
+		_draw_information()
+		_draw_material(MATERIAL_RECT)
+	draw_set_transform(Vector2.ZERO)
+
+func _draw_header() -> void:
+	var factor := header_scale(size.x)
+	if factor <= 0.0:
 		return
-	_draw_diagnostic_annunciator()
-	for i in range(1, HEADER_KEYS.size()):
-		_draw_key(HEADER_RECTS[i], HEADER_CAPTIONS[i], true)
-	for index in range(Model.BAY_IDS.size()):
-		_draw_bay(index)
-	_draw_information()
-	_draw_material(MATERIAL_RECT)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
+	_caption(Vector2(0, 17), "SERVICE CENTER" if instrument == SERVICE else str(SUBPAGES.get(instrument, "")), 20, "text_bright")
+	_caption(Vector2(0, 32), "FLEET SUPERVISION" if instrument == SERVICE else "LOGISTICS / SERVICE CENTER", 11, "muted")
+	if instrument == SERVICE:
+		_draw_diagnostic_annunciator()
+		for i in range(1, HEADER_KEYS.size()):
+			_draw_key(header_rect(i, size.x), HEADER_CAPTIONS[i], true)
+	draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + header_right_shift(size.x), HEADER_HEIGHT - 1), _color("border"))
+	draw_set_transform(Vector2.ZERO)
 
 # A single clickable register, analogous to ELECTRICAL's diagnostic header.
 # No assessment or severity is fabricated until diagnostics are implemented.
@@ -246,23 +282,22 @@ static func diagnostic_cell_rect(index: int) -> Rect2:
 	return Rect2(rect.position + Vector2(index * cell_width, 0), Vector2(cell_width, rect.size.y))
 
 func _draw_diagnostic_annunciator() -> void:
-	var rect: Rect2 = HEADER_RECTS[0]
-	draw_rect(rect, _color("panel_alt"))
-	draw_rect(rect, _color("border_bright"), false)
+	var rect := header_rect(0, size.x)
+	draw_rect(rect, _color("border"), false)
 	for index in range(DIAGNOSTIC_NAMES.size()):
 		var cell := diagnostic_cell_rect(index)
+		cell.position.x += header_right_shift(size.x)
 		var x := cell.position.x
-		var y := cell.position.y
 		if index > 0:
-			draw_line(Vector2(x, y), Vector2(x, cell.end.y), _color("border"))
-		_caption(Vector2(x + 6, y + 12), DIAGNOSTIC_NAMES[index], 10, "muted")
-		draw_rect(Rect2(x + 6, y + 17, 13, 13), _color("muted"), false)
-		_center(Vector2(x + 12.5, y + 28), "—", 11, "muted")
-		_caption(Vector2(x + 25, y + 28), DIAGNOSTIC_PLACEHOLDER, 12, "muted")
+			draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), _color("border"))
+		_caption(Vector2(x + 5, 13), DIAGNOSTIC_NAMES[index], 10, "muted")
+		draw_rect(Rect2(x + 5, 17, 13, 13), _color("muted"), false)
+		_center(Vector2(x + 11.5, 28), "-", 11, "muted")
+		_caption(Vector2(x + 23, 28), DIAGNOSTIC_PLACEHOLDER, 12, "muted")
 
 func _draw_key(rect: Rect2, caption: String, enabled: bool) -> void:
-	draw_rect(rect, _color("panel_alt" if enabled else "background"))
-	draw_rect(rect, _color("border_bright" if enabled else "border"), false, 1.0)
+	draw_rect(rect, _color("panel" if enabled else "background"))
+	draw_rect(rect, _color("border"), false, 1.0)
 	_center(Vector2(rect.get_center().x, rect.get_center().y + 4), caption, 12, "text_bright" if enabled else "muted")
 
 func _line(rect: Rect2, y: float) -> void:
@@ -288,19 +323,20 @@ func _status_role(status: String) -> String:
 func _power_label(record: Dictionary) -> String:
 	if record.is_empty():
 		return UNKNOWN
-	return "%.0f/%.0f kW" % [record.get("delivered_kw", 0.0), record.get("requested_kw", 0.0)]
+	return "%.1f/%.1f kW" % [record.get("delivered_kw", 0.0), record.get("requested_kw", 0.0)]
 
 func _draw_bay(index: int) -> void:
 	var bay_id: String = Model.BAY_IDS[index]
 	var rect: Rect2 = BAY_RECTS[index]
 	var bay := _bay(bay_id)
 	var available: bool = bay.get("available", false)
-	_frame(rect, "accent" if selected_id == bay_id else "border_bright")
-	draw_rect(Rect2(rect.position + Vector2.ONE, Vector2(rect.size.x - 2, 45)), _color("panel_alt"))
-	_caption(rect.position + Vector2(10, 19), "INSPECTION BAY" if index == 0 else "REPAIR BAY", 16, "text_bright")
-	_caption(rect.position + Vector2(10, 37), bay_id + " / " + str(bay.get("condition", "NO TELEMETRY")), 12, "text" if available else "muted")
-	_right(rect.position + Vector2(rect.size.x - 10, 19), _power_label(bay), 12, "text")
-	_caption(rect.position + Vector2(10, 59), "ASSIGNED %02d/06" % bay.assigned if available else "ASSIGNED —/06", 11, "text")
+	_frame(rect, "accent" if selected_id == bay_id else "border")
+	_caption(rect.position + Vector2(10, 17), "INSPECTION BAY" if index == 0 else "REPAIR BAY", 14, "text_bright")
+	_caption(rect.position + Vector2(10, 35), bay_id + " / " + str(bay.get("condition", "NO TELEMETRY")), 11, "text" if available else "muted")
+	_right(rect.position + Vector2(rect.size.x - 10, 13), "DEL / REQ", 10, "muted")
+	_right(rect.position + Vector2(rect.size.x - 10, 34), _power_label(bay), 15, "text_bright" if available else "muted")
+	_line(rect, rect.position.y + 45)
+	_caption(rect.position + Vector2(10, 59), "ASSIGNED %02d/06" % bay.assigned if available else "ASSIGNED —/06", 11, "muted")
 	_right(rect.position + Vector2(rect.size.x - 10, 59), "BUILD QUEUE %d" % bay.production_count if available else "BUILD QUEUE —", 11, "muted")
 	for slot in range(Model.SLOT_COUNT):
 		_draw_slot(index, slot)
@@ -339,11 +375,12 @@ func _draw_slot(index: int, slot: int) -> void:
 	var texture: Texture2D = DRONE_ART[index]
 	draw_texture_rect(texture, fitted_art(Rect2(rect.position + Vector2(6, 25), Vector2(48, 43)), texture.get_size()), false, _color(role))
 	var bar := Rect2(rect.position + Vector2(59, 26), Vector2(80, 6))
-	draw_rect(bar, _color("panel_alt"))
+	var fraction := 0.0
 	if row.has("endurance"):
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(row.endurance) / Model.ENDURANCE_SECONDS, bar.size.y)), _color(role))
+		fraction = float(row.endurance) / Model.ENDURANCE_SECONDS
 	elif status == "BUILDING":
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * (1.0 - float(row.remaining) / Model.PRODUCTION_SECONDS), bar.size.y)), _color(role))
+		fraction = 1.0 - float(row.remaining) / Model.PRODUCTION_SECONDS
+	_draw_segment_bar(bar, fraction, role)
 	_fit_text(rect.position + Vector2(59, 48), status, 85, 11, role)
 	var info := ""
 	if row.has("charge_remaining"):
@@ -360,15 +397,26 @@ func _draw_slot(index: int, slot: int) -> void:
 		info = "RECOVERY"
 	_fit_text(rect.position + Vector2(59, 64), info, 85, 11, "muted")
 
-func _detail_field(y: int, key: String, value: String, role: String = "text") -> void:
+# Same outlined, proportional segment language as ELECTRICAL's storage bars,
+# with fewer segments for the small drone cards.
+func _draw_segment_bar(rect: Rect2, fraction: float, role: String) -> void:
+	var segment := rect.size.x / CHARGE_SEGMENTS
+	for i in range(CHARGE_SEGMENTS):
+		var pos := rect.position + Vector2(i * segment, 0)
+		var part := clampf(fraction * CHARGE_SEGMENTS - i, 0.0, 1.0)
+		draw_rect(Rect2(pos, Vector2(segment - 1.0, rect.size.y)), _color("border"), false)
+		if part > 0.0:
+			draw_rect(Rect2(pos, Vector2((segment - 1.0) * part, rect.size.y)), _color(role))
+
+func _detail_field(y: int, key: String, value: String, role: String = "text_bright") -> void:
 	_fit_text(Vector2(354, y), key, 115, 11, "muted")
 	var width := minf(136, _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 	_fit_text(Vector2(606 - width, y), value, 136, 12, role)
 
 func _draw_information() -> void:
 	_frame(DETAIL_RECT)
-	draw_rect(Rect2(343, 49, 274, 27), _color("panel_alt"))
-	_caption(Vector2(354, 68), "UNIT / TASK INFORMATION", 13, "text_bright")
+	_caption(Vector2(354, 68), "UNIT / TASK INFORMATION", 14, "text_bright")
+	_line(DETAIL_RECT, DETAIL_RECT.position.y + 28)
 	var row := _selected_row()
 	if not row.is_empty():
 		var status: String = row.state
@@ -428,10 +476,10 @@ func _draw_information() -> void:
 
 func _draw_material(rect: Rect2) -> void:
 	var material: Dictionary = _readings.get("material", {})
-	_frame(rect, "accent" if selected_id == Model.MATERIAL_PICKUP else "border_bright")
-	draw_rect(Rect2(rect.position + Vector2.ONE, Vector2(rect.size.x - 2, 27)), _color("panel_alt"))
+	_frame(rect, "accent" if selected_id == Model.MATERIAL_PICKUP else "border")
 	_caption(rect.position + Vector2(12, 19), "MATERIAL PICKUP", 14, "text_bright")
-	_right(rect.position + Vector2(rect.size.x - 10, 19), Model.MATERIAL_PICKUP, 11)
+	_right(rect.position + Vector2(rect.size.x - 10, 19), Model.MATERIAL_PICKUP, 11, "muted")
+	_line(rect, rect.position.y + 28)
 	var status := "NO TELEMETRY"
 	var role := "muted"
 	if material.get("available", false):

@@ -390,7 +390,7 @@ func _draw_service_body(canvas: Control, rect: Rect2, font: Font, ink: Color, mu
 		canvas.draw_string(font, Vector2(x, button.end.y + 12 + i * 14), text, HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, muted)
 	if not _service_feedback.is_empty():
 		var feedback_y := _service_button_rect(0).end.y + 40.0
-		canvas.draw_string(font, Vector2(x, feedback_y), _service_feedback.message, HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, ink if _service_feedback.accepted else warning)
+		canvas.draw_string(font, Vector2(x, feedback_y), "LAST CMD / " + String(_service_feedback.message), HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, ink if _service_feedback.accepted else warning)
 
 func _service_row(canvas: Control, font: Font, x: float, right: float, y: float, row: Array, muted: Color, ink: Color) -> void:
 	# Leave room for long evidence timestamps and outcome strings without

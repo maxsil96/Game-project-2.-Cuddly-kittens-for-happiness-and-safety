@@ -89,7 +89,7 @@ func _row(caption: String) -> HBoxContainer:
 
 func _build_configuration() -> void:
 	_label("SYSTEM CONFIGURATION", 25, "text_bright")
-	_label("SIMULATION PAUSED // Changes to interface preferences save immediately.", 14, "accent")
+	_label("SIMULATION PAUSED // TEST ACTIVE — END TEST IN DEBUG BEFORE SAVING OR LOADING." if not _logistics_debug_preset.is_empty() else "SIMULATION PAUSED // Changes to interface preferences save immediately.", 14, "accent")
 	var palette_row := _row("DISPLAY PALETTE")
 	for i in range(Palettes.IDS.size()):
 		_setting(palette_row, Palettes.NAMES[i], "palette", Palettes.IDS[i], palette_id == Palettes.IDS[i])
@@ -114,7 +114,7 @@ func _build_configuration() -> void:
 	add_child(spacer)
 	var actions := HBoxContainer.new()
 	add_child(actions)
-	_action(actions, "SAVE / LOAD", "session")
+	_action(actions, "SAVE / LOAD", "session", _logistics_debug_preset.is_empty())
 	_action(actions, "DEBUG", "debug")
 	_action(actions, "EXIT CONFIG / MAIN", "exit")
 	_action(actions, "QUIT GAME", "quit")

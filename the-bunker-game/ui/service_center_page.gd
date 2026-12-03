@@ -31,6 +31,19 @@ var _feedback := ""
 var _feedback_rejected := false
 var hit_buttons: Dictionary = {}
 var _hit_rects: Dictionary = {}
+var _hit_signature: Array = []
+var _geometry_viewport: SubViewport
+var _geometry_surface: Control
+var _geometry_texture: TextureRect
+var _text_surface: Control
+var _geometry_commands: Array = []
+var _text_commands: Array = []
+var _next_geometry: Array = []
+var _next_text: Array = []
+var _collecting := false
+var _rebuild_pending := false
+var _geometry_resize_pending := false
+var _geometry_pixels := Vector2i.ZERO
 
 func _init(palette: String = "amber", destination: String = SERVICE) -> void:
 	super(palette, destination, false)
@@ -39,6 +52,7 @@ func _init(palette: String = "amber", destination: String = SERVICE) -> void:
 func _ready() -> void:
 	set_process(false)
 	if instrument == SERVICE:
+		_create_render_cache()
 		for index in range(HEADER_KEYS.size()):
 			var destination: String = HEADER_KEYS[index]
 			_add_hit(destination, HEADER_RECTS[index], _open.bind(destination), HEADER_CAPTIONS[index])
@@ -57,6 +71,7 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_layout()
 	_update_hits()
+	_invalidate_render()
 
 static func slot_rect(bay_index: int, slot: int) -> Rect2:
 	return Rect2(BAY_RECTS[bay_index].position + Vector2(9 + (slot % 2) * 151, 66 + floori(float(slot) / 2.0) * 82), Vector2(148, 77))
@@ -117,7 +132,8 @@ func _layout() -> void:
 			var rect: Rect2 = _hit_rects[key]
 			button.position = _offset + rect.position * _scale
 			button.size = rect.size * _scale
-	queue_redraw()
+	_resize_render_cache()
+	_invalidate_render()
 
 func _visibility_changed() -> void:
 	if not is_visible_in_tree():
@@ -125,6 +141,11 @@ func _visibility_changed() -> void:
 			button.cancel_command_press()
 		_confirm_id = ""
 		_update_hits()
+		if is_instance_valid(_geometry_viewport):
+			_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			_geometry_resize_pending = true
+	else:
+		_invalidate_render()
 
 func refresh(readings: Dictionary) -> void:
 	if readings == _readings:
@@ -135,7 +156,7 @@ func refresh(readings: Dictionary) -> void:
 	if not _confirm_id.is_empty() and (_confirm_id != selected_id or "abandon" not in _selected_row().get("actions", [])):
 		_confirm_id = ""
 	_update_hits()
-	queue_redraw()
+	_invalidate_render()
 
 func _bay(bay_id: String) -> Dictionary:
 	return _readings.get("bays", {}).get(bay_id, {})
@@ -175,7 +196,7 @@ func _select(id: String) -> void:
 		_confirm_id = ""
 		_feedback = ""
 		_update_hits()
-		queue_redraw()
+		_invalidate_render()
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -197,7 +218,7 @@ func cancel_confirmation() -> bool:
 		return false
 	_confirm_id = ""
 	_update_hits()
-	queue_redraw()
+	_invalidate_render()
 	return true
 
 func _update_hits() -> void:
@@ -205,6 +226,14 @@ func _update_hits() -> void:
 		return
 	var selected_bay := _selected_bay()
 	var actions: Array = _selected_row().get("actions", [])
+	# Charge and countdown updates do not alter native held-command bindings.
+	var signature: Array = [selected_id, _confirm_id, selected_bay, actions.duplicate()]
+	for bay_id in Model.BAY_IDS:
+		for slot in range(Model.SLOT_COUNT):
+			signature.append(_row_key(bay_id, slot))
+	if signature == _hit_signature:
+		return
+	_hit_signature = signature
 	for bay_id in Model.BAY_IDS:
 		for slot in range(Model.SLOT_COUNT):
 			var key := _row_key(bay_id, slot)
@@ -235,7 +264,7 @@ func _command(bay_id: String, action: String) -> void:
 	if action == "abandon" and _confirm_id != selected_id:
 		_confirm_id = selected_id
 		_update_hits()
-		queue_redraw()
+		_invalidate_render()
 		return
 	var target := selected_id
 	var confirmed := action == "abandon" and _confirm_id == target
@@ -246,11 +275,146 @@ func _command(bay_id: String, action: String) -> void:
 func command_feedback(result: Dictionary) -> void:
 	_feedback = str(result.get("message", ""))
 	_feedback_rejected = not bool(result.get("accepted", false))
-	queue_redraw()
+	_invalidate_render()
+
+# One on-demand geometry target, with lettering and native input rendered
+# directly at the main viewport's resolution. Keep the existing composition
+# as the single source of drawing commands (including the direct subpages).
+func _create_render_cache() -> void:
+	_geometry_viewport = SubViewport.new()
+	_geometry_viewport.name = "ServiceGeometryCache"
+	_geometry_viewport.disable_3d = true
+	_geometry_viewport.transparent_bg = true
+	_geometry_viewport.gui_disable_input = true
+	_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_geometry_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+	_geometry_viewport.size_2d_override_stretch = true
+	add_child(_geometry_viewport)
+	_geometry_surface = Control.new()
+	_geometry_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_geometry_viewport.add_child(_geometry_surface)
+	_geometry_surface.draw.connect(_draw_cached_geometry)
+	_geometry_texture = TextureRect.new()
+	_geometry_texture.name = "CachedServiceGeometry"
+	_geometry_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_geometry_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_geometry_texture.stretch_mode = TextureRect.STRETCH_SCALE
+	var material := CanvasItemMaterial.new()
+	material.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+	_geometry_texture.material = material
+	_geometry_texture.texture = _geometry_viewport.get_texture()
+	add_child(_geometry_texture)
+	_geometry_texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_text_surface = Control.new()
+	_text_surface.name = "DirectServiceText"
+	_text_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_text_surface)
+	_text_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_text_surface.draw.connect(_draw_cached_text)
+
+func _resize_render_cache() -> void:
+	if not is_instance_valid(_geometry_viewport) or size.x <= 0.0 or size.y <= 0.0:
+		return
+	var screen_scale := get_screen_transform().get_scale().abs()
+	var pixels := Vector2i(clampi(ceili(size.x * screen_scale.x), 2, 4096), clampi(ceili(size.y * screen_scale.y), 2, 4096))
+	var logical := Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
+	if pixels == _geometry_pixels and logical == _geometry_viewport.size_2d_override and _geometry_surface.size == size:
+		return
+	_geometry_pixels = pixels
+	_geometry_viewport.size = pixels
+	_geometry_viewport.size_2d_override = logical
+	_geometry_surface.size = size
+	_geometry_resize_pending = true
+	_text_surface.queue_redraw()
+
+func _invalidate_render() -> void:
+	if not is_instance_valid(_geometry_viewport):
+		queue_redraw()
+	elif is_visible_in_tree() and not _rebuild_pending:
+		_rebuild_pending = true
+		_rebuild_render_cache.call_deferred()
+
+func _rebuild_render_cache() -> void:
+	_rebuild_pending = false
+	if not is_inside_tree() or not is_visible_in_tree() or not is_instance_valid(_geometry_viewport) or size.x <= 0.0 or size.y <= 0.0:
+		return
+	_next_geometry = []
+	_next_text = []
+	_collecting = true
+	_draw_content()
+	_collecting = false
+	if _geometry_resize_pending or _next_geometry != _geometry_commands:
+		_geometry_commands = _next_geometry
+		_geometry_resize_pending = false
+		_geometry_surface.queue_redraw()
+		_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if _next_text != _text_commands:
+		_text_commands = _next_text
+		_text_surface.queue_redraw()
+
+func _draw_cached_geometry() -> void:
+	for command in _geometry_commands:
+		match command[0]:
+			"transform":
+				_geometry_surface.draw_set_transform(command[1], 0.0, command[2])
+			"rect":
+				_geometry_surface.draw_rect(command[1], command[2], command[3], command[4])
+			"line":
+				_geometry_surface.draw_line(command[1], command[2], command[3])
+			"texture":
+				_geometry_surface.draw_texture_rect(command[1], command[2], command[3], command[4])
+	_geometry_surface.draw_set_transform(Vector2.ZERO)
+
+func _draw_cached_text() -> void:
+	for command in _text_commands:
+		if command[0] == "transform":
+			_text_surface.draw_set_transform(command[1], 0.0, command[2])
+		else:
+			_text_surface.draw_string(_font, command[1], command[2], HORIZONTAL_ALIGNMENT_LEFT, -1, command[3], command[4])
+	_text_surface.draw_set_transform(Vector2.ZERO)
+
+func _render_transform(offset: Vector2, _rotation: float = 0.0, factor: Vector2 = Vector2.ONE) -> void:
+	if _collecting:
+		_next_geometry.append(["transform", offset, factor])
+		_next_text.append(["transform", offset, factor])
+	else:
+		draw_set_transform(offset, 0.0, factor)
+
+func _shape_rect(rect: Rect2, color: Color, filled: bool = true, width: float = -1.0) -> void:
+	if _collecting:
+		_next_geometry.append(["rect", rect, color, filled, width])
+	else:
+		draw_rect(rect, color, filled, width)
+
+func _shape_line(from: Vector2, to: Vector2, color: Color) -> void:
+	if _collecting:
+		_next_geometry.append(["line", from, to, color])
+	else:
+		draw_line(from, to, color)
+
+func _shape_texture(texture: Texture2D, rect: Rect2, tile: bool, tint: Color) -> void:
+	if _collecting:
+		_next_geometry.append(["texture", texture, rect, tile, tint])
+	else:
+		draw_texture_rect(texture, rect, tile, tint)
+
+func _caption(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	if _collecting:
+		_next_text.append(["text", at, value, pixels, _color(role)])
+	else:
+		super._caption(at, value, pixels, role)
+
+func _frame(rect: Rect2, role: String = "border") -> void:
+	_shape_rect(rect, _color("panel"))
+	_shape_rect(rect, _color(role), false, 1.0)
 
 func _draw() -> void:
+	if not is_instance_valid(_geometry_viewport):
+		_draw_content()
+
+func _draw_content() -> void:
 	_draw_header()
-	draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
+	_render_transform(_offset, 0.0, Vector2.ONE * _scale)
 	if instrument != SERVICE:
 		_draw_placeholder()
 	else:
@@ -258,21 +422,21 @@ func _draw() -> void:
 			_draw_bay(index)
 		_draw_information()
 		_draw_material(MATERIAL_RECT)
-	draw_set_transform(Vector2.ZERO)
+	_render_transform(Vector2.ZERO)
 
 func _draw_header() -> void:
 	var factor := header_scale(size.x)
 	if factor <= 0.0:
 		return
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
+	_render_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
 	_caption(Vector2(0, 17), "SERVICE CENTER" if instrument == SERVICE else str(SUBPAGES.get(instrument, "")), 20, "text_bright")
 	_caption(Vector2(0, 32), "FLEET SUPERVISION" if instrument == SERVICE else "LOGISTICS / SERVICE CENTER", 11, "muted")
 	if instrument == SERVICE:
 		_draw_diagnostic_annunciator()
 		for i in range(1, HEADER_KEYS.size()):
 			_draw_key(header_rect(i, size.x), HEADER_CAPTIONS[i], true)
-	draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + header_right_shift(size.x), HEADER_HEIGHT - 1), _color("border"))
-	draw_set_transform(Vector2.ZERO)
+	_shape_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + header_right_shift(size.x), HEADER_HEIGHT - 1), _color("border"))
+	_render_transform(Vector2.ZERO)
 
 # A single clickable register, analogous to ELECTRICAL's diagnostic header.
 # No assessment or severity is fabricated until diagnostics are implemented.
@@ -283,25 +447,25 @@ static func diagnostic_cell_rect(index: int) -> Rect2:
 
 func _draw_diagnostic_annunciator() -> void:
 	var rect := header_rect(0, size.x)
-	draw_rect(rect, _color("border"), false)
+	_shape_rect(rect, _color("border"), false)
 	for index in range(DIAGNOSTIC_NAMES.size()):
 		var cell := diagnostic_cell_rect(index)
 		cell.position.x += header_right_shift(size.x)
 		var x := cell.position.x
 		if index > 0:
-			draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), _color("border"))
+			_shape_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), _color("border"))
 		_caption(Vector2(x + 5, 13), DIAGNOSTIC_NAMES[index], 10, "muted")
-		draw_rect(Rect2(x + 5, 17, 13, 13), _color("muted"), false)
+		_shape_rect(Rect2(x + 5, 17, 13, 13), _color("muted"), false)
 		_center(Vector2(x + 11.5, 28), "-", 11, "muted")
 		_caption(Vector2(x + 23, 28), DIAGNOSTIC_PLACEHOLDER, 12, "muted")
 
 func _draw_key(rect: Rect2, caption: String, enabled: bool) -> void:
-	draw_rect(rect, _color("panel" if enabled else "background"))
-	draw_rect(rect, _color("border"), false, 1.0)
+	_shape_rect(rect, _color("panel" if enabled else "background"))
+	_shape_rect(rect, _color("border"), false, 1.0)
 	_center(Vector2(rect.get_center().x, rect.get_center().y + 4), caption, 12, "text_bright" if enabled else "muted")
 
 func _line(rect: Rect2, y: float) -> void:
-	draw_line(Vector2(rect.position.x + 8, y), Vector2(rect.end.x - 8, y), _color("border"))
+	_shape_line(Vector2(rect.position.x + 8, y), Vector2(rect.end.x - 8, y), _color("border"))
 
 func _fit_text(at: Vector2, value: String, width: float, pixels: int = 12, role: String = "text") -> void:
 	if _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
@@ -350,7 +514,7 @@ func _draw_bay(index: int) -> void:
 			continue
 		if action == "cancel" and (button == null or not button.visible):
 			if not hit_buttons[_command_button(bay_id, "build")].visible:
-				draw_rect(command_rect(index, command), _color("border"), false)
+				_shape_rect(command_rect(index, command), _color("border"), false)
 			continue
 		var caption: String = "CONFIRM" if action == "abandon" and not _confirm_id.is_empty() and selected else action.to_upper()
 		_draw_key(command_rect(index, command), caption, button != null and not button.disabled)
@@ -361,8 +525,8 @@ func _draw_slot(index: int, slot: int) -> void:
 	var rect := slot_rect(index, slot)
 	var key := _row_key(bay_id, slot)
 	var selected := not key.is_empty() and selected_id == key
-	draw_rect(rect, _color("background"))
-	draw_rect(rect, _color("accent" if selected else "border"), false, 2.0 if selected else 1.0)
+	_shape_rect(rect, _color("background"))
+	_shape_rect(rect, _color("accent" if selected else "border"), false, 2.0 if selected else 1.0)
 	if row.is_empty():
 		_caption(rect.position + Vector2(8, 18), "SLOT %02d" % (slot + 1), 12, "muted")
 		_center(rect.get_center() + Vector2(0, 7), "NO TELEMETRY", 12, "muted")
@@ -381,7 +545,7 @@ func _draw_slot(index: int, slot: int) -> void:
 	else:
 		_right(rect.position + Vector2(140, 17), UNKNOWN, 12, "muted")
 	var texture: Texture2D = DRONE_ART[index]
-	draw_texture_rect(texture, fitted_art(Rect2(rect.position + Vector2(6, 25), Vector2(48, 43)), texture.get_size()), false, _color(role))
+	_shape_texture(texture, fitted_art(Rect2(rect.position + Vector2(6, 25), Vector2(48, 43)), texture.get_size()), false, _color(role))
 	var bar := Rect2(rect.position + Vector2(59, 26), Vector2(80, 6))
 	var fraction := 0.0
 	if row.has("endurance"):
@@ -412,9 +576,9 @@ func _draw_segment_bar(rect: Rect2, fraction: float, role: String) -> void:
 	for i in range(CHARGE_SEGMENTS):
 		var pos := rect.position + Vector2(i * segment, 0)
 		var part := clampf(fraction * CHARGE_SEGMENTS - i, 0.0, 1.0)
-		draw_rect(Rect2(pos, Vector2(segment - 1.0, rect.size.y)), _color("border"), false)
+		_shape_rect(Rect2(pos, Vector2(segment - 1.0, rect.size.y)), _color("border"), false)
 		if part > 0.0:
-			draw_rect(Rect2(pos, Vector2((segment - 1.0) * part, rect.size.y)), _color(role))
+			_shape_rect(Rect2(pos, Vector2((segment - 1.0) * part, rect.size.y)), _color(role))
 
 func _detail_field(y: int, key: String, value: String, role: String = "text_bright") -> void:
 	_fit_text(Vector2(354, y), key, 115, 11, "muted")
@@ -497,7 +661,7 @@ func _draw_material(rect: Rect2) -> void:
 	if material.get("available", false):
 		status = "OPERATIONAL" if material.operational else "FAULT"
 		role = "text_bright" if material.operational else "alert_warning"
-	draw_texture_rect(MATERIAL_ART, fitted_art(Rect2(rect.position + Vector2(12, 34), Vector2(rect.size.x - 24, rect.size.y - 78)), MATERIAL_ART.get_size()), false, _color(role))
+	_shape_texture(MATERIAL_ART, fitted_art(Rect2(rect.position + Vector2(12, 34), Vector2(rect.size.x - 24, rect.size.y - 78)), MATERIAL_ART.get_size()), false, _color(role))
 	_caption(rect.position + Vector2(12, rect.size.y - 25), status, 12, role)
 	_right(rect.position + Vector2(rect.size.x - 10, rect.size.y - 25), _power_label(material), 12)
 	_line(rect, rect.end.y - 18)

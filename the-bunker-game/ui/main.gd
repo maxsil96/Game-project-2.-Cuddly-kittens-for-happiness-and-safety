@@ -657,7 +657,7 @@ func _render_page() -> void:
 		_overview_selection = _electrical_overview.selected_id
 	if is_instance_valid(_distribution) and not _distribution.feeder_id.is_empty():
 		_feeder_selections[_distribution.feeder_id] = _distribution.selected_id
-	var navigation_capture := _profile_capture if page in ["electrical", ServiceCenterPage.SERVICE] else null
+	var navigation_capture: SimulationProfiler = _profile_capture if page in ["electrical", ServiceCenterPage.SERVICE] else null
 	if navigation_capture != null:
 		navigation_capture.begin_scope("ui.navigation.palette")
 	shell.apply_palette(preferences.palette)

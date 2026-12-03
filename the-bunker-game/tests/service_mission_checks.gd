@@ -52,6 +52,7 @@ static func _step(owner: Logistics, fixture: ServiceFixture, first: int, last: i
 	return true
 
 static func run(check: Callable) -> void:
+	_check_unreported_handoff(check)
 	var owner := Logistics.new(["A", "B"], 0, ["C"])
 	var fixture := ServiceFixture.new()
 	var initial := owner.export_state()
@@ -213,3 +214,24 @@ static func _evidence_and_counter_checks(check: Callable) -> void:
 	corrupt = snapshot.duplicate(true)
 	corrupt.next_order = Logistics.COUNTER_LIMIT + 1
 	check.call(not owner.restore_state(corrupt) and owner.export_state() == snapshot, "Service rejects counter beyond defensive limit")
+
+# Use a permissive equipment owner to isolate the logistics uncertainty
+# gate from BT-01's diagnosis requirement. Test both reporting paths.
+static func _check_unreported_handoff(check: Callable) -> void:
+	for first_kind in [Logistics.INSPECT, Logistics.REPAIR]:
+		var other_kind: String = Logistics.REPAIR if first_kind == Logistics.INSPECT else Logistics.INSPECT
+		var owner := Logistics.new(["A"], 0, ["A"])
+		var fixture := ServiceFixture.new()
+		var assigned := owner.request_service(first_kind, "A", 0, _supply(owner), fixture.can_service)
+		check.call(not assigned.is_empty(), "Unreported handoff fixture " + first_kind)
+		if assigned.is_empty():
+			continue
+		var inspect_online: bool = first_kind != Logistics.INSPECT
+		var repair_online: bool = first_kind != Logistics.REPAIR
+		for bounds in [[1, 39], [40, 40], [41, 70]]:
+			check.call(_step(owner, fixture, bounds[0], bounds[1], inspect_online, repair_online), "Unreported mission advances " + first_kind)
+			var before := owner.export_state()
+			var allocation := _supply(owner, inspect_online, repair_online)
+			check.call(owner.service_availability(other_kind, "A", bounds[1], allocation, fixture.can_service) == {"available": false, "reason": "TARGET STATUS UNCONFIRMED"} and owner.request_service(other_kind, "A", bounds[1], allocation, fixture.can_service).is_empty() and owner.export_state() == before, "Other bay cannot infer hidden work/return boundary " + first_kind)
+		check.call(owner.service_availability(other_kind, "A", 70, _supply(owner), fixture.can_service).reason == "TARGET STATUS UNCONFIRMED", "Restored supply alone does not deliver completion evidence")
+		check.call(_step(owner, fixture, 71, 71) and owner.service_availability(other_kind, "A", 71, _supply(owner), fixture.can_service).available, "Received outcome permits eligible handoff " + first_kind)

@@ -3320,9 +3320,12 @@ func _test_rendering_preferences() -> void:
 	var app = Scene.instantiate()
 	app.preferences = Preferences.new(path)
 	app.station_session = Session.new(TimingFixture.new())
-	app.station_session.set_physics_process(false)
 	root.add_child(app)
+	# Godot enables scripted physics callbacks on tree entry. Disable the
+	# attached session before yielding, so render frames cannot advance time.
+	app.station_session.set_physics_process(false)
 	await process_frame
+	check(not app.station_session.is_physics_processing(), "Rendering fixture keeps simulation physics disabled after tree entry")
 	check(Engine.max_fps == 60 and not app.shell.fps_status.visible, "Startup applies cap and hides overlay")
 	app._dispatch(6)
 	var snapshot: Dictionary = app.station_session.state.export_state()
@@ -3341,6 +3344,7 @@ func _test_rendering_preferences() -> void:
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
 	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "NATIVE") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG selects layered NATIVE and resumes POWER")
+	check(not app.station_session.is_physics_processing(), "NATIVE test resumes presentation without enabling fixture physics")
 	await process_frame
 	await process_frame
 	var native_power = app._electrical_overview
@@ -3349,6 +3353,7 @@ func _test_rendering_preferences() -> void:
 	check(native_power._effects.is_processing() and not app._workspace_geometry.owns(native_power), "NATIVE POWER retains animation without workspace lease")
 	app._dispatch(4)
 	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	check(not app.station_session.is_physics_processing(), "Service navigation preserves disabled fixture physics")
 	await process_frame
 	await process_frame
 	var native_service: ServiceCenterPage = app._logistics_page
@@ -3385,8 +3390,8 @@ func _test_rendering_preferences() -> void:
 	var restarted = Scene.instantiate()
 	restarted.preferences = Preferences.new(path)
 	restarted.station_session = Session.new(TimingFixture.new())
-	restarted.station_session.set_physics_process(false)
 	root.add_child(restarted)
+	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
 	check(restarted._power_static_cache and not restarted._debug_view_open, "DEBUG selection is not persisted")

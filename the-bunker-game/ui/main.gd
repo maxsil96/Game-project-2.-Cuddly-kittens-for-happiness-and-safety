@@ -144,6 +144,7 @@ var _power_static_cache := true
 var _native_geometry := false
 var _batched_geometry := false
 var _mesh_geometry := false
+var _mixed_geometry := false
 var _graphics_uncapped := false
 var _render_omit := "none"
 var _workspace_geometry: WorkspaceGeometry
@@ -811,7 +812,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped, _render_omit, _batched_geometry, _mesh_geometry)
+			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped, _render_omit, _batched_geometry, _mesh_geometry, _mixed_geometry)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -839,9 +840,12 @@ func _render_page() -> void:
 		_electrical_overview.shared_resources = _presentation_resources
 		if _native_geometry:
 			_electrical_overview.mesh_geometry = _mesh_geometry
+			_electrical_overview.mixed_geometry = _mixed_geometry
 			_electrical_overview.batched_geometry = _batched_geometry and not _mesh_geometry
 			_electrical_overview.render_omit = _render_omit
-			if _mesh_geometry:
+			if _mixed_geometry:
+				shell.heading.text += " // MIXED"
+			elif _mesh_geometry:
 				shell.heading.text += " // MESH"
 			elif _batched_geometry:
 				shell.heading.text += " // BATCHED"
@@ -1818,6 +1822,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_native_geometry = false
 			_batched_geometry = false
 			_mesh_geometry = false
+			_mixed_geometry = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "native_geometry" and value is bool and value:
@@ -1825,6 +1830,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_native_geometry = true
 			_batched_geometry = false
 			_mesh_geometry = false
+			_mixed_geometry = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "batched_geometry" and value is bool and value:
@@ -1832,6 +1838,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_native_geometry = true
 			_batched_geometry = true
 			_mesh_geometry = false
+			_mixed_geometry = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "mesh_geometry" and value is bool and value:
@@ -1839,6 +1846,15 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_native_geometry = true
 			_batched_geometry = true
 			_mesh_geometry = true
+			_mixed_geometry = false
+			_render_omit = "none"
+			_render()
+		elif page == "settings" and kind == "mixed_geometry" and value is bool and value:
+			_power_static_cache = true
+			_native_geometry = true
+			_batched_geometry = true
+			_mesh_geometry = true
+			_mixed_geometry = true
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "render_omit" and _native_geometry and not _batched_geometry and value is String and value in RenderProbe.MODES:
@@ -1956,6 +1972,8 @@ func _active_presentation_profiler() -> SimulationProfiler:
 	return _profile_capture
 
 func _effective_geometry_mode(destination: String) -> String:
+	if _mixed_geometry and destination == "electrical":
+		return "mixed"
 	if _mesh_geometry and destination == "electrical":
 		return "mesh"
 	if _batched_geometry:

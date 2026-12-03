@@ -91,6 +91,7 @@ func _run() -> void:
 	_test_prepared_shapes()
 	await _test_retained_mesh_resources()
 	await _test_scale_fixture()
+	await _test_scale_regions()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -3382,13 +3383,87 @@ func _test_scale_fixture() -> void:
 			root.remove_child(view)
 			view.queue_free()
 
-func _test_scale_runner(app: Control, snapshot: Dictionary) -> void:
+func _test_scale_regions() -> void:
+	for count in [8, 16, 32]:
+		var whole := RenderScaleFixture.new(count, "PREP", "amber", "WHOLE")
+		var row_prep := RenderScaleFixture.new(count, "PREP", "amber", "ROW")
+		var row_res := RenderScaleFixture.new(count, "RES", "amber", "ROW")
+		for view in [whole, row_prep, row_res]:
+			view.size = Vector2(960, 450)
+			root.add_child(view)
+		await process_frame
+		await process_frame
+		check(row_prep.region_count() == RenderScaleFixture.rows(count) and row_prep.regions.size() == row_prep.region_count(), "ROW bounded surface count")
+		check(row_prep.text_surface.get_index() > row_prep.regions.back().target.get_index(), "ROW lettering remains above every geometry region")
+		var cols := RenderScaleFixture.columns(count)
+		for phase in ["initial", "text", "sparse", "boundary", "broad"]:
+			var actual_phase := "sparse" if phase == "boundary" else phase
+			var ordinal := cols if phase == "boundary" else 0
+			var expected: Array[int] = row_res.expected_regions(actual_phase, ordinal)
+			var before: Array[int] = row_res.region_draws.duplicate()
+			var preserved: Array = []
+			for id in range(row_res.region_count()):
+				var mesh_surface: RetainedMeshSurface = row_res.regions[id].target
+				preserved.append(mesh_surface._displayed.duplicate())
+			if phase != "initial":
+				for view in [whole, row_prep, row_res]:
+					view.metrics = {}
+					view.advance(actual_phase, ordinal)
+				await process_frame
+				await process_frame
+				var actual: Array[int] = []
+				for id in range(row_res.region_count()):
+					var mesh_surface: RetainedMeshSurface = row_res.regions[id].target
+					if row_res.region_draws[id] != before[id]:
+						actual.append(id)
+						check(row_res.region_draws[id] == before[id] + 1, "ROW affected region redraws exactly once")
+					else:
+						check(mesh_surface._displayed == preserved[id], "ROW unchanged region retains exact displayed resource entries")
+				check(actual == expected and row_res.entry_coherent(), "ROW exact touched-region callbacks and coherent final generation: " + phase)
+				check(int(row_res.metrics.get("preparations", 0)) == expected.size() and int(row_prep.metrics.get("geometry_draws", 0)) == expected.size(), "ROW local preparation and replay count")
+				if not expected.is_empty():
+					check(int(row_res.metrics.get("source_entries_prepared", 0)) == expected.size() * (cols * RenderScaleFixture.MODULE_COMMANDS + 1), "ROW only touched source ranges scanned")
+					check(int(row_res.metrics.get("prepared_submissions", 0)) == int(row_res.metrics.get("mesh_draws", 0)) + int(row_res.metrics.get("array_submissions", 0)) and int(row_res.metrics.get("mesh_draws", 0)) == int(row_res.metrics.get("mesh_created_groups", 0)) + int(row_res.metrics.get("mesh_reused_groups", 0)), "ROW resource and actual submission accounting")
+					check(int(row_res.metrics.get("mesh_draws", 0)) > 0 and int(row_res.metrics.get("mesh_array_fallbacks", 0)) == 0, "ROW real mesh requests with byte colors")
+			check(row_prep.flattened_commands() == whole.plan.commands and row_res.flattened_commands() == whole.plan.commands and row_prep.lettering == whole.lettering and row_res.lettering == whole.lettering, "ROW exact ordered headless command and text parity: " + phase)
+			# Test genuine supported projection separately from headless fallback.
+			for scale in [Vector2.ZERO, Vector2(2, 2)]:
+				var reference_gauge := GaugeBatch.prepare(whole.geometry, whole.spans, scale, whole.backgrounds)
+				var reference := PreparedStroke.prepare(reference_gauge.commands, true, "shapes", reference_gauge.authorized_backgrounds)
+				var flattened: Array = []
+				var source_flat: Array = []
+				for region in row_prep.regions:
+					source_flat.append_array(region.source)
+					var local_gauge := GaugeBatch.prepare(region.source, region.spans, scale, region.backgrounds)
+					var local_plan := PreparedStroke.prepare(local_gauge.commands, true, "shapes", local_gauge.authorized_backgrounds)
+					flattened.append_array(local_plan.commands)
+				check(source_flat == whole.geometry and flattened == reference.commands, "ROW ordered source and cold prepared command parity at projection " + str(scale))
+		# Resize invalidates every plan, preserves coherent ordering; detach
+		# retires every mesh reference through the existing surface owner.
+		for view in [whole, row_prep, row_res]:
+			view.size = Vector2(900, 430)
+		await process_frame
+		await process_frame
+		check(row_res.entry_coherent() and row_res.flattened_commands() == whole.plan.commands, "ROW resize preserves coherent command parity")
+		root.remove_child(row_res)
+		for region in row_res.regions:
+			var mesh_surface: RetainedMeshSurface = region.target
+			check(mesh_surface._displayed.is_empty() and mesh_surface._live == 0, "ROW detached surface releases displayed mesh resources")
+		root.add_child(row_res)
+		await process_frame
+		await process_frame
+		check(row_res.entry_coherent(), "ROW detached/reentered fixture restores coherent display")
+		for view in [whole, row_prep, row_res]:
+			root.remove_child(view)
+			view.queue_free()
+
+func _test_scale_runner(app: Control, snapshot: Dictionary, partition: String = "WHOLE") -> void:
 	check(_press_config_button(app, "SCALE BENCH") and app._scale_open and app._scale_page is RenderScalePage and app.station_session.is_config_paused(), "Scale developer page opens with station paused")
 	var runner: RenderScalePage = app._scale_page
 	if not is_instance_valid(runner):
 		return
 	await process_frame
-	runner.start([[8, "PREP"]])
+	runner.start([[8, "PREP", partition]])
 	runner.set_process(false)
 	app._dispatch(0)
 	check(runner.running and app.page == "settings", "Scale runner blocks subsystem navigation")
@@ -3426,8 +3501,11 @@ func _test_scale_runner(app: Control, snapshot: Dictionary) -> void:
 		runner._process(0.0)
 		runner._phase_start -= 2 * RenderScalePage.SECOND
 		runner._process(0.0)
-	check(not runner.running and runner.result.get("status") == "complete" and runner.result.get("station_unchanged", false) and runner.result.cases.size() == 1 and runner.result.cases[0].phases.size() == 9, "Scale runner completes nine phases with unchanged station")
-	runner.start([[8, "RES"]])
+	check(not runner.running and runner.result.get("status") == "complete" and runner.result.get("station_unchanged", false) and runner.result.cases.size() == 1 and runner.result.cases[0].phases.size() == 9, "Scale runner completes nine phases with unchanged station: " + partition)
+	if runner.result.get("status") == "complete":
+		var entry: Dictionary = runner.result.cases[0].phases[0]
+		check(runner.result.cases[0].partition == partition and not entry.entry_trace.is_empty() and entry.entry_trace.size() <= RenderScaleFixture.TRACE_LIMIT and entry.first_observed_frame_us >= 0, "Scale report records partition and bounded coherent entry trace")
+	runner.start([[8, "RES", partition]])
 	runner.set_process(false)
 	app._dispatch(7)
 	check(not runner.running and runner.result.get("status") == "cancelled" and runner.result.get("station_unchanged", false), "Scale contextual cancel preserves station and partial report")
@@ -3805,6 +3883,7 @@ func _test_rendering_preferences() -> void:
 	var snapshot: Dictionary = app.station_session.state.export_state()
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
 	await _test_scale_runner(app, snapshot)
+	await _test_scale_runner(app, snapshot, "ROW")
 	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
 	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
 	app._dispatch(7)

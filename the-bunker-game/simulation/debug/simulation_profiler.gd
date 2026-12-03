@@ -23,7 +23,7 @@ var _navigation_bucket := ""
 var _navigation_remaining := 0
 # Fixed buckets, bounded samples. Frame gaps include pacing and engine work,
 # not GPU timings. Exclude the two entry gaps from steady-state measurements.
-const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "electrical.batched", "service.cached", "service.native", "service.batched"]
+const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "electrical.batched", "electrical.mesh", "service.cached", "service.native", "service.batched"]
 const CANVAS_SAMPLE_INTERVAL := 15
 var _graphics_bucket := ""
 var _graphics: Dictionary = {}
@@ -80,7 +80,7 @@ func _graphics_row(bucket: String) -> Dictionary:
 			"composition_count": 0, "geometry_updates": 0, "text_updates": 0,
 			"geometry_commands": {}, "text_commands": 0, "layout": {},
 			"canvas_samples": 0, "canvas_draw_calls_total": 0, "canvas_draw_calls_max": 0,
-			"canvas_objects_total": 0, "canvas_vertices_total": 0}
+			"canvas_objects_total": 0, "canvas_primitives_total": 0}
 		_graphics_samples[bucket] = []
 	return _graphics[bucket]
 
@@ -126,15 +126,24 @@ func record_frame_gap(duration: int) -> bool:
 		samples.append(duration)
 	return int(graphics.gap_count) % CANVAS_SAMPLE_INTERVAL == 0
 
-func record_canvas_sample(draw_calls: int, objects: int, vertices: int) -> void:
-	if _graphics_bucket.is_empty() or draw_calls <= 0 or objects < 0 or vertices < 0:
+func record_canvas_sample(draw_calls: int, objects: int, primitives: int) -> void:
+	if _graphics_bucket.is_empty() or draw_calls <= 0 or objects < 0 or primitives < 0:
 		return
 	var row: Dictionary = _graphics_row(_graphics_bucket)
 	row.canvas_samples += 1
 	row.canvas_draw_calls_total += draw_calls
 	row.canvas_draw_calls_max = maxi(row.canvas_draw_calls_max, draw_calls)
 	row.canvas_objects_total += objects
-	row.canvas_vertices_total += vertices
+	row.canvas_primitives_total += primitives
+
+# Actual script submission requests; not GPU upload timings. Each ordinary
+# native draw-list replay can recreate the engine-owned polygon buffers.
+func record_triangle_submission(groups: int, vertices: int, indices: int) -> void:
+	var row := _graphics_row("electrical.mesh")
+	row["triangle_replays"] = int(row.get("triangle_replays", 0)) + 1
+	row["triangle_submission_requests"] = int(row.get("triangle_submission_requests", 0)) + groups
+	row["submitted_vertices"] = int(row.get("submitted_vertices", 0)) + vertices
+	row["submitted_indices"] = int(row.get("submitted_indices", 0)) + indices
 
 # Command counts describe the latest composition, not GPU primitives. Text
 # counts are overlay entries (not glyphs); electrical header is drawn separately.
@@ -168,7 +177,10 @@ func _graphics_report() -> Dictionary:
 		if int(row.canvas_samples) > 0:
 			row.canvas_draw_calls_mean = float(row.canvas_draw_calls_total) / int(row.canvas_samples)
 			row.canvas_objects_mean = float(row.canvas_objects_total) / int(row.canvas_samples)
-			row.canvas_vertices_mean = float(row.canvas_vertices_total) / int(row.canvas_samples)
+			row.canvas_primitives_mean = float(row.canvas_primitives_total) / int(row.canvas_samples)
+			# Legacy schema-1 names were misleading: same topology count, not vertices.
+			row.canvas_vertices_mean = row.canvas_primitives_mean
+		row.canvas_vertices_total = row.canvas_primitives_total
 	return result
 
 static func _percentile(samples: Array[int], fraction: float) -> int:

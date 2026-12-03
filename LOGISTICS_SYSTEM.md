@@ -122,6 +122,7 @@ The following interfaces are implemented in [logistics_system.gd](the-bunker-gam
 | Interface | Contract |
 | --- | --- |
 | `Logistics.new(inspection_targets, roster_start, repair_targets)` | Composition supplies deterministic ordered inspection target IDs, supported repair target IDs and the scenario-relative schedule anchor. |
+| `service_availability(kind, target, now, allocation, eligible)` | Read-only detached `{available, reason}` using the same validation as actual dispatch; no reservation, candidate drone identity or time advancement. Gate live bay capacity and assignment details on bay availability. Recheck at command activation. |
 | `request_service(kind, target, now, allocation, eligible)` | Immediate assignment of INSPECT or REPAIR using current solved allocation; returns `{order, drone}` on acceptance or an empty dictionary on rejection. No waiting queue. |
 | `eligible(kind, target, now)` | Read-only equipment authorization for explicit dispatch. Return true only if the requested operation is supported and its applicable prerequisites are met. Rejection must not mutate equipment. |
 | `acquire(target, now)` | At a routine attempt or explicit inspection work boundary, validate actual inspection prerequisites and return a nonempty finding string (maximum 128 characters); otherwise return no valid finding. Acquisition is not receipt. Routine attempts do not call the explicit dispatch eligibility callback. |

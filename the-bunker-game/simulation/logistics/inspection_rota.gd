@@ -78,6 +78,18 @@ func received_readings(now: int) -> Array[Dictionary]:
 			"overdue_seconds": maxi(0, now - due)})
 	return result
 
+# A retained successful explicit outcome requires its original finding, or
+# a received observation at least as recent (the register may supersede it).
+# Later undelivered observations alone cannot prove the original was received.
+func covers_acquisition(target: String, acquired_at: int) -> bool:
+	var latest: Dictionary = _latest.get(target, {})
+	if not latest.is_empty() and int(latest.acquired_at) >= acquired_at:
+		return true
+	for report in _pending:
+		if report.target == target and report.acquired_at == acquired_at:
+			return true
+	return false
+
 func export_state() -> Dictionary:
 	return {"cursor": _cursor, "credit": _credit, "latest": _latest.duplicate(true),
 		"pending": _pending.duplicate(true)}

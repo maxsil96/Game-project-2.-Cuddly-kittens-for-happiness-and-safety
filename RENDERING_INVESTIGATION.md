@@ -952,3 +952,58 @@ Instrumentation: section_assembly_passes, sections_collected/reused, per-section
 Tests added: DEBUG three-state cycling, exclusivity/reset/metadata and native Service comparator, layout longest INV: SECT; differential fresh candidate vs full SHAPES reference with no telemetry, initial snapshot, selection plus wrapped rejection (expected three collected/eight reused), fuel count/threshold changes (expected one collected/ten reused and shifted later provenance), combined tie/battery/feeder/selection/result changes, mismatch/solar/context, resize/visibility; compare exact original geometry, text, header, gauge spans, authorized background indices and final prepared commands; existing Stage A fixtures retained, section hide/resize/detach coverage and bounded profiler aggregation. Synthetic snapshots affect only fixture views, not actual station. Source review performed; no local Godot available, no CI execution yet. Strict CI must validate parser, fixture expectations and layout; headless comparison cannot prove supported graphical projection. No final selection/merge.
 
 Next validation: strict manual CI on latest head. Desktop SHAPES OFF vs SECT at target resolutions, especially gauge masks, equipment selection, contact commands, rejection wraps, diagnostics, fault/repair, resize/navigation. Laptop same-revision SHAPES INV OFF versus INV SECT, repeat comparable fresh sessions at 1366x768 fullscreen, VSync OFF, CAP OFF, amber, 1x, OMIT NONE. Use identical interaction sequence as section 34 where possible, roughly 60 s with four Electrical visits and similar operation counts; add separate controlled selected/idle gauge-changing case if needed. Observe counts and per-section reuse, reason combinations, assembly inclusive/exclusive costs, geometry preparation/replay/submissions and frame gaps/percentiles. Normalize by duration and comparable work, no inference from raw totals alone. Do not expect idle FPS change or automatic reduction in geometry updates. If CPU authoring cost decreases but tail latency remains, Stage C (gauge-only preparation/submission isolation) remains primary next investigation. ARM64 and final scalability validation outstanding.
+
+## 36. Stage B hardware results and next research gate (2026-12-03)
+
+Manual Godot smoke workflow 47167071169 on `abd13c98326fd5d8425ae621fbde7f733f433668` independently verified completed/success. Owner reports CI good and benchmarks pushed. No separate Stage B desktop visual acceptance statement yet (Stage A desktop acceptance remains prior evidence). Bench commit `02b0a15b13eb45f31c981d8c44a1156d68df42db`: OFF `profile_2026-12-03T17-56-26_14596_86986783`, SECT `profile_2026-12-03T17-58-07_3696_94821540` JSON/TXT pairs. Both measured abd13c9, N4200/HD505 Windows ANGLE Compatibility, 1366x768 fullscreen (mode 3), 1067x600 logical viewport, amber, 1x, CAP OFF, VSync OFF, OMIT NONE, triangle_array SHAPES, Service BATCHED, conditional solver. Separate processes, same start playable second 1, four visits each. OFF/SECT wall 59.400613/71.629436s, 60/72 simulated seconds; workload duration +20.6%, operation counts and final selected context differ; manual action sequence not independently traced. Live correctness not automatically checked.
+
+| Metric | OFF | SECT |
+|---|---:|---:|
+| Electrical gaps | 2428 | 2996 |
+| P50 / P95 / P99 ms | 19.342 / 25.925 / 78.414 | 19.981 / 25.328 / 76.989 |
+| Max Electrical gap ms | 97.367 | 88.678 |
+| First/repeat navigation max ms | 177.957 / 137.092 | 168.635 / 137.049 |
+| Canvas draw mean/max | 277.211 / 287 | 281.518 / 287 |
+| Compositions/geometry/text updates | 46/27/35 | 52/32/40 |
+| Prepared replays/triangle requests | 31/643 | 36/728 |
+| Final source/post-gauge/replay entries | 255/214/96 | 251/210/93 |
+| Final text commands | 95 | 100 |
+| Guard replays/empty source/no plan | 4/4/4 | 4/4/4 |
+
+Final source differences consistent with distinct selection state (two lines, two rectangles and differing text count; no exact final-state equality claimed). Both final layouts have three accepted gauges,44 segments,43 fills,8 authorized backgrounds,5 arrows. Last layout does not prove all-session parity. P50 equivalent FPS 51.70/50.05, P95/P99 modestly lower and max Electrical gap 8.9% lower, no causal end-to-end conclusion from single manual captures.
+
+| Section | Collected | Reused |
+|---|---:|---:|
+| rails | 12 | 40 |
+| generators | 27 | 25 |
+| fuel | 8 | 44 |
+| auxiliary | 12 | 40 |
+| feeders | 20 | 32 |
+| banks | 26 | 26 |
+| solar | 10 | 42 |
+| register | 34 | 18 |
+| links | 8 | 44 |
+| context | 22 | 30 |
+| footer | 24 | 28 |
+| Total | 203 | 369 |
+
+52 assemblies x11 =572 potential section authorings; 369 reused (64.51%), 3.90 collected per assembly. Includes eight conservative full fragment re-collections consistent with four entry and four transform-only passes. Reuse does not imply avoided geometry preparation or submission.
+
+| Scope | OFF calls / mean ms | SECT calls / mean ms |
+|---|---|---|
+| Initial geometry incl prep | 4 / 18.428 | 4 / 19.462 |
+| Geometry refresh incl prep | 42 / 13.525 | 48 / 10.277 |
+| Geometry refresh exclusive | 42 / 7.594 | 48 / 0.936 |
+| Sections assemble (nested under first/refresh) | absent | 52 / 3.573 |
+| SHAPES preparation inclusive | 27 / 10.744 | 32 / 10.528 |
+| Replay incl guard | 35 / 14.452 | 40 / 14.334 |
+| Text draw | 39 / 9.611 | 44 / 9.174 |
+| Station step | 60 / 5.980 | 72 / 6.350 |
+
+Inclusive refresh mean -24.0%, max 21.153→17.841ms. For valid same-scope comparison of collection-side cost include nested section assembly (exclusive parent alone misleading). Across ALL first+refresh calls, OFF exclusive (318956+32745)/46=7.646ms; SECT (44941+3504+185803)/52=4.505ms, -41.08%. Exact refresh-only section assembly subtotal unavailable; do not estimate by subtracting unrelated scope means. All first+refresh inclusive means 13.952→10.984ms (-21.28%). Collection-side work per wall s 5.921→3.270ms (-44.77%, includes different workloads). Preparation and replay per call nearly unchanged. Stage B demonstrates meaningful authoring savings, not necessarily idle FPS or tail improvement. Initial preparation remains expensive and first/repeat entry not clearly improved. Recommend retain SECT as leading invalidation candidate pending graphical acceptance and broader verification, do not remove comparators yet.
+
+Coalesced passes now confirm Stage A hypothesis: OFF 46 passes: 6 footer/header/telemetry,6 footer/telemetry,3 full/guard/header/resize/selection/telemetry/transform,1 full/guard/header/resize/telemetry/transform,1 header/telemetry,9 selection,16 telemetry,4 transform. SECT 52:4 footer/header/telemetry,12 footer/telemetry,4 full/guard/header/resize/telemetry/transform,1 header/telemetry,10 selection,17 telemetry,4 transform. All footer passes also include telemetry; no isolated header or footer passes. Stage A redundant for this workload; defer retirement until final consolidation.
+
+Guard: all eight no_plan callbacks have empty original source AND pending resize/rebuild; exactly one per visit. They are initial empty callbacks, not actual fallback of existing reordered geometry. No supported scale change or supported/unsupported transition observed here. Keep conservative projection guard; no need to optimize these callbacks speculatively. No claim about resizing outside capture.
+
+Next recommendation: Stage C research/implementation after owner approval. Focus on gauge-only preparation and submission isolation; measure actual changed geometry sections, whether changes confined to gauge fills vs outlines, context/topology. Current aggregate section counts cannot establish how many geometry updates were gauge-only. Compare retained prepared fragments versus isolated dynamic fill CanvasItem; prove original ordering/AA and all overlap support, including fallback/resize and battery housing/solar branches. Preserve cross-section batching where practical, no extra viewport or general geometry conversion. Capture controlled isolated fuel/battery changes and mixed interactions, measure draw calls, prepare/replay/submissions and tail times. Consider text drawing as secondary measured cost after gauge isolation; no blanket layer split. Keep default CACHED, PR draft, ARM64/scalability and final selection pending. No code change in this checkpoint.

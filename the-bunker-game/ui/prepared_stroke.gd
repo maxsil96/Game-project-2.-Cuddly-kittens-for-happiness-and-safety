@@ -371,7 +371,10 @@ static func prepare(source: Array, include_circles: bool = false, shape_factor: 
 			if reuse_enabled:
 				# Retain a detached source key, including packed polygon points.
 				# Prepared commands are immutable presentation data.
-				next_runs.append({"source": run_source.duplicate(true), "classification": classification.duplicate(true), "command": triangle_command})
+				if reused:
+					next_runs.append(previous_runs[groups])
+				else:
+					next_runs.append({"source": run_source.duplicate(true), "classification": classification.duplicate(true), "command": triangle_command})
 				var prefix := "reused_" if reused else "generated_"
 				reuse_stats[prefix + "groups"] += 1
 				reuse_stats[prefix + "vertices"] += vertex_count

@@ -1,12 +1,11 @@
 extends RefCounted
 ## Fleet recovery and production checks, with explicit scenario damage.
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const DemandOracle = preload("res://tests/logistics_owner_checks.gd")
 const State = preload("res://simulation/station_state.gd")
 
 static func _supply(owner: Logistics, inspection: bool = true, repair: bool = true) -> Dictionary:
-	var allocation := {}
-	for request in owner.requests(false):
-		allocation[request.id] = request.requested_kw
+	var allocation := DemandOracle.reference_supply(owner)
 	if not inspection:
 		allocation[Logistics.INSPECTION_BAY] = 0.0
 	if not repair:
@@ -15,7 +14,7 @@ static func _supply(owner: Logistics, inspection: bool = true, repair: bool = tr
 
 static func _step(owner: Logistics, first: int, last: int, inspection: bool = true, repair: bool = true) -> bool:
 	for now in range(first, last + 1):
-		if not owner.advance_interval(_supply(owner, inspection, repair), now):
+		if not DemandOracle.requests_match_reference(owner) or not owner.advance_interval(_supply(owner, inspection, repair), now) or not DemandOracle.requests_match_reference(owner):
 			return false
 	return true
 

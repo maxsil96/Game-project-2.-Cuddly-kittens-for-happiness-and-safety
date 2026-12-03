@@ -151,6 +151,16 @@ func record_gauge_guard_fallback(bucket: String = "electrical.gauge", reason: St
 	row["gauge_guard_rebuild_pending"] = int(row.get("gauge_guard_rebuild_pending", 0)) + int(rebuild_pending)
 	row["gauge_guard_empty_source"] = int(row.get("gauge_guard_empty_source", 0)) + int(empty_source)
 
+func record_section_changes(changes: Dictionary) -> void:
+	var row := _graphics_row("electrical.shapes")
+	var totals: Dictionary = row.get("section_change_kinds", {})
+	for id in changes:
+		var counts: Dictionary = totals.get(id, {})
+		var kind: String = changes[id]
+		counts[kind] = int(counts.get(kind, 0)) + 1
+		totals[id] = counts
+	row["section_change_kinds"] = totals
+
 func record_geometry_change(kind: String, gauges: Array, accepted: int) -> void:
 	var row := _graphics_row("electrical.shapes")
 	var counts: Dictionary = row.get("geometry_change_kinds", {})

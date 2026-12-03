@@ -24,6 +24,7 @@ var _sections: Dictionary = {}
 var _section_collected: Array[String] = []
 var _section_reused: Array[String] = []
 var _section_style: Array = []
+var _pending_capture_reasons: Array[String] = []
 var _full_dirty := true
 var _header_dirty := false
 var _footer_dirty := false
@@ -242,6 +243,9 @@ func _invalidate_static(reason: String = "full") -> void:
 		var capture = presentation_profiler.call()
 		if capture != null:
 			capture.record_invalidation_request("electrical.shapes", reason)
+			var classified := reason if reason in ["header", "footer", "telemetry", "selection", "resize", "transform", "guard"] else "full"
+			if classified not in _pending_capture_reasons:
+				_pending_capture_reasons.append(classified)
 	if section_invalidation and reason in ["full", "resize", "transform", "guard"]:
 		_sections.clear()
 	if narrow_invalidation and _native_geometry and shape_factor == "shapes":
@@ -263,14 +267,19 @@ func _rebuild_static_cache() -> void:
 	if not is_inside_tree() or not is_visible_in_tree() or not _has_layered_geometry() or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	var reasons := _pending_capture_reasons
+	_pending_capture_reasons = []
 	if narrow_invalidation and _native_geometry and shape_factor == "shapes" and not _full_dirty and not _size_request_pending and not _geometry_resize_pending and not _readings.is_empty() and _footer_start >= 0 and not _geometry_commands.is_empty():
 		if _header_dirty or _footer_dirty:
+			if capture != null:
+				capture.record_invalidation_pass(reasons, true)
 			_rebuild_partial_text(capture)
 		return
 	_full_dirty = false
 	_header_dirty = false
 	_footer_dirty = false
 	if capture != null:
+		capture.record_invalidation_pass(reasons, false)
 		capture.begin_scope("ui.electrical.geometry.first" if _geometry_commands.is_empty() else "ui.electrical.geometry.refresh")
 	if _size_request_pending:
 		_apply_static_size()
@@ -282,10 +291,11 @@ func _rebuild_static_cache() -> void:
 	_section_collected.clear()
 	_section_reused.clear()
 	_collecting_static = true
-	if capture != null and section_invalidation:
+	var measuring_sections := capture != null and section_invalidation and _native_geometry and shape_factor == "shapes" and not _readings.is_empty()
+	if measuring_sections:
 		capture.begin_scope("ui.electrical.sections.assemble")
 	_draw_static()
-	if capture != null and section_invalidation:
+	if measuring_sections:
 		capture.end_scope()
 		capture.record_sections(_section_collected, _section_reused)
 	_collecting_static = false

@@ -16,6 +16,9 @@ const HEADER_CAPTIONS := ["DIAGNOSTICS", "SCHEDULE", "MAT. STATUS"]
 const HEADER_HEIGHT := 38.0
 const HEADER_RECTS := [Rect2(244, 1, 270, 34), Rect2(522, 1, 210, 34), Rect2(740, 1, 210, 34)]
 const CHARGE_SEGMENTS := 10
+const GAUGE_SIZE := Vector2i(80, 6)
+const GAUGE_PITCH := 8
+const GAUGE_FILL_WIDTH := 7
 const DIAGNOSTIC_NAMES := ["INSPECTION", "REPAIR", "MATERIAL"]
 const DIAGNOSTIC_PLACEHOLDER := "NO DATA"
 const BAY_RECTS := [Rect2(12, 48, 318, 382), Rect2(630, 48, 318, 382)]
@@ -44,6 +47,7 @@ var _collecting := false
 var _rebuild_pending := false
 var _geometry_resize_pending := false
 var _geometry_pixels := Vector2i.ZERO
+var _gauge_fill_texture: ImageTexture
 
 func _init(palette: String = "amber", destination: String = SERVICE) -> void:
 	super(palette, destination, false)
@@ -281,6 +285,14 @@ func command_feedback(result: Dictionary) -> void:
 # directly at the main viewport's resolution. Keep the existing composition
 # as the single source of drawing commands (including the direct subpages).
 func _create_render_cache() -> void:
+	# White segmented mask shared by every gauge. Completed segments draw
+	# as one cropped texture; a final fractional segment is one rectangle.
+	# The mask is created once, not rebuilt as charge changes.
+	var mask := Image.create_empty(GAUGE_SIZE.x, GAUGE_SIZE.y, false, Image.FORMAT_RGBA8)
+	mask.fill(Color.TRANSPARENT)
+	for i in range(CHARGE_SEGMENTS):
+		mask.fill_rect(Rect2i(i * GAUGE_PITCH, 0, GAUGE_FILL_WIDTH, GAUGE_SIZE.y), Color.WHITE)
+	_gauge_fill_texture = ImageTexture.create_from_image(mask)
 	_geometry_viewport = SubViewport.new()
 	_geometry_viewport.name = "ServiceGeometryCache"
 	_geometry_viewport.disable_3d = true
@@ -366,12 +378,35 @@ func _draw_cached_geometry() -> void:
 	_geometry_surface.draw_set_transform(Vector2.ZERO)
 
 func _draw_cached_text() -> void:
+	# Direct live lettering and compact gauge fills share the overlay.
+	# Neither can invalidate the much larger offscreen geometry target.
 	for command in _text_commands:
-		if command[0] == "transform":
-			_text_surface.draw_set_transform(command[1], 0.0, command[2])
-		else:
-			_text_surface.draw_string(_font, command[1], command[2], HORIZONTAL_ALIGNMENT_LEFT, -1, command[3], command[4])
+		match command[0]:
+			"transform":
+				_text_surface.draw_set_transform(command[1], 0.0, command[2])
+			"text":
+				_text_surface.draw_string(_font, command[1], command[2], HORIZONTAL_ALIGNMENT_LEFT, -1, command[3], command[4])
+			"gauge":
+				_draw_live_gauge(_text_surface, command[1], command[2], command[3])
 	_text_surface.draw_set_transform(Vector2.ZERO)
+
+# Exact existing segment semantics, including proportional partial fill.
+# Full segments are combined into a single textured primitive.
+static func gauge_parts(fraction: float) -> Vector2:
+	var scaled := clampf(fraction, 0.0, 1.0) * CHARGE_SEGMENTS
+	var whole := floori(scaled)
+	return Vector2(whole, scaled - whole)
+
+func _draw_live_gauge(target: CanvasItem, rect: Rect2, fraction: float, color: Color) -> void:
+	var parts := gauge_parts(fraction)
+	var pitch := rect.size.x / CHARGE_SEGMENTS
+	if parts.x > 0.0:
+		var source_width := parts.x * GAUGE_PITCH
+		var destination := Rect2(rect.position, Vector2(parts.x * pitch, rect.size.y))
+		target.draw_texture_rect_region(_gauge_fill_texture, destination, Rect2(0, 0, source_width, GAUGE_SIZE.y), color)
+	if parts.y > 0.0:
+		var partial := Rect2(rect.position + Vector2(parts.x * pitch, 0), Vector2((pitch - 1.0) * parts.y, rect.size.y))
+		target.draw_rect(partial, color)
 
 func _render_transform(offset: Vector2, _rotation: float = 0.0, factor: Vector2 = Vector2.ONE) -> void:
 	if _collecting:
@@ -575,10 +610,14 @@ func _draw_segment_bar(rect: Rect2, fraction: float, role: String) -> void:
 	var segment := rect.size.x / CHARGE_SEGMENTS
 	for i in range(CHARGE_SEGMENTS):
 		var pos := rect.position + Vector2(i * segment, 0)
-		var part := clampf(fraction * CHARGE_SEGMENTS - i, 0.0, 1.0)
 		_shape_rect(Rect2(pos, Vector2(segment - 1.0, rect.size.y)), _color("border"), false)
-		if part > 0.0:
-			_shape_rect(Rect2(pos, Vector2((segment - 1.0) * part, rect.size.y)), _color(role))
+		# Direct fallback preserves the same geometry when no cache exists.
+		if not _collecting:
+			var part := clampf(fraction * CHARGE_SEGMENTS - i, 0.0, 1.0)
+			if part > 0.0:
+				_shape_rect(Rect2(pos, Vector2((segment - 1.0) * part, rect.size.y)), _color(role))
+	if _collecting:
+		_next_text.append(["gauge", rect, fraction, _color(role)])
 
 func _detail_field(y: int, key: String, value: String, role: String = "text_bright") -> void:
 	_fit_text(Vector2(354, y), key, 115, 11, "muted")

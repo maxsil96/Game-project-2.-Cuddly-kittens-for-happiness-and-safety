@@ -230,6 +230,10 @@ func _draw_direct_text() -> void:
 func refresh(snapshot: Dictionary) -> void:
 	# Retain full precision for telemetry; invalidate drawings only when the
 	# visible state changes. A one-second energy tick often changes no pixels.
+	# A replaced tie command binding must not revive a held press even if
+	# another command restores the original binding before release.
+	if _pressed.get("key") == "BT-01/contact" and not _readings.is_empty() and _readings.tie.commanded_closed != snapshot.tie.commanded_closed:
+		_pressed = {}
 	_readings = snapshot
 	var region_key := _region_signature()
 	if region_key != _region_key:
@@ -609,7 +613,7 @@ func _draw_inspection_links() -> void:
 func _region_signature() -> Array:
 	if _readings.is_empty():
 		return []
-	var key: Array = [selected_id, _readings.tie.closed, _readings.solar_target, _equipment_actions(selected_id)]
+	var key: Array = [selected_id, _readings.tie.closed, _readings.tie.commanded_closed, _readings.solar_target, _equipment_actions(selected_id)]
 	for group in ["generators", "feeders", "banks", "panels"]:
 		var entries: Array = []
 		for unit in _readings[group]:
@@ -640,7 +644,7 @@ func _build_hit_regions() -> Array[Dictionary]:
 		var load: Dictionary = item.record
 		regions.append(_contact(Rect2(item.x - 30, 166, 60, 39), load.id + "/contact", load.id, load.connected))
 		regions.append(_body_region(Rect2(item.x - 35, 205, 70, 48), load.id + "/body", load.id))
-	regions.append(_contact(Rect2(446, 119, 68, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
+	regions.append(_contact(Rect2(446, 119, 68, 77), "BT-01/contact", "BT-01", _readings.tie.commanded_closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
 		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.connected))

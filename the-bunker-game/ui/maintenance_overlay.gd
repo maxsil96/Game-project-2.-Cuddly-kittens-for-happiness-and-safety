@@ -245,17 +245,32 @@ func _gui_input(event: InputEvent) -> void:
 				close_popup()
 				destination_requested.emit(binding.destination, binding.target)
 				return
-			if selected_key == binding.key and selected_target == binding.target:
-				return
-			selected_key = binding.key
-			selected_target = binding.target
-			# Never display the previous target's observations while rebinding.
-			_details = {}
-			_service_feedback = {}
-			_popup.hide()
-			_hover = ""
-			queue_redraw()
-			selection_changed.emit(selected_target)
+			_select_zone(binding.key, binding.target)
+
+# Explicit navigation to an installed maintenance zone, e.g. from alerts.
+# Uses the same selection transaction as pointer input, never a command.
+func open_target(target: String) -> bool:
+	if not active:
+		return false
+	for zone in _zones:
+		if zone.target == target and not zone.get("navigation_only", false) and String(zone.get("destination", "")).is_empty():
+			_select_zone(zone.key, target)
+			return selected_target == target and not _details.is_empty()
+	return false
+
+func _select_zone(key: String, target: String) -> void:
+	if selected_key == key and selected_target == target:
+		return
+	cancel_press()
+	selected_key = key
+	selected_target = target
+	# Never display the previous target's observations while rebinding.
+	_details = {}
+	_service_feedback = {}
+	_popup.hide()
+	_hover = ""
+	queue_redraw()
+	selection_changed.emit(selected_target)
 
 func _draw() -> void:
 	if not active or size.x <= 0.0 or size.y <= 0.0:

@@ -2198,7 +2198,7 @@ func _test_service_center() -> void:
 			var workspace: Rect2 = shell.content.get_global_rect()
 			for button in panel.hit_buttons.values():
 				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
-			check(panel.hit_buttons.size() == 24 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
+			check(panel.hit_buttons.size() == 26 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
 			var diagnostic_rect: Rect2 = ServiceCenterPage.HEADER_RECTS[0]
 			check(panel._hit_rects["logistics_diagnostics"] == diagnostic_rect, "Service center entire annunciator is the diagnostic navigation target")
 			var header_factor := ServiceCenterPage.header_scale(panel.size.x)
@@ -2250,6 +2250,14 @@ func _test_logistics_debug() -> void:
 	check(_press_config_button(app, "FLEET LOSS") and app.page == "logistics_service", "Developer switches preset")
 	service = app._logistics_page
 	check(not service._readings.bays[Logistics.REPAIR_BAY].available and not service._readings.material.operational, "Developer fleet loss exposes observed faults only")
+	check(service.hit_buttons["RBAY-01:slot:0"].disabled and not service.hit_buttons["RBAY-01:build"].visible, "Developer unavailable slot cannot expose build")
+	app.station_session.advance(300.0)
+	var vacant: Button = service.hit_buttons["RBAY-01:slot:0"]
+	var build: Button = service.hit_buttons["RBAY-01:build"]
+	_tap_button_signals(vacant)
+	check(service.selected_id == "RBAY-01:slot:0" and build.visible and not build.disabled, "Developer observed vacant slot exposes build")
+	_tap_button_signals(build)
+	check(service._readings.bays[Logistics.REPAIR_BAY].slots[0].state == "BUILDING" and not build.visible and build.disabled, "Developer build reserves slot through real command")
 	app._dispatch(6)
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and app.page == "settings" and app._debug_view_open, "Developer ends test in paused DEBUG")

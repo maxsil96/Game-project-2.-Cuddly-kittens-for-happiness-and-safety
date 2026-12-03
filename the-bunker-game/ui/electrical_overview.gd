@@ -26,6 +26,8 @@ var _sections: Dictionary = {}
 var _section_collected: Array[String] = []
 var _section_reused: Array[String] = []
 var _section_style: Array = []
+var _measure_section_changes := false
+var _section_changes: Dictionary = {}
 var _pending_capture_reasons: Array[String] = []
 var _full_dirty := true
 var _header_dirty := false
@@ -295,12 +297,16 @@ func _rebuild_static_cache() -> void:
 	_section_reused.clear()
 	_collecting_static = true
 	var measuring_sections := capture != null and section_invalidation and _native_geometry and shape_factor == "shapes" and not _readings.is_empty()
+	_measure_section_changes = measuring_sections
+	_section_changes = {}
 	if measuring_sections:
 		capture.begin_scope("ui.electrical.sections.assemble")
 	_draw_static()
 	if measuring_sections:
 		capture.end_scope()
 		capture.record_sections(_section_collected, _section_reused)
+		capture.record_section_changes(_section_changes)
+	_measure_section_changes = false
 	_collecting_static = false
 	# Numeric changes need not redraw the render target if the actual
 	# shapes, colors and bars are identical.
@@ -695,6 +701,12 @@ func _collect_section(id: String, key: Array, author: Callable) -> void:
 		_next_gauge_spans = []
 		_next_background_indices = []
 		author.call()
+		if _measure_section_changes:
+			var kind := "new"
+			if not fragment.is_empty():
+				var changed_geometry: bool = fragment.geometry != _next_geometry or fragment.spans != _next_gauge_spans or fragment.backgrounds != _next_background_indices
+				kind = "geometry" if changed_geometry else ("text_only" if fragment.text != _next_text else "identical")
+			_section_changes[id] = kind
 		fragment = {"key": key.duplicate(true), "geometry": _next_geometry, "text": _next_text,
 			"spans": _next_gauge_spans, "backgrounds": _next_background_indices}
 		_sections[id] = fragment

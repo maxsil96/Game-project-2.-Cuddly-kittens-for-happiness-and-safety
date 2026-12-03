@@ -1411,6 +1411,8 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 			return target == "PV-CTRL" or reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"switchgear":
 			return target in ["BT-01", "BUS-A", "BUS-B"]
+		"maintenance":
+			return target == reading.tie.id and target == "BT-01"
 		"distribution":
 			return reading.feeders.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"auxiliary":
@@ -1434,6 +1436,11 @@ func _inspect_alert_destination(destination: Dictionary) -> void:
 			_policy_inspection = target
 			page = "power_management"
 			_render()
+		elif instrument == "maintenance":
+			page = "electrical"
+			_render()
+			_set_maintenance_mode(true)
+			_electrical_overview.open_maintenance_target(target)
 		else:
 			_open_electrical_target(target)
 	elif system == "communications":

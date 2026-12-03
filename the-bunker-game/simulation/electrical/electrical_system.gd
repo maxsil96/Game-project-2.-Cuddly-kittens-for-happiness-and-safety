@@ -178,6 +178,15 @@ func acquire_service_finding(target: String, _now: int) -> String:
 		return ""
 	return TIE_WELD_FINDING if _tie_welded else TIE_CLEAR_FINDING
 
+# This is a classification of received evidence, not live physical truth.
+func tie_service_condition() -> String:
+	var outcome: Dictionary = _tie_service_outcomes.get("REPAIR", {})
+	if not outcome.is_empty() and outcome.success and (_tie_inspection.is_empty() or int(outcome.completed_at) >= int(_tie_inspection.acquired_at)):
+		return "VERIFY AFTER REPAIR"
+	if _tie_inspection.is_empty():
+		return "NOT ASSESSED"
+	return "WELD REPORTED" if _tie_inspection.finding == TIE_WELD_FINDING else "NO WELD REPORTED"
+
 # Equipment authorization uses received diagnosis, not hidden fault truth.
 # A successful received repair supersedes that diagnosis for dispatch
 # purposes; a new inspection can authorize another repair.
@@ -186,10 +195,7 @@ func service_authorization(kind: String, target: String, _now: int) -> bool:
 		return false
 	if kind == "INSPECT":
 		return true
-	if kind != "REPAIR" or _tie_inspection.get("finding") != TIE_WELD_FINDING:
-		return false
-	var outcome: Dictionary = _tie_service_outcomes.get("REPAIR", {})
-	return outcome.is_empty() or not outcome.success or int(outcome.completed_at) < int(_tie_inspection.acquired_at)
+	return kind == "REPAIR" and tie_service_condition() == "WELD REPORTED"
 
 static func valid_tie_finding(finding: Variant) -> bool:
 	return finding is String and finding in [TIE_WELD_FINDING, TIE_CLEAR_FINDING]
@@ -209,6 +215,7 @@ func receive_service_inspection(report: Dictionary) -> bool:
 	if not _tie_inspection.is_empty() and record.acquired_at <= _tie_inspection.acquired_at:
 		return record == _tie_inspection
 	_tie_inspection = record
+	_observation_revision += 1
 	return true
 
 func receive_service_outcome(report: Dictionary) -> bool:
@@ -219,6 +226,7 @@ func receive_service_outcome(report: Dictionary) -> bool:
 	if not previous.is_empty() and report.order <= previous.order:
 		return report == previous
 	_tie_service_outcomes[kind] = report.duplicate(true)
+	_observation_revision += 1
 	return true
 
 func service_evidence(target: String) -> Dictionary:
@@ -1228,7 +1236,7 @@ func observation_readings() -> Dictionary:
 		"buses": {"A": {"available_generation_kw": _buses.A.available_generation_kw, "energized": _buses.A.energized},
 			"B": {"available_generation_kw": _buses.B.available_generation_kw, "energized": _buses.B.energized}},
 		"tie": {"closed": _network.tie_closed, "commanded_closed": _tie_commanded_closed,
-			"position_mismatch": tie_position_mismatch(), "capacity_kw": _network.tie_capacity_kw},
+			"position_mismatch": tie_position_mismatch(), "service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw},
 		"control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
 		"demand_kw": _buses.A.demand_kw + _buses.B.demand_kw,
@@ -1306,7 +1314,7 @@ func readings() -> Dictionary:
 		"feeders": _feeders.duplicate(true), "consumers": _consumers.duplicate(true), "buses": _buses.duplicate(true),
 		"tie": {"id": "BT-01", "from": "A", "to": "B", "closed": _network.tie_closed,
 			"commanded_closed": _tie_commanded_closed, "position_mismatch": tie_position_mismatch(),
-			"capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},
+			"service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},
 		"solar_target": _solar_target, "solar_factor": _solar_factor,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
 		"ac_installed_kw": total_installed, "ac_available_kw": total_available,

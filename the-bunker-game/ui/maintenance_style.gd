@@ -32,9 +32,10 @@ static func striped_cap(canvas: Control, rect: Rect2, palette: String, enabled: 
 		var x := rect.position.x if inner_edge == CapEdge.LEFT else rect.end.x
 		canvas.draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), ink, 1.0)
 
-static func recessed(canvas: Control, rect: Rect2, palette: String, enabled: bool, engaged: bool) -> void:
-	var border := Palettes.color(palette, "border_bright" if enabled else "border")
-	var fill := Palettes.color(palette, "panel_alt" if engaged else "panel")
+static func recessed(canvas: Control, rect: Rect2, palette: String, enabled: bool, engaged: bool, hovered: bool = false) -> void:
+	var hot := enabled and hovered
+	var border := Palettes.color(palette, "text_bright" if hot else ("border_bright" if enabled else "border"))
+	var fill := Palettes.color(palette, "active_bg" if hot and not engaged else ("panel_alt" if engaged else "panel"))
 	canvas.draw_rect(rect, fill)
 	canvas.draw_rect(rect, border, false)
 	if engaged:
@@ -45,12 +46,12 @@ static func recessed(canvas: Control, rect: Rect2, palette: String, enabled: boo
 # Maintenance action keys: complete outer frame and an inner U-shaped
 # frame with its lower long edge open. The same geometry remains readable
 # when disabled; do not imply that an unimplemented command is available.
-static func action_button(canvas: Control, rect: Rect2, palette: String, enabled: bool, engaged: bool = false) -> void:
-	recessed(canvas, rect, palette, enabled, engaged)
+static func action_button(canvas: Control, rect: Rect2, palette: String, enabled: bool, engaged: bool = false, hovered: bool = false) -> void:
+	recessed(canvas, rect, palette, enabled, engaged, hovered)
 	if rect.size.x <= 8.0 or rect.size.y <= 8.0:
 		return
 	var inner := rect.grow(-3.0)
-	var ink := Palettes.color(palette, "border_bright" if enabled else "border")
+	var ink := Palettes.color(palette, "text_bright" if enabled and hovered else ("border_bright" if enabled else "border"))
 	var outline := PackedVector2Array([
 		Vector2(inner.position.x, inner.end.y), inner.position,
 		Vector2(inner.end.x, inner.position.y), inner.end])

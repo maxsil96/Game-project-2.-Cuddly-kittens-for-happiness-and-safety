@@ -138,11 +138,36 @@ func record_canvas_sample(draw_calls: int, objects: int, primitives: int) -> voi
 
 # A transient replay used the original native commands rather than an
 # outdated gauge plan. Do not count it as a triangle submission.
-func record_gauge_guard_fallback(bucket: String = "electrical.gauge") -> void:
+func record_gauge_guard_fallback(bucket: String = "electrical.gauge", reason: String = "other", resize_pending: bool = false, rebuild_pending: bool = false) -> void:
 	if bucket not in ["electrical.gauge", "electrical.arrows", "electrical.shapes"]:
 		return
 	var row := _graphics_row(bucket)
 	row["gauge_guard_replay_fallbacks"] = int(row.get("gauge_guard_replay_fallbacks", 0)) + 1
+	var reasons: Dictionary = row.get("gauge_guard_reasons", {})
+	var key := reason if reason in ["no_plan", "unsupported_to_supported", "supported_to_unsupported", "scale_changed"] else "other"
+	reasons[key] = int(reasons.get(key, 0)) + 1
+	row["gauge_guard_reasons"] = reasons
+	row["gauge_guard_resize_pending"] = int(row.get("gauge_guard_resize_pending", 0)) + int(resize_pending)
+	row["gauge_guard_rebuild_pending"] = int(row.get("gauge_guard_rebuild_pending", 0)) + int(rebuild_pending)
+
+func record_invalidation_request(bucket: String, reason: String) -> void:
+	if bucket != "electrical.shapes":
+		return
+	var row := _graphics_row(bucket)
+	var counts: Dictionary = row.get("invalidation_requests", {})
+	var key := reason if reason in ["header", "footer", "telemetry", "selection", "resize", "transform", "guard"] else "full"
+	counts[key] = int(counts.get(key, 0)) + 1
+	row["invalidation_requests"] = counts
+
+func record_partial_text(bucket: String, header: bool, footer: bool, changed: bool, text_count: int) -> void:
+	if bucket != "electrical.shapes":
+		return
+	var row := _graphics_row(bucket)
+	row["partial_text_passes"] = int(row.get("partial_text_passes", 0)) + 1
+	row["partial_header_passes"] = int(row.get("partial_header_passes", 0)) + int(header)
+	row["partial_footer_passes"] = int(row.get("partial_footer_passes", 0)) + int(footer)
+	row.text_updates += int(changed)
+	row.text_commands = text_count
 
 # Actual script submission requests; not GPU upload timings. Each ordinary
 # native draw-list replay can recreate the engine-owned polygon buffers.

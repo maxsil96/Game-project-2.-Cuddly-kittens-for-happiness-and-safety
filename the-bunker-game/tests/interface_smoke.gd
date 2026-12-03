@@ -1839,9 +1839,15 @@ func _test_weld_tie_debug() -> void:
 		if is_instance_valid(effect):
 			var saved: Dictionary = session.state.export_state()
 			var geometry: Array = overview._geometry_commands
-			var closed: bool = effect._closed_blade.visible
+			effect.phase = 0.0
+			effect._update_pose()
+			check(effect._closed_blade.visible and not effect._open_blade.visible and is_equal_approx(effect._message.self_modulate.a, 1.0), "Initial mismatch pose shows bright closed glyph")
+			effect._process(0.25)
+			check(effect._applied_pose == 1 and effect._closed_blade.visible and is_equal_approx(effect._message.self_modulate.a, 1.0), "Sub-phase advance retains the closed pose")
+			effect._process(0.25)
+			check(effect._applied_pose == 0 and not effect._closed_blade.visible and effect._open_blade.visible and is_equal_approx(effect._message.self_modulate.a, 0.45) and session.state.export_state() == saved and is_same(geometry, overview._geometry_commands), "Mismatch alternates retained glyphs without changing model or rebuilding schematic")
 			effect._process(0.5)
-			check(closed != effect._closed_blade.visible and effect._open_blade.visible != effect._closed_blade.visible and session.state.export_state() == saved and is_same(geometry, overview._geometry_commands), "Mismatch alternates retained glyphs without changing model or rebuilding schematic")
+			check(effect._applied_pose == 1 and effect._closed_blade.visible and not effect._open_blade.visible and is_equal_approx(effect._message.self_modulate.a, 1.0), "Full blink period restores the initial pose")
 			overview.hide()
 			check(not effect.is_processing(), "Hidden schematic suspends mismatch effect")
 			overview.show()
@@ -1890,6 +1896,21 @@ func _test_weld_tie_debug() -> void:
 		overview = app._electrical_overview
 		var overlay = overview._maintenance
 		if overlay.selected_target == "BT-01":
+			# Exercise the exact bounded stripe cache independently of whether
+			# headless rendering emits the popup's draw callback.
+			var popup_rect: Rect2 = overlay._popup_rect()
+			var header_rect := Rect2(popup_rect.position, Vector2(popup_rect.size.x, 26))
+			overlay._refresh_cap_geometry(header_rect)
+			var left_bands: Array = overlay._left_cap_bands
+			var right_bands: Array = overlay._right_cap_bands
+			check(not left_bands.is_empty() and not right_bands.is_empty(), "Popup retains clipped cap geometry")
+			overlay._refresh_cap_geometry(header_rect)
+			check(is_same(left_bands, overlay._left_cap_bands) and is_same(right_bands, overlay._right_cap_bands), "Identical header geometry reuses both stripe arrays")
+			var shifted := Rect2(header_rect.position + Vector2(10, 5), header_rect.size)
+			overlay._refresh_cap_geometry(shifted)
+			check(not is_same(left_bands, overlay._left_cap_bands) and not is_same(right_bands, overlay._right_cap_bands) and overlay._cap_geometry_rect == shifted, "Moved header replaces both stripe arrays")
+			overlay._refresh_cap_geometry(header_rect)
+			check(left_bands == overlay._left_cap_bands and right_bands == overlay._right_cap_bands, "Restored header reproduces identical clipped polygons")
 			var origin: Vector2 = overlay.get_global_rect().position
 			var inspect_point: Vector2 = origin + overlay._service_button_rect(0).get_center()
 			var repair_point: Vector2 = origin + overlay._service_button_rect(1).get_center()

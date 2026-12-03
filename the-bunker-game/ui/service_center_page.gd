@@ -3,6 +3,7 @@ extends "res://ui/logistics_page.gd"
 ## detached, power-gated service projection; commands go through StationSession.
 signal instrument_requested(destination: String)
 signal recovery_requested(action: String, target: String, confirmed: bool)
+var presentation_profiler: Callable
 const Model = preload("res://simulation/logistics/logistics_system.gd")
 const SERVICE := "logistics_service"
 const SUBPAGES := {
@@ -373,6 +374,9 @@ func _rebuild_render_cache() -> void:
 	_rebuild_pending = false
 	if not is_inside_tree() or not is_visible_in_tree() or not is_instance_valid(_geometry_viewport) or size.x <= 0.0 or size.y <= 0.0:
 		return
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.service.geometry.first" if _geometry_commands.is_empty() else "ui.service.geometry.refresh")
 	if _size_request_pending:
 		_apply_render_size()
 	_next_geometry = []
@@ -388,6 +392,8 @@ func _rebuild_render_cache() -> void:
 	if _next_text != _text_commands:
 		_text_commands = _next_text
 		_text_surface.queue_redraw()
+	if capture != null:
+		capture.end_scope()
 
 func _draw_cached_geometry() -> void:
 	for command in _geometry_commands:

@@ -5,6 +5,8 @@ signal command_requested(action: String, target: String)
 signal maintenance_service_requested(kind: String, target: String)
 # Injected by the active instrument controller. No query without selection.
 var maintenance_service_provider: Callable
+# Resolve the current opt-in capture at the actual deferred boundary.
+var presentation_profiler: Callable
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
@@ -146,6 +148,8 @@ func _resize_static_cache() -> void:
 	_invalidate_static()
 
 func _cache_visibility_changed() -> void:
+	if not is_instance_valid(_static_viewport):
+		return
 	if not is_visible_in_tree():
 		_static_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		_geometry_resize_pending = true
@@ -184,6 +188,9 @@ func _rebuild_static_cache() -> void:
 	_static_rebuild_pending = false
 	if not is_inside_tree() or not is_visible_in_tree() or not is_instance_valid(_static_surface) or size.x <= 0.0 or size.y <= 0.0:
 		return
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.electrical.geometry.first" if _geometry_commands.is_empty() else "ui.electrical.geometry.refresh")
 	if _size_request_pending:
 		_apply_static_size()
 	_next_geometry = []
@@ -207,6 +214,8 @@ func _rebuild_static_cache() -> void:
 		_header_key = header
 	if lettering_changed or header_changed:
 		_text_canvas.queue_redraw()
+	if capture != null:
+		capture.end_scope()
 
 func _draw_cached_geometry() -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)

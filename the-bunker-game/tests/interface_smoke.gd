@@ -5478,8 +5478,9 @@ func _test_instrument_entry_resources() -> void:
 		check(shape_input.authorized_backgrounds.size() == shapes_alternate._background_indices.size(), "All authored backgrounds remain outside gauge spans")
 	check(shapes_alternate._static_surface.get_parent() == shapes_alternate and not is_instance_valid(shapes_alternate._static_viewport) and shapes_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "SHAPES stays on native surface without intercepting input")
 	# Compare partial collection with the same authored full path.
-	var inv_capture := SimulationProfiler.new()
-	shapes_alternate.presentation_profiler = func(): return inv_capture
+	var inv_capture := Profiler.new()
+	shapes_alternate.presentation_profiler = func():
+		return inv_capture
 	shapes_alternate.narrow_invalidation = true
 	shapes_alternate._invalidate_static()
 	shapes_alternate._rebuild_static_cache()

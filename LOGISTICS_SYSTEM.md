@@ -2,7 +2,7 @@
 
 ## Design intent and scope
 
-**Status:** graphical overview, preliminary facility instruments and developer activity preview implemented; logistics simulation and operational controls not implemented.
+**Status:** graphical overview, preliminary facility instruments and developer activity preview implemented. Initial isolated service-center model implements docked fleet, charging, dock repair and powered minimum bay recovery; not installed in the station. No live logistics telemetry or operational controls yet.
 
 LOGISTICS is Meridian's major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including distinct dedicated inspection and repair drone fleets (agreed design, not implemented). It does not imply that drones perform all maintenance or that every machine requires an external service unit. The facility arrangement and instrument direction below are agreed working designs, subject to revision as the station's systems and overall gameplay become a more coherent experience.
 
@@ -119,7 +119,7 @@ Use clearly identified development/test fixtures where other equipment owners do
 
 ## Service center and drone operations
 
-Agreed working design; not yet implemented. The service center is the first functional logistics facility to develop. Model its equipment and individually identifiable drones, but abstract routine operations and physical travel. No detailed robot navigation, component-level damage simulation or general manufacturing economy is required.
+Agreed working design, partially implemented in the isolated owner as described in the simulation contract below. The service center is the first functional logistics facility to develop. Model its equipment and individually identifiable drones, but abstract routine operations and physical travel. No detailed robot navigation, component-level damage simulation or general manufacturing economy is required.
 
 ### Physical equipment and capacity
 
@@ -147,7 +147,7 @@ The bay base demand covers telemetry, processing, integrated maintenance and ini
 
 Charging and specialized repair may proceed concurrently, including charging a drone undergoing repair. A drone may not depart before its required repairs are complete and its assignment readiness requirements are met. Construction in a reserved empty slot may proceed concurrently with charging and repair; it cannot exceed assigned fleet capacity. Allow one active replacement construction per bay, with further authorized replacements queued, and independent concurrent repairs of docked drones in their assigned slots. With one construction per bay occupying one of six slots, the corresponding maximum is 18 kW per bay (4 + 5 × 2 + 4), or 40 kW for the service center.
 
-Follow the [electrical integration and residual budget](ELECTRICAL_SYSTEM.md#planned-logistics-consumers). The distribution of partial delivered power among bay functions is deliberately deferred. Do not prescribe a local charging/production priority or introduce an expandable hierarchical electrical consumer interface yet. Consider centralized sub-component allocation in ELECTRICAL separately, before committing to the concrete partial-supply contract. Until that is resolved, do not assume aggregate allocation proves every function is powered or count the same delivered power for multiple operations.
+Follow the [electrical integration and residual budget](ELECTRICAL_SYSTEM.md#planned-logistics-consumers). Use the approved **temporary whole-consumer binary supply policy** described in the station integration contract below. Distribution of partial delivered power among bay functions is deferred to a future ELECTRICAL sub-component allocation design. Do not introduce local charging/production priorities or a hierarchical solver here. Replace the temporary policy when that electrical design is implemented.
 
 ### Drone state and readiness
 
@@ -306,7 +306,7 @@ Begin with the service center, under the following planned simulation contract. 
 
 ## Service center simulation contract (planned)
 
-This contract specifies the initial implementation direction, not installed behavior. Use a lightweight RefCounted logistics owner composed by StationState. Preserve the existing whole-second synchronization boundary; no independent process, wall clock or general-purpose event scheduler. Follow [ARCHITECTURE.md](ARCHITECTURE.md#simulation-development-contract).
+This contract specifies the initial implementation direction; only the isolated docked-fleet increment below is implemented. No station integration yet. Use a lightweight RefCounted logistics owner composed by StationState. Preserve the existing whole-second synchronization boundary; no independent process, wall clock or general-purpose event scheduler. Follow [ARCHITECTURE.md](ARCHITECTURE.md#simulation-development-contract).
 
 | Boundary | Implementation direction |
 | --- | --- |
@@ -327,13 +327,17 @@ Use scheduled deadlines or integer active seconds for explicit dispatch, work, r
 
 Extend StationState's existing power-request collection and reconciliation to include the three new consumers in the same atomic batch. Capture delivered allocations before electrical.step(), advance logistics once with those inputs, apply equipment-owner outcomes at the completed timestamp, then reconcile demand and readiness for the next interval. Preserve COMMS readiness passes, intermediate POST observations, network recovery and alert order. No extra electrical.step(), separate logistics solve or extra time advance from UI. Use the existing consumer registration, assignment and minimum-useful-power contracts and nominal residual replacement. FDR-03 already defaults to bus A.
 
-Partial supply is the remaining integration decision. A conservative candidate for the first electrical integration is a binary whole-bay consumer (minimum equals request), with inoperative bays requesting only the 4 kW recovery/base load and starting no dynamic work until eligible. This uses the current solver without internal allocation or hierarchy, but can shed telemetry/base servicing when a larger charging/construction request cannot be met. It is not a permanent design or approved allocation policy. Confirm before installing the consumers; do not silently implement a local priority order. Owner-only development can proceed independently of this decision with explicit supplied interval inputs in tests. Abstract supply fulfillment initially; keep a clear boundary for later real warehouse/material handoff dependencies.
+**Approved provisional supply policy — replace when electrical sub-component allocation is designed and implemented.** Use binary whole-consumer requests (minimum equals request); an inoperative bay requests only its 4 kW recovery/base load and starts no dynamic dock work until eligible. An under-supplied bay does not progress powered work or supply live telemetry; previously dispatched autonomous work remains subject to its own prerequisites. This uses the current solver without internal priorities or hierarchy, but may shed base servicing when a larger charging/construction request cannot be met. Keep this policy localized at the demand/supply boundary so it can be removed without rewriting fleet or service semantics. Do not count unallocated power or introduce hidden priority rules. Abstract supply fulfillment initially; keep a clear boundary for later real warehouse/material handoff dependencies.
 
 ### Equipment-owner boundary and persistence
 
 Use explicit station-mediated target definitions with stable owner/target IDs, supported operation and eligibility, and narrowly scoped acquisition/completion methods. Do not save callables or register arbitrary UI objects as service targets. The equipment owner validates the actual task at the completion boundary and returns the permitted outcome; rejected or unavailable completion must not count as a successful inspection/repair. Local and external evidence remain distinct. Use controlled fixture targets first and validate an actual equipment owner before generalizing the interface. Preserve the original acquisition time when delivering a report after an outage; retain pending findings across saves and do not resample hidden conditions on restoration.
 
 Extend StationState's owner-key schema, export, detached candidate restore, supply/readiness and alert consistency checks when LOGISTICS is installed. Increment the incompatible save format (currently 12; no migration) at that point. Validate finite values and exact identity/slot counts, unique reservations, reciprocal retrieval relationships, legal state/phase/charge combinations, elapsed progress bounds, monotonic IDs, observation/acquisition times, roster cursor/credit and pending report consistency. Rebuild derived demand/readings without starting work, receiving reports or observing new faults. Require exact detached snapshot round-trip equality and continuation equivalence.
+
+### Isolated owner increment (implemented; not station-installed)
+
+`simulation/logistics/logistics_system.gd` owns the two six-slot bays, twelve uniquely identified docked drones, their bounded endurance and repair progress, and the independent material pickup condition. Pure requests expose three stable consumer IDs and nominal replacement metadata. The owner advances exactly one supplied interval, charges and repairs concurrently, and restores an inoperative bay to minimum capability after 300 eligible powered seconds. As a provisional degraded-capacity rule, minimum functionality supports one charging slot and one repair slot at a time; ordinary full-capability bays support all six. Scenario-only damage inputs and strict detached export/restore support focused checks; no player commands or observations expose physical truth. Initial staggered charge values and all-docked state are for this increment, not a finalized dispatch scenario. The owner-level checks run within station smoke; no separate clock, consumer registration, save-format change, UI, roster, dispatched missions, retrieval, abandonment or replacement production is introduced yet. Extend the schema and tests when those operations are added.
 
 ### Verification
 
@@ -342,7 +346,7 @@ Add focused owner tests before station integration: initial identities/capacity,
 ## Deferred decisions
 
 - Installed warehouse and reclamation machinery (separate PR); capacities, operational stock categories, processing and return benefits; detailed service center machinery.
-- Exact initial charge distribution and operational states, readiness/transition rules, explicit task endurance and turnaround beyond charging, partial-power allocation (including possible centralized sub-component allocation), integrated maintenance mechanisms and remaining eligible machinery.
+- Final initial operational states, readiness/transition rules, interrupted explicit missions and turnaround beyond charging, replacement of provisional binary allocation with centralized sub-component allocation, integrated maintenance mechanisms and remaining eligible machinery.
 - Concrete inspection cadence/coverage and scheduler algorithm using the provisional throughput, overdue metrics, remaining interruption, prioritization, and fault-specific automatic/manual authorization rules.
 - Minimum bay recovery mechanism, power/throughput and viable supply dependencies; replacement and retrieval costs, abandonment eligibility and production cancellation/other empty-slot policy.
 - Concrete equipment-owner servicing and reporting interfaces, bounded pending evidence retention/delivery, simulation/persistence contract and initial integration target.

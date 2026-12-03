@@ -14,6 +14,7 @@ const Alerts = preload("res://simulation/station_alerts.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
+const LogisticsOwnerChecks = preload("res://tests/logistics_owner_checks.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
@@ -185,6 +186,7 @@ func check(condition: bool, message: String) -> void:
 		push_error(message)
 
 func _run() -> void:
+	LogisticsOwnerChecks.run(check)
 	var state := State.new(TimingFixture.new())
 	check(state.station_datetime().day == 12 and state.station_datetime().hour == 8, "Scenario begins on 12 February at 08:00")
 	check(state.scenario_seconds() == 259200 and state.elapsed_seconds() == 0, "One timeline starts at T+72h / playable zero")

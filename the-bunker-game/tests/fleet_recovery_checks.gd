@@ -1,0 +1,137 @@
+extends RefCounted
+## Fleet recovery and production checks, with explicit scenario damage.
+const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const State = preload("res://simulation/station_state.gd")
+
+static func _supply(owner: Logistics, inspection: bool = true, repair: bool = true) -> Dictionary:
+	var allocation := {}
+	for request in owner.requests(false):
+		allocation[request.id] = request.requested_kw
+	if not inspection:
+		allocation[Logistics.INSPECTION_BAY] = 0.0
+	if not repair:
+		allocation[Logistics.REPAIR_BAY] = 0.0
+	return allocation
+
+static func _step(owner: Logistics, first: int, last: int, inspection: bool = true, repair: bool = true) -> bool:
+	for now in range(first, last + 1):
+		if not owner.advance_interval(_supply(owner, inspection, repair), now):
+			return false
+	return true
+
+static func _station_supply(state: State) -> Dictionary:
+	var allocation := {}
+	for request in state.logistics.requests(false):
+		allocation[request.id] = state.electrical.consumer_delivered_kw(request.id)
+	return allocation
+
+static func run(check: Callable) -> void:
+	var owner := Logistics.new()
+	var initial := owner.export_state()
+	check.call(not owner.abandon_drone("ID-01", true, _supply(owner)) and owner.request_retrieval("ID-01", 0, _supply(owner)).is_empty() and owner.export_state() == initial, "Recovery rejects healthy targets atomically")
+	check.call(owner.strand_drone_for_scenario("ID-06"), "Recovery explicit stranding")
+	check.call(owner.drone_docked_state("ID-06") == "DISABLED" and owner.requests()[0].requested_kw == 12.0, "Recovery disabled drone retains slot without charger demand")
+	var before := owner.export_state()
+	check.call(not owner.abandon_drone("ID-06", false, _supply(owner)) and not owner.abandon_drone("ID-06", true, _supply(owner, false)) and owner.export_state() == before, "Recovery abandonment requires confirmation and available bay")
+	check.call(owner.request_retrieval("ID-06", 0, _supply(owner, true, false)).is_empty() and owner.export_state() == before, "Recovery rejects unpowered dispatch")
+	var job := owner.request_retrieval("ID-06", 0, _supply(owner))
+	check.call(job == {"order": 1, "drone": "RD-01"} and owner.drone_docked_state("ID-06") == "RETRIEVING" and owner.drone_docked_state("RD-01") == "RETRIEVAL", "Recovery reserves both drones")
+	before = owner.export_state()
+	check.call(owner.request_retrieval("ID-06", 0, _supply(owner)).is_empty() and not owner.abandon_drone("ID-06", true, _supply(owner)) and owner.export_state() == before, "Recovery rejects conflicting work or abandonment")
+	check.call(not owner.advance_interval(_supply(owner), 2) and owner.export_state() == before, "Recovery rejects skipped active interval")
+	check.call(_step(owner, 1, 69, false, false) and owner.drone_docked_state("ID-06") == "RETRIEVING", "Recovery autonomous retrieval during complete outage")
+	var snapshot := owner.export_state()
+	var restored := Logistics.new()
+	check.call(restored.restore_state(snapshot, 69) and restored.export_state() == snapshot, "Recovery active retrieval round trip")
+	var corrupt := snapshot.duplicate(true)
+	corrupt.retrievals["RD-01"].target = "ID-05"
+	check.call(not restored.restore_state(corrupt, 69) and restored.export_state() == snapshot, "Recovery rejects healthy retrieval target")
+	corrupt = snapshot.duplicate(true)
+	corrupt.retrievals["RD-02"] = corrupt.retrievals["RD-01"].duplicate()
+	check.call(not restored.restore_state(corrupt, 69) and restored.export_state() == snapshot, "Recovery rejects duplicate retrieval")
+	check.call(_step(owner, 70, 70, false, false) and _step(restored, 70, 70, false, false) and owner.export_state() == restored.export_state(), "Recovery restored retrieval continuation")
+	snapshot = owner.export_state()
+	check.call(owner.drone_docked_state("ID-06") == "BAY_REPAIR" and snapshot.drones["ID-06"].repair_remaining == 10 and snapshot.drones["ID-06"].endurance == 120, "Recovery returns to bay without retroactive repair or charge")
+	check.call(snapshot.drones["RD-01"].endurance == 482 and owner.drone_docked_state("RD-01") == "TURNAROUND", "Recovery releases performing drone after 70 seconds")
+	check.call(_step(owner, 71, 79) and owner.export_state().drones["ID-06"].repair_remaining == 1, "Recovery nine seconds of dock repair")
+	check.call(_step(owner, 80, 80) and owner.export_state().drones["ID-06"].endurance == 170 and owner.drone_docked_state("ID-06") == "TURNAROUND", "Recovery simultaneous charging and completed bay repair")
+
+	# Two authorized losses reserve distinct slots but only one construction
+	# draws power and advances in each bay.
+	owner = Logistics.new()
+	check.call(owner.strand_drone_for_scenario("ID-01") and owner.abandon_drone("ID-01", true, _supply(owner)), "Recovery first abandonment")
+	check.call(owner.requests()[0].requested_kw == 18.0 and owner.export_state().drones.size() == 11, "Recovery construction and five chargers demand")
+	check.call(owner.strand_drone_for_scenario("ID-02") and owner.abandon_drone("ID-02", true, _supply(owner)), "Recovery second abandonment queues")
+	check.call(owner.requests()[0].requested_kw == 16.0 and owner.export_state().bays[Logistics.INSPECTION_BAY].production.size() == 2, "Recovery queue adds no extra construction draw")
+	check.call(owner.request_retrieval("ID-01", 0, _supply(owner)).is_empty() and not owner.abandon_drone("ID-01", true, _supply(owner)), "Recovery abandoned identity irrecoverable")
+	check.call(owner.damage_docked_drone_for_scenario("ID-03"), "Recovery concurrent dock repair fixture")
+	check.call(_step(owner, 1, 10), "Recovery production and repair coexist")
+	snapshot = owner.export_state()
+	check.call(snapshot.drones["ID-03"].repair_remaining == 0 and snapshot.drones["ID-03"].endurance == 458 and snapshot.bays[Logistics.INSPECTION_BAY].production[0].remaining == 290 and snapshot.bays[Logistics.INSPECTION_BAY].production[1].remaining == 300, "Recovery independent charging, repair and construction progress")
+	check.call(_step(owner, 11, 299), "Recovery approaches construction boundary")
+	snapshot = owner.export_state()
+	check.call(snapshot.bays[Logistics.INSPECTION_BAY].production[0].remaining == 1 and snapshot.drones.size() == 10, "Recovery no early replacement")
+	check.call(_step(owner, 300, 300, false) and owner.export_state() == snapshot, "Recovery production interruption retains progress")
+	check.call(restored.restore_state(snapshot, 300), "Recovery production reservation restore")
+	corrupt = snapshot.duplicate(true)
+	corrupt.bays[Logistics.INSPECTION_BAY].production[1].slot = 0
+	check.call(not restored.restore_state(corrupt, 300) and restored.export_state() == snapshot, "Recovery rejects duplicate reserved slot")
+	corrupt = snapshot.duplicate(true)
+	corrupt.bays[Logistics.INSPECTION_BAY].production[1].remaining = 299
+	check.call(not restored.restore_state(corrupt, 300) and restored.export_state() == snapshot, "Recovery rejects simultaneous construction progress")
+	corrupt = snapshot.duplicate(true)
+	corrupt.bays[Logistics.INSPECTION_BAY].production.pop_back()
+	check.call(not restored.restore_state(corrupt, 300), "Recovery rejects unreserved empty slot")
+	check.call(_step(owner, 301, 301) and _step(restored, 301, 301) and owner.export_state() == restored.export_state(), "Recovery construction continues exactly after restoration")
+	snapshot = owner.export_state()
+	check.call(snapshot.bays[Logistics.INSPECTION_BAY].slots[0] == "ID-07" and snapshot.drones["ID-07"].endurance == 0 and snapshot.bays[Logistics.INSPECTION_BAY].production[0].remaining == 300, "Recovery replacement receives new identity without retroactive charging or next-job progress")
+	check.call(_step(owner, 302, 601) and owner.export_state().bays[Logistics.INSPECTION_BAY].slots[1] == "ID-08" and owner.export_state().drones.size() == 12, "Recovery sequential production restores installed capacity")
+	check.call(owner.export_state().bays[Logistics.INSPECTION_BAY].production.is_empty() and owner.requests()[0].requested_kw == 6.0, "Recovery production demand ends with last build")
+
+	# All repair units stranded, with a working bay or a failed bay. No
+	# material pickup, external service callbacks or repair drones required
+	# to construct the first replacement and retrieve a second unit.
+	for damaged in [false, true]:
+		owner = Logistics.new()
+		for id in owner.export_state().bays[Logistics.REPAIR_BAY].slots:
+			check.call(owner.strand_drone_for_scenario(id), "Recovery stranded repair fleet fixture")
+		owner.set_material_pickup_operational_for_scenario(false)
+		check.call(owner.request_retrieval("RD-02", 0, _supply(owner)).is_empty(), "Recovery cannot retrieve without repair capacity")
+		var now := 0
+		if damaged:
+			check.call(owner.damage_bay_for_scenario(Logistics.REPAIR_BAY), "Recovery failed repair bay fixture")
+			check.call(_step(owner, 1, 299), "Recovery bay self-restores without drones")
+			check.call(not owner.abandon_drone("RD-01", true, _supply(owner)), "Recovery cannot command inoperative bay")
+			check.call(_step(owner, 300, 300) and owner.export_state().bays[Logistics.REPAIR_BAY].condition == Logistics.MINIMUM, "Recovery minimum functionality reached")
+			now = 300
+		check.call(owner.abandon_drone("RD-01", true, _supply(owner)) and owner.requests()[1].requested_kw == 8.0, "Recovery powered construction from total fleet loss")
+		check.call(_step(owner, now + 1, now + 300) and owner.export_state().drones.has("RD-07"), "Recovery manufactures first repair drone")
+		now += 300
+		check.call(_step(owner, now + 1, now + 14), "Recovery replacement acquires mission endurance")
+		now += 14
+		check.call(owner.request_retrieval("RD-02", now, _supply(owner)).get("drone") == "RD-07", "Recovery first replacement retrieves a stranded unit")
+		check.call(_step(owner, now + 1, now + 80) and not owner.export_state().drones["RD-02"].disabled and owner.export_state().drones["RD-02"].repair_remaining == 0, "Recovery total fleet loss is recoverable")
+
+	# Installed consumer demand, actual delivered power and station save.
+	var state := State.new()
+	check.call(state.logistics.strand_drone_for_scenario("ID-01"), "Recovery installed scenario damage")
+	state.refresh_communications_power()
+	check.call(state.logistics.abandon_drone("ID-01", true, _station_supply(state)), "Recovery installed production authorization")
+	state.refresh_communications_power()
+	check.call(is_equal_approx(state.electrical.consumer_reading(Logistics.INSPECTION_BAY).requested_kw, 18.0) and is_equal_approx(state.electrical.readings().demand_kw, 126.0), "Recovery installed construction demand counted once")
+	state.advance(1.0)
+	check.call(state.logistics.export_state().bays[Logistics.INSPECTION_BAY].production[0].remaining == 299, "Recovery station advances powered production")
+	state.electrical.set_connected("FDR-03", false)
+	state.refresh_communications_power()
+	state.advance(1.0)
+	check.call(state.logistics.export_state().bays[Logistics.INSPECTION_BAY].production[0].remaining == 299, "Recovery station outage pauses construction")
+	var saved := state.export_state()
+	var candidate := State.new()
+	var error := candidate.restore_candidate(saved)
+	check.call(error.is_empty() and candidate.export_state() == saved, "Recovery installed production save round trip: " + error)
+	if error.is_empty():
+		for station in [state, candidate]:
+			station.electrical.set_connected("FDR-03", true)
+			station.refresh_communications_power()
+			station.advance(299.0)
+		check.call(state.export_state() == candidate.export_state() and state.logistics.export_state().drones.has("ID-07"), "Recovery installed restored production continuation")

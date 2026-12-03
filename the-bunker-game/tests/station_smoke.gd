@@ -17,6 +17,7 @@ const Communications = preload("res://simulation/communications/communications_s
 const LogisticsOwnerChecks = preload("res://tests/logistics_owner_checks.gd")
 const InspectionChecks = preload("res://tests/inspection_rota_checks.gd")
 const ServiceChecks = preload("res://tests/service_mission_checks.gd")
+const RecoveryChecks = preload("res://tests/fleet_recovery_checks.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
@@ -192,6 +193,7 @@ func _run() -> void:
 	LogisticsOwnerChecks.run_station(check)
 	InspectionChecks.run(check)
 	ServiceChecks.run(check)
+	RecoveryChecks.run(check)
 	var state := State.new(TimingFixture.new())
 	check(state.station_datetime().day == 12 and state.station_datetime().hour == 8, "Scenario begins on 12 February at 08:00")
 	check(state.scenario_seconds() == 259200 and state.elapsed_seconds() == 0, "One timeline starts at T+72h / playable zero")
@@ -372,9 +374,9 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 15 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
-	unsupported.format_version = 14
-	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 14 without replacing current save")
+	check(SaveStore.FORMAT_VERSION == 16 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = 15
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 15 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")

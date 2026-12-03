@@ -20,6 +20,9 @@ const DISPATCH_SECONDS := 30
 const SERVICE_SECONDS := 10
 const RETURN_SECONDS := 30
 const MISSION_SECONDS := DISPATCH_SECONDS + SERVICE_SECONDS + RETURN_SECONDS
+const RETRIEVAL_SECONDS := 70
+const PRODUCTION_SECONDS := 300
+const PRODUCTION_KW := 4.0
 const INSPECT := "INSPECT"
 const REPAIR := "REPAIR"
 const DEFAULT_FEEDER := "FDR-03"
@@ -45,6 +48,8 @@ var _repair_targets: Array[String] = []
 var _missions: Dictionary = {}
 var _pending_services: Array[Dictionary] = []
 var _next_order := 1
+# Retrieval is internal logistics work, not an external equipment callback.
+var _retrievals: Dictionary = {}
 
 func _init(inspection_targets: Array = [], roster_start: int = 0, repair_targets: Array = []) -> void:
 	_targets = inspection_targets.duplicate()
@@ -58,11 +63,34 @@ func _init(inspection_targets: Array = [], roster_start: int = 0, repair_targets
 		for slot in range(SLOT_COUNT):
 			var id := _initial_id(bay_id, slot)
 			slots.append(id)
-			_drones[id] = {"endurance": INITIAL_ENDURANCE[bay_id][slot], "repair_remaining": 0, "routine": false}
-		_bays[bay_id] = {"condition": FULL, "recovery_remaining": 0, "slots": slots}
+			_drones[id] = {"endurance": INITIAL_ENDURANCE[bay_id][slot], "repair_remaining": 0, "routine": false, "disabled": false}
+		_bays[bay_id] = {"condition": FULL, "recovery_remaining": 0, "slots": slots, "next_serial": SLOT_COUNT + 1, "production": []}
 
 static func _initial_id(bay_id: String, slot: int) -> String:
 	return "%s-%02d" % ["ID" if bay_id == INSPECTION_BAY else "RD", slot + 1]
+
+func _bay_for_drone(id: String) -> String:
+	for bay_id in BAY_IDS:
+		if id in _bays[bay_id].slots and not id.is_empty():
+			return bay_id
+	return ""
+
+func _docked(id: String) -> bool:
+	if id.is_empty():
+		return false
+	var drone: Dictionary = _drones[id]
+	return not drone.disabled and not drone.routine and not _missions.has(id) and not _retrievals.has(id)
+
+func _being_retrieved(id: String) -> bool:
+	for job in _retrievals.values():
+		if job.target == id:
+			return true
+	return false
+
+func _bay_available(bay_id: String, allocation: Dictionary) -> bool:
+	var bay: Dictionary = _bays[bay_id]
+	var demand := _bay_demand(bay)
+	return bay.condition != INOPERATIVE and _valid_allocation(allocation.get(bay_id), demand) and float(allocation[bay_id]) + SUPPLY_EPS >= demand
 
 static func is_consumer(id: String) -> bool:
 	return id in BAY_IDS or id == MATERIAL_PICKUP
@@ -105,11 +133,11 @@ func _bay_demand(bay: Dictionary) -> float:
 		return BASE_KW
 	var count := 0
 	for id in bay.slots:
-		if not _drones[id].routine and not _missions.has(id) and _drones[id].endurance < ENDURANCE_SECONDS:
+		if _docked(id) and _drones[id].endurance < ENDURANCE_SECONDS:
 			count += 1
 			if count == limit:
 				break
-	return BASE_KW + CHARGER_KW * count
+	return BASE_KW + CHARGER_KW * count + (PRODUCTION_KW if not bay.production.is_empty() else 0.0)
 
 static func _valid_allocation(value: Variant, requested_kw: float) -> bool:
 	if not value is float and not value is int:
@@ -125,8 +153,7 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 		return {}
 	var bay_id := INSPECTION_BAY if kind == INSPECT else REPAIR_BAY
 	var bay: Dictionary = _bays[bay_id]
-	var demand := _bay_demand(bay)
-	if bay.condition == INOPERATIVE or not _valid_allocation(allocation.get(bay_id), demand) or float(allocation[bay_id]) + SUPPLY_EPS < demand:
+	if not _bay_available(bay_id, allocation):
 		return {}
 	if kind == INSPECT and not _rota.can_dispatch():
 		return {}
@@ -141,8 +168,10 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 	var selected := ""
 	for routine in [false, true]:
 		for id in bay.slots:
+			if id.is_empty():
+				continue
 			var drone: Dictionary = _drones[id]
-			if drone.routine == routine and not _missions.has(id) and drone.repair_remaining == 0 and drone.endurance >= MISSION_SECONDS:
+			if drone.routine == routine and not drone.disabled and not _missions.has(id) and not _retrievals.has(id) and drone.repair_remaining == 0 and drone.endurance >= MISSION_SECONDS:
 				selected = id
 				break
 		if not selected.is_empty():
@@ -157,6 +186,67 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 
 func _supports_service(kind: String, target: String) -> bool:
 	return (kind == INSPECT and target in _targets) or (kind == REPAIR and target in _repair_targets)
+
+# Scenario-only stranding input. Do not silently erase active external
+# missions, undelivered results, or another retrieval; their interruption
+# semantics require a separate explicit outcome contract.
+func strand_drone_for_scenario(id: String) -> bool:
+	var drone: Dictionary = _drones.get(id, {})
+	if drone.is_empty() or drone.disabled or _missions.has(id) or _retrievals.has(id) or drone.repair_remaining > 0:
+		return false
+	for report in _pending_services:
+		if report.drone == id:
+			return false
+	drone.routine = false
+	drone.disabled = true
+	return true
+
+# Retrieval commits one healthy repair drone for the entire 70-second
+# journey. The stranded unit keeps its original assigned slot.
+func request_retrieval(target: String, now: int, allocation: Dictionary) -> Dictionary:
+	if now < _roster_start or not _drones.has(target) or not _drones[target].disabled or _being_retrieved(target) or not _bay_available(REPAIR_BAY, allocation):
+		return {}
+	for id in _bays[REPAIR_BAY].slots:
+		if not _docked(id):
+			continue
+		var drone: Dictionary = _drones[id]
+		if drone.repair_remaining != 0 or drone.endurance < RETRIEVAL_SECONDS:
+			continue
+		var order := _next_order
+		_next_order += 1
+		_retrievals[id] = {"target": target, "order": order, "started_at": now, "remaining": RETRIEVAL_SECONDS}
+		return {"order": order, "drone": id}
+	return {}
+
+# Explicit irreversible authorization. An empty string is a reserved slot,
+# never a spare installed drone. Every empty slot has exactly one queued job.
+func abandon_drone(id: String, confirmed: bool, allocation: Dictionary) -> bool:
+	if not confirmed or not _drones.has(id) or not _drones[id].disabled or _being_retrieved(id):
+		return false
+	var bay_id := _bay_for_drone(id)
+	if bay_id.is_empty() or not _bay_available(bay_id, allocation):
+		return false
+	var bay: Dictionary = _bays[bay_id]
+	var slot: int = bay.slots.find(id)
+	bay.slots[slot] = ""
+	_drones.erase(id)
+	bay.production.append({"slot": slot, "remaining": PRODUCTION_SECONDS})
+	return true
+
+func _advance_retrievals() -> void:
+	if _retrievals.is_empty():
+		return
+	for id in _bays[REPAIR_BAY].slots:
+		if not _retrievals.has(id):
+			continue
+		var job: Dictionary = _retrievals[id]
+		_drones[id].endurance -= 1
+		job.remaining -= 1
+		if job.remaining == 0:
+			var recovered: Dictionary = _drones[job.target]
+			recovered.disabled = false
+			recovered.repair_remaining = DOCK_REPAIR_SECONDS
+			_retrievals.erase(id)
 
 # Only bounded active fleet work is visited. Physical work and report receipt
 # are separate; an outage cannot erase completed work or repeat a repair.
@@ -213,6 +303,9 @@ func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = 
 		for mission in _missions.values():
 			if now != int(mission.started_at) + MISSION_SECONDS - int(mission.remaining) + 1 or (mission.kind == REPAIR and not complete_repair.is_valid()):
 				return false
+	for job in _retrievals.values():
+		if now != int(job.started_at) + RETRIEVAL_SECONDS - int(job.remaining) + 1:
+			return false
 	var inspection_kw := _bay_demand(_bays[INSPECTION_BAY])
 	var repair_kw := _bay_demand(_bays[REPAIR_BAY])
 	if not _valid_allocation(allocation.get(INSPECTION_BAY), inspection_kw) or not _valid_allocation(allocation.get(REPAIR_BAY), repair_kw) or not _valid_allocation(allocation.get(MATERIAL_PICKUP), BASE_KW):
@@ -226,13 +319,16 @@ func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = 
 	# drones cannot charge retroactively. A restored bay cannot dispatch
 	# using capabilities that were absent at interval start.
 	if inspection_powered:
-		_advance_powered_bay(inspection)
+		_advance_powered_bay(INSPECTION_BAY)
 	if repair_powered:
-		_advance_powered_bay(_bays[REPAIR_BAY])
+		_advance_powered_bay(REPAIR_BAY)
 	var inspected := _advance_missions(now, acquire, complete_repair)
+	_advance_retrievals()
 	if _rota.has_targets():
 		var contributors := 0
 		for id in inspection.slots:
+			if id.is_empty():
+				continue
 			var drone: Dictionary = _drones[id]
 			if drone.routine:
 				contributors += 1
@@ -242,13 +338,16 @@ func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = 
 		_rota.advance_interval(contributors, now, reporting, acquire, deliver, inspected)
 		if reporting and _rota.can_dispatch():
 			for id in inspection.slots:
+				if not _docked(id):
+					continue
 				var drone: Dictionary = _drones[id]
-				if not drone.routine and not _missions.has(id) and drone.endurance == ENDURANCE_SECONDS and drone.repair_remaining == 0:
+				if drone.endurance == ENDURANCE_SECONDS and drone.repair_remaining == 0:
 					drone.routine = true
 	_deliver_services(reporting, repair_reporting, deliver_service)
 	return true
 
-func _advance_powered_bay(bay: Dictionary) -> void:
+func _advance_powered_bay(bay_id: String) -> void:
+	var bay: Dictionary = _bays[bay_id]
 	if bay.condition == INOPERATIVE:
 		bay.recovery_remaining -= 1
 		if bay.recovery_remaining == 0:
@@ -258,9 +357,9 @@ func _advance_powered_bay(bay: Dictionary) -> void:
 	var charge_slots := _dock_limit(bay)
 	var repair_slots := charge_slots
 	for id in bay.slots:
-		var drone: Dictionary = _drones[id]
-		if drone.routine or _missions.has(id):
+		if not _docked(id):
 			continue
+		var drone: Dictionary = _drones[id]
 		# Independent operations; neither borrows the other's capacity.
 		if charge_slots > 0 and drone.endurance < ENDURANCE_SECONDS:
 			drone.endurance = mini(ENDURANCE_SECONDS, drone.endurance + CHARGE_PER_SECOND)
@@ -268,6 +367,17 @@ func _advance_powered_bay(bay: Dictionary) -> void:
 		if repair_slots > 0 and drone.repair_remaining > 0:
 			drone.repair_remaining -= 1
 			repair_slots -= 1
+	# One construction at a time per bay, independently of dock operations.
+	# The new unit cannot charge until the following authorized interval.
+	if not bay.production.is_empty():
+		var job: Dictionary = bay.production[0]
+		job.remaining -= 1
+		if job.remaining == 0:
+			var new_id := _initial_id(bay_id, int(bay.next_serial) - 1)
+			bay.next_serial += 1
+			bay.slots[job.slot] = new_id
+			_drones[new_id] = {"endurance": 0, "repair_remaining": 0, "routine": false, "disabled": false}
+			bay.production.pop_front()
 
 # Pure physical queries for integration and tests. These are NOT operator
 # observations; later reporting must gate them on actual observation paths.
@@ -275,6 +385,10 @@ func drone_docked_state(id: String) -> String:
 	var drone: Dictionary = _drones.get(id, {})
 	if drone.is_empty():
 		return ""
+	if drone.disabled:
+		return "RETRIEVING" if _being_retrieved(id) else "DISABLED"
+	if _retrievals.has(id):
+		return "RETRIEVAL"
 	if _missions.has(id):
 		var remaining: int = _missions[id].remaining
 		return "DISPATCH" if remaining > SERVICE_SECONDS + RETURN_SECONDS else ("WORK" if remaining > RETURN_SECONDS else "RETURNING")
@@ -291,17 +405,18 @@ func material_pickup_available(delivered_kw: float) -> bool:
 func routine_capacity() -> int:
 	var count := 0
 	for id in _bays[INSPECTION_BAY].slots:
-		count += int(_drones[id].routine)
+		if not id.is_empty():
+			count += int(_drones[id].routine)
 	return count
 
 func received_inspections(now: int) -> Array[Dictionary]:
 	return _rota.received_readings(now)
 
 # Explicit scenario inputs, not operator commands or random degradation.
-# This fixture affects docked units only; field failures are future work.
+# Dock-only damage is separate from the explicit stranding fixture.
 func damage_docked_drone_for_scenario(id: String) -> bool:
 	var drone: Dictionary = _drones.get(id, {})
-	if drone.is_empty() or drone.routine or _missions.has(id) or drone.repair_remaining > 0:
+	if drone.is_empty() or not _docked(id) or drone.repair_remaining > 0:
 		return false
 	drone.repair_remaining = DOCK_REPAIR_SECONDS
 	return true
@@ -320,25 +435,26 @@ func set_material_pickup_operational_for_scenario(operational: bool) -> void:
 func export_state() -> Dictionary:
 	return {"bays": _bays.duplicate(true), "drones": _drones.duplicate(true),
 		"material_pickup_operational": _material_pickup_operational, "rota": _rota.export_state(),
-		"missions": _missions.duplicate(true), "pending_services": _pending_services.duplicate(true), "next_order": _next_order}
+		"missions": _missions.duplicate(true), "pending_services": _pending_services.duplicate(true), "next_order": _next_order, "retrievals": _retrievals.duplicate(true)}
 
 static func _bounded_int(value: Variant, low: int, high: int) -> bool:
 	return value is int and value >= low and value <= high
 
 # Validate the complete current owner schema before replacing any live data.
-# This increment has a fixed installed fleet; subsequent replacement support
-# must extend identity/slot validation, not relax it to accept arbitrary IDs.
+# Every installed slot contains one canonical live identity or exactly one
+# replacement reservation. Serial counters prevent identity reuse.
 func restore_state(snapshot: Dictionary, now: int = 0) -> bool:
-	if snapshot.size() != 7 or not snapshot.get("missions") is Dictionary or not snapshot.get("pending_services") is Array or not snapshot.get("next_order") is int or snapshot.next_order < 1 or not snapshot.get("rota") is Dictionary or not snapshot.get("bays") is Dictionary or not snapshot.get("drones") is Dictionary or not snapshot.get("material_pickup_operational") is bool:
+	if snapshot.size() != 8 or not snapshot.get("retrievals") is Dictionary or not snapshot.get("missions") is Dictionary or not snapshot.get("pending_services") is Array or not snapshot.get("next_order") is int or snapshot.next_order < 1 or not snapshot.get("rota") is Dictionary or not snapshot.get("bays") is Dictionary or not snapshot.get("drones") is Dictionary or not snapshot.get("material_pickup_operational") is bool:
 		return false
 	var bays: Dictionary = snapshot.bays
 	var drones: Dictionary = snapshot.drones
-	if bays.size() != BAY_IDS.size() or drones.size() != SLOT_COUNT * BAY_IDS.size():
+	if bays.size() != BAY_IDS.size() or drones.size() > SLOT_COUNT * BAY_IDS.size():
 		return false
 	var remaining_endurance := 0
+	var seen := {}
 	for bay_id in BAY_IDS:
 		var bay: Variant = bays.get(bay_id)
-		if not bay is Dictionary or bay.size() != 3 or not bay.get("slots") is Array or not bay.get("condition") is String:
+		if not bay is Dictionary or bay.size() != 5 or not bay.get("slots") is Array or not bay.get("condition") is String or not bay.get("next_serial") is int or bay.next_serial < SLOT_COUNT + 1 or not bay.get("production") is Array:
 			return false
 		if bay.condition not in [FULL, MINIMUM, INOPERATIVE] or not _bounded_int(bay.get("recovery_remaining"), 0, MINIMUM_RECOVERY_SECONDS):
 			return false
@@ -346,24 +462,46 @@ func restore_state(snapshot: Dictionary, now: int = 0) -> bool:
 			return false
 		if bay.slots.size() != SLOT_COUNT:
 			return false
-		for slot in range(SLOT_COUNT):
-			var id := _initial_id(bay_id, slot)
-			if bay.slots[slot] != id:
+		var reserved := {}
+		for index in range(bay.production.size()):
+			var job: Variant = bay.production[index]
+			if not job is Dictionary or job.size() != 2 or not _bounded_int(job.get("slot"), 0, SLOT_COUNT - 1) or reserved.has(job.slot) or not _bounded_int(job.get("remaining"), 1, PRODUCTION_SECONDS):
 				return false
+			if bay.slots[job.slot] != "" or (index > 0 and job.remaining != PRODUCTION_SECONDS):
+				return false
+			reserved[job.slot] = true
+		for slot in range(SLOT_COUNT):
+			var id: Variant = bay.slots[slot]
+			if not id is String:
+				return false
+			if id.is_empty():
+				if not reserved.has(slot):
+					return false
+				continue
+			var prefix := "ID-" if bay_id == INSPECTION_BAY else "RD-"
+			if not id.begins_with(prefix) or not id.substr(3).is_valid_int() or seen.has(id):
+				return false
+			var serial := int(id.substr(3))
+			if serial < 1 or serial >= bay.next_serial or id != _initial_id(bay_id, serial - 1):
+				return false
+			seen[id] = true
 			var drone: Variant = drones.get(id)
-			if not drone is Dictionary or drone.size() != 3 or not drone.get("routine") is bool or not _bounded_int(drone.get("endurance"), 0, ENDURANCE_SECONDS) or not _bounded_int(drone.get("repair_remaining"), 0, DOCK_REPAIR_SECONDS):
+			if not drone is Dictionary or drone.size() != 4 or not drone.get("disabled") is bool or not drone.get("routine") is bool or not _bounded_int(drone.get("endurance"), 0, ENDURANCE_SECONDS) or not _bounded_int(drone.get("repair_remaining"), 0, DOCK_REPAIR_SECONDS):
+				return false
+			if drone.disabled and (drone.routine or drone.repair_remaining != 0):
 				return false
 			if drone.routine:
 				if bay_id != INSPECTION_BAY or not _rota.has_targets() or drone.endurance == 0 or drone.repair_remaining != 0:
 					return false
 				remaining_endurance += int(drone.endurance)
-	if not _valid_mission_state(snapshot, now):
+	if seen.size() != drones.size() or not _valid_mission_state(snapshot, now) or not _valid_retrieval_state(snapshot, now):
 		return false
 	var candidate := Rota.new(_targets, _roster_start)
 	if not candidate.restore_state(snapshot.rota, now, remaining_endurance):
 		return false
 	_rota = candidate
 	_missions = snapshot.missions.duplicate(true)
+	_retrievals = snapshot.retrievals.duplicate(true)
 	_pending_services.assign(snapshot.pending_services.duplicate(true))
 	_next_order = snapshot.next_order
 	_bays = bays.duplicate(true)
@@ -390,7 +528,7 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		if not _bounded_int(mission.get("started_at"), _roster_start, now) or now - mission.started_at != MISSION_SECONDS - mission.remaining:
 			return false
 		var drone: Dictionary = snapshot.drones[id]
-		if drone.routine or drone.repair_remaining != 0 or drone.endurance < mission.remaining or drone.endurance + MISSION_SECONDS - mission.remaining > ENDURANCE_SECONDS:
+		if drone.disabled or drone.routine or drone.repair_remaining != 0 or drone.endurance < mission.remaining or drone.endurance + MISSION_SECONDS - mission.remaining > ENDURANCE_SECONDS:
 			return false
 		active_targets[mission.target] = true
 		orders[mission.order] = id
@@ -403,7 +541,7 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		if not _bounded_int(report.get("order"), 1, snapshot.next_order - 1) or reported.has(report.order) or not _bounded_int(report.get("completed_at"), _roster_start + DISPATCH_SECONDS + SERVICE_SECONDS, now) or report.completed_at < previous:
 			return false
 		var bay_id := INSPECTION_BAY if report.kind == INSPECT else REPAIR_BAY
-		if not report.get("drone") is String or report.drone not in snapshot.bays[bay_id].slots or report_drones.has(report.drone):
+		if not report.get("drone") is String or not snapshot.drones.has(report.drone) or report.drone not in snapshot.bays[bay_id].slots or snapshot.drones[report.drone].disabled or report_drones.has(report.drone):
 			return false
 		if snapshot.missions.has(report.drone):
 			var mission: Dictionary = snapshot.missions[report.drone]
@@ -414,4 +552,30 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		reported[report.order] = true
 		report_drones[report.drone] = true
 		previous = report.completed_at
+	return true
+
+func _valid_retrieval_state(snapshot: Dictionary, now: int) -> bool:
+	if snapshot.retrievals.size() > SLOT_COUNT:
+		return false
+	var targets := {}
+	var orders := {}
+	for mission in snapshot.missions.values():
+		orders[mission.order] = true
+	for report in snapshot.pending_services:
+		orders[report.order] = true
+	for id in snapshot.retrievals:
+		var job: Variant = snapshot.retrievals[id]
+		if not snapshot.drones.has(id) or id not in snapshot.bays[REPAIR_BAY].slots or snapshot.missions.has(id) or not job is Dictionary or job.size() != 4:
+			return false
+		if not job.get("target") is String or not snapshot.drones.has(job.target) or not snapshot.drones[job.target].disabled or targets.has(job.target):
+			return false
+		if not _bounded_int(job.get("order"), 1, snapshot.next_order - 1) or orders.has(job.order) or not _bounded_int(job.get("remaining"), 1, RETRIEVAL_SECONDS):
+			return false
+		if not _bounded_int(job.get("started_at"), _roster_start, now) or now - job.started_at != RETRIEVAL_SECONDS - job.remaining:
+			return false
+		var drone: Dictionary = snapshot.drones[id]
+		if drone.disabled or drone.routine or drone.repair_remaining != 0 or drone.endurance < job.remaining or drone.endurance + RETRIEVAL_SECONDS - job.remaining > ENDURANCE_SECONDS:
+			return false
+		targets[job.target] = true
+		orders[job.order] = true
 	return true

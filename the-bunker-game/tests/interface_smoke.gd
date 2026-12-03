@@ -1847,6 +1847,34 @@ func _test_weld_tie_debug() -> void:
 			overview.show()
 			check(effect.is_processing(), "Visible unresolved mismatch resumes effect")
 		check(overview._command_result.contains("POSITION MISMATCH") and not overview._command_accepted, "Operator feedback distinguishes failed movement from accepted command")
+		_click_schematic(overview, Vector2(480, 157))
+		check(model.readings().tie.closed and model.readings().tie.commanded_closed and not model.tie_position_mismatch() and model.acquire_service_finding("BT-01", session.state.scenario_seconds()) == "CONTACT WELDED CLOSED", "Overview withdraws outstanding OPEN without repairing weld")
+		_click_schematic(overview, Vector2(480, 157))
+		check(model.tie_position_mismatch(), "Overview can reissue OPEN after withdrawal")
+		var held := InputEventMouseButton.new()
+		held.button_index = MOUSE_BUTTON_LEFT
+		var factor: float = minf(overview.size.x / 960.0, overview.size.y / 450.0)
+		held.position = (overview.size - Vector2(960, 450) * factor) * 0.5 + Vector2(480, 157) * factor
+		held.pressed = true
+		overview._gui_input(held)
+		session.electrical_command("close", "BT-01")
+		session.electrical_command("open", "BT-01")
+		held.pressed = false
+		overview._gui_input(held)
+		check(model.tie_position_mismatch(), "Restored tie command binding does not revive held overview press")
+		_click_schematic(overview, Vector2(613, 436))
+		await process_frame
+		check(app.page == "electrical_control" and app._electrical_controls.command_slots().get(3, {}).get("action") == "close", "Switchgear contextual control offers CLOSE for outstanding OPEN")
+		if app.page == "electrical_control":
+			var controls = app._electrical_controls
+			_click_equipment_diagram(controls._diagram, Vector2(240, 119))
+			check(model.readings().tie.commanded_closed and not model.tie_position_mismatch(), "Switchgear diagram withdraws OPEN")
+			check(controls.command_slots().get(3, {}).get("action") == "open", "Contextual binding follows command position")
+			_click_equipment_diagram(controls._diagram, Vector2(240, 119))
+			check(model.tie_position_mismatch(), "Switchgear diagram reissues OPEN")
+			app._dispatch(7)
+			await process_frame
+		overview = app._electrical_overview
 		app._set_maintenance_mode(true)
 		_click_schematic(overview, Vector2(480, 157))
 		var details: Dictionary = overview._maintenance._details

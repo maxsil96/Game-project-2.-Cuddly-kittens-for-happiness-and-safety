@@ -15,6 +15,9 @@ const WORKSPACE_BOTTOM := 116
 const BOTTOM_PANEL_HEIGHT := 66
 const ALERT_STRIP_HEIGHT := 38
 const ALERT_STRIP_GAP := 4
+# Keep both frame strokes in the reserved workspace margins.
+const MAINTENANCE_FRAME_INNER := 3.0
+const MAINTENANCE_FRAME_OUTER := 7.0
 
 var content: VBoxContainer
 var alert_strip: Control
@@ -31,6 +34,7 @@ var _menu_captions: Array[String] = []
 var buttons: Array[Softkey] = []
 var _background: ColorRect
 var _alert_rule: ColorRect
+var _maintenance_frame: Control
 var _palette := "amber"
 var _generation: Array[int] = [0,0,0,0,0,0,0,0,0,0]
 
@@ -48,6 +52,17 @@ func _ready() -> void:
 	content.offset_right = -38
 	content.offset_bottom = -WORKSPACE_BOTTOM
 	content.add_theme_constant_override("separation", 12)
+
+	# Paint outside the instrument's clipped canvas, without altering its
+	# layout, hit testing or render-cache coordinates.
+	_maintenance_frame = Control.new()
+	_maintenance_frame.name = "MaintenanceFrame"
+	_maintenance_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_maintenance_frame.hide()
+	add_child(_maintenance_frame)
+	_maintenance_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_maintenance_frame.draw.connect(_draw_maintenance_frame)
+	content.resized.connect(_maintenance_frame.queue_redraw)
 
 	# Persistent station alert instrument, independent of page content.
 	alert_strip = Control.new()
@@ -192,6 +207,8 @@ func apply_palette(id: String) -> void:
 	_alert_rule.color = Palettes.color(id, "border")
 	alert_bar.apply_palette(id)
 	maintenance_toggle.apply_palette(id)
+	if _maintenance_frame.visible:
+		_maintenance_frame.queue_redraw()
 	_style_header_button(command_menu)
 	_style_header_button(mode_button)
 	for button in buttons:
@@ -200,6 +217,14 @@ func apply_palette(id: String) -> void:
 
 func set_maintenance_state(available: bool, active: bool) -> void:
 	maintenance_toggle.configure(available, active)
+	_maintenance_frame.visible = available and active
+	if _maintenance_frame.visible:
+		_maintenance_frame.queue_redraw()
+
+func _draw_maintenance_frame() -> void:
+	var workspace := content.get_rect()
+	_maintenance_frame.draw_rect(workspace.grow(MAINTENANCE_FRAME_INNER), Palettes.color(_palette, "border_bright"), false, 1.0)
+	_maintenance_frame.draw_rect(workspace.grow(MAINTENANCE_FRAME_OUTER), Palettes.color(_palette, "border"), false, 1.0)
 
 func _style_header_button(button: Button) -> void:
 	button.focus_mode = Control.FOCUS_NONE

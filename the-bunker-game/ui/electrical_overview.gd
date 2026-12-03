@@ -726,7 +726,7 @@ func set_maintenance_mode(enabled: bool) -> void:
 			_maintenance.palette_id = palette_id
 			add_child(_maintenance)
 			_maintenance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			_maintenance.configure_geometry(CANVAS, HEADER_SIZE.y, Vector2(144, 17))
+			_maintenance.configure_geometry(CANVAS, HEADER_SIZE.y)
 			_maintenance.selection_changed.connect(_maintenance_selection_changed)
 			_maintenance.destination_requested.connect(_maintenance_navigation)
 		_maintenance.set_active(true)

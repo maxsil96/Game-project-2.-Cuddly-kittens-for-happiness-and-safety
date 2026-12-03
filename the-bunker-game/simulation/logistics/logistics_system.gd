@@ -192,6 +192,11 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 			return {"reason": "SERVICE OUTCOME PENDING"}
 	for mission in _missions.values():
 		if mission.target == target:
+			var other_bay := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY
+			if not _bay_available(other_bay, allocation):
+				# Reject a conflicting request without reporting a live
+				# assignment through the other bay's failed reporting path.
+				return {"reason": "TARGET STATUS UNCONFIRMED"}
 			return {"reason": "TARGET ALREADY ASSIGNED"}
 	# Prefer a healthy docked drone with sufficient endurance, then retask
 	# a routine inspection drone. Stable slot order breaks ties.

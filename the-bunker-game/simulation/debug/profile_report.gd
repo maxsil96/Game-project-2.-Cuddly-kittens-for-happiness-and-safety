@@ -65,6 +65,7 @@ static func summary(result: Dictionary) -> String:
 				result.get("root_texture_size", "unknown"), result.get("max_fps", "unknown")])
 			lines.append("OMIT (NATIVE diagnostic only): " + str(result.get("render_omit", "none")))
 			lines.append("Prepared geometry backend: " + str(result.get("mesh_backend", "none")))
+			lines.append("Ordered shape factor: " + str(result.get("shape_factor", "none")))
 			lines.append("Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.")
 			if result.has("resolution_audit"):
 				lines.append("Resolution audit: " + str(result.resolution_audit))

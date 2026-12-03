@@ -170,21 +170,38 @@ static func _valid_allocation(value: Variant, requested_kw: float) -> bool:
 # A request is an immediate assignment, not a queued promise. The station
 # supplies the current solved allocation and a read-only equipment eligibility
 # callback; only the equipment owner may accept physical completion.
-func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
-	if now < _roster_start or _next_order >= COUNTER_LIMIT or not _supports_service(kind, target) or not eligible.is_valid():
-		return {}
+# One read-only dispatch check shared by previews and actual reservations.
+# Check bay availability before exposing live assignment/capacity details.
+# The owner callback must be side-effect free and may reject on its own
+# observed authorization/interlock policy. It is not physical completion.
+func _service_dispatch(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	if not _supports_service(kind, target):
+		return {"reason": "UNSUPPORTED OPERATION OR TARGET"}
+	if now < _roster_start or not eligible.is_valid():
+		return {"reason": "SERVICE NOT INITIALIZED"}
+	if _next_order >= COUNTER_LIMIT:
+		return {"reason": "ORDER LIMIT REACHED"}
 	var bay_id := INSPECTION_BAY if kind == INSPECT else REPAIR_BAY
 	var bay: Dictionary = _bays[bay_id]
 	if not _bay_available(bay_id, allocation):
-		return {}
+		return {"reason": "BAY UNAVAILABLE"}
 	if kind == INSPECT and not _rota.can_dispatch():
-		return {}
+		return {"reason": "INSPECTION REPORT PENDING"}
 	for report in _pending_services:
 		if report.kind == kind:
-			return {}
+			return {"reason": "SERVICE OUTCOME PENDING"}
+		if report.target == target:
+			# Keep cross-bay uncertainty until receipt, even after physical
+			# work or return. Never disclose a hidden completion via eligibility.
+			return {"reason": "TARGET STATUS UNCONFIRMED"}
 	for mission in _missions.values():
-		if mission.target == target:
-			return {}
+		if mission.target == target and mission.remaining > RETURN_SECONDS:
+			var other_bay := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY
+			if not _bay_available(other_bay, allocation):
+				# Reject a conflicting request without reporting a live
+				# assignment through the other bay's failed reporting path.
+				return {"reason": "TARGET STATUS UNCONFIRMED"}
+			return {"reason": "TARGET ALREADY ASSIGNED"}
 	# Prefer a healthy docked drone with sufficient endurance, then retask
 	# a routine inspection drone. Stable slot order breaks ties.
 	var selected := ""
@@ -198,14 +215,62 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 				break
 		if not selected.is_empty():
 			break
-	if selected.is_empty() or eligible.call(kind, target, now) != true:
+	if selected.is_empty():
+		return {"reason": "NO READY DRONE"}
+	if eligible.call(kind, target, now) != true:
+		return {"reason": "EQUIPMENT NOT AUTHORIZED"}
+	return {"reason": "", "drone": selected}
+
+# Detached operator-facing availability; never reserves a drone or advances
+# time. Do not expose the internal candidate identity as an assignment.
+func service_availability(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	var dispatch := _service_dispatch(kind, target, now, allocation, eligible)
+	return {"available": dispatch.has("drone"), "reason": dispatch.reason}
+
+func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	var dispatch := _service_dispatch(kind, target, now, allocation, eligible)
+	if not dispatch.has("drone"):
 		return {}
+	var selected: String = dispatch.drone
 	_drones[selected].routine = false
 	var order := _next_order
 	_next_order += 1
 	_missions[selected] = {"order": order, "kind": kind, "target": target, "started_at": now, "remaining": MISSION_SECONDS}
 	_invalidate_bay_work()
 	return {"order": order, "drone": selected}
+
+# Focused detached projection for equipment details. Do not query full fleet
+# readings or expose an unreported mission through an unavailable bay.
+func target_service_reading(target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	if target not in _targets and target not in _repair_targets:
+		return {}
+	var reading := {"actions": {}, "reporting": {}, "missions": [], "inspection": {}}
+	for kind in [INSPECT, REPAIR]:
+		if not _supports_service(kind, target):
+			continue
+		var bay_id := INSPECTION_BAY if kind == INSPECT else REPAIR_BAY
+		var reporting := _bay_available(bay_id, allocation)
+		reading.reporting[kind] = reporting
+		reading.actions[kind] = service_availability(kind, target, now, allocation, eligible)
+		if not reporting:
+			continue
+		for id in _missions:
+			var mission: Dictionary = _missions[id]
+			if mission.target != target or mission.kind != kind:
+				continue
+			# Equipment operators need arrival/work estimates, not fleet
+			# turnaround. Returning drones retain fleet occupancy, not the
+			# equipment work reservation.
+			var remaining: int = mission.remaining
+			if remaining <= RETURN_SECONDS:
+				continue
+			var outbound := remaining > SERVICE_SECONDS + RETURN_SECONDS
+			reading.missions.append({"order": mission.order, "kind": kind, "drone": id,
+				"phase": "DISPATCH" if outbound else "WORK",
+				"phase_remaining": remaining - RETURN_SECONDS - (SERVICE_SECONDS if outbound else 0)})
+	# Received inspection evidence and its intended due time survive outages.
+	reading.inspection = _rota.received_reading(target, now)
+	return reading
 
 func _supports_service(kind: String, target: String) -> bool:
 	return (kind == INSPECT and target in _targets) or (kind == REPAIR and target in _repair_targets)
@@ -778,7 +843,7 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 	if snapshot.missions.size() > 2 * SLOT_COUNT or snapshot.pending_services.size() > 2 * SLOT_COUNT:
 		return false
 	var orders := {}
-	var active_targets := {}
+	var work_windows := {}
 	for id in snapshot.missions:
 		var mission: Variant = snapshot.missions[id]
 		if not snapshot.drones.has(id) or not mission is Dictionary or mission.size() != 5:
@@ -786,7 +851,7 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		if not mission.get("kind") is String or not mission.get("target") is String or not _supports_service(mission.kind, mission.target):
 			return false
 		var bay_id := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY
-		if id not in snapshot.bays[bay_id].slots or active_targets.has(mission.target):
+		if id not in snapshot.bays[bay_id].slots:
 			return false
 		if not _bounded_int(mission.get("order"), 1, snapshot.next_order - 1) or orders.has(mission.order) or not _bounded_int(mission.get("remaining"), 1, MISSION_SECONDS):
 			return false
@@ -795,7 +860,15 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		var drone: Dictionary = snapshot.drones[id]
 		if drone.disabled or drone.routine or drone.repair_remaining != 0 or drone.endurance < mission.remaining or drone.endurance + MISSION_SECONDS - mission.remaining > ENDURANCE_SECONDS:
 			return false
-		active_targets[mission.target] = true
+		# A target is exclusive during dispatch/work, not during return.
+		# Validate non-overlapping work windows even for returning missions.
+		var work_end: int = mission.started_at + DISPATCH_SECONDS + SERVICE_SECONDS
+		var windows: Array = work_windows.get(mission.target, [])
+		for window in windows:
+			if mission.started_at < window[1] and window[0] < work_end:
+				return false
+		windows.append([mission.started_at, work_end])
+		work_windows[mission.target] = windows
 		orders[mission.order] = id
 	var reported := {}
 	var report_drones := {}

@@ -17,6 +17,19 @@ func observation_revision() -> int:
 	return _observation_revision
 
 var _network := Network.new()
+# BT-01 owns one physical fault and the last accepted position command.
+# Neither the latent weld nor the scenario injector is an operator reading.
+var _tie_welded := false
+# A physical repair can change topology after the elapsed interval. Batch
+# its forecast with the station's next demand reconciliation, not mid-work.
+var _topology_reconcile_pending := false
+var _tie_commanded_closed := false
+const TIE_SERVICE_TARGET := "BT-01"
+const TIE_WELD_FINDING := "CONTACT WELDED CLOSED"
+const TIE_CLEAR_FINDING := "NO WELD DETECTED"
+# Received evidence is historical and never derived from latent condition.
+var _tie_inspection: Dictionary = {}
+var _tie_service_outcomes: Dictionary = {}
 var _generators: Array[Dictionary] = []
 var _panels: Array[Dictionary] = []
 var _banks: Array[Dictionary] = []
@@ -139,8 +152,104 @@ func set_connected(id: String, connected: bool) -> bool:
 	return false
 
 func set_tie_closed(closed: bool) -> bool:
-	_network.tie_closed = closed
+	# Acceptance means the command was issued, not that the contact moved.
+	_tie_commanded_closed = closed
+	if not _tie_welded:
+		_network.tie_closed = closed
 	_solve()
+	return true
+
+func tie_position_mismatch() -> bool:
+	return _tie_commanded_closed != _network.tie_closed
+
+# Scenario input: a weld can only form on a closed contact. The explicit
+# developer setup may first close a healthy tie to make the test repeatable.
+func weld_tie_for_scenario(prepare_closed: bool = false) -> bool:
+	if _tie_welded or (not _network.tie_closed and not prepare_closed):
+		return false
+	if not _network.tie_closed:
+		_tie_commanded_closed = true
+		_network.tie_closed = true
+		_solve()
+	_tie_welded = true
+	return true
+
+# Acquisition is a physical work callback, not an operator observation.
+# Only delivery of this evidence will establish the received finding.
+func acquire_service_finding(target: String, _now: int) -> String:
+	if target != TIE_SERVICE_TARGET:
+		return ""
+	return TIE_WELD_FINDING if _tie_welded else TIE_CLEAR_FINDING
+
+# This is a classification of received evidence, not live physical truth.
+func tie_service_condition() -> String:
+	var outcome: Dictionary = _tie_service_outcomes.get("REPAIR", {})
+	if not outcome.is_empty() and outcome.success:
+		# Routine acquisition follows repair work within a shared interval.
+		# A clear finding at the same timestamp therefore verifies the weld.
+		if _tie_inspection.is_empty() or int(outcome.completed_at) > int(_tie_inspection.acquired_at) or (outcome.completed_at == _tie_inspection.acquired_at and _tie_inspection.finding != TIE_CLEAR_FINDING):
+			return "VERIFY AFTER REPAIR"
+	if _tie_inspection.is_empty():
+		return "NOT ASSESSED"
+	return "WELD REPORTED" if _tie_inspection.finding == TIE_WELD_FINDING else "NO WELD REPORTED"
+
+# Equipment authorization uses received diagnosis, not hidden fault truth.
+# A successful received repair supersedes that diagnosis for dispatch
+# purposes; a new inspection can authorize another repair.
+func service_authorization(kind: String, target: String, _now: int) -> bool:
+	if target != TIE_SERVICE_TARGET:
+		return false
+	if kind == "INSPECT":
+		return true
+	return kind == "REPAIR" and tie_service_condition() == "WELD REPORTED"
+
+static func valid_tie_finding(finding: Variant) -> bool:
+	return finding is String and finding in [TIE_WELD_FINDING, TIE_CLEAR_FINDING]
+
+static func _valid_tie_inspection(record: Variant) -> bool:
+	return record is Dictionary and (record.is_empty() or (record.size() == 2 and record.get("acquired_at") is int and record.acquired_at >= 0 and valid_tie_finding(record.get("finding"))))
+
+static func _valid_tie_outcome(report: Variant, kind: String) -> bool:
+	return report is Dictionary and report.size() == 6 and kind in ["INSPECT", "REPAIR"] and report.get("kind") == kind and report.get("target") == TIE_SERVICE_TARGET and report.get("order") is int and report.order > 0 and report.get("completed_at") is int and report.completed_at >= 0 and report.get("success") is bool and report.get("drone") is String and not report.drone.is_empty()
+
+func receive_service_inspection(report: Dictionary) -> bool:
+	if report.size() != 3 or report.get("target") != TIE_SERVICE_TARGET:
+		return false
+	var record := {"acquired_at": report.get("acquired_at"), "finding": report.get("finding")}
+	if not _valid_tie_inspection(record):
+		return false
+	if not _tie_inspection.is_empty() and record.acquired_at <= _tie_inspection.acquired_at:
+		return record == _tie_inspection
+	_tie_inspection = record
+	_observation_revision += 1
+	return true
+
+func receive_service_outcome(report: Dictionary) -> bool:
+	var kind: String = report.get("kind", "")
+	if not _valid_tie_outcome(report, kind):
+		return false
+	var previous: Dictionary = _tie_service_outcomes.get(kind, {})
+	if not previous.is_empty() and report.order <= previous.order:
+		return report == previous
+	_tie_service_outcomes[kind] = report.duplicate(true)
+	_observation_revision += 1
+	return true
+
+func service_evidence(target: String) -> Dictionary:
+	if target != TIE_SERVICE_TARGET:
+		return {}
+	return {"last": _tie_inspection.duplicate(true), "outcomes": _tie_service_outcomes.duplicate(true)}
+
+# Repair restores the actuator and immediately follows its retained command.
+# The station reconciles the changed topology with the next demand vector
+# before publication; elapsed-interval allocation remains untouched.
+func complete_service_repair(target: String, _now: int) -> bool:
+	if target != "BT-01" or not _tie_welded:
+		return false
+	_tie_welded = false
+	if _network.tie_closed != _tie_commanded_closed:
+		_network.tie_closed = _tie_commanded_closed
+		_topology_reconcile_pending = true
 	return true
 
 # Feeder assignment represents an installed A/B transfer connection, not arbitrary wiring.
@@ -209,7 +318,7 @@ func set_consumer_requests(requests: Array) -> bool:
 	for change in changes:
 		change.consumer.requested_kw = change.requested_kw
 		change.consumer.minimum_kw = change.minimum_kw
-	if not changes.is_empty():
+	if not changes.is_empty() or _topology_reconcile_pending:
 		_solve()
 	return true
 
@@ -627,6 +736,7 @@ func _storage_power(bank: Dictionary) -> float:
 	return (bank.ac_charge_kw + bank.solar_charge_kw) * bank.efficiency - bank.discharge_kw / bank.efficiency
 
 func _solve() -> void:
+	_topology_reconcile_pending = false
 	if profiler != null:
 		profiler.begin_scope("electrical.solve")
 	_network.reset_flow()
@@ -1135,7 +1245,8 @@ func observation_readings() -> Dictionary:
 			"recovery_kw": _aux.recovery_kw, "normal_deficit_kw": _aux.normal_deficit_kw, "status": _aux_status()},
 		"buses": {"A": {"available_generation_kw": _buses.A.available_generation_kw, "energized": _buses.A.energized},
 			"B": {"available_generation_kw": _buses.B.available_generation_kw, "energized": _buses.B.energized}},
-		"tie": {"closed": _network.tie_closed, "capacity_kw": _network.tie_capacity_kw},
+		"tie": {"closed": _network.tie_closed, "commanded_closed": _tie_commanded_closed,
+			"position_mismatch": tie_position_mismatch(), "service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw},
 		"control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
 		"demand_kw": _buses.A.demand_kw + _buses.B.demand_kw,
@@ -1212,7 +1323,8 @@ func readings() -> Dictionary:
 		"source_order": _source_order.duplicate(),
 		"feeders": _feeders.duplicate(true), "consumers": _consumers.duplicate(true), "buses": _buses.duplicate(true),
 		"tie": {"id": "BT-01", "from": "A", "to": "B", "closed": _network.tie_closed,
-			"capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},
+			"commanded_closed": _tie_commanded_closed, "position_mismatch": tie_position_mismatch(),
+			"service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},
 		"solar_target": _solar_target, "solar_factor": _solar_factor,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
 		"ac_installed_kw": total_installed, "ac_available_kw": total_available,
@@ -1255,7 +1367,9 @@ func export_state() -> Dictionary:
 		"consumers": _save_rows(_consumers, SAVE_CONSUMER_FIELDS),
 		"local_aux": _save_rows(_local_aux, SAVE_LOCAL_FIELDS),
 		"aux": _save_fields(_aux, SAVE_AUX_FIELDS),
-		"tie_closed": _network.tie_closed, "geo_factor": _geo_factor,
+		"tie_closed": _network.tie_closed, "tie_commanded_closed": _tie_commanded_closed,
+		"tie_welded": _tie_welded, "tie_inspection": _tie_inspection.duplicate(true),
+		"tie_service_outcomes": _tie_service_outcomes.duplicate(true), "geo_factor": _geo_factor,
 		"solar_factor": _solar_factor, "solar_target": _solar_target,
 		"fuel_l": _fuel_l, "source_order": _source_order.duplicate(),
 		"last_interval": _last_interval.duplicate(true)}
@@ -1288,11 +1402,23 @@ static func _restore_rows(records: Array[Dictionary], fields: Array, data: Varia
 # registry. On failure it is untouched. Rebuilding the forecast on a detached
 # candidate must not rearm AUX AUTO or change a saved operation's progress.
 func restore_state(snapshot: Dictionary) -> bool:
-	if snapshot.size() != 14:
+	if snapshot.size() != 18:
 		return false
+	if not snapshot.get("tie_commanded_closed") is bool or not snapshot.get("tie_welded") is bool:
+		return false
+	if not _valid_tie_inspection(snapshot.get("tie_inspection")) or not snapshot.get("tie_service_outcomes") is Dictionary:
+		return false
+	for kind in snapshot.tie_service_outcomes:
+		if not kind is String or not _valid_tie_outcome(snapshot.tie_service_outcomes[kind], kind):
+			return false
 	if not snapshot.get("tie_closed") is bool or not _save_bounded(snapshot.get("geo_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("solar_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("fuel_l"), 0.0, Config.FUEL_CAPACITY_L):
 		return false
 	if not snapshot.get("solar_target") is String or not snapshot.get("source_order") is Array or not snapshot.get("last_interval") is Dictionary:
+		return false
+	if snapshot.tie_welded and not snapshot.tie_closed:
+		return false
+	# Only a welded closed tie may differ from its last accepted command.
+	if not snapshot.tie_welded and snapshot.tie_closed != snapshot.tie_commanded_closed:
 		return false
 	var order: Array = snapshot.source_order
 	if order.size() != Config.DEFAULT_SOURCE_ORDER.size():
@@ -1321,6 +1447,10 @@ func restore_state(snapshot: Dictionary) -> bool:
 	if not _restore_fields(candidate._aux, SAVE_AUX_FIELDS, snapshot.get("aux")):
 		return false
 	candidate._network.tie_closed = snapshot.tie_closed
+	candidate._tie_commanded_closed = snapshot.tie_commanded_closed
+	candidate._tie_welded = snapshot.tie_welded
+	candidate._tie_inspection = snapshot.tie_inspection.duplicate(true)
+	candidate._tie_service_outcomes = snapshot.tie_service_outcomes.duplicate(true)
 	candidate._geo_factor = float(snapshot.geo_factor)
 	candidate._solar_factor = float(snapshot.solar_factor)
 	candidate._fuel_l = float(snapshot.fuel_l)
@@ -1340,6 +1470,11 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_local_aux = candidate._local_aux
 	_aux = candidate._aux
 	_network = candidate._network
+	_topology_reconcile_pending = false
+	_tie_commanded_closed = candidate._tie_commanded_closed
+	_tie_welded = candidate._tie_welded
+	_tie_inspection = candidate._tie_inspection
+	_tie_service_outcomes = candidate._tie_service_outcomes
 	_buses = candidate._buses
 	_geo_factor = candidate._geo_factor
 	_solar_factor = candidate._solar_factor

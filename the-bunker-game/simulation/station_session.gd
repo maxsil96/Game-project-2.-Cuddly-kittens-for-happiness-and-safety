@@ -65,6 +65,17 @@ func open_archive_record(id: String) -> bool:
 		_publish_readings()
 	return true
 
+# Explicit paused developer fault injection. Mutates the current test/live
+# station deliberately; it never creates received physical evidence.
+func debug_weld_tie() -> bool:
+	if not _config_paused or state.profiler != null:
+		return false
+	if not state.electrical.weld_tie_for_scenario(true):
+		return false
+	state.refresh_communications_power()
+	_publish_readings()
+	return true
+
 # Explicit paused developer command; no fictional receipt in normal play.
 func load_archive_samples() -> int:
 	if not _config_paused:
@@ -226,7 +237,28 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 		state.refresh_communications_power()
 		_publish_readings()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
+	if accepted and target == "BT-01" and action in ["open", "close"] and model.tie_position_mismatch():
+		return {"accepted": true, "message": "%s / %s / POSITION MISMATCH" % [target, action.to_upper()], "position_mismatch": true}
 	return {"accepted": accepted, "message": message}
+
+# Targeted equipment servicing is separate from fleet recovery commands.
+# Revalidate the observed authorization against current solved allocation.
+# A rejected request never publishes or changes owner state.
+func equipment_service_command(kind: String, target: String) -> Dictionary:
+	if _config_paused:
+		return {"accepted": false, "message": "REJECTED: CONFIG PAUSED"}
+	var allocation := state.logistics_allocation()
+	var now := state.scenario_seconds()
+	var authorization := state.electrical.service_authorization
+	var availability := state.logistics.service_availability(kind, target, now, allocation, authorization)
+	if not availability.available:
+		return {"accepted": false, "message": "%s / %s / REJECTED: %s" % [target, kind, availability.reason]}
+	var assigned := state.logistics.request_service(kind, target, now, allocation, authorization)
+	if assigned.is_empty():
+		return {"accepted": false, "message": "%s / %s / REJECTED: DISPATCH UNAVAILABLE" % [target, kind]}
+	state.refresh_communications_power()
+	_publish_readings()
+	return {"accepted": true, "message": "%s / %s / ASSIGNED %s" % [target, kind, assigned.drone], "order": assigned.order, "drone": assigned.drone}
 
 # Service commands require an observed eligible disabled unit or vacant slot.
 # Reject stale targets or unavailable supply without mutation/publication.

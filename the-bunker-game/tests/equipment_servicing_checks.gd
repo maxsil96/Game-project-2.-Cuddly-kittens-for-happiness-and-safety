@@ -1,0 +1,192 @@
+extends RefCounted
+## First production target: actual station power, time, work, evidence and restore.
+const State = preload("res://simulation/station_state.gd")
+const Session = preload("res://simulation/station_session.gd")
+const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const Electrical = preload("res://simulation/electrical/electrical_system.gd")
+const Fixture = preload("res://tests/orbital_timing_fixture.gd")
+
+static func _bay_outage(state: State, bay: String, offline: bool) -> void:
+	if offline:
+		assert(state.electrical.set_connected("FDR-02", false))
+	assert(state.electrical.assign_consumer(bay, "FDR-02" if offline else Logistics.DEFAULT_FEEDER))
+	state.refresh_communications_power()
+
+static func _tie_alert(state: State) -> Dictionary:
+	for item in state.alerts.readings():
+		if item.key == "electrical/BT-01/CONTACT_FAULT":
+			return item
+	return {}
+
+static func run(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	var state := session.state
+	var start := state.scenario_seconds()
+	var reading := state.equipment_service_reading("BT-01")
+	check.call(start == State.SCENARIO_START_SECONDS and reading.inspection.last.is_empty() and reading.inspection.due_at == start + 120 and reading.inspection.overdue_seconds == 0, "Equipment service begins with anchored due time and no fictional history")
+	check.call(reading.actions.INSPECT.available and not reading.actions.REPAIR.available and state.equipment_service_reading("BAT-A").is_empty(), "Only installed tie has supported service operations")
+	var publications := [0]
+	session.readings_changed.connect(func() -> void: publications[0] += 1)
+	session.set_config_paused(true)
+	check.call(session.debug_weld_tie(), "Equipment service debug weld fixture")
+	check.call(_tie_alert(state).is_empty(), "Hidden physical weld never raises an alert")
+	session.set_config_paused(false)
+	var before := state.export_state()
+	var count: int = publications[0]
+	check.call(not session.equipment_service_command(Logistics.REPAIR, "BT-01").accepted and state.export_state() == before and publications[0] == count, "Latent weld cannot authorize repair")
+	check.call(session.electrical_command("open", "BT-01").get("position_mismatch", false), "Equipment service actual OPEN symptom")
+	check.call(_tie_alert(state).get("caption") == "BT-01 POSITION MISMATCH" and _tie_alert(state).get("raised_at") == start and not _tie_alert(state).get("description", "").contains("reports a welded contact"), "Position alert exposes symptom only at command boundary")
+	check.call(not session.equipment_service_command(Logistics.REPAIR, "BT-01").accepted, "Position symptom alone does not establish physical diagnosis")
+	count = publications[0]
+	var request := session.equipment_service_command(Logistics.INSPECT, "BT-01")
+	check.call(request.accepted and publications[0] == count + 1 and state.scenario_seconds() == start, "Inspection dispatch publishes once without advancing")
+	if not request.accepted:
+		session.free()
+		return
+	before = state.export_state()
+	count = publications[0]
+	check.call(not session.equipment_service_command(Logistics.INSPECT, "BT-01").accepted and state.export_state() == before and publications[0] == count, "Duplicate inspection rejected atomically")
+	_bay_outage(state, Logistics.INSPECTION_BAY, true)
+	session.advance(39.0)
+	check.call(state.electrical.service_evidence("BT-01").last.is_empty() and state.equipment_service_reading("BT-01").missions.is_empty(), "Inspection outage conceals live mission; no early diagnosis")
+	check.call(state.equipment_service_reading("BT-01").actions.REPAIR.reason == "TARGET STATUS UNCONFIRMED", "Cross-bay availability does not disclose an offline assignment")
+	var saved := state.export_state()
+	var copy := State.new(Fixture.new())
+	var problem := copy.restore_candidate(saved)
+	check.call(problem.is_empty() and copy.export_state() == saved, "Restore production inspection before acquisition: " + problem)
+	session.advance(1.0)
+	if problem.is_empty():
+		copy.advance(1.0)
+		check.call(copy.export_state() == state.export_state(), "Restored inspection completes same work once")
+	check.call(state.electrical.service_evidence("BT-01").last.is_empty() and state.export_state().logistics.rota.pending.size() == 1, "Acquired weld evidence not received through unavailable bay")
+	check.call(state.equipment_service_reading("BT-01").actions.REPAIR == {"available": false, "reason": "TARGET STATUS UNCONFIRMED"}, "Hidden work completion leaves cross-bay authorization unchanged")
+	saved = state.export_state()
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(saved)
+	check.call(problem.is_empty() and copy.export_state() == saved, "Restore pending inspection evidence: " + problem)
+	var missing := saved.duplicate(true)
+	missing.logistics.pending_services.clear()
+	check.call(State.new(Fixture.new()).restore_candidate(missing) == "INCONSISTENT EQUIPMENT SERVICE EVIDENCE", "Reject returning inspector with missing pending outcome")
+	_bay_outage(state, Logistics.INSPECTION_BAY, false)
+	session.advance(1.0)
+	reading = state.equipment_service_reading("BT-01")
+	check.call(reading.inspection.last == {"acquired_at": start + 40, "finding": Electrical.TIE_WELD_FINDING} and reading.outcomes.INSPECT.completed_at == start + 40, "Receipt preserves original inspection work time")
+	check.call(_tie_alert(state).get("raised_at") == start and _tie_alert(state).get("description", "").contains("reports a welded contact"), "Received diagnosis enriches the existing alert instead of raising a duplicate")
+	if problem.is_empty():
+		_bay_outage(copy, Logistics.INSPECTION_BAY, false)
+		copy.advance(1.0)
+		check.call(copy.export_state() == state.export_state(), "Pending inspection receipt restores deterministically")
+	check.call(state.logistics.drone_docked_state(request.drone) == "RETURNING" and state.equipment_service_reading("BT-01").actions.REPAIR.available, "Received diagnosis enables repair during inspector return")
+	# Put a real load on B with no alternate B supply, so opening the tie
+	# changes delivered power rather than merely changing a position bit.
+	check.call(session.electrical_command("assign_consumer", "RESIDUAL", "FDR-04").accepted and session.electrical_command("aux_mode", "AUX-01", "STANDBY").accepted, "Set up meaningful tie transfer for repair")
+	check.call(state.electrical.readings().tie.power_kw > 1.0 and state.electrical.consumer_delivered_kw("RESIDUAL") > 1.0, "Welded tie actually supplies bus B")
+	request = session.equipment_service_command(Logistics.REPAIR, "BT-01")
+	check.call(request.accepted, "Repair dispatch for received weld finding")
+	if not request.accepted:
+		session.free()
+		return
+	var overlap := state.export_state()
+	var overlap_copy := State.new(Fixture.new())
+	var overlap_problem := overlap_copy.restore_candidate(overlap)
+	check.call(overlap.logistics.missions.size() == 2 and overlap_problem.is_empty() and overlap_copy.export_state() == overlap, "Restore returning inspection and outbound repair on same target: " + overlap_problem)
+	if overlap_problem.is_empty():
+		var invalid_overlap := overlap.duplicate(true)
+		var early_mission: Dictionary = invalid_overlap.logistics.missions[request.drone]
+		early_mission.started_at -= 2
+		early_mission.remaining -= 2
+		invalid_overlap.logistics.drones[request.drone].endurance -= 2
+		check.call(not overlap_copy.logistics.restore_state(invalid_overlap.logistics, state.scenario_seconds()) and overlap_copy.export_state() == overlap, "Restore rejects genuinely overlapping target work windows")
+	_check_repair_partitions(check, overlap)
+	_bay_outage(state, Logistics.REPAIR_BAY, true)
+	session.advance(39.0)
+	check.call(state.electrical.acquire_service_finding("BT-01", state.scenario_seconds()) == Electrical.TIE_WELD_FINDING, "Repair has not physically completed early")
+	saved = state.export_state()
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(saved)
+	check.call(problem.is_empty(), "Restore production repair before completion: " + problem)
+	var served_before: float = state.electrical.readings().served_kw
+	check.call(state.electrical.consumer_delivered_kw("RESIDUAL") > 1.0, "Bus B load remains served in the final pre-repair forecast")
+	session.advance(1.0)
+	var repaired_forecast: Dictionary = state.electrical.readings()
+	check.call(is_zero_approx(state.electrical.consumer_delivered_kw("RESIDUAL")) and is_equal_approx(repaired_forecast.last_interval.served_kwh * 3600.0, served_before), "Repair isolates B only for the next interval; elapsed energy uses prior allocation")
+	check.call(state.electrical.acquire_service_finding("BT-01", state.scenario_seconds()) == Electrical.TIE_CLEAR_FINDING and not state.electrical.readings().tie.closed and not state.electrical.tie_position_mismatch() and is_zero_approx(state.electrical.readings().tie.power_kw), "Physical repair follows outstanding OPEN at work boundary and reconciles topology")
+	check.call(not state.electrical.service_evidence("BT-01").outcomes.has("REPAIR") and state.equipment_service_reading("BT-01").missions.is_empty(), "Repair outcome and live mission remain unreported during bay outage")
+	check.call(not _tie_alert(state).is_empty() and state.electrical.tie_service_condition() == "WELD REPORTED", "Unreported repair does not clear historical unresolved diagnosis")
+	if problem.is_empty():
+		copy.advance(1.0)
+		check.call(copy.export_state() == state.export_state(), "Restored repair completes once at same boundary")
+	saved = state.export_state()
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(saved)
+	check.call(problem.is_empty(), "Restore physically repaired tie with pending outcome: " + problem)
+	missing = saved.duplicate(true)
+	missing.logistics.pending_services.clear()
+	check.call(State.new(Fixture.new()).restore_candidate(missing) == "INCONSISTENT EQUIPMENT SERVICE EVIDENCE", "Reject returning repair drone with lost pending outcome")
+	_bay_outage(state, Logistics.REPAIR_BAY, false)
+	session.advance(1.0)
+	reading = state.equipment_service_reading("BT-01")
+	check.call(reading.outcomes.REPAIR.success and reading.outcomes.REPAIR.completed_at == start + 81 and not reading.actions.REPAIR.available, "Received repair outcome preserves work time and blocks obsolete repair authorization")
+	if problem.is_empty():
+		_bay_outage(copy, Logistics.REPAIR_BAY, false)
+		copy.advance(1.0)
+		check.call(copy.export_state() == state.export_state(), "Pending repair outcome restores without repeating work")
+	check.call(_tie_alert(state).is_empty() and not state.electrical.tie_position_mismatch(), "Repair receipt resolves remaining historical caution without operator retry")
+	missing = state.export_state()
+	missing.electrical.tie_service_outcomes.erase("REPAIR")
+	check.call(State.new(Fixture.new()).restore_candidate(missing) == "INCONSISTENT EQUIPMENT SERVICE EVIDENCE", "Reject returning repair drone with lost received outcome")
+	check.call(session.electrical_command("close", "BT-01").accepted and state.electrical.readings().tie.closed, "Repaired contact responds to next CLOSE")
+	var invalid := state.export_state()
+	invalid.electrical.tie_inspection = {}
+	check.call(State.new(Fixture.new()).restore_candidate(invalid) == "INCONSISTENT EQUIPMENT SERVICE EVIDENCE", "Reject owner/roster receipt disagreement")
+	session.free()
+
+	# Routine coverage does not require opening the contact or a manual request.
+	var routine := State.new(Fixture.new())
+	check.call(routine.electrical.weld_tie_for_scenario(true), "Routine latent fault fixture")
+	routine.refresh_communications_power()
+	routine.advance(300.0)
+	var report: Dictionary = routine.electrical.service_evidence("BT-01").last
+	check.call(report.get("finding") == Electrical.TIE_WELD_FINDING and report.get("acquired_at", 0) > start and not routine.electrical.tie_position_mismatch(), "Routine inspection discovers otherwise latent weld")
+	check.call(_tie_alert(routine).get("caption") == "BT-01 WELD REPORTED" and _tie_alert(routine).get("raised_at") > start, "Routine received finding alone raises the first observed contact caution")
+	_bay_outage(routine, Logistics.INSPECTION_BAY, true)
+	check.call(_tie_alert(routine).get("caption") == "BT-01 WELD REPORTED" and routine.equipment_service_reading("BT-01").inspection.last == report, "Inspection reporting outage retains unresolved received diagnosis and history")
+
+	# A simultaneous clear inspection is acquired after repair work; its
+	# timestamp is not sufficient grounds to discard valid verification.
+	var owner := Electrical.new()
+	check.call(owner.weld_tie_for_scenario(true), "Same-boundary weld fixture")
+	check.call(owner.receive_service_inspection({"target": "BT-01", "acquired_at": start + 40, "finding": Electrical.TIE_WELD_FINDING}), "Receive original weld diagnosis")
+	check.call(owner.complete_service_repair("BT-01", start + 110), "Same-boundary physical repair")
+	check.call(owner.receive_service_inspection({"target": "BT-01", "acquired_at": start + 110, "finding": owner.acquire_service_finding("BT-01", start + 110)}), "Acquire and receive clear finding after physical work")
+	check.call(owner.receive_service_outcome({"order": 1, "kind": Logistics.REPAIR, "target": "BT-01", "drone": "RD-01", "completed_at": start + 110, "success": true}) and owner.tie_service_condition() == "NO WELD REPORTED", "Equal-time post-repair finding remains valid verification")
+
+# Start every partition from the same real, overlapping production mission
+# snapshot. Compare physical state, receipts, history and next allocation.
+static func _check_repair_partitions(check: Callable, snapshot: Dictionary) -> void:
+	var bulk := Session.new(Fixture.new())
+	var stepped := Session.new(Fixture.new())
+	var accelerated := Session.new(Fixture.new())
+	var withdrawn := Session.new(Fixture.new())
+	var valid := true
+	for candidate in [bulk, stepped, accelerated, withdrawn]:
+		var problem: String = candidate.state.restore_candidate(snapshot)
+		check.call(problem.is_empty(), "Repair partition fixture restores: " + problem)
+		valid = valid and problem.is_empty()
+	if valid:
+		bulk.advance(40.0)
+		for _i in range(40):
+			stepped.advance(1.0)
+		accelerated.set_time_rate(5)
+		for _i in range(16):
+			accelerated.advance_realtime(0.5)
+		var expected := stepped.state.export_state()
+		var forecast := stepped.state.electrical.readings()
+		check.call(bulk.state.export_state() == expected and accelerated.state.export_state() == expected, "Repair bulk, one-second and fractional 5x state equivalence")
+		check.call(bulk.state.electrical.readings() == forecast and accelerated.state.electrical.readings() == forecast, "Repair partitions produce identical electrical forecasts")
+		check.call(not forecast.tie.closed and stepped.state.electrical.service_evidence("BT-01").outcomes.get("REPAIR", {}).get("success", false), "Partition oracle reaches completed physical repair and receipt")
+		check.call(withdrawn.electrical_command("close", "BT-01").accepted and withdrawn.state.electrical.tie_service_condition() == "WELD REPORTED" and not withdrawn.state.electrical.tie_position_mismatch(), "Withdrawing failed command retains received weld diagnosis")
+		withdrawn.advance(40.0)
+		check.call(withdrawn.state.electrical.readings().tie.closed and withdrawn.state.electrical.acquire_service_finding("BT-01", withdrawn.state.scenario_seconds()) == Electrical.TIE_CLEAR_FINDING and not withdrawn.state.electrical.tie_position_mismatch(), "Repair honors withdrawn OPEN and leaves tie closed")
+	for candidate in [bulk, stepped, accelerated, withdrawn]:
+		candidate.free()

@@ -52,13 +52,21 @@ static func _step(owner: Logistics, fixture: ServiceFixture, first: int, last: i
 	return true
 
 static func run(check: Callable) -> void:
+	_check_unreported_handoff(check)
 	var owner := Logistics.new(["A", "B"], 0, ["C"])
 	var fixture := ServiceFixture.new()
 	var initial := owner.export_state()
+	check.call(owner.service_availability(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service) == {"available": true, "reason": ""}, "Service preview reports ready without assigning")
+	check.call(owner.service_availability("UNKNOWN", "A", 0, _supply(owner), fixture.can_service).reason == "UNSUPPORTED OPERATION OR TARGET", "Service preview rejects unknown operation")
+	check.call(owner.service_availability(Logistics.INSPECT, "A", -1, _supply(owner), fixture.can_service).reason == "SERVICE NOT INITIALIZED", "Service preview rejects pre-roster dispatch")
+	check.call(owner.service_availability(Logistics.REPAIR, "A", 0, _supply(owner), fixture.can_service).reason == "UNSUPPORTED OPERATION OR TARGET", "Service preview rejects unsupported target")
+	check.call(owner.service_availability(Logistics.INSPECT, "A", 0, _supply(owner, false), fixture.can_service) == {"available": false, "reason": "BAY UNAVAILABLE"}, "Service preview hides capacity when bay unavailable")
+	check.call(owner.export_state() == initial, "Service availability queries do not mutate owner")
 	check.call(owner.request_service("UNKNOWN", "A", 0, _supply(owner), fixture.can_service).is_empty(), "Service rejects unknown operation")
 	check.call(owner.request_service(Logistics.REPAIR, "A", 0, _supply(owner), fixture.can_service).is_empty(), "Service rejects unsupported target")
 	check.call(owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner, false), fixture.can_service).is_empty(), "Service rejects unpowered dispatch")
 	fixture.eligible = false
+	check.call(owner.service_availability(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service) == {"available": false, "reason": "EQUIPMENT NOT AUTHORIZED"}, "Service preview shares owner authorization")
 	check.call(owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service).is_empty() and owner.export_state() == initial, "Service rejected requests are atomic")
 	fixture.eligible = true
 	var seeded := initial.duplicate(true)
@@ -71,6 +79,7 @@ static func run(check: Callable) -> void:
 	check.call(owner.drone_docked_state("ID-01") == "DISPATCH" and owner.requests()[0].requested_kw == 4.0, "Service dispatch excludes charge")
 	check.call(owner.traffic_readings(_supply(owner)).travel.is_empty(), "Service overview does not invent a departure for retasked inspection")
 	var before := owner.export_state()
+	check.call(owner.service_availability(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service).reason == "TARGET ALREADY ASSIGNED" and owner.export_state() == before, "Service preview reports existing assignment without mutation")
 	check.call(owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service).is_empty() and owner.export_state() == before, "Service rejects duplicate target reservation")
 	check.call(not owner.damage_docked_drone_for_scenario("ID-01"), "Service deployed unit is not docked")
 	check.call(not owner.advance_interval(_supply(owner), 2, fixture.acquire, fixture.deliver, fixture.repair, fixture.deliver_result) and owner.export_state() == before, "Service rejects skipped active interval")
@@ -142,6 +151,7 @@ static func run(check: Callable) -> void:
 	restored_fixture.broken = false
 	check.call(_step(owner, fixture, 41, 70, true, false) and _step(restored, restored_fixture, 41, 70, true, false), "Service restored return continuation")
 	check.call(owner.export_state() == restored.export_state() and restored_fixture.repairs.is_empty(), "Service restoration never reapplies completed repair")
+	check.call(owner.service_availability(Logistics.REPAIR, "D", 70, _supply(owner), fixture.can_service).reason == "SERVICE OUTCOME PENDING", "Service preview reports unreconciled same-kind outcome")
 	check.call(owner.request_service(Logistics.REPAIR, "D", 70, _supply(owner), fixture.can_service).is_empty(), "Service unreconciled outcome blocks new same-kind dispatch")
 	check.call(_step(owner, fixture, 71, 71) and fixture.results.size() == 1 and fixture.results[0].success, "Service repair receipt on power restoration")
 	bay = owner.service_readings(_supply(owner), 71).bays[Logistics.REPAIR_BAY]
@@ -204,3 +214,24 @@ static func _evidence_and_counter_checks(check: Callable) -> void:
 	corrupt = snapshot.duplicate(true)
 	corrupt.next_order = Logistics.COUNTER_LIMIT + 1
 	check.call(not owner.restore_state(corrupt) and owner.export_state() == snapshot, "Service rejects counter beyond defensive limit")
+
+# Use a permissive equipment owner to isolate the logistics uncertainty
+# gate from BT-01's diagnosis requirement. Test both reporting paths.
+static func _check_unreported_handoff(check: Callable) -> void:
+	for first_kind in [Logistics.INSPECT, Logistics.REPAIR]:
+		var other_kind: String = Logistics.REPAIR if first_kind == Logistics.INSPECT else Logistics.INSPECT
+		var owner := Logistics.new(["A"], 0, ["A"])
+		var fixture := ServiceFixture.new()
+		var assigned := owner.request_service(first_kind, "A", 0, _supply(owner), fixture.can_service)
+		check.call(not assigned.is_empty(), "Unreported handoff fixture " + first_kind)
+		if assigned.is_empty():
+			continue
+		var inspect_online: bool = first_kind != Logistics.INSPECT
+		var repair_online: bool = first_kind != Logistics.REPAIR
+		for bounds in [[1, 39], [40, 40], [41, 70]]:
+			check.call(_step(owner, fixture, bounds[0], bounds[1], inspect_online, repair_online), "Unreported mission advances " + first_kind)
+			var before := owner.export_state()
+			var allocation := _supply(owner, inspect_online, repair_online)
+			check.call(owner.service_availability(other_kind, "A", bounds[1], allocation, fixture.can_service) == {"available": false, "reason": "TARGET STATUS UNCONFIRMED"} and owner.request_service(other_kind, "A", bounds[1], allocation, fixture.can_service).is_empty() and owner.export_state() == before, "Other bay cannot infer hidden work/return boundary " + first_kind)
+		check.call(owner.service_availability(other_kind, "A", 70, _supply(owner), fixture.can_service).reason == "TARGET STATUS UNCONFIRMED", "Restored supply alone does not deliver completion evidence")
+		check.call(_step(owner, fixture, 71, 71) and owner.service_availability(other_kind, "A", 71, _supply(owner), fixture.can_service).available, "Received outcome permits eligible handoff " + first_kind)

@@ -780,6 +780,9 @@ func _render() -> void:
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
 		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
+		_electrical_overview.maintenance_service_provider = func(target: String) -> Dictionary:
+			return station_session.state.equipment_service_reading(target)
+		_electrical_overview.maintenance_service_requested.connect(_dispatch_maintenance_service.bind(_electrical_overview))
 		_electrical_overview.select_equipment(_overview_selection)
 		_refresh_overview()
 		_register_maintenance_instrument(_electrical_overview, retain_maintenance)
@@ -1408,6 +1411,8 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 			return target == "PV-CTRL" or reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"switchgear":
 			return target in ["BT-01", "BUS-A", "BUS-B"]
+		"maintenance":
+			return target == reading.tie.id and target == "BT-01"
 		"distribution":
 			return reading.feeders.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"auxiliary":
@@ -1431,6 +1436,11 @@ func _inspect_alert_destination(destination: Dictionary) -> void:
 			_policy_inspection = target
 			page = "power_management"
 			_render()
+		elif instrument == "maintenance":
+			page = "electrical"
+			_render()
+			_set_maintenance_mode(true)
+			_electrical_overview.open_maintenance_target(target)
 		else:
 			_open_electrical_target(target)
 	elif system == "communications":
@@ -1649,6 +1659,18 @@ func _set_maintenance_mode(enabled: bool) -> void:
 			_maintenance_instrument.call("set_maintenance_mode", next)
 	shell.set_maintenance_state(available, next)
 
+func _dispatch_maintenance_service(kind: String, target: String, source: ElectricalOverview) -> void:
+	if page != "electrical" or not _maintenance_mode or not _maintenance_available() or source != _electrical_overview or source != _maintenance_instrument:
+		return
+	var overlay := source._maintenance
+	if not is_instance_valid(overlay) or not overlay.action_available(kind, target):
+		return
+	var result := station_session.equipment_service_command(kind, target)
+	# Synchronous publication may refresh the popup. Do not bind a result
+	# to a different target or a retired instrument.
+	if is_instance_valid(overlay) and source == _electrical_overview:
+		overlay.show_service_result(target, result)
+
 func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):
 		return
@@ -1743,7 +1765,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1772,6 +1794,10 @@ func _configuration_action(action: String) -> void:
 		"end_logistics_test":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.end_logistics_debug():
 				_reset_loaded_workspaces()
+				_render()
+		"test_weld_tie":
+			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weld_tie():
+				page = "electrical"
 				_render()
 		"test_power":
 			if page == "settings" and _debug_view_open:

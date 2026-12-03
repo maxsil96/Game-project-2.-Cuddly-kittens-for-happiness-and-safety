@@ -66,16 +66,23 @@ func advance_interval(contributors: int, now: int, reporting: bool, acquire: Cal
 
 # Last RECEIVED evidence and intended due time, never an assertion of live
 # physical condition. Callers must gate live status on the reporting path.
+func _received_at(index: int, now: int) -> Dictionary:
+	var target := _targets[index]
+	var last: Dictionary = _latest.get(target, {})
+	var due := _start + ceili(float((index + 1) * NOMINAL_CYCLE) / _targets.size())
+	if not last.is_empty():
+		due = int(last.acquired_at) + NOMINAL_CYCLE
+	return {"target": target, "last": last.duplicate(), "due_at": due,
+		"overdue_seconds": maxi(0, now - due)}
+
+func received_reading(target: String, now: int) -> Dictionary:
+	var index := _targets.find(target)
+	return {} if index < 0 else _received_at(index, now)
+
 func received_readings(now: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for index in range(_targets.size()):
-		var target := _targets[index]
-		var last: Dictionary = _latest.get(target, {})
-		var due := _start + ceili(float((index + 1) * NOMINAL_CYCLE) / _targets.size())
-		if not last.is_empty():
-			due = int(last.acquired_at) + NOMINAL_CYCLE
-		result.append({"target": target, "last": last.duplicate(), "due_at": due,
-			"overdue_seconds": maxi(0, now - due)})
+		result.append(_received_at(index, now))
 	return result
 
 # A retained successful explicit outcome requires its original finding, or

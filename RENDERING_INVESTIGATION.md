@@ -65,8 +65,8 @@ The following are supported engine behaviors, not measurements of Meridian.
 | CACHED current stage 2 | Existing sustained-FPS reference | Remaining freeze/softness; keep diagnostic baseline temporarily |
 | Legacy DIRECT | Historical electrical and distribution reference | Different drawing structure, not controlled layered A/B |
 | NATIVE layered retained drawing | Removes intermediate texture and handoff while preserving selective invalidation | Measured clearer/shorter single entry gaps, substantially slower sustained laptop rendering; reference only pending optimization |
-| BATCHED native strokes | Order-preserving incremental batching, prepared repeated gauge outlines if necessary | Next agreed experiment; stroke omission shows opportunity, not expected savings; engine already batches |
-| MESH selected component | Reusable native quads/strokes/triangles, potential preprocessing | Target measured bottleneck; retain AA and order; avoid universal compiler |
+| BATCHED native strokes | Order-preserving hairline/outline grouping and wide-line API grouping | Service measured improvement and owner reports retained sharpness; Electrical no measured gain. Retain comparator; do not extend ordinary positive-width grouping. |
+| MESH selected component | Prepared triangles and vertex colors for selected native strokes, potential reuse | Next agreed experiment; study exact pinned-engine tessellation and coverage first. Preserve AA/order and fallback; no universal compiler. |
 | Small illustration atlas | Fewer texture changes, shared asset preparation | Only if texture changes matter; avoid whole-page raster cache, keep art sharp |
 | Pixel alignment / native gauge | Crisp thin borders and fills | Isolated visual experiment; preserve hit geometry and semantic sizes |
 | SDF/MSDF / custom shaders | Scalable icons/analytic edges | Deferred; shader overhead/precision/complexity |
@@ -90,7 +90,7 @@ Compare on desktop at 1440p, laptop at native 1366×768 (also minimum 1024×600 
 
 Regression: all palettes; resize/fullscreen and fractional scale; rapid switching, hide/detach/zero-size, deferred callback ownership, no stale pixels; exact selection and command validity; faulted BT-01, faint actual trace, repair while away/reentry, immediate handoff and command rejection; normal/active logistics gauge status and unavailable/unknown; successful load resets context; animation independent of geometry invalidation; no state mutation. Existing headless CI plus real graphical tests; no timing threshold in CI. Keep main workflow untouched.
 
-**Resume point (2026-12-03, first BATCHED implementation):** CI passed at `de74f22`; all seven laptop isolation captures verified in section 11. NATIVE clarity/entry advantage is insufficient to offset sustained rendering cost. First bounded BATCHED stroke experiment implemented (section 13), awaiting CI and hardware comparison. No MESH, cache-density correction, or scalability fixture yet. Keep draft PR and existing comparators; neither shared target nor unoptimized native rendering is a selected final architecture.
+**Resume point (2026-12-03, after BATCHED hardware review):** sections 9–11 record the baseline and isolation evidence; section 14 records the completed laptop BATCHED comparison and owner’s 1440p visual assessment. Service Center hairline batching reduces sustained median gaps, draw submissions and replay cost with no observed loss of sharpness; wide-line batching on ELECTRICAL offers no measured benefit. Owner agrees to the targeted MESH investigation in section 15, initially Electrical positive-width AA strokes. No MESH code, corrected-density cache, or scalability fixture yet. Keep draft PR, complete-geometry comparators and raw evidence. Exact latest smoke CI status and comprehensive graphical parity remain outstanding. No final architecture selected.
 
 
 ## 8. First controlled implementation checkpoint (2026-12-03)
@@ -205,7 +205,7 @@ Full baseline first; subsequent entry gaps are confounded by warm resources and 
 
 All seven audits agree: requested/native/window 1366×768; window mode 3 (fullscreen); display DPI 96 and screen scale 1; content scale base 1024×600, factor 1, canvas-items/expand; visible root logical size 1067×600; root stretch/final/screen transforms x=1.280225 y=1.28; item global-with-canvas/screen transform scale 1 (origin 16,16); item viewport transform and viewport stretch x=1.280225 y=1.28. Reported root ViewportTexture size remains 1749×984. This fits the double-applied stretch report in issue #110922, rather than evidence of 64% unnecessary framebuffer pixels. The instrument screen scale omits the root stretch in this configuration, so the existing 1013×468 cache derived from that scale appears smaller than the estimated stretched footprint (~1297×599); plausible source of sampling softness, not a verified pixel-exact physical render-target measurement. No proof that Windows DPI is the cause; these observations are specific to this host/settings. A corrected-density cache is a separate comparative candidate (include full composed transform and fractional origin, do not multiply stretch twice); visual parity and cost need testing. Do not increase global resolution, supersample, change filtering or resize behavior as part of BATCHED.
 
-## 12. Agreed next experiment — BATCHED (not implemented)
+## 12. Historical plan — BATCHED (implemented in section 13; measured in section 14)
 
 Owner agreed after review to investigate stroke and gauge-outline batching first. Immediate aim: preserve the complete native picture and improve both sustained rendering and entry/update costs, with future graphical headroom; 60 FPS is a provisional development reference, not a CI gate or adequate headroom by itself. Retain the CACHED, DIRECT and NATIVE baselines and session-local selection. No gameplay, save, artwork, shader, global AA/filter, resolution or MFD changes. Keep NATIVE omission diagnostics interpretable; BATCHED comparison uses full geometry and no omissions.
 
@@ -227,3 +227,89 @@ Implementation: temporary `ui/stroke_batch.gd` prepares consecutive runs of at l
 DEBUG now offers CACHED / DIRECT / NATIVE / BATCHED, cap and omission controls. BATCHED uses native surfaces for ELECTRICAL and SERVICE CENTER and leaves Distribution cached. It is session-local, clears/disables omission and is identified in the instrument heading and effective-mode metadata; CACHED remains default. Existing native text, gauge fills, animations, hit controls and simulation unchanged. The profiler adds electrical.batched/service.batched buckets, batch preparation and replay scopes, and latest layout stroke_batch statistics (source/emitted entries including transforms, grouped source entries, fallback entries, hairline runs, outline runs, wide runs, grouped segments). These count prepared API operations, not draw calls; compare existing sampled root counters independently. Tests cover order barriers, native fallback, endpoint/width/color/AA semantics, source/overlay equality, no viewport lease, lifecycle, mode reset, noninterference and separate report buckets. No runtime execution in assistant environment; CI and visual parity pending.
 
 First comparison after successful smoke CI: laptop 1366×768 fullscreen, 1× amber, VSync OFF, CAP OFF, complete geometry, same initial state and comparable fresh launch. Separate NATIVE and BATCHED reports, each 20 s idle Electrical and Service Center, then 5 repeated entries per instrument (3 s dwell) if practical. Inspect exact gauge outline corners, gaps, fills, diagonal/curved lines, text, illustrations, selection highlights and flow/fault animation; record input/entry stutters. Repeat at cap 60 after the uncapped comparison if a meaningful gain emerges. If the measured gains are small, inspect counts and scopes before further preparation; negative-width hairline batches may still require different raster/mesh strategy and wide-AA geometry may warrant a targeted prepared mesh, not a blanket conversion. No performance guarantee or final architecture decision.
+
+
+## 14. BATCHED comparison and desktop visual review — 2026-12-03
+
+### Evidence and comparability
+
+Both JSON/TXT report pairs are committed at `a2684b5` under `benchmarks/results/`. Actual tested revision `fc3f7b7e2692bed8e19cc0de6dfcd434e49be2cf`; later changes before this review comprise the reports and `stroke_batch.gd.uid` only. Both captures: same Windows N4200/Intel HD 505 laptop, Godot 4.7.2 official, GL Compatibility opengl3_angle/ANGLE D3D11, fullscreen 1366×768, same logical viewport and transform audit as section 11, amber, 1×, VSync off/reported 0, effective cap 0 (stored cap 60), complete geometry/no omissions, live instrumented session. Modes and actual graphics buckets independently match. BATCHED first, then NATIVE in the same process (PID 14360), not separate cold launches; starting station time, dwell durations, resource warmth and visit counts differ. Both have mixed long and short visits; the steady bucket excludes first two entry gaps but includes later entry/update work and ordinary simulation, not an idle-only measurement. No thermal/power/frequency telemetry. No manual or other workflow runs returned for exact tested revision or report head at this review; hardware execution verified, but a passing smoke run for the new batch tests is not independently established. Previous diagnostic CI passed at de74f22.
+
+| Export stem (UTC, prefix profile_2026-12-03T) | Mode (both pages) | Start playable second | Wall s | Sim steps | Electrical / Service visits |
+|---|---|---:|---:|---:|---|
+| 14-23-07_14360_125723485 | BATCHED | 1 | 74.319 | 74 | 7 / 6 |
+| 14-24-35_14360_214302135 | NATIVE | 75 | 68.841 | 67 | 6 / 6 |
+
+### Frame-time and renderer counters
+
+All gaps in ms; median-equivalent FPS is reciprocal, not capture-average FPS. No percentile truncation. Sampled main canvas counters include shell and overlays. Both paths native; no offscreen geometry target. Counts describe latest composition or sampled last-frame counters, not isolated instrument GPU work.
+
+| Page / mode | Samples | Median | P95 | P99 | Max steady gap | Median-equiv FPS | Mean root calls | Canvas samples |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Electrical NATIVE | 860 | 32.190 | 39.883 | 45.773 | 136.141 | 31.07 | 441.421 | 57 |
+| Electrical BATCHED | 905 | 32.497 | 41.592 | 48.272 | 161.079 | 30.77 | 437.267 | 60 |
+| Service NATIVE | 1220 | 22.527 | 25.428 | 37.834 | 42.553 | 44.39 | 374.864 | 81 |
+| Service BATCHED | 1270 | 19.602 | 24.433 | 40.056 | 53.604 | 51.02 | 269.262 | 84 |
+
+Service median decreases 2.925 ms (13.0%; median-equivalent FPS +14.9%); P95 improves by 0.995 ms but P99 worsens by 2.222 ms and maximum steady gap by 11.051 ms. Electrical median increases 0.307 ms (+0.95%); tails also worsen. No meaningful Electrical benefit demonstrated. Do not infer a statistically established regression from a single pair. Previous idle-only NATIVE medians 28.674/21.927 ms are historical references, not this run's matched baseline; Electrical is slower in both new mixed-visit captures. Historical CACHED 15.152/13.041 ms medians are from different revision/procedure, not controlled three-way comparison.
+
+| Latest preparation / sampled counts | Electrical NATIVE → BATCHED | Service NATIVE → BATCHED |
+|---|---:|---:|
+| Full collected source entries | 251 → 251 | 197 → 197 |
+| Emitted replay entries (incl. transforms) | 251 → 216 | 197 → 89 |
+| Grouped source entries (BATCHED) | 54 | 120 |
+| Fallback source entries (BATCHED) | 197 | 77 |
+| Hairline / outline runs (BATCHED) | 1 / 1 | 12 / 12 |
+| Wide-stroke runs (BATCHED) | 18 | 0 |
+| Grouped independent segments (BATCHED) | 69 | 480 |
+| Mean root canvas draw calls | 441.421 → 437.267 | 374.864 → 269.262 |
+| Mean root canvas objects | 2741.421 → 2745.917 | 1179.864 → 1108.214 |
+| Mean root canvas vertices | 8384.404 → 8402.467 | 2869.728 → 2943.929 |
+| Compositions / geometry updates / text updates | 10/8/10 → 10/8/10 | 34/6/34 → 32/9/32 |
+
+Service's 120 consecutive gauge outlines become 12 line-list calls (480 segments), consistent with the source audit. Electrical's single hairline run accounts for five outlines (20 segments); other 49 grouped source entries are wide lines in 18 runs (69 total segments). No regrouping across interleaved fills. These are counts from the latest composition, not all compositions. Emitted command reduction 54.8% Service and 13.9% Electrical. Main canvas call reduction 28.2% Service, 0.94% Electrical; sampled vertices slightly increase rather than decrease in both. Source commands and emitted API operations are distinct from renderer calls and vertex counts. This supports the engine-source prediction in section 13: positive-width multiline expands into individual renderer line commands, whereas negative-width lines can share one polygon command. Fewer API calls are not sufficient. Service results justify retaining hairline batching as a candidate, not concluding every hairline conversion is equivalent or every workload benefits.
+
+### Entry gaps and CPU scopes
+
+Maximum of the two entry gaps, first/repeat within capture, not actual input-to-present latency. First BATCHED precedes NATIVE in same process; unequal resource warmth and host variability remain.
+
+| Page / metric | NATIVE ms | BATCHED ms |
+|---|---:|---:|
+| Electrical first gap | 169.190 | 230.469 |
+| Electrical repeat max (5/6 repeats) | 164.015 | 203.016 |
+| Service first gap | 155.552 | 97.740 |
+| Service repeat max (5/5 repeats) | 137.375 | 91.897 |
+
+| CPU scope | NATIVE calls / mean / max ms | BATCHED calls / mean / max ms |
+|---|---|---|
+| Electrical replay | 14 / 16.528 / 40.823 | 15 / 18.850 / 45.158 |
+| Electrical batch preparation | — | 8 / 2.092 / 3.355 |
+| Electrical first collection incl. prep | 6 / 7.810 / 8.506 | 7 / 10.726 / 15.713 |
+| Electrical text draw | 16 / 6.280 / 9.022 | 17 / 9.333 / 43.175 |
+| Electrical synchronous navigation | 6 / 7.302 / 8.326 | 7 / 11.311 / 28.426 |
+| Service replay | 12 / 11.777 / 27.922 | 15 / 4.223 / 8.567 |
+| Service batch preparation | — | 9 / 1.841 / 2.069 |
+| Service first collection incl. prep | 6 / 7.482 / 7.813 | 6 / 9.882 / 10.958 |
+| Service text draw | 40 / 2.211 / 4.948 | 38 / 3.864 / 20.824 |
+| Service synchronous navigation | 6 / 20.184 / 21.755 | 6 / 20.824 / 22.076 |
+
+Service replay mean decreases 64.1%, with bounded preparation overhead on changed geometry. Electrical preparation overhead is not offset by a replay reduction in this sample. Compare matched scope definitions; preparation nested in collection, not additional to inclusive collection; replay and maxima need not be from the same frame. Even unchanged text callbacks and navigation work differ materially across runs, so cannot attribute all gaps or timing changes to batching. Station step means 6.984/7.222 ms (NATIVE/BATCHED), total 0.468/0.534 s (~0.68%/0.72% of wall). No GPU timing. Selection/command hitch remains unisolated. Service first/repeat maxima improve but not independent cold starts or distributions across many launches. Further repeated, reversed-order, idle-only and interaction-specific captures are useful when distinguishing close candidates.
+
+### Owner desktop visual assessment (2560×1440, qualitative)
+
+- CACHED: blurry appearance.
+- DIRECT: much sharper on ELECTRICAL.
+- NATIVE: much sharper everywhere in the compared instruments.
+- BATCHED: seems to retain NATIVE sharpness.
+
+DIRECT only changes Electrical and Distribution; Service remains cached in DIRECT. These are owner observations at desktop resolution, not pixel-exact screenshot comparison, measured desktop throughput or a verified all-palette/gauge-corner/fault/resize parity test. They strengthen the case for preserving native composition and keeping the successful Service batching candidate. No proof that every hairline edge, corner and fractional-scale intersection is identical. No new cyberdeck capture. Do not silently relax quality to gain FPS; corrected-density CACHED remains a comparative fallback, not an accepted solution. Owner agreed to continue the prepared-geometry investigation following these results.
+
+## 15. Agreed next direction — targeted MESH experiment (not implemented)
+
+Retain current CACHED, DIRECT, NATIVE and BATCHED comparators. Keep the successful Service hairline outline grouping available; do not spend another general optimization pass on positive-width multiline grouping. The evidence supports a targeted prepared geometry experiment on Electrical's positive-width independent AA lines. MESH should derive from native composition (and keep Service's BATCHED approach), not an offscreen whole-page texture. Start by auditing the exact pinned Godot 4.7.2 line tessellation and width compensation, core and feather geometry, endpoint/cap treatment, vertex colors/alpha interpolation, primitive triangulation/order and transform-dependent coverage; identify whether Compatibility mesh drawing preserves the same blending and clipping. Source references in section 13 are the starting point. Do not assume the diagram shown in the discussion is exact engine geometry or copy a different version's AA constant. Determine whether any preparation depends on stretch/transform changes. Retained mesh resources and any reuse keys must have explicit presentation ownership and bounded lifetime. No script-static resource caches.
+
+Initial scope: independent positive-width AA line runs; native fallback for incompatible/unsupported primitives (curves, polylines, closed outlines, circles, etc.) until separately justified. Preserve exact source commands and ordering, including blending order at overlapping feathers; no global color sort, silent AA/width changes, custom general-purpose renderer or changed palette/geometry/layout semantics. Consider only safe consecutive groups and keep source-level reference tests; actual engine mesh vertex format, alpha and topology require verification. Use normal native text, animations, maintenance and hit bindings. If groups are too short to reduce submissions materially, report this and consider targeted component preparation with explicit order/nonoverlap analysis rather than indiscriminate regrouping. Mesh preparation on changed geometry, not per frame; distinguish CPU construction, upload and retained replay costs. Consider reusable invariant geometry only if measured; no hidden live pages, new persistent state or forced rendering synchronization. Measure vertices/triangles, source versus emitted operations, mesh groups and fallbacks, preparation/replay calls and durations, root canvas counters and frame percentiles; do not label them GPU times.
+
+Validate exact geometry and command ordering with synthetic fixtures and matched live compositions, resource disposal on replacement/hide/resize/detach, all existing behavior regressions and strict headless smoke CI. Compare separate full-workload NATIVE/BATCHED/MESH captures on laptop and desktop, same settings and comparable initial state; repeat with reversed order or fresh launches where practical. Distinguish idle steady gaps, repeated entry and representative selection/command interactions. Equal-scale visual comparisons at 1366×768 and 2560×1440, particularly thin/diagonal strokes, joins, crossings, AA edge coverage, colors, gauges, text and faults. ARM64/cyberdeck test required before durable choice for that platform. Keep 60 FPS reference provisional; headroom and tail latency matter. No evidence yet of MESH speed or graphical parity.
+
+If stroke meshes produce material savings, investigate filled shapes on Electrical next and independent interaction/telemetry invalidation for latency. The previous all-stroke omission result (18.061 ms) already indicates stroke optimization alone is unlikely to deliver sufficient Electrical headroom. Corrected-density CACHED remains a separate fallback comparison; do not change cache sizing during MESH. Scalability and justified build/startup preparation follow credible full-renderer candidates. No migration of Distribution/COMMS/NETWORK, no general architecture selection, no premature production default switch. Permanent architecture and technical guidance from prior consolidation already cover these principles; no additional durable renderer commitment until verified.

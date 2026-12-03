@@ -18,6 +18,12 @@ var gauge_geometry := false
 var shape_factor := "none"
 # Session-local SHAPES invalidation comparator. No new drawing surfaces.
 var narrow_invalidation := false
+var section_invalidation := false
+# Fixed authored sections, owned exclusively by this instrument instance.
+var _sections: Dictionary = {}
+var _section_collected: Array[String] = []
+var _section_reused: Array[String] = []
+var _section_style: Array = []
 var _full_dirty := true
 var _header_dirty := false
 var _footer_dirty := false
@@ -236,6 +242,8 @@ func _invalidate_static(reason: String = "full") -> void:
 		var capture = presentation_profiler.call()
 		if capture != null:
 			capture.record_invalidation_request("electrical.shapes", reason)
+	if section_invalidation and reason in ["full", "resize", "transform", "guard"]:
+		_sections.clear()
 	if narrow_invalidation and _native_geometry and shape_factor == "shapes":
 		match reason:
 			"header": _header_dirty = true
@@ -271,8 +279,15 @@ func _rebuild_static_cache() -> void:
 	_footer_start = -1
 	_next_gauge_spans = []
 	_next_background_indices = []
+	_section_collected.clear()
+	_section_reused.clear()
 	_collecting_static = true
+	if capture != null and section_invalidation:
+		capture.begin_scope("ui.electrical.sections.assemble")
 	_draw_static()
+	if capture != null and section_invalidation:
+		capture.end_scope()
+		capture.record_sections(_section_collected, _section_reused)
 	_collecting_static = false
 	# Numeric changes need not redraw the render target if the actual
 	# shapes, colors and bars are identical.
@@ -419,7 +434,7 @@ func _replay_geometry(target: Control, phase: String) -> void:
 	target.draw_set_transform(Vector2.ZERO)
 	if capture != null:
 		if guard_fallback:
-			capture.record_gauge_guard_fallback("electrical." + phase, gauge_guard_reason(_batch_stats.is_empty(), _gauge_scale, current_scale), _size_request_pending, guard_rebuild_pending)
+			capture.record_gauge_guard_fallback("electrical." + phase, gauge_guard_reason(_batch_stats.is_empty(), _gauge_scale, current_scale), _size_request_pending, guard_rebuild_pending, _geometry_commands.is_empty())
 		elif phase in ["mesh", "mixed", "gauge", "arrows", "shapes"] and not _batch_stats.is_empty():
 			capture.record_triangle_submission(_batch_stats.triangle_groups, _batch_stats.vertices, _batch_stats.indices, "electrical." + phase)
 		capture.end_scope()
@@ -607,6 +622,7 @@ func _draw_static() -> void:
 	_warn = Palettes.color(palette_id, "warning")
 	_bg = Palettes.color(palette_id, "background")
 	if _readings.is_empty():
+		_sections.clear()
 		_text(Vector2(12, 27), "ELECTRICAL", 24, _ink)
 		_line(Vector2(8, 52), Vector2(952, 52), _frame)
 		_text(Vector2(8, 80), "NO TELEMETRY", 15, _warn)
@@ -618,14 +634,110 @@ func _draw_static() -> void:
 	if not _collecting_static:
 		_draw_balance()
 		_static_target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
-	_draw_network()
-	_draw_register()
-	_draw_inspection_links()
-	if not selected_id.is_empty():
-		_draw_context()
-	_draw_command_strip()
+	if _collecting_static and section_invalidation and _native_geometry and shape_factor == "shapes":
+		_draw_sections()
+	else:
+		_sections.clear()
+		_draw_network()
+		_draw_register()
+		_draw_inspection_links()
+		if not selected_id.is_empty():
+			_draw_context()
+		_draw_command_strip()
 	if not _collecting_static:
 		_static_target.draw_set_transform(Vector2.ZERO)
+
+# Collect each authored section into local coordinates in the command stream.
+# Rebase provenance on assembly, never mutate retained commands or spans.
+func _collect_section(id: String, key: Array, author: Callable) -> void:
+	var fragment: Dictionary = _sections.get(id, {})
+	if fragment.is_empty() or fragment.key != key:
+		var geometry := _next_geometry
+		var lettering := _next_text
+		var spans := _next_gauge_spans
+		var backgrounds := _next_background_indices
+		_next_geometry = []
+		_next_text = []
+		_next_gauge_spans = []
+		_next_background_indices = []
+		author.call()
+		fragment = {"key": key.duplicate(true), "geometry": _next_geometry, "text": _next_text,
+			"spans": _next_gauge_spans, "backgrounds": _next_background_indices}
+		_sections[id] = fragment
+		_next_geometry = geometry
+		_next_text = lettering
+		_next_gauge_spans = spans
+		_next_background_indices = backgrounds
+		_section_collected.append(id)
+	else:
+		_section_reused.append(id)
+	var offset := _next_geometry.size()
+	if id == "footer":
+		_footer_start = _next_text.size()
+	_next_geometry.append_array(fragment.geometry)
+	_next_text.append_array(fragment.text)
+	for source: Dictionary in fragment.spans:
+		var span := source.duplicate()
+		span.start += offset
+		span.end += offset
+		_next_gauge_spans.append(span)
+	for index: int in fragment.backgrounds:
+		_next_background_indices.append(index + offset)
+
+# Exact dependencies are deliberately conservative; only display-formatted
+# fields and existing bar/flow thresholds may be reduced. Source methods
+# remain the single authority for authored geometry/text and their order.
+func _draw_sections() -> void:
+	var style: Array = [palette_id, _font, _accent, _ink, _dim, _frame, _warn, _bg]
+	if style != _section_style:
+		_sections.clear()
+		_section_style = style
+	var r := _readings
+	var live: Array = [r.buses.A.energized, r.buses.B.energized]
+	var tie: Dictionary = r.tie
+	_collect_section("rails", [live, tie.id, tie.from, tie.to, tie.closed, tie.get("position_mismatch", false), tie.get("service_condition", ""), "%+.1f" % tie.power_kw, _flow_sign(tie.power_kw)], _draw_network_rails)
+	var generators: Array = [live]
+	for unit in r.generators:
+		generators.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated, unit.startup_remaining,
+			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS,
+			Diagnostics.generator_operation(unit), Diagnostics.equipment_condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0)])
+	_collect_section("generators", generators, _draw_generators)
+	var fraction: float = r.fuel_l / r.fuel_capacity_l
+	_collect_section("fuel", ["%.0f / %.0f L" % [r.fuel_l, r.fuel_capacity_l], _bar_fraction(fraction), fraction > 0.1], _draw_fuel)
+	var aux: Dictionary = r.auxiliary
+	_collect_section("auxiliary", [live, aux.mode, aux.status, "%.0f" % (aux.soc * 100.0), aux.outputs.A, aux.outputs.B, aux.charge_feed,
+		"%+.1f" % (aux.output_kw.A + aux.output_kw.B + aux.recovery_kw - aux.charge_kw),
+		_flow_sign(aux.output_kw.A - (aux.charge_kw if aux.charge_feed == "A" else 0.0)),
+		_flow_sign(aux.output_kw.B - (aux.charge_kw if aux.charge_feed == "B" else 0.0)),
+		r.buses.A.local_charge_kw > EPS, r.buses.B.local_charge_kw > EPS], _draw_auxiliary)
+	var feeders: Array = [live]
+	for load in r.feeders:
+		feeders.append([load.id, load.bus, load.connected, load.priority, _feeder_value(load), load.unserved_kw > EPS])
+	_collect_section("feeders", feeders, _draw_loads)
+	var banks: Array = [live]
+	var solar: Array = [r.solar_target, "%.2f" % r.solar_output_kw, r.solar_output_kw > EPS]
+	for bank in r.banks:
+		banks.append([bank.id, bank.bus, bank.connected, bank.status, "%.1f%%" % (bank.soc * 100.0),
+			"%.1f/%.0f" % [bank.stored_kwh, bank.capacity_kwh], "%+.2f" % bank.storage_power_kw,
+			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.storage_power_kw) > EPS, bank.ac_charge_kw > EPS, bank.discharge_kw > EPS])
+		solar.append([bank.id, "%.2f" % bank.solar_charge_kw, bank.solar_charge_kw > EPS])
+	_collect_section("banks", banks, _draw_banks)
+	for panel in r.panels:
+		solar.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS])
+	_collect_section("solar", solar, _draw_solar)
+	var register: Array = [live, not selected_id.is_empty()]
+	for bus in ["A", "B"]:
+		var info: Dictionary = r.buses[bus]
+		register.append(["%.1f/%.1f/%.1f/%.1f/%.1f" % [info.generation_kw, info.demand_kw, info.served_kw, info.generation_headroom_kw, info.unserved_kw], info.unserved_kw > EPS])
+	_collect_section("register", register, _draw_register)
+	_collect_section("links", [], _draw_inspection_links)
+	var context: Array = [selected_id, _selected_record(), _equipment_actions(selected_id)]
+	if selected_id.begins_with("GT-"):
+		context.append(r.geothermal_factor)
+	elif selected_id == "PV-CTRL":
+		context.append_array([r.solar_target, r.solar_output_kw, r.solar_available_kw])
+	_collect_section("context", context, _draw_context)
+	_collect_section("footer", [_command_result, _command_accepted], _draw_command_strip)
 
 # Shared station balance presentation: quantities stay distinct from equipment output.
 static func balance_metrics(r: Dictionary) -> Array[Dictionary]:
@@ -707,6 +819,15 @@ func _draw_balance() -> void:
 	draw_header(_static_target, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states)
 
 func _draw_network() -> void:
+	_draw_network_rails()
+	_draw_generators()
+	_draw_fuel()
+	_draw_auxiliary()
+	_draw_loads()
+	_draw_banks()
+	_draw_solar()
+
+func _draw_network_rails() -> void:
 	var buses: Dictionary = _readings.buses
 	# Buses are layout rails; device positions are grouped by reported bus.
 	_line(Vector2(28, BUS_Y), Vector2(A_END, BUS_Y), _bus_ink("A"), 3)
@@ -715,18 +836,18 @@ func _draw_network() -> void:
 	_draw_bus_label("B", buses.B.energized)
 	_draw_tie(_readings.tie)
 
+func _draw_generators() -> void:
 	for item in _generator_layout():
 		_draw_generator(item.record, item.x)
-	_draw_fuel()
-	_draw_auxiliary()
 
+func _draw_loads() -> void:
 	# Feeder transfers change the actual tapped rail, not just the text.
 	for item in _load_layout():
 		_draw_load(item.record, item.x)
 
+func _draw_banks() -> void:
 	for bank in _readings.banks:
 		_draw_bank(bank, _bank_x(bank.id))
-	_draw_solar()
 
 # Keep bus labels in the clear space between the auxiliary taps and tie.
 func _bus_label_rect(bus: String) -> Rect2:

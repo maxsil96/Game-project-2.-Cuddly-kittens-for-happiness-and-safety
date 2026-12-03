@@ -16,6 +16,7 @@ const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const PreparedStroke = preload("res://ui/prepared_stroke.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
@@ -79,6 +80,7 @@ func _run() -> void:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
 	await _test_configuration_layout()
+	_test_prepared_strokes()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -3309,6 +3311,74 @@ func _test_configuration_layout() -> void:
 	shell.queue_free()
 	await process_frame
 
+func _test_prepared_strokes() -> void:
+	# Pinned Godot width compensation uses width-dependent remap endpoints.
+	for pair in [[1.2, 0.6], [2.0, 1.0], [2.5, 1.25], [2.500001, 1.2500005], [2.50002, 1.250025], [3.0, 1.675], [3.75, 2.5], [5.0, 4.375], [5.000001, 4.37500175], [6.0, 5.375]]:
+		check(absf(PreparedStroke.core_width(pair[0]) - float(pair[1])) < 0.00002, "Pinned AA core width: " + str(pair[0]))
+	var ink := Color(0.7, 0.2, 0.4, 1.0)
+	var clear := Color(ink, 0.0)
+	var horizontal: Array = ["line", Vector2.ZERO, Vector2(10, 0), ink, 1.2]
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	PreparedStroke._append_line(points, colors, indices, horizontal)
+	check(points.size() == 36 and colors.size() == 36 and indices.size() == 54, "Independent stroke has nine quads and eighteen triangles")
+	if points.size() != 36 or colors.size() != 36 or indices.size() != 54:
+		return
+	var expected := PackedVector2Array([
+		Vector2(0, 0.3), Vector2(0, -0.3), Vector2(10, -0.3), Vector2(10, 0.3),
+		Vector2(0, 0.3), Vector2(0, 1.05), Vector2(10, 1.05), Vector2(10, 0.3),
+		Vector2(0, -0.3), Vector2(0, -1.05), Vector2(10, -1.05), Vector2(10, -0.3),
+		Vector2(0, 0.3), Vector2(-0.75, 0.3), Vector2(-0.75, -0.3), Vector2(0, -0.3),
+		Vector2(10, 0.3), Vector2(10.75, 0.3), Vector2(10.75, -0.3), Vector2(10, -0.3),
+		Vector2(0, 0.3), Vector2(-0.75, 0.3), Vector2(-0.75, 1.05), Vector2(0, 1.05),
+		Vector2(0, -0.3), Vector2(-0.75, -0.3), Vector2(-0.75, -1.05), Vector2(0, -1.05),
+		Vector2(10, 0.3), Vector2(10.75, 0.3), Vector2(10.75, 1.05), Vector2(10, 1.05),
+		Vector2(10, -0.3), Vector2(10.75, -0.3), Vector2(10.75, -1.05), Vector2(10, -1.05)])
+	for i in range(36):
+		check(points[i].is_equal_approx(expected[i]), "Native stroke vertex %d" % i)
+	for quad in range(9):
+		var base := quad * 4
+		var ix := quad * 6
+		check(indices.slice(ix, ix + 6) == PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]), "Native stroke triangle order")
+		var expected_colors := PackedColorArray([ink, ink, ink, ink]) if quad == 0 else (PackedColorArray([ink, clear, clear, ink]) if quad < 5 else PackedColorArray([ink, clear, clear, clear]))
+		check(colors.slice(base, base + 4) == expected_colors, "Native stroke feather preserves RGB and alpha")
+	for endpoint_pair in [[Vector2(3, 5), Vector2(3, -7)], [Vector2(10, 0), Vector2.ZERO], [Vector2(2, 3), Vector2(6, 8)], [Vector2.ZERO, Vector2(0.001, 0.002)]]:
+		var line: Array = ["line", endpoint_pair[0], endpoint_pair[1], ink, 3.0]
+		var p := PackedVector2Array()
+		var c := PackedColorArray()
+		var ix := PackedInt32Array()
+		PreparedStroke._append_line(p, c, ix, line)
+		check(PreparedStroke.eligible(line) and p.size() == 36 and c.size() == 36 and ix.size() == 54, "Vertical/reversed/diagonal/short stroke tessellates")
+		if p.size() == 36:
+			var start: Vector2 = endpoint_pair[0]
+			var finish: Vector2 = endpoint_pair[1]
+			var normal := (start - finish).orthogonal().normalized()
+			check(p[0].is_equal_approx(start + normal * 0.8375) and p[2].is_equal_approx(finish - normal * 0.8375), "Oriented core geometry")
+			for point in p:
+				check(point.is_finite(), "Prepared coordinates remain finite")
+	var diagonal: Array = ["line", Vector2(2, 3), Vector2(6, 8), Color.RED, 3.0]
+	var fill: Array = ["rect", Rect2(1, 2, 8, 8), Color.WHITE, true, -1.0]
+	var outline_a: Array = ["rect", Rect2(2, 3, 5, 5), Color.WHITE, false, -1.0]
+	var outline_b: Array = ["rect", Rect2(8, 3, 5, 5), Color.WHITE, false, -1.0]
+	var translucent: Array = ["line", Vector2.ZERO, Vector2.ONE, Color(ink, 0.5), 1.2]
+	var degenerate: Array = ["line", Vector2.ONE, Vector2.ONE, ink, 1.2]
+	var transform: Array = ["transform", Vector2(2, 3), Vector2.ONE]
+	check(not PreparedStroke.eligible(translucent) and not PreparedStroke.eligible(degenerate) and not PreparedStroke.eligible(["line", Vector2.ZERO, Vector2.ONE, ink, -1.0]) and not PreparedStroke.eligible(["line", Vector2(INF, 0), Vector2.ONE, ink, 1.2]) and not PreparedStroke.eligible([]), "Unsupported strokes remain native")
+	var source: Array = [horizontal, diagonal, fill, diagonal, translucent, horizontal, degenerate, horizontal, diagonal, outline_a, outline_b, transform, horizontal]
+	var original := source.duplicate(true)
+	var plan := PreparedStroke.prepare(source)
+	var emitted: Array = plan.commands
+	check(source == original and plan.stats.source_entries == 13 and plan.stats.eligible_lines == 7 and plan.stats.grouped_lines == 4 and plan.stats.singleton_lines == 3 and plan.stats.unsupported_lines == 2, "Prepared grouping retains source and eligibility accounting")
+	check(plan.stats.triangle_groups == 2 and plan.stats.vertices == 144 and plan.stats.indices == 216 and plan.stats.triangles == 72 and plan.stats.hairline_runs == 1 and plan.stats.hairline_source_entries == 2 and plan.stats.fallback_entries == 7, "Prepared triangle and retained hairline counts")
+	check(emitted.size() == 10 and plan.stats.emitted_entries == 10, "Prepared commands preserve barriers and reduce entries")
+	if emitted.size() == 10:
+		check(emitted[0][0] == "triangles" and emitted[1] == fill and emitted[2] == diagonal and emitted[3] == translucent and emitted[4] == horizontal and emitted[5] == degenerate and emitted[6][0] == "triangles" and emitted[7][0] == "multiline" and emitted[8] == transform and emitted[9] == horizontal, "No cross-barrier grouping or wide multiline fallback")
+		check(emitted[0][1].size() == 108 and emitted[0][2].size() == 72 and emitted[0][3].size() == 72 and emitted[0][3][0] == ink and emitted[0][3][36] == Color.RED, "Consecutive different color/width strokes share ordered triangles")
+		for index in emitted[0][1]:
+			check(index >= 0 and index < 72, "Prepared index in bounds")
+	check(PreparedStroke.prepare([]).commands.is_empty(), "Empty composition prepares safely")
+
 func _test_rendering_preferences() -> void:
 	var previous_limit := Engine.max_fps
 	var physics_ticks := Engine.physics_ticks_per_second
@@ -3416,6 +3486,26 @@ func _test_rendering_preferences() -> void:
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._batched_geometry and not app._native_geometry, "Restore cached renderer after batching")
 	check(app.station_session.state.export_state() == snapshot, "Batch diagnostics preserve frozen station state")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "NATIVE") and _press_config_button(app, "OMIT: NONE") and _press_config_button(app, "MESH") and app._mesh_geometry and app._native_geometry and app._batched_geometry and app._render_omit == "none", "MESH selects full geometry and clears omissions")
+	app._configuration_setting("render_omit", "geometry")
+	check(app._render_omit == "none" and app._effective_geometry_mode("electrical") == "mesh" and app._effective_geometry_mode("service") == "batched" and app._profile_environment().mesh_backend == "triangle_array", "MESH exports effective modes and rejects omission")
+	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume prepared stroke ELECTRICAL")
+	await process_frame
+	await process_frame
+	var mesh_power = app._electrical_overview
+	mesh_power._rebuild_static_cache()
+	check(mesh_power.mesh_geometry and not mesh_power.batched_geometry and mesh_power._native_geometry and not app._workspace_geometry.owns(mesh_power) and not mesh_power._geometry_commands.is_empty() and mesh_power._batch_stats.triangle_groups > 0 and mesh_power._effects.is_processing(), "Prepared strokes retain native surface, live geometry and effects")
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	await process_frame
+	await process_frame
+	var mesh_service: ServiceCenterPage = app._logistics_page
+	mesh_service._rebuild_render_cache()
+	check(mesh_service.batched_geometry and mesh_service._native_geometry and mesh_service._batch_stats.outline_runs > 0 and mesh_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(mesh_service), "MESH retains Service BATCHED geometry and controls")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "BATCHED") and not app._mesh_geometry and app._batched_geometry, "Selecting BATCHED resets MESH")
+	check(_press_config_button(app, "MESH") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
+	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "MESH diagnostics preserve frozen station state")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
 	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
@@ -3447,7 +3537,7 @@ func _test_rendering_preferences() -> void:
 	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -5032,6 +5122,29 @@ func _test_instrument_entry_resources() -> void:
 	native_alternate.refresh(app.station_session.state.electrical.readings())
 	native_alternate._rebuild_static_cache()
 	check(native_alternate._geometry_commands == alternate_power._geometry_commands and native_alternate._text_commands == alternate_power._text_commands, "Electrical NATIVE and CACHED collect identical geometry and text")
+	var mesh_alternate := ElectricalOverview.new(alternate, true, true)
+	mesh_alternate.mesh_geometry = true
+	mesh_alternate.shared_resources = app._presentation_resources
+	mesh_alternate.size = native_alternate.size
+	root.add_child(mesh_alternate)
+	mesh_alternate.refresh(app.station_session.state.electrical.readings())
+	mesh_alternate._rebuild_static_cache()
+	check(mesh_alternate._geometry_commands == native_alternate._geometry_commands and mesh_alternate._text_commands == native_alternate._text_commands and mesh_alternate._batch_stats.triangle_groups > 0, "MESH retains exact original geometry and text composition")
+	check(mesh_alternate._static_surface.get_parent() == mesh_alternate and not is_instance_valid(mesh_alternate._static_viewport) and mesh_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "MESH native layer does not intercept input or acquire target")
+	var mesh_plan: Array = mesh_alternate._batch_commands
+	mesh_alternate.hide()
+	mesh_alternate.size = Vector2.ZERO
+	mesh_alternate._rebuild_static_cache()
+	check(mesh_alternate._size_request_pending and mesh_alternate._batch_commands == mesh_plan, "Hidden MESH keeps prepared geometry")
+	mesh_alternate.size = Vector2(800, 375)
+	mesh_alternate.show()
+	mesh_alternate._rebuild_static_cache()
+	check(not mesh_alternate._size_request_pending and not mesh_alternate._batch_commands.is_empty() and mesh_alternate._batch_commands == mesh_plan, "MESH reuses unchanged design geometry across resize")
+	mesh_alternate._resize_static_cache()
+	root.remove_child(mesh_alternate)
+	mesh_alternate._rebuild_static_cache()
+	check(mesh_alternate._size_request_pending, "Detached MESH ignores pending composition")
+	mesh_alternate.queue_free()
 	var batched_alternate := ElectricalOverview.new(alternate, true, true)
 	batched_alternate.batched_geometry = true
 	batched_alternate.shared_resources = app._presentation_resources
@@ -5174,7 +5287,18 @@ func _test_instrument_entry_resources() -> void:
 	graphics_capture.record_frame_gap(4000)
 	graphics_capture.record_frame_gap(5000)
 	graphics_capture.record_frame_gap(800)
+	graphics_capture.record_navigation("electrical", "mesh")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(750)
+	graphics_capture.record_canvas_sample(20, 30, 40)
+	graphics_capture.record_composition("electrical.mesh", [["line"], ["line"]], 1, true, false, {"prepared_stroke": {"triangle_groups": 1}})
+	graphics_capture.record_triangle_submission(2, 144, 216)
+	graphics_capture.record_triangle_submission(1, 72, 108)
 	var graphics: Dictionary = graphics_capture.report().frames.graphics
+	var mesh_row: Dictionary = graphics["electrical.mesh"]
+	check(mesh_row.p50_us == 750 and mesh_row.layout.prepared_stroke.triangle_groups == 1 and mesh_row.triangle_replays == 2 and mesh_row.triangle_submission_requests == 3 and mesh_row.submitted_vertices == 216 and mesh_row.submitted_indices == 324, "MESH profiler attributes submissions and source composition separately")
+	check(mesh_row.canvas_primitives_total == 40 and mesh_row.canvas_primitives_mean == 40.0 and mesh_row.canvas_vertices_total == 40 and mesh_row.canvas_vertices_mean == 40.0 and not graphics.has("service.mesh"), "Topology counter uses corrected name and legacy alias; Service is BATCHED")
 	check(graphics["electrical.batched"].gap_count == 1 and graphics["electrical.batched"].p50_us == 900 and graphics["electrical.batched"].layout.stroke_batch.emitted_entries == 1 and graphics["service.batched"].p50_us == 800, "Batched profiler records separate mode buckets and preparation counts")
 	var native_row: Dictionary = graphics["electrical.native"]
 	check(native_row.gap_count == 20 and native_row.sample_count == 20 and native_row.p50_us == 1000 and native_row.p95_us == 1900 and native_row.max_gap_us == 2000, "Graphics percentiles exclude navigation and other pages")

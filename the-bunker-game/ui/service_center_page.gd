@@ -16,9 +16,9 @@ const HEADER_CAPTIONS := ["DIAGNOSTICS", "SCHEDULE", "MAT. STATUS"]
 const HEADER_HEIGHT := 38.0
 const HEADER_RECTS := [Rect2(244, 1, 270, 34), Rect2(522, 1, 210, 34), Rect2(740, 1, 210, 34)]
 const CHARGE_SEGMENTS := 10
-const GAUGE_SIZE := Vector2i(80, 6)
 const GAUGE_PITCH := 8
-const GAUGE_FILL_WIDTH := 7
+const GAUGE_FILL_WIDTH := GAUGE_PITCH - 1
+const GAUGE_SIZE := Vector2i(CHARGE_SEGMENTS * GAUGE_PITCH, 6)
 const DIAGNOSTIC_NAMES := ["INSPECTION", "REPAIR", "MATERIAL"]
 const DIAGNOSTIC_PLACEHOLDER := "NO DATA"
 const BAY_RECTS := [Rect2(12, 48, 318, 382), Rect2(630, 48, 318, 382)]
@@ -57,6 +57,7 @@ func _ready() -> void:
 	set_process(false)
 	if instrument == SERVICE:
 		_create_render_cache()
+		get_viewport().size_changed.connect(_viewport_size_changed)
 		for index in range(HEADER_KEYS.size()):
 			var destination: String = HEADER_KEYS[index]
 			_add_hit(destination, HEADER_RECTS[index], _open.bind(destination), HEADER_CAPTIONS[index])
@@ -149,6 +150,7 @@ func _visibility_changed() -> void:
 			_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 			_geometry_resize_pending = true
 	else:
+		_resize_render_cache()
 		_invalidate_render()
 
 func refresh(readings: Dictionary) -> void:
@@ -324,8 +326,12 @@ func _create_render_cache() -> void:
 	_text_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_text_surface.draw.connect(_draw_cached_text)
 
+func _viewport_size_changed() -> void:
+	_resize_render_cache()
+	_invalidate_render()
+
 func _resize_render_cache() -> void:
-	if not is_instance_valid(_geometry_viewport) or size.x <= 0.0 or size.y <= 0.0:
+	if not is_instance_valid(_geometry_viewport) or not is_visible_in_tree() or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var screen_scale := get_screen_transform().get_scale().abs()
 	var pixels := Vector2i(clampi(ceili(size.x * screen_scale.x), 2, 4096), clampi(ceili(size.y * screen_scale.y), 2, 4096))
@@ -570,7 +576,7 @@ func _draw_slot(index: int, slot: int) -> void:
 	if status == "VACANT":
 		_caption(rect.position + Vector2(8, 18), "SLOT %02d" % (slot + 1), 12, "muted")
 		_center(rect.get_center() + Vector2(0, 3), "VACANT", 14, "text_bright")
-		_center(rect.get_center() + Vector2(0, 20), "BUILD AVAILABLE", 10, "muted")
+		_center(rect.get_center() + Vector2(0, 20), "BUILD AVAILABLE" if "build" in row.actions else "BUILD UNAVAILABLE", 10, "muted")
 		return
 	var role := _status_role(status)
 	var id: String = row.id if not str(row.id).is_empty() else "SLOT %02d" % (slot + 1)
@@ -581,13 +587,14 @@ func _draw_slot(index: int, slot: int) -> void:
 		_right(rect.position + Vector2(140, 17), UNKNOWN, 12, "muted")
 	var texture: Texture2D = DRONE_ART[index]
 	_shape_texture(texture, fitted_art(Rect2(rect.position + Vector2(6, 25), Vector2(48, 43)), texture.get_size()), false, _color(role))
-	var bar := Rect2(rect.position + Vector2(59, 26), Vector2(80, 6))
-	var fraction := 0.0
+	var bar := Rect2(rect.position + Vector2(59, 26), Vector2(GAUGE_SIZE))
 	if row.has("endurance"):
-		fraction = float(row.endurance) / Model.ENDURANCE_SECONDS
-	elif status == "BUILDING":
-		fraction = 1.0 - float(row.remaining) / Model.PRODUCTION_SECONDS
-	_draw_segment_bar(bar, fraction, role)
+		_draw_segment_bar(bar, float(row.endurance) / Model.ENDURANCE_SECONDS, role)
+	elif status in ["BUILDING", "QUEUED"]:
+		var progress := 1.0 - float(row.remaining) / Model.PRODUCTION_SECONDS if status == "BUILDING" else 0.0
+		_draw_segment_bar(bar, progress, role)
+	else:
+		_draw_unavailable_gauge(bar)
 	_fit_text(rect.position + Vector2(59, 48), status, 85, 11, role)
 	var info := ""
 	if row.has("charge_remaining"):
@@ -606,6 +613,13 @@ func _draw_slot(index: int, slot: int) -> void:
 
 # Same outlined, proportional segment language as ELECTRICAL's storage bars,
 # with fewer segments for the small drone cards.
+# Unknown is not a measured zero. A static hatched outline needs no live fill.
+func _draw_unavailable_gauge(rect: Rect2) -> void:
+	_shape_rect(rect, _color("muted"), false)
+	for x in range(0, GAUGE_SIZE.x - GAUGE_SIZE.y, GAUGE_PITCH):
+		var start := rect.position + Vector2(x, rect.size.y)
+		_shape_line(start, start + Vector2(rect.size.y, -rect.size.y), _color("muted"))
+
 func _draw_segment_bar(rect: Rect2, fraction: float, role: String) -> void:
 	var segment := rect.size.x / CHARGE_SEGMENTS
 	for i in range(CHARGE_SEGMENTS):
@@ -636,9 +650,10 @@ func _draw_information() -> void:
 		var task := status + (" / " + str(row.operation) if row.has("operation") else "")
 		_fit_text(Vector2(354, 117), task, 252, 13, role)
 		if status == "VACANT":
-			_detail_field(137, "CONSTRUCTION", "AVAILABLE")
+			_detail_field(137, "CONSTRUCTION", "AVAILABLE" if "build" in row.actions else "UNAVAILABLE")
 			_detail_field(155, "BUILD DURATION", _duration(Model.PRODUCTION_SECONDS))
-			_fit_text(Vector2(354, 191), "SELECT BUILD TO RESERVE SLOT", 252, 11, "muted")
+			if "build" in row.actions:
+				_fit_text(Vector2(354, 191), "SELECT BUILD TO RESERVE SLOT", 252, 11, "muted")
 		elif row.has("endurance"):
 			_detail_field(137, "CHARGE", "%d%%" % roundi(float(row.endurance) * 100.0 / Model.ENDURANCE_SECONDS))
 		if row.has("target"):
@@ -652,7 +667,7 @@ func _draw_information() -> void:
 		elif status == "ROUTINE":
 			_detail_field(155, "ASSIGNMENT", "ROUTINE ROTA")
 		if row.has("work_remaining"):
-			_detail_field(173, "WORK IN", _duration(row.work_remaining))
+			_detail_field(173, "WORK END IN", _duration(row.work_remaining))
 		if row.has("remaining"):
 			_detail_field(191, "BUILD REMAINING" if status in ["BUILDING", "QUEUED"] else "RETURN IN", _duration(row.remaining) if status != "QUEUED" else UNKNOWN)
 		if row.has("charge_remaining"):

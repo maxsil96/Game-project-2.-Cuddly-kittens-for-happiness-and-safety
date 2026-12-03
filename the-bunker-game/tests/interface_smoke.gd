@@ -85,6 +85,7 @@ func _run() -> void:
 	_test_prepared_strokes()
 	_test_mixed_geometry()
 	_test_gauge_batch()
+	_test_prepared_shapes()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -3283,11 +3284,11 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
-			for debug_mode: String in ["cached", "mixed", "gauge", "native_omit"]:
-				var mixed: bool = debug_mode in ["mixed", "gauge"]
+			for debug_mode: String in ["cached", "mixed", "gauge", "arrows", "shapes", "native_omit"]:
+				var mixed: bool = debug_mode in ["mixed", "gauge", "arrows", "shapes"]
 				var native: bool = debug_mode != "cached"
 				var omit: String = "geometry" if debug_mode == "native_omit" else "none"
-				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed, debug_mode == "gauge")
+				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed, debug_mode in ["gauge", "arrows", "shapes"], debug_mode if debug_mode in ["arrows", "shapes"] else "none")
 				shell.content.add_child(debug)
 				await process_frame
 				await process_frame
@@ -3318,6 +3319,70 @@ func _test_configuration_layout() -> void:
 				register.queue_free()
 	shell.queue_free()
 	await process_frame
+
+func _test_prepared_shapes() -> void:
+	var ink := Color(0.7, 0.3, 0.2, 1.0)
+	var background := Color(0.1, 0.1, 0.1, 1.0)
+	var line: Array = ["line", Vector2(0, 0), Vector2(5, 0), ink, 1.2]
+	var circle: Array = ["circle", Vector2(5, 0), 1.7, Color.WHITE]
+	var arrow: Array = ["polygon", PackedVector2Array([Vector2(7, 0), Vector2(3, 3), Vector2(3, -3)]), ink]
+	var reversed: Array = ["polygon", PackedVector2Array([Vector2(3, -3), Vector2(3, 3), Vector2(7, 0)]), ink]
+	var rect: Array = ["rect", Rect2(4, -2, 8, 4), background, true, -1.0]
+	var outline: Array = ["rect", Rect2(4, -2, 8, 4), ink, false, -1.0]
+	var source: Array = [line, arrow, circle, rect, outline, reversed, line]
+	var original := source.duplicate(true)
+	var base := PreparedStroke.prepare(source, true)
+	var arrows := PreparedStroke.prepare(source, true, "arrows", {3: true})
+	var shapes := PreparedStroke.prepare(source, true, "shapes", {3: true})
+	check(source == original and base.commands == PreparedStroke.prepare(source, true, "none", {3: true}).commands, "SHAPES leaves original source and GAUGE comparator unchanged")
+	check(arrows.stats.grouped_arrows == 2 and arrows.stats.grouped_backgrounds == 0 and arrows.commands.size() == 4 and arrows.commands[1] == rect, "ARROWS isolates polygon preparation and retains native background")
+	check(shapes.commands.size() == 3 and shapes.commands[1] == outline and shapes.stats.grouped_arrows == 2 and shapes.stats.grouped_backgrounds == 1 and shapes.stats.grouped_lines == 2 and shapes.stats.grouped_circles == 1 and shapes.stats.shape_groups == 2 and shapes.stats.triangle_groups == 2, "SHAPES extends ordered runs without crossing outline")
+	check(shapes.stats.vertices == 148 and shapes.stats.indices == 312 and shapes.stats.triangles == 104 and shapes.stats.fallback_entries == 1, "SHAPES accounts for variable primitive sizes")
+	if shapes.commands.size() == 3 and shapes.commands[0][0] == "triangles" and shapes.commands[2][0] == "triangles":
+		var points: PackedVector2Array = shapes.commands[0][2]
+		var colors: PackedColorArray = shapes.commands[0][3]
+		var indices: PackedInt32Array = shapes.commands[0][1]
+		var expected_arrow := Geometry2D.triangulate_polygon(arrow[1])
+		check(points.size() == 109 and indices.size() == 255 and points.slice(36, 39) == arrow[1], "Arrow retains native points at variable offset")
+		for i in range(3):
+			check(indices[54 + i] == 36 + expected_arrow[i] and colors[36 + i] == ink, "Arrow native index order and RGBA")
+		check(points.slice(105, 109) == PackedVector2Array([Vector2(4, -2), Vector2(4, 2), Vector2(12, 2), Vector2(12, -2)]) and indices.slice(249, 255) == PackedInt32Array([105, 106, 107, 108, 105, 107]), "Background exact native quad corners and diagonal")
+		for i in range(105, 109):
+			check(colors[i] == background, "Background retains opaque source color")
+		var reverse_indices: PackedInt32Array = shapes.commands[2][1]
+		var reverse_points: PackedVector2Array = shapes.commands[2][2]
+		check(reverse_points.slice(0, 3) == reversed[1] and reverse_indices.slice(0, 3) == Geometry2D.triangulate_polygon(reversed[1]), "Reversed arrow winding follows native triangulator")
+		var line_plan := PreparedStroke.prepare([line, line], true)
+		check(reverse_points.slice(3, 39) == line_plan.commands[0][2].slice(0, 36), "Stroke after arrow uses correct offset")
+		for i in range(54):
+			check(reverse_indices[3 + i] == line_plan.commands[0][1][i] + 3, "Stroke indices after arrow are offset")
+	var bad_arrow: Array = ["polygon", PackedVector2Array([Vector2.ZERO, Vector2.ONE, Vector2(2, 2)]), ink]
+	var faded_arrow: Array = ["polygon", arrow[1], Color(ink, 0.4)]
+	var bad_rect: Array = ["rect", Rect2(4, -2, -8, 4), background, true, -1.0]
+	check(PreparedStroke.arrow_indices(bad_arrow).is_empty() and PreparedStroke.arrow_indices(faded_arrow).is_empty() and not PreparedStroke.eligible_background(bad_rect), "Degenerate/translucent/negative shapes are unsupported")
+	var invalid := PreparedStroke.prepare([line, bad_arrow, faded_arrow, rect], true, "shapes", {3: true})
+	check(invalid.stats.unsupported_arrows == 2 and invalid.stats.grouped_backgrounds == 0 and invalid.commands == [line, bad_arrow, faded_arrow, rect], "Unsupported and isolated shapes retain native order")
+	check(PreparedStroke.prepare([line, rect, rect], true, "shapes", {1: true}).commands == [line, rect, rect], "Never break consecutive native fill run")
+	check(PreparedStroke.prepare([line, rect], true, "shapes").commands == [line, rect] and PreparedStroke.prepare([line, rect], true, "shapes", {1: true, 99: true}).commands == [line, rect], "Missing or malformed background authorization fails closed")
+	check(PreparedStroke.prepare([arrow], true, "arrows").commands == [arrow], "Singleton arrow stays native")
+	# Explicit protected spans in both successful and rejected projection.
+	var a: Array = ["rect", Rect2(0, 10, 4, 11), ink, false, -1.0]
+	var b: Array = ["rect", Rect2(6, 10, 4, 11), ink, false, -1.0]
+	var fa: Array = ["rect", Rect2(0, 10, 4, 11), ink, true, -1.0]
+	var fb: Array = ["rect", Rect2(6, 10, 2, 11), ink, true, -1.0]
+	var gauge_source: Array = [line, rect, a, fa, b, fb, line, rect]
+	var span := {"id": "test", "start": 2, "end": 6, "count": 2, "origin": Vector2(0, 10), "pitch": 6.0, "width": 4.0, "height": 11.0}
+	var accepted := GaugeBatch.prepare(gauge_source, [span], Vector2.ONE, [1, 7])
+	var rejected := GaugeBatch.prepare(gauge_source, [span], Vector2.ZERO, [1, 7])
+	check(accepted.authorized_backgrounds == {1: true, 6: true} and rejected.authorized_backgrounds == {1: true, 7: true}, "Background provenance remaps only copied non-gauge indices")
+	for scale: Vector2 in [Vector2.ONE, Vector2.ZERO]:
+		var gauge := GaugeBatch.prepare(gauge_source, [span], scale, [1, 7])
+		var prepared := PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds)
+		check(prepared.stats.grouped_backgrounds == 2 and prepared.commands.has(fa) and prepared.commands.has(fb), "Both accepted and fallback gauge fills remain native")
+		check(GaugeBatch.prepare(gauge_source, [span], scale, [1, 3, 7]).authorized_backgrounds.is_empty(), "Authorization inside any gauge span fails closed")
+	var malformed := span.duplicate()
+	malformed["end"] = 99
+	check(GaugeBatch.prepare(gauge_source, [malformed], Vector2.ONE, [1, 7]).authorized_backgrounds.is_empty(), "Malformed span map cannot authorize rectangles")
 
 func _test_gauge_batch() -> void:
 	var ink := Color(0.7, 0.3, 0.2, 1.0)
@@ -3679,7 +3744,26 @@ func _test_rendering_preferences() -> void:
 		check(gauge_service.batched_geometry and gauge_service._native_geometry and gauge_service._batch_stats.outline_runs > 0 and gauge_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(gauge_service), "GAUGE leaves Service BATCHED and its interaction")
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "MIXED") and not app._gauge_geometry and app._mixed_geometry, "MIXED selection clears GAUGE")
-	check(_press_config_button(app, "GAUGE") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._gauge_geometry and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
+	check(_press_config_button(app, "ARROWS") and app._shape_factor == "arrows" and app._gauge_geometry and app._effective_geometry_mode("electrical") == "arrows", "ARROWS factor selects GAUGE plus arrows")
+	check(_press_config_button(app, "SHAPES") and app._shape_factor == "shapes" and app._gauge_geometry and app._effective_geometry_mode("electrical") == "shapes" and app._effective_geometry_mode("service") == "batched" and app._profile_environment().shape_factor == "shapes", "SHAPES factor selects guarded geometry and reports mode")
+	app._configuration_setting("render_omit", "geometry")
+	check(app._render_omit == "none", "SHAPES rejects omission")
+	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume SHAPES electrical")
+	await process_frame
+	await process_frame
+	var shapes_power = app._electrical_overview
+	shapes_power._rebuild_static_cache()
+	check(shapes_power.shape_factor == "shapes" and shapes_power._gauge_spans.size() == 3 and shapes_power._batch_stats.grouped_backgrounds > 0 and shapes_power._effects.is_processing() and not app._workspace_geometry.owns(shapes_power) and app.shell.heading.text.contains(" // SHAPES"), "SHAPES retains native geometry, guard and live effects")
+	_enter_rendering_service(app)
+	await process_frame
+	await process_frame
+	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
+		var shapes_service: ServiceCenterPage = app._logistics_page
+		shapes_service._rebuild_render_cache()
+		check(shapes_service.batched_geometry and shapes_service._native_geometry and shapes_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(shapes_service), "SHAPES leaves Service BATCHED and interaction")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "GAUGE") and app._shape_factor == "none" and app._gauge_geometry, "GAUGE selection resets shape factor")
+	check(_press_config_button(app, "ARROWS") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and app._shape_factor == "none" and not app._gauge_geometry and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
 	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "MESH diagnostics preserve frozen station state")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
 	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
@@ -3712,7 +3796,7 @@ func _test_rendering_preferences() -> void:
 	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._shape_factor == "none" and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -5373,6 +5457,39 @@ func _test_instrument_entry_resources() -> void:
 	gauge_alternate._rebuild_static_cache()
 	check(gauge_alternate._size_request_pending, "Detached GAUGE ignores pending composition")
 	gauge_alternate.queue_free()
+	var shapes_alternate := ElectricalOverview.new(alternate, true, true)
+	shapes_alternate.mesh_geometry = true
+	shapes_alternate.mixed_geometry = true
+	shapes_alternate.gauge_geometry = true
+	shapes_alternate.shape_factor = "shapes"
+	shapes_alternate.shared_resources = app._presentation_resources
+	shapes_alternate.size = native_alternate.size
+	root.add_child(shapes_alternate)
+	var shape_readings: Dictionary = app.station_session.state.electrical.readings()
+	shapes_alternate.refresh(shape_readings)
+	shapes_alternate._rebuild_static_cache()
+	check(shapes_alternate._geometry_commands == native_alternate._geometry_commands and shapes_alternate._text_commands == native_alternate._text_commands and shapes_alternate._background_indices.size() == 4 + shape_readings.feeders.size() and shapes_alternate._gauge_spans.size() == 3, "SHAPES preserves original composition and explicitly authored background provenance")
+	for scale: Vector2 in [Vector2.ZERO, Vector2(2, 2)]:
+		var shape_input := GaugeBatch.prepare(shapes_alternate._geometry_commands, shapes_alternate._gauge_spans, scale, shapes_alternate._background_indices)
+		var original_gauge := PreparedStroke.prepare(shape_input.commands, true)
+		var prepared_shapes := PreparedStroke.prepare(shape_input.commands, true, "shapes", shape_input.authorized_backgrounds)
+		check(prepared_shapes.stats.grouped_backgrounds > 0 and prepared_shapes.commands.size() < original_gauge.commands.size(), "Actual SHAPES fixture reduces commands with accepted or fallback gauge spans")
+		check(shape_input.authorized_backgrounds.size() == shapes_alternate._background_indices.size(), "All authored backgrounds remain outside gauge spans")
+	check(shapes_alternate._static_surface.get_parent() == shapes_alternate and not is_instance_valid(shapes_alternate._static_viewport) and shapes_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "SHAPES stays on native surface without intercepting input")
+	var shapes_plan: Array = shapes_alternate._batch_commands
+	shapes_alternate.hide()
+	shapes_alternate.size = Vector2.ZERO
+	shapes_alternate._rebuild_static_cache()
+	check(shapes_alternate._size_request_pending and shapes_alternate._batch_commands == shapes_plan, "Hidden SHAPES retains prepared geometry")
+	shapes_alternate.size = Vector2(800, 375)
+	shapes_alternate.show()
+	shapes_alternate._rebuild_static_cache()
+	check(not shapes_alternate._size_request_pending and shapes_alternate._gauge_spans.size() == 3 and not shapes_alternate._batch_commands.is_empty(), "SHAPES revalidates spans after resize")
+	shapes_alternate._resize_static_cache()
+	root.remove_child(shapes_alternate)
+	shapes_alternate._rebuild_static_cache()
+	check(shapes_alternate._size_request_pending, "Detached SHAPES ignores pending composition")
+	shapes_alternate.queue_free()
 	var batched_alternate := ElectricalOverview.new(alternate, true, true)
 	batched_alternate.batched_geometry = true
 	batched_alternate.shared_resources = app._presentation_resources
@@ -5537,7 +5654,19 @@ func _test_instrument_entry_resources() -> void:
 	graphics_capture.record_composition("electrical.gauge", [["rect"]], 1, true, false, {"gauge_batch": {"batched_gauges": 1}})
 	graphics_capture.record_triangle_submission(1, 102, 246, "electrical.gauge")
 	graphics_capture.record_gauge_guard_fallback()
+	for factor: String in ["arrows", "shapes"]:
+		var bucket := "electrical." + factor
+		graphics_capture.record_navigation("electrical", factor)
+		graphics_capture.record_frame_gap(5000)
+		graphics_capture.record_frame_gap(6000)
+		graphics_capture.record_frame_gap(550)
+		graphics_capture.record_composition(bucket, [["polygon"]], 1, true, false, {"prepared_shapes": {"shape_factor": factor}})
+		graphics_capture.record_triangle_submission(1, 39, 57, bucket)
+		graphics_capture.record_gauge_guard_fallback(bucket)
 	var graphics: Dictionary = graphics_capture.report().frames.graphics
+	for factor: String in ["arrows", "shapes"]:
+		var shape_row: Dictionary = graphics["electrical." + factor]
+		check(shape_row.p50_us == 550 and shape_row.layout.prepared_shapes.shape_factor == factor and shape_row.triangle_submission_requests == 1 and shape_row.gauge_guard_replay_fallbacks == 1 and not graphics.has("service." + factor), "Shape profiler separates factor and guard fallback")
 	var gauge_row: Dictionary = graphics["electrical.gauge"]
 	check(gauge_row.p50_us == 600 and gauge_row.layout.gauge_batch.batched_gauges == 1 and gauge_row.triangle_submission_requests == 1 and gauge_row.gauge_guard_replay_fallbacks == 1 and not graphics.has("service.gauge"), "GAUGE profiler separates prepared submissions and transient guard fallback")
 	var mixed_row: Dictionary = graphics["electrical.mixed"]

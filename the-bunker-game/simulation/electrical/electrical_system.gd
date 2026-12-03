@@ -17,6 +17,10 @@ func observation_revision() -> int:
 	return _observation_revision
 
 var _network := Network.new()
+# BT-01 owns one physical fault and the last accepted position command.
+# Neither the latent weld nor the scenario injector is an operator reading.
+var _tie_welded := false
+var _tie_commanded_closed := false
 var _generators: Array[Dictionary] = []
 var _panels: Array[Dictionary] = []
 var _banks: Array[Dictionary] = []
@@ -139,8 +143,42 @@ func set_connected(id: String, connected: bool) -> bool:
 	return false
 
 func set_tie_closed(closed: bool) -> bool:
-	_network.tie_closed = closed
+	# Acceptance means the command was issued, not that the contact moved.
+	_tie_commanded_closed = closed
+	if not _tie_welded:
+		_network.tie_closed = closed
 	_solve()
+	return true
+
+func tie_position_mismatch() -> bool:
+	return _tie_commanded_closed != _network.tie_closed
+
+# Scenario input: a weld can only form on a closed contact. The explicit
+# developer setup may first close a healthy tie to make the test repeatable.
+func weld_tie_for_scenario(prepare_closed: bool = false) -> bool:
+	if _tie_welded or (not _network.tie_closed and not prepare_closed):
+		return false
+	if not _network.tie_closed:
+		_tie_commanded_closed = true
+		_network.tie_closed = true
+		_solve()
+	_tie_welded = true
+	return true
+
+# Acquisition is a physical work callback, not an operator observation.
+# Only delivery of this evidence will establish the received finding.
+func acquire_service_finding(target: String, _now: int) -> String:
+	if target != "BT-01":
+		return ""
+	return "CONTACT WELDED CLOSED" if _tie_welded else "NO WELD DETECTED"
+
+# Repair replaces the welded contact mechanism abstractly. Do not execute a
+# previously failed OPEN command automatically; the operator must retry it.
+# Physical topology is unchanged here, so no recursive solve is necessary.
+func complete_service_repair(target: String, _now: int) -> bool:
+	if target != "BT-01" or not _tie_welded:
+		return false
+	_tie_welded = false
 	return true
 
 # Feeder assignment represents an installed A/B transfer connection, not arbitrary wiring.
@@ -1135,7 +1173,8 @@ func observation_readings() -> Dictionary:
 			"recovery_kw": _aux.recovery_kw, "normal_deficit_kw": _aux.normal_deficit_kw, "status": _aux_status()},
 		"buses": {"A": {"available_generation_kw": _buses.A.available_generation_kw, "energized": _buses.A.energized},
 			"B": {"available_generation_kw": _buses.B.available_generation_kw, "energized": _buses.B.energized}},
-		"tie": {"closed": _network.tie_closed, "capacity_kw": _network.tie_capacity_kw},
+		"tie": {"closed": _network.tie_closed, "commanded_closed": _tie_commanded_closed,
+			"position_mismatch": tie_position_mismatch(), "capacity_kw": _network.tie_capacity_kw},
 		"control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
 		"demand_kw": _buses.A.demand_kw + _buses.B.demand_kw,
@@ -1212,6 +1251,7 @@ func readings() -> Dictionary:
 		"source_order": _source_order.duplicate(),
 		"feeders": _feeders.duplicate(true), "consumers": _consumers.duplicate(true), "buses": _buses.duplicate(true),
 		"tie": {"id": "BT-01", "from": "A", "to": "B", "closed": _network.tie_closed,
+			"commanded_closed": _tie_commanded_closed, "position_mismatch": tie_position_mismatch(),
 			"capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},
 		"solar_target": _solar_target, "solar_factor": _solar_factor,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
@@ -1255,7 +1295,8 @@ func export_state() -> Dictionary:
 		"consumers": _save_rows(_consumers, SAVE_CONSUMER_FIELDS),
 		"local_aux": _save_rows(_local_aux, SAVE_LOCAL_FIELDS),
 		"aux": _save_fields(_aux, SAVE_AUX_FIELDS),
-		"tie_closed": _network.tie_closed, "geo_factor": _geo_factor,
+		"tie_closed": _network.tie_closed, "tie_commanded_closed": _tie_commanded_closed,
+		"tie_welded": _tie_welded, "geo_factor": _geo_factor,
 		"solar_factor": _solar_factor, "solar_target": _solar_target,
 		"fuel_l": _fuel_l, "source_order": _source_order.duplicate(),
 		"last_interval": _last_interval.duplicate(true)}
@@ -1288,11 +1329,19 @@ static func _restore_rows(records: Array[Dictionary], fields: Array, data: Varia
 # registry. On failure it is untouched. Rebuilding the forecast on a detached
 # candidate must not rearm AUX AUTO or change a saved operation's progress.
 func restore_state(snapshot: Dictionary) -> bool:
-	if snapshot.size() != 14:
+	if snapshot.size() != 16:
+		return false
+	if not snapshot.get("tie_commanded_closed") is bool or not snapshot.get("tie_welded") is bool:
 		return false
 	if not snapshot.get("tie_closed") is bool or not _save_bounded(snapshot.get("geo_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("solar_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("fuel_l"), 0.0, Config.FUEL_CAPACITY_L):
 		return false
 	if not snapshot.get("solar_target") is String or not snapshot.get("source_order") is Array or not snapshot.get("last_interval") is Dictionary:
+		return false
+	if snapshot.tie_welded and not snapshot.tie_closed:
+		return false
+	# The only modeled failure to move is a closed tie commanded open.
+	# A repaired tie may retain that last failed command until retried.
+	if not snapshot.tie_closed and snapshot.tie_commanded_closed:
 		return false
 	var order: Array = snapshot.source_order
 	if order.size() != Config.DEFAULT_SOURCE_ORDER.size():
@@ -1321,6 +1370,8 @@ func restore_state(snapshot: Dictionary) -> bool:
 	if not _restore_fields(candidate._aux, SAVE_AUX_FIELDS, snapshot.get("aux")):
 		return false
 	candidate._network.tie_closed = snapshot.tie_closed
+	candidate._tie_commanded_closed = snapshot.tie_commanded_closed
+	candidate._tie_welded = snapshot.tie_welded
 	candidate._geo_factor = float(snapshot.geo_factor)
 	candidate._solar_factor = float(snapshot.solar_factor)
 	candidate._fuel_l = float(snapshot.fuel_l)
@@ -1340,6 +1391,8 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_local_aux = candidate._local_aux
 	_aux = candidate._aux
 	_network = candidate._network
+	_tie_commanded_closed = candidate._tie_commanded_closed
+	_tie_welded = candidate._tie_welded
 	_buses = candidate._buses
 	_geo_factor = candidate._geo_factor
 	_solar_factor = candidate._solar_factor

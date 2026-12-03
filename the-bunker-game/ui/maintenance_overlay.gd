@@ -12,7 +12,6 @@ var selected_target := ""
 var _zones: Array[Dictionary] = []
 var _canvas_size := Vector2(960, 450)
 var _header_height := 38.0
-var _header_marker := Vector2(144, 17)
 var _hover := ""
 var _pressed: Dictionary = {}
 var _details: Dictionary = {}
@@ -34,23 +33,24 @@ func _ready() -> void:
 	hide()
 
 # One small seamless texture: a solid node and a cross-shaped falloff
-# toward the midpoint between nodes. No animated effect or shader.
+# fading before the midpoint between nodes. No animated effect or shader.
 static func _make_dot_tile() -> ImageTexture:
-	var image := Image.create_empty(20, 20, false, Image.FORMAT_RGBA8)
+	var image := Image.create_empty(24, 24, false, Image.FORMAT_RGBA8)
 	image.fill(Color.TRANSPARENT)
 	var falloff := [1.0, 0.74, 0.48, 0.38, 0.28, 0.22, 0.16, 0.12, 0.08, 0.055, 0.03]
-	for i in range(20):
-		var distance := absi(i - 9)
+	for i in range(24):
+		var distance := absi(i - 11)
+		if distance >= falloff.size():
+			continue
 		var alpha: float = falloff[distance]
 		var pixel := Color(1.0, 1.0, 1.0, alpha)
-		image.set_pixel(i, 9, pixel)
-		image.set_pixel(9, i, pixel)
+		image.set_pixel(i, 11, pixel)
+		image.set_pixel(11, i, pixel)
 	return ImageTexture.create_from_image(image)
 
-func configure_geometry(canvas_size: Vector2, header_height: float, header_marker: Vector2) -> void:
+func configure_geometry(canvas_size: Vector2, header_height: float) -> void:
 	_canvas_size = canvas_size
 	_header_height = header_height
-	_header_marker = header_marker
 	queue_redraw()
 
 func set_active(value: bool) -> void:
@@ -217,8 +217,6 @@ func _draw() -> void:
 	if size.y > header:
 		draw_texture_rect(_dots, Rect2(1, header, size.x - 2, size.y - header - 1), true, dots_color)
 	var font := get_theme_default_font()
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _header_scale())
-	draw_string(font, _header_marker, "MAINTENANCE MODE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
 	draw_set_transform(_origin(), 0.0, Vector2.ONE * _factor())
 	for zone in _zones:
 		if zone.get("navigation_only", false):

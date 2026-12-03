@@ -1,6 +1,6 @@
 extends Control
-## Preliminary read-only logistics instrument. All geometry is conceptual.
-## No facility telemetry, service simulation, or gameplay timers exist yet.
+## Read-only logistics schematic and preliminary warehouse/reclamation pages.
+## ServiceCenterPage implements the separate live service instrument.
 signal facility_requested(destination: String)
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")

@@ -1,0 +1,432 @@
+extends "res://ui/logistics_page.gd"
+## Retained, pointer-first fleet supervision instrument. Reads only the
+## detached, power-gated service projection; commands go through StationSession.
+signal instrument_requested(destination: String)
+signal recovery_requested(action: String, target: String, confirmed: bool)
+const Model = preload("res://simulation/logistics/logistics_system.gd")
+const SERVICE := "logistics_service"
+const SUBPAGES := {
+	"logistics_diagnostics": "DIAGNOSTICS",
+	"logistics_schedule": "INSPECTION SCHEDULE",
+	"logistics_material": "MATERIAL PICKUP"
+}
+const HEADER_KEYS := ["logistics_diagnostics", "logistics_schedule", "logistics_material"]
+const HEADER_CAPTIONS := ["DIAGNOSTICS", "SCHEDULE", "MAT. STATUS"]
+const BAY_RECTS := [Rect2(12, 48, 318, 382), Rect2(630, 48, 318, 382)]
+const DETAIL_RECT := Rect2(342, 48, 276, 222)
+const MATERIAL_RECT := Rect2(342, 280, 276, 150)
+const DRONE_ART := [preload("res://assets/illustrations/logistics_inspection_drone.svg"), preload("res://assets/illustrations/logistics_repair_drone.svg")]
+const MATERIAL_ART = preload("res://assets/illustrations/logistics_material_pickup.svg")
+const COMMANDS := ["retrieve", "abandon", "cancel"]
+var _readings: Dictionary = {}
+var selected_id := ""
+var _confirm_id := ""
+var _feedback := ""
+var _feedback_rejected := false
+var hit_buttons: Dictionary = {}
+var _hit_rects: Dictionary = {}
+
+func _init(palette: String = "amber", destination: String = SERVICE) -> void:
+	super(palette, destination, false)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+func _ready() -> void:
+	set_process(false)
+	if instrument == SERVICE:
+		for index in range(HEADER_KEYS.size()):
+			var destination: String = HEADER_KEYS[index]
+			_add_hit(destination, Rect2(507 + 149 * index, 5, 143, 30), _open.bind(destination), HEADER_CAPTIONS[index])
+		for index in range(Model.BAY_IDS.size()):
+			var bay_id: String = Model.BAY_IDS[index]
+			var rect: Rect2 = BAY_RECTS[index]
+			_add_hit(bay_id, Rect2(rect.position, Vector2(rect.size.x, 49)), _select.bind(bay_id), "BAY STATUS")
+			for slot in range(Model.SLOT_COUNT):
+				_add_hit(_slot_button(bay_id, slot), slot_rect(index, slot), _select_slot.bind(bay_id, slot), "SELECT SLOT")
+			for command in range(COMMANDS.size()):
+				var action: String = COMMANDS[command]
+				_add_hit(_command_button(bay_id, action), command_rect(index, command), _command.bind(bay_id, action), action.to_upper())
+		_add_hit(Model.MATERIAL_PICKUP, MATERIAL_RECT, _select.bind(Model.MATERIAL_PICKUP), "MATERIAL PICKUP / DOUBLE CLICK FOR DETAILS")
+		hit_buttons[Model.MATERIAL_PICKUP].gui_input.connect(_material_input)
+	visibility_changed.connect(_visibility_changed)
+	resized.connect(_layout)
+	_layout()
+	_update_hits()
+
+static func slot_rect(bay_index: int, slot: int) -> Rect2:
+	return Rect2(BAY_RECTS[bay_index].position + Vector2(9 + (slot % 2) * 151, 66 + floori(float(slot) / 2.0) * 82), Vector2(148, 77))
+
+static func command_rect(bay_index: int, index: int) -> Rect2:
+	return Rect2(BAY_RECTS[bay_index].position + Vector2(9 + index * 101, 342), Vector2(97, 30))
+
+static func _slot_button(bay_id: String, slot: int) -> String:
+	return "%s:slot:%d" % [bay_id, slot]
+
+static func _command_button(bay_id: String, action: String) -> String:
+	return bay_id + ":" + action
+
+func _add_hit(key: String, rect: Rect2, callback: Callable, hint: String) -> void:
+	var button := CommandButton.new()
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.tooltip_text = hint
+	for style in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		var outline := StyleBoxFlat.new()
+		outline.draw_center = false
+		outline.border_color = _color("accent")
+		outline.set_border_width_all(0 if style in ["normal", "disabled"] else 2)
+		button.add_theme_stylebox_override(style, outline)
+	button.set_command_binding([instrument, key])
+	button.command_pressed.connect(callback)
+	add_child(button)
+	hit_buttons[key] = button
+	_hit_rects[key] = rect
+
+func _layout() -> void:
+	_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
+	_offset = (size - CANVAS * _scale) * 0.5
+	for key in hit_buttons:
+		var button: Button = hit_buttons[key]
+		var rect: Rect2 = _hit_rects[key]
+		button.position = _offset + rect.position * _scale
+		button.size = rect.size * _scale
+	queue_redraw()
+
+func _visibility_changed() -> void:
+	if not is_visible_in_tree():
+		for button in hit_buttons.values():
+			button.cancel_command_press()
+		_confirm_id = ""
+		_update_hits()
+
+func refresh(readings: Dictionary) -> void:
+	if readings == _readings:
+		return
+	_readings = readings.duplicate(true)
+	if not selected_id.is_empty() and selected_id not in Model.BAY_IDS and selected_id != Model.MATERIAL_PICKUP and _selected_row().is_empty():
+		selected_id = ""
+	if not _confirm_id.is_empty() and (_confirm_id != selected_id or "abandon" not in _selected_row().get("actions", [])):
+		_confirm_id = ""
+	_update_hits()
+	queue_redraw()
+
+func _bay(bay_id: String) -> Dictionary:
+	return _readings.get("bays", {}).get(bay_id, {})
+
+func _row(bay_id: String, slot: int) -> Dictionary:
+	var slots: Array = _bay(bay_id).get("slots", [])
+	return slots[slot] if slot >= 0 and slot < slots.size() else {}
+
+func _row_key(bay_id: String, slot: int) -> String:
+	var row := _row(bay_id, slot)
+	if row.is_empty():
+		return ""
+	return _slot_button(bay_id, slot) if str(row.id).is_empty() else str(row.id)
+
+func _selected_bay() -> String:
+	for bay_id in Model.BAY_IDS:
+		for slot in range(Model.SLOT_COUNT):
+			if not selected_id.is_empty() and _row_key(bay_id, slot) == selected_id:
+				return bay_id
+	return ""
+
+func _selected_row() -> Dictionary:
+	for bay_id in Model.BAY_IDS:
+		for slot in range(Model.SLOT_COUNT):
+			if not selected_id.is_empty() and _row_key(bay_id, slot) == selected_id:
+				return _row(bay_id, slot)
+	return {}
+
+func _select_slot(bay_id: String, slot: int) -> void:
+	_select(_row_key(bay_id, slot))
+
+func _select(id: String) -> void:
+	if not is_visible_in_tree():
+		return
+	if selected_id != id:
+		selected_id = id
+		_confirm_id = ""
+		_feedback = ""
+		_update_hits()
+		queue_redraw()
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		_select("")
+		accept_event()
+
+func _material_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click and is_visible_in_tree():
+		hit_buttons[Model.MATERIAL_PICKUP].cancel_command_press()
+		hit_buttons[Model.MATERIAL_PICKUP].accept_event()
+		_open("logistics_material")
+
+func _open(destination: String) -> void:
+	if instrument == SERVICE and is_visible_in_tree() and SUBPAGES.has(destination):
+		instrument_requested.emit(destination)
+
+func cancel_confirmation() -> bool:
+	if _confirm_id.is_empty():
+		return false
+	_confirm_id = ""
+	_update_hits()
+	queue_redraw()
+	return true
+
+func _update_hits() -> void:
+	if instrument != SERVICE:
+		return
+	var selected_bay := _selected_bay()
+	var actions: Array = _selected_row().get("actions", [])
+	for bay_id in Model.BAY_IDS:
+		for slot in range(Model.SLOT_COUNT):
+			var key := _row_key(bay_id, slot)
+			var button = hit_buttons.get(_slot_button(bay_id, slot))
+			if button == null:
+				continue
+			button.set_command_binding([instrument, bay_id, slot, key])
+			button.disabled = key.is_empty()
+		for action in COMMANDS:
+			var button = hit_buttons.get(_command_button(bay_id, action))
+			if button == null:
+				continue
+			var allowed: bool = bay_id == selected_bay and (action in actions if _confirm_id.is_empty() else action in ["abandon", "cancel"])
+			button.set_command_binding([instrument, bay_id, action, selected_id, _confirm_id, allowed])
+			button.disabled = not allowed
+			button.visible = action != "cancel" or (bay_id == selected_bay and not _confirm_id.is_empty())
+
+func _command(bay_id: String, action: String) -> void:
+	if not is_visible_in_tree() or _selected_bay() != bay_id:
+		return
+	if action == "cancel":
+		cancel_confirmation()
+		return
+	if action not in _selected_row().get("actions", []):
+		return
+	if not _confirm_id.is_empty() and action != "abandon":
+		return
+	if action == "abandon" and _confirm_id != selected_id:
+		_confirm_id = selected_id
+		_update_hits()
+		queue_redraw()
+		return
+	var target := selected_id
+	var confirmed := action == "abandon" and _confirm_id == target
+	_confirm_id = ""
+	_update_hits()
+	recovery_requested.emit(action, target, confirmed)
+
+func command_feedback(result: Dictionary) -> void:
+	_feedback = str(result.get("message", ""))
+	_feedback_rejected = not bool(result.get("accepted", false))
+	queue_redraw()
+
+func _draw() -> void:
+	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
+	_caption(Vector2(12, 28), "SERVICE CENTER" if instrument == SERVICE else str(SUBPAGES.get(instrument, "")), 24, "text_bright")
+	draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
+	if instrument != SERVICE:
+		_draw_placeholder()
+		return
+	for i in range(HEADER_KEYS.size()):
+		_draw_key(_hit_rects.get(HEADER_KEYS[i], Rect2()), HEADER_CAPTIONS[i], true)
+	for index in range(Model.BAY_IDS.size()):
+		_draw_bay(index)
+	_draw_information()
+	_draw_material(MATERIAL_RECT)
+
+func _draw_key(rect: Rect2, caption: String, enabled: bool) -> void:
+	draw_rect(rect, _color("panel_alt" if enabled else "background"))
+	draw_rect(rect, _color("border_bright" if enabled else "border"), false, 1.0)
+	_center(Vector2(rect.get_center().x, rect.get_center().y + 4), caption, 12, "text_bright" if enabled else "muted")
+
+func _line(rect: Rect2, y: float) -> void:
+	draw_line(Vector2(rect.position.x + 8, y), Vector2(rect.end.x - 8, y), _color("border"))
+
+func _fit_text(at: Vector2, value: String, width: float, pixels: int = 12, role: String = "text") -> void:
+	if _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+		while not value.is_empty() and _font.get_string_size(value + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+			value = value.substr(0, value.length() - 1)
+		value += "…"
+	_caption(at, value, pixels, role)
+
+static func _duration(seconds: int) -> String:
+	return "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
+
+func _status_role(status: String) -> String:
+	if status in ["DISABLED", "NO TELEMETRY"]:
+		return "alert_warning" if status == "DISABLED" else "muted"
+	if status in ["CHARGING", "WAIT CHARGE", "BAY_REPAIR", "BUILDING", "QUEUED", "RETRIEVING"]:
+		return "alert_caution"
+	return "text_bright"
+
+func _power_label(record: Dictionary) -> String:
+	if record.is_empty():
+		return UNKNOWN
+	return "%.0f/%.0f kW" % [record.get("delivered_kw", 0.0), record.get("requested_kw", 0.0)]
+
+func _draw_bay(index: int) -> void:
+	var bay_id: String = Model.BAY_IDS[index]
+	var rect: Rect2 = BAY_RECTS[index]
+	var bay := _bay(bay_id)
+	var available: bool = bay.get("available", false)
+	_frame(rect, "accent" if selected_id == bay_id else "border_bright")
+	draw_rect(Rect2(rect.position + Vector2.ONE, Vector2(rect.size.x - 2, 45)), _color("panel_alt"))
+	_caption(rect.position + Vector2(10, 19), "INSPECTION BAY" if index == 0 else "REPAIR BAY", 16, "text_bright")
+	_caption(rect.position + Vector2(10, 37), bay_id + " / " + str(bay.get("condition", "NO TELEMETRY")), 12, "text" if available else "muted")
+	_right(rect.position + Vector2(rect.size.x - 10, 19), _power_label(bay), 12, "text")
+	_caption(rect.position + Vector2(10, 59), "ASSIGNED %02d/06" % bay.assigned if available else "ASSIGNED —/06", 11, "text")
+	_right(rect.position + Vector2(rect.size.x - 10, 59), "BUILD QUEUE %d" % bay.production_count if available else "BUILD QUEUE —", 11, "muted")
+	for slot in range(Model.SLOT_COUNT):
+		_draw_slot(index, slot)
+	_line(rect, rect.position.y + 318)
+	var selected := _selected_bay() == bay_id
+	_fit_text(rect.position + Vector2(10, 332), "SELECTED: " + selected_id if selected else "NO UNIT SELECTED", rect.size.x - 20, 11, "accent" if selected else "muted")
+	for command in range(COMMANDS.size()):
+		var action: String = COMMANDS[command]
+		var button = hit_buttons.get(_command_button(bay_id, action))
+		if action == "cancel" and (button == null or not button.visible):
+			draw_rect(command_rect(index, command), _color("border"), false)
+			continue
+		var caption: String = "CONFIRM" if action == "abandon" and not _confirm_id.is_empty() and selected else action.to_upper()
+		_draw_key(command_rect(index, command), caption, button != null and not button.disabled)
+
+func _draw_slot(index: int, slot: int) -> void:
+	var bay_id: String = Model.BAY_IDS[index]
+	var row := _row(bay_id, slot)
+	var rect := slot_rect(index, slot)
+	var key := _row_key(bay_id, slot)
+	var selected := not key.is_empty() and selected_id == key
+	draw_rect(rect, _color("background"))
+	draw_rect(rect, _color("accent" if selected else "border"), false, 2.0 if selected else 1.0)
+	if row.is_empty():
+		_caption(rect.position + Vector2(8, 18), "SLOT %02d" % (slot + 1), 12, "muted")
+		_center(rect.get_center() + Vector2(0, 7), "NO TELEMETRY", 12, "muted")
+		return
+	var status: String = row.state
+	var role := _status_role(status)
+	var id: String = row.id if not str(row.id).is_empty() else "SLOT %02d" % (slot + 1)
+	_fit_text(rect.position + Vector2(8, 17), id, 91, 13, "text_bright")
+	if row.has("endurance"):
+		_right(rect.position + Vector2(140, 17), "%d%%" % roundi(float(row.endurance) / Model.ENDURANCE_SECONDS * 100.0), 12, role)
+	else:
+		_right(rect.position + Vector2(140, 17), UNKNOWN, 12, "muted")
+	var texture: Texture2D = DRONE_ART[index]
+	draw_texture_rect(texture, fitted_art(Rect2(rect.position + Vector2(6, 25), Vector2(48, 43)), texture.get_size()), false, _color(role))
+	var bar := Rect2(rect.position + Vector2(59, 26), Vector2(80, 6))
+	draw_rect(bar, _color("panel_alt"))
+	if row.has("endurance"):
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(row.endurance) / Model.ENDURANCE_SECONDS, bar.size.y)), _color(role))
+	elif status == "BUILDING":
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * (1.0 - float(row.remaining) / Model.PRODUCTION_SECONDS), bar.size.y)), _color(role))
+	_fit_text(rect.position + Vector2(59, 48), status, 85, 11, role)
+	var info := ""
+	if row.has("charge_remaining"):
+		info = "FULL " + _duration(row.charge_remaining)
+	elif row.has("repair_remaining"):
+		info = "FIX " + _duration(row.repair_remaining)
+	elif status == "QUEUED":
+		info = "QUEUE %d" % row.queue_position
+	elif row.has("remaining"):
+		info = _duration(row.remaining)
+	elif status == "READY":
+		info = "AVAILABLE"
+	elif status == "DISABLED":
+		info = "RECOVERY"
+	_fit_text(rect.position + Vector2(59, 64), info, 85, 11, "muted")
+
+func _detail_field(y: int, key: String, value: String, role: String = "text") -> void:
+	_fit_text(Vector2(354, y), key, 115, 11, "muted")
+	var width := minf(136, _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+	_fit_text(Vector2(606 - width, y), value, 136, 12, role)
+
+func _draw_information() -> void:
+	_frame(DETAIL_RECT)
+	draw_rect(Rect2(343, 49, 274, 27), _color("panel_alt"))
+	_caption(Vector2(354, 68), "UNIT / TASK INFORMATION", 13, "text_bright")
+	var row := _selected_row()
+	if not row.is_empty():
+		var status: String = row.state
+		var role := _status_role(status)
+		_caption(Vector2(354, 97), str(row.id) if not str(row.id).is_empty() else "REPLACEMENT SLOT %d" % (row.slot + 1), 16, "text_bright")
+		var task := status + (" / " + str(row.operation) if row.has("operation") else "")
+		_fit_text(Vector2(354, 117), task, 252, 13, role)
+		if row.has("endurance"):
+			_detail_field(137, "CHARGE", "%d%%" % roundi(float(row.endurance) * 100.0 / Model.ENDURANCE_SECONDS))
+		if row.has("target"):
+			_detail_field(155, "TARGET", str(row.target))
+		elif row.has("performer"):
+			_detail_field(155, "RECOVERY UNIT", str(row.performer))
+		elif status == "DISABLED":
+			_detail_field(155, "RETRIEVAL", "AVAILABLE" if "retrieve" in row.actions else "UNAVAILABLE")
+		elif status == "QUEUED":
+			_detail_field(155, "QUEUE POSITION", str(row.queue_position))
+		elif status == "ROUTINE":
+			_detail_field(155, "ASSIGNMENT", "ROUTINE ROTA")
+		if row.has("work_remaining"):
+			_detail_field(173, "WORK IN", _duration(row.work_remaining))
+		if row.has("remaining"):
+			_detail_field(191, "BUILD REMAINING" if status in ["BUILDING", "QUEUED"] else "RETURN IN", _duration(row.remaining) if status != "QUEUED" else UNKNOWN)
+		if row.has("charge_remaining"):
+			_detail_field(209, "FULL CHARGE IN", _duration(row.charge_remaining))
+		if row.has("repair_remaining"):
+			_detail_field(227, "REPAIR IN", _duration(row.repair_remaining))
+		elif status == "BAY_REPAIR":
+			_detail_field(227, "REPAIR", "WAITING")
+		if not _confirm_id.is_empty() and _confirm_id == selected_id:
+			_fit_text(Vector2(354, 245), "ABANDON " + selected_id + "?", 252, 12, "alert_warning")
+			_fit_text(Vector2(354, 260), "LOSS IRREVERSIBLE / BUILD REPLACEMENT", 252, 11, "alert_warning")
+	elif selected_id in Model.BAY_IDS:
+		var bay := _bay(selected_id)
+		_caption(Vector2(354, 98), selected_id, 16, "text_bright")
+		_detail_field(124, "CONDITION", str(bay.get("condition", "NO TELEMETRY")))
+		_detail_field(146, "SUPPLY", _power_label(bay))
+		_detail_field(168, "DOCK CAPACITY", str(bay.get("dock_limit", UNKNOWN)))
+		_detail_field(190, "ASSIGNED", str(bay.get("assigned", UNKNOWN)))
+		_detail_field(212, "BUILD QUEUE", str(bay.get("production_count", UNKNOWN)))
+	elif selected_id == Model.MATERIAL_PICKUP:
+		_caption(Vector2(354, 98), Model.MATERIAL_PICKUP, 16, "text_bright")
+		_detail_field(126, "SUPPLY", _power_label(_readings.get("material", {})))
+		_detail_field(150, "TRANSFERS", "UNAVAILABLE")
+		_caption(Vector2(354, 184), "DOUBLE CLICK FOR STATUS", 12, "muted")
+	else:
+		_caption(Vector2(354, 98), "SERVICE SUMMARY", 16, "text_bright")
+		var schedule: Dictionary = _readings.get("schedule", {})
+		_detail_field(126, "ROUTINE DRONES", "%s/06" % schedule.get("routine", UNKNOWN))
+		_detail_field(150, "ROSTER", ("ACTIVE" if schedule.configured else "NO TARGETS") if schedule.get("available", false) else UNKNOWN)
+		_detail_field(174, "TARGETS", str(schedule.get("targets", UNKNOWN)))
+		_detail_field(198, "OVERDUE", str(schedule.get("overdue", UNKNOWN)))
+		_fit_text(Vector2(354, 224), "SELECT A BAY OR UNIT", 252, 12, "muted")
+	if not _feedback.is_empty() and _confirm_id.is_empty():
+		_line(DETAIL_RECT, 239)
+		_fit_text(Vector2(354, 257), _feedback, 252, 11, "alert_warning" if _feedback_rejected else "accent")
+
+func _draw_material(rect: Rect2) -> void:
+	var material: Dictionary = _readings.get("material", {})
+	_frame(rect, "accent" if selected_id == Model.MATERIAL_PICKUP else "border_bright")
+	draw_rect(Rect2(rect.position + Vector2.ONE, Vector2(rect.size.x - 2, 27)), _color("panel_alt"))
+	_caption(rect.position + Vector2(12, 19), "MATERIAL PICKUP", 14, "text_bright")
+	_right(rect.position + Vector2(rect.size.x - 10, 19), Model.MATERIAL_PICKUP, 11)
+	var status := "NO TELEMETRY"
+	var role := "muted"
+	if material.get("available", false):
+		status = "OPERATIONAL" if material.operational else "FAULT"
+		role = "text_bright" if material.operational else "alert_warning"
+	draw_texture_rect(MATERIAL_ART, fitted_art(Rect2(rect.position + Vector2(12, 34), Vector2(rect.size.x - 24, rect.size.y - 78)), MATERIAL_ART.get_size()), false, _color(role))
+	_caption(rect.position + Vector2(12, rect.size.y - 25), status, 12, role)
+	_right(rect.position + Vector2(rect.size.x - 10, rect.size.y - 25), _power_label(material), 12)
+	_line(rect, rect.end.y - 18)
+	_caption(rect.position + Vector2(12, rect.size.y - 5), "TRANSFERS UNAVAILABLE", 11, "muted")
+
+func _draw_placeholder() -> void:
+	_frame(Rect2(12, 52, 936, 378))
+	if instrument == "logistics_material":
+		_draw_material(Rect2(32, 74, 390, 236))
+		_caption(Vector2(446, 105), "// CONFIGURATION", 18, "text_bright")
+		_caption(Vector2(446, 137), "MATERIAL HANDLING CONTROLS NOT IMPLEMENTED", 13, "muted")
+	elif instrument == "logistics_schedule":
+		_caption(Vector2(32, 94), "// DETAILED INSPECTION REGISTER", 18, "text_bright")
+		_caption(Vector2(32, 128), "DETAILED SCHEDULE INSTRUMENT NOT IMPLEMENTED", 14, "muted")
+	else:
+		_caption(Vector2(32, 94), "// SERVICE CENTER DIAGNOSTICS", 18, "text_bright")
+		_caption(Vector2(32, 128), "DIAGNOSTIC INSTRUMENT NOT IMPLEMENTED", 14, "muted")
+	_caption(Vector2(32, 408), "BACK TO SERVICE CENTER", 13, "accent")

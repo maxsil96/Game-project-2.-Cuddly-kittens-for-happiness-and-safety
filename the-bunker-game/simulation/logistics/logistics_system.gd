@@ -203,20 +203,39 @@ func strand_drone_for_scenario(id: String) -> bool:
 
 # Retrieval commits one healthy repair drone for the entire 70-second
 # journey. The stranded unit keeps its original assigned slot.
-func request_retrieval(target: String, now: int, allocation: Dictionary) -> Dictionary:
-	if now < _roster_start or not _drones.has(target) or not _drones[target].disabled or _being_retrieved(target) or not _bay_available(REPAIR_BAY, allocation):
-		return {}
+func _retriever_for(target: String, allocation: Dictionary) -> String:
+	if not _drones.has(target) or not _drones[target].disabled or _being_retrieved(target) or not _bay_available(REPAIR_BAY, allocation):
+		return ""
 	for id in _bays[REPAIR_BAY].slots:
 		if not _docked(id):
 			continue
 		var drone: Dictionary = _drones[id]
-		if drone.repair_remaining != 0 or drone.endurance < RETRIEVAL_SECONDS:
-			continue
-		var order := _next_order
-		_next_order += 1
-		_retrievals[id] = {"target": target, "order": order, "started_at": now, "remaining": RETRIEVAL_SECONDS}
-		return {"order": order, "drone": id}
-	return {}
+		if drone.repair_remaining == 0 and drone.endurance >= RETRIEVAL_SECONDS:
+			return id
+	return ""
+
+func request_retrieval(target: String, now: int, allocation: Dictionary) -> Dictionary:
+	if now < _roster_start:
+		return {}
+	var id := _retriever_for(target, allocation)
+	if id.is_empty():
+		return {}
+	var order := _next_order
+	_next_order += 1
+	_retrievals[id] = {"target": target, "order": order, "started_at": now, "remaining": RETRIEVAL_SECONDS}
+	return {"order": order, "drone": id}
+
+# Operator eligibility includes a functioning observation path for the
+# selected target. Owner/scenario calls can still exercise physical recovery.
+func recovery_actions(id: String, allocation: Dictionary) -> Array[String]:
+	var actions: Array[String] = []
+	var bay_id := _bay_for_drone(id)
+	if bay_id.is_empty() or not _bay_available(bay_id, allocation) or not _drones[id].disabled or _being_retrieved(id):
+		return actions
+	if not _retriever_for(id, allocation).is_empty():
+		actions.append("retrieve")
+	actions.append("abandon")
+	return actions
 
 # Explicit irreversible authorization. An empty string is a reserved slot,
 # never a spare installed drone. Every empty slot has exactly one queued job.
@@ -431,6 +450,97 @@ func damage_bay_for_scenario(id: String) -> bool:
 
 func set_material_pickup_operational_for_scenario(operational: bool) -> void:
 	_material_pickup_operational = operational
+
+# Detached projection, requested only for the visible instrument or a
+# command boundary. No hidden fleet state, live countdown, or guessed
+# historical charge is exposed through a failed reporting path.
+func service_readings(allocation: Dictionary, now: int) -> Dictionary:
+	var bays := {}
+	var repair_reporting := _bay_available(REPAIR_BAY, allocation)
+	for bay_id in BAY_IDS:
+		var bay: Dictionary = _bays[bay_id]
+		var available := _bay_available(bay_id, allocation)
+		var reading := {"available": available, "requested_kw": _bay_demand(bay),
+			"delivered_kw": float(allocation.get(bay_id, 0.0))}
+		bays[bay_id] = reading
+		if not available:
+			continue
+		var slots: Array[Dictionary] = []
+		var chargers := _dock_limit(bay)
+		var repairs := chargers
+		for index in range(SLOT_COUNT):
+			var id: String = bay.slots[index]
+			var row := {"slot": index, "id": id}
+			if id.is_empty():
+				for queue_index in range(bay.production.size()):
+					var job: Dictionary = bay.production[queue_index]
+					if job.slot == index:
+						row["state"] = "BUILDING" if queue_index == 0 else "QUEUED"
+						row["remaining"] = job.remaining
+						row["queue_position"] = queue_index + 1
+						break
+				slots.append(row)
+				continue
+			var drone: Dictionary = _drones[id]
+			var status := drone_docked_state(id)
+			row["state"] = status
+			row["actions"] = recovery_actions(id, allocation)
+			if not drone.disabled:
+				row["endurance"] = drone.endurance
+			if _docked(id):
+				if drone.endurance < ENDURANCE_SECONDS and chargers > 0:
+					row["charge_remaining"] = ceili(float(ENDURANCE_SECONDS - drone.endurance) / CHARGE_PER_SECOND)
+					chargers -= 1
+					if status == "TURNAROUND":
+						row.state = "CHARGING"
+				elif status == "TURNAROUND":
+					row.state = "WAIT CHARGE"
+				if drone.repair_remaining > 0 and repairs > 0:
+					row["repair_remaining"] = drone.repair_remaining
+					repairs -= 1
+			elif drone.routine:
+				row["remaining"] = drone.endurance
+			elif _missions.has(id):
+				var mission: Dictionary = _missions[id]
+				row["target"] = mission.target
+				row["operation"] = mission.kind
+				row["remaining"] = mission.remaining
+				if mission.remaining > RETURN_SECONDS:
+					row["work_remaining"] = int(mission.remaining) - RETURN_SECONDS
+			elif _retrievals.has(id):
+				var retrieval: Dictionary = _retrievals[id]
+				row["target"] = retrieval.target
+				row["remaining"] = retrieval.remaining
+			elif status == "RETRIEVING" and repair_reporting:
+				for performer in _retrievals:
+					if _retrievals[performer].target == id:
+						row["performer"] = performer
+						row["remaining"] = _retrievals[performer].remaining
+						break
+			slots.append(row)
+		reading["condition"] = bay.condition
+		reading["slots"] = slots
+		reading["capacity"] = SLOT_COUNT
+		reading["dock_limit"] = _dock_limit(bay)
+		reading["assigned"] = SLOT_COUNT - bay.production.size()
+		reading["production_count"] = bay.production.size()
+	var schedule := {"available": bays[INSPECTION_BAY].available}
+	if schedule.available:
+		schedule["configured"] = _rota.has_targets()
+		schedule["routine"] = routine_capacity()
+		var inspections := received_inspections(now)
+		var overdue := 0
+		for record in inspections:
+			if record.overdue_seconds > 0:
+				overdue += 1
+		schedule["targets"] = inspections.size()
+		schedule["overdue"] = overdue
+	var material_kw := float(allocation.get(MATERIAL_PICKUP, 0.0))
+	var material_powered := is_finite(material_kw) and material_kw + SUPPLY_EPS >= BASE_KW
+	var material := {"available": material_powered, "delivered_kw": material_kw, "requested_kw": BASE_KW}
+	if material_powered:
+		material["operational"] = _material_pickup_operational
+	return {"bays": bays, "schedule": schedule, "material": material}
 
 func export_state() -> Dictionary:
 	return {"bays": _bays.duplicate(true), "drones": _drones.duplicate(true),

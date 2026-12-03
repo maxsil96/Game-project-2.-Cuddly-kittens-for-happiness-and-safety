@@ -181,6 +181,24 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
 	return {"accepted": accepted, "message": message}
 
+# Recovery commands are available only for currently observed, eligible
+# disabled units. Reject stale target identity or unavailable supply without
+# mutation or publication. Abandonment additionally requires confirmation.
+func logistics_command(action: String, target: String, confirmed: bool = false) -> Dictionary:
+	var accepted := false
+	if not _config_paused:
+		var allocation := state.logistics_allocation()
+		if action in state.logistics.recovery_actions(target, allocation):
+			match action:
+				"retrieve":
+					accepted = not state.logistics.request_retrieval(target, state.scenario_seconds(), allocation).is_empty()
+				"abandon":
+					accepted = state.logistics.abandon_drone(target, confirmed, allocation)
+	if accepted:
+		state.refresh_communications_power()
+		_publish_readings()
+	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED"]}
+
 # Installed communications controls. Scenario component health is not exposed.
 func communications_command(action: String, target: String) -> Dictionary:
 	var model = state.communications

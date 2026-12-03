@@ -31,6 +31,7 @@ const RemoteNodePage = preload("res://ui/remote_node_page.gd")
 const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
+const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -97,7 +98,7 @@ var _control_selection := ""
 var _control_commands: Dictionary = {}
 # Instrument ownership, not visit history. Feeder detail shares the
 # distribution page script but has the selector as its immediate parent.
-const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
+const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "logistics_diagnostics": "logistics_service", "logistics_schedule": "logistics_service", "logistics_material": "logistics_service", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
@@ -533,6 +534,8 @@ func _dispatch_context(slot: int) -> void:
 				_switch_subsystem("logistics")
 			elif page == "logistics":
 				_open_logistics_facility(action, _logistics_page)
+		"logistics_diagnostics", "logistics_schedule", "logistics_material":
+			_open_service_instrument(action, _logistics_page as ServiceCenterPage)
 		"data":
 			_switch_subsystem("data")
 		"settings":
@@ -669,7 +672,21 @@ func _render() -> void:
 		_build_balance_header()
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
-	if page == "logistics" or page in LogisticsPage.FACILITIES:
+	if page == ServiceCenterPage.SERVICE or page in ServiceCenterPage.SUBPAGES:
+		shell.heading.text = "MFD // LOGISTICS / SERVICE CENTER"
+		var service := ServiceCenterPage.new(preferences.palette, page)
+		_logistics_page = service
+		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(service)
+		service.instrument_requested.connect(_open_service_instrument.bind(service))
+		service.recovery_requested.connect(_service_recovery_command.bind(service))
+		service.refresh(station_session.state.logistics_readings())
+		if page == ServiceCenterPage.SERVICE:
+			_bind(captions, 0, "DIAG.", "logistics_diagnostics")
+			_bind(captions, 1, "SCHEDULE", "logistics_schedule")
+			_bind(captions, 2, "MAT. STATUS", "logistics_material")
+		_bind(captions, 7, "BACK", PARENTS[page])
+	elif page == "logistics" or page in LogisticsPage.FACILITIES:
 		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
 		_logistics_page = LogisticsPage.new(preferences.palette, page, _logistics_activity_preview)
 		_logistics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1074,6 +1091,8 @@ func _comms_rack_conditions(terminal: String) -> Dictionary:
 	return conditions
 
 func _refresh_overview() -> void:
+	if is_instance_valid(_logistics_page) and _logistics_page is ServiceCenterPage:
+		(_logistics_page as ServiceCenterPage).refresh(station_session.state.logistics_readings())
 	_refresh_archive()
 	_update_data_indicator()
 	var active_alerts := station_session.state.alerts.readings()
@@ -1167,6 +1186,8 @@ func _refresh_overview() -> void:
 
 # Cancel only uncommitted pointer drags; never issue equipment commands.
 func _cancel_active_drag() -> bool:
+	if is_instance_valid(_logistics_page) and _logistics_page is ServiceCenterPage and (_logistics_page as ServiceCenterPage).cancel_confirmation():
+		return true
 	if is_instance_valid(_distribution) and _distribution.cancel_drag():
 		return true
 	if is_instance_valid(_power_management) and _power_management.cancel_preview():
@@ -1201,6 +1222,17 @@ func _open_logistics_facility(destination: String, source: LogisticsPage) -> voi
 		return
 	page = destination
 	_render()
+
+func _open_service_instrument(destination: String, source: ServiceCenterPage) -> void:
+	if page != ServiceCenterPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or not ServiceCenterPage.SUBPAGES.has(destination):
+		return
+	page = destination
+	_render()
+
+func _service_recovery_command(action: String, target: String, confirmed: bool, source: ServiceCenterPage) -> void:
+	if page != ServiceCenterPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or source.selected_id != target:
+		return
+	source.command_feedback(station_session.logistics_command(action, target, confirmed))
 
 func _navigate_parent() -> void:
 	if page == "distribution" and not _distribution_target.is_empty():

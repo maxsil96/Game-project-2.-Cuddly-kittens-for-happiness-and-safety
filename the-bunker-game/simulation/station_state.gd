@@ -137,6 +137,17 @@ func _communications_allocation(requests: Array[Dictionary]) -> Dictionary:
 		allocation[request.id] = electrical.consumer_delivered_kw(request.id)
 	return allocation
 
+# Narrow current supply/observation projection for the service terminal.
+# Never export the authoritative logistics snapshot to UI.
+func logistics_allocation() -> Dictionary:
+	var allocation := {}
+	for id in [Logistics.INSPECTION_BAY, Logistics.REPAIR_BAY, Logistics.MATERIAL_PICKUP]:
+		allocation[id] = electrical.consumer_delivered_kw(id)
+	return allocation
+
+func logistics_readings() -> Dictionary:
+	return logistics.service_readings(logistics_allocation(), scenario_seconds())
+
 # Commands re-solve without integrating time. Publish a coherent current supply.
 func refresh_communications_power() -> void:
 	if profiler != null:

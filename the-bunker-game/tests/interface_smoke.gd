@@ -17,6 +17,8 @@ const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
+const ServiceCenterPage = preload("res://ui/service_center_page.gd")
+const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -86,6 +88,7 @@ func _run() -> void:
 	await _test_logistics_navigation()
 	await _test_logistics_layout()
 	await _test_logistics_preview()
+	await _test_service_center()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -2104,6 +2107,106 @@ func _test_logistics_preview() -> void:
 	check(not app._logistics_page.is_processing() and app._logistics_page._activity_layer == null, "Disabled preview has no recurring work or allocated effect layer")
 	check(app.station_session.state.export_state() == before, "Preview and navigation do not mutate station state")
 	app.queue_free()
+	await process_frame
+
+func _test_service_center() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	await process_frame
+	var service: ServiceCenterPage = app._logistics_page
+	var state: State = app.station_session.state
+	var initial := state.export_state()
+	check(service is ServiceCenterPage and not service.is_processing(), "Service center live retained instrument")
+	check(service._readings.bays[Logistics.INSPECTION_BAY].slots.size() == 6 and service._readings.bays[Logistics.REPAIR_BAY].slots.size() == 6, "Service center initial live fleet")
+	for destination in ServiceCenterPage.HEADER_KEYS:
+		_tap_button_signals(service.hit_buttons[destination])
+		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Service center header navigation: " + destination)
+		service.instrument_requested.emit("logistics_schedule")
+		check(app.page == destination, "Stale service source cannot navigate")
+		app._dispatch(7)
+		service = app._logistics_page
+	check(state.export_state() == initial, "Service center navigation does not mutate simulation")
+	await process_frame
+	await process_frame
+	var point: Vector2 = service.hit_buttons[Logistics.MATERIAL_PICKUP].get_global_rect().get_center()
+	_left_button(point, true, true)
+	_left_button(point, false)
+	check(app.page == "logistics_material", "Service center material pickup double click")
+	if app.page == "logistics_material":
+		app._dispatch(7)
+	service = app._logistics_page
+	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Service center graphical recovery fixture")
+	state.refresh_communications_power()
+	app._refresh_overview()
+	var slot: Button = service.hit_buttons["IBAY-01:slot:0"]
+	var abandon: Button = service.hit_buttons["IBAY-01:abandon"]
+	var retrieve: Button = service.hit_buttons["IBAY-01:retrieve"]
+	_tap_button_signals(slot)
+	check(service.selected_id == "ID-01" and not abandon.disabled and not retrieve.disabled, "Service center selected disabled unit exposes eligible controls")
+	var before := state.export_state()
+	_tap_button_signals(abandon)
+	check(service._confirm_id == "ID-01" and state.export_state() == before and not service.hit_buttons["IBAY-01:cancel"].disabled, "Service center abandonment confirmation is UI-only")
+	app._dispatch(7)
+	check(app.page == "logistics_service" and service._confirm_id.is_empty() and state.export_state() == before, "Service center BACK cancels confirmation")
+	# Held command must not retarget a different selection on release.
+	retrieve.button_down.emit()
+	_tap_button_signals(service.hit_buttons["IBAY-01:slot:1"])
+	retrieve.button_up.emit()
+	retrieve.pressed.emit()
+	check(service.selected_id == "ID-02" and state.export_state() == before, "Service center held command cannot change target")
+	_tap_button_signals(retrieve)
+	check(state.logistics.drone_docked_state("ID-02") == "RETRIEVING" and state.elapsed_seconds() == 0, "Service center validated retrieval")
+	_tap_button_signals(slot)
+	_tap_button_signals(abandon)
+	_tap_button_signals(abandon)
+	check(state.logistics.drone_docked_state("ID-01").is_empty() and service._readings.bays[Logistics.INSPECTION_BAY].slots[0].state == "BUILDING", "Service center confirmed abandonment updates reserved slot")
+	_tap_button_signals(slot)
+	check(service.selected_id == "IBAY-01:slot:0", "Service center construction slot selected")
+	state.electrical.set_connected("FDR-03", false)
+	state.refresh_communications_power()
+	app._refresh_overview()
+	check(service.selected_id.is_empty() and not service._readings.bays[Logistics.INSPECTION_BAY].has("slots") and abandon.disabled and retrieve.disabled, "Service center outage blanks state and revokes commands")
+	var after := state.export_state()
+	service.recovery_requested.emit("abandon", "ID-02", true)
+	check(state.export_state() == after, "Service center unavailable action cannot mutate")
+	app._dispatch(7)
+	service.instrument_requested.emit("logistics_diagnostics")
+	check(app.page == "logistics", "Service center detached source rejected")
+	app.queue_free()
+	await process_frame
+
+	# All palettes and target logical resolutions; no overlapping command hits.
+	var shell := Shell.new()
+	root.add_child(shell)
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			var panel := ServiceCenterPage.new(palette)
+			panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(panel)
+			var station := State.new(TimingFixture.new())
+			panel.refresh(station.logistics_readings())
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			for button in panel.hit_buttons.values():
+				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
+			check(panel.hit_buttons.size() == 24 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
+			for index in range(2):
+				for slot_index in range(6):
+					var rect := ServiceCenterPage.slot_rect(index, slot_index)
+					check(ServiceCenterPage.BAY_RECTS[index].encloses(rect), "Service center slot inside bay")
+					for key in range(3):
+						check(not rect.intersects(ServiceCenterPage.command_rect(index, key)), "Service center slot clears command footer")
+			shell.content.remove_child(panel)
+			panel.queue_free()
+	shell.queue_free()
 	await process_frame
 
 func _test_shared_softkey_holds() -> void:

@@ -167,11 +167,11 @@ static func run(check: Callable) -> void:
 
 # Explicit legacy electrical test fixture; no elapsed time or fictitious
 # charging in the production station. Callers reconcile requests afterwards.
-static func fully_charge_for_fixture(owner: Logistics) -> void:
+static func fully_charge_for_fixture(owner: Logistics, now: int) -> void:
 	var snapshot := owner.export_state()
 	for drone in snapshot.drones.values():
 		drone.endurance = Logistics.ENDURANCE_SECONDS
-	var accepted := owner.restore_state(snapshot)
+	var accepted := owner.restore_state(snapshot, now)
 	assert(accepted, "Invalid fully charged logistics fixture")
 
 static func run_station(check: Callable) -> void:
@@ -198,7 +198,7 @@ static func run_station(check: Callable) -> void:
 		for j in range(19):
 			restored.advance(1.0)
 		check.call(state.export_state() == restored.export_state(), "Logistics bulk and restored per-second continuation")
-		check.call(state.logistics.drone_docked_state("ID-02") == "READY" and electrical.consumer_reading(Logistics.INSPECTION_BAY).requested_kw == 12.0, "Logistics charge boundary updates next demand")
+		check.call(state.logistics.drone_docked_state("ID-02") == "ROUTINE" and electrical.consumer_reading(Logistics.INSPECTION_BAY).requested_kw == 12.0, "Logistics charge boundary dispatches routine inspector and updates next demand")
 	var corrupt := state.export_state()
 	corrupt.logistics.drones["ID-02"].endurance = -1
 	check.call(not State.new().restore_candidate(corrupt).is_empty(), "Logistics rejects invalid owner in station restore")

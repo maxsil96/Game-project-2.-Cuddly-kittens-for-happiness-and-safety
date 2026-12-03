@@ -104,6 +104,7 @@ func _without_aux() -> Electrical:
 	return model
 
 func _run() -> void:
+	_test_welded_tie()
 	_test_electrical_persistence()
 	_test_conditional_solver()
 	_test_atomic_reorder()
@@ -857,6 +858,42 @@ func _test_atomic_reorder() -> void:
 	check(not m.reorder_priority("DROP-B", "DROP-C", false) and not m.reorder_priority("DROP-B", "DROP-B", false), "Invalid cross-group and same-row drops")
 	check(before == m.readings(), "Rejected drops nonmutating")
 	check_balance(m)
+
+func _test_welded_tie() -> void:
+	var model := Electrical.new()
+	var initial := model.export_state()
+	check(not model.weld_tie_for_scenario() and model.export_state() == initial, "An open tie cannot form a weld")
+	check(model.set_tie_closed(true), "Close healthy tie")
+	var healthy := model.readings()
+	var observed := model.observation_readings()
+	check(model.weld_tie_for_scenario() and model.readings() == healthy and model.observation_readings() == observed, "Latent weld changes physical truth but not operational telemetry")
+	check(model.acquire_service_finding("BT-01", 100) == "CONTACT WELDED CLOSED" and model.acquire_service_finding("UNKNOWN", 100).is_empty(), "Physical acquisition identifies only supported contact fault")
+	check(model.set_tie_closed(false), "Welded tie accepts OPEN command")
+	var failed: Dictionary = model.readings().tie
+	check(failed.closed and not failed.commanded_closed and failed.position_mismatch, "Welded tie retains actual position and reports mismatch")
+	check_balance(model)
+	check(model.readings().tie.power_kw == healthy.tie.power_kw, "Failed OPEN preserves physical power topology")
+	check(not model.weld_tie_for_scenario(true), "Already welded tie is not reset by repeated injection")
+	var snapshot := model.export_state()
+	var restored := Electrical.new()
+	check(restored.restore_state(snapshot) and restored.export_state() == snapshot and restored.readings() == model.readings(), "Latent fault and last failed command survive restore")
+	var invalid := snapshot.duplicate(true)
+	invalid.tie_closed = false
+	check(not restored.restore_state(invalid) and restored.export_state() == snapshot, "Impossible open welded contact restore rejected atomically")
+	check(not restored.complete_service_repair("UNKNOWN", 140) and restored.export_state() == snapshot, "Wrong repair target rejected")
+	check(restored.complete_service_repair("BT-01", 140), "Physical repair removes weld")
+	check(restored.set_consumer_requests([]), "Reconcile changed repair topology even with no demand changes")
+	check(not restored.readings().tie.closed and not restored.tie_position_mismatch() and is_zero_approx(restored.readings().tie.power_kw), "Repair follows retained OPEN command and reconciles actual power topology")
+	check(not restored.complete_service_repair("BT-01", 140), "Completed weld repair cannot be repeated")
+	check(restored.acquire_service_finding("BT-01", 141) == "NO WELD DETECTED", "Subsequent inspection establishes no weld within its coverage")
+	var repaired := restored.export_state()
+	var repaired_copy := Electrical.new()
+	check(repaired_copy.restore_state(repaired) and repaired_copy.readings() == restored.readings(), "Repaired contact in commanded position survives restore")
+	var impossible := repaired.duplicate(true)
+	impossible.tie_closed = true
+	check(not repaired_copy.restore_state(impossible) and repaired_copy.export_state() == repaired, "Healthy contact with unmatched position rejected")
+	check(repaired_copy.set_tie_closed(true) and repaired_copy.readings().tie.closed and not repaired_copy.tie_position_mismatch(), "Repaired contact responds normally to subsequent CLOSE")
+	check_balance(repaired_copy)
 
 func _test_electrical_persistence() -> void:
 	var pristine := Electrical.new()

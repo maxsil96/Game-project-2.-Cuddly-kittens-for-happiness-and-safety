@@ -30,7 +30,7 @@ static func equipment_condition(unit: Dictionary, shared: float = 1.0) -> String
 	return "HEALTHY"
 
 static func severity_for(value: String) -> int:
-	return 2 if value in ["FAULT", "EMPTY", "CRITICAL", "OUTAGE", "INSUFFICIENT"] else (1 if value in ["DEGRADED", "LOW", "REDUCED", "PARTIAL", "ABORTED", "DEFICIT", "TIMEOUT"] else 0)
+	return 2 if value in ["FAULT", "EMPTY", "CRITICAL", "OUTAGE", "INSUFFICIENT", "WELD REPORTED", "POSITION MISMATCH"] else (1 if value in ["DEGRADED", "LOW", "REDUCED", "PARTIAL", "ABORTED", "DEFICIT", "TIMEOUT"] else 0)
 
 static func generator_operation(unit: Dictionary) -> String:
 	return "STARTING" if unit.startup_remaining > 0 else ("RUNNING" if unit.running else ("ABORTED" if unit.startup_result.begins_with("ABORTED") else "STOPPED"))
@@ -96,6 +96,11 @@ static func _assessment(r: Dictionary, detailed: bool) -> Dictionary:
 		if condition != "HEALTHY":
 			if detailed:
 				findings.append(_finding(panel.id, "CONDITION", condition, severity_for(condition)))
+	var tie_condition: String = r.tie.get("service_condition", "NOT ASSESSED")
+	var tie_mismatch: bool = r.tie.get("position_mismatch", false)
+	if tie_condition == "WELD REPORTED" or tie_mismatch:
+		faulty += 1
+		findings.append(_finding("BT-01", "CONTACT_FAULT", "POSITION MISMATCH" if tie_mismatch else "WELD REPORTED", 2))
 	var condition := "FAULT" if faulty > 0 else ("DEGRADED" if degraded > 0 else "HEALTHY")
 	var demand := {"A": 0.0, "B": 0.0}
 	var connected_deficit := 0.0
@@ -231,6 +236,8 @@ func _observations(r: Dictionary, report: Dictionary) -> Dictionary:
 	_record(records, "AUX-CTRL", "SUPPLY", "POWERED" if r.control_powered else "INSUFFICIENT")
 	_record(records, "DG-01", "FUEL", _band(r.fuel_l / r.fuel_capacity_l))
 	_record(records, "BT-01", "CONTACT", "CLOSED" if r.tie.closed else "OPEN")
+	_record(records, "BT-01", "POSITION FEEDBACK", "POSITION MISMATCH" if r.tie.get("position_mismatch", false) else "MATCH")
+	_record(records, "BT-01", "INSPECTION", r.tie.get("service_condition", "NOT ASSESSED"))
 	for bus in ["A", "B"]:
 		_record(records, "BUS-" + bus, "SUPPLY", "LIVE" if r.buses[bus].energized else "DEAD")
 	for feeder in r.feeders:
@@ -288,6 +295,16 @@ func _assess_alerts(r: Dictionary, report: Dictionary) -> Array[Dictionary]:
 		var code: String = finding.id
 		if code == "AUX-01/NORMAL_SUPPLY":
 			normal_deficit = true
+		elif code == "BT-01/CONTACT_FAULT":
+			# One alert for loss of tie control / unresolved received diagnosis.
+			# A historical diagnosis is not a new live physical observation.
+			var diagnosed: bool = r.tie.get("service_condition", "") == "WELD REPORTED"
+			var mismatch: bool = r.tie.get("position_mismatch", false)
+			var caption := "BT-01 POSITION MISMATCH" if mismatch else "BT-01 WELD REPORTED"
+			var description := "Received physical inspection reports a welded contact. The diagnosis remains unresolved." if diagnosed else "The reported contact position differs from the accepted command. Physical cause is not established by position feedback."
+			if mismatch and diagnosed:
+				description += " Commanded and reported positions differ."
+			result.append(_alert(code, target, Alerts.Severity.CAUTION, caption, description, "maintenance", target))
 		elif code.ends_with("/CONDITION") and (target.begins_with("GT-") or target.begins_with("DG-")):
 			var instrument := "geo" if target.begins_with("GT-") else "diesel"
 			result.append(_alert(code, target, Alerts.Severity.CAUTION, target + " " + String(finding.caption),

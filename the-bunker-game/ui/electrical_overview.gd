@@ -2,6 +2,9 @@ extends Control
 ## Single-line instrument with direct operator command requests. All electrical values and switch states come
 ## from one detached model snapshot. Coordinates are graphical, not simulation.
 signal command_requested(action: String, target: String)
+signal maintenance_service_requested(kind: String, target: String)
+# Injected by the active instrument controller. No query without selection.
+var maintenance_service_provider: Callable
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
@@ -32,6 +35,7 @@ var _frame: Color
 var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
+var _tie_fault_effect: TieFaultEffect
 var _cache_static := true
 var _static_target: Control
 var _static_viewport: SubViewport
@@ -86,6 +90,7 @@ func _ready() -> void:
 	add_child(_effects)
 	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_refresh_effects()
+	_refresh_tie_fault_effect()
 	_invalidate_static()
 
 # A single GPU-resident render target replaces replaying hundreds of static
@@ -225,6 +230,10 @@ func _draw_direct_text() -> void:
 func refresh(snapshot: Dictionary) -> void:
 	# Retain full precision for telemetry; invalidate drawings only when the
 	# visible state changes. A one-second energy tick often changes no pixels.
+	# A replaced tie command binding must not revive a held press even if
+	# another command restores the original binding before release.
+	if _pressed.get("key") == "BT-01/contact" and not _readings.is_empty() and _readings.tie.commanded_closed != snapshot.tie.commanded_closed:
+		_pressed = {}
 	_readings = snapshot
 	var region_key := _region_signature()
 	if region_key != _region_key:
@@ -237,6 +246,7 @@ func refresh(snapshot: Dictionary) -> void:
 		_static_key = next_key
 		_invalidate_static()
 	_refresh_effects()
+	_refresh_tie_fault_effect()
 	_refresh_maintenance()
 
 func refresh_diagnostics(report: Dictionary) -> void:
@@ -256,6 +266,21 @@ func _refresh_effects() -> void:
 	_motion_key = next_key
 	_effects.configure(_effect_geometry())
 
+# Lazily retain a tiny presentation-only animation above the schematic and
+# below maintenance windows. The real closed contact and flow stay visible.
+func _refresh_tie_fault_effect() -> void:
+	if not is_inside_tree() or not is_instance_valid(_effects):
+		return
+	var mismatch: bool = _readings.get("tie", {}).get("position_mismatch", false)
+	if mismatch and not is_instance_valid(_tie_fault_effect):
+		_tie_fault_effect = TieFaultEffect.new()
+		_tie_fault_effect.palette_id = palette_id
+		add_child(_tie_fault_effect)
+		move_child(_tie_fault_effect, _effects.get_index() + 1)
+		_tie_fault_effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if is_instance_valid(_tie_fault_effect):
+		_tie_fault_effect.set_fault_active(mismatch)
+
 # These keys describe presentation, not model state. Use the same precision
 # as the displayed text and bars; keep discrete status/flow changes exact.
 func _static_signature(r: Dictionary) -> Array:
@@ -267,7 +292,7 @@ func _static_signature(r: Dictionary) -> Array:
 		r.unserved_kw > EPS, r.solar_target, r.solar_output_kw > EPS,
 		"%.0f/%.0f" % [r.fuel_l, r.fuel_capacity_l],
 		_bar_fraction(r.fuel_l / r.fuel_capacity_l), r.fuel_l / r.fuel_capacity_l > 0.1,
-		r.tie.id, r.tie.from, r.tie.to, r.tie.closed, "%+.1f" % r.tie.power_kw,
+		r.tie.id, r.tie.from, r.tie.to, r.tie.closed, r.tie.get("position_mismatch", false), r.tie.get("service_condition", ""), "%+.1f" % r.tie.power_kw,
 		_flow_sign(r.tie.power_kw)]
 	var aux: Dictionary = r.auxiliary
 	key.append([aux.mode, aux.status, "%.0f/%.1f/%.1f/%.1f" % [aux.soc * 100.0, aux.output_kw.A, aux.output_kw.B, aux.charge_kw],
@@ -588,7 +613,7 @@ func _draw_inspection_links() -> void:
 func _region_signature() -> Array:
 	if _readings.is_empty():
 		return []
-	var key: Array = [selected_id, _readings.tie.closed, _readings.solar_target, _equipment_actions(selected_id)]
+	var key: Array = [selected_id, _readings.tie.closed, _readings.tie.commanded_closed, _readings.solar_target, _equipment_actions(selected_id)]
 	for group in ["generators", "feeders", "banks", "panels"]:
 		var entries: Array = []
 		for unit in _readings[group]:
@@ -619,7 +644,7 @@ func _build_hit_regions() -> Array[Dictionary]:
 		var load: Dictionary = item.record
 		regions.append(_contact(Rect2(item.x - 30, 166, 60, 39), load.id + "/contact", load.id, load.connected))
 		regions.append(_body_region(Rect2(item.x - 35, 205, 70, 48), load.id + "/body", load.id))
-	regions.append(_contact(Rect2(446, 119, 68, 77), "BT-01/contact", "BT-01", _readings.tie.closed))
+	regions.append(_contact(Rect2(446, 119, 68, 77), "BT-01/contact", "BT-01", _readings.tie.commanded_closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
 		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.connected))
@@ -729,6 +754,8 @@ func set_maintenance_mode(enabled: bool) -> void:
 			_maintenance.configure_geometry(CANVAS, HEADER_SIZE.y)
 			_maintenance.selection_changed.connect(_maintenance_selection_changed)
 			_maintenance.destination_requested.connect(_maintenance_navigation)
+			_maintenance.service_requested.connect(func(kind: String, target: String) -> void:
+				maintenance_service_requested.emit(kind, target))
 		_maintenance.set_active(true)
 		_refresh_maintenance(true)
 	else:
@@ -738,9 +765,13 @@ func set_maintenance_mode(enabled: bool) -> void:
 func close_maintenance_popup() -> bool:
 	return maintenance_active() and _maintenance.close_popup()
 
+func open_maintenance_target(target: String) -> bool:
+	return maintenance_active() and _maintenance.open_target(target)
+
 func _maintenance_selection_changed(target: String) -> void:
 	if maintenance_active() and not target.is_empty():
-		_maintenance.set_details(MaintenanceObservations.describe(_readings, target))
+		var service: Dictionary = maintenance_service_provider.call(target) if maintenance_service_provider.is_valid() else {}
+		_maintenance.set_details(MaintenanceObservations.describe(_readings, target, service))
 
 func _maintenance_navigation(destination: String, target: String) -> void:
 	if maintenance_active() and destination in ["inspect_selected", "inspect_diagnostics", "inspect_distribution", "inspect_power_management"]:
@@ -797,7 +828,7 @@ func _refresh_maintenance(force: bool = false) -> void:
 
 func show_result(result: Dictionary) -> void:
 	_command_result = result.message
-	_command_accepted = result.accepted
+	_command_accepted = result.accepted and not result.get("position_mismatch", false)
 	_invalidate_static()
 	_interaction_canvas.queue_redraw()
 
@@ -1021,9 +1052,25 @@ func _draw_tie(tie: Dictionary) -> void:
 	var x1 := A_END
 	var x2 := B_START
 	var cy := BUS_Y
-	_center(480, 132, tie.id, 12, _ink)
-	_center(480, 145, "CLOSED" if tie.closed else "OPEN", 10, _accent if tie.closed else _dim)
-	_horizontal_switch(x1, x2, cy, tie.closed, _bus_ink(tie.from), _bus_ink(tie.to))
+	var mismatch: bool = tie.get("position_mismatch", false)
+	var diagnosed: bool = tie.get("service_condition", "") == "WELD REPORTED"
+	var abnormal := mismatch or diagnosed
+	var fault_ink := Palettes.color(palette_id, "alert_warning") if mismatch else _warn
+	_center(480, 132, tie.id + (" !" if abnormal else ""), 12, fault_ink if abnormal else _ink)
+	_center(480, 145, "CLOSED" if tie.closed else "OPEN", 10, fault_ink if abnormal else (_accent if tie.closed else _dim))
+	if mismatch:
+		# The retained fault layer supplies the alternating contact glyph.
+		# Actual position remains explicit in the CLOSED/OPEN text and flow.
+		_line(Vector2(x1, cy), Vector2(473, cy), _bus_ink(tie.from))
+		_line(Vector2(487, cy), Vector2(x2, cy), _bus_ink(tie.to))
+		_shape_circle(Vector2(473, cy), 1.8, fault_ink)
+		_shape_circle(Vector2(487, cy), 1.8, fault_ink)
+		# Faint actual-position trace remains beneath both blinking glyphs.
+		_line(Vector2(473, cy), Vector2(487, cy if tie.closed else cy - 9), Color(fault_ink, 0.40))
+	else:
+		if diagnosed:
+			_center(480, 157, "WELD REPORTED", 9, _warn)
+		_horizontal_switch(x1, x2, cy, tie.closed, _bus_ink(tie.from), _bus_ink(tie.to))
 	_center(480, 184, "%+.1f kW" % tie.power_kw, 11, _accent if absf(tie.power_kw) > EPS else _dim)
 	if absf(tie.power_kw) > EPS:
 		_arrow(Vector2(480, 194), Vector2.RIGHT if tie.power_kw > 0.0 else Vector2.LEFT, _accent)
@@ -1313,6 +1360,86 @@ func _center(x: float, y: float, value: String, font_size: int, color: Color) ->
 func _right(pos: Vector2, value: String, font_size: int, color: Color) -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_text(pos - Vector2(width, 0), value, font_size, color)
+
+# Retained open/closed glyphs and a stepped message. Visibility changes
+# only at blink boundaries; no static schematic rebuild or model commands.
+class TieFaultEffect:
+	extends Control
+
+	const STEP := 0.5
+	const PERIOD := STEP * 2.0
+	var palette_id := "amber"
+	var phase := 0.0
+	var _fault_active := false
+	# Presentation-only latch; -1 forces the initial pose.
+	var _applied_pose := -1
+	var _layer: Node2D
+	var _closed_blade: Node2D
+	var _open_blade: Node2D
+	var _message: Node2D
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_layer = Node2D.new()
+		add_child(_layer)
+		_closed_blade = Node2D.new()
+		_closed_blade.position = Vector2(473, 166)
+		_layer.add_child(_closed_blade)
+		_closed_blade.draw.connect(_draw_blade.bind(_closed_blade, true))
+		_open_blade = Node2D.new()
+		_open_blade.position = Vector2(473, 166)
+		_layer.add_child(_open_blade)
+		_open_blade.draw.connect(_draw_blade.bind(_open_blade, false))
+		_message = Node2D.new()
+		_layer.add_child(_message)
+		_message.draw.connect(_draw_message)
+		resized.connect(_fit)
+		visibility_changed.connect(_update_processing)
+		_fit()
+		_update_pose()
+		_update_processing()
+
+	func set_fault_active(value: bool) -> void:
+		if value == _fault_active:
+			return
+		_fault_active = value
+		phase = 0.0
+		visible = value
+		_update_pose()
+		_update_processing()
+
+	func _fit() -> void:
+		var factor := minf(size.x / 960.0, size.y / 450.0)
+		_layer.position = (size - Vector2(960, 450) * factor) * 0.5
+		_layer.scale = Vector2.ONE * factor
+
+	func _update_processing() -> void:
+		set_process(_fault_active and is_visible_in_tree())
+
+	func _process(delta: float) -> void:
+		if not _fault_active or not is_visible_in_tree():
+			return
+		phase = fmod(phase + delta, PERIOD)
+		_update_pose()
+
+	func _update_pose() -> void:
+		var closed := phase < STEP
+		var pose := int(closed)
+		if pose == _applied_pose:
+			return
+		_applied_pose = pose
+		_closed_blade.visible = closed
+		_open_blade.visible = not closed
+		_message.self_modulate.a = 1.0 if closed else 0.45
+
+	func _draw_blade(blade: Node2D, closed: bool) -> void:
+		blade.draw_line(Vector2.ZERO, Vector2(14, 0 if closed else -9), Palettes.color(palette_id, "alert_warning"), 1.6, true)
+
+	func _draw_message() -> void:
+		var font := get_theme_default_font()
+		var value := "POS MISMATCH"
+		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		_message.draw_string(font, Vector2(480 - width * 0.5, 157), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Palettes.color(palette_id, "alert_warning"))
 
 # Retained outlines and batched transforms, independent of static text/geometry.
 class FlowEffects:

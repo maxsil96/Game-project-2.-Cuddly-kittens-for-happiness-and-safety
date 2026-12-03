@@ -9,7 +9,7 @@ static func run(check: Callable) -> void:
 	var reading := state.logistics_readings()
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots.size() == 6 and reading.bays[Logistics.REPAIR_BAY].slots.size() == 6, "Service terminal six observed slots per bay")
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].state == "READY" and reading.bays[Logistics.INSPECTION_BAY].slots[1].state == "CHARGING" and reading.bays[Logistics.INSPECTION_BAY].slots[1].charge_remaining == 20, "Service terminal observed charge state and eligible timer")
-	check.call(not reading.schedule.configured and reading.material.operational, "Service terminal truthful unconfigured roster and material status")
+	check.call(reading.schedule.configured and reading.schedule.targets == 1 and reading.schedule.overdue == 0 and reading.material.operational, "Service terminal truthful installed roster and material status")
 	for bay_id in Logistics.BAY_IDS:
 		check.call(reading.bays[bay_id].docked == 6 and reading.bays[bay_id].assigned == 6, "Service terminal initial dock occupancy")
 		for row in reading.bays[bay_id].slots:
@@ -66,9 +66,9 @@ static func run(check: Callable) -> void:
 	check.call(traffic.travel.size() == 1 and is_equal_approx(traffic.travel[0].progress, 0.5) and traffic.next_return == 15, "Service overview paired return progress")
 	session.advance(15.0)
 	traffic = state.logistics_traffic_readings()
-	check.call(traffic.travel.is_empty() and traffic.next_return == -1 and traffic.bays[Logistics.INSPECTION_BAY].away == 0 and traffic.bays[Logistics.REPAIR_BAY].away == 0, "Service overview arrival removes travel and return estimates")
+	check.call(traffic.travel.is_empty() and traffic.next_return > 0 and traffic.bays[Logistics.INSPECTION_BAY].away == state.logistics.routine_capacity() and traffic.bays[Logistics.REPAIR_BAY].away == 0, "Service overview retrieval arrival removes travel while routine inspectors remain away")
 	reading = state.logistics_readings()
-	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].docked and reading.bays[Logistics.INSPECTION_BAY].slots[0].state == "BAY_REPAIR" and reading.bays[Logistics.INSPECTION_BAY].docked == 5 and reading.bays[Logistics.REPAIR_BAY].slots[0].docked and reading.bays[Logistics.REPAIR_BAY].docked == 6, "Service terminal recovered and retrieving units both return to dock")
+	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].docked and reading.bays[Logistics.INSPECTION_BAY].slots[0].state == "BAY_REPAIR" and reading.bays[Logistics.INSPECTION_BAY].docked == 5 - state.logistics.routine_capacity() and reading.bays[Logistics.REPAIR_BAY].slots[0].docked and reading.bays[Logistics.REPAIR_BAY].docked == 6, "Service terminal recovered and retrieving units both return to dock")
 	session.free()
 	_debug_presets(check)
 

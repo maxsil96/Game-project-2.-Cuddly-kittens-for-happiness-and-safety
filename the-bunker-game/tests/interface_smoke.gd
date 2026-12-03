@@ -99,6 +99,7 @@ func _run() -> void:
 	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
 	await _test_electrical_maintenance()
+	await _test_weld_tie_debug()
 	await _test_maintenance_resize()
 	await _test_comms_live_indications()
 	await _test_network_pan_layout()
@@ -997,7 +998,7 @@ func _run() -> void:
 	check(not _has_route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC"), "Isolated AUX has no flow")
 	var model = app.station_session.state.electrical
 	# Stable fully charged fixture for unchanged-flow animation assertions.
-	preload("res://tests/logistics_owner_checks.gd").fully_charge_for_fixture(app.station_session.state.logistics)
+	preload("res://tests/logistics_owner_checks.gd").fully_charge_for_fixture(app.station_session.state.logistics, app.station_session.state.scenario_seconds())
 	app.station_session.state.refresh_communications_power()
 	app._refresh_overview()
 	var snapshot: Dictionary = app._electrical_overview._readings
@@ -1728,7 +1729,7 @@ func _test_electrical_maintenance() -> void:
 	check(model.export_state() == before and model.readings() == snapshot, "Observation resolution and all maintenance selections leave installed state unchanged")
 	var tie_point: Vector2 = overlay.get_global_rect().position + overlay._origin() + Vector2(480, 157) * overlay._factor()
 	_comms_click(tie_point)
-	check(overlay.selected_target == "BT-01" and overlay._details.get("inspection") == "NOT IMPLEMENTED" and model.export_state() == before, "Tie maintenance click opens actual detached details without operation")
+	check(overlay.selected_target == "BT-01" and overlay._details.get("inspection") == "NO REPORT RECEIVED" and overlay.action_available("INSPECT", "BT-01") and not overlay.action_available("REPAIR", "BT-01") and model.export_state() == before, "Tie maintenance click opens actual detached service details without operation")
 	if overlay.selected_target == "BT-01":
 		var popup_rect: Rect2 = overlay._popup_rect()
 		check(popup_rect.position.y >= 38.0 and Rect2(Vector2.ZERO, overlay.size).encloses(popup_rect), "Maintenance popup stays inside workspace below header")
@@ -1746,7 +1747,7 @@ func _test_electrical_maintenance() -> void:
 			var zone_rect: Rect2 = zone.rect
 			var center: Vector2 = overlay._origin() + zone_rect.get_center() * overlay._factor()
 			if popup_rect.has_point(center):
-				if not overlay._close_rect().has_point(center):
+				if overlay._binding_at(center).get("kind") == "popup":
 					obscured = {"point": popup_origin + center, "target": zone.target}
 			elif exposed.is_empty():
 				exposed = {"point": popup_origin + center, "target": zone.target}
@@ -1811,6 +1812,164 @@ func _test_electrical_maintenance() -> void:
 	check(app.page == "electrical" and not app._maintenance_mode and toggle.available, "Returning from unsupported instrument starts normal operation in initial slice")
 	app._dispatch(7)
 	check(app.page == "home", "Inactive overview BACK follows normal hierarchy")
+	app.queue_free()
+	await process_frame
+
+func _test_weld_tie_debug() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session = app.station_session
+	var model = session.state.electrical
+	check(not session.debug_weld_tie(), "Fault injection rejects outside paused developer boundary")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CLOSE + WELD BT-01"), "Paused DEBUG exposes explicit tie weld setup")
+	await process_frame
+	check(app.page == "electrical" and not session.is_config_paused() and model.readings().tie.closed and not model.tie_position_mismatch(), "Debug setup returns to electrical with latent welded contact")
+	if app.page == "electrical":
+		var overview = app._electrical_overview
+		var initial_signature: Array = overview._static_signature(model.readings())
+		_click_schematic(overview, Vector2(480, 157))
+		check(model.readings().tie.closed and model.tie_position_mismatch(), "Normal direct OPEN discovers failed position")
+		check(initial_signature != overview._static_signature(model.readings()), "Mismatch invalidates schematic visual signature")
+		var effect = overview._tie_fault_effect
+		check(is_instance_valid(effect) and effect.is_processing(), "Observed mismatch enables retained fault animation")
+		if is_instance_valid(effect):
+			var saved: Dictionary = session.state.export_state()
+			var geometry: Array = overview._geometry_commands
+			effect.phase = 0.0
+			effect._update_pose()
+			check(effect._closed_blade.visible and not effect._open_blade.visible and is_equal_approx(effect._message.self_modulate.a, 1.0), "Initial mismatch pose shows bright closed glyph")
+			effect._process(0.25)
+			check(effect._applied_pose == 1 and effect._closed_blade.visible and is_equal_approx(effect._message.self_modulate.a, 1.0), "Sub-phase advance retains the closed pose")
+			effect._process(0.25)
+			check(effect._applied_pose == 0 and not effect._closed_blade.visible and effect._open_blade.visible and is_equal_approx(effect._message.self_modulate.a, 0.45) and session.state.export_state() == saved and is_same(geometry, overview._geometry_commands), "Mismatch alternates retained glyphs without changing model or rebuilding schematic")
+			effect._process(0.5)
+			check(effect._applied_pose == 1 and effect._closed_blade.visible and not effect._open_blade.visible and is_equal_approx(effect._message.self_modulate.a, 1.0), "Full blink period restores the initial pose")
+			overview.hide()
+			check(not effect.is_processing(), "Hidden schematic suspends mismatch effect")
+			overview.show()
+			check(effect.is_processing(), "Visible unresolved mismatch resumes effect")
+		check(overview._command_result.contains("POSITION MISMATCH") and not overview._command_accepted, "Operator feedback distinguishes failed movement from accepted command")
+		_click_schematic(overview, Vector2(480, 157))
+		check(model.readings().tie.closed and model.readings().tie.commanded_closed and not model.tie_position_mismatch() and model.acquire_service_finding("BT-01", session.state.scenario_seconds()) == "CONTACT WELDED CLOSED", "Overview withdraws outstanding OPEN without repairing weld")
+		_click_schematic(overview, Vector2(480, 157))
+		check(model.tie_position_mismatch(), "Overview can reissue OPEN after withdrawal")
+		var held := InputEventMouseButton.new()
+		held.button_index = MOUSE_BUTTON_LEFT
+		var factor: float = minf(overview.size.x / 960.0, overview.size.y / 450.0)
+		held.position = (overview.size - Vector2(960, 450) * factor) * 0.5 + Vector2(480, 157) * factor
+		held.pressed = true
+		overview._gui_input(held)
+		session.electrical_command("close", "BT-01")
+		session.electrical_command("open", "BT-01")
+		held.pressed = false
+		overview._gui_input(held)
+		check(model.tie_position_mismatch(), "Restored tie command binding does not revive held overview press")
+		_click_schematic(overview, Vector2(613, 436))
+		await process_frame
+		check(app.page == "electrical_control" and app._electrical_controls.command_slots().get(3, {}).get("action") == "close", "Switchgear contextual control offers CLOSE for outstanding OPEN")
+		if app.page == "electrical_control":
+			var controls = app._electrical_controls
+			_click_equipment_diagram(controls._diagram, Vector2(240, 119))
+			check(model.readings().tie.commanded_closed and not model.tie_position_mismatch(), "Switchgear diagram withdraws OPEN")
+			check(controls.command_slots().get(3, {}).get("action") == "open", "Contextual binding follows command position")
+			_click_equipment_diagram(controls._diagram, Vector2(240, 119))
+			check(model.tie_position_mismatch(), "Switchgear diagram reissues OPEN")
+			app._dispatch(7)
+			await process_frame
+		overview = app._electrical_overview
+		app._set_maintenance_mode(true)
+		_click_schematic(overview, Vector2(480, 157))
+		var details: Dictionary = overview._maintenance._details
+		check(details.get("rows", []).has(["POSITION FEEDBACK", "MISMATCH"]) and details.get("condition") == "NOT ASSESSED", "Maintenance details reveal symptom but not latent weld")
+		# Follow the real persistent alert's inspection route, not a direct
+		# model call masquerading as a player command.
+		var state: State = session.state
+		var alert_key := "electrical/BT-01/CONTACT_FAULT"
+		var before: Dictionary = state.export_state()
+		app._open_alerts_from_bar(alert_key)
+		await process_frame
+		check(app.page == "electrical" and app._maintenance_mode and app._electrical_overview._maintenance.selected_target == "BT-01" and state.export_state() == before, "Tie alert navigates to actionable maintenance details without operation")
+		overview = app._electrical_overview
+		var overlay = overview._maintenance
+		if overlay.selected_target == "BT-01":
+			# Exercise the exact bounded stripe cache independently of whether
+			# headless rendering emits the popup's draw callback.
+			var popup_rect: Rect2 = overlay._popup_rect()
+			var header_rect := Rect2(popup_rect.position, Vector2(popup_rect.size.x, 26))
+			overlay._refresh_cap_geometry(header_rect)
+			var left_bands: Array = overlay._left_cap_bands
+			var right_bands: Array = overlay._right_cap_bands
+			check(not left_bands.is_empty() and not right_bands.is_empty(), "Popup retains clipped cap geometry")
+			overlay._refresh_cap_geometry(header_rect)
+			check(is_same(left_bands, overlay._left_cap_bands) and is_same(right_bands, overlay._right_cap_bands), "Identical header geometry reuses both stripe arrays")
+			var shifted := Rect2(header_rect.position + Vector2(10, 5), header_rect.size)
+			overlay._refresh_cap_geometry(shifted)
+			check(not is_same(left_bands, overlay._left_cap_bands) and not is_same(right_bands, overlay._right_cap_bands) and overlay._cap_geometry_rect == shifted, "Moved header replaces both stripe arrays")
+			overlay._refresh_cap_geometry(header_rect)
+			check(left_bands == overlay._left_cap_bands and right_bands == overlay._right_cap_bands, "Restored header reproduces identical clipped polygons")
+			var origin: Vector2 = overlay.get_global_rect().position
+			var inspect_point: Vector2 = origin + overlay._service_button_rect(0).get_center()
+			var repair_point: Vector2 = origin + overlay._service_button_rect(1).get_center()
+			check(Rect2(Vector2.ZERO, overlay.size).encloses(overlay._popup_rect()) and overlay._popup_rect().encloses(overlay._service_button_rect(1)), "Live service window and action buttons fit the workspace")
+			var motion := InputEventMouseMotion.new()
+			motion.position = overlay._close_rect().get_center()
+			overlay._gui_input(motion)
+			check(overlay._popup_hover == "close", "Close control has hover feedback")
+			motion.position = overlay._service_button_rect(0).get_center()
+			overlay._gui_input(motion)
+			check(overlay._popup_hover == "INSPECT", "Enabled inspection request has hover feedback")
+			motion.position = overlay._service_button_rect(1).get_center()
+			overlay._gui_input(motion)
+			check(overlay._popup_hover.is_empty(), "Disabled repair request does not highlight")
+			_comms_click(repair_point)
+			check(state.export_state() == before, "Disabled undiagnosed repair cannot issue command")
+			_left_button(inspect_point, true)
+			state.electrical.assign_consumer(Logistics.INSPECTION_BAY, "FDR-02")
+			state.electrical.set_connected("FDR-02", false)
+			state.refresh_communications_power()
+			app._refresh_overview()
+			check(not overlay.action_available("INSPECT", "BT-01") and overlay._popup_hover.is_empty(), "Offline inspection bay disables request and clears hover")
+			state.electrical.assign_consumer(Logistics.INSPECTION_BAY, Logistics.DEFAULT_FEEDER)
+			state.refresh_communications_power()
+			app._refresh_overview()
+			before = state.export_state()
+			_left_button(inspect_point, false)
+			check(state.export_state() == before, "Held inspection request cannot reactivate after availability changes")
+			_comms_click(inspect_point)
+			check(overlay._details.service_rows[0][1].contains("ARRIVES IN 30s") and not overlay.action_available("INSPECT", "BT-01") and overlay._service_feedback.get("accepted", false), "Actual popup request assigns inspection, retains selection and shows feedback")
+			session.set_time_rate(5)
+			session.advance_realtime(5.8)
+			check(overlay._details.service_rows[0][1].contains("ARRIVES IN 1s"), "Outbound countdown ends at arrival")
+			session.advance_realtime(0.2)
+			check(overlay._details.service_rows[0][1].contains("WORK ENDS IN 10s"), "Work phase countdown excludes return")
+			session.advance_realtime(2.0)
+			check(overlay._details.inspection == "CONTACT WELDED CLOSED" and overlay._details.condition == "WELD REPORTED" and overlay._details.service_rows[0][1] == "NO ACTIVE WORK REPORTED" and overlay.action_available("REPAIR", "BT-01"), "Fivefold advancement acquires diagnosis and releases target at work boundary")
+			session.set_time_rate(1)
+			check(overlay.action_available("REPAIR", "BT-01"), "Repair is available before inspection return")
+			motion.position = overlay._service_button_rect(1).get_center()
+			overlay._gui_input(motion)
+			check(overlay._popup_hover == "REPAIR", "Newly enabled repair request highlights")
+			overlay._clear_pointer()
+			check(overlay._popup_hover.is_empty(), "Pointer exit clears button highlight")
+			_comms_click(repair_point)
+			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false), "Actual popup repair request dispatches")
+			session.advance(40.0)
+			check(overlay._details.condition == "VERIFY AFTER REPAIR" and overlay._details.service_rows[2][1].begins_with("SUCCESS") and not overlay.action_available("REPAIR", "BT-01") and not model.readings().tie.closed and not model.tie_position_mismatch(), "Repair follows previous OPEN but receipt is not physical health verification")
+			app._dispatch(7)
+			app._dispatch(7)
+			check(is_instance_valid(overview._tie_fault_effect) and not overview._tie_fault_effect.visible and not overview._tie_fault_effect.is_processing(), "Repair stops and hides animation without a further command")
+			_click_schematic(overview, Vector2(480, 157))
+			check(model.readings().tie.closed and not model.tie_position_mismatch(), "Normal direct CLOSE succeeds after repair")
+			session.advance(30.0)
+			app._set_maintenance_mode(true)
+			_click_schematic(overview, Vector2(480, 157))
+			_comms_click(origin + overlay._service_button_rect(0).get_center())
+			session.advance(40.0)
+			check(overlay._details.inspection == "NO WELD DETECTED" and overlay._details.condition == "NO WELD REPORTED", "Subsequent acquired inspection verifies repaired mechanism")
 	app.queue_free()
 	await process_frame
 
@@ -2328,6 +2487,9 @@ func _test_logistics_live_traffic() -> void:
 	app.station_session.set_physics_process(false)
 	var session: Session = app.station_session
 	var state: State = session.state
+	# Isolate explicit retrieval traffic from the separately tested routine rota.
+	state.logistics = Logistics.new()
+	state.refresh_communications_power()
 	app._dispatch(4)
 	var overview: LogisticsPage = app._logistics_page
 	check(overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
@@ -2535,6 +2697,9 @@ func _test_service_center() -> void:
 			panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			shell.content.add_child(panel)
 			var station := State.new(TimingFixture.new())
+			# Charge-only cache regression: no routine dispatch transition.
+			station.logistics = Logistics.new()
+			station.refresh_communications_power()
 			panel.refresh(station.logistics_readings())
 			await process_frame
 			await process_frame

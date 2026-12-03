@@ -42,3 +42,42 @@ static func run(check: Callable) -> void:
 	session.advance(1.0)
 	check.call(state.logistics_readings().bays[Logistics.INSPECTION_BAY].slots[1].remaining == 299, "Service terminal tracks simulation time")
 	session.free()
+	_debug_presets(check)
+
+static func _debug_presets(check: Callable) -> void:
+	var session := Session.new()
+	var original := session.state
+	var initial := original.export_state()
+	var publications := [0]
+	session.readings_changed.connect(func() -> void: publications[0] += 1)
+	check.call(not session.start_logistics_debug("mixed") and not session.end_logistics_debug() and publications[0] == 0, "Service debug only changes paused sessions")
+	session.set_config_paused(true)
+	check.call(not session.start_logistics_debug("unknown") and session.state == original and publications[0] == 0, "Service debug rejects unknown preset")
+	check.call(session.start_logistics_debug("mixed") and session.state != original and session.logistics_debug_preset() == "mixed" and publications[0] == 1, "Service debug isolates original and publishes once")
+	var owner := session.state.logistics
+	var reading := session.state.logistics_readings()
+	check.call(owner.drone_docked_state("ID-01") == "DISABLED" and owner.drone_docked_state("ID-04") == "BAY_REPAIR" and owner.drone_docked_state("RD-01") == "DISABLED", "Service debug mixed physical conditions")
+	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].actions == ["retrieve", "abandon"], "Service debug mixed has usable real recovery controls")
+	check.call(session.save_game(0).get("error") == "TEST SCENARIO CANNOT BE SAVED" and session.load_game(0).get("error") == "TEST SCENARIO CANNOT LOAD GAMEPLAY FILES", "Service debug cannot read or write gameplay saves")
+	session.set_config_paused(false)
+	check.call(session.logistics_command("retrieve", "ID-01").accepted and session.logistics_command("abandon", "ID-02", true).accepted and session.logistics_command("abandon", "ID-03", true).accepted, "Service debug supports retrieval and queued production")
+	session.advance(1.0)
+	check.call(session.state.elapsed_seconds() == 1 and original.export_state() == initial, "Service debug advances without changing original station")
+	session.set_config_paused(true)
+	check.call(session.start_logistics_debug("mixed") and session.state.elapsed_seconds() == 0 and session.state.logistics.drone_docked_state("ID-02") == "DISABLED", "Service debug restart resets fleet and time")
+	check.call(session.start_logistics_debug("fleet_loss") and session.logistics_debug_preset() == "fleet_loss", "Service debug switches presets")
+	owner = session.state.logistics
+	reading = session.state.logistics_readings()
+	check.call(not reading.bays[Logistics.REPAIR_BAY].available and reading.material.available and not reading.material.operational, "Service debug fleet loss has actual bay and pickup faults")
+	for id in ["RD-01", "RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]:
+		check.call(owner.drone_docked_state(id) == "DISABLED", "Service debug fleet loss strands repair drone " + id)
+	session.set_config_paused(false)
+	check.call(not session.end_logistics_debug(), "Service debug end requires paused boundary")
+	session.advance(300.0)
+	reading = session.state.logistics_readings()
+	check.call(reading.bays[Logistics.REPAIR_BAY].get("condition") == Logistics.MINIMUM, "Service debug fleet loss reaches actual powered minimum bay recovery")
+	check.call(session.logistics_command("abandon", "RD-01", true).accepted, "Service debug minimum bay can authorize first replacement")
+	session.set_config_paused(true)
+	var before_end: int = publications[0]
+	check.call(session.end_logistics_debug() and session.state == original and original.export_state() == initial and session.logistics_debug_preset().is_empty() and publications[0] == before_end + 1, "Service debug restores unchanged original after restart and switch")
+	session.free()

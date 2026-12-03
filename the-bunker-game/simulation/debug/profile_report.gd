@@ -68,6 +68,7 @@ static func summary(result: Dictionary) -> String:
 			lines.append("Ordered shape factor: " + str(result.get("shape_factor", "none")))
 			lines.append("Narrow invalidation: " + str(result.get("narrow_invalidation", false)))
 			lines.append("Section invalidation: " + str(result.get("section_invalidation", false)))
+			lines.append("Prepared run reuse: " + str(result.get("prepared_reuse", false)))
 			lines.append("Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.")
 			if result.has("resolution_audit"):
 				lines.append("Resolution audit: " + str(result.resolution_audit))
@@ -89,6 +90,11 @@ static func summary(result: Dictionary) -> String:
 					lines.append("  invalidation requests: " + str(entry.invalidation_requests))
 				if entry.has("invalidation_passes"):
 					lines.append("  coalesced invalidation passes: " + str(entry.invalidation_passes))
+				if entry.has("geometry_change_kinds"):
+					lines.append("  geometry changes: " + str(entry.geometry_change_kinds) + " | gauges: " + str(entry.changed_gauges))
+					lines.append("  fill-only with all spans accepted: %d" % entry.get("fill_only_all_spans_accepted", 0))
+				if entry.has("preparation_work"):
+					lines.append("  preparation generated/reused work: " + str(entry.preparation_work))
 				if entry.has("section_assembly_passes"):
 					lines.append("  section assemblies %d | collected %d | reused %d" % [entry.section_assembly_passes, entry.sections_collected, entry.sections_reused])
 					lines.append("  section counts: " + str(entry.section_counts))

@@ -81,6 +81,7 @@ func _run() -> void:
 	await _test_compact_shell_layout()
 	await _test_configuration_layout()
 	_test_prepared_strokes()
+	_test_mixed_geometry()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -3311,6 +3312,67 @@ func _test_configuration_layout() -> void:
 	shell.queue_free()
 	await process_frame
 
+func _test_mixed_geometry() -> void:
+	var ink := Color(0.7, 0.3, 0.2, 1.0)
+	var contact := Color(0.2, 0.6, 0.9, 1.0)
+	var line_a: Array = ["line", Vector2(0, 0), Vector2(5, 0), ink, 1.2]
+	var line_b: Array = ["line", Vector2(5, 0), Vector2(12, 4), Color.WHITE, 3.0]
+	var circle_a: Array = ["circle", Vector2(5, 0), 1.7, contact]
+	var circle_b: Array = ["circle", Vector2(12, 4), 2.4, ink]
+	var source: Array = [line_a, circle_a, circle_b, line_b]
+	var original := source.duplicate(true)
+	var plan := PreparedStroke.prepare(source, true)
+	check(source == original and plan.commands.size() == 1 and plan.stats.mixed_groups == 1 and plan.stats.line_groups == 0 and plan.stats.circle_groups == 0, "MIXED preserves source and combines interleaved contact sequence")
+	check(plan.stats.eligible_lines == 2 and plan.stats.grouped_lines == 2 and plan.stats.eligible_circles == 2 and plan.stats.grouped_circles == 2 and plan.stats.fallback_entries == 0 and plan.stats.run_sizes == {4: 1}, "MIXED accounts for both primitive types")
+	check(plan.stats.vertices == 204 and plan.stats.indices == 492 and plan.stats.triangles == 164 and plan.stats.triangle_groups == 1, "MIXED retains native 18-triangle strokes and 64-triangle circles")
+	if plan.commands.size() != 1 or plan.commands[0][0] != "triangles":
+		return
+	var points: PackedVector2Array = plan.commands[0][2]
+	var colors: PackedColorArray = plan.commands[0][3]
+	var indices: PackedInt32Array = plan.commands[0][1]
+	check(points.size() == 204 and colors.size() == 204 and indices.size() == 492, "Mixed buffers use exact variable sizes")
+	if points.size() != 204 or colors.size() != 204 or indices.size() != 492:
+		return
+	var strokes := PreparedStroke.prepare([line_a, line_b])
+	check(strokes.commands.size() == 1 and points.slice(0, 36) == strokes.commands[0][2].slice(0, 36) and points.slice(168, 204) == strokes.commands[0][2].slice(36, 72) and colors.slice(0, 36) == strokes.commands[0][3].slice(0, 36) and colors.slice(168, 204) == strokes.commands[0][3].slice(36, 72), "Mixed line offsets preserve existing MESH geometry and feather colors")
+	check(indices.slice(0, 54) == strokes.commands[0][1].slice(0, 54), "First mixed stroke preserves original indices")
+	for i in range(54):
+		check(indices[438 + i] == strokes.commands[0][1][54 + i] + 132, "Stroke after two circles uses correct vertex offset")
+	for circle_index in range(2):
+		var base := 36 + circle_index * 66
+		var index_base := 54 + circle_index * 192
+		var command: Array = source[circle_index + 1]
+		var center: Vector2 = command[1]
+		var radius := float(command[2])
+		var color: Color = command[3]
+		check(points[base + 65] == center and points[base].distance_to(center + Vector2(radius, 0)) < 0.0001 and points[base + 16].distance_to(center + Vector2(0, radius)) < 0.0001 and points[base + 32].distance_to(center - Vector2(radius, 0)) < 0.0001 and points[base + 48].distance_to(center - Vector2(0, radius)) < 0.0001 and points[base + 64].distance_to(points[base]) < 0.0001, "Native circle center, cardinal points and seam")
+		for i in range(66):
+			check(points[base + i].is_finite() and colors[base + i] == color, "Circle vertices finite and retain source RGBA")
+		for i in range(64):
+			var at := index_base + i * 3
+			check(indices[at] == base + 65 and indices[at + 1] == base + i and indices[at + 2] == base + i + 1, "Exact native circle fan index order")
+			var angle := float(i) * TAU / 64.0
+			check(points[base + i].distance_to(center + Vector2(cos(angle), sin(angle)) * radius) < 0.0001, "Native circle perimeter sample")
+	for index in indices:
+		check(index >= 0 and index < points.size(), "Mixed triangle index in bounds")
+	var fill: Array = ["rect", Rect2(1, 2, 8, 8), Color.WHITE, true, -1.0]
+	var transform: Array = ["transform", Vector2(2, 3), Vector2.ONE]
+	var outline_a: Array = ["rect", Rect2(0, 0, 3, 4), Color.WHITE, false, -1.0]
+	var outline_b: Array = ["rect", Rect2(4, 0, 3, 4), Color.WHITE, false, -1.0]
+	var translucent: Array = ["circle", Vector2.ONE, 1.0, Color(contact, 0.5)]
+	var invalid: Array = ["circle", Vector2.ZERO, 0.0, ink]
+	check(not PreparedStroke.eligible_circle(translucent) and not PreparedStroke.eligible_circle(invalid) and not PreparedStroke.eligible_circle(["circle", Vector2.ZERO, -1.0, ink]) and not PreparedStroke.eligible_circle(["circle", Vector2(INF, 0), 1.0, ink]) and not PreparedStroke.eligible_circle(["circle", Vector2.ZERO, INF, ink]) and not PreparedStroke.eligible_circle(["circle", Vector2.ZERO, 1.0, ink, true]) and not PreparedStroke.eligible_circle([]), "Unsupported circles retain native fallback")
+	var barriers: Array = [circle_a, circle_b, fill, line_a, translucent, circle_a, transform, line_a, line_b, outline_a, outline_b, invalid]
+	var grouped := PreparedStroke.prepare(barriers, true)
+	check(grouped.stats.circle_groups == 1 and grouped.stats.line_groups == 1 and grouped.stats.mixed_groups == 0 and grouped.stats.eligible_lines == 3 and grouped.stats.grouped_lines == 2 and grouped.stats.singleton_lines == 1 and grouped.stats.eligible_circles == 3 and grouped.stats.grouped_circles == 2 and grouped.stats.singleton_circles == 1 and grouped.stats.unsupported_circles == 2 and grouped.stats.hairline_runs == 1 and grouped.stats.fallback_entries == 6 and grouped.stats.triangle_groups == 2, "Mixed planner counts singleton, unsupported and retained hairline fallback")
+	var emitted: Array = grouped.commands
+	check(emitted.size() == 9, "Mixed planner does not cross native barriers")
+	if emitted.size() == 9:
+		check(emitted[0][0] == "triangles" and emitted[1] == fill and emitted[2] == line_a and emitted[3] == translucent and emitted[4] == circle_a and emitted[5] == transform and emitted[6][0] == "triangles" and emitted[7][0] == "multiline" and emitted[8] == invalid, "Mixed run order and native barriers preserved")
+	var mesh_only := PreparedStroke.prepare(source)
+	check(mesh_only.commands == source and mesh_only.stats.singleton_lines == 2 and not mesh_only.stats.has("grouped_circles"), "MESH comparator still leaves circles and isolated strokes native")
+	check(PreparedStroke.prepare([line_a, line_b], true).commands == strokes.commands and PreparedStroke.prepare([], true).commands.is_empty(), "Mixed line-only geometry equals MESH and empty plan is safe")
+
 func _test_prepared_strokes() -> void:
 	# Pinned Godot width compensation uses width-dependent remap endpoints.
 	for pair in [[1.2, 0.6], [2.0, 1.0], [2.5, 1.25], [2.500001, 1.2500005], [2.50002, 1.250015], [3.0, 1.675], [3.75, 2.5], [5.0, 4.375], [5.000001, 4.37500175], [6.0, 5.375]]:
@@ -3521,7 +3583,26 @@ func _test_rendering_preferences() -> void:
 		check(mesh_service.batched_geometry and mesh_service._native_geometry and mesh_service._batch_stats.outline_runs > 0 and mesh_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(mesh_service), "MESH retains Service BATCHED geometry and controls")
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "BATCHED") and not app._mesh_geometry and app._batched_geometry, "Selecting BATCHED resets MESH")
-	check(_press_config_button(app, "MESH") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
+	check(_press_config_button(app, "NATIVE") and _press_config_button(app, "OMIT: NONE") and _press_config_button(app, "MIXED") and app._mixed_geometry and app._mesh_geometry and app._native_geometry and app._batched_geometry and app._render_omit == "none", "MIXED selects complete geometry and clears omission")
+	app._configuration_setting("render_omit", "geometry")
+	check(app._render_omit == "none" and app._effective_geometry_mode("electrical") == "mixed" and app._effective_geometry_mode("service") == "batched" and app._profile_environment().mesh_backend == "triangle_array", "MIXED exports actual backend and rejects omission")
+	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume MIXED electrical")
+	await process_frame
+	await process_frame
+	var mixed_power = app._electrical_overview
+	mixed_power._rebuild_static_cache()
+	check(mixed_power.mixed_geometry and mixed_power.mesh_geometry and not mixed_power.batched_geometry and mixed_power._native_geometry and mixed_power._batch_stats.mixed_groups > 0 and mixed_power._batch_stats.grouped_circles > 0 and mixed_power._effects.is_processing() and not app._workspace_geometry.owns(mixed_power) and app.shell.heading.text.contains(" // MIXED"), "MIXED retains native surface, live effects and prepared contacts")
+	_enter_rendering_service(app)
+	await process_frame
+	await process_frame
+	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
+		var mixed_service: ServiceCenterPage = app._logistics_page
+		mixed_service._rebuild_render_cache()
+		check(mixed_service.batched_geometry and mixed_service._native_geometry and mixed_service._batch_stats.outline_runs > 0 and mixed_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(mixed_service), "MIXED keeps Service BATCHED and its interaction")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "MESH") and app._mesh_geometry and not app._mixed_geometry, "MESH selection resets MIXED")
+	check(_press_config_button(app, "MIXED") and _press_config_button(app, "BATCHED") and not app._mixed_geometry and not app._mesh_geometry, "BATCHED selection resets mixed preparation")
+	check(_press_config_button(app, "MIXED") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
 	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "MESH diagnostics preserve frozen station state")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
 	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
@@ -3554,7 +3635,7 @@ func _test_rendering_preferences() -> void:
 	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -5162,6 +5243,30 @@ func _test_instrument_entry_resources() -> void:
 	mesh_alternate._rebuild_static_cache()
 	check(mesh_alternate._size_request_pending, "Detached MESH ignores pending composition")
 	mesh_alternate.queue_free()
+	var mixed_alternate := ElectricalOverview.new(alternate, true, true)
+	mixed_alternate.mesh_geometry = true
+	mixed_alternate.mixed_geometry = true
+	mixed_alternate.shared_resources = app._presentation_resources
+	mixed_alternate.size = native_alternate.size
+	root.add_child(mixed_alternate)
+	mixed_alternate.refresh(app.station_session.state.electrical.readings())
+	mixed_alternate._rebuild_static_cache()
+	check(mixed_alternate._geometry_commands == native_alternate._geometry_commands and mixed_alternate._text_commands == native_alternate._text_commands and mixed_alternate._batch_stats.mixed_groups > 0 and mixed_alternate._batch_stats.grouped_circles > 0, "MIXED preserves source geometry and overlays")
+	check(mixed_alternate._static_surface.get_parent() == mixed_alternate and not is_instance_valid(mixed_alternate._static_viewport) and mixed_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE and mixed_alternate._batch_commands.size() < mesh_plan.size(), "MIXED uses native surface and reduces commands in live fixture")
+	var mixed_plan: Array = mixed_alternate._batch_commands
+	mixed_alternate.hide()
+	mixed_alternate.size = Vector2.ZERO
+	mixed_alternate._rebuild_static_cache()
+	check(mixed_alternate._size_request_pending and mixed_alternate._batch_commands == mixed_plan, "Hidden MIXED retains prepared geometry")
+	mixed_alternate.size = Vector2(800, 375)
+	mixed_alternate.show()
+	mixed_alternate._rebuild_static_cache()
+	check(not mixed_alternate._size_request_pending and not mixed_alternate._batch_commands.is_empty() and mixed_alternate._batch_commands == mixed_plan, "MIXED reuses unchanged plan on resize")
+	mixed_alternate._resize_static_cache()
+	root.remove_child(mixed_alternate)
+	mixed_alternate._rebuild_static_cache()
+	check(mixed_alternate._size_request_pending, "Detached MIXED ignores pending composition")
+	mixed_alternate.queue_free()
 	var batched_alternate := ElectricalOverview.new(alternate, true, true)
 	batched_alternate.batched_geometry = true
 	batched_alternate.shared_resources = app._presentation_resources
@@ -5312,7 +5417,16 @@ func _test_instrument_entry_resources() -> void:
 	graphics_capture.record_composition("electrical.mesh", [["line"], ["line"]], 1, true, false, {"prepared_stroke": {"triangle_groups": 1}})
 	graphics_capture.record_triangle_submission(2, 144, 216)
 	graphics_capture.record_triangle_submission(1, 72, 108)
+	graphics_capture.record_navigation("electrical", "mixed")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(650)
+	graphics_capture.record_canvas_sample(15, 25, 45)
+	graphics_capture.record_composition("electrical.mixed", [["line"], ["circle"]], 1, true, false, {"prepared_mixed": {"mixed_groups": 1}})
+	graphics_capture.record_triangle_submission(1, 102, 246, "electrical.mixed")
 	var graphics: Dictionary = graphics_capture.report().frames.graphics
+	var mixed_row: Dictionary = graphics["electrical.mixed"]
+	check(mixed_row.p50_us == 650 and mixed_row.layout.prepared_mixed.mixed_groups == 1 and mixed_row.triangle_replays == 1 and mixed_row.triangle_submission_requests == 1 and mixed_row.submitted_vertices == 102 and mixed_row.submitted_indices == 246 and mixed_row.canvas_primitives_total == 45 and not graphics.has("service.mixed"), "MIXED counters are separate from MESH and Service BATCHED")
 	var mesh_row: Dictionary = graphics["electrical.mesh"]
 	check(mesh_row.p50_us == 750 and mesh_row.layout.prepared_stroke.triangle_groups == 1 and mesh_row.triangle_replays == 2 and mesh_row.triangle_submission_requests == 3 and mesh_row.submitted_vertices == 216 and mesh_row.submitted_indices == 324, "MESH profiler attributes submissions and source composition separately")
 	check(mesh_row.canvas_primitives_total == 40 and mesh_row.canvas_primitives_mean == 40.0 and mesh_row.canvas_vertices_total == 40 and mesh_row.canvas_vertices_mean == 40.0 and not graphics.has("service.mesh"), "Topology counter uses corrected name and legacy alias; Service is BATCHED")

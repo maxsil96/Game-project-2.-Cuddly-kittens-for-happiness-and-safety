@@ -16,7 +16,24 @@ static func _advance(owner: Logistics, seconds: int) -> bool:
 			return false
 	return true
 
+static func _work_reuse_checks(check: Callable) -> void:
+	var owner := Logistics.new()
+	var charging: Dictionary = owner._work_summary(Logistics.INSPECTION_BAY)
+	check.call(charging.active and charging.demand == 14.0, "Logistics derived work summary includes charging")
+	check.call(_advance(owner, 1) and is_same(charging, owner._work_summary(Logistics.INSPECTION_BAY)), "Logistics ordinary charging progress retains demand summary")
+	check.call(_advance(owner, 95), "Logistics reaches settled fleet")
+	var idle: Dictionary = owner._work_summary(Logistics.INSPECTION_BAY)
+	var settled := owner.export_state()
+	check.call(not idle.active and idle.demand == 4.0 and not is_same(idle, charging), "Logistics charging boundary invalidates summary")
+	check.call(_advance(owner, 120) and owner.export_state() == settled and is_same(idle, owner._work_summary(Logistics.INSPECTION_BAY)), "Logistics idle dock work retains state and summary")
+	check.call(not owner.advance_interval({}) and owner.export_state() == settled, "Logistics idle fast path still validates allocation")
+	check.call(owner.damage_docked_drone_for_scenario("ID-01") and owner._work_summary(Logistics.INSPECTION_BAY).active and owner.requests()[0].requested_kw == 4.0, "Logistics damage reactivates dock work without additional charger demand")
+	check.call(_advance(owner, 10) and owner.export_state() == settled and not owner._work_summary(Logistics.INSPECTION_BAY).active, "Logistics repair completion returns to settled state")
+	check.call(owner.damage_bay_for_scenario(Logistics.INSPECTION_BAY) and owner._work_summary(Logistics.INSPECTION_BAY).active, "Logistics damage reactivates minimum bay recovery")
+	check.call(owner.restore_state(settled) and not owner._work_summary(Logistics.INSPECTION_BAY).active and owner.export_state() == settled, "Logistics restore discards derived work summary")
+
 static func run(check: Callable) -> void:
+	_work_reuse_checks(check)
 	var owner := Logistics.new()
 	var initial := owner.export_state()
 	check.call(initial.bays.size() == 2 and initial.drones.size() == 12, "Logistics installs two six-unit bays")

@@ -78,6 +78,8 @@ static func summary(result: Dictionary) -> String:
 					entry.composition_count, entry.geometry_updates, entry.text_updates,
 					str(entry.geometry_commands), entry.text_commands])
 				lines.append("  layout: " + str(entry.layout))
+				if entry.has("gauge_guard_replay_fallbacks"):
+					lines.append("  transient gauge guard native replays: %d" % entry.gauge_guard_replay_fallbacks)
 				if entry.has("triangle_replays"):
 					lines.append("  triangle replays %d | submission requests %d | submitted vertices %d | indices %d" % [entry.triangle_replays, entry.triangle_submission_requests, entry.submitted_vertices, entry.submitted_indices])
 				if int(entry.canvas_samples) > 0:

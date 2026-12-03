@@ -149,6 +149,7 @@ var _gauge_geometry := false
 var _shape_factor := "none"
 var _narrow_invalidation := false
 var _section_invalidation := false
+var _prepared_reuse := false
 var _graphics_uncapped := false
 var _render_omit := "none"
 var _workspace_geometry: WorkspaceGeometry
@@ -816,7 +817,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped, _render_omit, _batched_geometry, _mesh_geometry, _mixed_geometry, _gauge_geometry, _shape_factor, _narrow_invalidation, _section_invalidation)
+			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped, _render_omit, _batched_geometry, _mesh_geometry, _mixed_geometry, _gauge_geometry, _shape_factor, _narrow_invalidation, _section_invalidation, _prepared_reuse)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -849,6 +850,7 @@ func _render_page() -> void:
 			_electrical_overview.shape_factor = _shape_factor
 			_electrical_overview.narrow_invalidation = _narrow_invalidation and _shape_factor == "shapes"
 			_electrical_overview.section_invalidation = _section_invalidation and _shape_factor == "shapes"
+			_electrical_overview.prepared_reuse = _prepared_reuse and _section_invalidation and _shape_factor == "shapes"
 			_electrical_overview.batched_geometry = _batched_geometry and not _mesh_geometry
 			_electrical_overview.render_omit = _render_omit
 			if _shape_factor != "none":
@@ -856,7 +858,7 @@ func _render_page() -> void:
 				if _narrow_invalidation and _shape_factor == "shapes":
 					shell.heading.text += " + INV"
 				elif _section_invalidation and _shape_factor == "shapes":
-					shell.heading.text += " + SECT"
+					shell.heading.text += " + PREP" if _prepared_reuse else " + SECT"
 			elif _gauge_geometry:
 				shell.heading.text += " // GAUGE"
 			elif _mixed_geometry:
@@ -1843,6 +1845,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_shape_factor = "none"
 			_narrow_invalidation = false
 			_section_invalidation = false
+			_prepared_reuse = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "native_geometry" and value is bool and value:
@@ -1855,6 +1858,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_shape_factor = "none"
 			_narrow_invalidation = false
 			_section_invalidation = false
+			_prepared_reuse = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "batched_geometry" and value is bool and value:
@@ -1867,6 +1871,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_shape_factor = "none"
 			_narrow_invalidation = false
 			_section_invalidation = false
+			_prepared_reuse = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "mesh_geometry" and value is bool and value:
@@ -1879,6 +1884,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_shape_factor = "none"
 			_narrow_invalidation = false
 			_section_invalidation = false
+			_prepared_reuse = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "mixed_geometry" and value is bool and value:
@@ -1891,6 +1897,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_shape_factor = "none"
 			_narrow_invalidation = false
 			_section_invalidation = false
+			_prepared_reuse = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "gauge_geometry" and value is bool and value:
@@ -1903,6 +1910,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_shape_factor = "none"
 			_narrow_invalidation = false
 			_section_invalidation = false
+			_prepared_reuse = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "shape_factor" and value is String and value in ["arrows", "shapes"]:
@@ -1915,13 +1923,21 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_shape_factor = value
 			_narrow_invalidation = false
 			_section_invalidation = false
+			_prepared_reuse = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "narrow_invalidation" and _shape_factor == "shapes" and value is bool:
 			_narrow_invalidation = value
 			_section_invalidation = false
+			_prepared_reuse = false
 			_render()
 		elif page == "settings" and kind == "section_invalidation" and _shape_factor == "shapes" and value is bool:
+			_section_invalidation = value
+			_prepared_reuse = false
+			_narrow_invalidation = false
+			_render()
+		elif page == "settings" and kind == "prepared_reuse" and _shape_factor == "shapes" and value is bool:
+			_prepared_reuse = value
 			_section_invalidation = value
 			_narrow_invalidation = false
 			_render()
@@ -2067,7 +2083,7 @@ func _profile_environment() -> Dictionary:
 		"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
 		"render_omit": _render_omit if _native_geometry else "none",
 		"mesh_backend": "triangle_array" if _mesh_geometry else "none",
-		"shape_factor": _shape_factor, "narrow_invalidation": _narrow_invalidation, "section_invalidation": _section_invalidation,
+		"shape_factor": _shape_factor, "narrow_invalidation": _narrow_invalidation, "section_invalidation": _section_invalidation, "prepared_reuse": _prepared_reuse,
 		"resolution_audit": {"requested": str(preferences.resolution()), "window_mode": int(window.mode),
 			"content_scale_size": str(window.content_scale_size), "content_scale_factor": window.content_scale_factor,
 			"content_scale_mode": int(window.content_scale_mode), "content_scale_aspect": int(window.content_scale_aspect),

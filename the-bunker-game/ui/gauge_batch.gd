@@ -55,7 +55,7 @@ static func _span_plan(source: Array, span: Dictionary, scale: Vector2) -> Dicti
 		if cursor < end and _rect_command(source[cursor], true):
 			var fill: Array = source[cursor]
 			var fill_rect: Rect2 = fill[1]
-			if not fill_rect.position.is_equal_approx(rect.position) or not is_equal_approx(fill_rect.size.y, rect.size.y) or fill_rect.size.x > rect.size.x or (not fills.is_empty() and fill[2] != fills[0][2]):
+			if fill_rect.position != rect.position or fill_rect.size.y != rect.size.y or fill_rect.size.x > rect.size.x or fill_rect.end.x > rect.end.x or (not fills.is_empty() and fill[2] != fills[0][2]):
 				return {"stats": result}
 			fills.append(fill)
 			cursor += 1

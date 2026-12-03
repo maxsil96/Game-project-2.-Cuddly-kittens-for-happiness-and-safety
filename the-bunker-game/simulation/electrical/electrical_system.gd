@@ -20,6 +20,9 @@ var _network := Network.new()
 # BT-01 owns one physical fault and the last accepted position command.
 # Neither the latent weld nor the scenario injector is an operator reading.
 var _tie_welded := false
+# A physical repair can change topology after the elapsed interval. Batch
+# its forecast with the station's next demand reconciliation, not mid-work.
+var _topology_reconcile_pending := false
 var _tie_commanded_closed := false
 const TIE_SERVICE_TARGET := "BT-01"
 const TIE_WELD_FINDING := "CONTACT WELDED CLOSED"
@@ -237,13 +240,16 @@ func service_evidence(target: String) -> Dictionary:
 		return {}
 	return {"last": _tie_inspection.duplicate(true), "outcomes": _tie_service_outcomes.duplicate(true)}
 
-# Repair replaces the welded contact mechanism abstractly. Do not execute a
-# previously failed OPEN command automatically; the operator must retry it.
-# Physical topology is unchanged here, so no recursive solve is necessary.
+# Repair restores the actuator and immediately follows its retained command.
+# The station reconciles the changed topology with the next demand vector
+# before publication; elapsed-interval allocation remains untouched.
 func complete_service_repair(target: String, _now: int) -> bool:
 	if target != "BT-01" or not _tie_welded:
 		return false
 	_tie_welded = false
+	if _network.tie_closed != _tie_commanded_closed:
+		_network.tie_closed = _tie_commanded_closed
+		_topology_reconcile_pending = true
 	return true
 
 # Feeder assignment represents an installed A/B transfer connection, not arbitrary wiring.
@@ -312,7 +318,7 @@ func set_consumer_requests(requests: Array) -> bool:
 	for change in changes:
 		change.consumer.requested_kw = change.requested_kw
 		change.consumer.minimum_kw = change.minimum_kw
-	if not changes.is_empty():
+	if not changes.is_empty() or _topology_reconcile_pending:
 		_solve()
 	return true
 
@@ -730,6 +736,7 @@ func _storage_power(bank: Dictionary) -> float:
 	return (bank.ac_charge_kw + bank.solar_charge_kw) * bank.efficiency - bank.discharge_kw / bank.efficiency
 
 func _solve() -> void:
+	_topology_reconcile_pending = false
 	if profiler != null:
 		profiler.begin_scope("electrical.solve")
 	_network.reset_flow()
@@ -1410,9 +1417,8 @@ func restore_state(snapshot: Dictionary) -> bool:
 		return false
 	if snapshot.tie_welded and not snapshot.tie_closed:
 		return false
-	# The only modeled failure to move is a closed tie commanded open.
-	# A repaired tie may retain that last failed command until retried.
-	if not snapshot.tie_closed and snapshot.tie_commanded_closed:
+	# Only a welded closed tie may differ from its last accepted command.
+	if not snapshot.tie_welded and snapshot.tie_closed != snapshot.tie_commanded_closed:
 		return false
 	var order: Array = snapshot.source_order
 	if order.size() != Config.DEFAULT_SOURCE_ORDER.size():
@@ -1464,6 +1470,7 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_local_aux = candidate._local_aux
 	_aux = candidate._aux
 	_network = candidate._network
+	_topology_reconcile_pending = false
 	_tie_commanded_closed = candidate._tie_commanded_closed
 	_tie_welded = candidate._tie_welded
 	_tie_inspection = candidate._tie_inspection

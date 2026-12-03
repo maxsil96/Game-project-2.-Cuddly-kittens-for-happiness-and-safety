@@ -270,7 +270,7 @@ func _static_signature(r: Dictionary) -> Array:
 		r.unserved_kw > EPS, r.solar_target, r.solar_output_kw > EPS,
 		"%.0f/%.0f" % [r.fuel_l, r.fuel_capacity_l],
 		_bar_fraction(r.fuel_l / r.fuel_capacity_l), r.fuel_l / r.fuel_capacity_l > 0.1,
-		r.tie.id, r.tie.from, r.tie.to, r.tie.closed, r.tie.get("position_mismatch", false), "%+.1f" % r.tie.power_kw,
+		r.tie.id, r.tie.from, r.tie.to, r.tie.closed, r.tie.get("position_mismatch", false), r.tie.get("service_condition", ""), "%+.1f" % r.tie.power_kw,
 		_flow_sign(r.tie.power_kw)]
 	var aux: Dictionary = r.auxiliary
 	key.append([aux.mode, aux.status, "%.0f/%.1f/%.1f/%.1f" % [aux.soc * 100.0, aux.output_kw.A, aux.output_kw.B, aux.charge_kw],
@@ -743,6 +743,9 @@ func set_maintenance_mode(enabled: bool) -> void:
 func close_maintenance_popup() -> bool:
 	return maintenance_active() and _maintenance.close_popup()
 
+func open_maintenance_target(target: String) -> bool:
+	return maintenance_active() and _maintenance.open_target(target)
+
 func _maintenance_selection_changed(target: String) -> void:
 	if maintenance_active() and not target.is_empty():
 		var service: Dictionary = maintenance_service_provider.call(target) if maintenance_service_provider.is_valid() else {}
@@ -1028,10 +1031,12 @@ func _draw_tie(tie: Dictionary) -> void:
 	var x2 := B_START
 	var cy := BUS_Y
 	var mismatch: bool = tie.get("position_mismatch", false)
-	_center(480, 132, tie.id + (" !" if mismatch else ""), 12, _warn if mismatch else _ink)
-	_center(480, 145, "CLOSED" if tie.closed else "OPEN", 10, _warn if mismatch else (_accent if tie.closed else _dim))
-	if mismatch:
-		_center(480, 157, "POS MISMATCH", 9, _warn)
+	var diagnosed: bool = tie.get("service_condition", "") == "WELD REPORTED"
+	var abnormal := mismatch or diagnosed
+	_center(480, 132, tie.id + (" !" if abnormal else ""), 12, _warn if abnormal else _ink)
+	_center(480, 145, "CLOSED" if tie.closed else "OPEN", 10, _warn if abnormal else (_accent if tie.closed else _dim))
+	if abnormal:
+		_center(480, 157, "POS MISMATCH" if mismatch else "WELD REPORTED", 9, _warn)
 	_horizontal_switch(x1, x2, cy, tie.closed, _bus_ink(tie.from), _bus_ink(tie.to))
 	_center(480, 184, "%+.1f kW" % tie.power_kw, 11, _accent if absf(tie.power_kw) > EPS else _dim)
 	if absf(tie.power_kw) > EPS:

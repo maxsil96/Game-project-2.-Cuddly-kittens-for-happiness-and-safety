@@ -1,0 +1,554 @@
+{
+	"case": "live_session",
+	"completed_seconds": 39,
+	"correctness": "not checked (live gameplay)",
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"embedded": false,
+	"engine": "4.7.2-stable (official)",
+	"fps_limit": 60,
+	"geometry_mode": "native",
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"gpu_api": "OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40)",
+	"gpu_driver_info": [
+		"",
+		""
+	],
+	"instrumented": true,
+	"interrupted": false,
+	"logical_cpus": 4,
+	"logistics_activity_preview": false,
+	"logistics_debug_preset": "",
+	"max_fps": 0,
+	"mode": "interactive",
+	"os": "Windows",
+	"palette": "amber",
+	"power_static_cache": true,
+	"profile": {
+		"exclusive_total_us": 637031,
+		"frames": {
+			"count": 1860,
+			"graphics": {
+				"electrical.native": {
+					"canvas_draw_calls_max": 323,
+					"canvas_draw_calls_mean": 322.028985507246,
+					"canvas_draw_calls_total": 22220,
+					"canvas_objects_mean": 2655.02898550725,
+					"canvas_objects_total": 183197,
+					"canvas_samples": 69,
+					"canvas_vertices_mean": 5736.95652173913,
+					"canvas_vertices_total": 395850,
+					"composition_count": 5,
+					"gap_count": 1044,
+					"geometry_commands": {
+						"arc": 4,
+						"circle": 40,
+						"line": 82,
+						"polygon": 5,
+						"polyline": 3,
+						"rect": 117
+					},
+					"geometry_updates": 2,
+					"layout": {
+						"cache_pixels": "not applicable",
+						"geometry_replay_entries": 153,
+						"global_with_canvas": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]",
+						"logical_size": "(1013.0, 468.0)",
+						"omit": "shapes",
+						"screen_scale": "(1.0, 1.0)",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]",
+						"viewport_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+						"viewport_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+					},
+					"max_gap_us": 72323,
+					"p50_us": 20493,
+					"p95_us": 23427,
+					"p99_us": 29110,
+					"sample_count": 1044,
+					"samples_truncated": false,
+					"text_commands": 100,
+					"text_updates": 5
+				},
+				"service.native": {
+					"canvas_draw_calls_max": 354,
+					"canvas_draw_calls_mean": 353.021739130435,
+					"canvas_draw_calls_total": 16239,
+					"canvas_objects_mean": 1170.15217391304,
+					"canvas_objects_total": 53827,
+					"canvas_samples": 46,
+					"canvas_vertices_mean": 2850.30434782609,
+					"canvas_vertices_total": 131114,
+					"composition_count": 16,
+					"gap_count": 692,
+					"geometry_commands": {
+						"line": 10,
+						"rect": 170,
+						"texture": 13,
+						"transform": 4
+					},
+					"geometry_updates": 1,
+					"layout": {
+						"cache_pixels": "not applicable",
+						"geometry_replay_entries": 175,
+						"global_with_canvas": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]",
+						"logical_size": "(1013.0, 468.0)",
+						"omit": "shapes",
+						"screen_scale": "(1.0, 1.0)",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]",
+						"viewport_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+						"viewport_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+					},
+					"max_gap_us": 40752,
+					"p50_us": 20088,
+					"p95_us": 23913,
+					"p99_us": 38049,
+					"sample_count": 692,
+					"samples_truncated": false,
+					"text_commands": 111,
+					"text_updates": 16
+				}
+			},
+			"max_gap_us": 110852,
+			"navigation": {
+				"electrical.first": {
+					"gaps": 2,
+					"max_gap_us": 96835,
+					"visits": 1
+				},
+				"service.first": {
+					"gaps": 2,
+					"max_gap_us": 110852,
+					"visits": 1
+				}
+			}
+		},
+		"scopes": [
+			{
+				"calls": 15,
+				"exclusive_percent": 16.7114316257765,
+				"exclusive_us": 106457,
+				"inclusive_us": 106457,
+				"max_us": 7721,
+				"mean_us": 7097.13333333333,
+				"scope": "ui.service.geometry.refresh"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 9.48996202696572,
+				"exclusive_us": 60454,
+				"inclusive_us": 60454,
+				"max_us": 2981,
+				"mean_us": 1550.10256410256,
+				"scope": "session.readings_publication"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 9.30582656103078,
+				"exclusive_us": 59281,
+				"inclusive_us": 59281,
+				"max_us": 2186,
+				"mean_us": 1520.02564102564,
+				"scope": "electrical.diagnostics"
+			},
+			{
+				"calls": 78,
+				"exclusive_percent": 7.41847727975562,
+				"exclusive_us": 47258,
+				"inclusive_us": 47258,
+				"max_us": 1093,
+				"mean_us": 605.871794871795,
+				"scope": "station.readiness"
+			},
+			{
+				"calls": 6,
+				"exclusive_percent": 7.02100839676562,
+				"exclusive_us": 44726,
+				"inclusive_us": 44726,
+				"max_us": 8836,
+				"mean_us": 7454.33333333333,
+				"scope": "ui.electrical.text.draw"
+			},
+			{
+				"calls": 17,
+				"exclusive_percent": 6.56639943739002,
+				"exclusive_us": 41830,
+				"inclusive_us": 41830,
+				"max_us": 4461,
+				"mean_us": 2460.58823529412,
+				"scope": "ui.service.text.draw"
+			},
+			{
+				"calls": 4,
+				"exclusive_percent": 5.59878561639857,
+				"exclusive_us": 35666,
+				"inclusive_us": 35666,
+				"max_us": 9217,
+				"mean_us": 8916.5,
+				"scope": "ui.electrical.geometry.refresh"
+			},
+			{
+				"calls": 78,
+				"exclusive_percent": 5.20869471030452,
+				"exclusive_us": 33181,
+				"inclusive_us": 36634,
+				"max_us": 1679,
+				"mean_us": 469.666666666667,
+				"scope": "station.demand"
+			},
+			{
+				"calls": 3,
+				"exclusive_percent": 4.63635207705747,
+				"exclusive_us": 29535,
+				"inclusive_us": 29535,
+				"max_us": 14832,
+				"mean_us": 9845.0,
+				"scope": "ui.electrical.replay.native"
+			},
+			{
+				"calls": 2,
+				"exclusive_percent": 3.96307244074464,
+				"exclusive_us": 25246,
+				"inclusive_us": 25246,
+				"max_us": 25219,
+				"mean_us": 12623.0,
+				"scope": "ui.service.replay.native"
+			},
+			{
+				"calls": 1,
+				"exclusive_percent": 2.59893160615417,
+				"exclusive_us": 16556,
+				"inclusive_us": 16556,
+				"max_us": 16556,
+				"mean_us": 16556.0,
+				"scope": "ui.service.initialize"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 2.56565222100651,
+				"exclusive_us": 16344,
+				"inclusive_us": 248232,
+				"max_us": 7669,
+				"mean_us": 6364.92307692308,
+				"scope": "station.step"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 2.1312934535368,
+				"exclusive_us": 13577,
+				"inclusive_us": 19580,
+				"max_us": 606,
+				"mean_us": 502.051282051282,
+				"scope": "network.advance"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 2.09456054728891,
+				"exclusive_us": 13343,
+				"inclusive_us": 13343,
+				"max_us": 388,
+				"mean_us": 342.128205128205,
+				"scope": "station.alerts"
+			},
+			{
+				"calls": 78,
+				"exclusive_percent": 1.88185504316116,
+				"exclusive_us": 11988,
+				"inclusive_us": 11988,
+				"max_us": 233,
+				"mean_us": 153.692307692308,
+				"scope": "electrical.reuse_check"
+			},
+			{
+				"calls": 156,
+				"exclusive_percent": 1.65973084512371,
+				"exclusive_us": 10573,
+				"inclusive_us": 10573,
+				"max_us": 137,
+				"mean_us": 67.775641025641,
+				"scope": "network.invalidate_local"
+			},
+			{
+				"calls": 1,
+				"exclusive_percent": 1.48642687718494,
+				"exclusive_us": 9469,
+				"inclusive_us": 9469,
+				"max_us": 9469,
+				"mean_us": 9469.0,
+				"scope": "ui.electrical.geometry.first"
+			},
+			{
+				"calls": 1,
+				"exclusive_percent": 1.45267655734179,
+				"exclusive_us": 9254,
+				"inclusive_us": 9254,
+				"max_us": 9254,
+				"mean_us": 9254.0,
+				"scope": "ui.service.geometry.first"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 1.21406964496233,
+				"exclusive_us": 7734,
+				"inclusive_us": 12860,
+				"max_us": 567,
+				"mean_us": 329.74358974359,
+				"scope": "network.reconcile"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 1.1864414761605,
+				"exclusive_us": 7558,
+				"inclusive_us": 7558,
+				"max_us": 382,
+				"mean_us": 193.794871794872,
+				"scope": "logistics.advance"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 1.065097302957,
+				"exclusive_us": 6785,
+				"inclusive_us": 6785,
+				"max_us": 297,
+				"mean_us": 173.974358974359,
+				"scope": "satellite.advance"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 0.80294365580325,
+				"exclusive_us": 5115,
+				"inclusive_us": 17103,
+				"max_us": 518,
+				"mean_us": 438.538461538462,
+				"scope": "electrical.step"
+			},
+			{
+				"calls": 1,
+				"exclusive_percent": 0.575639176115448,
+				"exclusive_us": 3667,
+				"inclusive_us": 3667,
+				"max_us": 3667,
+				"mean_us": 3667.0,
+				"scope": "ui.electrical.initial_readings"
+			},
+			{
+				"calls": 3,
+				"exclusive_percent": 0.542045834504129,
+				"exclusive_us": 3453,
+				"inclusive_us": 3453,
+				"max_us": 1211,
+				"mean_us": 1151.0,
+				"scope": "electrical.solve"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 0.50076055953321,
+				"exclusive_us": 3190,
+				"inclusive_us": 3190,
+				"max_us": 229,
+				"mean_us": 81.7948717948718,
+				"scope": "station.traffic"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 0.493225604405437,
+				"exclusive_us": 3142,
+				"inclusive_us": 133839,
+				"max_us": 4724,
+				"mean_us": 3431.76923076923,
+				"scope": "station.reconcile"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 0.433730854542401,
+				"exclusive_us": 2763,
+				"inclusive_us": 2763,
+				"max_us": 92,
+				"mean_us": 70.8461538461538,
+				"scope": "communications.advance"
+			},
+			{
+				"calls": 1,
+				"exclusive_percent": 0.363718563146848,
+				"exclusive_us": 2317,
+				"inclusive_us": 7022,
+				"max_us": 7022,
+				"mean_us": 7022.0,
+				"scope": "ui.navigation.electrical"
+			},
+			{
+				"calls": 1,
+				"exclusive_percent": 0.214589242909686,
+				"exclusive_us": 1367,
+				"inclusive_us": 1367,
+				"max_us": 1367,
+				"mean_us": 1367.0,
+				"scope": "ui.service.initial_readings"
+			},
+			{
+				"calls": 1,
+				"exclusive_percent": 0.18962970404894,
+				"exclusive_us": 1208,
+				"inclusive_us": 19140,
+				"max_us": 19140,
+				"mean_us": 19140.0,
+				"scope": "ui.navigation.service"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 0.164513186956365,
+				"exclusive_us": 1048,
+				"inclusive_us": 1048,
+				"max_us": 34,
+				"mean_us": 26.8717948717949,
+				"scope": "hf.advance"
+			},
+			{
+				"calls": 1,
+				"exclusive_percent": 0.161530600551621,
+				"exclusive_us": 1029,
+				"inclusive_us": 1029,
+				"max_us": 1029,
+				"mean_us": 1029.0,
+				"scope": "ui.electrical.initialize"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 0.12150115143533,
+				"exclusive_us": 774,
+				"inclusive_us": 774,
+				"max_us": 25,
+				"mean_us": 19.8461538461538,
+				"scope": "station.observations"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 0.089320613910469,
+				"exclusive_us": 569,
+				"inclusive_us": 569,
+				"max_us": 21,
+				"mean_us": 14.5897435897436,
+				"scope": "external.advance"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 0.0477213824758921,
+				"exclusive_us": 304,
+				"inclusive_us": 304,
+				"max_us": 9,
+				"mean_us": 7.79487179487179,
+				"scope": "network.schedule_auto"
+			},
+			{
+				"calls": 39,
+				"exclusive_percent": 0.0395585144208053,
+				"exclusive_us": 252,
+				"inclusive_us": 252,
+				"max_us": 8,
+				"mean_us": 6.46153846153846,
+				"scope": "network.schedule_remote"
+			},
+			{
+				"calls": 2,
+				"exclusive_percent": 0.00282560817291466,
+				"exclusive_us": 18,
+				"inclusive_us": 18,
+				"max_us": 9,
+				"mean_us": 9.0,
+				"scope": "ui.navigation.palette"
+			}
+		],
+		"solver_execution": {
+			"fallback": 0,
+			"fallback_reasons": {},
+			"reference": 0,
+			"reused": 39,
+			"steps": 39
+		},
+		"steps": {
+			"count": 39,
+			"max_us": 7669,
+			"mean_us": 6364.92307692308,
+			"median_us": 6218,
+			"p95_us": 7521,
+			"p99_us": 7669,
+			"sample_count": 39,
+			"samples_truncated": false,
+			"total_us": 248232,
+			"worst": [
+				{
+					"station_second": 259277,
+					"us": 7669
+				},
+				{
+					"station_second": 259296,
+					"us": 7521
+				},
+				{
+					"station_second": 259275,
+					"us": 7362
+				},
+				{
+					"station_second": 259287,
+					"us": 7165
+				},
+				{
+					"station_second": 259281,
+					"us": 7035
+				},
+				{
+					"station_second": 259282,
+					"us": 7031
+				},
+				{
+					"station_second": 259276,
+					"us": 6853
+				},
+				{
+					"station_second": 259279,
+					"us": 6696
+				},
+				{
+					"station_second": 259292,
+					"us": 6675
+				},
+				{
+					"station_second": 259294,
+					"us": 6640
+				}
+			]
+		}
+	},
+	"render_omit": "shapes",
+	"rendering_driver": "opengl3_angle",
+	"rendering_method": "gl_compatibility",
+	"resolution": "(1067.0, 600.0)",
+	"resolution_audit": {
+		"content_scale_aspect": 4,
+		"content_scale_factor": 1.0,
+		"content_scale_mode": 1,
+		"content_scale_size": "(1024, 600)",
+		"requested": "(1366, 768)",
+		"root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": "(1366, 768)",
+		"window_mode": 3
+	},
+	"revision": "de74f22df05958b73b2ddd892d4950893869eeb2",
+	"root_texture_size": "(1749.0, 984.0)",
+	"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+	"schema": 1,
+	"service_geometry_mode": "native",
+	"solver_mode": "conditional",
+	"start_playable_second": 73,
+	"time_rate": 1,
+	"utc": "2026-12-03T13:09:20",
+	"vsync": false,
+	"vsync_reported": "0",
+	"wall_us": 38305713,
+	"window_size": "(1366, 768)",
+	"work_us": 637031
+}

@@ -69,6 +69,7 @@ static func summary(result: Dictionary) -> String:
 			lines.append("Narrow invalidation: " + str(result.get("narrow_invalidation", false)))
 			lines.append("Section invalidation: " + str(result.get("section_invalidation", false)))
 			lines.append("Prepared run reuse: " + str(result.get("prepared_reuse", false)))
+			lines.append("Retained mesh resources: " + str(result.get("retained_mesh_resources", false)))
 			lines.append("Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.")
 			if result.has("resolution_audit"):
 				lines.append("Resolution audit: " + str(result.resolution_audit))
@@ -102,8 +103,12 @@ static func summary(result: Dictionary) -> String:
 						lines.append("  collected section changes: " + str(entry.section_change_kinds))
 				if entry.has("partial_text_passes"):
 					lines.append("  partial text passes %d | header %d | footer %d" % [entry.partial_text_passes, entry.partial_header_passes, entry.partial_footer_passes])
-				if entry.has("triangle_replays"):
+				if entry.has("prepared_replays"):
+					lines.append("  prepared replays %d | total requests %d | triangle-array %d | mesh %d | submitted vertices %d | indices %d" % [entry.prepared_replays, entry.prepared_submission_requests, entry.triangle_submission_requests, entry.mesh_submission_requests, entry.submitted_vertices, entry.submitted_indices])
+				elif entry.has("triangle_replays"):
 					lines.append("  triangle replays %d | submission requests %d | submitted vertices %d | indices %d" % [entry.triangle_replays, entry.triangle_submission_requests, entry.submitted_vertices, entry.submitted_indices])
+				if entry.has("mesh_resource_work"):
+					lines.append("  retained mesh work: " + str(entry.mesh_resource_work))
 				if int(entry.canvas_samples) > 0:
 					lines.append("  root canvas samples %d | mean/max draws %.1f/%d | mean objects %.1f | mean primitives %.1f" % [
 						entry.canvas_samples, entry.canvas_draw_calls_mean, entry.canvas_draw_calls_max,

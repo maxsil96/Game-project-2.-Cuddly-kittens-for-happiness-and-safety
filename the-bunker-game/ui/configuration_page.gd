@@ -28,13 +28,14 @@ var _shape_factor: String
 var _narrow_invalidation: bool
 var _section_invalidation: bool
 var _prepared_reuse: bool
+var _retained_mesh_resources: bool
 var _graphics_uncapped: bool
 const RenderProbe = preload("res://ui/render_probe.gd")
 var _render_omit: String
 var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", native_geometry: bool = false, graphics_uncapped: bool = false, render_omit: String = "none", batched_geometry: bool = false, mesh_geometry: bool = false, mixed_geometry: bool = false, gauge_geometry: bool = false, shape_factor: String = "none", narrow_invalidation: bool = false, section_invalidation: bool = false, prepared_reuse: bool = false) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", native_geometry: bool = false, graphics_uncapped: bool = false, render_omit: String = "none", batched_geometry: bool = false, mesh_geometry: bool = false, mixed_geometry: bool = false, gauge_geometry: bool = false, shape_factor: String = "none", narrow_invalidation: bool = false, section_invalidation: bool = false, prepared_reuse: bool = false, retained_mesh_resources: bool = false) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -55,6 +56,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_narrow_invalidation = narrow_invalidation
 	_section_invalidation = section_invalidation
 	_prepared_reuse = prepared_reuse
+	_retained_mesh_resources = retained_mesh_resources
 	_graphics_uncapped = graphics_uncapped
 	_render_omit = render_omit
 	_logistics_activity_preview = logistics_activity_preview
@@ -143,8 +145,10 @@ func _build_configuration() -> void:
 	_action(actions, "QUIT GAME", "quit")
 
 func _cycle_invalidation() -> void:
-	if _prepared_reuse:
-		setting_requested.emit("prepared_reuse", false)
+	if _retained_mesh_resources:
+		setting_requested.emit("retained_mesh_resources", false)
+	elif _prepared_reuse:
+		setting_requested.emit("retained_mesh_resources", true)
 	elif _section_invalidation:
 		setting_requested.emit("prepared_reuse", true)
 	elif _narrow_invalidation:
@@ -176,7 +180,7 @@ func _build_debug() -> void:
 	var next_omit: String = RenderProbe.MODES[(RenderProbe.MODES.find(_render_omit) + 1) % RenderProbe.MODES.size()]
 	_button(factors_row, "OMIT: " + _render_omit.to_upper(), func() -> void: setting_requested.emit("render_omit", next_omit), _render_omit != "none", _native_geometry and not _batched_geometry)
 
-	var inv_label := "INV: PREP" if _prepared_reuse else ("INV: SECT" if _section_invalidation else ("INV: ON" if _narrow_invalidation else "INV: OFF"))
+	var inv_label := "INV: RES" if _retained_mesh_resources else ("INV: PREP" if _prepared_reuse else ("INV: SECT" if _section_invalidation else ("INV: ON" if _narrow_invalidation else "INV: OFF")))
 	_button(factors_row, inv_label, _cycle_invalidation, _narrow_invalidation or _section_invalidation, _shape_factor == "shapes")
 
 	var logistics_row := _row("LOGISTICS ACTIVITY")

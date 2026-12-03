@@ -227,12 +227,30 @@ func record_partial_text(bucket: String, header: bool, footer: bool, changed: bo
 
 # Actual script submission requests; not GPU upload timings. Each ordinary
 # native draw-list replay can recreate the engine-owned polygon buffers.
-func record_triangle_submission(groups: int, vertices: int, indices: int, bucket: String = "electrical.mesh") -> void:
+func record_mesh_resources(work: Dictionary) -> void:
+	var row := _graphics_row("electrical.shapes")
+	var totals: Dictionary = row.get("mesh_resource_work", {})
+	for key in ["created_groups", "reused_groups", "created_vertices", "reused_vertices", "created_indices", "reused_indices", "mesh_draws", "array_fallbacks"]:
+		totals[key] = int(totals.get(key, 0)) + int(work.get(key, 0))
+	totals["live_resources"] = int(work.get("live_resources", 0))
+	totals["peak_resources"] = maxi(int(totals.get("peak_resources", 0)), int(work.get("peak_resources", 0)))
+	var reasons: Dictionary = totals.get("fallback_reasons", {})
+	for reason in work.get("fallback_reasons", {}):
+		reasons[reason] = int(reasons.get(reason, 0)) + int(work.fallback_reasons[reason])
+	totals["fallback_reasons"] = reasons
+	row["mesh_resource_work"] = totals
+
+func record_triangle_submission(groups: int, vertices: int, indices: int, bucket: String = "electrical.mesh", mesh_groups: int = 0) -> void:
 	if bucket not in ["electrical.mesh", "electrical.mixed", "electrical.gauge", "electrical.arrows", "electrical.shapes"]:
 		return
 	var row := _graphics_row(bucket)
-	row["triangle_replays"] = int(row.get("triangle_replays", 0)) + 1
-	row["triangle_submission_requests"] = int(row.get("triangle_submission_requests", 0)) + groups
+	var mesh_count := clampi(mesh_groups, 0, groups)
+	var array_count := groups - mesh_count
+	row["prepared_replays"] = int(row.get("prepared_replays", 0)) + 1
+	row["prepared_submission_requests"] = int(row.get("prepared_submission_requests", 0)) + groups
+	row["mesh_submission_requests"] = int(row.get("mesh_submission_requests", 0)) + mesh_count
+	row["triangle_replays"] = int(row.get("triangle_replays", 0)) + int(array_count > 0 or groups == 0)
+	row["triangle_submission_requests"] = int(row.get("triangle_submission_requests", 0)) + array_count
 	row["submitted_vertices"] = int(row.get("submitted_vertices", 0)) + vertices
 	row["submitted_indices"] = int(row.get("submitted_indices", 0)) + indices
 

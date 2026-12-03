@@ -14,12 +14,14 @@ const RenderProbe = preload("res://ui/render_probe.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
 const GaugeBatch = preload("res://ui/gauge_batch.gd")
+const RetainedMeshSurface = preload("res://ui/retained_mesh_surface.gd")
 var gauge_geometry := false
 var shape_factor := "none"
 # Session-local SHAPES invalidation comparator. No new drawing surfaces.
 var narrow_invalidation := false
 var section_invalidation := false
 var prepared_reuse := false
+var retained_mesh_resources := false
 var _previous_runs: Array = []
 # Fixed authored sections, owned exclusively by this instrument instance.
 var _sections: Dictionary = {}
@@ -148,7 +150,7 @@ func _ready() -> void:
 # Both layered modes collect identical commands; only the geometry target differs.
 func _create_static_cache() -> void:
 	if _native_geometry:
-		_static_surface = Control.new()
+		_static_surface = RetainedMeshSurface.new() if retained_mesh_resources and prepared_reuse and section_invalidation and shape_factor == "shapes" else Control.new()
 		_static_surface.name = "NativeSchematicGeometry"
 		_static_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_static_surface)
@@ -452,10 +454,16 @@ func _replay_geometry(target: Control, phase: String) -> void:
 		# uses original native commands; prepare the new plan deferred.
 		commands = _geometry_commands
 		_invalidate_static("guard")
+	var resource_surface := target as RetainedMeshSurface
+	if resource_surface != null:
+		resource_surface.begin_replay()
 	for command in commands:
 		match command[0]:
 			"triangles":
-				RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(), command[1], command[2], command[3])
+				if resource_surface != null and not guard_fallback and phase == "shapes":
+					resource_surface.submit_triangle(command, capture)
+				else:
+					RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(), command[1], command[2], command[3])
 			"multiline":
 				target.draw_multiline(command[1], command[2], command[3], command[4])
 			"rect":
@@ -471,11 +479,14 @@ func _replay_geometry(target: Control, phase: String) -> void:
 			"polygon":
 				target.draw_colored_polygon(command[1], command[2])
 	target.draw_set_transform(Vector2.ZERO)
+	var resource_work: Dictionary = resource_surface.end_replay() if resource_surface != null else {}
 	if capture != null:
+		if resource_surface != null:
+			capture.record_mesh_resources(resource_work)
 		if guard_fallback:
 			capture.record_gauge_guard_fallback("electrical." + phase, gauge_guard_reason(_batch_stats.is_empty(), _gauge_scale, current_scale), _size_request_pending, guard_rebuild_pending, _geometry_commands.is_empty())
 		elif phase in ["mesh", "mixed", "gauge", "arrows", "shapes"] and not _batch_stats.is_empty():
-			capture.record_triangle_submission(_batch_stats.triangle_groups, _batch_stats.vertices, _batch_stats.indices, "electrical." + phase)
+			capture.record_triangle_submission(_batch_stats.triangle_groups, _batch_stats.vertices, _batch_stats.indices, "electrical." + phase, int(resource_work.get("mesh_draws", 0)))
 		capture.end_scope()
 
 # Classify only observed mismatches; zero is the unsupported projection sentinel.

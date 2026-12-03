@@ -23,7 +23,7 @@ const DETAIL_RECT := Rect2(342, 48, 276, 222)
 const MATERIAL_RECT := Rect2(342, 280, 276, 150)
 const DRONE_ART := [preload("res://assets/illustrations/logistics_inspection_drone.svg"), preload("res://assets/illustrations/logistics_repair_drone.svg")]
 const MATERIAL_ART = preload("res://assets/illustrations/logistics_material_pickup.svg")
-const COMMANDS := ["retrieve", "abandon", "cancel"]
+const COMMANDS := ["retrieve", "abandon", "cancel", "build"]
 var _readings: Dictionary = {}
 var selected_id := ""
 var _confirm_id := ""
@@ -62,10 +62,10 @@ static func slot_rect(bay_index: int, slot: int) -> Rect2:
 	return Rect2(BAY_RECTS[bay_index].position + Vector2(9 + (slot % 2) * 151, 66 + floori(float(slot) / 2.0) * 82), Vector2(148, 77))
 
 static func command_rect(bay_index: int, index: int) -> Rect2:
-	return Rect2(BAY_RECTS[bay_index].position + Vector2(9 + index * 101, 342), Vector2(97, 30))
+	return Rect2(BAY_RECTS[bay_index].position + Vector2(9 + mini(index, 2) * 101, 342), Vector2(97, 30))
 
 static func _slot_button(bay_id: String, slot: int) -> String:
-	return "%s:slot:%d" % [bay_id, slot]
+	return Model.slot_target(bay_id, slot)
 
 static func _command_button(bay_id: String, action: String) -> String:
 	return bay_id + ":" + action
@@ -220,7 +220,7 @@ func _update_hits() -> void:
 			var allowed: bool = bay_id == selected_bay and (action in actions if _confirm_id.is_empty() else action in ["abandon", "cancel"])
 			button.set_command_binding([instrument, bay_id, action, selected_id, _confirm_id, allowed])
 			button.disabled = not allowed
-			button.visible = action != "cancel" or (bay_id == selected_bay and not _confirm_id.is_empty())
+			button.visible = (bay_id == selected_bay and not _confirm_id.is_empty()) if action == "cancel" else (allowed if action == "build" else true)
 
 func _command(bay_id: String, action: String) -> void:
 	if not is_visible_in_tree() or _selected_bay() != bay_id:
@@ -346,8 +346,11 @@ func _draw_bay(index: int) -> void:
 	for command in range(COMMANDS.size()):
 		var action: String = COMMANDS[command]
 		var button = hit_buttons.get(_command_button(bay_id, action))
+		if action == "build" and (button == null or not button.visible):
+			continue
 		if action == "cancel" and (button == null or not button.visible):
-			draw_rect(command_rect(index, command), _color("border"), false)
+			if not hit_buttons[_command_button(bay_id, "build")].visible:
+				draw_rect(command_rect(index, command), _color("border"), false)
 			continue
 		var caption: String = "CONFIRM" if action == "abandon" and not _confirm_id.is_empty() and selected else action.to_upper()
 		_draw_key(command_rect(index, command), caption, button != null and not button.disabled)
@@ -365,6 +368,11 @@ func _draw_slot(index: int, slot: int) -> void:
 		_center(rect.get_center() + Vector2(0, 7), "NO TELEMETRY", 12, "muted")
 		return
 	var status: String = row.state
+	if status == "VACANT":
+		_caption(rect.position + Vector2(8, 18), "SLOT %02d" % (slot + 1), 12, "muted")
+		_center(rect.get_center() + Vector2(0, 3), "VACANT", 14, "text_bright")
+		_center(rect.get_center() + Vector2(0, 20), "BUILD AVAILABLE", 10, "muted")
+		return
 	var role := _status_role(status)
 	var id: String = row.id if not str(row.id).is_empty() else "SLOT %02d" % (slot + 1)
 	_fit_text(rect.position + Vector2(8, 17), id, 91, 13, "text_bright")
@@ -421,10 +429,14 @@ func _draw_information() -> void:
 	if not row.is_empty():
 		var status: String = row.state
 		var role := _status_role(status)
-		_caption(Vector2(354, 97), str(row.id) if not str(row.id).is_empty() else "REPLACEMENT SLOT %d" % (row.slot + 1), 16, "text_bright")
+		_caption(Vector2(354, 97), str(row.id) if not str(row.id).is_empty() else "FLEET SLOT %d" % (row.slot + 1), 16, "text_bright")
 		var task := status + (" / " + str(row.operation) if row.has("operation") else "")
 		_fit_text(Vector2(354, 117), task, 252, 13, role)
-		if row.has("endurance"):
+		if status == "VACANT":
+			_detail_field(137, "CONSTRUCTION", "AVAILABLE")
+			_detail_field(155, "BUILD DURATION", _duration(Model.PRODUCTION_SECONDS))
+			_fit_text(Vector2(354, 191), "SELECT BUILD TO RESERVE SLOT", 252, 11, "muted")
+		elif row.has("endurance"):
 			_detail_field(137, "CHARGE", "%d%%" % roundi(float(row.endurance) * 100.0 / Model.ENDURANCE_SECONDS))
 		if row.has("target"):
 			_detail_field(155, "TARGET", str(row.target))

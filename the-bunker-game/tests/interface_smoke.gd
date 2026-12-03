@@ -3372,6 +3372,50 @@ func _test_rendering_preferences() -> void:
 	check(render_probe.geometry_for(probe_commands, "none") == probe_commands and render_probe.geometry_for(probe_commands, "strokes") == probe_commands.slice(2), "Stroke filter preserves order and non-stroke entries")
 	check(render_probe.geometry_for(probe_commands, "shapes") == [probe_commands[0], probe_commands[1], probe_commands[4], probe_commands[5]] and render_probe.geometry_for(probe_commands, "textures").size() == 5 and render_probe.geometry_for(probe_commands, "geometry").is_empty() and probe_commands.size() == 6, "Geometry probe filters without mutating source")
 	check(app.station_session.state.export_state() == snapshot, "Omission controls do not change simulation state")
+	var batch = preload("res://ui/stroke_batch.gd")
+	var first := Rect2(1, 2, 4, 6)
+	var second := Rect2(7, 2, 4, 6)
+	var a: Array = ["rect", first, Color.WHITE, false, -1.0]
+	var b: Array = ["rect", second, Color.WHITE, false, -1.0]
+	var fill: Array = ["rect", first, Color.WHITE, true, -1.0]
+	var transform: Array = ["transform", Vector2(3, 5), Vector2.ONE]
+	var thick: Array = ["rect", first, Color.WHITE, false, 1.0]
+	var transparent: Array = ["rect", first, Color(1, 1, 1, 0.5), false, -1.0]
+	var source: Array = [a, b, fill, a, transform, b, thick, thick, transparent, transparent]
+	var prepared: Dictionary = batch.prepare(source, false)
+	var emitted: Array = prepared.commands
+	check(source.size() == 10 and source[0] == a and emitted.size() == 9 and emitted.slice(1) == source.slice(2), "Batch only consecutive compatible opaque hairline outlines; preserve barriers and source")
+	var expected_points := PackedVector2Array([Vector2(1, 2), Vector2(5, 2), Vector2(5, 2), Vector2(5, 8), Vector2(5, 8), Vector2(1, 8), Vector2(1, 8), Vector2(1, 2), Vector2(7, 2), Vector2(11, 2), Vector2(11, 2), Vector2(11, 8), Vector2(11, 8), Vector2(7, 8), Vector2(7, 8), Vector2(7, 2)])
+	check(emitted[0] == ["multiline", expected_points, Color.WHITE, -1.0, false] and prepared.stats.outline_runs == 1 and prepared.stats.grouped_segments == 8 and prepared.stats.fallback_entries == 8, "Prepared outline endpoints, width, color and counters")
+	var line_a: Array = ["line", Vector2.ZERO, Vector2(1, 2), Color.WHITE, 1.2]
+	var line_b: Array = ["line", Vector2(3, 4), Vector2(4, 5), Color.WHITE, 1.2]
+	var other_width: Array = ["line", Vector2.ZERO, Vector2.ONE, Color.WHITE, 2.0]
+	var other_color: Array = ["line", Vector2.ZERO, Vector2.ONE, Color.RED, 1.2]
+	var line_plan: Dictionary = batch.prepare([line_a, line_b, other_width, other_color, line_a], true)
+	check(line_plan.commands == [["multiline", PackedVector2Array([Vector2.ZERO, Vector2(1, 2), Vector2(3, 4), Vector2(4, 5)]), Color.WHITE, 1.2, true], other_width, other_color, line_a] and line_plan.stats.wide_runs == 1, "Wide AA line batch preserves width, color, order and native fallback")
+	var thin_plan: Dictionary = batch.prepare([line_a.slice(0, 4), line_b.slice(0, 4)], false)
+	check(thin_plan.stats.hairline_runs == 1 and thin_plan.commands[0][3] == -1.0 and not thin_plan.commands[0][4], "Service hairlines remain unscaled and non-AA")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "NATIVE") and _press_config_button(app, "OMIT: NONE") and _press_config_button(app, "BATCHED") and app._batched_geometry and app._render_omit == "none", "BATCHED selects complete native workload and clears omissions")
+	app._configuration_setting("render_omit", "geometry")
+	check(app._render_omit == "none", "BATCHED rejects omitted workload")
+	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume batched electrical")
+	await process_frame
+	await process_frame
+	var batched_power = app._electrical_overview
+	batched_power._rebuild_static_cache()
+	check(batched_power.batched_geometry and batched_power._native_geometry and not app._workspace_geometry.owns(batched_power) and not batched_power._geometry_commands.is_empty() and batched_power._batch_stats.source_entries == batched_power._geometry_commands.size() and app._effective_geometry_mode("electrical") == "batched", "Electrical batched retains complete native composition")
+	check(batched_power._effects.is_processing(), "Batched electrical keeps flow animation")
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	await process_frame
+	await process_frame
+	var batched_service: ServiceCenterPage = app._logistics_page
+	batched_service._rebuild_render_cache()
+	check(batched_service.batched_geometry and batched_service._native_geometry and not app._workspace_geometry.owns(batched_service) and batched_service._batch_stats.outline_runs > 0 and batched_service._batch_commands.size() < batched_service._geometry_commands.size(), "Service batches repeated outlines without viewport lease")
+	check(batched_service.hit_buttons.has("IBAY-01:slot:0") and app._effective_geometry_mode("service") == "batched", "Batched service preserves controls and effective mode")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._batched_geometry and not app._native_geometry, "Restore cached renderer after batching")
+	check(app.station_session.state.export_state() == snapshot, "Batch diagnostics preserve frozen station state")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
 	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")

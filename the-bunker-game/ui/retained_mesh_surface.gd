@@ -61,7 +61,7 @@ func begin_replay() -> void:
 func resolve_triangle(command: Array, capture = null) -> ArrayMesh:
 	var ordinal := _next.size()
 	var entry: Dictionary = _displayed[ordinal] if ordinal < _displayed.size() else {}
-	var hit := not entry.is_empty() and entry.command == command
+	var hit: bool = not entry.is_empty() and entry.command == command
 	if not hit:
 		if capture != null:
 			capture.begin_scope("ui.electrical.resources.resolve_miss")

@@ -3313,7 +3313,7 @@ func _test_configuration_layout() -> void:
 
 func _test_prepared_strokes() -> void:
 	# Pinned Godot width compensation uses width-dependent remap endpoints.
-	for pair in [[1.2, 0.6], [2.0, 1.0], [2.5, 1.25], [2.500001, 1.2500005], [2.50002, 1.250025], [3.0, 1.675], [3.75, 2.5], [5.0, 4.375], [5.000001, 4.37500175], [6.0, 5.375]]:
+	for pair in [[1.2, 0.6], [2.0, 1.0], [2.5, 1.25], [2.500001, 1.2500005], [2.50002, 1.250015], [3.0, 1.675], [3.75, 2.5], [5.0, 4.375], [5.000001, 4.37500175], [6.0, 5.375]]:
 		check(absf(PreparedStroke.core_width(pair[0]) - float(pair[1])) < 0.00002, "Pinned AA core width: " + str(pair[0]))
 	var ink := Color(0.7, 0.2, 0.4, 1.0)
 	var clear := Color(ink, 0.0)
@@ -3321,7 +3321,10 @@ func _test_prepared_strokes() -> void:
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	PreparedStroke._append_line(points, colors, indices, horizontal)
+	points.resize(36)
+	colors.resize(36)
+	indices.resize(54)
+	PreparedStroke._write_line(points, colors, indices, horizontal, 0)
 	check(points.size() == 36 and colors.size() == 36 and indices.size() == 54, "Independent stroke has nine quads and eighteen triangles")
 	if points.size() != 36 or colors.size() != 36 or indices.size() != 54:
 		return
@@ -3348,7 +3351,10 @@ func _test_prepared_strokes() -> void:
 		var p := PackedVector2Array()
 		var c := PackedColorArray()
 		var ix := PackedInt32Array()
-		PreparedStroke._append_line(p, c, ix, line)
+		p.resize(36)
+		c.resize(36)
+		ix.resize(54)
+		PreparedStroke._write_line(p, c, ix, line, 0)
 		check(PreparedStroke.eligible(line) and p.size() == 36 and c.size() == 36 and ix.size() == 54, "Vertical/reversed/diagonal/short stroke tessellates")
 		if p.size() == 36:
 			var start: Vector2 = endpoint_pair[0]

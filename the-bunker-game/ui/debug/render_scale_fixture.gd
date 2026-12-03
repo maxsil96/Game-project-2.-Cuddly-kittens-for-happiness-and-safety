@@ -262,7 +262,8 @@ func _draw_geometry() -> void:
 	if resource != null:
 		var work := resource.end_replay()
 		for key in ["created_groups", "reused_groups", "created_vertices", "reused_vertices", "created_indices", "reused_indices", "mesh_draws", "array_fallbacks"]:
-			_add("mesh_" + key, int(work.get(key, 0)))
+			var metric: String = "mesh_draws" if key == "mesh_draws" else "mesh_" + key
+			_add(metric, int(work.get(key, 0)))
 		_add("array_submissions", int(work.array_fallbacks))
 		metrics["mesh_live_resources"] = work.live_resources
 		metrics["mesh_peak_resources"] = maxi(int(metrics.get("mesh_peak_resources", 0)), int(work.peak_resources))

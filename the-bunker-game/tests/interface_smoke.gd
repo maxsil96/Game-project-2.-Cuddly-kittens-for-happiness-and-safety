@@ -3375,7 +3375,9 @@ func _test_scale_fixture() -> void:
 			var cold_gauge := GaugeBatch.prepare(prep.geometry, prep.spans, prep.projection, prep.backgrounds)
 			var cold := PreparedStroke.prepare(cold_gauge.commands, true, "shapes", cold_gauge.authorized_backgrounds)
 			check(prep.plan.commands == cold.commands and prep.plan.stats == cold.stats and prep.geometry == res.geometry and prep.lettering == res.lettering and prep.plan.commands == res.plan.commands, "Scale PREP/RES and cold preparation exact command parity")
-			check(int(res.metrics.get("mesh_draws", 0)) > 0 and int(res.metrics.get("mesh_array_fallbacks", 0)) == 0, "Scale RES uses actual mesh resources for byte palette")
+			check(int(res.metrics.get("mesh_draws", 0)) > 0 and int(res.metrics.get("mesh_array_fallbacks", 0)) == 0, "Scale RES uses actual mesh resources for byte palette: " + str(res.metrics))
+			check(int(res.metrics.get("prepared_submissions", 0)) == int(res.metrics.get("mesh_draws", 0)) + int(res.metrics.get("array_submissions", 0)) and int(res.metrics.get("mesh_draws", 0)) == int(res.metrics.get("mesh_created_groups", 0)) + int(res.metrics.get("mesh_reused_groups", 0)), "Scale RES actual submission and resource counters reconcile")
+			check(int(prep.metrics.get("prepared_submissions", 0)) > 0 and int(prep.metrics.get("prepared_submissions", 0)) == int(prep.metrics.get("array_submissions", 0)), "Scale PREP actual array submissions reconcile")
 		for view in [prep, res]:
 			root.remove_child(view)
 			view.queue_free()

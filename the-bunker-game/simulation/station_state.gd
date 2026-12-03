@@ -158,6 +158,8 @@ func equipment_service_reading(target: String) -> Dictionary:
 	if reading.is_empty():
 		return {}
 	reading["outcomes"] = evidence.outcomes
+	reading["now"] = scenario_seconds()
+	reading["epoch_unix"] = _epoch_unix
 	return reading
 
 # The overview needs only service travel and fleet counts, not the full

@@ -148,6 +148,14 @@ func logistics_allocation() -> Dictionary:
 func logistics_readings() -> Dictionary:
 	return logistics.service_readings(logistics_allocation(), scenario_seconds())
 
+# The overview needs only service travel and fleet counts, not the full
+# supervision instrument or inspection roster.
+func logistics_traffic_readings() -> Dictionary:
+	return logistics.traffic_readings({
+		Logistics.INSPECTION_BAY: electrical.consumer_delivered_kw(Logistics.INSPECTION_BAY),
+		Logistics.REPAIR_BAY: electrical.consumer_delivered_kw(Logistics.REPAIR_BAY)
+	})
+
 func logistics_material_reading() -> Dictionary:
 	return logistics.material_reading(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))
 

@@ -1,8 +1,9 @@
 extends Control
-## Read-only logistics schematic and preliminary warehouse/reclamation pages.
+## Observed service traffic schematic and preliminary warehouse/reclamation pages.
 ## ServiceCenterPage implements the separate live service instrument.
 signal facility_requested(destination: String)
 const Palettes = preload("res://ui/palettes.gd")
+const TrafficModel = preload("res://simulation/logistics/logistics_system.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const FACILITIES := {
 	"logistics_reclamation": "RECLAMATION CENTER",
@@ -16,7 +17,13 @@ const DESCRIPTIONS := {
 	"logistics_service": ["Coordinates shared inspection and physical maintenance.", "Houses, maintains and dispatches service units."]
 }
 const CANVAS := Vector2(960, 440)
-const FACILITY_RECTS := [Rect2(26, 132, 264, 158), Rect2(348, 132, 264, 158), Rect2(670, 132, 264, 158)]
+# Keep overview chrome independent of the height-fitted schematic, using
+# the same header and bottom-rule language as ELECTRICAL.
+const OVERVIEW_HEADER_HEIGHT := 38.0
+const OVERVIEW_FOOTER_HEIGHT := 28.0
+const OVERVIEW_FOOTER_Y := CANVAS.y - OVERVIEW_FOOTER_HEIGHT
+const FACILITY_RECTS := [Rect2(12, 112, 280, 178), Rect2(340, 112, 280, 178), Rect2(668, 112, 280, 178)]
+const FACILITY_HEADER_HEIGHT := 24.0
 const ART_SIZE := Vector2(156, 80)
 # White/alpha SVG textures, palette tinted and aspect fitted. Fixed filenames
 # are the drop-in asset contract; no runtime SVG parsing or file discovery.
@@ -28,16 +35,18 @@ const ART := [
 # One shared set of directed centerlines for static tracks and moving glyphs.
 # 0 = overhead cargo, 1 = floor cargo, 2 = service unit.
 const ROUTE_POINTS := [
-	[Vector2(245, 95), Vector2(245, 132)],
-	[Vector2(255, 79), Vector2(480, 79), Vector2(480, 132)],
-	[Vector2(290, 211), Vector2(348, 211)],
-	[Vector2(612, 211), Vector2(670, 211)],
+	[Vector2(245, 80), Vector2(245, 112)],
+	[Vector2(255, 64), Vector2(480, 64), Vector2(480, 112)],
+	[Vector2(292, 211), Vector2(340, 211)],
+	[Vector2(620, 211), Vector2(668, 211)],
 	[Vector2(158, 332), Vector2(158, 290)],
 	[Vector2(480, 290), Vector2(480, 332)],
 	[Vector2(746, 290), Vector2(746, 332)],
 	[Vector2(854, 332), Vector2(854, 290)]
 ]
 const ROUTE_KINDS := [0, 0, 0, 0, 1, 1, 2, 2]
+const SERVICE_OUT_ROUTE := 6
+const SERVICE_RETURN_ROUTE := 7
 # Visual timing only: longer routes travel faster, but take longer overall.
 const PREVIEW_BASE_TRAVEL := 0.65
 const PREVIEW_LONG_ROUTE_SPEED := 75.0
@@ -51,12 +60,10 @@ const RAIL_HALF_WIDTH := 3.0
 const GUIDEWAY_HALF_WIDTH := 4.0
 const HIGHLIGHT_OFFSET := 1.0
 const HIGHLIGHT_OPACITY := 0.85
-const DEPOT_RECT := Rect2(65, 63, 190, 32)
-const SUMMARY_RECTS := [Rect2(536, 53, 122, 50), Rect2(667, 53, 122, 50), Rect2(798, 53, 122, 50)]
-const ACTIVITY_RECT := Rect2(40, 332, 880, 68)
-const ACTIVITY_COLUMNS := [Rect2(40, 332, 280, 68), Rect2(320, 332, 320, 68), Rect2(640, 332, 280, 68)]
-const COMMAND_STRIP := Rect2(40, 404, 880, 28)
-const COMMAND_BAYS := [Rect2(46, 407, 211, 22), Rect2(265, 407, 211, 22), Rect2(484, 407, 211, 22), Rect2(703, 407, 211, 22)]
+const DEPOT_RECT := Rect2(65, 48, 190, 32)
+const SUMMARY_RECTS := [Rect2(522, 1, 156, 34), Rect2(684, 1, 157, 34), Rect2(847, 1, 103, 34)]
+const ACTIVITY_RECT := Rect2(12, 332, 936, 68)
+const ACTIVITY_COLUMNS := [Rect2(12, 332, 312, 68), Rect2(324, 332, 312, 68), Rect2(636, 332, 312, 68)]
 const UNKNOWN := "—"
 var palette_id: String
 var instrument: String
@@ -71,6 +78,11 @@ var _glyphs: Array[TransportGlyph] = []
 var _endpoint_glows: Array[EndpointGlow] = []
 var _route_highlights: Array[RouteHighlight] = []
 var _preview_seconds := 0.0
+var _traffic: Dictionary = {}
+var _live_layer: Node2D
+var _live_glyphs: Array[TransportGlyph] = []
+var _live_highlights: Array[RouteHighlight] = []
+var _live_register: ServiceRegister
 
 func _init(palette: String = "amber", destination: String = "logistics", preview: bool = false) -> void:
 	palette_id = palette
@@ -103,17 +115,46 @@ func _ready() -> void:
 			facility_buttons[destination] = button
 		for points in ROUTE_POINTS:
 			_paths.append(TransportPath.new(PackedVector2Array(points)))
+		_live_register = ServiceRegister.new()
+		_live_register.font = _font
+		_live_register.ink = _color("text_bright")
+		_live_register.muted = _color("muted")
+		add_child(_live_register)
 		visibility_changed.connect(_sync_preview)
 	resized.connect(_layout)
 	_layout()
 	_sync_preview()
 
+static func overview_chrome_scale(width: float) -> float:
+	return minf(1.0, width / CANVAS.x)
+
+static func overview_right_shift(width: float) -> float:
+	return maxf(0.0, width - CANVAS.x)
+
+static func overview_summary_rect(index: int, width: float) -> Rect2:
+	var rect: Rect2 = SUMMARY_RECTS[index]
+	rect.position.x += overview_right_shift(width)
+	return rect
+
 func _layout() -> void:
-	_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
-	_offset = (size - CANVAS * _scale) * 0.5
+	if instrument == "logistics":
+		var chrome := overview_chrome_scale(size.x)
+		var header_pixels := OVERVIEW_HEADER_HEIGHT * chrome
+		var body_height := CANVAS.y - OVERVIEW_HEADER_HEIGHT - OVERVIEW_FOOTER_HEIGHT
+		var available := maxf(0.0, size.y - header_pixels - OVERVIEW_FOOTER_HEIGHT * chrome)
+		_scale = maxf(0.001, minf(size.x / CANVAS.x, available / body_height))
+		_offset = Vector2((size.x - CANVAS.x * _scale) * 0.5,
+			header_pixels + (available - body_height * _scale) * 0.5 - OVERVIEW_HEADER_HEIGHT * _scale)
+	else:
+		_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
+		_offset = (size - CANVAS * _scale) * 0.5
 	if is_instance_valid(_activity_layer):
 		_activity_layer.position = _offset
 		_activity_layer.scale = Vector2.ONE * _scale
+	for layer in [_live_layer, _live_register]:
+		if is_instance_valid(layer):
+			layer.position = _offset
+			layer.scale = Vector2.ONE * _scale
 	for index in range(ORDER.size()):
 		if facility_buttons.has(ORDER[index]):
 			var button: Button = facility_buttons[ORDER[index]]
@@ -187,7 +228,7 @@ static func fitted_art(available: Rect2, source_size: Vector2) -> Rect2:
 	return Rect2(available.get_center() - extent * 0.5, extent)
 
 static func facility_art_rect(rect: Rect2, source_size: Vector2 = ART_SIZE) -> Rect2:
-	return fitted_art(Rect2(rect.position + Vector2(10, 5), rect.size - Vector2(20, 33)), source_size)
+	return fitted_art(Rect2(rect.position + Vector2(10, FACILITY_HEADER_HEIGHT + 5), rect.size - Vector2(20, FACILITY_HEADER_HEIGHT + 33)), source_size)
 
 func _draw_facility_art(index: int, rect: Rect2) -> void:
 	var texture: Texture2D = ART[index]
@@ -248,6 +289,7 @@ func _sync_preview() -> void:
 		_activity_layer.visible = active
 	if active:
 		_place_preview_glyphs()
+	_sync_live_traffic()
 
 func _process(delta: float) -> void:
 	if not preview_activity or not is_visible_in_tree():
@@ -298,38 +340,122 @@ func _place_preview_glyphs() -> void:
 			glow.hide()
 			highlight.set_strength(0.0)
 
+# Live traffic is updated only at coherent station publications. No
+# wall-clock extrapolation, per-frame polling, or repeating demo movement.
+func refresh_traffic(reading: Dictionary) -> void:
+	if instrument != "logistics" or reading == _traffic:
+		return
+	_traffic = reading.duplicate(true)
+	_sync_live_traffic()
+
+func _build_live_layer() -> void:
+	_live_layer = Node2D.new()
+	_live_layer.name = "ObservedServiceTraffic"
+	add_child(_live_layer)
+	_live_layer.position = _offset
+	_live_layer.scale = Vector2.ONE * _scale
+	for route in [SERVICE_OUT_ROUTE, SERVICE_RETURN_ROUTE]:
+		var highlight := RouteHighlight.new()
+		var path := _paths[route]
+		var edge := GUIDEWAY_HALF_WIDTH + HIGHLIGHT_OFFSET
+		highlight.left = offset_rail(path.points, -edge)
+		highlight.right = offset_rail(path.points, edge)
+		highlight.ink = _color("accent")
+		highlight.hide()
+		_live_layer.add_child(highlight)
+		_live_highlights.append(highlight)
+	# At most one explicit travel assignment per repair slot. Preserve
+	# identity across outbound/return, and reuse the pool after arrival.
+	for slot in range(TrafficModel.SLOT_COUNT):
+		var glyph := TransportGlyph.new()
+		glyph.kind = 2
+		glyph.ink = _color("accent")
+		glyph.recovery_ink = _color("muted")
+		glyph.background = _color("background")
+		glyph.hide()
+		_live_layer.add_child(glyph)
+		_live_glyphs.append(glyph)
+
+func _traffic_count(bay_id: String, field: String) -> String:
+	var bays: Dictionary = _traffic.get("bays", {})
+	var bay: Dictionary = bays.get(bay_id, {})
+	return "%02d" % int(bay[field]) if bay.get("available", false) else UNKNOWN
+
+func _sync_live_traffic() -> void:
+	if instrument != "logistics" or not is_instance_valid(_live_register):
+		return
+	var observed := is_visible_in_tree() and not preview_activity
+	var unknown_pair := UNKNOWN + " / " + UNKNOWN
+	var values: Array[String] = [unknown_pair, unknown_pair, UNKNOWN]
+	if observed:
+		values[0] = _traffic_count(TrafficModel.INSPECTION_BAY, "away") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "away")
+		values[1] = _traffic_count(TrafficModel.INSPECTION_BAY, "due_back") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "due_back")
+		var eta := int(_traffic.get("next_return", -1))
+		if eta >= 0:
+			values[2] = "%02d:%02d" % [floori(float(eta) / 60.0), eta % 60]
+	_live_register.set_values(values)
+	var travel: Array = _traffic.get("travel", [])
+	var active := observed and not travel.is_empty()
+	if active and not is_instance_valid(_live_layer):
+		_build_live_layer()
+	if not is_instance_valid(_live_layer):
+		return
+	_live_layer.visible = active
+	if not active:
+		return
+	# Track the desired visible slots and lanes without hiding and showing
+	# unchanged carriers on each publication.
+	var active_slots := 0
+	var active_routes := 0
+	for record in travel:
+		var returning: bool = record.route == "RETURN"
+		var slot := int(record.slot)
+		var path := _paths[SERVICE_RETURN_ROUTE if returning else SERVICE_OUT_ROUTE]
+		var glyph := _live_glyphs[slot]
+		glyph.set_recovery(bool(record.recovery))
+		var margin := 12.0 if glyph.recovery else GLYPH_MARGIN
+		path.place(glyph, lerpf(margin, path.length - margin, float(record.progress)))
+		active_slots |= 1 << slot
+		active_routes |= 1 << (1 if returning else 0)
+	for slot in range(_live_glyphs.size()):
+		var visible_now := (active_slots & (1 << slot)) != 0
+		if _live_glyphs[slot].visible != visible_now:
+			_live_glyphs[slot].visible = visible_now
+	for lane in range(_live_highlights.size()):
+		_live_highlights[lane].set_strength(HIGHLIGHT_OPACITY if (active_routes & (1 << lane)) != 0 else 0.0)
+
 static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
 
 func _draw() -> void:
-	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
-	# Match the open electrical/communications workspace: title, thin rule,
-	# and local instrument frames rather than an enclosing panel.
-	_caption(Vector2(12, 27), "LOGISTICS" if instrument == "logistics" else str(FACILITIES.get(instrument, "")), 24, "text_bright")
-	draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
-	if preview_activity:
-		_right(Vector2(952, 27), "DEBUG / DEMO ACTIVITY", 14, "warning")
 	if instrument != "logistics":
+		draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
+		_caption(Vector2(12, 27), str(FACILITIES.get(instrument, "")), 24, "text_bright")
+		draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
 		_draw_detail()
+		draw_set_transform(Vector2.ZERO)
 		return
-	# Depot directly above reclamation; compact supervision register at upper right.
+	_draw_overview_header()
+	draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
+	# Body uses one shared transform for schematic, native hit targets and
+	# both transport overlays. Header/footer remain anchored at the edges.
 	_frame(DEPOT_RECT)
-	_draw_supervision()
-	_center(Vector2(160, 83), "STRATEGIC DEPOT", 14, "muted")
+	_center(Vector2(160, 68), "STRATEGIC DEPOT", 14, "muted")
 	# Same cached centerlines drive both infrastructure and effects.
 	for index in range(_paths.size()):
 		_draw_route(_paths[index].points, ROUTE_KINDS[index] != 0, ROUTE_KINDS[index] == 2)
 	for i in range(ORDER.size()):
 		var rect: Rect2 = FACILITY_RECTS[i]
-		# External headings and a narrow telemetry footer leave the body for art.
-		_caption(rect.position + Vector2(8, -8), FACILITIES[ORDER[i]], 15, "text_bright")
+		# Local framed instruments, matching the service-center bay windows.
 		draw_rect(rect, _color("border"), false, 1.0)
+		_caption(rect.position + Vector2(10, 17), FACILITIES[ORDER[i]], 14, "text_bright")
+		draw_line(rect.position + Vector2(8, FACILITY_HEADER_HEIGHT), Vector2(rect.end.x - 8, rect.position.y + FACILITY_HEADER_HEIGHT), _color("border"))
 		_draw_facility_art(i, rect)
 		draw_line(Vector2(rect.position.x + 8, rect.end.y - 24), Vector2(rect.end.x - 8, rect.end.y - 24), _color("border"))
 		_caption(Vector2(rect.position.x + 10, rect.end.y - 8), "STATUS", 12, "muted")
 		_right(Vector2(rect.end.x - 10, rect.end.y - 8), "NO TELEMETRY", 12, "muted")
-	_center(Vector2(319, 199), "STOCK", 12, "muted")
-	_center(Vector2(641, 199), "SUPPLY", 12, "muted")
+	_center(Vector2(316, 199), "STOCK", 11, "muted")
+	_center(Vector2(644, 199), "SUPPLY", 11, "muted")
 	# All station-facing transport is depicted as floor guideways. Service
 	# lanes remain distinct through their tint and separate direction labels.
 	_caption(Vector2(170, 315), "RETURNS", 13, "muted")
@@ -337,18 +463,27 @@ func _draw() -> void:
 	_right(Vector2(735, 315), "OUT", 12, "muted")
 	_caption(Vector2(866, 315), "RETURN", 12, "muted")
 	_draw_station_activity()
-	_draw_command_strip()
+	_draw_overview_footer()
+	draw_set_transform(Vector2.ZERO)
 
-func _draw_supervision() -> void:
-	# Presentation-only fields. No invented counts or countdowns; populate
-	# from owner readings once internal transport and servicing are implemented.
+func _draw_overview_header() -> void:
+	var factor := overview_chrome_scale(size.x)
+	if factor <= 0.0:
+		return
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
+	_caption(Vector2(0, 17), "LOGISTICS", 20, "text_bright")
+	_caption(Vector2(0, 32), "FACILITY SUPERVISION", 11, "muted")
+	if preview_activity:
+		_caption(Vector2(244, 27), "DEBUG / DEMO ACTIVITY", 12, "warning")
+	# Same column starts, right alignment and lettering as ELECTRICAL.
+	# These three quantities still have no supported owner reading.
 	var captions := ["INTERNAL MOVES", "SERVICE QUEUE", "NEXT INSPECTION"]
 	for index in range(SUMMARY_RECTS.size()):
-		var rect: Rect2 = SUMMARY_RECTS[index]
-		_frame(rect)
-		_center(Vector2(rect.get_center().x, rect.position.y + 16), captions[index], 12, "muted")
-		draw_line(rect.position + Vector2(6, 22), Vector2(rect.end.x - 6, rect.position.y + 22), _color("border"))
-		_center(Vector2(rect.get_center().x, rect.position.y + 42), UNKNOWN, 18, "muted")
+		var rect := overview_summary_rect(index, size.x)
+		draw_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
+		_right(Vector2(rect.end.x, 12), captions[index], 10, "muted")
+		_right(Vector2(rect.end.x, 30), UNKNOWN, 15, "muted")
+	draw_line(Vector2(0, OVERVIEW_HEADER_HEIGHT - 1), Vector2(CANVAS.x + overview_right_shift(size.x), OVERVIEW_HEADER_HEIGHT - 1), _color("border"))
 
 func _activity_column(index: int, heading: String, labels: Array, values: Array) -> void:
 	var rect: Rect2 = ACTIVITY_COLUMNS[index]
@@ -367,14 +502,19 @@ func _draw_station_activity() -> void:
 		draw_line(column.position, Vector2(column.position.x, column.end.y), _color("border"))
 	_activity_column(0, "MATERIAL RETURNS", ["IN TRANSIT", "NEXT RECEIPT ETA"], [UNKNOWN, UNKNOWN])
 	_activity_column(1, "SUPPLY DISPATCH", ["IN TRANSIT", "NEXT DELIVERY ETA"], [UNKNOWN, UNKNOWN])
-	_activity_column(2, "SERVICE DRONES", ["AWAY (INSP / REP)", "RETURNING / DUE BACK", "NEXT RETURN ETA"], [UNKNOWN + " / " + UNKNOWN, UNKNOWN + " / " + UNKNOWN, UNKNOWN])
+	# Values are a separate retained overlay; changing a countdown must not
+	# redraw the facility illustrations and patterned tracks.
+	_activity_column(2, "SERVICE DRONES", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA"], ["", "", ""])
 
-func _draw_command_strip() -> void:
-	# Empty panel wells reserve space only. No button nodes, input targets,
-	# captions or implied equipment commands until capabilities exist.
-	_frame(COMMAND_STRIP)
-	for rect in COMMAND_BAYS:
-		draw_rect(rect, _color("border"), false, 1.0)
+func _draw_overview_footer() -> void:
+	var factor := overview_chrome_scale(size.x)
+	if factor <= 0.0:
+		return
+	draw_set_transform(Vector2(0, size.y - CANVAS.y * factor), 0.0, Vector2.ONE * factor)
+	var right := CANVAS.x + overview_right_shift(size.x)
+	draw_line(Vector2(8, OVERVIEW_FOOTER_Y), Vector2(right - 8, OVERVIEW_FOOTER_Y), _color("border"))
+	_caption(Vector2(12, OVERVIEW_FOOTER_Y + 18), "SELECT FACILITY", 12, "muted")
+	_right(Vector2(right - 12, OVERVIEW_FOOTER_Y + 18), "FACILITY ACCESS / SYS KEYS", 11, "muted")
 
 func _draw_detail() -> void:
 	var index := ORDER.find(instrument)
@@ -395,6 +535,26 @@ func _draw_detail() -> void:
 	_caption(Vector2(39, 338), "LIVE OPERATIONS", 15, "accent")
 	_caption(Vector2(39, 370), "Readings and controls will be provided by the simulation owner.", 15, "muted")
 	_caption(Vector2(22, 425), "BACK / LOGISTICS TO RETURN TO OVERVIEW", 13, "accent")
+
+# A small independently invalidated text register for the live overview.
+class ServiceRegister:
+	extends Node2D
+	var font: Font
+	var ink := Color.WHITE
+	var muted := Color.GRAY
+	var values: Array[String] = ["— / —", "— / —", "—"]
+
+	func set_values(next: Array[String]) -> void:
+		if values != next:
+			values = next.duplicate()
+			queue_redraw()
+
+	func _draw() -> void:
+		var rect: Rect2 = ACTIVITY_COLUMNS[2]
+		for row in range(values.size()):
+			var value := values[row]
+			var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			draw_string(font, Vector2(rect.end.x - 10 - width, rect.position.y + 34 + row * 14), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, muted if "—" in value else ink)
 
 # Arc-length parameterization is prepared once. Corners are traversed at
 # constant speed without per-frame path allocation, geometry or redraws.
@@ -431,6 +591,13 @@ class TransportGlyph:
 	var kind := 0
 	var ink := Color.WHITE
 	var background := Color.BLACK
+	var recovery := false
+	var recovery_ink := Color.GRAY
+
+	func set_recovery(next: bool) -> void:
+		if recovery != next:
+			recovery = next
+			queue_redraw()
 
 	func _draw() -> void:
 		if kind == 0:
@@ -446,11 +613,19 @@ class TransportGlyph:
 			draw_rect(Rect2(-4, 3, 3, 2), ink)
 			draw_rect(Rect2(2, 3, 3, 2), ink)
 		else:
-			draw_rect(Rect2(-5, -4, 10, 8), background)
-			draw_rect(Rect2(-5, -4, 10, 8), ink, false, 1.2)
-			draw_line(Vector2(-3, -5), Vector2(3, -5), ink, 2.0)
-			draw_line(Vector2(-3, 5), Vector2(3, 5), ink, 2.0)
-			draw_circle(Vector2(2, 0), 1.5, ink)
+			if recovery:
+				draw_line(Vector2(-6, 0), Vector2(6, 0), ink, 1.2)
+				_draw_service_unit(Vector2(-6, 0), recovery_ink)
+				_draw_service_unit(Vector2(6, 0), ink)
+			else:
+				_draw_service_unit(Vector2.ZERO, ink)
+
+	func _draw_service_unit(at: Vector2, tint: Color) -> void:
+		draw_rect(Rect2(at + Vector2(-5, -4), Vector2(10, 8)), background)
+		draw_rect(Rect2(at + Vector2(-5, -4), Vector2(10, 8)), tint, false, 1.2)
+		draw_line(at + Vector2(-3, -5), at + Vector2(3, -5), tint, 2.0)
+		draw_line(at + Vector2(-3, 5), at + Vector2(3, 5), tint, 2.0)
+		draw_circle(at + Vector2(2, 0), 1.5, tint)
 
 # Small palette-aware halo: retained concentric geometry instead of a shader,
 # particles or an expensive fullscreen glow pass. One node serves both ends.

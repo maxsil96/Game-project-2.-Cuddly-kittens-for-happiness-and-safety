@@ -552,11 +552,13 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 		if not available:
 			continue
 		var slots: Array[Dictionary] = []
+		var docked_count := 0
 		var chargers := _dock_limit(bay)
 		var repairs := chargers
 		for index in range(SLOT_COUNT):
 			var id: String = bay.slots[index]
-			var row := {"slot": index, "id": id}
+			# Assigned capacity is distinct from observed physical occupancy.
+			var row := {"slot": index, "id": id, "docked": _docked(id)}
 			if id.is_empty():
 				row["state"] = "VACANT"
 				row["actions"] = ["build"] if _can_reserve_production(bay) else []
@@ -576,7 +578,8 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 			row["actions"] = recovery_actions(id, allocation) if drone.disabled else []
 			if not drone.disabled:
 				row["endurance"] = drone.endurance
-			if _docked(id):
+			if row.docked:
+				docked_count += 1
 				if drone.endurance < ENDURANCE_SECONDS and chargers > 0:
 					row["charge_remaining"] = ceili(float(ENDURANCE_SECONDS - drone.endurance) / CHARGE_PER_SECOND)
 					chargers -= 1
@@ -612,6 +615,7 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 		reading["capacity"] = SLOT_COUNT
 		reading["dock_limit"] = _dock_limit(bay)
 		reading["assigned"] = SLOT_COUNT - bay.slots.count("")
+		reading["docked"] = docked_count
 		reading["production_count"] = bay.production.size()
 	var schedule := {"available": bays[INSPECTION_BAY].available}
 	if schedule.available:
@@ -625,6 +629,63 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 		schedule["targets"] = inspections.size()
 		schedule["overdue"] = overdue
 	return {"bays": bays, "schedule": schedule, "material": material_reading(float(allocation.get(MATERIAL_PICKUP, 0.0)))}
+
+# Narrow observed overview. Do not construct slot/task/roster dictionaries
+# or scan the equipment catalogue for this schematic.
+func traffic_readings(allocation: Dictionary) -> Dictionary:
+	var bays := {}
+	var travel: Array[Dictionary] = []
+	var repair_reporting := _bay_available(REPAIR_BAY, allocation)
+	var next_return := -1
+	for bay_id in BAY_IDS:
+		var available := _bay_available(bay_id, allocation)
+		var reading := {"available": available}
+		bays[bay_id] = reading
+		if not available:
+			continue
+		var away := 0
+		var due_back := 0
+		for slot in range(SLOT_COUNT):
+			var id: String = _bays[bay_id].slots[slot]
+			if id.is_empty() or _docked(id):
+				continue
+			away += 1
+			var drone: Dictionary = _drones[id]
+			var remaining := -1
+			if drone.routine:
+				remaining = drone.endurance
+			elif _missions.has(id):
+				var mission: Dictionary = _missions[id]
+				remaining = mission.remaining
+				# Inspection origin is not retained; do not imply a bay
+				# departure or return for a retasked routine inspection.
+				if mission.kind == REPAIR:
+					_append_travel(travel, slot, remaining, false)
+			elif _retrievals.has(id):
+				remaining = _retrievals[id].remaining
+				_append_travel(travel, slot, remaining, true)
+			elif repair_reporting and drone.disabled:
+				for job in _retrievals.values():
+					if job.target == id:
+						remaining = job.remaining
+						break
+			if remaining > 0:
+				due_back += 1
+				next_return = remaining if next_return < 0 else mini(next_return, remaining)
+		reading["away"] = away
+		reading["due_back"] = due_back
+	# Earliest *known* return, not a guarantee about an unobserved bay.
+	return {"bays": bays, "travel": travel, "next_return": next_return}
+
+# Retrieval uses the same provisional 30/10/30 presentation split as repair.
+# Its authoritative completion remains the existing single 70-second timer.
+static func _append_travel(travel: Array[Dictionary], slot: int, remaining: int, recovery: bool) -> void:
+	var duration := RETRIEVAL_SECONDS if recovery else MISSION_SECONDS
+	var elapsed := duration - remaining
+	if elapsed < DISPATCH_SECONDS:
+		travel.append({"slot": slot, "route": "OUT", "progress": float(elapsed) / DISPATCH_SECONDS, "recovery": false})
+	elif remaining <= RETURN_SECONDS:
+		travel.append({"slot": slot, "route": "RETURN", "progress": float(RETURN_SECONDS - remaining) / RETURN_SECONDS, "recovery": recovery})
 
 # Dedicated material instrument needs no fleet or schedule projection.
 func material_reading(material_kw: float) -> Dictionary:

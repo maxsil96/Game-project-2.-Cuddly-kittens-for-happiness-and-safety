@@ -1140,4 +1140,51 @@ Profiler: mesh_resource_work created/reused groups/vertices/indices, mesh_draws,
 
 New headless fixture checks all 256 normalized-byte values, four actual palette accents + alpha-zero feathers, surface format and arrays round-trip, rejects arbitrary colors and malformed indices, actual draw callbacks interleaving native rectangles, changed/unchanged groups, fallback decision, weak-ref retirement on replacement, visibility, detach, reattach and empty replacement. Existing section differential fixture now exercises RES source/prepared parity; mode/reset/metadata and Service tests extended, separate submission/profile counters. Strict automatic push CI requested by commits, no local Godot available; graphical rendering and actual lifecycle under real driver still need validation. No pixel parity claim. Test fixture specifically verifies source/resource parity, not exhaustive driver behavior or every palette/state/resolution combination.
 
-Next: verify automatic CI on latest head. Desktop PREP vs RES with all four palettes (amber/phosphor/spacecraft_blue/avionics_white), 2560x1440 and minimum 1024x600, 1366x768 if practical; inspect AA edges, diagonal/contact circles, mask ordering, gauge corners/fills and fault/selection behavior, resize and navigation. Laptop four captures: SHAPES PREP/RES 20–30s idle Electrical-only (one visit each), then PREP/RES ~60–75s interaction (fresh comparable launches, same commands/visits). All 1366x768 fullscreen,VSync OFF,CAP OFF,amber,1x,OMIT NONE. For interactions start live profiling from CONFIG, enter ELECTRICAL, idle 5s, select GT-01/02/03 then deselect, select/start DG-01, select/deselect both banks, open/close tie, stop/abort diesel, COMMS→Electrical three times, idle 5s, CONFIG export. Keep similar elapsed initial state and durations; reverse order if small/anomalous results. Compare actual creation/hit/fallbacks, combined replay including nested creation, first/repeat entry, frame percentiles and root draw counts. If net benefit and visual parity, retain leading candidate; otherwise retire RES and move toward reproducible representative scaling. Production CACHED unchanged, PR remains draft. 
+Next: verify automatic CI on latest head. Desktop PREP vs RES with all four palettes (amber/phosphor/spacecraft_blue/avionics_white), 2560x1440 and minimum 1024x600, 1366x768 if practical; inspect AA edges, diagonal/contact circles, mask ordering, gauge corners/fills and fault/selection behavior, resize and navigation. Laptop four captures: SHAPES PREP/RES 20–30s idle Electrical-only (one visit each), then PREP/RES ~60–75s interaction (fresh comparable launches, same commands/visits). All 1366x768 fullscreen,VSync OFF,CAP OFF,amber,1x,OMIT NONE. For interactions start live profiling from CONFIG, enter ELECTRICAL, idle 5s, select GT-01/02/03 then deselect, select/start DG-01, select/deselect both banks, open/close tie, stop/abort diesel, COMMS→Electrical three times, idle 5s, CONFIG export. Keep similar elapsed initial state and durations; reverse order if small/anomalous results. Compare actual creation/hit/fallbacks, combined replay including nested creation, first/repeat entry, frame percentiles and root draw counts. If net benefit and visual parity, retain leading candidate; otherwise retire RES and move toward reproducible representative scaling. Production CACHED unchanged, PR remains draft.
+
+## 43. RES hardware evidence — interaction comparison valid, idle RES capture missing (2026-12-03)
+
+Automatic CI 47178224999 failed import because Boolean inference for dictionary equality in RetainedMeshSurface.resolve_triangle was ambiguous; fixed explicit bool at 39b9dbaba0dc38badce477ff49eeed8ac391325b. CI 47180638754 passed import/station/electrical but failed strict Variant inference warnings in three new weakref test declarations; fixed explicit WeakRef types at d7c62e1950abb16a5f02d088755556107e46eeda. No behavior changes or weakened assertions in the second fix. Automatic run 47181015613 independently verified success at d7c62e1. Bench push/merge head deb664eed7eae7ebe968e8613c5a7deed9f86f8b adds eight reports and generated retained_mesh_surface.gd.uid relative to d7c62e1; no further gameplay code changes. Automatic run 47182307634 initially observed in progress.
+
+All four JSON/TXT report pairs measured 39b9dba, whose game implementation equals tested d7c62e1 (only smoke fixture types subsequently changed). Windows N4200/Intel HD505, Godot 4.7.2 Compatibility ANGLE, 1366x768 fullscreen mode 3, logical 1067x600, amber, 1x, CAP OFF (effective max_fps=0), VSync OFF, OMIT NONE, SHAPES section_invalidation=true prepared_reuse=true narrow=false, Service BATCHED, conditional solver. Separate process IDs. **Both idle captures have retained_mesh_resources=false and mesh_backend=triangle_array. Neither exercises RES.** Do not label second idle report as RES based on file order. Four files pairs:
+- 19-05-50_6256_73046399: PREP idle, wall 28.286427s, 28 simulated seconds, start playable second 3, one Electrical visit.
+- 19-08-15_1732_125680482: PREP idle repeat, wall 27.039370s, 27 simulated seconds, start playable second 74, one visit.
+- 19-09-41_11744_80088212: PREP interaction, wall 50.632732s, 50 simulated seconds, start playable second 2.
+- 19-11-09_12452_83427386: RES interaction, wall 53.658050s, 53 simulated seconds, start playable second 4. Both interactions six visits (one first/five repeats), 42 compositions, four footer requests, 10 selection-related passes; manually performed, not identical sequence/elapsed state. Live correctness not automatically checked. No separate desktop visual acceptance reported.
+
+| Interaction metric | PREP | RES |
+|---|---:|---:|
+| Electrical gaps | 2017 | 2182 |
+| P50 / P95 / P99 ms | 19.176 / 24.836 / 63.214 | 19.101 / 23.956 / 51.555 |
+| Max Electrical gap ms | 100.494 | 87.639 |
+| First/repeat navigation max ms | 204.487 / 166.665 | 206.448 / 138.239 |
+| Canvas draw mean/max | 280.097 / 289 | 281.386 / 288 |
+| Compositions/geometry/text updates | 42/22/28 | 42/21/28 |
+| Sections collected/reused | 193/269 | 190/272 |
+| Prepared replays/total requests | 28/573 | 27/547 |
+| Actual array/mesh requests | 573/0 | 0/547 |
+| Submitted vertices/indices | 156818/339174 | 150819/326463 |
+| Generated/reused prepared groups | 217/233 | 174/253 |
+| Guard replays/empty source/no plan | 6/6/6 | 6/6/6 |
+
+Both final layouts 251 source /210 postgauge /93 replay,20 triangle groups,5567 vertices,12063 indices,43 fills,44 segments,3 accepted gauges,8 authorized backgrounds,5 arrows,100 text commands, projected scale (1.331434,1.3312). Same aggregate layout does not establish exact state or pixel parity. All initial guard callbacks empty, no observed nonempty fallback. Geometry changes initial 6/6, other_only 16/15, no fill_only/mixed; continued evidence against gauge-surface work for this workload.
+
+RES actual mesh work: 141 created /406 reused =74.22% reuse of 547 submissions; 38345 created/112474 reused vertices =74.58%; 83133 created/243330 reused indices =74.53%. Zero array fallbacks, all actual submitted prepared groups used meshes; no unsupported color/backend/format/creation reported. Last live resources 20, peak simultaneously held within replacement 27 (not process-wide VRAM/liveness). Resource hit counts may differ from preparation hits because of draw boundary and reuse on redraw-only passes. No claim measured driver allocation cost or GPU time.
+
+| Scope | PREP calls / mean ms | RES calls / mean ms |
+|---|---|---|
+| Replay inclusive (includes creation and empty guard callbacks) | 34 / 12.827 | 33 / 12.069 |
+| Replay exclusive | 34 / 12.827 | 33 / 7.947 |
+| Resolve miss inclusive | absent | 141 / 0.965 |
+| Mesh create (nested) | absent | 141 / 0.622 |
+| SHAPES preparation inclusive | 22 / 8.935 | 21 / 8.132 |
+| Geometry refresh inclusive | 36 / 9.312 | 36 / 8.211 |
+| First geometry inclusive | 6 / 21.649 | 6 / 21.036 |
+| Text draw | 34 / 9.035 | 34 / 8.652 |
+| Station step | 50 / 6.256 | 53 / 6.094 |
+
+Total replay inclusive 436.103→398.269ms over 34→33 callbacks (-8.68% total, -5.91% mean); exclusive replay -38.04% but not net gain because RES moves work into nested miss/creation. Total miss inclusive136.019ms, create87.768ms (nested, not additive); worst single replay increases 24.583→38.539ms, +56.77%. Median-equivalent FPS 52.15/52.35, P95 -3.54%, P99 -18.44%, max instrument -12.79%, repeat entry -17.13%, first entry +0.96%, sampled root draws +0.46%. Overall capture maximum 208.663→215.121ms, not instrument-specific. Interaction evidence strongly establishes resource retention and complete eligibility, modest net replay savings with possible tail gains and more expensive individual construction, no causal statistical claim. Cannot attribute all preparation/refresh differences to RES because these occur upstream and actual counts/commands differ.
+
+Idle PREP repeatability: first/second median 18.344/18.578ms (~54.51/53.83 equivalent FPS), P95 20.848/20.237ms, P99 27.681/26.880ms, max Electrical 79.262/85.277ms, first navigation 197.703/178.683ms. Both root draw mean/max 282, both two geometry preparations/three actual prepared replays/60 array requests. One noninitial other_only in first, one fill_only BAT-A (all spans accepted) in second. Start second 74 differs from first 3; no RES idle inference.
+
+Next required capture only: fresh SHAPES INV: RES, header + RES, requested mesh_backend=array_mesh and retained_mesh_resources=true, same settings and roughly 25s idle Electrical (one visit), preferably start playable second close to first PREP capture. Export JSON/TXT; no need to redo both interaction captures or either PREP idle capture unless anomalous. Confirm visual parity across palettes/resolutions and ordinary operation if not already done. If idle is comparable and visual parity holds, RES is promising enough to carry forward as candidate into representative scalability testing (not automatic production selection). First entry remains unresolved. No code change in evidence consolidation. Keep CACHED default, ARM64/scaling/final selection pending.

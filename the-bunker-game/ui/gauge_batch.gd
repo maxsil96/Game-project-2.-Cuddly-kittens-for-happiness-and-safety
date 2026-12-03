@@ -132,3 +132,63 @@ static func prepare(source: Array, spans: Array, scale: Vector2, authorized: Arr
 	output.append_array(source.slice(cursor))
 	stats.emitted_entries = output.size()
 	return {"commands": output, "stats": stats, "authorized_backgrounds": _remap_backgrounds(source.size(), authorized, ranges)}
+
+
+# Capture-only normalization. Validate the authored cells independently of
+# the live projection, then retain every original non-fill command in order.
+# This is a source comparison, not permission to move a fill across layers.
+static func _source_parts(source: Array, spans: Array, authorized: Array) -> Dictionary:
+	if spans.size() != 3:
+		return {}
+	var last := 0
+	var skeleton: Array = []
+	var fills: Dictionary = {}
+	var ranges: Array = []
+	var descriptors: Array = []
+	for span in spans:
+		if not span is Dictionary or not span.get("start") is int or not span.get("end") is int or span.start < last or span.end <= span.start or span.end > source.size():
+			return {}
+		var id: String = str(span.get("id", ""))
+		if id not in ["DG-01 FUEL", "BAT-A", "BAT-B"] or fills.has(id):
+			return {}
+		# Use a synthetic generous positive scale for structural validation.
+		# Live accepted/fallback counts are recorded by normal preparation.
+		var validated := _span_plan(source, span, Vector2(100, 100))
+		if not validated.has("commands"):
+			return {}
+		skeleton.append_array(source.slice(last, span.start))
+		var normalized_start := skeleton.size()
+		var cells: Array = []
+		for i in range(span.start, span.end):
+			var command: Array = source[i]
+			if command[3]:
+				cells.append(command)
+			else:
+				skeleton.append(command)
+		fills[id] = cells
+		var descriptor: Dictionary = span.duplicate()
+		descriptor.start = normalized_start
+		descriptor.end = skeleton.size()
+		descriptors.append(descriptor)
+		ranges.append({"start": span.start, "end": span.end, "emitted": skeleton.size() - normalized_start})
+		last = span.end
+	skeleton.append_array(source.slice(last))
+	var background_map := _remap_backgrounds(source.size(), authorized, ranges)
+	if background_map.size() != authorized.size():
+		return {}
+	return {"skeleton": skeleton, "spans": descriptors, "fills": fills, "backgrounds": background_map}
+
+static func classify_source_change(old_source: Array, old_spans: Array, old_backgrounds: Array, source: Array, spans: Array, backgrounds: Array) -> Dictionary:
+	var before := _source_parts(old_source, old_spans, old_backgrounds)
+	var after := _source_parts(source, spans, backgrounds)
+	if before.is_empty() or after.is_empty():
+		return {"kind": "invalid_metadata", "gauges": []}
+	var changed: Array[String] = []
+	for id: String in ["DG-01 FUEL", "BAT-A", "BAT-B"]:
+		if before.fills[id] != after.fills[id]:
+			changed.append(id)
+	var other: bool = before.skeleton != after.skeleton or before.spans != after.spans or before.backgrounds != after.backgrounds
+	var kind := "other_only" if other else "unchanged"
+	if not changed.is_empty():
+		kind = "mixed" if other else "fill_only"
+	return {"kind": kind, "gauges": changed}

@@ -35,6 +35,7 @@ var _frame: Color
 var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
+var _tie_fault_effect: TieFaultEffect
 var _cache_static := true
 var _static_target: Control
 var _static_viewport: SubViewport
@@ -89,6 +90,7 @@ func _ready() -> void:
 	add_child(_effects)
 	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_refresh_effects()
+	_refresh_tie_fault_effect()
 	_invalidate_static()
 
 # A single GPU-resident render target replaces replaying hundreds of static
@@ -240,6 +242,7 @@ func refresh(snapshot: Dictionary) -> void:
 		_static_key = next_key
 		_invalidate_static()
 	_refresh_effects()
+	_refresh_tie_fault_effect()
 	_refresh_maintenance()
 
 func refresh_diagnostics(report: Dictionary) -> void:
@@ -258,6 +261,21 @@ func _refresh_effects() -> void:
 		return
 	_motion_key = next_key
 	_effects.configure(_effect_geometry())
+
+# Lazily retain a tiny presentation-only animation above the schematic and
+# below maintenance windows. The real closed contact and flow stay visible.
+func _refresh_tie_fault_effect() -> void:
+	if not is_inside_tree() or not is_instance_valid(_effects):
+		return
+	var mismatch: bool = _readings.get("tie", {}).get("position_mismatch", false)
+	if mismatch and not is_instance_valid(_tie_fault_effect):
+		_tie_fault_effect = TieFaultEffect.new()
+		_tie_fault_effect.palette_id = palette_id
+		add_child(_tie_fault_effect)
+		move_child(_tie_fault_effect, _effects.get_index() + 1)
+		_tie_fault_effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if is_instance_valid(_tie_fault_effect):
+		_tie_fault_effect.set_fault_active(mismatch)
 
 # These keys describe presentation, not model state. Use the same precision
 # as the displayed text and bars; keep discrete status/flow changes exact.
@@ -1033,11 +1051,21 @@ func _draw_tie(tie: Dictionary) -> void:
 	var mismatch: bool = tie.get("position_mismatch", false)
 	var diagnosed: bool = tie.get("service_condition", "") == "WELD REPORTED"
 	var abnormal := mismatch or diagnosed
-	_center(480, 132, tie.id + (" !" if abnormal else ""), 12, _warn if abnormal else _ink)
-	_center(480, 145, "CLOSED" if tie.closed else "OPEN", 10, _warn if abnormal else (_accent if tie.closed else _dim))
-	if abnormal:
-		_center(480, 157, "POS MISMATCH" if mismatch else "WELD REPORTED", 9, _warn)
-	_horizontal_switch(x1, x2, cy, tie.closed, _bus_ink(tie.from), _bus_ink(tie.to))
+	var fault_ink := Palettes.color(palette_id, "alert_warning") if mismatch else _warn
+	_center(480, 132, tie.id + (" !" if abnormal else ""), 12, fault_ink if abnormal else _ink)
+	_center(480, 145, "CLOSED" if tie.closed else "OPEN", 10, fault_ink if abnormal else (_accent if tie.closed else _dim))
+	if mismatch:
+		# Retain a solid indication of the actual contact position while the
+		# independent red attempt marker oscillates around its pivot.
+		_line(Vector2(x1, cy), Vector2(473, cy), _bus_ink(tie.from))
+		_line(Vector2(487, cy), Vector2(x2, cy), _bus_ink(tie.to))
+		_shape_circle(Vector2(473, cy), 1.8, fault_ink)
+		_shape_circle(Vector2(487, cy), 1.8, fault_ink)
+		_line(Vector2(473, cy), Vector2(487, cy if tie.closed else cy - 9), Color(fault_ink, 0.65))
+	else:
+		if diagnosed:
+			_center(480, 157, "WELD REPORTED", 9, _warn)
+		_horizontal_switch(x1, x2, cy, tie.closed, _bus_ink(tie.from), _bus_ink(tie.to))
 	_center(480, 184, "%+.1f kW" % tie.power_kw, 11, _accent if absf(tie.power_kw) > EPS else _dim)
 	if absf(tie.power_kw) > EPS:
 		_arrow(Vector2(480, 194), Vector2.RIGHT if tie.power_kw > 0.0 else Vector2.LEFT, _accent)
@@ -1327,6 +1355,72 @@ func _center(x: float, y: float, value: String, font_size: int, color: Color) ->
 func _right(pos: Vector2, value: String, font_size: int, color: Color) -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_text(pos - Vector2(width, 0), value, font_size, color)
+
+# Two retained drawing items: an attempted-motion marker and a pulsing
+# message. Transform/modulation updates never rebuild the static schematic.
+class TieFaultEffect:
+	extends Control
+
+	const PERIOD := 1.4
+	var palette_id := "amber"
+	var phase := 0.0
+	var _fault_active := false
+	var _layer: Node2D
+	var _blade: Node2D
+	var _message: Node2D
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_layer = Node2D.new()
+		add_child(_layer)
+		_blade = Node2D.new()
+		_blade.position = Vector2(473, 166)
+		_layer.add_child(_blade)
+		_blade.draw.connect(_draw_blade)
+		_message = Node2D.new()
+		_layer.add_child(_message)
+		_message.draw.connect(_draw_message)
+		resized.connect(_fit)
+		visibility_changed.connect(_update_processing)
+		_fit()
+		_update_processing()
+
+	func set_fault_active(value: bool) -> void:
+		if value == _fault_active:
+			return
+		_fault_active = value
+		phase = 0.0
+		visible = value
+		_update_pose()
+		_update_processing()
+
+	func _fit() -> void:
+		var factor := minf(size.x / 960.0, size.y / 450.0)
+		_layer.position = (size - Vector2(960, 450) * factor) * 0.5
+		_layer.scale = Vector2.ONE * factor
+
+	func _update_processing() -> void:
+		set_process(_fault_active and is_visible_in_tree())
+
+	func _process(delta: float) -> void:
+		if not _fault_active or not is_visible_in_tree():
+			return
+		phase = fmod(phase + delta, PERIOD)
+		_update_pose()
+
+	func _update_pose() -> void:
+		var attempt := 0.5 - 0.5 * cos(phase * TAU / PERIOD)
+		_blade.rotation = -0.57 * attempt
+		_message.self_modulate.a = lerpf(0.55, 1.0, attempt)
+
+	func _draw_blade() -> void:
+		_blade.draw_line(Vector2.ZERO, Vector2(16.6, 0), Palettes.color(palette_id, "alert_warning"), 1.6, true)
+
+	func _draw_message() -> void:
+		var font := get_theme_default_font()
+		var value := "POS MISMATCH"
+		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		_message.draw_string(font, Vector2(480 - width * 0.5, 157), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Palettes.color(palette_id, "alert_warning"))
 
 # Retained outlines and batched transforms, independent of static text/geometry.
 class FlowEffects:

@@ -50,6 +50,12 @@ static func summary(result: Dictionary) -> String:
 		var steps: Dictionary = profile.steps
 		lines.append("Steps: %d / median %.3f ms / P95 %.3f ms / P99 %.3f ms / max %.3f ms" % [steps.count, steps.median_us / 1000.0, steps.p95_us / 1000.0, steps.p99_us / 1000.0, steps.max_us / 1000.0])
 		lines.append("Frame max gap: %.3f ms; percentile samples: %d%s" % [profile.frames.max_gap_us / 1000.0, steps.sample_count, " (truncated)" if steps.samples_truncated else ""])
+		var navigation: Dictionary = profile.frames.get("navigation", {})
+		if not navigation.is_empty():
+			lines.append("NAVIGATION (first/repeat in capture; next two frame gaps, not GPU timings)")
+			for bucket in navigation:
+				var entry: Dictionary = navigation[bucket]
+				lines.append("%s | visits %d | sampled gaps %d | max %.3f ms" % [bucket, entry.visits, entry.gaps, entry.max_gap_us / 1000.0])
 		lines.append("SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %")
 		for row in profile.scopes:
 			lines.append("%s | %d | %.3f | %.3f | %.3f | %.3f | %.1f%%" % [row.scope, row.calls, row.inclusive_us / 1000.0, row.exclusive_us / 1000.0, row.mean_us / 1000.0, row.max_us / 1000.0, row.exclusive_percent])

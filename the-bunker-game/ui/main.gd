@@ -604,6 +604,21 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	var capture := _profile_capture
+	if capture == null:
+		_render_page()
+		return
+	if page not in ["electrical", ServiceCenterPage.SERVICE]:
+		capture.cancel_navigation_window()
+		_render_page()
+		return
+	var destination := "electrical" if page == "electrical" else "service"
+	capture.record_navigation(destination)
+	capture.begin_scope("ui.navigation." + destination)
+	_render_page()
+	capture.end_scope()
+
+func _render_page() -> void:
 	# A compatible destination registers its instrument during construction.
 	# Unsupported destinations exit effective mode; restoration is deferred.
 	var retain_maintenance := _maintenance_mode
@@ -642,7 +657,12 @@ func _render() -> void:
 		_overview_selection = _electrical_overview.selected_id
 	if is_instance_valid(_distribution) and not _distribution.feeder_id.is_empty():
 		_feeder_selections[_distribution.feeder_id] = _distribution.selected_id
+	var navigation_capture := _profile_capture if page in ["electrical", ServiceCenterPage.SERVICE] else null
+	if navigation_capture != null:
+		navigation_capture.begin_scope("ui.navigation.palette")
 	shell.apply_palette(preferences.palette)
+	if navigation_capture != null:
+		navigation_capture.end_scope()
 	shell.alert_bar.refresh(station_session.state.alerts.readings())
 	_alert_register = null
 	_archive_page = null
@@ -693,13 +713,22 @@ func _render() -> void:
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	if page == ServiceCenterPage.SERVICE or page in ServiceCenterPage.SUBPAGES:
 		shell.heading.text = "MFD // LOGISTICS / SERVICE CENTER"
+		if navigation_capture != null:
+			navigation_capture.begin_scope("ui.service.initialize")
 		var service := ServiceCenterPage.new(preferences.palette, page)
 		_logistics_page = service
+		service.presentation_profiler = _active_presentation_profiler
 		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(service)
+		if navigation_capture != null:
+			navigation_capture.end_scope()
 		service.instrument_requested.connect(_open_service_instrument.bind(service))
 		service.recovery_requested.connect(_service_recovery_command.bind(service))
+		if navigation_capture != null:
+			navigation_capture.begin_scope("ui.service.initial_readings")
 		_refresh_service_instrument(service)
+		if navigation_capture != null:
+			navigation_capture.end_scope()
 		if page == ServiceCenterPage.SERVICE:
 			_bind(captions, 0, "DIAG.", "logistics_diagnostics")
 			_bind(captions, 1, "SCHEDULE", "logistics_schedule")
@@ -776,15 +805,24 @@ func _render() -> void:
 			_bind(captions, 7, "BACK", "home")
 	elif page == "electrical":
 		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
+		if navigation_capture != null:
+			navigation_capture.begin_scope("ui.electrical.initialize")
 		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_static_cache)
+		_electrical_overview.presentation_profiler = _active_presentation_profiler
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
+		if navigation_capture != null:
+			navigation_capture.end_scope()
 		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
 		_electrical_overview.maintenance_service_provider = func(target: String) -> Dictionary:
 			return station_session.state.equipment_service_reading(target)
 		_electrical_overview.maintenance_service_requested.connect(_dispatch_maintenance_service.bind(_electrical_overview))
 		_electrical_overview.select_equipment(_overview_selection)
+		if navigation_capture != null:
+			navigation_capture.begin_scope("ui.electrical.initial_readings")
 		_refresh_overview()
+		if navigation_capture != null:
+			navigation_capture.end_scope()
 		_register_maintenance_instrument(_electrical_overview, retain_maintenance)
 		_bind(captions, 0, "GEO", "section:geo")
 		_bind(captions, 1, "DIESEL", "section:diesel")
@@ -1840,6 +1878,11 @@ func _close_debug_view() -> void:
 	_render()
 
 # Developer captures are session-local and never serialized as station state.
+# Instruments resolve the current capture at a deferred drawing boundary;
+# they never retain a stopped capture or hold a scope across frames.
+func _active_presentation_profiler() -> SimulationProfiler:
+	return _profile_capture
+
 func _profile_environment() -> Dictionary:
 	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
 		"fps_limit": preferences.fps_limit, "resolution": str(get_viewport_rect().size),

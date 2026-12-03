@@ -14,6 +14,13 @@ var _step_total := 0
 var _step_max := 0
 var _frame_count := 0
 var _frame_max := 0
+# At most four aggregate buckets (two destinations, first/repeat in capture).
+# The next two frame-start gaps may include work unrelated to navigation.
+const NAVIGATION_GAPS := 2
+var _navigation_visits: Dictionary = {}
+var _navigation_frames: Dictionary = {}
+var _navigation_bucket := ""
+var _navigation_remaining := 0
 
 # Elapsed intervals only. The electrical.solve scope also includes command solves.
 var _solver_execution := {"steps": 0, "reused": 0, "fallback": 0,
@@ -60,9 +67,30 @@ func record_step(duration: int, station_second: int) -> void:
 		if _spikes.size() > SPIKE_LIMIT:
 			_spikes.pop_back()
 
+func record_navigation(destination: String) -> void:
+	if destination not in ["electrical", "service"]:
+		cancel_navigation_window()
+		return
+	var visits := int(_navigation_visits.get(destination, 0))
+	_navigation_visits[destination] = visits + 1
+	_navigation_bucket = destination + (".first" if visits == 0 else ".repeat")
+	_navigation_remaining = NAVIGATION_GAPS
+	if not _navigation_frames.has(_navigation_bucket):
+		_navigation_frames[_navigation_bucket] = {"visits": 0, "gaps": 0, "max_gap_us": 0}
+	_navigation_frames[_navigation_bucket].visits += 1
+
+func cancel_navigation_window() -> void:
+	_navigation_remaining = 0
+	_navigation_bucket = ""
+
 func record_frame_gap(duration: int) -> void:
 	_frame_count += 1
 	_frame_max = maxi(_frame_max, duration)
+	if _navigation_remaining > 0:
+		var row: Dictionary = _navigation_frames[_navigation_bucket]
+		row.gaps += 1
+		row.max_gap_us = maxi(row.max_gap_us, duration)
+		_navigation_remaining -= 1
 
 static func _percentile(samples: Array[int], fraction: float) -> int:
 	if samples.is_empty():
@@ -90,6 +118,7 @@ func report() -> Dictionary:
 			"p95_us": _percentile(sorted, 0.95), "p99_us": _percentile(sorted, 0.99),
 			"max_us": _step_max, "sample_count": sorted.size(), "samples_truncated": _step_count > SAMPLE_LIMIT,
 			"worst": _spikes.duplicate(true)},
-		"frames": {"count": _frame_count, "max_gap_us": _frame_max},
+		"frames": {"count": _frame_count, "max_gap_us": _frame_max,
+			"navigation": _navigation_frames.duplicate(true)},
 		"solver_execution": _solver_execution.duplicate(true)}
 	return result

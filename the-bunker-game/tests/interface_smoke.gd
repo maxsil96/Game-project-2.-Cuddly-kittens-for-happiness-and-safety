@@ -2210,6 +2210,20 @@ func _test_service_center() -> void:
 			panel.refresh(timer_only)
 			panel._rebuild_render_cache()
 			check(is_same(geometry, panel._geometry_commands) and lettering != panel._text_commands and is_same(bindings, panel._hit_signature), "Service center timer-only change retains geometry and command binding signature")
+			check(ServiceCenterPage.gauge_parts(0.0) == Vector2.ZERO and ServiceCenterPage.gauge_parts(1.0) == Vector2(10, 0) and ServiceCenterPage.gauge_parts(0.65).is_equal_approx(Vector2(6, 0.5)), "Service center compact gauge preserves empty, full and partial segment semantics")
+			var charging_overlay: Array = panel._text_commands
+			var charge_before: int = station.logistics_readings().bays[Logistics.INSPECTION_BAY].slots[1].endurance
+			station.advance(1.0)
+			var charging_reading := station.logistics_readings()
+			check(charging_reading.bays[Logistics.INSPECTION_BAY].slots[1].endurance > charge_before, "Service center cache test advances real charging")
+			panel.refresh(charging_reading)
+			panel._rebuild_render_cache()
+			check(is_same(geometry, panel._geometry_commands) and charging_overlay != panel._text_commands and is_same(bindings, panel._hit_signature), "Service center charging changes live overlay without rebuilding geometry or hit bindings")
+			var gauge_count := 0
+			for command in panel._text_commands:
+				if command[0] == "gauge":
+					gauge_count += 1
+			check(gauge_count == 12 and is_instance_valid(panel._gauge_fill_texture), "Service center uses one shared mask for twelve compact direct gauge fills")
 			panel._select("ID-02")
 			panel._rebuild_render_cache()
 			check(geometry != panel._geometry_commands and bindings != panel._hit_signature, "Service center selection invalidates geometry and bindings")

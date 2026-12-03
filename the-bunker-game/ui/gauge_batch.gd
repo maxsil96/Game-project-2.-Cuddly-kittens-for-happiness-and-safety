@@ -79,7 +79,25 @@ static func _span_plan(source: Array, span: Dictionary, scale: Vector2) -> Dicti
 	result.outline_batches = 1
 	return {"stats": result, "commands": commands}
 
-static func prepare(source: Array, spans: Array, scale: Vector2) -> Dictionary:
+# Remap only authorized indices outside every span, including fallback spans.
+# Reject malformed/overlapping authorization rather than guessing identity.
+static func _remap_backgrounds(source_size: int, authorized: Array, ranges: Array) -> Dictionary:
+	var result: Dictionary = {}
+	for key in authorized:
+		if not key is int or key < 0 or key >= source_size:
+			return {}
+		var shifted: int = key
+		for span in ranges:
+			if key >= span.start and key < span.end:
+				return {}
+			if key >= span.end:
+				shifted += int(span.emitted) - (int(span.end) - int(span.start))
+		if result.has(shifted):
+			return {}
+		result[shifted] = true
+	return result
+
+static func prepare(source: Array, spans: Array, scale: Vector2, authorized: Array = []) -> Dictionary:
 	var stats := {"source_entries": source.size(), "emitted_entries": source.size(), "batched_gauges": 0, "fallback_gauges": 0, "batched_segments": 0, "batched_fills": 0, "outline_batches": 0, "minimum_gap_pixels": MIN_GAP_PIXELS, "projected_scale": str(scale), "spans": []}
 	# A malformed range invalidates the entire span map, so never lose or
 	# duplicate source commands even if metadata is stale.
@@ -87,14 +105,16 @@ static func prepare(source: Array, spans: Array, scale: Vector2) -> Dictionary:
 	for span in spans:
 		if not span is Dictionary or not span.get("start") is int or not span.get("end") is int or span.start < last or span.end <= span.start or span.end > source.size():
 			stats["invalid_span_map"] = true
-			return {"commands": source, "stats": stats}
+			return {"commands": source, "stats": stats, "authorized_backgrounds": {}}
 		last = span.end
 	var output: Array = []
+	var ranges: Array = []
 	var cursor := 0
 	for span in spans:
 		var start: int = span.start
 		var end: int = span.end
 		output.append_array(source.slice(cursor, start))
+		var span_output_start := output.size()
 		var plan := _span_plan(source, span, scale)
 		stats.spans.append(plan.stats)
 		if plan.has("commands"):
@@ -106,7 +126,9 @@ static func prepare(source: Array, spans: Array, scale: Vector2) -> Dictionary:
 		else:
 			output.append_array(source.slice(start, end))
 			stats.fallback_gauges += 1
+		if not authorized.is_empty():
+			ranges.append({"start": start, "end": end, "emitted": output.size() - span_output_start})
 		cursor = end
 	output.append_array(source.slice(cursor))
 	stats.emitted_entries = output.size()
-	return {"commands": output, "stats": stats}
+	return {"commands": output, "stats": stats, "authorized_backgrounds": _remap_backgrounds(source.size(), authorized, ranges)}

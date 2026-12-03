@@ -11,6 +11,10 @@ const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
 var workspace_geometry: WorkspaceGeometry
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 const RenderProbe = preload("res://ui/render_probe.gd")
+const StrokeBatch = preload("res://ui/stroke_batch.gd")
+var batched_geometry := false
+var _batch_commands: Array = []
+var _batch_stats: Dictionary = {}
 var render_omit := "none"
 var shared_resources: PresentationResources
 const Palettes = preload("res://ui/palettes.gd")
@@ -210,6 +214,14 @@ func _rebuild_static_cache() -> void:
 	# shapes, colors and bars are identical.
 	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands
 	if geometry_changed:
+		if _native_geometry and batched_geometry and (_geometry_commands != _next_geometry or _batch_stats.is_empty()):
+			if capture != null:
+				capture.begin_scope("ui.electrical.batch.prepare")
+			var prepared := StrokeBatch.prepare(_next_geometry, true)
+			_batch_commands = prepared.commands
+			_batch_stats = prepared.stats
+			if capture != null:
+				capture.end_scope()
 		_geometry_commands = _next_geometry
 		_geometry_resize_pending = false
 		if _native_geometry:
@@ -226,15 +238,18 @@ func _rebuild_static_cache() -> void:
 	if lettering_changed or header_changed:
 		_text_canvas.queue_redraw()
 	if capture != null:
-		capture.record_composition("electrical.native" if _native_geometry else "electrical.cached",
-			_geometry_commands, _text_commands.size(), geometry_changed, lettering_changed or header_changed,
-			RenderProbe.layout(self, str(_static_pixels) if not _native_geometry else "not applicable",
-				render_omit if _native_geometry else "none", _geometry_commands))
+		var layout := RenderProbe.layout(self, str(_static_pixels) if not _native_geometry else "not applicable",
+			render_omit if _native_geometry else "none", _geometry_commands)
+		if _native_geometry and batched_geometry:
+			layout["stroke_batch"] = _batch_stats
+			layout["geometry_replay_entries"] = _batch_commands.size()
+		capture.record_composition("electrical.batched" if _native_geometry and batched_geometry else ("electrical.native" if _native_geometry else "electrical.cached"),
+			_geometry_commands, _text_commands.size(), geometry_changed, lettering_changed or header_changed, layout)
 		capture.end_scope()
 
 func _draw_native_geometry() -> void:
 	if _native_geometry and is_inside_tree() and is_visible_in_tree():
-		_replay_geometry(_static_surface, "native")
+		_replay_geometry(_static_surface, "batched" if batched_geometry else "native")
 
 func _draw_cached_geometry() -> void:
 	if _owns_geometry():
@@ -254,8 +269,12 @@ func _replay_geometry(target: Control, phase: String) -> void:
 		capture.begin_scope("ui.electrical.replay." + phase)
 	target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	var commands := RenderProbe.geometry_for(_geometry_commands, render_omit) if _native_geometry and render_omit != "none" else _geometry_commands
+	if phase == "batched":
+		commands = _batch_commands
 	for command in commands:
 		match command[0]:
+			"multiline":
+				target.draw_multiline(command[1], command[2], command[3], command[4])
 			"rect":
 				target.draw_rect(command[1], command[2], command[3], command[4])
 			"line":

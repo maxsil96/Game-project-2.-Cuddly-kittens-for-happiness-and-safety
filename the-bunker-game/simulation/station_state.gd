@@ -702,6 +702,20 @@ func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) ->
 			var mission: Dictionary = saved_logistics.missions[id]
 			if mission.order == report.order and (id != report.drone or mission.kind != kind or mission.target != report.target or mission.remaining > Logistics.RETURN_SECONDS or mission.started_at + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS != report.completed_at):
 				return false
+	# A returning mission must have exactly one completion outcome, pending
+	# delivery or already received. Work must never silently disappear on load.
+	# For this target, a later same-kind mission cannot finish before the
+	# previous return ends (40 seconds to work versus 30 seconds to return).
+	for id in saved_logistics.missions:
+		var mission: Dictionary = saved_logistics.missions[id]
+		if mission.remaining > Logistics.RETURN_SECONDS:
+			continue
+		var matches := int(seen_orders.has(mission.order))
+		for pending in saved_logistics.pending_services:
+			if pending.order == mission.order:
+				matches += 1
+		if matches != 1:
+			return false
 	return true
 
 # A saved station is always outside the internal router-to-DATA handoff.

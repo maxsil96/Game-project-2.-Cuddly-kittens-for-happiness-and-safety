@@ -69,14 +69,17 @@ static func _debug_presets(check: Callable) -> void:
 	owner = session.state.logistics
 	reading = session.state.logistics_readings()
 	check.call(not reading.bays[Logistics.REPAIR_BAY].available and reading.material.available and not reading.material.operational, "Service debug fleet loss has actual bay and pickup faults")
-	for id in ["RD-01", "RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]:
+	check.call(owner.drone_docked_state("RD-01").is_empty(), "Service debug fleet loss includes one permanent vacancy")
+	for id in ["RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]:
 		check.call(owner.drone_docked_state(id) == "DISABLED", "Service debug fleet loss strands repair drone " + id)
 	session.set_config_paused(false)
 	check.call(not session.end_logistics_debug(), "Service debug end requires paused boundary")
+	check.call(not session.logistics_command("build", "RBAY-01:slot:0").accepted, "Service debug inoperative bay cannot build")
 	session.advance(300.0)
 	reading = session.state.logistics_readings()
 	check.call(reading.bays[Logistics.REPAIR_BAY].get("condition") == Logistics.MINIMUM, "Service debug fleet loss reaches actual powered minimum bay recovery")
-	check.call(session.logistics_command("abandon", "RD-01", true).accepted, "Service debug minimum bay can authorize first replacement")
+	check.call(reading.bays[Logistics.REPAIR_BAY].slots[0].state == "VACANT" and reading.bays[Logistics.REPAIR_BAY].assigned == 5, "Service debug restored reporting distinguishes vacant and stranded slots")
+	check.call(session.logistics_command("build", "RBAY-01:slot:0").accepted and not session.logistics_command("build", "RBAY-01:slot:0").accepted, "Service debug minimum bay can authorize first replacement exactly once")
 	session.set_config_paused(true)
 	var before_end: int = publications[0]
 	check.call(session.end_logistics_debug() and session.state == original and original.export_state() == initial and session.logistics_debug_preset().is_empty() and publications[0] == before_end + 1, "Service debug restores unchanged original after restart and switch")

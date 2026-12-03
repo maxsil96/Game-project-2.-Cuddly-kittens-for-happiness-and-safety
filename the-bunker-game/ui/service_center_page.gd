@@ -83,17 +83,17 @@ func _ready() -> void:
 		get_viewport().size_changed.connect(_viewport_size_changed)
 		for index in range(HEADER_KEYS.size()):
 			var destination: String = HEADER_KEYS[index]
-			_add_hit(destination, HEADER_RECTS[index], _open.bind(destination), HEADER_CAPTIONS[index])
+			_add_hit(destination, HEADER_RECTS[index], _open.bind(destination))
 		for index in range(Model.BAY_IDS.size()):
 			var bay_id: String = Model.BAY_IDS[index]
 			var rect: Rect2 = BAY_RECTS[index]
-			_add_hit(bay_id, Rect2(rect.position, Vector2(rect.size.x, 49)), _select.bind(bay_id), "BAY STATUS")
+			_add_hit(bay_id, Rect2(rect.position, Vector2(rect.size.x, 49)), _select.bind(bay_id))
 			for slot in range(Model.SLOT_COUNT):
-				_add_hit(_slot_button(bay_id, slot), slot_rect(index, slot), _select_slot.bind(bay_id, slot), "SELECT SLOT")
+				_add_hit(_slot_button(bay_id, slot), slot_rect(index, slot), _select_slot.bind(bay_id, slot))
 			for command in range(COMMANDS.size()):
 				var action: String = COMMANDS[command]
-				_add_hit(_command_button(bay_id, action), command_rect(index, command), _command.bind(bay_id, action), action.to_upper())
-		_add_hit(Model.MATERIAL_PICKUP, MATERIAL_RECT, _select.bind(Model.MATERIAL_PICKUP), "MATERIAL PICKUP / DOUBLE CLICK FOR DETAILS")
+				_add_hit(_command_button(bay_id, action), command_rect(index, command), _command.bind(bay_id, action))
+		_add_hit(Model.MATERIAL_PICKUP, MATERIAL_RECT, _select.bind(Model.MATERIAL_PICKUP))
 		hit_buttons[Model.MATERIAL_PICKUP].gui_input.connect(_material_input)
 	visibility_changed.connect(_visibility_changed)
 	resized.connect(_layout)
@@ -113,11 +113,10 @@ static func _slot_button(bay_id: String, slot: int) -> String:
 static func _command_button(bay_id: String, action: String) -> String:
 	return bay_id + ":" + action
 
-func _add_hit(key: String, rect: Rect2, callback: Callable, hint: String) -> void:
+func _add_hit(key: String, rect: Rect2, callback: Callable) -> void:
 	var button := CommandButton.new()
 	button.focus_mode = Control.FOCUS_NONE
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.tooltip_text = hint
 	if not shared_resources.service_hit_styles.has(palette_id):
 		var outlines: Array[StyleBoxFlat] = []
 		for width in [0, 2]:

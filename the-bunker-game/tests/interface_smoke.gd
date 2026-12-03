@@ -2735,6 +2735,8 @@ func _test_service_center() -> void:
 	var state: State = app.station_session.state
 	var initial := state.export_state()
 	check(service is ServiceCenterPage and not service.is_processing(), "Service center live retained instrument")
+	for button in service.hit_buttons.values():
+		check(button.tooltip_text.is_empty() and button.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND, "Service retains pointer feedback without legacy popup")
 	check(service._readings.bays[Logistics.INSPECTION_BAY].slots.size() == 6 and service._readings.bays[Logistics.REPAIR_BAY].slots.size() == 6, "Service center initial live fleet")
 	for destination in ServiceCenterPage.HEADER_KEYS:
 		_tap_button_signals(service.hit_buttons[destination])

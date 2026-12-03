@@ -64,6 +64,8 @@ static func summary(result: Dictionary) -> String:
 				result.get("gpu", "unknown"), result.get("window_size", "unknown"),
 				result.get("root_texture_size", "unknown"), result.get("max_fps", "unknown")])
 			lines.append("OMIT (NATIVE diagnostic only): " + str(result.get("render_omit", "none")))
+			lines.append("MESH backend: " + str(result.get("mesh_backend", "none")))
+			lines.append("Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.")
 			if result.has("resolution_audit"):
 				lines.append("Resolution audit: " + str(result.resolution_audit))
 				lines.append(str(result.get("root_texture_size_note", "")))
@@ -76,10 +78,12 @@ static func summary(result: Dictionary) -> String:
 					entry.composition_count, entry.geometry_updates, entry.text_updates,
 					str(entry.geometry_commands), entry.text_commands])
 				lines.append("  layout: " + str(entry.layout))
+				if entry.has("triangle_replays"):
+					lines.append("  triangle replays %d | submission requests %d | submitted vertices %d | indices %d" % [entry.triangle_replays, entry.triangle_submission_requests, entry.submitted_vertices, entry.submitted_indices])
 				if int(entry.canvas_samples) > 0:
-					lines.append("  root canvas samples %d | mean/max draws %.1f/%d | mean objects %.1f | mean vertices %.1f" % [
+					lines.append("  root canvas samples %d | mean/max draws %.1f/%d | mean objects %.1f | mean primitives %.1f" % [
 						entry.canvas_samples, entry.canvas_draw_calls_mean, entry.canvas_draw_calls_max,
-						entry.canvas_objects_mean, entry.canvas_vertices_mean])
+						entry.canvas_objects_mean, entry.get("canvas_primitives_mean", entry.get("canvas_vertices_mean", 0.0))])
 				else:
 					lines.append("  root canvas counters unavailable / no valid samples")
 		lines.append("SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %")

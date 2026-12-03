@@ -3288,7 +3288,7 @@ func _test_configuration_layout() -> void:
 				var mixed: bool = debug_mode in ["mixed", "gauge", "arrows", "shapes"]
 				var native: bool = debug_mode != "cached"
 				var omit: String = "geometry" if debug_mode == "native_omit" else "none"
-				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed, debug_mode in ["gauge", "arrows", "shapes"], debug_mode if debug_mode in ["arrows", "shapes"] else "none", false, debug_mode == "shapes")
+				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed, debug_mode in ["gauge", "arrows", "shapes"], debug_mode if debug_mode in ["arrows", "shapes"] else "none", false, debug_mode == "shapes", debug_mode == "shapes")
 				shell.content.add_child(debug)
 				await process_frame
 				await process_frame
@@ -3356,6 +3356,22 @@ func _test_prepared_shapes() -> void:
 		check(reverse_points.slice(3, 39) == line_plan.commands[0][2].slice(0, 36), "Stroke after arrow uses correct offset")
 		for i in range(54):
 			check(reverse_indices[3 + i] == line_plan.commands[0][1][i] + 3, "Stroke indices after arrow are offset")
+	var first_reuse := PreparedStroke.prepare(source, true, "shapes", {3: true}, [])
+	var second_reuse := PreparedStroke.prepare(source, true, "shapes", {3: true}, first_reuse.runs)
+	check(first_reuse.commands == shapes.commands and first_reuse.stats == shapes.stats and first_reuse.reuse.generated_groups == 2 and second_reuse.commands == shapes.commands and second_reuse.stats == shapes.stats and second_reuse.reuse.reused_groups == 2 and second_reuse.reuse.reused_vertices == shapes.stats.vertices and second_reuse.reuse.reused_indices == shapes.stats.indices, "PREP exact unchanged run reuse and unchanged normal stats")
+	var edited := source.duplicate(true)
+	edited[0][3] = Color.WHITE
+	var edited_plan := PreparedStroke.prepare(edited, true, "shapes", {3: true}, second_reuse.runs)
+	var edited_reference := PreparedStroke.prepare(edited, true, "shapes", {3: true})
+	check(edited_plan.commands == edited_reference.commands and edited_plan.stats == edited_reference.stats and edited_plan.reuse.generated_groups == 1 and edited_plan.reuse.reused_groups == 1 and source == original, "PREP changed run misses, unaffected run retained")
+	var changed_auth := PreparedStroke.prepare(source, true, "shapes", {}, edited_plan.runs)
+	var auth_reference := PreparedStroke.prepare(source, true, "shapes")
+	check(changed_auth.commands == auth_reference.commands and changed_auth.stats == auth_reference.stats, "PREP changing authorization preserves exact plan")
+	var joined := source.duplicate(true)
+	joined.remove_at(4)
+	var joined_plan := PreparedStroke.prepare(joined, true, "shapes", {3: true}, first_reuse.runs)
+	var joined_reference := PreparedStroke.prepare(joined, true, "shapes", {3: true})
+	check(joined_plan.commands == joined_reference.commands and joined_plan.stats == joined_reference.stats, "PREP run merge preserves exact plan")
 	var bad_arrow: Array = ["polygon", PackedVector2Array([Vector2.ZERO, Vector2.ONE, Vector2(2, 2)]), ink]
 	var faded_arrow: Array = ["polygon", arrow[1], Color(ink, 0.4)]
 	var bad_rect: Array = ["rect", Rect2(4, -2, -8, 4), background, true, -1.0]
@@ -3748,8 +3764,9 @@ func _test_rendering_preferences() -> void:
 	check(_press_config_button(app, "SHAPES") and app._shape_factor == "shapes" and app._gauge_geometry and app._effective_geometry_mode("electrical") == "shapes" and app._effective_geometry_mode("service") == "batched" and app._profile_environment().shape_factor == "shapes", "SHAPES factor selects guarded geometry and reports mode")
 	check(_press_config_button(app, "INV: OFF") and app._narrow_invalidation and app._profile_environment().narrow_invalidation, "SHAPES enables session-local invalidation comparator")
 	check(_press_config_button(app, "INV: ON") and app._section_invalidation and not app._narrow_invalidation and app._profile_environment().section_invalidation, "Stage B selects section comparison instead of Stage A")
-	check(_press_config_button(app, "INV: SECT") and not app._section_invalidation and not app._narrow_invalidation, "Stage B cycles back to original SHAPES")
-	check(_press_config_button(app, "INV: OFF") and _press_config_button(app, "INV: ON"), "Select section comparator for live instrument")
+	check(_press_config_button(app, "INV: SECT") and app._section_invalidation and app._prepared_reuse and app._profile_environment().prepared_reuse, "PREP extends section comparator")
+	check(_press_config_button(app, "INV: PREP") and not app._section_invalidation and not app._narrow_invalidation and not app._prepared_reuse, "PREP cycles back to original SHAPES")
+	check(_press_config_button(app, "INV: OFF") and _press_config_button(app, "INV: ON") and _press_config_button(app, "INV: SECT"), "Select PREP comparator for live instrument")
 	app._configuration_setting("render_omit", "geometry")
 	check(app._render_omit == "none", "SHAPES rejects omission")
 	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume SHAPES electrical")
@@ -3757,7 +3774,7 @@ func _test_rendering_preferences() -> void:
 	await process_frame
 	var shapes_power = app._electrical_overview
 	shapes_power._rebuild_static_cache()
-	check(shapes_power.section_invalidation and not shapes_power.narrow_invalidation and shapes_power.shape_factor == "shapes" and shapes_power._gauge_spans.size() == 3 and shapes_power._batch_stats.grouped_backgrounds > 0 and shapes_power._effects.is_processing() and not app._workspace_geometry.owns(shapes_power) and app.shell.heading.text.contains(" // SHAPES"), "SHAPES retains native geometry, guard and live effects")
+	check(shapes_power.section_invalidation and shapes_power.prepared_reuse and not shapes_power.narrow_invalidation and shapes_power.shape_factor == "shapes" and shapes_power._gauge_spans.size() == 3 and shapes_power._batch_stats.grouped_backgrounds > 0 and shapes_power._effects.is_processing() and not app._workspace_geometry.owns(shapes_power) and app.shell.heading.text.contains(" // SHAPES"), "SHAPES retains native geometry, guard and live effects")
 	_enter_rendering_service(app)
 	await process_frame
 	await process_frame
@@ -3766,7 +3783,7 @@ func _test_rendering_preferences() -> void:
 		shapes_service._rebuild_render_cache()
 		check(shapes_service.batched_geometry and shapes_service._native_geometry and shapes_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(shapes_service), "SHAPES leaves Service BATCHED and interaction")
 	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "GAUGE") and app._shape_factor == "none" and not app._narrow_invalidation and not app._section_invalidation and app._gauge_geometry, "GAUGE selection resets shape and invalidation factors")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "GAUGE") and app._shape_factor == "none" and not app._narrow_invalidation and not app._section_invalidation and not app._prepared_reuse and app._gauge_geometry, "GAUGE selection resets shape and invalidation factors")
 	check(_press_config_button(app, "ARROWS") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and app._shape_factor == "none" and not app._gauge_geometry and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
 	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "MESH diagnostics preserve frozen station state")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
@@ -3800,7 +3817,7 @@ func _test_rendering_preferences() -> void:
 	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._shape_factor == "none" and not restarted._narrow_invalidation and not restarted._section_invalidation and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._shape_factor == "none" and not restarted._narrow_invalidation and not restarted._section_invalidation and not restarted._prepared_reuse and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -5247,6 +5264,7 @@ func _test_section_collection(readings: Dictionary, palette: String, extent: Vec
 	var candidate := ElectricalOverview.new(palette, true, true)
 	var reference := ElectricalOverview.new(palette, true, true)
 	candidate.section_invalidation = true
+	candidate.prepared_reuse = true
 	for view in [candidate, reference]:
 		view.mesh_geometry = true
 		view.mixed_geometry = true
@@ -5268,12 +5286,18 @@ func _test_section_collection(readings: Dictionary, palette: String, extent: Vec
 		view.show_result({"message": "REJECTED: A long command outcome used to verify retained footer lettering and wrap", "accepted": false})
 	_check_section_parity(candidate, reference, "selection and footer")
 	check(candidate._section_collected == ["register", "context", "footer"] and candidate._section_reused.size() == 8, "Selection and outcome reuse network and links")
+	var prior_source: Array = candidate._geometry_commands
+	var prior_spans: Array = candidate._gauge_spans
+	var prior_backgrounds: Array = candidate._background_indices
 	var changed := readings.duplicate(true)
 	changed.fuel_l = changed.fuel_capacity_l * 0.05
 	for view in [candidate, reference]:
 		view.refresh(changed)
 	_check_section_parity(candidate, reference, "fuel count changes rebase later gauge spans and backgrounds")
 	check(candidate._section_collected == ["fuel"] and candidate._section_reused.size() == 10, "Fuel update reuses later authored sections")
+	var fuel_class := GaugeBatch.classify_source_change(prior_source, prior_spans, prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices)
+	check(fuel_class.kind == "fill_only" and fuel_class.gauges == ["DG-01 FUEL"], "Source classifier recognizes fill count and color changes independent of projection")
+	check(GaugeBatch.classify_source_change(prior_source, [], prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices).kind == "invalid_metadata", "Source classifier rejects missing provenance")
 	changed = changed.duplicate(true)
 	changed.banks[0].soc = 0.0
 	changed.banks[0].storage_power_kw = 0.0
@@ -5299,6 +5323,8 @@ func _test_section_collection(readings: Dictionary, palette: String, extent: Vec
 		view.size = Vector2(800, 375)
 		view.show()
 	_check_section_parity(candidate, reference, "resize and visibility")
+	candidate._invalidate_static("resize")
+	check(candidate._previous_runs.is_empty(), "PREP resize invalidates previous-generation run cache")
 	for view in [candidate, reference]:
 		root.remove_child(view)
 		view.queue_free()
@@ -5781,8 +5807,11 @@ func _test_instrument_entry_resources() -> void:
 	graphics_capture.record_invalidation_pass(combined_reasons, false)
 	graphics_capture.record_sections(collected_sections, reused_sections)
 	graphics_capture.record_sections(reused_sections, collected_sections)
+	graphics_capture.record_geometry_change("fill_only", ["BAT-A"], 3)
+	graphics_capture.record_preparation_work({"generated_groups": 1, "reused_groups": 2, "generated_vertices": 36, "reused_vertices": 72})
 	var graphics: Dictionary = graphics_capture.report().frames.graphics
 	var section_row: Dictionary = graphics["electrical.shapes"]
+	check(section_row.geometry_change_kinds == {"fill_only": 1} and section_row.changed_gauges == {"BAT-A": 1} and section_row.fill_only_all_spans_accepted == 1 and section_row.preparation_work.generated_groups == 1 and section_row.preparation_work.reused_groups == 2, "PREP capture separates source changes, supported spans and CPU reuse")
 	check(section_row.section_assembly_passes == 2 and section_row.sections_collected == 3 and section_row.sections_reused == 3 and section_row.section_counts.fuel == {"collected": 1, "reused": 1} and section_row.invalidation_passes == {"full:footer,header,telemetry": 1}, "Section profiler accounts for collected and retained fragments")
 	for factor: String in ["arrows", "shapes"]:
 		var shape_row: Dictionary = graphics["electrical." + factor]

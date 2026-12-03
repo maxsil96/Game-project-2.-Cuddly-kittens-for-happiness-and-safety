@@ -71,6 +71,8 @@ static func run(check: Callable) -> void:
 	check.call(owner.export_state().drones["ID-01"].endurance == 600, "Routine no retroactive departure work")
 	var bay: Dictionary = owner.service_readings(_supply(owner, true), 1).bays[Logistics.INSPECTION_BAY]
 	check.call(bay.docked == 5 and bay.assigned == 6 and not bay.slots[0].docked and bay.slots[0].state == "ROUTINE", "Routine departure changes occupancy without losing assignment")
+	var traffic := owner.traffic_readings(_supply(owner, true))
+	check.call(traffic.travel.is_empty() and traffic.bays[Logistics.INSPECTION_BAY].away == 1 and traffic.bays[Logistics.INSPECTION_BAY].due_back == 1 and traffic.next_return == 600, "Routine duty contributes return estimate without false travel graphics")
 	check.call(_step(owner, fixture, 2, 20, true) and owner.routine_capacity() == 2, "Routine newly charged drone joins at boundary")
 	check.call(owner.export_state().drones["ID-02"].endurance == 600 and owner.requests()[0].requested_kw == 12.0, "Routine departing drone no longer requests charger power")
 	check.call(not owner.damage_docked_drone_for_scenario("ID-01"), "Routine cannot apply dock-only damage to deployed drone")

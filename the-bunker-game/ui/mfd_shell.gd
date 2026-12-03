@@ -3,20 +3,28 @@ extends Control
 signal slot_pressed(slot: int)
 signal context_command_requested(slot: int)
 signal softkey_mode_requested
+signal maintenance_mode_requested
 const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
 const AlertBar = preload("res://ui/alert_bar.gd")
+const MaintenanceToggle = preload("res://ui/maintenance_toggle.gd")
 
 # Logical pixels; keep the existing workspace and hardware slot alignment.
 const WORKSPACE_BOTTOM := 116
 const BOTTOM_PANEL_HEIGHT := 66
 const ALERT_STRIP_HEIGHT := 38
 const ALERT_STRIP_GAP := 4
+# Keep both frame strokes in the reserved workspace margins.
+const MAINTENANCE_FRAME_INNER := 3.0
+const MAINTENANCE_FRAME_OUTER := 7.0
+const MAINTENANCE_TAG_X := 136.0
+const MAINTENANCE_TAG_CAPTION := "MAINTENANCE MODE"
 
 var content: VBoxContainer
 var alert_strip: Control
 var alert_bar: AlertBar
+var maintenance_toggle: MaintenanceToggle
 var heading: Label
 var status: Label
 var time_status: Label
@@ -28,6 +36,7 @@ var _menu_captions: Array[String] = []
 var buttons: Array[Softkey] = []
 var _background: ColorRect
 var _alert_rule: ColorRect
+var _maintenance_frame: Control
 var _palette := "amber"
 var _generation: Array[int] = [0,0,0,0,0,0,0,0,0,0]
 
@@ -45,6 +54,17 @@ func _ready() -> void:
 	content.offset_right = -38
 	content.offset_bottom = -WORKSPACE_BOTTOM
 	content.add_theme_constant_override("separation", 12)
+
+	# Paint outside the instrument's clipped canvas, without altering its
+	# layout, hit testing or render-cache coordinates.
+	_maintenance_frame = Control.new()
+	_maintenance_frame.name = "MaintenanceFrame"
+	_maintenance_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_maintenance_frame.hide()
+	add_child(_maintenance_frame)
+	_maintenance_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_maintenance_frame.draw.connect(_draw_maintenance_frame)
+	content.resized.connect(_maintenance_frame.queue_redraw)
 
 	# Persistent station alert instrument, independent of page content.
 	alert_strip = Control.new()
@@ -64,6 +84,13 @@ func _ready() -> void:
 	alert_bar = AlertBar.new()
 	alert_strip.add_child(alert_bar)
 	alert_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	alert_bar.offset_right = -MaintenanceToggle.WIDTH - 6.0
+	maintenance_toggle = MaintenanceToggle.new()
+	alert_strip.add_child(maintenance_toggle)
+	maintenance_toggle.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	maintenance_toggle.offset_left = -MaintenanceToggle.WIDTH
+	maintenance_toggle.offset_right = 0
+	maintenance_toggle.requested.connect(func() -> void: maintenance_mode_requested.emit())
 
 	var bottom := PanelContainer.new()
 	var bottom_style := StyleBoxFlat.new()
@@ -171,6 +198,7 @@ func _new_button(slot: int) -> Softkey:
 # A release after navigation or a mode change must never activate the
 # replacement command at the same physical position.
 func invalidate_pointer_presses() -> void:
+	maintenance_toggle.cancel_press()
 	for button in buttons:
 		button.cancel_command_press()
 
@@ -180,11 +208,40 @@ func apply_palette(id: String) -> void:
 	_background.color = Palettes.color(id, "background")
 	_alert_rule.color = Palettes.color(id, "border")
 	alert_bar.apply_palette(id)
+	maintenance_toggle.apply_palette(id)
+	if _maintenance_frame.visible:
+		_maintenance_frame.queue_redraw()
 	_style_header_button(command_menu)
 	_style_header_button(mode_button)
 	for button in buttons:
 		button.palette_id = id
 		button.queue_redraw()
+
+func set_maintenance_state(available: bool, active: bool) -> void:
+	maintenance_toggle.configure(available, active)
+	_maintenance_frame.visible = available and active
+	if _maintenance_frame.visible:
+		_maintenance_frame.queue_redraw()
+
+func _draw_maintenance_frame() -> void:
+	var workspace := content.get_rect()
+	_maintenance_frame.draw_rect(workspace.grow(MAINTENANCE_FRAME_INNER), Palettes.color(_palette, "border_bright"), false, 1.0)
+	_maintenance_frame.draw_rect(workspace.grow(MAINTENANCE_FRAME_OUTER), Palettes.color(_palette, "border"), false, 1.0)
+	# A plate docked into the upper double frame, in the header's annotation
+	# space. Its opaque fill interrupts both frame lines behind the caption.
+	var font := get_theme_default_font()
+	var tag := _maintenance_tag_rect()
+	_maintenance_frame.draw_rect(tag, Palettes.color(_palette, "panel"))
+	_maintenance_frame.draw_rect(tag, Palettes.color(_palette, "border_bright"), false, 1.0)
+	var baseline := tag.position.y + (tag.size.y - font.get_height(10)) * 0.5 + font.get_ascent(10)
+	_maintenance_frame.draw_string(font, Vector2(tag.position.x, baseline), MAINTENANCE_TAG_CAPTION,
+		HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 10, Palettes.color(_palette, "text_bright"))
+
+func _maintenance_tag_rect() -> Rect2:
+	var workspace := content.get_rect()
+	var font := get_theme_default_font()
+	var width := font.get_string_size(MAINTENANCE_TAG_CAPTION, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
+	return Rect2(workspace.position + Vector2(MAINTENANCE_TAG_X, -MAINTENANCE_FRAME_OUTER), Vector2(width, 24.0))
 
 func _style_header_button(button: Button) -> void:
 	button.focus_mode = Control.FOCUS_NONE

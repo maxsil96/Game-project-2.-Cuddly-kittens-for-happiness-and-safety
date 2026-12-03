@@ -38,6 +38,8 @@ Keep readings, logs, charts, indicators and meaningful animation tied to actual 
 
 Use concise technical nomenclature, recognizable units, stable identifiers and aligned values. Show selection, equipment state, available commands and command results distinctly. Dense displays are encouraged where useful, but never at the expense of an operator's ability to understand the current situation.
 
+For maintenance mode, see [MAINTENANCE_INTERFACE.md](MAINTENANCE_INTERFACE.md) for the agreed dot-matrix overlay with faint cross-shaped falloff, outward-offset double workspace perimeter frame and header annotation, selectable equipment zones, shared maintenance window/button style and footer toggle with hazard-striped end caps and depressed active treatment. The current palette remains in use; the stripes identify maintenance interaction rather than an alarm. Refine the exact graphic treatment against actual instruments and all supported palettes.
+
 ## Typography and symbology
 
 Prefer compact technical monospace or near-monospace lettering, with clear numerals, distinct ambiguous characters and good readability at small sizes. Use restrained uppercase headings, terse labels, aligned numeric columns and consistent hierarchy; longer messages may use ordinary sentence case. Avoid novelty sci-fi fonts, consumer-app typography and authoritarian display lettering.

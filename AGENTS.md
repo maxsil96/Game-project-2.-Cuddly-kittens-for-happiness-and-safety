@@ -46,7 +46,7 @@ Consult [ALERT_SYSTEM.md](ALERT_SYSTEM.md) when introducing or changing subsyste
 
 ## MFD interface
 
-Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, native input mapping, interface architecture and settings behavior before changing game UI or input handling.
+Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, native input mapping, interface architecture and settings behavior before changing game UI or input handling. Consult [MAINTENANCE_INTERFACE.md](MAINTENANCE_INTERFACE.md) when developing equipment selection, the planned maintenance-mode schematic layer, component information popups or equipment-facing inspection and repair controls.
 
 ## Visual direction
 

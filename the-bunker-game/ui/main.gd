@@ -52,6 +52,8 @@ var _balance_axes: Array = []
 var _balance_states: Array = []
 var _balance_signature: Array = []
 var _electrical_overview: ElectricalOverview
+var _maintenance_mode := false
+var _maintenance_instrument: Control
 var _diagnostics_page: DiagnosticsPage
 var _electrical_controls: ElectricalControls
 var _distribution: Distribution
@@ -166,6 +168,7 @@ func _ready() -> void:
 	shell.context_command_requested.connect(_dispatch_menu_context)
 	shell.softkey_mode_requested.connect(func() -> void: _set_contextual_mode(not _contextual_mode))
 	shell.alert_bar.open_requested.connect(_open_alerts_from_bar)
+	shell.maintenance_mode_requested.connect(func() -> void: _set_maintenance_mode(not _maintenance_mode))
 	if not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless":
 		get_window().min_size = Vector2i(640, 375)
 	_apply_rendering_preferences()
@@ -447,6 +450,14 @@ func _dispatch_context(slot: int) -> void:
 			_flash_context(slot)
 			return
 		if shell.buttons[7].command == "BACK":
+			if _maintenance_mode and _maintenance_available():
+				if bool(_maintenance_instrument.call("close_maintenance_popup")):
+					_flash_context(slot)
+					return
+				if page in SUBSYSTEM_PAGES:
+					_set_maintenance_mode(false)
+					_flash_context(slot)
+					return
 			_navigate_parent()
 			_flash_context(slot)
 			return
@@ -593,6 +604,14 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	# A compatible destination registers its instrument during construction.
+	# Unsupported destinations exit effective mode; restoration is deferred.
+	var retain_maintenance := _maintenance_mode
+	if _maintenance_available():
+		_maintenance_instrument.call("set_maintenance_mode", false)
+	_maintenance_instrument = null
+	_maintenance_mode = false
+	shell.set_maintenance_state(false, false)
 	if page == "settings" and _profile_capture != null:
 		_finish_live_profile()
 	if page != "settings":
@@ -763,6 +782,7 @@ func _render() -> void:
 		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
 		_electrical_overview.select_equipment(_overview_selection)
 		_refresh_overview()
+		_register_maintenance_instrument(_electrical_overview, retain_maintenance)
 		_bind(captions, 0, "GEO", "section:geo")
 		_bind(captions, 1, "DIESEL", "section:diesel")
 		_bind(captions, 2, "SOLAR", "section:solar")
@@ -1604,8 +1624,35 @@ func _update_control_slots() -> void:
 	_bind(captions, 7, "BACK", "electrical")
 	_configure_context(captions, preferences.keyboard_compatibility)
 
+func _maintenance_available() -> bool:
+	return is_instance_valid(_maintenance_instrument) and _maintenance_instrument.is_visible_in_tree()
+
+# Future compatible instruments opt in here; the shell does not enumerate
+# their equipment types, zones or navigation destinations.
+func _register_maintenance_instrument(instrument: Control, retain: bool) -> void:
+	assert(instrument.has_method("set_maintenance_mode") and instrument.has_method("close_maintenance_popup"))
+	_maintenance_instrument = instrument
+	_maintenance_mode = retain
+	instrument.call("set_maintenance_mode", retain)
+	shell.set_maintenance_state(true, retain)
+
+func _set_maintenance_mode(enabled: bool) -> void:
+	var available := _maintenance_available()
+	var next := available and enabled
+	if _maintenance_mode != next:
+		shell.invalidate_pointer_presses()
+		_menu_context.clear()
+		shell.close_context_menu()
+		_cancel_navigation_previews()
+		_maintenance_mode = next
+		if available:
+			_maintenance_instrument.call("set_maintenance_mode", next)
+	shell.set_maintenance_state(available, next)
+
 func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):
+		return
+	if _maintenance_mode and not action in ["inspect_selected", "inspect_diagnostics", "inspect_distribution", "inspect_power_management"]:
 		return
 	if action == "inspect_selected":
 		_open_electrical_target(target)
@@ -1987,6 +2034,7 @@ func _open_save_folder() -> void:
 # Loaded world state does not inherit equipment selections or previews from
 # the old session. CONFIG and application preferences remain in effect.
 func _reset_loaded_workspaces() -> void:
+	_maintenance_mode = false
 	_logistics_activity_preview = false
 	_data_position.clear()
 	_data_view_id = ""

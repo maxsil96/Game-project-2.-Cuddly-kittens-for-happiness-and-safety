@@ -16,6 +16,7 @@ const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
@@ -97,6 +98,8 @@ func _run() -> void:
 	await _test_satellite_command_holds()
 	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
+	await _test_electrical_maintenance()
+	await _test_maintenance_resize()
 	await _test_comms_live_indications()
 	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
@@ -1665,6 +1668,194 @@ func _run() -> void:
 	print("Interface smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
 
+func _test_electrical_maintenance() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var toggle = app.shell.maintenance_toggle
+	check(not toggle.available and not toggle.engaged, "Maintenance unavailable on MAIN")
+	app._dispatch(1)
+	await process_frame
+	await process_frame
+	var overview = app._electrical_overview
+	var model = app.station_session.state.electrical
+	var before: Dictionary = model.export_state()
+	check(toggle.available and not toggle.engaged and not is_instance_valid(overview._maintenance), "Electrical maintenance is initially off and lazy")
+	var toggle_point: Vector2 = toggle.get_global_rect().get_center()
+	_comms_click(toggle_point)
+	await process_frame
+	check(app._maintenance_mode and toggle.engaged and overview.maintenance_active(), "Real footer click engages maintenance")
+	if not overview.maintenance_active():
+		app.queue_free()
+		await process_frame
+		return
+	var overlay = overview._maintenance
+	var keys: Array[String] = []
+	for zone in overlay._zones:
+		if not zone.get("navigation_only", false):
+			keys.append(zone.target)
+	check(keys.size() == 27 and keys.count("PV-CTRL") == 3 and not keys.has("GT-01"), "Maintenance includes 27 representations with shared PV controller and deferred generator bodies")
+	var snapshot: Dictionary = model.readings()
+	var expected: Array[String] = ["BT-01", "PV-CTRL", "AUX-01"]
+	for generator in snapshot.generators:
+		expected.append(String(generator.id) + "/OUTPUT-CONTACT")
+	for group in ["feeders", "banks", "panels"]:
+		var role: String = {"feeders": "ISOLATOR", "banks": "AC-ISOLATOR", "panels": "DC-ISOLATOR"}[group]
+		for record in snapshot[group]:
+			expected.append(record.id)
+			expected.append(String(record.id) + "/" + role)
+	check(expected.size() == 25, "Fixture has 25 distinct maintenance identities")
+	for target in expected:
+		check(keys.count(target) == (3 if target == "PV-CTRL" else 1), "Installed maintenance target representation count " + target)
+		var description := MaintenanceObservations.describe(snapshot, target)
+		check(MaintenanceObservations.supports_target(snapshot, target) and description.get("id") == target and not description.get("rows", []).is_empty(), "Installed target resolves to operational readings " + target)
+		check(description.get("condition") == "NOT ASSESSED" and description.get("inspection") == "NOT IMPLEMENTED" and description.get("servicing") == "NOT IMPLEMENTED", "Installed target does not invent physical evidence " + target)
+	for target in ["", "/", "/BAT-A", "BAT-A/", "BAT-A//AC-ISOLATOR", "BAT-A/AC-ISOLATOR/", "GT-01/OUTPUT-CONTACT/EXTRA", " BAT-A", "BAT-A ", "bat-a", "BAT-X", "FDR-99", "PV-99/DC-ISOLATOR", "GT-99/OUTPUT-CONTACT", "GT-01", "DG-01", "GT-01/ISOLATOR", "BAT-A/DC-ISOLATOR", "FDR-01/OUTPUT-CONTACT", "PV-CTRL/DC-ISOLATOR", "BT-01/ISOLATOR", "AUX-01/OUTPUT-CONTACT"]:
+		check(not MaintenanceObservations.supports_target(snapshot, target) and MaintenanceObservations.describe(snapshot, target).is_empty(), "Unsupported or malformed maintenance target rejected: " + target)
+	check(not MaintenanceObservations.supports_target({}, "BT-01") and MaintenanceObservations.describe({}, "BAT-A").is_empty(), "Missing snapshot cannot establish a maintenance target")
+	var removed: Dictionary = snapshot.duplicate(true)
+	removed.banks.clear()
+	check(not MaintenanceObservations.supports_target(removed, "BAT-A") and MaintenanceObservations.describe(removed, "BAT-A/AC-ISOLATOR").is_empty(), "Removed equipment cannot retain an aggregate or contact identity")
+	for zone in overlay._zones:
+		if zone.get("navigation_only", false):
+			continue
+		var zone_rect: Rect2 = zone.rect
+		_click_schematic(overview, zone_rect.get_center())
+		check(overlay.selected_key == zone.key and overlay.selected_target == zone.target and overlay._details.get("id") == zone.target and overlay._popup.visible, "Each installed maintenance representation opens correct popup: " + String(zone.key))
+		overlay.close_popup()
+	check(model.export_state() == before and model.readings() == snapshot, "Observation resolution and all maintenance selections leave installed state unchanged")
+	var tie_point: Vector2 = overlay.get_global_rect().position + overlay._origin() + Vector2(480, 157) * overlay._factor()
+	_comms_click(tie_point)
+	check(overlay.selected_target == "BT-01" and overlay._details.get("inspection") == "NOT IMPLEMENTED" and model.export_state() == before, "Tie maintenance click opens actual detached details without operation")
+	if overlay.selected_target == "BT-01":
+		var popup_rect: Rect2 = overlay._popup_rect()
+		check(popup_rect.position.y >= 38.0 and Rect2(Vector2.ZERO, overlay.size).encloses(popup_rect), "Maintenance popup stays inside workspace below header")
+		check(overlay._details.rows.has(["POSITION", "OPEN"]), "Initial tie position is observed")
+		_comms_click(overlay.get_global_rect().position + popup_rect.get_center())
+		check(model.export_state() == before and overlay.selected_target == "BT-01", "Popup clicks cannot fall through to equipment commands")
+		# Find actual visible and obscured zones using the fitted geometry so
+		# this also exercises popup placement at the current aspect ratio.
+		var exposed: Dictionary = {}
+		var obscured: Dictionary = {}
+		var popup_origin: Vector2 = overlay.get_global_rect().position
+		for zone in overlay._zones:
+			if zone.get("navigation_only", false) or zone.target == "BT-01" or not String(zone.get("destination", "")).is_empty():
+				continue
+			var zone_rect: Rect2 = zone.rect
+			var center: Vector2 = overlay._origin() + zone_rect.get_center() * overlay._factor()
+			if popup_rect.has_point(center):
+				if not overlay._close_rect().has_point(center):
+					obscured = {"point": popup_origin + center, "target": zone.target}
+			elif exposed.is_empty():
+				exposed = {"point": popup_origin + center, "target": zone.target}
+		check(not exposed.is_empty() and not obscured.is_empty(), "Maintenance fixture includes visible and obscured equipment")
+		if not exposed.is_empty() and not obscured.is_empty():
+			_comms_click(obscured.point)
+			check(overlay.selected_target == "BT-01" and model.export_state() == before, "Opaque details window blocks obscured equipment")
+			_left_button(obscured.point, true)
+			_left_button(exposed.point, false)
+			check(overlay.selected_target == "BT-01" and model.export_state() == before, "A held popup press cannot become a component selection")
+			_comms_click(exposed.point)
+			check(overlay.selected_target == exposed.target and overlay._details.get("id") == exposed.target and overlay._popup.visible and model.export_state() == before, "Exposed component directly replaces the open popup without operation")
+			_comms_click(popup_origin + Vector2(4, 4))
+			check(overlay.selected_target.is_empty() and not overlay._popup.visible and model.export_state() == before, "Empty workspace dismisses the current popup safely")
+			_comms_click(tie_point)
+			check(overlay.selected_target == "BT-01", "Tie popup can be reopened after direct selection and dismissal")
+		app.station_session.electrical_command("close", "BT-01")
+		check(overlay._details.rows.has(["POSITION", "CLOSED"]), "Open popup refreshes on station publication")
+		app.station_session.electrical_command("open", "BT-01")
+		_right_click(tie_point)
+		check(overlay.selected_target.is_empty() and app._maintenance_mode, "Right-click closes popup before exiting mode")
+	_click_schematic(overview, Vector2(80, 155))
+	check(overlay.selected_target == "GT-01/OUTPUT-CONTACT", "Generator contact is separate from machinery")
+	if not overlay.selected_target.is_empty():
+		app._dispatch(7)
+	_click_schematic(overview, Vector2(75, 235))
+	check(overlay.selected_target == "BAT-A", "Inverter/charger graphic belongs to battery assembly, not contact")
+	if not overlay.selected_target.is_empty():
+		app._dispatch(7)
+	_click_schematic(overview, Vector2(160, 185))
+	check(overlay.selected_target == "FDR-01/ISOLATOR", "Feeder contact selected by stable identity")
+	if overlay.selected_target == "FDR-01/ISOLATOR":
+		var old_rect: Rect2 = overlay._zone_by_key("FDR-01/contact").rect
+		app.station_session.electrical_command("open", "FDR-01")
+		app.station_session.electrical_command("bus_b", "FDR-01")
+		check(overlay.selected_target == "FDR-01/ISOLATOR" and overlay._details.rows.has(["BUS", "B"]) and overlay._zone_by_key("FDR-01/contact").rect != old_rect, "Feeder reassignment relocates zone without changing target")
+		app.station_session.electrical_command("bus_a", "FDR-01")
+		app.station_session.electrical_command("close", "FDR-01")
+		app._dispatch(7)
+	# Held maintenance selection cannot become an operation after mode exit.
+	_left_button(tie_point, true)
+	app._dispatch(7)
+	var before_release: Dictionary = model.export_state()
+	_left_button(tie_point, false)
+	check(app.page == "electrical" and not app._maintenance_mode and not toggle.engaged and model.export_state() == before_release, "Overview BACK exits mode and invalidates held click")
+	_comms_click(tie_point)
+	check(model.readings().tie.closed, "Normal direct tie operation restored")
+	app.station_session.electrical_command("open", "BT-01")
+	# Entering mode while a normal contact is held must also cancel it.
+	_left_button(tie_point, true)
+	app._set_maintenance_mode(true)
+	before_release = model.export_state()
+	_left_button(tie_point, false)
+	check(overlay.selected_target.is_empty() and model.export_state() == before_release, "Mode entry cancels held normal operation")
+	app._dispatch(5)
+	await process_frame
+	check(app.page == "data" and not toggle.available and not toggle.engaged, "Unsupported instrument suspends maintenance")
+	_comms_click(toggle_point)
+	check(not app._maintenance_mode, "Disabled maintenance toggle cannot activate")
+	app._dispatch(1)
+	await process_frame
+	check(app.page == "electrical" and not app._maintenance_mode and toggle.available, "Returning from unsupported instrument starts normal operation in initial slice")
+	app._dispatch(7)
+	check(app.page == "home", "Inactive overview BACK follows normal hierarchy")
+	app.queue_free()
+	await process_frame
+
+func _test_maintenance_resize() -> void:
+	# A standalone overview allows deterministic logical sizes independent of
+	# the runner window. No model publication occurs between the two layouts.
+	var model = State.new(TimingFixture.new()).electrical
+	var probe := ElectricalOverview.new("amber", false)
+	probe.size = Vector2(960, 450)
+	root.add_child(probe)
+	await process_frame
+	probe.refresh(model.readings())
+	probe.set_maintenance_mode(true)
+	await process_frame
+	var overlay = probe._maintenance
+	var destinations: Array = []
+	probe.command_requested.connect(func(action: String, target: String) -> void: destinations.append([action, target]))
+	var old_rect: Rect2 = ElectricalOverview.diagnostic_rect(probe.size.x)
+	var old_point := old_rect.get_center() * ElectricalOverview.header_scale(probe.size.x)
+	check(overlay._binding_at(old_point).get("key") == "diagnostics", "Maintenance diagnostic binding matches initial header")
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = old_point
+	event.pressed = true
+	probe._gui_input(event)
+	var region_signature: Array = probe._region_key.duplicate(true)
+	probe.size = Vector2(1360, 450)
+	await process_frame
+	var new_rect: Rect2 = ElectricalOverview.diagnostic_rect(probe.size.x)
+	var new_point := new_rect.get_center() * ElectricalOverview.header_scale(probe.size.x)
+	check(probe._region_key == region_signature and new_rect != old_rect, "Resize changes header geometry without a model update")
+	check(overlay._zone_by_key("diagnostics").get("rect") == new_rect and overlay._binding_at(new_point).get("key") == "diagnostics", "Maintenance diagnostic region immediately follows resized header")
+	check(overlay._binding_at(old_point).get("key") != "diagnostics", "Old maintenance diagnostic position no longer binds navigation")
+	event.position = new_point
+	event.pressed = false
+	probe._gui_input(event)
+	check(destinations.is_empty(), "Resize invalidates a held maintenance navigation click")
+	event.pressed = true
+	probe._gui_input(event)
+	event.pressed = false
+	probe._gui_input(event)
+	check(destinations == [["inspect_diagnostics", "POWER"]], "New diagnostic header position activates the correct navigation")
+	probe.queue_free()
+	await process_frame
+
 func _test_electrical_pointer_access() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -3117,6 +3308,24 @@ func _test_compact_shell_layout() -> void:
 			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.heading.get_global_rect().position.y, "Reserved alert strip clear of workspace and heading")
 			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Alert strip wrapper and separator do not intercept child input")
 			check(shell._alert_rule.color == Palettes.color(palette, "border"), "Alert separator follows palette")
+			var toggle_rect: Rect2 = shell.maintenance_toggle.get_global_rect()
+			var alert_rect: Rect2 = shell.alert_bar.get_global_rect()
+			check(is_equal_approx(toggle_rect.size.x, 112.0) and toggle_rect.end.is_equal_approx(strip.end), "Fixed maintenance toggle remains at strip right edge")
+			check(alert_rect.end.x < toggle_rect.position.x and not shell.maintenance_toggle.available, "Alert register and maintenance control have separate input regions")
+			check(not shell._maintenance_frame.visible, "Maintenance frame hidden in normal mode")
+			shell.set_maintenance_state(true, true)
+			var inner_frame := workspace.grow(Shell.MAINTENANCE_FRAME_INNER)
+			var outer_frame := workspace.grow(Shell.MAINTENANCE_FRAME_OUTER)
+			check(shell._maintenance_frame.visible and shell._maintenance_frame.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Active frame is visible and input transparent")
+			check(inner_frame.encloses(workspace) and outer_frame.encloses(inner_frame), "Both maintenance frame strokes clear workspace lettering")
+			var tag: Rect2 = shell._maintenance_tag_rect()
+			var local_workspace: Rect2 = shell.content.get_rect()
+			check(is_equal_approx(tag.position.y, local_workspace.position.y - Shell.MAINTENANCE_FRAME_OUTER) and tag.end.y > local_workspace.position.y, "Mode tag docks into both upper frame strokes")
+			var diagnostic_x: float = ElectricalOverview.diagnostic_rect(local_workspace.size.x).position.x * ElectricalOverview.header_scale(local_workspace.size.x)
+			check(tag.end.x <= local_workspace.position.x + diagnostic_x, "Mode tag clear of electrical diagnostics header")
+			check(outer_frame.end.y < strip.position.y and outer_frame.end.x < shell.buttons[7].get_global_rect().position.x, "Maintenance frame clears alert strip and side rail")
+			shell.set_maintenance_state(false, false)
+			check(not shell._maintenance_frame.visible, "Disabling maintenance hides frame")
 			check(first.size.y >= 32.0 and first.size.y <= 45.0, "Compact softkey height")
 			# HBox distributes whole logical pixels at fractional expanded widths.
 			var horizontal_error := absf(last.end.x - (viewport_size.x - 8.0))

@@ -23,7 +23,7 @@ var _navigation_bucket := ""
 var _navigation_remaining := 0
 # Fixed buckets, bounded samples. Frame gaps include pacing and engine work,
 # not GPU timings. Exclude the two entry gaps from steady-state measurements.
-const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "service.cached", "service.native"]
+const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "electrical.batched", "service.cached", "service.native", "service.batched"]
 const CANVAS_SAMPLE_INTERVAL := 15
 var _graphics_bucket := ""
 var _graphics: Dictionary = {}

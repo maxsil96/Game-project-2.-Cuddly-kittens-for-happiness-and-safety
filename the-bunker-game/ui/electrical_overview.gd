@@ -774,7 +774,7 @@ func _maintenance_zones() -> Array[Dictionary]:
 			continue
 		if not role.is_empty():
 			target = MaintenanceObservations.contact_id(target, role)
-		if not MaintenanceObservations.describe(_readings, target).is_empty():
+		if MaintenanceObservations.supports_target(_readings, target):
 			var rect: Rect2 = region.rect
 			# The normal contact hit area also includes the INV/CHG graphic.
 			# In maintenance mode it belongs to the abstract battery assembly.
@@ -823,6 +823,11 @@ func select_equipment(id: String) -> void:
 
 func _resize_schematic() -> void:
 	_regions_dirty = true
+	# The diagnostics header is width-dependent even when the equipment
+	# topology and operational region signature have not changed.
+	if maintenance_active():
+		_maintenance.cancel_press()
+		_refresh_maintenance(true)
 	_resize_static_cache()
 	if is_instance_valid(_text_canvas):
 		_text_canvas.queue_redraw()

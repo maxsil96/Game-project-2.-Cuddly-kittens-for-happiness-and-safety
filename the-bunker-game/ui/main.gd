@@ -34,6 +34,7 @@ const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
+const RenderProbe = preload("res://ui/render_probe.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -142,6 +143,7 @@ var _profile_frame_us := 0
 var _power_static_cache := true
 var _native_geometry := false
 var _graphics_uncapped := false
+var _render_omit := "none"
 var _workspace_geometry: WorkspaceGeometry
 var _presentation_resources := PresentationResources.new()
 var _logistics_activity_preview := false
@@ -732,6 +734,10 @@ func _render_page() -> void:
 		_logistics_page = service
 		service.presentation_profiler = _active_presentation_profiler
 		service.shared_resources = _presentation_resources
+		if page == ServiceCenterPage.SERVICE and _native_geometry:
+			service.render_omit = _render_omit
+			if _render_omit != "none":
+				shell.heading.text += " // OMIT " + _render_omit.to_upper()
 		if page == ServiceCenterPage.SERVICE and not _native_geometry:
 			service.workspace_geometry = _workspace_geometry
 		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -800,7 +806,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped)
+			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped, _render_omit)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -826,6 +832,10 @@ func _render_page() -> void:
 		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_static_cache, _native_geometry)
 		_electrical_overview.presentation_profiler = _active_presentation_profiler
 		_electrical_overview.shared_resources = _presentation_resources
+		if _native_geometry:
+			_electrical_overview.render_omit = _render_omit
+			if _render_omit != "none":
+				shell.heading.text += " // OMIT " + _render_omit.to_upper()
 		if _power_static_cache and not _native_geometry:
 			_electrical_overview.workspace_geometry = _workspace_geometry
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1795,10 +1805,15 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 		if page == "settings" and kind == "power_static_cache" and value is bool:
 			_power_static_cache = value
 			_native_geometry = false
+			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "native_geometry" and value is bool and value:
 			_power_static_cache = true
 			_native_geometry = true
+			_render_omit = "none"
+			_render()
+		elif page == "settings" and kind == "render_omit" and _native_geometry and value is String and value in RenderProbe.MODES:
+			_render_omit = value
 			_render()
 		elif page == "settings" and kind == "graphics_uncapped" and value is bool:
 			_graphics_uncapped = value
@@ -1919,11 +1934,23 @@ func _effective_geometry_mode(destination: String) -> String:
 func _profile_environment() -> Dictionary:
 	var graphical := DisplayServer.get_name() != "headless"
 	var root_texture_size := "unavailable"
-	if graphical and get_viewport().get_texture() != null:
-		root_texture_size = str(get_viewport().get_texture().get_size())
+	var window := get_window()
+	var viewport := get_viewport()
+	if graphical and viewport.get_texture() != null:
+		root_texture_size = str(viewport.get_texture().get_size())
 	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
 		"fps_limit": preferences.fps_limit, "max_fps": Engine.max_fps, "resolution": str(get_viewport_rect().size),
-		"window_size": str(get_window().size), "root_texture_size": root_texture_size,
+		"window_size": str(window.size), "root_texture_size": root_texture_size,
+		"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+		"render_omit": _render_omit if _native_geometry else "none",
+		"resolution_audit": {"requested": str(preferences.resolution()), "window_mode": int(window.mode),
+			"content_scale_size": str(window.content_scale_size), "content_scale_factor": window.content_scale_factor,
+			"content_scale_mode": int(window.content_scale_mode), "content_scale_aspect": int(window.content_scale_aspect),
+			"root_visible_rect": str(viewport.get_visible_rect()), "root_stretch": str(viewport.get_stretch_transform()),
+			"root_final": str(viewport.get_final_transform()), "root_screen": str(viewport.get_screen_transform()),
+			"screen_size": str(DisplayServer.screen_get_size(window.current_screen)) if graphical else "unavailable",
+			"screen_scale": DisplayServer.screen_get_scale(window.current_screen) if graphical else 0.0,
+			"screen_dpi": DisplayServer.screen_get_dpi(window.current_screen) if graphical else 0},
 		"vsync_reported": str(DisplayServer.window_get_vsync_mode()) if graphical else "unavailable",
 		"rendering_method": RenderingServer.get_current_rendering_method() if graphical else "headless",
 		"rendering_driver": RenderingServer.get_current_rendering_driver_name() if graphical else "headless",

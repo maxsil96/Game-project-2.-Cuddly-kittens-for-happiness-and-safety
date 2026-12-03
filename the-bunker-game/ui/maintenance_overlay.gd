@@ -137,7 +137,7 @@ func _popup_rect() -> Rect2:
 	if _details.is_empty():
 		return Rect2()
 	var width := minf(368.0, size.x - 16.0)
-	var height := 234.0 + _details.rows.size() * 16.0
+	var height: float = 234.0 + _details.rows.size() * 16.0
 	var zone := _zone_by_key(selected_key)
 	var target_x := size.x * 0.5
 	if not zone.is_empty():

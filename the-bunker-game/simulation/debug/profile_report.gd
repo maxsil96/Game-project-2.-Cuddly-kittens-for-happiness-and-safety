@@ -87,6 +87,8 @@ static func summary(result: Dictionary) -> String:
 					lines.append("  guard empty source callbacks: %d" % entry.get("gauge_guard_empty_source", 0))
 				if entry.has("invalidation_requests"):
 					lines.append("  invalidation requests: " + str(entry.invalidation_requests))
+				if entry.has("invalidation_passes"):
+					lines.append("  coalesced invalidation passes: " + str(entry.invalidation_passes))
 				if entry.has("section_assembly_passes"):
 					lines.append("  section assemblies %d | collected %d | reused %d" % [entry.section_assembly_passes, entry.sections_collected, entry.sections_reused])
 					lines.append("  section counts: " + str(entry.section_counts))

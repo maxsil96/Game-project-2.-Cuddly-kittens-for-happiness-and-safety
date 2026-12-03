@@ -253,10 +253,7 @@ func target_service_reading(target: String, now: int, allocation: Dictionary, el
 				"phase": drone_docked_state(id), "remaining": mission.remaining,
 				"work_remaining": maxi(0, int(mission.remaining) - RETURN_SECONDS)})
 	# Received inspection evidence and its intended due time survive outages.
-	for record in received_inspections(now):
-		if record.target == target:
-			reading.inspection = record
-			break
+	reading.inspection = _rota.received_reading(target, now)
 	return reading
 
 func _supports_service(kind: String, target: String) -> bool:

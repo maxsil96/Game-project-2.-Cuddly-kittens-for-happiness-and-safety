@@ -1293,3 +1293,72 @@ New tests in interface_smoke.gd: all scales PREP/RES deterministic source counts
 ### CI correction — scale resource accounting
 
 Automatic run 47186435788 passed import and both simulation smoke suites, but MFD reported six failures of the RES fixture mesh-draw assertion (sparse/broad at each of three densities). Source audit confirmed fixture aggregation prefixed the RetainedMeshSurface `mesh_draws` field a second time (`mesh_mesh_draws`), while the test checked `mesh_draws`. Correct the exported field name, preserve zero-fallback and nonzero-mesh assertions, add actual prepared = mesh + array submission and mesh = created + reused reconciliation, plus PREP array-submission reconciliation. No geometry, workload, eligibility or timing behavior changes. Verify new automatic CI before hardware benchmark; the failed assertion alone does not establish a renderer malfunction or successful mesh rendering.
+
+## 47. Scalability suite v1 — controlled update regimes and bottleneck shift (2026-12-03)
+
+Owner reports desktop PREP/RES visually identical, excellent readability at all preview workloads. Treat as qualitative acceptance of observed desktop preview, not pixel-exact proof, every palette/resolution, or actual Electrical/ARM verification. Automatic CI 47187461353 verified success at 4941a7b2c9a1f40ae910c797ea7844c07fad8dea (counter fix + stronger reconciliation assertions). Benchmark push 83650f0d5ddd898d546679d6637fbf2935afe707 adds report pair profile_2026-12-03T19-45-44_12332_255767190.json/.txt and both generated script UIDs. Report revision 4941a7b, fixture v1, status complete, station_unchanged=true, interrupted=false, six cases in approved order (8 PREP,8 RES,16 RES,16 PREP,32 PREP,32 RES), wall 220.960525s. All 54 phases complete, 108/108 scheduled update events (six per update phase per case), no skipped work. Windows N4200/Intel HD505, Godot 4.7.2 Compatibility ANGLE, 1366x768 fullscreen mode3, logical1067x600, amber, CAP OFF effective max_fps0, VSync OFF, fixture logical extent1013x418, projection (1.189187,1.188978), no sample truncation. Same fixture size/transform throughout, station paused and animated activity excluded. Neutral shell 98 root draw calls, median ~9.6–10.0ms; do not subtract shell frame quantiles from case quantiles. All steady phases idle work dictionaries empty: retained draws, no geometry/text reconstruction. One suite on one host, no independent repeat or driver timing. All timings below ms; pair notation PREP / RES, event means over exactly six events unless noted. Exact raw data retained.
+
+### Actual topology and idle scaling
+
+| Modules | Source | Text entries | Initial text chars | Prepared entries | Triangle groups | Vertices | Indices | Accepted gauges | Root draws |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|8|210|82|441|96|16|3200|6276|8|196|
+|16|420|162|794|192|32|6400|12552|16|292|
+|32|836|322|1498|384|64|12656|24888|32|484|
+
+All gauges accepted, 6 cells/5 filled per module, no steady guard fallback, zero RES triangle-array fallback across suite. Source topology constant, text characters decrease by 12 after sparse six states toggle (STBY→ON), broad toggles preserve counts. Root draws identical for both paths, including shared shell; no GPU timing claim. 4x source nearly 4x, frame time only ~1.93x PREP /1.99x RES; shell overhead and workload shape make this non-extrapolatable. 1x fixture cheaper than real Electrical, 16-module fixture ~292 draws near real Electrical ~282 but different geometry, effects and simulation; cannot equate module factor with actual instrument FPS.
+
+| Idle metric | 8 PREP / RES | 16 PREP / RES | 32 PREP / RES |
+|---|---|---|---|
+| P50 |14.750 /14.832|19.553 /19.631|28.464 /29.510|
+| P95 |16.277 /16.420|21.597 /21.809|30.963 /31.809|
+| P99 |17.196 /16.972|22.949 /22.988|31.896 /34.193|
+| Max |18.278 /18.816|23.913 /23.917|33.589 /37.504|
+| Samples |677 /671|510 /505|350 /337|
+| Median-equivalent FPS |67.80 /67.42|51.14 /50.94|35.13 /33.89|
+
+No RES steady benefit; 4x RES median +3.67%, small single-suite difference. 4x P95 near 33.33ms reference but no integrated game or active workload claim. Do not select based on reciprocal median.
+
+### Controlled update regimes
+
+| Phase / mean next observed frame after scheduled update | 8 PREP / RES | 16 PREP / RES | 32 PREP / RES |
+|---|---|---|---|
+| Text-only |17.085 /16.521|26.023 /24.883|39.853 /41.530|
+| Sparse |122.654 /100.019|234.618 /188.747|461.341 /363.906|
+| Broad |118.458 /139.813|229.425 /271.607|463.724 /540.416|
+
+| Phase / mean apply-to-last expected draw callback | 8 PREP / RES | 16 PREP / RES | 32 PREP / RES |
+|---|---|---|---|
+| Text-only |2.443 /2.136|6.992 /6.694|12.232 /12.791|
+| Sparse |37.665 /32.127|71.457 /58.925|129.321 /116.129|
+| Broad |38.424 /50.904|73.201 /101.684|153.529 /193.208|
+
+| Phase / mean inclusive CPU scope per call | 8 PREP / RES | 16 PREP / RES | 32 PREP / RES |
+|---|---|---|---|
+| Text-only author |0.734 /0.702|1.317 /1.195|2.370 /2.486|
+| Text-only text |1.469 /1.157|5.351 /5.244|9.496 /9.981|
+| Sparse author |1.074 /1.160|1.789 /1.727|2.999 /3.126|
+| Sparse prepare |6.550 /6.627|11.828 /11.629|23.173 /23.057|
+| Sparse gauge (nested) |2.247 /2.328|4.394 /4.203|8.959 /9.116|
+| Sparse replay (inclusive) |26.004 /20.918|47.923 /36.676|85.175 /73.551|
+| Sparse text |1.286 /1.190|5.250 /5.308|9.384 /9.537|
+| Broad author |1.617 /1.643|3.120 /2.867|5.365 /5.509|
+| Broad prepare |9.365 /9.426|18.059 /18.709|35.873 /35.442|
+| Broad replay (inclusive) |23.538 /36.300|42.106 /70.987|94.429 /136.071|
+| Broad text |1.211 /1.187|5.378 /5.158|9.565 /9.368|
+
+All updates exactly six text draws; text-only zero geometry preparations/draws, zero geometry sections collected, 48/96/192 reused. Sparse exactly six sections collected (one/event), 42/90/186 reused, 12 generated prepared groups and 84/180/372 reused (87.5/93.75/96.875%), same actual RES resource hit rate, two replacements/update. Broad all 48/96/192 sections recollected, all 96/192/384 prepared groups regenerated and RES mesh resources recreated, zero reuse. Both geometry regimes submit all 96/192/384 groups over six replays, not only changed groups. This is the key limitation: retained authoring and preparation reduce CPU work but single geometry CanvasItem invalidation still reconstructs entire ordered draw list and submits unchanged groups. Whole-list gauge preparation/classification also scales with total geometry. At 4x sparse CPU author 3ms vs prep23ms and replay74–85ms; authoring is no longer dominant. RES resolve-miss ~0.907–1.099ms each across phases, create nested ~0.64–0.78ms; broad miss costs ~15.68/31.62/60.27ms per update. RES sparse inclusive replay decreases ~19.6/23.5/13.6%; next observed-frame means decrease ~18.5/19.6/21.1%. Broad inclusive replay increases ~54.2/68.6/44.1%; next observed-frame means increase ~18.0/18.4/16.5%. 4x sparse RES still 364ms mean, broad 540ms. 4x PREP sparse/broad ~461/464ms. Text-only work remains much cheaper; preserving independent text invalidation is validated. Next-frame proxy includes engine scheduling/rendering/other outside scoped CPU and is not actual GPU execution or present latency. Large unaccounted interval (~332ms PREP 4x sparse, ~248ms RES; subtraction of mean callback interval from mean next-frame observation descriptive only) warrants focused investigation; no attribution to driver upload/sync or GPU without evidence. Phase percentiles depend on fraction of samples affected by updates; e.g. 4x RES broad P95 518.844ms (102 gaps/6 updates), PREP broad P95 38.545ms (121 gaps/6 updates), not evidence of 13x event degradation. Use explicit six-event means/max instead. Max event sparse PREP/RES:138.175/109.020,260.919/211.792,519.030/386.858; broad122.271/142.307,237.132/289.018,478.367/552.817. Sparse/broad phase max lateness <=134.647ms, all scheduled work completed. Six events per phase are descriptive, not statistical tails.
+
+### Entry costs and accounting
+
+| Entry proxy (next observed frame) | 8 PREP / RES | 16 PREP / RES | 32 PREP / RES |
+|---|---|---|---|
+| First |187.970 /174.387|328.497 /357.123|669.367 /639.429|
+| Repeat 1 |145.160 /158.805|279.429 /322.338|571.953 /601.976|
+| Repeat 2 |141.716 /152.678|290.856 /303.176|553.724 /631.052|
+
+Every one of 18 entries has one projection guard fallback, two geometry preparations, three geometry draws, three text draws, two full prepared submissions; total 18 guard fallbacks. Each RES entry creates N*2 mesh resources and reuses N*2 on second prepared replay; no resource cross-entry prewarming. Synchronous fixture construction <1ms; first valid expected callback observations at 4x 309.466/341.807ms and next frame ~0.64–0.67s. Guard is safety-preserving, not bug to disable; investigate redundant initial layout/transform invalidation and ordering, actual first valid drawn content and lifecycle before changing. Need avoid wrong-projection or stale graphics and avoid earlier freeze/snap/cache quality problems. No evidence that this synthetic first-entry overhead is identical to actual Electrical; it does expose scaling of initial preparation/replay. Combined suite RES created1044/reused972 out of2016 mesh requests (48.21% hit), zero array fallback; PREP2016 arrays. Peak per replacement sparse 18/34/66, broad32/64/128, last live16/32/64; bounded last + new. Aggregate 48% is artificial equal phase mix, not forecast of gameplay. Prior Electrical interaction ~74.2% hits, idle65%.
+
+### Architectural decision and recommendation
+
+RES is useful for localized changes but not unconditional win; full rebuilds/large simultaneous state transitions incur material construction penalties, while steady draw count remains unchanged. Do not select backend globally based on synthetic aggregate; no final production decision, keep both comparators. Strong evidence for original presentation contract, especially independent text invalidation, natural authored sections, bounded resource ownership; add finding that retaining authored/prepared geometry is not the same as retaining independently invalidated draw lists. This is now the main scalability bottleneck, not more per-primitive conversion. Candidate next research: compare a small number of independently invalidatable, ordered, coherent geometry surfaces (e.g. row/region or compatible section clusters) with current single geometry CanvasItem, PREP/RES as relevant. Research layer ordering, overlap/masking, text and effect ordering, projection, draw batching barriers and node overhead; no blanket per-equipment CanvasItem or generic framework. Fixture rows may afford a useful deliberately bounded test (4x has four rows, 8 modules each); consider partition granularity (e.g. fixed two/four or row-local clusters), measure actual touched surfaces/commands/groups versus whole-list rebuild; broad path still updates all surfaces and may worsen steady draw batching. Compare same workload and keep one-surface control; no geometry/quality simplification. Isolated 1x/4x sparse/broad and idle with same event counts, repeat entry; determine if targeted redraw locality materially reduces 4x 0.36–0.46s sparse updates. Need inspect source/engine draw-list and frame timing before implementation; avoid assuming subtracted callback gap is GPU work. Consider initial stable layout preparation separately and instrument entry to distinguish actual native guard/duplicate prep/replay from necessary work. Corrected-density CACHED reference remains a legitimate conditional alternative if sustained draw density or redraw locality cannot meet needs; do not return to blurred raster or deferred freeze. Text optimization secondary given text-only update cost far below geometry; animation/concurrent simulation and ARM64 remain separate gates. Do not run entire suite repeatedly yet or promote backend. Recommend focused architectural research before additional implementation, then selected tests. No game code changed in this results checkpoint.

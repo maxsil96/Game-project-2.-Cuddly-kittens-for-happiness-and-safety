@@ -49,13 +49,35 @@ static func summary(result: Dictionary) -> String:
 	if not profile.is_empty():
 		var steps: Dictionary = profile.steps
 		lines.append("Steps: %d / median %.3f ms / P95 %.3f ms / P99 %.3f ms / max %.3f ms" % [steps.count, steps.median_us / 1000.0, steps.p95_us / 1000.0, steps.p99_us / 1000.0, steps.max_us / 1000.0])
-		lines.append("Frame max gap: %.3f ms; percentile samples: %d%s" % [profile.frames.max_gap_us / 1000.0, steps.sample_count, " (truncated)" if steps.samples_truncated else ""])
+		lines.append("Frame max gap: %.3f ms; step percentile samples: %d%s" % [profile.frames.max_gap_us / 1000.0, steps.sample_count, " (truncated)" if steps.samples_truncated else ""])
 		var navigation: Dictionary = profile.frames.get("navigation", {})
 		if not navigation.is_empty():
 			lines.append("NAVIGATION (first/repeat in capture; next two frame gaps, not GPU timings)")
 			for bucket in navigation:
 				var entry: Dictionary = navigation[bucket]
 				lines.append("%s | visits %d | sampled gaps %d | max %.3f ms" % [bucket, entry.visits, entry.gaps, entry.max_gap_us / 1000.0])
+		var graphics: Dictionary = profile.frames.get("graphics", {})
+		if not graphics.is_empty():
+			lines.append("GRAPHICS / main viewport counters only; steady gaps exclude first two after entry")
+			lines.append("Renderer: %s / %s / GPU: %s / window: %s / root texture: %s / effective cap: %s" % [
+				result.get("rendering_method", "unknown"), result.get("rendering_driver", "unknown"),
+				result.get("gpu", "unknown"), result.get("window_size", "unknown"),
+				result.get("root_texture_size", "unknown"), result.get("max_fps", "unknown")])
+			for bucket in graphics:
+				var entry: Dictionary = graphics[bucket]
+				lines.append("%s | gaps %d | samples %d | p50/p95/p99/max %.3f / %.3f / %.3f / %.3f ms" % [
+					bucket, entry.gap_count, entry.sample_count, entry.p50_us / 1000.0,
+					entry.p95_us / 1000.0, entry.p99_us / 1000.0, entry.max_gap_us / 1000.0])
+				lines.append("  compositions %d | geometry updates %d | text updates %d | latest commands %s | text entries %d" % [
+					entry.composition_count, entry.geometry_updates, entry.text_updates,
+					str(entry.geometry_commands), entry.text_commands])
+				lines.append("  layout: " + str(entry.layout))
+				if int(entry.canvas_samples) > 0:
+					lines.append("  root canvas samples %d | mean/max draws %.1f/%d | mean objects %.1f | mean vertices %.1f" % [
+						entry.canvas_samples, entry.canvas_draw_calls_mean, entry.canvas_draw_calls_max,
+						entry.canvas_objects_mean, entry.canvas_vertices_mean])
+				else:
+					lines.append("  root canvas counters unavailable / no valid samples")
 		lines.append("SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %")
 		for row in profile.scopes:
 			lines.append("%s | %d | %.3f | %.3f | %.3f | %.3f | %.1f%%" % [row.scope, row.calls, row.inclusive_us / 1000.0, row.exclusive_us / 1000.0, row.mean_us / 1000.0, row.max_us / 1000.0, row.exclusive_percent])

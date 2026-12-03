@@ -3,6 +3,8 @@ extends Control
 ## detached descriptions. This control never issues an equipment operation.
 signal selection_changed(target: String)
 signal destination_requested(destination: String, target: String)
+signal service_requested(kind: String, target: String)
+const SERVICE_KINDS := ["INSPECT", "REPAIR"]
 const Style = preload("res://ui/maintenance_style.gd")
 const Palettes = preload("res://ui/palettes.gd")
 var palette_id := "amber"
@@ -15,6 +17,7 @@ var _header_height := 38.0
 var _hover := ""
 var _pressed: Dictionary = {}
 var _details: Dictionary = {}
+var _service_feedback: Dictionary = {}
 var _dots: ImageTexture
 var _popup: Control
 
@@ -85,7 +88,13 @@ func set_details(value: Dictionary) -> void:
 		close_popup()
 		return
 	if value != _details:
+		# Do not cancel a held request just because the clock/readings change.
+		# Any change to action authorization or geometry invalidates the press.
+		var old_rect := _popup_rect()
+		var old_actions: Dictionary = _details.get("actions", {})
 		_details = value
+		if old_actions != _details.get("actions", {}) or old_rect != _popup_rect():
+			cancel_press()
 		_popup.show()
 		_popup.queue_redraw()
 
@@ -95,6 +104,7 @@ func close_popup() -> bool:
 	selected_key = ""
 	selected_target = ""
 	_details = {}
+	_service_feedback = {}
 	cancel_press()
 	_popup.hide()
 	queue_redraw()
@@ -102,7 +112,18 @@ func close_popup() -> bool:
 	return true
 
 func cancel_press() -> void:
+	var service_held: bool = _pressed.get("kind") == "service"
 	_pressed = {}
+	if service_held and is_instance_valid(_popup):
+		_popup.queue_redraw()
+
+func action_available(kind: String, target: String) -> bool:
+	return active and is_visible_in_tree() and target == selected_target and not selected_key.is_empty() and _details.get("id") == target and bool(_details.get("actions", {}).get(kind, {}).get("available", false))
+
+func show_service_result(target: String, result: Dictionary) -> void:
+	if active and target == selected_target and _details.get("id") == target:
+		_service_feedback = {"accepted": result.accepted, "message": result.message}
+		_popup.queue_redraw()
 
 func _clear_pointer() -> void:
 	cancel_press()
@@ -148,7 +169,7 @@ func _popup_rect() -> Rect2:
 	if _details.is_empty():
 		return Rect2()
 	var width := minf(368.0, size.x - 16.0)
-	var height: float = 234.0 + _details.rows.size() * 16.0
+	var height: float = 302.0 + _details.rows.size() * 14.0 if _details.has("actions") else 234.0 + _details.rows.size() * 16.0
 	var zone := _zone_by_key(selected_key)
 	var target_x := size.x * 0.5
 	if not zone.is_empty():
@@ -162,6 +183,14 @@ func _close_rect() -> Rect2:
 	var rect := _popup_rect()
 	return Rect2(rect.end.x - 34, rect.position.y + 3, 21, 20)
 
+# Service buttons share geometry with drawing. The compact live layout is
+# fixed across timer updates; coordinates are workspace-local.
+func _service_button_rect(index: int) -> Rect2:
+	var rect := _popup_rect()
+	var width := (rect.size.x - 30.0) * 0.5
+	return Rect2(rect.position.x + 12.0 + index * (width + 6.0),
+		rect.position.y + 226.0 + _details.rows.size() * 14.0, width, 29.0)
+
 func _binding_at(point: Vector2) -> Dictionary:
 	# The opaque window owns its entire rectangle, including disabled buttons.
 	# Exposed schematic zones remain selectable while the window is open.
@@ -170,6 +199,11 @@ func _binding_at(point: Vector2) -> Dictionary:
 		if _close_rect().has_point(point):
 			return {"kind": "dismiss", "source": selected_key, "control": "close"}
 		if _popup_rect().has_point(point):
+			if _details.has("actions"):
+				for i in range(SERVICE_KINDS.size()):
+					var kind: String = SERVICE_KINDS[i]
+					if _service_button_rect(i).has_point(point) and action_available(kind, selected_target):
+						return {"kind": "service", "source": selected_key, "target": selected_target, "operation": kind}
 			return {"kind": "popup", "source": selected_key}
 	var zone := _zone_at(point)
 	if zone.is_empty():
@@ -186,12 +220,14 @@ func _gui_input(event: InputEvent) -> void:
 		if key != _hover:
 			_hover = key
 			queue_redraw()
-		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if binding.get("kind") in ["zone", "dismiss"] else Control.CURSOR_ARROW
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if binding.get("kind") in ["zone", "dismiss", "service"] else Control.CURSOR_ARROW
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
 		var binding := _binding_at(event.position)
 		if event.pressed:
 			_pressed = binding
+			if binding.get("kind") == "service":
+				_popup.queue_redraw()
 			return
 		var execute := not binding.is_empty() and binding == _pressed
 		cancel_press()
@@ -199,6 +235,9 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		if binding.kind == "dismiss":
 			close_popup()
+		elif binding.kind == "service":
+			if action_available(binding.operation, binding.target):
+				service_requested.emit(binding.operation, binding.target)
 		elif binding.kind == "zone":
 			if not String(binding.destination).is_empty():
 				# Explicit maintenance navigation is safe; no underlying
@@ -212,6 +251,7 @@ func _gui_input(event: InputEvent) -> void:
 			selected_target = binding.target
 			# Never display the previous target's observations while rebinding.
 			_details = {}
+			_service_feedback = {}
 			_popup.hide()
 			_hover = ""
 			queue_redraw()
@@ -266,6 +306,9 @@ func _draw_popup() -> void:
 	canvas.draw_string(font, close.position + Vector2(0, 14), "X", HORIZONTAL_ALIGNMENT_CENTER, close.size.x, 12, ink)
 	canvas.draw_string(font, Vector2(x, y + 45), _details.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
 	canvas.draw_string(font, Vector2(x, y + 64), "OPERATIONAL MONITORING", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, muted)
+	if _details.has("actions"):
+		_draw_service_body(canvas, rect, font, ink, muted, border)
+		return
 	y += 82
 	for row in _details.rows:
 		canvas.draw_string(font, Vector2(x, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, muted)
@@ -291,3 +334,53 @@ func _draw_popup() -> void:
 		var button := Rect2(x + i * (button_width + 6.0), y, button_width, 29)
 		Style.action_button(canvas, button, palette_id, false, false)
 		canvas.draw_string(font, button.position + Vector2(2, 18), ["REQUEST INSPECTION", "REQUEST REPAIR"][i], HORIZONTAL_ALIGNMENT_CENTER, button.size.x - 4, 11, muted)
+
+# Keep unsupported equipment on the original lightweight popup layout.
+# Supported servicing uses a compact fixed-row body with explicit receipt,
+# reporting and authorization information; no independent countdowns.
+func _draw_service_body(canvas: Control, rect: Rect2, font: Font, ink: Color, muted: Color, border: Color) -> void:
+	var x := rect.position.x + 12.0
+	var right := rect.end.x - 12.0
+	var y := rect.position.y + 78.0
+	var warning := Palettes.color(palette_id, "warning")
+	for row in _details.rows:
+		_service_row(canvas, font, x, right, y, row, muted, warning if row[1] == "MISMATCH" else ink)
+		y += 14.0
+	var condition: String = _details.condition
+	_service_row(canvas, font, x, right, y, ["PHYSICAL CONDITION", condition], muted, warning if condition == "WELD REPORTED" else ink)
+	y += 9.0
+	canvas.draw_line(Vector2(x, y), Vector2(right, y), border)
+	y += 15.0
+	canvas.draw_string(font, Vector2(x, y), "PHYSICAL INSPECTION / " + ("LIVE" if _details.reporting.INSPECT else "REPORTING OFFLINE"), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, muted)
+	y += 15.0
+	for row in _details.inspection_rows:
+		_service_row(canvas, font, x, right, y, row, muted, ink)
+		y += 14.0
+	canvas.draw_line(Vector2(x, y - 6), Vector2(right, y - 6), border)
+	y += 8.0
+	canvas.draw_string(font, Vector2(x, y), "SERVICING / EXTERNAL DRONES", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, muted)
+	y += 15.0
+	for row in _details.service_rows:
+		_service_row(canvas, font, x, right, y, row, muted, ink)
+		y += 14.0
+	for i in range(SERVICE_KINDS.size()):
+		var kind: String = SERVICE_KINDS[i]
+		var button := _service_button_rect(i)
+		var enabled := action_available(kind, selected_target)
+		var held: bool = _pressed.get("kind") == "service" and _pressed.get("operation") == kind
+		Style.action_button(canvas, button, palette_id, enabled, held)
+		canvas.draw_string(font, button.position + Vector2(2, 18 + (1 if held else 0)), ["REQUEST INSPECTION", "REQUEST REPAIR"][i], HORIZONTAL_ALIGNMENT_CENTER, button.size.x - 4, 11, ink if enabled else muted)
+		var reason: String = _details.actions[kind].reason
+		var text := kind + " / " + ("READY" if enabled else reason)
+		canvas.draw_string(font, Vector2(x, button.end.y + 12 + i * 14), text, HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, muted)
+	if not _service_feedback.is_empty():
+		var feedback_y := _service_button_rect(0).end.y + 40.0
+		canvas.draw_string(font, Vector2(x, feedback_y), _service_feedback.message, HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, ink if _service_feedback.accepted else warning)
+
+func _service_row(canvas: Control, font: Font, x: float, right: float, y: float, row: Array, muted: Color, ink: Color) -> void:
+	# Leave room for long evidence timestamps and outcome strings without
+	# letting left and right columns overlap.
+	var value: String = row[1]
+	var value_width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	canvas.draw_string(font, Vector2(x, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, maxf(0.0, right - x - value_width - 8.0), 11, muted)
+	_right_text(canvas, font, right, y, value, ink, 11)

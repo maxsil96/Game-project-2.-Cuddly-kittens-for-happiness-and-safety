@@ -35,8 +35,8 @@ const ART := [
 # One shared set of directed centerlines for static tracks and moving glyphs.
 # 0 = overhead cargo, 1 = floor cargo, 2 = service unit.
 const ROUTE_POINTS := [
-	[Vector2(245, 95), Vector2(245, 112)],
-	[Vector2(255, 79), Vector2(480, 79), Vector2(480, 112)],
+	[Vector2(245, 80), Vector2(245, 112)],
+	[Vector2(255, 64), Vector2(480, 64), Vector2(480, 112)],
 	[Vector2(292, 211), Vector2(340, 211)],
 	[Vector2(620, 211), Vector2(668, 211)],
 	[Vector2(158, 332), Vector2(158, 290)],
@@ -60,7 +60,7 @@ const RAIL_HALF_WIDTH := 3.0
 const GUIDEWAY_HALF_WIDTH := 4.0
 const HIGHLIGHT_OFFSET := 1.0
 const HIGHLIGHT_OPACITY := 0.85
-const DEPOT_RECT := Rect2(65, 63, 190, 32)
+const DEPOT_RECT := Rect2(65, 48, 190, 32)
 const SUMMARY_RECTS := [Rect2(522, 1, 156, 34), Rect2(684, 1, 157, 34), Rect2(847, 1, 103, 34)]
 const ACTIVITY_RECT := Rect2(12, 332, 936, 68)
 const ACTIVITY_COLUMNS := [Rect2(12, 332, 312, 68), Rect2(324, 332, 312, 68), Rect2(636, 332, 312, 68)]
@@ -433,7 +433,7 @@ func _draw() -> void:
 	# Body uses one shared transform for schematic, native hit targets and
 	# both transport overlays. Header/footer remain anchored at the edges.
 	_frame(DEPOT_RECT)
-	_center(Vector2(160, 83), "STRATEGIC DEPOT", 14, "muted")
+	_center(Vector2(160, 68), "STRATEGIC DEPOT", 14, "muted")
 	# Same cached centerlines drive both infrastructure and effects.
 	for index in range(_paths.size()):
 		_draw_route(_paths[index].points, ROUTE_KINDS[index] != 0, ROUTE_KINDS[index] == 2)

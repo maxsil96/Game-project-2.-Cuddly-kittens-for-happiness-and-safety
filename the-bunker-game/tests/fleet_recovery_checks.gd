@@ -81,7 +81,8 @@ static func run(check: Callable) -> void:
 	check.call(not restored.restore_state(corrupt, 300) and restored.export_state() == snapshot, "Recovery rejects simultaneous construction progress")
 	corrupt = snapshot.duplicate(true)
 	corrupt.bays[Logistics.INSPECTION_BAY].production.pop_back()
-	check.call(not restored.restore_state(corrupt, 300), "Recovery rejects unreserved empty slot")
+	check.call(restored.restore_state(corrupt, 300) and restored.service_readings(_supply(restored), 300).bays[Logistics.INSPECTION_BAY].slots[1].state == "VACANT", "Recovery accepts genuine unreserved vacancy")
+	check.call(restored.restore_state(snapshot, 300), "Recovery restores original reservation for continuation")
 	check.call(_step(owner, 301, 301) and _step(restored, 301, 301) and owner.export_state() == restored.export_state(), "Recovery construction continues exactly after restoration")
 	snapshot = owner.export_state()
 	check.call(snapshot.bays[Logistics.INSPECTION_BAY].slots[0] == "ID-07" and snapshot.drones["ID-07"].endurance == 0 and snapshot.bays[Logistics.INSPECTION_BAY].production[0].remaining == 300, "Recovery replacement receives new identity without retroactive charging or next-job progress")
@@ -111,6 +112,20 @@ static func run(check: Callable) -> void:
 		now += 14
 		check.call(owner.request_retrieval("RD-02", now, _supply(owner)).get("drone") == "RD-07", "Recovery first replacement retrieves a stranded unit")
 		check.call(_step(owner, now + 1, now + 80) and not owner.export_state().drones["RD-02"].disabled and owner.export_state().drones["RD-02"].repair_remaining == 0, "Recovery total fleet loss is recoverable")
+
+	# A completely vacant fleet must be recoverable without a repair drone.
+	owner = Logistics.new()
+	for id in owner.export_state().bays[Logistics.REPAIR_BAY].slots:
+		check.call(owner.strand_drone_for_scenario(id) and owner.lose_disabled_drone_for_scenario(id), "Recovery permanent scenario loss leaves a vacancy")
+	var vacant := owner.service_readings(_supply(owner), 0).bays[Logistics.REPAIR_BAY]
+	check.call(vacant.assigned == 0 and vacant.production_count == 0 and vacant.slots[0].state == "VACANT" and vacant.slots[0].actions == ["build"], "Recovery known vacant fleet exposes build without reservation")
+	var target := Logistics.slot_target(Logistics.REPAIR_BAY, 0)
+	before = owner.export_state()
+	check.call(not owner.request_build(target, _supply(owner, true, false)) and not owner.request_build("RBAY-01:slot:6", _supply(owner)) and not owner.request_build("RBAY-01:slot:00", _supply(owner)) and not owner.request_build(Logistics.slot_target(Logistics.INSPECTION_BAY, 0), _supply(owner)) and owner.export_state() == before, "Recovery rejects unavailable, invalid and occupied build slots")
+	check.call(restored.restore_state(before) and restored.export_state() == before, "Recovery vacant fleet persists")
+	check.call(owner.request_build(target, _supply(owner)) and not owner.request_build(target, _supply(owner)) and owner.requests()[1].requested_kw == 8.0, "Recovery build reserves vacant slot once with actual demand")
+	check.call(_step(owner, 1, 299) and owner.drone_docked_state("RD-07").is_empty(), "Recovery manual build takes full duration")
+	check.call(_step(owner, 300, 300) and owner.export_state().bays[Logistics.REPAIR_BAY].slots[0] == "RD-07" and owner.export_state().drones["RD-07"].endurance == 0, "Recovery empty fleet can manufacture its first drone")
 
 	# Installed consumer demand, actual delivered power and station save.
 	var state := State.new()

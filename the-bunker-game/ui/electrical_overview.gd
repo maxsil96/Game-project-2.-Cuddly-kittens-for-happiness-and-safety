@@ -41,6 +41,7 @@ var _bg: Color
 var _effects: FlowEffects
 var _tie_fault_effect: TieFaultEffect
 var _cache_static := true
+var _native_geometry := false
 var _static_target: Control
 var _static_viewport: SubViewport
 var _static_surface: Control
@@ -70,9 +71,10 @@ var _double_inspect := false
 var _command_result := ""
 var _command_accepted := true
 
-func _init(id: String = "amber", cache_static: bool = true) -> void:
+func _init(id: String = "amber", cache_static: bool = true, native_geometry: bool = false) -> void:
 	palette_id = id
 	_cache_static = cache_static
+	_native_geometry = cache_static and native_geometry
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 
@@ -99,16 +101,23 @@ func _ready() -> void:
 	_refresh_tie_fault_effect()
 	_invalidate_static()
 
-# A single GPU-resident render target replaces replaying hundreds of static
-# primitives every frame. No pixel readback, image conversion or simulation cache.
+# Both layered modes collect identical commands; only the geometry target differs.
 func _create_static_cache() -> void:
-	if workspace_geometry == null:
-		workspace_geometry = WorkspaceGeometry.new()
-		add_child(workspace_geometry)
-	workspace_geometry.acquire(self, _draw_cached_geometry, _draw_bridge_geometry)
-	_static_viewport = workspace_geometry.viewport
-	_static_surface = workspace_geometry.surface
-	_static_texture = workspace_geometry.display
+	if _native_geometry:
+		_static_surface = Control.new()
+		_static_surface.name = "NativeSchematicGeometry"
+		_static_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_static_surface)
+		_static_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_static_surface.draw.connect(_draw_native_geometry)
+	else:
+		if workspace_geometry == null:
+			workspace_geometry = WorkspaceGeometry.new()
+			add_child(workspace_geometry)
+		workspace_geometry.acquire(self, _draw_cached_geometry, _draw_bridge_geometry)
+		_static_viewport = workspace_geometry.viewport
+		_static_surface = workspace_geometry.surface
+		_static_texture = workspace_geometry.display
 	_static_target = _static_surface
 	# Render all lettering directly in the main viewport, with its native
 	# font oversampling and pixel density. The texture holds geometry only.
@@ -123,27 +132,35 @@ func _create_static_cache() -> void:
 func _owns_geometry() -> bool:
 	return is_instance_valid(workspace_geometry) and workspace_geometry.owns(self)
 
+func _has_layered_geometry() -> bool:
+	return (_native_geometry and is_instance_valid(_static_surface)) or _owns_geometry()
+
 func _exit_tree() -> void:
 	if _owns_geometry():
 		workspace_geometry.release(self)
 
 func _resize_static_cache() -> void:
-	if not _owns_geometry():
+	if not _has_layered_geometry():
 		return
 	_size_request_pending = true
 	_invalidate_static()
 
 func _cache_visibility_changed() -> void:
-	if not _owns_geometry():
+	if not _has_layered_geometry():
 		return
 	if not is_visible_in_tree():
-		workspace_geometry.suspend(self)
+		if _owns_geometry():
+			workspace_geometry.suspend(self)
 		_geometry_resize_pending = true
 		return
 	_resize_static_cache()
 
 func _apply_static_size() -> void:
 	_size_request_pending = false
+	if _native_geometry:
+		_geometry_resize_pending = true
+		_text_canvas.queue_redraw()
+		return
 	# Match the current on-screen pixel density, not the 960x450 design grid.
 	var screen_scale := get_screen_transform().get_scale().abs()
 	var pixels := Vector2i(ceili(size.x * screen_scale.x), ceili(size.y * screen_scale.y))
@@ -157,7 +174,7 @@ func _apply_static_size() -> void:
 		_text_canvas.queue_redraw()
 
 func _invalidate_static() -> void:
-	if _owns_geometry():
+	if _has_layered_geometry():
 		# Coalesce the snapshot, diagnostics and command-result publications
 		# from one command/tick into a single coherent presentation update.
 		if is_inside_tree() and is_visible_in_tree() and not _static_rebuild_pending:
@@ -168,7 +185,7 @@ func _invalidate_static() -> void:
 
 func _rebuild_static_cache() -> void:
 	_static_rebuild_pending = false
-	if not is_inside_tree() or not is_visible_in_tree() or not _owns_geometry() or size.x <= 0.0 or size.y <= 0.0:
+	if not is_inside_tree() or not is_visible_in_tree() or not _has_layered_geometry() or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
 	if capture != null:
@@ -185,7 +202,10 @@ func _rebuild_static_cache() -> void:
 	if _geometry_resize_pending or _next_geometry != _geometry_commands:
 		_geometry_commands = _next_geometry
 		_geometry_resize_pending = false
-		workspace_geometry.request_render(self)
+		if _native_geometry:
+			_static_surface.queue_redraw()
+		else:
+			workspace_geometry.request_render(self)
 	var header: Array = [] if _readings.is_empty() else [balance_metrics(_readings), "%.0f" % _readings.ac_installed_kw, _diag_axes, _diag_states]
 	var lettering_changed := _next_text != _text_commands
 	var header_changed := header != _header_key
@@ -197,6 +217,10 @@ func _rebuild_static_cache() -> void:
 		_text_canvas.queue_redraw()
 	if capture != null:
 		capture.end_scope()
+
+func _draw_native_geometry() -> void:
+	if _native_geometry and is_inside_tree() and is_visible_in_tree():
+		_replay_geometry(_static_surface)
 
 func _draw_cached_geometry() -> void:
 	if _owns_geometry():

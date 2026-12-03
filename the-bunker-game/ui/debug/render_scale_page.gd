@@ -7,6 +7,7 @@ const Report = preload("res://simulation/debug/profile_report.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const SUITE := [[8, "PREP"], [8, "RES"], [16, "RES"], [16, "PREP"], [32, "PREP"], [32, "RES"]]
+const LOCALITY := [[32, "PREP", "WHOLE"], [32, "PREP", "ROW"], [32, "RES", "ROW"], [32, "RES", "WHOLE"]]
 const PHASES := ["entry", "idle", "text", "sparse", "broad", "neutral_1", "repeat_1", "neutral_2", "repeat_2"]
 const SAMPLE_LIMIT := 20000
 const SECOND := 1000000
@@ -18,7 +19,7 @@ var environment_source: Callable
 var station_snapshot: Callable
 var _station_before: Dictionary = {}
 var _workspace: Control
-var _options: HBoxContainer
+var _options: VBoxContainer
 var _actions: HBoxContainer
 var _status: Label
 var _summary: TextEdit
@@ -29,6 +30,8 @@ var _fixture: Fixture
 var _warmup: Label
 var _selected_count := 8
 var _selected_backend := "PREP"
+var _selected_partition := "WHOLE"
+var _partition_button: Button
 var _count_button: Button
 var _backend_button: Button
 var _cases: Array = []
@@ -80,13 +83,19 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 4)
-	_options = HBoxContainer.new()
+	_options = VBoxContainer.new()
 	add_child(_options)
-	_count_button = _button(_options, "SCALE: 1X", _cycle_count)
-	_backend_button = _button(_options, "BACKEND: PREP", _cycle_backend)
-	_button(_options, "PREVIEW", _preview)
-	_button(_options, "RUN CASE", func() -> void: start([[_selected_count, _selected_backend]]))
-	_button(_options, "RUN SUITE", func() -> void: start(SUITE))
+	var selectors := HBoxContainer.new()
+	_options.add_child(selectors)
+	_count_button = _button(selectors, "SCALE: 1X", _cycle_count)
+	_backend_button = _button(selectors, "BACKEND: PREP", _cycle_backend)
+	_partition_button = _button(selectors, "PARTITION: WHOLE", _cycle_partition)
+	_button(selectors, "PREVIEW", _preview)
+	var runs := HBoxContainer.new()
+	_options.add_child(runs)
+	_button(runs, "RUN CASE", func() -> void: start([[_selected_count, _selected_backend, _selected_partition]]))
+	_button(runs, "RUN SUITE", func() -> void: start(SUITE))
+	_button(runs, "RUN LOCALITY", func() -> void: start(LOCALITY))
 	_status = Label.new()
 	_status.text = "DETACHED GRAPHICAL FIXTURE / LIVE STATION PAUSED"
 	_status.add_theme_font_size_override("font_size", 12)
@@ -122,6 +131,11 @@ func _cycle_backend() -> void:
 	_backend_button.text = "BACKEND: " + _selected_backend
 	_backend_button.set_command_binding([_backend_button.text])
 
+func _cycle_partition() -> void:
+	_selected_partition = "ROW" if _selected_partition == "WHOLE" else "WHOLE"
+	_partition_button.text = "PARTITION: " + _selected_partition
+	_partition_button.set_command_binding([_partition_button.text])
+
 func _destroy_fixture() -> void:
 	if is_instance_valid(_fixture):
 		_fixture.capture = null
@@ -135,20 +149,23 @@ func _preview() -> void:
 	_destroy_fixture()
 	_summary.hide()
 	_workspace.show()
-	_fixture = Fixture.new(_selected_count, _selected_backend, palette)
+	_fixture = Fixture.new(_selected_count, _selected_backend, palette, _selected_partition)
 	_workspace.add_child(_fixture)
 	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_status.text = "PREVIEW / %d UNITS / %s / SYNTHETIC" % [_selected_count, _selected_backend]
+	_status.text = "PREVIEW / %d UNITS / %s / %s" % [_selected_count, _selected_backend, _selected_partition]
 
 func start(cases: Array) -> void:
 	if running or cases.is_empty():
 		return
 	for entry in cases:
-		if not entry is Array or entry.size() != 2 or entry[0] not in [8, 16, 32] or entry[1] not in ["PREP", "RES"]:
+		if not entry is Array or entry.size() not in [2, 3] or entry[0] not in [8, 16, 32] or entry[1] not in ["PREP", "RES"] or (entry.size() == 3 and entry[2] not in ["WHOLE", "ROW"]):
 			return
 	_destroy_fixture()
 	_station_before = station_snapshot.call() if station_snapshot.is_valid() else {}
 	_cases = cases.duplicate(true)
+	for entry in _cases:
+		if entry.size() == 2:
+			entry.append("WHOLE")
 	_case_index = 0
 	_case = {}
 	_phase_index = -1
@@ -183,13 +200,13 @@ func start(cases: Array) -> void:
 	set_process(true)
 
 func _start_case() -> void:
-	_case = {"modules": int(_cases[_case_index][0]), "scale": int(_cases[_case_index][0]) / 8.0, "backend": str(_cases[_case_index][1]), "phases": [], "status": "running"}
+	_case = {"modules": int(_cases[_case_index][0]), "scale": int(_cases[_case_index][0]) / 8.0, "backend": str(_cases[_case_index][1]), "partition": str(_cases[_case_index][2]), "phases": [], "status": "running"}
 	_phase_index = 0
 	_begin_phase("entry")
 
 func _begin_phase(name: String) -> void:
 	_phase = name
-	_status.text = "%d/%d // %d UNITS / %s / %s" % [_case_index + 1, _cases.size(), _case.modules, _case.backend, name.to_upper()]
+	_status.text = "%d/%d // %d UNITS / %s / %s / %s" % [_case_index + 1, _cases.size(), _case.modules, _case.backend, _case.partition, name.to_upper()]
 	_capture = Profiler.new()
 	_samples = []
 	_gap_count = 0
@@ -214,8 +231,10 @@ func _begin_phase(name: String) -> void:
 		_destroy_fixture()
 		_capture.begin_scope("ui.scale.construct")
 		var before := Time.get_ticks_usec()
-		_fixture = Fixture.new(_case.modules, _case.backend, palette)
+		_fixture = Fixture.new(_case.modules, _case.backend, palette, _case.partition)
 		_fixture.capture = _capture
+		_fixture.trace_enabled = true
+		_fixture.trace_start_us = _phase_start
 		_workspace.add_child(_fixture)
 		_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_entry_construct_us = Time.get_ticks_usec() - before
@@ -223,6 +242,7 @@ func _begin_phase(name: String) -> void:
 	else:
 		_fixture.metrics = {}
 		_fixture.capture = _capture
+		_fixture.trace_enabled = false
 
 func _sample_gap(now: int) -> void:
 	if _frame_us > 0:
@@ -263,11 +283,16 @@ func _phase_report(now: int) -> Dictionary:
 		row["layout"] = _fixture.layout_report()
 	if _phase == "entry" or _phase.begins_with("repeat"):
 		row.merge({"construct_us": _entry_construct_us, "first_draw_callback_us": _entry_ready_us, "first_observed_frame_us": _entry_next_frame_us})
+		if is_instance_valid(_fixture):
+			row["entry_trace"] = _fixture.entry_trace.duplicate(true)
+			row["entry_trace_dropped"] = _fixture.trace_dropped
 	return row
 
 func _finish_phase(now: int) -> void:
 	if _phase in ["text", "sparse", "broad"]:
-		var expected_geometry := 0 if _phase == "text" else UPDATES
+		var expected_geometry := 0
+		for ordinal in range(UPDATES):
+			expected_geometry += _fixture.expected_regions(_phase, ordinal).size()
 		if _applied != UPDATES or _events.size() != UPDATES or int(_fixture.metrics.get("geometry_draws", 0)) != expected_geometry or int(_fixture.metrics.get("text_draws", 0)) != UPDATES:
 			_finish("unexpected_phase_work")
 			return
@@ -305,10 +330,11 @@ func _process(_delta: float) -> void:
 		return
 	_sample_gap(now)
 	if _is_entry():
-		if _entry_ready_us < 0 and _fixture.geometry_draws > 0 and _fixture.text_draws > 0 and int(_fixture.metrics.get("prepared_submissions", 0)) > 0 and not _fixture.lettering.is_empty():
+		if _entry_ready_us < 0 and _fixture.entry_coherent():
 			_entry_ready_us = maxi(_fixture.geometry_done_us, _fixture.text_done_us) - _phase_start
 			_entry_next_frame_us = now - _phase_start
-		if _entry_ready_us >= 0 and now - _phase_start >= 2 * SECOND:
+			_fixture._trace("first_coherent_observed")
+		if _entry_ready_us >= 0 and _fixture.entry_coherent() and now - _phase_start >= 2 * SECOND:
 			_expected_extent = _fixture.size
 			_expected_projection = _fixture.projection
 			_finish_phase(now)
@@ -327,17 +353,27 @@ func _process(_delta: float) -> void:
 			_finish_phase(now)
 		return
 	if not _pending_event.is_empty():
-		var geometry_ready: bool = not _pending_event.geometry_expected or _fixture.geometry_draws > int(_pending_event.geometry_before)
+		var expected: Array = _pending_event.expected_regions
+		var actual: Array[int] = []
+		for id in range(_fixture.region_count()):
+			var delta: int = _fixture.region_draws[id] - int(_pending_event.region_draws_before[id])
+			if delta > 1 or (delta > 0 and id not in expected):
+				_finish("unexpected_region_draw")
+				return
+			if delta == 1:
+				actual.append(id)
+		var geometry_ready: bool = actual == expected
 		var text_ready: bool = _fixture.text_draws > int(_pending_event.text_before)
-		if geometry_ready and text_ready:
+		if geometry_ready and text_ready and _fixture.entry_coherent():
 			var done := _fixture.text_done_us
-			if _pending_event.geometry_expected:
+			if not expected.is_empty():
 				done = maxi(done, _fixture.geometry_done_us)
 			_pending_event["draw_callbacks_us"] = done - int(_pending_event.applied_us)
 			_pending_event["observed_frame_us"] = now - int(_pending_event.applied_us)
 			_pending_event["geometry_draws"] = _fixture.geometry_draws - int(_pending_event.geometry_before)
+			_pending_event["actual_regions"] = actual
 			_pending_event["text_draws"] = _fixture.text_draws - int(_pending_event.text_before)
-			if int(_pending_event.geometry_draws) != int(_pending_event.geometry_expected) or int(_pending_event.text_draws) != 1:
+			if int(_pending_event.geometry_draws) != expected.size() or int(_pending_event.text_draws) != 1:
 				_finish("unexpected_draw_count")
 				return
 			_events.append(_pending_event)
@@ -354,7 +390,7 @@ func _process(_delta: float) -> void:
 		return
 	var ideal := _phase_start + _applied * SECOND
 	_pending_event = {"ordinal": _applied, "applied_us": now, "lateness_us": maxi(0, now - ideal),
-		"geometry_expected": _phase != "text", "geometry_before": _fixture.geometry_draws, "text_before": _fixture.text_draws}
+		"expected_regions": _fixture.expected_regions(_phase, _applied), "region_draws_before": _fixture.region_draws.duplicate(), "geometry_before": _fixture.geometry_draws, "text_before": _fixture.text_draws}
 	_fixture.advance(_phase, _applied)
 	_applied += 1
 	_next_due = now + SECOND

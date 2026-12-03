@@ -38,7 +38,7 @@ static func _scale_summary(result: Dictionary) -> String:
 		"Renderer: %s / GPU: %s / window: %s / cap: %s / VSync: %s" % [result.get("rendering_method", ""), result.get("gpu", ""), result.get("window_size", ""), result.get("max_fps", 0), result.get("vsync", "")],
 		"Frame-start gaps, not GPU timings. Entry and phase transition samples are separate."]
 	for case_row in result.get("cases", []):
-		lines.append("\n%dX / %d UNITS / %s / %s" % [case_row.scale, case_row.modules, case_row.backend, case_row.status])
+		lines.append("\n%dX / %d UNITS / %s / %s / %s" % [case_row.scale, case_row.modules, case_row.backend, case_row.get("partition", "WHOLE"), case_row.status])
 		for phase in case_row.phases:
 			var frames: Dictionary = phase.frames
 			lines.append("%s | %.2fs | frames %d | P50/P95/P99/max %.3f/%.3f/%.3f/%.3f ms | updates %d/%d" % [phase.phase, float(phase.wall_us) / 1000000.0, frames.count, frames.p50_us / 1000.0, frames.p95_us / 1000.0, frames.p99_us / 1000.0, frames.max_us / 1000.0, phase.completed_updates, phase.applied_updates])

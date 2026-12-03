@@ -115,6 +115,14 @@ The standalone electrical model registers RESIDUAL at 100 kW on FDR-01 as an exp
 
 As real equipment is introduced, explicitly deduct its nominal replacement from the residual budget atomically at registration; additional dynamic consumption is not automatically deducted. Derive aggregate demand from the registry, never from a second authoritative load total. Synthetic test consumers are fixtures, not station equipment.
 
+### Planned logistics consumers
+
+The first service center implementation will register only the inspection drone bay, repair drone bay and material pickup station as separate consumers, all initially on FDR-03. Each has a provisional 4 kW base demand; bay charging and active replacement construction add dynamic demand according to [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md#provisional-electrical-demand-and-bay-concurrency), which owns the facility ratings and operating behavior. Individual drones and bay sub-components are not separate registered consumers at this stage. Retain ordinary configurable feeder assignment and priority.
+
+Apply the existing nominal residual replacement contract when installing these consumers: replace 12 kW of the current 95 kW residual (leaving 83 kW), and treat additional charging and production as dynamic demand. The current implemented registry and scenario demand remain unchanged until integration. At the present initial communications/heater demand, this would retain 102 kW of base station demand, rising to 126 kW with all twelve drones charging; any production draw is subject to slot capacity. These are requested consumer totals, not guaranteed delivery or total generation including separate storage/auxiliary flows.
+
+Partial delivery to a compound consumer requires an explicit allocation contract before implementation. The owner is considering a future ELECTRICAL capability for expanding consumers and centrally allocating/prioritizing their sub-components (such as bay control, chargers and production). This is exploratory, not an approved interface, solver change, or operator control. Do not commit LOGISTICS to a fixed local priority order in advance of that decision. Preserve atomic demand collection, actual interval allocation, power conservation and existing feeder/consumer ownership; do not double count a parent's demand or delivery in any future sub-component representation.
+
 ## Generation, storage and power management
 
 Default normal dispatch is geothermal → BAT-A → BAT-B → diesel; the four groups are reorderable. Geothermal trains share group dispatch proportionally to available output. Source preference and charging policy are independent. AUX-01 is outside this order and supports remaining feasible deficits. Diesel does not start automatically.

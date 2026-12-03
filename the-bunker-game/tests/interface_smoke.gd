@@ -2141,6 +2141,11 @@ func _test_service_center() -> void:
 	if app.page == "logistics_material":
 		app._dispatch(7)
 	service = app._logistics_page
+	# BACK creates a fresh Control; the container assigns its render size
+	# during deferred layout. Inspect render commands only after that boundary.
+	await process_frame
+	await process_frame
+	check(service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty(), "Service center returned from material status with initialized render cache")
 	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Service center graphical recovery fixture")
 	state.refresh_communications_power()
 	app._refresh_overview()
@@ -2159,7 +2164,9 @@ func _test_service_center() -> void:
 	for command in service._geometry_commands:
 		if command[0] == "line" and command[1] == unknown_bar.position + Vector2(0, unknown_bar.size.y) and command[2] == unknown_bar.position + Vector2(unknown_bar.size.y, 0):
 			unknown_hatch = true
-	check(not service._selected_row().has("endurance") and not unknown_fill and unknown_hatch, "Service center disabled battery has unavailable hatch rather than measured zero fill")
+	check(not service._selected_row().has("endurance"), "Service center disabled battery reading omits endurance")
+	check(not unknown_fill, "Service center disabled battery emits no live gauge fill")
+	check(unknown_hatch, "Service center disabled battery emits unavailable hatch geometry")
 	var before := state.export_state()
 	_tap_button_signals(abandon)
 	check(service._confirm_id == "ID-01" and state.export_state() == before and not service.hit_buttons["IBAY-01:cancel"].disabled, "Service center abandonment confirmation is UI-only")

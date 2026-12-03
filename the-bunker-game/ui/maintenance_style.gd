@@ -2,18 +2,35 @@ extends RefCounted
 ## Shared palette-aware maintenance framing. No timers or animated redraws.
 const Palettes = preload("res://ui/palettes.gd")
 
-static func striped_cap(canvas: Control, rect: Rect2, palette: String, enabled: bool = true, framed: bool = false) -> void:
+enum CapEdge { NONE, LEFT, RIGHT }
+
+static func striped_cap(canvas: Control, rect: Rect2, palette: String, enabled: bool = true, inner_edge: int = CapEdge.NONE) -> void:
 	var ink := Palettes.color(palette, "border_bright" if enabled else "border")
 	canvas.draw_rect(rect, Palettes.color(palette, "background"))
-	var stripes := rect.grow(-1.0) if framed else rect
-	# Clip each diagonal to the end cap without a separate viewport.
-	for y in range(-int(stripes.size.x), int(stripes.size.y), 5):
-		var a := maxf(0.0, -float(y))
-		var b := minf(stripes.size.x, stripes.size.y - float(y))
-		if b > a:
-			canvas.draw_line(stripes.position + Vector2(a, y + a), stripes.position + Vector2(b, y + b), ink, 2.0)
-	if framed:
-		canvas.draw_rect(rect, ink, false, 1.0)
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	# Filled diagonal bands with vertical ends, not stroked segments with
+	# perpendicular end caps. Clip the bands to the cap's actual rectangle.
+	# Geometry is generated only when the owning control redraws.
+	var bounds := PackedVector2Array([
+		rect.position, Vector2(rect.end.x, rect.position.y),
+		rect.end, Vector2(rect.position.x, rect.end.y)])
+	const PITCH := 5
+	const BAND := 2.8
+	for y in range(-ceili(rect.size.x + BAND), ceili(rect.size.y), PITCH):
+		var start := rect.position + Vector2(0, y)
+		var slope := Vector2(rect.size.x, rect.size.x)
+		var band := PackedVector2Array([
+			start, start + slope, start + slope + Vector2(0, BAND),
+			start + Vector2(0, BAND)])
+		for clipped in Geometry2D.intersect_polygons(band, bounds):
+			if clipped.size() >= 3:
+				canvas.draw_colored_polygon(clipped, ink)
+	# The main button supplies the other three edges; only the edge
+	# adjacent to the caption needs its own divider.
+	if inner_edge != CapEdge.NONE:
+		var x := rect.position.x if inner_edge == CapEdge.LEFT else rect.end.x
+		canvas.draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), ink, 1.0)
 
 static func recessed(canvas: Control, rect: Rect2, palette: String, enabled: bool, engaged: bool) -> void:
 	var border := Palettes.color(palette, "border_bright" if enabled else "border")

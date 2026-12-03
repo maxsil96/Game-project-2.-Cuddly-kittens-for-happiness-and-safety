@@ -1,1 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 120 90"><title>Inspection drone placeholder</title><g fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"><path d="M37 18H83L94 31V66L82 78H38L26 66V31Z"/><rect x="8" y="27" width="18" height="54" rx="4"/><rect x="94" y="27" width="18" height="54" rx="4"/><path d="M46 18V8H74V18M60 8V2M36 67H84M14 37H20M100 37H106"/><rect x="38" y="35" width="44" height="26" rx="4"/><circle cx="60" cy="48" r="9"/><circle cx="60" cy="48" r="4"/><path d="M32 29H88"/></g></svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 120 90">
+  <title>Meridian inspection drone / front elevation v02</title>
+  <desc>Conceptual tracked inspection vehicle with offset optical pod on a vertical instrument carriage, protected equipment enclosure and low industrial chassis. Static white-alpha artwork; no operational indications.</desc>
+  <g fill="none" stroke="#ffffff" stroke-linecap="square" stroke-linejoin="miter">
+    <g id="running-gear">
+      <path d="M13 49 H27 V79 L23 84 H13 L8 79 V55 Z M93 49 H107 L112 55 V79 L107 84 H97 L93 79 Z" stroke-width="2.8" fill="#ffffff" fill-opacity=".025"/>
+      <path d="M11 59 H24 M11 68 H24 M11 77 H24 M96 59 H109 M96 68 H109 M96 77 H109" stroke-width="1.9" stroke-opacity=".7"/>
+    </g>
+    <g id="chassis">
+      <path d="M36 43 H84 L93 53 V74 L86 80 H34 L27 74 V53 Z" stroke-width="2.9" fill="#ffffff" fill-opacity=".035"/>
+      <path d="M28 54 H92" stroke-width="2.1" stroke-opacity=".68"/>
+      <path d="M38 60 H82 L85 63 V70 L82 73 H38 L35 70 V63 Z" stroke-width="2.1" stroke-opacity=".78"/>
+      <path d="M44 66.5 H76" stroke-width="2.3" stroke-opacity=".58"/>
+      <path d="M39 80 V83 H47 V80 M73 80 V83 H81 V80" stroke-width="2.2" stroke-opacity=".78"/>
+    </g>
+    <g id="instrument-lift">
+      <!-- Broad base flange supports a vertical guide column. The carriage hides the guide where they overlap. -->
+      <path d="M50 43 V39 H76 V43" stroke-width="2.6"/>
+      <path d="M56 39 V34 M71 39 V34 M56 16 V9 L59 6 H68 L71 9 V16" stroke-width="2.6"/>
+      <path d="M63.5 10 V15 M63.5 35 V38" stroke-width="1.8" stroke-opacity=".58"/>
+      <path d="M56 16 H73 V34 H56" stroke-width="2.6" fill="#ffffff" fill-opacity=".025"/>
+      <path d="M62 20 H68 V30 H62" stroke-width="1.8" stroke-opacity=".7"/>
+    </g>
+    <g id="optical-instrument-pod">
+      <!-- Single optical objective on a side-mounted, replaceable instrument module. -->
+      <path d="M30 13 H53 L58 18 V32 H30 L25 27 V18 Z" stroke-width="2.9" fill="#ffffff" fill-opacity=".035"/>
+      <circle cx="40" cy="22.5" r="6.8" stroke-width="2.5"/>
+      <circle cx="40" cy="22.5" r="2.4" stroke="none" fill="#ffffff" fill-opacity=".68"/>
+      <path d="M51 19 V26" stroke-width="2.1" stroke-opacity=".7"/>
+    </g>
+    <g id="auxiliary-equipment">
+      <path d="M79 43 V34 L82 31 H85 L88 34 V47.4" stroke-width="2.3" fill="#ffffff" fill-opacity=".035"/>
+      <path d="M82 36 H85" stroke-width="1.7" stroke-opacity=".65"/>
+    </g>
+  </g>
+</svg>

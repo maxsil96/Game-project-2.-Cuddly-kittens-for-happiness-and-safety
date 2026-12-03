@@ -23,7 +23,7 @@ var _navigation_bucket := ""
 var _navigation_remaining := 0
 # Fixed buckets, bounded samples. Frame gaps include pacing and engine work,
 # not GPU timings. Exclude the two entry gaps from steady-state measurements.
-const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "electrical.batched", "electrical.mesh", "service.cached", "service.native", "service.batched"]
+const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "electrical.batched", "electrical.mesh", "electrical.mixed", "service.cached", "service.native", "service.batched"]
 const CANVAS_SAMPLE_INTERVAL := 15
 var _graphics_bucket := ""
 var _graphics: Dictionary = {}
@@ -138,8 +138,10 @@ func record_canvas_sample(draw_calls: int, objects: int, primitives: int) -> voi
 
 # Actual script submission requests; not GPU upload timings. Each ordinary
 # native draw-list replay can recreate the engine-owned polygon buffers.
-func record_triangle_submission(groups: int, vertices: int, indices: int) -> void:
-	var row := _graphics_row("electrical.mesh")
+func record_triangle_submission(groups: int, vertices: int, indices: int, bucket: String = "electrical.mesh") -> void:
+	if bucket not in ["electrical.mesh", "electrical.mixed"]:
+		return
+	var row := _graphics_row(bucket)
 	row["triangle_replays"] = int(row.get("triangle_replays", 0)) + 1
 	row["triangle_submission_requests"] = int(row.get("triangle_submission_requests", 0)) + groups
 	row["submitted_vertices"] = int(row.get("submitted_vertices", 0)) + vertices

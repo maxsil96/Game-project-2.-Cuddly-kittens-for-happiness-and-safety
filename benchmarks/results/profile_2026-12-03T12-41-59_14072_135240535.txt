@@ -1,0 +1,76 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: interactive / workload: live_session / instrumented: true
+Completed seconds: 101 / wall seconds: 102.882 / measured work seconds: 2.323
+Correctness: not checked (live gameplay) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 404028fb5299358a2e184cdac5200ff13b7133cd
+Electrical solver mode: conditional
+Simulated s / wall s: 0.98
+Steps: 101 / median 6.075 ms / P95 7.393 ms / P99 7.768 ms / max 7.944 ms
+Frame max gap: 264.974 ms; step percentile samples: 101
+NAVIGATION (first/repeat in capture; next two frame gaps, not GPU timings)
+electrical.first | visits 1 | sampled gaps 2 | max 264.974 ms
+electrical.repeat | visits 5 | sampled gaps 10 | max 260.728 ms
+service.first | visits 1 | sampled gaps 2 | max 202.233 ms
+service.repeat | visits 5 | sampled gaps 10 | max 212.782 ms
+GRAPHICS / main viewport counters only; steady gaps exclude first two after entry
+Renderer: gl_compatibility / opengl3_angle / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / window: (1366, 768) / root texture: (1749.0, 984.0) / effective cap: 60
+electrical.cached | gaps 2527 | samples 2527 | p50/p95/p99/max 16.665 / 18.768 / 24.265 / 117.471 ms
+  compositions 11 | geometry updates 7 | text updates 11 | latest commands { "line": 82, "circle": 40, "arc": 4, "polyline": 3, "polygon": 5, "rect": 117 } | text entries 100
+  layout: { "logical_size": "(1013.0, 468.0)", "screen_scale": "(1.0, 1.0)", "cache_pixels": "(1013, 468)" }
+  root canvas samples 168 | mean/max draws 216.1/217 | mean objects 1082.4 | mean vertices 2804.5
+service.cached | gaps 2464 | samples 2464 | p50/p95/p99/max 16.664 / 17.381 / 33.022 / 109.636 ms
+  compositions 48 | geometry updates 10 | text updates 48 | latest commands { "transform": 4, "rect": 170, "line": 10, "texture": 13 } | text entries 111
+  layout: { "logical_size": "(1013.0, 468.0)", "screen_scale": "(1.0, 1.0)", "cache_pixels": "(1013, 468)" }
+  root canvas samples 164 | mean/max draws 184.2/187 | mean objects 1001.5 | mean vertices 2140.0
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+ui.service.geometry.refresh | 42 | 260.981 | 260.981 | 6.214 | 7.783 | 11.2%
+ui.service.replay.cached | 16 | 221.015 | 221.015 | 13.813 | 24.549 | 9.5%
+ui.electrical.replay.cached | 13 | 189.269 | 189.269 | 14.559 | 33.134 | 8.1%
+ui.service.text.draw | 54 | 160.813 | 160.813 | 2.978 | 18.137 | 6.9%
+ui.electrical.replay.bridge | 12 | 152.124 | 152.124 | 12.677 | 32.474 | 6.5%
+electrical.diagnostics | 101 | 148.690 | 148.690 | 1.472 | 1.795 | 6.4%
+ui.electrical.text.draw | 17 | 142.085 | 142.085 | 8.358 | 36.197 | 6.1%
+session.readings_publication | 101 | 139.136 | 139.136 | 1.378 | 3.147 | 6.0%
+ui.service.replay.bridge | 12 | 127.727 | 127.727 | 10.644 | 21.724 | 5.5%
+station.readiness | 202 | 116.570 | 116.570 | 0.577 | 0.918 | 5.0%
+ui.service.initialize | 6 | 103.170 | 103.170 | 17.195 | 17.784 | 4.4%
+station.demand | 202 | 90.140 | 79.129 | 0.446 | 1.707 | 3.4%
+ui.electrical.geometry.first | 6 | 51.449 | 51.449 | 8.575 | 11.084 | 2.2%
+ui.service.geometry.first | 6 | 50.126 | 50.126 | 8.354 | 8.680 | 2.2%
+station.step | 101 | 622.801 | 39.925 | 6.166 | 7.944 | 1.7%
+ui.electrical.geometry.refresh | 5 | 39.111 | 39.111 | 7.822 | 8.100 | 1.7%
+station.alerts | 101 | 34.358 | 34.358 | 0.340 | 0.609 | 1.5%
+network.advance | 101 | 49.399 | 34.048 | 0.489 | 0.548 | 1.5%
+electrical.reuse_check | 202 | 29.765 | 29.765 | 0.147 | 0.250 | 1.3%
+network.invalidate_local | 404 | 27.208 | 27.208 | 0.067 | 0.166 | 1.2%
+logistics.advance | 101 | 23.074 | 23.074 | 0.228 | 0.448 | 1.0%
+ui.electrical.initial_readings | 6 | 20.118 | 20.118 | 3.353 | 3.642 | 0.9%
+network.reconcile | 101 | 32.782 | 19.460 | 0.325 | 0.568 | 0.8%
+satellite.advance | 101 | 16.489 | 16.489 | 0.163 | 0.287 | 0.7%
+ui.electrical.initialize | 6 | 14.831 | 14.831 | 2.472 | 9.002 | 0.6%
+ui.navigation.electrical | 6 | 48.406 | 13.406 | 8.068 | 14.447 | 0.6%
+electrical.step | 101 | 42.606 | 12.841 | 0.422 | 0.529 | 0.6%
+electrical.solve | 10 | 11.011 | 11.011 | 1.101 | 1.225 | 0.5%
+station.reconcile | 101 | 340.788 | 8.144 | 3.374 | 4.918 | 0.4%
+ui.service.initial_readings | 6 | 8.059 | 8.059 | 1.343 | 1.422 | 0.3%
+station.traffic | 101 | 7.563 | 7.563 | 0.075 | 0.194 | 0.3%
+communications.advance | 101 | 7.018 | 7.018 | 0.069 | 0.109 | 0.3%
+ui.navigation.service | 6 | 118.096 | 6.814 | 19.683 | 20.232 | 0.3%
+hf.advance | 101 | 2.636 | 2.636 | 0.026 | 0.044 | 0.1%
+station.observations | 101 | 1.982 | 1.982 | 0.020 | 0.030 | 0.1%
+external.advance | 101 | 1.425 | 1.425 | 0.014 | 0.017 | 0.1%
+network.schedule_auto | 101 | 0.832 | 0.832 | 0.008 | 0.013 | 0.0%
+network.schedule_remote | 101 | 0.633 | 0.633 | 0.006 | 0.008 | 0.0%
+ui.navigation.palette | 12 | 0.104 | 0.104 | 0.009 | 0.010 | 0.0%
+Elapsed solver intervals: 101 / reused 101 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259258 | 7.944
+259287 | 7.768
+259239 | 7.523
+259268 | 7.478
+259249 | 7.417
+259277 | 7.393
+259296 | 7.334
+259229 | 7.297
+259248 | 6.919
+259220 | 6.819

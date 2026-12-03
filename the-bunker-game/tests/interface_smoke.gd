@@ -2198,6 +2198,15 @@ func _test_service_center() -> void:
 			for button in panel.hit_buttons.values():
 				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
 			check(panel.hit_buttons.size() == 24 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
+			var diagnostic_rect: Rect2 = ServiceCenterPage.HEADER_RECTS[0]
+			check(panel._hit_rects["logistics_diagnostics"] == diagnostic_rect, "Service center entire annunciator is the diagnostic navigation target")
+			check(not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]) and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[2]), "Service center annunciator clears adjacent header keys")
+			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.DIAGNOSTIC_PLACEHOLDER == "NO DATA", "Service center diagnostics explicitly unassessed")
+			for cell_index in range(ServiceCenterPage.DIAGNOSTIC_NAMES.size()):
+				var cell := ServiceCenterPage.diagnostic_cell_rect(cell_index)
+				check(diagnostic_rect.grow(0.01).encloses(cell), "Service center diagnostic cell inside register")
+				if cell_index > 0:
+					check(is_equal_approx(ServiceCenterPage.diagnostic_cell_rect(cell_index - 1).end.x, cell.position.x), "Service center adjacent diagnostic cells")
 			for index in range(2):
 				for slot_index in range(6):
 					var rect := ServiceCenterPage.slot_rect(index, slot_index)

@@ -64,8 +64,8 @@ The following are supported engine behaviors, not measurements of Meridian.
 | --- | --- | --- |
 | CACHED current stage 2 | Existing sustained-FPS reference | Remaining freeze/softness; keep diagnostic baseline temporarily |
 | Legacy DIRECT | Historical electrical and distribution reference | Different drawing structure, not controlled layered A/B |
-| NATIVE layered retained drawing | Removes intermediate texture and handoff while preserving selective invalidation | First experiment; sustained hardware performance unknown |
-| BATCHED native lines | Low-risk incremental batching of compatible consecutive commands | Test only if meaningful benefit or native deficit; engine already batches |
+| NATIVE layered retained drawing | Removes intermediate texture and handoff while preserving selective invalidation | Measured clearer/shorter single entry gaps, substantially slower sustained laptop rendering; reference only pending optimization |
+| BATCHED native strokes | Order-preserving incremental batching, prepared repeated gauge outlines if necessary | Next agreed experiment; stroke omission shows opportunity, not expected savings; engine already batches |
 | MESH selected component | Reusable native quads/strokes/triangles, potential preprocessing | Target measured bottleneck; retain AA and order; avoid universal compiler |
 | Small illustration atlas | Fewer texture changes, shared asset preparation | Only if texture changes matter; avoid whole-page raster cache, keep art sharp |
 | Pixel alignment / native gauge | Crisp thin borders and fills | Isolated visual experiment; preserve hit geometry and semantic sizes |
@@ -90,7 +90,7 @@ Compare on desktop at 1440p, laptop at native 1366×768 (also minimum 1024×600 
 
 Regression: all palettes; resize/fullscreen and fractional scale; rapid switching, hide/detach/zero-size, deferred callback ownership, no stale pixels; exact selection and command validity; faulted BT-01, faint actual trace, repair while away/reentry, immediate handoff and command rejection; normal/active logistics gauge status and unavailable/unknown; successful load resets context; animation independent of geometry invalidation; no state mutation. Existing headless CI plus real graphical tests; no timing threshold in CI. Keep main workflow untouched.
 
-**Resume point:** first laptop A/B results reviewed; equivalent NATIVE improves clarity and entry gaps but materially reduces sustained FPS. Native-category omission and resolution-audit diagnostics implemented, awaiting CI and targeted hardware measurements. See sections 9–10. No BATCHED/MESH implementation or scalability fixture yet. First clarify mode naming and mapping against current DEBUG tests so legacy DIRECT remains interpretable. Keep PR draft. Current diagnosis is cached-path-associated stall/softness; exact engine/driver mechanism unresolved. No decision to merge stage 2 or remove cached rendering until comparative results.
+**Resume point (2026-12-03, after isolation review):** CI passed at `de74f22`; all seven laptop isolation captures verified and consolidated in section 11. NATIVE clarity/entry advantage is insufficient to offset its sustained rendering cost. Strokes (especially outlined rectangles) are the strongest shared optimization target, filled shapes next on ELECTRICAL. Owner agrees to the bounded BATCHED experiment in section 12; this consolidation changes documentation only. No BATCHED/MESH implementation, cache density change, or scalability fixture yet. Keep PR draft and existing comparators. Section 12 supersedes earlier provisional sequencing where they differ. Neither shared target nor unoptimized native rendering is a selected final architecture.
 
 
 ## 8. First controlled implementation checkpoint (2026-12-03)
@@ -144,3 +144,75 @@ Code checkpoint `641efde`: temporary DEBUG OMIT control, enabled only for NATIVE
 
 Next targeted laptop runs: same 1366x768, VSync OFF, CAP OFF, 1x, amber, fresh comparable starting state. Select NATIVE then desired OMIT value before arming live profiler. One export per omission; do not reselect NATIVE between choosing omission and capture. 15–20 seconds idle on Electrical and Service for NONE, STROKES, SHAPES, OVERLAY, GEOMETRY; EFFECTS on Electrical only, TEXTURES on Service only. For the latter two skip unaffected instrument. Prefer same capture order and restart or restore initial state if practical. User can initially send just NONE/STROKES/SHAPES/OVERLAY and EFFECTS Electrical to reduce test burden, add other categories if needed. No clicks on incomplete instruments; navigate using normal MFD rails. Record any entry gap observations; this pass mainly targets sustained frame cost. Restore NONE by selecting NATIVE or CACHED at end. Inspect new transforms and use baseline export as a fresh comparable reference. Based on results, decide which categories justify order-preserving batching, prepared meshes, independent text/interaction invalidation or other solutions; no architecture choice until evidence. Keep scalability work for leading candidate(s).
 
+
+
+## 11. Completed isolation and resolution audit — 2026-12-03
+
+### Evidence and comparability
+
+Manual smoke CI passed at [2991c2b](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47105407354) and at [de74f22](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47111889128). Headless correctness is not graphical validation. Owner completed all seven omission runs; report pairs are preserved at `df7b561` under `benchmarks/results/`. All reports declare revision `de74f22df05958b73b2ddd892d4950893869eeb2`, NATIVE for both relevant instruments, intended omit value, uncapped effective Engine.max_fps=0, VSync requested false/reported 0, 1×, amber, fullscreen, Windows N4200/Intel HD 505, GL Compatibility ANGLE D3D11, window 1366×768. No rendering source changes between these captures. All were made in one process (PID 5772), in order below, with different elapsed station seconds, capture durations and resource warmth. Individual omissions have one trial each; no thermal/power telemetry or matched initial snapshots. The full baseline closely replicates the prior independent uncapped NATIVE median (28.655/21.987 ms Electrical/Service vs 28.674/21.927 ms here).
+
+| Capture stem (UTC, prefix profile_2026-12-03T) | Omit | Start playable second | Wall s |
+|---|---|---:|---:|
+| 13-07-54_5772_91452666 | none | 3 | 33.67 |
+| 13-09-03_5772_159925053 | strokes | 36 | 37.27 |
+| 13-10-04_5772_221090433 | shapes | 73 | 38.31 |
+| 13-11-14_5772_291163553 | overlay | 112 | 45.01 |
+| 13-11-55_5772_332469092 | effects | 157 | 24.30 |
+| 13-12-34_5772_371617734 | textures | 181 | 17.82 |
+| 13-13-30_5772_427020803 | geometry | 199 | 38.56 |
+
+### Sustained measurements
+
+Frame-start gaps in ms; first two navigation gaps excluded from steady buckets. Median-equivalent FPS is 1000/median ms, not whole-capture average. All percentiles use complete samples (no truncation). Main canvas counters sampled sparsely, include shell and native overlays, not a pure instrument or GPU timing. Each row is a separate capture, not a paired per-frame delta.
+
+| Instrument / omit | Samples | Median | P95 | P99 | Max | Median-equiv FPS | Mean root calls | Replay entries |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Electrical / none | 533 | 28.674 | 31.609 | 37.259 | 54.785 | 34.9 | 441.0 | 251 |
+| Electrical / strokes | 908 | 18.061 | 24.952 | 31.063 | 48.291 | 55.4 | 270.1 | 98 |
+| Electrical / shapes | 1044 | 20.493 | 23.427 | 29.110 | 72.323 | 48.8 | 322.0 | 153 |
+| Electrical / overlay | 1117 | 24.470 | 28.247 | 33.247 | 111.042 | 40.9 | 336.0 | 251 |
+| Electrical / effects | 772 | 27.633 | 31.372 | 37.381 | 113.475 | 36.2 | 424.0 | 251 |
+| Electrical / geometry | 1473 | 14.868 | 16.605 | 22.449 | 38.774 | 67.3 | 215.0 | 0 |
+| Service / none | 709 | 21.927 | 24.557 | 42.930 | 101.592 | 45.6 | 378.3 | 197 |
+| Service / strokes | 1194 | 13.770 | 17.664 | 33.158 | 44.569 | 72.6 | 209.4 | 39 |
+| Service / shapes | 692 | 20.088 | 23.913 | 38.049 | 40.752 | 49.8 | 353.0 | 175 |
+| Service / overlay | 782 | 18.645 | 21.932 | 31.499 | 35.549 | 53.6 | 284.0 | 197 |
+| Service / textures | 744 | 20.550 | 22.914 | 37.191 | 42.103 | 48.7 | 360.9 | 184 |
+| Service / geometry | 1099 | 12.313 | 13.833 | 27.967 | 33.317 | 81.2 | 182.0 | 0 |
+
+Relative to full NATIVE, stroke omission reduces median gap by 10.613 ms Electrical and 8.157 ms Service (~37% both); filled shapes by 8.181/1.839 ms; overlay by 4.204/3.282 ms; effects by 1.041 ms Electrical; static textures by 1.377 ms Service. Entire geometry omission reduces by 13.806/9.614 ms, less than the sum of individual geometry-category deltas. Do not treat deltas as independent/additive cost attribution or achievable optimization savings. Stroke omission changes actual command submission, overdraw and renderer batching; GPU vs CPU bottleneck remains unresolved. Main canvas call changes are consistent with the direction of the frame-time changes, not proof that draw calls alone dominate. The earlier CACHED medians (15.152/13.041 ms) are close to geometry-omitted native (14.868/12.313 ms); this reinforces the importance of steady native geometry submission, not a same-run exact overhead measurement. With a 16.667 ms provisional 60 FPS frame interval, full NATIVE needs roughly 12.0/5.3 ms median reduction respectively. Even omitting ALL collected strokes leaves Electrical at 18.061 ms; an actual stroke optimization cannot be assumed to reproduce the omission ceiling. P95/P99 and entry/interaction latency still matter.
+
+Code and count review: Electrical full collected 251 entries (117 rect, 82 line, 40 circle, 5 polygon, 4 arc, 3 polyline); stroke omission drops 153 = 82 line + 4 arc + 3 polyline + 64 unfilled rect; 98 filled-shape entries remain. Service full collected 197 entries (170 rect, 10 line, 13 texture, 4 transform); stroke omission drops 158 = 148 unfilled rect + 10 line. Of the 170 rects, 22 are filled. Each Service slot with known charge/progress has ten gauge-outline rectangles, up to 120 for twelve such slots; this is a source-derived upper count, not a separately measured per-gauge counter. Unavailable gauges use different hatched geometry. Each Electrical storage bar uses 24 outlined segment rects interleaved with proportional fill rects. Positive-width AA lines/arcs/polylines and outlined rects (including default negative width) have different engine semantics; do not assume one conversion is equivalent to all. Live Service gauge fills already use a shared mask with exact partial fill; no need to rework that overlay simply because outline omission is effective. Text and effects remain secondary in this workload; keep SVG artwork, animation and AA. Electrical selection and command feedback invalidate broad static composition; this is a source-observed interaction optimization opportunity, not an isolated timing result.
+
+### Entry gaps and CPU work
+
+One first-entry window per capture, maximum of the next two frame-start gaps, ms:
+
+| Omit | Electrical | Service |
+|---|---:|---:|
+| none | 184.967 | 128.940 |
+| strokes | 81.047 | 86.011 |
+| shapes | 96.835 | 110.852 |
+| overlay | 156.318 | 118.806 |
+| effects | 140.766 | — |
+| textures | — | 115.026 |
+| geometry | 59.998 | 68.722 |
+
+Full baseline first; subsequent entry gaps are confounded by warm resources and process history. No repeated cold-launch or repeated NATIVE entry comparison in this set. Nonetheless geometry removal materially reduces replay work (max callback 0.024/0.022 ms in geometry-omitted vs 26.851/22.136 ms in full baseline; not same frames). Collection remains substantial even when geometry omitted (first Electrical 9.012 ms, Service 8.767 ms), and initialization/text/interaction/engine work remain. Full baseline first collection 9.467/8.959 ms; max text callback 34.995/19.851 ms; synchronous entry 8.827/20.442 ms. These are CPU scopes, not additive frame totals or GPU timing. Station-step means range 6.123–6.898 ms per simulated second (~0.6–0.7% wall at 1×), consistent with rendering/presentation being the larger priority here. Do not claim simulation cost is negligible for all future workloads.
+
+### Resolution conclusion
+
+All seven audits agree: requested/native/window 1366×768; window mode 3 (fullscreen); display DPI 96 and screen scale 1; content scale base 1024×600, factor 1, canvas-items/expand; visible root logical size 1067×600; root stretch/final/screen transforms x=1.280225 y=1.28; item global-with-canvas/screen transform scale 1 (origin 16,16); item viewport transform and viewport stretch x=1.280225 y=1.28. Reported root ViewportTexture size remains 1749×984. This fits the double-applied stretch report in issue #110922, rather than evidence of 64% unnecessary framebuffer pixels. The instrument screen scale omits the root stretch in this configuration, so the existing 1013×468 cache derived from that scale appears smaller than the estimated stretched footprint (~1297×599); plausible source of sampling softness, not a verified pixel-exact physical render-target measurement. No proof that Windows DPI is the cause; these observations are specific to this host/settings. A corrected-density cache is a separate comparative candidate (include full composed transform and fractional origin, do not multiply stretch twice); visual parity and cost need testing. Do not increase global resolution, supersample, change filtering or resize behavior as part of BATCHED.
+
+## 12. Agreed next experiment — BATCHED (not implemented)
+
+Owner agreed after review to investigate stroke and gauge-outline batching first. Immediate aim: preserve the complete native picture and improve both sustained rendering and entry/update costs, with future graphical headroom; 60 FPS is a provisional development reference, not a CI gate or adequate headroom by itself. Retain the CACHED, DIRECT and NATIVE baselines and session-local selection. No gameplay, save, artwork, shader, global AA/filter, resolution or MFD changes. Keep NATIVE omission diagnostics interpretable; BATCHED comparison uses full geometry and no omissions.
+
+1. Audit actual stroke runs in collected order (counts by primitive, width, color/opacity, AA, transform, adjacency, intersections/order-sensitive boundaries and repeated gauge variants). Use current pinned 4.7.2 Compatibility draw APIs and verify their width/AA semantics. First try modest order-preserving explicit batching of consecutive genuinely compatible line segments; do not globally sort by color, reorder fills/overlays, merge different widths, transforms or AA, or convert curves/joins/closed outlines blindly. A negative-width hairline and a positive-width AA stroke are not interchangeable. An engine batch is not established by fewer GDScript calls.
+2. Service repeated outlines are an especially useful first targeted prepared-geometry candidate: the normal ten-segment outline strip can potentially be emitted as one compatible multiline operation or a reusable prepared component; preserve the exact gaps, outline placement/coverage, palette and scaling, known zero vs unavailable hatched representation, proportional fill, slot and selection semantics. Electrical 24-segment outline/fill interleaving is order-sensitive; preserve it unless explicit nonoverlap/coverage analysis and visual tests justify a different representation. Do not move all outlines before fills indiscriminately. If ordinary batching is insufficient or cannot reproduce rectangle semantics, isolate a small prepared outline geometry variant (mesh with tested edge treatment) rather than build a universal compiler. Keep source geometry as reference, no per-frame resource rebuilding, immutable prepared resources owned by explicit presentation lifetime. Test altered segment coverage visually at fractional scale.
+3. Record the effective BATCHED variant in DEBUG and exports; extend bounded profiler buckets and add full source vs emitted command/run counts, fallback counts, preparation/collection/replay timing, main canvas counters and frame percentiles. Record GPU timing only when support and attribution are verified. No forced sync, readback or stale offscreen counters. Preserve normal path free of profiling work and ensure fixture compares same snapshot/transform. Prepared assets may be retained by controller; no static script resource caches, hidden live pages, or mutable shared instance buffers. Keep experiment small and isolated.
+4. Verify deterministic command sequence/group compatibility, transforms, visual layering, resource lifetime, mode reset, resize, rapid navigation, normal/unavailable/partial/selected gauges and existing fault/maintenance and input regressions. Use CI for correctness only. Compare full NATIVE vs BATCHED with same revision, uncapped/VSync off and normal cap, same host/settings and comparable starting state. Repeat first entry after fresh launch and 5–10 repeated visits; idle and active 10–30 s; measure selection/command hitch separately from idle. Equal-resolution screenshots/owner visual inspection of outlines/diagonals, intersections, fine gauge and glyph appearance, all palettes/fractional scaling; laptop first, desktop/cyberdeck before durable selection. Repeat anomalous/small improvements, preferably reversed order. Do not benchmark omissions as acceptable graphics. Judge P95/P99, maximum gaps and measured headroom as well as median/draw counts.
+5. Next decisions conditional: if native stroke batching yields modest savings, target prepared reusable outline/mesh geometry before a general renderer; then isolate filled-shape opportunities (Electrical), narrower interaction/telemetry invalidation (both latency and recurring work), and text if still justified. Corrected-density CACHED remains a comparative alternative. If full native rendering cannot achieve required quality/performance on low-end hardware, consider mixed approaches based on measured results, not a universal rewrite. Evaluate representative larger graphical workloads and startup/build preparation after a credible candidate emerges. No migration of Distribution, COMMS, NETWORK, or other screens at this checkpoint.
+
+**Handoff:** raw evidence, known limitations and the chosen next experiment are above. This document is the temporary record; permanent architecture owns only durable rendering/ownership principles and verified decisions. Update durable implementation descriptions and retire unsuccessful experimental modes and this note before merge.

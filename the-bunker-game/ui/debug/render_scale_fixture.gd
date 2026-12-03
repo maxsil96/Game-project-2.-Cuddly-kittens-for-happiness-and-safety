@@ -5,11 +5,22 @@ const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
 const MeshSurface = preload("res://ui/retained_mesh_surface.gd")
 const CANVAS := Vector2(960, 450)
-const VERSION := 1
+const VERSION := 2
+const TRACE_LIMIT := 96
 const MODULE_COMMANDS := 26
 const MODULE_TEXT := 10
 var modules: int
 var backend: String
+var partition: String
+var regions: Array[Dictionary] = []
+var region_draws: Array[int] = []
+var trace_enabled := false
+var entry_trace: Array = []
+var trace_dropped := 0
+var trace_start_us := 0
+var text_display_tick := -1
+var text_display_transform := Transform2D.IDENTITY
+var _live_meshes := 0
 var palette: String
 var states: Array[bool] = []
 var tick := 0
@@ -33,10 +44,11 @@ var text_done_us := 0
 var _pending := false
 var _font := Palettes.technical_font()
 
-func _init(count: int = 8, mode: String = "PREP", colors: String = "amber") -> void:
+func _init(count: int = 8, mode: String = "PREP", colors: String = "amber", grouping: String = "WHOLE") -> void:
 	modules = count
 	backend = mode
 	palette = colors
+	partition = grouping
 	for i in range(count):
 		states.append(false)
 		fragments.append({})
@@ -93,26 +105,66 @@ static func module_text(index: int, count: int, active: bool, sample: int, color
 		out.append([p + Vector2(4 + (i % 2) * 50, 49 + floori(float(i) / 2.0) * 10.5), values[i], 11, ink if i % 2 == 0 else muted])
 	return out
 
-# Stable ordered source and provenance; no cloning of already prepared arrays.
-func _assemble_geometry() -> void:
-	geometry = []
-	spans = []
-	backgrounds = []
+# Ordered contiguous row ranges; the original source remains authoritative.
+func _source_range(first_row: int, end_row: int) -> Dictionary:
+	var source: Array = []
+	var local_spans: Array = []
+	var masks: Array = []
 	var cols := columns(modules)
 	var frame := Palettes.color(palette, "border_bright")
-	for row in range(rows(modules)):
+	for row in range(first_row, end_row):
 		var p := origin(row * cols, modules)
-		geometry.append(["line", Vector2(12, p.y), Vector2(948, p.y), frame, 1.2])
+		source.append(["line", Vector2(12, p.y), Vector2(948, p.y), frame, 1.2])
 		for col in range(cols):
 			var i := row * cols + col
 			var entry: Dictionary = fragments[i].value
-			var offset := geometry.size()
-			geometry.append_array(entry.geometry)
+			var offset := source.size()
+			source.append_array(entry.geometry)
 			var span: Dictionary = entry.span.duplicate()
 			span.start += offset
 			span.end += offset
-			spans.append(span)
-			backgrounds.append(offset + int(entry.background))
+			local_spans.append(span)
+			masks.append(offset + int(entry.background))
+	return {"geometry": source, "spans": local_spans, "backgrounds": masks}
+
+func region_count() -> int:
+	return rows(modules) if partition == "ROW" else 1
+
+func expected_regions(phase: String, ordinal: int) -> Array[int]:
+	var out: Array[int] = []
+	if phase == "sparse":
+		out.append(floori(float(ordinal % modules) / columns(modules)) if partition == "ROW" else 0)
+	elif phase == "broad":
+		for i in range(region_count()):
+			out.append(i)
+	return out
+
+func design_transform() -> Transform2D:
+	var f := factor()
+	return Transform2D(0.0, Vector2.ONE * f, 0.0, (size - CANVAS * f) * 0.5)
+
+func _trace(kind: String, extra: Dictionary = {}) -> void:
+	if not trace_enabled:
+		return
+	if entry_trace.size() >= TRACE_LIMIT:
+		trace_dropped += 1
+		return
+	var row := {"event": kind, "us": Time.get_ticks_usec() - trace_start_us,
+		"frame": Engine.get_process_frames(), "size": str(size), "design": str(design_transform()),
+		"global_canvas": str(get_global_transform_with_canvas()) if is_inside_tree() else "",
+		"projection": str(_projection()) if is_instance_valid(surface) and is_inside_tree() else "",
+		"pending": _pending}
+	row.merge(extra, true)
+	entry_trace.append(row)
+
+func entry_coherent() -> bool:
+	if _pending or regions.size() != region_count() or lettering.is_empty() or text_display_tick != tick or text_display_transform != design_transform():
+		return false
+	for region in regions:
+		var target: Control = region.target
+		if region.plan.is_empty() or int(region.generation) != int(region.displayed_generation) or region.displayed_transform != design_transform() or region.projection != _projection(target):
+			return false
+	return true
 
 func _assemble_text() -> void:
 	lettering = [[Vector2(12, 14), "SYNTHETIC PROCESS NETWORK // %d UNITS" % modules, 12, Palettes.color(palette, "text_bright")],
@@ -134,23 +186,35 @@ func advance(phase: String, ordinal: int) -> void:
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
-	surface = MeshSurface.new() if backend == "RES" else Control.new()
+	_trace("ready")
+	for id in range(region_count()):
+		var target: Control = MeshSurface.new() if backend == "RES" else Control.new()
+		target.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		target.name = "GeometryRegion%d" % id
+		regions.append({"target": target, "source": [], "spans": [], "backgrounds": [],
+			"plan": {}, "gauge_stats": {}, "runs": [], "projection": Vector2.ZERO,
+			"generation": 0, "displayed_generation": -1, "displayed_transform": Transform2D.IDENTITY,
+			"live": 0})
+		region_draws.append(0)
+		add_child(target)
+		target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		target.draw.connect(_draw_region.bind(id))
+	surface = regions[0].target
 	text_surface = Control.new()
-	for layer in [surface, text_surface]:
-		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(layer)
-		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	surface.draw.connect(_draw_geometry)
+	text_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(text_surface)
+	text_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	text_surface.draw.connect(_draw_lettering)
-	resized.connect(_schedule_rebuild)
+	resized.connect(_schedule_rebuild.bind("resize"))
 	set_notify_transform(true)
-	_schedule_rebuild()
+	_schedule_rebuild("ready")
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree() and is_instance_valid(surface):
-		_schedule_rebuild()
+		_schedule_rebuild("transform")
 
-func _schedule_rebuild() -> void:
+func _schedule_rebuild(reason: String = "unknown") -> void:
+	_trace("request", {"reason": reason})
 	if _pending:
 		return
 	_pending = true
@@ -158,20 +222,22 @@ func _schedule_rebuild() -> void:
 
 func _deferred_rebuild() -> void:
 	_pending = false
+	_trace("deferred")
 	if is_inside_tree() and size.x > 0 and size.y > 0:
 		refresh(true)
 
 func factor() -> float:
 	return minf(size.x / CANVAS.x, size.y / CANVAS.y)
 
-func _projection() -> Vector2:
+func _projection(target: Control = null) -> Vector2:
 	var viewport := get_viewport()
 	var window := viewport as Window
 	if window == null or window != get_tree().root or DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor() or window.is_embedded() or window.content_scale_mode != Window.CONTENT_SCALE_MODE_CANVAS_ITEMS or viewport.msaa_2d != Viewport.MSAA_DISABLED or viewport.is_snap_2d_transforms_to_pixel_enabled() or viewport.is_snap_2d_vertices_to_pixel_enabled() or RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		return Vector2.ZERO
 	var f := factor()
 	var design := Transform2D(0.0, Vector2.ONE * f, 0.0, (size - CANVAS * f) * 0.5)
-	return GaugeBatch.projected_scale(viewport.get_final_transform() * surface.get_global_transform_with_canvas() * design, f > 0.0)
+	var item: Control = surface if target == null else target
+	return GaugeBatch.projected_scale(viewport.get_final_transform() * item.get_global_transform_with_canvas() * design, f > 0.0)
 
 func _begin(id: String) -> void:
 	if capture != null:
@@ -187,50 +253,91 @@ func _add(key: String, value: int = 1) -> void:
 func refresh(layout_changed: bool = false) -> void:
 	_begin("author")
 	var changed := 0
+	var dirty: Array[int] = []
 	for i in range(modules):
 		var entry: Dictionary = fragments[i]
 		if entry.is_empty() or entry.state != states[i]:
 			fragments[i] = {"state": states[i], "value": module_geometry(i, modules, states[i], palette)}
 			changed += 1
+			var id := floori(float(i) / columns(modules)) if partition == "ROW" else 0
+			if id not in dirty:
+				dirty.append(id)
 	_add("compositions")
 	_add("geometry_sections_collected", changed)
 	_add("geometry_sections_reused", modules - changed)
 	_add("text_sections_collected", modules)
-	if changed > 0:
-		_assemble_geometry()
+	# Assemble only affected ranges. The WHOLE path has one range.
+	for id in range(regions.size()):
+		var region: Dictionary = regions[id]
+		if id in dirty or region.source.is_empty():
+			var source := _source_range(id if partition == "ROW" else 0, id + 1 if partition == "ROW" else rows(modules))
+			region.source = source.geometry
+			region.spans = source.spans
+			region.backgrounds = source.backgrounds
 	_assemble_text()
 	_end()
-	var next_projection := _projection()
-	if changed > 0 or layout_changed or next_projection != projection or plan.is_empty():
-		_begin("prepare")
-		if layout_changed or next_projection != projection:
-			previous_runs = []
-		projection = next_projection
-		_begin("gauge")
-		var gauge := GaugeBatch.prepare(geometry, spans, projection, backgrounds)
-		gauge_stats = gauge.stats
-		_end()
-		plan = PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds, previous_runs)
-		previous_runs = plan.get("runs", [])
-		for key in plan.get("reuse", {}):
-			_add("prepared_" + key, int(plan.reuse[key]))
-		_add("preparations")
-		_end()
-		surface.queue_redraw()
+	projection = _projection()
+	var touched: Array[int] = []
+	for id in range(regions.size()):
+		var region: Dictionary = regions[id]
+		var target: Control = region.target
+		var next_projection := _projection(target)
+		if id in dirty or layout_changed or next_projection != region.projection or region.plan.is_empty():
+			_begin("prepare")
+			if layout_changed or next_projection != region.projection:
+				region.runs = []
+			region.projection = next_projection
+			_begin("gauge")
+			var gauge := GaugeBatch.prepare(region.source, region.spans, next_projection, region.backgrounds)
+			region.gauge_stats = gauge.stats
+			_end()
+			region.plan = PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds, region.runs)
+			region.runs = region.plan.get("runs", [])
+			region.generation = int(region.generation) + 1
+			for key in region.plan.get("reuse", {}):
+				_add("prepared_" + key, int(region.plan.reuse[key]))
+			_add("preparations")
+			_add("source_entries_prepared", region.source.size())
+			_end()
+			touched.append(id)
+			_trace("prepared", {"region": id, "generation": region.generation, "source": region.source.size(), "plan_projection": str(region.projection), "layout_changed": layout_changed})
+	# Retain the old public reference fields for existing WHOLE tests only.
+	if partition == "WHOLE":
+		geometry = regions[0].source
+		spans = regions[0].spans
+		backgrounds = regions[0].backgrounds
+		plan = regions[0].plan
+		gauge_stats = regions[0].gauge_stats
+		previous_runs = regions[0].runs
+	# All plans must exist before any region can draw the updated reading.
+	for id in touched:
+		var target: Control = regions[id].target
+		_trace("queue_geometry", {"region": id})
+		target.queue_redraw()
+	if not touched.is_empty():
+		for id in range(regions.size()):
+			if id not in touched:
+				_add("avoided_group_submissions", int(regions[id].plan.get("stats", {}).get("triangle_groups", 0)))
+	_trace("queue_text", {"tick": tick})
 	text_surface.queue_redraw()
 
-func _draw_geometry() -> void:
+func _draw_region(id: int) -> void:
 	var f := factor()
 	if f <= 0.0:
+		_trace("empty_size_draw", {"region": id})
 		return
+	var region: Dictionary = regions[id]
+	var target: Control = region.target
 	_begin("replay")
-	surface.draw_set_transform((size - CANVAS * f) * 0.5, 0.0, Vector2.ONE * f)
-	var guard := _projection() != projection
-	var commands: Array = geometry if guard else plan.get("commands", geometry)
+	target.draw_set_transform((size - CANVAS * f) * 0.5, 0.0, Vector2.ONE * f)
+	var actual_projection := _projection(target)
+	var guard: bool = actual_projection != region.projection
+	var commands: Array = region.source if guard else region.plan.get("commands", region.source)
+	_trace("geometry_begin", {"region": id, "generation": region.generation, "guard": guard, "commands": commands.size(), "actual_projection": str(actual_projection), "plan_projection": str(region.projection)})
 	if guard:
 		_add("guard_fallbacks")
-		_schedule_rebuild()
-	var resource := surface as MeshSurface
+		_schedule_rebuild("guard")
+	var resource := target as MeshSurface
 	if resource != null:
 		resource.begin_replay()
 	for command in commands:
@@ -242,36 +349,43 @@ func _draw_geometry() -> void:
 				if resource != null:
 					resource.submit_triangle(command, capture, "ui.scale.resources")
 				else:
-					RenderingServer.canvas_item_add_triangle_array(surface.get_canvas_item(), command[1], command[2], command[3])
+					RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(), command[1], command[2], command[3])
 					_add("array_submissions")
 			"line":
-				surface.draw_line(command[1], command[2], command[3], command[4], true)
+				target.draw_line(command[1], command[2], command[3], command[4], true)
 			"circle":
-				surface.draw_circle(command[1], command[2], command[3])
+				target.draw_circle(command[1], command[2], command[3])
 			"rect":
-				surface.draw_rect(command[1], command[2], command[3], command[4])
+				target.draw_rect(command[1], command[2], command[3], command[4])
 			"multiline":
-				surface.draw_multiline(command[1], command[2], command[3], command[4])
+				target.draw_multiline(command[1], command[2], command[3], command[4])
 			"arc":
-				surface.draw_arc(command[1], command[2], command[3], command[4], command[5], command[6], command[7], command[8])
+				target.draw_arc(command[1], command[2], command[3], command[4], command[5], command[6], command[7], command[8])
 			"polyline":
-				surface.draw_polyline(command[1], command[2], command[3], command[4])
+				target.draw_polyline(command[1], command[2], command[3], command[4])
 			"polygon":
-				surface.draw_colored_polygon(command[1], command[2])
-	surface.draw_set_transform(Vector2.ZERO)
+				target.draw_colored_polygon(command[1], command[2])
+	target.draw_set_transform(Vector2.ZERO)
 	if resource != null:
 		var work := resource.end_replay()
 		for key in ["created_groups", "reused_groups", "created_vertices", "reused_vertices", "created_indices", "reused_indices", "mesh_draws", "array_fallbacks"]:
 			var metric: String = "mesh_draws" if key == "mesh_draws" else "mesh_" + key
 			_add(metric, int(work.get(key, 0)))
 		_add("array_submissions", int(work.array_fallbacks))
-		metrics["mesh_live_resources"] = work.live_resources
-		metrics["mesh_peak_resources"] = maxi(int(metrics.get("mesh_peak_resources", 0)), int(work.peak_resources))
+		var untouched := _live_meshes - int(region.live)
+		metrics["mesh_peak_resources"] = maxi(int(metrics.get("mesh_peak_resources", 0)), untouched + int(work.peak_resources))
+		region.live = int(work.live_resources)
+		_live_meshes = untouched + int(region.live)
+		metrics["mesh_live_resources"] = _live_meshes
 		for reason in work.fallback_reasons:
 			_add("mesh_fallback_" + reason, int(work.fallback_reasons[reason]))
 	_add("geometry_draws")
 	geometry_draws += 1
+	region_draws[id] += 1
+	region.displayed_generation = -1 if guard or region.plan.is_empty() else region.generation
+	region.displayed_transform = design_transform()
 	geometry_done_us = Time.get_ticks_usec()
+	_trace("geometry_end", {"region": id, "generation": region.displayed_generation})
 	_end()
 
 func _draw_lettering() -> void:
@@ -284,15 +398,53 @@ func _draw_lettering() -> void:
 		text_surface.draw_string(_font, entry[0], entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, entry[2], entry[3])
 	text_surface.draw_set_transform(Vector2.ZERO)
 	text_draws += 1
+	text_display_tick = tick
+	text_display_transform = design_transform()
 	text_done_us = Time.get_ticks_usec()
+	_trace("text_end", {"tick": tick, "entries": lettering.size()})
 	_add("text_draws")
 	_end()
+
+# Reporting/verification only: do not flatten untouched plans in timed updates.
+func flattened_commands() -> Array:
+	var result: Array = []
+	for region in regions:
+		result.append_array(region.plan.get("commands", []))
+	return result
+
+func _combined_stats(key: String) -> Dictionary:
+	var result: Dictionary = {}
+	for region in regions:
+		var stats: Dictionary = region.gauge_stats if key == "gauge" else region.plan.get("stats", {})
+		for field in stats:
+			var value: Variant = stats[field]
+			if field == "minimum_gap_pixels" or value is String or value is bool:
+				result[field] = value
+			elif value is int:
+				result[field] = int(result.get(field, 0)) + int(value)
+			elif value is Array:
+				if not result.has(field):
+					result[field] = []
+				result[field].append_array(value)
+			elif value is Dictionary:
+				if not result.has(field):
+					result[field] = {}
+				for entry in value:
+					result[field][entry] = int(result[field].get(entry, 0)) + int(value[entry])
+	return result
 
 func layout_report() -> Dictionary:
 	var kinds: Dictionary = {}
 	var chars := 0
-	for command in geometry:
-		kinds[command[0]] = int(kinds.get(command[0], 0)) + 1
+	var count := 0
+	var details: Array = []
+	for id in range(regions.size()):
+		var region: Dictionary = regions[id]
+		count += region.source.size()
+		for command in region.source:
+			kinds[command[0]] = int(kinds.get(command[0], 0)) + 1
+		details.append({"id": id, "source_entries": region.source.size(), "prepared_stats": region.plan.get("stats", {}), "gauge_stats": region.gauge_stats, "draws": region_draws[id], "generation": region.generation, "displayed_generation": region.displayed_generation, "projection": str(region.projection), "live_meshes": region.live})
 	for entry in lettering:
 		chars += str(entry[1]).length()
-	return {"modules": modules, "source_entries": geometry.size(), "source_types": kinds, "text_entries": lettering.size(), "text_characters": chars, "text_sizes": [11, 12], "design_extent": str(CANVAS), "logical_extent": str(size), "projected_scale": str(projection), "gauge_stats": gauge_stats.duplicate(true), "prepared_stats": plan.get("stats", {}).duplicate(true)}
+	return {"modules": modules, "partition": partition, "region_count": region_count(), "regions": details,
+		"source_entries": count, "source_types": kinds, "text_entries": lettering.size(), "text_characters": chars, "text_sizes": [11, 12], "design_extent": str(CANVAS), "logical_extent": str(size), "projected_scale": str(projection), "gauge_stats": _combined_stats("gauge"), "prepared_stats": _combined_stats("prepared"), "live_meshes": _live_meshes}

@@ -1046,3 +1046,50 @@ Capture-only source geometry classification runs in both SECT/PREP (also SHAPES 
 Tests added: exact current baseline commands and stats, all unchanged run reuse, changed source run miss/other run hit, changed authorization, run merge, PREP through existing section differential fixture across no telemetry, initial, selection, fuel count/color, battery/topology/solar/fault, resize/visibility; source classifier fill_only/mixed/missing provenance, explicit cache clear on resize; DEBUG four-state cycle, exclusivity/reset/metadata and longest label layout; capture accounting for source/section changes and preparation work. Existing tests for accepted and fallback gauge spans retained. No separate synthetic sequence spanning every possible zero/full threshold or malformed cell variant yet; fixtures are representative not exhaustive. No local Godot available; source-level audit only, strict manual CI required.
 
 Next: strict manual smoke CI on latest head. Desktop SECT vs PREP visual/functional check at target resolutions, including gauge fills, contacts, fault/repair, resize/navigation. Laptop compare same-revision SHAPES INV SECT versus INV PREP (not OFF), separate fresh processes, 1366x768 fullscreen, VSync OFF, CAP OFF, amber, 1x, OMIT NONE; same roughly 60s interaction sequence and four visits as Stage B. Optional separate controlled selected/idle gauge-changing case if insufficient fill-only observations; do not artificially mutate actual station just to increase measured gain. Evaluate preparation per-call inclusive/exclusive timing, generated/reused groups and vertex/index shares, classification overhead separate from preparation, section reuse, source change frequencies/accepted spans, replay/submission/root draw counts and median/tails. Compare same workload as closely as possible, normalize durations/operation counts. Stage C2 only if fill-only frequency and preparation/replay cost justify guarded overlay investigation. No merge or default change; ARM64/scalability/final renderer selection pending.
+
+## 39. Stage C1 hardware evidence and decision gate (2026-12-03)
+
+Manual smoke run 47171234542 passed on code/doc checkpoint f3462667698be64e66ae0469e50cc63c3913623d. Owner subsequently authorized automatic CI on all pushes; main and investigation branch workflow and TECHNICAL_BASELINE.md updated, manual dispatch retained, same-ref cancellation retained, no game changes. This supersedes historical manual-only instructions above. Push-triggered CI on benchmark commit 335b01abd10089f01e174f00b1bb4caaf451fd9c run 47172645948 observed in progress. Do not equate that observation with a passed run; verify latest revision before merging.
+
+Benchmark commit 335b01a contains SECT profile_2026-12-03T18-18-14_11064_125900045 and PREP profile_2026-12-03T18-19-52_15112_91670003 JSON/TXT pairs. Both measured adbee978e60629cbf16f41adf68742ffff95cb9e (CI policy/doc only after f346266), Intel N4200/HD505 Windows ANGLE Compatibility Godot 4.7.2, 1366x768 fullscreen, logical 1067x600, amber, CAP OFF, VSync OFF, 1x, OMIT NONE, triangle_array SHAPES, section_invalidation=true, narrow_invalidation=false, prepared_reuse=false/true, Service BATCHED. Separate processes; start playable second 26/2, wall 50.044309/56.480105s, 49/56 simulated seconds, six Electrical visits each (one first, five repeat), four footer requests each. Exactly 21 geometry updates and preparations, 27 triangle replays each. Manual workload not identical; end selection differs. Live correctness not automatically checked, Stage B/C1 desktop visual parity not separately reported. No ARM64 evidence.
+
+| Metric | SECT | PREP |
+|---|---:|---:|
+| Electrical gaps | 1988 | 2344 |
+| P50 / P95 / P99 ms | 19.136 / 24.349 / 68.512 | 18.997 / 23.870 / 61.824 |
+| Max Electrical gap ms | 90.967 | 115.217 |
+| First/repeat navigation max ms | 182.097 / 140.517 | 191.790 / 132.516 |
+| Canvas draw mean/max | 278.917 / 288 | 281.295 / 288 |
+| Compositions/geometry/text updates | 40/21/27 | 42/21/28 |
+| Sections collected/reused | 191/249 | 190/272 |
+| Triangle replays/submission requests | 27/553 | 27/548 |
+| Generated/reused groups | 430/0 | 174/254 |
+| Generated/reused vertices | 117633/0 | 47330/70159 |
+| Generated/reused indices | 254409/0 | 102456/151737 |
+| Actual submitted vertices/indices | 151251/327111 | 150891/326571 |
+| Guard replays/empty source/no plan | 6/6/6 | 6/6/6 |
+
+PREP reused 254/428 groups (59.35%), 70159/117489 vertices (59.72%), 151737/254193 indices (59.69%). Final source/postgauge/replay counts 255/214/96 vs 251/210/93, text 95/100, all three gauges accepted with 43 fills and 44 segments, eight authorized backgrounds and five arrows in both last layouts. No pixel or session-wide exact state equivalence established by these aggregate counters. Median-equivalent FPS 52.26/52.64; P99 -9.76%, max Electrical gap +26.66%; not causal proof of tail improvement/regression from one pair.
+
+| Scope | SECT calls / mean ms | PREP calls / mean ms |
+|---|---|---|
+| SHAPES preparation inclusive | 21 / 11.003 | 21 / 8.187 |
+| SHAPES preparation exclusive | 21 / 9.328 | 21 / 6.557 |
+| Gauge spans (nested) | 21 / 1.675 | 21 / 1.629 |
+| Geometry refresh inclusive | 34 / 10.666 | 36 / 8.357 |
+| First geometry inclusive | 6 / 20.547 | 6 / 21.117 |
+| Sections assemble | 40 / 4.029 | 42 / 3.836 |
+| Capture-only classify | 21 / 2.537 | 21 / 2.523 |
+| Replay incl guard | 33 / 11.945 | 33 / 12.373 |
+| Text draw | 33 / 8.684 | 34 / 8.724 |
+| Station step | 49 / 6.196 | 56 / 6.160 |
+
+Preparation inclusive -25.60%, exclusive -29.70%, max 12.435→11.899ms; total inclusive preparation 231.066→171.922ms over identical call counts. Geometry refresh mean -21.65%; all first+refresh combined inclusive mean (485907/40)/(427545/42) 12.148→10.180ms (-16.20%). Classification adds ~2.5ms per geometry update in both captures, capture-only; not production cost, do not subtract it from per-frame quantiles. Reuse success with substantially reduced CPU preparation, no significant idle improvement demonstrated, no reduction in actual submission volume beyond minor topology differences. Retain PREP as leading candidate, subject to visual/ARM64 verification and final cleanup.
+
+### Gauge isolation decision
+
+Across both captures 42 geometry changes: 12 initial, 29 other_only, 1 fill_only (BAT-A, all spans accepted); no mixed/layout/invalid classifications in these samples. Excluding initial changes, exactly 1/30 (3.33%) was fill-only; SECT 1/15, PREP 0/15. Banks per capture: 12 new fragment collections, 3 actual geometry changes, 3 text-only; fuel always 12 new (no later change in these sessions). Register all post-initial collected changes text-only (15/16). This establishes isolated fills are uncommon in the tested command-heavy workload, not that diesel depletion, sustained battery discharge, future larger installations or higher time compression never generate them. No evidence currently justifies additional surface/ordering/guard complexity for C2. Recommend defer C2 rather than implementing a dedicated overlay now; revisit if sustained storage/fuel-changing or scale tests show material frequency.
+
+### Next recommendation
+
+Retained submission backend research: source inspection already documented Godot Compatibility polygon buffers recreated on draw-list replacement, but current replay scope is script CPU wall time and not isolated GPU allocation/upload timing. Compare narrowly controlled retained ArrayMesh resources vs triangle_array with same PREP runs/order, native fallbacks, shaders and transforms. Need inspect pinned engine source for mesh vs polygon vertex/color/AA/blend semantics, lifetime, canvas API, batching and backend support; do not assume faster from API alone. First verify feasibility and evidence, then obtain owner agreement on implementation; keep existing comparator. If no good bounded approach, proceed to representative 1x/2x/4x scalability and low-resolution/primary ARM64 verification. Text draw remains secondary cost; avoid generic per-label surfaces. Corrected-density CACHED comparison conditional on headroom. No production default/merge change. No game code changed in this results checkpoint.

@@ -23,6 +23,8 @@
 # canvas_item_get_compensated_antialiasing_width; filled circle fan from
 # canvas_item_add_ellipse (non-AA, equal axes). Quad index order follows
 # drivers/gles3/rasterizer_canvas_gles3.cpp's Compatibility primitive path.
+# Filled rectangle corners/indices follow drivers/gles3/shaders/canvas.glsl;
+# arrow indices use the engine's own Geometry2D.triangulate_polygon.
 extends RefCounted
 
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
@@ -151,9 +153,102 @@ static func _write_circle(points: PackedVector2Array, colors: PackedColorArray, 
 static func _eligible_for_mode(command: Array, include_circles: bool) -> bool:
 	return eligible(command) or (include_circles and eligible_circle(command))
 
+# New experimental factors accept only native opaque three-point polygons
+# and explicitly authorized background rectangles. No general triangulator.
+static func _opaque(color: Color) -> bool:
+	return color.a == 1.0 and is_finite(color.r) and is_finite(color.g) and is_finite(color.b)
+
+static func _bounded(point: Vector2) -> bool:
+	return point.is_finite() and maxf(absf(point.x), absf(point.y)) <= 1000000.0
+
+static func arrow_indices(command: Array) -> PackedInt32Array:
+	if command.size() != 3 or command[0] != "polygon" or not command[1] is PackedVector2Array or not command[2] is Color:
+		return PackedInt32Array()
+	var points: PackedVector2Array = command[1]
+	if points.size() != 3 or not _opaque(command[2]):
+		return PackedInt32Array()
+	for point in points:
+		if not _bounded(point):
+			return PackedInt32Array()
+	if absf((points[1] - points[0]).cross(points[2] - points[0])) <= ENGINE_EPS:
+		return PackedInt32Array()
+	var indices := Geometry2D.triangulate_polygon(points)
+	if indices.size() != 3 or indices[0] < 0 or indices[0] > 2 or indices[1] < 0 or indices[1] > 2 or indices[2] < 0 or indices[2] > 2 or indices[0] == indices[1] or indices[0] == indices[2] or indices[1] == indices[2]:
+		return PackedInt32Array()
+	return indices
+
+static func _filled_rect(command: Array) -> bool:
+	return command.size() == 5 and command[0] == "rect" and command[3] is bool and command[3]
+
+static func eligible_background(command: Array) -> bool:
+	if not _filled_rect(command) or not command[1] is Rect2 or not command[2] is Color or not (command[4] is int or command[4] is float):
+		return false
+	var rect: Rect2 = command[1]
+	return float(command[4]) == -1.0 and _opaque(command[2]) and _bounded(rect.position) and _bounded(rect.end) and rect.size.is_finite() and rect.size.x >= ENGINE_EPS and rect.size.y >= ENGINE_EPS
+
+static func _write_arrow(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array, command: Array, native_indices: PackedInt32Array, base: int, index: int) -> void:
+	for i in range(3):
+		points[base + i] = command[1][i]
+		colors[base + i] = command[2]
+		indices[index + i] = base + native_indices[i]
+
+static func _write_background(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array, command: Array, base: int, index: int) -> void:
+	var rect: Rect2 = command[1]
+	var ink: Color = command[2]
+	# Native rectangle shader emits TL, BL, BR / TR, TL, BR.
+	points[base] = rect.position
+	points[base + 1] = Vector2(rect.position.x, rect.end.y)
+	points[base + 2] = rect.end
+	points[base + 3] = Vector2(rect.end.x, rect.position.y)
+	for i in range(4):
+		colors[base + i] = ink
+	indices[index] = base
+	indices[index + 1] = base + 1
+	indices[index + 2] = base + 2
+	indices[index + 3] = base + 3
+	indices[index + 4] = base
+	indices[index + 5] = base + 2
+
+# Classify once in the new factor only. Rectangles cannot form their own
+# groups, break an existing fill run, or join without a core/arrow neighbor.
+static func _shape_candidates(source: Array, factor: String, authorized: Dictionary) -> Dictionary:
+	var arrows: Dictionary = {}
+	var backgrounds: Dictionary = {}
+	for i in range(source.size()):
+		var command: Array = source[i]
+		var native_indices := arrow_indices(command)
+		if not native_indices.is_empty():
+			arrows[i] = native_indices
+	if factor == "shapes":
+		var valid_map := true
+		for key in authorized:
+			if not key is int or key < 0 or key >= source.size() or authorized[key] != true or not eligible_background(source[key]):
+				valid_map = false
+				break
+		if valid_map:
+			for key in authorized:
+				var i: int = key
+				if (i > 0 and _filled_rect(source[i - 1])) or (i + 1 < source.size() and _filled_rect(source[i + 1])):
+					continue
+				if (i > 0 and (_eligible_for_mode(source[i - 1], true) or arrows.has(i - 1))) or (i + 1 < source.size() and (_eligible_for_mode(source[i + 1], true) or arrows.has(i + 1))):
+					backgrounds[i] = true
+	return {"arrows": arrows, "backgrounds": backgrounds}
+
 # The default remains the stroke-only MESH comparator. MIXED additionally
 # accepts native filled circles inside the same consecutive run.
-static func prepare(source: Array, include_circles: bool = false) -> Dictionary:
+static func prepare(source: Array, include_circles: bool = false, shape_factor: String = "none", authorized_backgrounds: Dictionary = {}) -> Dictionary:
+	var shapes_enabled := include_circles and shape_factor in ["arrows", "shapes"]
+	var candidates := _shape_candidates(source, shape_factor, authorized_backgrounds) if shapes_enabled else {"arrows": {}, "backgrounds": {}}
+	var arrows: Dictionary = candidates.arrows
+	var backgrounds: Dictionary = candidates.backgrounds
+	var eligible_arrows := 0
+	var grouped_arrows := 0
+	var singleton_arrows := 0
+	var unsupported_arrows := 0
+	var eligible_rects := 0
+	var grouped_rects := 0
+	var singleton_rects := 0
+	var shape_groups := 0
 	var output: Array = []
 	var i := 0
 	var eligible_lines := 0
@@ -173,42 +268,54 @@ static func prepare(source: Array, include_circles: bool = false) -> Dictionary:
 	var run_sizes: Dictionary = {}
 	var ring := PackedVector2Array()
 	while i < source.size():
-		if not _eligible_for_mode(source[i], include_circles):
+		if not _eligible_for_mode(source[i], include_circles) and not arrows.has(i) and not backgrounds.has(i):
 			if source[i][0] == "line":
 				unsupported_lines += 1
 			elif include_circles and source[i][0] == "circle":
 				unsupported_circles += 1
+			elif shapes_enabled and source[i][0] == "polygon":
+				unsupported_arrows += 1
 			output.append(source[i])
 			i += 1
 			continue
 		var end := i
 		var run_circles := 0
-		while end < source.size() and _eligible_for_mode(source[end], include_circles):
+		var run_arrows := 0
+		var run_rects := 0
+		while end < source.size() and (_eligible_for_mode(source[end], include_circles) or arrows.has(end) or backgrounds.has(end)):
 			if include_circles and source[end][0] == "circle":
 				run_circles += 1
+			elif arrows.has(end):
+				run_arrows += 1
+			elif backgrounds.has(end):
+				run_rects += 1
 			end += 1
 		var length := end - i
-		var run_lines := length - run_circles
+		var run_lines := length - run_circles - run_arrows - run_rects
 		eligible_lines += run_lines
 		eligible_circles += run_circles
+		eligible_arrows += run_arrows
+		eligible_rects += run_rects
 		run_sizes[length] = int(run_sizes.get(length, 0)) + 1
 		if length < MIN_RUN:
 			output.append(source[i])
 			singletons += run_lines
 			singleton_circles += run_circles
+			singleton_arrows += run_arrows
+			singleton_rects += run_rects
 		else:
 			var points := PackedVector2Array()
 			var colors := PackedColorArray()
 			var indices := PackedInt32Array()
-			points.resize(run_lines * 36 + run_circles * CIRCLE_VERTICES)
+			points.resize(run_lines * 36 + run_circles * CIRCLE_VERTICES + run_arrows * 3 + run_rects * 4)
 			colors.resize(points.size())
-			indices.resize(run_lines * 54 + run_circles * CIRCLE_INDICES)
-			if run_circles == 0:
+			indices.resize(run_lines * 54 + run_circles * CIRCLE_INDICES + run_arrows * 3 + run_rects * 6)
+			if run_circles == 0 and run_arrows == 0 and run_rects == 0:
 				for index in range(i, end):
 					_write_line(points, colors, indices, source[index], index - i)
 				line_groups += 1
 			else:
-				if ring.is_empty():
+				if run_circles > 0 and ring.is_empty():
 					ring = _circle_ring()
 				var vertex_offset := 0
 				var index_offset := 0
@@ -217,17 +324,29 @@ static func prepare(source: Array, include_circles: bool = false) -> Dictionary:
 						_write_circle(points, colors, indices, source[index], vertex_offset, index_offset, ring)
 						vertex_offset += CIRCLE_VERTICES
 						index_offset += CIRCLE_INDICES
+					elif arrows.has(index):
+						_write_arrow(points, colors, indices, source[index], arrows[index], vertex_offset, index_offset)
+						vertex_offset += 3
+						index_offset += 3
+					elif backgrounds.has(index):
+						_write_background(points, colors, indices, source[index], vertex_offset, index_offset)
+						vertex_offset += 4
+						index_offset += 6
 					else:
 						_write_line(points, colors, indices, source[index], 0, vertex_offset, index_offset)
 						vertex_offset += 36
 						index_offset += 54
-				if run_lines > 0:
+				if run_arrows > 0 or run_rects > 0:
+					shape_groups += 1
+				elif run_lines > 0:
 					mixed_groups += 1
 				else:
 					circle_groups += 1
 			output.append(["triangles", indices, points, colors])
 			grouped_lines += run_lines
 			grouped_circles += run_circles
+			grouped_arrows += run_arrows
+			grouped_rects += run_rects
 			groups += 1
 			vertices += points.size()
 			index_count += indices.size()
@@ -241,9 +360,9 @@ static func prepare(source: Array, include_circles: bool = false) -> Dictionary:
 		"eligible_lines": eligible_lines, "grouped_lines": grouped_lines,
 		"singleton_lines": singletons, "unsupported_lines": unsupported_lines,
 		"triangle_groups": groups, "run_sizes": run_sizes,
-		"vertices": vertices, "indices": index_count, "triangles": grouped_lines * 18 + grouped_circles * CIRCLE_SEGMENTS,
+		"vertices": vertices, "indices": index_count, "triangles": grouped_lines * 18 + grouped_circles * CIRCLE_SEGMENTS + grouped_arrows + grouped_rects * 2,
 		"hairline_runs": thin.stats.hairline_runs, "hairline_source_entries": hairlines,
-		"fallback_entries": source.size() - grouped_lines - grouped_circles - hairlines}
+		"fallback_entries": source.size() - grouped_lines - grouped_circles - grouped_arrows - grouped_rects - hairlines}
 	if include_circles:
 		stats["eligible_circles"] = eligible_circles
 		stats["grouped_circles"] = grouped_circles
@@ -252,4 +371,16 @@ static func prepare(source: Array, include_circles: bool = false) -> Dictionary:
 		stats["line_groups"] = line_groups
 		stats["circle_groups"] = circle_groups
 		stats["mixed_groups"] = mixed_groups
+	if shapes_enabled:
+		stats["shape_factor"] = shape_factor
+		stats["eligible_arrows"] = eligible_arrows
+		stats["grouped_arrows"] = grouped_arrows
+		stats["singleton_arrows"] = singleton_arrows
+		stats["unsupported_arrows"] = unsupported_arrows
+		stats["authorized_backgrounds"] = authorized_backgrounds.size() if shape_factor == "shapes" else 0
+		stats["eligible_backgrounds"] = eligible_rects
+		stats["grouped_backgrounds"] = grouped_rects
+		stats["singleton_backgrounds"] = singleton_rects
+		stats["fallback_backgrounds"] = int(stats.authorized_backgrounds) - grouped_rects
+		stats["shape_groups"] = shape_groups
 	return {"commands": thin.commands, "stats": stats}

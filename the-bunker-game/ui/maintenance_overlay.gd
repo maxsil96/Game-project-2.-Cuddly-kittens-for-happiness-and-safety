@@ -23,6 +23,11 @@ var _details: Dictionary = {}
 var _service_feedback: Dictionary = {}
 var _dots: ImageTexture
 var _popup: Control
+# Only the two current header caps are retained; rectangle changes replace
+# their geometry. Palette and telemetry changes do not affect clipping.
+var _cap_geometry_rect := Rect2()
+var _left_cap_bands: Array[PackedVector2Array] = []
+var _right_cap_bands: Array[PackedVector2Array] = []
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -326,6 +331,13 @@ func _right_text(canvas: Control, font: Font, right: float, y: float, value: Str
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	canvas.draw_string(font, Vector2(right - width, y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
 
+func _refresh_cap_geometry(rect: Rect2) -> void:
+	if rect == _cap_geometry_rect and not _left_cap_bands.is_empty():
+		return
+	_cap_geometry_rect = rect
+	_left_cap_bands = Style.striped_cap_polygons(Rect2(rect.position + Vector2(1, 1), Vector2(8, 24)))
+	_right_cap_bands = Style.striped_cap_polygons(Rect2(rect.end.x - 9, rect.position.y + 1, 8, 24))
+
 func _draw_popup() -> void:
 	if not active or _details.is_empty():
 		return
@@ -340,8 +352,9 @@ func _draw_popup() -> void:
 	var y := rect.position.y
 	canvas.draw_rect(rect, Palettes.color(palette_id, "panel"))
 	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 26)), Palettes.color(palette_id, "panel_alt"))
-	Style.striped_cap(canvas, Rect2(rect.position + Vector2(1, 1), Vector2(8, 24)), palette_id, true, Style.CapEdge.RIGHT)
-	Style.striped_cap(canvas, Rect2(rect.end.x - 9, y + 1, 8, 24), palette_id, true, Style.CapEdge.LEFT)
+	_refresh_cap_geometry(Rect2(rect.position, Vector2(rect.size.x, 26)))
+	Style.striped_cap(canvas, Rect2(rect.position + Vector2(1, 1), Vector2(8, 24)), palette_id, true, Style.CapEdge.RIGHT, _left_cap_bands)
+	Style.striped_cap(canvas, Rect2(rect.end.x - 9, y + 1, 8, 24), palette_id, true, Style.CapEdge.LEFT, _right_cap_bands)
 	canvas.draw_rect(rect, border, false)
 	canvas.draw_string(font, Vector2(x, y + 17), "DETAILS / " + _details.id, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 52, 12, ink)
 	var close := _close_rect()

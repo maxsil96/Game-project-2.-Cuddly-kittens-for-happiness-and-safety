@@ -21,6 +21,12 @@ var _network := Network.new()
 # Neither the latent weld nor the scenario injector is an operator reading.
 var _tie_welded := false
 var _tie_commanded_closed := false
+const TIE_SERVICE_TARGET := "BT-01"
+const TIE_WELD_FINDING := "CONTACT WELDED CLOSED"
+const TIE_CLEAR_FINDING := "NO WELD DETECTED"
+# Received evidence is historical and never derived from latent condition.
+var _tie_inspection: Dictionary = {}
+var _tie_service_outcomes: Dictionary = {}
 var _generators: Array[Dictionary] = []
 var _panels: Array[Dictionary] = []
 var _banks: Array[Dictionary] = []
@@ -168,9 +174,57 @@ func weld_tie_for_scenario(prepare_closed: bool = false) -> bool:
 # Acquisition is a physical work callback, not an operator observation.
 # Only delivery of this evidence will establish the received finding.
 func acquire_service_finding(target: String, _now: int) -> String:
-	if target != "BT-01":
+	if target != TIE_SERVICE_TARGET:
 		return ""
-	return "CONTACT WELDED CLOSED" if _tie_welded else "NO WELD DETECTED"
+	return TIE_WELD_FINDING if _tie_welded else TIE_CLEAR_FINDING
+
+# Equipment authorization uses received diagnosis, not hidden fault truth.
+# A successful received repair supersedes that diagnosis for dispatch
+# purposes; a new inspection can authorize another repair.
+func service_authorization(kind: String, target: String, _now: int) -> bool:
+	if target != TIE_SERVICE_TARGET:
+		return false
+	if kind == "INSPECT":
+		return true
+	if kind != "REPAIR" or _tie_inspection.get("finding") != TIE_WELD_FINDING:
+		return false
+	var outcome: Dictionary = _tie_service_outcomes.get("REPAIR", {})
+	return outcome.is_empty() or not outcome.success or int(outcome.completed_at) < int(_tie_inspection.acquired_at)
+
+static func valid_tie_finding(finding: Variant) -> bool:
+	return finding is String and finding in [TIE_WELD_FINDING, TIE_CLEAR_FINDING]
+
+static func _valid_tie_inspection(record: Variant) -> bool:
+	return record is Dictionary and (record.is_empty() or (record.size() == 2 and record.get("acquired_at") is int and record.acquired_at >= 0 and valid_tie_finding(record.get("finding"))))
+
+static func _valid_tie_outcome(report: Variant, kind: String) -> bool:
+	return report is Dictionary and report.size() == 6 and kind in ["INSPECT", "REPAIR"] and report.get("kind") == kind and report.get("target") == TIE_SERVICE_TARGET and report.get("order") is int and report.order > 0 and report.get("completed_at") is int and report.completed_at >= 0 and report.get("success") is bool and report.get("drone") is String and not report.drone.is_empty()
+
+func receive_service_inspection(report: Dictionary) -> bool:
+	if report.size() != 3 or report.get("target") != TIE_SERVICE_TARGET:
+		return false
+	var record := {"acquired_at": report.get("acquired_at"), "finding": report.get("finding")}
+	if not _valid_tie_inspection(record):
+		return false
+	if not _tie_inspection.is_empty() and record.acquired_at <= _tie_inspection.acquired_at:
+		return record == _tie_inspection
+	_tie_inspection = record
+	return true
+
+func receive_service_outcome(report: Dictionary) -> bool:
+	var kind: String = report.get("kind", "")
+	if not _valid_tie_outcome(report, kind):
+		return false
+	var previous: Dictionary = _tie_service_outcomes.get(kind, {})
+	if not previous.is_empty() and report.order <= previous.order:
+		return report == previous
+	_tie_service_outcomes[kind] = report.duplicate(true)
+	return true
+
+func service_evidence(target: String) -> Dictionary:
+	if target != TIE_SERVICE_TARGET:
+		return {}
+	return {"last": _tie_inspection.duplicate(true), "outcomes": _tie_service_outcomes.duplicate(true)}
 
 # Repair replaces the welded contact mechanism abstractly. Do not execute a
 # previously failed OPEN command automatically; the operator must retry it.
@@ -1296,7 +1350,8 @@ func export_state() -> Dictionary:
 		"local_aux": _save_rows(_local_aux, SAVE_LOCAL_FIELDS),
 		"aux": _save_fields(_aux, SAVE_AUX_FIELDS),
 		"tie_closed": _network.tie_closed, "tie_commanded_closed": _tie_commanded_closed,
-		"tie_welded": _tie_welded, "geo_factor": _geo_factor,
+		"tie_welded": _tie_welded, "tie_inspection": _tie_inspection.duplicate(true),
+		"tie_service_outcomes": _tie_service_outcomes.duplicate(true), "geo_factor": _geo_factor,
 		"solar_factor": _solar_factor, "solar_target": _solar_target,
 		"fuel_l": _fuel_l, "source_order": _source_order.duplicate(),
 		"last_interval": _last_interval.duplicate(true)}
@@ -1329,10 +1384,15 @@ static func _restore_rows(records: Array[Dictionary], fields: Array, data: Varia
 # registry. On failure it is untouched. Rebuilding the forecast on a detached
 # candidate must not rearm AUX AUTO or change a saved operation's progress.
 func restore_state(snapshot: Dictionary) -> bool:
-	if snapshot.size() != 16:
+	if snapshot.size() != 18:
 		return false
 	if not snapshot.get("tie_commanded_closed") is bool or not snapshot.get("tie_welded") is bool:
 		return false
+	if not _valid_tie_inspection(snapshot.get("tie_inspection")) or not snapshot.get("tie_service_outcomes") is Dictionary:
+		return false
+	for kind in snapshot.tie_service_outcomes:
+		if not kind is String or not _valid_tie_outcome(snapshot.tie_service_outcomes[kind], kind):
+			return false
 	if not snapshot.get("tie_closed") is bool or not _save_bounded(snapshot.get("geo_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("solar_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("fuel_l"), 0.0, Config.FUEL_CAPACITY_L):
 		return false
 	if not snapshot.get("solar_target") is String or not snapshot.get("source_order") is Array or not snapshot.get("last_interval") is Dictionary:
@@ -1372,6 +1432,8 @@ func restore_state(snapshot: Dictionary) -> bool:
 	candidate._network.tie_closed = snapshot.tie_closed
 	candidate._tie_commanded_closed = snapshot.tie_commanded_closed
 	candidate._tie_welded = snapshot.tie_welded
+	candidate._tie_inspection = snapshot.tie_inspection.duplicate(true)
+	candidate._tie_service_outcomes = snapshot.tie_service_outcomes.duplicate(true)
 	candidate._geo_factor = float(snapshot.geo_factor)
 	candidate._solar_factor = float(snapshot.solar_factor)
 	candidate._fuel_l = float(snapshot.fuel_l)
@@ -1393,6 +1455,8 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_network = candidate._network
 	_tie_commanded_closed = candidate._tie_commanded_closed
 	_tie_welded = candidate._tie_welded
+	_tie_inspection = candidate._tie_inspection
+	_tie_service_outcomes = candidate._tie_service_outcomes
 	_buses = candidate._buses
 	_geo_factor = candidate._geo_factor
 	_solar_factor = candidate._solar_factor

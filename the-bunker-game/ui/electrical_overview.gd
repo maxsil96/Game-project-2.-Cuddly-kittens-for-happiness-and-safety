@@ -14,6 +14,7 @@ const RenderProbe = preload("res://ui/render_probe.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
 var mesh_geometry := false
+var mixed_geometry := false
 var batched_geometry := false
 var _batch_commands: Array = []
 var _batch_stats: Dictionary = {}
@@ -218,8 +219,8 @@ func _rebuild_static_cache() -> void:
 	if geometry_changed:
 		if _native_geometry and (batched_geometry or mesh_geometry) and (_geometry_commands != _next_geometry or _batch_stats.is_empty()):
 			if capture != null:
-				capture.begin_scope("ui.electrical.mesh.prepare" if mesh_geometry else "ui.electrical.batch.prepare")
-			var prepared := PreparedStroke.prepare(_next_geometry) if mesh_geometry else StrokeBatch.prepare(_next_geometry, true)
+				capture.begin_scope("ui.electrical.mixed.prepare" if mixed_geometry else ("ui.electrical.mesh.prepare" if mesh_geometry else "ui.electrical.batch.prepare"))
+			var prepared := PreparedStroke.prepare(_next_geometry, mixed_geometry) if mesh_geometry else StrokeBatch.prepare(_next_geometry, true)
 			_batch_commands = prepared.commands
 			_batch_stats = prepared.stats
 			if capture != null:
@@ -243,15 +244,18 @@ func _rebuild_static_cache() -> void:
 		var layout := RenderProbe.layout(self, str(_static_pixels) if not _native_geometry else "not applicable",
 			render_omit if _native_geometry else "none", _geometry_commands)
 		if _native_geometry and (batched_geometry or mesh_geometry):
-			layout["prepared_stroke" if mesh_geometry else "stroke_batch"] = _batch_stats
+			layout["prepared_mixed" if mixed_geometry else ("prepared_stroke" if mesh_geometry else "stroke_batch")] = _batch_stats
 			layout["geometry_replay_entries"] = _batch_commands.size()
-		capture.record_composition("electrical.mesh" if _native_geometry and mesh_geometry else ("electrical.batched" if _native_geometry and batched_geometry else ("electrical.native" if _native_geometry else "electrical.cached")),
+		capture.record_composition("electrical." + (_native_geometry_mode() if _native_geometry else "cached"),
 			_geometry_commands, _text_commands.size(), geometry_changed, lettering_changed or header_changed, layout)
 		capture.end_scope()
 
+func _native_geometry_mode() -> String:
+	return "mixed" if mixed_geometry else ("mesh" if mesh_geometry else ("batched" if batched_geometry else "native"))
+
 func _draw_native_geometry() -> void:
 	if _native_geometry and is_inside_tree() and is_visible_in_tree():
-		_replay_geometry(_static_surface, "mesh" if mesh_geometry else ("batched" if batched_geometry else "native"))
+		_replay_geometry(_static_surface, _native_geometry_mode())
 
 func _draw_cached_geometry() -> void:
 	if _owns_geometry():
@@ -271,7 +275,7 @@ func _replay_geometry(target: Control, phase: String) -> void:
 		capture.begin_scope("ui.electrical.replay." + phase)
 	target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	var commands := RenderProbe.geometry_for(_geometry_commands, render_omit) if _native_geometry and render_omit != "none" else _geometry_commands
-	if phase in ["batched", "mesh"]:
+	if phase in ["batched", "mesh", "mixed"]:
 		commands = _batch_commands
 	for command in commands:
 		match command[0]:
@@ -293,8 +297,8 @@ func _replay_geometry(target: Control, phase: String) -> void:
 				target.draw_colored_polygon(command[1], command[2])
 	target.draw_set_transform(Vector2.ZERO)
 	if capture != null:
-		if phase == "mesh" and not _batch_stats.is_empty():
-			capture.record_triangle_submission(_batch_stats.triangle_groups, _batch_stats.vertices, _batch_stats.indices)
+		if phase in ["mesh", "mixed"] and not _batch_stats.is_empty():
+			capture.record_triangle_submission(_batch_stats.triangle_groups, _batch_stats.vertices, _batch_stats.indices, "electrical." + phase)
 		capture.end_scope()
 
 func _draw_direct_text() -> void:

@@ -882,13 +882,17 @@ func _test_welded_tie() -> void:
 	check(not restored.restore_state(invalid) and restored.export_state() == snapshot, "Impossible open welded contact restore rejected atomically")
 	check(not restored.complete_service_repair("UNKNOWN", 140) and restored.export_state() == snapshot, "Wrong repair target rejected")
 	check(restored.complete_service_repair("BT-01", 140), "Physical repair removes weld")
-	check(restored.readings().tie == failed, "Repair does not automatically execute previous OPEN or invent a new observation")
+	check(restored.set_consumer_requests([]), "Reconcile changed repair topology even with no demand changes")
+	check(not restored.readings().tie.closed and not restored.tie_position_mismatch() and is_zero_approx(restored.readings().tie.power_kw), "Repair follows retained OPEN command and reconciles actual power topology")
 	check(not restored.complete_service_repair("BT-01", 140), "Completed weld repair cannot be repeated")
 	check(restored.acquire_service_finding("BT-01", 141) == "NO WELD DETECTED", "Subsequent inspection establishes no weld within its coverage")
 	var repaired := restored.export_state()
 	var repaired_copy := Electrical.new()
-	check(repaired_copy.restore_state(repaired) and repaired_copy.readings() == restored.readings(), "Repaired contact with prior mismatch survives restore")
-	check(repaired_copy.set_tie_closed(false) and not repaired_copy.readings().tie.closed and not repaired_copy.tie_position_mismatch(), "Explicit retry opens repaired contact and clears mismatch")
+	check(repaired_copy.restore_state(repaired) and repaired_copy.readings() == restored.readings(), "Repaired contact in commanded position survives restore")
+	var impossible := repaired.duplicate(true)
+	impossible.tie_closed = true
+	check(not repaired_copy.restore_state(impossible) and repaired_copy.export_state() == repaired, "Healthy contact with unmatched position rejected")
+	check(repaired_copy.set_tie_closed(true) and repaired_copy.readings().tie.closed and not repaired_copy.tie_position_mismatch(), "Repaired contact responds normally to subsequent CLOSE")
 	check_balance(repaired_copy)
 
 func _test_electrical_persistence() -> void:

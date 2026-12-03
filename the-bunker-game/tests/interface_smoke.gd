@@ -2720,6 +2720,19 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 		candidate.queue_free()
 
 func _test_service_center() -> void:
+	var subpage := ServiceCenterPage.new("amber", "logistics_schedule")
+	subpage.size = Vector2(960, 440)
+	root.add_child(subpage)
+	await process_frame
+	await process_frame
+	var redraws: Array[int] = [0]
+	subpage.draw.connect(func() -> void: redraws[0] += 1)
+	subpage.size = Vector2(800, 375)
+	await process_frame
+	await process_frame
+	check(redraws[0] > 0 and subpage._draw_regions.is_empty(), "Direct Service subpage redraws at the resized fitted layout")
+	root.remove_child(subpage)
+	subpage.queue_free()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)

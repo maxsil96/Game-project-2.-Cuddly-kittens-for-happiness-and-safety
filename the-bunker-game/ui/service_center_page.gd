@@ -370,6 +370,8 @@ func _regions_coherent() -> bool:
 
 func _resize_render_cache() -> void:
 	if not _has_layered_geometry():
+		# Directly drawn Service subpages still need their new fitted layout.
+		queue_redraw()
 		return
 	if is_visible_in_tree() and not _geometry_resize_pending and not _size_request_pending and _regions_coherent():
 		var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null

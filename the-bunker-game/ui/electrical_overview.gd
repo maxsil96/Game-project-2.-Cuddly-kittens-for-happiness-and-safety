@@ -265,7 +265,7 @@ func _rebuild_static_cache() -> void:
 			if gauge_geometry:
 				if capture != null:
 					capture.begin_scope("ui.electrical.gauge.spans")
-				var gauge_plan := GaugeBatch.prepare(_next_geometry, _next_gauge_spans, next_scale, _next_background_indices)
+				var gauge_plan := GaugeBatch.prepare(_next_geometry, _next_gauge_spans, next_scale, _next_background_indices if _next_gauge_spans.size() == 3 else [])
 				input = gauge_plan.commands
 				authorized = gauge_plan.authorized_backgrounds
 				_background_indices = _next_background_indices

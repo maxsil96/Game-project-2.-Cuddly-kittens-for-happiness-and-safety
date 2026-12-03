@@ -4,14 +4,14 @@ const Palettes = preload("res://ui/palettes.gd")
 
 enum CapEdge { NONE, LEFT, RIGHT }
 
-static func striped_cap(canvas: Control, rect: Rect2, palette: String, enabled: bool = true, inner_edge: int = CapEdge.NONE) -> void:
-	var ink := Palettes.color(palette, "border_bright" if enabled else "border")
-	canvas.draw_rect(rect, Palettes.color(palette, "background"))
+# Pure geometry construction. Owners may retain the result for an unchanged
+# rectangle; no palette-specific state or unbounded shared cache.
+static func striped_cap_polygons(rect: Rect2) -> Array[PackedVector2Array]:
+	var polygons: Array[PackedVector2Array] = []
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
-		return
+		return polygons
 	# Filled diagonal bands with vertical ends, not stroked segments with
 	# perpendicular end caps. Clip the bands to the cap's actual rectangle.
-	# Geometry is generated only when the owning control redraws.
 	var bounds := PackedVector2Array([
 		rect.position, Vector2(rect.end.x, rect.position.y),
 		rect.end, Vector2(rect.position.x, rect.end.y)])
@@ -25,7 +25,17 @@ static func striped_cap(canvas: Control, rect: Rect2, palette: String, enabled: 
 			start + Vector2(0, BAND)])
 		for clipped in Geometry2D.intersect_polygons(band, bounds):
 			if clipped.size() >= 3:
-				canvas.draw_colored_polygon(clipped, ink)
+				polygons.append(clipped)
+	return polygons
+
+static func striped_cap(canvas: Control, rect: Rect2, palette: String, enabled: bool = true, inner_edge: int = CapEdge.NONE, polygons: Array[PackedVector2Array] = []) -> void:
+	var ink := Palettes.color(palette, "border_bright" if enabled else "border")
+	canvas.draw_rect(rect, Palettes.color(palette, "background"))
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var bands := striped_cap_polygons(rect) if polygons.is_empty() else polygons
+	for band in bands:
+		canvas.draw_colored_polygon(band, ink)
 	# The main button supplies the other three edges; only the edge
 	# adjacent to the caption needs its own divider.
 	if inner_edge != CapEdge.NONE:

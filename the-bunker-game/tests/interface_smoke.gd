@@ -2110,6 +2110,21 @@ func _test_logistics_preview() -> void:
 	app.queue_free()
 	await process_frame
 
+# Inspect actual retained draw commands; no dependency on GPU readback.
+func _service_art_tints(panel: ServiceCenterPage, bay_index: int, slot_index: int) -> Array[Color]:
+	var tints: Array[Color] = []
+	var slot := ServiceCenterPage.slot_rect(bay_index, slot_index)
+	for command in panel._geometry_commands:
+		if command[0] == "texture" and command[1] == ServiceCenterPage.DRONE_ART[bay_index] and slot.encloses(command[2]):
+			tints.append(command[4])
+	return tints
+
+func _service_has_caption(panel: ServiceCenterPage, value: String) -> bool:
+	for command in panel._text_commands:
+		if command[0] == "text" and command[2] == value:
+			return true
+	return false
+
 func _test_service_center() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2146,6 +2161,12 @@ func _test_service_center() -> void:
 	await process_frame
 	await process_frame
 	check(service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty(), "Service center returned from material status with initialized render cache")
+	service._rebuild_render_cache()
+	check(_service_art_tints(service, 0, 0) == [service._color("text_bright")] and _service_art_tints(service, 0, 1) == [service._color("alert_caution")], "Service center docked ready and charging artwork retains task tint")
+	check(_service_has_caption(service, "ASSIGNED 06/06  DOCKED 06"), "Service center header reports assigned and physical dock counts")
+	_tap_button_signals(service.hit_buttons["IBAY-01:slot:0"])
+	service._rebuild_render_cache()
+	check(_service_has_caption(service, "BAY: DOCKED"), "Service center selected docked presence label")
 	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Service center graphical recovery fixture")
 	state.refresh_communications_power()
 	app._refresh_overview()
@@ -2167,6 +2188,8 @@ func _test_service_center() -> void:
 	check(not service._selected_row().has("endurance"), "Service center disabled battery reading omits endurance")
 	check(not unknown_fill, "Service center disabled battery emits no live gauge fill")
 	check(unknown_hatch, "Service center disabled battery emits unavailable hatch geometry")
+	check(_service_art_tints(service, 0, 0) == [service._color("muted")] and _service_has_caption(service, "BAY: AWAY") and _service_has_caption(service, "DISABLED"), "Service center disabled assigned drone silhouette is muted with independent status")
+	check(_service_has_caption(service, "ASSIGNED 06/06  DOCKED 04"), "Service center stranding changes dock count but not assignment")
 	var before := state.export_state()
 	_tap_button_signals(abandon)
 	check(service._confirm_id == "ID-01" and state.export_state() == before and not service.hit_buttons["IBAY-01:cancel"].disabled, "Service center abandonment confirmation is UI-only")
@@ -2180,16 +2203,22 @@ func _test_service_center() -> void:
 	check(service.selected_id == "ID-02" and state.export_state() == before, "Service center held command cannot change target")
 	_tap_button_signals(retrieve)
 	check(state.logistics.drone_docked_state("ID-02") == "RETRIEVING" and state.elapsed_seconds() == 0, "Service center validated retrieval")
+	service._rebuild_render_cache()
+	check(_service_art_tints(service, 1, 0) == [service._color("muted")] and _service_has_caption(service, "RETRIEVAL") and _service_has_caption(service, "ASSIGNED 06/06  DOCKED 05"), "Service center repair drone departure updates retained silhouette and header")
 	_tap_button_signals(slot)
 	_tap_button_signals(abandon)
 	_tap_button_signals(abandon)
 	check(state.logistics.drone_docked_state("ID-01").is_empty() and service._readings.bays[Logistics.INSPECTION_BAY].slots[0].state == "BUILDING", "Service center confirmed abandonment updates reserved slot")
 	_tap_button_signals(slot)
 	check(service.selected_id == "IBAY-01:slot:0", "Service center construction slot selected")
+	service._rebuild_render_cache()
+	check(_service_art_tints(service, 0, 0) == [service._color("muted")] and _service_has_caption(service, "BAY: EMPTY") and _service_has_caption(service, "BUILDING"), "Service center reserved slot displays construction rather than deployed identity")
 	state.electrical.set_connected("FDR-03", false)
 	state.refresh_communications_power()
 	app._refresh_overview()
 	check(service.selected_id.is_empty() and not service._readings.bays[Logistics.INSPECTION_BAY].has("slots") and abandon.disabled and retrieve.disabled, "Service center outage blanks state and revokes commands")
+	service._rebuild_render_cache()
+	check(_service_art_tints(service, 0, 0).is_empty() and _service_art_tints(service, 1, 0).is_empty() and _service_has_caption(service, "ASSIGNED —/06  DOCKED —"), "Service center outage does not assert occupancy or show drone art")
 	var after := state.export_state()
 	service.recovery_requested.emit("abandon", "ID-02", true)
 	check(state.export_state() == after, "Service center unavailable action cannot mutate")

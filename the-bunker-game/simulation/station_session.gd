@@ -238,7 +238,7 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 		_publish_readings()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
 	if accepted and target == "BT-01" and action in ["open", "close"] and model.tie_position_mismatch():
-		message = "%s / %s / POSITION MISMATCH" % [target, action.to_upper()]
+		return {"accepted": true, "message": "%s / %s / POSITION MISMATCH" % [target, action.to_upper()], "position_mismatch": true}
 	return {"accepted": accepted, "message": message}
 
 # Service commands require an observed eligible disabled unit or vacant slot.

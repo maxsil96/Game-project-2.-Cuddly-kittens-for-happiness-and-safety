@@ -32,7 +32,32 @@ static func metadata() -> Dictionary:
 		"display_driver": DisplayServer.get_name(), "max_fps": Engine.max_fps,
 		"revision": _revision()}
 
+static func _scale_summary(result: Dictionary) -> String:
+	var lines: Array[String] = ["MERIDIAN // PRESENTATION SCALE BENCHMARK", "Status: %s / fixture v%s / wall %.3f s / station unchanged: %s" % [result.get("status", ""), result.get("fixture_version", 0), float(result.get("wall_us", 0)) / 1000000.0, result.get("station_unchanged", false)],
+		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")],
+		"Renderer: %s / GPU: %s / window: %s / cap: %s / VSync: %s" % [result.get("rendering_method", ""), result.get("gpu", ""), result.get("window_size", ""), result.get("max_fps", 0), result.get("vsync", "")],
+		"Frame-start gaps, not GPU timings. Entry and phase transition samples are separate."]
+	for case_row in result.get("cases", []):
+		lines.append("\n%dX / %d UNITS / %s / %s" % [case_row.scale, case_row.modules, case_row.backend, case_row.status])
+		for phase in case_row.phases:
+			var frames: Dictionary = phase.frames
+			lines.append("%s | %.2fs | frames %d | P50/P95/P99/max %.3f/%.3f/%.3f/%.3f ms | updates %d/%d" % [phase.phase, float(phase.wall_us) / 1000000.0, frames.count, frames.p50_us / 1000.0, frames.p95_us / 1000.0, frames.p99_us / 1000.0, frames.max_us / 1000.0, phase.completed_updates, phase.applied_updates])
+			if phase.has("layout"):
+				var layout: Dictionary = phase.layout
+				lines.append("  source %d | text %d (%d chars) | projection %s" % [layout.source_entries, layout.text_entries, layout.text_characters, layout.projected_scale])
+			if phase.has("first_draw_callback_us"):
+				lines.append("  entry construct %.3f ms | draw callbacks %.3f ms | next observed frame %.3f ms" % [phase.construct_us / 1000.0, phase.first_draw_callback_us / 1000.0, phase.first_observed_frame_us / 1000.0])
+			if frames.canvas_samples > 0:
+				lines.append("  root draws mean/max %.1f/%d | samples %d" % [frames.canvas_draw_calls_mean, frames.canvas_draw_calls_max, frames.canvas_samples])
+			if phase.has("work"):
+				lines.append("  work: " + str(phase.work))
+			for scope in phase.scope_report.scopes:
+				lines.append("  %s | calls %d | incl/excl %.3f/%.3f ms | max %.3f ms" % [scope.scope, scope.calls, scope.inclusive_us / 1000.0, scope.exclusive_us / 1000.0, scope.max_us / 1000.0])
+	return "\n".join(lines) + "\n"
+
 static func summary(result: Dictionary) -> String:
+	if result.get("mode") == "presentation_scale":
+		return _scale_summary(result)
 	var lines: Array[String] = ["MERIDIAN // SIMULATION PROFILE",
 		"Mode: %s / workload: %s / instrumented: %s" % [result.get("mode", ""), result.get("case", ""), result.get("instrumented", false)],
 		"Completed seconds: %s / wall seconds: %.3f / measured work seconds: %.3f" % [result.get("completed_seconds", 0), float(result.get("wall_us", 0)) / 1000000.0, float(result.get("work_us", 0)) / 1000000.0],

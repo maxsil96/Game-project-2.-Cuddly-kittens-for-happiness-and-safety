@@ -166,6 +166,9 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSFORM_CHANGED and gauge_geometry and is_inside_tree():
 		# Parent transforms can change the support guard without resizing.
+		# Retire the old retained draw list even if a draw precedes rebuild.
+		if is_instance_valid(_static_surface):
+			_static_surface.queue_redraw()
 		_invalidate_static()
 
 # Pinned 4.7.2 viewport.cpp applies stretch * global_canvas_transform to
@@ -187,6 +190,8 @@ func _resize_static_cache() -> void:
 	if not _has_layered_geometry():
 		return
 	_size_request_pending = true
+	if gauge_geometry and is_instance_valid(_static_surface):
+		_static_surface.queue_redraw()
 	_invalidate_static()
 
 func _cache_visibility_changed() -> void:

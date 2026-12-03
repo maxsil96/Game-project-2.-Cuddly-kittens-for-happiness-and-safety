@@ -136,12 +136,14 @@ func record_canvas_sample(draw_calls: int, objects: int, primitives: int) -> voi
 	row.canvas_objects_total += objects
 	row.canvas_primitives_total += primitives
 
-# Actual script submission requests; not GPU upload timings. Each ordinary
-# native draw-list replay can recreate the engine-owned polygon buffers.
+# A transient replay used the original native commands rather than an
+# outdated gauge plan. Do not count it as a triangle submission.
 func record_gauge_guard_fallback() -> void:
 	var row := _graphics_row("electrical.gauge")
 	row["gauge_guard_replay_fallbacks"] = int(row.get("gauge_guard_replay_fallbacks", 0)) + 1
 
+# Actual script submission requests; not GPU upload timings. Each ordinary
+# native draw-list replay can recreate the engine-owned polygon buffers.
 func record_triangle_submission(groups: int, vertices: int, indices: int, bucket: String = "electrical.mesh") -> void:
 	if bucket not in ["electrical.mesh", "electrical.mixed", "electrical.gauge"]:
 		return

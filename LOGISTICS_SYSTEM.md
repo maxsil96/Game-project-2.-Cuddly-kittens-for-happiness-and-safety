@@ -115,7 +115,7 @@ Distinguish diagnosis, operational recovery (restart or reconfiguration), workar
 
 Develop the service center first, with real shared servicing behavior and explicit equipment-owner boundaries. A minimal integration contract should cover stable target identity, supported service, eligibility/prerequisites, inspection outcome, accepted completion and subsequent observations. These are responsibilities, not finalized method signatures. The station coordinator mediates explicit requests and outcomes; equipment owners need not duplicate the shared schedule or repair queue, and LOGISTICS need not know the internal workings of every machine.
 
-Use clearly identified development/test fixtures where other equipment owners do not yet implement faults and servicing. Integrate at least one real equipment owner early enough to validate the contract before broad adoption by other subsystem development work. Do not introduce permanent fictional test equipment, a universal component-level damage model, or a generic repair framework in advance of demonstrated need. Concrete interfaces, scheduling algorithm, explicit operation durations and partial-power allocation remain open; the provisional fleet, charging and power parameters are specified below.
+Use clearly identified development/test fixtures where other equipment owners do not yet implement faults and servicing. Integrate at least one real equipment owner early enough to validate the contract before broad adoption by other subsystem development work. Do not introduce permanent fictional test equipment, a universal component-level damage model, or a generic repair framework in advance of demonstrated need. Concrete interfaces, scheduling algorithm, remaining operation timing details and partial-power allocation remain open; the provisional fleet, charging, power and operation parameters are specified below.
 
 ## Service center and drone operations
 
@@ -178,13 +178,27 @@ Use deterministic, staggered initial charge values for a given scenario; the exa
 
 Explicit dispatch requires sufficient readiness for the task and return; exact task-specific endurance costs, initial dispatch policy, turnaround beyond charging and partial-power rules remain open. Loss of sustained charging capability must eventually reduce routine capacity, not stop all autonomous drones instantaneously or permit indefinite activity. Do not advance charging without applicable delivered power.
 
+### Provisional explicit operation durations
+
+All durations below are initial gameplay parameters in simulated seconds, subject to balancing and equipment-specific refinement. They specify required elapsed eligible work, not guaranteed completion times.
+
+| Operation or phase | Provisional duration |
+| --- | ---: |
+| Outbound dispatch/travel for a targeted inspection | 30 s |
+| Targeted inspection at equipment | 10 s |
+| Outbound dispatch/travel for a repair | 30 s |
+| Repair work (including specialized bay drone repair) | 10 s |
+| Replacement drone construction | 300 s |
+
+A targeted inspection or external repair can therefore finish its on-site work 40 seconds after dispatch under uninterrupted eligible conditions, excluding queuing, material delivery and reporting delays. The assigned drone remains committed through required return travel; availability is restored only after the applicable return and readiness/turnaround requirements. The proposed symmetric 30-second return travel (70 seconds for uninterrupted outbound, work and return) remains subject to confirmation. Exact retrieval timing, exceptional minimum bay recovery duration and other operation-specific prerequisites remain open. The ordinary 10-second repair value does not establish a universal fault model or override the distinct autonomous minimum-recovery guarantee. Preserve actual elapsed progress and prerequisites across interruption, save/load and sleep; never complete work merely because an estimate expires.
+
 ### Disabled drone retrieval and abandonment
 
 Drones are complex equipment: full repair is performed only in the appropriate bay. A repair drone can recover a disabled drone in the field by restoring sufficient mobility for its return; it does not restore normal service readiness there.
 
 The operator can request retrieval of a disabled drone. Abstract retrieval as a timed operation that occupies one available repair drone until the disabled unit has been returned to its bay. Then release the retrieving repair drone for ordinary readiness/turnaround and begin the recovered unit's timed bay repair when prerequisites permit. The disabled unit retains its slot throughout. Interrupted retrieval must not silently complete or free capacity before the relevant outcome; exact interruption and recovery rules follow the operation design.
 
-The operator may instead explicitly **ABANDON** a disabled drone after confirmation. This irreversibly removes it from the recoverable fleet and releases its assigned slot. Abandonment authorizes replacement production in that slot, including reservation of capacity while production is pending or active. Validate identity, eligibility and conflicting retrieval commitments; abandonment must not leave an orphaned assignment or allow a later recovery of the removed unit. Replacement is a timed bay operation, not immediate respawn. Producing a new drone from scratch should take longer than ordinary retrieval and bay repair under comparable functioning conditions. Exact durations, material costs, cancellation semantics and automatic replenishment of other empty slots remain open.
+The operator may instead explicitly **ABANDON** a disabled drone after confirmation. This irreversibly removes it from the recoverable fleet and releases its assigned slot. Abandonment authorizes replacement production in that slot, including reservation of capacity while production is pending or active. Validate identity, eligibility and conflicting retrieval commitments; abandonment must not leave an orphaned assignment or allow a later recovery of the removed unit. Replacement is a timed bay operation, not immediate respawn. Producing a new drone from scratch should take longer than ordinary retrieval and bay repair under comparable functioning conditions. Replacement construction has a provisional duration of 300 seconds; material costs, cancellation semantics and automatic replenishment of other empty slots remain open.
 
 ### Bay recovery and fleet replacement
 
@@ -291,7 +305,7 @@ Begin with the service center and its shared inspection and repair capabilities,
 
 - Installed warehouse and reclamation machinery; capacities, operational stock categories, processing and return benefits; detailed service center machinery and confirmation of proposed production/repair concurrency limits.
 - Exact initial charge distribution and operational states, readiness/transition rules, explicit task endurance and turnaround beyond charging, partial-power allocation (including possible centralized sub-component allocation), integrated maintenance mechanisms and remaining eligible machinery.
-- Concrete inspection cadence/coverage and scheduler algorithm using the provisional throughput, overdue metrics, travel and operation timings, interruption, prioritization, and fault-specific automatic/manual authorization rules.
+- Concrete inspection cadence/coverage and scheduler algorithm using the provisional throughput, overdue metrics, confirmation of return travel and remaining operation timings (including retrieval), interruption, prioritization, and fault-specific automatic/manual authorization rules.
 - Minimum bay recovery mechanism, power/time/throughput and viable supply dependencies; replacement and retrieval costs, abandonment eligibility and production cancellation/other empty-slot policy.
 - Concrete equipment-owner servicing and reporting interfaces, bounded pending evidence retention/delivery, simulation/persistence contract and initial integration target.
 - Preventative maintenance, repair outcomes, distribution abstraction, spatial accessibility and recovery of other logistics infrastructure.

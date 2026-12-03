@@ -1055,13 +1055,12 @@ func _draw_tie(tie: Dictionary) -> void:
 	_center(480, 132, tie.id + (" !" if abnormal else ""), 12, fault_ink if abnormal else _ink)
 	_center(480, 145, "CLOSED" if tie.closed else "OPEN", 10, fault_ink if abnormal else (_accent if tie.closed else _dim))
 	if mismatch:
-		# Retain a solid indication of the actual contact position while the
-		# independent red attempt marker oscillates around its pivot.
+		# The retained fault layer supplies the alternating contact glyph.
+		# Actual position remains explicit in the CLOSED/OPEN text and flow.
 		_line(Vector2(x1, cy), Vector2(473, cy), _bus_ink(tie.from))
 		_line(Vector2(487, cy), Vector2(x2, cy), _bus_ink(tie.to))
 		_shape_circle(Vector2(473, cy), 1.8, fault_ink)
 		_shape_circle(Vector2(487, cy), 1.8, fault_ink)
-		_line(Vector2(473, cy), Vector2(487, cy if tie.closed else cy - 9), Color(fault_ink, 0.65))
 	else:
 		if diagnosed:
 			_center(480, 157, "WELD REPORTED", 9, _warn)
@@ -1356,33 +1355,40 @@ func _right(pos: Vector2, value: String, font_size: int, color: Color) -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_text(pos - Vector2(width, 0), value, font_size, color)
 
-# Two retained drawing items: an attempted-motion marker and a pulsing
-# message. Transform/modulation updates never rebuild the static schematic.
+# Retained open/closed glyphs and a stepped message. Visibility changes
+# only at blink boundaries; no static schematic rebuild or model commands.
 class TieFaultEffect:
 	extends Control
 
-	const PERIOD := 1.4
+	const STEP := 0.5
+	const PERIOD := STEP * 2.0
 	var palette_id := "amber"
 	var phase := 0.0
 	var _fault_active := false
 	var _layer: Node2D
-	var _blade: Node2D
+	var _closed_blade: Node2D
+	var _open_blade: Node2D
 	var _message: Node2D
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_layer = Node2D.new()
 		add_child(_layer)
-		_blade = Node2D.new()
-		_blade.position = Vector2(473, 166)
-		_layer.add_child(_blade)
-		_blade.draw.connect(_draw_blade)
+		_closed_blade = Node2D.new()
+		_closed_blade.position = Vector2(473, 166)
+		_layer.add_child(_closed_blade)
+		_closed_blade.draw.connect(_draw_blade.bind(_closed_blade, true))
+		_open_blade = Node2D.new()
+		_open_blade.position = Vector2(473, 166)
+		_layer.add_child(_open_blade)
+		_open_blade.draw.connect(_draw_blade.bind(_open_blade, false))
 		_message = Node2D.new()
 		_layer.add_child(_message)
 		_message.draw.connect(_draw_message)
 		resized.connect(_fit)
 		visibility_changed.connect(_update_processing)
 		_fit()
+		_update_pose()
 		_update_processing()
 
 	func set_fault_active(value: bool) -> void:
@@ -1409,12 +1415,16 @@ class TieFaultEffect:
 		_update_pose()
 
 	func _update_pose() -> void:
-		var attempt := 0.5 - 0.5 * cos(phase * TAU / PERIOD)
-		_blade.rotation = -0.57 * attempt
-		_message.self_modulate.a = lerpf(0.55, 1.0, attempt)
+		var closed := phase < STEP
+		if _closed_blade.visible != closed:
+			_closed_blade.visible = closed
+			_open_blade.visible = not closed
+		elif _open_blade.visible == closed:
+			_open_blade.visible = not closed
+		_message.self_modulate.a = 1.0 if closed else 0.45
 
-	func _draw_blade() -> void:
-		_blade.draw_line(Vector2.ZERO, Vector2(16.6, 0), Palettes.color(palette_id, "alert_warning"), 1.6, true)
+	func _draw_blade(blade: Node2D, closed: bool) -> void:
+		blade.draw_line(Vector2.ZERO, Vector2(14, 0 if closed else -9), Palettes.color(palette_id, "alert_warning"), 1.6, true)
 
 	func _draw_message() -> void:
 		var font := get_theme_default_font()

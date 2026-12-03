@@ -389,33 +389,42 @@ func _rebuild_render_cache() -> void:
 	_collecting = true
 	_draw_content()
 	_collecting = false
-	if _geometry_resize_pending or _next_geometry != _geometry_commands:
+	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands
+	if geometry_changed:
 		_geometry_commands = _next_geometry
 		_geometry_resize_pending = false
 		if _native_geometry:
 			_geometry_surface.queue_redraw()
 		else:
 			workspace_geometry.request_render(self)
-	if _next_text != _text_commands:
+	var text_changed := _next_text != _text_commands
+	if text_changed:
 		_text_commands = _next_text
 		_text_surface.queue_redraw()
 	if capture != null:
+		capture.record_composition("service.native" if _native_geometry else "service.cached",
+			_geometry_commands, _text_commands.size(), geometry_changed, text_changed,
+			{"logical_size": str(size), "screen_scale": str(get_screen_transform().get_scale().abs()),
+			"cache_pixels": str(_geometry_pixels) if not _native_geometry else "not applicable"})
 		capture.end_scope()
 
 func _draw_native_geometry() -> void:
 	if _native_geometry and is_inside_tree() and is_visible_in_tree():
-		_replay_geometry(_geometry_surface)
+		_replay_geometry(_geometry_surface, "native")
 
 func _draw_cached_geometry() -> void:
 	if _owns_geometry():
-		_replay_geometry(_geometry_surface)
+		_replay_geometry(_geometry_surface, "cached")
 		workspace_geometry.mark_drawn(self)
 
 func _draw_bridge_geometry() -> void:
 	if _owns_geometry():
-		_replay_geometry(workspace_geometry.bridge)
+		_replay_geometry(workspace_geometry.bridge, "bridge")
 
-func _replay_geometry(target: Control) -> void:
+func _replay_geometry(target: Control, phase: String) -> void:
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.service.replay." + phase)
 	for command in _geometry_commands:
 		match command[0]:
 			"transform":
@@ -427,10 +436,15 @@ func _replay_geometry(target: Control) -> void:
 			"texture":
 				target.draw_texture_rect(command[1], command[2], command[3], command[4])
 	target.draw_set_transform(Vector2.ZERO)
+	if capture != null:
+		capture.end_scope()
 
 func _draw_cached_text() -> void:
 	# Direct live lettering and compact gauge fills share the overlay.
-	# Neither can invalidate the much larger offscreen geometry target.
+	# Neither invalidates the static geometry layer.
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.service.text.draw")
 	for command in _text_commands:
 		match command[0]:
 			"transform":
@@ -440,6 +454,8 @@ func _draw_cached_text() -> void:
 			"gauge":
 				_draw_live_gauge(_text_surface, command[1], command[2], command[3])
 	_text_surface.draw_set_transform(Vector2.ZERO)
+	if capture != null:
+		capture.end_scope()
 
 # Exact existing segment semantics, including proportional partial fill.
 # Full segments are combined into a single textured primitive.

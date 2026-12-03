@@ -98,6 +98,9 @@ static func run(check: Callable) -> void:
 	corrupt = snapshot.duplicate(true)
 	corrupt.pending_services[0].completed_at = 39
 	check.call(not restored.restore_state(corrupt, 40) and restored.export_state() == snapshot, "Service rejects mismatched completion report")
+	corrupt = snapshot.duplicate(true)
+	corrupt.rota.pending.clear()
+	check.call(not restored.restore_state(corrupt, 40) and restored.export_state() == snapshot, "Service rejects successful inspection outcome without evidence")
 	check.call(_step(owner, fixture, 41, 69, false) and owner.drone_docked_state("ID-01") == "RETURNING", "Service returning drone remains committed")
 	# At t=70 the routine cursor also attempts A, but the explicit finding
 	# has already been acquired at t=40; these are distinct observations.
@@ -157,3 +160,30 @@ static func run(check: Callable) -> void:
 	check.call(not owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service).is_empty(), "Service coincident targeted request")
 	check.call(_step(owner, fixture, 1, 40, false), "Service coincident routine and targeted acquisition")
 	check.call(fixture.acquisitions == [{"target": "A", "at": 40}] and owner.export_state().rota.pending.size() == 1 and owner.export_state().rota.credit == 0, "Service shared completion boundary samples once")
+	_evidence_and_counter_checks(check)
+
+static func _evidence_and_counter_checks(check: Callable) -> void:
+	var owner := Logistics.new(["A"])
+	var fixture := ServiceFixture.new()
+	fixture.accepts_reports = false
+	check.call(not owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service).is_empty(), "Service independently retained result fixture")
+	check.call(_step(owner, fixture, 1, 40), "Service delivers finding while result receipt is rejected")
+	var snapshot := owner.export_state()
+	var restored := Logistics.new(["A"])
+	check.call(snapshot.rota.pending.is_empty() and snapshot.rota.latest.A.acquired_at == 40 and snapshot.pending_services.size() == 1 and restored.restore_state(snapshot, 40), "Service received finding satisfies retained successful outcome")
+	check.call(_step(owner, fixture, 41, 300), "Service routine observations continue with separately retained outcome")
+	snapshot = owner.export_state()
+	check.call(snapshot.rota.latest.A.acquired_at > 40 and snapshot.pending_services.size() == 1 and restored.restore_state(snapshot, 300) and restored.export_state() == snapshot, "Service superseded finding satisfies retained successful outcome")
+	var corrupt := snapshot.duplicate(true)
+	corrupt.rota.latest.clear()
+	check.call(not restored.restore_state(corrupt, 300) and restored.export_state() == snapshot, "Service rejects retained success after evidence removal")
+
+	owner = Logistics.new([], 0, ["C"])
+	snapshot = owner.export_state()
+	snapshot.next_order = Logistics.COUNTER_LIMIT - 1
+	check.call(owner.restore_state(snapshot) and owner.request_service(Logistics.REPAIR, "C", 0, _supply(owner), fixture.can_service).get("order") == Logistics.COUNTER_LIMIT - 1, "Service may issue final representable operation identity")
+	snapshot = owner.export_state()
+	check.call(snapshot.next_order == Logistics.COUNTER_LIMIT and owner.request_service(Logistics.REPAIR, "C", 0, _supply(owner), fixture.can_service).is_empty() and owner.export_state() == snapshot, "Service exhausted operation identity cannot advance")
+	corrupt = snapshot.duplicate(true)
+	corrupt.next_order = Logistics.COUNTER_LIMIT + 1
+	check.call(not owner.restore_state(corrupt) and owner.export_state() == snapshot, "Service rejects counter beyond defensive limit")

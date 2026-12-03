@@ -541,7 +541,7 @@ func _draw_bay(index: int) -> void:
 	_right(rect.position + Vector2(rect.size.x - 10, 13), "DEL / REQ", 10, "muted")
 	_right(rect.position + Vector2(rect.size.x - 10, 34), _power_label(bay), 15, "text_bright" if available else "muted")
 	_line(rect, rect.position.y + 45)
-	_caption(rect.position + Vector2(10, 59), "ASSIGNED %02d/06" % bay.assigned if available else "ASSIGNED —/06", 11, "muted")
+	_fit_text(rect.position + Vector2(10, 59), "ASSIGNED %02d/06  DOCKED %02d" % [bay.assigned, bay.docked] if available else "ASSIGNED —/06  DOCKED —", 209, 11, "muted")
 	_right(rect.position + Vector2(rect.size.x - 10, 59), "BUILD QUEUE %d" % bay.production_count if available else "BUILD QUEUE —", 11, "muted")
 	for slot in range(Model.SLOT_COUNT):
 		_draw_slot(index, slot)
@@ -586,7 +586,10 @@ func _draw_slot(index: int, slot: int) -> void:
 	else:
 		_right(rect.position + Vector2(140, 17), UNKNOWN, 12, "muted")
 	var texture: Texture2D = DRONE_ART[index]
-	_shape_texture(texture, fitted_art(Rect2(rect.position + Vector2(6, 25), Vector2(48, 43)), texture.get_size()), false, _color(role))
+	# The retained silhouette belongs to the assigned slot, not a live image
+	# of equipment physically present. Away and reserved slots are muted;
+	# the task text retains its independent status/alert role.
+	_shape_texture(texture, fitted_art(Rect2(rect.position + Vector2(6, 25), Vector2(48, 43)), texture.get_size()), false, _color(role if row.docked else "muted"))
 	var bar := Rect2(rect.position + Vector2(59, 26), Vector2(GAUGE_SIZE))
 	if row.has("endurance"):
 		_draw_segment_bar(bar, float(row.endurance) / Model.ENDURANCE_SECONDS, role)
@@ -606,7 +609,7 @@ func _draw_slot(index: int, slot: int) -> void:
 	elif row.has("remaining"):
 		info = _duration(row.remaining)
 	elif status == "READY":
-		info = "AVAILABLE"
+		info = "DOCKED"
 	elif status == "DISABLED":
 		info = "RECOVERY"
 	_fit_text(rect.position + Vector2(59, 64), info, 85, 11, "muted")
@@ -646,7 +649,9 @@ func _draw_information() -> void:
 	if not row.is_empty():
 		var status: String = row.state
 		var role := _status_role(status)
-		_caption(Vector2(354, 97), str(row.id) if not str(row.id).is_empty() else "FLEET SLOT %d" % (row.slot + 1), 16, "text_bright")
+		_fit_text(Vector2(354, 97), str(row.id) if not str(row.id).is_empty() else "FLEET SLOT %d" % (row.slot + 1), 152, 16, "text_bright")
+		var presence := "EMPTY" if str(row.id).is_empty() else ("DOCKED" if row.docked else "AWAY")
+		_right(Vector2(606, 97), "BAY: " + presence, 11, "text_bright" if row.docked else "muted")
 		var task := status + (" / " + str(row.operation) if row.has("operation") else "")
 		_fit_text(Vector2(354, 117), task, 252, 13, role)
 		if status == "VACANT":
@@ -684,8 +689,8 @@ func _draw_information() -> void:
 		_caption(Vector2(354, 98), selected_id, 16, "text_bright")
 		_detail_field(124, "CONDITION", str(bay.get("condition", "NO TELEMETRY")))
 		_detail_field(146, "SUPPLY", _power_label(bay))
-		_detail_field(168, "DOCK CAPACITY", str(bay.get("dock_limit", UNKNOWN)))
-		_detail_field(190, "ASSIGNED", str(bay.get("assigned", UNKNOWN)))
+		_detail_field(168, "CHARGE/FIX SLOTS", str(bay.get("dock_limit", UNKNOWN)))
+		_detail_field(190, "DOCKED / ASSIGNED", "%02d / %02d" % [bay.docked, bay.assigned] if bay.get("available", false) else UNKNOWN)
 		_detail_field(212, "BUILD QUEUE", str(bay.get("production_count", UNKNOWN)))
 	elif selected_id == Model.MATERIAL_PICKUP:
 		_caption(Vector2(354, 98), Model.MATERIAL_PICKUP, 16, "text_bright")

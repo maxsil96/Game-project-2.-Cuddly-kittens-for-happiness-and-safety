@@ -88,6 +88,7 @@ func _run() -> void:
 	await _test_logistics_navigation()
 	await _test_logistics_layout()
 	await _test_logistics_preview()
+	await _test_logistics_live_traffic()
 	await _test_service_center()
 	await _test_logistics_debug()
 	await _test_shared_softkey_holds()
@@ -1973,29 +1974,37 @@ func _test_logistics_navigation() -> void:
 
 func _test_logistics_layout() -> void:
 	var bounds := Rect2(Vector2.ZERO, LogisticsPage.CANVAS)
+	var header := Rect2(0, 0, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_HEADER_HEIGHT)
+	var body := Rect2(0, LogisticsPage.OVERVIEW_HEADER_HEIGHT, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_Y - LogisticsPage.OVERVIEW_HEADER_HEIGHT)
+	var footer := Rect2(0, LogisticsPage.OVERVIEW_FOOTER_Y, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_HEIGHT)
+	check(LogisticsPage.OVERVIEW_HEADER_HEIGHT == ElectricalOverview.HEADER_SIZE.y and LogisticsPage.OVERVIEW_HEADER_HEIGHT == ServiceCenterPage.HEADER_HEIGHT, "Logistics overview uses common instrument header height")
 	for rect in LogisticsPage.SUMMARY_RECTS:
-		check(bounds.encloses(rect) and not rect.intersects(LogisticsPage.DEPOT_RECT), "Supervision readout fits above facilities")
-		for facility in LogisticsPage.FACILITY_RECTS:
-			check(not rect.intersects(facility.grow_individual(0.0, 24.0, 0.0, 0.0)), "Supervision readout clears facility and external caption")
-	check(bounds.encloses(LogisticsPage.ACTIVITY_RECT), "Station activity register fits canvas")
+		check(header.encloses(rect), "Supervision readout fits independent header")
+	check(body.encloses(LogisticsPage.DEPOT_RECT) and body.encloses(LogisticsPage.ACTIVITY_RECT) and bounds.encloses(footer), "Station activity and depot fit between anchored header and footer")
 	for facility in LogisticsPage.FACILITY_RECTS:
 		check(not facility.intersects(LogisticsPage.ACTIVITY_RECT), "Station activity does not overlap facility target")
 	for column in LogisticsPage.ACTIVITY_COLUMNS:
 		check(LogisticsPage.ACTIVITY_RECT.encloses(column), "Activity column fits station register")
-	check(bounds.encloses(LogisticsPage.COMMAND_STRIP) and not LogisticsPage.COMMAND_STRIP.intersects(LogisticsPage.ACTIVITY_RECT), "Reserved command strip fits below activity")
-	for bay in LogisticsPage.COMMAND_BAYS:
-		check(LogisticsPage.COMMAND_STRIP.encloses(bay), "Reserved well fits command strip")
+	check(not footer.intersects(LogisticsPage.ACTIVITY_RECT), "Footer clears activity register")
+	check(LogisticsPage.FACILITY_RECTS[0].position.x == ServiceCenterPage.BAY_RECTS[0].position.x and LogisticsPage.FACILITY_RECTS[2].end.x == ServiceCenterPage.BAY_RECTS[1].end.x, "Facility panels share service-center outer margins")
+	check(LogisticsPage.ACTIVITY_RECT.position.x == LogisticsPage.FACILITY_RECTS[0].position.x and LogisticsPage.ACTIVITY_RECT.end.x == LogisticsPage.FACILITY_RECTS[2].end.x, "Activity register aligns with outer facility panels")
 	for index in range(LogisticsPage.FACILITY_RECTS.size()):
 		var facility: Rect2 = LogisticsPage.FACILITY_RECTS[index]
 		var texture: Texture2D = LogisticsPage.ART[index]
 		var art := LogisticsPage.facility_art_rect(facility, texture.get_size())
 		check(texture.get_width() > 0 and texture.get_height() > 0 and is_equal_approx(art.size.aspect(), texture.get_size().aspect()), "Facility texture is imported and aspect fitted")
-		var available := Rect2(facility.position + Vector2(10, 5), facility.size - Vector2(20, 33))
+		var available := Rect2(facility.position + Vector2(10, LogisticsPage.FACILITY_HEADER_HEIGHT + 5), facility.size - Vector2(20, LogisticsPage.FACILITY_HEADER_HEIGHT + 33))
 		check(available.grow(0.01).encloses(art) and art.end.y <= facility.end.y - 24.0 and art.size.x > 0.0 and art.size.y > 0.0, "Imported artwork clears footer and fits available rectangle")
 		for source_size in [Vector2(320, 624), Vector2(1024, 160), Vector2(256, 256)]:
 			var alternative := LogisticsPage.facility_art_rect(facility, source_size)
 			check(available.grow(0.01).encloses(alternative) and is_equal_approx(alternative.size.aspect(), source_size.aspect()), "Alternative SVG aspect ratio remains drop-in compatible")
-		check(not facility.intersects(LogisticsPage.COMMAND_STRIP), "Facility target clears reserved commands")
+		check(body.encloses(facility) and not facility.intersects(footer), "Facility target clears anchored chrome")
+	# Repositioned facility boundaries retain all route endpoints.
+	var routes := LogisticsPage.ROUTE_POINTS
+	var facilities := LogisticsPage.FACILITY_RECTS
+	check(routes[0][1].y == facilities[0].position.y and routes[1][2].y == facilities[1].position.y, "Depot routes meet facility top edges")
+	check(routes[2][0].x == facilities[0].end.x and routes[2][1].x == facilities[1].position.x and routes[3][0].x == facilities[1].end.x and routes[3][1].x == facilities[2].position.x, "Interfacility routes meet new side edges")
+	check(routes[4][1].y == facilities[0].end.y and routes[5][0].y == facilities[1].end.y and routes[6][0].y == facilities[2].end.y and routes[7][1].y == facilities[2].end.y, "Station-facing guideways retain facility attachment")
 	# Straight and bent full-length tracks share a centerline with activity glyphs.
 	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
 		var left := LogisticsPage.offset_rail(points, -2.0)
@@ -2029,7 +2038,17 @@ func _test_logistics_layout() -> void:
 			var workspace: Rect2 = shell.content.get_global_rect()
 			for button in overview.facility_buttons.values():
 				check(workspace.encloses(button.get_global_rect()) and button.size.x > 100.0 and button.size.y > 60.0, "Logistics facility target fits: " + palette)
-			check(overview.find_children("*", "Button", true, false).size() == 3, "Reserved command wells are not interactive controls")
+			var factor := LogisticsPage.overview_chrome_scale(overview.size.x)
+			check(is_equal_approx(factor, ElectricalOverview.header_scale(overview.size.x)), "Overview header width scaling matches ELECTRICAL")
+			var upper := LogisticsPage.OVERVIEW_HEADER_HEIGHT * factor
+			var lower := overview.size.y - LogisticsPage.OVERVIEW_FOOTER_HEIGHT * factor
+			check(overview._offset.y + LogisticsPage.OVERVIEW_HEADER_HEIGHT * overview._scale >= upper - 0.01 and overview._offset.y + LogisticsPage.OVERVIEW_FOOTER_Y * overview._scale <= lower + 0.01, "Fitted overview body respects anchored chrome")
+			for index in range(LogisticsPage.ORDER.size()):
+				var rect: Rect2 = LogisticsPage.FACILITY_RECTS[index]
+				var button: Button = overview.facility_buttons[LogisticsPage.ORDER[index]]
+				check(button.position.is_equal_approx(overview._offset + rect.position * overview._scale) and button.size.is_equal_approx(rect.size * overview._scale), "Facility hit regions follow body transform")
+			check(overview._live_register.position.is_equal_approx(overview._offset) and overview._live_register.scale.is_equal_approx(Vector2.ONE * overview._scale), "Service register shares body transform")
+			check(overview.find_children("*", "Button", true, false).size() == 3, "Footer adds no unsupported interactive controls")
 			check(overview._paths.size() == LogisticsPage.ROUTE_POINTS.size() and overview._activity_layer == null and overview._glyphs.is_empty() and overview._endpoint_glows.is_empty() and overview._route_highlights.is_empty(), "Static overview allocates no preview effects")
 			check(not overview.is_processing(), "No recurring work for static logistics schematic")
 			shell.content.remove_child(overview)
@@ -2110,6 +2129,107 @@ func _test_logistics_preview() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_logistics_live_traffic() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	var state: State = session.state
+	app._dispatch(4)
+	var overview: LogisticsPage = app._logistics_page
+	check(overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
+	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Live overview two retrieval targets")
+	state.refresh_communications_power()
+	check(session.logistics_command("retrieve", "ID-01").accepted, "Live overview first retrieval dispatched")
+	check(overview._live_layer != null and overview._live_glyphs.size() == Logistics.SLOT_COUNT and overview._live_highlights.size() == 2, "Live overview bounded pool allocated on demand")
+	var first = overview._live_glyphs[0]
+	check(first.is_visible_in_tree() and not first.recovery and overview._live_highlights[0].visible and not overview._live_highlights[1].visible, "Live outbound single drone and outgoing guideway")
+	check(overview._live_register.values == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")
+	var start_position: Vector2 = first.position
+	var transitions := [0, 0]
+	first.visibility_changed.connect(func() -> void: transitions[0] += 1)
+	overview._live_highlights[0].visibility_changed.connect(func() -> void: transitions[1] += 1)
+	check(session.set_time_rate(1), "Live overview accepts normal time rate")
+	session.advance_realtime(5.0)
+	check(overview._live_register.values[2] == "01:05" and first.position.y > start_position.y, "Live travel follows normal real-time advancement")
+	check(session.set_time_rate(5), "Live overview accepts accelerated time rate")
+	session.advance_realtime(2.0)
+	check(overview._live_register.values[2] == "00:55" and first.position.y > start_position.y and overview._live_glyphs[0] == first, "Live travel follows fivefold real-time advancement and retains glyph identity")
+	var expected_midpoint: Vector2 = overview._paths[LogisticsPage.SERVICE_OUT_ROUTE].points[0].lerp(overview._paths[LogisticsPage.SERVICE_OUT_ROUTE].points[1], 0.5)
+	check(first.position.is_equal_approx(expected_midpoint), "Live travel reaches exact simulated midpoint at either rate")
+	check(transitions == [0, 0], "Continuous travel causes no redundant glyph or route visibility changes")
+	var midpoint: Vector2 = first.position
+	var before := state.export_state()
+	overview._process(100.0)
+	check(first.position == midpoint and state.export_state() == before, "Live traffic never advances from wall-clock animation")
+	app._dispatch(6)
+	check(app.page == "settings" and session.is_config_paused(), "Live overview CONFIG pauses the session")
+	session.advance_realtime(30.0)
+	check(state.export_state() == before, "CONFIG prevents accelerated service travel advancement")
+	app._dispatch(4)
+	overview = app._logistics_page
+	first = overview._live_glyphs[0]
+	check(not session.is_config_paused() and first.position.is_equal_approx(midpoint) and overview._live_register.values[2] == "00:55", "Live overview resumes actual unchanged travel after CONFIG")
+	check(session.set_time_rate(1), "Restore normal time rate for subsequent mission checks")
+	_tap_button_signals(overview.facility_buttons["logistics_warehouse"])
+	app._dispatch(7)
+	overview = app._logistics_page
+	first = overview._live_glyphs[0]
+	check(first.position.is_equal_approx(midpoint), "Live overview re-entry reconstructs actual travel position")
+	check(session.logistics_command("retrieve", "ID-02").accepted, "Live overview second staggered retrieval")
+	var second = overview._live_glyphs[1]
+	check(second.is_visible_in_tree() and first.is_visible_in_tree() and overview._live_register.values == ["02 / 02", "02 / 02", "00:55"], "Live overview concurrent retrieval assignments")
+	session.advance(15.0)
+	check(not first.visible and second.visible and overview._live_highlights[0].visible, "Live overview first work phase off map while second travels")
+	session.advance(10.0)
+	check(first.visible and first.recovery and second.visible and not second.recovery and overview._live_highlights[0].visible and overview._live_highlights[1].visible, "Live outbound and paired return can coexist")
+	overview.set_preview_activity(true)
+	check(not overview._live_layer.visible and overview._activity_layer.visible and overview._live_register.values == ["— / —", "— / —", "—"], "Demo isolates live effects and readings")
+	overview.set_preview_activity(false)
+	check(overview._live_layer.visible and not overview._activity_layer.visible and overview._live_glyphs[0] == first and not overview.is_processing(), "Leaving preview restores retained observed effects")
+	overview.hide()
+	check(not overview._live_layer.visible and not overview.is_processing(), "Hidden live overview suspends effects")
+	var hidden_position: Vector2 = first.position
+	session.advance(5.0)
+	check(first.position == hidden_position and not overview._live_layer.visible, "Hidden overview performs no travel work while simulation advances")
+	overview.show()
+	check(overview._live_layer.visible and first.recovery and first.position.y < hidden_position.y and not second.visible, "Visible overview immediately reconstructs current observed return and work phase")
+	session.advance(10.0)
+	check(first.visible and second.visible and first.recovery and second.recovery and first.position.y < second.position.y, "Live returning pairs follow their separate simulated progress")
+	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-02")
+	state.electrical.set_connected("FDR-02", false)
+	state.refresh_communications_power()
+	app._refresh_overview()
+	check(not overview._live_layer.visible and overview._live_register.values == ["02 / —", "00 / —", "—"], "Repair reporting outage suppresses travel and retrieval return estimates")
+	session.advance(5.0)
+	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-03")
+	state.refresh_communications_power()
+	app._refresh_overview()
+	check(overview._live_layer.visible and overview._live_glyphs[0] == first and overview._live_register.values == ["02 / 02", "02 / 02", "00:10"], "Live reporting recovery resumes actual elapsed return positions")
+	session.advance(10.0)
+	check(not first.visible and second.visible and overview._live_register.values == ["01 / 01", "01 / 01", "00:15"], "Live first arrival retires only its own glyph")
+	session.advance(15.0)
+	check(not overview._live_layer.visible and overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_glyphs[0] == first and not overview.is_processing(), "Live arrivals leave idle retained pool without ongoing work")
+	app.queue_free()
+	await process_frame
+
+# Inspect actual retained draw commands; no dependency on GPU readback.
+func _service_art_tints(panel: ServiceCenterPage, bay_index: int, slot_index: int) -> Array[Color]:
+	var tints: Array[Color] = []
+	var slot := ServiceCenterPage.slot_rect(bay_index, slot_index)
+	for command in panel._geometry_commands:
+		if command[0] == "texture" and command[1] == ServiceCenterPage.DRONE_ART[bay_index] and slot.encloses(command[2]):
+			tints.append(command[4])
+	return tints
+
+func _service_has_caption(panel: ServiceCenterPage, value: String) -> bool:
+	for command in panel._text_commands:
+		if command[0] == "text" and command[2] == value:
+			return true
+	return false
+
 func _test_service_center() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2146,6 +2266,12 @@ func _test_service_center() -> void:
 	await process_frame
 	await process_frame
 	check(service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty(), "Service center returned from material status with initialized render cache")
+	service._rebuild_render_cache()
+	check(_service_art_tints(service, 0, 0) == [service._color("text_bright")] and _service_art_tints(service, 0, 1) == [service._color("alert_caution")], "Service center docked ready and charging artwork retains task tint")
+	check(_service_has_caption(service, "ASSIGNED 06/06  DOCKED 06"), "Service center header reports assigned and physical dock counts")
+	_tap_button_signals(service.hit_buttons["IBAY-01:slot:0"])
+	service._rebuild_render_cache()
+	check(_service_has_caption(service, "BAY: DOCKED"), "Service center selected docked presence label")
 	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Service center graphical recovery fixture")
 	state.refresh_communications_power()
 	app._refresh_overview()
@@ -2167,6 +2293,8 @@ func _test_service_center() -> void:
 	check(not service._selected_row().has("endurance"), "Service center disabled battery reading omits endurance")
 	check(not unknown_fill, "Service center disabled battery emits no live gauge fill")
 	check(unknown_hatch, "Service center disabled battery emits unavailable hatch geometry")
+	check(_service_art_tints(service, 0, 0) == [service._color("muted")] and _service_has_caption(service, "BAY: AWAY") and _service_has_caption(service, "DISABLED"), "Service center disabled assigned drone silhouette is muted with independent status")
+	check(_service_has_caption(service, "ASSIGNED 06/06  DOCKED 04"), "Service center stranding changes dock count but not assignment")
 	var before := state.export_state()
 	_tap_button_signals(abandon)
 	check(service._confirm_id == "ID-01" and state.export_state() == before and not service.hit_buttons["IBAY-01:cancel"].disabled, "Service center abandonment confirmation is UI-only")
@@ -2180,16 +2308,22 @@ func _test_service_center() -> void:
 	check(service.selected_id == "ID-02" and state.export_state() == before, "Service center held command cannot change target")
 	_tap_button_signals(retrieve)
 	check(state.logistics.drone_docked_state("ID-02") == "RETRIEVING" and state.elapsed_seconds() == 0, "Service center validated retrieval")
+	service._rebuild_render_cache()
+	check(_service_art_tints(service, 1, 0) == [service._color("muted")] and _service_has_caption(service, "RETRIEVAL") and _service_has_caption(service, "ASSIGNED 06/06  DOCKED 05"), "Service center repair drone departure updates retained silhouette and header")
 	_tap_button_signals(slot)
 	_tap_button_signals(abandon)
 	_tap_button_signals(abandon)
 	check(state.logistics.drone_docked_state("ID-01").is_empty() and service._readings.bays[Logistics.INSPECTION_BAY].slots[0].state == "BUILDING", "Service center confirmed abandonment updates reserved slot")
 	_tap_button_signals(slot)
 	check(service.selected_id == "IBAY-01:slot:0", "Service center construction slot selected")
+	service._rebuild_render_cache()
+	check(_service_art_tints(service, 0, 0) == [service._color("muted")] and _service_has_caption(service, "BAY: EMPTY") and _service_has_caption(service, "BUILDING"), "Service center reserved slot displays construction rather than deployed identity")
 	state.electrical.set_connected("FDR-03", false)
 	state.refresh_communications_power()
 	app._refresh_overview()
 	check(service.selected_id.is_empty() and not service._readings.bays[Logistics.INSPECTION_BAY].has("slots") and abandon.disabled and retrieve.disabled, "Service center outage blanks state and revokes commands")
+	service._rebuild_render_cache()
+	check(_service_art_tints(service, 0, 0).is_empty() and _service_art_tints(service, 1, 0).is_empty() and _service_has_caption(service, "ASSIGNED —/06  DOCKED —"), "Service center outage does not assert occupancy or show drone art")
 	var after := state.export_state()
 	service.recovery_requested.emit("abandon", "ID-02", true)
 	check(state.export_state() == after, "Service center unavailable action cannot mutate")

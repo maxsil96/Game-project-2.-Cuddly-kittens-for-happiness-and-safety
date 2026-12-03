@@ -117,14 +117,19 @@ static func run(check: Callable) -> void:
 	for id in owner.export_state().bays[Logistics.REPAIR_BAY].slots:
 		check.call(owner.strand_drone_for_scenario(id) and owner.lose_disabled_drone_for_scenario(id), "Recovery permanent scenario loss leaves a vacancy")
 	var vacant: Dictionary = owner.service_readings(_supply(owner), 0).bays[Logistics.REPAIR_BAY]
-	check.call(vacant.assigned == 0 and vacant.production_count == 0 and vacant.slots[0].state == "VACANT" and vacant.slots[0].actions == ["build"], "Recovery known vacant fleet exposes build without reservation")
+	check.call(vacant.assigned == 0 and vacant.docked == 0 and not vacant.slots[0].docked and vacant.production_count == 0 and vacant.slots[0].state == "VACANT" and vacant.slots[0].actions == ["build"], "Recovery known vacant fleet exposes build without reservation")
 	var target := Logistics.slot_target(Logistics.REPAIR_BAY, 0)
 	before = owner.export_state()
 	check.call(not owner.request_build(target, _supply(owner, true, false)) and not owner.request_build("RBAY-01:slot:6", _supply(owner)) and not owner.request_build("RBAY-01:slot:00", _supply(owner)) and not owner.request_build(Logistics.slot_target(Logistics.INSPECTION_BAY, 0), _supply(owner)) and owner.export_state() == before, "Recovery rejects unavailable, invalid and occupied build slots")
 	check.call(restored.restore_state(before) and restored.export_state() == before, "Recovery vacant fleet persists")
 	check.call(owner.request_build(target, _supply(owner)) and not owner.request_build(target, _supply(owner)) and owner.requests()[1].requested_kw == 8.0, "Recovery build reserves vacant slot once with actual demand")
+	var building: Dictionary = owner.service_readings(_supply(owner), 0).bays[Logistics.REPAIR_BAY]
+	check.call(building.docked == 0 and building.assigned == 0 and not building.slots[0].docked and building.slots[0].state == "BUILDING", "Recovery building reservation is not a present unit")
 	check.call(_step(owner, 1, 299) and owner.drone_docked_state("RD-07").is_empty(), "Recovery manual build takes full duration")
 	check.call(_step(owner, 300, 300) and owner.export_state().bays[Logistics.REPAIR_BAY].slots[0] == "RD-07" and owner.export_state().drones["RD-07"].endurance == 0, "Recovery empty fleet can manufacture its first drone")
+
+	var manufactured: Dictionary = owner.service_readings(_supply(owner), 300).bays[Logistics.REPAIR_BAY]
+	check.call(manufactured.docked == 1 and manufactured.assigned == 1 and manufactured.slots[0].docked and manufactured.slots[0].id == "RD-07", "Recovery completed replacement first occupies its dock")
 
 	_counter_checks(check)
 

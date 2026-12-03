@@ -117,7 +117,7 @@ static func run(check: Callable) -> void:
 	owner = Logistics.new()
 	for id in owner.export_state().bays[Logistics.REPAIR_BAY].slots:
 		check.call(owner.strand_drone_for_scenario(id) and owner.lose_disabled_drone_for_scenario(id), "Recovery permanent scenario loss leaves a vacancy")
-	var vacant := owner.service_readings(_supply(owner), 0).bays[Logistics.REPAIR_BAY]
+	var vacant: Dictionary = owner.service_readings(_supply(owner), 0).bays[Logistics.REPAIR_BAY]
 	check.call(vacant.assigned == 0 and vacant.production_count == 0 and vacant.slots[0].state == "VACANT" and vacant.slots[0].actions == ["build"], "Recovery known vacant fleet exposes build without reservation")
 	var target := Logistics.slot_target(Logistics.REPAIR_BAY, 0)
 	before = owner.export_state()

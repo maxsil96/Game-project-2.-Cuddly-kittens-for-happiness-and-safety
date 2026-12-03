@@ -190,6 +190,10 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 	for report in _pending_services:
 		if report.kind == kind:
 			return {"reason": "SERVICE OUTCOME PENDING"}
+		if report.target == target:
+			# Keep cross-bay uncertainty until receipt, even after physical
+			# work or return. Never disclose a hidden completion via eligibility.
+			return {"reason": "TARGET STATUS UNCONFIRMED"}
 	for mission in _missions.values():
 		if mission.target == target and mission.remaining > RETURN_SECONDS:
 			var other_bay := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY

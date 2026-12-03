@@ -998,7 +998,7 @@ func _run() -> void:
 	check(not _has_route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC"), "Isolated AUX has no flow")
 	var model = app.station_session.state.electrical
 	# Stable fully charged fixture for unchanged-flow animation assertions.
-	preload("res://tests/logistics_owner_checks.gd").fully_charge_for_fixture(app.station_session.state.logistics)
+	preload("res://tests/logistics_owner_checks.gd").fully_charge_for_fixture(app.station_session.state.logistics, app.station_session.state.scenario_seconds())
 	app.station_session.state.refresh_communications_power()
 	app._refresh_overview()
 	var snapshot: Dictionary = app._electrical_overview._readings
@@ -2356,6 +2356,9 @@ func _test_logistics_live_traffic() -> void:
 	app.station_session.set_physics_process(false)
 	var session: Session = app.station_session
 	var state: State = session.state
+	# Isolate explicit retrieval traffic from the separately tested routine rota.
+	state.logistics = Logistics.new()
+	state.refresh_communications_power()
 	app._dispatch(4)
 	var overview: LogisticsPage = app._logistics_page
 	check(overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
@@ -2563,6 +2566,9 @@ func _test_service_center() -> void:
 			panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			shell.content.add_child(panel)
 			var station := State.new(TimingFixture.new())
+			# Charge-only cache regression: no routine dispatch transition.
+			station.logistics = Logistics.new()
+			station.refresh_communications_power()
 			panel.refresh(station.logistics_readings())
 			await process_frame
 			await process_frame

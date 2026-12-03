@@ -2199,6 +2199,25 @@ func _test_service_center() -> void:
 			for button in panel.hit_buttons.values():
 				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
 			check(panel.hit_buttons.size() == 26 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
+			panel._rebuild_render_cache()
+			check(is_instance_valid(panel._geometry_viewport) and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center caches geometry separately from native text")
+			check(panel._geometry_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and panel._text_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Service center render layers do not intercept native hits")
+			var geometry: Array = panel._geometry_commands
+			var lettering: Array = panel._text_commands
+			var bindings: Array = panel._hit_signature
+			var timer_only := station.logistics_readings()
+			timer_only.bays[Logistics.INSPECTION_BAY].slots[1].charge_remaining += 1
+			panel.refresh(timer_only)
+			panel._rebuild_render_cache()
+			check(is_same(geometry, panel._geometry_commands) and lettering != panel._text_commands and is_same(bindings, panel._hit_signature), "Service center timer-only change retains geometry and command binding signature")
+			panel._select("ID-02")
+			panel._rebuild_render_cache()
+			check(geometry != panel._geometry_commands and bindings != panel._hit_signature, "Service center selection invalidates geometry and bindings")
+			panel.hide()
+			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Service center hidden geometry target is disabled")
+			panel.show()
+			panel._rebuild_render_cache()
+			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_ONCE, "Service center visible geometry target refreshes on demand")
 			var diagnostic_rect: Rect2 = ServiceCenterPage.HEADER_RECTS[0]
 			check(panel._hit_rects["logistics_diagnostics"] == diagnostic_rect, "Service center entire annunciator is the diagnostic navigation target")
 			var header_factor := ServiceCenterPage.header_scale(panel.size.x)

@@ -191,7 +191,7 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 		if report.kind == kind:
 			return {"reason": "SERVICE OUTCOME PENDING"}
 	for mission in _missions.values():
-		if mission.target == target:
+		if mission.target == target and mission.remaining > RETURN_SECONDS:
 			var other_bay := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY
 			if not _bay_available(other_bay, allocation):
 				# Reject a conflicting request without reporting a live
@@ -255,8 +255,8 @@ func target_service_reading(target: String, now: int, allocation: Dictionary, el
 			if mission.target != target or mission.kind != kind:
 				continue
 			# Equipment operators need arrival/work estimates, not fleet
-			# turnaround. A returning drone still reserves its target under
-			# the existing dispatch contract, but is no longer working on it.
+			# turnaround. Returning drones retain fleet occupancy, not the
+			# equipment work reservation.
 			var remaining: int = mission.remaining
 			if remaining <= RETURN_SECONDS:
 				continue
@@ -839,7 +839,7 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 	if snapshot.missions.size() > 2 * SLOT_COUNT or snapshot.pending_services.size() > 2 * SLOT_COUNT:
 		return false
 	var orders := {}
-	var active_targets := {}
+	var work_windows := {}
 	for id in snapshot.missions:
 		var mission: Variant = snapshot.missions[id]
 		if not snapshot.drones.has(id) or not mission is Dictionary or mission.size() != 5:
@@ -847,7 +847,7 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		if not mission.get("kind") is String or not mission.get("target") is String or not _supports_service(mission.kind, mission.target):
 			return false
 		var bay_id := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY
-		if id not in snapshot.bays[bay_id].slots or active_targets.has(mission.target):
+		if id not in snapshot.bays[bay_id].slots:
 			return false
 		if not _bounded_int(mission.get("order"), 1, snapshot.next_order - 1) or orders.has(mission.order) or not _bounded_int(mission.get("remaining"), 1, MISSION_SECONDS):
 			return false
@@ -856,7 +856,15 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		var drone: Dictionary = snapshot.drones[id]
 		if drone.disabled or drone.routine or drone.repair_remaining != 0 or drone.endurance < mission.remaining or drone.endurance + MISSION_SECONDS - mission.remaining > ENDURANCE_SECONDS:
 			return false
-		active_targets[mission.target] = true
+		# A target is exclusive during dispatch/work, not during return.
+		# Validate non-overlapping work windows even for returning missions.
+		var work_end: int = mission.started_at + DISPATCH_SECONDS + SERVICE_SECONDS
+		var windows: Array = work_windows.get(mission.target, [])
+		for window in windows:
+			if mission.started_at < window.y and window.x < work_end:
+				return false
+		windows.append(Vector2i(mission.started_at, work_end))
+		work_windows[mission.target] = windows
 		orders[mission.order] = id
 	var reported := {}
 	var report_drones := {}

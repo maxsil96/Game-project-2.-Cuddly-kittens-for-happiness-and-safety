@@ -3280,14 +3280,18 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
-			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true)
-			shell.content.add_child(debug)
-			await process_frame
-			await process_frame
-			for child in debug.find_children("*", "Button", true, false):
-				check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace")
-			shell.content.remove_child(debug)
-			debug.queue_free()
+			for debug_mode in ["cached", "mixed", "native_omit"]:
+				var mixed := debug_mode == "mixed"
+				var native := debug_mode != "cached"
+				var omit := "geometry" if debug_mode == "native_omit" else "none"
+				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed)
+				shell.content.add_child(debug)
+				await process_frame
+				await process_frame
+				for child in debug.find_children("*", "Button", true, false):
+					check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG %s button fits workspace: %s" % [debug_mode, (child as Button).text])
+				shell.content.remove_child(debug)
+				debug.queue_free()
 			var slots: Array[Dictionary] = [
 				{"slot": 1, "status": "AVAILABLE", "saved_at": 1796036400, "playable_seconds": 128937},
 				{"slot": 2, "status": "INVALID", "error": "UNSUPPORTED SAVE VERSION"},

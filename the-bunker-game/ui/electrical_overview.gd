@@ -1061,6 +1061,8 @@ func _draw_tie(tie: Dictionary) -> void:
 		_line(Vector2(487, cy), Vector2(x2, cy), _bus_ink(tie.to))
 		_shape_circle(Vector2(473, cy), 1.8, fault_ink)
 		_shape_circle(Vector2(487, cy), 1.8, fault_ink)
+		# Faint actual-position trace remains beneath both blinking glyphs.
+		_line(Vector2(473, cy), Vector2(487, cy if tie.closed else cy - 9), Color(fault_ink, 0.40))
 	else:
 		if diagnosed:
 			_center(480, 157, "WELD REPORTED", 9, _warn)

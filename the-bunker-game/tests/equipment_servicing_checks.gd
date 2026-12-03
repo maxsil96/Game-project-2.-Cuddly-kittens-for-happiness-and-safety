@@ -83,6 +83,13 @@ static func run(check: Callable) -> void:
 	var overlap_copy := State.new(Fixture.new())
 	var overlap_problem := overlap_copy.restore_candidate(overlap)
 	check.call(overlap.logistics.missions.size() == 2 and overlap_problem.is_empty() and overlap_copy.export_state() == overlap, "Restore returning inspection and outbound repair on same target: " + overlap_problem)
+	if overlap_problem.is_empty():
+		var invalid_overlap := overlap.duplicate(true)
+		var early_mission: Dictionary = invalid_overlap.logistics.missions[request.drone]
+		early_mission.started_at -= 2
+		early_mission.remaining -= 2
+		invalid_overlap.logistics.drones[request.drone].endurance -= 2
+		check.call(not overlap_copy.logistics.restore_state(invalid_overlap.logistics, state.scenario_seconds()) and overlap_copy.export_state() == overlap, "Restore rejects genuinely overlapping target work windows")
 	_bay_outage(state, Logistics.REPAIR_BAY, true)
 	session.advance(39.0)
 	check.call(state.electrical.acquire_service_finding("BT-01", state.scenario_seconds()) == Electrical.TIE_WELD_FINDING, "Repair has not physically completed early")

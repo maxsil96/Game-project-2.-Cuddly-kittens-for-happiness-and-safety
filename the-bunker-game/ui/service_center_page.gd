@@ -4,22 +4,16 @@ extends "res://ui/logistics_page.gd"
 signal instrument_requested(destination: String)
 signal recovery_requested(action: String, target: String, confirmed: bool)
 var presentation_profiler: Callable
-const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
-var workspace_geometry: WorkspaceGeometry
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 const RenderProbe = preload("res://ui/render_probe.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
-var batched_geometry := false
-var regional_geometry := false
 const REGION_IDS := ["header", "inspection", "repair", "information", "material"]
 var _draw_regions: Array[Dictionary] = []
 var _region_offsets: Array[Vector2i] = []
 var _region_layout_key: Array = []
 var _batch_commands: Array = []
 var _batch_stats: Dictionary = {}
-var render_omit := "none"
 var shared_resources: PresentationResources
-var _native_geometry := false
 const Model = preload("res://simulation/logistics/logistics_system.gd")
 const SERVICE := "logistics_service"
 const SUBPAGES := {
@@ -52,9 +46,7 @@ var _feedback_rejected := false
 var hit_buttons: Dictionary = {}
 var _hit_rects: Dictionary = {}
 var _hit_signature: Array = []
-var _geometry_viewport: SubViewport
 var _geometry_surface: Control
-var _geometry_texture: TextureRect
 var _text_surface: Control
 var _geometry_commands: Array = []
 var _text_commands: Array = []
@@ -64,19 +56,16 @@ var _collecting := false
 var _rebuild_pending := false
 var _geometry_resize_pending := false
 var _size_request_pending := true
-var _geometry_pixels := Vector2i.ZERO
 var _gauge_fill_texture: ImageTexture
 
 
-func _init(palette: String = "amber", destination: String = SERVICE, native_geometry: bool = false) -> void:
+func _init(palette: String = "amber", destination: String = SERVICE) -> void:
 	super(palette, destination, false)
-	_native_geometry = native_geometry and destination == SERVICE
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func _ready() -> void:
 	set_process(false)
 	if instrument == SERVICE:
-		regional_geometry = regional_geometry and _native_geometry and batched_geometry
 		if shared_resources == null:
 			shared_resources = PresentationResources.new()
 		_create_render_cache()
@@ -165,8 +154,6 @@ func _layout() -> void:
 			button.position = _offset + rect.position * _scale
 			button.size = rect.size * _scale
 	_resize_render_cache()
-	if not regional_geometry:
-		_invalidate_render()
 
 func _visibility_changed() -> void:
 	if not is_visible_in_tree():
@@ -174,8 +161,6 @@ func _visibility_changed() -> void:
 			button.cancel_command_press()
 		_confirm_id = ""
 		_update_hits()
-		if _owns_geometry():
-			workspace_geometry.suspend(self)
 		if _has_layered_geometry():
 			_geometry_resize_pending = true
 			_region_layout_key.clear()
@@ -327,70 +312,38 @@ func _create_render_cache() -> void:
 			mask.fill_rect(Rect2i(i * GAUGE_PITCH, 0, GAUGE_FILL_WIDTH, GAUGE_SIZE.y), Color.WHITE)
 		shared_resources.service_gauge_mask = ImageTexture.create_from_image(mask)
 	_gauge_fill_texture = shared_resources.service_gauge_mask
-	if _native_geometry:
-		if regional_geometry:
-			# Preserve global geometry-before-lettering order, not interleaved pairs.
-			for id in range(REGION_IDS.size()):
-				var target := Control.new()
-				target.name = "ServiceGeometry_" + str(REGION_IDS[id])
-				target.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				add_child(target)
-				target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-				_draw_regions.append({"geometry": target, "source": [], "text": [], "plan": {}, "generation": 0, "displayed": -1, "text_generation": 0, "text_displayed": -1, "draws": 0, "text_draws": 0})
-				target.draw.connect(_draw_native_region.bind(id))
-			_geometry_surface = _draw_regions[0].geometry
-		else:
-			_geometry_surface = Control.new()
-			_geometry_surface.name = "NativeServiceGeometry"
-			_geometry_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			add_child(_geometry_surface)
-			_geometry_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			_geometry_surface.draw.connect(_draw_native_geometry)
-	else:
-		if workspace_geometry == null:
-			workspace_geometry = WorkspaceGeometry.new()
-			add_child(workspace_geometry)
-		workspace_geometry.acquire(self, _draw_cached_geometry, _draw_bridge_geometry)
-		_geometry_viewport = workspace_geometry.viewport
-		_geometry_surface = workspace_geometry.surface
-		_geometry_texture = workspace_geometry.display
-	if regional_geometry:
-		for id in range(REGION_IDS.size()):
-			var target := Control.new()
-			target.name = "ServiceOverlay_" + str(REGION_IDS[id])
-			target.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			add_child(target)
-			target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			_draw_regions[id]["overlay"] = target
-			target.draw.connect(_draw_region_text.bind(id))
-		_text_surface = _draw_regions[0].overlay
-		set_notify_transform(true)
-	else:
-		_text_surface = Control.new()
-		_text_surface.name = "DirectServiceText"
-		_text_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(_text_surface)
-		_text_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_text_surface.draw.connect(_draw_cached_text)
+	# All structural surfaces precede all direct overlays.
+	for id in range(REGION_IDS.size()):
+		var target := Control.new()
+		target.name = "ServiceGeometry_" + str(REGION_IDS[id])
+		target.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(target)
+		target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_draw_regions.append({"geometry": target, "source": [], "text": [], "plan": {}, "generation": 0, "displayed": -1, "text_generation": 0, "text_displayed": -1, "draws": 0, "text_draws": 0})
+		target.draw.connect(_draw_native_region.bind(id))
+	_geometry_surface = _draw_regions[0].geometry
+	for id in range(REGION_IDS.size()):
+		var target := Control.new()
+		target.name = "ServiceOverlay_" + str(REGION_IDS[id])
+		target.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(target)
+		target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_draw_regions[id]["overlay"] = target
+		target.draw.connect(_draw_region_text.bind(id))
+	_text_surface = _draw_regions[0].overlay
+	set_notify_transform(true)
 
 func _viewport_size_changed() -> void:
 	_resize_render_cache()
-	if not regional_geometry:
-		_invalidate_render()
-
-func _owns_geometry() -> bool:
-	return is_instance_valid(workspace_geometry) and workspace_geometry.owns(self)
 
 func _has_layered_geometry() -> bool:
-	return (_native_geometry and is_instance_valid(_geometry_surface)) or _owns_geometry()
+	return is_instance_valid(_geometry_surface)
 
 func _exit_tree() -> void:
 	_region_layout_key.clear()
-	if _owns_geometry():
-		workspace_geometry.release(self)
 
 func _notification(what: int) -> void:
-	if regional_geometry and is_inside_tree() and is_instance_valid(_text_surface):
+	if is_inside_tree() and is_instance_valid(_text_surface):
 		if what == NOTIFICATION_POST_ENTER_TREE:
 			_region_layout_key.clear()
 			_resize_render_cache()
@@ -418,7 +371,7 @@ func _regions_coherent() -> bool:
 func _resize_render_cache() -> void:
 	if not _has_layered_geometry():
 		return
-	if regional_geometry and is_visible_in_tree() and not _geometry_resize_pending and not _size_request_pending and _regions_coherent():
+	if is_visible_in_tree() and not _geometry_resize_pending and not _size_request_pending and _regions_coherent():
 		var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
 		if capture != null:
 			capture.record_region_work("equivalent_layout_skips", 1, "service.regional")
@@ -428,18 +381,7 @@ func _resize_render_cache() -> void:
 
 func _apply_render_size() -> void:
 	_size_request_pending = false
-	if _native_geometry:
-		_geometry_resize_pending = true
-		if not regional_geometry:
-			_text_surface.queue_redraw()
-		return
-	var screen_scale := get_screen_transform().get_scale().abs()
-	var pixels := Vector2i(clampi(ceili(size.x * screen_scale.x), 2, 4096), clampi(ceili(size.y * screen_scale.y), 2, 4096))
-	var logical := Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
-	_geometry_pixels = pixels
-	if workspace_geometry.apply_size(self, pixels, logical, size):
-		_geometry_resize_pending = true
-		_text_surface.queue_redraw()
+	_geometry_resize_pending = true
 
 func _invalidate_render() -> void:
 	if not _has_layered_geometry():
@@ -463,40 +405,13 @@ func _rebuild_render_cache() -> void:
 	_collecting = true
 	_draw_content()
 	_collecting = false
-	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands
-	var text_changed := _next_text != _text_commands
-	if regional_geometry:
-		var changed := _prepare_regions(capture)
-		geometry_changed = changed.x > 0
-		text_changed = changed.y > 0
-	elif geometry_changed:
-		if _native_geometry and batched_geometry and (_geometry_commands != _next_geometry or _batch_stats.is_empty()):
-			if capture != null:
-				capture.begin_scope("ui.service.batch.prepare")
-			var prepared := StrokeBatch.prepare(_next_geometry, false)
-			_batch_commands = prepared.commands
-			_batch_stats = prepared.stats
-			if capture != null:
-				capture.end_scope()
-		_geometry_commands = _next_geometry
-		_geometry_resize_pending = false
-		if _native_geometry:
-			_geometry_surface.queue_redraw()
-		else:
-			workspace_geometry.request_render(self)
-	if text_changed and not regional_geometry:
-		_text_commands = _next_text
-		_text_surface.queue_redraw()
+	var changed := _prepare_regions(capture)
 	if capture != null:
-		var layout := RenderProbe.layout(self, str(_geometry_pixels) if not _native_geometry else "not applicable",
-			render_omit if _native_geometry else "none", _geometry_commands)
-		if _native_geometry and batched_geometry:
-			layout["stroke_batch"] = _batch_stats
-			layout["geometry_replay_entries"] = _batch_commands.size()
-		if regional_geometry:
-			layout["regions"] = _region_report()
-		capture.record_composition("service.regional" if regional_geometry else ("service.batched" if _native_geometry and batched_geometry else ("service.native" if _native_geometry else "service.cached")),
-			_geometry_commands, _text_commands.size(), geometry_changed, text_changed, layout)
+		var layout := RenderProbe.layout(self, "not applicable", "none", _geometry_commands)
+		layout["stroke_batch"] = _batch_stats
+		layout["geometry_replay_entries"] = _batch_commands.size()
+		layout["regions"] = _region_report()
+		capture.record_composition("service.regional", _geometry_commands, _text_commands.size(), changed.x > 0, changed.y > 0, layout)
 		capture.end_scope()
 
 # Both source streams remain exact ordered references. Each body region
@@ -546,8 +461,10 @@ func _prepare_regions(capture) -> Vector2i:
 				capture.record_region_work("avoided_geometry_entries", _draw_regions[id].plan.commands.size(), "service.regional")
 			if id not in text_touched and not text_touched.is_empty():
 				capture.record_region_work("avoided_overlay_entries", _draw_regions[id].text.size(), "service.regional")
-	_geometry_commands = _next_geometry
-	_text_commands = _next_text
+	if _geometry_commands != _next_geometry:
+		_geometry_commands = _next_geometry
+	if _text_commands != _next_text:
+		_text_commands = _next_text
 	_geometry_resize_pending = false
 	_region_layout_key = key
 	if not geometry_touched.is_empty():
@@ -571,7 +488,7 @@ func _draw_native_region(id: int) -> void:
 		return
 	var region: Dictionary = _draw_regions[id]
 	var target: Control = region.geometry
-	_replay_geometry(target, "regional", region)
+	_replay_geometry(target, region)
 	region.displayed = region.generation if not region.plan.is_empty() else -1
 	region.draws = int(region.draws) + 1
 	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
@@ -594,30 +511,13 @@ func _draw_region_text(id: int) -> void:
 		capture.record_region_work("overlay_entries_submitted", region.text.size(), "service.regional")
 		capture.record_region_work("overlay_" + str(REGION_IDS[id]), 1, "service.regional")
 
-func _draw_native_geometry() -> void:
-	if _native_geometry and is_inside_tree() and is_visible_in_tree():
-		_replay_geometry(_geometry_surface, "batched" if batched_geometry else "native")
-
-func _draw_cached_geometry() -> void:
-	if _owns_geometry():
-		_replay_geometry(_geometry_surface, "cached")
-		workspace_geometry.mark_drawn(self)
-
-func _draw_bridge_geometry() -> void:
-	if _owns_geometry():
-		_replay_geometry(workspace_geometry.bridge, "bridge")
-
-func _replay_geometry(target: Control, phase: String, region: Dictionary = {}) -> void:
+func _replay_geometry(target: Control, region: Dictionary) -> void:
 	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
 	if capture != null:
-		capture.begin_scope("ui.service.replay." + phase)
-	var commands := RenderProbe.geometry_for(_geometry_commands, render_omit) if _native_geometry and render_omit != "none" else _geometry_commands
-	if phase == "batched":
-		commands = _batch_commands
-	elif phase == "regional":
-		commands = region.plan.get("commands", [])
-		var transform: Array = region.get("transform", [Vector2.ZERO, Vector2.ONE])
-		target.draw_set_transform(transform[0], 0.0, transform[1])
+		capture.begin_scope("ui.service.replay.regional")
+	var commands: Array = region.plan.get("commands", [])
+	var transform: Array = region.get("transform", [Vector2.ZERO, Vector2.ONE])
+	target.draw_set_transform(transform[0], 0.0, transform[1])
 	for command in commands:
 		match command[0]:
 			"multiline":
@@ -633,11 +533,6 @@ func _replay_geometry(target: Control, phase: String, region: Dictionary = {}) -
 	target.draw_set_transform(Vector2.ZERO)
 	if capture != null:
 		capture.end_scope()
-
-func _draw_cached_text() -> void:
-	if _native_geometry and render_omit == "overlay":
-		return
-	_replay_text(_text_surface, _text_commands, [Vector2.ZERO, Vector2.ONE])
 
 # Direct live lettering and compact gauge fills share an overlay. Neither
 # invalidates structural geometry. Region replay starts at inherited transform.
@@ -716,7 +611,7 @@ func _draw() -> void:
 		_draw_content()
 
 func _mark_region() -> void:
-	if regional_geometry and _collecting:
+	if _collecting:
 		_region_offsets.append(Vector2i(_next_geometry.size(), _next_text.size()))
 
 func _draw_content() -> void:

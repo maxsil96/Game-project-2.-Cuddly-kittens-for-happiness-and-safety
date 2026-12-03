@@ -17,8 +17,6 @@ const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
-const RetainedMeshSurface = preload("res://ui/retained_mesh_surface.gd")
-const RenderScaleFixture = preload("res://ui/debug/render_scale_fixture.gd")
 const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
@@ -88,11 +86,6 @@ func _run() -> void:
 	_test_mixed_geometry()
 	_test_gauge_batch()
 	_test_prepared_shapes()
-	await _test_retained_mesh_resources()
-	await _test_scale_fixture()
-	await _test_scale_regions()
-	await _test_scale_entry_policy()
-	await _test_scale_activity()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -1032,7 +1025,7 @@ func _run() -> void:
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
 	check(instrument._interaction_canvas.get_parent() == instrument and instrument._interaction_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._interaction_canvas.draw.is_connected(instrument._draw_interactions), "POWER interaction overlay is independent and non-interactive")
-	check(instrument.regional_geometry and instrument._draw_regions.size() == 4 and not is_instance_valid(instrument._static_viewport), "Production schematic uses four native geometry surfaces")
+	check(instrument._draw_regions.size() == 4, "Production schematic uses four native geometry surfaces")
 	for region in instrument._draw_regions:
 		check(region.target.get_parent() == instrument and region.target.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Regional schematic geometry cannot consume input")
 	check(instrument._text_canvas.get_parent() == instrument and instrument._text_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._text_canvas.draw.is_connected(instrument._draw_direct_text), "Cached schematic text is drawn in the main viewport")
@@ -2022,7 +2015,7 @@ func _test_maintenance_resize() -> void:
 	# A standalone overview allows deterministic logical sizes independent of
 	# the runner window. No model publication occurs between the two layouts.
 	var model = State.new(TimingFixture.new()).electrical
-	var probe := ElectricalOverview.new("amber", false)
+	var probe := ElectricalOverview.new("amber")
 	probe.size = Vector2(960, 450)
 	root.add_child(probe)
 	await process_frame
@@ -2641,6 +2634,12 @@ func _service_transformed_stream(commands: Array, inherited: Array) -> Array:
 	return result
 
 func _check_service_regions(view: ServiceCenterPage, reference: ServiceCenterPage, label: String) -> void:
+	reference._next_geometry = []
+	reference._next_text = []
+	reference._region_offsets.clear()
+	reference._collecting = true
+	reference._draw_content()
+	reference._collecting = false
 	var geometry: Array = []
 	var lettering: Array = []
 	var transformed_geometry: Array = []
@@ -2652,15 +2651,13 @@ func _check_service_regions(view: ServiceCenterPage, reference: ServiceCenterPag
 		transformed_text.append_array(_service_transformed_stream(region.text, region.transform))
 		var cold := StrokeBatch.prepare(region.source, false)
 		check(region.plan.commands == cold.commands and region.plan.stats == cold.stats, "Service regional cold plan " + label)
-	check(geometry == reference._geometry_commands and lettering == reference._text_commands, "Service regional exact source and overlay " + label)
-	check(transformed_geometry == _service_transformed_stream(reference._geometry_commands, [Vector2.ZERO, Vector2.ONE]) and transformed_text == _service_transformed_stream(reference._text_commands, [Vector2.ZERO, Vector2.ONE]), "Service regional inherited transform parity " + label)
+	check(geometry == reference._next_geometry and lettering == reference._next_text, "Service regional exact source and overlay " + label)
+	check(transformed_geometry == _service_transformed_stream(reference._next_geometry, [Vector2.ZERO, Vector2.ONE]) and transformed_text == _service_transformed_stream(reference._next_text, [Vector2.ZERO, Vector2.ONE]), "Service regional inherited transform parity " + label)
 
 func _test_service_regions(readings: Dictionary, palette: String, extent: Vector2) -> void:
-	var view := ServiceCenterPage.new(palette, ServiceCenterPage.SERVICE, true)
-	var reference := ServiceCenterPage.new(palette, ServiceCenterPage.SERVICE, true)
-	view.regional_geometry = true
+	var view := ServiceCenterPage.new(palette)
+	var reference := ServiceCenterPage.new(palette)
 	for candidate in [view, reference]:
-		candidate.batched_geometry = true
 		candidate.size = extent
 		root.add_child(candidate)
 		candidate.refresh(readings)
@@ -2849,8 +2846,9 @@ func _test_service_center() -> void:
 				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
 			check(panel.hit_buttons.size() == 26 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
 			panel._rebuild_render_cache()
-			check(is_instance_valid(panel._geometry_viewport) and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center caches geometry separately from native text")
-			check(panel._geometry_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and panel._text_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Service center render layers do not intercept native hits")
+			check(panel._draw_regions.size() == 5 and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center retains regional geometry separately from native overlays")
+			for region in panel._draw_regions:
+				check(region.geometry.mouse_filter == Control.MOUSE_FILTER_IGNORE and region.overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Service center render layers do not intercept native hits")
 			var geometry: Array = panel._geometry_commands
 			var lettering: Array = panel._text_commands
 			var bindings: Array = panel._hit_signature
@@ -2877,17 +2875,17 @@ func _test_service_center() -> void:
 			panel._rebuild_render_cache()
 			check(geometry != panel._geometry_commands and bindings != panel._hit_signature, "Service center selection invalidates geometry and bindings")
 			panel.hide()
-			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Service center hidden geometry target is disabled")
+			check(panel._geometry_resize_pending, "Service hidden geometry invalidated conservatively")
 			panel.show()
-			panel._rebuild_render_cache()
-			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_ONCE, "Service center visible geometry target refreshes on demand")
+			await process_frame
+			await process_frame
+			check(panel._regions_coherent(), "Service visible geometry restores coherent regions")
 			check(panel.get_viewport().size_changed.is_connected(panel._viewport_size_changed), "Service center listens for viewport density changes")
-			var expected_pixels: Vector2i = panel._geometry_pixels
 			var slot_position: Vector2 = panel.hit_buttons["IBAY-01:slot:0"].position
-			panel._geometry_pixels = Vector2i.ZERO
 			panel._viewport_size_changed()
-			panel._rebuild_render_cache()
-			check(panel._geometry_pixels == expected_pixels and panel._geometry_viewport.size == expected_pixels and panel.hit_buttons["IBAY-01:slot:0"].position == slot_position, "Service center viewport refresh reconstructs geometry dimensions without moving logical hits")
+			await process_frame
+			await process_frame
+			check(panel._regions_coherent() and panel.hit_buttons["IBAY-01:slot:0"].position == slot_position, "Service viewport refresh preserves logical hits")
 			var diagnostic_rect: Rect2 = ServiceCenterPage.HEADER_RECTS[0]
 			check(panel._hit_rects["logistics_diagnostics"] == diagnostic_rect, "Service center entire annunciator is the diagnostic navigation target")
 			var header_factor := ServiceCenterPage.header_scale(panel.size.x)
@@ -3434,309 +3432,6 @@ func _test_configuration_layout() -> void:
 	shell.queue_free()
 	await process_frame
 
-func _test_scale_fixture() -> void:
-	for count in [8, 16, 32]:
-		var prep := RenderScaleFixture.new(count, "PREP", "amber")
-		var res := RenderScaleFixture.new(count, "RES", "amber")
-		for view in [prep, res]:
-			view.size = Vector2(960, 450)
-			root.add_child(view)
-		await process_frame
-		await process_frame
-		var expected_geometry: int = count * RenderScaleFixture.MODULE_COMMANDS + RenderScaleFixture.rows(count)
-		var expected_text: int = count * RenderScaleFixture.MODULE_TEXT + 2
-		check(prep.geometry.size() == expected_geometry and prep.lettering.size() == expected_text and prep.spans.size() == count and prep.backgrounds.size() == count, "Scale fixture exact module source, lettering and provenance counts")
-		var bounds: Array[Rect2] = []
-		for i in range(count):
-			var box := Rect2(RenderScaleFixture.origin(i, count), Vector2(104, 96))
-			check(Rect2(Vector2.ZERO, RenderScaleFixture.CANVAS).encloses(box), "Scale module remains inside design extent")
-			for earlier in bounds:
-				check(not earlier.intersects(box), "Scale module footprints do not overlap")
-			bounds.append(box)
-			var span: Dictionary = prep.spans[i]
-			check(span.id == "U-%02d" % (i + 1) and span.end - span.start == 11 and prep.geometry[prep.backgrounds[i]][0] == "rect", "Scale ordered gauge and background provenance")
-		var accepted := GaugeBatch.prepare(prep.geometry, prep.spans, Vector2(2, 2), prep.backgrounds)
-		check(accepted.stats.batched_gauges == count and accepted.stats.batched_segments == count * 6 and accepted.stats.batched_fills == count * 5 and accepted.authorized_backgrounds.size() == count, "Scale synthetic supported gauge spans and authorized masks")
-		check(prep.gauge_stats.fallback_gauges == count and prep.gauge_stats.batched_gauges == 0, "Scale headless projection retains original gauge ordering")
-		var initial: Array = prep.geometry.duplicate(true)
-		var initial_text: Array = prep.lettering.duplicate(true)
-		var prior_draws: int = prep.geometry_draws
-		for view in [prep, res]:
-			view.metrics = {}
-			view.advance("text", 0)
-		await process_frame
-		await process_frame
-		check(prep.geometry == initial and prep.lettering != initial_text and prep.geometry_draws == prior_draws and int(prep.metrics.get("preparations", 0)) == 0 and prep.metrics.geometry_sections_collected == 0, "Scale text phase retains exact geometry without preparation/replay")
-		for phase in ["sparse", "broad"]:
-			var before: Array = prep.fragments.duplicate(true)
-			for view in [prep, res]:
-				view.metrics = {}
-				view.advance(phase, 0)
-			await process_frame
-			await process_frame
-			var changed := 0
-			for i in range(count):
-				if before[i].value != prep.fragments[i].value:
-					changed += 1
-				var expected := RenderScaleFixture.module_geometry(i, count, prep.states[i], "amber")
-				check(expected == prep.fragments[i].value, "Scale retained fragment equals fresh authoring")
-			check(changed == (1 if phase == "sparse" else count) and prep.metrics.geometry_sections_collected == changed, "Scale sparse/broad changed-section count")
-			var cold_gauge := GaugeBatch.prepare(prep.geometry, prep.spans, prep.projection, prep.backgrounds)
-			var cold := PreparedStroke.prepare(cold_gauge.commands, true, "shapes", cold_gauge.authorized_backgrounds)
-			check(prep.plan.commands == cold.commands and prep.plan.stats == cold.stats and prep.geometry == res.geometry and prep.lettering == res.lettering and prep.plan.commands == res.plan.commands, "Scale PREP/RES and cold preparation exact command parity")
-			check(int(res.metrics.get("mesh_draws", 0)) > 0 and int(res.metrics.get("mesh_array_fallbacks", 0)) == 0, "Scale RES uses actual mesh resources for byte palette: " + str(res.metrics))
-			check(int(res.metrics.get("prepared_submissions", 0)) == int(res.metrics.get("mesh_draws", 0)) + int(res.metrics.get("array_submissions", 0)) and int(res.metrics.get("mesh_draws", 0)) == int(res.metrics.get("mesh_created_groups", 0)) + int(res.metrics.get("mesh_reused_groups", 0)), "Scale RES actual submission and resource counters reconcile")
-			check(int(prep.metrics.get("prepared_submissions", 0)) > 0 and int(prep.metrics.get("prepared_submissions", 0)) == int(prep.metrics.get("array_submissions", 0)), "Scale PREP actual array submissions reconcile")
-		for view in [prep, res]:
-			root.remove_child(view)
-			view.queue_free()
-
-func _test_scale_regions() -> void:
-	for count in [8, 16, 32]:
-		var whole := RenderScaleFixture.new(count, "PREP", "amber", "WHOLE")
-		var row_prep := RenderScaleFixture.new(count, "PREP", "amber", "ROW")
-		var row_res := RenderScaleFixture.new(count, "RES", "amber", "ROW")
-		for view in [whole, row_prep, row_res]:
-			view.size = Vector2(960, 450)
-			root.add_child(view)
-		await process_frame
-		await process_frame
-		check(row_prep.region_count() == RenderScaleFixture.rows(count) and row_prep.regions.size() == row_prep.region_count(), "ROW bounded surface count")
-		check(row_prep.text_surface.get_index() > row_prep.regions.back().target.get_index(), "ROW lettering remains above every geometry region")
-		var cols := RenderScaleFixture.columns(count)
-		for phase in ["initial", "text", "sparse", "boundary", "broad"]:
-			var actual_phase: String = "sparse" if phase == "boundary" else phase
-			var ordinal := cols if phase == "boundary" else 0
-			var expected: Array[int] = row_res.expected_regions(actual_phase, ordinal)
-			var before: Array[int] = row_res.region_draws.duplicate()
-			var preserved: Array = []
-			for id in range(row_res.region_count()):
-				var mesh_surface: RetainedMeshSurface = row_res.regions[id].target
-				preserved.append(mesh_surface._displayed.duplicate())
-			if phase != "initial":
-				for view in [whole, row_prep, row_res]:
-					view.metrics = {}
-					view.advance(actual_phase, ordinal)
-				await process_frame
-				await process_frame
-				var actual: Array[int] = []
-				for id in range(row_res.region_count()):
-					var mesh_surface: RetainedMeshSurface = row_res.regions[id].target
-					if row_res.region_draws[id] != before[id]:
-						actual.append(id)
-						check(row_res.region_draws[id] == before[id] + 1, "ROW affected region redraws exactly once")
-					else:
-						check(mesh_surface._displayed == preserved[id], "ROW unchanged region retains exact displayed resource entries")
-				check(actual == expected and row_res.entry_coherent(), "ROW exact touched-region callbacks and coherent final generation: " + phase)
-				check(int(row_res.metrics.get("preparations", 0)) == expected.size() and int(row_prep.metrics.get("geometry_draws", 0)) == expected.size(), "ROW local preparation and replay count")
-				if not expected.is_empty():
-					check(int(row_res.metrics.get("source_entries_prepared", 0)) == expected.size() * (cols * RenderScaleFixture.MODULE_COMMANDS + 1), "ROW only touched source ranges scanned")
-					check(int(row_res.metrics.get("prepared_submissions", 0)) == int(row_res.metrics.get("mesh_draws", 0)) + int(row_res.metrics.get("array_submissions", 0)) and int(row_res.metrics.get("mesh_draws", 0)) == int(row_res.metrics.get("mesh_created_groups", 0)) + int(row_res.metrics.get("mesh_reused_groups", 0)), "ROW resource and actual submission accounting")
-					check(int(row_res.metrics.get("mesh_draws", 0)) > 0 and int(row_res.metrics.get("mesh_array_fallbacks", 0)) == 0, "ROW real mesh requests with byte colors")
-			check(row_prep.flattened_commands() == whole.plan.commands and row_res.flattened_commands() == whole.plan.commands and row_prep.lettering == whole.lettering and row_res.lettering == whole.lettering, "ROW exact ordered headless command and text parity: " + phase)
-			# Test genuine supported projection separately from headless fallback.
-			for scale in [Vector2.ZERO, Vector2(2, 2)]:
-				var reference_gauge := GaugeBatch.prepare(whole.geometry, whole.spans, scale, whole.backgrounds)
-				var reference := PreparedStroke.prepare(reference_gauge.commands, true, "shapes", reference_gauge.authorized_backgrounds)
-				var flattened: Array = []
-				var source_flat: Array = []
-				for region in row_prep.regions:
-					source_flat.append_array(region.source)
-					var local_gauge := GaugeBatch.prepare(region.source, region.spans, scale, region.backgrounds)
-					var local_plan := PreparedStroke.prepare(local_gauge.commands, true, "shapes", local_gauge.authorized_backgrounds)
-					flattened.append_array(local_plan.commands)
-				check(source_flat == whole.geometry and flattened == reference.commands, "ROW ordered source and cold prepared command parity at projection " + str(scale))
-		# Resize invalidates every plan, preserves coherent ordering; detach
-		# retires every mesh reference through the existing surface owner.
-		for view in [whole, row_prep, row_res]:
-			view.size = Vector2(900, 430)
-		await process_frame
-		await process_frame
-		check(row_res.entry_coherent() and row_res.flattened_commands() == whole.plan.commands, "ROW resize preserves coherent command parity")
-		root.remove_child(row_res)
-		for region in row_res.regions:
-			var mesh_surface: RetainedMeshSurface = region.target
-			check(mesh_surface._displayed.is_empty() and mesh_surface._live == 0, "ROW detached surface releases displayed mesh resources")
-		root.add_child(row_res)
-		await process_frame
-		await process_frame
-		check(row_res.entry_coherent(), "ROW detached/reentered fixture restores coherent display")
-		for view in [whole, row_prep, row_res]:
-			root.remove_child(view)
-			view.queue_free()
-
-func _test_scale_entry_policy() -> void:
-	for backend in ["PREP", "RES"]:
-		for partition in ["WHOLE", "ROW"]:
-			var view := RenderScaleFixture.new(8, backend, "amber", partition, "EQUAL")
-			view.size = Vector2(960, 450)
-			root.add_child(view)
-			await process_frame
-			await process_frame
-			check(view.entry_coherent(), "EQUAL initial coherent entry")
-			var commands := view.flattened_commands()
-			var text_before: Array = view.lettering.duplicate(true)
-			var before: Array[int] = view.region_draws.duplicate()
-			var text_draws_before: int = view.text_draws
-			view.metrics = {}
-			view._schedule_rebuild("transform")
-			view._schedule_rebuild("resize")
-			await process_frame
-			await process_frame
-			check(int(view.metrics.get("equivalent_layout_skips", 0)) == 1 and int(view.metrics.get("preparations", 0)) == 0 and view.region_draws == before and view.text_draws == text_draws_before, "EQUAL coalesced equivalent notifications skip preparation and explicit redraw")
-			check(view.entry_coherent() and view.flattened_commands() == commands and view.lettering == text_before, "EQUAL retained display exact command parity")
-			view.metrics = {}
-			view.size = Vector2(900, 430)
-			await process_frame
-			await process_frame
-			check(view.entry_coherent() and int(view.metrics.get("preparations", 0)) >= view.region_count(), "EQUAL actual resize conservatively prepares all regions")
-			view.metrics = {}
-			view.position += Vector2(7, 3)
-			await process_frame
-			await process_frame
-			check(view.entry_coherent() and int(view.metrics.get("preparations", 0)) >= view.region_count(), "EQUAL actual transform not suppressed by headless zero projection")
-			view.metrics = {}
-			view.advance("sparse", 0)
-			await process_frame
-			await process_frame
-			check(view.entry_coherent() and int(view.metrics.get("preparations", 0)) == 1, "EQUAL preserves sparse update")
-			view.hide()
-			await process_frame
-			view.show()
-			await process_frame
-			await process_frame
-			check(view.entry_coherent(), "EQUAL hidden and visible lifecycle")
-			view.size = Vector2.ZERO
-			await process_frame
-			view.size = Vector2(960, 450)
-			await process_frame
-			await process_frame
-			check(view.entry_coherent(), "EQUAL zero size recovery")
-			root.remove_child(view)
-			root.add_child(view)
-			await process_frame
-			await process_frame
-			check(view.entry_coherent(), "EQUAL detach reentry")
-			if backend == "RES":
-				for region in view.regions:
-					var mesh_surface: RetainedMeshSurface = region.target
-					check(not mesh_surface._displayed.is_empty(), "EQUAL reentry restores displayed resources")
-			view._schedule_rebuild("transform")
-			root.remove_child(view)
-			view.queue_free()
-			await process_frame
-
-func _test_scale_activity() -> void:
-	for count in [8, 16]:
-		var prep := RenderScaleFixture.new(count, "PREP", "amber", "ROW", "EQUAL", true)
-		var res := RenderScaleFixture.new(count, "RES", "amber", "ROW", "EQUAL", true)
-		for view in [prep, res]:
-			view.size = Vector2(960, 450)
-			root.add_child(view)
-		await process_frame
-		await process_frame
-		check(prep.entry_coherent() and res.entry_coherent(), "Activity fixture initial coherence")
-		check(prep.activity_mesh.instance_count == count * 2 and res.activity_mesh.instance_count == count * 2 and prep.activity_mesh != res.activity_mesh, "Activity bounded independent retained resources")
-		check(prep.activity_surface.get_index() > prep.regions.back().target.get_index() and prep.activity_surface.get_index() < prep.text_surface.get_index(), "Activity retains original geometry/text order")
-		var commands := prep.flattened_commands()
-		var before: Array[int] = prep.region_draws.duplicate()
-		var text_before: int = prep.text_draws
-		for view in [prep, res]:
-			view.metrics = {}
-			view.set_activity_running(true)
-		await process_frame
-		await process_frame
-		check(int(prep.metrics.get("activity_frames", 0)) > 0 and int(prep.metrics.get("activity_instances_written", 0)) == int(prep.metrics.get("activity_frames", 0)) * count * 2, "Activity actual transform write accounting")
-		check(prep.region_draws == before and prep.text_draws == text_before and prep.flattened_commands() == commands and prep.entry_coherent(), "Activity only never invalidates geometry or text")
-		for view in [prep, res]:
-			view.metrics = {}
-			view.advance("sparse", RenderScaleFixture.columns(count))
-		await process_frame
-		await process_frame
-		check(prep.entry_coherent() and res.entry_coherent() and prep.flattened_commands() == res.flattened_commands() and prep.lettering == res.lettering and int(prep.metrics.get("geometry_draws", 0)) == 1, "Activity concurrent sparse update preserves exact backend parity and locality")
-		for view in [prep, res]:
-			view.set_activity_running(false)
-			view.metrics = {}
-		await process_frame
-		await process_frame
-		check(int(prep.metrics.get("activity_frames", 0)) == 0 and not prep.is_processing(), "Stationary activity control stops per-frame work")
-		for view in [prep, res]:
-			root.remove_child(view)
-			view.queue_free()
-
-func _test_retained_mesh_resources() -> void:
-	# All normalized-byte channel values and all four actual palettes.
-	for channel in range(256):
-		check(RetainedMeshSurface._byte_color(Color8(channel, channel, channel, channel)), "RES accepts exact normalized byte %d" % channel)
-	check(not RetainedMeshSurface._byte_color(Color(0.5, 0.3, 0.2, 1.0)), "RES rejects unrepresentable arbitrary color")
-	var indices := PackedInt32Array([0, 1, 2])
-	var points := PackedVector2Array([Vector2(1, 1), Vector2(5, 1), Vector2(1, 5)])
-	for palette in Palettes.IDS:
-		var color: Color = Palettes.color(palette, "accent")
-		var command: Array = ["triangles", indices, points, PackedColorArray([color, Color(color, 0.0), color])]
-		check(RetainedMeshSurface._eligibility(command).is_empty(), "RES palette and feather eligible: " + palette)
-		var mesh := RetainedMeshSurface.build_mesh(command)
-		check(mesh != null and mesh.get_surface_count() == 1, "RES constructs one indexed surface")
-		if mesh != null:
-			var arrays := mesh.surface_get_arrays(0)
-			check(mesh.surface_get_primitive_type(0) == Mesh.PRIMITIVE_TRIANGLES and (mesh.surface_get_format(0) & Mesh.ARRAY_FLAG_USE_2D_VERTICES) != 0 and arrays[Mesh.ARRAY_VERTEX] == points and arrays[Mesh.ARRAY_INDEX] == indices and arrays[Mesh.ARRAY_COLOR] == command[3], "RES mesh array round-trip preserves 2D vertices, index order and RGBA: " + palette)
-	var a: Array = ["triangles", indices, points, PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE])]
-	var b: Array = ["triangles", indices, points, PackedColorArray([Color.RED, Color.RED, Color.RED])]
-	var edited := b.duplicate(true)
-	edited[3] = PackedColorArray([Color.BLUE, Color.BLUE, Color.BLUE])
-	var fallback := a.duplicate(true)
-	fallback[3] = PackedColorArray([Color(0.5, 0.5, 0.5), Color.WHITE, Color.WHITE])
-	var malformed := a.duplicate(true)
-	malformed[1] = PackedInt32Array([0, 1, 99])
-	check(RetainedMeshSurface._eligibility(malformed) == "format", "RES refuses malformed indices")
-	var surface := RetainedMeshSurface.new()
-	surface.size = Vector2(80, 80)
-	var fixture := {"commands": [a, b, fallback], "passes": 0, "work": {}}
-	surface.draw.connect(func() -> void:
-		surface.begin_replay()
-		for command in fixture.commands:
-			surface.submit_triangle(command)
-			# Native command between groups remains on the same surface.
-			surface.draw_rect(Rect2(10, 10, 2, 2), Color.WHITE)
-		fixture.work = surface.end_replay()
-		fixture.passes += 1
-	)
-	root.add_child(surface)
-	await process_frame
-	await process_frame
-	check(fixture.passes > 0 and surface._displayed.size() == 3 and surface._live == 2 and fixture.work.array_fallbacks == 1, "RES initial displayed resources and fallback")
-	if surface._displayed.size() == 3:
-		var old_a: WeakRef = weakref(surface._displayed[0].mesh)
-		var old_b: WeakRef = weakref(surface._displayed[1].mesh)
-		fixture.commands = [a, edited, fallback]
-		surface.queue_redraw()
-		await process_frame
-		await process_frame
-		check(fixture.work.reused_groups == 1 and fixture.work.created_groups == 1 and fixture.work.peak_resources == 3 and surface._displayed[0].mesh == old_a.get_ref() and old_b.get_ref() == null, "RES changed run replaced, exact run retained, obsolete reference released")
-		surface.hide()
-		await process_frame
-		surface.show()
-		surface.queue_redraw()
-		await process_frame
-		await process_frame
-		check(surface._live == 2 and surface._displayed[0].mesh == old_a.get_ref(), "RES hide/show retains safe displayed references")
-		root.remove_child(surface)
-		check(surface._displayed.is_empty() and surface._live == 0 and old_a.get_ref() == null, "RES detach clears draw commands before releasing resources")
-		root.add_child(surface)
-		surface.queue_redraw()
-		await process_frame
-		await process_frame
-		check(surface._live == 2, "RES reattach reconstructs displayed mesh resources")
-		var last: WeakRef = weakref(surface._displayed[0].mesh)
-		fixture.commands = []
-		surface.queue_redraw()
-		await process_frame
-		await process_frame
-		check(surface._displayed.is_empty() and surface._live == 0 and last.get_ref() == null, "RES empty/native-only replacement retires old mesh references")
-	if surface.is_inside_tree():
-		root.remove_child(surface)
-	surface.queue_free()
-
 func _test_prepared_shapes() -> void:
 	var ink := Color(0.7, 0.3, 0.2, 1.0)
 	var background := Color(0.1, 0.1, 0.1, 1.0)
@@ -4043,8 +3738,8 @@ func _test_rendering_preferences() -> void:
 	await process_frame
 	await process_frame
 	var region_power = app._electrical_overview
-	check(region_power.regional_geometry and region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing() and not is_instance_valid(region_power._static_viewport), "Production Electrical uses native regional prepared geometry with live effects")
-	check(not region_power.retained_mesh_resources and region_power.shape_factor == "shapes" and region_power.prepared_reuse and region_power.section_invalidation and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
+	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
+	check(region_power._batch_stats.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)
@@ -4052,7 +3747,7 @@ func _test_rendering_preferences() -> void:
 	await process_frame
 	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
 		var regional_service: ServiceCenterPage = app._logistics_page
-		check(regional_service.regional_geometry and regional_service._regions_coherent() and app._effective_geometry_mode("service") == "regional" and not is_instance_valid(regional_service._geometry_viewport), "Production Service Center native region attribution and coherent display")
+		check(regional_service._draw_regions.size() == 5 and regional_service._regions_coherent() and app._effective_geometry_mode("service") == "regional", "Production Service Center native region attribution and coherent display")
 		check(regional_service.hit_buttons.has("IBAY-01:slot:0"), "Production Service Center retains input")
 	app._dispatch(6)
 	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "Production navigation preserves frozen station state")
@@ -5523,24 +5218,24 @@ func _test_profiler_interface() -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
-# Differential oracle: both instances use the same authoring functions but
-# only the candidate retains sections; compare original and prepared streams.
+# Cold unsectioned source authoring checks exact painter order and retained
+# dependency validity, without constructing a second renderer.
+func _cold_electrical_source(reference: Control) -> Dictionary:
+	reference._next_geometry = []
+	reference._next_text = []
+	reference._next_gauge_spans = []
+	reference._next_background_indices = []
+	reference._draw_static(false)
+	return {"geometry": reference._next_geometry, "text": reference._next_text, "spans": reference._next_gauge_spans, "backgrounds": reference._next_background_indices, "header": reference._current_header_key()}
+
 func _check_section_parity(candidate: Control, reference: Control, label: String) -> void:
 	candidate._rebuild_static_cache()
-	reference._rebuild_static_cache()
-	check(candidate._geometry_commands == reference._geometry_commands and candidate._text_commands == reference._text_commands and candidate._header_key == reference._header_key and candidate._gauge_spans == reference._gauge_spans and candidate._background_indices == reference._background_indices and candidate._batch_commands == reference._batch_commands, "Section parity: " + label)
+	_check_electrical_regions(candidate, reference, label)
 
 func _test_section_collection(readings: Dictionary, palette: String, extent: Vector2) -> void:
-	var candidate := ElectricalOverview.new(palette, true, true)
-	var reference := ElectricalOverview.new(palette, true, true)
-	candidate.section_invalidation = true
-	candidate.prepared_reuse = true
-	candidate.retained_mesh_resources = true
+	var candidate := ElectricalOverview.new(palette)
+	var reference := ElectricalOverview.new(palette)
 	for view in [candidate, reference]:
-		view.mesh_geometry = true
-		view.mixed_geometry = true
-		view.gauge_geometry = true
-		view.shape_factor = "shapes"
 		view.size = extent
 		root.add_child(view)
 	_check_section_parity(candidate, reference, "initial no telemetry")
@@ -5599,8 +5294,7 @@ func _test_section_collection(readings: Dictionary, palette: String, extent: Vec
 		view.size = Vector2(800, 375)
 		view.show()
 	_check_section_parity(candidate, reference, "resize and visibility")
-	candidate._invalidate_static("resize")
-	check(candidate._previous_runs.is_empty(), "PREP resize invalidates previous-generation run cache")
+	check(candidate._draw_regions.size() == 4, "Retained authored sections feed bounded native regions")
 	await _test_electrical_regions(readings, palette, extent)
 	for view in [candidate, reference]:
 		root.remove_child(view)
@@ -5609,6 +5303,7 @@ func _test_section_collection(readings: Dictionary, palette: String, extent: Vec
 # Compare unmodified ordered authoring against whole PREP; independently
 # cold-prepare each region at both supported and fallback projections.
 func _check_electrical_regions(view: Control, reference: Control, label: String) -> void:
+	var expected := _cold_electrical_source(reference)
 	var source: Array = []
 	var spans: Array = []
 	var backgrounds: Array = []
@@ -5625,11 +5320,11 @@ func _check_electrical_regions(view: Control, reference: Control, label: String)
 		var gauge := GaugeBatch.prepare(region.source, region.spans, region.scale, region.backgrounds)
 		var cold := PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds)
 		check(region.plan.commands == cold.commands and region.plan.stats == cold.stats, "Electrical region cold-plan parity: " + label)
-	check(source == reference._geometry_commands and spans == reference._gauge_spans and backgrounds == reference._background_indices and view._text_commands == reference._text_commands and view._header_key == reference._header_key, "Electrical regional exact ordered source/provenance and text parity: " + label)
+	check(source == expected.geometry and spans == expected.spans and backgrounds == expected.backgrounds and view._text_commands == expected.text and view._header_key == expected.header, "Electrical regional exact ordered source/provenance and text parity: " + label)
 	# Headless ZERO is not the supported graphical eligibility case.
 	# Gauge reordering/remapped mask authorizations must remain identical.
 	for projection in [Vector2.ZERO, Vector2(2, 2)]:
-		var whole := GaugeBatch.prepare(reference._geometry_commands, reference._gauge_spans, projection, reference._background_indices if reference._gauge_spans.size() == 3 else [])
+		var whole := GaugeBatch.prepare(expected.geometry, expected.spans, projection, expected.backgrounds if expected.spans.size() == 3 else [])
 		var local_commands: Array = []
 		var authorized: Dictionary = {}
 		for region in view._draw_regions:
@@ -5641,16 +5336,9 @@ func _check_electrical_regions(view: Control, reference: Control, label: String)
 		check(local_commands == whole.commands and authorized == whole.authorized_backgrounds, "Electrical regional gauge command/mask parity at " + str(projection) + ": " + label)
 
 func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vector2) -> void:
-	var view := ElectricalOverview.new(palette, true, true)
-	var reference := ElectricalOverview.new(palette, true, true)
-	view.regional_geometry = true
+	var view := ElectricalOverview.new(palette)
+	var reference := ElectricalOverview.new(palette)
 	for candidate in [view, reference]:
-		candidate.mesh_geometry = true
-		candidate.mixed_geometry = true
-		candidate.gauge_geometry = true
-		candidate.shape_factor = "shapes"
-		candidate.section_invalidation = true
-		candidate.prepared_reuse = true
 		candidate.size = extent
 		root.add_child(candidate)
 	await process_frame
@@ -5751,7 +5439,7 @@ func _test_instrument_entry_resources() -> void:
 	var dot_batch: MultiMesh = power._effects._particles._dots.multimesh
 	check(app.shell.theme == theme_before and power.get_theme_default_font() == font_before, "Same-palette navigation retains shell theme and font")
 	check(not power._geometry_commands.is_empty() and not power._size_request_pending, "Initial electrical entry composes latest valid geometry size")
-	check(power.regional_geometry and power._regions_coherent() and not is_instance_valid(power._static_viewport), "Production entry retains coherent regional native draw lists")
+	check(power._draw_regions.size() == 4 and power._regions_coherent(), "Production entry retains coherent regional native draw lists")
 	var previous_surface: Control = power._static_surface
 	app._dispatch(7)
 	check(not power.is_inside_tree(), "Electrical page detaches on departure")
@@ -5769,7 +5457,7 @@ func _test_instrument_entry_resources() -> void:
 	await process_frame
 	await process_frame
 	var service: ServiceCenterPage = app._logistics_page
-	check(service.regional_geometry and service._regions_coherent() and not is_instance_valid(service._geometry_viewport), "Service entry has coherent native geometry and overlays")
+	check(service._draw_regions.size() == 5 and service._regions_coherent(), "Service entry has coherent native geometry and overlays")
 	var mask: Texture2D = service._gauge_fill_texture
 	var normal: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal")
 	var hover: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
@@ -5802,292 +5490,62 @@ func _test_instrument_entry_resources() -> void:
 	var alternate := "spacecraft_blue" if app.preferences.palette != "spacecraft_blue" else "amber"
 	app.shell.apply_palette(alternate)
 	check(app.shell.theme != theme_before and app.shell.theme.default_font == font_before, "Actual palette change creates a new theme with shared font")
-	# A standalone cached schematic lets us drive actual successive sizes
-	# independently of the shell container's layout notifications.
+	# Verify alternate palette assets, cold authoring and actual regional lifecycle.
 	var alternate_power := ElectricalOverview.new(alternate)
 	alternate_power.shared_resources = app._presentation_resources
-	alternate_power.size = Vector2(640, 300)
-	root.add_child(alternate_power)
-	alternate_power.refresh(app.station_session.state.electrical.readings())
-	var bootstrap: Vector2i = alternate_power._static_viewport.size
-	alternate_power.size = Vector2(720, 340)
 	alternate_power.size = Vector2(800, 375)
-	check(alternate_power._static_viewport.size == bootstrap and alternate_power._size_request_pending, "Electrical intermediate layout sizes leave bootstrap target untouched")
-	alternate_power._rebuild_static_cache()
-	var power_scale := alternate_power.get_screen_transform().get_scale().abs()
-	var final_pixels := Vector2i(clampi(ceili(alternate_power.size.x * power_scale.x), 2, 4096), clampi(ceili(alternate_power.size.y * power_scale.y), 2, 4096))
-	check(alternate_power._static_pixels == final_pixels and not alternate_power._size_request_pending, "Electrical composition applies final layout dimensions")
-	check(alternate_power._effects._particles._tails.texture != tail and alternate_power._effects._particles._dots.texture != dot and alternate_power._effects._particles._tails.multimesh.mesh == tail_batch.mesh, "Alternate palette uses separate particle textures but shared mesh")
-	alternate_power.hide()
-	alternate_power.size = Vector2(880, 405)
-	alternate_power._rebuild_static_cache()
-	check(alternate_power._static_pixels == final_pixels and alternate_power._static_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Hidden electrical cache defers allocation and rendering")
-	alternate_power.show()
-	alternate_power._rebuild_static_cache()
-	check(not alternate_power._size_request_pending and alternate_power._static_pixels != final_pixels, "Visible electrical applies latest dimensions")
-	# Equal state and dimensions must produce identical layered command lists.
-	var native_alternate := ElectricalOverview.new(alternate, true, true)
-	native_alternate.shared_resources = app._presentation_resources
-	native_alternate.size = alternate_power.size
-	root.add_child(native_alternate)
-	native_alternate.refresh(app.station_session.state.electrical.readings())
-	native_alternate._rebuild_static_cache()
-	check(native_alternate._geometry_commands == alternate_power._geometry_commands and native_alternate._text_commands == alternate_power._text_commands, "Electrical NATIVE and CACHED collect identical geometry and text")
-	var mesh_alternate := ElectricalOverview.new(alternate, true, true)
-	mesh_alternate.mesh_geometry = true
-	mesh_alternate.shared_resources = app._presentation_resources
-	mesh_alternate.size = native_alternate.size
-	root.add_child(mesh_alternate)
-	mesh_alternate.refresh(app.station_session.state.electrical.readings())
-	mesh_alternate._rebuild_static_cache()
-	check(mesh_alternate._geometry_commands == native_alternate._geometry_commands and mesh_alternate._text_commands == native_alternate._text_commands and mesh_alternate._batch_stats.triangle_groups > 0, "MESH retains exact original geometry and text composition")
-	check(mesh_alternate._static_surface.get_parent() == mesh_alternate and not is_instance_valid(mesh_alternate._static_viewport) and mesh_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "MESH native layer does not intercept input or acquire target")
-	var mesh_plan: Array = mesh_alternate._batch_commands
-	mesh_alternate.hide()
-	mesh_alternate.size = Vector2.ZERO
-	mesh_alternate._rebuild_static_cache()
-	check(mesh_alternate._size_request_pending and mesh_alternate._batch_commands == mesh_plan, "Hidden MESH keeps prepared geometry")
-	mesh_alternate.size = Vector2(800, 375)
-	mesh_alternate.show()
-	mesh_alternate._rebuild_static_cache()
-	check(not mesh_alternate._size_request_pending and not mesh_alternate._batch_commands.is_empty() and mesh_alternate._batch_commands == mesh_plan, "MESH reuses unchanged design geometry across resize")
-	mesh_alternate._resize_static_cache()
-	root.remove_child(mesh_alternate)
-	mesh_alternate._rebuild_static_cache()
-	check(mesh_alternate._size_request_pending, "Detached MESH ignores pending composition")
-	mesh_alternate.queue_free()
-	var mixed_alternate := ElectricalOverview.new(alternate, true, true)
-	mixed_alternate.mesh_geometry = true
-	mixed_alternate.mixed_geometry = true
-	mixed_alternate.shared_resources = app._presentation_resources
-	mixed_alternate.size = native_alternate.size
-	root.add_child(mixed_alternate)
-	mixed_alternate.refresh(app.station_session.state.electrical.readings())
-	mixed_alternate._rebuild_static_cache()
-	check(mixed_alternate._geometry_commands == native_alternate._geometry_commands and mixed_alternate._text_commands == native_alternate._text_commands and mixed_alternate._batch_stats.mixed_groups > 0 and mixed_alternate._batch_stats.grouped_circles > 0, "MIXED preserves source geometry and overlays")
-	check(mixed_alternate._static_surface.get_parent() == mixed_alternate and not is_instance_valid(mixed_alternate._static_viewport) and mixed_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE and mixed_alternate._batch_commands.size() < mesh_plan.size(), "MIXED uses native surface and reduces commands in live fixture")
-	var mixed_plan: Array = mixed_alternate._batch_commands
-	mixed_alternate.hide()
-	mixed_alternate.size = Vector2.ZERO
-	mixed_alternate._rebuild_static_cache()
-	check(mixed_alternate._size_request_pending and mixed_alternate._batch_commands == mixed_plan, "Hidden MIXED retains prepared geometry")
-	mixed_alternate.size = Vector2(800, 375)
-	mixed_alternate.show()
-	mixed_alternate._rebuild_static_cache()
-	check(not mixed_alternate._size_request_pending and not mixed_alternate._batch_commands.is_empty() and mixed_alternate._batch_commands == mixed_plan, "MIXED reuses unchanged plan on resize")
-	mixed_alternate._resize_static_cache()
-	root.remove_child(mixed_alternate)
-	mixed_alternate._rebuild_static_cache()
-	check(mixed_alternate._size_request_pending, "Detached MIXED ignores pending composition")
-	mixed_alternate.queue_free()
-	var gauge_alternate := ElectricalOverview.new(alternate, true, true)
-	gauge_alternate.mesh_geometry = true
-	gauge_alternate.mixed_geometry = true
-	gauge_alternate.gauge_geometry = true
-	gauge_alternate.shared_resources = app._presentation_resources
-	gauge_alternate.size = native_alternate.size
-	root.add_child(gauge_alternate)
-	gauge_alternate.refresh(app.station_session.state.electrical.readings())
-	gauge_alternate._rebuild_static_cache()
-	check(gauge_alternate._geometry_commands == native_alternate._geometry_commands and gauge_alternate._text_commands == native_alternate._text_commands and gauge_alternate._gauge_spans.size() == 3, "GAUGE preserves original source and text")
-	var eligible_plan := GaugeBatch.prepare(gauge_alternate._geometry_commands, gauge_alternate._gauge_spans, Vector2(2, 2))
-	check(eligible_plan.stats.batched_gauges == 3 and eligible_plan.stats.batched_segments == 44, "Actual authored fuel and bank spans are valid under supported projection")
-	if DisplayServer.get_name() == "headless":
-		check(gauge_alternate._batch_commands == mixed_plan and gauge_alternate._gauge_stats.fallback_gauges == 3, "Unsupported runtime projection is exactly MIXED")
-	check(gauge_alternate._static_surface.get_parent() == gauge_alternate and not is_instance_valid(gauge_alternate._static_viewport) and gauge_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "GAUGE uses the same native surface without intercepting input")
-	var gauge_plan: Array = gauge_alternate._batch_commands
-	gauge_alternate.hide()
-	gauge_alternate.size = Vector2.ZERO
-	gauge_alternate._rebuild_static_cache()
-	check(gauge_alternate._size_request_pending and gauge_alternate._batch_commands == gauge_plan, "Hidden GAUGE retains prepared geometry")
-	gauge_alternate.size = Vector2(800, 375)
-	gauge_alternate.show()
-	gauge_alternate._rebuild_static_cache()
-	check(not gauge_alternate._size_request_pending and gauge_alternate._gauge_spans.size() == 3 and not gauge_alternate._batch_commands.is_empty(), "GAUGE revalidates spans after resize")
-	gauge_alternate._resize_static_cache()
-	root.remove_child(gauge_alternate)
-	gauge_alternate._rebuild_static_cache()
-	check(gauge_alternate._size_request_pending, "Detached GAUGE ignores pending composition")
-	gauge_alternate.queue_free()
-	var shapes_alternate := ElectricalOverview.new(alternate, true, true)
-	shapes_alternate.mesh_geometry = true
-	shapes_alternate.mixed_geometry = true
-	shapes_alternate.gauge_geometry = true
-	shapes_alternate.shape_factor = "shapes"
-	shapes_alternate.shared_resources = app._presentation_resources
-	shapes_alternate.size = native_alternate.size
-	root.add_child(shapes_alternate)
+	root.add_child(alternate_power)
 	var shape_readings: Dictionary = app.station_session.state.electrical.readings()
-	shapes_alternate.refresh(shape_readings)
-	shapes_alternate._rebuild_static_cache()
-	check(shapes_alternate._geometry_commands == native_alternate._geometry_commands and shapes_alternate._text_commands == native_alternate._text_commands and shapes_alternate._background_indices.size() == 4 + shape_readings.feeders.size() and shapes_alternate._gauge_spans.size() == 3, "SHAPES preserves original composition and explicitly authored background provenance")
-	for scale: Vector2 in [Vector2.ZERO, Vector2(2, 2)]:
-		var shape_input := GaugeBatch.prepare(shapes_alternate._geometry_commands, shapes_alternate._gauge_spans, scale, shapes_alternate._background_indices)
+	alternate_power.refresh(shape_readings)
+	await process_frame
+	await process_frame
+	check(alternate_power._regions_coherent() and alternate_power._background_indices.size() == 4 + shape_readings.feeders.size() and alternate_power._gauge_spans.size() == 3, "Production Electrical preserves source and explicit gauge/background provenance")
+	check(alternate_power._effects._particles._tails.texture != tail and alternate_power._effects._particles._dots.texture != dot and alternate_power._effects._particles._tails.multimesh.mesh == tail_batch.mesh, "Alternate palette uses separate particle textures but shared mesh")
+	for projection in [Vector2.ZERO, Vector2(2, 2)]:
+		var shape_input := GaugeBatch.prepare(alternate_power._geometry_commands, alternate_power._gauge_spans, projection, alternate_power._background_indices)
 		var original_gauge := PreparedStroke.prepare(shape_input.commands, true)
 		var prepared_shapes := PreparedStroke.prepare(shape_input.commands, true, "shapes", shape_input.authorized_backgrounds)
-		check(prepared_shapes.stats.grouped_backgrounds > 0 and prepared_shapes.commands.size() < original_gauge.commands.size(), "Actual SHAPES fixture reduces commands with accepted or fallback gauge spans")
-		check(shape_input.authorized_backgrounds.size() == shapes_alternate._background_indices.size(), "All authored backgrounds remain outside gauge spans")
-	check(shapes_alternate._static_surface.get_parent() == shapes_alternate and not is_instance_valid(shapes_alternate._static_viewport) and shapes_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "SHAPES stays on native surface without intercepting input")
-	# Compare partial collection with the same authored full path.
-	var inv_capture := Profiler.new()
-	shapes_alternate.presentation_profiler = func():
-		return inv_capture
-	shapes_alternate.narrow_invalidation = true
-	shapes_alternate._invalidate_static()
-	shapes_alternate._rebuild_static_cache()
-	var before_geometry: Array = shapes_alternate._geometry_commands
-	var before_plan: Array = shapes_alternate._batch_commands
-	var before_count: int = inv_capture.report().frames.graphics["electrical.shapes"].composition_count
-	var diagnostic := {"service": {"severity": 1, "state": "DEGRADED"}, "condition": {"severity": 0, "state": "NOMINAL"}, "resilience": {"severity": 0, "state": "NOMINAL"}}
-	shapes_alternate.refresh_diagnostics(diagnostic)
-	var outcome := {"message": "REJECTED: This is a deliberately long command rejection reason that should wrap without changing any schematic geometry", "accepted": false}
-	shapes_alternate.show_result(outcome)
-	shapes_alternate._rebuild_static_cache()
-	var partial_text: Array = shapes_alternate._text_commands
-	var partial_header: Array = shapes_alternate._header_key
-	var inv_row: Dictionary = inv_capture.report().frames.graphics["electrical.shapes"]
-	check(inv_row.composition_count == before_count and inv_row.get("partial_text_passes", 0) == 1 and inv_row.get("partial_header_passes", 0) == 1 and inv_row.get("partial_footer_passes", 0) == 1 and shapes_alternate._geometry_commands == before_geometry and shapes_alternate._batch_commands == before_plan, "Coalesced header/footer bypass full geometry collection")
-	shapes_alternate.show_result(outcome)
-	shapes_alternate._rebuild_static_cache()
-	check(inv_capture.report().frames.graphics["electrical.shapes"].partial_text_passes == 1, "Identical footer result avoids partial collection")
-	shapes_alternate.narrow_invalidation = false
-	shapes_alternate._rebuild_static_cache()
-	check(shapes_alternate._text_commands == partial_text and shapes_alternate._header_key == partial_header and shapes_alternate._geometry_commands == before_geometry, "Partial wrapped rejection and diagnostics match full collection")
-	shapes_alternate.narrow_invalidation = true
-	shapes_alternate.select_equipment("GT-01")
-	shapes_alternate.show_result({"message": "ACCEPTED", "accepted": true})
-	shapes_alternate._rebuild_static_cache()
-	var selected_text: Array = shapes_alternate._text_commands
-	var selected_geometry: Array = shapes_alternate._geometry_commands
-	shapes_alternate.narrow_invalidation = false
-	shapes_alternate._rebuild_static_cache()
-	check(shapes_alternate._text_commands == selected_text and shapes_alternate._geometry_commands == selected_geometry, "Full selection dominates pending footer update")
-	shapes_alternate.narrow_invalidation = false
-	shapes_alternate.presentation_profiler = Callable()
-	await _test_section_collection(shape_readings, alternate, shapes_alternate.size)
-	shapes_alternate.section_invalidation = true
-	shapes_alternate._invalidate_static()
-	shapes_alternate._rebuild_static_cache()
-	var shapes_plan: Array = shapes_alternate._batch_commands
-	shapes_alternate.hide()
-	shapes_alternate.size = Vector2.ZERO
-	shapes_alternate._rebuild_static_cache()
-	check(shapes_alternate._size_request_pending and shapes_alternate._batch_commands == shapes_plan, "Hidden SHAPES retains prepared geometry")
-	shapes_alternate.size = Vector2(800, 375)
-	shapes_alternate.show()
-	shapes_alternate._rebuild_static_cache()
-	check(not shapes_alternate._size_request_pending and shapes_alternate._gauge_spans.size() == 3 and not shapes_alternate._batch_commands.is_empty(), "SHAPES revalidates spans after resize")
-	shapes_alternate._resize_static_cache()
-	root.remove_child(shapes_alternate)
-	shapes_alternate._rebuild_static_cache()
-	check(shapes_alternate._size_request_pending, "Detached SHAPES ignores pending composition")
-	shapes_alternate.queue_free()
-	var batched_alternate := ElectricalOverview.new(alternate, true, true)
-	batched_alternate.batched_geometry = true
-	batched_alternate.shared_resources = app._presentation_resources
-	batched_alternate.size = native_alternate.size
-	root.add_child(batched_alternate)
-	batched_alternate.refresh(app.station_session.state.electrical.readings())
-	batched_alternate._rebuild_static_cache()
-	check(batched_alternate._geometry_commands == native_alternate._geometry_commands and batched_alternate._text_commands == native_alternate._text_commands, "Batched electrical keeps exact source geometry and text")
-	var electrical_plan: Array = batched_alternate._batch_commands
-	batched_alternate.hide()
-	batched_alternate.size = Vector2(0, 0)
-	batched_alternate._rebuild_static_cache()
-	check(batched_alternate._size_request_pending and batched_alternate._batch_commands == electrical_plan, "Hidden batched electrical keeps prepared geometry")
-	batched_alternate.size = Vector2(800, 375)
-	batched_alternate.show()
-	batched_alternate._rebuild_static_cache()
-	check(not batched_alternate._size_request_pending and not batched_alternate._batch_commands.is_empty(), "Batched electrical recovers latest visible size")
-	batched_alternate._resize_static_cache()
-	root.remove_child(batched_alternate)
-	batched_alternate._rebuild_static_cache()
-	check(batched_alternate._size_request_pending, "Detached batched electrical ignores pending composition")
-	batched_alternate.queue_free()
-	check(native_alternate._static_surface.get_parent() == native_alternate and not is_instance_valid(native_alternate._static_viewport) and native_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Electrical native layer has no target or input interception")
-	native_alternate.hide()
-	native_alternate.size = Vector2(0, 0)
-	native_alternate._rebuild_static_cache()
-	check(native_alternate._size_request_pending, "Hidden native electrical defers invalid size")
-	native_alternate.size = Vector2(800, 375)
-	native_alternate.show()
-	native_alternate._rebuild_static_cache()
-	check(not native_alternate._size_request_pending and not native_alternate._geometry_commands.is_empty(), "Native electrical recovers latest visible size")
-	native_alternate._resize_static_cache()
-	root.remove_child(native_alternate)
-	native_alternate._rebuild_static_cache()
-	check(native_alternate._size_request_pending, "Detached native electrical ignores pending composition")
-	native_alternate.queue_free()
+		check(prepared_shapes.stats.grouped_backgrounds > 0 and prepared_shapes.commands.size() < original_gauge.commands.size(), "Actual SHAPES source reduces compatible commands at supported and fallback projection")
+		check(shape_input.authorized_backgrounds.size() == alternate_power._background_indices.size(), "All authored backgrounds remain outside gauge spans")
+		if projection != Vector2.ZERO:
+			check(shape_input.stats.batched_gauges == 3 and shape_input.stats.batched_segments == 44, "Actual gauge spans valid at supported projection")
+	var old_source: Array = alternate_power._geometry_commands
+	var old_plan: Array = alternate_power._batch_commands
+	alternate_power.hide()
+	alternate_power.size = Vector2.ZERO
+	alternate_power._rebuild_static_cache()
+	check(alternate_power._size_request_pending and alternate_power._geometry_commands == old_source and alternate_power._batch_commands == old_plan, "Hidden production Electrical retains plan while deferring layout")
+	alternate_power.size = Vector2(800, 375)
+	alternate_power.show()
+	await process_frame
+	await process_frame
+	check(alternate_power._regions_coherent(), "Production Electrical recovers actual layout")
 	root.remove_child(alternate_power)
 	alternate_power._rebuild_static_cache()
 	alternate_power.queue_free()
+	await _test_section_collection(shape_readings, alternate, Vector2(960, 450))
 	var colored := ServiceCenterPage.new(alternate)
 	colored.shared_resources = app._presentation_resources
-	colored.size = Vector2(640, 300)
+	colored.size = Vector2(800, 375)
 	root.add_child(colored)
 	colored.refresh(app.station_session.state.logistics_readings())
-	colored.size = Vector2(700, 330)
-	colored.size = Vector2(800, 375)
-	colored._rebuild_render_cache()
-	var expected := Vector2i(clampi(ceili(colored.size.x * absf(colored.get_screen_transform().get_scale().x)), 2, 4096), clampi(ceili(colored.size.y * absf(colored.get_screen_transform().get_scale().y)), 2, 4096))
-	check(colored._geometry_pixels == expected and colored._gauge_fill_texture == mask, "Service uses final layout dimensions and palette-independent mask")
+	await process_frame
+	await process_frame
 	var alternate_outline: StyleBoxFlat = colored.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
-	check(alternate_outline != hover and alternate_outline.border_color == Palettes.color(alternate, "accent"), "Alternate palette uses its own immutable outline")
+	check(colored._regions_coherent() and colored._gauge_fill_texture == mask and alternate_outline != hover and alternate_outline.border_color == Palettes.color(alternate, "accent"), "Production Service uses shared mask and palette-specific immutable style")
 	colored.hide()
-	var hidden_pixels: Vector2i = colored._geometry_pixels
-	colored.size = Vector2(880, 405)
+	colored.size = Vector2.ZERO
 	colored._rebuild_render_cache()
-	check(colored._geometry_pixels == hidden_pixels and colored._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Hidden service defers allocation and disables rendering")
+	check(colored._size_request_pending, "Hidden production Service defers invalid size")
+	colored.size = Vector2(800, 375)
 	colored.show()
-	colored._rebuild_render_cache()
-	check(not colored._size_request_pending and colored._geometry_pixels != hidden_pixels, "Visible service applies latest requested dimensions")
-	var native_colored := ServiceCenterPage.new(alternate, ServiceCenterPage.SERVICE, true)
-	native_colored.shared_resources = app._presentation_resources
-	native_colored.size = colored.size
-	root.add_child(native_colored)
-	native_colored.refresh(app.station_session.state.logistics_readings())
-	native_colored._rebuild_render_cache()
-	check(native_colored._geometry_commands == colored._geometry_commands and native_colored._text_commands == colored._text_commands, "Service NATIVE and CACHED collect identical geometry and text")
-	var batched_colored := ServiceCenterPage.new(alternate, ServiceCenterPage.SERVICE, true)
-	batched_colored.batched_geometry = true
-	batched_colored.shared_resources = app._presentation_resources
-	batched_colored.size = native_colored.size
-	root.add_child(batched_colored)
-	batched_colored.refresh(app.station_session.state.logistics_readings())
-	batched_colored._rebuild_render_cache()
-	check(batched_colored._geometry_commands == native_colored._geometry_commands and batched_colored._text_commands == native_colored._text_commands and batched_colored._gauge_fill_texture == mask, "Batched service keeps exact source geometry, overlay and mask")
-	await _test_service_regions(app.station_session.state.logistics_readings(), alternate, native_colored.size)
-	var service_plan: Array = batched_colored._batch_commands
-	batched_colored.hide()
-	batched_colored.size = Vector2(0, 0)
-	batched_colored._rebuild_render_cache()
-	check(batched_colored._size_request_pending and batched_colored._batch_commands == service_plan, "Hidden batched service keeps prepared geometry")
-	batched_colored.size = Vector2(800, 375)
-	batched_colored.show()
-	batched_colored._rebuild_render_cache()
-	check(not batched_colored._size_request_pending and not batched_colored._batch_commands.is_empty(), "Batched service recovers latest visible size")
-	batched_colored._resize_render_cache()
-	root.remove_child(batched_colored)
-	batched_colored._rebuild_render_cache()
-	check(batched_colored._size_request_pending, "Detached batched service ignores pending composition")
-	batched_colored.queue_free()
-	check(native_colored._geometry_surface.get_parent() == native_colored and not is_instance_valid(native_colored._geometry_viewport) and native_colored._geometry_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE and native_colored._gauge_fill_texture == colored._gauge_fill_texture, "Service native layer preserves input and shared gauge asset without target")
-	native_colored.hide()
-	native_colored.size = Vector2(0, 0)
-	native_colored._rebuild_render_cache()
-	check(native_colored._size_request_pending, "Hidden native service defers invalid size")
-	native_colored.size = Vector2(800, 375)
-	native_colored.show()
-	native_colored._rebuild_render_cache()
-	check(not native_colored._size_request_pending and not native_colored._geometry_commands.is_empty(), "Native service recovers latest visible size")
-	native_colored._resize_render_cache()
-	root.remove_child(native_colored)
-	native_colored._rebuild_render_cache()
-	check(native_colored._size_request_pending, "Detached native service ignores pending composition")
-	native_colored.queue_free()
+	await process_frame
+	await process_frame
+	check(colored._regions_coherent(), "Production Service recovers actual layout")
 	root.remove_child(colored)
 	colored._rebuild_render_cache()
 	colored.queue_free()
+	await _test_service_regions(app.station_session.state.logistics_readings(), alternate, Vector2(960, 440))
 	# Synthetic frame gaps validate bounded attribution, not host performance.
 	var capture := Profiler.new()
 	capture.record_navigation("electrical")

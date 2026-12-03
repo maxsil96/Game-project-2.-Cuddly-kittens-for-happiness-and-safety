@@ -717,13 +717,10 @@ func _render_page() -> void:
 		shell.heading.text = "MFD // LOGISTICS / SERVICE CENTER"
 		if navigation_capture != null:
 			navigation_capture.begin_scope("ui.service.initialize")
-		var service := ServiceCenterPage.new(preferences.palette, page, true)
+		var service := ServiceCenterPage.new(preferences.palette, page)
 		_logistics_page = service
 		service.presentation_profiler = _active_presentation_profiler
 		service.shared_resources = _presentation_resources
-		if page == ServiceCenterPage.SERVICE:
-			service.batched_geometry = true
-			service.regional_geometry = true
 		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(service)
 		if navigation_capture != null:
@@ -813,16 +810,9 @@ func _render_page() -> void:
 		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
 		if navigation_capture != null:
 			navigation_capture.begin_scope("ui.electrical.initialize")
-		_electrical_overview = ElectricalOverview.new(preferences.palette, true, true)
+		_electrical_overview = ElectricalOverview.new(preferences.palette)
 		_electrical_overview.presentation_profiler = _active_presentation_profiler
 		_electrical_overview.shared_resources = _presentation_resources
-		_electrical_overview.mesh_geometry = true
-		_electrical_overview.mixed_geometry = true
-		_electrical_overview.gauge_geometry = true
-		_electrical_overview.shape_factor = "shapes"
-		_electrical_overview.section_invalidation = true
-		_electrical_overview.prepared_reuse = true
-		_electrical_overview.regional_geometry = true
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
 		if navigation_capture != null:

@@ -1,8 +1,9 @@
 extends Control
-## Read-only logistics schematic and preliminary warehouse/reclamation pages.
+## Observed service traffic schematic and preliminary warehouse/reclamation pages.
 ## ServiceCenterPage implements the separate live service instrument.
 signal facility_requested(destination: String)
 const Palettes = preload("res://ui/palettes.gd")
+const Model = preload("res://simulation/logistics/logistics_system.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const FACILITIES := {
 	"logistics_reclamation": "RECLAMATION CENTER",
@@ -38,6 +39,8 @@ const ROUTE_POINTS := [
 	[Vector2(854, 332), Vector2(854, 290)]
 ]
 const ROUTE_KINDS := [0, 0, 0, 0, 1, 1, 2, 2]
+const SERVICE_OUT_ROUTE := 6
+const SERVICE_RETURN_ROUTE := 7
 # Visual timing only: longer routes travel faster, but take longer overall.
 const PREVIEW_BASE_TRAVEL := 0.65
 const PREVIEW_LONG_ROUTE_SPEED := 75.0
@@ -71,6 +74,11 @@ var _glyphs: Array[TransportGlyph] = []
 var _endpoint_glows: Array[EndpointGlow] = []
 var _route_highlights: Array[RouteHighlight] = []
 var _preview_seconds := 0.0
+var _traffic: Dictionary = {}
+var _live_layer: Node2D
+var _live_glyphs: Array[TransportGlyph] = []
+var _live_highlights: Array[RouteHighlight] = []
+var _live_register: ServiceRegister
 
 func _init(palette: String = "amber", destination: String = "logistics", preview: bool = false) -> void:
 	palette_id = palette
@@ -103,6 +111,11 @@ func _ready() -> void:
 			facility_buttons[destination] = button
 		for points in ROUTE_POINTS:
 			_paths.append(TransportPath.new(PackedVector2Array(points)))
+		_live_register = ServiceRegister.new()
+		_live_register.font = _font
+		_live_register.ink = _color("text_bright")
+		_live_register.muted = _color("muted")
+		add_child(_live_register)
 		visibility_changed.connect(_sync_preview)
 	resized.connect(_layout)
 	_layout()
@@ -114,6 +127,10 @@ func _layout() -> void:
 	if is_instance_valid(_activity_layer):
 		_activity_layer.position = _offset
 		_activity_layer.scale = Vector2.ONE * _scale
+	for layer in [_live_layer, _live_register]:
+		if is_instance_valid(layer):
+			layer.position = _offset
+			layer.scale = Vector2.ONE * _scale
 	for index in range(ORDER.size()):
 		if facility_buttons.has(ORDER[index]):
 			var button: Button = facility_buttons[ORDER[index]]
@@ -248,6 +265,7 @@ func _sync_preview() -> void:
 		_activity_layer.visible = active
 	if active:
 		_place_preview_glyphs()
+	_sync_live_traffic()
 
 func _process(delta: float) -> void:
 	if not preview_activity or not is_visible_in_tree():
@@ -297,6 +315,83 @@ func _place_preview_glyphs() -> void:
 			glyph.hide()
 			glow.hide()
 			highlight.set_strength(0.0)
+
+# Live traffic is updated only at coherent station publications. No
+# wall-clock extrapolation, per-frame polling, or repeating demo movement.
+func refresh_traffic(reading: Dictionary) -> void:
+	if instrument != "logistics" or reading == _traffic:
+		return
+	_traffic = reading.duplicate(true)
+	_sync_live_traffic()
+
+func _build_live_layer() -> void:
+	_live_layer = Node2D.new()
+	_live_layer.name = "ObservedServiceTraffic"
+	add_child(_live_layer)
+	_live_layer.position = _offset
+	_live_layer.scale = Vector2.ONE * _scale
+	for route in [SERVICE_OUT_ROUTE, SERVICE_RETURN_ROUTE]:
+		var highlight := RouteHighlight.new()
+		var path := _paths[route]
+		var edge := GUIDEWAY_HALF_WIDTH + HIGHLIGHT_OFFSET
+		highlight.left = offset_rail(path.points, -edge)
+		highlight.right = offset_rail(path.points, edge)
+		highlight.ink = _color("accent")
+		highlight.hide()
+		_live_layer.add_child(highlight)
+		_live_highlights.append(highlight)
+	# At most one explicit travel assignment per repair slot. Preserve
+	# identity across outbound/return, and reuse the pool after arrival.
+	for slot in range(Model.SLOT_COUNT):
+		var glyph := TransportGlyph.new()
+		glyph.kind = 2
+		glyph.ink = _color("accent")
+		glyph.recovery_ink = _color("muted")
+		glyph.background = _color("background")
+		glyph.hide()
+		_live_layer.add_child(glyph)
+		_live_glyphs.append(glyph)
+
+func _traffic_count(bay_id: String, field: String) -> String:
+	var bays: Dictionary = _traffic.get("bays", {})
+	var bay: Dictionary = bays.get(bay_id, {})
+	return "%02d" % int(bay[field]) if bay.get("available", false) else UNKNOWN
+
+func _sync_live_traffic() -> void:
+	if instrument != "logistics" or not is_instance_valid(_live_register):
+		return
+	var observed := is_visible_in_tree() and not preview_activity
+	var unknown_pair := UNKNOWN + " / " + UNKNOWN
+	var values: Array[String] = [unknown_pair, unknown_pair, UNKNOWN]
+	if observed:
+		values[0] = _traffic_count(Model.INSPECTION_BAY, "away") + " / " + _traffic_count(Model.REPAIR_BAY, "away")
+		values[1] = _traffic_count(Model.INSPECTION_BAY, "due_back") + " / " + _traffic_count(Model.REPAIR_BAY, "due_back")
+		var eta := int(_traffic.get("next_return", -1))
+		if eta >= 0:
+			values[2] = "%02d:%02d" % [floori(float(eta) / 60.0), eta % 60]
+	_live_register.set_values(values)
+	var travel: Array = _traffic.get("travel", [])
+	var active := observed and not travel.is_empty()
+	if active and not is_instance_valid(_live_layer):
+		_build_live_layer()
+	if not is_instance_valid(_live_layer):
+		return
+	_live_layer.visible = active
+	if not active:
+		return
+	for glyph in _live_glyphs:
+		glyph.hide()
+	for highlight in _live_highlights:
+		highlight.set_strength(0.0)
+	for record in travel:
+		var returning: bool = record.route == "RETURN"
+		var path := _paths[SERVICE_RETURN_ROUTE if returning else SERVICE_OUT_ROUTE]
+		var glyph := _live_glyphs[int(record.slot)]
+		glyph.set_recovery(bool(record.recovery))
+		var margin := 12.0 if glyph.recovery else GLYPH_MARGIN
+		path.place(glyph, lerpf(margin, path.length - margin, float(record.progress)))
+		glyph.show()
+		_live_highlights[1 if returning else 0].set_strength(HIGHLIGHT_OPACITY)
 
 static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
@@ -367,7 +462,9 @@ func _draw_station_activity() -> void:
 		draw_line(column.position, Vector2(column.position.x, column.end.y), _color("border"))
 	_activity_column(0, "MATERIAL RETURNS", ["IN TRANSIT", "NEXT RECEIPT ETA"], [UNKNOWN, UNKNOWN])
 	_activity_column(1, "SUPPLY DISPATCH", ["IN TRANSIT", "NEXT DELIVERY ETA"], [UNKNOWN, UNKNOWN])
-	_activity_column(2, "SERVICE DRONES", ["AWAY (INSP / REP)", "RETURNING / DUE BACK", "NEXT RETURN ETA"], [UNKNOWN + " / " + UNKNOWN, UNKNOWN + " / " + UNKNOWN, UNKNOWN])
+	# Values are a separate retained overlay; changing a countdown must not
+	# redraw the facility illustrations and patterned tracks.
+	_activity_column(2, "SERVICE DRONES", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA"], ["", "", ""])
 
 func _draw_command_strip() -> void:
 	# Empty panel wells reserve space only. No button nodes, input targets,
@@ -395,6 +492,26 @@ func _draw_detail() -> void:
 	_caption(Vector2(39, 338), "LIVE OPERATIONS", 15, "accent")
 	_caption(Vector2(39, 370), "Readings and controls will be provided by the simulation owner.", 15, "muted")
 	_caption(Vector2(22, 425), "BACK / LOGISTICS TO RETURN TO OVERVIEW", 13, "accent")
+
+# A small independently invalidated text register for the live overview.
+class ServiceRegister:
+	extends Node2D
+	var font: Font
+	var ink := Color.WHITE
+	var muted := Color.GRAY
+	var values: Array[String] = ["— / —", "— / —", "—"]
+
+	func set_values(next: Array[String]) -> void:
+		if values != next:
+			values = next.duplicate()
+			queue_redraw()
+
+	func _draw() -> void:
+		var rect: Rect2 = ACTIVITY_COLUMNS[2]
+		for row in range(values.size()):
+			var value := values[row]
+			var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			draw_string(font, Vector2(rect.end.x - 10 - width, rect.position.y + 34 + row * 14), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, muted if "—" in value else ink)
 
 # Arc-length parameterization is prepared once. Corners are traversed at
 # constant speed without per-frame path allocation, geometry or redraws.
@@ -431,6 +548,13 @@ class TransportGlyph:
 	var kind := 0
 	var ink := Color.WHITE
 	var background := Color.BLACK
+	var recovery := false
+	var recovery_ink := Color.GRAY
+
+	func set_recovery(next: bool) -> void:
+		if recovery != next:
+			recovery = next
+			queue_redraw()
 
 	func _draw() -> void:
 		if kind == 0:
@@ -446,11 +570,19 @@ class TransportGlyph:
 			draw_rect(Rect2(-4, 3, 3, 2), ink)
 			draw_rect(Rect2(2, 3, 3, 2), ink)
 		else:
-			draw_rect(Rect2(-5, -4, 10, 8), background)
-			draw_rect(Rect2(-5, -4, 10, 8), ink, false, 1.2)
-			draw_line(Vector2(-3, -5), Vector2(3, -5), ink, 2.0)
-			draw_line(Vector2(-3, 5), Vector2(3, 5), ink, 2.0)
-			draw_circle(Vector2(2, 0), 1.5, ink)
+			if recovery:
+				draw_line(Vector2(-6, 0), Vector2(6, 0), ink, 1.2)
+				_draw_service_unit(Vector2(-6, 0), recovery_ink)
+				_draw_service_unit(Vector2(6, 0), ink)
+			else:
+				_draw_service_unit(Vector2.ZERO, ink)
+
+	func _draw_service_unit(at: Vector2, tint: Color) -> void:
+		draw_rect(Rect2(at + Vector2(-5, -4), Vector2(10, 8)), background)
+		draw_rect(Rect2(at + Vector2(-5, -4), Vector2(10, 8)), tint, false, 1.2)
+		draw_line(at + Vector2(-3, -5), at + Vector2(3, -5), tint, 2.0)
+		draw_line(at + Vector2(-3, 5), at + Vector2(3, 5), tint, 2.0)
+		draw_circle(at + Vector2(2, 0), 1.5, tint)
 
 # Small palette-aware halo: retained concentric geometry instead of a shader,
 # particles or an expensive fullscreen glow pass. One node serves both ends.

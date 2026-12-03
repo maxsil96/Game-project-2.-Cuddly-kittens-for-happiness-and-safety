@@ -780,6 +780,9 @@ func _render() -> void:
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
 		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
+		_electrical_overview.maintenance_service_provider = func(target: String) -> Dictionary:
+			return station_session.state.equipment_service_reading(target)
+		_electrical_overview.maintenance_service_requested.connect(_dispatch_maintenance_service.bind(_electrical_overview))
 		_electrical_overview.select_equipment(_overview_selection)
 		_refresh_overview()
 		_register_maintenance_instrument(_electrical_overview, retain_maintenance)
@@ -1648,6 +1651,18 @@ func _set_maintenance_mode(enabled: bool) -> void:
 		if available:
 			_maintenance_instrument.call("set_maintenance_mode", next)
 	shell.set_maintenance_state(available, next)
+
+func _dispatch_maintenance_service(kind: String, target: String, source: ElectricalOverview) -> void:
+	if page != "electrical" or not _maintenance_mode or not _maintenance_available() or source != _electrical_overview or source != _maintenance_instrument:
+		return
+	var overlay := source._maintenance
+	if not is_instance_valid(overlay) or not overlay.action_available(kind, target):
+		return
+	var result := station_session.equipment_service_command(kind, target)
+	# Synchronous publication may refresh the popup. Do not bind a result
+	# to a different target or a retired instrument.
+	if is_instance_valid(overlay) and source == _electrical_overview:
+		overlay.show_service_result(target, result)
 
 func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):

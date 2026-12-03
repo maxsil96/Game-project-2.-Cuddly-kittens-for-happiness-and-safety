@@ -7,6 +7,8 @@ var presentation_profiler: Callable
 const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
 var workspace_geometry: WorkspaceGeometry
 const PresentationResources = preload("res://ui/presentation_resources.gd")
+const RenderProbe = preload("res://ui/render_probe.gd")
+var render_omit := "none"
 var shared_resources: PresentationResources
 var _native_geometry := false
 const Model = preload("res://simulation/logistics/logistics_system.gd")
@@ -406,8 +408,8 @@ func _rebuild_render_cache() -> void:
 	if capture != null:
 		capture.record_composition("service.native" if _native_geometry else "service.cached",
 			_geometry_commands, _text_commands.size(), geometry_changed, text_changed,
-			{"logical_size": str(size), "screen_scale": str(get_screen_transform().get_scale().abs()),
-			"cache_pixels": str(_geometry_pixels) if not _native_geometry else "not applicable"})
+			RenderProbe.layout(self, str(_geometry_pixels) if not _native_geometry else "not applicable",
+				render_omit if _native_geometry else "none", _geometry_commands))
 		capture.end_scope()
 
 func _draw_native_geometry() -> void:
@@ -427,7 +429,8 @@ func _replay_geometry(target: Control, phase: String) -> void:
 	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
 	if capture != null:
 		capture.begin_scope("ui.service.replay." + phase)
-	for command in _geometry_commands:
+	var commands := RenderProbe.geometry_for(_geometry_commands, render_omit) if _native_geometry and render_omit != "none" else _geometry_commands
+	for command in commands:
 		match command[0]:
 			"transform":
 				target.draw_set_transform(command[1], 0.0, command[2])
@@ -442,6 +445,8 @@ func _replay_geometry(target: Control, phase: String) -> void:
 		capture.end_scope()
 
 func _draw_cached_text() -> void:
+	if _native_geometry and render_omit == "overlay":
+		return
 	# Direct live lettering and compact gauge fills share the overlay.
 	# Neither invalidates the static geometry layer.
 	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null

@@ -143,6 +143,7 @@ var _profile_frame_us := 0
 var _power_static_cache := true
 var _native_geometry := false
 var _batched_geometry := false
+var _mesh_geometry := false
 var _graphics_uncapped := false
 var _render_omit := "none"
 var _workspace_geometry: WorkspaceGeometry
@@ -810,7 +811,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped, _render_omit, _batched_geometry)
+			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped, _render_omit, _batched_geometry, _mesh_geometry)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -837,9 +838,12 @@ func _render_page() -> void:
 		_electrical_overview.presentation_profiler = _active_presentation_profiler
 		_electrical_overview.shared_resources = _presentation_resources
 		if _native_geometry:
-			_electrical_overview.batched_geometry = _batched_geometry
+			_electrical_overview.mesh_geometry = _mesh_geometry
+			_electrical_overview.batched_geometry = _batched_geometry and not _mesh_geometry
 			_electrical_overview.render_omit = _render_omit
-			if _batched_geometry:
+			if _mesh_geometry:
+				shell.heading.text += " // MESH"
+			elif _batched_geometry:
 				shell.heading.text += " // BATCHED"
 			if _render_omit != "none":
 				shell.heading.text += " // OMIT " + _render_omit.to_upper()
@@ -1813,18 +1817,28 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 			_power_static_cache = value
 			_native_geometry = false
 			_batched_geometry = false
+			_mesh_geometry = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "native_geometry" and value is bool and value:
 			_power_static_cache = true
 			_native_geometry = true
 			_batched_geometry = false
+			_mesh_geometry = false
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "batched_geometry" and value is bool and value:
 			_power_static_cache = true
 			_native_geometry = true
 			_batched_geometry = true
+			_mesh_geometry = false
+			_render_omit = "none"
+			_render()
+		elif page == "settings" and kind == "mesh_geometry" and value is bool and value:
+			_power_static_cache = true
+			_native_geometry = true
+			_batched_geometry = true
+			_mesh_geometry = true
 			_render_omit = "none"
 			_render()
 		elif page == "settings" and kind == "render_omit" and _native_geometry and not _batched_geometry and value is String and value in RenderProbe.MODES:
@@ -1942,6 +1956,8 @@ func _active_presentation_profiler() -> SimulationProfiler:
 	return _profile_capture
 
 func _effective_geometry_mode(destination: String) -> String:
+	if _mesh_geometry and destination == "electrical":
+		return "mesh"
 	if _batched_geometry:
 		return "batched"
 	if _native_geometry:
@@ -1960,6 +1976,7 @@ func _profile_environment() -> Dictionary:
 		"window_size": str(window.size), "root_texture_size": root_texture_size,
 		"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
 		"render_omit": _render_omit if _native_geometry else "none",
+		"mesh_backend": "triangle_array" if _mesh_geometry else "none",
 		"resolution_audit": {"requested": str(preferences.resolution()), "window_mode": int(window.mode),
 			"content_scale_size": str(window.content_scale_size), "content_scale_factor": window.content_scale_factor,
 			"content_scale_mode": int(window.content_scale_mode), "content_scale_aspect": int(window.content_scale_aspect),

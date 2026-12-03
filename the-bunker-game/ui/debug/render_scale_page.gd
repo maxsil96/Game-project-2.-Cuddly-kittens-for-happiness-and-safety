@@ -8,6 +8,7 @@ const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const SUITE := [[8, "PREP"], [8, "RES"], [16, "RES"], [16, "PREP"], [32, "PREP"], [32, "RES"]]
 const LOCALITY := [[32, "PREP", "WHOLE"], [32, "PREP", "ROW"], [32, "RES", "ROW"], [32, "RES", "WHOLE"]]
+const ENTRY_COMPARE := [[32, "PREP", "ROW", "FORCE"], [32, "PREP", "ROW", "EQUAL"], [32, "RES", "ROW", "EQUAL"], [32, "RES", "ROW", "FORCE"]]
 const PHASES := ["entry", "idle", "text", "sparse", "broad", "neutral_1", "repeat_1", "neutral_2", "repeat_2"]
 const SAMPLE_LIMIT := 20000
 const SECOND := 1000000
@@ -32,6 +33,8 @@ var _selected_count := 8
 var _selected_backend := "PREP"
 var _selected_partition := "WHOLE"
 var _partition_button: Button
+var _selected_policy := "FORCE"
+var _policy_button: Button
 var _count_button: Button
 var _backend_button: Button
 var _cases: Array = []
@@ -90,12 +93,14 @@ func _ready() -> void:
 	_count_button = _button(selectors, "SCALE: 1X", _cycle_count)
 	_backend_button = _button(selectors, "BACKEND: PREP", _cycle_backend)
 	_partition_button = _button(selectors, "PARTITION: WHOLE", _cycle_partition)
+	_policy_button = _button(selectors, "ENTRY: FORCE", _cycle_policy)
 	_button(selectors, "PREVIEW", _preview)
 	var runs := HBoxContainer.new()
 	_options.add_child(runs)
-	_button(runs, "RUN CASE", func() -> void: start([[_selected_count, _selected_backend, _selected_partition]]))
+	_button(runs, "RUN CASE", func() -> void: start([[_selected_count, _selected_backend, _selected_partition, _selected_policy]]))
 	_button(runs, "RUN SUITE", func() -> void: start(SUITE))
 	_button(runs, "RUN LOCALITY", func() -> void: start(LOCALITY))
+	_button(runs, "RUN ENTRY", func() -> void: start(ENTRY_COMPARE))
 	_status = Label.new()
 	_status.text = "DETACHED GRAPHICAL FIXTURE / LIVE STATION PAUSED"
 	_status.add_theme_font_size_override("font_size", 12)
@@ -136,6 +141,11 @@ func _cycle_partition() -> void:
 	_partition_button.text = "PARTITION: " + _selected_partition
 	_partition_button.set_command_binding([_partition_button.text])
 
+func _cycle_policy() -> void:
+	_selected_policy = "EQUAL" if _selected_policy == "FORCE" else "FORCE"
+	_policy_button.text = "ENTRY: " + _selected_policy
+	_policy_button.set_command_binding([_policy_button.text])
+
 func _destroy_fixture() -> void:
 	if is_instance_valid(_fixture):
 		_fixture.capture = null
@@ -149,16 +159,16 @@ func _preview() -> void:
 	_destroy_fixture()
 	_summary.hide()
 	_workspace.show()
-	_fixture = Fixture.new(_selected_count, _selected_backend, palette, _selected_partition)
+	_fixture = Fixture.new(_selected_count, _selected_backend, palette, _selected_partition, _selected_policy)
 	_workspace.add_child(_fixture)
 	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_status.text = "PREVIEW / %d UNITS / %s / %s" % [_selected_count, _selected_backend, _selected_partition]
+	_status.text = "PREVIEW / %d UNITS / %s / %s / %s" % [_selected_count, _selected_backend, _selected_partition, _selected_policy]
 
 func start(cases: Array) -> void:
 	if running or cases.is_empty():
 		return
 	for entry in cases:
-		if not entry is Array or entry.size() not in [2, 3] or entry[0] not in [8, 16, 32] or entry[1] not in ["PREP", "RES"] or (entry.size() == 3 and entry[2] not in ["WHOLE", "ROW"]):
+		if not entry is Array or entry.size() not in [2, 3, 4] or entry[0] not in [8, 16, 32] or entry[1] not in ["PREP", "RES"] or (entry.size() >= 3 and entry[2] not in ["WHOLE", "ROW"]) or (entry.size() == 4 and entry[3] not in ["FORCE", "EQUAL"]):
 			return
 	_destroy_fixture()
 	_station_before = station_snapshot.call() if station_snapshot.is_valid() else {}
@@ -166,6 +176,8 @@ func start(cases: Array) -> void:
 	for entry in _cases:
 		if entry.size() == 2:
 			entry.append("WHOLE")
+		if entry.size() == 3:
+			entry.append("FORCE")
 	_case_index = 0
 	_case = {}
 	_phase_index = -1
@@ -200,13 +212,13 @@ func start(cases: Array) -> void:
 	set_process(true)
 
 func _start_case() -> void:
-	_case = {"modules": int(_cases[_case_index][0]), "scale": int(_cases[_case_index][0]) / 8.0, "backend": str(_cases[_case_index][1]), "partition": str(_cases[_case_index][2]), "phases": [], "status": "running"}
+	_case = {"modules": int(_cases[_case_index][0]), "scale": int(_cases[_case_index][0]) / 8.0, "backend": str(_cases[_case_index][1]), "partition": str(_cases[_case_index][2]), "entry_policy": str(_cases[_case_index][3]), "phases": [], "status": "running"}
 	_phase_index = 0
 	_begin_phase("entry")
 
 func _begin_phase(name: String) -> void:
 	_phase = name
-	_status.text = "%d/%d // %d UNITS / %s / %s / %s" % [_case_index + 1, _cases.size(), _case.modules, _case.backend, _case.partition, name.to_upper()]
+	_status.text = "%d/%d // %d UNITS / %s / %s / %s / %s" % [_case_index + 1, _cases.size(), _case.modules, _case.backend, _case.partition, _case.entry_policy, name.to_upper()]
 	_capture = Profiler.new()
 	_samples = []
 	_gap_count = 0
@@ -231,7 +243,7 @@ func _begin_phase(name: String) -> void:
 		_destroy_fixture()
 		_capture.begin_scope("ui.scale.construct")
 		var before := Time.get_ticks_usec()
-		_fixture = Fixture.new(_case.modules, _case.backend, palette, _case.partition)
+		_fixture = Fixture.new(_case.modules, _case.backend, palette, _case.partition, _case.entry_policy)
 		_fixture.capture = _capture
 		_fixture.trace_enabled = true
 		_fixture.trace_start_us = _phase_start

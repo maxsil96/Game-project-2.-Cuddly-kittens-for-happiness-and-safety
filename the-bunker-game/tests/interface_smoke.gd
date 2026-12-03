@@ -92,6 +92,7 @@ func _run() -> void:
 	await _test_retained_mesh_resources()
 	await _test_scale_fixture()
 	await _test_scale_regions()
+	await _test_scale_entry_policy()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -3457,13 +3458,74 @@ func _test_scale_regions() -> void:
 			root.remove_child(view)
 			view.queue_free()
 
-func _test_scale_runner(app: Control, snapshot: Dictionary, partition: String = "WHOLE") -> void:
+func _test_scale_entry_policy() -> void:
+	for backend in ["PREP", "RES"]:
+		for partition in ["WHOLE", "ROW"]:
+			var view := RenderScaleFixture.new(8, backend, "amber", partition, "EQUAL")
+			view.size = Vector2(960, 450)
+			root.add_child(view)
+			await process_frame
+			await process_frame
+			check(view.entry_coherent(), "EQUAL initial coherent entry")
+			var commands := view.flattened_commands()
+			var text_before: Array = view.lettering.duplicate(true)
+			var before: Array[int] = view.region_draws.duplicate()
+			var text_draws_before: int = view.text_draws
+			view.metrics = {}
+			view._schedule_rebuild("transform")
+			view._schedule_rebuild("resize")
+			await process_frame
+			await process_frame
+			check(int(view.metrics.get("equivalent_layout_skips", 0)) == 1 and int(view.metrics.get("preparations", 0)) == 0 and view.region_draws == before and view.text_draws == text_draws_before, "EQUAL coalesced equivalent notifications skip preparation and explicit redraw")
+			check(view.entry_coherent() and view.flattened_commands() == commands and view.lettering == text_before, "EQUAL retained display exact command parity")
+			view.metrics = {}
+			view.size = Vector2(900, 430)
+			await process_frame
+			await process_frame
+			check(view.entry_coherent() and int(view.metrics.get("preparations", 0)) >= view.region_count(), "EQUAL actual resize conservatively prepares all regions")
+			view.metrics = {}
+			view.position += Vector2(7, 3)
+			await process_frame
+			await process_frame
+			check(view.entry_coherent() and int(view.metrics.get("preparations", 0)) >= view.region_count(), "EQUAL actual transform not suppressed by headless zero projection")
+			view.metrics = {}
+			view.advance("sparse", 0)
+			await process_frame
+			await process_frame
+			check(view.entry_coherent() and int(view.metrics.get("preparations", 0)) == 1, "EQUAL preserves sparse update")
+			view.hide()
+			await process_frame
+			view.show()
+			await process_frame
+			await process_frame
+			check(view.entry_coherent(), "EQUAL hidden and visible lifecycle")
+			view.size = Vector2.ZERO
+			await process_frame
+			view.size = Vector2(960, 450)
+			await process_frame
+			await process_frame
+			check(view.entry_coherent(), "EQUAL zero size recovery")
+			root.remove_child(view)
+			root.add_child(view)
+			await process_frame
+			await process_frame
+			check(view.entry_coherent(), "EQUAL detach reentry")
+			if backend == "RES":
+				for region in view.regions:
+					var mesh_surface: RetainedMeshSurface = region.target
+					check(not mesh_surface._displayed.is_empty(), "EQUAL reentry restores displayed resources")
+			view._schedule_rebuild("transform")
+			root.remove_child(view)
+			view.queue_free()
+			await process_frame
+
+func _test_scale_runner(app: Control, snapshot: Dictionary, partition: String = "WHOLE", policy: String = "FORCE") -> void:
 	check(_press_config_button(app, "SCALE BENCH") and app._scale_open and app._scale_page is RenderScalePage and app.station_session.is_config_paused(), "Scale developer page opens with station paused")
 	var runner: RenderScalePage = app._scale_page
 	if not is_instance_valid(runner):
 		return
 	await process_frame
-	runner.start([[8, "PREP", partition]])
+	runner.start([[8, "PREP", partition, policy]])
 	runner.set_process(false)
 	app._dispatch(0)
 	check(runner.running and app.page == "settings", "Scale runner blocks subsystem navigation")
@@ -3504,8 +3566,8 @@ func _test_scale_runner(app: Control, snapshot: Dictionary, partition: String = 
 	check(not runner.running and runner.result.get("status") == "complete" and runner.result.get("station_unchanged", false) and runner.result.cases.size() == 1 and runner.result.cases[0].phases.size() == 9, "Scale runner completes nine phases with unchanged station: " + partition)
 	if runner.result.get("status") == "complete":
 		var entry: Dictionary = runner.result.cases[0].phases[0]
-		check(runner.result.cases[0].partition == partition and not entry.entry_trace.is_empty() and entry.entry_trace.size() <= RenderScaleFixture.TRACE_LIMIT and entry.first_observed_frame_us >= 0, "Scale report records partition and bounded coherent entry trace")
-	runner.start([[8, "RES", partition]])
+		check(runner.result.cases[0].partition == partition and runner.result.cases[0].entry_policy == policy and not entry.entry_trace.is_empty() and entry.entry_trace.size() <= RenderScaleFixture.TRACE_LIMIT and entry.first_observed_frame_us >= 0, "Scale report records partition and bounded coherent entry trace")
+	runner.start([[8, "RES", partition, policy]])
 	runner.set_process(false)
 	app._dispatch(7)
 	check(not runner.running and runner.result.get("status") == "cancelled" and runner.result.get("station_unchanged", false), "Scale contextual cancel preserves station and partial report")
@@ -3884,6 +3946,7 @@ func _test_rendering_preferences() -> void:
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
 	await _test_scale_runner(app, snapshot)
 	await _test_scale_runner(app, snapshot, "ROW")
+	await _test_scale_runner(app, snapshot, "ROW", "EQUAL")
 	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
 	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
 	app._dispatch(7)

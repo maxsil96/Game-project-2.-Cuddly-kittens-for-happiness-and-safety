@@ -5,13 +5,15 @@ const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
 const MeshSurface = preload("res://ui/retained_mesh_surface.gd")
 const CANVAS := Vector2(960, 450)
-const VERSION := 2
+const VERSION := 3
 const TRACE_LIMIT := 96
 const MODULE_COMMANDS := 26
 const MODULE_TEXT := 10
 var modules: int
 var backend: String
 var partition: String
+var entry_policy: String
+var _layout_key: Array = []
 var regions: Array[Dictionary] = []
 var region_draws: Array[int] = []
 var trace_enabled := false
@@ -44,11 +46,12 @@ var text_done_us := 0
 var _pending := false
 var _font := Palettes.technical_font()
 
-func _init(count: int = 8, mode: String = "PREP", colors: String = "amber", grouping: String = "WHOLE") -> void:
+func _init(count: int = 8, mode: String = "PREP", colors: String = "amber", grouping: String = "WHOLE", policy: String = "FORCE") -> void:
 	modules = count
 	backend = mode
 	palette = colors
 	partition = grouping
+	entry_policy = policy
 	for i in range(count):
 		states.append(false)
 		fragments.append({})
@@ -210,8 +213,29 @@ func _ready() -> void:
 	_schedule_rebuild("ready")
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree() and is_instance_valid(surface):
+	if not is_inside_tree() or not is_instance_valid(surface):
+		return
+	if what == NOTIFICATION_TRANSFORM_CHANGED:
 		_schedule_rebuild("transform")
+	elif entry_policy == "EQUAL" and what == NOTIFICATION_VISIBILITY_CHANGED:
+		_layout_key.clear()
+		if is_visible_in_tree():
+			_schedule_rebuild("visible")
+	elif entry_policy == "EQUAL" and what == NOTIFICATION_POST_ENTER_TREE:
+		_layout_key.clear()
+		_schedule_rebuild("attach")
+
+func _exit_tree() -> void:
+	_layout_key.clear()
+
+# Exact effective inputs, not formatted trace strings. Include the complete
+# transforms even when projection eligibility has the same ZERO sentinel.
+func _effective_layout_key() -> Array:
+	var key: Array = [size, design_transform(), get_viewport().get_final_transform(), get_global_transform_with_canvas(), text_surface.get_global_transform_with_canvas()]
+	for region in regions:
+		var target: Control = region.target
+		key.append([target.size, target.get_global_transform_with_canvas(), _projection(target)])
+	return key
 
 func _schedule_rebuild(reason: String = "unknown") -> void:
 	_trace("request", {"reason": reason})
@@ -223,8 +247,20 @@ func _schedule_rebuild(reason: String = "unknown") -> void:
 func _deferred_rebuild() -> void:
 	_pending = false
 	_trace("deferred")
-	if is_inside_tree() and size.x > 0 and size.y > 0:
-		refresh(true)
+	if not is_inside_tree() or size.x <= 0 or size.y <= 0:
+		_layout_key.clear()
+		return
+	if entry_policy == "EQUAL":
+		if not is_visible_in_tree():
+			_layout_key.clear()
+			return
+		var key := _effective_layout_key()
+		if not _layout_key.is_empty() and key == _layout_key and entry_coherent():
+			_add("equivalent_layout_skips")
+			_trace("equivalent_layout_skip")
+			return
+		_layout_key = key
+	refresh(true)
 
 func factor() -> float:
 	return minf(size.x / CANVAS.x, size.y / CANVAS.y)
@@ -446,5 +482,5 @@ func layout_report() -> Dictionary:
 		details.append({"id": id, "source_entries": region.source.size(), "prepared_stats": region.plan.get("stats", {}), "gauge_stats": region.gauge_stats, "draws": region_draws[id], "generation": region.generation, "displayed_generation": region.displayed_generation, "projection": str(region.projection), "live_meshes": region.live})
 	for entry in lettering:
 		chars += str(entry[1]).length()
-	return {"modules": modules, "partition": partition, "region_count": region_count(), "regions": details,
+	return {"modules": modules, "partition": partition, "entry_policy": entry_policy, "region_count": region_count(), "regions": details,
 		"source_entries": count, "source_types": kinds, "text_entries": lettering.size(), "text_characters": chars, "text_sizes": [11, 12], "design_extent": str(CANVAS), "logical_extent": str(size), "projected_scale": str(projection), "gauge_stats": _combined_stats("gauge"), "prepared_stats": _combined_stats("prepared"), "live_meshes": _live_meshes}

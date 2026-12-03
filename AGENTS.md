@@ -38,7 +38,7 @@ Consult [DATA_SYSTEM.md](DATA_SYSTEM.md) when developing local content, virtual 
 
 ## Logistics and resource philosophy
 
-Consult [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) for the station-wide replenishable-resource policy and when developing physical maintenance, inspection/repair drones, equipment-integrated servicing, warehousing, solid-material reclamation or distribution. Distinguish shared logistics responsibilities from equipment-owned condition and local mechanisms; follow the agreed integrated-maintenance and external inspection/repair direction in that specification. Follow the provisional service-center ratings and installed simulation contract. Routine duty and explicit external service interfaces are implemented against controlled targets. When developing serviceable equipment, follow the [shared servicing integration contract](LOGISTICS_SYSTEM.md#shared-servicing-integration), including target composition, owner callbacks, observation boundaries and restore semantics; validate a real equipment integration before broad adoption. Warehouse/reclamation and detailed equipment mechanisms remain future work.
+Consult [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) for the station-wide replenishable-resource policy and when developing physical maintenance, inspection/repair drones, equipment-integrated servicing, warehousing, solid-material reclamation or distribution. Distinguish shared logistics responsibilities from equipment-owned condition and local mechanisms; follow the agreed integrated-maintenance and external inspection/repair direction in that specification. Follow the provisional service-center ratings and installed simulation contract. Routine duty and explicit external servicing are implemented, including BT-01 as the first production equipment target. When developing serviceable equipment, follow the [shared servicing integration contract](LOGISTICS_SYSTEM.md#shared-servicing-integration), including target composition, owner callbacks, observation boundaries and restore semantics; extend the demonstrated real-equipment integration incrementally. Warehouse/reclamation and detailed equipment mechanisms remain future work.
 
 ## Station-wide alerts
 
@@ -46,7 +46,7 @@ Consult [ALERT_SYSTEM.md](ALERT_SYSTEM.md) when introducing or changing subsyste
 
 ## MFD interface
 
-Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, native input mapping, interface architecture and settings behavior before changing game UI or input handling. Consult [MAINTENANCE_INTERFACE.md](MAINTENANCE_INTERFACE.md) when developing equipment selection, the planned maintenance-mode schematic layer, component information popups or equipment-facing inspection and repair controls.
+Consult [MFD_INTERFACE.md](MFD_INTERFACE.md) for the physical softkey layout, native input mapping, interface architecture and settings behavior before changing game UI or input handling. Consult [MAINTENANCE_INTERFACE.md](MAINTENANCE_INTERFACE.md) when developing equipment selection, the maintenance-mode schematic layer, component information popups or equipment-facing inspection and repair controls.
 
 ## Visual direction
 

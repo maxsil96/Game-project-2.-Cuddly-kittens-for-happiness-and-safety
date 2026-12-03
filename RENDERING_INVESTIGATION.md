@@ -903,3 +903,38 @@ Owner approved Stage A and guard instrumentation. Implementation checkpoint `bd0
 - Smoke additions: DEBUG layout with INV enabled, session flag/reset, same original SHAPES rendering and Service behavior, coalesced diagnostic and wrapped rejection partial pass exact parity against full authoring, no changed geometry or prepared plan, repeated result no additional partial pass, selection/full dominance, existing hidden/resize/detach coverage now also exercises opt-in, bounded guard classifier and aggregation. Source review corrected fixture preload alias. Tests not executed; strict manual CI required. Standalone partial-no-telemetry and telemetry+diagnostics+result scenario coverage not separately added in this pass; existing full-path fixtures retained, consider extending after CI. UI button fit requires actual smoke validation.
 
 Next: strict manual CI on latest head. On desktop check INV control and visual parity including diagnostic annunciators, accepted/rejected commands and wrapped reason, selection, fault/repair, resize. On laptop compare separate same-revision SHAPES INV OFF/ON captures with identical settings (1366x768 fullscreen, VSync OFF, CAP OFF, amber, 1x, OMIT NONE) and same repeatable sequence; record idle reference plus actual command-result-only events and diagnostic-only changes where available. Commands often change snapshot in same publication, legitimately requiring full composition; no promised large gain in idle or such combined events. Measure reason counts, full/partial passes, scopes, actual text/geometry updates, prepare/replay/submissions and frame percentiles; report exact action sequence and whether any partial path exercised. Guard reasons from first/repeat entry and resizing. Do not select production renderer or merge yet. Stage B conditional on evidence; no blanket extra layers.
+
+## 34. Stage A hardware validation and results (2026-12-03)
+
+Manual Godot smoke workflow run 47155745869 on `020465d2f5ed97a2b2ca428bf34b8f6c6362e9d7` independently verified successful: headless Linux import, COMMS geometry validation, station/electrical simulation and MFD interface. Owner reports desktop gauges look fine at all tested resolutions and behavior including selection appears correct. Qualitative acceptance, not pixel-exact comparison, explicit command wrap/fault/maintenance subcase evidence or ARM64 validation.
+
+Owner pushed matched revision JSON/TXT captures at `ee9f77028afb2d1ab4fdf9db0dfaddf2d54ab16a`: INV OFF `profile_2026-12-03T17-34-36_5888_127393787`; INV ON `profile_2026-12-03T17-36-44_14008_114227736`. Both report tested revision 020465d, N4200/HD505 Windows ANGLE Compatibility, 1366x768 fullscreen (mode 3), 1067x600 logical viewport, amber, CAP OFF, VSync OFF, 1x, SHAPES triangle_array, OMIT NONE, conditional solver, Service BATCHED. Different processes and start playable seconds 4/1; four Electrical visits each (one first, three repeats). Captures 63.550674/77.255660 wall s, 63/77 playable seconds, 2731/3188 Electrical gaps. Manual action sequence not independently recorded; durations and update frequencies differ. Live correctness not automatically checked.
+
+| Metric | INV OFF | INV ON |
+|---|---:|---:|
+| Median / P95 / P99 Electrical gap ms | 19.107 / 24.973 / 74.947 | 19.475 / 25.431 / 77.519 |
+| Maximum Electrical gap ms | 95.246 | 102.155 |
+| First / repeat max navigation gap ms | 172.134 / 134.652 | 176.517 / 132.576 |
+| Mean/max canvas draws | 281.396 / 287 | 281.566 / 287 |
+| Compositions / geometry updates / text updates | 48 / 29 / 36 | 60 / 39 / 49 |
+| Partial text passes | 0 (absent field) | 0 (absent field/scope) |
+| Requests full/telemetry/header/footer/selection/resize/transform/guard | 8/34/9/12/10/8/8/4 | 8/46/9/21/10/8/8/4 |
+| Prepared replays / submissions | 33 / 667 | 43 / 868 |
+| Guard replays / reasons | 4 / no_plan:4 | 4 / no_plan:4 |
+| Guard resize pending / rebuild pending | 4 / 4 | 4 / 4 |
+
+Final source histogram, 251 original,210 post-gauge,93 final replay entries and 100 text entries identical; all three gauge spans accepted,44 segments,43 fills,20 triangle groups,8 authorized backgrounds,5 arrows. Last layout is not entire-session topology proof. Median-equivalent FPS 52.34/51.35, -1.89%; no causal performance regression or improvement established given no partial path execution and unmatched duration/telemetry/command counts.
+
+| Scope | OFF calls / mean ms | ON calls / mean ms |
+|---|---|---|
+| Initial geometry | 4 / 18.611 | 4 / 19.274 |
+| Geometry refresh inclusive | 44 / 13.479 | 56 / 14.474 |
+| Geometry refresh exclusive | 44 / 7.523 | 56 / 8.024 |
+| SHAPES prepare inclusive | 29 / 10.451 | 39 / 10.317 |
+| SHAPES replay incl guard | 37 / 14.008 | 47 / 14.197 |
+| Text draw | 40 / 9.521 | 53 / 9.526 |
+| Station step | 63 / 6.027 | 77 / 6.037 |
+
+No partial paths observed despite header/footer requests. Consistent with full dominance and coalescing of telemetry, selection and outcomes; aggregate counters do not prove individual request combinations. Smoke verifies isolated partial path functional, but no demonstrated live benefit in this workload. Do not spend another general manual benchmark solely on Stage A; recommend leave comparator experimental and fold useful fragment logic into Stage B if warranted, retire if redundant after selection. No default change. Interaction tails are large compared with median, with expensive full collection, preparation, replay and text draw; nested timings not additive. 19/21 full compositions did not change geometry (39.6%/35.0%), though may legitimately need text. Recommend Stage B begin with retained ordered authored fragments (network, register, context/links/footer), conservative visible dependency keys and differential fixture; avoid new canvases and preserve single final preparation across fragment boundaries. Add capture counters for dirty/reused fragments, full-dominance combinations and actual avoided work. Do not claim network fragment reuse automatically optimizes gauge-driven preparation/replay; separate Stage C later. Numerical-only updates within network may need smaller explicit authored groups following measured need. Scope Stage B as a separate comparator or clearly identified factor; do not merge yet.
+
+All eight observed guard fallbacks no_plan with resize/rebuild pending; exactly one per visit. Source replay can run before initial deferred preparation, so may be empty original-command replay, not necessarily a meaningful native redraw. Guard count alone does not establish cause of first-entry latency. Recommend capture-only distinction between initial empty callback and nonempty original-native fallback, with retained plan mismatch reasons; avoid scheduling redundant work only if existing pending composition and initial no-plan state guarantee correctness; no weakening of stale-projection guard. No source changes in this results checkpoint. Next Stage B implementation subject to owner agreement, ARM64 still outstanding.

@@ -693,6 +693,7 @@ func _render() -> void:
 		shell.content.add_child(_logistics_page)
 		_logistics_page.facility_requested.connect(_open_logistics_facility.bind(_logistics_page))
 		if page == "logistics":
+			_logistics_page.visibility_changed.connect(_refresh_logistics_traffic)
 			_refresh_logistics_traffic()
 			_bind(captions, 0, "RECLAM.", "logistics_reclamation")
 			_bind(captions, 1, "WAREHOUSE", "logistics_warehouse")

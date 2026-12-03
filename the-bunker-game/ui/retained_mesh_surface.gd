@@ -58,18 +58,18 @@ func begin_replay() -> void:
 # Resolve only at actual replay, not on speculative CPU preparation.
 # Equal ordinal alone is never sufficient. Fallback decisions can be retained
 # for unchanged commands as well, but are not counted as resource hits.
-func resolve_triangle(command: Array, capture = null) -> ArrayMesh:
+func resolve_triangle(command: Array, capture = null, scope_prefix: String = "ui.electrical.resources") -> ArrayMesh:
 	var ordinal := _next.size()
 	var entry: Dictionary = _displayed[ordinal] if ordinal < _displayed.size() else {}
 	var hit: bool = not entry.is_empty() and entry.command == command
 	if not hit:
 		if capture != null:
-			capture.begin_scope("ui.electrical.resources.resolve_miss")
+			capture.begin_scope(scope_prefix + ".resolve_miss")
 		var reason := "backend" if RenderingServer.get_current_rendering_method() != "gl_compatibility" and DisplayServer.get_name() != "headless" else _eligibility(command)
 		var mesh: ArrayMesh = null
 		if reason.is_empty():
 			if capture != null:
-				capture.begin_scope("ui.electrical.resources.create")
+				capture.begin_scope(scope_prefix + ".create")
 			mesh = build_mesh(command)
 			if capture != null:
 				capture.end_scope()
@@ -94,8 +94,8 @@ func resolve_triangle(command: Array, capture = null) -> ArrayMesh:
 		_work.fallback_reasons[reason] = int(_work.fallback_reasons.get(reason, 0)) + 1
 	return resource
 
-func submit_triangle(command: Array, capture = null) -> void:
-	var mesh := resolve_triangle(command, capture)
+func submit_triangle(command: Array, capture = null, scope_prefix: String = "ui.electrical.resources") -> void:
+	var mesh := resolve_triangle(command, capture, scope_prefix)
 	if mesh != null:
 		draw_mesh(mesh, null, Transform2D.IDENTITY, Color.WHITE)
 	else:

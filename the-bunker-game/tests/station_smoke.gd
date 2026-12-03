@@ -17,6 +17,7 @@ const Communications = preload("res://simulation/communications/communications_s
 const LogisticsOwnerChecks = preload("res://tests/logistics_owner_checks.gd")
 const InspectionChecks = preload("res://tests/inspection_rota_checks.gd")
 const ServiceChecks = preload("res://tests/service_mission_checks.gd")
+const EquipmentServiceChecks = preload("res://tests/equipment_servicing_checks.gd")
 const RecoveryChecks = preload("res://tests/fleet_recovery_checks.gd")
 const ServiceCenterChecks = preload("res://tests/service_center_checks.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
@@ -194,6 +195,7 @@ func _run() -> void:
 	LogisticsOwnerChecks.run_station(check)
 	InspectionChecks.run(check)
 	ServiceChecks.run(check)
+	EquipmentServiceChecks.run(check)
 	RecoveryChecks.run(check)
 	ServiceCenterChecks.run(check)
 	var state := State.new(TimingFixture.new())
@@ -791,7 +793,7 @@ func _expired_aux_fixture() -> Session:
 	var state = session.state
 	# Keep the original fixed 100 kW / 99 kW boundary: no charging transitions
 	# and logistics base demand served ahead of the legacy comms/heat vector.
-	LogisticsOwnerChecks.fully_charge_for_fixture(state.logistics)
+	LogisticsOwnerChecks.fully_charge_for_fixture(state.logistics, state.scenario_seconds())
 	state.electrical.set_feeder_priority("FDR-01", 2)
 	state.electrical.set_feeder_priority("FDR-03", 1)
 	state.refresh_communications_power()

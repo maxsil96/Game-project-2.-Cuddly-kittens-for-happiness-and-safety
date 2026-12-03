@@ -680,7 +680,7 @@ func _render() -> void:
 		shell.content.add_child(service)
 		service.instrument_requested.connect(_open_service_instrument.bind(service))
 		service.recovery_requested.connect(_service_recovery_command.bind(service))
-		service.refresh(station_session.state.logistics_readings())
+		_refresh_service_instrument(service)
 		if page == ServiceCenterPage.SERVICE:
 			_bind(captions, 0, "DIAG.", "logistics_diagnostics")
 			_bind(captions, 1, "SCHEDULE", "logistics_schedule")
@@ -1090,9 +1090,17 @@ func _comms_rack_conditions(terminal: String) -> Dictionary:
 		conditions[rack] = "NOT READY" if not state.communications.is_ready(rack) else ("FREE" if owner.is_empty() else ("RESERVED HERE" if owner == local_owner else "USED BY "+owner))
 	return conditions
 
+func _refresh_service_instrument(service: ServiceCenterPage) -> void:
+	match service.instrument:
+		ServiceCenterPage.SERVICE:
+			service.refresh(station_session.state.logistics_readings())
+		"logistics_material":
+			service.refresh({"material": station_session.state.logistics_material_reading()})
+	# Diagnostics and schedule are static placeholders; no model query needed.
+
 func _refresh_overview() -> void:
 	if is_instance_valid(_logistics_page) and _logistics_page is ServiceCenterPage:
-		(_logistics_page as ServiceCenterPage).refresh(station_session.state.logistics_readings())
+		_refresh_service_instrument(_logistics_page as ServiceCenterPage)
 	_refresh_archive()
 	_update_data_indicator()
 	var active_alerts := station_session.state.alerts.readings()

@@ -136,7 +136,7 @@ StationState owns the active alert framework and explicit source registration. R
 
 ## Presentation development contract
 
-Apply this contract before implementing a new or substantially revised instrument or complex graphical feature. Establish its operational purpose and expected visual workload first, then choose the simplest credible presentation structure that preserves clarity, interaction and simulation semantics. Design for efficient updates from inception; do not make a costly rendering framework a prerequisite for gameplay. Small inexpensive controls and registers need only proportionate reasoning and verification.
+Apply this contract before implementing a new or substantially revised instrument or complex graphical feature. The [rendering engineering guide](docs/engineering/RENDERING_GUIDE.md) translates the measured investigation into practical workload-based choices, dependency design, reference implementations and verification; consult it before selecting a substantial custom presentation structure. Establish its operational purpose and expected visual workload first, then choose the simplest credible presentation structure that preserves clarity, interaction and simulation semantics. Design for efficient updates from inception; do not make a costly rendering framework a prerequisite for gameplay. Small inexpensive controls and registers need only proportionate reasoning and verification.
 
 | Concern | Development expectation |
 | --- | --- |

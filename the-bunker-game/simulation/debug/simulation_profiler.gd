@@ -23,7 +23,7 @@ var _navigation_bucket := ""
 var _navigation_remaining := 0
 # Fixed buckets, bounded samples. Frame gaps include pacing and engine work,
 # not GPU timings. Exclude the two entry gaps from steady-state measurements.
-const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "electrical.batched", "electrical.mesh", "electrical.mixed", "electrical.gauge", "electrical.arrows", "electrical.shapes", "service.cached", "service.native", "service.batched"]
+const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "electrical.batched", "electrical.mesh", "electrical.mixed", "electrical.gauge", "electrical.arrows", "electrical.shapes", "service.cached", "service.native", "service.batched", "service.regional"]
 const CANVAS_SAMPLE_INTERVAL := 15
 var _graphics_bucket := ""
 var _graphics: Dictionary = {}
@@ -206,8 +206,10 @@ func record_invalidation_pass(reasons: Array[String], partial: bool) -> void:
 	counts[key] = int(counts.get(key, 0)) + 1
 	row["invalidation_passes"] = counts
 
-func record_region_work(key: String, count: int = 1) -> void:
-	var row := _graphics_row("electrical.shapes")
+func record_region_work(key: String, count: int = 1, bucket: String = "electrical.shapes") -> void:
+	if bucket not in ["electrical.shapes", "service.regional"]:
+		return
+	var row := _graphics_row(bucket)
 	var totals: Dictionary = row.get("region_work", {})
 	totals[key] = int(totals.get(key, 0)) + count
 	row["region_work"] = totals

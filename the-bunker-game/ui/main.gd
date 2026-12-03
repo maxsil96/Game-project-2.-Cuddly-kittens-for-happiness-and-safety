@@ -761,9 +761,10 @@ func _render_page() -> void:
 		service.shared_resources = _presentation_resources
 		if page == ServiceCenterPage.SERVICE and _native_geometry:
 			service.batched_geometry = _batched_geometry
+			service.regional_geometry = _regional_geometry and _batched_geometry
 			service.render_omit = _render_omit
 			if _batched_geometry:
-				shell.heading.text += " // BATCHED"
+				shell.heading.text += " // BATCHED + REGION" if service.regional_geometry else " // BATCHED"
 			if _render_omit != "none":
 				shell.heading.text += " // OMIT " + _render_omit.to_upper()
 		if page == ServiceCenterPage.SERVICE and not _native_geometry:
@@ -2140,7 +2141,7 @@ func _effective_geometry_mode(destination: String) -> String:
 	if _mesh_geometry and destination == "electrical":
 		return "mesh"
 	if _batched_geometry:
-		return "batched"
+		return "regional" if destination == "service" and _regional_geometry else "batched"
 	if _native_geometry:
 		return "native"
 	return "direct" if destination == "electrical" and not _power_static_cache else "cached"

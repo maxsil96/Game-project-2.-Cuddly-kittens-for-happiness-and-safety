@@ -736,6 +736,9 @@ func _run() -> void:
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal", "Management navigation")
 	check(is_instance_valid(app._balance_header) and ElectricalOverview.balance_metrics(app._balance_snapshot)[1].label == "DEL / DEMAND", "Shared station demand header on management")
 	check(app._balance_axes.size() == 3 and app._balance_states.size() == 3, "All diagnostic annunciators include named states")
+	# Header width is assigned by the deferred container layout.
+	await process_frame
+	await process_frame
 	var balance_motion := InputEventMouseMotion.new()
 	balance_motion.position = ElectricalOverview.diagnostic_rect(app._balance_header.size.x).get_center() * ElectricalOverview.header_scale(app._balance_header.size.x)
 	app._balance_header.gui_input.emit(balance_motion)
@@ -2625,6 +2628,100 @@ func _service_has_caption(panel: ServiceCenterPage, value: String) -> bool:
 			return true
 	return false
 
+# Compare exact ordered streams and the active transform for every primitive.
+# Regional batching may split a run but must never move across a transform.
+func _service_transformed_stream(commands: Array, inherited: Array) -> Array:
+	var result: Array = []
+	var transform := inherited
+	for command in commands:
+		if command[0] == "transform":
+			transform = [command[1], command[2]]
+		else:
+			result.append([transform, command])
+	return result
+
+func _check_service_regions(view: ServiceCenterPage, reference: ServiceCenterPage, label: String) -> void:
+	var geometry: Array = []
+	var lettering: Array = []
+	var transformed_geometry: Array = []
+	var transformed_text: Array = []
+	for region in view._draw_regions:
+		geometry.append_array(region.source)
+		lettering.append_array(region.text)
+		transformed_geometry.append_array(_service_transformed_stream(region.source, region.transform))
+		transformed_text.append_array(_service_transformed_stream(region.text, region.transform))
+		var cold := StrokeBatch.prepare(region.source, false)
+		check(region.plan.commands == cold.commands and region.plan.stats == cold.stats, "Service regional cold plan " + label)
+	check(geometry == reference._geometry_commands and lettering == reference._text_commands, "Service regional exact source and overlay " + label)
+	check(transformed_geometry == _service_transformed_stream(reference._geometry_commands, [Vector2.ZERO, Vector2.ONE]) and transformed_text == _service_transformed_stream(reference._text_commands, [Vector2.ZERO, Vector2.ONE]), "Service regional inherited transform parity " + label)
+
+func _test_service_regions(readings: Dictionary, palette: String, extent: Vector2) -> void:
+	var view := ServiceCenterPage.new(palette, ServiceCenterPage.SERVICE, true)
+	var reference := ServiceCenterPage.new(palette, ServiceCenterPage.SERVICE, true)
+	view.regional_geometry = true
+	for candidate in [view, reference]:
+		candidate.batched_geometry = true
+		candidate.size = extent
+		root.add_child(candidate)
+		candidate.refresh(readings)
+	await process_frame
+	await process_frame
+	check(view._draw_regions.size() == 5 and view._regions_coherent(), "Service initial regional coherence")
+	_check_service_regions(view, reference, "initial")
+	var before: Array = []
+	for region in view._draw_regions:
+		before.append([region.draws, region.text_draws])
+	view._resize_render_cache()
+	await process_frame
+	await process_frame
+	for id in range(view._draw_regions.size()):
+		check([view._draw_regions[id].draws, view._draw_regions[id].text_draws] == before[id], "Service equivalent layout retains both draw lists")
+	# Exact gauge fraction changes without any structural state transition.
+	var changed := readings.duplicate(true)
+	var row: Dictionary = changed.bays[Logistics.INSPECTION_BAY].slots[0]
+	check(row.has("endurance"), "Service gauge-only fixture has endurance")
+	if row.has("endurance"):
+		row.endurance = maxf(0.0, float(row.endurance) - 1.0)
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+	await process_frame
+	await process_frame
+	_check_service_regions(view, reference, "gauge only")
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == before[id][0] and view._draw_regions[id].text_draws == int(before[id][1]) + (1 if id == 1 else 0), "Service gauge-only overlay locality")
+	for candidate in [view, reference]:
+		candidate._select_slot(Logistics.INSPECTION_BAY, 0)
+	await process_frame
+	await process_frame
+	_check_service_regions(view, reference, "selection")
+	changed = changed.duplicate(true)
+	changed.bays[Logistics.INSPECTION_BAY] = {"available": false}
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+	await process_frame
+	await process_frame
+	_check_service_regions(view, reference, "bay outage")
+	for candidate in [view, reference]:
+		candidate.size = Vector2(800, 375)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Service real resize coherent")
+	_check_service_regions(view, reference, "resize")
+	view.hide()
+	view.show()
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Service visibility recovery")
+	root.remove_child(view)
+	root.add_child(view)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Service reentry recovery")
+	_check_service_regions(view, reference, "reattach")
+	for candidate in [view, reference]:
+		root.remove_child(candidate)
+		candidate.queue_free()
+
 func _test_service_center() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -4184,6 +4281,12 @@ func _test_rendering_preferences() -> void:
 	await process_frame
 	var region_power = app._electrical_overview
 	check(region_power.regional_geometry and region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing() and app.shell.heading.text.contains("+ REGION"), "Actual Electrical uses regional prepared geometry with live effects")
+	_enter_rendering_service(app)
+	await process_frame
+	await process_frame
+	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
+		var regional_service: ServiceCenterPage = app._logistics_page
+		check(regional_service.regional_geometry and regional_service._regions_coherent() and app._effective_geometry_mode("service") == "regional" and app.shell.heading.text.contains("+ REGION"), "Actual Service Center regional mode and attribution")
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "GAUGE") and app._shape_factor == "none" and not app._narrow_invalidation and not app._section_invalidation and not app._prepared_reuse and not app._retained_mesh_resources and not app._regional_geometry and app._gauge_geometry, "GAUGE selection resets shape and invalidation factors")
 	check(_press_config_button(app, "ARROWS") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and app._shape_factor == "none" and not app._gauge_geometry and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
@@ -6231,6 +6334,7 @@ func _test_instrument_entry_resources() -> void:
 	batched_colored.refresh(app.station_session.state.logistics_readings())
 	batched_colored._rebuild_render_cache()
 	check(batched_colored._geometry_commands == native_colored._geometry_commands and batched_colored._text_commands == native_colored._text_commands and batched_colored._gauge_fill_texture == mask, "Batched service keeps exact source geometry, overlay and mask")
+	await _test_service_regions(app.station_session.state.logistics_readings(), alternate, native_colored.size)
 	var service_plan: Array = batched_colored._batch_commands
 	batched_colored.hide()
 	batched_colored.size = Vector2(0, 0)

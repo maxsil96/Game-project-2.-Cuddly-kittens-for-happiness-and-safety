@@ -124,7 +124,8 @@ static func fully_charge_for_fixture(owner: Logistics) -> void:
 static func run_station(check: Callable) -> void:
 	var state := State.new()
 	var electrical := state.electrical
-	check.call(electrical.consumer_reading("RESIDUAL").requested_kw == 83.0 and electrical.readings().consumers.size() == 12, "Logistics installed nominal budget and three consumers")
+	check.call(is_equal_approx(electrical.consumer_reading("RESIDUAL").requested_kw, 83.0), "Logistics nominal residual budget")
+	check.call(electrical.readings().consumers.size() == 12, "Logistics installs exactly three additional consumers")
 	check.call(is_equal_approx(electrical.readings().demand_kw, 122.0), "Logistics initial station demand")
 	for request in state.logistics.requests():
 		var consumer := electrical.consumer_reading(request.id)

@@ -355,11 +355,17 @@ func _run() -> void:
 	var session := Session.new()
 	root.add_child(session)
 	session.set_physics_process(false)
-	var before: float = session.state.electrical.readings().banks[0].stored_kwh
+	var initial_bank: Dictionary = session.state.electrical.readings().banks[0]
+	var before: float = initial_bank.stored_kwh
+	# Initial drone charging raises demand above online generation. Use
+	# the actual interval-start storage flow, including conversion losses.
+	var stored_power: float = initial_bank.storage_power_kw
+	check(stored_power < 0.0, "Initial charging demand draws on primary battery")
 	session.advance(0.5)
 	near(session.state.electrical.readings().banks[0].stored_kwh, before, "No partial electrical tick")
 	session.advance(0.5)
-	check(session.state.electrical.readings().banks[0].stored_kwh > before, "Session steps model without UI")
+	check(session.state.elapsed_seconds() == 1, "Session advances one whole second without UI")
+	near(session.state.electrical.readings().banks[0].stored_kwh, before + stored_power / 3600.0, "Session integrates interval-start battery flow without UI")
 	session.state.electrical.set_auxiliary_setting("aux_mode", "ISOLATED")
 	session.state.electrical.set_geothermal_factor(0.0)
 	session.state.electrical.set_connected("BAT-A", false)

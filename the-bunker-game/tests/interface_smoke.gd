@@ -3364,8 +3364,8 @@ func _test_retained_mesh_resources() -> void:
 	await process_frame
 	check(fixture.passes > 0 and surface._displayed.size() == 3 and surface._live == 2 and fixture.work.array_fallbacks == 1, "RES initial displayed resources and fallback")
 	if surface._displayed.size() == 3:
-		var old_a := weakref(surface._displayed[0].mesh)
-		var old_b := weakref(surface._displayed[1].mesh)
+		var old_a: WeakRef = weakref(surface._displayed[0].mesh)
+		var old_b: WeakRef = weakref(surface._displayed[1].mesh)
 		fixture.commands = [a, edited, fallback]
 		surface.queue_redraw()
 		await process_frame
@@ -3385,7 +3385,7 @@ func _test_retained_mesh_resources() -> void:
 		await process_frame
 		await process_frame
 		check(surface._live == 2, "RES reattach reconstructs displayed mesh resources")
-		var last := weakref(surface._displayed[0].mesh)
+		var last: WeakRef = weakref(surface._displayed[0].mesh)
 		fixture.commands = []
 		surface.queue_redraw()
 		await process_frame

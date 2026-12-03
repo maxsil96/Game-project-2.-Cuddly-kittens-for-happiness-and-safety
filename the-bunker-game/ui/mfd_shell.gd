@@ -3,10 +3,12 @@ extends Control
 signal slot_pressed(slot: int)
 signal context_command_requested(slot: int)
 signal softkey_mode_requested
+signal maintenance_mode_requested
 const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
 const AlertBar = preload("res://ui/alert_bar.gd")
+const MaintenanceToggle = preload("res://ui/maintenance_toggle.gd")
 
 # Logical pixels; keep the existing workspace and hardware slot alignment.
 const WORKSPACE_BOTTOM := 116
@@ -17,6 +19,7 @@ const ALERT_STRIP_GAP := 4
 var content: VBoxContainer
 var alert_strip: Control
 var alert_bar: AlertBar
+var maintenance_toggle: MaintenanceToggle
 var heading: Label
 var status: Label
 var time_status: Label
@@ -64,6 +67,13 @@ func _ready() -> void:
 	alert_bar = AlertBar.new()
 	alert_strip.add_child(alert_bar)
 	alert_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	alert_bar.offset_right = -MaintenanceToggle.WIDTH - 6.0
+	maintenance_toggle = MaintenanceToggle.new()
+	alert_strip.add_child(maintenance_toggle)
+	maintenance_toggle.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	maintenance_toggle.offset_left = -MaintenanceToggle.WIDTH
+	maintenance_toggle.offset_right = 0
+	maintenance_toggle.requested.connect(func() -> void: maintenance_mode_requested.emit())
 
 	var bottom := PanelContainer.new()
 	var bottom_style := StyleBoxFlat.new()
@@ -171,6 +181,7 @@ func _new_button(slot: int) -> Softkey:
 # A release after navigation or a mode change must never activate the
 # replacement command at the same physical position.
 func invalidate_pointer_presses() -> void:
+	maintenance_toggle.cancel_press()
 	for button in buttons:
 		button.cancel_command_press()
 
@@ -180,11 +191,15 @@ func apply_palette(id: String) -> void:
 	_background.color = Palettes.color(id, "background")
 	_alert_rule.color = Palettes.color(id, "border")
 	alert_bar.apply_palette(id)
+	maintenance_toggle.apply_palette(id)
 	_style_header_button(command_menu)
 	_style_header_button(mode_button)
 	for button in buttons:
 		button.palette_id = id
 		button.queue_redraw()
+
+func set_maintenance_state(available: bool, active: bool) -> void:
+	maintenance_toggle.configure(available, active)
 
 func _style_header_button(button: Button) -> void:
 	button.focus_mode = Control.FOCUS_NONE

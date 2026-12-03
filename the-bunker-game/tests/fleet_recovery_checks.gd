@@ -126,6 +126,8 @@ static func run(check: Callable) -> void:
 	check.call(_step(owner, 1, 299) and owner.drone_docked_state("RD-07").is_empty(), "Recovery manual build takes full duration")
 	check.call(_step(owner, 300, 300) and owner.export_state().bays[Logistics.REPAIR_BAY].slots[0] == "RD-07" and owner.export_state().drones["RD-07"].endurance == 0, "Recovery empty fleet can manufacture its first drone")
 
+	_counter_checks(check)
+
 	# Installed consumer demand, actual delivered power and station save.
 	var state := State.new()
 	check.call(state.logistics.strand_drone_for_scenario("ID-01"), "Recovery installed scenario damage")
@@ -149,3 +151,32 @@ static func run(check: Callable) -> void:
 			station.refresh_communications_power()
 			station.advance(299.0)
 		check.call(state.export_state() == candidate.export_state() and state.logistics.export_state().drones.has("ID-07"), "Recovery installed restored production continuation")
+
+static func _counter_checks(check: Callable) -> void:
+	var owner := Logistics.new()
+	for id in ["RD-01", "RD-02"]:
+		check.call(owner.strand_drone_for_scenario(id) and owner.lose_disabled_drone_for_scenario(id), "Recovery counter fixture leaves vacant slot")
+	check.call(owner.strand_drone_for_scenario("RD-03"), "Recovery counter fixture leaves disabled unit")
+	var snapshot := owner.export_state()
+	snapshot.bays[Logistics.REPAIR_BAY].next_serial = Logistics.COUNTER_LIMIT - 1
+	snapshot.next_order = Logistics.COUNTER_LIMIT
+	check.call(owner.restore_state(snapshot), "Recovery accepts bounded near-exhausted counters")
+	check.call(owner.request_retrieval("RD-03", 0, _supply(owner)).is_empty() and owner.export_state() == snapshot and owner.recovery_actions("RD-03", _supply(owner)) == ["abandon"], "Recovery rejects exhausted order without removing abandonment")
+	var first := Logistics.slot_target(Logistics.REPAIR_BAY, 0)
+	var second := Logistics.slot_target(Logistics.REPAIR_BAY, 1)
+	check.call(owner.request_build(first, _supply(owner)), "Recovery may reserve the final issuable serial")
+	var reserved := owner.export_state()
+	check.call(not owner.request_build(second, _supply(owner)) and not owner.abandon_drone("RD-03", true, _supply(owner)) and owner.export_state() == reserved, "Recovery cannot overbook remaining identity capacity")
+	var reading: Dictionary = owner.service_readings(_supply(owner), 0).bays[Logistics.REPAIR_BAY]
+	check.call(reading.slots[1].state == "VACANT" and reading.slots[1].actions.is_empty() and reading.slots[2].actions.is_empty(), "Recovery exhausted authorization is absent from readings")
+	var corrupt := reserved.duplicate(true)
+	corrupt.bays[Logistics.REPAIR_BAY].next_serial = Logistics.COUNTER_LIMIT
+	check.call(not owner.restore_state(corrupt) and owner.export_state() == reserved, "Recovery rejects saved queue without enough issuable serials")
+	corrupt = reserved.duplicate(true)
+	corrupt.bays[Logistics.REPAIR_BAY].next_serial = Logistics.COUNTER_LIMIT + 1
+	check.call(not owner.restore_state(corrupt) and owner.export_state() == reserved, "Recovery rejects out-of-range serial")
+	check.call(_step(owner, 1, Logistics.PRODUCTION_SECONDS), "Recovery final reserved identity completes normally")
+	var complete := owner.export_state()
+	var last_id := "RD-%02d" % (Logistics.COUNTER_LIMIT - 1)
+	check.call(complete.bays[Logistics.REPAIR_BAY].slots[0] == last_id and complete.bays[Logistics.REPAIR_BAY].next_serial == Logistics.COUNTER_LIMIT and complete.drones.has(last_id), "Recovery final identity remains canonical")
+	check.call(owner.restore_state(complete) and not owner.request_build(second, _supply(owner)) and owner.export_state() == complete, "Recovery exhausted serial is restorable without overflow")

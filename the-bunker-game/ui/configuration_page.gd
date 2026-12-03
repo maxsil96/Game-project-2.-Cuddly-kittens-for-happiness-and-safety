@@ -19,10 +19,11 @@ var _fps_limit: int
 var _show_fps: bool
 var _debug_open: bool
 var _power_static_cache: bool
+var _native_geometry: bool
 var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "") -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", native_geometry: bool = false) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -34,6 +35,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_show_fps = show_fps
 	_debug_open = debug_open
 	_power_static_cache = power_static_cache
+	_native_geometry = native_geometry
 	_logistics_activity_preview = logistics_activity_preview
 	_logistics_debug_preset = logistics_debug_preset
 
@@ -125,9 +127,10 @@ func _build_debug() -> void:
 	_label("SIMULATION PAUSED // Explicit developer actions.", 14, "accent")
 	_label("POWER / RENDERING", 18, "text_bright")
 	var cache_row := _row("STATIC SCHEMATIC")
-	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache)
+	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache and not _native_geometry)
 	_setting(cache_row, "DIRECT", "power_static_cache", false, not _power_static_cache)
-	_label("CACHED retains POWER and DISTRIBUTION geometry with direct text. DIRECT bypasses both geometry caches.", 13, "muted")
+	_setting(cache_row, "NATIVE", "native_geometry", true, _native_geometry)
+	_label("NATIVE: layered POWER / SERVICE CENTER. DIRECT: legacy POWER / DISTRIBUTION only.", 13, "muted")
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
 	_setting(logistics_row, "PREVIEW ON", "logistics_activity_preview", true, _logistics_activity_preview)

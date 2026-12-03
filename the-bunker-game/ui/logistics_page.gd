@@ -3,7 +3,7 @@ extends Control
 ## ServiceCenterPage implements the separate live service instrument.
 signal facility_requested(destination: String)
 const Palettes = preload("res://ui/palettes.gd")
-const Model = preload("res://simulation/logistics/logistics_system.gd")
+const TrafficModel = preload("res://simulation/logistics/logistics_system.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const FACILITIES := {
 	"logistics_reclamation": "RECLAMATION CENTER",
@@ -342,7 +342,7 @@ func _build_live_layer() -> void:
 		_live_highlights.append(highlight)
 	# At most one explicit travel assignment per repair slot. Preserve
 	# identity across outbound/return, and reuse the pool after arrival.
-	for slot in range(Model.SLOT_COUNT):
+	for slot in range(TrafficModel.SLOT_COUNT):
 		var glyph := TransportGlyph.new()
 		glyph.kind = 2
 		glyph.ink = _color("accent")
@@ -364,8 +364,8 @@ func _sync_live_traffic() -> void:
 	var unknown_pair := UNKNOWN + " / " + UNKNOWN
 	var values: Array[String] = [unknown_pair, unknown_pair, UNKNOWN]
 	if observed:
-		values[0] = _traffic_count(Model.INSPECTION_BAY, "away") + " / " + _traffic_count(Model.REPAIR_BAY, "away")
-		values[1] = _traffic_count(Model.INSPECTION_BAY, "due_back") + " / " + _traffic_count(Model.REPAIR_BAY, "due_back")
+		values[0] = _traffic_count(TrafficModel.INSPECTION_BAY, "away") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "away")
+		values[1] = _traffic_count(TrafficModel.INSPECTION_BAY, "due_back") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "due_back")
 		var eta := int(_traffic.get("next_return", -1))
 		if eta >= 0:
 			values[2] = "%02d:%02d" % [floori(float(eta) / 60.0), eta % 60]

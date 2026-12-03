@@ -170,21 +170,29 @@ static func _valid_allocation(value: Variant, requested_kw: float) -> bool:
 # A request is an immediate assignment, not a queued promise. The station
 # supplies the current solved allocation and a read-only equipment eligibility
 # callback; only the equipment owner may accept physical completion.
-func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
-	if now < _roster_start or _next_order >= COUNTER_LIMIT or not _supports_service(kind, target) or not eligible.is_valid():
-		return {}
+# One read-only dispatch check shared by previews and actual reservations.
+# Check bay availability before exposing live assignment/capacity details.
+# The owner callback must be side-effect free and may reject on its own
+# observed authorization/interlock policy. It is not physical completion.
+func _service_dispatch(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	if not _supports_service(kind, target):
+		return {"reason": "UNSUPPORTED OPERATION OR TARGET"}
+	if now < _roster_start or not eligible.is_valid():
+		return {"reason": "SERVICE NOT INITIALIZED"}
+	if _next_order >= COUNTER_LIMIT:
+		return {"reason": "ORDER LIMIT REACHED"}
 	var bay_id := INSPECTION_BAY if kind == INSPECT else REPAIR_BAY
 	var bay: Dictionary = _bays[bay_id]
 	if not _bay_available(bay_id, allocation):
-		return {}
+		return {"reason": "BAY UNAVAILABLE"}
 	if kind == INSPECT and not _rota.can_dispatch():
-		return {}
+		return {"reason": "INSPECTION REPORT PENDING"}
 	for report in _pending_services:
 		if report.kind == kind:
-			return {}
+			return {"reason": "SERVICE OUTCOME PENDING"}
 	for mission in _missions.values():
 		if mission.target == target:
-			return {}
+			return {"reason": "TARGET ALREADY ASSIGNED"}
 	# Prefer a healthy docked drone with sufficient endurance, then retask
 	# a routine inspection drone. Stable slot order breaks ties.
 	var selected := ""
@@ -198,8 +206,23 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 				break
 		if not selected.is_empty():
 			break
-	if selected.is_empty() or eligible.call(kind, target, now) != true:
+	if selected.is_empty():
+		return {"reason": "NO READY DRONE"}
+	if eligible.call(kind, target, now) != true:
+		return {"reason": "EQUIPMENT NOT AUTHORIZED"}
+	return {"reason": "", "drone": selected}
+
+# Detached operator-facing availability; never reserves a drone or advances
+# time. Do not expose the internal candidate identity as an assignment.
+func service_availability(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	var dispatch := _service_dispatch(kind, target, now, allocation, eligible)
+	return {"available": dispatch.has("drone"), "reason": dispatch.reason}
+
+func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	var dispatch := _service_dispatch(kind, target, now, allocation, eligible)
+	if not dispatch.has("drone"):
 		return {}
+	var selected: String = dispatch.drone
 	_drones[selected].routine = false
 	var order := _next_order
 	_next_order += 1

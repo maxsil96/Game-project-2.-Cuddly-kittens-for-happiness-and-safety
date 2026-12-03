@@ -376,9 +376,9 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 16 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
-	unsupported.format_version = 15
-	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 15 without replacing current save")
+	check(SaveStore.FORMAT_VERSION == 17 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = 16
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 16 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")

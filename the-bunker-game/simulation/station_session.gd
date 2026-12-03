@@ -85,7 +85,8 @@ func start_logistics_debug(preset: String) -> bool:
 		return false
 	var candidate := StationState.new()
 	var owner := candidate.logistics
-	var stranded: Array[String] = ["ID-01", "ID-02", "ID-03", "RD-01"] if preset == "mixed" else ["ID-01", "RD-01", "RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]
+	# Conditional array literals are untyped in GDScript; both lists contain string IDs.
+	var stranded: Array = ["ID-01", "ID-02", "ID-03", "RD-01"] if preset == "mixed" else ["ID-01", "RD-01", "RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]
 	for id in stranded:
 		if not owner.strand_drone_for_scenario(id):
 			return false

@@ -614,12 +614,15 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 				overdue += 1
 		schedule["targets"] = inspections.size()
 		schedule["overdue"] = overdue
-	var material_kw := float(allocation.get(MATERIAL_PICKUP, 0.0))
+	return {"bays": bays, "schedule": schedule, "material": material_reading(float(allocation.get(MATERIAL_PICKUP, 0.0)))}
+
+# Dedicated material instrument needs no fleet or schedule projection.
+func material_reading(material_kw: float) -> Dictionary:
 	var material_powered := is_finite(material_kw) and material_kw + SUPPLY_EPS >= BASE_KW
 	var material := {"available": material_powered, "delivered_kw": material_kw, "requested_kw": BASE_KW}
 	if material_powered:
 		material["operational"] = _material_pickup_operational
-	return {"bays": bays, "schedule": schedule, "material": material}
+	return material
 
 func export_state() -> Dictionary:
 	return {"bays": _bays.duplicate(true), "drones": _drones.duplicate(true),

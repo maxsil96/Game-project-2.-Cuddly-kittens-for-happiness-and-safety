@@ -17,6 +17,7 @@ const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
+const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
@@ -82,6 +83,7 @@ func _run() -> void:
 	await _test_configuration_layout()
 	_test_prepared_strokes()
 	_test_mixed_geometry()
+	_test_gauge_batch()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -3280,11 +3282,11 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
-			for debug_mode: String in ["cached", "mixed", "native_omit"]:
-				var mixed: bool = debug_mode == "mixed"
+			for debug_mode: String in ["cached", "mixed", "gauge", "native_omit"]:
+				var mixed: bool = debug_mode in ["mixed", "gauge"]
 				var native: bool = debug_mode != "cached"
 				var omit: String = "geometry" if debug_mode == "native_omit" else "none"
-				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed)
+				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed, debug_mode == "gauge")
 				shell.content.add_child(debug)
 				await process_frame
 				await process_frame
@@ -3315,6 +3317,56 @@ func _test_configuration_layout() -> void:
 				register.queue_free()
 	shell.queue_free()
 	await process_frame
+
+func _test_gauge_batch() -> void:
+	var ink := Color(0.7, 0.3, 0.2, 1.0)
+	var frame := Color(0.2, 0.2, 0.2, 1.0)
+	var before: Array = ["line", Vector2.ZERO, Vector2.ONE, ink, 1.2]
+	var after: Array = ["circle", Vector2(9, 4), 1.7, ink]
+	var outline_a: Array = ["rect", Rect2(0, 0, 4, 11), frame, false, -1.0]
+	var outline_b: Array = ["rect", Rect2(6, 0, 4, 11), frame, false, -1.0]
+	var outline_c: Array = ["rect", Rect2(12, 0, 4, 11), frame, false, -1.0]
+	var fill_a: Array = ["rect", Rect2(0, 0, 4, 11), ink, true, -1.0]
+	var fill_b: Array = ["rect", Rect2(6, 0, 1.5, 11), ink, true, -1.0]
+	var source: Array = [before, outline_a, fill_a, outline_b, fill_b, outline_c, after]
+	var original := source.duplicate(true)
+	var span := {"id": "test", "start": 1, "end": 6, "count": 3, "origin": Vector2.ZERO, "pitch": 6.0, "width": 4.0, "height": 11.0}
+	var plan := GaugeBatch.prepare(source, [span], Vector2.ONE)
+	check(source == original and plan.commands.size() == 5 and plan.stats.batched_gauges == 1 and plan.stats.batched_segments == 3 and plan.stats.batched_fills == 2 and plan.stats.outline_batches == 1 and plan.stats.emitted_entries == 5, "GAUGE retains source and batches only explicitly authored outlines")
+	if plan.commands.size() == 5:
+		var multiline: Array = plan.commands[1]
+		check(plan.commands[0] == before and plan.commands[2] == fill_a and plan.commands[3] == fill_b and plan.commands[4] == after and multiline[0] == "multiline", "Gauge fill order and outside-span barriers unchanged")
+		if multiline[0] == "multiline":
+			var expected := StrokeBatch.prepare([outline_a, outline_b, outline_c], true, false)
+			check(multiline == expected.commands[0] and multiline[1].size() == 24 and multiline[2] == frame and multiline[3] == -1.0 and not multiline[4], "Gauge outline batch uses exact hairline endpoints and style")
+	check(plan.stats.spans[0].reason == "batched" and is_equal_approx(float(plan.stats.spans[0].gap_pixels), 2.0), "Gauge plan exports actual projected gap")
+	for scale: Vector2 in [Vector2.ZERO, Vector2(0.5, 1.0), Vector2(0.75, 1.0)]:
+		var fallback := GaugeBatch.prepare(source, [span], scale)
+		check(fallback.commands == original and fallback.stats.fallback_gauges == 1 and fallback.stats.batched_gauges == 0, "Unproven or insufficient gauge separation preserves original order")
+	var battery: Array = []
+	for i in range(10):
+		var pos := Vector2(47.0 + i * 5.7, 266.0)
+		battery.append(["rect", Rect2(pos, Vector2(4.5, 17)), frame, false, -1.0])
+		battery.append(["rect", Rect2(pos, Vector2(4.5, 17)), ink, true, -1.0])
+	var bank_span := {"id": "BAT-A", "start": 0, "end": 20, "count": 10, "origin": Vector2(47, 266), "pitch": 5.7, "width": 4.5, "height": 17.0}
+	var low := GaugeBatch.prepare(battery, [bank_span], Vector2.ONE)
+	var high := GaugeBatch.prepare(battery, [bank_span], Vector2(1.34, 1.34))
+	check(low.commands == battery and low.stats.spans[0].reason == "insufficient_pixel_gap" and high.stats.batched_gauges == 1 and high.commands.size() == 11, "Fractional battery gap uses scale-dependent fallback and native fills")
+	var empty := GaugeBatch.prepare([outline_a, outline_b, outline_c], [{"id": "empty", "start": 0, "end": 3, "count": 3, "origin": Vector2.ZERO, "pitch": 6.0, "width": 4.0, "height": 11.0}], Vector2.ONE)
+	check(empty.commands.size() == 1 and empty.stats.batched_fills == 0, "Empty gauge keeps only outline")
+	var malformed := span.duplicate()
+	malformed["end"] = 99
+	check(GaugeBatch.prepare(source, [malformed], Vector2.ONE).commands == source and GaugeBatch.prepare(source, [span, span], Vector2.ONE).commands == source, "Invalid or overlapping gauge span map preserves full source")
+	var wrong_fill := source.duplicate(true)
+	wrong_fill[4][1] = Rect2(6, 0, 5, 11)
+	var wrong := GaugeBatch.prepare(wrong_fill, [span], Vector2.ONE)
+	check(wrong.commands == wrong_fill and wrong.stats.spans[0].reason == "invalid_cells", "Gauge rejects overflowing fill")
+	var translucent := source.duplicate(true)
+	translucent[4][2] = Color(ink, 0.5)
+	check(GaugeBatch.prepare(translucent, [span], Vector2.ONE).commands == translucent, "Gauge rejects translucent fill")
+	var rotated := Transform2D(0.2, Vector2.ZERO)
+	var scaled := Transform2D(Vector2(1.3, 0), Vector2(0, 1.2), Vector2(32, 16))
+	check(GaugeBatch.projected_scale(scaled, true).is_equal_approx(Vector2(1.3, 1.2)) and GaugeBatch.projected_scale(scaled, false) == Vector2.ZERO and GaugeBatch.projected_scale(rotated, true) == Vector2.ZERO and GaugeBatch.projected_scale(Transform2D(Vector2(-1, 0), Vector2(0, 1), Vector2.ZERO), true) == Vector2.ZERO, "Guard accepts only supported positive axis-aligned projection")
 
 func _test_mixed_geometry() -> void:
 	var ink := Color(0.7, 0.3, 0.2, 1.0)
@@ -3606,7 +3658,27 @@ func _test_rendering_preferences() -> void:
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "MESH") and app._mesh_geometry and not app._mixed_geometry, "MESH selection resets MIXED")
 	check(_press_config_button(app, "MIXED") and _press_config_button(app, "BATCHED") and not app._mixed_geometry and not app._mesh_geometry, "BATCHED selection resets mixed preparation")
-	check(_press_config_button(app, "MIXED") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
+	check(_press_config_button(app, "NATIVE") and _press_config_button(app, "OMIT: NONE") and _press_config_button(app, "GAUGE") and app._gauge_geometry and app._mixed_geometry and app._mesh_geometry and app._native_geometry and app._batched_geometry and app._render_omit == "none", "GAUGE selects full mixed geometry and clears omission")
+	app._configuration_setting("render_omit", "geometry")
+	check(app._render_omit == "none" and app._effective_geometry_mode("electrical") == "gauge" and app._effective_geometry_mode("service") == "batched" and app._profile_environment().mesh_backend == "triangle_array", "GAUGE reports actual modes and rejects omission")
+	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume GAUGE electrical")
+	await process_frame
+	await process_frame
+	var gauge_power = app._electrical_overview
+	gauge_power._rebuild_static_cache()
+	check(gauge_power.gauge_geometry and gauge_power.mixed_geometry and gauge_power.mesh_geometry and gauge_power._gauge_spans.size() == 3 and gauge_power._native_geometry and not app._workspace_geometry.owns(gauge_power) and gauge_power._effects.is_processing() and app.shell.heading.text.contains(" // GAUGE"), "GAUGE retains live native composition and three authored spans")
+	if DisplayServer.get_name() == "headless":
+		check(gauge_power._gauge_stats.fallback_gauges == 3 and gauge_power._gauge_stats.batched_gauges == 0, "Headless cannot establish projected raster support")
+	_enter_rendering_service(app)
+	await process_frame
+	await process_frame
+	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
+		var gauge_service: ServiceCenterPage = app._logistics_page
+		gauge_service._rebuild_render_cache()
+		check(gauge_service.batched_geometry and gauge_service._native_geometry and gauge_service._batch_stats.outline_runs > 0 and gauge_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(gauge_service), "GAUGE leaves Service BATCHED and its interaction")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "MIXED") and not app._gauge_geometry and app._mixed_geometry, "MIXED selection clears GAUGE")
+	check(_press_config_button(app, "GAUGE") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._gauge_geometry and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
 	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "MESH diagnostics preserve frozen station state")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
 	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
@@ -3639,7 +3711,7 @@ func _test_rendering_preferences() -> void:
 	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -5271,6 +5343,35 @@ func _test_instrument_entry_resources() -> void:
 	mixed_alternate._rebuild_static_cache()
 	check(mixed_alternate._size_request_pending, "Detached MIXED ignores pending composition")
 	mixed_alternate.queue_free()
+	var gauge_alternate := ElectricalOverview.new(alternate, true, true)
+	gauge_alternate.mesh_geometry = true
+	gauge_alternate.mixed_geometry = true
+	gauge_alternate.gauge_geometry = true
+	gauge_alternate.shared_resources = app._presentation_resources
+	gauge_alternate.size = native_alternate.size
+	root.add_child(gauge_alternate)
+	gauge_alternate.refresh(app.station_session.state.electrical.readings())
+	gauge_alternate._rebuild_static_cache()
+	check(gauge_alternate._geometry_commands == native_alternate._geometry_commands and gauge_alternate._text_commands == native_alternate._text_commands and gauge_alternate._gauge_spans.size() == 3, "GAUGE preserves original source and text")
+	var eligible_plan := GaugeBatch.prepare(gauge_alternate._geometry_commands, gauge_alternate._gauge_spans, Vector2(2, 2))
+	check(eligible_plan.stats.batched_gauges == 3 and eligible_plan.stats.batched_segments == 44, "Actual authored fuel and bank spans are valid under supported projection")
+	if DisplayServer.get_name() == "headless":
+		check(gauge_alternate._batch_commands == mixed_plan and gauge_alternate._gauge_stats.fallback_gauges == 3, "Unsupported runtime projection is exactly MIXED")
+	check(gauge_alternate._static_surface.get_parent() == gauge_alternate and not is_instance_valid(gauge_alternate._static_viewport) and gauge_alternate._static_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "GAUGE uses the same native surface without intercepting input")
+	var gauge_plan: Array = gauge_alternate._batch_commands
+	gauge_alternate.hide()
+	gauge_alternate.size = Vector2.ZERO
+	gauge_alternate._rebuild_static_cache()
+	check(gauge_alternate._size_request_pending and gauge_alternate._batch_commands == gauge_plan, "Hidden GAUGE retains prepared geometry")
+	gauge_alternate.size = Vector2(800, 375)
+	gauge_alternate.show()
+	gauge_alternate._rebuild_static_cache()
+	check(not gauge_alternate._size_request_pending and gauge_alternate._gauge_spans.size() == 3 and not gauge_alternate._batch_commands.is_empty(), "GAUGE revalidates spans after resize")
+	gauge_alternate._resize_static_cache()
+	root.remove_child(gauge_alternate)
+	gauge_alternate._rebuild_static_cache()
+	check(gauge_alternate._size_request_pending, "Detached GAUGE ignores pending composition")
+	gauge_alternate.queue_free()
 	var batched_alternate := ElectricalOverview.new(alternate, true, true)
 	batched_alternate.batched_geometry = true
 	batched_alternate.shared_resources = app._presentation_resources
@@ -5428,7 +5529,16 @@ func _test_instrument_entry_resources() -> void:
 	graphics_capture.record_canvas_sample(15, 25, 45)
 	graphics_capture.record_composition("electrical.mixed", [["line"], ["circle"]], 1, true, false, {"prepared_mixed": {"mixed_groups": 1}})
 	graphics_capture.record_triangle_submission(1, 102, 246, "electrical.mixed")
+	graphics_capture.record_navigation("electrical", "gauge")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(600)
+	graphics_capture.record_composition("electrical.gauge", [["rect"]], 1, true, false, {"gauge_batch": {"batched_gauges": 1}})
+	graphics_capture.record_triangle_submission(1, 102, 246, "electrical.gauge")
+	graphics_capture.record_gauge_guard_fallback()
 	var graphics: Dictionary = graphics_capture.report().frames.graphics
+	var gauge_row: Dictionary = graphics["electrical.gauge"]
+	check(gauge_row.p50_us == 600 and gauge_row.layout.gauge_batch.batched_gauges == 1 and gauge_row.triangle_submission_requests == 1 and gauge_row.gauge_guard_replay_fallbacks == 1 and not graphics.has("service.gauge"), "GAUGE profiler separates prepared submissions and transient guard fallback")
 	var mixed_row: Dictionary = graphics["electrical.mixed"]
 	check(mixed_row.p50_us == 650 and mixed_row.layout.prepared_mixed.mixed_groups == 1 and mixed_row.triangle_replays == 1 and mixed_row.triangle_submission_requests == 1 and mixed_row.submitted_vertices == 102 and mixed_row.submitted_indices == 246 and mixed_row.canvas_primitives_total == 45 and not graphics.has("service.mixed"), "MIXED counters are separate from MESH and Service BATCHED")
 	var mesh_row: Dictionary = graphics["electrical.mesh"]

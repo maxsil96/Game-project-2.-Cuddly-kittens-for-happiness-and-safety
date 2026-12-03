@@ -552,11 +552,13 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 		if not available:
 			continue
 		var slots: Array[Dictionary] = []
+		var docked_count := 0
 		var chargers := _dock_limit(bay)
 		var repairs := chargers
 		for index in range(SLOT_COUNT):
 			var id: String = bay.slots[index]
-			var row := {"slot": index, "id": id}
+			# Assigned capacity is distinct from observed physical occupancy.
+			var row := {"slot": index, "id": id, "docked": _docked(id)}
 			if id.is_empty():
 				row["state"] = "VACANT"
 				row["actions"] = ["build"] if _can_reserve_production(bay) else []
@@ -576,7 +578,8 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 			row["actions"] = recovery_actions(id, allocation) if drone.disabled else []
 			if not drone.disabled:
 				row["endurance"] = drone.endurance
-			if _docked(id):
+			if row.docked:
+				docked_count += 1
 				if drone.endurance < ENDURANCE_SECONDS and chargers > 0:
 					row["charge_remaining"] = ceili(float(ENDURANCE_SECONDS - drone.endurance) / CHARGE_PER_SECOND)
 					chargers -= 1
@@ -612,6 +615,7 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 		reading["capacity"] = SLOT_COUNT
 		reading["dock_limit"] = _dock_limit(bay)
 		reading["assigned"] = SLOT_COUNT - bay.slots.count("")
+		reading["docked"] = docked_count
 		reading["production_count"] = bay.production.size()
 	var schedule := {"available": bays[INSPECTION_BAY].available}
 	if schedule.available:

@@ -117,7 +117,7 @@ static func _stamp(epoch: int, second: int) -> String:
 	return Time.get_datetime_string_from_unix_time(epoch + second, true).replace("T", " ")
 
 static func _duration(seconds: int) -> String:
-	return "%d:%02d:%02d" % [seconds / 3600, (seconds / 60) % 60, seconds % 60]
+	return "%d:%02d:%02d" % [floori(float(seconds) / 3600.0), floori(float(seconds) / 60.0) % 60, seconds % 60]
 
 static func _outcome_text(outcome: Dictionary, epoch: int) -> String:
 	if outcome.is_empty():

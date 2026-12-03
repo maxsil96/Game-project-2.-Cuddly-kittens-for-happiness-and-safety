@@ -4,6 +4,8 @@ extends Control
 signal command_requested(action: String, target: String)
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
+const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
+const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const CANVAS := Vector2(960, 450)
 const EPS := 0.000001
 const HEADER_SIZE := Vector2(960, 38)
@@ -46,6 +48,8 @@ var _next_geometry: Array = []
 var _next_text: Array = []
 var _header_key: Array = []
 var _interaction_canvas: Control
+var _maintenance: MaintenanceOverlay
+var _maintenance_region_key: Array = []
 var _region_cache: Array[Dictionary] = []
 var _regions_dirty := true
 var _region_key: Array = []
@@ -233,6 +237,7 @@ func refresh(snapshot: Dictionary) -> void:
 		_static_key = next_key
 		_invalidate_static()
 	_refresh_effects()
+	_refresh_maintenance()
 
 func refresh_diagnostics(report: Dictionary) -> void:
 	var axes: Array = [report.service.severity, report.condition.severity, report.resilience.severity]
@@ -563,8 +568,8 @@ func _contact(rect: Rect2, key: String, target: String, closed: bool) -> Diction
 func _body_region(rect: Rect2, key: String, id: String) -> Dictionary:
 	var actions := _equipment_actions(id)
 	if actions.size() == 1 and actions[0].action == "inspect_selected":
-		return _region(rect, key, id, "inspect_selected", id + " / INSPECT")
-	return _region(rect, key, id, "select_equipment", id + " / SELECT / DOUBLE-CLICK TO INSPECT")
+		return _region(rect, key, id, "inspect_selected", id + " / DETAILS")
+	return _region(rect, key, id, "select_equipment", id + " / SELECT / DOUBLE-CLICK FOR DETAILS")
 
 func _inspection_links() -> Array[Dictionary]:
 	return [
@@ -602,9 +607,9 @@ func _build_hit_regions() -> Array[Dictionary]:
 	if _readings.is_empty():
 		return regions
 	regions.append_array(_inspection_links())
-	regions.append(_region(diagnostic_rect(size.x), "diagnostics", "POWER", "inspect_diagnostics", "INSPECT DIAGNOSTICS / SERVICE, CONDITION AND RESILIENCE"))
-	regions.append(_region(_bus_label_rect("A"), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / INSPECT COMPOSITION"))
-	regions.append(_region(_bus_label_rect("B"), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / INSPECT COMPOSITION"))
+	regions.append(_region(diagnostic_rect(size.x), "diagnostics", "POWER", "inspect_diagnostics", "DIAGNOSTICS / SERVICE, CONDITION AND RESILIENCE"))
+	regions.append(_region(_bus_label_rect("A"), "BUS-A/readings", "BUS-A", "inspect_selected", "BUS A / COMPOSITION DETAILS"))
+	regions.append(_region(_bus_label_rect("B"), "BUS-B/readings", "BUS-B", "inspect_selected", "BUS B / COMPOSITION DETAILS"))
 	regions.append(_body_region(Rect2(406, 61, 148, 44), "AUX-01/body", "AUX-01"))
 	for item in _generator_layout():
 		var unit: Dictionary = item.record
@@ -655,6 +660,9 @@ func _target_at(local_point: Vector2) -> Dictionary:
 	return {}
 
 func _gui_input(event: InputEvent) -> void:
+	if maintenance_active():
+		_maintenance._gui_input(event)
+		return
 	if event is InputEventMouseMotion:
 		var target := _target_at(event.position)
 		var key: String = target.get("key", "")
@@ -700,6 +708,84 @@ func _gui_input(event: InputEvent) -> void:
 			# The command synchronously refreshes telemetry through the session.
 			var updated := _target_at(event.position)
 			tooltip_text = updated.get("hint", "")
+
+# The maintenance overlay is created only on first use of this instrument.
+# Its interaction and observation path is entirely separate from normal commands.
+func maintenance_active() -> bool:
+	return is_instance_valid(_maintenance) and _maintenance.active
+
+func set_maintenance_mode(enabled: bool) -> void:
+	if enabled == maintenance_active():
+		return
+	_clear_hover()
+	if enabled:
+		# Normal quick-operate controls must not remain apparently actionable.
+		select_equipment("")
+		if not is_instance_valid(_maintenance):
+			_maintenance = MaintenanceOverlay.new()
+			_maintenance.palette_id = palette_id
+			add_child(_maintenance)
+			_maintenance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_maintenance.configure_geometry(CANVAS, HEADER_SIZE.y, Vector2(144, 17))
+			_maintenance.selection_changed.connect(_maintenance_selection_changed)
+			_maintenance.destination_requested.connect(_maintenance_navigation)
+		_maintenance.set_active(true)
+		_refresh_maintenance(true)
+	else:
+		_maintenance.set_active(false)
+		_maintenance_region_key.clear()
+
+func close_maintenance_popup() -> bool:
+	return maintenance_active() and _maintenance.close_popup()
+
+func _maintenance_selection_changed(target: String) -> void:
+	if maintenance_active() and not target.is_empty():
+		_maintenance.set_details(MaintenanceObservations.describe(_readings, target))
+
+func _maintenance_navigation(destination: String, target: String) -> void:
+	if maintenance_active() and destination in ["inspect_selected", "inspect_diagnostics", "inspect_distribution", "inspect_power_management"]:
+		command_requested.emit(destination, target)
+
+func _maintenance_zones() -> Array[Dictionary]:
+	var zones: Array[Dictionary] = []
+	for region in _hit_regions():
+		var key: String = region.key
+		var target: String = region.target
+		var role := ""
+		# Normal instrument navigation remains explicit; these are not physical
+		# servicing targets and are not given equipment selection outlines.
+		if key.begins_with("nav:") or key == "diagnostics" or key in ["BUS-A/readings", "BUS-B/readings"]:
+			zones.append({"key": key, "target": target, "rect": region.rect,
+				"destination": region.action, "navigation_only": true, "header_space": key == "diagnostics"})
+			continue
+		if key.begins_with("ctx:") or key.ends_with("/machine"):
+			continue
+		if key.ends_with("/feeder"):
+			role = "OUTPUT-CONTACT"
+		elif key == "BT-01/contact":
+			pass
+		elif key.ends_with("/contact") and target.begins_with("FDR-"):
+			role = "ISOLATOR"
+		elif key.ends_with("/AC-contact"):
+			role = "AC-ISOLATOR"
+		elif key.ends_with("/DC") and target != "PV-CTRL":
+			role = "DC-ISOLATOR"
+		elif not (key.ends_with("/body") or key.ends_with("/AC-body") or target == "PV-CTRL"):
+			continue
+		if not role.is_empty():
+			target = MaintenanceObservations.contact_id(target, role)
+		if not MaintenanceObservations.describe(_readings, target).is_empty():
+			zones.append({"key": key, "target": target, "rect": region.rect})
+	return zones
+
+func _refresh_maintenance(force: bool = false) -> void:
+	if not maintenance_active():
+		return
+	if force or _maintenance_region_key != _region_key:
+		_maintenance_region_key = _region_key.duplicate(true)
+		_maintenance.set_zones(_maintenance_zones())
+	if not _maintenance.selected_target.is_empty():
+		_maintenance_selection_changed(_maintenance.selected_target)
 
 func show_result(result: Dictionary) -> void:
 	_command_result = result.message
@@ -763,7 +849,7 @@ func _equipment_actions(id: String) -> Array[Dictionary]:
 		var active: bool = record.running or record.startup_remaining > 0
 		var caption := "ABORT START" if record.startup_remaining > 0 else ("STOP" if record.running else "START")
 		result.append({"key": "operate", "action": "stop" if active else "start", "caption": caption})
-	result.append({"key": "inspect", "action": "inspect_selected", "caption": "INSPECT >"})
+	result.append({"key": "inspect", "action": "inspect_selected", "caption": "DETAILS >"})
 	return result
 
 func _context_actions() -> Array[Dictionary]:

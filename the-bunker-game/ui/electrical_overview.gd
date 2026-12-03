@@ -797,7 +797,7 @@ func _refresh_maintenance(force: bool = false) -> void:
 
 func show_result(result: Dictionary) -> void:
 	_command_result = result.message
-	_command_accepted = result.accepted
+	_command_accepted = result.accepted and not result.get("position_mismatch", false)
 	_invalidate_static()
 	_interaction_canvas.queue_redraw()
 

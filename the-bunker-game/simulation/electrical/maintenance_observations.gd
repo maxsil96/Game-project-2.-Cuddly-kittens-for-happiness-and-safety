@@ -62,7 +62,7 @@ static func _resolve(readings: Dictionary, target: String) -> Dictionary:
 static func supports_target(readings: Dictionary, target: String) -> bool:
 	return not _resolve(readings, target).is_empty()
 
-static func describe(readings: Dictionary, target: String) -> Dictionary:
+static func describe(readings: Dictionary, target: String, service: Dictionary = {}) -> Dictionary:
 	var resolved := _resolve(readings, target)
 	if resolved.is_empty():
 		return {}
@@ -105,4 +105,54 @@ static func describe(readings: Dictionary, target: String) -> Dictionary:
 			rows = [_row("MODE", record.mode), _row("STATUS", record.status), _row("ENERGY", "%.2f / %.2f kWh" % [record.stored_kwh, record.capacity_kwh]), _row("OUTPUT A / B", "%.1f / %.1f kW" % [record.output_kw.A, record.output_kw.B]), _row("CHARGE", "%.1f kW" % record.charge_kw)]
 	if name.is_empty():
 		return {}
-	return {"id": target, "name": name, "rows": rows, "condition": "NOT ASSESSED", "inspection": "NOT IMPLEMENTED", "servicing": "NOT IMPLEMENTED"}
+	var detail := {"id": target, "name": name, "rows": rows, "condition": "NOT ASSESSED", "inspection": "NOT IMPLEMENTED", "servicing": "NOT IMPLEMENTED"}
+	if resolved.kind == "tie" and not service.is_empty():
+		# Fixed row count keeps service buttons in place when feedback changes.
+		if not record.get("position_mismatch", false):
+			rows.append(_row("POSITION FEEDBACK", "MATCH"))
+		_add_service(detail, record, service)
+	return detail
+
+static func _stamp(epoch: int, second: int) -> String:
+	return Time.get_datetime_string_from_unix_time(epoch + second, true).replace("T", " ")
+
+static func _duration(seconds: int) -> String:
+	return "%d:%02d:%02d" % [seconds / 3600, (seconds / 60) % 60, seconds % 60]
+
+static func _outcome_text(outcome: Dictionary, epoch: int) -> String:
+	if outcome.is_empty():
+		return "NO RECEIPT"
+	return ("%s / %s" % ["SUCCESS" if outcome.success else "FAILED", _stamp(epoch, outcome.completed_at)])
+
+static func _add_service(detail: Dictionary, record: Dictionary, service: Dictionary) -> void:
+	var inspection: Dictionary = service.inspection
+	var last: Dictionary = inspection.last
+	var now: int = service.now
+	var epoch: int = service.epoch_unix
+	detail.condition = record.get("service_condition", "NOT ASSESSED")
+	detail.inspection = last.get("finding", "NO REPORT RECEIVED")
+	detail.servicing = "EXTERNAL / DRONES"
+	var due: int = inspection.due_at
+	var due_text := "OVERDUE " + _duration(now - due) if now > due else "IN " + _duration(due - now)
+	detail["inspection_rows"] = [
+		_row("LAST FINDING", detail.inspection),
+		_row("ACQUIRED", "—" if last.is_empty() else _stamp(epoch, last.acquired_at)),
+		_row("AGE / NEXT DUE", ("—" if last.is_empty() else _duration(now - int(last.acquired_at))) + " / " + due_text)]
+	var active := "NO REPORTED ASSIGNMENT"
+	for mission in service.missions:
+		active = "%s %s / %s / %ds" % [mission.kind, mission.drone, mission.phase, mission.remaining]
+	var reporting: Dictionary = service.reporting
+	if not reporting.INSPECT or not reporting.REPAIR:
+		if service.missions.is_empty():
+			active = "LIVE STATUS INCOMPLETE"
+	detail["service_rows"] = [
+		_row("MISSION", active),
+		_row("INSPECT RESULT", _outcome_text(service.outcomes.get("INSPECT", {}), epoch)),
+		_row("REPAIR RESULT", _outcome_text(service.outcomes.get("REPAIR", {}), epoch))]
+	detail["actions"] = service.actions.duplicate(true)
+	detail["reporting"] = reporting.duplicate(true)
+	# Translate the owner's generic refusal into a concrete observed reason
+	# for this target. Authorization itself remains in the owner.
+	if detail.actions.REPAIR.reason == "EQUIPMENT NOT AUTHORIZED":
+		detail.actions.REPAIR.reason = "NO UNRESOLVED WELD DIAGNOSIS"
+

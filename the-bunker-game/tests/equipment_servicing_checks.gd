@@ -49,6 +49,7 @@ static func run(check: Callable) -> void:
 	_bay_outage(state, Logistics.INSPECTION_BAY, true)
 	session.advance(39.0)
 	check.call(state.electrical.service_evidence("BT-01").last.is_empty() and state.equipment_service_reading("BT-01").missions.is_empty(), "Inspection outage conceals live mission; no early diagnosis")
+	check.call(state.equipment_service_reading("BT-01").actions.REPAIR.reason == "TARGET STATUS UNCONFIRMED", "Cross-bay availability does not disclose an offline assignment")
 	var saved := state.export_state()
 	var copy := State.new(Fixture.new())
 	var problem := copy.restore_candidate(saved)
@@ -122,3 +123,12 @@ static func run(check: Callable) -> void:
 	check.call(_tie_alert(routine).get("caption") == "BT-01 WELD REPORTED" and _tie_alert(routine).get("raised_at") > start, "Routine received finding alone raises the first observed contact caution")
 	_bay_outage(routine, Logistics.INSPECTION_BAY, true)
 	check.call(_tie_alert(routine).get("caption") == "BT-01 WELD REPORTED" and routine.equipment_service_reading("BT-01").inspection.last == report, "Inspection reporting outage retains unresolved received diagnosis and history")
+
+	# A simultaneous clear inspection is acquired after repair work; its
+	# timestamp is not sufficient grounds to discard valid verification.
+	var owner := Electrical.new()
+	check.call(owner.weld_tie_for_scenario(true), "Same-boundary weld fixture")
+	check.call(owner.receive_service_inspection({"target": "BT-01", "acquired_at": start + 40, "finding": Electrical.TIE_WELD_FINDING}), "Receive original weld diagnosis")
+	check.call(owner.complete_service_repair("BT-01", start + 110), "Same-boundary physical repair")
+	check.call(owner.receive_service_inspection({"target": "BT-01", "acquired_at": start + 110, "finding": owner.acquire_service_finding("BT-01", start + 110)}), "Acquire and receive clear finding after physical work")
+	check.call(owner.receive_service_outcome({"order": 1, "kind": Logistics.REPAIR, "target": "BT-01", "drone": "RD-01", "completed_at": start + 110, "success": true}) and owner.tie_service_condition() == "NO WELD REPORTED", "Equal-time post-repair finding remains valid verification")

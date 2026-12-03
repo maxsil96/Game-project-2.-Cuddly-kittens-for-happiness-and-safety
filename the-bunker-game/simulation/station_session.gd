@@ -94,6 +94,9 @@ func start_logistics_debug(preset: String) -> bool:
 		if not owner.damage_docked_drone_for_scenario("ID-04"):
 			return false
 	else:
+		# One permanent loss leaves a known vacancy after telemetry returns.
+		if not owner.lose_disabled_drone_for_scenario("RD-01"):
+			return false
 		if not owner.damage_bay_for_scenario(Logistics.REPAIR_BAY):
 			return false
 		owner.set_material_pickup_operational_for_scenario(false)
@@ -232,7 +235,9 @@ func logistics_command(action: String, target: String, confirmed: bool = false) 
 	var accepted := false
 	if not _config_paused:
 		var allocation := state.logistics_allocation()
-		if action in state.logistics.recovery_actions(target, allocation):
+		if action == "build":
+			accepted = state.logistics.request_build(target, allocation)
+		elif action in state.logistics.recovery_actions(target, allocation):
 			match action:
 				"retrieve":
 					accepted = not state.logistics.request_retrieval(target, state.scenario_seconds(), allocation).is_empty()

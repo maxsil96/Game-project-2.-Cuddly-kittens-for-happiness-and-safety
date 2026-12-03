@@ -23,6 +23,9 @@ const MISSION_SECONDS := DISPATCH_SECONDS + SERVICE_SECONDS + RETURN_SECONDS
 const RETRIEVAL_SECONDS := 70
 const PRODUCTION_SECONDS := 300
 const PRODUCTION_KW := 4.0
+# Defensive persistence limit, not a practical gameplay capacity. The limit
+# itself is an exhausted next-counter sentinel, never an issued identity.
+const COUNTER_LIMIT := 2147483647
 const INSPECT := "INSPECT"
 const REPAIR := "REPAIR"
 const DEFAULT_FEEDER := "FDR-03"
@@ -168,7 +171,7 @@ static func _valid_allocation(value: Variant, requested_kw: float) -> bool:
 # supplies the current solved allocation and a read-only equipment eligibility
 # callback; only the equipment owner may accept physical completion.
 func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
-	if now < _roster_start or not _supports_service(kind, target) or not eligible.is_valid():
+	if now < _roster_start or _next_order >= COUNTER_LIMIT or not _supports_service(kind, target) or not eligible.is_valid():
 		return {}
 	var bay_id := INSPECTION_BAY if kind == INSPECT else REPAIR_BAY
 	var bay: Dictionary = _bays[bay_id]
@@ -225,7 +228,7 @@ func strand_drone_for_scenario(id: String) -> bool:
 # Retrieval commits one healthy repair drone for the entire 70-second
 # journey. The stranded unit keeps its original assigned slot.
 func _retriever_for(target: String, allocation: Dictionary) -> String:
-	if not _drones.has(target) or not _drones[target].disabled or _being_retrieved(target) or not _bay_available(REPAIR_BAY, allocation):
+	if _next_order >= COUNTER_LIMIT or not _drones.has(target) or not _drones[target].disabled or _being_retrieved(target) or not _bay_available(REPAIR_BAY, allocation):
 		return ""
 	for id in _bays[REPAIR_BAY].slots:
 		if not _docked(id):
@@ -256,12 +259,17 @@ func recovery_actions(id: String, allocation: Dictionary) -> Array[String]:
 		return actions
 	if not _retriever_for(id, allocation).is_empty():
 		actions.append("retrieve")
-	actions.append("abandon")
+	if _can_reserve_production(_bays[bay_id]):
+		actions.append("abandon")
 	return actions
 
 # Slots may be vacant, assigned or reserved by one construction job.
 static func slot_target(bay_id: String, slot: int) -> String:
 	return "%s:slot:%d" % [bay_id, slot]
+
+func _can_reserve_production(bay: Dictionary) -> bool:
+	# Every queued job must have an issuable serial at completion.
+	return int(bay.next_serial) < COUNTER_LIMIT - bay.production.size()
 
 func _slot_reserved(bay: Dictionary, slot: int) -> bool:
 	for job in bay.production:
@@ -280,7 +288,7 @@ func request_build(target: String, allocation: Dictionary) -> bool:
 	if slot < 0 or slot >= SLOT_COUNT or target != slot_target(bay_id, slot) or not _bay_available(bay_id, allocation):
 		return false
 	var bay: Dictionary = _bays[bay_id]
-	if bay.slots[slot] != "" or _slot_reserved(bay, slot):
+	if bay.slots[slot] != "" or _slot_reserved(bay, slot) or not _can_reserve_production(bay):
 		return false
 	bay.production.append({"slot": slot, "remaining": PRODUCTION_SECONDS})
 	_invalidate_bay_work()
@@ -307,6 +315,8 @@ func abandon_drone(id: String, confirmed: bool, allocation: Dictionary) -> bool:
 	if bay_id.is_empty() or not _bay_available(bay_id, allocation):
 		return false
 	var bay: Dictionary = _bays[bay_id]
+	if not _can_reserve_production(bay):
+		return false
 	var slot: int = bay.slots.find(id)
 	bay.slots[slot] = ""
 	_drones.erase(id)
@@ -549,7 +559,7 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 			var row := {"slot": index, "id": id}
 			if id.is_empty():
 				row["state"] = "VACANT"
-				row["actions"] = ["build"]
+				row["actions"] = ["build"] if _can_reserve_production(bay) else []
 				for queue_index in range(bay.production.size()):
 					var job: Dictionary = bay.production[queue_index]
 					if job.slot == index:
@@ -636,7 +646,7 @@ static func _bounded_int(value: Variant, low: int, high: int) -> bool:
 # Slots contain a canonical live identity, a reserved vacancy, or a genuine
 # unreserved vacancy. Serial counters prevent identity reuse.
 func restore_state(snapshot: Dictionary, now: int = 0) -> bool:
-	if snapshot.size() != 8 or not snapshot.get("retrievals") is Dictionary or not snapshot.get("missions") is Dictionary or not snapshot.get("pending_services") is Array or not snapshot.get("next_order") is int or snapshot.next_order < 1 or not snapshot.get("rota") is Dictionary or not snapshot.get("bays") is Dictionary or not snapshot.get("drones") is Dictionary or not snapshot.get("material_pickup_operational") is bool:
+	if snapshot.size() != 8 or not snapshot.get("retrievals") is Dictionary or not snapshot.get("missions") is Dictionary or not snapshot.get("pending_services") is Array or not _bounded_int(snapshot.get("next_order"), 1, COUNTER_LIMIT) or not snapshot.get("rota") is Dictionary or not snapshot.get("bays") is Dictionary or not snapshot.get("drones") is Dictionary or not snapshot.get("material_pickup_operational") is bool:
 		return false
 	var bays: Dictionary = snapshot.bays
 	var drones: Dictionary = snapshot.drones
@@ -646,13 +656,13 @@ func restore_state(snapshot: Dictionary, now: int = 0) -> bool:
 	var seen := {}
 	for bay_id in BAY_IDS:
 		var bay: Variant = bays.get(bay_id)
-		if not bay is Dictionary or bay.size() != 5 or not bay.get("slots") is Array or not bay.get("condition") is String or not bay.get("next_serial") is int or bay.next_serial < SLOT_COUNT + 1 or not bay.get("production") is Array:
+		if not bay is Dictionary or bay.size() != 5 or not bay.get("slots") is Array or not bay.get("condition") is String or not _bounded_int(bay.get("next_serial"), SLOT_COUNT + 1, COUNTER_LIMIT) or not bay.get("production") is Array:
 			return false
 		if bay.condition not in [FULL, MINIMUM, INOPERATIVE] or not _bounded_int(bay.get("recovery_remaining"), 0, MINIMUM_RECOVERY_SECONDS):
 			return false
 		if (bay.condition == INOPERATIVE) != (bay.recovery_remaining > 0):
 			return false
-		if bay.slots.size() != SLOT_COUNT:
+		if bay.slots.size() != SLOT_COUNT or bay.production.size() > SLOT_COUNT or bay.next_serial > COUNTER_LIMIT - bay.production.size():
 			return false
 		var reserved := {}
 		for index in range(bay.production.size()):
@@ -689,6 +699,9 @@ func restore_state(snapshot: Dictionary, now: int = 0) -> bool:
 	var candidate := Rota.new(_targets, _roster_start)
 	if not candidate.restore_state(snapshot.rota, now, remaining_endurance):
 		return false
+	for report in snapshot.pending_services:
+		if report.kind == INSPECT and report.success and not candidate.covers_acquisition(report.target, report.completed_at):
+			return false
 	_rota = candidate
 	_missions = snapshot.missions.duplicate(true)
 	_retrievals = snapshot.retrievals.duplicate(true)

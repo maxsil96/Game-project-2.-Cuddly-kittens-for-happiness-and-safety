@@ -10,9 +10,45 @@ static func _full_supply(owner: Logistics) -> Dictionary:
 		allocation[request.id] = request.requested_kw
 	return allocation
 
+# Independent test oracle: derive demand directly from detached physical
+# state, not the owner's cache, dock predicate or power-request helpers.
+static func reference_supply(owner: Logistics) -> Dictionary:
+	var snapshot := owner.export_state()
+	var supply := {Logistics.MATERIAL_PICKUP: Logistics.BASE_KW}
+	for bay_id in Logistics.BAY_IDS:
+		var bay: Dictionary = snapshot.bays[bay_id]
+		var demand: float = Logistics.BASE_KW
+		if bay.condition != Logistics.INOPERATIVE:
+			var chargers := 0
+			for id in bay.slots:
+				if id == "":
+					continue
+				var drone: Dictionary = snapshot.drones[id]
+				if not drone.disabled and not drone.routine and not snapshot.missions.has(id) and not snapshot.retrievals.has(id) and drone.endurance < Logistics.ENDURANCE_SECONDS:
+					chargers += 1
+			var limit: int = 1 if bay.condition == Logistics.MINIMUM else Logistics.SLOT_COUNT
+			demand += mini(chargers, limit) * Logistics.CHARGER_KW
+			if not bay.production.is_empty():
+				demand += Logistics.PRODUCTION_KW
+		supply[bay_id] = demand
+	return supply
+
+static func requests_match_reference(owner: Logistics) -> bool:
+	var expected := reference_supply(owner)
+	var requests := owner.requests(false)
+	if requests.size() != expected.size():
+		return false
+	for request in requests:
+		if not expected.has(request.id) or request.requested_kw != expected[request.id] or request.minimum_kw != expected[request.id]:
+			return false
+		expected.erase(request.id)
+	return expected.is_empty()
+
 static func _advance(owner: Logistics, seconds: int) -> bool:
+	if not requests_match_reference(owner):
+		return false
 	for i in range(seconds):
-		if not owner.advance_interval(_full_supply(owner)):
+		if not owner.advance_interval(reference_supply(owner)) or not requests_match_reference(owner):
 			return false
 	return true
 

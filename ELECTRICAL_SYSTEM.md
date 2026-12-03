@@ -242,7 +242,7 @@ The live overview shows actual topology, equipment condition/operation, contacts
 
 Follow [MFD_INTERFACE.md](MFD_INTERFACE.md) for pointer-first interaction, physical shortcuts, navigation and previews; [VISUAL_DIRECTION.md](VISUAL_DIRECTION.md) owns shared graphics conventions. Animated traces represent reported nonzero flow, with decorative rather than magnitude-dependent speed; they are not current measurements. Do not expose controls for unimplemented machinery or invent equipment telemetry.
 
-The first planned application of the [equipment DETAILS layer](EQUIPMENT_DETAILS.md) is ELECTRICAL: retain normal contact operation and expose separately selectable equipment/component zones and a contextual details popup in the alternate layer. Equipment identities, observation coverage and actual fault/repair behavior remain subject to the electrical owner and shared servicing integration contract; the layer itself does not establish them.
+The first planned application of [maintenance mode](MAINTENANCE_INTERFACE.md) is ELECTRICAL: retain normal contact operation and expose separately selectable equipment/component zones and a contextual details popup in the alternate layer. Equipment identities, observation coverage and actual fault/repair behavior remain subject to the electrical owner and shared servicing integration contract; the layer itself does not establish them.
 
 ## Remaining development
 

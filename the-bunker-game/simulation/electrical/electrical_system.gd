@@ -181,8 +181,11 @@ func acquire_service_finding(target: String, _now: int) -> String:
 # This is a classification of received evidence, not live physical truth.
 func tie_service_condition() -> String:
 	var outcome: Dictionary = _tie_service_outcomes.get("REPAIR", {})
-	if not outcome.is_empty() and outcome.success and (_tie_inspection.is_empty() or int(outcome.completed_at) >= int(_tie_inspection.acquired_at)):
-		return "VERIFY AFTER REPAIR"
+	if not outcome.is_empty() and outcome.success:
+		# Routine acquisition follows repair work within a shared interval.
+		# A clear finding at the same timestamp therefore verifies the weld.
+		if _tie_inspection.is_empty() or int(outcome.completed_at) > int(_tie_inspection.acquired_at) or (outcome.completed_at == _tie_inspection.acquired_at and _tie_inspection.finding != TIE_CLEAR_FINDING):
+			return "VERIFY AFTER REPAIR"
 	if _tie_inspection.is_empty():
 		return "NOT ASSESSED"
 	return "WELD REPORTED" if _tie_inspection.finding == TIE_WELD_FINDING else "NO WELD REPORTED"

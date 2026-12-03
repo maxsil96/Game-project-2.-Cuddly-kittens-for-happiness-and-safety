@@ -1,7 +1,7 @@
 extends RefCounted
 ## Initial service-center owner: docked fleet, charging, dock repair and local
-## bay recovery. No station integration, autonomous sorties or service orders
-## yet. Actual interval allocations are supplied by the caller, never inferred
+## bay recovery. Installed in StationState; autonomous sorties and service
+## orders are not implemented yet. Actual allocations are supplied by the caller, never inferred
 ## from a feeder or UI. All mutable truth stays in this owner.
 const INSPECTION_BAY := "IBAY-01"
 const REPAIR_BAY := "RBAY-01"
@@ -16,6 +16,8 @@ const CHARGE_PER_SECOND := 5
 const DOCK_REPAIR_SECONDS := 10
 const MINIMUM_RECOVERY_SECONDS := 300
 const DEFAULT_FEEDER := "FDR-03"
+# Same numerical tolerance as the electrical binary allocation solver.
+const SUPPLY_EPS := 0.0000001
 const INITIAL_ENDURANCE := {
 	INSPECTION_BAY: [600, 504, 408, 312, 216, 120],
 	REPAIR_BAY: [552, 456, 600, 264, 360, 168],
@@ -41,6 +43,13 @@ func _init() -> void:
 
 static func _initial_id(bay_id: String, slot: int) -> String:
 	return "%s-%02d" % ["ID" if bay_id == INSPECTION_BAY else "RD", slot + 1]
+
+static func is_consumer(id: String) -> bool:
+	return id in BAY_IDS or id == MATERIAL_PICKUP
+
+static func consumer_priority(id: String) -> int:
+	# Default order within FDR-03 only; ELECTRICAL owns subsequent policy.
+	return 1 if id == INSPECTION_BAY else (2 if id == REPAIR_BAY else 3)
 
 # Stable IDs and nominal replacement metadata are installation definitions.
 # Requests remain pure: no state transition or power consumption on query.
@@ -96,9 +105,9 @@ func advance_interval(allocation: Dictionary) -> bool:
 	var repair_kw := _bay_demand(_bays[REPAIR_BAY])
 	if not _valid_allocation(allocation.get(INSPECTION_BAY), inspection_kw) or not _valid_allocation(allocation.get(REPAIR_BAY), repair_kw) or not _valid_allocation(allocation.get(MATERIAL_PICKUP), BASE_KW):
 		return false
-	if float(allocation[INSPECTION_BAY]) >= inspection_kw:
+	if float(allocation[INSPECTION_BAY]) + SUPPLY_EPS >= inspection_kw:
 		_advance_powered_bay(_bays[INSPECTION_BAY])
-	if float(allocation[REPAIR_BAY]) >= repair_kw:
+	if float(allocation[REPAIR_BAY]) + SUPPLY_EPS >= repair_kw:
 		_advance_powered_bay(_bays[REPAIR_BAY])
 	return true
 
@@ -132,7 +141,7 @@ func drone_docked_state(id: String) -> String:
 	return "READY" if drone.endurance == ENDURANCE_SECONDS else "TURNAROUND"
 
 func material_pickup_available(delivered_kw: float) -> bool:
-	return _material_pickup_operational and is_finite(delivered_kw) and delivered_kw >= BASE_KW
+	return _material_pickup_operational and is_finite(delivered_kw) and delivered_kw + SUPPLY_EPS >= BASE_KW
 
 # Explicit scenario inputs, not operator commands or random degradation.
 # This stage has no deployed drones; physical failure fixtures affect docks.

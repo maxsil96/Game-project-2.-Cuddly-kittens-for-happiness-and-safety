@@ -1,6 +1,8 @@
 extends RefCounted
 ## Focused isolated logistics owner checks, invoked by station_smoke.gd.
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const State = preload("res://simulation/station_state.gd")
+const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
 
 static func _full_supply(owner: Logistics) -> Dictionary:
 	var allocation := {}
@@ -109,3 +111,76 @@ static func run(check: Callable) -> void:
 	check.call(restored.restore_state(snapshot) and restored.export_state() == snapshot, "Logistics round-trip includes handoff and recovery condition")
 	snapshot.drones["ID-01"].endurance = 0
 	check.call(restored.export_state().drones["ID-01"].endurance == 600, "Logistics restored state does not alias source")
+
+# Explicit legacy electrical test fixture; no elapsed time or fictitious
+# charging in the production station. Callers reconcile requests afterwards.
+static func fully_charge_for_fixture(owner: Logistics) -> void:
+	var snapshot := owner.export_state()
+	for drone in snapshot.drones.values():
+		drone.endurance = Logistics.ENDURANCE_SECONDS
+	var accepted := owner.restore_state(snapshot)
+	assert(accepted, "Invalid fully charged logistics fixture")
+
+static func run_station(check: Callable) -> void:
+	var state := State.new()
+	var electrical := state.electrical
+	check.call(electrical.consumer_reading("RESIDUAL").requested_kw == 83.0 and electrical.readings().consumers.size() == 12, "Logistics installed nominal budget and three consumers")
+	check.call(is_equal_approx(electrical.readings().demand_kw, 122.0), "Logistics initial station demand")
+	for request in state.logistics.requests():
+		var consumer := electrical.consumer_reading(request.id)
+		check.call(consumer.feeder_id == Logistics.DEFAULT_FEEDER and consumer.requested_kw == request.requested_kw and consumer.minimum_kw == request.minimum_kw and consumer.delivered_kw + Logistics.SUPPLY_EPS >= request.requested_kw, "Logistics installed supply " + request.id)
+	var initial := state.logistics.export_state()
+	state.advance(0.375)
+	check.call(state.logistics.export_state() == initial, "Logistics fractional-only station advance does not spend charge")
+	state.advance(0.625)
+	check.call(state.logistics.export_state().drones["ID-02"].endurance == 509, "Logistics station advances exactly once per whole second")
+	check.call(is_equal_approx(electrical.readings().last_interval.served_kwh, 122.0 / 3600.0), "Logistics interval energy included once")
+	var snapshot := state.export_state()
+	var restored := State.new()
+	var problem := restored.restore_candidate(snapshot)
+	check.call(problem.is_empty() and restored.export_state() == snapshot, "Logistics installed save round trip: " + problem)
+	if problem.is_empty():
+		state.advance(19.0)
+		for j in range(19):
+			restored.advance(1.0)
+		check.call(state.export_state() == restored.export_state(), "Logistics bulk and restored per-second continuation")
+		check.call(state.logistics.drone_docked_state("ID-02") == "READY" and electrical.consumer_reading(Logistics.INSPECTION_BAY).requested_kw == 12.0, "Logistics charge boundary updates next demand")
+	var corrupt := state.export_state()
+	corrupt.logistics.drones["ID-02"].endurance = -1
+	check.call(not State.new().restore_candidate(corrupt).is_empty(), "Logistics rejects invalid owner in station restore")
+	corrupt = state.export_state()
+	corrupt.electrical.consumers[Logistics.INSPECTION_BAY].requested_kw = 4.0
+	corrupt.electrical.consumers[Logistics.INSPECTION_BAY].minimum_kw = 4.0
+	check.call(not State.new().restore_candidate(corrupt).is_empty(), "Logistics rejects mismatched restored power requests")
+
+	# Isolate only one bay through the operator-configurable feeder assignment.
+	check.call(electrical.set_connected("FDR-02", false) and electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-02"), "Logistics independent bay outage fixture")
+	var before := state.logistics.export_state()
+	state.refresh_communications_power()
+	check.call(state.logistics.export_state() == before and electrical.consumer_delivered_kw(Logistics.REPAIR_BAY) == 0.0, "Logistics zero-time reconciliation does not advance")
+	state.advance(1.0)
+	check.call(state.logistics.export_state().drones["RD-04"] == before.drones["RD-04"] and state.logistics.export_state().drones["ID-06"].endurance == before.drones["ID-06"].endurance + 5, "Logistics independent charging on actual delivery")
+	check.call(electrical.assign_consumer(Logistics.REPAIR_BAY, Logistics.DEFAULT_FEEDER), "Logistics restore bay assignment")
+	state.refresh_communications_power()
+	state.advance(1.0)
+	check.call(state.logistics.export_state().drones["RD-04"].endurance == before.drones["RD-04"].endurance + 5, "Logistics charging resumes")
+
+	# Final battery-supported second counts despite next-forecast supply loss.
+	state = State.new()
+	electrical = state.electrical
+	electrical.set_auxiliary_setting("aux_mode", "ISOLATED")
+	electrical.set_local_aux_route("AUX-CTRL", "OFF")
+	electrical.set_solar_factor(0.0)
+	electrical.set_connected("FDR-01", false)
+	electrical.set_connected("FDR-02", false)
+	electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-02")
+	electrical.assign_consumer(Logistics.MATERIAL_PICKUP, "FDR-02")
+	electrical.set_geothermal_factor(0.0)
+	electrical.set_battery_energy("BAT-A", 14.0 / 3600.0 / ElectricalConfig.BATTERY_EFFICIENCY)
+	state.refresh_communications_power()
+	check.call(is_equal_approx(electrical.consumer_delivered_kw(Logistics.INSPECTION_BAY), 14.0), "Logistics final powered interval fixture")
+	state.advance(1.0)
+	check.call(state.logistics.export_state().drones["ID-02"].endurance == 509 and is_zero_approx(electrical.consumer_delivered_kw(Logistics.INSPECTION_BAY)), "Logistics consumes interval-start allocation before exhaustion")
+	check.call(is_equal_approx(electrical.readings().last_interval.served_kwh, 14.0 / 3600.0), "Logistics last supplied energy matches charger interval")
+	state.advance(1.0)
+	check.call(state.logistics.export_state().drones["ID-02"].endurance == 509, "Logistics no charging after source exhausted")

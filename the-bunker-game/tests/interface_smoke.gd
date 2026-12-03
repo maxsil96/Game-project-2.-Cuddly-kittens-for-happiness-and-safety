@@ -122,7 +122,7 @@ func _run() -> void:
 	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
 	app.station_session.set_physics_process(false)
-	check(is_equal_approx(app.station_session.state.electrical.readings().demand_kw, 102.0), "New game heater demand")
+	check(is_equal_approx(app.station_session.state.electrical.readings().demand_kw, 122.0), "New game heater and docked charging demand")
 	for unit in app.station_session.state.communications.readings():
 		check(unit.operation_state == "READY", "New game equipment starts ready")
 	# Explicit cold fixture for the existing startup/navigation regressions.
@@ -988,10 +988,14 @@ func _run() -> void:
 	app._refresh_overview()
 	check(not _has_route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC"), "Isolated AUX has no flow")
 	var model = app.station_session.state.electrical
+	# Stable fully charged fixture for unchanged-flow animation assertions.
+	preload("res://tests/logistics_owner_checks.gd").fully_charge_for_fixture(app.station_session.state.logistics)
+	app.station_session.state.refresh_communications_power()
+	app._refresh_overview()
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
-	check(snapshot.consumers.size() == 9 and is_equal_approx(snapshot.demand_kw, 100.0), "Real communications loads visible without increasing initial demand")
+	check(snapshot.consumers.size() == 12 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
 	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
@@ -1546,6 +1550,11 @@ func _run() -> void:
 		await process_frame
 		check(app._distribution.palette_id == id and app._distribution._snapshot == model.readings(), "Distribution palette and telemetry")
 	app._dispatch(7)
+	# Preserve empty-feeder/pagination coverage with an explicit fixture.
+	for id in ["IBAY-01", "RBAY-01", "MAT-01"]:
+		check(model.consumer_reading(id).feeder_id == "FDR-03", "Logistics consumer default feeder")
+		check(model.assign_consumer(id, "FDR-04"), "Prepare empty FDR-03 fixture")
+	app._refresh_overview()
 	app._dispatch(2)
 	check(app._distribution.feeder_id == "FDR-03" and app._distribution.selected_id.is_empty() and app.shell.buttons[4].disabled, "Empty feeder has no consumer commands")
 	for i in range(8):

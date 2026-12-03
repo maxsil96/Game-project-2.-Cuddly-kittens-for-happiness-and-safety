@@ -2,9 +2,9 @@
 
 ## Design intent and scope
 
-**Status:** graphical overview, preliminary facility instruments and developer activity preview implemented. Initial isolated service-center model implements docked fleet, charging, dock repair and powered minimum bay recovery; not installed in the station. No live logistics telemetry or operational controls yet.
+**Status:** graphical overview, preliminary facility instruments and developer activity preview implemented. Initial service-center model is installed in StationState with electrical demand, charging, dock repair, powered minimum bay recovery and persistence. No live logistics telemetry or operational controls yet.
 
-LOGISTICS is Meridian's major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including distinct dedicated inspection and repair drone fleets (agreed design, not implemented). It does not imply that drones perform all maintenance or that every machine requires an external service unit. The facility arrangement and instrument direction below are agreed working designs, subject to revision as the station's systems and overall gameplay become a more coherent experience.
+LOGISTICS is Meridian's major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including distinct dedicated inspection and repair drone fleets (initial docked fleet implemented; field services planned). It does not imply that drones perform all maintenance or that every machine requires an external service unit. The facility arrangement and instrument direction below are agreed working designs, subject to revision as the station's systems and overall gameplay become a more coherent experience.
 
 Meridian was provisioned for years, potentially decades, of isolation. Extensive strategic stores, workshops and reclamation infrastructure provide the setting justification for continued servicing without a general material economy. Healthy logistics should operate largely autonomously. The operator supervises capabilities and intervenes when condition, throughput, accessibility or competing priorities warrant it.
 
@@ -119,7 +119,7 @@ Use clearly identified development/test fixtures where other equipment owners do
 
 ## Service center and drone operations
 
-Agreed working design, partially implemented in the isolated owner as described in the simulation contract below. The service center is the first functional logistics facility to develop. Model its equipment and individually identifiable drones, but abstract routine operations and physical travel. No detailed robot navigation, component-level damage simulation or general manufacturing economy is required.
+Agreed working design, partially implemented in the station owner as described in the simulation contract below. The service center is the first functional logistics facility to develop. Model its equipment and individually identifiable drones, but abstract routine operations and physical travel. No detailed robot navigation, component-level damage simulation or general manufacturing economy is required.
 
 ### Physical equipment and capacity
 
@@ -135,7 +135,7 @@ Each bay provisionally has six assigned fleet slots; the initial station has six
 
 ### Provisional electrical demand and bay concurrency
 
-These ratings are agreed provisional design parameters, not implemented loads or final balancing values. Register only the following three stable electrical consumers, all initially assigned to FDR-03. Feeder assignment and priority remain operator-configurable through ELECTRICAL.
+These provisional ratings define the three installed consumers, all initially assigned to FDR-03. Charging is implemented; replacement construction and its demand remain planned. Feeder assignment and priority remain operator-configurable through ELECTRICAL.
 
 | Consumer | Base demand | Dynamic demand |
 | --- | ---: | --- |
@@ -306,7 +306,7 @@ Begin with the service center, under the following planned simulation contract. 
 
 ## Service center simulation contract (planned)
 
-This contract specifies the initial implementation direction; only the isolated docked-fleet increment below is implemented. No station integration yet. Use a lightweight RefCounted logistics owner composed by StationState. Preserve the existing whole-second synchronization boundary; no independent process, wall clock or general-purpose event scheduler. Follow [ARCHITECTURE.md](ARCHITECTURE.md#simulation-development-contract).
+This contract describes the initial implementation direction; the docked-fleet increment and station integration below are implemented. Use a lightweight RefCounted logistics owner composed by StationState. Preserve the existing whole-second synchronization boundary; no independent process, wall clock or general-purpose event scheduler. Follow [ARCHITECTURE.md](ARCHITECTURE.md#simulation-development-contract).
 
 | Boundary | Implementation direction |
 | --- | --- |
@@ -333,11 +333,11 @@ Extend StationState's existing power-request collection and reconciliation to in
 
 Use explicit station-mediated target definitions with stable owner/target IDs, supported operation and eligibility, and narrowly scoped acquisition/completion methods. Do not save callables or register arbitrary UI objects as service targets. The equipment owner validates the actual task at the completion boundary and returns the permitted outcome; rejected or unavailable completion must not count as a successful inspection/repair. Local and external evidence remain distinct. Use controlled fixture targets first and validate an actual equipment owner before generalizing the interface. Preserve the original acquisition time when delivering a report after an outage; retain pending findings across saves and do not resample hidden conditions on restoration.
 
-Extend StationState's owner-key schema, export, detached candidate restore, supply/readiness and alert consistency checks when LOGISTICS is installed. Increment the incompatible save format (currently 12; no migration) at that point. Validate finite values and exact identity/slot counts, unique reservations, reciprocal retrieval relationships, legal state/phase/charge combinations, elapsed progress bounds, monotonic IDs, observation/acquisition times, roster cursor/credit and pending report consistency. Rebuild derived demand/readings without starting work, receiving reports or observing new faults. Require exact detached snapshot round-trip equality and continuation equivalence.
+StationState includes the logistics owner in its owner-key schema, export, detached candidate restore and supply validation. Save format 13 is incompatible with prior saves (no migration). Extend readiness and alert consistency checks when those observations are implemented. Validate finite values and exact identity/slot counts, unique reservations, reciprocal retrieval relationships, legal state/phase/charge combinations, elapsed progress bounds, monotonic IDs, observation/acquisition times, roster cursor/credit and pending report consistency. Rebuild derived demand/readings without starting work, receiving reports or observing new faults. Require exact detached snapshot round-trip equality and continuation equivalence.
 
-### Isolated owner increment (implemented; not station-installed)
+### Docked fleet and station integration (implemented)
 
-`simulation/logistics/logistics_system.gd` owns the two six-slot bays, twelve uniquely identified docked drones, their bounded endurance and repair progress, and the independent material pickup condition. Pure requests expose three stable consumer IDs and nominal replacement metadata. The owner advances exactly one supplied interval, charges and repairs concurrently, and restores an inoperative bay to minimum capability after 300 eligible powered seconds. As a provisional degraded-capacity rule, minimum functionality supports one charging slot and one repair slot at a time; ordinary full-capability bays support all six. Scenario-only damage inputs and strict detached export/restore support focused checks; no player commands or observations expose physical truth. Initial staggered charge values and all-docked state are for this increment, not a finalized dispatch scenario. The owner-level checks run within station smoke; no separate clock, consumer registration, save-format change, UI, roster, dispatched missions, retrieval, abandonment or replacement production is introduced yet. Extend the schema and tests when those operations are added.
+`simulation/logistics/logistics_system.gd` owns the two six-slot bays, twelve uniquely identified docked drones, their bounded endurance and repair progress, and the independent material pickup condition. Pure requests expose three stable consumer IDs and nominal replacement metadata. The owner advances exactly one supplied interval, charges and repairs concurrently, and restores an inoperative bay to minimum capability after 300 eligible powered seconds. As a provisional degraded-capacity rule, minimum functionality supports one charging slot and one repair slot at a time; ordinary full-capability bays support all six. Scenario-only damage inputs and strict detached export/restore support focused checks; no player commands or observations expose physical truth. Initial staggered charge values and all-docked state are for this increment, not a finalized dispatch scenario. StationState registers IBAY-01, RBAY-01 and MAT-01 on FDR-03 with default priorities 1–3, deducting 12 kW nominal from residual. Ten drones initially charge (20 kW dynamic), so the station requests 122 kW including anti-ice. The owner advances once with the captured interval allocation and publishes next demand through the existing common reconciliation; the owner uses the electrical solver's numerical supply tolerance. The existing electrical alert source covers supply deficits; no logistics-specific observed alerts or live service telemetry yet. Save format 13 persists the owner and validates demand on restore. Focused owner and station integration checks run within station smoke. No separate clock, roster, dispatched missions, retrieval, abandonment, replacement production or functional service UI yet.
 
 ### Verification
 

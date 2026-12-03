@@ -38,7 +38,7 @@ Consult [DATA_SYSTEM.md](DATA_SYSTEM.md) when developing local content, virtual 
 
 ## Logistics and resource philosophy
 
-Consult [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) for the station-wide replenishable-resource policy and when developing physical maintenance, inspection/repair drones, equipment-integrated servicing, warehousing, solid-material reclamation or distribution. Distinguish shared logistics responsibilities from equipment-owned condition and local mechanisms; follow the agreed integrated-maintenance and external inspection/repair direction in that specification. Exact equipment mechanisms, capacities and shared servicing interfaces remain undecided.
+Consult [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) for the station-wide replenishable-resource policy and when developing physical maintenance, inspection/repair drones, equipment-integrated servicing, warehousing, solid-material reclamation or distribution. Distinguish shared logistics responsibilities from equipment-owned condition and local mechanisms; follow the agreed integrated-maintenance and external inspection/repair direction in that specification. Follow the provisional service-center ratings and installed docked-fleet contract; detailed equipment mechanisms and shared external servicing interfaces remain to be developed.
 
 ## Station-wide alerts
 

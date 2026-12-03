@@ -23,6 +23,7 @@ const Authored = preload("res://simulation/data/authored_documents.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
+const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
@@ -40,6 +41,7 @@ var electrical_diagnostics := ElectricalDiagnostics.new()
 # Runtime stamp only; never saved or used to suppress full alert observation.
 var _last_electrical_history_revision := -1
 var communications := Communications.new()
+var logistics := Logistics.new()
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
@@ -75,14 +77,17 @@ func _init(scenario_fixture: RefCounted = null) -> void:
 	satellites = Satellites.new(external_world, known_orbits, scenario_fixture)
 	network = NetworkRouter.new(external_world, known_orbits, scenario_fixture)
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
-	# Preserve the 100 kW base budget; initial anti-icing adds 2 kW. Assignment and priority remain
-	# ordinary electrical configuration, not communications-owned state.
+	# Preserve the 100 kW nominal budget. Heaters and drone charging are
+	# additional dynamic demand; feeder assignment is electrical configuration.
 	var priority := 3
 	for request in _power_requests():
-		var registered := electrical.register_consumer(request.id, "FDR-01",
-			request.requested_kw, request.minimum_kw, priority, request.nominal_kw, request.description)
-		assert(registered, "Invalid installed communications consumer")
-		priority += 1
+		var feeder: String = Logistics.DEFAULT_FEEDER if Logistics.is_consumer(request.id) else "FDR-01"
+		var consumer_priority: int = Logistics.consumer_priority(request.id) if Logistics.is_consumer(request.id) else priority
+		var registered := electrical.register_consumer(request.id, feeder,
+			request.requested_kw, request.minimum_kw, consumer_priority, request.nominal_kw, request.description)
+		assert(registered, "Invalid installed station consumer")
+		if not Logistics.is_consumer(request.id):
+			priority += 1
 	refresh_communications_power()
 	# Register after the initial coherent observation, not before supply settles.
 	var electrical_registered := register_alert_source("electrical", electrical_diagnostics.alert_conditions)
@@ -113,14 +118,17 @@ func _station_alert_conditions() -> Array[Dictionary]:
 func _power_requests(include_metadata: bool = true) -> Array[Dictionary]:
 	var requests := communications.requests(include_metadata)
 	requests.append_array(satellites.heater_requests(include_metadata))
+	requests.append_array(logistics.requests(include_metadata))
 	return requests
 
+# Historical method names retained for callers/reference tests. All installed
+# subsystem requests participate in one atomic demand submission.
 # Keep one atomic demand submission, then read the current solved allocation
 # for exactly that batch of installed consumers. No cross-boundary cache.
 func _collect_communications_requests() -> Array[Dictionary]:
 	var requests := _power_requests(false)
 	var accepted := electrical.set_consumer_requests(requests)
-	assert(accepted, "Invalid communications power requests")
+	assert(accepted, "Invalid station power requests")
 	return requests
 
 func _communications_allocation(requests: Array[Dictionary]) -> Dictionary:
@@ -423,6 +431,12 @@ func advance(seconds: float) -> void:
 			var post_failure_observed := communications.advance_interval(allocation)
 			if profiler != null:
 				profiler.end_scope()
+			if profiler != null:
+				profiler.begin_scope("logistics.advance")
+			var logistics_advanced := logistics.advance_interval(allocation)
+			assert(logistics_advanced, "Invalid logistics interval allocation")
+			if profiler != null:
+				profiler.end_scope()
 			_stepped_seconds += 1
 			_commit_remote_receipts()
 			archive.advance_to(scenario_seconds())
@@ -517,7 +531,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics"]
 
 func export_state() -> Dictionary:
 	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
@@ -529,7 +543,8 @@ func export_state() -> Dictionary:
 		"electrical": electrical.export_state(), "electrical_diagnostics": electrical_diagnostics.export_state(),
 		"communications": communications.export_state(), "external_world": external_world.export_state(),
 		"hf_link": hf_link.export_state(), "satellites": satellites.export_state(),
-		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state()}
+		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
+		"logistics": logistics.export_state()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -584,6 +599,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID ENVIRONMENT"
 	if not electrical.restore_state(snapshot.electrical):
 		return "INVALID ELECTRICAL STATE"
+	if not logistics.restore_state(snapshot.logistics):
+		return "INVALID LOGISTICS STATE"
 	if not communications.restore_state(snapshot.communications, elapsed_seconds()):
 		return "INVALID COMMUNICATIONS ELECTRONICS"
 	if not external_world.restore_state(snapshot.external_world, now, elapsed_seconds()):

@@ -187,10 +187,11 @@ func check(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	LogisticsOwnerChecks.run(check)
+	LogisticsOwnerChecks.run_station(check)
 	var state := State.new(TimingFixture.new())
 	check(state.station_datetime().day == 12 and state.station_datetime().hour == 8, "Scenario begins on 12 February at 08:00")
 	check(state.scenario_seconds() == 259200 and state.elapsed_seconds() == 0, "One timeline starts at T+72h / playable zero")
-	check(is_equal_approx(state.electrical.readings().demand_kw, 102.0), "Initial anti-icing adds two kW")
+	check(is_equal_approx(state.electrical.readings().demand_kw, 122.0), "Initial anti-icing and ten charging drones add 22 kW")
 	for unit in state.communications.readings():
 		check(unit.operation_state == "READY" and unit.run_requested and unit.tests_current and unit.powered_seconds == 0, "Initial prestarted equipment " + unit.id)
 	var initial_sats: Dictionary = state.satellites.readings(state.scenario_seconds())
@@ -367,9 +368,9 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 12 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
-	unsupported.format_version = 11
-	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 11 without replacing current save")
+	check(SaveStore.FORMAT_VERSION == 13 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = 12
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 12 without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -427,8 +428,8 @@ func _test_communications() -> void:
 	var model = station.electrical
 	var comms = station.communications
 	check(comms.readings().size() == 6, "Six independently registered electronics units")
-	check(is_equal_approx(model.readings().demand_kw, 100.0), "Initial demand conserved")
-	check(is_equal_approx(model.consumer_reading("RESIDUAL").requested_kw, 95.0), "Only nominal real loads replace residual")
+	check(is_equal_approx(model.readings().demand_kw, 120.0), "Initial base demand conserved plus 20 kW drone charging")
+	check(is_equal_approx(model.consumer_reading("RESIDUAL").requested_kw, 83.0), "Only nominal real loads replace residual")
 	check(is_equal_approx(comms.equipment_reading("NET-01").rated_kw, 2.0) and is_equal_approx(comms.equipment_reading("NET-02").rated_kw, 2.0), "Rack demand is 2 kW each")
 	for unit in comms.readings():
 		var consumer: Dictionary = model.consumer_reading(unit.id)
@@ -440,7 +441,7 @@ func _test_communications() -> void:
 	check(not station.set_communications_power("INVALID", false), "Reject unknown equipment")
 	check(station.set_communications_power("HF-01", false), "Model power intent off")
 	check(comms.equipment_reading("HF-01").power_state == "OFF" and is_zero_approx(model.consumer_reading("HF-01").requested_kw), "Off is distinct from shed")
-	check(is_equal_approx(model.readings().demand_kw, 99.88), "Dynamic demand is not residual replacement")
+	check(is_equal_approx(model.readings().demand_kw, 119.88), "Dynamic demand is not residual replacement")
 	check(station.set_communications_power("HF-01", true), "Model power intent on")
 	check(model.assign_consumer("HF-01", "FDR-02"), "Reassign real consumer")
 	station.advance(1.0)
@@ -455,6 +456,8 @@ func _test_communications() -> void:
 		if unit.id != "HF-01":
 			station.set_communications_power(unit.id, false)
 	model.set_consumer_request("RESIDUAL", 0.0)
+	# HF-only interval fixture: isolate unrelated installed logistics loads.
+	model.set_connected("FDR-03", false)
 	model.set_geothermal_factor(0.0)
 	model.set_solar_factor(0.0)
 	model.set_battery_energy("BAT-A", 0.12 / 3600.0 / 0.95)
@@ -622,7 +625,7 @@ func _test_satellites() -> void:
 	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted and session.satellite_command("track", "SAT-01").accepted, "Configure automatic tracking")
 	check(not session.satellite_command("target", "SAT-01", "ORB-02").accepted, "Target protected while tracking")
 	check(session.satellite_command("heater", "SAT-01", "DE-ICE").accepted, "Enable deicing")
-	check(is_equal_approx(electrical.readings().demand_kw, 103.0), "Heating adds actual demand")
+	check(is_equal_approx(electrical.readings().demand_kw, 123.0), "Heating adds actual demand while drones charge")
 	check(is_equal_approx(electrical.consumer_reading("HTG-01").delivered_kw, 3.0) and is_zero_approx(electrical.consumer_reading("HTG-02").requested_kw), "Independent heater allocation")
 	session.advance(13.0)
 	var first: Dictionary = sats.readings(state.scenario_seconds()).units["SAT-01"]
@@ -778,6 +781,12 @@ func _test_auxiliary_ride_through() -> void:
 func _expired_aux_fixture() -> Session:
 	var session := Session.new(TimingFixture.new())
 	var state = session.state
+	# Keep the original fixed 100 kW / 99 kW boundary: no charging transitions
+	# and logistics base demand served ahead of the legacy comms/heat vector.
+	LogisticsOwnerChecks.fully_charge_for_fixture(state.logistics)
+	state.electrical.set_feeder_priority("FDR-01", 2)
+	state.electrical.set_feeder_priority("FDR-03", 1)
+	state.refresh_communications_power()
 	check(session.communications_command("stop", "NET-02").accepted, "Start fixture with one powered rack")
 	for id in ["BAT-A", "BAT-B"]:
 		check(state.electrical.set_connected(id, false), "Isolate main battery " + id)
@@ -823,7 +832,7 @@ func _test_electrical_diagnostics() -> void:
 	var state := State.new(TimingFixture.new())
 	var model = state.electrical
 	var report := state.electrical_report()
-	check(report.service.state == "SERVED" and report.condition.state == "HEALTHY" and report.resilience.state == "NOMINAL", "Initial electrical axes")
+	check(report.service.state == "SERVED" and report.condition.state == "HEALTHY" and report.resilience.state == "REDUCED", "Initial charging demand exceeds online generation but remains served")
 	check(state.electrical_diagnostics.history().is_empty(), "No invented prehistory")
 	check(report.isolated_kwh.B > 0.0 and report.usable_kwh.B == 0.0, "Isolated reserve separate")
 	model.set_power_setting("GT-01", "output_limit_kw", 20.0)
@@ -1061,6 +1070,7 @@ func _hf_post_power_fixture(seconds: float) -> Session:
 	for id in ["SAT-01", "SAT-02"]:
 		state.satellites.set_heater(id, "OFF")
 	state.electrical.set_consumer_request("RESIDUAL", 0.0)
+	state.electrical.set_connected("FDR-03", false)
 	state.electrical.set_solar_factor(0.0)
 	state.electrical.set_auxiliary_setting("aux_mode", "ISOLATED")
 	state.electrical.set_local_aux_route("AUX-CTRL", "OFF")

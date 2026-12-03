@@ -275,6 +275,8 @@ Apply the [simulation development contract](ARCHITECTURE.md#simulation-developme
 
 ## Operator instruments and development scope
 
+The planned [equipment DETAILS layer](EQUIPMENT_DETAILS.md) provides contextual component selection, observed condition, inspection records and servicing requests within equipment instruments. This document retains authority over servicing ownership, coverage, work and reporting; the DETAILS specification owns presentation and interaction. The service center remains the shared infrastructure and schedule supervision instrument.
+
 The implemented overview is an equipment-oriented flow schematic with reclamation, warehouse and service center in one row. The subordinate strategic depot above reclamation feeds both reclamation and warehouse. The wider station is represented by station-facing activity registers, not another facility. This is a functional topology, not a literal floor plan or a map of individual destinations.
 
 ### Overview flow and activity

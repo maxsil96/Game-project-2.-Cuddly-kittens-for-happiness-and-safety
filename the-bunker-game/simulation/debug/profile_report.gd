@@ -98,6 +98,8 @@ static func summary(result: Dictionary) -> String:
 				if entry.has("section_assembly_passes"):
 					lines.append("  section assemblies %d | collected %d | reused %d" % [entry.section_assembly_passes, entry.sections_collected, entry.sections_reused])
 					lines.append("  section counts: " + str(entry.section_counts))
+					if entry.has("section_change_kinds"):
+						lines.append("  collected section changes: " + str(entry.section_change_kinds))
 				if entry.has("partial_text_passes"):
 					lines.append("  partial text passes %d | header %d | footer %d" % [entry.partial_text_passes, entry.partial_header_passes, entry.partial_footer_passes])
 				if entry.has("triangle_replays"):

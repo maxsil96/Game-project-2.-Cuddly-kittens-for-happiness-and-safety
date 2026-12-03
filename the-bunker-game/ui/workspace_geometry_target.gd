@@ -9,6 +9,7 @@ var bridge: Control
 var _borrower: Control
 var _generation := 0
 var _completion: Callable
+var _render_requested := false
 
 func _ensure_viewport() -> void:
 	if is_instance_valid(viewport):
@@ -78,13 +79,15 @@ func request_render(borrower: Control) -> void:
 		return
 	surface.queue_redraw()
 	if bridge.visible:
+		_cancel_completion()
+		_render_requested = true
 		bridge.queue_redraw()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 # Called only from the actual fresh cached surface draw callback, never
 # from deferred command collection alone. No synchronous GPU wait/readback.
 func mark_drawn(borrower: Control) -> void:
-	if not owns(borrower) or not bridge.visible or not borrower.is_visible_in_tree() or _completion.is_valid():
+	if not owns(borrower) or not _render_requested or not bridge.visible or not borrower.is_visible_in_tree() or _completion.is_valid():
 		return
 	_completion = _finish_frame.bind(_generation)
 	RenderingServer.frame_post_draw.connect(_completion, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
@@ -93,8 +96,9 @@ func _finish_frame(generation: int) -> void:
 	if generation != _generation:
 		return
 	_completion = Callable()
-	if not is_instance_valid(_borrower) or not _borrower.is_visible_in_tree():
+	if not _render_requested or not is_instance_valid(_borrower) or not _borrower.is_visible_in_tree():
 		return
+	_render_requested = false
 	bridge.hide()
 	display.show()
 
@@ -102,6 +106,7 @@ func _cancel_completion() -> void:
 	if _completion.is_valid() and RenderingServer.frame_post_draw.is_connected(_completion):
 		RenderingServer.frame_post_draw.disconnect(_completion)
 	_completion = Callable()
+	_render_requested = false
 	# Also invalidate a completion already queued for deferred delivery.
 	_generation += 1
 
@@ -122,6 +127,8 @@ func release(borrower: Control) -> void:
 	# reuse. queue_free is safe because it no longer belongs to the target.
 	for connection in surface.draw.get_connections():
 		surface.draw.disconnect(connection.callable)
+	for connection in bridge.draw.get_connections():
+		bridge.draw.disconnect(connection.callable)
 	viewport.remove_child(surface)
 	surface.queue_free()
 	surface = null

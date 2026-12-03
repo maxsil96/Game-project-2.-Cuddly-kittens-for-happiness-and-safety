@@ -4814,6 +4814,8 @@ func _test_instrument_entry_resources() -> void:
 	await process_frame
 	app.station_session.set_physics_process(false)
 	var baseline: Dictionary = app.station_session.state.export_state()
+	var target_owner = app._workspace_geometry
+	check(not is_instance_valid(target_owner.viewport), "Workspace target is lazy before first cached entry")
 	var theme_before: Theme = app.shell.theme
 	var font_before: Font = theme_before.default_font
 	check(font_before == Palettes.technical_font(), "Shell and technical instruments use the same configured font")
@@ -4830,6 +4832,12 @@ func _test_instrument_entry_resources() -> void:
 	check(app.shell.theme == theme_before and power.get_theme_default_font() == font_before, "Same-palette navigation retains shell theme and font")
 	check(not power._geometry_commands.is_empty() and not power._size_request_pending, "Initial electrical entry composes latest valid geometry size")
 	var initial_pixels: Vector2i = power._static_viewport.size
+	var retained_target: SubViewport = power._static_viewport
+	var retained_texture: Texture2D = retained_target.get_texture()
+	var previous_surface: Control = power._static_surface
+	var previous_display: TextureRect = power._static_texture
+	var previous_generation: int = target_owner._generation
+	check(target_owner.owns(power) and retained_target == target_owner.viewport and retained_target.get_parent() == target_owner, "Electrical borrows controller-owned viewport")
 	power._resize_static_cache()
 	power._resize_static_cache()
 	check(power._size_request_pending and power._static_viewport.size == initial_pixels, "Electrical resize requests do not allocate immediately")
@@ -4837,8 +4845,14 @@ func _test_instrument_entry_resources() -> void:
 	check(not power._size_request_pending and power._static_viewport.size == initial_pixels, "Electrical coalesced sizing retains stable target dimensions")
 	app._dispatch(7)
 	check(not power.is_inside_tree(), "Electrical page is detached on departure")
+	check(not target_owner.owns(power) and retained_target.get_child_count() == 0 and retained_target.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Electrical departure releases surface and disables retained target")
+	check(previous_surface.get_parent() == null and previous_surface.draw.get_connections().is_empty() and previous_display.texture == null and not previous_display.visible, "Released geometry callbacks and texture are severed")
 	app._dispatch(1)
 	var next_power = app._electrical_overview
+	check(target_owner.owns(next_power) and next_power._static_viewport == retained_target and retained_target.get_texture() == retained_texture and next_power._static_surface != previous_surface, "Electrical reentry reuses target and texture but creates fresh drawing surface")
+	check(not next_power._static_texture.visible and target_owner.bridge.visible, "New electrical lease uses direct geometry until fresh offscreen frame")
+	target_owner._finish_frame(previous_generation)
+	check(not next_power._static_texture.visible and target_owner.bridge.visible, "Old frame completion cannot reveal stale texture on new lease")
 	check(next_power != power and next_power._effects._particles._tails.multimesh != tail_batch and next_power._effects._particles._dots.multimesh != dot_batch, "Electrical reentry owns independent instance buffers")
 	check(next_power._effects._particles._tails.texture == tail and next_power._effects._particles._dots.texture == dot, "Electrical reentry shares immutable textures")
 	check(next_power._effects._particles._tails.multimesh.mesh == tail_batch.mesh and next_power._effects._particles._dots.multimesh.mesh == dot_batch.mesh, "Electrical reentry shares fixed quad meshes")
@@ -4849,12 +4863,15 @@ func _test_instrument_entry_resources() -> void:
 	await process_frame
 	next_power._rebuild_static_cache()
 	check(not next_power._geometry_commands.is_empty(), "Rapid electrical reentry composes independent fresh geometry")
+	check(retained_target.size == initial_pixels and retained_target.get_child_count() == 1, "Repeated electrical entry keeps one target with one active surface")
 	app._dispatch(4)
 	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
 	await process_frame
 	await process_frame
 	var service: ServiceCenterPage = app._logistics_page
 	service._rebuild_render_cache()
+	check(target_owner.owns(service) and service._geometry_viewport == retained_target and retained_target.get_texture() == retained_texture, "Service Center borrows the same retained workspace target")
+	check(not target_owner.owns(next_power) and retained_target.get_child_count() == 1, "Cross-instrument lease retains no electrical drawing surface")
 	var mask: Texture2D = service._gauge_fill_texture
 	var normal: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal")
 	var hover: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
@@ -4865,6 +4882,8 @@ func _test_instrument_entry_resources() -> void:
 	check(service._size_request_pending and service._geometry_viewport.size == service_pixels, "Service resize requests do not allocate immediately")
 	service._rebuild_render_cache()
 	check(not service._size_request_pending and service._geometry_viewport.size == service_pixels, "Service coalesced sizing retains stable target dimensions")
+	var service_generation: int = target_owner._generation
+	var service_surface: Control = service._geometry_surface
 	var held = service.hit_buttons["logistics_schedule"]
 	held.button_down.emit()
 	app._dispatch(7)
@@ -4873,6 +4892,9 @@ func _test_instrument_entry_resources() -> void:
 	service._rebuild_render_cache()
 	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
 	var next_service: ServiceCenterPage = app._logistics_page
+	check(target_owner.owns(next_service) and next_service._geometry_viewport == retained_target and next_service._geometry_surface != service_surface, "Repeated service entry retains target but not previous surface")
+	target_owner._finish_frame(service_generation)
+	check(not next_service._geometry_texture.visible and target_owner.bridge.visible, "Stale service frame completion cannot expose previous geometry")
 	check(next_service != service and next_service.hit_buttons["logistics_schedule"] != held and next_service.selected_id.is_empty() and next_service._confirm_id.is_empty(), "Service reentry creates fresh commands and selection")
 	check(next_service._gauge_fill_texture == mask and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal") == normal and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover") == hover, "Service reentry reuses immutable styles and neutral mask")
 	await process_frame
@@ -4890,6 +4912,14 @@ func _test_instrument_entry_resources() -> void:
 	for destination in ["electrical", "service"]:
 		check(navigation.get(destination + ".first", {}).get("visits", 0) == 1 and navigation.get(destination + ".repeat", {}).get("visits", 0) == 1, "Navigation capture distinguishes first and repeat " + destination)
 	check(app.station_session.state.export_state() == baseline, "Entry resource reuse and capture do not change station state")
+	check(retained_target.get_child_count() == 0 and retained_target.render_target_update_mode == SubViewport.UPDATE_DISABLED, "CONFIG leaves target idle without a drawing surface")
+	app._power_static_cache = false
+	app.page = "electrical"
+	app._render()
+	check(not is_instance_valid(app._electrical_overview._static_viewport) and not target_owner.owns(app._electrical_overview) and retained_target.get_child_count() == 0, "Electrical DIRECT does not borrow or activate retained target")
+	app.page = "settings"
+	app._render()
+	app._power_static_cache = true
 	var alternate := "spacecraft_blue" if app.preferences.palette != "spacecraft_blue" else "amber"
 	app.shell.apply_palette(alternate)
 	check(app.shell.theme != theme_before and app.shell.theme.default_font == font_before, "Actual palette change creates a new theme with shared font")

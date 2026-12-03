@@ -708,6 +708,10 @@ func _render_page() -> void:
 	_distribution_commands.clear()
 	_control_commands.clear()
 	for child in shell.content.get_children():
+		# Release before detachment; the persistent target stays in the
+		# controller tree, not the outgoing instrument's subtree.
+		if child is Control and _workspace_geometry.owns(child):
+			_workspace_geometry.release(child)
 		shell.content.remove_child(child)
 		child.queue_free()
 	var electrical_detail: bool = page in ["diagnostics", "auxiliary", "power_management", "distribution", "electrical_control"]

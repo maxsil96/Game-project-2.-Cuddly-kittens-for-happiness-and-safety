@@ -15,6 +15,9 @@ var _zones: Array[Dictionary] = []
 var _canvas_size := Vector2(960, 450)
 var _header_height := 38.0
 var _hover := ""
+var _popup_hover := ""
+var _pointer_inside := false
+var _pointer_position := Vector2.ZERO
 var _pressed: Dictionary = {}
 var _details: Dictionary = {}
 var _service_feedback: Dictionary = {}
@@ -96,6 +99,8 @@ func set_details(value: Dictionary) -> void:
 		if old_actions != _details.get("actions", {}) or old_rect != _popup_rect():
 			cancel_press()
 		_popup.show()
+		if _pointer_inside:
+			_update_pointer(_pointer_position)
 		_popup.queue_redraw()
 
 func close_popup() -> bool:
@@ -105,6 +110,7 @@ func close_popup() -> bool:
 	selected_target = ""
 	_details = {}
 	_service_feedback = {}
+	_popup_hover = ""
 	cancel_press()
 	_popup.hide()
 	queue_redraw()
@@ -112,7 +118,7 @@ func close_popup() -> bool:
 	return true
 
 func cancel_press() -> void:
-	var service_held: bool = _pressed.get("kind") == "service"
+	var service_held: bool = _pressed.get("kind") == "service" or _pressed.get("control") == "close"
 	_pressed = {}
 	if service_held and is_instance_valid(_popup):
 		_popup.queue_redraw()
@@ -126,13 +132,18 @@ func show_service_result(target: String, result: Dictionary) -> void:
 		_popup.queue_redraw()
 
 func _clear_pointer() -> void:
+	_pointer_inside = false
 	cancel_press()
+	if not _popup_hover.is_empty():
+		_popup_hover = ""
+		_popup.queue_redraw()
 	if not _hover.is_empty():
 		_hover = ""
 		queue_redraw()
 
 func _resized() -> void:
 	cancel_press()
+	_popup_hover = ""
 	if active:
 		queue_redraw()
 		_popup.queue_redraw()
@@ -211,22 +222,38 @@ func _binding_at(point: Vector2) -> Dictionary:
 	return {"kind": "zone", "key": zone.key, "target": zone.target,
 		"destination": zone.get("destination", ""), "source": selected_key}
 
+func _update_pointer(point: Vector2) -> void:
+	var binding := _binding_at(point)
+	var key: String = binding.get("key", "")
+	if key != _hover:
+		_hover = key
+		queue_redraw()
+	var popup_key := ""
+	if binding.get("control") == "close":
+		popup_key = "close"
+	elif binding.get("kind") == "service":
+		popup_key = binding.operation
+	if popup_key != _popup_hover:
+		_popup_hover = popup_key
+		_popup.queue_redraw()
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if binding.get("kind") in ["zone", "dismiss", "service"] else Control.CURSOR_ARROW
+
 func _gui_input(event: InputEvent) -> void:
 	if not active:
 		return
 	if event is InputEventMouseMotion:
-		var binding := _binding_at(event.position)
-		var key: String = binding.get("key", "")
-		if key != _hover:
-			_hover = key
-			queue_redraw()
-		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if binding.get("kind") in ["zone", "dismiss", "service"] else Control.CURSOR_ARROW
+		_pointer_inside = true
+		_pointer_position = event.position
+		_update_pointer(event.position)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
+		_pointer_inside = true
+		_pointer_position = event.position
+		_update_pointer(event.position)
 		var binding := _binding_at(event.position)
 		if event.pressed:
 			_pressed = binding
-			if binding.get("kind") == "service":
+			if binding.get("kind") == "service" or binding.get("control") == "close":
 				_popup.queue_redraw()
 			return
 		var execute := not binding.is_empty() and binding == _pressed
@@ -267,6 +294,7 @@ func _select_zone(key: String, target: String) -> void:
 	# Never display the previous target's observations while rebinding.
 	_details = {}
 	_service_feedback = {}
+	_popup_hover = ""
 	_popup.hide()
 	_hover = ""
 	queue_redraw()
@@ -317,7 +345,7 @@ func _draw_popup() -> void:
 	canvas.draw_rect(rect, border, false)
 	canvas.draw_string(font, Vector2(x, y + 17), "DETAILS / " + _details.id, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 52, 12, ink)
 	var close := _close_rect()
-	Style.recessed(canvas, close, palette_id, true, false)
+	Style.recessed(canvas, close, palette_id, true, _pressed.get("control") == "close", _popup_hover == "close")
 	canvas.draw_string(font, close.position + Vector2(0, 14), "X", HORIZONTAL_ALIGNMENT_CENTER, close.size.x, 12, ink)
 	canvas.draw_string(font, Vector2(x, y + 45), _details.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
 	canvas.draw_string(font, Vector2(x, y + 64), "OPERATIONAL MONITORING", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, muted)
@@ -383,7 +411,7 @@ func _draw_service_body(canvas: Control, rect: Rect2, font: Font, ink: Color, mu
 		var button := _service_button_rect(i)
 		var enabled := action_available(kind, selected_target)
 		var held: bool = _pressed.get("kind") == "service" and _pressed.get("operation") == kind
-		Style.action_button(canvas, button, palette_id, enabled, held)
+		Style.action_button(canvas, button, palette_id, enabled, held, enabled and _popup_hover == kind)
 		canvas.draw_string(font, button.position + Vector2(2, 18 + (1 if held else 0)), ["REQUEST INSPECTION", "REQUEST REPAIR"][i], HORIZONTAL_ALIGNMENT_CENTER, button.size.x - 4, 11, ink if enabled else muted)
 		var reason: String = _details.actions[kind].reason
 		var text := kind + " / " + ("READY" if enabled else reason)

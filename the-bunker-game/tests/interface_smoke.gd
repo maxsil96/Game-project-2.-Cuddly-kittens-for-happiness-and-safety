@@ -3385,6 +3385,17 @@ func _test_prepared_strokes() -> void:
 			check(index >= 0 and index < 72, "Prepared index in bounds")
 	check(PreparedStroke.prepare([]).commands.is_empty(), "Empty composition prepares safely")
 
+# Subsystem shortcuts restore remembered workspaces. Only press the facility
+# button if the logistics overview actually opened; otherwise SERVICE may
+# already be active. Fail explicitly rather than abort the test on a missing key.
+func _enter_rendering_service(app: Control) -> void:
+	app._dispatch(4)
+	if app.page == "logistics" and is_instance_valid(app._logistics_page):
+		var button = app._logistics_page.facility_buttons.get("logistics_service")
+		if is_instance_valid(button):
+			_tap_button_signals(button)
+	check(app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage, "Rendering fixture reaches Service Center through restored workspace or facility button")
+
 func _test_rendering_preferences() -> void:
 	var previous_limit := Engine.max_fps
 	var physics_ticks := Engine.physics_ticks_per_second
@@ -3427,15 +3438,15 @@ func _test_rendering_preferences() -> void:
 	native_power._rebuild_static_cache()
 	check(native_power._native_geometry and native_power._cache_static and not is_instance_valid(native_power._static_viewport) and native_power._static_surface.get_parent() == native_power and not native_power._geometry_commands.is_empty(), "NATIVE POWER retains layered commands without offscreen target")
 	check(native_power._effects.is_processing() and not app._workspace_geometry.owns(native_power), "NATIVE POWER retains animation without workspace lease")
-	app._dispatch(4)
-	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	_enter_rendering_service(app)
 	check(not app.station_session.is_physics_processing(), "Service navigation preserves disabled fixture physics")
 	await process_frame
 	await process_frame
-	var native_service: ServiceCenterPage = app._logistics_page
-	native_service._rebuild_render_cache()
-	check(native_service._native_geometry and not is_instance_valid(native_service._geometry_viewport) and native_service._geometry_surface.get_parent() == native_service and not native_service._geometry_commands.is_empty(), "NATIVE Service Center retains layered commands without offscreen target")
-	check(not app._workspace_geometry.owns(native_service) and native_service.hit_buttons.has("IBAY-01:slot:0"), "NATIVE Service Center retains native input without lease")
+	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
+		var native_service: ServiceCenterPage = app._logistics_page
+		native_service._rebuild_render_cache()
+		check(native_service._native_geometry and not is_instance_valid(native_service._geometry_viewport) and native_service._geometry_surface.get_parent() == native_service and not native_service._geometry_commands.is_empty(), "NATIVE Service Center retains layered commands without offscreen target")
+		check(not app._workspace_geometry.owns(native_service) and native_service.hit_buttons.has("IBAY-01:slot:0"), "NATIVE Service Center retains native input without lease")
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "Restore CACHED after NATIVE comparison")
 	check(not app._native_geometry and app._power_static_cache and app.station_session.state.export_state() == snapshot, "NATIVE navigation and mode selection leave station unchanged")
@@ -3481,14 +3492,14 @@ func _test_rendering_preferences() -> void:
 	batched_power._rebuild_static_cache()
 	check(batched_power.batched_geometry and batched_power._native_geometry and not app._workspace_geometry.owns(batched_power) and not batched_power._geometry_commands.is_empty() and batched_power._batch_stats.source_entries == batched_power._geometry_commands.size() and app._effective_geometry_mode("electrical") == "batched", "Electrical batched retains complete native composition")
 	check(batched_power._effects.is_processing(), "Batched electrical keeps flow animation")
-	app._dispatch(4)
-	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	_enter_rendering_service(app)
 	await process_frame
 	await process_frame
-	var batched_service: ServiceCenterPage = app._logistics_page
-	batched_service._rebuild_render_cache()
-	check(batched_service.batched_geometry and batched_service._native_geometry and not app._workspace_geometry.owns(batched_service) and batched_service._batch_stats.outline_runs > 0 and batched_service._batch_commands.size() < batched_service._geometry_commands.size(), "Service batches repeated outlines without viewport lease")
-	check(batched_service.hit_buttons.has("IBAY-01:slot:0") and app._effective_geometry_mode("service") == "batched", "Batched service preserves controls and effective mode")
+	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
+		var batched_service: ServiceCenterPage = app._logistics_page
+		batched_service._rebuild_render_cache()
+		check(batched_service.batched_geometry and batched_service._native_geometry and not app._workspace_geometry.owns(batched_service) and batched_service._batch_stats.outline_runs > 0 and batched_service._batch_commands.size() < batched_service._geometry_commands.size(), "Service batches repeated outlines without viewport lease")
+		check(batched_service.hit_buttons.has("IBAY-01:slot:0") and app._effective_geometry_mode("service") == "batched", "Batched service preserves controls and effective mode")
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._batched_geometry and not app._native_geometry, "Restore cached renderer after batching")
 	check(app.station_session.state.export_state() == snapshot, "Batch diagnostics preserve frozen station state")
@@ -3501,13 +3512,13 @@ func _test_rendering_preferences() -> void:
 	var mesh_power = app._electrical_overview
 	mesh_power._rebuild_static_cache()
 	check(mesh_power.mesh_geometry and not mesh_power.batched_geometry and mesh_power._native_geometry and not app._workspace_geometry.owns(mesh_power) and not mesh_power._geometry_commands.is_empty() and mesh_power._batch_stats.triangle_groups > 0 and mesh_power._effects.is_processing(), "Prepared strokes retain native surface, live geometry and effects")
-	app._dispatch(4)
-	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	_enter_rendering_service(app)
 	await process_frame
 	await process_frame
-	var mesh_service: ServiceCenterPage = app._logistics_page
-	mesh_service._rebuild_render_cache()
-	check(mesh_service.batched_geometry and mesh_service._native_geometry and mesh_service._batch_stats.outline_runs > 0 and mesh_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(mesh_service), "MESH retains Service BATCHED geometry and controls")
+	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
+		var mesh_service: ServiceCenterPage = app._logistics_page
+		mesh_service._rebuild_render_cache()
+		check(mesh_service.batched_geometry and mesh_service._native_geometry and mesh_service._batch_stats.outline_runs > 0 and mesh_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(mesh_service), "MESH retains Service BATCHED geometry and controls")
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "BATCHED") and not app._mesh_geometry and app._batched_geometry, "Selecting BATCHED resets MESH")
 	check(_press_config_button(app, "MESH") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")

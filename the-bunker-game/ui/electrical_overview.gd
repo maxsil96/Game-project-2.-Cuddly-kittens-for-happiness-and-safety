@@ -15,6 +15,9 @@ const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
 const GaugeBatch = preload("res://ui/gauge_batch.gd")
 var gauge_geometry := false
+var shape_factor := "none"
+var _background_indices: Array = []
+var _next_background_indices: Array = []
 var _gauge_spans: Array = []
 var _next_gauge_spans: Array = []
 var _gauge_scale := Vector2.ZERO
@@ -244,30 +247,34 @@ func _rebuild_static_cache() -> void:
 	_next_geometry = []
 	_next_text = []
 	_next_gauge_spans = []
+	_next_background_indices = []
 	_collecting_static = true
 	_draw_static()
 	_collecting_static = false
 	# Numeric changes need not redraw the render target if the actual
 	# shapes, colors and bars are identical.
 	var next_scale := _gauge_projection_scale() if gauge_geometry else Vector2.ZERO
-	var gauge_changed := gauge_geometry and (next_scale != _gauge_scale or _gauge_spans != _next_gauge_spans)
+	var gauge_changed := gauge_geometry and (next_scale != _gauge_scale or _gauge_spans != _next_gauge_spans or _background_indices != _next_background_indices)
 	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands or gauge_changed
 	if geometry_changed:
 		if _native_geometry and (batched_geometry or mesh_geometry) and (_geometry_commands != _next_geometry or _batch_stats.is_empty() or gauge_changed):
 			if capture != null:
 				capture.begin_scope("ui.electrical." + _native_geometry_mode() + ".prepare" if gauge_geometry else ("ui.electrical.mixed.prepare" if mixed_geometry else ("ui.electrical.mesh.prepare" if mesh_geometry else "ui.electrical.batch.prepare")))
 			var input := _next_geometry
+			var authorized: Dictionary = {}
 			if gauge_geometry:
 				if capture != null:
 					capture.begin_scope("ui.electrical.gauge.spans")
-				var gauge_plan := GaugeBatch.prepare(_next_geometry, _next_gauge_spans, next_scale)
+				var gauge_plan := GaugeBatch.prepare(_next_geometry, _next_gauge_spans, next_scale, _next_background_indices)
 				input = gauge_plan.commands
+				authorized = gauge_plan.authorized_backgrounds
+				_background_indices = _next_background_indices
 				_gauge_stats = gauge_plan.stats
 				_gauge_scale = next_scale
 				_gauge_spans = _next_gauge_spans
 				if capture != null:
 					capture.end_scope()
-			var prepared := PreparedStroke.prepare(input, mixed_geometry) if mesh_geometry else StrokeBatch.prepare(input, true)
+			var prepared := PreparedStroke.prepare(input, mixed_geometry, shape_factor, authorized) if mesh_geometry else StrokeBatch.prepare(input, true)
 			_batch_commands = prepared.commands
 			_batch_stats = prepared.stats
 			if capture != null:
@@ -291,7 +298,7 @@ func _rebuild_static_cache() -> void:
 		var layout := RenderProbe.layout(self, str(_static_pixels) if not _native_geometry else "not applicable",
 			render_omit if _native_geometry else "none", _geometry_commands)
 		if _native_geometry and (batched_geometry or mesh_geometry):
-			layout["prepared_mixed" if mixed_geometry else ("prepared_stroke" if mesh_geometry else "stroke_batch")] = _batch_stats
+			layout["prepared_shapes" if shape_factor != "none" else ("prepared_mixed" if mixed_geometry else ("prepared_stroke" if mesh_geometry else "stroke_batch"))] = _batch_stats
 			layout["geometry_replay_entries"] = _batch_commands.size()
 			if gauge_geometry:
 				layout["gauge_batch"] = _gauge_stats
@@ -300,6 +307,8 @@ func _rebuild_static_cache() -> void:
 		capture.end_scope()
 
 func _native_geometry_mode() -> String:
+	if shape_factor in ["arrows", "shapes"]:
+		return shape_factor
 	return "gauge" if gauge_geometry else ("mixed" if mixed_geometry else ("mesh" if mesh_geometry else ("batched" if batched_geometry else "native")))
 
 func _draw_native_geometry() -> void:
@@ -324,9 +333,9 @@ func _replay_geometry(target: Control, phase: String) -> void:
 		capture.begin_scope("ui.electrical.replay." + phase)
 	target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	var commands := RenderProbe.geometry_for(_geometry_commands, render_omit) if _native_geometry and render_omit != "none" else _geometry_commands
-	if phase in ["batched", "mesh", "mixed", "gauge"]:
+	if phase in ["batched", "mesh", "mixed", "gauge", "arrows", "shapes"]:
 		commands = _batch_commands
-	var guard_fallback := phase == "gauge" and _gauge_projection_scale() != _gauge_scale
+	var guard_fallback := phase in ["gauge", "arrows", "shapes"] and _gauge_projection_scale() != _gauge_scale
 	if guard_fallback:
 		# A draw can precede the coalesced resize/transform rebuild. Never
 		# replay reordered geometry under a stale projection. One transition
@@ -354,8 +363,8 @@ func _replay_geometry(target: Control, phase: String) -> void:
 	target.draw_set_transform(Vector2.ZERO)
 	if capture != null:
 		if guard_fallback:
-			capture.record_gauge_guard_fallback()
-		elif phase in ["mesh", "mixed", "gauge"] and not _batch_stats.is_empty():
+			capture.record_gauge_guard_fallback("electrical." + phase)
+		elif phase in ["mesh", "mixed", "gauge", "arrows", "shapes"] and not _batch_stats.is_empty():
 			capture.record_triangle_submission(_batch_stats.triangle_groups, _batch_stats.vertices, _batch_stats.indices, "electrical." + phase)
 		capture.end_scope()
 
@@ -677,13 +686,13 @@ func _draw_auxiliary() -> void:
 		_vertical_switch(x, 132, BUS_Y, connected, ink, _bus_ink(bus) if connected else _dim)
 		_shape_circle(Vector2(x, BUS_Y), 2.4, ink)
 		# Small converter marks make the two paths distinct from the bus tie.
-		_shape_rect(Rect2(x - 8, 112, 16, 14), _bg)
+		_shape_background(Rect2(x - 8, 112, 16, 14), _bg)
 		_shape_rect(Rect2(x - 8, 112, 16, 14), ink, false, 1.0)
 		_line(Vector2(x - 5, 123), Vector2(x + 5, 115), ink)
 		if absf(flow) > EPS:
 			_arrow(Vector2(x, 105), Vector2(0, 1 if flow > 0.0 else -1), ink)
 	var ink := _warn if aux.status in ["EMPTY", "TIMEOUT"] else (_accent if aux.status == "SUPPLYING" else _ink)
-	_shape_rect(Rect2(406, 61, 148, 44), _bg)
+	_shape_background(Rect2(406, 61, 148, 44), _bg)
 	_shape_rect(Rect2(406, 61, 148, 44), ink, false, 1.0)
 	_center(480, 75, "AUX-01  %.0f%%" % (aux.soc * 100.0), 12, ink)
 	_center(480, 88, "%s / %s" % [aux.mode, aux.status], 10, ink)
@@ -1241,7 +1250,7 @@ func _draw_load(load: Dictionary, x: float) -> void:
 	var c := _warn if load.unserved_kw > EPS else (bus_color if load.connected else _dim)
 	_vertical_switch(x, BUS_Y, 205, load.connected, bus_color, bus_color if load.connected else _dim)
 	_center(x + 20, 193, "CL" if load.connected else "OP", 10, _dim)
-	_shape_rect(Rect2(x - 35, 205, 70, 48), _bg)
+	_shape_background(Rect2(x - 35, 205, 70, 48), _bg)
 	_shape_rect(Rect2(x - 35, 205, 70, 48), c, false)
 	_center(x, 220, load.id, 13, _ink)
 	var value := _feeder_value(load)
@@ -1297,7 +1306,7 @@ func _draw_solar() -> void:
 		_center((end + center) * 0.5, 292, "%.2f kW DC" % bank.solar_charge_kw if selected else "DC OPEN", 11, c)
 	var bank_target: bool = _readings.solar_target in ["BAT-A", "BAT-B"]
 	_line(Vector2(center, 274), Vector2(center, 294), dc_ink if bank_target else _dim)
-	_shape_rect(Rect2(center - 57, 294, 114, 23), _bg)
+	_shape_background(Rect2(center - 57, 294, 114, 23), _bg)
 	_shape_rect(Rect2(center - 57, 294, 114, 23), dc_ink, false)
 	var local_pv: bool = _readings.solar_target.begins_with("AUX-")
 	_center(center, 308, "PV > " + _readings.solar_target if local_pv else "PV %.2f kW" % _readings.solar_output_kw, 11 if local_pv else 12, dc_ink)
@@ -1480,6 +1489,13 @@ func _line(a: Vector2, b: Vector2, color: Color, width: float = 1.2) -> void:
 		_next_geometry.append(["line", a, b, color, width])
 	else:
 		_static_target.draw_line(a, b, color, width, true)
+
+# Only these explicitly authored non-gauge backgrounds can be prepared
+# in SHAPES. The source command remains exactly the ordinary native rect.
+func _shape_background(rect: Rect2, color: Color) -> void:
+	if _collecting_static and shape_factor == "shapes":
+		_next_background_indices.append(_next_geometry.size())
+	_shape_rect(rect, color)
 
 func _shape_rect(rect: Rect2, color: Color, filled: bool = true, width: float = -1.0) -> void:
 	if _collecting_static:

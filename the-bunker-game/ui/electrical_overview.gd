@@ -2,6 +2,9 @@ extends Control
 ## Single-line instrument with direct operator command requests. All electrical values and switch states come
 ## from one detached model snapshot. Coordinates are graphical, not simulation.
 signal command_requested(action: String, target: String)
+signal maintenance_service_requested(kind: String, target: String)
+# Injected by the active instrument controller. No query without selection.
+var maintenance_service_provider: Callable
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
@@ -729,6 +732,8 @@ func set_maintenance_mode(enabled: bool) -> void:
 			_maintenance.configure_geometry(CANVAS, HEADER_SIZE.y)
 			_maintenance.selection_changed.connect(_maintenance_selection_changed)
 			_maintenance.destination_requested.connect(_maintenance_navigation)
+			_maintenance.service_requested.connect(func(kind: String, target: String) -> void:
+				maintenance_service_requested.emit(kind, target))
 		_maintenance.set_active(true)
 		_refresh_maintenance(true)
 	else:
@@ -740,7 +745,8 @@ func close_maintenance_popup() -> bool:
 
 func _maintenance_selection_changed(target: String) -> void:
 	if maintenance_active() and not target.is_empty():
-		_maintenance.set_details(MaintenanceObservations.describe(_readings, target))
+		var service: Dictionary = maintenance_service_provider.call(target) if maintenance_service_provider.is_valid() else {}
+		_maintenance.set_details(MaintenanceObservations.describe(_readings, target, service))
 
 func _maintenance_navigation(destination: String, target: String) -> void:
 	if maintenance_active() and destination in ["inspect_selected", "inspect_diagnostics", "inspect_distribution", "inspect_power_management"]:

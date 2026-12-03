@@ -9,7 +9,7 @@ var _work: Dictionary = {}
 var _live := 0
 
 static func _byte_color(color: Color) -> bool:
-	if not color.is_finite() or color.r < 0.0 or color.r > 1.0 or color.g < 0.0 or color.g > 1.0 or color.b < 0.0 or color.b > 1.0 or color.a < 0.0 or color.a > 1.0:
+	if not is_finite(color.r) or not is_finite(color.g) or not is_finite(color.b) or not is_finite(color.a) or color.r < 0.0 or color.r > 1.0 or color.g < 0.0 or color.g > 1.0 or color.b < 0.0 or color.b > 1.0 or color.a < 0.0 or color.a > 1.0:
 		return false
 	# Match the pinned engine's float channel * 255 (double), then truncation.
 	# Require an exact normalized-byte value rather than silently quantizing.

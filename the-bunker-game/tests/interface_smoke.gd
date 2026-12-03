@@ -17,6 +17,7 @@ const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
+const RetainedMeshSurface = preload("res://ui/retained_mesh_surface.gd")
 const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
@@ -86,6 +87,7 @@ func _run() -> void:
 	_test_mixed_geometry()
 	_test_gauge_batch()
 	_test_prepared_shapes()
+	await _test_retained_mesh_resources()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -3288,7 +3290,7 @@ func _test_configuration_layout() -> void:
 				var mixed: bool = debug_mode in ["mixed", "gauge", "arrows", "shapes"]
 				var native: bool = debug_mode != "cached"
 				var omit: String = "geometry" if debug_mode == "native_omit" else "none"
-				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed, debug_mode in ["gauge", "arrows", "shapes"], debug_mode if debug_mode in ["arrows", "shapes"] else "none", false, debug_mode == "shapes", debug_mode == "shapes")
+				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed, debug_mode in ["gauge", "arrows", "shapes"], debug_mode if debug_mode in ["arrows", "shapes"] else "none", false, debug_mode == "shapes", debug_mode == "shapes", debug_mode == "shapes")
 				shell.content.add_child(debug)
 				await process_frame
 				await process_frame
@@ -3319,6 +3321,79 @@ func _test_configuration_layout() -> void:
 				register.queue_free()
 	shell.queue_free()
 	await process_frame
+
+func _test_retained_mesh_resources() -> void:
+	# All normalized-byte channel values and all four actual palettes.
+	for channel in range(256):
+		check(RetainedMeshSurface._byte_color(Color8(channel, channel, channel, channel)), "RES accepts exact normalized byte %d" % channel)
+	check(not RetainedMeshSurface._byte_color(Color(0.5, 0.3, 0.2, 1.0)), "RES rejects unrepresentable arbitrary color")
+	var indices := PackedInt32Array([0, 1, 2])
+	var points := PackedVector2Array([Vector2(1, 1), Vector2(5, 1), Vector2(1, 5)])
+	for palette in Palettes.IDS:
+		var color: Color = Palettes.color(palette, "accent")
+		var command: Array = ["triangles", indices, points, PackedColorArray([color, Color(color, 0.0), color])]
+		check(RetainedMeshSurface._eligibility(command).is_empty(), "RES palette and feather eligible: " + palette)
+		var mesh := RetainedMeshSurface.build_mesh(command)
+		check(mesh != null and mesh.get_surface_count() == 1, "RES constructs one indexed surface")
+		if mesh != null:
+			var arrays := mesh.surface_get_arrays(0)
+			check(mesh.surface_get_primitive_type(0) == Mesh.PRIMITIVE_TRIANGLES and (mesh.surface_get_format(0) & Mesh.ARRAY_FLAG_USE_2D_VERTICES) != 0 and arrays[Mesh.ARRAY_VERTEX] == points and arrays[Mesh.ARRAY_INDEX] == indices and arrays[Mesh.ARRAY_COLOR] == command[3], "RES mesh array round-trip preserves 2D vertices, index order and RGBA: " + palette)
+	var a: Array = ["triangles", indices, points, PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE])]
+	var b: Array = ["triangles", indices, points, PackedColorArray([Color.RED, Color.RED, Color.RED])]
+	var edited := b.duplicate(true)
+	edited[3] = PackedColorArray([Color.BLUE, Color.BLUE, Color.BLUE])
+	var fallback := a.duplicate(true)
+	fallback[3] = PackedColorArray([Color(0.5, 0.5, 0.5), Color.WHITE, Color.WHITE])
+	var malformed := a.duplicate(true)
+	malformed[1] = PackedInt32Array([0, 1, 99])
+	check(RetainedMeshSurface._eligibility(malformed) == "format", "RES refuses malformed indices")
+	var surface := RetainedMeshSurface.new()
+	surface.size = Vector2(80, 80)
+	var fixture := {"commands": [a, b, fallback], "passes": 0, "work": {}}
+	surface.draw.connect(func() -> void:
+		surface.begin_replay()
+		for command in fixture.commands:
+			surface.submit_triangle(command)
+			# Native command between groups remains on the same surface.
+			surface.draw_rect(Rect2(10, 10, 2, 2), Color.WHITE)
+		fixture.work = surface.end_replay()
+		fixture.passes += 1
+	)
+	root.add_child(surface)
+	await process_frame
+	await process_frame
+	check(fixture.passes > 0 and surface._displayed.size() == 3 and surface._live == 2 and fixture.work.array_fallbacks == 1, "RES initial displayed resources and fallback")
+	if surface._displayed.size() == 3:
+		var old_a := weakref(surface._displayed[0].mesh)
+		var old_b := weakref(surface._displayed[1].mesh)
+		fixture.commands = [a, edited, fallback]
+		surface.queue_redraw()
+		await process_frame
+		await process_frame
+		check(fixture.work.reused_groups == 1 and fixture.work.created_groups == 1 and fixture.work.peak_resources == 3 and surface._displayed[0].mesh == old_a.get_ref() and old_b.get_ref() == null, "RES changed run replaced, exact run retained, obsolete reference released")
+		surface.hide()
+		await process_frame
+		surface.show()
+		surface.queue_redraw()
+		await process_frame
+		await process_frame
+		check(surface._live == 2 and surface._displayed[0].mesh == old_a.get_ref(), "RES hide/show retains safe displayed references")
+		root.remove_child(surface)
+		check(surface._displayed.is_empty() and surface._live == 0 and old_a.get_ref() == null, "RES detach clears draw commands before releasing resources")
+		root.add_child(surface)
+		surface.queue_redraw()
+		await process_frame
+		await process_frame
+		check(surface._live == 2, "RES reattach reconstructs displayed mesh resources")
+		var last := weakref(surface._displayed[0].mesh)
+		fixture.commands = []
+		surface.queue_redraw()
+		await process_frame
+		await process_frame
+		check(surface._displayed.is_empty() and surface._live == 0 and last.get_ref() == null, "RES empty/native-only replacement retires old mesh references")
+	if surface.is_inside_tree():
+		root.remove_child(surface)
+	surface.queue_free()
 
 func _test_prepared_shapes() -> void:
 	var ink := Color(0.7, 0.3, 0.2, 1.0)
@@ -3765,8 +3840,9 @@ func _test_rendering_preferences() -> void:
 	check(_press_config_button(app, "INV: OFF") and app._narrow_invalidation and app._profile_environment().narrow_invalidation, "SHAPES enables session-local invalidation comparator")
 	check(_press_config_button(app, "INV: ON") and app._section_invalidation and not app._narrow_invalidation and app._profile_environment().section_invalidation, "Stage B selects section comparison instead of Stage A")
 	check(_press_config_button(app, "INV: SECT") and app._section_invalidation and app._prepared_reuse and app._profile_environment().prepared_reuse, "PREP extends section comparator")
-	check(_press_config_button(app, "INV: PREP") and not app._section_invalidation and not app._narrow_invalidation and not app._prepared_reuse, "PREP cycles back to original SHAPES")
-	check(_press_config_button(app, "INV: OFF") and _press_config_button(app, "INV: ON") and _press_config_button(app, "INV: SECT"), "Select PREP comparator for live instrument")
+	check(_press_config_button(app, "INV: PREP") and app._section_invalidation and app._prepared_reuse and app._retained_mesh_resources and app._profile_environment().mesh_backend == "array_mesh", "RES extends PREP with requested mesh backend")
+	check(_press_config_button(app, "INV: RES") and not app._section_invalidation and not app._narrow_invalidation and not app._prepared_reuse and not app._retained_mesh_resources, "RES cycles back to original SHAPES")
+	check(_press_config_button(app, "INV: OFF") and _press_config_button(app, "INV: ON") and _press_config_button(app, "INV: SECT") and _press_config_button(app, "INV: PREP"), "Select RES comparator for live instrument")
 	app._configuration_setting("render_omit", "geometry")
 	check(app._render_omit == "none", "SHAPES rejects omission")
 	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume SHAPES electrical")
@@ -3774,7 +3850,7 @@ func _test_rendering_preferences() -> void:
 	await process_frame
 	var shapes_power = app._electrical_overview
 	shapes_power._rebuild_static_cache()
-	check(shapes_power.section_invalidation and shapes_power.prepared_reuse and not shapes_power.narrow_invalidation and shapes_power.shape_factor == "shapes" and shapes_power._gauge_spans.size() == 3 and shapes_power._batch_stats.grouped_backgrounds > 0 and shapes_power._effects.is_processing() and not app._workspace_geometry.owns(shapes_power) and app.shell.heading.text.contains(" // SHAPES"), "SHAPES retains native geometry, guard and live effects")
+	check(shapes_power.section_invalidation and shapes_power.prepared_reuse and shapes_power.retained_mesh_resources and shapes_power._static_surface is RetainedMeshSurface and not shapes_power.narrow_invalidation and shapes_power.shape_factor == "shapes" and shapes_power._gauge_spans.size() == 3 and shapes_power._batch_stats.grouped_backgrounds > 0 and shapes_power._effects.is_processing() and not app._workspace_geometry.owns(shapes_power) and app.shell.heading.text.contains(" // SHAPES"), "SHAPES retains native geometry, guard and live effects")
 	_enter_rendering_service(app)
 	await process_frame
 	await process_frame
@@ -3783,7 +3859,7 @@ func _test_rendering_preferences() -> void:
 		shapes_service._rebuild_render_cache()
 		check(shapes_service.batched_geometry and shapes_service._native_geometry and shapes_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(shapes_service), "SHAPES leaves Service BATCHED and interaction")
 	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "GAUGE") and app._shape_factor == "none" and not app._narrow_invalidation and not app._section_invalidation and not app._prepared_reuse and app._gauge_geometry, "GAUGE selection resets shape and invalidation factors")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "GAUGE") and app._shape_factor == "none" and not app._narrow_invalidation and not app._section_invalidation and not app._prepared_reuse and not app._retained_mesh_resources and app._gauge_geometry, "GAUGE selection resets shape and invalidation factors")
 	check(_press_config_button(app, "ARROWS") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and app._shape_factor == "none" and not app._gauge_geometry and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
 	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "MESH diagnostics preserve frozen station state")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
@@ -3817,7 +3893,7 @@ func _test_rendering_preferences() -> void:
 	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._shape_factor == "none" and not restarted._narrow_invalidation and not restarted._section_invalidation and not restarted._prepared_reuse and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._shape_factor == "none" and not restarted._narrow_invalidation and not restarted._section_invalidation and not restarted._prepared_reuse and not restarted._retained_mesh_resources and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -5265,6 +5341,7 @@ func _test_section_collection(readings: Dictionary, palette: String, extent: Vec
 	var reference := ElectricalOverview.new(palette, true, true)
 	candidate.section_invalidation = true
 	candidate.prepared_reuse = true
+	candidate.retained_mesh_resources = true
 	for view in [candidate, reference]:
 		view.mesh_geometry = true
 		view.mixed_geometry = true
@@ -5815,8 +5892,12 @@ func _test_instrument_entry_resources() -> void:
 	graphics_capture.record_section_changes({"banks": "geometry", "register": "text_only"})
 	graphics_capture.record_geometry_change("fill_only", ["BAT-A"], 3)
 	graphics_capture.record_preparation_work({"generated_groups": 1, "reused_groups": 2, "generated_vertices": 36, "reused_vertices": 72})
+	graphics_capture.record_mesh_resources({"created_groups": 1, "reused_groups": 2, "mesh_draws": 3, "array_fallbacks": 1, "live_resources": 3, "peak_resources": 4, "fallback_reasons": {"color": 1}})
+	graphics_capture.record_mesh_resources({"created_groups": 0, "reused_groups": 2, "mesh_draws": 2, "live_resources": 2, "peak_resources": 3})
+
 	var graphics: Dictionary = graphics_capture.report().frames.graphics
 	var section_row: Dictionary = graphics["electrical.shapes"]
+	check(section_row.mesh_resource_work.created_groups == 1 and section_row.mesh_resource_work.reused_groups == 4 and section_row.mesh_resource_work.live_resources == 2 and section_row.mesh_resource_work.peak_resources == 4 and section_row.mesh_resource_work.fallback_reasons == {"color": 1}, "RES records actual mesh and triangle-array submission counts separately")
 	check(section_row.section_change_kinds == {"banks": {"geometry": 1}, "register": {"text_only": 1}} and section_row.geometry_change_kinds == {"fill_only": 1} and section_row.changed_gauges == {"BAT-A": 1} and section_row.fill_only_all_spans_accepted == 1 and section_row.preparation_work.generated_groups == 1 and section_row.preparation_work.reused_groups == 2, "PREP capture separates source changes, supported spans and CPU reuse")
 	check(section_row.section_assembly_passes == 2 and section_row.sections_collected == 3 and section_row.sections_reused == 3 and section_row.section_counts.fuel == {"collected": 1, "reused": 1} and section_row.invalidation_passes == {"full:footer,header,telemetry": 1}, "Section profiler accounts for collected and retained fragments")
 	for factor: String in ["arrows", "shapes"]:
@@ -5829,6 +5910,9 @@ func _test_instrument_entry_resources() -> void:
 	check(mixed_row.p50_us == 650 and mixed_row.layout.prepared_mixed.mixed_groups == 1 and mixed_row.triangle_replays == 1 and mixed_row.triangle_submission_requests == 1 and mixed_row.submitted_vertices == 102 and mixed_row.submitted_indices == 246 and mixed_row.canvas_primitives_total == 45 and not graphics.has("service.mixed"), "MIXED counters are separate from MESH and Service BATCHED")
 	var mesh_row: Dictionary = graphics["electrical.mesh"]
 	check(mesh_row.p50_us == 750 and mesh_row.layout.prepared_stroke.triangle_groups == 1 and mesh_row.triangle_replays == 2 and mesh_row.triangle_submission_requests == 3 and mesh_row.submitted_vertices == 216 and mesh_row.submitted_indices == 324, "MESH profiler attributes submissions and source composition separately")
+	graphics_capture.record_triangle_submission(4, 120, 180, "electrical.shapes", 3)
+	var res_row: Dictionary = graphics_capture.report().frames.graphics["electrical.shapes"]
+	check(res_row.mesh_submission_requests == 3 and res_row.prepared_submission_requests == res_row.triangle_submission_requests + res_row.mesh_submission_requests, "RES counts all prepared submissions without mislabeling mesh calls")
 	check(mesh_row.canvas_primitives_total == 40 and mesh_row.canvas_primitives_mean == 40.0 and mesh_row.canvas_vertices_total == 40 and mesh_row.canvas_vertices_mean == 40.0 and not graphics.has("service.mesh"), "Topology counter uses corrected name and legacy alias; Service is BATCHED")
 	check(graphics["electrical.batched"].gap_count == 1 and graphics["electrical.batched"].p50_us == 900 and graphics["electrical.batched"].layout.stroke_batch.emitted_entries == 1 and graphics["service.batched"].p50_us == 800, "Batched profiler records separate mode buckets and preparation counts")
 	var native_row: Dictionary = graphics["electrical.native"]

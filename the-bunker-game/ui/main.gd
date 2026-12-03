@@ -1100,7 +1100,7 @@ func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 	# Diagnostics and schedule are static placeholders; no model query needed.
 
 func _refresh_logistics_traffic() -> void:
-	if page == "logistics" and is_instance_valid(_logistics_page) and _logistics_page.is_visible_in_tree() and not _logistics_page.preview_activity:
+	if page == "logistics" and is_instance_valid(_logistics_page) and _logistics_page.is_visible_in_tree():
 		_logistics_page.refresh_traffic(station_session.state.logistics_traffic_readings())
 
 func _refresh_overview() -> void:

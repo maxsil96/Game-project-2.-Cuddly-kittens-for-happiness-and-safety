@@ -1180,7 +1180,6 @@ func _clear_balance_hover() -> void:
 	_balance_pressed = false
 	if is_instance_valid(_balance_header):
 		_balance_header.mouse_default_cursor_shape = Control.CURSOR_ARROW
-		_balance_header.tooltip_text = ""
 		_balance_header.queue_redraw()
 
 func _balance_header_input(event: InputEvent) -> void:
@@ -1195,7 +1194,6 @@ func _balance_header_input(event: InputEvent) -> void:
 		if hot != _balance_hot:
 			_balance_hot = hot
 			_balance_header.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hot else Control.CURSOR_ARROW
-			_balance_header.tooltip_text = ("DIAGNOSTICS / ALREADY OPEN" if page == "diagnostics" else "INSPECT DIAGNOSTICS") if hot else ""
 			_balance_header.queue_redraw()
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			_balance_header.accept_event()

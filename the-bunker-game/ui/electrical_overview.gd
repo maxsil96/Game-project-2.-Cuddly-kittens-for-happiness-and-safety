@@ -1325,9 +1325,6 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var target := _target_at(event.position)
 		var key: String = target.get("key", "")
-		var hint: String = target.get("hint", "")
-		if tooltip_text != hint:
-			tooltip_text = hint
 		if key != _hover_target:
 			_hover_target = key
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not key.is_empty() else Control.CURSOR_ARROW
@@ -1364,9 +1361,6 @@ func _gui_input(event: InputEvent) -> void:
 					# A direct shortcut must not leave a stale context panel on return.
 					select_equipment("")
 				command_requested.emit(target.action, target.target)
-			# The command synchronously refreshes telemetry through the session.
-			var updated := _target_at(event.position)
-			tooltip_text = updated.get("hint", "")
 
 # The maintenance overlay is created only on first use of this instrument.
 # Its interaction and observation path is entirely separate from normal commands.
@@ -1474,7 +1468,6 @@ func _clear_hover() -> void:
 	_pressed = {}
 	_blank_pressed = false
 	_double_inspect = false
-	tooltip_text = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	if is_instance_valid(_interaction_canvas):
 		_interaction_canvas.queue_redraw()

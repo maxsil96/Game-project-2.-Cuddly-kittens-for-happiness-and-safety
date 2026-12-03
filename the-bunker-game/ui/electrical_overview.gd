@@ -775,7 +775,15 @@ func _maintenance_zones() -> Array[Dictionary]:
 		if not role.is_empty():
 			target = MaintenanceObservations.contact_id(target, role)
 		if not MaintenanceObservations.describe(_readings, target).is_empty():
-			zones.append({"key": key, "target": target, "rect": region.rect})
+			var rect: Rect2 = region.rect
+			# The normal contact hit area also includes the INV/CHG graphic.
+			# In maintenance mode it belongs to the abstract battery assembly.
+			if key.ends_with("/AC-contact"):
+				rect.size.y = 221.0 - rect.position.y
+			elif key.ends_with("/AC-body"):
+				rect.size.y += rect.position.y - 221.0
+				rect.position.y = 221.0
+			zones.append({"key": key, "target": target, "rect": rect})
 	return zones
 
 func _refresh_maintenance(force: bool = false) -> void:

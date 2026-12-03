@@ -126,7 +126,10 @@ func _zone_at(point: Vector2) -> Dictionary:
 		return {}
 	var virtual_point := (point - _origin()) / factor
 	for zone in _zones:
-		if zone.rect.has_point(virtual_point):
+		if zone.get("header_space", false):
+			if zone.rect.has_point(point / _header_scale()):
+				return zone
+		elif zone.rect.has_point(virtual_point):
 			return zone
 	return {}
 
@@ -208,6 +211,8 @@ func _draw() -> void:
 	draw_string(font, _header_marker, "MAINTENANCE MODE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
 	draw_set_transform(_origin(), 0.0, Vector2.ONE * _factor())
 	for zone in _zones:
+		if zone.get("navigation_only", false):
+			continue
 		var rect: Rect2 = zone.rect.grow(-1.0)
 		var hot: bool = zone.key == _hover or zone.key == selected_key
 		draw_rect(rect, ink if hot else accent, false, 1.6 if hot else 0.8)

@@ -62,11 +62,11 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var rect := Rect2(1, 2, size.x - 2, size.y - 4)
-	if rect.size.x <= 14 or rect.size.y <= 0:
+	if rect.size.x <= 18 or rect.size.y <= 6:
 		return
 	Style.recessed(self, rect, palette_id, available, engaged or _held)
-	Style.striped_cap(self, Rect2(rect.position + Vector2(1, 1), Vector2(7, rect.size.y - 2)), palette_id, available)
-	Style.striped_cap(self, Rect2(rect.end.x - 8, rect.position.y + 1, 7, rect.size.y - 2), palette_id, available)
+	Style.striped_cap(self, Rect2(rect.position + Vector2(2, 2), Vector2(7, rect.size.y - 4)), palette_id, available, true)
+	Style.striped_cap(self, Rect2(rect.end.x - 9, rect.position.y + 2, 7, rect.size.y - 4), palette_id, available, true)
 	if _hover and available:
 		draw_rect(rect, Palettes.color(palette_id, "accent"), false)
 	var font := get_theme_default_font()

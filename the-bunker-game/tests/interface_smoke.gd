@@ -5298,6 +5298,9 @@ func _test_section_collection(readings: Dictionary, palette: String, extent: Vec
 	var fuel_class := GaugeBatch.classify_source_change(prior_source, prior_spans, prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices)
 	check(fuel_class.kind == "fill_only" and fuel_class.gauges == ["DG-01 FUEL"], "Source classifier recognizes fill count and color changes independent of projection")
 	check(GaugeBatch.classify_source_change(prior_source, [], prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices).kind == "invalid_metadata", "Source classifier rejects missing provenance")
+	prior_source = candidate._geometry_commands
+	prior_spans = candidate._gauge_spans
+	prior_backgrounds = candidate._background_indices
 	changed = changed.duplicate(true)
 	changed.banks[0].soc = 0.0
 	changed.banks[0].storage_power_kw = 0.0
@@ -5309,6 +5312,8 @@ func _test_section_collection(readings: Dictionary, palette: String, extent: Vec
 		view.select_equipment("BAT-A")
 		view.show_result({"message": "ACCEPTED", "accepted": true})
 	_check_section_parity(candidate, reference, "combined topology, empty battery, priority, selection and footer")
+	var mixed_class := GaugeBatch.classify_source_change(prior_source, prior_spans, prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices)
+	check(mixed_class.kind == "mixed" and "BAT-A" in mixed_class.gauges, "Source classifier recognizes gauge and nongauge geometry changes")
 	changed = changed.duplicate(true)
 	changed.tie.position_mismatch = true
 	changed.tie.service_condition = "WELD REPORTED"
@@ -5807,11 +5812,12 @@ func _test_instrument_entry_resources() -> void:
 	graphics_capture.record_invalidation_pass(combined_reasons, false)
 	graphics_capture.record_sections(collected_sections, reused_sections)
 	graphics_capture.record_sections(reused_sections, collected_sections)
+	graphics_capture.record_section_changes({"banks": "geometry", "register": "text_only"})
 	graphics_capture.record_geometry_change("fill_only", ["BAT-A"], 3)
 	graphics_capture.record_preparation_work({"generated_groups": 1, "reused_groups": 2, "generated_vertices": 36, "reused_vertices": 72})
 	var graphics: Dictionary = graphics_capture.report().frames.graphics
 	var section_row: Dictionary = graphics["electrical.shapes"]
-	check(section_row.geometry_change_kinds == {"fill_only": 1} and section_row.changed_gauges == {"BAT-A": 1} and section_row.fill_only_all_spans_accepted == 1 and section_row.preparation_work.generated_groups == 1 and section_row.preparation_work.reused_groups == 2, "PREP capture separates source changes, supported spans and CPU reuse")
+	check(section_row.section_change_kinds == {"banks": {"geometry": 1}, "register": {"text_only": 1}} and section_row.geometry_change_kinds == {"fill_only": 1} and section_row.changed_gauges == {"BAT-A": 1} and section_row.fill_only_all_spans_accepted == 1 and section_row.preparation_work.generated_groups == 1 and section_row.preparation_work.reused_groups == 2, "PREP capture separates source changes, supported spans and CPU reuse")
 	check(section_row.section_assembly_passes == 2 and section_row.sections_collected == 3 and section_row.sections_reused == 3 and section_row.section_counts.fuel == {"collected": 1, "reused": 1} and section_row.invalidation_passes == {"full:footer,header,telemetry": 1}, "Section profiler accounts for collected and retained fragments")
 	for factor: String in ["arrows", "shapes"]:
 		var shape_row: Dictionary = graphics["electrical." + factor]

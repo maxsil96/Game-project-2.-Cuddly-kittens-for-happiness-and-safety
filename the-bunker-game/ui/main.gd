@@ -32,6 +32,7 @@ const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
+const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -138,6 +139,7 @@ var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _power_static_cache := true
+var _workspace_geometry: WorkspaceGeometry
 var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
 var _session_view_open := false
@@ -163,6 +165,9 @@ func _ready() -> void:
 	shell = Shell.new()
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_workspace_geometry = WorkspaceGeometry.new()
+	_workspace_geometry.name = "WorkspaceGeometryTarget"
+	add_child(_workspace_geometry)
 	shell.slot_pressed.connect(_dispatch)
 	shell.command_menu.about_to_popup.connect(_capture_menu_context)
 	shell.context_command_requested.connect(_dispatch_menu_context)
@@ -718,6 +723,8 @@ func _render_page() -> void:
 		var service := ServiceCenterPage.new(preferences.palette, page)
 		_logistics_page = service
 		service.presentation_profiler = _active_presentation_profiler
+		if page == ServiceCenterPage.SERVICE:
+			service.workspace_geometry = _workspace_geometry
 		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(service)
 		if navigation_capture != null:
@@ -809,6 +816,8 @@ func _render_page() -> void:
 			navigation_capture.begin_scope("ui.electrical.initialize")
 		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_static_cache)
 		_electrical_overview.presentation_profiler = _active_presentation_profiler
+		if _power_static_cache:
+			_electrical_overview.workspace_geometry = _workspace_geometry
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
 		if navigation_capture != null:

@@ -7,6 +7,8 @@ signal maintenance_service_requested(kind: String, target: String)
 var maintenance_service_provider: Callable
 # Resolve the current opt-in capture at the actual deferred boundary.
 var presentation_profiler: Callable
+const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
+var workspace_geometry: WorkspaceGeometry
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
@@ -100,37 +102,14 @@ func _ready() -> void:
 # A single GPU-resident render target replaces replaying hundreds of static
 # primitives every frame. No pixel readback, image conversion or simulation cache.
 func _create_static_cache() -> void:
-	_static_viewport = SubViewport.new()
-	_static_viewport.name = "StaticSchematicCache"
-	_static_viewport.disable_3d = true
-	_static_viewport.transparent_bg = true
-	_static_viewport.gui_disable_input = true
-	_static_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_static_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
-	_static_viewport.size_2d_override_stretch = true
-	_static_viewport.size = Vector2i(2, 2)
-	add_child(_static_viewport)
-	_static_surface = Control.new()
-	_static_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Match inherited header font, rather than the independent viewport theme.
-	var surface_theme := Theme.new()
-	surface_theme.default_font = get_theme_default_font()
-	_static_surface.theme = surface_theme
-	_static_viewport.add_child(_static_surface)
+	if workspace_geometry == null:
+		workspace_geometry = WorkspaceGeometry.new()
+		add_child(workspace_geometry)
+	workspace_geometry.acquire(self, _draw_cached_geometry, _draw_bridge_geometry)
+	_static_viewport = workspace_geometry.viewport
+	_static_surface = workspace_geometry.surface
+	_static_texture = workspace_geometry.display
 	_static_target = _static_surface
-	_static_surface.draw.connect(_draw_cached_geometry)
-	_static_texture = TextureRect.new()
-	_static_texture.name = "CachedSchematic"
-	_static_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_static_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_static_texture.stretch_mode = TextureRect.STRETCH_SCALE
-	# Viewport textures contain composited premultiplied color.
-	var material := CanvasItemMaterial.new()
-	material.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
-	_static_texture.material = material
-	_static_texture.texture = _static_viewport.get_texture()
-	add_child(_static_texture)
-	_static_texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# Render all lettering directly in the main viewport, with its native
 	# font oversampling and pixel density. The texture holds geometry only.
 	_text_canvas = Control.new()
@@ -141,17 +120,24 @@ func _create_static_cache() -> void:
 	_text_canvas.draw.connect(_draw_direct_text)
 	_resize_static_cache()
 
+func _owns_geometry() -> bool:
+	return is_instance_valid(workspace_geometry) and workspace_geometry.owns(self)
+
+func _exit_tree() -> void:
+	if _owns_geometry():
+		workspace_geometry.release(self)
+
 func _resize_static_cache() -> void:
-	if not is_instance_valid(_static_viewport):
+	if not _owns_geometry():
 		return
 	_size_request_pending = true
 	_invalidate_static()
 
 func _cache_visibility_changed() -> void:
-	if not is_instance_valid(_static_viewport):
+	if not _owns_geometry():
 		return
 	if not is_visible_in_tree():
-		_static_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		workspace_geometry.suspend(self)
 		_geometry_resize_pending = true
 		return
 	_resize_static_cache()
@@ -165,17 +151,13 @@ func _apply_static_size() -> void:
 	# Keep within the renderer's practical texture limit at supported resolutions.
 	pixels = Vector2i(mini(4096, pixels.x), mini(4096, pixels.y))
 	var logical := Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
-	if pixels == _static_pixels and _static_viewport.size_2d_override == logical and _static_surface.size == size:
-		return
 	_static_pixels = pixels
-	_static_viewport.size = pixels
-	_static_viewport.size_2d_override = logical
-	_static_surface.size = size
-	_geometry_resize_pending = true
-	_text_canvas.queue_redraw()
+	if workspace_geometry.apply_size(self, pixels, logical, size):
+		_geometry_resize_pending = true
+		_text_canvas.queue_redraw()
 
 func _invalidate_static() -> void:
-	if is_instance_valid(_static_surface):
+	if _owns_geometry():
 		# Coalesce the snapshot, diagnostics and command-result publications
 		# from one command/tick into a single coherent presentation update.
 		if is_inside_tree() and is_visible_in_tree() and not _static_rebuild_pending:
@@ -186,7 +168,7 @@ func _invalidate_static() -> void:
 
 func _rebuild_static_cache() -> void:
 	_static_rebuild_pending = false
-	if not is_inside_tree() or not is_visible_in_tree() or not is_instance_valid(_static_surface) or size.x <= 0.0 or size.y <= 0.0:
+	if not is_inside_tree() or not is_visible_in_tree() or not _owns_geometry() or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
 	if capture != null:
@@ -203,8 +185,7 @@ func _rebuild_static_cache() -> void:
 	if _geometry_resize_pending or _next_geometry != _geometry_commands:
 		_geometry_commands = _next_geometry
 		_geometry_resize_pending = false
-		_static_surface.queue_redraw()
-		_static_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		workspace_geometry.request_render(self)
 	var header: Array = [] if _readings.is_empty() else [balance_metrics(_readings), "%.0f" % _readings.ac_installed_kw, _diag_axes, _diag_states]
 	var lettering_changed := _next_text != _text_commands
 	var header_changed := header != _header_key
@@ -218,25 +199,34 @@ func _rebuild_static_cache() -> void:
 		capture.end_scope()
 
 func _draw_cached_geometry() -> void:
+	if _owns_geometry():
+		_replay_geometry(_static_surface)
+		workspace_geometry.mark_drawn(self)
+
+func _draw_bridge_geometry() -> void:
+	if _owns_geometry():
+		_replay_geometry(workspace_geometry.bridge)
+
+func _replay_geometry(target: Control) -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
 		return
-	_static_surface.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
+	target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	for command in _geometry_commands:
 		match command[0]:
 			"rect":
-				_static_surface.draw_rect(command[1], command[2], command[3], command[4])
+				target.draw_rect(command[1], command[2], command[3], command[4])
 			"line":
-				_static_surface.draw_line(command[1], command[2], command[3], command[4], true)
+				target.draw_line(command[1], command[2], command[3], command[4], true)
 			"circle":
-				_static_surface.draw_circle(command[1], command[2], command[3])
+				target.draw_circle(command[1], command[2], command[3])
 			"arc":
-				_static_surface.draw_arc(command[1], command[2], command[3], command[4], command[5], command[6], command[7], command[8])
+				target.draw_arc(command[1], command[2], command[3], command[4], command[5], command[6], command[7], command[8])
 			"polyline":
-				_static_surface.draw_polyline(command[1], command[2], command[3], command[4])
+				target.draw_polyline(command[1], command[2], command[3], command[4])
 			"polygon":
-				_static_surface.draw_colored_polygon(command[1], command[2])
-	_static_surface.draw_set_transform(Vector2.ZERO)
+				target.draw_colored_polygon(command[1], command[2])
+	target.draw_set_transform(Vector2.ZERO)
 
 func _draw_direct_text() -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)

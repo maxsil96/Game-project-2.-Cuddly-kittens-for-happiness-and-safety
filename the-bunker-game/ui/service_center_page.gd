@@ -4,6 +4,8 @@ extends "res://ui/logistics_page.gd"
 signal instrument_requested(destination: String)
 signal recovery_requested(action: String, target: String, confirmed: bool)
 var presentation_profiler: Callable
+const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
+var workspace_geometry: WorkspaceGeometry
 const Model = preload("res://simulation/logistics/logistics_system.gd")
 const SERVICE := "logistics_service"
 const SUBPAGES := {
@@ -156,8 +158,8 @@ func _visibility_changed() -> void:
 			button.cancel_command_press()
 		_confirm_id = ""
 		_update_hits()
-		if is_instance_valid(_geometry_viewport):
-			_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if _owns_geometry():
+			workspace_geometry.suspend(self)
 			_geometry_resize_pending = true
 	else:
 		_resize_render_cache()
@@ -307,31 +309,13 @@ func _create_render_cache() -> void:
 			mask.fill_rect(Rect2i(i * GAUGE_PITCH, 0, GAUGE_FILL_WIDTH, GAUGE_SIZE.y), Color.WHITE)
 		_shared_gauge_mask = ImageTexture.create_from_image(mask)
 	_gauge_fill_texture = _shared_gauge_mask
-	_geometry_viewport = SubViewport.new()
-	_geometry_viewport.name = "ServiceGeometryCache"
-	_geometry_viewport.disable_3d = true
-	_geometry_viewport.transparent_bg = true
-	_geometry_viewport.gui_disable_input = true
-	_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_geometry_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
-	_geometry_viewport.size_2d_override_stretch = true
-	_geometry_viewport.size = Vector2i(2, 2)
-	add_child(_geometry_viewport)
-	_geometry_surface = Control.new()
-	_geometry_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_geometry_viewport.add_child(_geometry_surface)
-	_geometry_surface.draw.connect(_draw_cached_geometry)
-	_geometry_texture = TextureRect.new()
-	_geometry_texture.name = "CachedServiceGeometry"
-	_geometry_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_geometry_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_geometry_texture.stretch_mode = TextureRect.STRETCH_SCALE
-	var material := CanvasItemMaterial.new()
-	material.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
-	_geometry_texture.material = material
-	_geometry_texture.texture = _geometry_viewport.get_texture()
-	add_child(_geometry_texture)
-	_geometry_texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if workspace_geometry == null:
+		workspace_geometry = WorkspaceGeometry.new()
+		add_child(workspace_geometry)
+	workspace_geometry.acquire(self, _draw_cached_geometry, _draw_bridge_geometry)
+	_geometry_viewport = workspace_geometry.viewport
+	_geometry_surface = workspace_geometry.surface
+	_geometry_texture = workspace_geometry.display
 	_text_surface = Control.new()
 	_text_surface.name = "DirectServiceText"
 	_text_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -343,8 +327,15 @@ func _viewport_size_changed() -> void:
 	_resize_render_cache()
 	_invalidate_render()
 
+func _owns_geometry() -> bool:
+	return is_instance_valid(workspace_geometry) and workspace_geometry.owns(self)
+
+func _exit_tree() -> void:
+	if _owns_geometry():
+		workspace_geometry.release(self)
+
 func _resize_render_cache() -> void:
-	if not is_instance_valid(_geometry_viewport):
+	if not _owns_geometry():
 		return
 	_size_request_pending = true
 	_invalidate_render()
@@ -354,17 +345,13 @@ func _apply_render_size() -> void:
 	var screen_scale := get_screen_transform().get_scale().abs()
 	var pixels := Vector2i(clampi(ceili(size.x * screen_scale.x), 2, 4096), clampi(ceili(size.y * screen_scale.y), 2, 4096))
 	var logical := Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
-	if pixels == _geometry_pixels and logical == _geometry_viewport.size_2d_override and _geometry_surface.size == size:
-		return
 	_geometry_pixels = pixels
-	_geometry_viewport.size = pixels
-	_geometry_viewport.size_2d_override = logical
-	_geometry_surface.size = size
-	_geometry_resize_pending = true
-	_text_surface.queue_redraw()
+	if workspace_geometry.apply_size(self, pixels, logical, size):
+		_geometry_resize_pending = true
+		_text_surface.queue_redraw()
 
 func _invalidate_render() -> void:
-	if not is_instance_valid(_geometry_viewport):
+	if not _owns_geometry():
 		queue_redraw()
 	elif is_inside_tree() and is_visible_in_tree() and not _rebuild_pending:
 		_rebuild_pending = true
@@ -372,7 +359,7 @@ func _invalidate_render() -> void:
 
 func _rebuild_render_cache() -> void:
 	_rebuild_pending = false
-	if not is_inside_tree() or not is_visible_in_tree() or not is_instance_valid(_geometry_viewport) or size.x <= 0.0 or size.y <= 0.0:
+	if not is_inside_tree() or not is_visible_in_tree() or not _owns_geometry() or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
 	if capture != null:
@@ -387,8 +374,7 @@ func _rebuild_render_cache() -> void:
 	if _geometry_resize_pending or _next_geometry != _geometry_commands:
 		_geometry_commands = _next_geometry
 		_geometry_resize_pending = false
-		_geometry_surface.queue_redraw()
-		_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		workspace_geometry.request_render(self)
 	if _next_text != _text_commands:
 		_text_commands = _next_text
 		_text_surface.queue_redraw()
@@ -396,17 +382,26 @@ func _rebuild_render_cache() -> void:
 		capture.end_scope()
 
 func _draw_cached_geometry() -> void:
+	if _owns_geometry():
+		_replay_geometry(_geometry_surface)
+		workspace_geometry.mark_drawn(self)
+
+func _draw_bridge_geometry() -> void:
+	if _owns_geometry():
+		_replay_geometry(workspace_geometry.bridge)
+
+func _replay_geometry(target: Control) -> void:
 	for command in _geometry_commands:
 		match command[0]:
 			"transform":
-				_geometry_surface.draw_set_transform(command[1], 0.0, command[2])
+				target.draw_set_transform(command[1], 0.0, command[2])
 			"rect":
-				_geometry_surface.draw_rect(command[1], command[2], command[3], command[4])
+				target.draw_rect(command[1], command[2], command[3], command[4])
 			"line":
-				_geometry_surface.draw_line(command[1], command[2], command[3])
+				target.draw_line(command[1], command[2], command[3])
 			"texture":
-				_geometry_surface.draw_texture_rect(command[1], command[2], command[3], command[4])
-	_geometry_surface.draw_set_transform(Vector2.ZERO)
+				target.draw_texture_rect(command[1], command[2], command[3], command[4])
+	target.draw_set_transform(Vector2.ZERO)
 
 func _draw_cached_text() -> void:
 	# Direct live lettering and compact gauge fills share the overlay.
@@ -475,7 +470,7 @@ func _frame(rect: Rect2, role: String = "border") -> void:
 	_shape_rect(rect, _color(role), false, 1.0)
 
 func _draw() -> void:
-	if not is_instance_valid(_geometry_viewport):
+	if instrument != SERVICE:
 		_draw_content()
 
 func _draw_content() -> void:

@@ -9,6 +9,10 @@ const Palettes = preload("res://ui/palettes.gd")
 const SUITE := [[8, "PREP"], [8, "RES"], [16, "RES"], [16, "PREP"], [32, "PREP"], [32, "RES"]]
 const LOCALITY := [[32, "PREP", "WHOLE"], [32, "PREP", "ROW"], [32, "RES", "ROW"], [32, "RES", "WHOLE"]]
 const ENTRY_COMPARE := [[32, "PREP", "ROW", "FORCE"], [32, "PREP", "ROW", "EQUAL"], [32, "RES", "ROW", "EQUAL"], [32, "RES", "ROW", "FORCE"]]
+const REPRESENTATIVE := [[8, "PREP", "ROW", "EQUAL"], [8, "RES", "ROW", "EQUAL"], [16, "RES", "ROW", "EQUAL"], [16, "PREP", "ROW", "EQUAL"]]
+const REPRESENTATIVE_PHASES := ["entry", "idle", "activity", "mixed"]
+const MIXED_REGIMES := ["text", "sparse", "text", "sparse", "text", "broad", "text", "sparse", "text", "sparse", "text", "broad"]
+const MIXED_SPARSE := [1, 3, 7, 9]
 const PHASES := ["entry", "idle", "text", "sparse", "broad", "neutral_1", "repeat_1", "neutral_2", "repeat_2"]
 const SAMPLE_LIMIT := 20000
 const SECOND := 1000000
@@ -38,6 +42,7 @@ var _policy_button: Button
 var _count_button: Button
 var _backend_button: Button
 var _cases: Array = []
+var _representative := false
 var _case_index := 0
 var _phase_index := -1
 var _phase := ""
@@ -101,6 +106,8 @@ func _ready() -> void:
 	_button(runs, "RUN SUITE", func() -> void: start(SUITE))
 	_button(runs, "RUN LOCALITY", func() -> void: start(LOCALITY))
 	_button(runs, "RUN ENTRY", func() -> void: start(ENTRY_COMPARE))
+	_button(runs, "RUN ACTIVE", func() -> void: start(REPRESENTATIVE, true))
+	_button(runs, "PREVIEW ACT", func() -> void: _preview(true))
 	_status = Label.new()
 	_status.text = "DETACHED GRAPHICAL FIXTURE / LIVE STATION PAUSED"
 	_status.add_theme_font_size_override("font_size", 12)
@@ -153,18 +160,19 @@ func _destroy_fixture() -> void:
 		_fixture.queue_free()
 		_fixture = null
 
-func _preview() -> void:
+func _preview(active: bool = false) -> void:
 	if running:
 		return
 	_destroy_fixture()
 	_summary.hide()
 	_workspace.show()
-	_fixture = Fixture.new(_selected_count, _selected_backend, palette, _selected_partition, _selected_policy)
+	_fixture = Fixture.new(_selected_count, _selected_backend, palette, _selected_partition, _selected_policy, active)
 	_workspace.add_child(_fixture)
 	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_status.text = "PREVIEW / %d UNITS / %s / %s / %s" % [_selected_count, _selected_backend, _selected_partition, _selected_policy]
+	_fixture.set_activity_running(active)
+	_status.text = "PREVIEW / %d UNITS / %s / %s / %s%s" % [_selected_count, _selected_backend, _selected_partition, _selected_policy, " / ACTIVE" if active else ""]
 
-func start(cases: Array) -> void:
+func start(cases: Array, representative: bool = false) -> void:
 	if running or cases.is_empty():
 		return
 	for entry in cases:
@@ -172,6 +180,7 @@ func start(cases: Array) -> void:
 			return
 	_destroy_fixture()
 	_station_before = station_snapshot.call() if station_snapshot.is_valid() else {}
+	_representative = representative
 	_cases = cases.duplicate(true)
 	for entry in _cases:
 		if entry.size() == 2:
@@ -192,7 +201,7 @@ func start(cases: Array) -> void:
 	if environment_source.is_valid():
 		result.merge(environment_source.call(), true)
 	result.merge({"mode": "presentation_scale", "case": "process_network", "fixture_version": Fixture.VERSION, "instrumented": true,
-		"geometry_mode": "detached_fixture", "mesh_backend": "per_case", "case_order": _cases.duplicate(true), "cases": [], "status": "running", "interrupted": false}, true)
+		"geometry_mode": "detached_fixture", "mesh_backend": "per_case", "case_order": _cases.duplicate(true), "workload": "representative" if _representative else "isolated", "cases": [], "status": "running", "interrupted": false}, true)
 	# Live Electrical mode is not the selected fixture backend.
 	for key in ["shape_factor", "narrow_invalidation", "section_invalidation", "prepared_reuse", "retained_mesh_resources", "render_omit", "service_geometry_mode"]:
 		result.erase(key)
@@ -243,7 +252,7 @@ func _begin_phase(name: String) -> void:
 		_destroy_fixture()
 		_capture.begin_scope("ui.scale.construct")
 		var before := Time.get_ticks_usec()
-		_fixture = Fixture.new(_case.modules, _case.backend, palette, _case.partition, _case.entry_policy)
+		_fixture = Fixture.new(_case.modules, _case.backend, palette, _case.partition, _case.entry_policy, _representative)
 		_fixture.capture = _capture
 		_fixture.trace_enabled = true
 		_fixture.trace_start_us = _phase_start
@@ -255,6 +264,7 @@ func _begin_phase(name: String) -> void:
 		_fixture.metrics = {}
 		_fixture.capture = _capture
 		_fixture.trace_enabled = false
+		_fixture.set_activity_running(name in ["activity", "mixed"])
 
 func _sample_gap(now: int) -> void:
 	if _frame_us > 0:
@@ -300,18 +310,42 @@ func _phase_report(now: int) -> Dictionary:
 			row["entry_trace_dropped"] = _fixture.trace_dropped
 	return row
 
+func _update_count() -> int:
+	return MIXED_REGIMES.size() if _phase == "mixed" else UPDATES
+
+# Distributed sparse events, one module per row in succession; same deterministic
+# sequence for both backends. Broad events change all modules in one update.
+func _event_spec(ordinal: int) -> Dictionary:
+	if _phase != "mixed":
+		return {"regime": _phase, "module": ordinal}
+	var regime: String = MIXED_REGIMES[ordinal]
+	var module := 0
+	if regime == "sparse":
+		var index := MIXED_SPARSE.find(ordinal)
+		module = (index % Fixture.rows(_fixture.modules)) * Fixture.columns(_fixture.modules) + index % Fixture.columns(_fixture.modules)
+	return {"regime": regime, "module": module}
+
 func _finish_phase(now: int) -> void:
-	if _phase in ["text", "sparse", "broad"]:
+	if _phase in ["idle", "activity"] and _representative:
+		if int(_fixture.metrics.get("geometry_draws", 0)) != 0 or int(_fixture.metrics.get("text_draws", 0)) != 0 or int(_fixture.metrics.get("preparations", 0)) != 0:
+			_finish("unexpected_idle_work")
+			return
+	if _phase in ["activity", "mixed"] and int(_fixture.metrics.get("activity_frames", 0)) <= 0:
+		_finish("missing_activity")
+		return
+	if _phase in ["text", "sparse", "broad", "mixed"]:
 		var expected_geometry := 0
-		for ordinal in range(UPDATES):
-			expected_geometry += _fixture.expected_regions(_phase, ordinal).size()
-		if _applied != UPDATES or _events.size() != UPDATES or int(_fixture.metrics.get("geometry_draws", 0)) != expected_geometry or int(_fixture.metrics.get("text_draws", 0)) != UPDATES:
+		for ordinal in range(_update_count()):
+			var spec := _event_spec(ordinal)
+			expected_geometry += _fixture.expected_regions(spec.regime, spec.module).size()
+		if _applied != _update_count() or _events.size() != _update_count() or int(_fixture.metrics.get("geometry_draws", 0)) != expected_geometry or int(_fixture.metrics.get("text_draws", 0)) != _update_count():
 			_finish("unexpected_phase_work")
 			return
 	_case.phases.append(_phase_report(now))
 	_phase_index += 1
-	if _phase_index < PHASES.size():
-		_begin_phase(PHASES[_phase_index])
+	var phases: Array = REPRESENTATIVE_PHASES if _representative else PHASES
+	if _phase_index < phases.size():
+		_begin_phase(phases[_phase_index])
 		return
 	_case.status = "complete"
 	result.cases.append(_case)
@@ -360,7 +394,7 @@ func _process(_delta: float) -> void:
 	if not is_instance_valid(_fixture) or _fixture.size != _expected_extent or _fixture._projection() != _expected_projection:
 		_finish("layout_changed")
 		return
-	if _phase == "idle":
+	if _phase in ["idle", "activity"]:
 		if now - _phase_start >= 10 * SECOND:
 			_finish_phase(now)
 		return
@@ -397,13 +431,14 @@ func _process(_delta: float) -> void:
 			return
 	if now < _next_due:
 		return
-	if _applied >= UPDATES:
+	if _applied >= _update_count():
 		_finish_phase(now)
 		return
 	var ideal := _phase_start + _applied * SECOND
-	_pending_event = {"ordinal": _applied, "applied_us": now, "lateness_us": maxi(0, now - ideal),
-		"expected_regions": _fixture.expected_regions(_phase, _applied), "region_draws_before": _fixture.region_draws.duplicate(), "geometry_before": _fixture.geometry_draws, "text_before": _fixture.text_draws}
-	_fixture.advance(_phase, _applied)
+	var spec := _event_spec(_applied)
+	_pending_event = {"ordinal": _applied, "regime": spec.regime, "module": spec.module, "applied_us": now, "lateness_us": maxi(0, now - ideal),
+		"expected_regions": _fixture.expected_regions(spec.regime, spec.module), "region_draws_before": _fixture.region_draws.duplicate(), "geometry_before": _fixture.geometry_draws, "text_before": _fixture.text_draws}
+	_fixture.advance(spec.regime, spec.module)
 	_applied += 1
 	_next_due = now + SECOND
 

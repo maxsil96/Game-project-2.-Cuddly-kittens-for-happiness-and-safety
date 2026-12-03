@@ -5,7 +5,8 @@ const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
 const MeshSurface = preload("res://ui/retained_mesh_surface.gd")
 const CANVAS := Vector2(960, 450)
-const VERSION := 3
+const VERSION := 4
+const ACTIVITY_PER_MODULE := 2
 const TRACE_LIMIT := 96
 const MODULE_COMMANDS := 26
 const MODULE_TEXT := 10
@@ -13,6 +14,11 @@ var modules: int
 var backend: String
 var partition: String
 var entry_policy: String
+var with_activity: bool
+var activity_surface: MultiMeshInstance2D
+var activity_mesh: MultiMesh
+var activity_running := false
+var _activity_start_us := 0
 var _layout_key: Array = []
 var regions: Array[Dictionary] = []
 var region_draws: Array[int] = []
@@ -46,12 +52,13 @@ var text_done_us := 0
 var _pending := false
 var _font := Palettes.technical_font()
 
-func _init(count: int = 8, mode: String = "PREP", colors: String = "amber", grouping: String = "WHOLE", policy: String = "FORCE") -> void:
+func _init(count: int = 8, mode: String = "PREP", colors: String = "amber", grouping: String = "WHOLE", policy: String = "FORCE", include_activity: bool = false) -> void:
 	modules = count
 	backend = mode
 	palette = colors
 	partition = grouping
 	entry_policy = policy
+	with_activity = include_activity
 	for i in range(count):
 		states.append(false)
 		fragments.append({})
@@ -203,6 +210,9 @@ func _ready() -> void:
 		target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		target.draw.connect(_draw_region.bind(id))
 	surface = regions[0].target
+	if with_activity:
+		_create_activity()
+	set_process(false)
 	text_surface = Control.new()
 	text_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(text_surface)
@@ -211,6 +221,60 @@ func _ready() -> void:
 	resized.connect(_schedule_rebuild.bind("resize"))
 	set_notify_transform(true)
 	_schedule_rebuild("ready")
+
+# Separate retained flow markers. These are fixture presentation only, not equipment
+# state or simulated flow. The stationary control has the same visible instances.
+func _create_activity() -> void:
+	activity_surface = MultiMeshInstance2D.new()
+	activity_surface.name = "ActivityMarkers"
+	activity_surface.modulate = Palettes.color(palette, "accent")
+	var quad := QuadMesh.new()
+	quad.size = Vector2(3.0, 2.0)
+	activity_mesh = MultiMesh.new()
+	activity_mesh.transform_format = MultiMesh.TRANSFORM_2D
+	activity_mesh.mesh = quad
+	activity_mesh.instance_count = modules * ACTIVITY_PER_MODULE
+	activity_surface.multimesh = activity_mesh
+	add_child(activity_surface)
+	_write_activity(0.0)
+
+static func activity_position(index: int, count: int, elapsed: float) -> Vector2:
+	var module := floori(float(index) / ACTIVITY_PER_MODULE)
+	var offset := float(index % ACTIVITY_PER_MODULE) / ACTIVITY_PER_MODULE
+	var phase := fposmod(elapsed * 0.65 + offset + float(module) * 0.137, 1.0)
+	return origin(module, count) + Vector2(14.0 + phase * 52.0, 24.0)
+
+func _write_activity(elapsed: float) -> void:
+	for i in range(activity_mesh.instance_count):
+		activity_mesh.set_instance_transform_2d(i, Transform2D(0.0, activity_position(i, modules, elapsed)))
+
+func _layout_activity() -> void:
+	if not is_instance_valid(activity_surface):
+		return
+	var design := design_transform()
+	activity_surface.position = design.origin
+	activity_surface.scale = Vector2.ONE * factor()
+
+func set_activity_running(enabled: bool) -> void:
+	if not with_activity or not is_instance_valid(activity_surface):
+		return
+	if enabled == activity_running:
+		return
+	activity_running = enabled
+	if enabled:
+		_activity_start_us = Time.get_ticks_usec()
+	else:
+		_write_activity(0.0)
+	set_process(enabled)
+
+func _process(_delta: float) -> void:
+	if not activity_running or not is_visible_in_tree() or factor() <= 0.0:
+		return
+	_begin("activity")
+	_write_activity(float(Time.get_ticks_usec() - _activity_start_us) / 1000000.0)
+	_add("activity_frames")
+	_add("activity_instances_written", activity_mesh.instance_count)
+	_end()
 
 func _notification(what: int) -> void:
 	if not is_inside_tree() or not is_instance_valid(surface):
@@ -356,6 +420,8 @@ func refresh(layout_changed: bool = false) -> void:
 				_add("avoided_group_submissions", int(regions[id].plan.get("stats", {}).get("triangle_groups", 0)))
 	_trace("queue_text", {"tick": tick})
 	text_surface.queue_redraw()
+	if layout_changed:
+		_layout_activity()
 
 func _draw_region(id: int) -> void:
 	var f := factor()
@@ -482,5 +548,5 @@ func layout_report() -> Dictionary:
 		details.append({"id": id, "source_entries": region.source.size(), "prepared_stats": region.plan.get("stats", {}), "gauge_stats": region.gauge_stats, "draws": region_draws[id], "generation": region.generation, "displayed_generation": region.displayed_generation, "projection": str(region.projection), "live_meshes": region.live})
 	for entry in lettering:
 		chars += str(entry[1]).length()
-	return {"modules": modules, "partition": partition, "entry_policy": entry_policy, "region_count": region_count(), "regions": details,
+	return {"modules": modules, "partition": partition, "entry_policy": entry_policy, "activity_instances": modules * ACTIVITY_PER_MODULE if with_activity else 0, "activity_running": activity_running, "region_count": region_count(), "regions": details,
 		"source_entries": count, "source_types": kinds, "text_entries": lettering.size(), "text_characters": chars, "text_sizes": [11, 12], "design_extent": str(CANVAS), "logical_extent": str(size), "projected_scale": str(projection), "gauge_stats": _combined_stats("gauge"), "prepared_stats": _combined_stats("prepared"), "live_meshes": _live_meshes}

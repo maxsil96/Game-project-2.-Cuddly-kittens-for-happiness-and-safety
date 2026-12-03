@@ -93,6 +93,7 @@ func _run() -> void:
 	await _test_scale_fixture()
 	await _test_scale_regions()
 	await _test_scale_entry_policy()
+	await _test_scale_activity()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -3519,13 +3520,51 @@ func _test_scale_entry_policy() -> void:
 			view.queue_free()
 			await process_frame
 
-func _test_scale_runner(app: Control, snapshot: Dictionary, partition: String = "WHOLE", policy: String = "FORCE") -> void:
+func _test_scale_activity() -> void:
+	for count in [8, 16]:
+		var prep := RenderScaleFixture.new(count, "PREP", "amber", "ROW", "EQUAL", true)
+		var res := RenderScaleFixture.new(count, "RES", "amber", "ROW", "EQUAL", true)
+		for view in [prep, res]:
+			view.size = Vector2(960, 450)
+			root.add_child(view)
+		await process_frame
+		await process_frame
+		check(prep.entry_coherent() and res.entry_coherent(), "Activity fixture initial coherence")
+		check(prep.activity_mesh.instance_count == count * 2 and res.activity_mesh.instance_count == count * 2 and prep.activity_mesh != res.activity_mesh, "Activity bounded independent retained resources")
+		check(prep.activity_surface.get_index() > prep.regions.back().target.get_index() and prep.activity_surface.get_index() < prep.text_surface.get_index(), "Activity retains original geometry/text order")
+		var commands := prep.flattened_commands()
+		var before: Array[int] = prep.region_draws.duplicate()
+		var text_before: int = prep.text_draws
+		for view in [prep, res]:
+			view.metrics = {}
+			view.set_activity_running(true)
+		await process_frame
+		await process_frame
+		check(int(prep.metrics.get("activity_frames", 0)) > 0 and int(prep.metrics.get("activity_instances_written", 0)) == int(prep.metrics.get("activity_frames", 0)) * count * 2, "Activity actual transform write accounting")
+		check(prep.region_draws == before and prep.text_draws == text_before and prep.flattened_commands() == commands and prep.entry_coherent(), "Activity only never invalidates geometry or text")
+		for view in [prep, res]:
+			view.metrics = {}
+			view.advance("sparse", RenderScaleFixture.columns(count))
+		await process_frame
+		await process_frame
+		check(prep.entry_coherent() and res.entry_coherent() and prep.flattened_commands() == res.flattened_commands() and prep.lettering == res.lettering and int(prep.metrics.get("geometry_draws", 0)) == 1, "Activity concurrent sparse update preserves exact backend parity and locality")
+		for view in [prep, res]:
+			view.set_activity_running(false)
+			view.metrics = {}
+		await process_frame
+		await process_frame
+		check(int(prep.metrics.get("activity_frames", 0)) == 0 and not prep.is_processing(), "Stationary activity control stops per-frame work")
+		for view in [prep, res]:
+			root.remove_child(view)
+			view.queue_free()
+
+func _test_scale_runner(app: Control, snapshot: Dictionary, partition: String = "WHOLE", policy: String = "FORCE", representative: bool = false) -> void:
 	check(_press_config_button(app, "SCALE BENCH") and app._scale_open and app._scale_page is RenderScalePage and app.station_session.is_config_paused(), "Scale developer page opens with station paused")
 	var runner: RenderScalePage = app._scale_page
 	if not is_instance_valid(runner):
 		return
 	await process_frame
-	runner.start([[8, "PREP", partition, policy]])
+	runner.start([[8, "PREP", partition, policy]], representative)
 	runner.set_process(false)
 	app._dispatch(0)
 	check(runner.running and app.page == "settings", "Scale runner blocks subsystem navigation")
@@ -3540,20 +3579,27 @@ func _test_scale_runner(app: Control, snapshot: Dictionary, partition: String = 
 	check(runner._phase == "idle", "Scale runner observes initial entry before idle")
 	runner._phase_start -= 10 * RenderScalePage.SECOND
 	runner._process(0.0)
-	for phase in ["text", "sparse", "broad"]:
+	if representative:
+		check(runner._phase == "activity", "Representative runner enters animated-only phase")
+		await process_frame
+		await process_frame
+		runner._phase_start -= 10 * RenderScalePage.SECOND
+		runner._process(0.0)
+	var update_phases: Array = ["mixed"] if representative else ["text", "sparse", "broad"]
+	for phase in update_phases:
 		if not runner.running or runner._phase != phase:
 			check(false, "Scale runner entered expected update phase " + phase)
 			break
-		for i in range(RenderScalePage.UPDATES):
+		for i in range(runner._update_count()):
 			runner._next_due = 0
 			runner._process(0.0)
 			await process_frame
 			await process_frame
 			runner._process(0.0)
-		check(runner._events.size() == RenderScalePage.UPDATES, "Scale runner observes every scheduled update")
+		check(runner._events.size() == runner._update_count(), "Scale runner observes every scheduled update")
 		runner._next_due = 0
 		runner._process(0.0)
-	for repeat in range(2):
+	for repeat in range(0 if representative else 2):
 		if not runner.running:
 			break
 		runner._phase_start -= RenderScalePage.SECOND
@@ -3563,11 +3609,16 @@ func _test_scale_runner(app: Control, snapshot: Dictionary, partition: String = 
 		runner._process(0.0)
 		runner._phase_start -= 2 * RenderScalePage.SECOND
 		runner._process(0.0)
-	check(not runner.running and runner.result.get("status") == "complete" and runner.result.get("station_unchanged", false) and runner.result.cases.size() == 1 and runner.result.cases[0].phases.size() == 9, "Scale runner completes nine phases with unchanged station: " + partition)
+	check(not runner.running and runner.result.get("status") == "complete" and runner.result.get("station_unchanged", false) and runner.result.cases.size() == 1 and runner.result.cases[0].phases.size() == (4 if representative else 9), "Scale runner completes expected phases with unchanged station: " + partition)
 	if runner.result.get("status") == "complete":
 		var entry: Dictionary = runner.result.cases[0].phases[0]
 		check(runner.result.cases[0].partition == partition and runner.result.cases[0].entry_policy == policy and not entry.entry_trace.is_empty() and entry.entry_trace.size() <= RenderScaleFixture.TRACE_LIMIT and entry.first_observed_frame_us >= 0, "Scale report records partition and bounded coherent entry trace")
-	runner.start([[8, "RES", partition, policy]])
+		if representative:
+			var mixed: Dictionary = runner.result.cases[0].phases[3]
+			check(runner.result.workload == "representative" and mixed.events.size() == 12 and int(mixed.work.activity_frames) > 0 and int(mixed.work.geometry_draws) == 8 and int(mixed.work.text_draws) == 12, "Representative mixed exact workload accounting")
+			for i in range(mixed.events.size()):
+				check(mixed.events[i].regime == RenderScalePage.MIXED_REGIMES[i] and mixed.events[i].actual_regions == mixed.events[i].expected_regions, "Representative mixed schedule and exact regional callbacks")
+	runner.start([[8, "RES", partition, policy]], representative)
 	runner.set_process(false)
 	app._dispatch(7)
 	check(not runner.running and runner.result.get("status") == "cancelled" and runner.result.get("station_unchanged", false), "Scale contextual cancel preserves station and partial report")
@@ -3947,6 +3998,7 @@ func _test_rendering_preferences() -> void:
 	await _test_scale_runner(app, snapshot)
 	await _test_scale_runner(app, snapshot, "ROW")
 	await _test_scale_runner(app, snapshot, "ROW", "EQUAL")
+	await _test_scale_runner(app, snapshot, "ROW", "EQUAL", true)
 	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
 	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
 	app._dispatch(7)

@@ -33,7 +33,7 @@ static func metadata() -> Dictionary:
 		"revision": _revision()}
 
 static func _scale_summary(result: Dictionary) -> String:
-	var lines: Array[String] = ["MERIDIAN // PRESENTATION SCALE BENCHMARK", "Status: %s / fixture v%s / wall %.3f s / station unchanged: %s" % [result.get("status", ""), result.get("fixture_version", 0), float(result.get("wall_us", 0)) / 1000000.0, result.get("station_unchanged", false)],
+	var lines: Array[String] = ["MERIDIAN // PRESENTATION SCALE BENCHMARK / " + str(result.get("workload", "isolated")).to_upper(), "Status: %s / fixture v%s / wall %.3f s / station unchanged: %s" % [result.get("status", ""), result.get("fixture_version", 0), float(result.get("wall_us", 0)) / 1000000.0, result.get("station_unchanged", false)],
 		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")],
 		"Renderer: %s / GPU: %s / window: %s / cap: %s / VSync: %s" % [result.get("rendering_method", ""), result.get("gpu", ""), result.get("window_size", ""), result.get("max_fps", 0), result.get("vsync", "")],
 		"Frame-start gaps, not GPU timings. Entry and phase transition samples are separate."]

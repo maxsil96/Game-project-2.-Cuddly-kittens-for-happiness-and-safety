@@ -23,13 +23,14 @@ var _native_geometry: bool
 var _batched_geometry: bool
 var _mesh_geometry: bool
 var _mixed_geometry: bool
+var _gauge_geometry: bool
 var _graphics_uncapped: bool
 const RenderProbe = preload("res://ui/render_probe.gd")
 var _render_omit: String
 var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", native_geometry: bool = false, graphics_uncapped: bool = false, render_omit: String = "none", batched_geometry: bool = false, mesh_geometry: bool = false, mixed_geometry: bool = false) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", native_geometry: bool = false, graphics_uncapped: bool = false, render_omit: String = "none", batched_geometry: bool = false, mesh_geometry: bool = false, mixed_geometry: bool = false, gauge_geometry: bool = false) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -45,6 +46,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_batched_geometry = batched_geometry
 	_mesh_geometry = mesh_geometry
 	_mixed_geometry = mixed_geometry
+	_gauge_geometry = gauge_geometry
 	_graphics_uncapped = graphics_uncapped
 	_render_omit = render_omit
 	_logistics_activity_preview = logistics_activity_preview
@@ -138,17 +140,19 @@ func _build_debug() -> void:
 	_label("SIMULATION PAUSED // Explicit developer actions.", 14, "accent")
 	_label("POWER / RENDERING", 18, "text_bright")
 	var cache_row := _row("GEOMETRY")
-	(cache_row.get_child(0) as Control).custom_minimum_size.x = 100
+	(cache_row.get_child(0) as Control).custom_minimum_size.x = 75
+	cache_row.add_theme_constant_override("separation", 4)
 	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache and not _native_geometry)
 	_setting(cache_row, "DIRECT", "power_static_cache", false, not _power_static_cache)
 	_setting(cache_row, "NATIVE", "native_geometry", true, _native_geometry and not _batched_geometry)
 	_setting(cache_row, "BATCHED", "batched_geometry", true, _batched_geometry and not _mesh_geometry)
 	_setting(cache_row, "MESH", "mesh_geometry", true, _mesh_geometry and not _mixed_geometry)
-	_setting(cache_row, "MIXED", "mixed_geometry", true, _mixed_geometry)
+	_setting(cache_row, "MIXED", "mixed_geometry", true, _mixed_geometry and not _gauge_geometry)
+	_setting(cache_row, "GAUGE", "gauge_geometry", true, _gauge_geometry)
 	_setting(cache_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
 	var next_omit: String = RenderProbe.MODES[(RenderProbe.MODES.find(_render_omit) + 1) % RenderProbe.MODES.size()]
 	_button(cache_row, "OMIT: " + _render_omit.to_upper(), func() -> void: setting_requested.emit("render_omit", next_omit), _render_omit != "none", _native_geometry and not _batched_geometry)
-	_label("MESH: strokes. MIXED: strokes + circles. Both SERVICE BATCHED. DIRECT: POWER / DISTR. OMIT: NATIVE only.", 13, "muted")
+	_label("GAUGE: MIXED + guarded bars. MESH: strokes. MIXED: + circles. SERVICE BATCHED. OMIT: NATIVE only.", 13, "muted")
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
 	_setting(logistics_row, "PREVIEW ON", "logistics_activity_preview", true, _logistics_activity_preview)

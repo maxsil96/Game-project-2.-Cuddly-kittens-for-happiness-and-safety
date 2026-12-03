@@ -32,6 +32,7 @@ const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
+const PresentationResources = preload("res://ui/presentation_resources.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -137,7 +138,8 @@ var _profile_start_us := 0
 var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
-var _power_static_cache := true
+var _graphics_uncapped := false
+var _presentation_resources := PresentationResources.new()
 var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
 var _session_view_open := false
@@ -604,6 +606,21 @@ func _save_and_render() -> void:
 	_render()
 
 func _render() -> void:
+	var capture := _profile_capture
+	if capture == null:
+		_render_page()
+		return
+	if page not in ["electrical", ServiceCenterPage.SERVICE]:
+		capture.cancel_navigation_window()
+		_render_page()
+		return
+	var destination := "electrical" if page == "electrical" else "service"
+	capture.record_navigation(destination, _effective_geometry_mode(destination))
+	capture.begin_scope("ui.navigation." + destination)
+	_render_page()
+	capture.end_scope()
+
+func _render_page() -> void:
 	# A compatible destination registers its instrument during construction.
 	# Unsupported destinations exit effective mode; restoration is deferred.
 	var retain_maintenance := _maintenance_mode
@@ -642,7 +659,12 @@ func _render() -> void:
 		_overview_selection = _electrical_overview.selected_id
 	if is_instance_valid(_distribution) and not _distribution.feeder_id.is_empty():
 		_feeder_selections[_distribution.feeder_id] = _distribution.selected_id
+	var navigation_capture: SimulationProfiler = _profile_capture if page in ["electrical", ServiceCenterPage.SERVICE] else null
+	if navigation_capture != null:
+		navigation_capture.begin_scope("ui.navigation.palette")
 	shell.apply_palette(preferences.palette)
+	if navigation_capture != null:
+		navigation_capture.end_scope()
 	shell.alert_bar.refresh(station_session.state.alerts.readings())
 	_alert_register = null
 	_archive_page = null
@@ -693,13 +715,23 @@ func _render() -> void:
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	if page == ServiceCenterPage.SERVICE or page in ServiceCenterPage.SUBPAGES:
 		shell.heading.text = "MFD // LOGISTICS / SERVICE CENTER"
+		if navigation_capture != null:
+			navigation_capture.begin_scope("ui.service.initialize")
 		var service := ServiceCenterPage.new(preferences.palette, page)
 		_logistics_page = service
+		service.presentation_profiler = _active_presentation_profiler
+		service.shared_resources = _presentation_resources
 		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(service)
+		if navigation_capture != null:
+			navigation_capture.end_scope()
 		service.instrument_requested.connect(_open_service_instrument.bind(service))
 		service.recovery_requested.connect(_service_recovery_command.bind(service))
+		if navigation_capture != null:
+			navigation_capture.begin_scope("ui.service.initial_readings")
 		_refresh_service_instrument(service)
+		if navigation_capture != null:
+			navigation_capture.end_scope()
 		if page == ServiceCenterPage.SERVICE:
 			_bind(captions, 0, "DIAG.", "logistics_diagnostics")
 			_bind(captions, 1, "SCHEDULE", "logistics_schedule")
@@ -755,7 +787,7 @@ func _render() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset())
+			_debug_view_open, _logistics_activity_preview, station_session.logistics_debug_preset(), _graphics_uncapped)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -776,15 +808,25 @@ func _render() -> void:
 			_bind(captions, 7, "BACK", "home")
 	elif page == "electrical":
 		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
-		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_static_cache)
+		if navigation_capture != null:
+			navigation_capture.begin_scope("ui.electrical.initialize")
+		_electrical_overview = ElectricalOverview.new(preferences.palette)
+		_electrical_overview.presentation_profiler = _active_presentation_profiler
+		_electrical_overview.shared_resources = _presentation_resources
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
+		if navigation_capture != null:
+			navigation_capture.end_scope()
 		_electrical_overview.command_requested.connect(_dispatch_schematic_command)
 		_electrical_overview.maintenance_service_provider = func(target: String) -> Dictionary:
 			return station_session.state.equipment_service_reading(target)
 		_electrical_overview.maintenance_service_requested.connect(_dispatch_maintenance_service.bind(_electrical_overview))
 		_electrical_overview.select_equipment(_overview_selection)
+		if navigation_capture != null:
+			navigation_capture.begin_scope("ui.electrical.initial_readings")
 		_refresh_overview()
+		if navigation_capture != null:
+			navigation_capture.end_scope()
 		_register_maintenance_instrument(_electrical_overview, retain_maintenance)
 		_bind(captions, 0, "GEO", "section:geo")
 		_bind(captions, 1, "DIESEL", "section:diesel")
@@ -980,7 +1022,7 @@ func _render() -> void:
 		return
 	elif page == "distribution":
 		shell.heading.text = "MFD // DISTRIBUTION"
-		_distribution = Distribution.new(preferences.palette, _distribution_target, _power_static_cache)
+		_distribution = Distribution.new(preferences.palette, _distribution_target, true)
 		_distribution.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_distribution)
 		_distribution.slots_changed.connect(_update_distribution_slots)
@@ -1055,7 +1097,6 @@ func _clear_balance_hover() -> void:
 	_balance_pressed = false
 	if is_instance_valid(_balance_header):
 		_balance_header.mouse_default_cursor_shape = Control.CURSOR_ARROW
-		_balance_header.tooltip_text = ""
 		_balance_header.queue_redraw()
 
 func _balance_header_input(event: InputEvent) -> void:
@@ -1070,7 +1111,6 @@ func _balance_header_input(event: InputEvent) -> void:
 		if hot != _balance_hot:
 			_balance_hot = hot
 			_balance_header.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hot else Control.CURSOR_ARROW
-			_balance_header.tooltip_text = ("DIAGNOSTICS / ALREADY OPEN" if page == "diagnostics" else "INSPECT DIAGNOSTICS") if hot else ""
 			_balance_header.queue_redraw()
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			_balance_header.accept_event()
@@ -1735,8 +1775,9 @@ func _bind(captions: Array[String], slot: int, caption: String, action: String) 
 
 func _configuration_setting(kind: String, value: Variant) -> void:
 	if _debug_view_open:
-		if page == "settings" and kind == "power_static_cache" and value is bool:
-			_power_static_cache = value
+		if page == "settings" and kind == "graphics_uncapped" and value is bool:
+			_graphics_uncapped = value
+			Engine.max_fps = 0 if _graphics_uncapped else preferences.fps_limit
 			_render()
 		elif page == "settings" and kind == "logistics_activity_preview" and value is bool and value != _logistics_activity_preview:
 			_logistics_activity_preview = value
@@ -1840,10 +1881,48 @@ func _close_debug_view() -> void:
 	_render()
 
 # Developer captures are session-local and never serialized as station state.
+# Instruments resolve the current capture at a deferred drawing boundary;
+# they never retain a stopped capture or hold a scope across frames.
+func _active_presentation_profiler() -> SimulationProfiler:
+	return _profile_capture
+
+func _effective_geometry_mode(destination: String) -> String:
+	# Keep established capture bucket names for comparison with historical reports.
+	return "shapes" if destination == "electrical" else ("regional" if destination == "service" else "cached")
+
 func _profile_environment() -> Dictionary:
+	var graphical := DisplayServer.get_name() != "headless"
+	var root_texture_size := "unavailable"
+	var window := get_window()
+	var viewport := get_viewport()
+	if graphical and viewport.get_texture() != null:
+		root_texture_size = str(viewport.get_texture().get_size())
 	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
-		"fps_limit": preferences.fps_limit, "resolution": str(get_viewport_rect().size),
-		"power_static_cache": _power_static_cache, "logistics_activity_preview": _logistics_activity_preview}
+		"fps_limit": preferences.fps_limit, "max_fps": Engine.max_fps, "resolution": str(get_viewport_rect().size),
+		"window_size": str(window.size), "root_texture_size": root_texture_size,
+		"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+		# Fixed legacy fields retain comparability with archived report metadata.
+		"render_omit": "none",
+		"mesh_backend": "triangle_array",
+		"shape_factor": "shapes", "narrow_invalidation": false, "section_invalidation": true, "prepared_reuse": true, "retained_mesh_resources": false, "regional_geometry": true,
+		"resolution_audit": {"requested": str(preferences.resolution()), "window_mode": int(window.mode),
+			"content_scale_size": str(window.content_scale_size), "content_scale_factor": window.content_scale_factor,
+			"content_scale_mode": int(window.content_scale_mode), "content_scale_aspect": int(window.content_scale_aspect),
+			"root_visible_rect": str(viewport.get_visible_rect()), "root_stretch": str(viewport.get_stretch_transform()),
+			"root_final": str(viewport.get_final_transform()), "root_screen": str(viewport.get_screen_transform()),
+			"screen_size": str(DisplayServer.screen_get_size(window.current_screen)) if graphical else "unavailable",
+			"screen_scale": DisplayServer.screen_get_scale(window.current_screen) if graphical else 0.0,
+			"screen_dpi": DisplayServer.screen_get_dpi(window.current_screen) if graphical else 0},
+		"vsync_reported": str(DisplayServer.window_get_vsync_mode()) if graphical else "unavailable",
+		"rendering_method": RenderingServer.get_current_rendering_method() if graphical else "headless",
+		"rendering_driver": RenderingServer.get_current_rendering_driver_name() if graphical else "headless",
+		"gpu": RenderingServer.get_video_adapter_name() if graphical else "unavailable",
+		"gpu_api": RenderingServer.get_video_adapter_api_version() if graphical else "unavailable",
+		"gpu_driver_info": Array(OS.get_video_adapter_driver_info()) if graphical else [],
+		"palette": preferences.palette, "embedded": Engine.is_embedded_in_editor(),
+		"production_renderers": {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached"},
+		"power_static_cache": false, "geometry_mode": _effective_geometry_mode("electrical"),
+		"service_geometry_mode": _effective_geometry_mode("service"), "logistics_activity_preview": _logistics_activity_preview}
 
 func _start_live_profile() -> void:
 	_profile_capture = SimulationProfiler.new()
@@ -1878,7 +1957,12 @@ func _process(_delta: float) -> void:
 	if _profile_capture != null:
 		var now := Time.get_ticks_usec()
 		if _profile_frame_us > 0:
-			_profile_capture.record_frame_gap(now - _profile_frame_us)
+			if _profile_capture.record_frame_gap(now - _profile_frame_us) and DisplayServer.get_name() != "headless":
+				var viewport := get_viewport()
+				_profile_capture.record_canvas_sample(
+					viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+					viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
+					viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))
 		_profile_frame_us = now
 	elif _profile_benchmark.running:
 		_profile_benchmark.tick()
@@ -2129,7 +2213,7 @@ func _select_rendering_preference(kind: String, value: Variant) -> void:
 	_save_and_render()
 
 func _apply_rendering_preferences() -> void:
-	Engine.max_fps = preferences.fps_limit
+	Engine.max_fps = 0 if _graphics_uncapped else preferences.fps_limit
 	shell.set_fps_overlay_enabled(preferences.show_fps)
 	_vsync_notice = ""
 	if DisplayServer.get_name() == "headless":

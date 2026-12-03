@@ -1,0 +1,75 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: interactive / workload: live_session / instrumented: true
+Completed seconds: 33 / wall seconds: 33.670 / measured work seconds: 0.653
+Correctness: not checked (live gameplay) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev de74f22df05958b73b2ddd892d4950893869eeb2
+Electrical solver mode: conditional
+Simulated s / wall s: 0.98
+Steps: 33 / median 6.132 ms / P95 7.531 ms / P99 7.932 ms / max 7.932 ms
+Frame max gap: 184.967 ms; step percentile samples: 33
+NAVIGATION (first/repeat in capture; next two frame gaps, not GPU timings)
+electrical.first | visits 1 | sampled gaps 2 | max 184.967 ms
+service.first | visits 1 | sampled gaps 2 | max 128.940 ms
+GRAPHICS / main viewport counters only; steady gaps exclude first two after entry
+Renderer: gl_compatibility / opengl3_angle / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / window: (1366, 768) / reported root texture: (1749.0, 984.0) / effective cap: 0
+OMIT (NATIVE diagnostic only): none
+Resolution audit: { "requested": "(1366, 768)", "window_mode": 3, "content_scale_size": "(1024, 600)", "content_scale_factor": 1.0, "content_scale_mode": 1, "content_scale_aspect": 4, "root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]", "root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "screen_size": "(1366, 768)", "screen_scale": 1.0, "screen_dpi": 96 }
+ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)
+electrical.native | gaps 533 | samples 533 | p50/p95/p99/max 28.674 / 31.609 / 37.259 / 54.785 ms
+  compositions 2 | geometry updates 1 | text updates 2 | latest commands { "line": 82, "circle": 40, "arc": 4, "polyline": 3, "polygon": 5, "rect": 117 } | text entries 100
+  layout: { "logical_size": "(1013.0, 468.0)", "screen_scale": "(1.0, 1.0)", "viewport_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "global_with_canvas": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "viewport_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "cache_pixels": "not applicable", "omit": "none", "geometry_replay_entries": 251 }
+  root canvas samples 35 | mean/max draws 441.0/441 | mean objects 2741.1 | mean vertices 8385.2
+service.native | gaps 709 | samples 709 | p50/p95/p99/max 21.927 / 24.557 / 42.930 / 101.592 ms
+  compositions 17 | geometry updates 2 | text updates 17 | latest commands { "transform": 4, "rect": 170, "line": 10, "texture": 13 } | text entries 111
+  layout: { "logical_size": "(1013.0, 468.0)", "screen_scale": "(1.0, 1.0)", "viewport_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "global_with_canvas": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "viewport_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "cache_pixels": "not applicable", "omit": "none", "geometry_replay_entries": 197 }
+  root canvas samples 47 | mean/max draws 378.3/379 | mean objects 1225.2 | mean vertices 2960.3
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+ui.service.geometry.refresh | 16 | 118.095 | 118.095 | 7.381 | 8.784 | 18.1%
+ui.service.text.draw | 18 | 103.727 | 103.727 | 5.763 | 19.851 | 15.9%
+ui.electrical.text.draw | 3 | 53.868 | 53.868 | 17.956 | 34.995 | 8.2%
+electrical.diagnostics | 33 | 48.649 | 48.649 | 1.474 | 1.777 | 7.4%
+session.readings_publication | 33 | 44.155 | 44.155 | 1.338 | 2.631 | 6.8%
+ui.service.replay.native | 3 | 43.757 | 43.757 | 14.586 | 22.136 | 6.7%
+station.readiness | 66 | 38.649 | 38.649 | 0.586 | 0.863 | 5.9%
+station.demand | 66 | 31.456 | 28.328 | 0.477 | 1.605 | 4.3%
+ui.electrical.replay.native | 2 | 26.867 | 26.867 | 13.434 | 26.851 | 4.1%
+ui.service.initialize | 1 | 17.981 | 17.981 | 17.981 | 17.981 | 2.8%
+station.step | 33 | 207.245 | 13.252 | 6.280 | 7.932 | 2.0%
+station.alerts | 33 | 11.444 | 11.444 | 0.347 | 0.557 | 1.8%
+network.advance | 33 | 16.030 | 11.112 | 0.486 | 0.567 | 1.7%
+electrical.reuse_check | 66 | 10.401 | 10.401 | 0.158 | 0.321 | 1.6%
+ui.electrical.geometry.first | 1 | 9.467 | 9.467 | 9.467 | 9.467 | 1.4%
+ui.service.geometry.first | 1 | 8.959 | 8.959 | 8.959 | 8.959 | 1.4%
+network.invalidate_local | 132 | 8.658 | 8.658 | 0.066 | 0.113 | 1.3%
+logistics.advance | 33 | 8.030 | 8.030 | 0.243 | 0.331 | 1.2%
+ui.electrical.geometry.refresh | 1 | 7.712 | 7.712 | 7.712 | 7.712 | 1.2%
+network.reconcile | 33 | 10.478 | 6.282 | 0.318 | 0.400 | 1.0%
+satellite.advance | 33 | 5.302 | 5.302 | 0.161 | 0.188 | 0.8%
+electrical.step | 33 | 14.831 | 4.430 | 0.449 | 0.632 | 0.7%
+ui.electrical.initialize | 1 | 3.655 | 3.655 | 3.655 | 3.655 | 0.6%
+electrical.solve | 3 | 3.128 | 3.128 | 1.043 | 1.133 | 0.5%
+ui.electrical.initial_readings | 1 | 3.048 | 3.048 | 3.048 | 3.048 | 0.5%
+station.reconcile | 33 | 110.364 | 2.538 | 3.344 | 4.987 | 0.4%
+station.traffic | 33 | 2.308 | 2.308 | 0.070 | 0.088 | 0.4%
+communications.advance | 33 | 2.256 | 2.256 | 0.068 | 0.089 | 0.3%
+ui.navigation.electrical | 1 | 8.827 | 2.116 | 8.827 | 8.827 | 0.3%
+ui.service.initial_readings | 1 | 1.342 | 1.342 | 1.342 | 1.342 | 0.2%
+ui.navigation.service | 1 | 20.442 | 1.110 | 20.442 | 20.442 | 0.2%
+hf.advance | 33 | 0.866 | 0.866 | 0.026 | 0.032 | 0.1%
+station.observations | 33 | 0.691 | 0.691 | 0.021 | 0.055 | 0.1%
+external.advance | 33 | 0.465 | 0.465 | 0.014 | 0.020 | 0.1%
+network.schedule_auto | 33 | 0.254 | 0.254 | 0.008 | 0.009 | 0.0%
+network.schedule_remote | 33 | 0.202 | 0.202 | 0.006 | 0.008 | 0.0%
+ui.navigation.palette | 2 | 0.017 | 0.017 | 0.009 | 0.009 | 0.0%
+Elapsed solver intervals: 33 / reused 33 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259229 | 7.932
+259220 | 7.531
+259232 | 7.283
+259210 | 7.227
+259224 | 6.705
+259234 | 6.695
+259222 | 6.437
+259226 | 6.423
+259217 | 6.301
+259227 | 6.263

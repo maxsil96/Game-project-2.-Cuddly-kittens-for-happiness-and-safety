@@ -16,6 +16,9 @@ const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const PreparedStroke = preload("res://ui/prepared_stroke.gd")
+const GaugeBatch = preload("res://ui/gauge_batch.gd")
+const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
@@ -79,8 +82,13 @@ func _run() -> void:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
 	await _test_configuration_layout()
+	_test_prepared_strokes()
+	_test_mixed_geometry()
+	_test_gauge_batch()
+	_test_prepared_shapes()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
+	await _test_instrument_entry_resources()
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
@@ -720,6 +728,14 @@ func _run() -> void:
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal", "Management navigation")
 	check(is_instance_valid(app._balance_header) and ElectricalOverview.balance_metrics(app._balance_snapshot)[1].label == "DEL / DEMAND", "Shared station demand header on management")
 	check(app._balance_axes.size() == 3 and app._balance_states.size() == 3, "All diagnostic annunciators include named states")
+	# Header width is assigned by the deferred container layout.
+	await process_frame
+	await process_frame
+	var balance_motion := InputEventMouseMotion.new()
+	balance_motion.position = ElectricalOverview.diagnostic_rect(app._balance_header.size.x).get_center() * ElectricalOverview.header_scale(app._balance_header.size.x)
+	app._balance_header.gui_input.emit(balance_motion)
+	check(app._balance_hot and app._balance_header.tooltip_text.is_empty() and app._balance_header.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND, "Shared electrical header retains hover without legacy popup")
+	app._clear_balance_hover()
 	check(ElectricalOverview.DIAGNOSTIC_RECT.size.x < 324.0 and ElectricalOverview.DIAGNOSTIC_RECT.size.x > 88.0 and ElectricalOverview.POWER_START > ElectricalOverview.DIAGNOSTIC_RECT.end.x, "Compact diagnostic block retains room for named states")
 	check(ElectricalOverview.HEADER_SIZE.y < 52.0 and app._balance_header.custom_minimum_size.y == ElectricalOverview.HEADER_SIZE.y, "Compact shared strip reduces subsystem minimum height")
 	for width in [800.0, 960.0, 1366.0, 2560.0]:
@@ -1009,8 +1025,9 @@ func _run() -> void:
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
 	check(instrument._interaction_canvas.get_parent() == instrument and instrument._interaction_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._interaction_canvas.draw.is_connected(instrument._draw_interactions), "POWER interaction overlay is independent and non-interactive")
-	check(instrument._static_target == instrument._static_surface and instrument._static_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._static_viewport.gui_disable_input, "Static schematic cache is separate and non-interactive")
-	check(instrument._static_surface.draw.is_connected(instrument._draw_cached_geometry) and instrument._static_texture.texture == instrument._static_viewport.get_texture(), "Static cache uses retained render target")
+	check(instrument._draw_regions.size() == 4, "Production schematic uses four native geometry surfaces")
+	for region in instrument._draw_regions:
+		check(region.target.get_parent() == instrument and region.target.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Regional schematic geometry cannot consume input")
 	check(instrument._text_canvas.get_parent() == instrument and instrument._text_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._text_canvas.draw.is_connected(instrument._draw_direct_text), "Cached schematic text is drawn in the main viewport")
 	instrument._rebuild_static_cache()
 	check(not instrument._geometry_commands.is_empty() and not instrument._text_commands.is_empty(), "Static cache records shapes and text separately")
@@ -1051,6 +1068,12 @@ func _run() -> void:
 	check(stopped_key != instrument._static_signature(operation), "Generator aborted-start glyph invalidates static presentation")
 	var cached_regions: Array = instrument._hit_regions()
 	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
+	var hover_motion := InputEventMouseMotion.new()
+	hover_motion.position = ElectricalOverview.diagnostic_rect(instrument.size.x).get_center() * ElectricalOverview.header_scale(instrument.size.x)
+	instrument._gui_input(hover_motion)
+	check(instrument._hover_target == "diagnostics" and not instrument._hover_hint().is_empty() and instrument.tooltip_text.is_empty() and instrument.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND, "Electrical hover retains contextual hint and cursor without popup")
+	instrument._clear_hover()
+	check(instrument._hover_target.is_empty() and instrument.tooltip_text.is_empty() and instrument.mouse_default_cursor_shape == Control.CURSOR_ARROW, "Electrical hover clears without popup")
 	var unrelated_regions: Dictionary = snapshot.duplicate(true)
 	unrelated_regions.fuel_l -= 0.1
 	instrument.refresh(unrelated_regions)
@@ -1881,6 +1904,7 @@ func _test_weld_tie_debug() -> void:
 			app._dispatch(7)
 			await process_frame
 		overview = app._electrical_overview
+		check(is_instance_valid(overview._tie_fault_effect) and overview._tie_fault_effect.is_processing(), "Faulted overview reentry reconstructs retained mismatch layer")
 		app._set_maintenance_mode(true)
 		_click_schematic(overview, Vector2(480, 157))
 		var details: Dictionary = overview._maintenance._details
@@ -1957,6 +1981,20 @@ func _test_weld_tie_debug() -> void:
 			check(overlay._popup_hover.is_empty(), "Pointer exit clears button highlight")
 			_comms_click(repair_point)
 			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false), "Actual popup repair request dispatches")
+			var dispatched_state: Dictionary = state.export_state()
+			app._dispatch(4)
+			_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+			await process_frame
+			check(app.page == "logistics_service" and state.export_state() == dispatched_state, "Service navigation during active repair preserves station state")
+			app._dispatch(1)
+			await process_frame
+			overview = app._electrical_overview
+			check(is_instance_valid(overview._tie_fault_effect) and overview._tie_fault_effect.is_processing(), "Repair in flight retains fault animation after reentry")
+			app._set_maintenance_mode(true)
+			_click_schematic(overview, Vector2(480, 157))
+			overlay = overview._maintenance
+			origin = overlay.get_global_rect().position
+			check(overlay._details.service_rows[0][1].contains("REPAIR") and not overlay.action_available("REPAIR", "BT-01"), "Reopened maintenance reads current repair rather than stale eligibility")
 			session.advance(40.0)
 			check(overlay._details.condition == "VERIFY AFTER REPAIR" and overlay._details.service_rows[2][1].begins_with("SUCCESS") and not overlay.action_available("REPAIR", "BT-01") and not model.readings().tie.closed and not model.tie_position_mismatch(), "Repair follows previous OPEN but receipt is not physical health verification")
 			app._dispatch(7)
@@ -1977,7 +2015,7 @@ func _test_maintenance_resize() -> void:
 	# A standalone overview allows deterministic logical sizes independent of
 	# the runner window. No model publication occurs between the two layouts.
 	var model = State.new(TimingFixture.new()).electrical
-	var probe := ElectricalOverview.new("amber", false)
+	var probe := ElectricalOverview.new("amber")
 	probe.size = Vector2(960, 450)
 	root.add_child(probe)
 	await process_frame
@@ -2583,7 +2621,127 @@ func _service_has_caption(panel: ServiceCenterPage, value: String) -> bool:
 			return true
 	return false
 
+# Compare exact ordered streams and the active transform for every primitive.
+# Regional batching may split a run but must never move across a transform.
+func _service_transformed_stream(commands: Array, inherited: Array) -> Array:
+	var result: Array = []
+	var transform := inherited
+	for command in commands:
+		if command[0] == "transform":
+			transform = [command[1], command[2]]
+		else:
+			result.append([transform, command])
+	return result
+
+func _check_service_regions(view: ServiceCenterPage, reference: ServiceCenterPage, label: String) -> void:
+	reference._next_geometry = []
+	reference._next_text = []
+	reference._region_offsets.clear()
+	reference._collecting = true
+	reference._draw_content()
+	reference._collecting = false
+	var geometry: Array = []
+	var lettering: Array = []
+	var transformed_geometry: Array = []
+	var transformed_text: Array = []
+	for region in view._draw_regions:
+		geometry.append_array(region.source)
+		lettering.append_array(region.text)
+		transformed_geometry.append_array(_service_transformed_stream(region.source, region.transform))
+		transformed_text.append_array(_service_transformed_stream(region.text, region.transform))
+		var cold := StrokeBatch.prepare(region.source, false)
+		check(region.plan.commands == cold.commands and region.plan.stats == cold.stats, "Service regional cold plan " + label)
+	check(geometry == reference._next_geometry and lettering == reference._next_text, "Service regional exact source and overlay " + label)
+	check(transformed_geometry == _service_transformed_stream(reference._next_geometry, [Vector2.ZERO, Vector2.ONE]) and transformed_text == _service_transformed_stream(reference._next_text, [Vector2.ZERO, Vector2.ONE]), "Service regional inherited transform parity " + label)
+
+func _test_service_regions(readings: Dictionary, palette: String, extent: Vector2) -> void:
+	var view := ServiceCenterPage.new(palette)
+	var reference := ServiceCenterPage.new(palette)
+	for candidate in [view, reference]:
+		candidate.size = extent
+		root.add_child(candidate)
+		candidate.refresh(readings)
+	await process_frame
+	await process_frame
+	check(view._draw_regions.size() == 5 and view._regions_coherent(), "Service initial regional coherence")
+	_check_service_regions(view, reference, "initial")
+	var capture := Profiler.new()
+	view.presentation_profiler = func(): return capture
+	view._rebuild_render_cache()
+	var layout: Dictionary = capture.report().frames.graphics["service.regional"].layout
+	var entries := 0
+	for region in view._draw_regions:
+		entries += region.plan.commands.size()
+	check(layout.geometry_replay_entries == entries and layout.stroke_batch.emitted_entries == entries, "Capture lazily aggregates all existing Service plans")
+	view.presentation_profiler = Callable()
+	var before: Array = []
+	for region in view._draw_regions:
+		before.append([region.draws, region.text_draws])
+	view._resize_render_cache()
+	await process_frame
+	await process_frame
+	for id in range(view._draw_regions.size()):
+		check([view._draw_regions[id].draws, view._draw_regions[id].text_draws] == before[id], "Service equivalent layout retains both draw lists")
+	# Exact gauge fraction changes without any structural state transition.
+	var changed := readings.duplicate(true)
+	var row: Dictionary = changed.bays[Logistics.INSPECTION_BAY].slots[0]
+	check(row.has("endurance"), "Service gauge-only fixture has endurance")
+	if row.has("endurance"):
+		row.endurance = maxf(0.0, float(row.endurance) - 1.0)
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+	await process_frame
+	await process_frame
+	_check_service_regions(view, reference, "gauge only")
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == before[id][0] and view._draw_regions[id].text_draws == int(before[id][1]) + (1 if id == 1 else 0), "Service gauge-only overlay locality")
+	for candidate in [view, reference]:
+		candidate._select_slot(Logistics.INSPECTION_BAY, 0)
+	await process_frame
+	await process_frame
+	_check_service_regions(view, reference, "selection")
+	changed = changed.duplicate(true)
+	changed.bays[Logistics.INSPECTION_BAY] = {"available": false}
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+	await process_frame
+	await process_frame
+	_check_service_regions(view, reference, "bay outage")
+	for candidate in [view, reference]:
+		candidate.size = Vector2(800, 375)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Service real resize coherent")
+	_check_service_regions(view, reference, "resize")
+	view.hide()
+	view.show()
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Service visibility recovery")
+	root.remove_child(view)
+	root.add_child(view)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Service reentry recovery")
+	_check_service_regions(view, reference, "reattach")
+	for candidate in [view, reference]:
+		root.remove_child(candidate)
+		candidate.queue_free()
+
 func _test_service_center() -> void:
+	var subpage := ServiceCenterPage.new("amber", "logistics_schedule")
+	subpage.size = Vector2(960, 440)
+	root.add_child(subpage)
+	await process_frame
+	await process_frame
+	var redraws: Array[int] = [0]
+	subpage.draw.connect(func() -> void: redraws[0] += 1)
+	subpage.size = Vector2(800, 375)
+	await process_frame
+	await process_frame
+	check(redraws[0] > 0 and subpage._draw_regions.is_empty(), "Direct Service subpage redraws at the resized fitted layout")
+	root.remove_child(subpage)
+	subpage.queue_free()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -2596,6 +2754,8 @@ func _test_service_center() -> void:
 	var state: State = app.station_session.state
 	var initial := state.export_state()
 	check(service is ServiceCenterPage and not service.is_processing(), "Service center live retained instrument")
+	for button in service.hit_buttons.values():
+		check(button.tooltip_text.is_empty() and button.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND, "Service retains pointer feedback without legacy popup")
 	check(service._readings.bays[Logistics.INSPECTION_BAY].slots.size() == 6 and service._readings.bays[Logistics.REPAIR_BAY].slots.size() == 6, "Service center initial live fleet")
 	for destination in ServiceCenterPage.HEADER_KEYS:
 		_tap_button_signals(service.hit_buttons[destination])
@@ -2708,8 +2868,9 @@ func _test_service_center() -> void:
 				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
 			check(panel.hit_buttons.size() == 26 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
 			panel._rebuild_render_cache()
-			check(is_instance_valid(panel._geometry_viewport) and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center caches geometry separately from native text")
-			check(panel._geometry_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and panel._text_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Service center render layers do not intercept native hits")
+			check(panel._draw_regions.size() == 5 and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center retains regional geometry separately from native overlays")
+			for region in panel._draw_regions:
+				check(region.geometry.mouse_filter == Control.MOUSE_FILTER_IGNORE and region.overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Service center render layers do not intercept native hits")
 			var geometry: Array = panel._geometry_commands
 			var lettering: Array = panel._text_commands
 			var bindings: Array = panel._hit_signature
@@ -2736,17 +2897,17 @@ func _test_service_center() -> void:
 			panel._rebuild_render_cache()
 			check(geometry != panel._geometry_commands and bindings != panel._hit_signature, "Service center selection invalidates geometry and bindings")
 			panel.hide()
-			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Service center hidden geometry target is disabled")
+			check(panel._geometry_resize_pending, "Service hidden geometry invalidated conservatively")
 			panel.show()
-			panel._rebuild_render_cache()
-			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_ONCE, "Service center visible geometry target refreshes on demand")
+			await process_frame
+			await process_frame
+			check(panel._regions_coherent(), "Service visible geometry restores coherent regions")
 			check(panel.get_viewport().size_changed.is_connected(panel._viewport_size_changed), "Service center listens for viewport density changes")
-			var expected_pixels: Vector2i = panel._geometry_pixels
 			var slot_position: Vector2 = panel.hit_buttons["IBAY-01:slot:0"].position
-			panel._geometry_pixels = Vector2i.ZERO
 			panel._viewport_size_changed()
-			panel._rebuild_render_cache()
-			check(panel._geometry_pixels == expected_pixels and panel._geometry_viewport.size == expected_pixels and panel.hit_buttons["IBAY-01:slot:0"].position == slot_position, "Service center viewport refresh reconstructs geometry dimensions without moving logical hits")
+			await process_frame
+			await process_frame
+			check(panel._regions_coherent() and panel.hit_buttons["IBAY-01:slot:0"].position == slot_position, "Service viewport refresh preserves logical hits")
 			var diagnostic_rect: Rect2 = ServiceCenterPage.HEADER_RECTS[0]
 			check(panel._hit_rects["logistics_diagnostics"] == diagnostic_rect, "Service center entire annunciator is the diagnostic navigation target")
 			var header_factor := ServiceCenterPage.header_scale(panel.size.x)
@@ -3261,12 +3422,12 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
-			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true)
+			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, false, "", true)
 			shell.content.add_child(debug)
 			await process_frame
 			await process_frame
 			for child in debug.find_children("*", "Button", true, false):
-				check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace")
+				check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace: " + (child as Button).text)
 			shell.content.remove_child(debug)
 			debug.queue_free()
 			var slots: Array[Dictionary] = [
@@ -3293,6 +3454,282 @@ func _test_configuration_layout() -> void:
 	shell.queue_free()
 	await process_frame
 
+func _test_prepared_shapes() -> void:
+	var ink := Color(0.7, 0.3, 0.2, 1.0)
+	var background := Color(0.1, 0.1, 0.1, 1.0)
+	var line: Array = ["line", Vector2(0, 0), Vector2(5, 0), ink, 1.2]
+	var circle: Array = ["circle", Vector2(5, 0), 1.7, Color.WHITE]
+	var arrow: Array = ["polygon", PackedVector2Array([Vector2(7, 0), Vector2(3, 3), Vector2(3, -3)]), ink]
+	var reversed: Array = ["polygon", PackedVector2Array([Vector2(3, -3), Vector2(3, 3), Vector2(7, 0)]), ink]
+	var rect: Array = ["rect", Rect2(4, -2, 8, 4), background, true, -1.0]
+	var outline: Array = ["rect", Rect2(4, -2, 8, 4), ink, false, -1.0]
+	var source: Array = [line, arrow, circle, rect, outline, reversed, line]
+	var original := source.duplicate(true)
+	var base := PreparedStroke.prepare(source, true)
+	var arrows := PreparedStroke.prepare(source, true, "arrows", {3: true})
+	var shapes := PreparedStroke.prepare(source, true, "shapes", {3: true})
+	check(source == original and base.commands == PreparedStroke.prepare(source, true, "none", {3: true}).commands, "SHAPES leaves original source and GAUGE comparator unchanged")
+	check(arrows.stats.grouped_arrows == 2 and arrows.stats.grouped_backgrounds == 0 and arrows.commands.size() == 4 and arrows.commands[1] == rect, "ARROWS isolates polygon preparation and retains native background")
+	check(shapes.commands.size() == 3 and shapes.commands[1] == outline and shapes.stats.grouped_arrows == 2 and shapes.stats.grouped_backgrounds == 1 and shapes.stats.grouped_lines == 2 and shapes.stats.grouped_circles == 1 and shapes.stats.shape_groups == 2 and shapes.stats.triangle_groups == 2, "SHAPES extends ordered runs without crossing outline")
+	check(shapes.stats.vertices == 148 and shapes.stats.indices == 312 and shapes.stats.triangles == 104 and shapes.stats.fallback_entries == 1, "SHAPES accounts for variable primitive sizes")
+	if shapes.commands.size() == 3 and shapes.commands[0][0] == "triangles" and shapes.commands[2][0] == "triangles":
+		var points: PackedVector2Array = shapes.commands[0][2]
+		var colors: PackedColorArray = shapes.commands[0][3]
+		var indices: PackedInt32Array = shapes.commands[0][1]
+		var expected_arrow := Geometry2D.triangulate_polygon(arrow[1])
+		check(points.size() == 109 and indices.size() == 255 and points.slice(36, 39) == arrow[1], "Arrow retains native points at variable offset")
+		for i in range(3):
+			check(indices[54 + i] == 36 + expected_arrow[i] and colors[36 + i] == ink, "Arrow native index order and RGBA")
+		check(points.slice(105, 109) == PackedVector2Array([Vector2(4, -2), Vector2(4, 2), Vector2(12, 2), Vector2(12, -2)]) and indices.slice(249, 255) == PackedInt32Array([105, 106, 107, 108, 105, 107]), "Background exact native quad corners and diagonal")
+		for i in range(105, 109):
+			check(colors[i] == background, "Background retains opaque source color")
+		var reverse_indices: PackedInt32Array = shapes.commands[2][1]
+		var reverse_points: PackedVector2Array = shapes.commands[2][2]
+		check(reverse_points.slice(0, 3) == reversed[1] and reverse_indices.slice(0, 3) == Geometry2D.triangulate_polygon(reversed[1]), "Reversed arrow winding follows native triangulator")
+		var line_plan := PreparedStroke.prepare([line, line], true)
+		check(reverse_points.slice(3, 39) == line_plan.commands[0][2].slice(0, 36), "Stroke after arrow uses correct offset")
+		for i in range(54):
+			check(reverse_indices[3 + i] == line_plan.commands[0][1][i] + 3, "Stroke indices after arrow are offset")
+	var first_reuse := PreparedStroke.prepare(source, true, "shapes", {3: true}, [])
+	var second_reuse := PreparedStroke.prepare(source, true, "shapes", {3: true}, first_reuse.runs)
+	check(first_reuse.commands == shapes.commands and first_reuse.stats == shapes.stats and first_reuse.reuse.generated_groups == 2 and second_reuse.commands == shapes.commands and second_reuse.stats == shapes.stats and second_reuse.reuse.reused_groups == 2 and second_reuse.reuse.reused_vertices == shapes.stats.vertices and second_reuse.reuse.reused_indices == shapes.stats.indices, "PREP exact unchanged run reuse and unchanged normal stats")
+	var edited := source.duplicate(true)
+	edited[0][3] = Color.WHITE
+	var edited_plan := PreparedStroke.prepare(edited, true, "shapes", {3: true}, second_reuse.runs)
+	var edited_reference := PreparedStroke.prepare(edited, true, "shapes", {3: true})
+	check(edited_plan.commands == edited_reference.commands and edited_plan.stats == edited_reference.stats and edited_plan.reuse.generated_groups == 1 and edited_plan.reuse.reused_groups == 1 and source == original, "PREP changed run misses, unaffected run retained")
+	var changed_auth := PreparedStroke.prepare(source, true, "shapes", {}, edited_plan.runs)
+	var auth_reference := PreparedStroke.prepare(source, true, "shapes")
+	check(changed_auth.commands == auth_reference.commands and changed_auth.stats == auth_reference.stats, "PREP changing authorization preserves exact plan")
+	var joined := source.duplicate(true)
+	joined.remove_at(4)
+	var joined_plan := PreparedStroke.prepare(joined, true, "shapes", {3: true}, first_reuse.runs)
+	var joined_reference := PreparedStroke.prepare(joined, true, "shapes", {3: true})
+	check(joined_plan.commands == joined_reference.commands and joined_plan.stats == joined_reference.stats, "PREP run merge preserves exact plan")
+	var bad_arrow: Array = ["polygon", PackedVector2Array([Vector2.ZERO, Vector2.ONE, Vector2(2, 2)]), ink]
+	var faded_arrow: Array = ["polygon", arrow[1], Color(ink, 0.4)]
+	var bad_rect: Array = ["rect", Rect2(4, -2, -8, 4), background, true, -1.0]
+	check(PreparedStroke.arrow_indices(bad_arrow).is_empty() and PreparedStroke.arrow_indices(faded_arrow).is_empty() and not PreparedStroke.eligible_background(bad_rect), "Degenerate/translucent/negative shapes are unsupported")
+	var invalid := PreparedStroke.prepare([line, bad_arrow, faded_arrow, rect], true, "shapes", {3: true})
+	check(invalid.stats.unsupported_arrows == 2 and invalid.stats.grouped_backgrounds == 0 and invalid.commands == [line, bad_arrow, faded_arrow, rect], "Unsupported and isolated shapes retain native order")
+	check(PreparedStroke.prepare([line, rect, rect], true, "shapes", {1: true}).commands == [line, rect, rect], "Never break consecutive native fill run")
+	check(PreparedStroke.prepare([line, rect], true, "shapes").commands == [line, rect] and PreparedStroke.prepare([line, rect], true, "shapes", {1: true, 99: true}).commands == [line, rect], "Missing or malformed background authorization fails closed")
+	check(PreparedStroke.prepare([arrow], true, "arrows").commands == [arrow], "Singleton arrow stays native")
+	# Explicit protected spans in both successful and rejected projection.
+	var a: Array = ["rect", Rect2(0, 10, 4, 11), ink, false, -1.0]
+	var b: Array = ["rect", Rect2(6, 10, 4, 11), ink, false, -1.0]
+	var fa: Array = ["rect", Rect2(0, 10, 4, 11), ink, true, -1.0]
+	var fb: Array = ["rect", Rect2(6, 10, 2, 11), ink, true, -1.0]
+	var gauge_source: Array = [line, rect, a, fa, b, fb, line, rect]
+	var span := {"id": "test", "start": 2, "end": 6, "count": 2, "origin": Vector2(0, 10), "pitch": 6.0, "width": 4.0, "height": 11.0}
+	var accepted := GaugeBatch.prepare(gauge_source, [span], Vector2.ONE, [1, 7])
+	var rejected := GaugeBatch.prepare(gauge_source, [span], Vector2.ZERO, [1, 7])
+	check(accepted.authorized_backgrounds == {1: true, 6: true} and rejected.authorized_backgrounds == {1: true, 7: true}, "Background provenance remaps only copied non-gauge indices")
+	for scale: Vector2 in [Vector2.ONE, Vector2.ZERO]:
+		var gauge := GaugeBatch.prepare(gauge_source, [span], scale, [1, 7])
+		var prepared := PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds)
+		check(prepared.stats.grouped_backgrounds == 2 and prepared.commands.has(fa) and prepared.commands.has(fb), "Both accepted and fallback gauge fills remain native")
+		check(GaugeBatch.prepare(gauge_source, [span], scale, [1, 3, 7]).authorized_backgrounds.is_empty(), "Authorization inside any gauge span fails closed")
+	var malformed := span.duplicate()
+	malformed["end"] = 99
+	check(GaugeBatch.prepare(gauge_source, [malformed], Vector2.ONE, [1, 7]).authorized_backgrounds.is_empty(), "Malformed span map cannot authorize rectangles")
+
+func _test_gauge_batch() -> void:
+	var ink := Color(0.7, 0.3, 0.2, 1.0)
+	var frame := Color(0.2, 0.2, 0.2, 1.0)
+	var before: Array = ["line", Vector2.ZERO, Vector2.ONE, ink, 1.2]
+	var after: Array = ["circle", Vector2(9, 4), 1.7, ink]
+	var outline_a: Array = ["rect", Rect2(0, 0, 4, 11), frame, false, -1.0]
+	var outline_b: Array = ["rect", Rect2(6, 0, 4, 11), frame, false, -1.0]
+	var outline_c: Array = ["rect", Rect2(12, 0, 4, 11), frame, false, -1.0]
+	var fill_a: Array = ["rect", Rect2(0, 0, 4, 11), ink, true, -1.0]
+	var fill_b: Array = ["rect", Rect2(6, 0, 1.5, 11), ink, true, -1.0]
+	var source: Array = [before, outline_a, fill_a, outline_b, fill_b, outline_c, after]
+	var original := source.duplicate(true)
+	var span := {"id": "test", "start": 1, "end": 6, "count": 3, "origin": Vector2.ZERO, "pitch": 6.0, "width": 4.0, "height": 11.0}
+	var plan := GaugeBatch.prepare(source, [span], Vector2.ONE)
+	check(source == original and plan.commands.size() == 5 and plan.stats.batched_gauges == 1 and plan.stats.batched_segments == 3 and plan.stats.batched_fills == 2 and plan.stats.outline_batches == 1 and plan.stats.emitted_entries == 5, "GAUGE retains source and batches only explicitly authored outlines")
+	if plan.commands.size() == 5:
+		var multiline: Array = plan.commands[1]
+		check(plan.commands[0] == before and plan.commands[2] == fill_a and plan.commands[3] == fill_b and plan.commands[4] == after and multiline[0] == "multiline", "Gauge fill order and outside-span barriers unchanged")
+		if multiline[0] == "multiline":
+			var expected := StrokeBatch.prepare([outline_a, outline_b, outline_c], true, false)
+			check(multiline == expected.commands[0] and multiline[1].size() == 24 and multiline[2] == frame and multiline[3] == -1.0 and not multiline[4], "Gauge outline batch uses exact hairline endpoints and style")
+	check(plan.stats.spans[0].reason == "batched" and is_equal_approx(float(plan.stats.spans[0].gap_pixels), 2.0), "Gauge plan exports actual projected gap")
+	for scale: Vector2 in [Vector2.ZERO, Vector2(0.5, 1.0), Vector2(0.75, 1.0)]:
+		var fallback := GaugeBatch.prepare(source, [span], scale)
+		check(fallback.commands == original and fallback.stats.fallback_gauges == 1 and fallback.stats.batched_gauges == 0, "Unproven or insufficient gauge separation preserves original order")
+	var battery: Array = []
+	for i in range(10):
+		var pos := Vector2(47.0 + i * 5.7, 266.0)
+		battery.append(["rect", Rect2(pos, Vector2(4.5, 17)), frame, false, -1.0])
+		battery.append(["rect", Rect2(pos, Vector2(4.5, 17)), ink, true, -1.0])
+	var bank_span := {"id": "BAT-A", "start": 0, "end": 20, "count": 10, "origin": Vector2(47, 266), "pitch": 5.7, "width": 4.5, "height": 17.0}
+	var low := GaugeBatch.prepare(battery, [bank_span], Vector2.ONE)
+	var high := GaugeBatch.prepare(battery, [bank_span], Vector2(1.34, 1.34))
+	check(low.commands == battery and low.stats.spans[0].reason == "insufficient_pixel_gap" and high.stats.batched_gauges == 1 and high.commands.size() == 11, "Fractional battery gap uses scale-dependent fallback and native fills")
+	var empty := GaugeBatch.prepare([outline_a, outline_b, outline_c], [{"id": "empty", "start": 0, "end": 3, "count": 3, "origin": Vector2.ZERO, "pitch": 6.0, "width": 4.0, "height": 11.0}], Vector2.ONE)
+	check(empty.commands.size() == 1 and empty.stats.batched_fills == 0, "Empty gauge keeps only outline")
+	var malformed := span.duplicate()
+	malformed["end"] = 99
+	check(GaugeBatch.prepare(source, [malformed], Vector2.ONE).commands == source and GaugeBatch.prepare(source, [span, span], Vector2.ONE).commands == source, "Invalid or overlapping gauge span map preserves full source")
+	var wrong_fill := source.duplicate(true)
+	wrong_fill[4][1] = Rect2(6, 0, 5, 11)
+	var wrong := GaugeBatch.prepare(wrong_fill, [span], Vector2.ONE)
+	check(wrong.commands == wrong_fill and wrong.stats.spans[0].reason == "invalid_cells", "Gauge rejects overflowing fill")
+	var translucent := source.duplicate(true)
+	translucent[4][2] = Color(ink, 0.5)
+	check(GaugeBatch.prepare(translucent, [span], Vector2.ONE).commands == translucent, "Gauge rejects translucent fill")
+	var rotated := Transform2D(0.2, Vector2.ZERO)
+	var scaled := Transform2D(Vector2(1.3, 0), Vector2(0, 1.2), Vector2(32, 16))
+	check(GaugeBatch.projected_scale(scaled, true).is_equal_approx(Vector2(1.3, 1.2)) and GaugeBatch.projected_scale(scaled, false) == Vector2.ZERO and GaugeBatch.projected_scale(rotated, true) == Vector2.ZERO and GaugeBatch.projected_scale(Transform2D(Vector2(-1, 0), Vector2(0, 1), Vector2.ZERO), true) == Vector2.ZERO, "Guard accepts only supported positive axis-aligned projection")
+
+func _test_mixed_geometry() -> void:
+	var ink := Color(0.7, 0.3, 0.2, 1.0)
+	var contact := Color(0.2, 0.6, 0.9, 1.0)
+	var line_a: Array = ["line", Vector2(0, 0), Vector2(5, 0), ink, 1.2]
+	var line_b: Array = ["line", Vector2(5, 0), Vector2(12, 4), Color.WHITE, 3.0]
+	var circle_a: Array = ["circle", Vector2(5, 0), 1.7, contact]
+	var circle_b: Array = ["circle", Vector2(12, 4), 2.4, ink]
+	var source: Array = [line_a, circle_a, circle_b, line_b]
+	var original := source.duplicate(true)
+	var plan := PreparedStroke.prepare(source, true)
+	check(source == original and plan.commands.size() == 1 and plan.stats.mixed_groups == 1 and plan.stats.line_groups == 0 and plan.stats.circle_groups == 0, "MIXED preserves source and combines interleaved contact sequence")
+	check(plan.stats.eligible_lines == 2 and plan.stats.grouped_lines == 2 and plan.stats.eligible_circles == 2 and plan.stats.grouped_circles == 2 and plan.stats.fallback_entries == 0 and plan.stats.run_sizes == {4: 1}, "MIXED accounts for both primitive types")
+	check(plan.stats.vertices == 204 and plan.stats.indices == 492 and plan.stats.triangles == 164 and plan.stats.triangle_groups == 1, "MIXED retains native 18-triangle strokes and 64-triangle circles")
+	if plan.commands.size() != 1 or plan.commands[0][0] != "triangles":
+		return
+	var points: PackedVector2Array = plan.commands[0][2]
+	var colors: PackedColorArray = plan.commands[0][3]
+	var indices: PackedInt32Array = plan.commands[0][1]
+	check(points.size() == 204 and colors.size() == 204 and indices.size() == 492, "Mixed buffers use exact variable sizes")
+	if points.size() != 204 or colors.size() != 204 or indices.size() != 492:
+		return
+	var strokes := PreparedStroke.prepare([line_a, line_b])
+	check(strokes.commands.size() == 1 and points.slice(0, 36) == strokes.commands[0][2].slice(0, 36) and points.slice(168, 204) == strokes.commands[0][2].slice(36, 72) and colors.slice(0, 36) == strokes.commands[0][3].slice(0, 36) and colors.slice(168, 204) == strokes.commands[0][3].slice(36, 72), "Mixed line offsets preserve existing MESH geometry and feather colors")
+	check(indices.slice(0, 54) == strokes.commands[0][1].slice(0, 54), "First mixed stroke preserves original indices")
+	for i in range(54):
+		check(indices[438 + i] == strokes.commands[0][1][54 + i] + 132, "Stroke after two circles uses correct vertex offset")
+	for circle_index in range(2):
+		var base := 36 + circle_index * 66
+		var index_base := 54 + circle_index * 192
+		var command: Array = source[circle_index + 1]
+		var center: Vector2 = command[1]
+		var radius := float(command[2])
+		var color: Color = command[3]
+		check(points[base + 65] == center and points[base].distance_to(center + Vector2(radius, 0)) < 0.0001 and points[base + 16].distance_to(center + Vector2(0, radius)) < 0.0001 and points[base + 32].distance_to(center - Vector2(radius, 0)) < 0.0001 and points[base + 48].distance_to(center - Vector2(0, radius)) < 0.0001 and points[base + 64].distance_to(points[base]) < 0.0001, "Native circle center, cardinal points and seam")
+		for i in range(66):
+			check(points[base + i].is_finite() and colors[base + i] == color, "Circle vertices finite and retain source RGBA")
+		for i in range(64):
+			var at := index_base + i * 3
+			check(indices[at] == base + 65 and indices[at + 1] == base + i and indices[at + 2] == base + i + 1, "Exact native circle fan index order")
+			var angle := float(i) * TAU / 64.0
+			check(points[base + i].distance_to(center + Vector2(cos(angle), sin(angle)) * radius) < 0.0001, "Native circle perimeter sample")
+	for index in indices:
+		check(index >= 0 and index < points.size(), "Mixed triangle index in bounds")
+	var fill: Array = ["rect", Rect2(1, 2, 8, 8), Color.WHITE, true, -1.0]
+	var transform: Array = ["transform", Vector2(2, 3), Vector2.ONE]
+	var outline_a: Array = ["rect", Rect2(0, 0, 3, 4), Color.WHITE, false, -1.0]
+	var outline_b: Array = ["rect", Rect2(4, 0, 3, 4), Color.WHITE, false, -1.0]
+	var translucent: Array = ["circle", Vector2.ONE, 1.0, Color(contact, 0.5)]
+	var invalid: Array = ["circle", Vector2.ZERO, 0.0, ink]
+	check(not PreparedStroke.eligible_circle(translucent) and not PreparedStroke.eligible_circle(invalid) and not PreparedStroke.eligible_circle(["circle", Vector2.ZERO, -1.0, ink]) and not PreparedStroke.eligible_circle(["circle", Vector2(INF, 0), 1.0, ink]) and not PreparedStroke.eligible_circle(["circle", Vector2.ZERO, INF, ink]) and not PreparedStroke.eligible_circle(["circle", Vector2.ZERO, 1.0, ink, true]) and not PreparedStroke.eligible_circle([]), "Unsupported circles retain native fallback")
+	var barriers: Array = [circle_a, circle_b, fill, line_a, translucent, circle_a, transform, line_a, line_b, outline_a, outline_b, invalid]
+	var grouped := PreparedStroke.prepare(barriers, true)
+	check(grouped.stats.circle_groups == 1 and grouped.stats.line_groups == 1 and grouped.stats.mixed_groups == 0 and grouped.stats.eligible_lines == 3 and grouped.stats.grouped_lines == 2 and grouped.stats.singleton_lines == 1 and grouped.stats.eligible_circles == 3 and grouped.stats.grouped_circles == 2 and grouped.stats.singleton_circles == 1 and grouped.stats.unsupported_circles == 2 and grouped.stats.hairline_runs == 1 and grouped.stats.fallback_entries == 6 and grouped.stats.triangle_groups == 2, "Mixed planner counts singleton, unsupported and retained hairline fallback")
+	var emitted: Array = grouped.commands
+	check(emitted.size() == 9, "Mixed planner does not cross native barriers")
+	if emitted.size() == 9:
+		check(emitted[0][0] == "triangles" and emitted[1] == fill and emitted[2] == line_a and emitted[3] == translucent and emitted[4] == circle_a and emitted[5] == transform and emitted[6][0] == "triangles" and emitted[7][0] == "multiline" and emitted[8] == invalid, "Mixed run order and native barriers preserved")
+	var mesh_only := PreparedStroke.prepare(source)
+	check(mesh_only.commands == source and mesh_only.stats.singleton_lines == 2 and not mesh_only.stats.has("grouped_circles"), "MESH comparator still leaves circles and isolated strokes native")
+	check(PreparedStroke.prepare([line_a, line_b], true).commands == strokes.commands and PreparedStroke.prepare([], true).commands.is_empty(), "Mixed line-only geometry equals MESH and empty plan is safe")
+
+func _test_prepared_strokes() -> void:
+	# Pinned Godot width compensation uses width-dependent remap endpoints.
+	for pair in [[1.2, 0.6], [2.0, 1.0], [2.5, 1.25], [2.500001, 1.2500005], [2.50002, 1.250015], [3.0, 1.675], [3.75, 2.5], [5.0, 4.375], [5.000001, 4.37500175], [6.0, 5.375]]:
+		check(absf(PreparedStroke.core_width(pair[0]) - float(pair[1])) < 0.00002, "Pinned AA core width: " + str(pair[0]))
+	var ink := Color(0.7, 0.2, 0.4, 1.0)
+	var clear := Color(ink, 0.0)
+	var horizontal: Array = ["line", Vector2.ZERO, Vector2(10, 0), ink, 1.2]
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	points.resize(36)
+	colors.resize(36)
+	indices.resize(54)
+	PreparedStroke._write_line(points, colors, indices, horizontal, 0)
+	check(points.size() == 36 and colors.size() == 36 and indices.size() == 54, "Independent stroke has nine quads and eighteen triangles")
+	if points.size() != 36 or colors.size() != 36 or indices.size() != 54:
+		return
+	var expected := PackedVector2Array([
+		Vector2(0, 0.3), Vector2(0, -0.3), Vector2(10, -0.3), Vector2(10, 0.3),
+		Vector2(0, 0.3), Vector2(0, 1.05), Vector2(10, 1.05), Vector2(10, 0.3),
+		Vector2(0, -0.3), Vector2(0, -1.05), Vector2(10, -1.05), Vector2(10, -0.3),
+		Vector2(0, 0.3), Vector2(-0.75, 0.3), Vector2(-0.75, -0.3), Vector2(0, -0.3),
+		Vector2(10, 0.3), Vector2(10.75, 0.3), Vector2(10.75, -0.3), Vector2(10, -0.3),
+		Vector2(0, 0.3), Vector2(-0.75, 0.3), Vector2(-0.75, 1.05), Vector2(0, 1.05),
+		Vector2(0, -0.3), Vector2(-0.75, -0.3), Vector2(-0.75, -1.05), Vector2(0, -1.05),
+		Vector2(10, 0.3), Vector2(10.75, 0.3), Vector2(10.75, 1.05), Vector2(10, 1.05),
+		Vector2(10, -0.3), Vector2(10.75, -0.3), Vector2(10.75, -1.05), Vector2(10, -1.05)])
+	for i in range(36):
+		check(points[i].is_equal_approx(expected[i]), "Native stroke vertex %d" % i)
+	for quad in range(9):
+		var base := quad * 4
+		var ix := quad * 6
+		check(indices.slice(ix, ix + 6) == PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]), "Native stroke triangle order")
+		var expected_colors := PackedColorArray([ink, ink, ink, ink]) if quad == 0 else (PackedColorArray([ink, clear, clear, ink]) if quad < 5 else PackedColorArray([ink, clear, clear, clear]))
+		check(colors.slice(base, base + 4) == expected_colors, "Native stroke feather preserves RGB and alpha")
+	for endpoint_pair in [[Vector2(3, 5), Vector2(3, -7)], [Vector2(10, 0), Vector2.ZERO], [Vector2(2, 3), Vector2(6, 8)], [Vector2.ZERO, Vector2(0.001, 0.002)]]:
+		var line: Array = ["line", endpoint_pair[0], endpoint_pair[1], ink, 3.0]
+		var p := PackedVector2Array()
+		var c := PackedColorArray()
+		var ix := PackedInt32Array()
+		p.resize(36)
+		c.resize(36)
+		ix.resize(54)
+		PreparedStroke._write_line(p, c, ix, line, 0)
+		check(PreparedStroke.eligible(line) and p.size() == 36 and c.size() == 36 and ix.size() == 54, "Vertical/reversed/diagonal/short stroke tessellates")
+		if p.size() == 36:
+			var start: Vector2 = endpoint_pair[0]
+			var finish: Vector2 = endpoint_pair[1]
+			var normal := (start - finish).orthogonal().normalized()
+			check(p[0].is_equal_approx(start + normal * 0.8375) and p[2].is_equal_approx(finish - normal * 0.8375), "Oriented core geometry")
+			for point in p:
+				check(point.is_finite(), "Prepared coordinates remain finite")
+	var diagonal: Array = ["line", Vector2(2, 3), Vector2(6, 8), Color.RED, 3.0]
+	var fill: Array = ["rect", Rect2(1, 2, 8, 8), Color.WHITE, true, -1.0]
+	var outline_a: Array = ["rect", Rect2(2, 3, 5, 5), Color.WHITE, false, -1.0]
+	var outline_b: Array = ["rect", Rect2(8, 3, 5, 5), Color.WHITE, false, -1.0]
+	var translucent: Array = ["line", Vector2.ZERO, Vector2.ONE, Color(ink, 0.5), 1.2]
+	var degenerate: Array = ["line", Vector2.ONE, Vector2.ONE, ink, 1.2]
+	var transform: Array = ["transform", Vector2(2, 3), Vector2.ONE]
+	check(not PreparedStroke.eligible(translucent) and not PreparedStroke.eligible(degenerate) and not PreparedStroke.eligible(["line", Vector2.ZERO, Vector2.ONE, ink, -1.0]) and not PreparedStroke.eligible(["line", Vector2(INF, 0), Vector2.ONE, ink, 1.2]) and not PreparedStroke.eligible([]), "Unsupported strokes remain native")
+	var source: Array = [horizontal, diagonal, fill, diagonal, translucent, horizontal, degenerate, horizontal, diagonal, outline_a, outline_b, transform, horizontal]
+	var original := source.duplicate(true)
+	var plan := PreparedStroke.prepare(source)
+	var emitted: Array = plan.commands
+	check(source == original and plan.stats.source_entries == 13 and plan.stats.eligible_lines == 7 and plan.stats.grouped_lines == 4 and plan.stats.singleton_lines == 3 and plan.stats.unsupported_lines == 2, "Prepared grouping retains source and eligibility accounting")
+	check(plan.stats.triangle_groups == 2 and plan.stats.vertices == 144 and plan.stats.indices == 216 and plan.stats.triangles == 72 and plan.stats.hairline_runs == 1 and plan.stats.hairline_source_entries == 2 and plan.stats.fallback_entries == 7, "Prepared triangle and retained hairline counts")
+	check(emitted.size() == 10 and plan.stats.emitted_entries == 10, "Prepared commands preserve barriers and reduce entries")
+	if emitted.size() == 10:
+		check(emitted[0][0] == "triangles" and emitted[1] == fill and emitted[2] == diagonal and emitted[3] == translucent and emitted[4] == horizontal and emitted[5] == degenerate and emitted[6][0] == "triangles" and emitted[7][0] == "multiline" and emitted[8] == transform and emitted[9] == horizontal, "No cross-barrier grouping or wide multiline fallback")
+		check(emitted[0][1].size() == 108 and emitted[0][2].size() == 72 and emitted[0][3].size() == 72 and emitted[0][3][0] == ink and emitted[0][3][36] == Color.RED, "Consecutive different color/width strokes share ordered triangles")
+		for index in emitted[0][1]:
+			check(index >= 0 and index < 72, "Prepared index in bounds")
+	check(PreparedStroke.prepare([]).commands.is_empty(), "Empty composition prepares safely")
+
+# Subsystem shortcuts restore remembered workspaces. Only press the facility
+# button if the logistics overview actually opened; otherwise SERVICE may
+# already be active. Fail explicitly rather than abort the test on a missing key.
+func _enter_rendering_service(app: Control) -> void:
+	app._dispatch(4)
+	if app.page == "logistics" and is_instance_valid(app._logistics_page):
+		var button = app._logistics_page.facility_buttons.get("logistics_service")
+		if is_instance_valid(button):
+			_tap_button_signals(button)
+	check(app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage, "Rendering fixture reaches Service Center through restored workspace or facility button")
+
 func _test_rendering_preferences() -> void:
 	var previous_limit := Engine.max_fps
 	var physics_ticks := Engine.physics_ticks_per_second
@@ -3304,26 +3741,42 @@ func _test_rendering_preferences() -> void:
 	var app = Scene.instantiate()
 	app.preferences = Preferences.new(path)
 	app.station_session = Session.new(TimingFixture.new())
-	app.station_session.set_physics_process(false)
 	root.add_child(app)
+	# Godot enables scripted physics callbacks on tree entry. Disable the
+	# attached session before yielding, so render frames cannot advance time.
+	app.station_session.set_physics_process(false)
 	await process_frame
+	check(not app.station_session.is_physics_processing(), "Rendering fixture keeps simulation physics disabled after tree entry")
 	check(Engine.max_fps == 60 and not app.shell.fps_status.visible, "Startup applies cap and hides overlay")
 	app._dispatch(6)
 	var snapshot: Dictionary = app.station_session.state.export_state()
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
-	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
-	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
+	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG leaves paused station unchanged")
+	for retired in ["DIRECT", "CACHED", "NATIVE", "BATCHED", "MESH", "MIXED", "GAUGE", "ARROWS", "SHAPES", "INV: REGION", "SCALE BENCH", "OMIT: NONE"]:
+		check(not _press_config_button(app, retired), "Retired experimental control absent: " + retired)
 	app._dispatch(7)
 	check(app.page == "settings" and not app._debug_view_open, "DEBUG right rail returns to CONFIG")
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG direct POWER test")
-	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.is_processing(), "Direct fallback retains normal POWER animation")
-	check(not app._electrical_overview._cache_static and app._electrical_overview._static_target == app._electrical_overview, "Direct mode bypasses static texture")
+	app._dispatch(1)
+	await process_frame
+	await process_frame
+	var region_power = app._electrical_overview
+	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
+	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
+	var environment: Dictionary = app._profile_environment()
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
-	check(not app._distribution._cache_static and not is_instance_valid(app._distribution._geometry_viewport) and app._distribution._geometry_surface.get_parent() == app._distribution, "DIRECT also bypasses distribution geometry cache")
-	check(not app._distribution._geometry_commands.is_empty() and app._distribution.is_processing(), "DIRECT distribution retains geometry and animations")
+	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
+	_enter_rendering_service(app)
+	await process_frame
+	await process_frame
+	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
+		var regional_service: ServiceCenterPage = app._logistics_page
+		check(regional_service._draw_regions.size() == 5 and regional_service._regions_coherent() and app._effective_geometry_mode("service") == "regional", "Production Service Center native region attribution and coherent display")
+		check(regional_service.hit_buttons.has("IBAY-01:slot:0"), "Production Service Center retains input")
 	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
-	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")
+	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "Production navigation preserves frozen station state")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
+	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
 	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
 	for limit in [60, 90, 120, 30]:
@@ -3349,11 +3802,11 @@ func _test_rendering_preferences() -> void:
 	var restarted = Scene.instantiate()
 	restarted.preferences = Preferences.new(path)
 	restarted.station_session = Session.new(TimingFixture.new())
-	restarted.station_session.set_physics_process(false)
 	root.add_child(restarted)
+	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._profile_environment().regional_geometry and not restarted._debug_view_open, "Restart retains production renderer without diagnostic state")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -4784,6 +5237,478 @@ func _test_profiler_interface() -> void:
 	check(not app._profile_result.is_empty() and _press_config_button(app, "BACK / DEBUG") and app._debug_view_open, "Profiler back retains DEBUG hierarchy")
 	app._dispatch(7)
 	check(not app._debug_view_open and app.page == "settings", "DEBUG back remains CONFIG")
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+# Cold unsectioned source authoring checks exact painter order and retained
+# dependency validity, without constructing a second renderer.
+func _cold_electrical_source(reference: Control) -> Dictionary:
+	reference._next_geometry = []
+	reference._next_text = []
+	reference._next_gauge_spans = []
+	reference._next_background_indices = []
+	reference._draw_static(false)
+	return {"geometry": reference._next_geometry, "text": reference._next_text, "spans": reference._next_gauge_spans, "backgrounds": reference._next_background_indices, "header": reference._current_header_key()}
+
+func _check_section_parity(candidate: Control, reference: Control, label: String) -> void:
+	candidate._rebuild_static_cache()
+	_check_electrical_regions(candidate, reference, label)
+
+func _test_section_collection(readings: Dictionary, palette: String, extent: Vector2) -> void:
+	var candidate := ElectricalOverview.new(palette)
+	var reference := ElectricalOverview.new(palette)
+	var capture := Profiler.new()
+	candidate.presentation_profiler = func(): return capture
+	for view in [candidate, reference]:
+		view.size = extent
+		root.add_child(view)
+	_check_section_parity(candidate, reference, "initial no telemetry")
+	for view in [candidate, reference]:
+		view.refresh(readings)
+	_check_section_parity(candidate, reference, "initial snapshot")
+	check(candidate._section_collected.size() == 11 and candidate._section_reused.is_empty(), "First section assembly collects every authored section")
+	# Flush ready/resize notifications before measuring reuse.
+	await process_frame
+	await process_frame
+	_check_section_parity(candidate, reference, "settled layout")
+	for view in [candidate, reference]:
+		view.select_equipment("GT-01")
+		view.show_result({"message": "REJECTED: A long command outcome used to verify retained footer lettering and wrap", "accepted": false})
+	_check_section_parity(candidate, reference, "selection and footer")
+	check(candidate._section_collected == ["register", "context", "footer"] and candidate._section_reused.size() == 8, "Selection and outcome reuse network and links")
+	var prior_source: Array = candidate._geometry_commands
+	var prior_spans: Array = candidate._gauge_spans
+	var prior_backgrounds: Array = candidate._background_indices
+	var changed := readings.duplicate(true)
+	changed.fuel_l = changed.fuel_capacity_l * 0.05
+	for view in [candidate, reference]:
+		view.refresh(changed)
+	_check_section_parity(candidate, reference, "fuel count changes rebase later gauge spans and backgrounds")
+	check(candidate._section_collected == ["fuel"] and candidate._section_reused.size() == 10, "Fuel update reuses later authored sections")
+	var fuel_class := GaugeBatch.classify_source_change(prior_source, prior_spans, prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices)
+	check(fuel_class.kind == "fill_only" and fuel_class.gauges == ["DG-01 FUEL"], "Source classifier recognizes fill count and color changes independent of projection")
+	check(GaugeBatch.classify_source_change(prior_source, [], prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices).kind == "invalid_metadata", "Source classifier rejects missing provenance")
+	prior_source = candidate._geometry_commands
+	prior_spans = candidate._gauge_spans
+	prior_backgrounds = candidate._background_indices
+	changed = changed.duplicate(true)
+	changed.banks[0].soc = 0.0
+	changed.banks[0].storage_power_kw = 0.0
+	changed.tie.closed = not changed.tie.closed
+	changed.tie.power_kw = 0.0
+	changed.feeders[0].priority += 100
+	for view in [candidate, reference]:
+		view.refresh(changed)
+		view.select_equipment("BAT-A")
+		view.show_result({"message": "ACCEPTED", "accepted": true})
+	_check_section_parity(candidate, reference, "combined topology, empty battery, priority, selection and footer")
+	var mixed_class := GaugeBatch.classify_source_change(prior_source, prior_spans, prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices)
+	check(mixed_class.kind == "mixed" and "BAT-A" in mixed_class.gauges, "Source classifier recognizes gauge and nongauge geometry changes")
+	changed = changed.duplicate(true)
+	changed.tie.position_mismatch = true
+	changed.tie.service_condition = "WELD REPORTED"
+	changed.solar_target = "BAT-B"
+	changed.banks[1].solar_charge_kw = 0.25
+	for view in [candidate, reference]:
+		view.refresh(changed)
+		view.select_equipment("PV-CTRL")
+	_check_section_parity(candidate, reference, "fault, solar target and context")
+	for view in [candidate, reference]:
+		view.hide()
+		view.size = Vector2(800, 375)
+		view.show()
+	_check_section_parity(candidate, reference, "resize and visibility")
+	check(candidate._draw_regions.size() == 4, "Retained authored sections feed bounded native regions")
+	await _test_electrical_regions(readings, palette, extent)
+	for view in [candidate, reference]:
+		root.remove_child(view)
+		view.queue_free()
+
+# Compare unmodified ordered authoring against whole PREP; independently
+# cold-prepare each region at both supported and fallback projections.
+func _check_electrical_regions(view: Control, reference: Control, label: String) -> void:
+	var expected := _cold_electrical_source(reference)
+	var source: Array = []
+	var spans: Array = []
+	var backgrounds: Array = []
+	for region in view._draw_regions:
+		var offset := source.size()
+		source.append_array(region.source)
+		for original in region.spans:
+			var span: Dictionary = original.duplicate()
+			span.start += offset
+			span.end += offset
+			spans.append(span)
+		for index: int in region.backgrounds:
+			backgrounds.append(index + offset)
+		var gauge := GaugeBatch.prepare(region.source, region.spans, region.scale, region.backgrounds)
+		var cold := PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds)
+		check(region.plan.commands == cold.commands and region.plan.stats == cold.stats, "Electrical region cold-plan parity: " + label)
+	check(source == expected.geometry and spans == expected.spans and backgrounds == expected.backgrounds and view._text_commands == expected.text and view._header_key == expected.header, "Electrical regional exact ordered source/provenance and text parity: " + label)
+	# Headless ZERO is not the supported graphical eligibility case.
+	# Gauge reordering/remapped mask authorizations must remain identical.
+	for projection in [Vector2.ZERO, Vector2(2, 2)]:
+		var whole := GaugeBatch.prepare(expected.geometry, expected.spans, projection, expected.backgrounds if expected.spans.size() == 3 else [])
+		var local_commands: Array = []
+		var authorized: Dictionary = {}
+		for region in view._draw_regions:
+			var gauge := GaugeBatch.prepare(region.source, region.spans, projection, region.backgrounds)
+			var offset := local_commands.size()
+			for index in gauge.authorized_backgrounds:
+				authorized[int(index) + offset] = true
+			local_commands.append_array(gauge.commands)
+		check(local_commands == whole.commands and authorized == whole.authorized_backgrounds, "Electrical regional gauge command/mask parity at " + str(projection) + ": " + label)
+
+func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vector2) -> void:
+	var view := ElectricalOverview.new(palette)
+	var reference := ElectricalOverview.new(palette)
+	for candidate in [view, reference]:
+		candidate.size = extent
+		root.add_child(candidate)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical regional no-telemetry display coherent")
+	_check_electrical_regions(view, reference, "no telemetry")
+	for candidate in [view, reference]:
+		candidate.refresh(readings)
+	await process_frame
+	await process_frame
+	check(view._draw_regions.size() == 4 and view._regions_coherent(), "Electrical regional entry coherent")
+	_check_electrical_regions(view, reference, "initial")
+	check(view._section_collected.is_empty() and view._section_reused.is_empty(), "Ordinary section collection skips diagnostic bookkeeping")
+	# Start a capture after an unprofiled rebuild; diagnostics must describe
+	# the existing plans even when no region needs new preparation.
+	var capture := Profiler.new()
+	view.presentation_profiler = func(): return capture
+	view._rebuild_static_cache()
+	var layout: Dictionary = capture.report().frames.graphics["electrical.shapes"].layout
+	var entries := 0
+	for region in view._draw_regions:
+		entries += region.plan.commands.size()
+	check(layout.geometry_replay_entries == entries and layout.prepared_shapes.emitted_entries == entries, "Capture lazily aggregates all existing Electrical plans")
+	view.presentation_profiler = Callable()
+	# Malformed maps, overlapping ranges and boundary-crossing spans cannot
+	# authorize specialized gauge reordering or background conversion.
+	check(ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 5}, {"start": 5, "end": 9}], [0, 9]), "Adjacent contained spans valid")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 6}], [0]), "Cross-region span rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 4}, {"start": 3, "end": 5}], []), "Overlapping span map rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 4}], [2]), "Background inside span rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1}], []), "Malformed span rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [], [10]), "Out-of-range background rejected")
+	var original_spans: Array = view._next_gauge_spans
+	view._next_gauge_spans = original_spans.duplicate(true)
+	view._next_gauge_spans[0].end = int(view._section_offsets["auxiliary"]) + 1
+	view._prepare_regions(null)
+	var fallback_source: Array = []
+	for region in view._draw_regions:
+		fallback_source.append_array(region.source)
+		var fallback := PreparedStroke.prepare(region.source, true, "shapes")
+		check(region.spans.is_empty() and region.backgrounds.is_empty() and region.plan.commands == fallback.commands, "Invalid regional map preserves source without specialized gauge/background authorization")
+	check(fallback_source == view._geometry_commands, "Invalid map retains complete ordered source")
+	view._next_gauge_spans = original_spans
+	view._prepare_regions(null)
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "provenance recovery")
+	var before: Array = []
+	for region in view._draw_regions:
+		before.append(region.draws)
+	view._region_layout_request("transform")
+	await process_frame
+	await process_frame
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == before[id], "Electrical equivalent layout retains region draw list")
+	var changed := readings.duplicate(true)
+	changed.fuel_l = changed.fuel_capacity_l * 0.05
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "fuel")
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == int(before[id]) + (1 if id == 0 else 0), "Electrical fuel redraw confined to supply")
+	before.clear()
+	for region in view._draw_regions:
+		before.append(region.draws)
+	for candidate in [view, reference]:
+		candidate.show_result({"message": "ACCEPTED", "accepted": true})
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "footer")
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == before[id], "Electrical footer lettering does not redraw regions")
+	changed = changed.duplicate(true)
+	changed.tie.position_mismatch = true
+	changed.tie.closed = not changed.tie.closed
+	changed.banks[0].soc = 0.0
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+		candidate.select_equipment("BAT-A")
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "fault, bank and selection")
+	for candidate in [view, reference]:
+		candidate.size = Vector2(800, 375)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical actual resize coherent")
+	_check_electrical_regions(view, reference, "resize")
+	for candidate in [view, reference]:
+		candidate.hide()
+		candidate.show()
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical visibility recovery")
+	var prior_generation: int = view._draw_regions[0].generation
+	view.position += Vector2(7, 3)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent() and int(view._draw_regions[0].generation) > prior_generation, "Electrical actual transform is not suppressed at ZERO projection")
+	root.remove_child(view)
+	root.add_child(view)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical regional detach/reentry coherence")
+	_check_electrical_regions(view, reference, "reattach")
+	for candidate in [view, reference]:
+		root.remove_child(candidate)
+		candidate.queue_free()
+
+func _test_instrument_entry_resources() -> void:
+	var path := "user://entry_resources_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	var theme_before: Theme = app.shell.theme
+	var font_before: Font = theme_before.default_font
+	check(font_before == Palettes.technical_font(), "Shell and technical instruments use the same configured font")
+	app._start_live_profile()
+	app._dispatch(1)
+	await process_frame
+	await process_frame
+	var power = app._electrical_overview
+	power._rebuild_static_cache()
+	var tail: Texture2D = power._effects._particles._tails.texture
+	var dot: Texture2D = power._effects._particles._dots.texture
+	var tail_batch: MultiMesh = power._effects._particles._tails.multimesh
+	var dot_batch: MultiMesh = power._effects._particles._dots.multimesh
+	check(app.shell.theme == theme_before and power.get_theme_default_font() == font_before, "Same-palette navigation retains shell theme and font")
+	check(not power._geometry_commands.is_empty() and not power._size_request_pending, "Initial electrical entry composes latest valid geometry size")
+	check(power._draw_regions.size() == 4 and power._regions_coherent(), "Production entry retains coherent regional native draw lists")
+	var previous_surface: Control = power._static_surface
+	app._dispatch(7)
+	check(not power.is_inside_tree(), "Electrical page detaches on departure")
+	app._dispatch(1)
+	var next_power = app._electrical_overview
+	check(next_power != power and next_power._static_surface != previous_surface and next_power._effects._particles._tails.multimesh != tail_batch and next_power._effects._particles._dots.multimesh != dot_batch, "Electrical reentry owns independent region and instance buffers")
+	check(next_power._effects._particles._tails.texture == tail and next_power._effects._particles._dots.texture == dot, "Electrical reentry shares immutable textures")
+	check(next_power._effects._particles._tails.multimesh.mesh == tail_batch.mesh and next_power._effects._particles._dots.multimesh.mesh == dot_batch.mesh, "Electrical reentry shares fixed quad meshes")
+	power._rebuild_static_cache()
+	await process_frame
+	await process_frame
+	check(next_power._regions_coherent() and not next_power._geometry_commands.is_empty(), "Rapid Electrical reentry displays fresh coherent geometry")
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	await process_frame
+	await process_frame
+	var service: ServiceCenterPage = app._logistics_page
+	check(service._draw_regions.size() == 5 and service._regions_coherent(), "Service entry has coherent native geometry and overlays")
+	var mask: Texture2D = service._gauge_fill_texture
+	var normal: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal")
+	var hover: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
+	check(service._font == font_before and service.hit_buttons["RBAY-01:slot:0"].get_theme_stylebox("hover") == hover and normal != hover, "Service shares font and identical immutable hit styles")
+	var service_surface: Control = service._geometry_surface
+	var held = service.hit_buttons["logistics_schedule"]
+	held.button_down.emit()
+	app._dispatch(7)
+	held.pressed.emit()
+	check(app.page == "logistics" and not service.is_inside_tree(), "Detached service held command cannot navigate")
+	service._rebuild_render_cache()
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	var next_service: ServiceCenterPage = app._logistics_page
+	check(next_service != service and next_service._geometry_surface != service_surface and next_service.hit_buttons["logistics_schedule"] != held and next_service.selected_id.is_empty() and next_service._confirm_id.is_empty(), "Service reentry creates fresh regions, commands and selection")
+	check(next_service._gauge_fill_texture == mask and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal") == normal and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover") == hover, "Service reentry reuses immutable styles and neutral mask")
+	await process_frame
+	await process_frame
+	check(next_service._regions_coherent() and app.shell.theme == theme_before, "Repeated service entry retains theme and displays coherent geometry")
+	app._dispatch(6)
+	var report: Dictionary = app._profile_result.profile
+	var scopes: Array = report.scopes.map(func(row: Dictionary) -> String: return row.scope)
+	for scope in ["ui.navigation.electrical", "ui.navigation.service", "ui.navigation.palette",
+		"ui.electrical.initialize", "ui.service.initialize", "ui.electrical.initial_readings", "ui.service.initial_readings",
+		"ui.electrical.geometry.first", "ui.service.geometry.first"]:
+		check(scope in scopes, "Live capture records " + scope)
+	var navigation: Dictionary = report.frames.navigation
+	for destination in ["electrical", "service"]:
+		check(navigation.get(destination + ".first", {}).get("visits", 0) == 1 and navigation.get(destination + ".repeat", {}).get("visits", 0) == 1, "Navigation capture distinguishes first and repeat " + destination)
+	check(app.station_session.state.export_state() == baseline, "Entry resource reuse and capture do not change station state")
+	var alternate := "spacecraft_blue" if app.preferences.palette != "spacecraft_blue" else "amber"
+	app.shell.apply_palette(alternate)
+	check(app.shell.theme != theme_before and app.shell.theme.default_font == font_before, "Actual palette change creates a new theme with shared font")
+	# Verify alternate palette assets, cold authoring and actual regional lifecycle.
+	var alternate_power := ElectricalOverview.new(alternate)
+	alternate_power.shared_resources = app._presentation_resources
+	alternate_power.size = Vector2(800, 375)
+	root.add_child(alternate_power)
+	var shape_readings: Dictionary = app.station_session.state.electrical.readings()
+	alternate_power.refresh(shape_readings)
+	await process_frame
+	await process_frame
+	check(alternate_power._regions_coherent() and alternate_power._background_indices.size() == 4 + shape_readings.feeders.size() and alternate_power._gauge_spans.size() == 3, "Production Electrical preserves source and explicit gauge/background provenance")
+	check(alternate_power._effects._particles._tails.texture != tail and alternate_power._effects._particles._dots.texture != dot and alternate_power._effects._particles._tails.multimesh.mesh == tail_batch.mesh, "Alternate palette uses separate particle textures but shared mesh")
+	for projection in [Vector2.ZERO, Vector2(2, 2)]:
+		var shape_input := GaugeBatch.prepare(alternate_power._geometry_commands, alternate_power._gauge_spans, projection, alternate_power._background_indices)
+		var original_gauge := PreparedStroke.prepare(shape_input.commands, true)
+		var prepared_shapes := PreparedStroke.prepare(shape_input.commands, true, "shapes", shape_input.authorized_backgrounds)
+		check(prepared_shapes.stats.grouped_backgrounds > 0 and prepared_shapes.commands.size() < original_gauge.commands.size(), "Actual SHAPES source reduces compatible commands at supported and fallback projection")
+		check(shape_input.authorized_backgrounds.size() == alternate_power._background_indices.size(), "All authored backgrounds remain outside gauge spans")
+		if projection != Vector2.ZERO:
+			check(shape_input.stats.batched_gauges == 3 and shape_input.stats.batched_segments == 44, "Actual gauge spans valid at supported projection")
+	var old_source: Array = alternate_power._geometry_commands
+	var old_plan: Array = alternate_power._draw_regions.map(func(region: Dictionary) -> Array: return region.plan.commands)
+	alternate_power.hide()
+	alternate_power.size = Vector2.ZERO
+	alternate_power._rebuild_static_cache()
+	check(alternate_power._size_request_pending and alternate_power._geometry_commands == old_source and alternate_power._draw_regions.map(func(region: Dictionary) -> Array: return region.plan.commands) == old_plan, "Hidden production Electrical retains plan while deferring layout")
+	alternate_power.size = Vector2(800, 375)
+	alternate_power.show()
+	await process_frame
+	await process_frame
+	check(alternate_power._regions_coherent(), "Production Electrical recovers actual layout")
+	root.remove_child(alternate_power)
+	alternate_power._rebuild_static_cache()
+	alternate_power.queue_free()
+	await _test_section_collection(shape_readings, alternate, Vector2(960, 450))
+	var colored := ServiceCenterPage.new(alternate)
+	colored.shared_resources = app._presentation_resources
+	colored.size = Vector2(800, 375)
+	root.add_child(colored)
+	colored.refresh(app.station_session.state.logistics_readings())
+	await process_frame
+	await process_frame
+	var alternate_outline: StyleBoxFlat = colored.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
+	check(colored._regions_coherent() and colored._gauge_fill_texture == mask and alternate_outline != hover and alternate_outline.border_color == Palettes.color(alternate, "accent"), "Production Service uses shared mask and palette-specific immutable style")
+	colored.hide()
+	colored.size = Vector2.ZERO
+	colored._rebuild_render_cache()
+	check(colored._size_request_pending, "Hidden production Service defers invalid size")
+	colored.size = Vector2(800, 375)
+	colored.show()
+	await process_frame
+	await process_frame
+	check(colored._regions_coherent(), "Production Service recovers actual layout")
+	root.remove_child(colored)
+	colored._rebuild_render_cache()
+	colored.queue_free()
+	await _test_service_regions(app.station_session.state.logistics_readings(), alternate, Vector2(960, 440))
+	# Synthetic frame gaps validate bounded attribution, not host performance.
+	var capture := Profiler.new()
+	capture.record_navigation("electrical")
+	capture.record_frame_gap(20)
+	capture.record_frame_gap(30)
+	capture.record_frame_gap(1000)
+	capture.record_navigation("electrical")
+	capture.record_frame_gap(40)
+	capture.cancel_navigation_window()
+	capture.record_frame_gap(2000)
+	var gaps: Dictionary = capture.report().frames.navigation
+	check(gaps["electrical.first"] == {"visits": 1, "gaps": 2, "max_gap_us": 30} and gaps["electrical.repeat"] == {"visits": 1, "gaps": 1, "max_gap_us": 40}, "Navigation gaps are bounded and cancel on departure")
+	# Independent mode buckets, entry exclusion, counts and percentile calculation.
+	var graphics_capture := Profiler.new()
+	graphics_capture.record_navigation("electrical", "native")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	for value in range(1, 21):
+		graphics_capture.record_frame_gap(value * 100)
+	graphics_capture.record_canvas_sample(0, 0, 0)
+	graphics_capture.record_canvas_sample(12, 24, 48)
+	graphics_capture.record_composition("electrical.native", [["line"], ["rect"], ["line"]], 5, true, false, {"logical_size": "test"})
+	graphics_capture.cancel_navigation_window()
+	graphics_capture.record_frame_gap(100000)
+	graphics_capture.record_navigation("service", "cached")
+	graphics_capture.record_frame_gap(4000)
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(700)
+	graphics_capture.record_navigation("electrical", "batched")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(900)
+	graphics_capture.record_composition("electrical.batched", [["line"], ["line"]], 1, true, false, {"stroke_batch": {"source_entries": 2, "emitted_entries": 1}})
+	graphics_capture.record_navigation("service", "batched")
+	graphics_capture.record_frame_gap(4000)
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(800)
+	graphics_capture.record_navigation("electrical", "mesh")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(750)
+	graphics_capture.record_canvas_sample(20, 30, 40)
+	graphics_capture.record_composition("electrical.mesh", [["line"], ["line"]], 1, true, false, {"prepared_stroke": {"triangle_groups": 1}})
+	graphics_capture.record_triangle_submission(2, 144, 216)
+	graphics_capture.record_triangle_submission(1, 72, 108)
+	graphics_capture.record_navigation("electrical", "mixed")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(650)
+	graphics_capture.record_canvas_sample(15, 25, 45)
+	graphics_capture.record_composition("electrical.mixed", [["line"], ["circle"]], 1, true, false, {"prepared_mixed": {"mixed_groups": 1}})
+	graphics_capture.record_triangle_submission(1, 102, 246, "electrical.mixed")
+	graphics_capture.record_navigation("electrical", "gauge")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(600)
+	graphics_capture.record_composition("electrical.gauge", [["rect"]], 1, true, false, {"gauge_batch": {"batched_gauges": 1}})
+	graphics_capture.record_triangle_submission(1, 102, 246, "electrical.gauge")
+	graphics_capture.record_gauge_guard_fallback("electrical.gauge", "unsupported_to_supported", true, false, true)
+	check(ElectricalOverview.gauge_guard_reason(true, Vector2.ZERO, Vector2.ONE) == "no_plan" and ElectricalOverview.gauge_guard_reason(false, Vector2.ONE, Vector2.ZERO) == "supported_to_unsupported" and ElectricalOverview.gauge_guard_reason(false, Vector2.ONE, Vector2(2, 2)) == "scale_changed", "Guard mismatch classification preserves explicit transition categories")
+	for factor: String in ["arrows", "shapes"]:
+		var bucket := "electrical." + factor
+		graphics_capture.record_navigation("electrical", factor)
+		graphics_capture.record_frame_gap(5000)
+		graphics_capture.record_frame_gap(6000)
+		graphics_capture.record_frame_gap(550)
+		graphics_capture.record_composition(bucket, [["polygon"]], 1, true, false, {"prepared_shapes": {"shape_factor": factor}})
+		graphics_capture.record_triangle_submission(1, 39, 57, bucket)
+		graphics_capture.record_gauge_guard_fallback(bucket)
+	var collected_sections: Array[String] = ["fuel"]
+	var reused_sections: Array[String] = ["banks", "links"]
+	var combined_reasons: Array[String] = ["telemetry", "header", "footer"]
+	graphics_capture.record_invalidation_pass(combined_reasons, false)
+	graphics_capture.record_sections(collected_sections, reused_sections)
+	graphics_capture.record_sections(reused_sections, collected_sections)
+	graphics_capture.record_section_changes({"banks": "geometry", "register": "text_only"})
+	graphics_capture.record_geometry_change("fill_only", ["BAT-A"], 3)
+	graphics_capture.record_preparation_work({"generated_groups": 1, "reused_groups": 2, "generated_vertices": 36, "reused_vertices": 72})
+
+	var graphics: Dictionary = graphics_capture.report().frames.graphics
+	var section_row: Dictionary = graphics["electrical.shapes"]
+	check(section_row.section_change_kinds == {"banks": {"geometry": 1}, "register": {"text_only": 1}} and section_row.geometry_change_kinds == {"fill_only": 1} and section_row.changed_gauges == {"BAT-A": 1} and section_row.fill_only_all_spans_accepted == 1 and section_row.preparation_work.generated_groups == 1 and section_row.preparation_work.reused_groups == 2, "PREP capture separates source changes, supported spans and CPU reuse")
+	check(section_row.section_assembly_passes == 2 and section_row.sections_collected == 3 and section_row.sections_reused == 3 and section_row.section_counts.fuel == {"collected": 1, "reused": 1} and section_row.invalidation_passes == {"full:footer,header,telemetry": 1}, "Section profiler accounts for collected and retained fragments")
+	for factor: String in ["arrows", "shapes"]:
+		var shape_row: Dictionary = graphics["electrical." + factor]
+		check(shape_row.p50_us == 550 and shape_row.layout.prepared_shapes.shape_factor == factor and shape_row.triangle_submission_requests == 1 and shape_row.gauge_guard_replay_fallbacks == 1 and not graphics.has("service." + factor), "Shape profiler separates factor and guard fallback")
+	var gauge_row: Dictionary = graphics["electrical.gauge"]
+	check(gauge_row.p50_us == 600 and gauge_row.layout.gauge_batch.batched_gauges == 1 and gauge_row.triangle_submission_requests == 1 and gauge_row.gauge_guard_replay_fallbacks == 1 and not graphics.has("service.gauge"), "GAUGE profiler separates prepared submissions and transient guard fallback")
+	check(gauge_row.gauge_guard_reasons == {"unsupported_to_supported": 1} and gauge_row.gauge_guard_resize_pending == 1 and gauge_row.gauge_guard_rebuild_pending == 0 and gauge_row.gauge_guard_empty_source == 1, "Guard diagnostics count bounded reasons and pending flags")
+	var mixed_row: Dictionary = graphics["electrical.mixed"]
+	check(mixed_row.p50_us == 650 and mixed_row.layout.prepared_mixed.mixed_groups == 1 and mixed_row.triangle_replays == 1 and mixed_row.triangle_submission_requests == 1 and mixed_row.submitted_vertices == 102 and mixed_row.submitted_indices == 246 and mixed_row.canvas_primitives_total == 45 and not graphics.has("service.mixed"), "MIXED counters are separate from MESH and Service BATCHED")
+	var mesh_row: Dictionary = graphics["electrical.mesh"]
+	check(mesh_row.p50_us == 750 and mesh_row.layout.prepared_stroke.triangle_groups == 1 and mesh_row.triangle_replays == 2 and mesh_row.triangle_submission_requests == 3 and mesh_row.submitted_vertices == 216 and mesh_row.submitted_indices == 324, "MESH profiler attributes submissions and source composition separately")
+	graphics_capture.record_triangle_submission(4, 120, 180, "electrical.shapes", 3)
+	var res_row: Dictionary = graphics_capture.report().frames.graphics["electrical.shapes"]
+	check(res_row.mesh_submission_requests == 3 and res_row.prepared_submission_requests == res_row.triangle_submission_requests + res_row.mesh_submission_requests, "RES counts all prepared submissions without mislabeling mesh calls")
+	check(mesh_row.canvas_primitives_total == 40 and mesh_row.canvas_primitives_mean == 40.0 and mesh_row.canvas_vertices_total == 40 and mesh_row.canvas_vertices_mean == 40.0 and not graphics.has("service.mesh"), "Topology counter uses corrected name and legacy alias; Service is BATCHED")
+	check(graphics["electrical.batched"].gap_count == 1 and graphics["electrical.batched"].p50_us == 900 and graphics["electrical.batched"].layout.stroke_batch.emitted_entries == 1 and graphics["service.batched"].p50_us == 800, "Batched profiler records separate mode buckets and preparation counts")
+	var native_row: Dictionary = graphics["electrical.native"]
+	check(native_row.gap_count == 20 and native_row.sample_count == 20 and native_row.p50_us == 1000 and native_row.p95_us == 1900 and native_row.max_gap_us == 2000, "Graphics percentiles exclude navigation and other pages")
+	check(native_row.canvas_samples == 1 and native_row.canvas_draw_calls_mean == 12.0 and native_row.geometry_commands == {"line": 2, "rect": 1} and native_row.geometry_updates == 1 and native_row.text_updates == 0, "Graphics command and valid canvas counters are separate")
+	check(graphics["service.cached"].gap_count == 1 and graphics["service.cached"].max_gap_us == 700, "Graphics modes and destinations attributed separately")
 	app.queue_free()
 	await process_frame
 	if FileAccess.file_exists(path):

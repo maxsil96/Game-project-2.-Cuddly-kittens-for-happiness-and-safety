@@ -3,6 +3,15 @@ extends "res://ui/logistics_page.gd"
 ## detached, power-gated service projection; commands go through StationSession.
 signal instrument_requested(destination: String)
 signal recovery_requested(action: String, target: String, confirmed: bool)
+var presentation_profiler: Callable
+const PresentationResources = preload("res://ui/presentation_resources.gd")
+const RenderProbe = preload("res://ui/render_probe.gd")
+const StrokeBatch = preload("res://ui/stroke_batch.gd")
+const REGION_IDS := ["header", "inspection", "repair", "information", "material"]
+var _draw_regions: Array[Dictionary] = []
+var _region_offsets: Array[Vector2i] = []
+var _region_layout_key: Array = []
+var shared_resources: PresentationResources
 const Model = preload("res://simulation/logistics/logistics_system.gd")
 const SERVICE := "logistics_service"
 const SUBPAGES := {
@@ -35,9 +44,7 @@ var _feedback_rejected := false
 var hit_buttons: Dictionary = {}
 var _hit_rects: Dictionary = {}
 var _hit_signature: Array = []
-var _geometry_viewport: SubViewport
 var _geometry_surface: Control
-var _geometry_texture: TextureRect
 var _text_surface: Control
 var _geometry_commands: Array = []
 var _text_commands: Array = []
@@ -46,8 +53,9 @@ var _next_text: Array = []
 var _collecting := false
 var _rebuild_pending := false
 var _geometry_resize_pending := false
-var _geometry_pixels := Vector2i.ZERO
+var _size_request_pending := true
 var _gauge_fill_texture: ImageTexture
+
 
 func _init(palette: String = "amber", destination: String = SERVICE) -> void:
 	super(palette, destination, false)
@@ -56,21 +64,23 @@ func _init(palette: String = "amber", destination: String = SERVICE) -> void:
 func _ready() -> void:
 	set_process(false)
 	if instrument == SERVICE:
+		if shared_resources == null:
+			shared_resources = PresentationResources.new()
 		_create_render_cache()
 		get_viewport().size_changed.connect(_viewport_size_changed)
 		for index in range(HEADER_KEYS.size()):
 			var destination: String = HEADER_KEYS[index]
-			_add_hit(destination, HEADER_RECTS[index], _open.bind(destination), HEADER_CAPTIONS[index])
+			_add_hit(destination, HEADER_RECTS[index], _open.bind(destination))
 		for index in range(Model.BAY_IDS.size()):
 			var bay_id: String = Model.BAY_IDS[index]
 			var rect: Rect2 = BAY_RECTS[index]
-			_add_hit(bay_id, Rect2(rect.position, Vector2(rect.size.x, 49)), _select.bind(bay_id), "BAY STATUS")
+			_add_hit(bay_id, Rect2(rect.position, Vector2(rect.size.x, 49)), _select.bind(bay_id))
 			for slot in range(Model.SLOT_COUNT):
-				_add_hit(_slot_button(bay_id, slot), slot_rect(index, slot), _select_slot.bind(bay_id, slot), "SELECT SLOT")
+				_add_hit(_slot_button(bay_id, slot), slot_rect(index, slot), _select_slot.bind(bay_id, slot))
 			for command in range(COMMANDS.size()):
 				var action: String = COMMANDS[command]
-				_add_hit(_command_button(bay_id, action), command_rect(index, command), _command.bind(bay_id, action), action.to_upper())
-		_add_hit(Model.MATERIAL_PICKUP, MATERIAL_RECT, _select.bind(Model.MATERIAL_PICKUP), "MATERIAL PICKUP / DOUBLE CLICK FOR DETAILS")
+				_add_hit(_command_button(bay_id, action), command_rect(index, command), _command.bind(bay_id, action))
+		_add_hit(Model.MATERIAL_PICKUP, MATERIAL_RECT, _select.bind(Model.MATERIAL_PICKUP))
 		hit_buttons[Model.MATERIAL_PICKUP].gui_input.connect(_material_input)
 	visibility_changed.connect(_visibility_changed)
 	resized.connect(_layout)
@@ -90,17 +100,21 @@ static func _slot_button(bay_id: String, slot: int) -> String:
 static func _command_button(bay_id: String, action: String) -> String:
 	return bay_id + ":" + action
 
-func _add_hit(key: String, rect: Rect2, callback: Callable, hint: String) -> void:
+func _add_hit(key: String, rect: Rect2, callback: Callable) -> void:
 	var button := CommandButton.new()
 	button.focus_mode = Control.FOCUS_NONE
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.tooltip_text = hint
+	if not shared_resources.service_hit_styles.has(palette_id):
+		var outlines: Array[StyleBoxFlat] = []
+		for width in [0, 2]:
+			var outline := StyleBoxFlat.new()
+			outline.draw_center = false
+			outline.border_color = _color("accent")
+			outline.set_border_width_all(width)
+			outlines.append(outline)
+		shared_resources.service_hit_styles[palette_id] = outlines
 	for style in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
-		var outline := StyleBoxFlat.new()
-		outline.draw_center = false
-		outline.border_color = _color("accent")
-		outline.set_border_width_all(0 if style in ["normal", "disabled"] else 2)
-		button.add_theme_stylebox_override(style, outline)
+		button.add_theme_stylebox_override(style, shared_resources.service_hit_styles[palette_id][0 if style in ["normal", "disabled"] else 1])
 	button.set_command_binding([instrument, key])
 	button.command_pressed.connect(callback)
 	add_child(button)
@@ -138,7 +152,6 @@ func _layout() -> void:
 			button.position = _offset + rect.position * _scale
 			button.size = rect.size * _scale
 	_resize_render_cache()
-	_invalidate_render()
 
 func _visibility_changed() -> void:
 	if not is_visible_in_tree():
@@ -146,9 +159,9 @@ func _visibility_changed() -> void:
 			button.cancel_command_press()
 		_confirm_id = ""
 		_update_hits()
-		if is_instance_valid(_geometry_viewport):
-			_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if _has_layered_geometry():
 			_geometry_resize_pending = true
+			_region_layout_key.clear()
 	else:
 		_resize_render_cache()
 		_invalidate_render()
@@ -283,118 +296,269 @@ func command_feedback(result: Dictionary) -> void:
 	_feedback_rejected = not bool(result.get("accepted", false))
 	_invalidate_render()
 
-# One on-demand geometry target, with lettering and native input rendered
-# directly at the main viewport's resolution. Keep the existing composition
-# as the single source of drawing commands (including the direct subpages).
+# Ordered native geometry and overlay regions at the main viewport resolution.
+# Keep the existing composition as the single source of authored commands.
 func _create_render_cache() -> void:
 	# White segmented mask shared by every gauge. Completed segments draw
 	# as one cropped texture; a final fractional segment is one rectangle.
-	# The mask is created once, not rebuilt as charge changes.
-	var mask := Image.create_empty(GAUGE_SIZE.x, GAUGE_SIZE.y, false, Image.FORMAT_RGBA8)
-	mask.fill(Color.TRANSPARENT)
-	for i in range(CHARGE_SEGMENTS):
-		mask.fill_rect(Rect2i(i * GAUGE_PITCH, 0, GAUGE_FILL_WIDTH, GAUGE_SIZE.y), Color.WHITE)
-	_gauge_fill_texture = ImageTexture.create_from_image(mask)
-	_geometry_viewport = SubViewport.new()
-	_geometry_viewport.name = "ServiceGeometryCache"
-	_geometry_viewport.disable_3d = true
-	_geometry_viewport.transparent_bg = true
-	_geometry_viewport.gui_disable_input = true
-	_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_geometry_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
-	_geometry_viewport.size_2d_override_stretch = true
-	add_child(_geometry_viewport)
-	_geometry_surface = Control.new()
-	_geometry_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_geometry_viewport.add_child(_geometry_surface)
-	_geometry_surface.draw.connect(_draw_cached_geometry)
-	_geometry_texture = TextureRect.new()
-	_geometry_texture.name = "CachedServiceGeometry"
-	_geometry_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_geometry_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_geometry_texture.stretch_mode = TextureRect.STRETCH_SCALE
-	var material := CanvasItemMaterial.new()
-	material.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
-	_geometry_texture.material = material
-	_geometry_texture.texture = _geometry_viewport.get_texture()
-	add_child(_geometry_texture)
-	_geometry_texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_text_surface = Control.new()
-	_text_surface.name = "DirectServiceText"
-	_text_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_text_surface)
-	_text_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_text_surface.draw.connect(_draw_cached_text)
+	# Palette-independent and immutable across visits.
+	if shared_resources.service_gauge_mask == null:
+		var mask := Image.create_empty(GAUGE_SIZE.x, GAUGE_SIZE.y, false, Image.FORMAT_RGBA8)
+		mask.fill(Color.TRANSPARENT)
+		for i in range(CHARGE_SEGMENTS):
+			mask.fill_rect(Rect2i(i * GAUGE_PITCH, 0, GAUGE_FILL_WIDTH, GAUGE_SIZE.y), Color.WHITE)
+		shared_resources.service_gauge_mask = ImageTexture.create_from_image(mask)
+	_gauge_fill_texture = shared_resources.service_gauge_mask
+	# All structural surfaces precede all direct overlays.
+	for id in range(REGION_IDS.size()):
+		var target := Control.new()
+		target.name = "ServiceGeometry_" + str(REGION_IDS[id])
+		target.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(target)
+		target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_draw_regions.append({"geometry": target, "source": [], "text": [], "plan": {}, "generation": 0, "displayed": -1, "text_generation": 0, "text_displayed": -1, "draws": 0, "text_draws": 0})
+		target.draw.connect(_draw_native_region.bind(id))
+	_geometry_surface = _draw_regions[0].geometry
+	for id in range(REGION_IDS.size()):
+		var target := Control.new()
+		target.name = "ServiceOverlay_" + str(REGION_IDS[id])
+		target.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(target)
+		target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_draw_regions[id]["overlay"] = target
+		target.draw.connect(_draw_region_text.bind(id))
+	_text_surface = _draw_regions[0].overlay
+	set_notify_transform(true)
 
 func _viewport_size_changed() -> void:
 	_resize_render_cache()
-	_invalidate_render()
+
+func _has_layered_geometry() -> bool:
+	return is_instance_valid(_geometry_surface)
+
+func _exit_tree() -> void:
+	_region_layout_key.clear()
+
+func _notification(what: int) -> void:
+	if is_inside_tree() and is_instance_valid(_text_surface):
+		if what == NOTIFICATION_POST_ENTER_TREE:
+			_region_layout_key.clear()
+			_resize_render_cache()
+		elif what == NOTIFICATION_TRANSFORM_CHANGED:
+			_resize_render_cache()
+
+func _effective_region_layout() -> Array:
+	if not is_inside_tree() or _draw_regions.is_empty() or not is_instance_valid(_text_surface):
+		return []
+	var key: Array = [size, _offset, _scale, get_viewport().get_final_transform(), get_global_transform_with_canvas()]
+	for region in _draw_regions:
+		for layer in ["geometry", "overlay"]:
+			var target: Control = region[layer]
+			key.append([target.size, target.get_global_transform_with_canvas()])
+	return key
+
+func _regions_coherent() -> bool:
+	if _region_layout_key.is_empty() or _effective_region_layout() != _region_layout_key:
+		return false
+	for region in _draw_regions:
+		if region.plan.is_empty() or region.generation != region.displayed or region.text_generation != region.text_displayed:
+			return false
+	return true
 
 func _resize_render_cache() -> void:
-	if not is_instance_valid(_geometry_viewport) or not is_visible_in_tree() or size.x <= 0.0 or size.y <= 0.0:
+	if not _has_layered_geometry():
+		# Directly drawn Service subpages still need their new fitted layout.
+		queue_redraw()
 		return
-	var screen_scale := get_screen_transform().get_scale().abs()
-	var pixels := Vector2i(clampi(ceili(size.x * screen_scale.x), 2, 4096), clampi(ceili(size.y * screen_scale.y), 2, 4096))
-	var logical := Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
-	if pixels == _geometry_pixels and logical == _geometry_viewport.size_2d_override and _geometry_surface.size == size:
+	if is_visible_in_tree() and not _geometry_resize_pending and not _size_request_pending and _regions_coherent():
+		var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+		if capture != null:
+			capture.record_region_work("equivalent_layout_skips", 1, "service.regional")
 		return
-	_geometry_pixels = pixels
-	_geometry_viewport.size = pixels
-	_geometry_viewport.size_2d_override = logical
-	_geometry_surface.size = size
+	_size_request_pending = true
+	_invalidate_render()
+
+func _apply_render_size() -> void:
+	_size_request_pending = false
 	_geometry_resize_pending = true
-	_text_surface.queue_redraw()
 
 func _invalidate_render() -> void:
-	if not is_instance_valid(_geometry_viewport):
+	if not _has_layered_geometry():
 		queue_redraw()
-	elif is_visible_in_tree() and not _rebuild_pending:
+	elif is_inside_tree() and is_visible_in_tree() and not _rebuild_pending:
 		_rebuild_pending = true
 		_rebuild_render_cache.call_deferred()
 
 func _rebuild_render_cache() -> void:
 	_rebuild_pending = false
-	if not is_inside_tree() or not is_visible_in_tree() or not is_instance_valid(_geometry_viewport) or size.x <= 0.0 or size.y <= 0.0:
+	if not is_inside_tree() or not is_visible_in_tree() or not _has_layered_geometry() or size.x <= 0.0 or size.y <= 0.0:
 		return
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.service.geometry.first" if _geometry_commands.is_empty() else "ui.service.geometry.refresh")
+	if _size_request_pending:
+		_apply_render_size()
 	_next_geometry = []
 	_next_text = []
+	_region_offsets.clear()
 	_collecting = true
 	_draw_content()
 	_collecting = false
-	if _geometry_resize_pending or _next_geometry != _geometry_commands:
+	var changed := _prepare_regions(capture)
+	if capture != null:
+		var stats := _aggregate_region_stats()
+		var layout := RenderProbe.layout(self)
+		layout["stroke_batch"] = stats
+		layout["geometry_replay_entries"] = int(stats.get("emitted_entries", 0))
+		layout["regions"] = _region_report()
+		capture.record_composition("service.regional", _geometry_commands, _text_commands.size(), changed.x > 0, changed.y > 0, layout)
+		capture.end_scope()
+
+# Both source streams remain exact ordered references. Each body region
+# after the first bay inherits the canonical body transform; replay installs
+# that transform at the start without inserting commands into the source.
+func _region_transform(id: int) -> Array:
+	return [Vector2.ZERO, Vector2.ONE] if id < 2 else [_offset, Vector2.ONE * _scale]
+
+func _prepare_regions(capture) -> Vector2i:
+	var key := _effective_region_layout()
+	var layout_changed := _geometry_resize_pending or key != _region_layout_key
+	var geometry_touched: Array[int] = []
+	var text_touched: Array[int] = []
+	var geometry_source_changed := false
+	var text_source_changed := false
+	for id in range(_draw_regions.size()):
+		var region: Dictionary = _draw_regions[id]
+		var start: Vector2i = _region_offsets[id]
+		var end: Vector2i = _region_offsets[id + 1] if id + 1 < _region_offsets.size() else Vector2i(_next_geometry.size(), _next_text.size())
+		var source := _next_geometry.slice(start.x, end.x)
+		var lettering := _next_text.slice(start.y, end.y)
+		var local_geometry_changed: bool = region.source != source
+		var local_text_changed: bool = region.text != lettering
+		geometry_source_changed = geometry_source_changed or local_geometry_changed
+		text_source_changed = text_source_changed or local_text_changed
+		var source_changed: bool = local_geometry_changed or region.plan.is_empty()
+		if source_changed:
+			if capture != null:
+				capture.begin_scope("ui.service.regional.prepare")
+			region.plan = StrokeBatch.prepare(source, false)
+			region.source = source
+			if capture != null:
+				capture.end_scope()
+				capture.record_region_work("preparations", 1, "service.regional")
+				capture.record_region_work("source_entries_prepared", source.size(), "service.regional")
+		if source_changed or layout_changed or region.displayed != region.generation:
+			region.generation = int(region.generation) + 1
+			geometry_touched.append(id)
+		if layout_changed or local_text_changed or region.text_displayed != region.text_generation:
+			region.text = lettering
+			region.text_generation = int(region.text_generation) + 1
+			text_touched.append(id)
+		region.transform = _region_transform(id)
+	for id in geometry_touched:
+		var target: Control = _draw_regions[id].geometry
+		target.queue_redraw()
+	for id in text_touched:
+		var target: Control = _draw_regions[id].overlay
+		target.queue_redraw()
+	if capture != null:
+		for id in range(_draw_regions.size()):
+			if id not in geometry_touched and not geometry_touched.is_empty():
+				capture.record_region_work("avoided_geometry_entries", _draw_regions[id].plan.commands.size(), "service.regional")
+			if id not in text_touched and not text_touched.is_empty():
+				capture.record_region_work("avoided_overlay_entries", _draw_regions[id].text.size(), "service.regional")
+	if geometry_source_changed:
 		_geometry_commands = _next_geometry
-		_geometry_resize_pending = false
-		_geometry_surface.queue_redraw()
-		_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	if _next_text != _text_commands:
+	if text_source_changed:
 		_text_commands = _next_text
-		_text_surface.queue_redraw()
+	_geometry_resize_pending = false
+	_region_layout_key = key
+	return Vector2i(geometry_touched.size(), text_touched.size())
 
-func _draw_cached_geometry() -> void:
-	for command in _geometry_commands:
+# Aggregate only on demand for the live profiler or reference tests.
+func _aggregate_region_stats() -> Dictionary:
+	var stats: Dictionary = {}
+	for region in _draw_regions:
+		for field in region.plan.get("stats", {}):
+			stats[field] = int(stats.get(field, 0)) + int(region.plan.stats[field])
+	return stats
+
+func _region_report() -> Array:
+	var result: Array = []
+	for id in range(_draw_regions.size()):
+		var region: Dictionary = _draw_regions[id]
+		result.append({"id": REGION_IDS[id], "source_entries": region.source.size(), "overlay_entries": region.text.size(), "plan_stats": region.plan.get("stats", {}), "draws": region.draws, "overlay_draws": region.text_draws})
+	return result
+
+func _draw_native_region(id: int) -> void:
+	if not is_inside_tree() or not is_visible_in_tree():
+		return
+	var region: Dictionary = _draw_regions[id]
+	var target: Control = region.geometry
+	_replay_geometry(target, region)
+	region.displayed = region.generation if not region.plan.is_empty() else -1
+	region.draws = int(region.draws) + 1
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.record_region_work("geometry_draws", 1, "service.regional")
+		capture.record_region_work("geometry_entries_submitted", region.plan.get("commands", []).size(), "service.regional")
+		capture.record_region_work("draw_" + str(REGION_IDS[id]), 1, "service.regional")
+
+func _draw_region_text(id: int) -> void:
+	if not is_inside_tree() or not is_visible_in_tree():
+		return
+	var region: Dictionary = _draw_regions[id]
+	var target: Control = region.overlay
+	_replay_text(target, region.text, region.get("transform", [Vector2.ZERO, Vector2.ONE]))
+	region.text_displayed = region.text_generation if not region.plan.is_empty() else -1
+	region.text_draws = int(region.text_draws) + 1
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.record_region_work("overlay_draws", 1, "service.regional")
+		capture.record_region_work("overlay_entries_submitted", region.text.size(), "service.regional")
+		capture.record_region_work("overlay_" + str(REGION_IDS[id]), 1, "service.regional")
+
+func _replay_geometry(target: Control, region: Dictionary) -> void:
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.service.replay.regional")
+	var commands: Array = region.plan.get("commands", [])
+	var transform: Array = region.get("transform", [Vector2.ZERO, Vector2.ONE])
+	target.draw_set_transform(transform[0], 0.0, transform[1])
+	for command in commands:
 		match command[0]:
+			"multiline":
+				target.draw_multiline(command[1], command[2], command[3], command[4])
 			"transform":
-				_geometry_surface.draw_set_transform(command[1], 0.0, command[2])
+				target.draw_set_transform(command[1], 0.0, command[2])
 			"rect":
-				_geometry_surface.draw_rect(command[1], command[2], command[3], command[4])
+				target.draw_rect(command[1], command[2], command[3], command[4])
 			"line":
-				_geometry_surface.draw_line(command[1], command[2], command[3])
+				target.draw_line(command[1], command[2], command[3])
 			"texture":
-				_geometry_surface.draw_texture_rect(command[1], command[2], command[3], command[4])
-	_geometry_surface.draw_set_transform(Vector2.ZERO)
+				target.draw_texture_rect(command[1], command[2], command[3], command[4])
+	target.draw_set_transform(Vector2.ZERO)
+	if capture != null:
+		capture.end_scope()
 
-func _draw_cached_text() -> void:
-	# Direct live lettering and compact gauge fills share the overlay.
-	# Neither can invalidate the much larger offscreen geometry target.
-	for command in _text_commands:
+# Direct live lettering and compact gauge fills share an overlay. Neither
+# invalidates structural geometry. Region replay starts at inherited transform.
+func _replay_text(target: Control, commands: Array, transform: Array) -> void:
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.service.text.draw")
+	target.draw_set_transform(transform[0], 0.0, transform[1])
+	for command in commands:
 		match command[0]:
 			"transform":
-				_text_surface.draw_set_transform(command[1], 0.0, command[2])
+				target.draw_set_transform(command[1], 0.0, command[2])
 			"text":
-				_text_surface.draw_string(_font, command[1], command[2], HORIZONTAL_ALIGNMENT_LEFT, -1, command[3], command[4])
+				target.draw_string(_font, command[1], command[2], HORIZONTAL_ALIGNMENT_LEFT, -1, command[3], command[4])
 			"gauge":
-				_draw_live_gauge(_text_surface, command[1], command[2], command[3])
-	_text_surface.draw_set_transform(Vector2.ZERO)
+				_draw_live_gauge(target, command[1], command[2], command[3])
+	target.draw_set_transform(Vector2.ZERO)
+	if capture != null:
+		capture.end_scope()
 
 # Exact existing segment semantics, including proportional partial fill.
 # Full segments are combined into a single textured primitive.
@@ -450,18 +614,28 @@ func _frame(rect: Rect2, role: String = "border") -> void:
 	_shape_rect(rect, _color(role), false, 1.0)
 
 func _draw() -> void:
-	if not is_instance_valid(_geometry_viewport):
+	if instrument != SERVICE:
 		_draw_content()
 
+func _mark_region() -> void:
+	if _collecting:
+		_region_offsets.append(Vector2i(_next_geometry.size(), _next_text.size()))
+
 func _draw_content() -> void:
+	_mark_region()
 	_draw_header()
+	_mark_region()
 	_render_transform(_offset, 0.0, Vector2.ONE * _scale)
 	if instrument != SERVICE:
 		_draw_placeholder()
 	else:
 		for index in range(Model.BAY_IDS.size()):
+			if index > 0:
+				_mark_region()
 			_draw_bay(index)
+		_mark_region()
 		_draw_information()
+		_mark_region()
 		_draw_material(MATERIAL_RECT)
 	_render_transform(Vector2.ZERO)
 

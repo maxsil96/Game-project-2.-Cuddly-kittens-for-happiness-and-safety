@@ -5777,11 +5777,13 @@ func _test_instrument_entry_resources() -> void:
 		graphics_capture.record_gauge_guard_fallback(bucket)
 	var collected_sections: Array[String] = ["fuel"]
 	var reused_sections: Array[String] = ["banks", "links"]
+	var combined_reasons: Array[String] = ["telemetry", "header", "footer"]
+	graphics_capture.record_invalidation_pass(combined_reasons, false)
 	graphics_capture.record_sections(collected_sections, reused_sections)
 	graphics_capture.record_sections(reused_sections, collected_sections)
 	var graphics: Dictionary = graphics_capture.report().frames.graphics
 	var section_row: Dictionary = graphics["electrical.shapes"]
-	check(section_row.section_assembly_passes == 2 and section_row.sections_collected == 3 and section_row.sections_reused == 3 and section_row.section_counts.fuel == {"collected": 1, "reused": 1}, "Section profiler accounts for collected and retained fragments")
+	check(section_row.section_assembly_passes == 2 and section_row.sections_collected == 3 and section_row.sections_reused == 3 and section_row.section_counts.fuel == {"collected": 1, "reused": 1} and section_row.invalidation_passes == {"full:footer,header,telemetry": 1}, "Section profiler accounts for collected and retained fragments")
 	for factor: String in ["arrows", "shapes"]:
 		var shape_row: Dictionary = graphics["electrical." + factor]
 		check(shape_row.p50_us == 550 and shape_row.layout.prepared_shapes.shape_factor == factor and shape_row.triangle_submission_requests == 1 and shape_row.gauge_guard_replay_fallbacks == 1 and not graphics.has("service." + factor), "Shape profiler separates factor and guard fallback")

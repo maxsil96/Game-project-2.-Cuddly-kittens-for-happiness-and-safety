@@ -13,6 +13,12 @@ const PresentationResources = preload("res://ui/presentation_resources.gd")
 const RenderProbe = preload("res://ui/render_probe.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
+const GaugeBatch = preload("res://ui/gauge_batch.gd")
+var gauge_geometry := false
+var _gauge_spans: Array = []
+var _next_gauge_spans: Array = []
+var _gauge_scale := Vector2.ZERO
+var _gauge_stats: Dictionary = {}
 var mesh_geometry := false
 var mixed_geometry := false
 var batched_geometry := false
@@ -91,6 +97,8 @@ func _init(id: String = "amber", cache_static: bool = true, native_geometry: boo
 
 func _ready() -> void:
 	resized.connect(_resize_schematic)
+	if gauge_geometry:
+		set_notify_transform(true)
 	mouse_exited.connect(_clear_hover)
 	if _cache_static:
 		_create_static_cache()
@@ -155,6 +163,26 @@ func _exit_tree() -> void:
 	if _owns_geometry():
 		workspace_geometry.release(self)
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and gauge_geometry and is_inside_tree():
+		# Parent transforms can change the support guard without resizing.
+		_invalidate_static()
+
+# Pinned 4.7.2 viewport.cpp applies stretch * global_canvas_transform to
+# the renderer; get_global_transform_with_canvas adds canvas/item transform.
+# In root CANVAS_ITEMS mode Window uses screen_size as render target size
+# (window.cpp _update_viewport_size). Do not use ViewportTexture.get_size().
+func _gauge_projection_scale() -> Vector2:
+	var viewport := get_viewport()
+	var window := viewport as Window
+	if window == null or window != get_tree().root or DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor() or window.is_embedded() or window.content_scale_mode != Window.CONTENT_SCALE_MODE_CANVAS_ITEMS or viewport.msaa_2d != Viewport.MSAA_DISABLED or viewport.is_snap_2d_transforms_to_pixel_enabled() or viewport.is_snap_2d_vertices_to_pixel_enabled() or RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		return Vector2.ZERO
+	if not is_instance_valid(_static_surface):
+		return Vector2.ZERO
+	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
+	var design := Transform2D(0.0, Vector2.ONE * factor, 0.0, (size - CANVAS * factor) * 0.5)
+	return GaugeBatch.projected_scale(viewport.get_final_transform() * _static_surface.get_global_transform_with_canvas() * design, factor > 0.0)
+
 func _resize_static_cache() -> void:
 	if not _has_layered_geometry():
 		return
@@ -210,17 +238,31 @@ func _rebuild_static_cache() -> void:
 		_apply_static_size()
 	_next_geometry = []
 	_next_text = []
+	_next_gauge_spans = []
 	_collecting_static = true
 	_draw_static()
 	_collecting_static = false
 	# Numeric changes need not redraw the render target if the actual
 	# shapes, colors and bars are identical.
-	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands
+	var next_scale := _gauge_projection_scale() if gauge_geometry else Vector2.ZERO
+	var gauge_changed := gauge_geometry and (next_scale != _gauge_scale or _gauge_spans != _next_gauge_spans)
+	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands or gauge_changed
 	if geometry_changed:
-		if _native_geometry and (batched_geometry or mesh_geometry) and (_geometry_commands != _next_geometry or _batch_stats.is_empty()):
+		if _native_geometry and (batched_geometry or mesh_geometry) and (_geometry_commands != _next_geometry or _batch_stats.is_empty() or gauge_changed):
 			if capture != null:
-				capture.begin_scope("ui.electrical.mixed.prepare" if mixed_geometry else ("ui.electrical.mesh.prepare" if mesh_geometry else "ui.electrical.batch.prepare"))
-			var prepared := PreparedStroke.prepare(_next_geometry, mixed_geometry) if mesh_geometry else StrokeBatch.prepare(_next_geometry, true)
+				capture.begin_scope("ui.electrical." + _native_geometry_mode() + ".prepare" if gauge_geometry else ("ui.electrical.mixed.prepare" if mixed_geometry else ("ui.electrical.mesh.prepare" if mesh_geometry else "ui.electrical.batch.prepare")))
+			var input := _next_geometry
+			if gauge_geometry:
+				if capture != null:
+					capture.begin_scope("ui.electrical.gauge.spans")
+				var gauge_plan := GaugeBatch.prepare(_next_geometry, _next_gauge_spans, next_scale)
+				input = gauge_plan.commands
+				_gauge_stats = gauge_plan.stats
+				_gauge_scale = next_scale
+				_gauge_spans = _next_gauge_spans
+				if capture != null:
+					capture.end_scope()
+			var prepared := PreparedStroke.prepare(input, mixed_geometry) if mesh_geometry else StrokeBatch.prepare(input, true)
 			_batch_commands = prepared.commands
 			_batch_stats = prepared.stats
 			if capture != null:
@@ -246,12 +288,14 @@ func _rebuild_static_cache() -> void:
 		if _native_geometry and (batched_geometry or mesh_geometry):
 			layout["prepared_mixed" if mixed_geometry else ("prepared_stroke" if mesh_geometry else "stroke_batch")] = _batch_stats
 			layout["geometry_replay_entries"] = _batch_commands.size()
+			if gauge_geometry:
+				layout["gauge_batch"] = _gauge_stats
 		capture.record_composition("electrical." + (_native_geometry_mode() if _native_geometry else "cached"),
 			_geometry_commands, _text_commands.size(), geometry_changed, lettering_changed or header_changed, layout)
 		capture.end_scope()
 
 func _native_geometry_mode() -> String:
-	return "mixed" if mixed_geometry else ("mesh" if mesh_geometry else ("batched" if batched_geometry else "native"))
+	return "gauge" if gauge_geometry else ("mixed" if mixed_geometry else ("mesh" if mesh_geometry else ("batched" if batched_geometry else "native")))
 
 func _draw_native_geometry() -> void:
 	if _native_geometry and is_inside_tree() and is_visible_in_tree():
@@ -275,8 +319,15 @@ func _replay_geometry(target: Control, phase: String) -> void:
 		capture.begin_scope("ui.electrical.replay." + phase)
 	target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	var commands := RenderProbe.geometry_for(_geometry_commands, render_omit) if _native_geometry and render_omit != "none" else _geometry_commands
-	if phase in ["batched", "mesh", "mixed"]:
+	if phase in ["batched", "mesh", "mixed", "gauge"]:
 		commands = _batch_commands
+	var guard_fallback := phase == "gauge" and _gauge_projection_scale() != _gauge_scale
+	if guard_fallback:
+		# A draw can precede the coalesced resize/transform rebuild. Never
+		# replay reordered geometry under a stale projection. One transition
+		# uses original native commands; prepare the new plan deferred.
+		commands = _geometry_commands
+		_invalidate_static()
 	for command in commands:
 		match command[0]:
 			"triangles":
@@ -297,7 +348,9 @@ func _replay_geometry(target: Control, phase: String) -> void:
 				target.draw_colored_polygon(command[1], command[2])
 	target.draw_set_transform(Vector2.ZERO)
 	if capture != null:
-		if phase in ["mesh", "mixed"] and not _batch_stats.is_empty():
+		if guard_fallback:
+			capture.record_gauge_guard_fallback()
+		elif phase in ["mesh", "mixed", "gauge"] and not _batch_stats.is_empty():
 			capture.record_triangle_submission(_batch_stats.triangle_groups, _batch_stats.vertices, _batch_stats.indices, "electrical." + phase)
 		capture.end_scope()
 
@@ -1210,11 +1263,13 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 		_arrow(Vector2(x + 13, 249), Vector2.DOWN if bank.ac_charge_kw > EPS else Vector2.UP, _accent)
 	_shape_rect(Rect2(x - 32, 262, 64, 25), _ink, false, 1.5)
 	_shape_rect(Rect2(x - 8, 258, 16, 4), _ink)
+	var gauge_start := _next_geometry.size()
 	for i in range(10):
 		var fill := clampf(_bar_fraction(bank.soc) * 10.0 - i, 0.0, 1.0)
 		_shape_rect(Rect2(x - 28 + i * 5.7, 266, 4.5, 17), _frame, false)
 		if fill > 0.0:
 			_shape_rect(Rect2(x - 28 + i * 5.7, 266, 4.5 * fill, 17), flow_color if bank.soc > 0.1 else _warn)
+	_record_gauge_span(str(bank.id), gauge_start, 10, Vector2(x - 28, 266), 5.7, 4.5, 17.0)
 	_center(x, 305, bank.id, 14, _ink)
 	_center(x, 327, "%.1f%%" % (bank.soc * 100.0), 20, _warn if bank.soc <= 0.1 else _ink)
 	_center(x, 344, "%.1f/%.0f kWh" % [bank.stored_kwh, bank.capacity_kwh], 11, _dim)
@@ -1375,7 +1430,12 @@ func _draw_bus_register(bus: String, x: float, compact: bool) -> void:
 	_text(Vector2(x, 406), "UNSERVED", 11, _dim)
 	_right(Vector2(x + 195, 406), "%.1f" % info.unserved_kw, 14, _warn if info.unserved_kw > EPS else _dim)
 
+func _record_gauge_span(id: String, start: int, count: int, origin: Vector2, pitch: float, width: float, height: float) -> void:
+	if _collecting_static and gauge_geometry:
+		_next_gauge_spans.append({"id": id, "start": start, "end": _next_geometry.size(), "count": count, "origin": origin, "pitch": pitch, "width": width, "height": height})
+
 func _bar(rect: Rect2, fraction: float) -> void:
+	var gauge_start := _next_geometry.size()
 	var segment := rect.size.x / 24.0
 	for i in range(24):
 		var part := clampf(_bar_fraction(fraction) * 24.0 - i, 0.0, 1.0)
@@ -1383,6 +1443,7 @@ func _bar(rect: Rect2, fraction: float) -> void:
 		_shape_rect(Rect2(pos, Vector2(segment - 2, rect.size.y)), _frame, false)
 		if part > 0.0:
 			_shape_rect(Rect2(pos, Vector2((segment - 2) * part, rect.size.y)), _accent if fraction > 0.1 else _warn)
+	_record_gauge_span("DG-01 FUEL", gauge_start, 24, rect.position, segment, segment - 2.0, rect.size.y)
 
 func _bus_ink(bus: String) -> Color:
 	return _accent if _readings.buses[bus].energized else _dim

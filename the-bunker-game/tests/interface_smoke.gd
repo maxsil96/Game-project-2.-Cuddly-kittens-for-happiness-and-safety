@@ -4946,6 +4946,7 @@ func _test_instrument_entry_resources() -> void:
 	# A standalone cached schematic lets us drive actual successive sizes
 	# independently of the shell container's layout notifications.
 	var alternate_power := ElectricalOverview.new(alternate)
+	alternate_power.shared_resources = app._presentation_resources
 	alternate_power.size = Vector2(640, 300)
 	root.add_child(alternate_power)
 	alternate_power.refresh(app.station_session.state.electrical.readings())
@@ -4967,6 +4968,7 @@ func _test_instrument_entry_resources() -> void:
 	check(not alternate_power._size_request_pending and alternate_power._static_pixels != final_pixels, "Visible electrical applies latest dimensions")
 	# Equal state and dimensions must produce identical layered command lists.
 	var native_alternate := ElectricalOverview.new(alternate, true, true)
+	native_alternate.shared_resources = app._presentation_resources
 	native_alternate.size = alternate_power.size
 	root.add_child(native_alternate)
 	native_alternate.refresh(app.station_session.state.electrical.readings())
@@ -4990,6 +4992,7 @@ func _test_instrument_entry_resources() -> void:
 	alternate_power._rebuild_static_cache()
 	alternate_power.queue_free()
 	var colored := ServiceCenterPage.new(alternate)
+	colored.shared_resources = app._presentation_resources
 	colored.size = Vector2(640, 300)
 	root.add_child(colored)
 	colored.refresh(app.station_session.state.logistics_readings())
@@ -5009,6 +5012,7 @@ func _test_instrument_entry_resources() -> void:
 	colored._rebuild_render_cache()
 	check(not colored._size_request_pending and colored._geometry_pixels != hidden_pixels, "Visible service applies latest requested dimensions")
 	var native_colored := ServiceCenterPage.new(alternate, ServiceCenterPage.SERVICE, true)
+	native_colored.shared_resources = app._presentation_resources
 	native_colored.size = colored.size
 	root.add_child(native_colored)
 	native_colored.refresh(app.station_session.state.logistics_readings())

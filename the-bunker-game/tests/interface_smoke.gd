@@ -3397,7 +3397,7 @@ func _test_scale_regions() -> void:
 		check(row_prep.text_surface.get_index() > row_prep.regions.back().target.get_index(), "ROW lettering remains above every geometry region")
 		var cols := RenderScaleFixture.columns(count)
 		for phase in ["initial", "text", "sparse", "boundary", "broad"]:
-			var actual_phase := "sparse" if phase == "boundary" else phase
+			var actual_phase: String = "sparse" if phase == "boundary" else phase
 			var ordinal := cols if phase == "boundary" else 0
 			var expected: Array[int] = row_res.expected_regions(actual_phase, ordinal)
 			var before: Array[int] = row_res.region_draws.duplicate()

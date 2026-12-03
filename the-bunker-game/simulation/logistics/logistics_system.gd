@@ -254,9 +254,16 @@ func target_service_reading(target: String, now: int, allocation: Dictionary, el
 			var mission: Dictionary = _missions[id]
 			if mission.target != target or mission.kind != kind:
 				continue
+			# Equipment operators need arrival/work estimates, not fleet
+			# turnaround. A returning drone still reserves its target under
+			# the existing dispatch contract, but is no longer working on it.
+			var remaining: int = mission.remaining
+			if remaining <= RETURN_SECONDS:
+				continue
+			var outbound := remaining > SERVICE_SECONDS + RETURN_SECONDS
 			reading.missions.append({"order": mission.order, "kind": kind, "drone": id,
-				"phase": drone_docked_state(id), "remaining": mission.remaining,
-				"work_remaining": maxi(0, int(mission.remaining) - RETURN_SECONDS)})
+				"phase": "DISPATCH" if outbound else "WORK",
+				"phase_remaining": remaining - RETURN_SECONDS - (SERVICE_SECONDS if outbound else 0)})
 	# Received inspection evidence and its intended due time survive outages.
 	reading.inspection = _rota.received_reading(target, now)
 	return reading

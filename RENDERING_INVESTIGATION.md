@@ -1188,3 +1188,40 @@ Total replay inclusive 436.103→398.269ms over 34→33 callbacks (-8.68% total,
 Idle PREP repeatability: first/second median 18.344/18.578ms (~54.51/53.83 equivalent FPS), P95 20.848/20.237ms, P99 27.681/26.880ms, max Electrical 79.262/85.277ms, first navigation 197.703/178.683ms. Both root draw mean/max 282, both two geometry preparations/three actual prepared replays/60 array requests. One noninitial other_only in first, one fill_only BAT-A (all spans accepted) in second. Start second 74 differs from first 3; no RES idle inference.
 
 Next required capture only: fresh SHAPES INV: RES, header + RES, requested mesh_backend=array_mesh and retained_mesh_resources=true, same settings and roughly 25s idle Electrical (one visit), preferably start playable second close to first PREP capture. Export JSON/TXT; no need to redo both interaction captures or either PREP idle capture unless anomalous. Confirm visual parity across palettes/resolutions and ordinary operation if not already done. If idle is comparable and visual parity holds, RES is promising enough to carry forward as candidate into representative scalability testing (not automatic production selection). First entry remains unresolved. No code change in evidence consolidation. Keep CACHED default, ARM64/scaling/final selection pending.
+
+## 44. RES idle evidence and feasibility evaluation (2026-12-03)
+
+Missing idle comparator supplied in benchmark commit 3889cee8adf533e4cd37014df452c1097f0296f0, profile_2026-12-03T19-17-03_15232_70101871 JSON/TXT. Measured revision deb664eed7eae7ebe968e8613c5a7deed9f86f8b; prior PREP idle and interaction reports measured 39b9dba, identical game implementation (subsequent test type corrections and generated UID, benchmark/docs/merge changes). Same N4200/HD505 Windows ANGLE Compatibility 4.7.2, 1366x768 fullscreen, logical 1067x600, amber, 1x, CAP/VSync OFF, OMIT NONE, SHAPES + PREP + retained_mesh_resources=true, requested array_mesh, Service BATCHED. Separate process, start playable second 2 (PREP idle 1 started at 3; PREP idle 2 at 74), wall 26.802026s, 27 simulated seconds. Push CI run 47183422760 observed in progress. Prior strict code smoke 47181015613 passed. Live correctness not automatically checked, desktop visual acceptance across palettes/resolutions not explicitly reported; no ARM64 evidence.
+
+| Idle metric | PREP 1 | PREP 2 | RES |
+|---|---:|---:|---:|
+| Wall seconds | 28.286 | 27.039 | 26.802 |
+| Electrical gap samples | 1461 | 1370 | 1353 |
+| Median / P95 / P99 ms | 18.344 / 20.848 / 27.681 | 18.578 / 20.237 / 26.880 | 18.583 / 21.197 / 27.492 |
+| Median-equivalent FPS | 54.51 | 53.83 | 53.81 |
+| Max Electrical gap ms | 79.262 | 85.277 | 69.971 |
+| First-entry max ms | 197.703 | 178.683 | 186.434 |
+| Canvas draw mean/max | 282/282 | 282/282 | 282/282 |
+| Compositions/geometry/text updates | 5/2/4 | 6/2/5 | 5/2/4 |
+| Collected/reused sections | 31/24 | 32/34 | 31/24 |
+| Prepared replays/total requests | 3/60 | 3/60 | 3/60 |
+| Actual array/mesh requests | 60/0 | 60/0 | 0/60 |
+| Submitted vertices/indices | 16701/36189 | 16701/36189 | 16701/36189 |
+
+All final layouts 251 source/210 postgauge/93 replay,20 triangle groups,5567 vertices,12063 indices,43 fills,44 segments,3 accepted gauges,8 backgrounds,5 arrows,100 text commands, projected scale (1.331434,1.3312). All 2 preparations generated 40 groups,11134 vertices,24126 indices (zero PREP reuse). RES and PREP 1 have same geometry-change categories initial 1,other_only 1, same section counts and change categories and one empty initial no-plan guard callback; PREP 2 instead has one fill_only BAT-A. First PREP is better matched, second informs observed variation. RES actual resource creation 21, reuse 39/60 (65%), created/reused vertices5606/11095 (66.43% reused), indices12120/24069 (66.51% reused), no fallback, last live20 peak21. Confirms resource reuse can survive CPU-preparation cache invalidation; no driver allocation count or GPU timing claim. Aggregate equality is not pixel proof.
+
+| Scope | PREP 1 calls / mean ms | PREP 2 calls / mean ms | RES calls / mean ms |
+|---|---|---|---|
+| Replay inclusive | 4 / 15.016 | 4 / 14.466 | 4 / 14.197 |
+| Replay exclusive | 4 / 15.016 | 4 / 14.466 | 4 / 8.472 |
+| Resolve miss inclusive | absent | absent | 21 / 1.091 |
+| Mesh create nested | absent | absent | 21 / 0.715 |
+| SHAPES preparation | 2 / 11.861 | 2 / 12.124 | 2 / 11.051 |
+| Geometry refresh | 4 / 9.579 | 5 / 7.985 | 4 / 8.411 |
+| First geometry | 1 / 24.919 | 1 / 24.535 | 1 / 23.294 |
+| Text draw | 5 / 16.076 | 6 / 15.068 | 5 / 16.723 |
+| Station step | 28 / 6.194 | 27 / 6.264 | 27 / 6.159 |
+
+RES vs PREP1 median +1.30%, P95 +1.67%, P99 -0.68%, max Electrical -11.72%, first-entry max -5.70%. RES vs PREP2 median +0.027%, P95 +4.74%, P99 +2.28%. No material idle regression demonstrated, not statistical equivalence or guarantee. Total inclusive replay 60.065→56.789ms (same four callbacks, -5.45%; vs PREP2 -1.86%), nested miss 22.902ms including create 15.012ms; worst individual replay 22.803→33.467ms (+46.77%), confirming initial resource cost concern. Four callback samples only. No sustained draw reduction. Do not treat exclusive replay reduction as net improvement. First-entry max within observed PREP variation, still high. Idle and interaction (section43) together support strong resource reuse, modest net replay savings (~5–6% vs closest matching PREP in each), no substantial sustained gain, promising interaction tails from one pair, construction spike risk. Combined RES actual resource hits 445/607 (73.31%) across these two captures, no triangle fallback, not general workload guarantee.
+
+**Decision recommendation:** RES feasible and worth carrying forward alongside PREP for controlled representative scalability research, conditional on owner confirmation of visual parity. Do not promote production default or retire PREP yet. No additional laptop repetition needed for this feasibility gate unless new issue appears; desktop palette/resolution/interaction review still required, later ARM64 mandatory for compatibility claims. Do not pursue custom dynamic GPU buffers or further gauge isolation at this point. Next research should design a reproducible 1x/2x/4x workload with realistic authored geometry, text, mixed visible dependencies, idle, sparse and broad changes, first/repeat entry, controlled update cadence; distinguish increased density from increased viewport area or repeated overdraw. Keep synthetic fixture detached from gameplay/saves and validate actual command counts, resource reuse and fidelity. Compare PREP and RES, consider CACHED reference where relevant with clarity caveat; avoid selecting winner based only on counters. Final renderer selection/cleanup remains after scaling and primary hardware evidence. No game code changed here.

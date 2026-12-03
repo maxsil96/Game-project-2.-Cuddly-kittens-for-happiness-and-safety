@@ -8,6 +8,10 @@ const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
 var workspace_geometry: WorkspaceGeometry
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 const RenderProbe = preload("res://ui/render_probe.gd")
+const StrokeBatch = preload("res://ui/stroke_batch.gd")
+var batched_geometry := false
+var _batch_commands: Array = []
+var _batch_stats: Dictionary = {}
 var render_omit := "none"
 var shared_resources: PresentationResources
 var _native_geometry := false
@@ -395,6 +399,14 @@ func _rebuild_render_cache() -> void:
 	_collecting = false
 	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands
 	if geometry_changed:
+		if _native_geometry and batched_geometry and (_geometry_commands != _next_geometry or _batch_stats.is_empty()):
+			if capture != null:
+				capture.begin_scope("ui.service.batch.prepare")
+			var prepared := StrokeBatch.prepare(_next_geometry, false)
+			_batch_commands = prepared.commands
+			_batch_stats = prepared.stats
+			if capture != null:
+				capture.end_scope()
 		_geometry_commands = _next_geometry
 		_geometry_resize_pending = false
 		if _native_geometry:
@@ -406,15 +418,18 @@ func _rebuild_render_cache() -> void:
 		_text_commands = _next_text
 		_text_surface.queue_redraw()
 	if capture != null:
-		capture.record_composition("service.native" if _native_geometry else "service.cached",
-			_geometry_commands, _text_commands.size(), geometry_changed, text_changed,
-			RenderProbe.layout(self, str(_geometry_pixels) if not _native_geometry else "not applicable",
-				render_omit if _native_geometry else "none", _geometry_commands))
+		var layout := RenderProbe.layout(self, str(_geometry_pixels) if not _native_geometry else "not applicable",
+			render_omit if _native_geometry else "none", _geometry_commands)
+		if _native_geometry and batched_geometry:
+			layout["stroke_batch"] = _batch_stats
+			layout["geometry_replay_entries"] = _batch_commands.size()
+		capture.record_composition("service.batched" if _native_geometry and batched_geometry else ("service.native" if _native_geometry else "service.cached"),
+			_geometry_commands, _text_commands.size(), geometry_changed, text_changed, layout)
 		capture.end_scope()
 
 func _draw_native_geometry() -> void:
 	if _native_geometry and is_inside_tree() and is_visible_in_tree():
-		_replay_geometry(_geometry_surface, "native")
+		_replay_geometry(_geometry_surface, "batched" if batched_geometry else "native")
 
 func _draw_cached_geometry() -> void:
 	if _owns_geometry():
@@ -430,8 +445,12 @@ func _replay_geometry(target: Control, phase: String) -> void:
 	if capture != null:
 		capture.begin_scope("ui.service.replay." + phase)
 	var commands := RenderProbe.geometry_for(_geometry_commands, render_omit) if _native_geometry and render_omit != "none" else _geometry_commands
+	if phase == "batched":
+		commands = _batch_commands
 	for command in commands:
 		match command[0]:
+			"multiline":
+				target.draw_multiline(command[1], command[2], command[3], command[4])
 			"transform":
 				target.draw_set_transform(command[1], 0.0, command[2])
 			"rect":

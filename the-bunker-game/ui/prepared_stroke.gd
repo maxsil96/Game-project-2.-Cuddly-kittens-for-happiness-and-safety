@@ -236,7 +236,12 @@ static func _shape_candidates(source: Array, factor: String, authorized: Diction
 
 # The default remains the stroke-only MESH comparator. MIXED additionally
 # accepts native filled circles inside the same consecutive run.
-static func prepare(source: Array, include_circles: bool = false, shape_factor: String = "none", authorized_backgrounds: Dictionary = {}) -> Dictionary:
+static func prepare(source: Array, include_circles: bool = false, shape_factor: String = "none", authorized_backgrounds: Dictionary = {}, previous_runs: Variant = null) -> Dictionary:
+	# Only the explicit SHAPES comparator retains one generation. All other
+	# callers retain the original output contract and preparation path.
+	var reuse_enabled: bool = previous_runs is Array and include_circles and shape_factor == "shapes"
+	var next_runs: Array = []
+	var reuse_stats := {"generated_groups": 0, "reused_groups": 0, "generated_vertices": 0, "reused_vertices": 0, "generated_indices": 0, "reused_indices": 0}
 	var shapes_enabled := include_circles and shape_factor in ["arrows", "shapes"]
 	var candidates := _shape_candidates(source, shape_factor, authorized_backgrounds) if shapes_enabled else {"arrows": {}, "backgrounds": {}}
 	var arrows: Dictionary = candidates.arrows
@@ -304,52 +309,80 @@ static func prepare(source: Array, include_circles: bool = false, shape_factor: 
 			singleton_arrows += run_arrows
 			singleton_rects += run_rects
 		else:
-			var points := PackedVector2Array()
-			var colors := PackedColorArray()
-			var indices := PackedInt32Array()
-			points.resize(run_lines * 36 + run_circles * CIRCLE_VERTICES + run_arrows * 3 + run_rects * 4)
-			colors.resize(points.size())
-			indices.resize(run_lines * 54 + run_circles * CIRCLE_INDICES + run_arrows * 3 + run_rects * 6)
-			if run_circles == 0 and run_arrows == 0 and run_rects == 0:
+			var cached: Array = []
+			var run_source: Array = []
+			var classification: Array = []
+			if reuse_enabled:
+				run_source = source.slice(i, end)
 				for index in range(i, end):
-					_write_line(points, colors, indices, source[index], index - i)
-				line_groups += 1
+					classification.append(["arrow", arrows[index]] if arrows.has(index) else (["background"] if backgrounds.has(index) else [source[index][0]]))
+				if groups < previous_runs.size():
+					var entry: Dictionary = previous_runs[groups]
+					if entry.source == run_source and entry.classification == classification:
+						cached = entry.command
+			var reused := not cached.is_empty()
+			var triangle_command: Array
+			if reused:
+				triangle_command = cached
 			else:
-				if run_circles > 0 and ring.is_empty():
-					ring = _circle_ring()
-				var vertex_offset := 0
-				var index_offset := 0
-				for index in range(i, end):
-					if source[index][0] == "circle":
-						_write_circle(points, colors, indices, source[index], vertex_offset, index_offset, ring)
-						vertex_offset += CIRCLE_VERTICES
-						index_offset += CIRCLE_INDICES
-					elif arrows.has(index):
-						_write_arrow(points, colors, indices, source[index], arrows[index], vertex_offset, index_offset)
-						vertex_offset += 3
-						index_offset += 3
-					elif backgrounds.has(index):
-						_write_background(points, colors, indices, source[index], vertex_offset, index_offset)
-						vertex_offset += 4
-						index_offset += 6
-					else:
-						_write_line(points, colors, indices, source[index], 0, vertex_offset, index_offset)
-						vertex_offset += 36
-						index_offset += 54
-				if run_arrows > 0 or run_rects > 0:
-					shape_groups += 1
-				elif run_lines > 0:
-					mixed_groups += 1
+				var points := PackedVector2Array()
+				var colors := PackedColorArray()
+				var indices := PackedInt32Array()
+				points.resize(run_lines * 36 + run_circles * CIRCLE_VERTICES + run_arrows * 3 + run_rects * 4)
+				colors.resize(points.size())
+				indices.resize(run_lines * 54 + run_circles * CIRCLE_INDICES + run_arrows * 3 + run_rects * 6)
+				if run_circles == 0 and run_arrows == 0 and run_rects == 0:
+					for index in range(i, end):
+						_write_line(points, colors, indices, source[index], index - i)
 				else:
-					circle_groups += 1
-			output.append(["triangles", indices, points, colors])
+					if run_circles > 0 and ring.is_empty():
+						ring = _circle_ring()
+					var vertex_offset := 0
+					var index_offset := 0
+					for index in range(i, end):
+						if source[index][0] == "circle":
+							_write_circle(points, colors, indices, source[index], vertex_offset, index_offset, ring)
+							vertex_offset += CIRCLE_VERTICES
+							index_offset += CIRCLE_INDICES
+						elif arrows.has(index):
+							_write_arrow(points, colors, indices, source[index], arrows[index], vertex_offset, index_offset)
+							vertex_offset += 3
+							index_offset += 3
+						elif backgrounds.has(index):
+							_write_background(points, colors, indices, source[index], vertex_offset, index_offset)
+							vertex_offset += 4
+							index_offset += 6
+						else:
+							_write_line(points, colors, indices, source[index], 0, vertex_offset, index_offset)
+							vertex_offset += 36
+							index_offset += 54
+				triangle_command = ["triangles", indices, points, colors]
+			if run_circles == 0 and run_arrows == 0 and run_rects == 0:
+				line_groups += 1
+			elif run_arrows > 0 or run_rects > 0:
+				shape_groups += 1
+			elif run_lines > 0:
+				mixed_groups += 1
+			else:
+				circle_groups += 1
+			output.append(triangle_command)
+			var vertex_count: int = triangle_command[2].size()
+			var index_size: int = triangle_command[1].size()
+			if reuse_enabled:
+				# Retain a detached source key, including packed polygon points.
+				# Prepared commands are immutable presentation data.
+				next_runs.append({"source": run_source.duplicate(true), "classification": classification.duplicate(true), "command": triangle_command})
+				var prefix := "reused_" if reused else "generated_"
+				reuse_stats[prefix + "groups"] += 1
+				reuse_stats[prefix + "vertices"] += vertex_count
+				reuse_stats[prefix + "indices"] += index_size
 			grouped_lines += run_lines
 			grouped_circles += run_circles
 			grouped_arrows += run_arrows
 			grouped_rects += run_rects
 			groups += 1
-			vertices += points.size()
-			index_count += indices.size()
+			vertices += vertex_count
+			index_count += index_size
 		i = end
 	# Keep the measured hairline optimization; never apply wide multiline
 	# grouping to the remaining independent-line fallbacks.
@@ -383,4 +416,8 @@ static func prepare(source: Array, include_circles: bool = false, shape_factor: 
 		stats["singleton_backgrounds"] = singleton_rects
 		stats["fallback_backgrounds"] = int(stats.authorized_backgrounds) - grouped_rects
 		stats["shape_groups"] = shape_groups
-	return {"commands": thin.commands, "stats": stats}
+	var result := {"commands": thin.commands, "stats": stats}
+	if reuse_enabled:
+		result["runs"] = next_runs
+		result["reuse"] = reuse_stats
+	return result

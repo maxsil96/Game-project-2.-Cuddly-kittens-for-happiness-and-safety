@@ -88,6 +88,7 @@ func _run() -> void:
 	await _test_logistics_navigation()
 	await _test_logistics_layout()
 	await _test_logistics_preview()
+	await _test_logistics_live_traffic()
 	await _test_service_center()
 	await _test_logistics_debug()
 	await _test_shared_softkey_holds()
@@ -2107,6 +2108,70 @@ func _test_logistics_preview() -> void:
 	app._dispatch(4)
 	check(not app._logistics_page.is_processing() and app._logistics_page._activity_layer == null, "Disabled preview has no recurring work or allocated effect layer")
 	check(app.station_session.state.export_state() == before, "Preview and navigation do not mutate station state")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_live_traffic() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	var state: State = session.state
+	app._dispatch(4)
+	var overview: LogisticsPage = app._logistics_page
+	check(overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
+	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Live overview two retrieval targets")
+	state.refresh_communications_power()
+	check(session.logistics_command("retrieve", "ID-01").accepted, "Live overview first retrieval dispatched")
+	check(overview._live_layer != null and overview._live_glyphs.size() == Logistics.SLOT_COUNT and overview._live_highlights.size() == 2, "Live overview bounded pool allocated on demand")
+	var first = overview._live_glyphs[0]
+	check(first.is_visible_in_tree() and not first.recovery and overview._live_highlights[0].visible and not overview._live_highlights[1].visible, "Live outbound single drone and outgoing guideway")
+	check(overview._live_register.values == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")
+	var start_position: Vector2 = first.position
+	session.advance(15.0)
+	check(first.position.y > start_position.y and overview._live_glyphs[0] == first, "Live travel advances with simulation and retains glyph identity")
+	var midpoint: Vector2 = first.position
+	var before := state.export_state()
+	overview._process(100.0)
+	check(first.position == midpoint and state.export_state() == before, "Live traffic never advances from wall-clock animation")
+	_tap_button_signals(overview.facility_buttons["logistics_warehouse"])
+	app._dispatch(7)
+	overview = app._logistics_page
+	first = overview._live_glyphs[0]
+	check(first.position.is_equal_approx(midpoint), "Live overview re-entry reconstructs actual travel position")
+	check(session.logistics_command("retrieve", "ID-02").accepted, "Live overview second staggered retrieval")
+	var second = overview._live_glyphs[1]
+	check(second.is_visible_in_tree() and first.is_visible_in_tree() and overview._live_register.values == ["02 / 02", "02 / 02", "00:55"], "Live overview concurrent retrieval assignments")
+	session.advance(15.0)
+	check(not first.visible and second.visible and overview._live_highlights[0].visible, "Live overview first work phase off map while second travels")
+	session.advance(10.0)
+	check(first.visible and first.recovery and second.visible and not second.recovery and overview._live_highlights[0].visible and overview._live_highlights[1].visible, "Live outbound and paired return can coexist")
+	overview.set_preview_activity(true)
+	check(not overview._live_layer.visible and overview._activity_layer.visible and overview._live_register.values == ["— / —", "— / —", "—"], "Demo isolates live effects and readings")
+	overview.set_preview_activity(false)
+	check(overview._live_layer.visible and not overview._activity_layer.visible and overview._live_glyphs[0] == first and not overview.is_processing(), "Leaving preview restores retained observed effects")
+	overview.hide()
+	check(not overview._live_layer.visible and not overview.is_processing(), "Hidden live overview suspends effects")
+	overview.show()
+	check(overview._live_layer.visible and first.recovery, "Visible overview restores current observed return")
+	session.advance(15.0)
+	check(first.visible and second.visible and first.recovery and second.recovery and first.position.y < second.position.y, "Live returning pairs follow their separate simulated progress")
+	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-02")
+	state.electrical.set_connected("FDR-02", false)
+	state.refresh_communications_power()
+	app._refresh_overview()
+	check(not overview._live_layer.visible and overview._live_register.values == ["02 / —", "00 / —", "—"], "Repair reporting outage suppresses travel and retrieval return estimates")
+	session.advance(5.0)
+	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-03")
+	state.refresh_communications_power()
+	app._refresh_overview()
+	check(overview._live_layer.visible and overview._live_glyphs[0] == first and overview._live_register.values == ["02 / 02", "02 / 02", "00:10"], "Live reporting recovery resumes actual elapsed return positions")
+	session.advance(10.0)
+	check(not first.visible and second.visible and overview._live_register.values == ["01 / 01", "01 / 01", "00:15"], "Live first arrival retires only its own glyph")
+	session.advance(15.0)
+	check(not overview._live_layer.visible and overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_glyphs[0] == first and not overview.is_processing(), "Live arrivals leave idle retained pool without ongoing work")
 	app.queue_free()
 	await process_frame
 

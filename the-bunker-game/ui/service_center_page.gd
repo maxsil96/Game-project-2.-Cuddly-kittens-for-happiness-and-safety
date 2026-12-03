@@ -6,6 +6,7 @@ signal recovery_requested(action: String, target: String, confirmed: bool)
 var presentation_profiler: Callable
 const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
 var workspace_geometry: WorkspaceGeometry
+var _native_geometry := false
 const Model = preload("res://simulation/logistics/logistics_system.gd")
 const SERVICE := "logistics_service"
 const SUBPAGES := {
@@ -56,8 +57,9 @@ var _gauge_fill_texture: ImageTexture
 static var _shared_hit_styles: Dictionary = {}
 static var _shared_gauge_mask: ImageTexture
 
-func _init(palette: String = "amber", destination: String = SERVICE) -> void:
+func _init(palette: String = "amber", destination: String = SERVICE, native_geometry: bool = false) -> void:
 	super(palette, destination, false)
+	_native_geometry = native_geometry and destination == SERVICE
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func _ready() -> void:
@@ -160,6 +162,7 @@ func _visibility_changed() -> void:
 		_update_hits()
 		if _owns_geometry():
 			workspace_geometry.suspend(self)
+		if _has_layered_geometry():
 			_geometry_resize_pending = true
 	else:
 		_resize_render_cache()
@@ -309,13 +312,21 @@ func _create_render_cache() -> void:
 			mask.fill_rect(Rect2i(i * GAUGE_PITCH, 0, GAUGE_FILL_WIDTH, GAUGE_SIZE.y), Color.WHITE)
 		_shared_gauge_mask = ImageTexture.create_from_image(mask)
 	_gauge_fill_texture = _shared_gauge_mask
-	if workspace_geometry == null:
-		workspace_geometry = WorkspaceGeometry.new()
-		add_child(workspace_geometry)
-	workspace_geometry.acquire(self, _draw_cached_geometry, _draw_bridge_geometry)
-	_geometry_viewport = workspace_geometry.viewport
-	_geometry_surface = workspace_geometry.surface
-	_geometry_texture = workspace_geometry.display
+	if _native_geometry:
+		_geometry_surface = Control.new()
+		_geometry_surface.name = "NativeServiceGeometry"
+		_geometry_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_geometry_surface)
+		_geometry_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_geometry_surface.draw.connect(_draw_native_geometry)
+	else:
+		if workspace_geometry == null:
+			workspace_geometry = WorkspaceGeometry.new()
+			add_child(workspace_geometry)
+		workspace_geometry.acquire(self, _draw_cached_geometry, _draw_bridge_geometry)
+		_geometry_viewport = workspace_geometry.viewport
+		_geometry_surface = workspace_geometry.surface
+		_geometry_texture = workspace_geometry.display
 	_text_surface = Control.new()
 	_text_surface.name = "DirectServiceText"
 	_text_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -330,18 +341,25 @@ func _viewport_size_changed() -> void:
 func _owns_geometry() -> bool:
 	return is_instance_valid(workspace_geometry) and workspace_geometry.owns(self)
 
+func _has_layered_geometry() -> bool:
+	return (_native_geometry and is_instance_valid(_geometry_surface)) or _owns_geometry()
+
 func _exit_tree() -> void:
 	if _owns_geometry():
 		workspace_geometry.release(self)
 
 func _resize_render_cache() -> void:
-	if not _owns_geometry():
+	if not _has_layered_geometry():
 		return
 	_size_request_pending = true
 	_invalidate_render()
 
 func _apply_render_size() -> void:
 	_size_request_pending = false
+	if _native_geometry:
+		_geometry_resize_pending = true
+		_text_surface.queue_redraw()
+		return
 	var screen_scale := get_screen_transform().get_scale().abs()
 	var pixels := Vector2i(clampi(ceili(size.x * screen_scale.x), 2, 4096), clampi(ceili(size.y * screen_scale.y), 2, 4096))
 	var logical := Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
@@ -351,7 +369,7 @@ func _apply_render_size() -> void:
 		_text_surface.queue_redraw()
 
 func _invalidate_render() -> void:
-	if not _owns_geometry():
+	if not _has_layered_geometry():
 		queue_redraw()
 	elif is_inside_tree() and is_visible_in_tree() and not _rebuild_pending:
 		_rebuild_pending = true
@@ -359,7 +377,7 @@ func _invalidate_render() -> void:
 
 func _rebuild_render_cache() -> void:
 	_rebuild_pending = false
-	if not is_inside_tree() or not is_visible_in_tree() or not _owns_geometry() or size.x <= 0.0 or size.y <= 0.0:
+	if not is_inside_tree() or not is_visible_in_tree() or not _has_layered_geometry() or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
 	if capture != null:
@@ -374,12 +392,19 @@ func _rebuild_render_cache() -> void:
 	if _geometry_resize_pending or _next_geometry != _geometry_commands:
 		_geometry_commands = _next_geometry
 		_geometry_resize_pending = false
-		workspace_geometry.request_render(self)
+		if _native_geometry:
+			_geometry_surface.queue_redraw()
+		else:
+			workspace_geometry.request_render(self)
 	if _next_text != _text_commands:
 		_text_commands = _next_text
 		_text_surface.queue_redraw()
 	if capture != null:
 		capture.end_scope()
+
+func _draw_native_geometry() -> void:
+	if _native_geometry and is_inside_tree() and is_visible_in_tree():
+		_replay_geometry(_geometry_surface)
 
 func _draw_cached_geometry() -> void:
 	if _owns_geometry():

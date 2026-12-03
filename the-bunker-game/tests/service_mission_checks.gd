@@ -178,12 +178,12 @@ static func _evidence_and_counter_checks(check: Callable) -> void:
 	corrupt.rota.latest.clear()
 	check.call(not restored.restore_state(corrupt, 300) and restored.export_state() == snapshot, "Service rejects retained success after evidence removal")
 
-	owner = Logistics.new([], 0, ["C"])
+	owner = Logistics.new([], 0, ["C", "D"])
 	snapshot = owner.export_state()
 	snapshot.next_order = Logistics.COUNTER_LIMIT - 1
 	check.call(owner.restore_state(snapshot) and owner.request_service(Logistics.REPAIR, "C", 0, _supply(owner), fixture.can_service).get("order") == Logistics.COUNTER_LIMIT - 1, "Service may issue final representable operation identity")
 	snapshot = owner.export_state()
-	check.call(snapshot.next_order == Logistics.COUNTER_LIMIT and owner.request_service(Logistics.REPAIR, "C", 0, _supply(owner), fixture.can_service).is_empty() and owner.export_state() == snapshot, "Service exhausted operation identity cannot advance")
+	check.call(snapshot.next_order == Logistics.COUNTER_LIMIT and owner.request_service(Logistics.REPAIR, "D", 0, _supply(owner), fixture.can_service).is_empty() and owner.export_state() == snapshot, "Service exhausted operation identity cannot advance")
 	corrupt = snapshot.duplicate(true)
 	corrupt.next_order = Logistics.COUNTER_LIMIT + 1
 	check.call(not owner.restore_state(corrupt) and owner.export_state() == snapshot, "Service rejects counter beyond defensive limit")

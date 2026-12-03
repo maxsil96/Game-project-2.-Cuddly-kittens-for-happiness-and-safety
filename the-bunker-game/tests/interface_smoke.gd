@@ -2148,12 +2148,31 @@ func _test_logistics_live_traffic() -> void:
 	check(first.is_visible_in_tree() and not first.recovery and overview._live_highlights[0].visible and not overview._live_highlights[1].visible, "Live outbound single drone and outgoing guideway")
 	check(overview._live_register.values == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")
 	var start_position: Vector2 = first.position
-	session.advance(15.0)
-	check(first.position.y > start_position.y and overview._live_glyphs[0] == first, "Live travel advances with simulation and retains glyph identity")
+	var transitions := [0, 0]
+	first.visibility_changed.connect(func() -> void: transitions[0] += 1)
+	overview._live_highlights[0].visibility_changed.connect(func() -> void: transitions[1] += 1)
+	check(session.set_time_rate(1), "Live overview accepts normal time rate")
+	session.advance_realtime(5.0)
+	check(overview._live_register.values[2] == "01:05" and first.position.y > start_position.y, "Live travel follows normal real-time advancement")
+	check(session.set_time_rate(5), "Live overview accepts accelerated time rate")
+	session.advance_realtime(2.0)
+	check(overview._live_register.values[2] == "00:55" and first.position.y > start_position.y and overview._live_glyphs[0] == first, "Live travel follows fivefold real-time advancement and retains glyph identity")
+	var expected_midpoint: Vector2 = overview._paths[LogisticsPage.SERVICE_OUT_ROUTE].points[0].lerp(overview._paths[LogisticsPage.SERVICE_OUT_ROUTE].points[1], 0.5)
+	check(first.position.is_equal_approx(expected_midpoint), "Live travel reaches exact simulated midpoint at either rate")
+	check(transitions == [0, 0], "Continuous travel causes no redundant glyph or route visibility changes")
 	var midpoint: Vector2 = first.position
 	var before := state.export_state()
 	overview._process(100.0)
 	check(first.position == midpoint and state.export_state() == before, "Live traffic never advances from wall-clock animation")
+	app._dispatch(6)
+	check(app.page == "settings" and session.is_config_paused(), "Live overview CONFIG pauses the session")
+	session.advance_realtime(30.0)
+	check(state.export_state() == before, "CONFIG prevents accelerated service travel advancement")
+	app._dispatch(4)
+	overview = app._logistics_page
+	first = overview._live_glyphs[0]
+	check(not session.is_config_paused() and first.position.is_equal_approx(midpoint) and overview._live_register.values[2] == "00:55", "Live overview resumes actual unchanged travel after CONFIG")
+	check(session.set_time_rate(1), "Restore normal time rate for subsequent mission checks")
 	_tap_button_signals(overview.facility_buttons["logistics_warehouse"])
 	app._dispatch(7)
 	overview = app._logistics_page

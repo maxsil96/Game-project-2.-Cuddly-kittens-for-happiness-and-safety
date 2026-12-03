@@ -22,10 +22,7 @@ var _popup: Control
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
-	var image := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
-	image.fill(Color.TRANSPARENT)
-	image.set_pixel(3, 3, Color.WHITE)
-	_dots = ImageTexture.create_from_image(image)
+	_dots = _make_dot_tile()
 	_popup = Control.new()
 	_popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_popup)
@@ -35,6 +32,20 @@ func _ready() -> void:
 	resized.connect(_resized)
 	mouse_exited.connect(_clear_pointer)
 	hide()
+
+# One small seamless texture: a solid node and a cross-shaped falloff
+# toward the midpoint between nodes. No animated effect or shader.
+static func _make_dot_tile() -> ImageTexture:
+	var image := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
+	image.fill(Color.TRANSPARENT)
+	var falloff := [1.0, 0.36, 0.19, 0.08, 0.025]
+	for i in range(8):
+		var distance := absi(i - 3)
+		var alpha: float = falloff[distance]
+		var pixel := Color(1.0, 1.0, 1.0, alpha)
+		image.set_pixel(i, 3, pixel)
+		image.set_pixel(3, i, pixel)
+	return ImageTexture.create_from_image(image)
 
 func configure_geometry(canvas_size: Vector2, header_height: float, header_marker: Vector2) -> void:
 	_canvas_size = canvas_size
@@ -201,11 +212,10 @@ func _draw() -> void:
 	var accent := Palettes.color(palette_id, "border_bright")
 	var ink := Palettes.color(palette_id, "text_bright")
 	var dots_color := accent
-	dots_color.a = 0.30
+	dots_color.a = 0.52
 	var header := _header_height * _header_scale()
 	if size.y > header:
 		draw_texture_rect(_dots, Rect2(1, header, size.x - 2, size.y - header - 1), true, dots_color)
-	draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2.ONE), accent, false)
 	var font := get_theme_default_font()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _header_scale())
 	draw_string(font, _header_marker, "MAINTENANCE MODE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)

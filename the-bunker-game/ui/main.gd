@@ -1762,13 +1762,13 @@ func _close_debug_view() -> void:
 func _profile_environment() -> Dictionary:
 	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
 		"fps_limit": preferences.fps_limit, "resolution": str(get_viewport_rect().size),
-		"power_static_cache": _power_static_cache, "logistics_activity_preview": _logistics_activity_preview,
-		"logistics_debug_preset": station_session.logistics_debug_preset()}
+		"power_static_cache": _power_static_cache, "logistics_activity_preview": _logistics_activity_preview}
 
 func _start_live_profile() -> void:
 	_profile_capture = SimulationProfiler.new()
 	_profile_metadata = ProfileReport.metadata()
 	_profile_metadata.merge(_profile_environment())
+	_profile_metadata["logistics_debug_preset"] = station_session.logistics_debug_preset()
 	_profile_start_second = station_session.state.elapsed_seconds()
 	_profile_start_us = Time.get_ticks_usec()
 	_profile_frame_us = 0
@@ -1890,7 +1890,7 @@ func _clear_session_view() -> void:
 	_save_slot = 1
 
 func _open_session_view() -> void:
-	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open:
+	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open or not station_session.logistics_debug_preset().is_empty():
 		return
 	_session_view_open = true
 	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)

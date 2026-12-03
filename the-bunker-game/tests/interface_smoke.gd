@@ -1729,7 +1729,7 @@ func _test_electrical_maintenance() -> void:
 	check(model.export_state() == before and model.readings() == snapshot, "Observation resolution and all maintenance selections leave installed state unchanged")
 	var tie_point: Vector2 = overlay.get_global_rect().position + overlay._origin() + Vector2(480, 157) * overlay._factor()
 	_comms_click(tie_point)
-	check(overlay.selected_target == "BT-01" and overlay._details.get("inspection") == "NOT IMPLEMENTED" and model.export_state() == before, "Tie maintenance click opens actual detached details without operation")
+	check(overlay.selected_target == "BT-01" and overlay._details.get("inspection") == "NO REPORT RECEIVED" and overlay.action_available("INSPECT", "BT-01") and not overlay.action_available("REPAIR", "BT-01") and model.export_state() == before, "Tie maintenance click opens actual detached service details without operation")
 	if overlay.selected_target == "BT-01":
 		var popup_rect: Rect2 = overlay._popup_rect()
 		check(popup_rect.position.y >= 38.0 and Rect2(Vector2.ZERO, overlay.size).encloses(popup_rect), "Maintenance popup stays inside workspace below header")
@@ -1747,7 +1747,7 @@ func _test_electrical_maintenance() -> void:
 			var zone_rect: Rect2 = zone.rect
 			var center: Vector2 = overlay._origin() + zone_rect.get_center() * overlay._factor()
 			if popup_rect.has_point(center):
-				if not overlay._close_rect().has_point(center):
+				if overlay._binding_at(center).get("kind") == "popup":
 					obscured = {"point": popup_origin + center, "target": zone.target}
 			elif exposed.is_empty():
 				exposed = {"point": popup_origin + center, "target": zone.target}
@@ -1839,6 +1839,57 @@ func _test_weld_tie_debug() -> void:
 		_click_schematic(overview, Vector2(480, 157))
 		var details: Dictionary = overview._maintenance._details
 		check(details.get("rows", []).has(["POSITION FEEDBACK", "MISMATCH"]) and details.get("condition") == "NOT ASSESSED", "Maintenance details reveal symptom but not latent weld")
+		# Follow the real persistent alert's inspection route, not a direct
+		# model call masquerading as a player command.
+		var state: State = session.state
+		var alert_key := "electrical/BT-01/CONTACT_FAULT"
+		var before: Dictionary = state.export_state()
+		app._open_alerts_from_bar(alert_key)
+		await process_frame
+		check(app.page == "electrical" and app._maintenance_mode and app._electrical_overview._maintenance.selected_target == "BT-01" and state.export_state() == before, "Tie alert navigates to actionable maintenance details without operation")
+		overview = app._electrical_overview
+		var overlay = overview._maintenance
+		if overlay.selected_target == "BT-01":
+			var origin: Vector2 = overlay.get_global_rect().position
+			var inspect_point: Vector2 = origin + overlay._service_button_rect(0).get_center()
+			var repair_point: Vector2 = origin + overlay._service_button_rect(1).get_center()
+			check(Rect2(Vector2.ZERO, overlay.size).encloses(overlay._popup_rect()) and overlay._popup_rect().encloses(overlay._service_button_rect(1)), "Live service window and action buttons fit the workspace")
+			_comms_click(repair_point)
+			check(state.export_state() == before, "Disabled undiagnosed repair cannot issue command")
+			_left_button(inspect_point, true)
+			state.electrical.assign_consumer(Logistics.INSPECTION_BAY, "FDR-02")
+			state.electrical.set_connected("FDR-02", false)
+			state.refresh_communications_power()
+			app._refresh_overview()
+			check(not overlay.action_available("INSPECT", "BT-01"), "Offline inspection bay disables request")
+			state.electrical.assign_consumer(Logistics.INSPECTION_BAY, Logistics.DEFAULT_FEEDER)
+			state.refresh_communications_power()
+			app._refresh_overview()
+			before = state.export_state()
+			_left_button(inspect_point, false)
+			check(state.export_state() == before, "Held inspection request cannot reactivate after availability changes")
+			_comms_click(inspect_point)
+			check(overlay._details.service_rows[0][1].contains("DISPATCH") and not overlay.action_available("INSPECT", "BT-01") and overlay._service_feedback.get("accepted", false), "Actual popup request assigns inspection, retains selection and shows feedback")
+			session.set_time_rate(5)
+			session.advance_realtime(8.0)
+			check(overlay._details.inspection == "CONTACT WELDED CLOSED" and overlay._details.condition == "WELD REPORTED" and overlay._details.service_rows[0][1].contains("RETURNING") and not overlay.action_available("REPAIR", "BT-01"), "Fivefold advancement acquires diagnosis at actual work boundary, return still reserves target")
+			session.set_time_rate(1)
+			session.advance(30.0)
+			check(overlay.action_available("REPAIR", "BT-01"), "Inspection return enables repair request")
+			_comms_click(repair_point)
+			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false), "Actual popup repair request dispatches")
+			session.advance(40.0)
+			check(overlay._details.condition == "VERIFY AFTER REPAIR" and overlay._details.service_rows[2][1].begins_with("SUCCESS") and not overlay.action_available("REPAIR", "BT-01") and model.readings().tie.closed, "Received repair outcome is not physical health verification")
+			app._dispatch(7)
+			app._dispatch(7)
+			_click_schematic(overview, Vector2(480, 157))
+			check(not model.readings().tie.closed and not model.tie_position_mismatch(), "Normal direct operation succeeds after repair")
+			session.advance(30.0)
+			app._set_maintenance_mode(true)
+			_click_schematic(overview, Vector2(480, 157))
+			_comms_click(origin + overlay._service_button_rect(0).get_center())
+			session.advance(40.0)
+			check(overlay._details.inspection == "NO WELD DETECTED" and overlay._details.condition == "NO WELD REPORTED", "Subsequent acquired inspection verifies repaired mechanism")
 	app.queue_free()
 	await process_frame
 

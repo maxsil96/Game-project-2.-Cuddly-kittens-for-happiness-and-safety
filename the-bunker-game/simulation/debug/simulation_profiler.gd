@@ -21,6 +21,13 @@ var _navigation_visits: Dictionary = {}
 var _navigation_frames: Dictionary = {}
 var _navigation_bucket := ""
 var _navigation_remaining := 0
+# Fixed buckets, bounded samples. Frame gaps include pacing and engine work,
+# not GPU timings. Exclude the two entry gaps from steady-state measurements.
+const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "service.cached", "service.native"]
+const CANVAS_SAMPLE_INTERVAL := 15
+var _graphics_bucket := ""
+var _graphics: Dictionary = {}
+var _graphics_samples: Dictionary = {}
 
 # Elapsed intervals only. The electrical.solve scope also includes command solves.
 var _solver_execution := {"steps": 0, "reused": 0, "fallback": 0,
@@ -67,7 +74,17 @@ func record_step(duration: int, station_second: int) -> void:
 		if _spikes.size() > SPIKE_LIMIT:
 			_spikes.pop_back()
 
-func record_navigation(destination: String) -> void:
+func _graphics_row(bucket: String) -> Dictionary:
+	if not _graphics.has(bucket):
+		_graphics[bucket] = {"gap_count": 0, "max_gap_us": 0,
+			"composition_count": 0, "geometry_updates": 0, "text_updates": 0,
+			"geometry_commands": {}, "text_commands": 0, "layout": {},
+			"canvas_samples": 0, "canvas_draw_calls_total": 0, "canvas_draw_calls_max": 0,
+			"canvas_objects_total": 0, "canvas_vertices_total": 0}
+		_graphics_samples[bucket] = []
+	return _graphics[bucket]
+
+func record_navigation(destination: String, geometry_mode: String = "cached") -> void:
 	if destination not in ["electrical", "service"]:
 		cancel_navigation_window()
 		return
@@ -75,6 +92,11 @@ func record_navigation(destination: String) -> void:
 	_navigation_visits[destination] = visits + 1
 	_navigation_bucket = destination + (".first" if visits == 0 else ".repeat")
 	_navigation_remaining = NAVIGATION_GAPS
+	_graphics_bucket = destination + "." + geometry_mode
+	if _graphics_bucket not in GRAPHICS_BUCKETS:
+		_graphics_bucket = ""
+	else:
+		_graphics_row(_graphics_bucket)
 	if not _navigation_frames.has(_navigation_bucket):
 		_navigation_frames[_navigation_bucket] = {"visits": 0, "gaps": 0, "max_gap_us": 0}
 	_navigation_frames[_navigation_bucket].visits += 1
@@ -82,8 +104,10 @@ func record_navigation(destination: String) -> void:
 func cancel_navigation_window() -> void:
 	_navigation_remaining = 0
 	_navigation_bucket = ""
+	_graphics_bucket = ""
 
-func record_frame_gap(duration: int) -> void:
+# True requests a sparse sample of the main viewport's last-frame counters.
+func record_frame_gap(duration: int) -> bool:
 	_frame_count += 1
 	_frame_max = maxi(_frame_max, duration)
 	if _navigation_remaining > 0:
@@ -91,6 +115,61 @@ func record_frame_gap(duration: int) -> void:
 		row.gaps += 1
 		row.max_gap_us = maxi(row.max_gap_us, duration)
 		_navigation_remaining -= 1
+		return false
+	if _graphics_bucket.is_empty():
+		return false
+	var graphics: Dictionary = _graphics_row(_graphics_bucket)
+	graphics.gap_count += 1
+	graphics.max_gap_us = maxi(graphics.max_gap_us, duration)
+	var samples: Array = _graphics_samples[_graphics_bucket]
+	if samples.size() < SAMPLE_LIMIT:
+		samples.append(duration)
+	return int(graphics.gap_count) % CANVAS_SAMPLE_INTERVAL == 0
+
+func record_canvas_sample(draw_calls: int, objects: int, vertices: int) -> void:
+	if _graphics_bucket.is_empty() or draw_calls <= 0 or objects < 0 or vertices < 0:
+		return
+	var row: Dictionary = _graphics_row(_graphics_bucket)
+	row.canvas_samples += 1
+	row.canvas_draw_calls_total += draw_calls
+	row.canvas_draw_calls_max = maxi(row.canvas_draw_calls_max, draw_calls)
+	row.canvas_objects_total += objects
+	row.canvas_vertices_total += vertices
+
+# Command counts describe the latest composition, not GPU primitives. Text
+# counts are overlay entries (not glyphs); electrical header is drawn separately.
+func record_composition(bucket: String, geometry: Array, text_count: int, geometry_changed: bool, text_changed: bool, layout: Dictionary) -> void:
+	if bucket not in GRAPHICS_BUCKETS:
+		return
+	var row: Dictionary = _graphics_row(bucket)
+	row.composition_count += 1
+	row.geometry_updates += int(geometry_changed)
+	row.text_updates += int(text_changed)
+	var counts: Dictionary = {}
+	for command in geometry:
+		var kind: String = command[0]
+		counts[kind] = int(counts.get(kind, 0)) + 1
+	row.geometry_commands = counts
+	row.text_commands = text_count
+	row.layout = layout.duplicate(true)
+
+func _graphics_report() -> Dictionary:
+	var result := _graphics.duplicate(true)
+	for bucket in result:
+		var row: Dictionary = result[bucket]
+		var sorted: Array[int] = []
+		sorted.assign(_graphics_samples[bucket])
+		sorted.sort()
+		row.sample_count = sorted.size()
+		row.samples_truncated = int(row.gap_count) > SAMPLE_LIMIT
+		row.p50_us = _percentile(sorted, 0.5)
+		row.p95_us = _percentile(sorted, 0.95)
+		row.p99_us = _percentile(sorted, 0.99)
+		if int(row.canvas_samples) > 0:
+			row.canvas_draw_calls_mean = float(row.canvas_draw_calls_total) / int(row.canvas_samples)
+			row.canvas_objects_mean = float(row.canvas_objects_total) / int(row.canvas_samples)
+			row.canvas_vertices_mean = float(row.canvas_vertices_total) / int(row.canvas_samples)
+	return result
 
 static func _percentile(samples: Array[int], fraction: float) -> int:
 	if samples.is_empty():
@@ -119,6 +198,6 @@ func report() -> Dictionary:
 			"max_us": _step_max, "sample_count": sorted.size(), "samples_truncated": _step_count > SAMPLE_LIMIT,
 			"worst": _spikes.duplicate(true)},
 		"frames": {"count": _frame_count, "max_gap_us": _frame_max,
-			"navigation": _navigation_frames.duplicate(true)},
+			"navigation": _navigation_frames.duplicate(true), "graphics": _graphics_report()},
 		"solver_execution": _solver_execution.duplicate(true)}
 	return result

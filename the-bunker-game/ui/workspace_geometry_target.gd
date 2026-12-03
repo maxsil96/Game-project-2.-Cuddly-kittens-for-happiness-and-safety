@@ -93,7 +93,7 @@ func mark_drawn(borrower: Control) -> void:
 	RenderingServer.frame_post_draw.connect(_completion, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
 
 func _finish_frame(generation: int) -> void:
-	if generation != _generation:
+	if generation != _generation or not _completion.is_valid():
 		return
 	_completion = Callable()
 	if not _render_requested or not is_instance_valid(_borrower) or not _borrower.is_visible_in_tree():
@@ -114,23 +114,28 @@ func suspend(borrower: Control) -> void:
 	if not owns(borrower):
 		return
 	_cancel_completion()
-	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if is_instance_valid(viewport):
+		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 func release(borrower: Control) -> void:
 	if not owns(borrower):
 		return
 	suspend(borrower)
-	display.hide()
-	display.texture = null
-	bridge.hide()
+	if is_instance_valid(display):
+		display.hide()
+		display.texture = null
+	if is_instance_valid(bridge):
+		bridge.hide()
+		for connection in bridge.draw.get_connections():
+			bridge.draw.disconnect(connection.callable)
 	# Explicitly sever callbacks and remove the previous CanvasItem before
-	# reuse. queue_free is safe because it no longer belongs to the target.
-	for connection in surface.draw.get_connections():
-		surface.draw.disconnect(connection.callable)
-	for connection in bridge.draw.get_connections():
-		bridge.draw.disconnect(connection.callable)
-	viewport.remove_child(surface)
-	surface.queue_free()
+	# reuse. Also tolerate child teardown during application exit.
+	if is_instance_valid(surface):
+		for connection in surface.draw.get_connections():
+			surface.draw.disconnect(connection.callable)
+		if is_instance_valid(viewport) and surface.get_parent() == viewport:
+			viewport.remove_child(surface)
+		surface.queue_free()
 	surface = null
 	display = null
 	bridge = null

@@ -4871,7 +4871,7 @@ func _test_instrument_entry_resources() -> void:
 	var service: ServiceCenterPage = app._logistics_page
 	service._rebuild_render_cache()
 	check(target_owner.owns(service) and service._geometry_viewport == retained_target and retained_target.get_texture() == retained_texture, "Service Center borrows the same retained workspace target")
-	check(not target_owner.owns(next_power) and retained_target.get_child_count() == 1, "Cross-instrument lease retains no electrical drawing surface")
+	check(retained_target.get_child_count() == 1 and not is_instance_valid(next_power), "Cross-instrument lease retains no electrical instrument or drawing surface")
 	var mask: Texture2D = service._gauge_fill_texture
 	var normal: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal")
 	var hover: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
@@ -4957,7 +4957,8 @@ func _test_instrument_entry_resources() -> void:
 	colored._rebuild_render_cache()
 	var expected := Vector2i(clampi(ceili(colored.size.x * absf(colored.get_screen_transform().get_scale().x)), 2, 4096), clampi(ceili(colored.size.y * absf(colored.get_screen_transform().get_scale().y)), 2, 4096))
 	check(colored._geometry_pixels == expected and colored._gauge_fill_texture == mask, "Service uses final layout dimensions and palette-independent mask")
-	check(colored.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover") != hover and colored.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover").border_color == Palettes.color(alternate, "accent"), "Alternate palette uses its own immutable outline")
+	var alternate_outline: StyleBoxFlat = colored.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
+	check(alternate_outline != hover and alternate_outline.border_color == Palettes.color(alternate, "accent"), "Alternate palette uses its own immutable outline")
 	colored.hide()
 	var hidden_pixels: Vector2i = colored._geometry_pixels
 	colored.size = Vector2(880, 405)

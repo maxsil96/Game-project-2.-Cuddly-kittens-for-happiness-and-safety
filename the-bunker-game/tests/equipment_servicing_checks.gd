@@ -12,6 +12,12 @@ static func _bay_outage(state: State, bay: String, offline: bool) -> void:
 	assert(state.electrical.assign_consumer(bay, "FDR-02" if offline else Logistics.DEFAULT_FEEDER))
 	state.refresh_communications_power()
 
+static func _tie_alert(state: State) -> Dictionary:
+	for item in state.alerts.readings():
+		if item.key == "electrical/BT-01/CONTACT_FAULT":
+			return item
+	return {}
+
 static func run(check: Callable) -> void:
 	var session := Session.new(Fixture.new())
 	var state := session.state
@@ -23,11 +29,13 @@ static func run(check: Callable) -> void:
 	session.readings_changed.connect(func() -> void: publications[0] += 1)
 	session.set_config_paused(true)
 	check.call(session.debug_weld_tie(), "Equipment service debug weld fixture")
+	check.call(_tie_alert(state).is_empty(), "Hidden physical weld never raises an alert")
 	session.set_config_paused(false)
 	var before := state.export_state()
 	var count: int = publications[0]
 	check.call(not session.equipment_service_command(Logistics.REPAIR, "BT-01").accepted and state.export_state() == before and publications[0] == count, "Latent weld cannot authorize repair")
 	check.call(session.electrical_command("open", "BT-01").get("position_mismatch", false), "Equipment service actual OPEN symptom")
+	check.call(_tie_alert(state).get("caption") == "BT-01 POSITION MISMATCH" and _tie_alert(state).get("raised_at") == start and not _tie_alert(state).get("description", "").contains("reports a welded contact"), "Position alert exposes symptom only at command boundary")
 	check.call(not session.equipment_service_command(Logistics.REPAIR, "BT-01").accepted, "Position symptom alone does not establish physical diagnosis")
 	count = publications[0]
 	var request := session.equipment_service_command(Logistics.INSPECT, "BT-01")
@@ -58,6 +66,7 @@ static func run(check: Callable) -> void:
 	session.advance(1.0)
 	reading = state.equipment_service_reading("BT-01")
 	check.call(reading.inspection.last == {"acquired_at": start + 40, "finding": Electrical.TIE_WELD_FINDING} and reading.outcomes.INSPECT.completed_at == start + 40, "Receipt preserves original inspection work time")
+	check.call(_tie_alert(state).get("raised_at") == start and _tie_alert(state).get("description", "").contains("reports a welded contact"), "Received diagnosis enriches the existing alert instead of raising a duplicate")
 	if problem.is_empty():
 		_bay_outage(copy, Logistics.INSPECTION_BAY, false)
 		copy.advance(1.0)
@@ -79,6 +88,7 @@ static func run(check: Callable) -> void:
 	session.advance(1.0)
 	check.call(state.electrical.acquire_service_finding("BT-01", state.scenario_seconds()) == Electrical.TIE_CLEAR_FINDING and state.electrical.readings().tie.closed and state.electrical.tie_position_mismatch(), "Physical repair occurs at work boundary without executing last command")
 	check.call(not state.electrical.service_evidence("BT-01").outcomes.has("REPAIR") and state.equipment_service_reading("BT-01").missions.is_empty(), "Repair outcome and live mission remain unreported during bay outage")
+	check.call(not _tie_alert(state).is_empty() and state.electrical.tie_service_condition() == "WELD REPORTED", "Unreported repair does not clear historical unresolved diagnosis")
 	if problem.is_empty():
 		copy.advance(1.0)
 		check.call(copy.export_state() == state.export_state(), "Restored repair completes once at same boundary")
@@ -94,7 +104,9 @@ static func run(check: Callable) -> void:
 		_bay_outage(copy, Logistics.REPAIR_BAY, false)
 		copy.advance(1.0)
 		check.call(copy.export_state() == state.export_state(), "Pending repair outcome restores without repeating work")
+	check.call(not _tie_alert(state).is_empty(), "Repair receipt does not clear still-observed position mismatch")
 	check.call(session.electrical_command("open", "BT-01").accepted and not state.electrical.readings().tie.closed, "Repaired contact responds to explicit retry")
+	check.call(_tie_alert(state).is_empty(), "Successful retry resolves mismatch after received repair outcome")
 	var invalid := state.export_state()
 	invalid.electrical.tie_inspection = {}
 	check.call(State.new(Fixture.new()).restore_candidate(invalid) == "INCONSISTENT EQUIPMENT SERVICE EVIDENCE", "Reject owner/roster receipt disagreement")
@@ -107,3 +119,6 @@ static func run(check: Callable) -> void:
 	routine.advance(300.0)
 	var report: Dictionary = routine.electrical.service_evidence("BT-01").last
 	check.call(report.get("finding") == Electrical.TIE_WELD_FINDING and report.get("acquired_at", 0) > start and not routine.electrical.tie_position_mismatch(), "Routine inspection discovers otherwise latent weld")
+	check.call(_tie_alert(routine).get("caption") == "BT-01 WELD REPORTED" and _tie_alert(routine).get("raised_at") > start, "Routine received finding alone raises the first observed contact caution")
+	_bay_outage(routine, Logistics.INSPECTION_BAY, true)
+	check.call(_tie_alert(routine).get("caption") == "BT-01 WELD REPORTED" and routine.equipment_service_reading("BT-01").inspection.last == report, "Inspection reporting outage retains unresolved received diagnosis and history")

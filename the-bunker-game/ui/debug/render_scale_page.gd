@@ -203,7 +203,7 @@ func start(cases: Array, representative: bool = false) -> void:
 	result.merge({"mode": "presentation_scale", "case": "process_network", "fixture_version": Fixture.VERSION, "instrumented": true,
 		"geometry_mode": "detached_fixture", "mesh_backend": "per_case", "case_order": _cases.duplicate(true), "workload": "representative" if _representative else "isolated", "cases": [], "status": "running", "interrupted": false}, true)
 	# Live Electrical mode is not the selected fixture backend.
-	for key in ["shape_factor", "narrow_invalidation", "section_invalidation", "prepared_reuse", "retained_mesh_resources", "render_omit", "service_geometry_mode"]:
+	for key in ["shape_factor", "narrow_invalidation", "section_invalidation", "prepared_reuse", "retained_mesh_resources", "regional_geometry", "render_omit", "service_geometry_mode"]:
 		result.erase(key)
 	running = true
 	_options.hide()

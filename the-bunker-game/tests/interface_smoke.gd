@@ -4148,7 +4148,8 @@ func _test_rendering_preferences() -> void:
 	check(_press_config_button(app, "INV: ON") and app._section_invalidation and not app._narrow_invalidation and app._profile_environment().section_invalidation, "Stage B selects section comparison instead of Stage A")
 	check(_press_config_button(app, "INV: SECT") and app._section_invalidation and app._prepared_reuse and app._profile_environment().prepared_reuse, "PREP extends section comparator")
 	check(_press_config_button(app, "INV: PREP") and app._section_invalidation and app._prepared_reuse and app._retained_mesh_resources and app._profile_environment().mesh_backend == "array_mesh", "RES extends PREP with requested mesh backend")
-	check(_press_config_button(app, "INV: RES") and not app._section_invalidation and not app._narrow_invalidation and not app._prepared_reuse and not app._retained_mesh_resources, "RES cycles back to original SHAPES")
+	check(_press_config_button(app, "INV: RES") and app._regional_geometry and app._prepared_reuse and app._section_invalidation and not app._retained_mesh_resources and app._profile_environment().regional_geometry, "REGION extends PREP with regional surfaces")
+	check(_press_config_button(app, "INV: REGION") and not app._section_invalidation and not app._narrow_invalidation and not app._prepared_reuse and not app._retained_mesh_resources and not app._regional_geometry, "REGION cycles back to original SHAPES")
 	check(_press_config_button(app, "INV: OFF") and _press_config_button(app, "INV: ON") and _press_config_button(app, "INV: SECT") and _press_config_button(app, "INV: PREP"), "Select RES comparator for live instrument")
 	app._configuration_setting("render_omit", "geometry")
 	check(app._render_omit == "none", "SHAPES rejects omission")
@@ -4200,7 +4201,7 @@ func _test_rendering_preferences() -> void:
 	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._shape_factor == "none" and not restarted._narrow_invalidation and not restarted._section_invalidation and not restarted._prepared_reuse and not restarted._retained_mesh_resources and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._shape_factor == "none" and not restarted._narrow_invalidation and not restarted._section_invalidation and not restarted._prepared_reuse and not restarted._retained_mesh_resources and not restarted._regional_geometry and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -5714,9 +5715,102 @@ func _test_section_collection(readings: Dictionary, palette: String, extent: Vec
 	_check_section_parity(candidate, reference, "resize and visibility")
 	candidate._invalidate_static("resize")
 	check(candidate._previous_runs.is_empty(), "PREP resize invalidates previous-generation run cache")
+	await _test_electrical_regions(readings, palette, extent)
 	for view in [candidate, reference]:
 		root.remove_child(view)
 		view.queue_free()
+
+# Compare unmodified ordered authoring against whole PREP; independently
+# cold-prepare each region at both supported and fallback projections.
+func _check_electrical_regions(view: Control, reference: Control, label: String) -> void:
+	var source: Array = []
+	var spans: Array = []
+	var backgrounds: Array = []
+	for region in view._draw_regions:
+		var offset := source.size()
+		source.append_array(region.source)
+		for original in region.spans:
+			var span: Dictionary = original.duplicate()
+			span.start += offset
+			span.end += offset
+			spans.append(span)
+		for index: int in region.backgrounds:
+			backgrounds.append(index + offset)
+		var gauge := GaugeBatch.prepare(region.source, region.spans, region.scale, region.backgrounds)
+		var cold := PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds)
+		check(region.plan.commands == cold.commands and region.plan.stats == cold.stats, "Electrical region cold-plan parity: " + label)
+	check(source == reference._geometry_commands and spans == reference._gauge_spans and backgrounds == reference._background_indices and view._text_commands == reference._text_commands and view._header_key == reference._header_key, "Electrical regional exact ordered source/provenance and text parity: " + label)
+
+func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vector2) -> void:
+	var view := ElectricalOverview.new(palette, true, true)
+	var reference := ElectricalOverview.new(palette, true, true)
+	view.regional_geometry = true
+	for candidate in [view, reference]:
+		candidate.mesh_geometry = true
+		candidate.mixed_geometry = true
+		candidate.gauge_geometry = true
+		candidate.shape_factor = "shapes"
+		candidate.section_invalidation = true
+		candidate.prepared_reuse = true
+		candidate.size = extent
+		root.add_child(candidate)
+		candidate.refresh(readings)
+	await process_frame
+	await process_frame
+	check(view._draw_regions.size() == 4 and view._regions_coherent(), "Electrical regional entry coherent")
+	_check_electrical_regions(view, reference, "initial")
+	var before: Array = []
+	for region in view._draw_regions:
+		before.append(region.draws)
+	view._region_layout_request("transform")
+	await process_frame
+	await process_frame
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == before[id], "Electrical equivalent layout retains region draw list")
+	var changed := readings.duplicate(true)
+	changed.fuel_l = changed.fuel_capacity_l * 0.05
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "fuel")
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == int(before[id]) + (1 if id == 0 else 0), "Electrical fuel redraw confined to supply")
+	before.clear()
+	for region in view._draw_regions:
+		before.append(region.draws)
+	for candidate in [view, reference]:
+		candidate.show_result({"message": "ACCEPTED", "accepted": true})
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "footer")
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == before[id], "Electrical footer lettering does not redraw regions")
+	changed = changed.duplicate(true)
+	changed.tie.position_mismatch = true
+	changed.tie.closed = not changed.tie.closed
+	changed.banks[0].soc = 0.0
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+		candidate.select_equipment("BAT-A")
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "fault, bank and selection")
+	for candidate in [view, reference]:
+		candidate.size = Vector2(800, 375)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical actual resize coherent")
+	_check_electrical_regions(view, reference, "resize")
+	for candidate in [view, reference]:
+		candidate.hide()
+		candidate.show()
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical visibility recovery")
+	for candidate in [view, reference]:
+		root.remove_child(candidate)
+		candidate.queue_free()
 
 func _test_instrument_entry_resources() -> void:
 	var path := "user://entry_resources_%d.cfg" % OS.get_process_id()

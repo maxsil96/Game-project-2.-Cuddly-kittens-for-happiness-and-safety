@@ -206,6 +206,12 @@ func record_invalidation_pass(reasons: Array[String], partial: bool) -> void:
 	counts[key] = int(counts.get(key, 0)) + 1
 	row["invalidation_passes"] = counts
 
+func record_region_work(key: String, count: int = 1) -> void:
+	var row := _graphics_row("electrical.shapes")
+	var totals: Dictionary = row.get("region_work", {})
+	totals[key] = int(totals.get(key, 0)) + count
+	row["region_work"] = totals
+
 func record_invalidation_request(bucket: String, reason: String) -> void:
 	if bucket != "electrical.shapes":
 		return

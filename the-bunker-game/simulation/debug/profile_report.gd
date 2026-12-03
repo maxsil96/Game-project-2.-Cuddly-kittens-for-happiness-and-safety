@@ -94,6 +94,7 @@ static func summary(result: Dictionary) -> String:
 			lines.append("Narrow invalidation: " + str(result.get("narrow_invalidation", false)))
 			lines.append("Section invalidation: " + str(result.get("section_invalidation", false)))
 			lines.append("Prepared run reuse: " + str(result.get("prepared_reuse", false)))
+			lines.append("Regional geometry: " + str(result.get("regional_geometry", false)))
 			lines.append("Retained mesh resources: " + str(result.get("retained_mesh_resources", false)))
 			lines.append("Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.")
 			if result.has("resolution_audit"):
@@ -119,6 +120,8 @@ static func summary(result: Dictionary) -> String:
 				if entry.has("geometry_change_kinds"):
 					lines.append("  geometry changes: " + str(entry.geometry_change_kinds) + " | gauges: " + str(entry.changed_gauges))
 					lines.append("  fill-only with all spans accepted: %d" % entry.get("fill_only_all_spans_accepted", 0))
+				if entry.has("region_work"):
+					lines.append("  regional work: " + str(entry.region_work))
 				if entry.has("preparation_work"):
 					lines.append("  preparation generated/reused work: " + str(entry.preparation_work))
 				if entry.has("section_assembly_passes"):

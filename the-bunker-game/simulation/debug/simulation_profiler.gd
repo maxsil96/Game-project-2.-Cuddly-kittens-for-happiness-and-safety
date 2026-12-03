@@ -151,6 +151,25 @@ func record_gauge_guard_fallback(bucket: String = "electrical.gauge", reason: St
 	row["gauge_guard_rebuild_pending"] = int(row.get("gauge_guard_rebuild_pending", 0)) + int(rebuild_pending)
 	row["gauge_guard_empty_source"] = int(row.get("gauge_guard_empty_source", 0)) + int(empty_source)
 
+func record_geometry_change(kind: String, gauges: Array, accepted: int) -> void:
+	var row := _graphics_row("electrical.shapes")
+	var counts: Dictionary = row.get("geometry_change_kinds", {})
+	counts[kind] = int(counts.get(kind, 0)) + 1
+	row["geometry_change_kinds"] = counts
+	var changed: Dictionary = row.get("changed_gauges", {})
+	for id in gauges:
+		changed[id] = int(changed.get(id, 0)) + 1
+	row["changed_gauges"] = changed
+	if kind == "fill_only" and accepted == 3:
+		row["fill_only_all_spans_accepted"] = int(row.get("fill_only_all_spans_accepted", 0)) + 1
+
+func record_preparation_work(work: Dictionary) -> void:
+	var row := _graphics_row("electrical.shapes")
+	var totals: Dictionary = row.get("preparation_work", {})
+	for key in ["generated_groups", "reused_groups", "generated_vertices", "reused_vertices", "generated_indices", "reused_indices"]:
+		totals[key] = int(totals.get(key, 0)) + int(work.get(key, 0))
+	row["preparation_work"] = totals
+
 func record_sections(collected: Array[String], reused: Array[String]) -> void:
 	var row := _graphics_row("electrical.shapes")
 	row["section_assembly_passes"] = int(row.get("section_assembly_passes", 0)) + 1

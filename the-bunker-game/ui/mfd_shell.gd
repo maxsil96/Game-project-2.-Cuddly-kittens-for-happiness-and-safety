@@ -18,6 +18,8 @@ const ALERT_STRIP_GAP := 4
 # Keep both frame strokes in the reserved workspace margins.
 const MAINTENANCE_FRAME_INNER := 3.0
 const MAINTENANCE_FRAME_OUTER := 7.0
+const MAINTENANCE_TAG_X := 136.0
+const MAINTENANCE_TAG_CAPTION := "MAINTENANCE MODE"
 
 var content: VBoxContainer
 var alert_strip: Control
@@ -225,6 +227,21 @@ func _draw_maintenance_frame() -> void:
 	var workspace := content.get_rect()
 	_maintenance_frame.draw_rect(workspace.grow(MAINTENANCE_FRAME_INNER), Palettes.color(_palette, "border_bright"), false, 1.0)
 	_maintenance_frame.draw_rect(workspace.grow(MAINTENANCE_FRAME_OUTER), Palettes.color(_palette, "border"), false, 1.0)
+	# A plate docked into the upper double frame, in the header's annotation
+	# space. Its opaque fill interrupts both frame lines behind the caption.
+	var font := get_theme_default_font()
+	var tag := _maintenance_tag_rect()
+	_maintenance_frame.draw_rect(tag, Palettes.color(_palette, "panel"))
+	_maintenance_frame.draw_rect(tag, Palettes.color(_palette, "border_bright"), false, 1.0)
+	var baseline := tag.position.y + (tag.size.y - font.get_height(10)) * 0.5 + font.get_ascent(10)
+	_maintenance_frame.draw_string(font, Vector2(tag.position.x, baseline), MAINTENANCE_TAG_CAPTION,
+		HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 10, Palettes.color(_palette, "text_bright"))
+
+func _maintenance_tag_rect() -> Rect2:
+	var workspace := content.get_rect()
+	var font := get_theme_default_font()
+	var width := font.get_string_size(MAINTENANCE_TAG_CAPTION, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
+	return Rect2(workspace.position + Vector2(MAINTENANCE_TAG_X, -MAINTENANCE_FRAME_OUTER), Vector2(width, 24.0))
 
 func _style_header_button(button: Button) -> void:
 	button.focus_mode = Control.FOCUS_NONE

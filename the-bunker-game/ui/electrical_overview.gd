@@ -10,6 +10,8 @@ var presentation_profiler: Callable
 const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
 var workspace_geometry: WorkspaceGeometry
 const PresentationResources = preload("res://ui/presentation_resources.gd")
+const RenderProbe = preload("res://ui/render_probe.gd")
+var render_omit := "none"
 var shared_resources: PresentationResources
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
@@ -102,6 +104,8 @@ func _ready() -> void:
 	_effects.palette_id = palette_id
 	add_child(_effects)
 	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if _native_geometry and render_omit == "effects":
+		_effects.hide()
 	_refresh_effects()
 	_refresh_tie_fault_effect()
 	_invalidate_static()
@@ -224,8 +228,8 @@ func _rebuild_static_cache() -> void:
 	if capture != null:
 		capture.record_composition("electrical.native" if _native_geometry else "electrical.cached",
 			_geometry_commands, _text_commands.size(), geometry_changed, lettering_changed or header_changed,
-			{"logical_size": str(size), "screen_scale": str(get_screen_transform().get_scale().abs()),
-			"cache_pixels": str(_static_pixels) if not _native_geometry else "not applicable"})
+			RenderProbe.layout(self, str(_static_pixels) if not _native_geometry else "not applicable",
+				render_omit if _native_geometry else "none", _geometry_commands))
 		capture.end_scope()
 
 func _draw_native_geometry() -> void:
@@ -249,7 +253,8 @@ func _replay_geometry(target: Control, phase: String) -> void:
 	if capture != null:
 		capture.begin_scope("ui.electrical.replay." + phase)
 	target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
-	for command in _geometry_commands:
+	var commands := RenderProbe.geometry_for(_geometry_commands, render_omit) if _native_geometry and render_omit != "none" else _geometry_commands
+	for command in commands:
 		match command[0]:
 			"rect":
 				target.draw_rect(command[1], command[2], command[3], command[4])
@@ -268,6 +273,8 @@ func _replay_geometry(target: Control, phase: String) -> void:
 		capture.end_scope()
 
 func _draw_direct_text() -> void:
+	if _native_geometry and render_omit == "overlay":
+		return
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
 		return

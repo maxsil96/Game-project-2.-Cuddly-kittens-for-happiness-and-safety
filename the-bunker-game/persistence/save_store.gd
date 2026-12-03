@@ -1,7 +1,7 @@
 extends RefCounted
 ## Versioned save-file transport. Owner schemas and live-state replacement are
 ## separate responsibilities. StationSession owns the paused save/load boundary.
-const FORMAT_VERSION := 14
+const FORMAT_VERSION := 15
 const MAGIC := 0x4D535631
 const HEADER_BYTES := 40 # magic, payload size, SHA-256 digest
 const MAX_PAYLOAD_BYTES := 64 * 1024 * 1024

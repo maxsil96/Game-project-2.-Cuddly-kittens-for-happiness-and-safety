@@ -29,9 +29,20 @@ func can_dispatch() -> bool:
 	# authorize more sorties until the existing evidence has been delivered.
 	return has_targets() and _pending.is_empty()
 
+# One acquisition path for routine and explicit inspections. The target
+# owner's finding is retained until its reporting path accepts delivery.
+func acquire_target(target: String, now: int, acquire: Callable) -> bool:
+	if target not in _targets:
+		return false
+	var finding: Variant = acquire.call(target, now)
+	if not finding is String or finding.is_empty() or finding.length() > MAX_FINDING_LENGTH:
+		return false
+	_pending.append({"target": target, "acquired_at": now, "finding": finding})
+	return true
+
 # Only the attempt boundary calls the target owner. A failed acquisition
 # spends its work, without fabricating a finding or resetting a due date.
-func advance_interval(contributors: int, now: int, reporting: bool, acquire: Callable, deliver: Callable) -> void:
+func advance_interval(contributors: int, now: int, reporting: bool, acquire: Callable, deliver: Callable, already_attempted: Array = []) -> void:
 	if not has_targets():
 		return
 	_credit += contributors * _targets.size()
@@ -39,9 +50,9 @@ func advance_interval(contributors: int, now: int, reporting: bool, acquire: Cal
 		_credit -= WORK_PER_ATTEMPT
 		var target := _targets[_cursor]
 		_cursor = (_cursor + 1) % _targets.size()
-		var finding: Variant = acquire.call(target, now)
-		if finding is String and not finding.is_empty() and finding.length() <= MAX_FINDING_LENGTH:
-			_pending.append({"target": target, "acquired_at": now, "finding": finding})
+		# Do not sample the same target twice at a shared completion boundary.
+		if target not in already_attempted:
+			acquire_target(target, now, acquire)
 	if reporting and not _pending.is_empty():
 		var delivered := 0
 		for report in _pending:
@@ -80,7 +91,8 @@ func _valid_evidence(record: Variant, now: int, pending: bool) -> bool:
 
 # Rebuild only from validated state. Roster membership is scenario-owned.
 # At most 6 * 600 drone-seconds can remain after an undelivered report
-# stops dispatch: no more than five cycles of new evidence plus a boundary.
+# stops dispatch: at most five routine cycles plus a boundary and up to
+# six already assigned targeted acquisitions.
 func restore_state(snapshot: Dictionary, now: int, remaining_endurance: int) -> bool:
 	if snapshot.size() != 4 or not snapshot.get("cursor") is int or not snapshot.get("credit") is int or not snapshot.get("latest") is Dictionary or not snapshot.get("pending") is Array:
 		return false
@@ -88,11 +100,11 @@ func restore_state(snapshot: Dictionary, now: int, remaining_endurance: int) -> 
 		return snapshot == export_state()
 	if now < _start or snapshot.cursor < 0 or snapshot.cursor >= _targets.size() or snapshot.credit < 0 or snapshot.credit >= WORK_PER_ATTEMPT:
 		return false
-	if snapshot.latest.size() > _targets.size() or snapshot.pending.size() > 5 * _targets.size() + 1:
+	if snapshot.latest.size() > _targets.size() or snapshot.pending.size() > 5 * _targets.size() + 7:
 		return false
 	if not snapshot.pending.is_empty():
 		var possible: int = floori(float(snapshot.credit + remaining_endurance * _targets.size()) / WORK_PER_ATTEMPT)
-		if snapshot.pending.size() + possible > 5 * _targets.size() + 1:
+		if snapshot.pending.size() + possible > 5 * _targets.size() + 7:
 			return false
 	var last_times := {}
 	for target in snapshot.latest:

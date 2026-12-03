@@ -1,0 +1,160 @@
+extends RefCounted
+## Equipment fixture owns the fault, physical completion and received reports.
+const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+
+class ServiceFixture extends RefCounted:
+	var eligible := true
+	var allow_repair := true
+	var accepts_reports := true
+	var broken := true
+	var acquisitions: Array[Dictionary] = []
+	var inspections: Array[Dictionary] = []
+	var repairs: Array[Dictionary] = []
+	var results: Array[Dictionary] = []
+
+	func can_service(_kind: String, _target: String, _now: int) -> bool:
+		return eligible
+
+	func acquire(target: String, now: int) -> String:
+		acquisitions.append({"target": target, "at": now})
+		return "OBSERVED"
+
+	func deliver(report: Dictionary) -> bool:
+		inspections.append(report)
+		return true
+
+	func repair(target: String, now: int) -> bool:
+		repairs.append({"target": target, "at": now})
+		if not allow_repair or not broken:
+			return false
+		broken = false
+		return true
+
+	func deliver_result(report: Dictionary) -> bool:
+		if not accepts_reports:
+			return false
+		results.append(report)
+		return true
+
+static func _supply(owner: Logistics, inspection: bool = true, repair: bool = true) -> Dictionary:
+	var allocation := {}
+	for request in owner.requests(false):
+		allocation[request.id] = request.requested_kw
+	if not inspection:
+		allocation[Logistics.INSPECTION_BAY] = 0.0
+	if not repair:
+		allocation[Logistics.REPAIR_BAY] = 0.0
+	return allocation
+
+static func _step(owner: Logistics, fixture: ServiceFixture, first: int, last: int, inspection: bool = true, repair: bool = true) -> bool:
+	for now in range(first, last + 1):
+		if not owner.advance_interval(_supply(owner, inspection, repair), now, fixture.acquire, fixture.deliver, fixture.repair, fixture.deliver_result):
+			return false
+	return true
+
+static func run(check: Callable) -> void:
+	var owner := Logistics.new(["A", "B"], 0, ["C"])
+	var fixture := ServiceFixture.new()
+	var initial := owner.export_state()
+	check.call(owner.request_service("UNKNOWN", "A", 0, _supply(owner), fixture.can_service).is_empty(), "Service rejects unknown operation")
+	check.call(owner.request_service(Logistics.REPAIR, "A", 0, _supply(owner), fixture.can_service).is_empty(), "Service rejects unsupported target")
+	check.call(owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner, false), fixture.can_service).is_empty(), "Service rejects unpowered dispatch")
+	fixture.eligible = false
+	check.call(owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service).is_empty() and owner.export_state() == initial, "Service rejected requests are atomic")
+	fixture.eligible = true
+	var seeded := initial.duplicate(true)
+	for id in seeded.bays[Logistics.INSPECTION_BAY].slots:
+		seeded.drones[id].routine = true
+		seeded.drones[id].endurance = 600
+	check.call(owner.restore_state(seeded, 0), "Service routine reassignment fixture")
+	var request := owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service)
+	check.call(request == {"order": 1, "drone": "ID-01"} and owner.routine_capacity() == 5, "Service targeted inspection consumes one routine contributor")
+	check.call(owner.drone_docked_state("ID-01") == "DISPATCH" and owner.requests()[0].requested_kw == 4.0, "Service dispatch excludes charge")
+	var before := owner.export_state()
+	check.call(owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service).is_empty() and owner.export_state() == before, "Service rejects duplicate target reservation")
+	check.call(not owner.damage_docked_drone_for_scenario("ID-01"), "Service deployed unit is not docked")
+	check.call(not owner.advance_interval(_supply(owner), 2, fixture.acquire, fixture.deliver, fixture.repair, fixture.deliver_result) and owner.export_state() == before, "Service rejects skipped active interval")
+	check.call(_step(owner, fixture, 1, 29, false) and owner.drone_docked_state("ID-01") == "DISPATCH" and fixture.acquisitions.is_empty(), "Service outbound boundary")
+	check.call(_step(owner, fixture, 30, 30, false) and owner.drone_docked_state("ID-01") == "WORK", "Service work starts after 30 seconds")
+	check.call(_step(owner, fixture, 31, 39, false) and fixture.acquisitions.is_empty(), "Service no early inspection")
+	var snapshot := owner.export_state()
+	var restored := Logistics.new(["A", "B"], 0, ["C"])
+	check.call(restored.restore_state(snapshot, 39) and restored.export_state() == snapshot, "Service in-work snapshot")
+	var corrupt := snapshot.duplicate(true)
+	corrupt.missions["ID-01"].remaining = 30
+	check.call(not restored.restore_state(corrupt, 39) and restored.export_state() == snapshot, "Service invalid phase time rejected")
+	corrupt = snapshot.duplicate(true)
+	corrupt.drones["ID-01"].routine = true
+	check.call(not restored.restore_state(corrupt, 39) and restored.export_state() == snapshot, "Service cannot double count routine and explicit duty")
+	corrupt = snapshot.duplicate(true)
+	corrupt.drones["ID-01"].endurance = 1
+	check.call(not restored.restore_state(corrupt, 39) and restored.export_state() == snapshot, "Service rejects insufficient remaining endurance")
+	var restored_fixture := ServiceFixture.new()
+	check.call(_step(owner, fixture, 40, 40, false) and _step(restored, restored_fixture, 40, 40, false), "Service work completes autonomously during outage")
+	check.call(owner.export_state() == restored.export_state() and fixture.acquisitions == restored_fixture.acquisitions, "Service restored work completes once")
+	check.call(owner.drone_docked_state("ID-01") == "RETURNING" and fixture.acquisitions == [{"target": "A", "at": 40}], "Service acquisition occurs at work boundary")
+	check.call(owner.received_inspections(40)[0].last.is_empty() and fixture.results.is_empty(), "Service inspection and outcome not received during outage")
+	snapshot = owner.export_state()
+	check.call(snapshot.pending_services.size() == 1 and snapshot.rota.pending.size() == 1 and restored.restore_state(snapshot, 40), "Service pending evidence and returning mission restore")
+	corrupt = snapshot.duplicate(true)
+	corrupt.pending_services[0].completed_at = 39
+	check.call(not restored.restore_state(corrupt, 40) and restored.export_state() == snapshot, "Service rejects mismatched completion report")
+	check.call(_step(owner, fixture, 41, 69, false) and owner.drone_docked_state("ID-01") == "RETURNING", "Service returning drone remains committed")
+	# At t=70 the routine cursor also attempts A, but the explicit finding
+	# has already been acquired at t=40; these are distinct observations.
+	check.call(_step(owner, fixture, 70, 70, false) and owner.drone_docked_state("ID-01") == "TURNAROUND", "Service full mission occupies 70 seconds")
+	check.call(owner.export_state().drones["ID-01"].endurance == 530 and owner.requests()[0].requested_kw == 6.0, "Service mission energy and next charger request")
+	check.call(_step(owner, fixture, 71, 71, true), "Service report restoration and charging")
+	check.call(owner.export_state().drones["ID-01"].endurance == 535 and fixture.results.size() == 1, "Service return does not charge retroactively")
+	check.call(fixture.results[0].completed_at == 40 and fixture.results[0].success and fixture.inspections[0].acquired_at == 40, "Service receipt preserves original work and acquisition times")
+	check.call(_step(owner, fixture, 72, 84, true) and owner.routine_capacity() == 6, "Service replenished inspection drone rejoins rota")
+
+	# Repair mission needs no inspection roster. Owner applies repair only at
+	# the physical completion boundary, independently from report delivery.
+	owner = Logistics.new([], 0, ["C", "D"])
+	fixture = ServiceFixture.new()
+	request = owner.request_service(Logistics.REPAIR, "C", 0, _supply(owner), fixture.can_service)
+	check.call(request == {"order": 1, "drone": "RD-01"} and owner.requests()[1].requested_kw == 12.0, "Service repair dispatch with adequate partial charge")
+	check.call(_step(owner, fixture, 1, 39, true, false) and fixture.broken and fixture.repairs.is_empty(), "Service repair cannot complete early")
+	check.call(_step(owner, fixture, 40, 40, true, false) and not fixture.broken and fixture.repairs == [{"target": "C", "at": 40}], "Service actual repair completes during bay outage")
+	check.call(fixture.results.is_empty(), "Service hidden repair outcome while bay offline")
+	snapshot = owner.export_state()
+	restored = Logistics.new([], 0, ["C", "D"])
+	check.call(restored.restore_state(snapshot, 40), "Service restore after physical repair")
+	restored_fixture = ServiceFixture.new()
+	restored_fixture.broken = false
+	check.call(_step(owner, fixture, 41, 70, true, false) and _step(restored, restored_fixture, 41, 70, true, false), "Service restored return continuation")
+	check.call(owner.export_state() == restored.export_state() and restored_fixture.repairs.is_empty(), "Service restoration never reapplies completed repair")
+	check.call(owner.request_service(Logistics.REPAIR, "D", 70, _supply(owner), fixture.can_service).is_empty(), "Service unreconciled outcome blocks new same-kind dispatch")
+	check.call(_step(owner, fixture, 71, 71) and fixture.results.size() == 1 and fixture.results[0].success, "Service repair receipt on power restoration")
+	fixture.broken = true
+	fixture.allow_repair = false
+	request = owner.request_service(Logistics.REPAIR, "D", 71, _supply(owner), fixture.can_service)
+	check.call(request.get("order") == 2, "Service monotonic identity and next dispatch")
+	check.call(_step(owner, fixture, 72, 111) and fixture.broken and fixture.results.size() == 2 and not fixture.results[1].success, "Service revalidates physical repair outcome")
+	check.call(owner.drone_docked_state(request.drone) == "RETURNING", "Service rejected completion still requires return")
+
+	# Receipt availability is per bay; an inspection reporting outage
+	# cannot hide an independently delivered repair receipt.
+	owner = Logistics.new(["A"], 0, ["C"])
+	fixture = ServiceFixture.new()
+	check.call(not owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service).is_empty(), "Service independent inspection request")
+	check.call(not owner.request_service(Logistics.REPAIR, "C", 0, _supply(owner), fixture.can_service).is_empty(), "Service independent repair request")
+	check.call(_step(owner, fixture, 1, 40, false, true), "Service concurrent independent missions")
+	check.call(fixture.results.size() == 1 and fixture.results[0].kind == Logistics.REPAIR and owner.export_state().pending_services.size() == 1, "Service separate bay reporting paths")
+	check.call(_step(owner, fixture, 41, 41) and fixture.results.size() == 2 and fixture.results[1].kind == Logistics.INSPECT, "Service retained inspection outcome delivered later")
+
+	# Exact mission/rota overlap: six contributors on a 3-target rota
+	# would acquire A at 40s; with one retasked drone the work credit
+	# is lower. Seed credit so both attempts reach A at the same second.
+	owner = Logistics.new(["A"], 0, [])
+	fixture = ServiceFixture.new()
+	seeded = owner.export_state()
+	for id in seeded.bays[Logistics.INSPECTION_BAY].slots:
+		seeded.drones[id].routine = true
+		seeded.drones[id].endurance = 600
+	seeded.rota.credit = 520
+	check.call(owner.restore_state(seeded, 0), "Service coincident acquisition fixture")
+	check.call(not owner.request_service(Logistics.INSPECT, "A", 0, _supply(owner), fixture.can_service).is_empty(), "Service coincident targeted request")
+	check.call(_step(owner, fixture, 1, 40, false), "Service coincident routine and targeted acquisition")
+	check.call(fixture.acquisitions == [{"target": "A", "at": 40}] and owner.export_state().rota.pending.size() == 1 and owner.export_state().rota.credit == 0, "Service shared completion boundary samples once")

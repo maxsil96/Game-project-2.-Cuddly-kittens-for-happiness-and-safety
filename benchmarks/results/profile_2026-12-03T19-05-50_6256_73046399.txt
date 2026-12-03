@@ -1,0 +1,86 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: interactive / workload: live_session / instrumented: true
+Completed seconds: 28 / wall seconds: 28.286 / measured work seconds: 0.442
+Correctness: not checked (live gameplay) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 39b9dbaba0dc38badce477ff49eeed8ac391325b
+Electrical solver mode: conditional
+Simulated s / wall s: 0.99
+Steps: 28 / median 6.072 ms / P95 7.186 ms / P99 7.352 ms / max 7.352 ms
+Frame max gap: 197.703 ms; step percentile samples: 28
+NAVIGATION (first/repeat in capture; next two frame gaps, not GPU timings)
+electrical.first | visits 1 | sampled gaps 2 | max 197.703 ms
+GRAPHICS / main viewport counters only; steady gaps exclude first two after entry
+Renderer: gl_compatibility / opengl3_angle / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / window: (1366, 768) / reported root texture: (1749.0, 984.0) / effective cap: 0
+OMIT (NATIVE diagnostic only): none
+Prepared geometry backend: triangle_array
+Ordered shape factor: shapes
+Narrow invalidation: false
+Section invalidation: true
+Prepared run reuse: true
+Retained mesh resources: false
+Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.
+Resolution audit: { "requested": "(1366, 768)", "window_mode": 3, "content_scale_size": "(1024, 600)", "content_scale_factor": 1.0, "content_scale_mode": 1, "content_scale_aspect": 4, "root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]", "root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "screen_size": "(1366, 768)", "screen_scale": 1.0, "screen_dpi": 96 }
+ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)
+electrical.shapes | gaps 1461 | samples 1461 | p50/p95/p99/max 18.344 / 20.848 / 27.681 / 79.262 ms
+  compositions 5 | geometry updates 2 | text updates 4 | latest commands { "line": 82, "circle": 40, "arc": 4, "polyline": 3, "polygon": 5, "rect": 117 } | text entries 100
+  layout: { "logical_size": "(1013.0, 468.0)", "screen_scale": "(1.0, 1.0)", "viewport_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "global_with_canvas": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "viewport_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "cache_pixels": "not applicable", "omit": "none", "geometry_replay_entries": 93, "prepared_shapes": { "backend": "triangle_array", "source_entries": 210, "emitted_entries": 93, "eligible_lines": 82, "grouped_lines": 80, "singleton_lines": 2, "unsupported_lines": 0, "triangle_groups": 20, "run_sizes": { 7: 2, 6: 5, 5: 5, 10: 2, 2: 2, 11: 1, 1: 2, 13: 1, 8: 2 }, "vertices": 5567, "indices": 12063, "triangles": 4021, "hairline_runs": 1, "hairline_source_entries": 5, "fallback_entries": 72, "eligible_circles": 40, "grouped_circles": 40, "singleton_circles": 0, "unsupported_circles": 0, "line_groups": 1, "circle_groups": 0, "mixed_groups": 8, "shape_factor": "shapes", "eligible_arrows": 5, "grouped_arrows": 5, "singleton_arrows": 0, "unsupported_arrows": 0, "authorized_backgrounds": 8, "eligible_backgrounds": 8, "grouped_backgrounds": 8, "singleton_backgrounds": 0, "fallback_backgrounds": 0, "shape_groups": 11 }, "gauge_batch": { "source_entries": 251, "emitted_entries": 210, "batched_gauges": 3, "fallback_gauges": 0, "batched_segments": 44, "batched_fills": 43, "outline_batches": 3, "minimum_gap_pixels": 1.5, "projected_scale": "(1.331434, 1.3312)", "spans": [{ "id": "DG-01 FUEL", "reason": "batched", "segments": 24, "fills": 24, "source_entries": 48, "emitted_entries": 25, "outline_batches": 1, "gap_pixels": 2.66286778450012 }, { "id": "BAT-A", "reason": "batched", "segments": 10, "fills": 9, "source_entries": 19, "emitted_entries": 10, "outline_batches": 1, "gap_pixels": 1.59771660748629 }, { "id": "BAT-B", "reason": "batched", "segments": 10, "fills": 10, "source_entries": 20, "emitted_entries": 11, "outline_batches": 1, "gap_pixels": 1.59765565927955 }] } }
+  transient gauge guard native replays: 1
+  guard reasons: { "no_plan": 1 } | resize pending 1 | rebuild pending 1
+  guard empty source callbacks: 1
+  invalidation requests: { "resize": 2, "full": 2, "telemetry": 4, "header": 2, "transform": 2, "guard": 1 }
+  coalesced invalidation passes: { "full:full,guard,header,resize,telemetry,transform": 1, "full:transform": 1, "full:header,telemetry": 1, "full:telemetry": 2 }
+  geometry changes: { "initial": 1, "other_only": 1 } | gauges: {  }
+  fill-only with all spans accepted: 0
+  preparation generated/reused work: { "generated_groups": 40, "reused_groups": 0, "generated_vertices": 11134, "reused_vertices": 0, "generated_indices": 24126, "reused_indices": 0 }
+  section assemblies 5 | collected 31 | reused 24
+  section counts: { "rails": { "collected": 2, "reused": 3 }, "generators": { "collected": 2, "reused": 3 }, "fuel": { "collected": 2, "reused": 3 }, "auxiliary": { "collected": 2, "reused": 3 }, "feeders": { "collected": 5, "reused": 0 }, "banks": { "collected": 5, "reused": 0 }, "solar": { "collected": 2, "reused": 3 }, "register": { "collected": 5, "reused": 0 }, "links": { "collected": 2, "reused": 3 }, "context": { "collected": 2, "reused": 3 }, "footer": { "collected": 2, "reused": 3 } }
+  collected section changes: { "rails": { "new": 2 }, "generators": { "new": 2 }, "fuel": { "new": 2 }, "auxiliary": { "new": 2 }, "feeders": { "new": 2, "text_only": 3 }, "banks": { "new": 2, "text_only": 2, "geometry": 1 }, "solar": { "new": 2 }, "register": { "new": 2, "text_only": 3 }, "links": { "new": 2 }, "context": { "new": 2 }, "footer": { "new": 2 } }
+  prepared replays 3 | total requests 60 | triangle-array 60 | mesh 0 | submitted vertices 16701 | indices 36189
+  root canvas samples 97 | mean/max draws 282.0/282 | mean objects 1235.6 | mean primitives 8409.7
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+ui.electrical.text.draw | 5 | 80.378 | 80.378 | 16.076 | 39.406 | 18.2%
+ui.electrical.replay.shapes | 4 | 60.065 | 60.065 | 15.016 | 22.803 | 13.6%
+session.readings_publication | 28 | 53.102 | 53.102 | 1.897 | 3.035 | 12.0%
+electrical.diagnostics | 28 | 40.412 | 40.412 | 1.443 | 1.795 | 9.2%
+ui.electrical.sections.assemble | 5 | 30.327 | 30.327 | 6.065 | 11.599 | 6.9%
+station.readiness | 56 | 29.707 | 29.707 | 0.530 | 0.742 | 6.7%
+station.demand | 56 | 25.313 | 22.424 | 0.452 | 1.519 | 5.1%
+ui.electrical.shapes.prepare | 2 | 23.721 | 20.037 | 11.861 | 12.156 | 4.5%
+station.step | 28 | 173.423 | 12.601 | 6.194 | 7.352 | 2.9%
+network.advance | 28 | 14.760 | 10.281 | 0.527 | 0.707 | 2.3%
+station.alerts | 28 | 9.621 | 9.621 | 0.344 | 0.449 | 2.2%
+electrical.reuse_check | 56 | 8.641 | 8.641 | 0.154 | 0.494 | 2.0%
+network.invalidate_local | 112 | 8.072 | 8.072 | 0.072 | 0.161 | 1.8%
+logistics.advance | 28 | 6.575 | 6.575 | 0.235 | 0.311 | 1.5%
+ui.electrical.initialize | 1 | 5.285 | 5.285 | 5.285 | 5.285 | 1.2%
+network.reconcile | 28 | 9.267 | 5.194 | 0.331 | 0.470 | 1.2%
+ui.electrical.geometry.refresh | 4 | 38.314 | 4.325 | 9.579 | 19.454 | 1.0%
+satellite.advance | 28 | 3.989 | 3.989 | 0.142 | 0.229 | 0.9%
+ui.electrical.initial_readings | 1 | 3.913 | 3.913 | 3.913 | 3.913 | 0.9%
+electrical.step | 28 | 12.388 | 3.747 | 0.442 | 0.724 | 0.8%
+ui.electrical.geometry.classify | 2 | 3.703 | 3.703 | 1.851 | 3.696 | 0.8%
+ui.electrical.gauge.spans | 2 | 3.684 | 3.684 | 1.842 | 1.861 | 0.8%
+electrical.solve | 3 | 2.889 | 2.889 | 0.963 | 1.067 | 0.7%
+station.reconcile | 28 | 91.554 | 2.453 | 3.270 | 4.373 | 0.6%
+station.traffic | 28 | 2.399 | 2.399 | 0.086 | 0.195 | 0.5%
+ui.navigation.electrical | 1 | 11.357 | 2.151 | 11.357 | 11.357 | 0.5%
+communications.advance | 28 | 1.966 | 1.966 | 0.070 | 0.135 | 0.4%
+ui.electrical.geometry.first | 1 | 24.919 | 1.157 | 24.919 | 24.919 | 0.3%
+hf.advance | 28 | 0.793 | 0.793 | 0.028 | 0.076 | 0.2%
+station.observations | 28 | 0.665 | 0.665 | 0.024 | 0.072 | 0.2%
+external.advance | 28 | 0.514 | 0.514 | 0.018 | 0.047 | 0.1%
+network.schedule_auto | 28 | 0.311 | 0.311 | 0.011 | 0.042 | 0.1%
+network.schedule_remote | 28 | 0.169 | 0.169 | 0.006 | 0.008 | 0.0%
+ui.navigation.palette | 1 | 0.008 | 0.008 | 0.008 | 0.008 | 0.0%
+Elapsed solver intervals: 28 / reused 28 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259210 | 7.352
+259213 | 7.186
+259229 | 7.095
+259217 | 6.847
+259215 | 6.757
+259220 | 6.688
+259218 | 6.525
+259222 | 6.519
+259216 | 6.381
+259209 | 6.366

@@ -1974,29 +1974,37 @@ func _test_logistics_navigation() -> void:
 
 func _test_logistics_layout() -> void:
 	var bounds := Rect2(Vector2.ZERO, LogisticsPage.CANVAS)
+	var header := Rect2(0, 0, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_HEADER_HEIGHT)
+	var body := Rect2(0, LogisticsPage.OVERVIEW_HEADER_HEIGHT, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_Y - LogisticsPage.OVERVIEW_HEADER_HEIGHT)
+	var footer := Rect2(0, LogisticsPage.OVERVIEW_FOOTER_Y, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_HEIGHT)
+	check(LogisticsPage.OVERVIEW_HEADER_HEIGHT == ElectricalOverview.HEADER_SIZE.y and LogisticsPage.OVERVIEW_HEADER_HEIGHT == ServiceCenterPage.HEADER_HEIGHT, "Logistics overview uses common instrument header height")
 	for rect in LogisticsPage.SUMMARY_RECTS:
-		check(bounds.encloses(rect) and not rect.intersects(LogisticsPage.DEPOT_RECT), "Supervision readout fits above facilities")
-		for facility in LogisticsPage.FACILITY_RECTS:
-			check(not rect.intersects(facility.grow_individual(0.0, 24.0, 0.0, 0.0)), "Supervision readout clears facility and external caption")
-	check(bounds.encloses(LogisticsPage.ACTIVITY_RECT), "Station activity register fits canvas")
+		check(header.encloses(rect), "Supervision readout fits independent header")
+	check(body.encloses(LogisticsPage.DEPOT_RECT) and body.encloses(LogisticsPage.ACTIVITY_RECT) and bounds.encloses(footer), "Station activity and depot fit between anchored header and footer")
 	for facility in LogisticsPage.FACILITY_RECTS:
 		check(not facility.intersects(LogisticsPage.ACTIVITY_RECT), "Station activity does not overlap facility target")
 	for column in LogisticsPage.ACTIVITY_COLUMNS:
 		check(LogisticsPage.ACTIVITY_RECT.encloses(column), "Activity column fits station register")
-	check(bounds.encloses(LogisticsPage.COMMAND_STRIP) and not LogisticsPage.COMMAND_STRIP.intersects(LogisticsPage.ACTIVITY_RECT), "Reserved command strip fits below activity")
-	for bay in LogisticsPage.COMMAND_BAYS:
-		check(LogisticsPage.COMMAND_STRIP.encloses(bay), "Reserved well fits command strip")
+	check(not footer.intersects(LogisticsPage.ACTIVITY_RECT), "Footer clears activity register")
+	check(LogisticsPage.FACILITY_RECTS[0].position.x == ServiceCenterPage.BAY_RECTS[0].position.x and LogisticsPage.FACILITY_RECTS[2].end.x == ServiceCenterPage.BAY_RECTS[1].end.x, "Facility panels share service-center outer margins")
+	check(LogisticsPage.ACTIVITY_RECT.position.x == LogisticsPage.FACILITY_RECTS[0].position.x and LogisticsPage.ACTIVITY_RECT.end.x == LogisticsPage.FACILITY_RECTS[2].end.x, "Activity register aligns with outer facility panels")
 	for index in range(LogisticsPage.FACILITY_RECTS.size()):
 		var facility: Rect2 = LogisticsPage.FACILITY_RECTS[index]
 		var texture: Texture2D = LogisticsPage.ART[index]
 		var art := LogisticsPage.facility_art_rect(facility, texture.get_size())
 		check(texture.get_width() > 0 and texture.get_height() > 0 and is_equal_approx(art.size.aspect(), texture.get_size().aspect()), "Facility texture is imported and aspect fitted")
-		var available := Rect2(facility.position + Vector2(10, 5), facility.size - Vector2(20, 33))
+		var available := Rect2(facility.position + Vector2(10, LogisticsPage.FACILITY_HEADER_HEIGHT + 5), facility.size - Vector2(20, LogisticsPage.FACILITY_HEADER_HEIGHT + 33))
 		check(available.grow(0.01).encloses(art) and art.end.y <= facility.end.y - 24.0 and art.size.x > 0.0 and art.size.y > 0.0, "Imported artwork clears footer and fits available rectangle")
 		for source_size in [Vector2(320, 624), Vector2(1024, 160), Vector2(256, 256)]:
 			var alternative := LogisticsPage.facility_art_rect(facility, source_size)
 			check(available.grow(0.01).encloses(alternative) and is_equal_approx(alternative.size.aspect(), source_size.aspect()), "Alternative SVG aspect ratio remains drop-in compatible")
-		check(not facility.intersects(LogisticsPage.COMMAND_STRIP), "Facility target clears reserved commands")
+		check(body.encloses(facility) and not facility.intersects(footer), "Facility target clears anchored chrome")
+	# Repositioned facility boundaries retain all route endpoints.
+	var routes := LogisticsPage.ROUTE_POINTS
+	var facilities := LogisticsPage.FACILITY_RECTS
+	check(routes[0][1].y == facilities[0].position.y and routes[1][2].y == facilities[1].position.y, "Depot routes meet facility top edges")
+	check(routes[2][0].x == facilities[0].end.x and routes[2][1].x == facilities[1].position.x and routes[3][0].x == facilities[1].end.x and routes[3][1].x == facilities[2].position.x, "Interfacility routes meet new side edges")
+	check(routes[4][1].y == facilities[0].end.y and routes[5][0].y == facilities[1].end.y and routes[6][0].y == facilities[2].end.y and routes[7][1].y == facilities[2].end.y, "Station-facing guideways retain facility attachment")
 	# Straight and bent full-length tracks share a centerline with activity glyphs.
 	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
 		var left := LogisticsPage.offset_rail(points, -2.0)
@@ -2030,7 +2038,17 @@ func _test_logistics_layout() -> void:
 			var workspace: Rect2 = shell.content.get_global_rect()
 			for button in overview.facility_buttons.values():
 				check(workspace.encloses(button.get_global_rect()) and button.size.x > 100.0 and button.size.y > 60.0, "Logistics facility target fits: " + palette)
-			check(overview.find_children("*", "Button", true, false).size() == 3, "Reserved command wells are not interactive controls")
+			var factor := LogisticsPage.overview_chrome_scale(overview.size.x)
+			check(is_equal_approx(factor, ElectricalOverview.header_scale(overview.size.x)), "Overview header width scaling matches ELECTRICAL")
+			var upper := LogisticsPage.OVERVIEW_HEADER_HEIGHT * factor
+			var lower := overview.size.y - LogisticsPage.OVERVIEW_FOOTER_HEIGHT * factor
+			check(overview._offset.y + LogisticsPage.OVERVIEW_HEADER_HEIGHT * overview._scale >= upper - 0.01 and overview._offset.y + LogisticsPage.OVERVIEW_FOOTER_Y * overview._scale <= lower + 0.01, "Fitted overview body respects anchored chrome")
+			for index in range(LogisticsPage.ORDER.size()):
+				var rect: Rect2 = LogisticsPage.FACILITY_RECTS[index]
+				var button: Button = overview.facility_buttons[LogisticsPage.ORDER[index]]
+				check(button.position.is_equal_approx(overview._offset + rect.position * overview._scale) and button.size.is_equal_approx(rect.size * overview._scale), "Facility hit regions follow body transform")
+			check(overview._live_register.position.is_equal_approx(overview._offset) and overview._live_register.scale.is_equal_approx(Vector2.ONE * overview._scale), "Service register shares body transform")
+			check(overview.find_children("*", "Button", true, false).size() == 3, "Footer adds no unsupported interactive controls")
 			check(overview._paths.size() == LogisticsPage.ROUTE_POINTS.size() and overview._activity_layer == null and overview._glyphs.is_empty() and overview._endpoint_glows.is_empty() and overview._route_highlights.is_empty(), "Static overview allocates no preview effects")
 			check(not overview.is_processing(), "No recurring work for static logistics schematic")
 			shell.content.remove_child(overview)

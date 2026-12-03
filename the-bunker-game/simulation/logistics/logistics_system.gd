@@ -861,9 +861,9 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		var work_end: int = mission.started_at + DISPATCH_SECONDS + SERVICE_SECONDS
 		var windows: Array = work_windows.get(mission.target, [])
 		for window in windows:
-			if mission.started_at < window.y and window.x < work_end:
+			if mission.started_at < window[1] and window[0] < work_end:
 				return false
-		windows.append(Vector2i(mission.started_at, work_end))
+		windows.append([mission.started_at, work_end])
 		work_windows[mission.target] = windows
 		orders[mission.order] = id
 	var reported := {}

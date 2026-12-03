@@ -3358,6 +3358,8 @@ func _test_rendering_preferences() -> void:
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "Restore CACHED after NATIVE comparison")
 	check(not app._native_geometry and app._power_static_cache and app.station_session.state.export_state() == snapshot, "NATIVE navigation and mode selection leave station unchanged")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
+	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
 	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
 	for limit in [60, 90, 120, 30]:
@@ -5000,6 +5002,27 @@ func _test_instrument_entry_resources() -> void:
 	capture.record_frame_gap(2000)
 	var gaps: Dictionary = capture.report().frames.navigation
 	check(gaps["electrical.first"] == {"visits": 1, "gaps": 2, "max_gap_us": 30} and gaps["electrical.repeat"] == {"visits": 1, "gaps": 1, "max_gap_us": 40}, "Navigation gaps are bounded and cancel on departure")
+	# Independent mode buckets, entry exclusion, counts and percentile calculation.
+	var graphics_capture := Profiler.new()
+	graphics_capture.record_navigation("electrical", "native")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	for value in range(1, 21):
+		graphics_capture.record_frame_gap(value * 100)
+	graphics_capture.record_canvas_sample(0, 0, 0)
+	graphics_capture.record_canvas_sample(12, 24, 48)
+	graphics_capture.record_composition("electrical.native", [["line"], ["rect"], ["line"]], 5, true, false, {"logical_size": "test"})
+	graphics_capture.cancel_navigation_window()
+	graphics_capture.record_frame_gap(100000)
+	graphics_capture.record_navigation("service", "cached")
+	graphics_capture.record_frame_gap(4000)
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(700)
+	var graphics: Dictionary = graphics_capture.report().frames.graphics
+	var native_row: Dictionary = graphics["electrical.native"]
+	check(native_row.gap_count == 20 and native_row.sample_count == 20 and native_row.p50_us == 1000 and native_row.p95_us == 1900 and native_row.max_gap_us == 2000, "Graphics percentiles exclude navigation and other pages")
+	check(native_row.canvas_samples == 1 and native_row.canvas_draw_calls_mean == 12.0 and native_row.geometry_commands == {"line": 2, "rect": 1} and native_row.geometry_updates == 1 and native_row.text_updates == 0, "Graphics command and valid canvas counters are separate")
+	check(graphics["service.cached"].gap_count == 1 and graphics["service.cached"].max_gap_us == 700, "Graphics modes and destinations attributed separately")
 	app.queue_free()
 	await process_frame
 	if FileAccess.file_exists(path):

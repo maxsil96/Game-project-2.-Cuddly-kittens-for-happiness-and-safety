@@ -273,6 +273,8 @@ func _update_detail() -> void:
 			if d.id == "BT-01":
 				lines = ["TERMINALS       %s / %s" % [d.from, d.to],
 					"CONTACT         %s" % _row_status(d),
+					"COMMAND         %s" % ("CLOSED" if d.get("commanded_closed", d.closed) else "OPEN"),
+					"POSITION        %s" % ("MISMATCH" if d.get("position_mismatch", false) else "MATCH"),
 					"TRANSFER        %+7.1f kW" % d.power_kw,
 					"RATED TRANSFER  %7.1f kW" % d.capacity_kw,
 					"BUS A           %s" % ("LIVE" if _snapshot.buses.A.energized else "DEAD"),
@@ -445,7 +447,7 @@ class EquipmentDiagram extends Control:
 					key.append([b.energized, b.unserved_kw > 0.000001,
 						"%.1f/%.1f/%.1f/%.1f/%.1f" % [b.generation_kw, b.demand_kw, b.served_kw, b.unserved_kw, b.generation_headroom_kw]])
 				var tie: Dictionary = snapshot.tie
-				key.append([tie.closed, "%+.1f" % tie.power_kw, "%.0f" % tie.capacity_kw,
+				key.append([tie.closed, tie.get("position_mismatch", false), "%+.1f" % tie.power_kw, "%.0f" % tie.capacity_kw,
 					_span_key(tie.power_kw / maxf(tie.capacity_kw, 0.001), 216.0),
 					0 if absf(tie.power_kw) < 0.000001 else signf(tie.power_kw)])
 		return key
@@ -706,7 +708,10 @@ class EquipmentDiagram extends Control:
 			_text(x + 9, 201, "SPARE %.1f kW" % b.generation_headroom_kw, 12)
 		_frame(Rect2(181, 30, 118, 48), "BT-01", _hover == "BT-01/select")
 		_center(240, 49, "BT-01 >", 14)
-		_center(240, 67, "CLOSED" if tie.closed else "OPEN", 12)
+		var mismatch: bool = tie.get("position_mismatch", false)
+		_center(240, 67, "CLOSED" if tie.closed else "OPEN", 12, warn if mismatch else ink)
+		if mismatch:
+			_center(240, 84, "POS MISMATCH", 10, warn)
 		draw_line(Vector2(169, 119), Vector2(192, 119), accent if readings.buses.A.energized else dim, 2)
 		draw_line(Vector2(288, 119), Vector2(311, 119), accent if readings.buses.B.energized else dim, 2)
 		_contact(240, 119, tie.closed, readings.buses.A.energized, readings.buses.B.energized, "BT-01", 96)

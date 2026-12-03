@@ -223,31 +223,8 @@ func record_invalidation_request(bucket: String, reason: String) -> void:
 	counts[key] = int(counts.get(key, 0)) + 1
 	row["invalidation_requests"] = counts
 
-func record_partial_text(bucket: String, header: bool, footer: bool, changed: bool, text_count: int) -> void:
-	if bucket != "electrical.shapes":
-		return
-	var row := _graphics_row(bucket)
-	row["partial_text_passes"] = int(row.get("partial_text_passes", 0)) + 1
-	row["partial_header_passes"] = int(row.get("partial_header_passes", 0)) + int(header)
-	row["partial_footer_passes"] = int(row.get("partial_footer_passes", 0)) + int(footer)
-	row.text_updates += int(changed)
-	row.text_commands = text_count
-
-# Actual script submission requests; not GPU upload timings. Each ordinary
-# native draw-list replay can recreate the engine-owned polygon buffers.
-func record_mesh_resources(work: Dictionary) -> void:
-	var row := _graphics_row("electrical.shapes")
-	var totals: Dictionary = row.get("mesh_resource_work", {})
-	for key in ["created_groups", "reused_groups", "created_vertices", "reused_vertices", "created_indices", "reused_indices", "mesh_draws", "array_fallbacks"]:
-		totals[key] = int(totals.get(key, 0)) + int(work.get(key, 0))
-	totals["live_resources"] = int(work.get("live_resources", 0))
-	totals["peak_resources"] = maxi(int(totals.get("peak_resources", 0)), int(work.get("peak_resources", 0)))
-	var reasons: Dictionary = totals.get("fallback_reasons", {})
-	for reason in work.get("fallback_reasons", {}):
-		reasons[reason] = int(reasons.get(reason, 0)) + int(work.fallback_reasons[reason])
-	totals["fallback_reasons"] = reasons
-	row["mesh_resource_work"] = totals
-
+# Actual submission requests, not GPU upload timings. Legacy mesh-count support
+# remains for comparison/accounting; production submits triangle arrays.
 func record_triangle_submission(groups: int, vertices: int, indices: int, bucket: String = "electrical.mesh", mesh_groups: int = 0) -> void:
 	if bucket not in ["electrical.mesh", "electrical.mixed", "electrical.gauge", "electrical.arrows", "electrical.shapes"]:
 		return

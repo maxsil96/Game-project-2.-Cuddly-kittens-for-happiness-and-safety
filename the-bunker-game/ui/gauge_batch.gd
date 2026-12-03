@@ -1,11 +1,11 @@
 extends RefCounted
-## Experimental, explicitly authored Electrical gauge spans only. No texture,
+## Explicitly authored Electrical gauge spans only. No texture,
 ## source mutation or cross-component sorting. Each outline remains before
 ## its own fill; reorder only across cells with conservative disjoint support.
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 # Unsnapped single-sample hardware hairline: reserve a full pixel plus
 # half a pixel of margin against adjacent cell fill coverage. This is a
-# deliberately conservative experimental gate, not a proof of driver parity.
+# deliberately conservative eligibility gate, not a proof of driver parity.
 const MIN_GAP_PIXELS := 1.5
 
 static func projected_scale(transform: Transform2D, supported: bool) -> Vector2:

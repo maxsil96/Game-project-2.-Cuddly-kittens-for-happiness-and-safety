@@ -234,11 +234,11 @@ static func _shape_candidates(source: Array, factor: String, authorized: Diction
 					backgrounds[i] = true
 	return {"arrows": arrows, "backgrounds": backgrounds}
 
-# The default remains the stroke-only MESH comparator. MIXED additionally
-# accepts native filled circles inside the same consecutive run.
+# Stroke-only preparation is the simplest option. Compatible filled circles
+# and explicitly selected shapes can share the same consecutive run.
 static func prepare(source: Array, include_circles: bool = false, shape_factor: String = "none", authorized_backgrounds: Dictionary = {}, previous_runs: Variant = null) -> Dictionary:
-	# Only the explicit SHAPES comparator retains one generation. All other
-	# callers retain the original output contract and preparation path.
+	# Production shapes can retain one previous generation of ordered runs.
+	# Simpler callers need not maintain a reuse cache.
 	var reuse_enabled: bool = previous_runs is Array and include_circles and shape_factor == "shapes"
 	var next_runs: Array = []
 	var reuse_stats := {"generated_groups": 0, "reused_groups": 0, "generated_vertices": 0, "reused_vertices": 0, "generated_indices": 0, "reused_indices": 0}

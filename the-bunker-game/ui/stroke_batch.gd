@@ -1,5 +1,5 @@
 extends RefCounted
-## Experimental, order-preserving stroke preparation for the native layers.
+## Order-preserving stroke preparation for native layers.
 ## Source entries are read-only; unsupported geometry is replayed unchanged.
 ## In Godot 4.7.2 positive-width multiline expands into individual lines.
 ## Negative-width multiline instead emits one PRIMITIVE_LINES polygon.

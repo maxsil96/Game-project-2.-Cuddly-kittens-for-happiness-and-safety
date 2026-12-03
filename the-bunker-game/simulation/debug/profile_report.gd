@@ -63,14 +63,18 @@ static func summary(result: Dictionary) -> String:
 				result.get("rendering_method", "unknown"), result.get("rendering_driver", "unknown"),
 				result.get("gpu", "unknown"), result.get("window_size", "unknown"),
 				result.get("root_texture_size", "unknown"), result.get("max_fps", "unknown")])
-			lines.append("OMIT (NATIVE diagnostic only): " + str(result.get("render_omit", "none")))
-			lines.append("Prepared geometry backend: " + str(result.get("mesh_backend", "none")))
-			lines.append("Ordered shape factor: " + str(result.get("shape_factor", "none")))
-			lines.append("Narrow invalidation: " + str(result.get("narrow_invalidation", false)))
-			lines.append("Section invalidation: " + str(result.get("section_invalidation", false)))
-			lines.append("Prepared run reuse: " + str(result.get("prepared_reuse", false)))
-			lines.append("Regional geometry: " + str(result.get("regional_geometry", false)))
-			lines.append("Retained mesh resources: " + str(result.get("retained_mesh_resources", false)))
+			if result.has("production_renderers"):
+				lines.append("Production rendering paths: " + str(result.production_renderers))
+			else:
+				# Historical reports used selectable experimental factors.
+				lines.append("OMIT (NATIVE diagnostic only): " + str(result.get("render_omit", "none")))
+				lines.append("Prepared geometry backend: " + str(result.get("mesh_backend", "none")))
+				lines.append("Ordered shape factor: " + str(result.get("shape_factor", "none")))
+				lines.append("Narrow invalidation: " + str(result.get("narrow_invalidation", false)))
+				lines.append("Section invalidation: " + str(result.get("section_invalidation", false)))
+				lines.append("Prepared run reuse: " + str(result.get("prepared_reuse", false)))
+				lines.append("Regional geometry: " + str(result.get("regional_geometry", false)))
+				lines.append("Retained mesh resources: " + str(result.get("retained_mesh_resources", false)))
 			lines.append("Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.")
 			if result.has("resolution_audit"):
 				lines.append("Resolution audit: " + str(result.resolution_audit))

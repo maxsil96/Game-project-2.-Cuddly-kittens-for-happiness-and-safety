@@ -2665,6 +2665,15 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 	await process_frame
 	check(view._draw_regions.size() == 5 and view._regions_coherent(), "Service initial regional coherence")
 	_check_service_regions(view, reference, "initial")
+	var capture := Profiler.new()
+	view.presentation_profiler = func(): return capture
+	view._rebuild_render_cache()
+	var layout: Dictionary = capture.report().frames.graphics["service.regional"].layout
+	var entries := 0
+	for region in view._draw_regions:
+		entries += region.plan.commands.size()
+	check(layout.geometry_replay_entries == entries and layout.stroke_batch.emitted_entries == entries, "Capture lazily aggregates all existing Service plans")
+	view.presentation_profiler = Callable()
 	var before: Array = []
 	for region in view._draw_regions:
 		before.append([region.draws, region.text_draws])
@@ -3752,7 +3761,9 @@ func _test_rendering_preferences() -> void:
 	await process_frame
 	var region_power = app._electrical_overview
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
-	check(region_power._batch_stats.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
+	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
+	var environment: Dictionary = app._profile_environment()
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)
@@ -5248,6 +5259,8 @@ func _check_section_parity(candidate: Control, reference: Control, label: String
 func _test_section_collection(readings: Dictionary, palette: String, extent: Vector2) -> void:
 	var candidate := ElectricalOverview.new(palette)
 	var reference := ElectricalOverview.new(palette)
+	var capture := Profiler.new()
+	candidate.presentation_profiler = func(): return capture
 	for view in [candidate, reference]:
 		view.size = extent
 		root.add_child(view)
@@ -5364,6 +5377,41 @@ func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vec
 	await process_frame
 	check(view._draw_regions.size() == 4 and view._regions_coherent(), "Electrical regional entry coherent")
 	_check_electrical_regions(view, reference, "initial")
+	check(view._section_collected.is_empty() and view._section_reused.is_empty(), "Ordinary section collection skips diagnostic bookkeeping")
+	# Start a capture after an unprofiled rebuild; diagnostics must describe
+	# the existing plans even when no region needs new preparation.
+	var capture := Profiler.new()
+	view.presentation_profiler = func(): return capture
+	view._rebuild_static_cache()
+	var layout: Dictionary = capture.report().frames.graphics["electrical.shapes"].layout
+	var entries := 0
+	for region in view._draw_regions:
+		entries += region.plan.commands.size()
+	check(layout.geometry_replay_entries == entries and layout.prepared_shapes.emitted_entries == entries, "Capture lazily aggregates all existing Electrical plans")
+	view.presentation_profiler = Callable()
+	# Malformed maps, overlapping ranges and boundary-crossing spans cannot
+	# authorize specialized gauge reordering or background conversion.
+	check(ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 5}, {"start": 5, "end": 9}], [0, 9]), "Adjacent contained spans valid")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 6}], [0]), "Cross-region span rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 4}, {"start": 3, "end": 5}], []), "Overlapping span map rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 4}], [2]), "Background inside span rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1}], []), "Malformed span rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [], [10]), "Out-of-range background rejected")
+	var original_spans: Array = view._next_gauge_spans
+	view._next_gauge_spans = original_spans.duplicate(true)
+	view._next_gauge_spans[0].end = int(view._section_offsets["auxiliary"]) + 1
+	view._prepare_regions(null)
+	var fallback_source: Array = []
+	for region in view._draw_regions:
+		fallback_source.append_array(region.source)
+		var fallback := PreparedStroke.prepare(region.source, true, "shapes")
+		check(region.spans.is_empty() and region.backgrounds.is_empty() and region.plan.commands == fallback.commands, "Invalid regional map preserves source without specialized gauge/background authorization")
+	check(fallback_source == view._geometry_commands, "Invalid map retains complete ordered source")
+	view._next_gauge_spans = original_spans
+	view._prepare_regions(null)
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "provenance recovery")
 	var before: Array = []
 	for region in view._draw_regions:
 		before.append(region.draws)
@@ -5523,11 +5571,11 @@ func _test_instrument_entry_resources() -> void:
 		if projection != Vector2.ZERO:
 			check(shape_input.stats.batched_gauges == 3 and shape_input.stats.batched_segments == 44, "Actual gauge spans valid at supported projection")
 	var old_source: Array = alternate_power._geometry_commands
-	var old_plan: Array = alternate_power._batch_commands
+	var old_plan: Array = alternate_power._draw_regions.map(func(region: Dictionary) -> Array: return region.plan.commands)
 	alternate_power.hide()
 	alternate_power.size = Vector2.ZERO
 	alternate_power._rebuild_static_cache()
-	check(alternate_power._size_request_pending and alternate_power._geometry_commands == old_source and alternate_power._batch_commands == old_plan, "Hidden production Electrical retains plan while deferring layout")
+	check(alternate_power._size_request_pending and alternate_power._geometry_commands == old_source and alternate_power._draw_regions.map(func(region: Dictionary) -> Array: return region.plan.commands) == old_plan, "Hidden production Electrical retains plan while deferring layout")
 	alternate_power.size = Vector2(800, 375)
 	alternate_power.show()
 	await process_frame
@@ -5637,12 +5685,9 @@ func _test_instrument_entry_resources() -> void:
 	graphics_capture.record_section_changes({"banks": "geometry", "register": "text_only"})
 	graphics_capture.record_geometry_change("fill_only", ["BAT-A"], 3)
 	graphics_capture.record_preparation_work({"generated_groups": 1, "reused_groups": 2, "generated_vertices": 36, "reused_vertices": 72})
-	graphics_capture.record_mesh_resources({"created_groups": 1, "reused_groups": 2, "mesh_draws": 3, "array_fallbacks": 1, "live_resources": 3, "peak_resources": 4, "fallback_reasons": {"color": 1}})
-	graphics_capture.record_mesh_resources({"created_groups": 0, "reused_groups": 2, "mesh_draws": 2, "live_resources": 2, "peak_resources": 3})
 
 	var graphics: Dictionary = graphics_capture.report().frames.graphics
 	var section_row: Dictionary = graphics["electrical.shapes"]
-	check(section_row.mesh_resource_work.created_groups == 1 and section_row.mesh_resource_work.reused_groups == 4 and section_row.mesh_resource_work.live_resources == 2 and section_row.mesh_resource_work.peak_resources == 4 and section_row.mesh_resource_work.fallback_reasons == {"color": 1}, "RES records actual mesh and triangle-array submission counts separately")
 	check(section_row.section_change_kinds == {"banks": {"geometry": 1}, "register": {"text_only": 1}} and section_row.geometry_change_kinds == {"fill_only": 1} and section_row.changed_gauges == {"BAT-A": 1} and section_row.fill_only_all_spans_accepted == 1 and section_row.preparation_work.generated_groups == 1 and section_row.preparation_work.reused_groups == 2, "PREP capture separates source changes, supported spans and CPU reuse")
 	check(section_row.section_assembly_passes == 2 and section_row.sections_collected == 3 and section_row.sections_reused == 3 and section_row.section_counts.fuel == {"collected": 1, "reused": 1} and section_row.invalidation_passes == {"full:footer,header,telemetry": 1}, "Section profiler accounts for collected and retained fragments")
 	for factor: String in ["arrows", "shapes"]:

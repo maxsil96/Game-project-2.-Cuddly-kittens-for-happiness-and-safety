@@ -31,10 +31,6 @@ var _background_indices: Array = []
 var _next_background_indices: Array = []
 var _gauge_spans: Array = []
 var _next_gauge_spans: Array = []
-var _gauge_scale := Vector2.ZERO
-var _gauge_stats: Dictionary = {}
-var _batch_commands: Array = []
-var _batch_stats: Dictionary = {}
 var shared_resources: PresentationResources
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
@@ -225,24 +221,22 @@ func _rebuild_static_cache() -> void:
 		capture.record_sections(_section_collected, _section_reused)
 		capture.record_section_changes(_section_changes)
 	_measure_section_changes = false
-	# Numeric changes need not redraw the render target if the actual
-	# shapes, colors and bars are identical.
-	var next_scale := _gauge_projection_scale()
-	var region_layout_changed := _geometry_resize_pending or _effective_region_layout() != _region_layout_key
-	var source_changed := _next_geometry != _geometry_commands or _gauge_spans != _next_gauge_spans or _background_indices != _next_background_indices
+	# Classify whole-source changes only while profiling. Regional equality
+	# independently determines the production preparation and redraw work.
 	var change: Dictionary = {}
-	if capture != null and (source_changed or region_layout_changed or next_scale != _gauge_scale):
-		capture.begin_scope("ui.electrical.geometry.classify")
-		if _geometry_commands.is_empty() or _gauge_spans.is_empty():
-			change = {"kind": "initial", "gauges": []}
-		elif region_layout_changed or next_scale != _gauge_scale:
-			change = {"kind": "layout", "gauges": []}
-		else:
-			change = GaugeBatch.classify_source_change(_geometry_commands, _gauge_spans, _background_indices, _next_geometry, _next_gauge_spans, _next_background_indices)
-		capture.end_scope()
+	if capture != null:
+		var layout_changed := _geometry_resize_pending or _effective_region_layout() != _region_layout_key
+		var source_changed := _next_geometry != _geometry_commands or _gauge_spans != _next_gauge_spans or _background_indices != _next_background_indices
+		if source_changed or layout_changed:
+			capture.begin_scope("ui.electrical.geometry.classify")
+			if _geometry_commands.is_empty() or _gauge_spans.is_empty():
+				change = {"kind": "initial", "gauges": []}
+			elif layout_changed:
+				change = {"kind": "layout", "gauges": []}
+			else:
+				change = GaugeBatch.classify_source_change(_geometry_commands, _gauge_spans, _background_indices, _next_geometry, _next_gauge_spans, _next_background_indices)
+			capture.end_scope()
 	var geometry_changed := _prepare_regions(capture)
-	if capture != null and geometry_changed and not change.is_empty():
-		capture.record_geometry_change(change.kind, change.gauges, int(_gauge_stats.get("batched_gauges", 0)))
 	var header := _current_header_key()
 	var lettering_changed := _next_text != _text_commands
 	var header_changed := header != _header_key
@@ -254,10 +248,13 @@ func _rebuild_static_cache() -> void:
 		_region_text_generation += 1
 		_text_canvas.queue_redraw()
 	if capture != null:
-		var layout := RenderProbe.layout(self, "not applicable", "none", _geometry_commands)
-		layout["prepared_shapes"] = _batch_stats
-		layout["geometry_replay_entries"] = _batch_commands.size()
-		layout["gauge_batch"] = _gauge_stats
+		var diagnostics := _aggregate_region_diagnostics()
+		if geometry_changed and not change.is_empty():
+			capture.record_geometry_change(change.kind, change.gauges, int(diagnostics.gauge.get("batched_gauges", 0)))
+		var layout := RenderProbe.layout(self)
+		layout["prepared_shapes"] = diagnostics.batch
+		layout["geometry_replay_entries"] = int(diagnostics.batch.get("emitted_entries", 0))
+		layout["gauge_batch"] = diagnostics.gauge
 		layout["regions"] = _region_report()
 		capture.record_composition("electrical.shapes", _geometry_commands, _text_commands.size(), geometry_changed, lettering_changed or header_changed, layout)
 		capture.end_scope()
@@ -302,18 +299,40 @@ func _region_layout_request(reason: String) -> void:
 
 # Slices follow authored order, not spatial clipping. Gauge spans and mask
 # provenance remain within their original section, with indices rebased.
-func _region_source(id: int) -> Dictionary:
+# Validate the complete authored map before distributing it. Invalid or crossing
+# spans must not silently authorize other masks or reorder any gauge cells.
+static func valid_region_provenance(source_size: int, boundaries: Array, spans: Array, backgrounds: Array) -> bool:
+	var last := 0
+	for span in spans:
+		if not span is Dictionary or not span.get("start") is int or not span.get("end") is int or span.start < last or span.end <= span.start or span.end > source_size:
+			return false
+		for boundary in boundaries:
+			if span.start < boundary and boundary < span.end:
+				return false
+		last = span.end
+	var seen: Dictionary = {}
+	for index in backgrounds:
+		if not index is int or index < 0 or index >= source_size or seen.has(index):
+			return false
+		for span in spans:
+			if index >= span.start and index < span.end:
+				return false
+		seen[index] = true
+	return true
+
+func _region_source(id: int, valid_provenance: bool) -> Dictionary:
 	var start := int(_section_offsets.get(REGION_STARTS[id], 0 if id == 0 else _next_geometry.size()))
 	var end := int(_section_offsets.get(REGION_STARTS[id + 1], _next_geometry.size())) if id + 1 < REGION_STARTS.size() else _next_geometry.size()
 	var spans: Array = []
 	var backgrounds: Array = []
-	for original in _next_gauge_spans:
-		if int(original.start) >= start and int(original.end) <= end:
-			var span: Dictionary = original.duplicate()
-			span.start -= start
-			span.end -= start
-			spans.append(span)
-	if _next_gauge_spans.size() == 3:
+	if valid_provenance:
+		for original in _next_gauge_spans:
+			if int(original.start) >= start and int(original.end) <= end:
+				var span: Dictionary = original.duplicate()
+				span.start -= start
+				span.end -= start
+				spans.append(span)
+	if valid_provenance and _next_gauge_spans.size() == 3:
 		for index: int in _next_background_indices:
 			if index >= start and index < end:
 				backgrounds.append(index - start)
@@ -325,12 +344,20 @@ func _prepare_regions(capture) -> bool:
 	if layout_changed:
 		_region_text_generation += 1
 	var touched: Array[int] = []
+	var source_changed := false
+	var boundaries: Array = []
+	for id in range(1, REGION_STARTS.size()):
+		boundaries.append(int(_section_offsets.get(REGION_STARTS[id], _next_geometry.size())))
+	var valid_provenance := valid_region_provenance(_next_geometry.size(), boundaries, _next_gauge_spans, _next_background_indices)
 	for id in range(_draw_regions.size()):
 		var region: Dictionary = _draw_regions[id]
 		var target: Control = region.target
-		var source := _region_source(id)
-		var scale := _gauge_projection_scale(target)
-		if not layout_changed and region.source == source.source and region.spans == source.spans and region.backgrounds == source.backgrounds and region.scale == scale and not region.plan.is_empty() and region.displayed == region.generation:
+		var source := _region_source(id, valid_provenance)
+		var local_source_changed: bool = region.source != source.source
+		source_changed = source_changed or local_source_changed
+		# Effective layout has five common fields, followed by per-target triples.
+		var scale: Vector2 = key[id + 5][2]
+		if not layout_changed and not local_source_changed and region.spans == source.spans and region.backgrounds == source.backgrounds and region.scale == scale and not region.plan.is_empty() and region.displayed == region.generation:
 			continue
 		if capture != null:
 			capture.begin_scope("ui.electrical.regional.prepare")
@@ -359,24 +386,22 @@ func _prepare_regions(capture) -> bool:
 		for id in range(_draw_regions.size()):
 			if id not in touched:
 				capture.record_region_work("avoided_group_submissions", int(_draw_regions[id].plan.get("stats", {}).get("triangle_groups", 0)))
-	if _geometry_commands != _next_geometry:
+	if source_changed:
 		_geometry_commands = _next_geometry
 	_gauge_spans = _next_gauge_spans
 	_background_indices = _next_background_indices
-	_gauge_scale = _gauge_projection_scale()
 	_region_layout_key = key
 	_geometry_resize_pending = false
-	# Aggregate only on changes; these fields are diagnostic/reference views,
-	# never the replay authority. Keep prior controls' report format.
-	if not touched.is_empty():
-		_batch_commands = []
-		_batch_stats = {}
-		_gauge_stats = {}
-		for region in _draw_regions:
-			_batch_commands.append_array(region.plan.get("commands", []))
-			_sum_region_stats(_batch_stats, region.plan.get("stats", {}))
-			_sum_region_stats(_gauge_stats, region.get("gauge", {}))
 	return not touched.is_empty()
+
+# On-demand diagnostics only. The regional plans remain replay authority.
+func _aggregate_region_diagnostics() -> Dictionary:
+	var batch: Dictionary = {}
+	var gauge: Dictionary = {}
+	for region in _draw_regions:
+		_sum_region_stats(batch, region.plan.get("stats", {}))
+		_sum_region_stats(gauge, region.get("gauge", {}))
+	return {"batch": batch, "gauge": gauge}
 
 static func _sum_region_stats(total: Dictionary, stats: Dictionary) -> void:
 	for field in stats:
@@ -680,8 +705,9 @@ func _collect_section(id: String, key: Array, author: Callable) -> void:
 		_next_text = lettering
 		_next_gauge_spans = spans
 		_next_background_indices = backgrounds
-		_section_collected.append(id)
-	else:
+		if _measure_section_changes:
+			_section_collected.append(id)
+	elif _measure_section_changes:
 		_section_reused.append(id)
 	var offset := _next_geometry.size()
 	_next_geometry.append_array(fragment.geometry)

@@ -1901,6 +1901,7 @@ func _profile_environment() -> Dictionary:
 		"fps_limit": preferences.fps_limit, "max_fps": Engine.max_fps, "resolution": str(get_viewport_rect().size),
 		"window_size": str(window.size), "root_texture_size": root_texture_size,
 		"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+		# Fixed legacy fields retain comparability with archived report metadata.
 		"render_omit": "none",
 		"mesh_backend": "triangle_array",
 		"shape_factor": "shapes", "narrow_invalidation": false, "section_invalidation": true, "prepared_reuse": true, "retained_mesh_resources": false, "regional_geometry": true,
@@ -1919,7 +1920,8 @@ func _profile_environment() -> Dictionary:
 		"gpu_api": RenderingServer.get_video_adapter_api_version() if graphical else "unavailable",
 		"gpu_driver_info": Array(OS.get_video_adapter_driver_info()) if graphical else [],
 		"palette": preferences.palette, "embedded": Engine.is_embedded_in_editor(),
-		"power_static_cache": true, "geometry_mode": _effective_geometry_mode("electrical"),
+		"production_renderers": {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached"},
+		"power_static_cache": false, "geometry_mode": _effective_geometry_mode("electrical"),
 		"service_geometry_mode": _effective_geometry_mode("service"), "logistics_activity_preview": _logistics_activity_preview}
 
 func _start_live_profile() -> void:

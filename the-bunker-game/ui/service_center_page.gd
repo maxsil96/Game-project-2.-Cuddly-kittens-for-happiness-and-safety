@@ -11,8 +11,6 @@ const REGION_IDS := ["header", "inspection", "repair", "information", "material"
 var _draw_regions: Array[Dictionary] = []
 var _region_offsets: Array[Vector2i] = []
 var _region_layout_key: Array = []
-var _batch_commands: Array = []
-var _batch_stats: Dictionary = {}
 var shared_resources: PresentationResources
 const Model = preload("res://simulation/logistics/logistics_system.gd")
 const SERVICE := "logistics_service"
@@ -298,9 +296,8 @@ func command_feedback(result: Dictionary) -> void:
 	_feedback_rejected = not bool(result.get("accepted", false))
 	_invalidate_render()
 
-# One on-demand geometry target, with lettering and native input rendered
-# directly at the main viewport's resolution. Keep the existing composition
-# as the single source of drawing commands (including the direct subpages).
+# Ordered native geometry and overlay regions at the main viewport resolution.
+# Keep the existing composition as the single source of authored commands.
 func _create_render_cache() -> void:
 	# White segmented mask shared by every gauge. Completed segments draw
 	# as one cropped texture; a final fractional segment is one rectangle.
@@ -409,9 +406,10 @@ func _rebuild_render_cache() -> void:
 	_collecting = false
 	var changed := _prepare_regions(capture)
 	if capture != null:
-		var layout := RenderProbe.layout(self, "not applicable", "none", _geometry_commands)
-		layout["stroke_batch"] = _batch_stats
-		layout["geometry_replay_entries"] = _batch_commands.size()
+		var stats := _aggregate_region_stats()
+		var layout := RenderProbe.layout(self)
+		layout["stroke_batch"] = stats
+		layout["geometry_replay_entries"] = int(stats.get("emitted_entries", 0))
 		layout["regions"] = _region_report()
 		capture.record_composition("service.regional", _geometry_commands, _text_commands.size(), changed.x > 0, changed.y > 0, layout)
 		capture.end_scope()
@@ -427,13 +425,19 @@ func _prepare_regions(capture) -> Vector2i:
 	var layout_changed := _geometry_resize_pending or key != _region_layout_key
 	var geometry_touched: Array[int] = []
 	var text_touched: Array[int] = []
+	var geometry_source_changed := false
+	var text_source_changed := false
 	for id in range(_draw_regions.size()):
 		var region: Dictionary = _draw_regions[id]
 		var start: Vector2i = _region_offsets[id]
 		var end: Vector2i = _region_offsets[id + 1] if id + 1 < _region_offsets.size() else Vector2i(_next_geometry.size(), _next_text.size())
 		var source := _next_geometry.slice(start.x, end.x)
 		var lettering := _next_text.slice(start.y, end.y)
-		var source_changed: bool = region.source != source or region.plan.is_empty()
+		var local_geometry_changed: bool = region.source != source
+		var local_text_changed: bool = region.text != lettering
+		geometry_source_changed = geometry_source_changed or local_geometry_changed
+		text_source_changed = text_source_changed or local_text_changed
+		var source_changed: bool = local_geometry_changed or region.plan.is_empty()
 		if source_changed:
 			if capture != null:
 				capture.begin_scope("ui.service.regional.prepare")
@@ -446,7 +450,7 @@ func _prepare_regions(capture) -> Vector2i:
 		if source_changed or layout_changed or region.displayed != region.generation:
 			region.generation = int(region.generation) + 1
 			geometry_touched.append(id)
-		if layout_changed or region.text != lettering or region.text_displayed != region.text_generation:
+		if layout_changed or local_text_changed or region.text_displayed != region.text_generation:
 			region.text = lettering
 			region.text_generation = int(region.text_generation) + 1
 			text_touched.append(id)
@@ -463,20 +467,21 @@ func _prepare_regions(capture) -> Vector2i:
 				capture.record_region_work("avoided_geometry_entries", _draw_regions[id].plan.commands.size(), "service.regional")
 			if id not in text_touched and not text_touched.is_empty():
 				capture.record_region_work("avoided_overlay_entries", _draw_regions[id].text.size(), "service.regional")
-	if _geometry_commands != _next_geometry:
+	if geometry_source_changed:
 		_geometry_commands = _next_geometry
-	if _text_commands != _next_text:
+	if text_source_changed:
 		_text_commands = _next_text
 	_geometry_resize_pending = false
 	_region_layout_key = key
-	if not geometry_touched.is_empty():
-		_batch_commands = []
-		_batch_stats = {}
-		for region in _draw_regions:
-			_batch_commands.append_array(region.plan.commands)
-			for field in region.plan.stats:
-				_batch_stats[field] = int(_batch_stats.get(field, 0)) + int(region.plan.stats[field])
 	return Vector2i(geometry_touched.size(), text_touched.size())
+
+# Aggregate only on demand for the live profiler or reference tests.
+func _aggregate_region_stats() -> Dictionary:
+	var stats: Dictionary = {}
+	for region in _draw_regions:
+		for field in region.plan.get("stats", {}):
+			stats[field] = int(stats.get(field, 0)) + int(region.plan.stats[field])
+	return stats
 
 func _region_report() -> Array:
 	var result: Array = []

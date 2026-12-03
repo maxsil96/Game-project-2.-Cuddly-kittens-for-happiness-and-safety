@@ -294,7 +294,7 @@ func _update_detail() -> void:
 				guidance = "CL/OP = installed contact state. Reachable spare includes remaining tie capacity; it is not additive across buses."
 	_detail.text = "\n".join(PackedStringArray(lines))
 	_instructions.text = guidance
-	var warning: bool = d.get("status", "") in ["FAULT", "FUEL EMPTY", "ABORTED"] or d.get("derated", false)
+	var warning: bool = d.get("status", "") in ["FAULT", "FUEL EMPTY", "ABORTED"] or d.get("derated", false) or d.get("position_mismatch", false)
 	if String(d.id).begins_with("BUS-"):
 		warning = not d.energized or d.unserved_kw > 0.000001
 	if d.has("health"):
@@ -380,7 +380,7 @@ func _command(caption: String, action: String) -> Dictionary:
 
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message
-	_result.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if result.accepted else "warning"))
+	_result.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if result.accepted and not result.get("position_mismatch", false) else "warning"))
 
 
 # A dedicated graphical instrument for the three currently modeled electrical

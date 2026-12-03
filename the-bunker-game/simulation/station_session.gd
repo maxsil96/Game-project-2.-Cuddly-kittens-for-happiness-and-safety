@@ -3,10 +3,14 @@ extends Node
 signal readings_changed
 const StationState = preload("res://simulation/station_state.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
+const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 
 var state: StationState
 var _config_paused := false
 var _time_rate := 1
+# The live station is suspended, not copied or serialized, during a debug test.
+var _logistics_debug_original: StationState
+var _logistics_debug_preset := ""
 
 func _init(scenario_fixture: RefCounted = null) -> void:
 	state = StationState.new(scenario_fixture)
@@ -70,12 +74,55 @@ func load_archive_samples() -> int:
 		_publish_readings()
 	return added
 
+# Explicit paused developer transaction. Build a fresh production-composed
+# station, use existing scenario inputs, then swap only after successful setup.
+# No routine/external targets are invented for this fixture.
+func logistics_debug_preset() -> String:
+	return _logistics_debug_preset
+
+func start_logistics_debug(preset: String) -> bool:
+	if not _config_paused or preset not in ["mixed", "fleet_loss"] or state.profiler != null:
+		return false
+	var candidate := StationState.new()
+	var owner := candidate.logistics
+	# Conditional array literals are untyped in GDScript; both lists contain string IDs.
+	var stranded: Array = ["ID-01", "ID-02", "ID-03", "RD-01"] if preset == "mixed" else ["ID-01", "RD-01", "RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]
+	for id in stranded:
+		if not owner.strand_drone_for_scenario(id):
+			return false
+	if preset == "mixed":
+		if not owner.damage_docked_drone_for_scenario("ID-04"):
+			return false
+	else:
+		# One permanent loss leaves a known vacancy after telemetry returns.
+		if not owner.lose_disabled_drone_for_scenario("RD-01"):
+			return false
+		if not owner.damage_bay_for_scenario(Logistics.REPAIR_BAY):
+			return false
+		owner.set_material_pickup_operational_for_scenario(false)
+	candidate.refresh_communications_power()
+	if _logistics_debug_original == null:
+		_logistics_debug_original = state
+	state = candidate
+	_logistics_debug_preset = preset
+	_publish_readings()
+	return true
+
+func end_logistics_debug() -> bool:
+	if not _config_paused or _logistics_debug_original == null or state.profiler != null:
+		return false
+	state = _logistics_debug_original
+	_logistics_debug_original = null
+	_logistics_debug_preset = ""
+	_publish_readings()
+	return true
+
 # Session file operations are allowed only at the paused application boundary.
 # The same session node and its signal connections survive a successful load.
 func save_game(slot: int, overwrite: bool = false, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
 	if not _config_paused:
 		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE SAVING"}
-	if state.actual_orbits == null:
+	if _logistics_debug_original != null or state.actual_orbits == null:
 		return {"ok": false, "error": "TEST SCENARIO CANNOT BE SAVED"}
 	var snapshot := state.export_state()
 	if not SaveStore.valid_data(snapshot):
@@ -91,7 +138,7 @@ func save_game(slot: int, overwrite: bool = false, store: SaveStore = null, expe
 func load_game(slot: int, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
 	if not _config_paused:
 		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE LOADING"}
-	if state.actual_orbits == null:
+	if _logistics_debug_original != null or state.actual_orbits == null:
 		return {"ok": false, "error": "TEST SCENARIO CANNOT LOAD GAMEPLAY FILES"}
 	var source := store if store != null else SaveStore.new()
 	var result := source.read_slot(slot, expected_identity)
@@ -180,6 +227,26 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 		_publish_readings()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
 	return {"accepted": accepted, "message": message}
+
+# Service commands require an observed eligible disabled unit or vacant slot.
+# Reject stale targets or unavailable supply without mutation/publication.
+# Abandonment additionally requires confirmation.
+func logistics_command(action: String, target: String, confirmed: bool = false) -> Dictionary:
+	var accepted := false
+	if not _config_paused:
+		var allocation := state.logistics_allocation()
+		if action == "build":
+			accepted = state.logistics.request_build(target, allocation)
+		elif action in state.logistics.recovery_actions(target, allocation):
+			match action:
+				"retrieve":
+					accepted = not state.logistics.request_retrieval(target, state.scenario_seconds(), allocation).is_empty()
+				"abandon":
+					accepted = state.logistics.abandon_drone(target, confirmed, allocation)
+	if accepted:
+		state.refresh_communications_power()
+		_publish_readings()
+	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED"]}
 
 # Installed communications controls. Scenario component health is not exposed.
 func communications_command(action: String, target: String) -> Dictionary:

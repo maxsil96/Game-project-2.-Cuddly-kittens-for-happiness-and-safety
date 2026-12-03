@@ -20,8 +20,9 @@ var _show_fps: bool
 var _debug_open: bool
 var _power_static_cache: bool
 var _logistics_activity_preview: bool
+var _logistics_debug_preset: String
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "") -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -34,6 +35,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_debug_open = debug_open
 	_power_static_cache = power_static_cache
 	_logistics_activity_preview = logistics_activity_preview
+	_logistics_debug_preset = logistics_debug_preset
 
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -87,7 +89,7 @@ func _row(caption: String) -> HBoxContainer:
 
 func _build_configuration() -> void:
 	_label("SYSTEM CONFIGURATION", 25, "text_bright")
-	_label("SIMULATION PAUSED // Changes to interface preferences save immediately.", 14, "accent")
+	_label("SIMULATION PAUSED // TEST ACTIVE — END TEST IN DEBUG BEFORE SAVING OR LOADING." if not _logistics_debug_preset.is_empty() else "SIMULATION PAUSED // Changes to interface preferences save immediately.", 14, "accent")
 	var palette_row := _row("DISPLAY PALETTE")
 	for i in range(Palettes.IDS.size()):
 		_setting(palette_row, Palettes.NAMES[i], "palette", Palettes.IDS[i], palette_id == Palettes.IDS[i])
@@ -112,7 +114,7 @@ func _build_configuration() -> void:
 	add_child(spacer)
 	var actions := HBoxContainer.new()
 	add_child(actions)
-	_action(actions, "SAVE / LOAD", "session")
+	_action(actions, "SAVE / LOAD", "session", _logistics_debug_preset.is_empty())
 	_action(actions, "DEBUG", "debug")
 	_action(actions, "EXIT CONFIG / MAIN", "exit")
 	_action(actions, "QUIT GAME", "quit")
@@ -129,6 +131,11 @@ func _build_debug() -> void:
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
 	_setting(logistics_row, "PREVIEW ON", "logistics_activity_preview", true, _logistics_activity_preview)
 	_label("Visual demo only; open LOGISTICS to inspect. No simulated transfers.", 12, "muted")
+	var service_row := _row("SERVICE CENTER TEST")
+	_action(service_row, "MIXED FLEET", "test_logistics_mixed")
+	_action(service_row, "FLEET LOSS", "test_logistics_fleet_loss")
+	_action(service_row, "END TEST", "end_logistics_test", not _logistics_debug_preset.is_empty())
+	_label("Isolated station; saves/loads blocked. Select a preset to start or restart; END TEST restores the original station." if _logistics_debug_preset.is_empty() else "TEST ACTIVE: " + _logistics_debug_preset.to_upper() + " // Original station suspended. Restart or END TEST.", 12, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

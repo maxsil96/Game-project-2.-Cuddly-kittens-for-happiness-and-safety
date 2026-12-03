@@ -31,6 +31,7 @@ const RemoteNodePage = preload("res://ui/remote_node_page.gd")
 const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
+const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -97,7 +98,7 @@ var _control_selection := ""
 var _control_commands: Dictionary = {}
 # Instrument ownership, not visit history. Feeder detail shares the
 # distribution page script but has the selector as its immediate parent.
-const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
+const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "logistics_diagnostics": "logistics_service", "logistics_schedule": "logistics_service", "logistics_material": "logistics_service", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
@@ -533,6 +534,8 @@ func _dispatch_context(slot: int) -> void:
 				_switch_subsystem("logistics")
 			elif page == "logistics":
 				_open_logistics_facility(action, _logistics_page)
+		"logistics_diagnostics", "logistics_schedule", "logistics_material":
+			_open_service_instrument(action, _logistics_page as ServiceCenterPage)
 		"data":
 			_switch_subsystem("data")
 		"settings":
@@ -669,7 +672,21 @@ func _render() -> void:
 		_build_balance_header()
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
-	if page == "logistics" or page in LogisticsPage.FACILITIES:
+	if page == ServiceCenterPage.SERVICE or page in ServiceCenterPage.SUBPAGES:
+		shell.heading.text = "MFD // LOGISTICS / SERVICE CENTER"
+		var service := ServiceCenterPage.new(preferences.palette, page)
+		_logistics_page = service
+		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(service)
+		service.instrument_requested.connect(_open_service_instrument.bind(service))
+		service.recovery_requested.connect(_service_recovery_command.bind(service))
+		_refresh_service_instrument(service)
+		if page == ServiceCenterPage.SERVICE:
+			_bind(captions, 0, "DIAG.", "logistics_diagnostics")
+			_bind(captions, 1, "SCHEDULE", "logistics_schedule")
+			_bind(captions, 2, "MAT. STATUS", "logistics_material")
+		_bind(captions, 7, "BACK", PARENTS[page])
+	elif page == "logistics" or page in LogisticsPage.FACILITIES:
 		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
 		_logistics_page = LogisticsPage.new(preferences.palette, page, _logistics_activity_preview)
 		_logistics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -717,7 +734,7 @@ func _render() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview)
+			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset())
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -1073,7 +1090,17 @@ func _comms_rack_conditions(terminal: String) -> Dictionary:
 		conditions[rack] = "NOT READY" if not state.communications.is_ready(rack) else ("FREE" if owner.is_empty() else ("RESERVED HERE" if owner == local_owner else "USED BY "+owner))
 	return conditions
 
+func _refresh_service_instrument(service: ServiceCenterPage) -> void:
+	match service.instrument:
+		ServiceCenterPage.SERVICE:
+			service.refresh(station_session.state.logistics_readings())
+		"logistics_material":
+			service.refresh({"material": station_session.state.logistics_material_reading()})
+	# Diagnostics and schedule are static placeholders; no model query needed.
+
 func _refresh_overview() -> void:
+	if is_instance_valid(_logistics_page) and _logistics_page is ServiceCenterPage:
+		_refresh_service_instrument(_logistics_page as ServiceCenterPage)
 	_refresh_archive()
 	_update_data_indicator()
 	var active_alerts := station_session.state.alerts.readings()
@@ -1167,6 +1194,8 @@ func _refresh_overview() -> void:
 
 # Cancel only uncommitted pointer drags; never issue equipment commands.
 func _cancel_active_drag() -> bool:
+	if is_instance_valid(_logistics_page) and _logistics_page is ServiceCenterPage and (_logistics_page as ServiceCenterPage).cancel_confirmation():
+		return true
 	if is_instance_valid(_distribution) and _distribution.cancel_drag():
 		return true
 	if is_instance_valid(_power_management) and _power_management.cancel_preview():
@@ -1201,6 +1230,17 @@ func _open_logistics_facility(destination: String, source: LogisticsPage) -> voi
 		return
 	page = destination
 	_render()
+
+func _open_service_instrument(destination: String, source: ServiceCenterPage) -> void:
+	if page != ServiceCenterPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or not ServiceCenterPage.SUBPAGES.has(destination):
+		return
+	page = destination
+	_render()
+
+func _service_recovery_command(action: String, target: String, confirmed: bool, source: ServiceCenterPage) -> void:
+	if page != ServiceCenterPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or source.selected_id != target:
+		return
+	source.command_feedback(station_session.logistics_command(action, target, confirmed))
 
 func _navigate_parent() -> void:
 	if page == "distribution" and not _distribution_target.is_empty():
@@ -1648,7 +1688,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test"]:
 		return
 	match action:
 		"debug":
@@ -1666,6 +1706,17 @@ func _configuration_action(action: String) -> void:
 				_data_archive_view_id = ""
 				_data_software_selection = ""
 				page = "data"
+				_render()
+		"test_logistics_mixed", "test_logistics_fleet_loss":
+			if page == "settings" and _debug_view_open and not _profiler_open:
+				var preset := "mixed" if action == "test_logistics_mixed" else "fleet_loss"
+				if station_session.start_logistics_debug(preset):
+					_reset_loaded_workspaces()
+					page = "logistics_service"
+					_render()
+		"end_logistics_test":
+			if page == "settings" and _debug_view_open and not _profiler_open and station_session.end_logistics_debug():
+				_reset_loaded_workspaces()
 				_render()
 		"test_power":
 			if page == "settings" and _debug_view_open:
@@ -1717,6 +1768,7 @@ func _start_live_profile() -> void:
 	_profile_capture = SimulationProfiler.new()
 	_profile_metadata = ProfileReport.metadata()
 	_profile_metadata.merge(_profile_environment())
+	_profile_metadata["logistics_debug_preset"] = station_session.logistics_debug_preset()
 	_profile_start_second = station_session.state.elapsed_seconds()
 	_profile_start_us = Time.get_ticks_usec()
 	_profile_frame_us = 0
@@ -1838,7 +1890,7 @@ func _clear_session_view() -> void:
 	_save_slot = 1
 
 func _open_session_view() -> void:
-	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open:
+	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open or not station_session.logistics_debug_preset().is_empty():
 		return
 	_session_view_open = true
 	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
@@ -2035,6 +2087,8 @@ func _confirm_quit() -> void:
 
 func _update_status() -> void:
 	shell.time_status.text = "PAUSED / %d×" % station_session.time_rate() if station_session.is_config_paused() else "TIME %d×" % station_session.time_rate()
+	if not station_session.logistics_debug_preset().is_empty():
+		shell.time_status.text = "TEST / " + shell.time_status.text
 	shell.time_status.show()
 	var notices := PackedStringArray()
 	for notice in [_vsync_notice, _notice, _resolution_notice]:

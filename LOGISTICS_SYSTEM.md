@@ -2,9 +2,9 @@
 
 ## Design intent and scope
 
-**Status:** graphical overview, preliminary facility instruments and developer activity preview implemented; logistics simulation and operational controls not implemented.
+**Implemented:** logistics overview and preliminary warehouse/reclamation instruments; live service-center fleet supervision, charging, dock repair, retrieval, abandonment, construction, powered minimum bay recovery, electrical integration and persistence. Routine duty, the inspection roster and explicit inspection/repair missions are implemented and tested against controlled equipment-owner targets; the production target catalogues are empty. Material pickup exposes observed power and condition only. Diagnostics and the detailed schedule remain placeholders; warehouse, reclamation and actual material transport are not simulated.
 
-LOGISTICS is Meridian's major subsystem for automated warehousing, solid-material reclamation, internal distribution, equipment inspection and physical maintenance. It owns the shared servicing infrastructure, including any dedicated automated inspection and repair drones that are eventually introduced. It does not imply that drones perform all maintenance or that every machine requires an external service unit. The facility arrangement and instrument direction below are agreed working designs, subject to revision as the station's systems and overall gameplay become a more coherent experience.
+LOGISTICS owns shared automated warehousing, solid-material reclamation, distribution, equipment inspection and physical servicing. Equipment-specific condition, mechanisms and observations remain with their respective owners. The facility arrangement and provisional parameters are working designs, not final balance or detailed machinery specifications.
 
 Meridian was provisioned for years, potentially decades, of isolation. Extensive strategic stores, workshops and reclamation infrastructure provide the setting justification for continued servicing without a general material economy. Healthy logistics should operate largely autonomously. The operator supervises capabilities and intervenes when condition, throughput, accessibility or competing priorities warrant it.
 
@@ -39,10 +39,10 @@ The working facility concept comprises three primary logistics facilities, suppo
 | Strategic depot | Long-term strategic material reserves; supplies both reclamation and warehouse directly for replenishment without requiring recovered materials. |
 | Warehouse | Automated storage and retrieval of usable operational supplies and replacement assemblies; receives reclamation output and fulfills dispatches to the service center or other station equipment. |
 | Reclamation center | Receives recovered station materials and strategic depot inputs; processes, recovers or refurbishes materials and returns usable output to the warehouse. |
-| Service center | Coordinates shared inspection and physical servicing; controls, houses, maintains and dispatches dedicated service units, including inspection and repair drones. May include fixed workshop and servicing machinery. |
+| Service center | Coordinates shared inspection and physical servicing; operates separate inspection and repair drone bays and a material handoff station. See [service center design](#service-center-and-drone-operations). |
 | Shared distribution infrastructure | Transfers materials and assemblies between facilities and the wider station, including return flows; not a fourth primary facility. |
 
-Preserve meaningful partial independence between the facilities and distinguish unavailable capacity from ordinary inactivity. Do not apply a single logistics-wide condition value as the sole gate for every function. For example, a warehouse interruption need not prevent an inspection requiring no supplied parts, and an unavailable reclamation center need not immediately stop service units or dispatch of existing usable warehouse stock. The depot is an abstracted supply source, not a general resource economy. The exact equipment, installed capacities, transport mechanics, dependencies and recovery provisions remain open; the conceptual arrangement is not a physical floor plan.
+Preserve meaningful partial independence between the facilities and distinguish unavailable capacity from ordinary inactivity. Do not apply a single logistics-wide condition value as the sole gate for every function. For example, a warehouse interruption need not prevent an inspection requiring no supplied parts, and an unavailable reclamation center need not immediately stop service units or dispatch of existing usable warehouse stock. The depot is an abstracted supply source, not a general resource economy. Installed capacities, detailed equipment mechanisms, transport mechanics and unresolved dependencies remain open; the conceptual arrangement is not a physical floor plan.
 
 ## Warehousing, reclamation and distribution
 
@@ -58,17 +58,202 @@ Ammunition is the established example of a future quantitative operational stock
 
 ## Inspection, maintenance and ownership
 
-LOGISTICS owns shared physical servicing operations and infrastructure, including dedicated automated inspection drones, repair drones and other shared automated service units if introduced. These are logistics assets even when assigned to another subsystem. For shared services, LOGISTICS owns inspection schedules, work orders, assignments, service availability, progress and fulfillment. Distinguish the service performer and coordinator from the owner of the serviced equipment.
+The following establishes shared ownership and the agreed direction for equipment integration; the service-center mechanisms described below are implemented, but no production equipment target has yet been registered. Healthy equipment and servicing infrastructure should operate largely autonomously. The operator intervenes when faults, diagnostic uncertainty, degraded maintenance capabilities, competing service demands or significant damage warrant it; maintenance is not an independent repetitive task economy.
 
-The actual physical repair method is deliberately undecided. Plausible alternatives include dedicated mobile service units, fixed servicing machinery, equipment-integrated inspection and maintenance mechanisms, and combinations of these. Major machinery may have built-in servicing capabilities. Do not assume every repair requires a drone, a replacement part, a warehouse transaction or a common repair duration. No specific unit counts, movement system or mandatory fleet-management mechanic are approved.
+LOGISTICS owns shared physical servicing infrastructure, distinct inspection and repair drone fleets, external inspection schedules, shared service orders, assignments, service availability, progress and fulfillment. Equipment owners retain authority over actual physical condition, failure behavior, local interlocks, operational readiness, local maintenance mechanisms and equipment observations. LOGISTICS coordinates work and supplies but does not independently diagnose hidden equipment truth or reset equipment health.
 
-Equipment owners retain authority over their physical condition, failure behavior, local interlocks, operational readiness and observations. Equipment-integrated mechanisms remain within the relevant equipment owner unless a concrete shared service responsibility warrants another boundary. LOGISTICS may coordinate or supply those operations where appropriate without duplicating their progress or state. Equipment-integrated servicing does not inherently depend on LOGISTICS availability; require that dependency only where the mechanism actually needs a logistics service. Establish one authoritative owner for each operation and state variable; a shared service request is not permission to arbitrarily reset equipment health.
+### Equipment-integrated automated maintenance
 
-Distinguish routine monitoring and built-in self-diagnostics from a physical inspection service. Equipment-specific monitoring remains with the equipment owner; automated inspection units and shared inspection coordination belong to LOGISTICS. Meridian is intended to perform routine automated equipment inspections where appropriate, independently of player repair requests. The inspection method, coverage and cadence remain deferred; inspection can be performed by shared or built-in mechanisms as justified by the equipment. Inspections may reveal previously undetected conditions only to the extent that functioning inspection capability can observe them. Operational failures, continuous monitoring and targeted diagnostics may provide other evidence. An inspection result is not proof of conditions beyond its actual coverage. Keep physical truth separate from reported evidence, including stale or missing observations.
+Reserve integrated automated physical repair for major heavy machinery rather than every station device. The initial equipment direction is:
 
-Distinguish diagnosis, operational recovery (restart or reconfiguration), workaround (degraded operation), and physical repair. A repair may require diagnosis, isolation, access, delivered power, available service capacity, equipment readiness or logistics fulfillment. Use validated equipment-owner commands and outcomes; the affected instrument may initiate or inspect a work order without owning it. Preventative maintenance and the degree of automatic repair authorization remain open.
+| Equipment | Agreed maintenance direction |
+| --- | --- |
+| Geothermal generating machinery | Integrated automatic inspection and repair capabilities |
+| Diesel backup generator or its eventual replacement | Integrated automatic inspection and repair capabilities |
+| Major TECHNICAL machinery | Integrated capabilities where appropriate; identify the specific installations during technical-system design |
+| Inspection and repair drone bays | Integrated maintenance with an exceptional powered minimum-recovery capability; see [bay recovery](#bay-recovery-and-fleet-replacement) |
+| Simpler equipment, e.g. switchgear | External routine physical inspection and repair; built-in operational monitoring/diagnostics as supported |
 
-Maintenance supports operation and preservation of Meridian, not an independent repetitive task economy. Healthy systems should require little routine intervention. Meaningful decisions emerge from actual equipment conditions, diagnostic uncertainty, dependencies, competing service priorities, temporary workarounds and the consequences of unavailable equipment. Do not introduce arbitrary degradation or unnecessary servicing interactions solely to occupy the player's time.
+The list establishes the intended distinction, not a complete equipment inventory or a universal fault model. Sophisticated diagnostics alone do not imply physical self-repair. Exact local mechanisms, supported fault classes and the remaining heavy machinery equipped with them are equipment-specific decisions.
+
+An integrated maintenance system automatically inspects and reports the conditions within its coverage, and repairs supported faults when prerequisites permit. It may request an abstract material delivery from the warehouse for a local repair or request external inspection/repair when its capabilities are insufficient. Routine requests should generally be autonomous. Local work does not inherently depend on LOGISTICS availability unless a real service or supply is required.
+
+The maintenance hardware itself can fail or degrade independently of the primary machinery. Loss of local inspection or repair does not necessarily stop the primary machine; surviving operational sensors may still report useful evidence. External inspection drones must be able to examine both the machine and its integrated maintenance hardware, and external repair drones must be able to service supported failures of that hardware. Include the integrated maintenance systems in the routine external inspection rota even when their local capabilities are healthy. External findings can identify a need for further investigation or intervention rather than revealing all hidden conditions.
+
+### Observations and fault discovery
+
+Separate actual physical condition, observable operational symptoms and diagnosed causes. For example, a switchgear contact that fails to move as commanded may immediately produce a position mismatch or unexpected circuit behavior. The equipment owner reports that evidence without revealing the precise mechanical cause until an applicable physical inspection or other sufficiently capable diagnostic method identifies it. Do not prescribe a particular installed contact or fault mechanism here.
+
+Local monitoring, local automated inspection and external drone inspection are distinct evidence sources. Record the last successfully acquired external inspection and its acquisition timestamp for each covered equipment target; show the latest received result and its original acquisition time when viewing that equipment. A completed inspection whose report has not yet been received does not update operator knowledge. Retain the last known physical findings and their age when inspection becomes overdue or unavailable, clearly distinguishing stale/unverified information from current operational telemetry. Do not refresh an observation merely because a scheduled deadline has elapsed. Inspection reveals only conditions within its actual coverage; a fault can exist before it is detected.
+
+### External inspection service
+
+Inspection drones are a distinct type from repair drones. Routinely inspect all equipment requiring external physical inspection, including the integrated maintenance hardware above. Equipment-specific cadence and coverage can differ. The service center coordinates the external schedule autonomously; the operator can also request a targeted inspection without waiting for the normal rota. Such a request is expedited work, not instantaneous diagnosis: it remains subject to available capacity, dispatch/travel time and inspection prerequisites.
+
+Routine inspections may be abstracted as scheduled equipment inspections fulfilled through available service capacity, without individual persistent work orders or explicit drone journeys for every ordinary check. Individually modeled inspection drones assigned to abstract routine duty contribute effective inspection capacity, rather than following explicit equipment-to-equipment journeys. Effective routine-duty capacity abstracts travel and inspection work; drones undergoing actual bay charging or turnaround do not contribute until they resume routine duty. Sufficient capacity maintains the intended schedule; fewer contributing drones delay work, and zero usable capacity prevents new inspection fulfillment. Already distributed routine work can continue autonomously during a service center outage within its endurance and other prerequisites; see [outage behavior](#autonomous-operations-and-observation-loss). Do not require the entire installed fleet to be available for any work to progress. Targeted work and routine work must share the same capacity without double-counting committed units.
+
+For the provisional initial equipment workload, six inspection drones continuously contributing to routine duty provide a nominal 120-second full-rota cycle. Use proportional throughput for reduced contributing capacity: at a constant N active drones (1–6), the equivalent cycle is 720 / N simulated seconds; zero contributors suspend fulfillment. Preserve accumulated work across capacity changes rather than restarting or arbitrarily shifting all target timers. Distribute observations across the rota rather than refreshing the entire station simultaneously. The 120-second value is a full-active-fleet reference, not a guaranteed wall-clock or sustained cycle including charging. The initial equal-work cyclic algorithm is implemented as described under [routine advancement](#routine-advancement); heterogeneous cadence, priorities and equipment-specific coverage remain open.
+
+The service center must expose aggregate schedule health so the operator does not have to inspect every instrument to discover overdue work. Report inspection delays and overdue coverage, with a means of identifying affected equipment; exact register fields, delay statistics and prioritization rules remain to be designed. Preserve the distinction between intended due time and delayed fulfillment so overdue work is not hidden by pushing the schedule forward. Restored capacity permits overdue work to resume; it does not instantly refresh every equipment observation.
+
+### Repair escalation and authorization
+
+Use the following capability hierarchy where applicable; it is not a mandatory sequence for every fault.
+
+| Service | Intended behavior |
+| --- | --- |
+| Autonomous local repair | Integrated maintenance corrects supported faults with local capability. |
+| Material-assisted local repair | Local maintenance obtains abstract replacement supplies and completes the supported repair itself. |
+| External repair | Dedicated repair drones or another explicitly supported shared mechanism perform work the equipment cannot do locally. |
+| Significant recovery | Severe degradation may require operator investigation, authorization, reconfiguration or restoration of prerequisites before repair is possible. Exact mechanics deferred. |
+
+Do not require every repair to consume materials, use a drone or take a common duration. Ordinary integrated maintenance and appropriate external requests/dispatches should operate autonomously; some equipment and faults require manual repair requests, and significant external repairs generally warrant operator authorization. Leave room for meaningful manual recovery after major failures or events. The exact automatic/manual classification, dispatch priorities, required materials and eligibility are equipment-specific design decisions.
+
+Distinguish diagnosis, operational recovery (restart or reconfiguration), workaround (degraded operation) and physical repair. Work may require diagnosis, isolation, access, delivered power, available service capacity, equipment readiness or logistics fulfillment. Validate the applicable prerequisites and apply physical repair outcomes through the equipment owner. A completed service is not permission to repair unrelated faults or expose unobserved conditions. Subsequent observations establish the resulting known condition.
+
+### Shared servicing integration
+
+Station composition defines stable target identities, supported operations and narrowly scoped equipment-owner eligibility, acquisition, completion and receipt callbacks. Physical repairs and evidence belong to the equipment owner; LOGISTICS owns assignments, timing and pending delivery. Do not duplicate the shared schedule, assignments or service queues inside equipment owners. No production equipment targets or external-service station commands are exposed yet.
+
+#### Installed provisional servicing interface
+
+The following interfaces are implemented in [logistics_system.gd](the-bunker-game/simulation/logistics/logistics_system.gd) and [inspection_rota.gd](the-bunker-game/simulation/logistics/inspection_rota.gd), exercised by [service_mission_checks.gd](the-bunker-game/tests/service_mission_checks.gd) and [inspection_rota_checks.gd](the-bunker-game/tests/inspection_rota_checks.gd). Reuse or deliberately extend this boundary for the first actual equipment integration; it is not a finalized universal maintenance API.
+
+| Interface | Contract |
+| --- | --- |
+| `Logistics.new(inspection_targets, roster_start, repair_targets)` | Composition supplies deterministic ordered inspection target IDs, supported repair target IDs and the scenario-relative schedule anchor. |
+| `request_service(kind, target, now, allocation, eligible)` | Immediate assignment of INSPECT or REPAIR using current solved allocation; returns `{order, drone}` on acceptance or an empty dictionary on rejection. No waiting queue. |
+| `eligible(kind, target, now)` | Read-only equipment authorization for explicit dispatch. Return true only if the requested operation is supported and its applicable prerequisites are met. Rejection must not mutate equipment. |
+| `acquire(target, now)` | At a routine attempt or explicit inspection work boundary, validate actual inspection prerequisites and return a nonempty finding string (maximum 128 characters); otherwise return no valid finding. Acquisition is not receipt. Routine attempts do not call the explicit dispatch eligibility callback. |
+| `complete_repair(target, now)` | At explicit repair work completion, revalidate actual fault, access and equipment prerequisites; apply only the supported physical repair and return true on success. A rejected completion must not partially repair the equipment. Dispatch acceptance alone does not guarantee completion. |
+| `deliver(report)` | Atomically accept detached inspection evidence (`target, acquired_at, finding`); return true to retire it. Preserve its acquisition timestamp. False leaves the report pending for retry. |
+| `deliver_service(report)` | Atomically accept a separate detached service outcome (`order, kind, target, drone, completed_at, success`). False leaves it pending. Never repeat physical work at receipt. A successful outcome is not blanket evidence of healthy equipment. |
+| `received_inspections(now)` | Detached latest received evidence, due times and overdue ages per roster target. Last-known findings are not live physical truth. |
+
+StationState supplies the four acquisition/completion/receipt callbacks to `advance_interval(allocation, now, acquire, deliver, complete_repair, deliver_service)` at the existing completed-interval timestamp, using actual elapsed-interval allocation. Callbacks must not recursively advance time, solve electricity, publish readings or initiate unrelated commands; reconcile resulting demand, readiness, observations and alerts at the coherent station boundary. Decide causal ordering and elapsed-versus-next-interval effects with the first real owner, especially when routine inspection and repair affect the same equipment. See [station integration and power](#station-integration-and-power).
+
+#### Integrating an equipment owner
+
+- Define stable model-owned target identities and supported operations (including integrated maintenance hardware where applicable). Do not register UI objects as targets. Compose the same deterministic catalogues and scheduling anchor before detached restore validation; never serialize callbacks. The current station constructs empty catalogues. When registering the first production roster, choose its initial observation and due-time policy explicitly: gameplay begins at scenario T+72 h, not T+0. Do not inadvertently make every inspection overdue by inheriting the default zero anchor, or fabricate prior findings.
+- Define equipment-specific fault truth, observable symptoms, inspection coverage/finding codes, repair eligibility and completion effects. Evaluate routine acquisition prerequisites only at actual attempt boundaries; do not scan every target each second, resample on UI access or duplicate LOGISTICS' progress. Keep local maintenance, physical work and received observations distinct. Define which results persist and how they reconcile with existing equipment diagnostics and the [alert producer contract](ALERT_SYSTEM.md#producer-contract-implemented).
+- Extend the validated station command boundary for targeted inspection and repair; `StationSession.logistics_command()` currently handles retrieval, abandonment and BUILD only. Equipment instruments submit observed eligible intent, not direct owner mutations. Validate current target/operation, observation and authorization, pass current solved allocation to LOGISTICS, then reconcile and publish an accepted command once without advancing time. Rejected requests leave state unchanged. Display progress only from an appropriately gated detached observation, never from an independent UI countdown.
+- Verify a real cross-owner slice with routine and targeted acquisition, dispatch rejection, repair completion/rejection, loss and restoration of reporting, save/restore before work and with pending receipts, actual power and alert reconciliation, and no duplicate completion or early knowledge. Preserve the shared [simulation development contract](ARCHITECTURE.md#simulation-development-contract); no mandatory additional benchmark suite for each target.
+
+#### Illustrative integration: externally serviced switchgear
+
+A mechanically stuck contact is a candidate example, not an approved fault or first target. The electrical owner retains actual contact position and latent failure. A failed OPEN command can expose a position mismatch without revealing the cause. An external inspection attempts acquisition at its scheduled work boundary; only accepted evidence identifies the cause within its coverage. A validated repair request reserves a repair drone. At work completion, the electrical owner checks applicable prerequisites and applies only the authorized physical correction; circuit topology and demand are reconciled for the next interval. Repair receipt records the original outcome and time, while subsequent observations establish known condition. Outages can delay evidence without undoing physical repair. Whether isolation, shutdown or material delivery is necessary is an equipment-specific design decision.
+
+Validate one actual equipment owner before broad adoption. Do not introduce permanent fictional test equipment, a universal component-level damage model or a generic repair framework in advance of demonstrated need.
+
+## Service center and drone operations
+
+The installed service center models individually identifiable drones and bay capabilities while abstracting routine operations and physical travel. No detailed robot navigation, component-level damage simulation or general manufacturing economy is required.
+
+### Physical equipment and capacity
+
+| Equipment | Responsibilities |
+| --- | --- |
+| Inspection drone bay | Accommodates its assigned inspection fleet; docking, charging, diagnostics, specialized repair and replacement assembly. |
+| Repair drone bay | Corresponding functions for the distinct repair fleet. |
+| Material handoff station | Receives and stages abstracted supplies delivered from the warehouse for collection by drones and use by bay machinery. |
+
+The bays have integrated automated maintenance and independently meaningful availability. Distinguish charging, repair, production and dispatch capabilities where their loss has different operational consequences. A failed material handoff may interrupt material-dependent operations without necessarily stopping inspection or work that already has the required materials. Shared coordination and reporting are service center functions; exact controller hardware remains to be designed. The installed electrical integration uses three consumers as specified below. Material fulfillment remains abstracted, including replacement production; MAT-01 currently has no stock, transfer or production dependency.
+
+Each bay has six assigned fleet slots; the provisional initial station has six inspection drones (ID-01–06) and six repair drones (RD-01–06). Assigned fleet capacity is not merely a count of occupied physical docks. Deployed, returning, disabled and repair-bound drones continue to occupy their assigned slots. Reserve an available slot for each accepted replacement production operation until resolved; do not allow existing assigned units plus reserved production slots to exceed installed capacity. Each produced unit has its own identity and cannot inherit an abandoned unit's outstanding assignments or inspection evidence.
+
+### Provisional electrical demand and bay concurrency
+
+These provisional ratings define the three installed consumers, all initially assigned to FDR-03. Charging and replacement construction demand are implemented. Feeder assignment and priority remain operator-configurable through ELECTRICAL.
+
+| Consumer | Base demand | Dynamic demand |
+| --- | ---: | --- |
+| Inspection drone bay | 4 kW | 2 kW per charging drone; +4 kW during active replacement construction |
+| Repair drone bay | 4 kW | 2 kW per charging drone; +4 kW during active replacement construction |
+| Material pickup / handoff station | 4 kW | None initially |
+
+The bay base demand covers telemetry, processing, integrated maintenance and initially specialized bay repair. Charging six drones requests 12 kW in addition to the bay's base demand (16 kW total). Production requests its flat load for the head construction job in an operable bay; additional queued reservations add no demand. Insufficient delivered power pauses progress; an inoperative bay requests only its recovery base supply. Individual drones and internal bay functions are not separate electrical consumers. Both bays fully charging with no production plus the material pickup request 36 kW; base facility demand is 12 kW. Account for each load once and use actual delivered power for elapsed work.
+
+Charging and specialized repair may proceed concurrently, including charging a drone undergoing repair. A drone may not depart before its required repairs are complete and its assignment readiness requirements are met. Construction in a reserved empty slot may proceed concurrently with charging and repair; it cannot exceed assigned fleet capacity. Allow one active replacement construction per bay, with further authorized replacements queued, and independent concurrent repairs of docked drones in their assigned slots. With one construction per bay occupying one of six slots, the corresponding maximum is 18 kW per bay (4 + 5 × 2 + 4), or 40 kW for the service center.
+
+Follow the [electrical integration and residual budget](ELECTRICAL_SYSTEM.md#logistics-consumers). Use the approved **temporary whole-consumer binary supply policy** in [station integration and power](#station-integration-and-power). Distribution of partial delivered power among bay functions is deferred to a future ELECTRICAL sub-component allocation design. Do not introduce local charging/production priorities or a hierarchical solver here. Replace the temporary policy when that electrical design is implemented.
+
+### Drone state and readiness
+
+Model stable individual identity, drone type, assigned bay, condition/readiness, operational state and any explicit assignment. The normal operational distinctions are:
+
+| State | Meaning |
+| --- | --- |
+| Ready | Available for assignment. |
+| Routine | Contributing to an abstract routine service pool (initially inspection). |
+| Assigned | Committed to an explicit inspection, repair or retrieval operation, including required travel. |
+| Returning | Returning to the assigned bay. |
+| Turnaround | Docked, restoring charge and ordinary readiness. |
+| Disabled | Unable to return or work independently; awaiting recovery or abandonment. |
+| Retrieving | Disabled drone is the subject of an active retrieval operation. |
+| Bay repair | Undergoing specialized repair in its bay. |
+
+These are operational distinctions rather than required enum names or a complete transition graph. Keep task progress separate from unit availability where needed. A drone may contribute to only one capacity-consuming operation at a time; a targeted assignment removes its routine contribution for the period of commitment. Do not equate an available fleet slot with an available drone.
+
+Use a lightweight charge/endurance abstraction rather than detailed battery chemistry or per-vehicle movement. The provisional parameters are:
+
+| Parameter | Value |
+| --- | ---: |
+| Full-charge routine endurance | 600 simulated seconds |
+| Full recharge from empty at 2 kW | 120 simulated seconds |
+| Initial charge of each drone | Varied within 20–100% |
+
+The initial station is fully docked with deterministic staggered charge values (defined in `logistics_system.gd`); initial operational states and balance remain provisional. A full-power uninterrupted recharge restores five seconds of equivalent routine endurance per simulated second (2 kW × 120 s / 3600 = 0.0667 kWh ideal input per full recharge). Represent charge or remaining endurance through bounded elapsed progress/deadlines where possible. Do not add a separate battery-chemistry or per-frame update model. Drones return to their bay for charging after their routine endurance is consumed; account for this within their supported operating period so normal return remains feasible. While on routine duty, inspections themselves remain abstracted; while charging, the drone draws through its bay and contributes no routine capacity. At uninterrupted full power, ignoring other turnaround time, the 600:120 duty cycle is 5/6 (approximately 83%), giving an ideal sustained six-drone rota of about 144 seconds rather than the peak 120 seconds. Actual throughput depends on real availability and interruptions.
+
+Initially consume one second of equivalent endurance per second of explicit mission operation, including travel and return. Explicit dispatch requires sufficient endurance for the complete planned mission; do not make a drone begin work it cannot normally return from. Routine duty starts fully charged; explicit dispatch permits partial charge sufficient for the whole mission. Field interruptions that exhaust endurance, turnaround beyond charging and sub-component allocation remain open. Loss of sustained charging capability must eventually reduce routine capacity, not stop all autonomous drones instantaneously or permit indefinite activity. Do not advance charging without applicable delivered power.
+
+### Provisional explicit operation durations
+
+All durations below are initial gameplay parameters in simulated seconds, subject to balancing and equipment-specific refinement. They specify required elapsed eligible work, not guaranteed completion times.
+
+| Operation or phase | Provisional duration |
+| --- | ---: |
+| Outbound dispatch/travel for a targeted inspection | 30 s |
+| Targeted inspection at equipment | 10 s |
+| Outbound dispatch/travel for a repair | 30 s |
+| Repair work (including specialized bay drone repair) | 10 s |
+| Return travel for targeted inspection or repair | 30 s |
+| Disabled drone retrieval (complete outbound, recovery and return operation) | 70 s |
+| Replacement drone construction | 300 s |
+| Autonomous minimum bay recovery | 300 s |
+
+A targeted inspection or external repair can therefore finish its on-site work 40 seconds after dispatch under uninterrupted eligible conditions, excluding queuing, material delivery and reporting delays. The assigned drone remains committed through required return travel; availability is restored only after the applicable return and readiness/turnaround requirements. With 30 seconds of return travel, an uninterrupted explicit inspection or repair mission occupies a drone for 70 seconds before turnaround. Retrieval occupies one repair drone for 70 seconds; the recovered drone then requires the ordinary 10-second bay repair, subject to prerequisites. Exceptional minimum bay recovery requires 300 seconds of eligible powered work. The ordinary 10-second repair value does not establish a universal fault model or override the distinct autonomous minimum-recovery guarantee. Preserve actual elapsed progress and prerequisites across interruption, save/load and sleep; never complete work merely because an estimate expires.
+
+### Disabled drone retrieval and abandonment
+
+Drones are complex equipment: full repair is performed in their own bay. A repair drone can recover a stranded unit's mobility but does not restore normal service readiness in the field.
+
+RETRIEVE assigns one healthy docked repair drone with at least 70 seconds of endurance through an operable, powered repair bay. The target retains its assigned slot and is exclusively reserved; conflicting retrieval or abandonment is rejected. The operation takes 70 seconds and continues autonomously through bay outages. Both units return at completion; the recovered drone requires 10 eligible seconds of specialized dock repair, with ordinary charging permitted concurrently. Neither can charge or repair retroactively in the return interval.
+
+Confirmed ABANDON irreversibly removes a disabled, unreserved unit and atomically reserves its exact slot for replacement; it requires observed eligibility and usable supply at its bay. BUILD independently reserves an observed, genuinely vacant slot. An unavailable or stranded unit is not a vacancy. Each operable bay advances one head construction job for 300 powered seconds at +4 kW; additional jobs wait at full duration. Production can proceed concurrently with charging and repair. A completed replacement receives a new monotonic identity and zero charge; the next job and the new drone's charging cannot progress in that interval.
+
+Scenario-only damage/stranding inputs do not authorize operator fault creation. Stranding accepts uncommitted or routine-duty drones, not active external missions, retrieval commitments or units with undelivered external results. Permanent scenario loss can leave a true vacancy. Random degradation, interruption of active field work, cancellation, recall and retargeting are not implemented.
+
+### Bay recovery and fleet replacement
+
+Both bays have an exceptional autonomous minimum-recovery guarantee. Given sufficient delivered electrical power for 300 eligible seconds, an inoperative bay restores minimum functionality without an external drone or material delivery. Recovery does not imply restoration of the whole station or its electrical supply. No dock work or new dispatch uses capability that was absent at the start of the elapsed interval.
+
+| Capability | Charging slots | Concurrent dock repairs | Active construction |
+| --- | ---: | ---: | ---: |
+| FULL | 6 | 6 | 1 |
+| MINIMUM | 1 | 1 | 1 |
+| INOPERATIVE | 0 | 0 | 0 |
+
+Minimum capability also supports dispatch and reporting when sufficiently powered. Charging and repairs consume separate capacity in stable slot order. Queued work has no guaranteed ETA. Full restoration from minimum, concrete recovery machinery and detailed degraded dependencies remain open.
+
+Powered minimum recovery and operator-authorized replacement must allow recovery from zero usable repair drones, including a full disabled fleet or a completely vacant bay. Current construction has no MAT-01 or warehouse dependency. Preserve a feasible first-replacement path when introducing material dependencies; do not require an existing drone to manufacture its replacement. Do not silently add capacity or remove disabled units to break a deadlock.
+
+### Autonomous operations and observation loss
+
+Dispatched drones are autonomous. A service center power or reporting outage is not by itself a reason to stop already committed inspections, repairs, retrieval or return travel. They can continue within their remaining endurance, actual task prerequisites and local capabilities. Existing distributed routine inspection work likewise continues while its drones can sustain it; do not distribute new assignments through unavailable coordination infrastructure. New dispatch requires functioning dispatch capability. Charging, bay repair and production require their actual powered machinery and applicable supplies. A drone's own failure or loss of a task prerequisite can interrupt work independently of the center.
+
+Distinguish completion of physical work from receipt of its report. Retain inspection findings acquired during an outage pending delivery through the relevant functioning observation path. On restoration, reconcile the actual fleet and service state and deliver retained valid findings with their original acquisition timestamps; do not resample past conditions as if observed earlier. The equipment owner may independently report current operational evidence (including restored functionality) through its own functioning telemetry.
+
+When the service center's relevant telemetry is unavailable, live drone assignments, service progress, countdowns and ETAs must be unavailable in the service center and in equipment instruments that depend on those readings. Previously received information may remain visible if marked stale with its observation time; do not extrapolate it as live progress or expose hidden completions. Preserve pending reports and distinguish completed, reported and still-pending work across save/load. The current reporting and retention rules are specified under [routine advancement](#routine-advancement) and [explicit missions and outcomes](#explicit-missions-and-outcomes).
 
 ## Relationship to TECHNICAL systems
 
@@ -80,13 +265,13 @@ Use explicit dependency interfaces. For example, logistics machinery may require
 
 Design shared servicing infrastructure with credible recovery paths so a single damaged service dependency does not inadvertently prevent all further repairs. Identify circular dependencies during design and verify meaningful degraded operation and recovery as applicable. Possible approaches include redundancy, independently serviceable modules, local servicing mechanisms and limited autonomous recovery.
 
-Slow autonomous restoration of a severely degraded warehouse to a minimum functional level is an exploratory option, not an approved mechanic. Such a capability could permit gradual recovery without immediately restoring full service or every other subsystem. Any implementation must have a credible modeled basis and defined prerequisites rather than spontaneous regeneration. The agreed objective is to avoid unintended dependency deadlocks, not unconditional recovery from all failures. Exact recovery guarantees, minimum capabilities and dependencies remain undecided.
+Slow autonomous restoration of a severely degraded warehouse to a minimum functional level is an exploratory option, not an approved mechanic. Such a capability could permit gradual recovery without immediately restoring full service or every other subsystem. Any implementation must have a credible modeled basis and defined prerequisites rather than spontaneous regeneration. The agreed general objective is to avoid unintended dependency deadlocks, not unconditional recovery from all failures. The [powered drone-bay minimum recovery and fleet replacement guarantee](#bay-recovery-and-fleet-replacement) is an explicit exception to the otherwise equipment-specific recovery design; the warehouse recovery option remains exploratory. Other minimum capabilities and dependencies remain undecided.
 
 ## Unattended operation, observations and persistence
 
 Logistics processes use the same station timeline and causal rules during attended operation and terminal suspension. Configured inspections, replenishment, distribution and servicing progress only when their actual prerequisites permit. Failures, interruptions and completion remain meaningful when the operator is absent. Do not use sleep-specific repair shortcuts or infer that elapsed time alone guarantees successful work.
 
-Apply the [simulation development contract](ARCHITECTURE.md#simulation-development-contract) before implementing each substantial model. Prefer explicit deadlines, accumulated active progress, periodic observations or proportionate analytical advancement where appropriate. Account for changes in dependencies at their actual boundaries, avoid unnecessary per-second scans and preserve coherent state and progress across save/load. Integrate actual delivered power through the existing electrical contract when a consumer is introduced. Use observed conditions for alerts and resumption reports; do not expose hidden truth or invent events. Follow the established persistence and verification contracts.
+Apply the [simulation development contract](ARCHITECTURE.md#simulation-development-contract) before implementing each substantial model. Prefer scheduled inspection deadlines and capacity-aware fulfillment for routine work, and explicit deadlines or accumulated active progress for targeted inspections, repairs, retrieval, turnaround, bay recovery and replacement production. Account for endurance, capacity, delivered power and observation-path transitions at their actual boundaries. Use proportionate analytical advancement where justified; avoid modeling individual vehicle journeys or creating work orders merely to represent routine activity. Account for changes in dependencies at their actual boundaries, avoid unnecessary per-second scans and preserve coherent state and progress across save/load. Integrate actual delivered power through the existing electrical contract when a consumer is introduced. Use observed conditions for alerts and resumption reports; do not expose hidden truth or invent events. Follow the established persistence and verification contracts.
 
 ## Operator instruments and development scope
 
@@ -119,13 +304,29 @@ The preliminary readout layout provides the following presentation targets. All 
 
 As mechanics become available, distinguish idle, active, constrained, interrupted and unavailable evidence. Count only operations in the relevant scope: internal moves are distinct from station-facing dispatches/returns; returning units are a subset of away units, and returning and expected-back counts must not be added together. ETAs estimate the next relevant arrival or return in station simulated time, not a guarantee of work without prerequisites. Unknown readings remain unavailable, not zero or idle. No aggregate strategic reserve percentage is shown. Docked/available units and other summary readings may be added when justified; detailed destinations, assignments and work orders belong in the relevant facility instruments. Refine or remove fields when concrete gameplay establishes useful semantics.
 
+### Service center supervision (implemented)
+
+The service center uses a three-column, equipment-oriented 960 × 440 logical canvas. Its 38-unit header is anchored independently of the height-fitted body, matching ELECTRICAL's width scaling, left-aligned title and right-shifted 270 × 34 annunciator. The remaining body is uniformly aspect-fitted below this header; native hit regions follow their respective drawing transforms. Inspection and repair bay windows remain visible on either side of the central task panel, with six assigned slots per bay. Each card includes an aspect-fitted replaceable drone illustration, ten-segment charge/progress bar (the small-scale counterpart to ELECTRICAL's storage gauges), status and applicable countdown. Use semantic palette roles (warning red for disabled, caution for charging/repair/construction, normal equipment tint otherwise), with status text independent of hue. Empty reserved slots represent actual queued or active replacement construction, not an installed drone. An unreserved empty slot is explicitly labelled VACANT and has no drone artwork. Unavailable telemetry remains distinct from both states. Bay headers display supply, capability and fleet/production counts; use compact 14-unit section headings, muted labels, aligned delivered/requested power readings to one decimal place, thin palette borders and restrained fills. Graphical bay emblems are deferred.
+
+Single-click a bay, unit, vacant/reserved slot or material pickup for contextual information; empty space clears selection to the aggregate routine schedule summary. No individual drone or bay sub-instrument is necessary initially. Bay-local footer controls RETRIEVE and ABANDON are enabled only for the selected, currently observed eligible disabled drone. ABANDON changes to CONFIRM with an irreversible-loss prompt and CANCEL; BACK/right-click cancels the pending confirmation before navigating. A selection change, lost telemetry or navigation invalidates the confirmation and held command. BUILD appears in the bay footer for a selected observed vacant slot, sharing CANCEL's mutually exclusive control position. BUILD reserves the exact slot without a second confirmation; repeated or stale requests are rejected. Recall and resume remain deferred; abandonment already reserves replacement production.
+
+The header contains a single clickable three-window diagnostics annunciator, visually analogous to ELECTRICAL but simpler. The provisional INSPECTION, REPAIR and MATERIAL windows show neutral NO DATA until diagnostic assessment is implemented; they do not imply healthy equipment, faults or live status. Clicking anywhere in the register (or using the existing DIAG. contextual key) opens the diagnostics placeholder. SCHEDULE opens its explicitly labeled placeholder instrument. MAT. STATUS opens the material pickup instrument, also accessible by double-clicking its prominent central lower panel. It uses replaceable artwork and actual observed condition/supply, but configuration and transfer behavior remain deferred. Equipment-specific external findings and inspection/repair requests will follow real equipment integration. The logistics overview remains the aggregate schematic, with its currently unavailable activity fields.
+
+The detached `StationState.logistics_readings()` projection reads the three installed consumers and asks LOGISTICS for observed slot, task, schedule and material data. It is generated for the fleet supervision instrument on publication, not every frame or internal simulation step. The material instrument uses a narrow material-only projection; the static diagnostics and schedule placeholders request no fleet readings. The fleet instrument coalesces changes into a single deferred command collection, caching geometry and artwork in one screen-density-matched on-demand SubViewport, following ELECTRICAL's geometry-cache precedent. Native lettering, live gauge fills and hit controls remain in the main viewport; the geometry and live overlay command lists invalidate independently, and native held-command bindings change only with identity, selection, confirmation or eligibility. Gauge outlines stay in the geometry cache; exact proportional fills use one shared white segmented mask and at most one cropped texture and one partial rectangle per card. Ordinary charge and construction progression therefore changes the live overlay without re-rendering the geometry texture. Discrete status/selection/artwork changes still invalidate geometry where necessary. Geometry is refreshed only when its commands or render dimensions change, and the hidden render target is disabled. Resize the cache when viewport density or workspace dimensions change. No per-frame script loop is required. Bay supply/condition gates telemetry. This initial projection blanks unavailable bay data and invalidates unit selection rather than retaining stale fleet snapshots; persistent last-known fleet observations can be added later. Disabled charge is unavailable rather than a guessed live value: a static hatched gauge distinguishes it from known zero charge and construction progress. Retrieval progress of a disabled target also requires repair-bay reporting. Queued or unsupplied work has no guaranteed ETA. No full authoritative owner snapshot is exposed to UI. `StationSession.logistics_command()` revalidates the target observation, capability and action at the current supply boundary, requires abandonment confirmation, reconciles and publishes accepted changes once without advancing time. Rejected actions do not mutate or publish. Presentation, held-command state and geometry caches are not persisted.
+
+### Service center developer scenarios
+
+CONFIG → DEBUG → SERVICE CENTER TEST starts or restarts an explicitly isolated, fresh production-composed station with one of two repeatable fleet initializations. MIXED FLEET strands ID-01/02/03 and RD-01 and damages docked ID-04; other drones retain their normal staggered initial charge. FLEET LOSS strands ID-01 and RD-02 through RD-06, permanently removes RD-01 to leave one unreserved vacancy, damages RBAY-01 and faults MAT-01. Use the existing owner scenario inputs and real electrical supply; these presets do not fabricate external targets, reports or live readings. The wider station uses its ordinary production initialization (orbital catalogue may differ between runs); the fleet fixture itself is fixed.
+
+Selecting either preset automatically opens the service center and resumes the normal selected time rate. Actual retrieval, abandonment, charging, construction, outages and bay recovery use the installed owner and existing commands. In FLEET LOSS, the bay remains unobserved until powered minimum recovery (300 eligible seconds); select vacant repair slot 1 and BUILD to authorize RD-07; charging and retrieval can then be exercised despite the material pickup fault. Other disabled repair drones retain their assigned slots. Re-select a preset to reset the test station. CONFIG → DEBUG → END TEST discards the test station and restores the original paused station object without elapsed-time or state changes. The gameplay SAVE / LOAD entry is disabled during the test, and session operations independently reject it; the common time indicator explicitly displays TEST. Navigation workspaces reset on test entry/exit. Live capture metadata identifies the active preset; controlled benchmark metadata does not attribute that preset to the separate workload. This developer facility is session-local and has no save schema change. See [MFD_INTERFACE.md](MFD_INTERFACE.md#implementation).
+
 ### Facility navigation
 
-Each primary facility opens its dedicated preliminary instrument directly. The depot and station-facing registers are informational, not additional selectable facilities. Facility detail pages currently show artwork and static role descriptions, with unavailable telemetry and no operational controls. Follow the [MFD logistics navigation contract](MFD_INTERFACE.md#logistics-navigation) for pointer and softkey behavior.
+Each primary facility opens its dedicated instrument directly. The depot and station-facing registers are informational, not additional selectable facilities. Warehouse and reclamation detail pages remain preliminary, with artwork, static role descriptions and unavailable telemetry. Service center has live supervision as above. Follow the [MFD logistics navigation contract](MFD_INTERFACE.md#logistics-navigation) for pointer and softkey behavior.
 
 ### Preliminary graphical implementation boundary
 
-The overview uses external facility captions, compact status footers and aspect-fitted illustrations. The reserved command strip is noninteractive until validated operator commands exist. Normal gameplay displays NO TELEMETRY and unavailable values; it does not fabricate healthy equipment, transfers, work orders or progress. No logistics simulation owner, electrical demand, alert producer or persisted logistics state is introduced by this instrument.
+The overview uses external facility captions, compact status footers and aspect-fitted illustrations. The reserved command strip is noninteractive until validated operator commands exist. Normal gameplay displays NO TELEMETRY and unavailable values; it does not fabricate healthy equipment, transfers, work orders or progress. The overview itself does not own simulation or advance work. Its service center destination reads the installed logistics owner.
 
 #### Facility artwork contract
 
@@ -135,9 +336,12 @@ Production directory: `the-bunker-game/assets/illustrations/` (Godot: `res://ass
 | --- | --- |
 | Reclamation center | `logistics_reclamation.svg` |
 | Warehouse | `logistics_warehouse.svg` |
-| Service center | `logistics_service.svg` |
+| Service center (overview) | `logistics_service.svg` |
+| Inspection drone (unit cards) | `logistics_inspection_drone.svg` |
+| Repair drone (unit cards) | `logistics_repair_drone.svg` |
+| Material pickup (supervision and status) | `logistics_material_pickup.svg` |
 
-Use self-contained white/alpha artwork on a transparent background. Recommended intrinsic size is 624 × 320 px with a zero-origin 156 × 80 viewBox; other positive dimensions and aspect ratios are supported. Keep linework legible at 1024 × 600. The preloaded texture is centered, aspect-fitted and palette-tinted in both overview and detail instruments. The game owns captions, borders, status and route geometry; panel-level connections do not require embedded anchors or selection metadata. Replace the SVG at its existing path, preserve import metadata and follow the [asset workflow](VISUAL_DIRECTION.md#asset-workflow).
+Use self-contained white/alpha artwork on a transparent background. For the three overview facility illustrations the recommended intrinsic size is 624 × 320 px with a zero-origin 156 × 80 viewBox. Both installed drone SVGs use 240 × 180 px with viewBox `0 0 120 90` (4:3); the installed material pickup SVG uses 624 × 280 px with viewBox `0 0 156 70`. These are recommended drop-in proportions, not hard requirements: other positive dimensions and matching zero-origin viewBox aspect ratios are supported. Drone art fits a 48 × 43 logical-pixel window per card; the central material pickup graphic fits 252 × 72, and its status-page illustration fits 366 × 158. Prioritize a clear silhouette and readable white linework at the smallest fitted size. Do not embed IDs, captions, charge bars, task progress or state-dependent colors. Use self-contained paths/shapes compatible with Godot’s SVG importer; no external resources, fonts or filter-dependent effects are needed. Keep linework legible at 1024 × 600. The preloaded texture is centered, aspect-fitted and palette-tinted in its instrument. Drone artwork is fitted independently of the card's status and charge bar; material pickup artwork is fitted independently of its live condition and transfer readouts. The game owns captions, borders, status and route geometry; panel-level connections do not require embedded anchors or selection metadata. Replace the SVG at its existing path, preserve import metadata and follow the [asset workflow](VISUAL_DIRECTION.md#asset-workflow).
 
 #### Transport presentation and developer preview
 
@@ -147,18 +351,63 @@ The [developer preview](MFD_INTERFACE.md#retained-instrument-controls-contextual
 
 Retain the static schematic independently of effects. Cache route geometry and lengths; allocate the bounded carrier/halo/highlight pool only on visible preview activation, reuse the objects, and update transforms, opacity and visibility without per-frame static redraws. Disable recurring work on hidden instruments or when preview is off. Live effects must eventually consume detached owner observations, not initiate or advance transfers. Use bounded representative glyphs rather than requiring a graphical object or physical movement model for every simulated vehicle. The preview does not supply numerical telemetry or mutate station state.
 
-### Incremental gameplay development
+## Service center simulation contract
 
-Develop incrementally against concrete gameplay. A possible first slice is a persistent equipment fault, observable discovery, a validated maintenance request, timed servicing and equipment-owner restoration. A candidate for design discussion is an electrical contact that fails to move as commanded: distinguish requested switching, actual contact position, latent fault condition and observed evidence under electrical ownership. Shared servicing, if selected for that scenario, must have explicit prerequisites and progress, with restoration applied through the equipment owner and verified by subsequent observations. The candidate does not establish a particular installed contact, initiating event, repair method, timing or required first implementation. Establish the specific servicing concept and equipment dependencies before committing to the mechanic; the preliminary overview does not settle those decisions. Do not build generic repair, inventory, transport or equipment frameworks in advance of a demonstrated need.
+The lightweight RefCounted owner `simulation/logistics/logistics_system.gd` is composed by StationState; `inspection_rota.gd` owns roster progress and inspection evidence. Follow the [simulation development contract](ARCHITECTURE.md#simulation-development-contract). The current one-second station synchronization boundary is not a requirement to recalculate every derived quantity each second.
+
+| Boundary | Installed contract |
+| --- | --- |
+| Authoritative state | Bays, assigned fleet and slot reservations, endurance, condition, mission/retrieval phases, dock repair/recovery/construction progress, roster and pending outcomes. Equipment owners own latent faults and physical acquisition/completion. |
+| Definitions | Installed identities, target catalogues, ratings and durations are composition definitions. Demand, activity summaries, ETA and UI state are derived, not independent saved truth. |
+| Commands | StationSession exposes validated retrieval, confirmed abandonment and BUILD. External service requests are owner-level controlled-target interfaces pending production integration. Accepted station commands reconcile and publish once without advancing time; rejected commands leave state unchanged. |
+| Time | One shared simulated timeline at 1×, 5× and bulk advancement; actual authorized interval inputs and integer eligible progress. No separate wall clock, per-drone scene-tree nodes or sleep-specific shortcuts. |
+| Observations | Acquisition, delivery and publication are distinct. Read-only detached observations do not disclose unavailable physical truth. Electrical alerts cover delivered supply; logistics-specific alerts and persistent stale fleet telemetry remain deferred. |
+
+### Routine advancement
+
+The deterministic equal-work cyclic roster uses a cursor and integer work credit. With M equally weighted targets, each active drone contributes M credits per second; 720 credits complete one attempt. Preserve the remainder across capacity changes; no targets or contributors generate no work. Initial due times are staggered in roster order across the nominal 120-second cycle. Subsequent due times are the last received successful acquisition timestamp plus 120 seconds. Failed attempts consume work without moving due evidence.
+
+Healthy fully charged inspection drones depart through an operable powered bay with a nonempty roster and no pending inspection evidence. They retain their slot and consume one endurance second per simulated second, including abstracted return; after 600 seconds they dock and can charge in the next interval. Existing duty continues through outages. A targeted and routine attempt coinciding on the same target at one boundary sample once, while both consume their allocated work.
+
+At an attempt boundary the equipment callback returns a nonempty finding code of at most 128 characters, or no valid finding. Delivery is separate and ordered by acquisition; rejected delivery preserves the original report and blocks new routine dispatch while already deployed work finishes. The finite deployed fleet bounds undelivered evidence (five nominal cycles plus a boundary and up to six already assigned targeted acquisitions). Do not overwrite intervening pending fault evidence with newer healthy evidence. The latest received register is last-known evidence, not live truth. Observed schedule summary reports routine capacity and overdue count; detailed schedule remains a placeholder.
+
+### Explicit missions and outcomes
+
+Against a supported controlled target, immediate dispatch validates eligibility and current bay supply, excludes conflicting work and selects a healthy docked unit with sufficient endurance for the 70-second mission, using stable slot order. If appropriate, a suitable routine inspection drone can be reassigned, immediately removing its routine capacity. Partial charge is permitted; there is no waiting order queue. New dispatch of a kind is blocked by its retained unreceived outcomes. A unit remains assigned to its bay slot and does not request charging while away.
+
+One endurance second is consumed per elapsed mission second. At 40 seconds (30 outbound + 10 work), use the common inspection acquisition path or validated equipment-owned repair completion. Rejected completion records failure, not repaired equipment; return travel continues. The 70-second boundary releases the assignment for subsequent dock work. Preserve autonomous committed work through ordinary bay outages; active field damage/interruption is deferred.
+
+Pending service outcomes retain order, target, unit, original completion time and success/failure, separately from inspection findings. Deliver detached outcomes in completion order within each functioning reporting bay; rejection or outage of one bay does not block the other. Retry receipt, never physical completion. Bounded assignments and blocked new dispatch bound outstanding results. Receipt callbacks must accept atomically and retain equipment-owned observations themselves. Production composition has no target roster or repair catalogue; controlled callbacks verify the owner contract without fictional station equipment.
+
+### Station integration and power
+
+IBAY-01, RBAY-01 and MAT-01 initially occupy FDR-03 with default priorities 1–3. Their nominal 12 kW replaces part of residual demand (83 kW remains); ten initially charging drones add 20 kW and anti-ice adds 2 kW, giving 122 kW initial station demand. See [electrical integration](ELECTRICAL_SYSTEM.md#logistics-consumers) and [provisional ratings](#provisional-electrical-demand-and-bay-concurrency).
+
+All requests join the station's atomic demand batch. Capture actual allocation before `electrical.step()`, advance logistics once with that elapsed-interval supply and the completed timestamp, then reconcile demand/readiness for the following interval. Preserve other owners' ordering and alert reconciliation. Do not add a separate electrical solve, clock or extra time advance from UI.
+
+**Temporary binary whole-consumer policy:** minimum useful power equals the full request, using the electrical solver's numerical tolerance. Inoperative bays request only 4 kW recovery/base supply. Insufficient delivered supply pauses local work and blanks live telemetry; previously dispatched autonomous work can continue. This can shed base servicing when a larger dynamic request cannot be met. Replace the localized policy when ELECTRICAL implements centralized sub-component allocation; do not encode independent local priorities.
+
+Derived bay demand and pending dock activity use a disposable owner-local summary. Reuse across stable charge/timer decrements; invalidate on charge/repair completion, bay damage/recovery, assignment/return, stranding/loss, construction authorization/completion and successful restore. Settled bays skip dock iteration while retaining interval allocation validation, active autonomous missions, reporting and routine dispatch obligations. Avoid full telemetry construction in advancement loops. These are local conditional operations within the current coordinator, not implemented station-wide multi-second skipping. Bounded linear work and deadlines remain suitable for future boundary-aware advancement.
+
+### Equipment-owner boundary and persistence
+
+Save format 16 includes LOGISTICS in StationState's owner-key schema, detached candidate restoration and supply validation; prior versions are incompatible without migration. Persist actual identities, slot reservations, phases, endurance, local progress, roster cursor/credit, latest observations and pending reports. Validate slot and identity uniqueness, canonical serials, legal state combinations, queue order and progress, reciprocal retrieval relationships, supported targets, exclusive assignments, elapsed bounds, report times/order, retention bounds and deployed endurance. Successful retained inspection outcomes require corresponding acquisition evidence or a received observation at least as recent. No callbacks are serialized.
+
+Operation IDs and per-bay serial counters use 2,147,483,647 as an exhausted sentinel, not an issuable identity. Reserve sufficient remaining serial capacity for the entire construction queue; reject dependent commands cleanly at exhaustion. This is a defensive persistence boundary, not a practical gameplay resource. Rebuild derived demand without starting work, receiving reports or observing new faults. Reject inconsistent restored electrical requests; require detached round-trip and continuation equivalence.
+
+### Verification
+
+The station smoke suite invokes `logistics_owner_checks.gd`, `inspection_rota_checks.gd`, `service_mission_checks.gd`, `fleet_recovery_checks.gd` and `service_center_checks.gd`. Preserve exact interval power accounting, concurrent dock progress, partition/restoration equivalence, capacity and reservation invariants, evidence acquisition versus receipt, rejection without mutation, and recovery from zero usable fleet. The independent test-only demand oracle checks the cached requests against exported physical state across representative transitions. Interface smoke covers navigation, held commands, telemetry gating, debug isolation, supported layouts and rendering-cache invalidation. Retain the existing manual CI workflow and unrelated station/electrical/COMMS checks.
+
+The existing `logistics.advance` profiler scope is installed. Dedicated logistics profiling scopes, active-service/outage benchmark workloads and long advancement/publication measurements are deferred until the subsystem is more complete. Revisit with real equipment and material dependencies under the shared verification contract; do not introduce hardware-dependent CI timing thresholds. See [technical baseline](TECHNICAL_BASELINE.md#logistics-performance-checkpoint) for the informal graphical checkpoint.
 
 ## Deferred decisions
 
-- Installed warehouse, workshop and reclamation machinery; capacities, operational stock categories, processing and return benefits.
-- Dedicated service units versus fixed or equipment-integrated mechanisms; their actual capabilities, ownership boundaries, power and other dependencies.
-- Inspection methods and cadence; fault coverage, service prerequisites, operation progress, interruption, prioritization and automation policy.
-- Preventative maintenance, repair outcomes, distribution abstraction and spatial accessibility.
-- Recovery mechanisms for the logistics infrastructure itself.
-- Future security integration and detailed utility dependencies.
-- Detailed facility instruments, observable flow/count semantics, final visual composition and gameplay balancing.
+- **Production equipment integration:** select the first real service target, compose owner callbacks and expose validated equipment-specific requests, findings and alerts. Define simultaneous cross-owner operation ordering as needed, fault-specific authorization, heterogeneous inspection cadence/coverage and dispatch priorities.
+- **Warehouse and reclamation:** installed machinery, operational stock categories, processing and return benefits, distribution abstraction, accessibility, degraded dependencies and recovery. Material pickup transfers/configuration and concrete material requirements for service work remain unimplemented.
+- **Fleet and equipment mechanisms:** final initial states, balance, readiness/turnaround beyond charging, field damage during active missions, recall/resume/cancellation, recovery beyond minimum capability, integrated heavy-machinery maintenance and preventative maintenance. Replace binary supply with centralized sub-component allocation when ELECTRICAL supports it.
+- **Operator instruments:** assessed diagnostics and schedule detail, stale fleet observation retention, live overview flow/counts, bay header artwork and logistics-specific alerts.
+- **Further integration and verification:** technical/security dependencies, representative logistics profiling and long-advance measurements when warranted by actual workloads.
+
 
 Resolve these when the relevant feature is designed. No implementation is authorized merely by listing a candidate.

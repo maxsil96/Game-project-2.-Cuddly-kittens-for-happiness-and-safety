@@ -157,7 +157,7 @@ The instrument owns all live effects and their observation gating. Missing telem
 
 ### Logistics facility artwork
 
-The replaceable facility illustrations, aspect fitting, palette tint and connection ownership are specified in [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md#facility-artwork-contract). These panel-level assets require no embedded anchor metadata. Keep SVG source and import metadata under version control; verify replacements in the game at its base display size.
+The replaceable facility, inspection/repair drone and material pickup illustrations, aspect fitting, palette tint and connection ownership are specified in [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md#facility-artwork-contract). These panel-level assets require no embedded anchor metadata. Keep SVG source and import metadata under version control; verify replacements in the game at its base display size.
 
 ### Remote-node visual identity
 

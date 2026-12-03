@@ -17,6 +17,8 @@ const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
+const ServiceCenterPage = preload("res://ui/service_center_page.gd")
+const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -86,6 +88,8 @@ func _run() -> void:
 	await _test_logistics_navigation()
 	await _test_logistics_layout()
 	await _test_logistics_preview()
+	await _test_service_center()
+	await _test_logistics_debug()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -122,7 +126,7 @@ func _run() -> void:
 	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
 	app.station_session.set_physics_process(false)
-	check(is_equal_approx(app.station_session.state.electrical.readings().demand_kw, 102.0), "New game heater demand")
+	check(is_equal_approx(app.station_session.state.electrical.readings().demand_kw, 122.0), "New game heater and docked charging demand")
 	for unit in app.station_session.state.communications.readings():
 		check(unit.operation_state == "READY", "New game equipment starts ready")
 	# Explicit cold fixture for the existing startup/navigation regressions.
@@ -988,10 +992,14 @@ func _run() -> void:
 	app._refresh_overview()
 	check(not _has_route(app._electrical_overview._effects.geometry.routes, "AUX-01/A/AC"), "Isolated AUX has no flow")
 	var model = app.station_session.state.electrical
+	# Stable fully charged fixture for unchanged-flow animation assertions.
+	preload("res://tests/logistics_owner_checks.gd").fully_charge_for_fixture(app.station_session.state.logistics)
+	app.station_session.state.refresh_communications_power()
+	app._refresh_overview()
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
-	check(snapshot.consumers.size() == 9 and is_equal_approx(snapshot.demand_kw, 100.0), "Real communications loads visible without increasing initial demand")
+	check(snapshot.consumers.size() == 12 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
 	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
@@ -1546,6 +1554,11 @@ func _run() -> void:
 		await process_frame
 		check(app._distribution.palette_id == id and app._distribution._snapshot == model.readings(), "Distribution palette and telemetry")
 	app._dispatch(7)
+	# Preserve empty-feeder/pagination coverage with an explicit fixture.
+	for id in ["IBAY-01", "RBAY-01", "MAT-01"]:
+		check(model.consumer_reading(id).feeder_id == "FDR-03", "Logistics consumer default feeder")
+		check(model.assign_consumer(id, "FDR-04"), "Prepare empty FDR-03 fixture")
+	app._refresh_overview()
 	app._dispatch(2)
 	check(app._distribution.feeder_id == "FDR-03" and app._distribution.selected_id.is_empty() and app.shell.buttons[4].disabled, "Empty feeder has no consumer commands")
 	for i in range(8):
@@ -2094,6 +2107,244 @@ func _test_logistics_preview() -> void:
 	app._dispatch(4)
 	check(not app._logistics_page.is_processing() and app._logistics_page._activity_layer == null, "Disabled preview has no recurring work or allocated effect layer")
 	check(app.station_session.state.export_state() == before, "Preview and navigation do not mutate station state")
+	app.queue_free()
+	await process_frame
+
+func _test_service_center() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	await process_frame
+	var service: ServiceCenterPage = app._logistics_page
+	var state: State = app.station_session.state
+	var initial := state.export_state()
+	check(service is ServiceCenterPage and not service.is_processing(), "Service center live retained instrument")
+	check(service._readings.bays[Logistics.INSPECTION_BAY].slots.size() == 6 and service._readings.bays[Logistics.REPAIR_BAY].slots.size() == 6, "Service center initial live fleet")
+	for destination in ServiceCenterPage.HEADER_KEYS:
+		_tap_button_signals(service.hit_buttons[destination])
+		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Service center header navigation: " + destination)
+		service.instrument_requested.emit("logistics_schedule")
+		check(app.page == destination, "Stale service source cannot navigate")
+		app._dispatch(7)
+		service = app._logistics_page
+	check(state.export_state() == initial, "Service center navigation does not mutate simulation")
+	await process_frame
+	await process_frame
+	var point: Vector2 = service.hit_buttons[Logistics.MATERIAL_PICKUP].get_global_rect().get_center()
+	_left_button(point, true, true)
+	_left_button(point, false)
+	check(app.page == "logistics_material", "Service center material pickup double click")
+	if app.page == "logistics_material":
+		app._dispatch(7)
+	service = app._logistics_page
+	# BACK creates a fresh Control; the container assigns its render size
+	# during deferred layout. Inspect render commands only after that boundary.
+	await process_frame
+	await process_frame
+	check(service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty(), "Service center returned from material status with initialized render cache")
+	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Service center graphical recovery fixture")
+	state.refresh_communications_power()
+	app._refresh_overview()
+	var slot: Button = service.hit_buttons["IBAY-01:slot:0"]
+	var abandon: Button = service.hit_buttons["IBAY-01:abandon"]
+	var retrieve: Button = service.hit_buttons["IBAY-01:retrieve"]
+	_tap_button_signals(slot)
+	check(service.selected_id == "ID-01" and not abandon.disabled and not retrieve.disabled, "Service center selected disabled unit exposes eligible controls")
+	service._rebuild_render_cache()
+	var unknown_bar := Rect2(ServiceCenterPage.slot_rect(0, 0).position + Vector2(59, 26), Vector2(ServiceCenterPage.GAUGE_SIZE))
+	var unknown_fill := false
+	var unknown_hatch := false
+	for command in service._text_commands:
+		if command[0] == "gauge" and command[1] == unknown_bar:
+			unknown_fill = true
+	for command in service._geometry_commands:
+		if command[0] == "line" and command[1] == unknown_bar.position + Vector2(0, unknown_bar.size.y) and command[2] == unknown_bar.position + Vector2(unknown_bar.size.y, 0):
+			unknown_hatch = true
+	check(not service._selected_row().has("endurance"), "Service center disabled battery reading omits endurance")
+	check(not unknown_fill, "Service center disabled battery emits no live gauge fill")
+	check(unknown_hatch, "Service center disabled battery emits unavailable hatch geometry")
+	var before := state.export_state()
+	_tap_button_signals(abandon)
+	check(service._confirm_id == "ID-01" and state.export_state() == before and not service.hit_buttons["IBAY-01:cancel"].disabled, "Service center abandonment confirmation is UI-only")
+	app._dispatch(7)
+	check(app.page == "logistics_service" and service._confirm_id.is_empty() and state.export_state() == before, "Service center BACK cancels confirmation")
+	# Held command must not retarget a different selection on release.
+	retrieve.button_down.emit()
+	_tap_button_signals(service.hit_buttons["IBAY-01:slot:1"])
+	retrieve.button_up.emit()
+	retrieve.pressed.emit()
+	check(service.selected_id == "ID-02" and state.export_state() == before, "Service center held command cannot change target")
+	_tap_button_signals(retrieve)
+	check(state.logistics.drone_docked_state("ID-02") == "RETRIEVING" and state.elapsed_seconds() == 0, "Service center validated retrieval")
+	_tap_button_signals(slot)
+	_tap_button_signals(abandon)
+	_tap_button_signals(abandon)
+	check(state.logistics.drone_docked_state("ID-01").is_empty() and service._readings.bays[Logistics.INSPECTION_BAY].slots[0].state == "BUILDING", "Service center confirmed abandonment updates reserved slot")
+	_tap_button_signals(slot)
+	check(service.selected_id == "IBAY-01:slot:0", "Service center construction slot selected")
+	state.electrical.set_connected("FDR-03", false)
+	state.refresh_communications_power()
+	app._refresh_overview()
+	check(service.selected_id.is_empty() and not service._readings.bays[Logistics.INSPECTION_BAY].has("slots") and abandon.disabled and retrieve.disabled, "Service center outage blanks state and revokes commands")
+	var after := state.export_state()
+	service.recovery_requested.emit("abandon", "ID-02", true)
+	check(state.export_state() == after, "Service center unavailable action cannot mutate")
+	app._dispatch(7)
+	service.instrument_requested.emit("logistics_diagnostics")
+	check(app.page == "logistics", "Service center detached source rejected")
+	app.queue_free()
+	await process_frame
+
+	# All palettes and target logical resolutions; no overlapping command hits.
+	var shell := Shell.new()
+	root.add_child(shell)
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			var panel := ServiceCenterPage.new(palette)
+			panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(panel)
+			var station := State.new(TimingFixture.new())
+			panel.refresh(station.logistics_readings())
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			for button in panel.hit_buttons.values():
+				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
+			check(panel.hit_buttons.size() == 26 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
+			panel._rebuild_render_cache()
+			check(is_instance_valid(panel._geometry_viewport) and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center caches geometry separately from native text")
+			check(panel._geometry_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and panel._text_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Service center render layers do not intercept native hits")
+			var geometry: Array = panel._geometry_commands
+			var lettering: Array = panel._text_commands
+			var bindings: Array = panel._hit_signature
+			var timer_only := station.logistics_readings()
+			timer_only.bays[Logistics.INSPECTION_BAY].slots[1].charge_remaining += 1
+			panel.refresh(timer_only)
+			panel._rebuild_render_cache()
+			check(is_same(geometry, panel._geometry_commands) and lettering != panel._text_commands and is_same(bindings, panel._hit_signature), "Service center timer-only change retains geometry and command binding signature")
+			check(ServiceCenterPage.gauge_parts(0.0) == Vector2.ZERO and ServiceCenterPage.gauge_parts(1.0) == Vector2(10, 0) and ServiceCenterPage.gauge_parts(0.65).is_equal_approx(Vector2(6, 0.5)), "Service center compact gauge preserves empty, full and partial segment semantics")
+			var charging_overlay: Array = panel._text_commands
+			var charge_before: int = station.logistics_readings().bays[Logistics.INSPECTION_BAY].slots[1].endurance
+			station.advance(1.0)
+			var charging_reading := station.logistics_readings()
+			check(charging_reading.bays[Logistics.INSPECTION_BAY].slots[1].endurance > charge_before, "Service center cache test advances real charging")
+			panel.refresh(charging_reading)
+			panel._rebuild_render_cache()
+			check(is_same(geometry, panel._geometry_commands) and charging_overlay != panel._text_commands and is_same(bindings, panel._hit_signature), "Service center charging changes live overlay without rebuilding geometry or hit bindings")
+			var gauge_count := 0
+			for command in panel._text_commands:
+				if command[0] == "gauge":
+					gauge_count += 1
+			check(gauge_count == 12 and is_instance_valid(panel._gauge_fill_texture), "Service center uses one shared mask for twelve compact direct gauge fills")
+			panel._select("ID-02")
+			panel._rebuild_render_cache()
+			check(geometry != panel._geometry_commands and bindings != panel._hit_signature, "Service center selection invalidates geometry and bindings")
+			panel.hide()
+			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Service center hidden geometry target is disabled")
+			panel.show()
+			panel._rebuild_render_cache()
+			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_ONCE, "Service center visible geometry target refreshes on demand")
+			check(panel.get_viewport().size_changed.is_connected(panel._viewport_size_changed), "Service center listens for viewport density changes")
+			var expected_pixels: Vector2i = panel._geometry_pixels
+			var slot_position: Vector2 = panel.hit_buttons["IBAY-01:slot:0"].position
+			panel._geometry_pixels = Vector2i.ZERO
+			panel._viewport_size_changed()
+			panel._rebuild_render_cache()
+			check(panel._geometry_pixels == expected_pixels and panel._geometry_viewport.size == expected_pixels and panel.hit_buttons["IBAY-01:slot:0"].position == slot_position, "Service center viewport refresh reconstructs geometry dimensions without moving logical hits")
+			var diagnostic_rect: Rect2 = ServiceCenterPage.HEADER_RECTS[0]
+			check(panel._hit_rects["logistics_diagnostics"] == diagnostic_rect, "Service center entire annunciator is the diagnostic navigation target")
+			var header_factor := ServiceCenterPage.header_scale(panel.size.x)
+			var actual_diagnostic := ServiceCenterPage.header_rect(0, panel.size.x)
+			check(actual_diagnostic == ElectricalOverview.diagnostic_rect(panel.size.x) and is_equal_approx(header_factor, ElectricalOverview.header_scale(panel.size.x)), "Service center matches electrical annunciator geometry")
+			check(is_equal_approx(ServiceCenterPage.HEADER_HEIGHT, ElectricalOverview.HEADER_SIZE.y), "Service center matches electrical header height")
+			for header_index in range(ServiceCenterPage.HEADER_KEYS.size()):
+				var header_hit: Button = panel.hit_buttons[ServiceCenterPage.HEADER_KEYS[header_index]]
+				var expected_rect := ServiceCenterPage.header_rect(header_index, panel.size.x)
+				check(header_hit.position.is_equal_approx(expected_rect.position * header_factor) and header_hit.size.is_equal_approx(expected_rect.size * header_factor), "Service center header hit follows width-anchored drawing")
+			check(panel._offset.y + ServiceCenterPage.BAY_RECTS[0].position.y * panel._scale >= ServiceCenterPage.HEADER_HEIGHT * header_factor, "Service center height-fitted body clears anchored header")
+			check(not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]) and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[2]), "Service center annunciator clears adjacent header keys")
+			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.DIAGNOSTIC_PLACEHOLDER == "NO DATA", "Service center diagnostics explicitly unassessed")
+			for cell_index in range(ServiceCenterPage.DIAGNOSTIC_NAMES.size()):
+				var cell := ServiceCenterPage.diagnostic_cell_rect(cell_index)
+				check(diagnostic_rect.grow(0.01).encloses(cell), "Service center diagnostic cell inside register")
+				if cell_index > 0:
+					check(is_equal_approx(ServiceCenterPage.diagnostic_cell_rect(cell_index - 1).end.x, cell.position.x), "Service center adjacent diagnostic cells")
+			for index in range(2):
+				for slot_index in range(6):
+					var rect := ServiceCenterPage.slot_rect(index, slot_index)
+					check(ServiceCenterPage.BAY_RECTS[index].encloses(rect), "Service center slot inside bay")
+					for key in range(3):
+						check(not rect.intersects(ServiceCenterPage.command_rect(index, key)), "Service center slot clears command footer")
+			shell.content.remove_child(panel)
+			panel.queue_free()
+	shell.queue_free()
+	await process_frame
+
+func _test_logistics_debug() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "MIXED FLEET") and app.page == "logistics_service", "Developer mixed preset opens service center")
+	check(app.station_session.logistics_debug_preset() == "mixed" and not app.station_session.is_config_paused() and app.shell.time_status.text.begins_with("TEST / "), "Developer test resumes with global marker")
+	var service: ServiceCenterPage = app._logistics_page
+	_tap_button_signals(service.hit_buttons["IBAY-01:slot:0"])
+	check(not service.hit_buttons["IBAY-01:retrieve"].disabled and not service.hit_buttons["IBAY-01:abandon"].disabled, "Developer test exposes real recovery actions")
+	_tap_button_signals(service.hit_buttons["IBAY-01:retrieve"])
+	check(app.station_session.state.logistics.drone_docked_state("ID-01") == "RETRIEVING", "Developer test uses real session command")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "FLEET LOSS") and app.page == "logistics_service", "Developer switches preset")
+	service = app._logistics_page
+	check(not service._readings.bays[Logistics.REPAIR_BAY].available and not service._readings.material.operational, "Developer fleet loss exposes observed faults only")
+	check(service.hit_buttons["RBAY-01:slot:0"].disabled and not service.hit_buttons["RBAY-01:build"].visible, "Developer unavailable slot cannot expose build")
+	app.station_session.advance(300.0)
+	var vacant: Button = service.hit_buttons["RBAY-01:slot:0"]
+	var build: Button = service.hit_buttons["RBAY-01:build"]
+	_tap_button_signals(vacant)
+	check(service.selected_id == "RBAY-01:slot:0" and build.visible and not build.disabled, "Developer observed vacant slot exposes build")
+	var cancel: Button = service.hit_buttons["RBAY-01:cancel"]
+	check(not cancel.visible and cancel.disabled, "Developer vacant slot exposes BUILD without CANCEL")
+	var before: Dictionary = app.station_session.state.export_state()
+	build.button_down.emit()
+	_tap_button_signals(service.hit_buttons["RBAY-01:slot:1"])
+	_tap_button_signals(service.hit_buttons["RBAY-01:abandon"])
+	check(cancel.visible and not cancel.disabled and not build.visible and build.disabled, "Developer abandonment confirmation exposes CANCEL without BUILD")
+	build.button_up.emit()
+	build.pressed.emit()
+	check(app.station_session.state.export_state() == before, "Developer held BUILD cannot activate after selection and confirmation change")
+	_tap_button_signals(cancel)
+	_tap_button_signals(vacant)
+	_tap_button_signals(build)
+	check(service._readings.bays[Logistics.REPAIR_BAY].slots[0].state == "BUILDING" and not build.visible and build.disabled, "Developer build reserves slot through real command")
+	app._dispatch(6)
+	var save_button: Button
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		if child.text == "SAVE / LOAD":
+			save_button = child as Button
+	check(is_instance_valid(save_button) and save_button.disabled, "Developer active test visibly disables gameplay save/load")
+	app._configuration_action("session")
+	check(not app._session_view_open, "Developer active test rejects direct save/load navigation")
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and app.page == "settings" and app._debug_view_open, "Developer ends test in paused DEBUG")
+	check(app.station_session.state == original and original.export_state() == initial and not app.shell.time_status.text.begins_with("TEST / "), "Developer end restores original and removes marker")
+	app._close_debug_view()
+	var save_enabled := false
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		if child.text == "SAVE / LOAD":
+			save_enabled = not child.disabled
+	check(save_enabled, "Developer end restores gameplay save/load entry")
 	app.queue_free()
 	await process_frame
 

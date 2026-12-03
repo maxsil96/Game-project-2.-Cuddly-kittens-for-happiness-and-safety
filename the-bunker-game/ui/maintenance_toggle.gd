@@ -65,8 +65,8 @@ func _draw() -> void:
 	if rect.size.x <= 18 or rect.size.y <= 6:
 		return
 	Style.recessed(self, rect, palette_id, available, engaged or _held)
-	Style.striped_cap(self, Rect2(rect.position + Vector2(2, 2), Vector2(7, rect.size.y - 4)), palette_id, available, true)
-	Style.striped_cap(self, Rect2(rect.end.x - 9, rect.position.y + 2, 7, rect.size.y - 4), palette_id, available, true)
+	Style.striped_cap(self, Rect2(rect.position + Vector2(1, 1), Vector2(7, rect.size.y - 2)), palette_id, available, Style.CapEdge.RIGHT)
+	Style.striped_cap(self, Rect2(rect.end.x - 8, rect.position.y + 1, 7, rect.size.y - 2), palette_id, available, Style.CapEdge.LEFT)
 	if _hover and available:
 		draw_rect(rect, Palettes.color(palette_id, "accent"), false)
 	var font := get_theme_default_font()

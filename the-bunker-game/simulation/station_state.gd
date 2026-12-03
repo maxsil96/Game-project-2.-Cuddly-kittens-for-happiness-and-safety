@@ -41,7 +41,7 @@ var electrical_diagnostics := ElectricalDiagnostics.new()
 # Runtime stamp only; never saved or used to suppress full alert observation.
 var _last_electrical_history_revision := -1
 var communications := Communications.new()
-var logistics := Logistics.new()
+var logistics := Logistics.new([Electrical.TIE_SERVICE_TARGET], SCENARIO_START_SECONDS, [Electrical.TIE_SERVICE_TARGET])
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
@@ -147,6 +147,18 @@ func logistics_allocation() -> Dictionary:
 
 func logistics_readings() -> Dictionary:
 	return logistics.service_readings(logistics_allocation(), scenario_seconds())
+
+# Equipment-facing observed status, not authoritative fleet or fault state.
+# Only request for the active instrument or command boundary.
+func equipment_service_reading(target: String) -> Dictionary:
+	var evidence := electrical.service_evidence(target)
+	if evidence.is_empty():
+		return {}
+	var reading := logistics.target_service_reading(target, scenario_seconds(), logistics_allocation(), electrical.service_authorization)
+	if reading.is_empty():
+		return {}
+	reading["outcomes"] = evidence.outcomes
+	return reading
 
 # The overview needs only service travel and fleet counts, not the full
 # supervision instrument or inspection roster.
@@ -455,7 +467,9 @@ func advance(seconds: float) -> void:
 				profiler.end_scope()
 			if profiler != null:
 				profiler.begin_scope("logistics.advance")
-			var logistics_advanced := logistics.advance_interval(allocation, scenario_seconds() + 1)
+			var logistics_advanced := logistics.advance_interval(allocation, scenario_seconds() + 1,
+				electrical.acquire_service_finding, electrical.receive_service_inspection,
+				electrical.complete_service_repair, electrical.receive_service_outcome)
 			assert(logistics_advanced, "Invalid logistics interval allocation")
 			if profiler != null:
 				profiler.end_scope()
@@ -623,6 +637,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID ELECTRICAL STATE"
 	if not logistics.restore_state(snapshot.logistics, now):
 		return "INVALID LOGISTICS STATE"
+	if not _valid_equipment_service_boundary(snapshot.logistics, now):
+		return "INCONSISTENT EQUIPMENT SERVICE EVIDENCE"
 	if not communications.restore_state(snapshot.communications, elapsed_seconds()):
 		return "INVALID COMMUNICATIONS ELECTRONICS"
 	if not external_world.restore_state(snapshot.external_world, now, elapsed_seconds()):
@@ -649,6 +665,42 @@ func restore_candidate(snapshot: Dictionary) -> String:
 	# Restore validated the complete history against the current forecast.
 	_last_electrical_history_revision = electrical.observation_revision()
 	return ""
+
+# Both owners restore detached data before this cross-check. Logistics'
+# rota retains the latest receipt for scheduling; the equipment owner has
+# the identical evidence for authorization. Never infer condition from it.
+func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) -> bool:
+	var evidence := electrical.service_evidence(Electrical.TIE_SERVICE_TARGET)
+	var latest: Dictionary = saved_logistics.rota.latest.get(Electrical.TIE_SERVICE_TARGET, {})
+	if evidence.last != latest:
+		return false
+	for report in saved_logistics.rota.pending:
+		if report.target != Electrical.TIE_SERVICE_TARGET or not Electrical.valid_tie_finding(report.finding):
+			return false
+	var seen_orders := {}
+	for kind in evidence.outcomes:
+		var report: Dictionary = evidence.outcomes[kind]
+		if report.completed_at < SCENARIO_START_SECONDS + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS or report.completed_at > now or report.order >= saved_logistics.next_order or seen_orders.has(report.order):
+			return false
+		seen_orders[report.order] = true
+		var prefix := "ID-" if kind == Logistics.INSPECT else "RD-"
+		if not report.drone.begins_with(prefix) or not report.drone.substr(3).is_valid_int():
+			return false
+		var serial := int(report.drone.substr(3))
+		var bay_id := Logistics.INSPECTION_BAY if kind == Logistics.INSPECT else Logistics.REPAIR_BAY
+		if serial < 1 or serial >= saved_logistics.bays[bay_id].next_serial or report.drone != ("%s%02d" % [prefix, serial]):
+			return false
+		if kind == Logistics.INSPECT and report.success:
+			if latest.is_empty() or latest.acquired_at < report.completed_at:
+				return false
+		for pending in saved_logistics.pending_services:
+			if pending.order == report.order or (pending.kind == kind and pending.order <= report.order):
+				return false
+		for id in saved_logistics.missions:
+			var mission: Dictionary = saved_logistics.missions[id]
+			if mission.order == report.order and (id != report.drone or mission.kind != kind or mission.target != report.target or mission.remaining > Logistics.RETURN_SECONDS or mission.started_at + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS != report.completed_at):
+				return false
+	return true
 
 # A saved station is always outside the internal router-to-DATA handoff.
 # Validate the cross-owner identities without receiving or reading content.

@@ -114,7 +114,7 @@ func _ready() -> void:
 
 func _cycle_count() -> void:
 	_selected_count = 16 if _selected_count == 8 else (32 if _selected_count == 16 else 8)
-	_count_button.text = "SCALE: %dX" % (_selected_count / 8.0)
+	_count_button.text = "SCALE: %dX" % roundi(_selected_count / 8.0)
 	_count_button.set_command_binding([_count_button.text])
 
 func _cycle_backend() -> void:
@@ -206,7 +206,7 @@ func _begin_phase(name: String) -> void:
 	_entry_next_frame_us = -1
 	_entry_construct_us = 0
 	_phase_start = Time.get_ticks_usec()
-	_frame_us = _phase_start
+	_frame_us = _phase_start if name == "entry" or name.begins_with("repeat") else 0
 	_next_due = _phase_start
 	if name.begins_with("neutral"):
 		_destroy_fixture()
@@ -266,6 +266,11 @@ func _phase_report(now: int) -> Dictionary:
 	return row
 
 func _finish_phase(now: int) -> void:
+	if _phase in ["text", "sparse", "broad"]:
+		var expected_geometry := 0 if _phase == "text" else UPDATES
+		if _applied != UPDATES or _events.size() != UPDATES or int(_fixture.metrics.get("geometry_draws", 0)) != expected_geometry or int(_fixture.metrics.get("text_draws", 0)) != UPDATES:
+			_finish("unexpected_phase_work")
+			return
 	_case.phases.append(_phase_report(now))
 	_phase_index += 1
 	if _phase_index < PHASES.size():

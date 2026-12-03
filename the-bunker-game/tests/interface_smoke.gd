@@ -18,6 +18,8 @@ const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
 const RetainedMeshSurface = preload("res://ui/retained_mesh_surface.gd")
+const RenderScaleFixture = preload("res://ui/debug/render_scale_fixture.gd")
+const RenderScalePage = preload("res://ui/debug/render_scale_page.gd")
 const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
@@ -88,6 +90,7 @@ func _run() -> void:
 	_test_gauge_batch()
 	_test_prepared_shapes()
 	await _test_retained_mesh_resources()
+	await _test_scale_fixture()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
@@ -3322,6 +3325,113 @@ func _test_configuration_layout() -> void:
 	shell.queue_free()
 	await process_frame
 
+func _test_scale_fixture() -> void:
+	for count in [8, 16, 32]:
+		var prep := RenderScaleFixture.new(count, "PREP", "amber")
+		var res := RenderScaleFixture.new(count, "RES", "amber")
+		for view in [prep, res]:
+			view.size = Vector2(960, 450)
+			root.add_child(view)
+		await process_frame
+		await process_frame
+		var expected_geometry: int = count * RenderScaleFixture.MODULE_COMMANDS + RenderScaleFixture.rows(count)
+		var expected_text: int = count * RenderScaleFixture.MODULE_TEXT + 2
+		check(prep.geometry.size() == expected_geometry and prep.lettering.size() == expected_text and prep.spans.size() == count and prep.backgrounds.size() == count, "Scale fixture exact module source, lettering and provenance counts")
+		var bounds: Array[Rect2] = []
+		for i in range(count):
+			var box := Rect2(RenderScaleFixture.origin(i, count), Vector2(104, 96))
+			check(Rect2(Vector2.ZERO, RenderScaleFixture.CANVAS).encloses(box), "Scale module remains inside design extent")
+			for earlier in bounds:
+				check(not earlier.intersects(box), "Scale module footprints do not overlap")
+			bounds.append(box)
+			var span: Dictionary = prep.spans[i]
+			check(span.id == "U-%02d" % (i + 1) and span.end - span.start == 11 and prep.geometry[prep.backgrounds[i]][0] == "rect", "Scale ordered gauge and background provenance")
+		var accepted := GaugeBatch.prepare(prep.geometry, prep.spans, Vector2(2, 2), prep.backgrounds)
+		check(accepted.stats.batched_gauges == count and accepted.stats.batched_segments == count * 6 and accepted.stats.batched_fills == count * 5 and accepted.authorized_backgrounds.size() == count, "Scale synthetic supported gauge spans and authorized masks")
+		check(prep.gauge_stats.fallback_gauges == count and prep.gauge_stats.batched_gauges == 0, "Scale headless projection retains original gauge ordering")
+		var initial: Array = prep.geometry.duplicate(true)
+		var initial_text: Array = prep.lettering.duplicate(true)
+		var prior_draws: int = prep.geometry_draws
+		for view in [prep, res]:
+			view.metrics = {}
+			view.advance("text", 0)
+		await process_frame
+		await process_frame
+		check(prep.geometry == initial and prep.lettering != initial_text and prep.geometry_draws == prior_draws and int(prep.metrics.get("preparations", 0)) == 0 and prep.metrics.geometry_sections_collected == 0, "Scale text phase retains exact geometry without preparation/replay")
+		for phase in ["sparse", "broad"]:
+			var before: Array = prep.fragments.duplicate(true)
+			for view in [prep, res]:
+				view.metrics = {}
+				view.advance(phase, 0)
+			await process_frame
+			await process_frame
+			var changed := 0
+			for i in range(count):
+				if before[i].value != prep.fragments[i].value:
+					changed += 1
+				var expected := RenderScaleFixture.module_geometry(i, count, prep.states[i], "amber")
+				check(expected == prep.fragments[i].value, "Scale retained fragment equals fresh authoring")
+			check(changed == (1 if phase == "sparse" else count) and prep.metrics.geometry_sections_collected == changed, "Scale sparse/broad changed-section count")
+			var cold_gauge := GaugeBatch.prepare(prep.geometry, prep.spans, prep.projection, prep.backgrounds)
+			var cold := PreparedStroke.prepare(cold_gauge.commands, true, "shapes", cold_gauge.authorized_backgrounds)
+			check(prep.plan.commands == cold.commands and prep.plan.stats == cold.stats and prep.geometry == res.geometry and prep.lettering == res.lettering and prep.plan.commands == res.plan.commands, "Scale PREP/RES and cold preparation exact command parity")
+			check(int(res.metrics.get("mesh_draws", 0)) > 0 and int(res.metrics.get("mesh_array_fallbacks", 0)) == 0, "Scale RES uses actual mesh resources for byte palette")
+		for view in [prep, res]:
+			root.remove_child(view)
+			view.queue_free()
+
+func _test_scale_runner(app: Control, snapshot: Dictionary) -> void:
+	check(_press_config_button(app, "SCALE BENCH") and app._scale_open and app._scale_page is RenderScalePage and app.station_session.is_config_paused(), "Scale developer page opens with station paused")
+	var runner: RenderScalePage = app._scale_page
+	if not is_instance_valid(runner):
+		return
+	await process_frame
+	runner.start([[8, "PREP"]])
+	runner.set_process(false)
+	app._dispatch(0)
+	check(runner.running and app.page == "settings", "Scale runner blocks subsystem navigation")
+	# Skip real wall waits in smoke, but retain real deferred draws and exact events.
+	runner._phase_start -= 2 * RenderScalePage.SECOND
+	runner._process(0.0)
+	await process_frame
+	await process_frame
+	runner._process(0.0)
+	runner._phase_start -= 2 * RenderScalePage.SECOND
+	runner._process(0.0)
+	check(runner._phase == "idle", "Scale runner observes initial entry before idle")
+	runner._phase_start -= 10 * RenderScalePage.SECOND
+	runner._process(0.0)
+	for phase in ["text", "sparse", "broad"]:
+		if not runner.running or runner._phase != phase:
+			check(false, "Scale runner entered expected update phase " + phase)
+			break
+		for i in range(RenderScalePage.UPDATES):
+			runner._next_due = 0
+			runner._process(0.0)
+			await process_frame
+			await process_frame
+			runner._process(0.0)
+		check(runner._events.size() == RenderScalePage.UPDATES, "Scale runner observes every scheduled update")
+		runner._next_due = 0
+		runner._process(0.0)
+	for repeat in range(2):
+		if not runner.running:
+			break
+		runner._phase_start -= RenderScalePage.SECOND
+		runner._process(0.0)
+		await process_frame
+		await process_frame
+		runner._process(0.0)
+		runner._phase_start -= 2 * RenderScalePage.SECOND
+		runner._process(0.0)
+	check(not runner.running and runner.result.get("status") == "complete" and runner.result.get("station_unchanged", false) and runner.result.cases.size() == 1 and runner.result.cases[0].phases.size() == 9, "Scale runner completes nine phases with unchanged station")
+	runner.start([[8, "RES"]])
+	runner.set_process(false)
+	app._dispatch(7)
+	check(not runner.running and runner.result.get("status") == "cancelled" and runner.result.get("station_unchanged", false), "Scale contextual cancel preserves station and partial report")
+	app._dispatch(7)
+	check(not app._scale_open and app._debug_view_open and app.station_session.state.export_state() == snapshot, "Scale back returns to DEBUG without station mutation")
+
 func _test_retained_mesh_resources() -> void:
 	# All normalized-byte channel values and all four actual palettes.
 	for channel in range(256):
@@ -3692,6 +3802,7 @@ func _test_rendering_preferences() -> void:
 	app._dispatch(6)
 	var snapshot: Dictionary = app.station_session.state.export_state()
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
+	await _test_scale_runner(app, snapshot)
 	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
 	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
 	app._dispatch(7)

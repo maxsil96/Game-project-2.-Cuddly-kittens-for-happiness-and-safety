@@ -41,3 +41,17 @@ static func recessed(canvas: Control, rect: Rect2, palette: String, enabled: boo
 		var shadow := Palettes.color(palette, "background")
 		canvas.draw_line(rect.position + Vector2(1, 1), Vector2(rect.end.x - 1, rect.position.y + 1), shadow, 2.0)
 		canvas.draw_line(rect.position + Vector2(1, 1), Vector2(rect.position.x + 1, rect.end.y - 1), shadow, 2.0)
+
+# Maintenance action keys: complete outer frame and an inner U-shaped
+# frame with its lower long edge open. The same geometry remains readable
+# when disabled; do not imply that an unimplemented command is available.
+static func action_button(canvas: Control, rect: Rect2, palette: String, enabled: bool, engaged: bool = false) -> void:
+	recessed(canvas, rect, palette, enabled, engaged)
+	if rect.size.x <= 8.0 or rect.size.y <= 8.0:
+		return
+	var inner := rect.grow(-3.0)
+	var ink := Palettes.color(palette, "border_bright" if enabled else "border")
+	var outline := PackedVector2Array([
+		Vector2(inner.position.x, inner.end.y), inner.position,
+		Vector2(inner.end.x, inner.position.y), inner.end])
+	canvas.draw_polyline(outline, ink, 1.0)

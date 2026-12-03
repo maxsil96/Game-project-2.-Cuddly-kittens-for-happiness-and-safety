@@ -10,12 +10,18 @@ static func run(check: Callable) -> void:
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots.size() == 6 and reading.bays[Logistics.REPAIR_BAY].slots.size() == 6, "Service terminal six observed slots per bay")
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].state == "READY" and reading.bays[Logistics.INSPECTION_BAY].slots[1].state == "CHARGING" and reading.bays[Logistics.INSPECTION_BAY].slots[1].charge_remaining == 20, "Service terminal observed charge state and eligible timer")
 	check.call(not reading.schedule.configured and reading.material.operational, "Service terminal truthful unconfigured roster and material status")
+	for bay_id in Logistics.BAY_IDS:
+		check.call(reading.bays[bay_id].docked == 6 and reading.bays[bay_id].assigned == 6, "Service terminal initial dock occupancy")
+		for row in reading.bays[bay_id].slots:
+			check.call(row.docked, "Service terminal initial unit physically docked")
+	reading.bays[Logistics.INSPECTION_BAY].slots[0].docked = false
 	reading.bays[Logistics.INSPECTION_BAY].slots[0].endurance = 0
 	check.call(state.export_state() == initial, "Service terminal detached pure readings")
 	check.call(state.logistics.strand_drone_for_scenario("ID-01"), "Service terminal stranding fixture")
 	state.refresh_communications_power()
 	reading = state.logistics_readings()
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].actions == ["retrieve", "abandon"] and not reading.bays[Logistics.INSPECTION_BAY].slots[0].has("endurance"), "Service terminal disabled command eligibility without invented charge")
+	check.call(not reading.bays[Logistics.INSPECTION_BAY].slots[0].docked and reading.bays[Logistics.INSPECTION_BAY].docked == 5 and reading.bays[Logistics.INSPECTION_BAY].assigned == 6, "Service terminal disabled drone away but still assigned")
 	var before := state.export_state()
 	var publications := [0]
 	session.readings_changed.connect(func() -> void: publications[0] += 1)
@@ -25,7 +31,7 @@ static func run(check: Callable) -> void:
 	state.electrical.set_connected("FDR-02", false)
 	state.refresh_communications_power()
 	reading = state.logistics_readings()
-	check.call(not reading.bays[Logistics.INSPECTION_BAY].available and not reading.bays[Logistics.INSPECTION_BAY].has("slots") and not reading.schedule.has("routine") and reading.bays[Logistics.REPAIR_BAY].available, "Service terminal offline bay hides physical truth independently")
+	check.call(not reading.bays[Logistics.INSPECTION_BAY].available and not reading.bays[Logistics.INSPECTION_BAY].has("slots") and not reading.bays[Logistics.INSPECTION_BAY].has("docked") and not reading.schedule.has("routine") and reading.bays[Logistics.REPAIR_BAY].available, "Service terminal offline bay hides physical truth independently")
 	before = state.export_state()
 	check.call(not session.logistics_command("retrieve", "ID-01").accepted and not session.logistics_command("abandon", "ID-01", true).accepted and state.export_state() == before and publications[0] == 0, "Service terminal unobserved targets cannot be commanded")
 	state.electrical.assign_consumer(Logistics.INSPECTION_BAY, "FDR-03")
@@ -33,14 +39,19 @@ static func run(check: Callable) -> void:
 	check.call(session.logistics_command("retrieve", "ID-01").accepted and publications[0] == 1 and state.elapsed_seconds() == 0, "Service terminal accepted retrieval publishes once without advancing")
 	reading = state.logistics_readings()
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].state == "RETRIEVING" and reading.bays[Logistics.INSPECTION_BAY].slots[0].remaining == 70, "Service terminal live recovery timer")
+	check.call(not reading.bays[Logistics.INSPECTION_BAY].slots[0].docked and not reading.bays[Logistics.REPAIR_BAY].slots[0].docked and reading.bays[Logistics.REPAIR_BAY].slots[0].state == "RETRIEVAL" and reading.bays[Logistics.REPAIR_BAY].docked == 5, "Service terminal both retrieval units away")
 	check.call(not session.logistics_command("abandon", "ID-01", true).accepted and publications[0] == 1, "Service terminal cannot abandon reserved target")
 	check.call(state.logistics.strand_drone_for_scenario("ID-02"), "Service terminal replacement fixture")
 	state.refresh_communications_power()
 	check.call(session.logistics_command("abandon", "ID-02", true).accepted and publications[0] == 2, "Service terminal confirmed abandonment")
 	reading = state.logistics_readings()
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[1].state == "BUILDING" and reading.bays[Logistics.INSPECTION_BAY].slots[1].remaining == 300, "Service terminal actual reserved construction progress")
+	check.call(not reading.bays[Logistics.INSPECTION_BAY].slots[1].docked and reading.bays[Logistics.INSPECTION_BAY].slots[1].id.is_empty() and reading.bays[Logistics.INSPECTION_BAY].assigned == 5 and reading.bays[Logistics.INSPECTION_BAY].docked == 4, "Service terminal construction reservation is not occupancy")
 	session.advance(1.0)
 	check.call(state.logistics_readings().bays[Logistics.INSPECTION_BAY].slots[1].remaining == 299, "Service terminal tracks simulation time")
+	session.advance(69.0)
+	reading = state.logistics_readings()
+	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].docked and reading.bays[Logistics.INSPECTION_BAY].slots[0].state == "BAY_REPAIR" and reading.bays[Logistics.INSPECTION_BAY].docked == 5 and reading.bays[Logistics.REPAIR_BAY].slots[0].docked and reading.bays[Logistics.REPAIR_BAY].docked == 6, "Service terminal recovered and retrieving units both return to dock")
 	session.free()
 	_debug_presets(check)
 

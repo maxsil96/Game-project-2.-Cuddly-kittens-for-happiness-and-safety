@@ -12,6 +12,9 @@ const SUBPAGES := {
 }
 const HEADER_KEYS := ["logistics_diagnostics", "logistics_schedule", "logistics_material"]
 const HEADER_CAPTIONS := ["DIAGNOSTICS", "SCHEDULE", "MAT. STATUS"]
+const HEADER_RECTS := [Rect2(315, 3, 329, 34), Rect2(656, 5, 143, 30), Rect2(805, 5, 143, 30)]
+const DIAGNOSTIC_NAMES := ["INSPECTION", "REPAIR", "MATERIAL"]
+const DIAGNOSTIC_PLACEHOLDER := "NO DATA"
 const BAY_RECTS := [Rect2(12, 48, 318, 382), Rect2(630, 48, 318, 382)]
 const DETAIL_RECT := Rect2(342, 48, 276, 222)
 const MATERIAL_RECT := Rect2(342, 280, 276, 150)
@@ -35,7 +38,7 @@ func _ready() -> void:
 	if instrument == SERVICE:
 		for index in range(HEADER_KEYS.size()):
 			var destination: String = HEADER_KEYS[index]
-			_add_hit(destination, Rect2(507 + 149 * index, 5, 143, 30), _open.bind(destination), HEADER_CAPTIONS[index])
+			_add_hit(destination, HEADER_RECTS[index], _open.bind(destination), HEADER_CAPTIONS[index])
 		for index in range(Model.BAY_IDS.size()):
 			var bay_id: String = Model.BAY_IDS[index]
 			var rect: Rect2 = BAY_RECTS[index]
@@ -227,12 +230,35 @@ func _draw() -> void:
 	if instrument != SERVICE:
 		_draw_placeholder()
 		return
-	for i in range(HEADER_KEYS.size()):
-		_draw_key(_hit_rects.get(HEADER_KEYS[i], Rect2()), HEADER_CAPTIONS[i], true)
+	_draw_diagnostic_annunciator()
+	for i in range(1, HEADER_KEYS.size()):
+		_draw_key(HEADER_RECTS[i], HEADER_CAPTIONS[i], true)
 	for index in range(Model.BAY_IDS.size()):
 		_draw_bay(index)
 	_draw_information()
 	_draw_material(MATERIAL_RECT)
+
+# A single clickable register, analogous to ELECTRICAL's diagnostic header.
+# No assessment or severity is fabricated until diagnostics are implemented.
+static func diagnostic_cell_rect(index: int) -> Rect2:
+	var rect: Rect2 = HEADER_RECTS[0]
+	var cell_width := rect.size.x / DIAGNOSTIC_NAMES.size()
+	return Rect2(rect.position + Vector2(index * cell_width, 0), Vector2(cell_width, rect.size.y))
+
+func _draw_diagnostic_annunciator() -> void:
+	var rect: Rect2 = HEADER_RECTS[0]
+	draw_rect(rect, _color("panel_alt"))
+	draw_rect(rect, _color("border_bright"), false)
+	for index in range(DIAGNOSTIC_NAMES.size()):
+		var cell := diagnostic_cell_rect(index)
+		var x := cell.position.x
+		var y := cell.position.y
+		if index > 0:
+			draw_line(Vector2(x, y), Vector2(x, cell.end.y), _color("border"))
+		_caption(Vector2(x + 6, y + 12), DIAGNOSTIC_NAMES[index], 10, "muted")
+		draw_rect(Rect2(x + 6, y + 17, 13, 13), _color("muted"), false)
+		_center(Vector2(x + 12.5, y + 28), "—", 11, "muted")
+		_caption(Vector2(x + 25, y + 28), DIAGNOSTIC_PLACEHOLDER, 12, "muted")
 
 func _draw_key(rect: Rect2, caption: String, enabled: bool) -> void:
 	draw_rect(rect, _color("panel_alt" if enabled else "background"))

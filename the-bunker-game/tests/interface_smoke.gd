@@ -99,6 +99,7 @@ func _run() -> void:
 	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
 	await _test_electrical_maintenance()
+	await _test_weld_tie_debug()
 	await _test_maintenance_resize()
 	await _test_comms_live_indications()
 	await _test_network_pan_layout()
@@ -1811,6 +1812,33 @@ func _test_electrical_maintenance() -> void:
 	check(app.page == "electrical" and not app._maintenance_mode and toggle.available, "Returning from unsupported instrument starts normal operation in initial slice")
 	app._dispatch(7)
 	check(app.page == "home", "Inactive overview BACK follows normal hierarchy")
+	app.queue_free()
+	await process_frame
+
+func _test_weld_tie_debug() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session = app.station_session
+	var model = session.state.electrical
+	check(not session.debug_weld_tie(), "Fault injection rejects outside paused developer boundary")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CLOSE + WELD BT-01"), "Paused DEBUG exposes explicit tie weld setup")
+	await process_frame
+	check(app.page == "electrical" and not session.is_config_paused() and model.readings().tie.closed and not model.tie_position_mismatch(), "Debug setup returns to electrical with latent welded contact")
+	if app.page == "electrical":
+		var overview = app._electrical_overview
+		var initial_signature: Array = overview._static_signature(model.readings())
+		_click_schematic(overview, Vector2(480, 157))
+		check(model.readings().tie.closed and model.tie_position_mismatch(), "Normal direct OPEN discovers failed position")
+		check(initial_signature != overview._static_signature(model.readings()), "Mismatch invalidates schematic visual signature")
+		check(overview._command_result.contains("POSITION MISMATCH") and not overview._command_accepted, "Operator feedback distinguishes failed movement from accepted command")
+		app._set_maintenance_mode(true)
+		_click_schematic(overview, Vector2(480, 157))
+		var details: Dictionary = overview._maintenance._details
+		check(details.get("rows", []).has(["POSITION FEEDBACK", "MISMATCH"]) and details.get("condition") == "NOT ASSESSED", "Maintenance details reveal symptom but not latent weld")
 	app.queue_free()
 	await process_frame
 

@@ -67,6 +67,7 @@ static func summary(result: Dictionary) -> String:
 			lines.append("Prepared geometry backend: " + str(result.get("mesh_backend", "none")))
 			lines.append("Ordered shape factor: " + str(result.get("shape_factor", "none")))
 			lines.append("Narrow invalidation: " + str(result.get("narrow_invalidation", false)))
+			lines.append("Section invalidation: " + str(result.get("section_invalidation", false)))
 			lines.append("Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.")
 			if result.has("resolution_audit"):
 				lines.append("Resolution audit: " + str(result.resolution_audit))
@@ -83,8 +84,12 @@ static func summary(result: Dictionary) -> String:
 				if entry.has("gauge_guard_replay_fallbacks"):
 					lines.append("  transient gauge guard native replays: %d" % entry.gauge_guard_replay_fallbacks)
 					lines.append("  guard reasons: %s | resize pending %d | rebuild pending %d" % [str(entry.get("gauge_guard_reasons", {})), entry.get("gauge_guard_resize_pending", 0), entry.get("gauge_guard_rebuild_pending", 0)])
+					lines.append("  guard empty source callbacks: %d" % entry.get("gauge_guard_empty_source", 0))
 				if entry.has("invalidation_requests"):
 					lines.append("  invalidation requests: " + str(entry.invalidation_requests))
+				if entry.has("section_assembly_passes"):
+					lines.append("  section assemblies %d | collected %d | reused %d" % [entry.section_assembly_passes, entry.sections_collected, entry.sections_reused])
+					lines.append("  section counts: " + str(entry.section_counts))
 				if entry.has("partial_text_passes"):
 					lines.append("  partial text passes %d | header %d | footer %d" % [entry.partial_text_passes, entry.partial_header_passes, entry.partial_footer_passes])
 				if entry.has("triangle_replays"):

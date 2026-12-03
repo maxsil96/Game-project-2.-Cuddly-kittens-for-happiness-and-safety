@@ -164,6 +164,19 @@ func record_sections(collected: Array[String], reused: Array[String]) -> void:
 		counts[id] = entry
 	row["section_counts"] = counts
 
+# Bounded combinations of the eight fixed reasons; distinguish requests
+# that actually reach a full or partial collection boundary.
+func record_invalidation_pass(reasons: Array[String], partial: bool) -> void:
+	if reasons.is_empty():
+		return
+	var row := _graphics_row("electrical.shapes")
+	var ordered := reasons.duplicate()
+	ordered.sort()
+	var key := ("partial:" if partial else "full:") + ",".join(ordered)
+	var counts: Dictionary = row.get("invalidation_passes", {})
+	counts[key] = int(counts.get(key, 0)) + 1
+	row["invalidation_passes"] = counts
+
 func record_invalidation_request(bucket: String, reason: String) -> void:
 	if bucket != "electrical.shapes":
 		return

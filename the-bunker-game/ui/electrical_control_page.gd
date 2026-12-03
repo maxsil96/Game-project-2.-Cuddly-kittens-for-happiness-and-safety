@@ -280,7 +280,7 @@ func _update_detail() -> void:
 					"RATED TRANSFER  %7.1f kW" % d.capacity_kw,
 					"BUS A           %s" % ("LIVE" if _snapshot.buses.A.energized else "DEAD"),
 					"BUS B           %s" % ("LIVE" if _snapshot.buses.B.energized else "DEAD")]
-				guidance = "Positive transfer is A to B. Opening the tie isolates the two buses."
+				guidance = "Positive transfer is A to B. The control reverses the requested position; the contact and transfer show actual position."
 			else:
 				lines = ["GEN OUT/AVAIL/INST   %.1f / %.1f / %.0f kW" % [d.generation_kw, d.available_generation_kw, d.installed_generation_kw],
 					"DEL / REQ / UNMET    %.1f / %.1f / %.1f kW" % [d.served_kw, d.demand_kw, d.unserved_kw],
@@ -320,6 +320,9 @@ func _diagram_operation(action: String, target: String) -> void:
 
 func _sync_operations() -> void:
 	var commands := command_slots()
+	for slot in _operation_presses.keys():
+		if _operation_presses[slot] != commands.get(slot, {}):
+			_operation_presses.erase(slot)
 	for slot in _operation_buttons:
 		var button: Button = _operation_buttons[slot]
 		var command: Dictionary = commands.get(slot, {})
@@ -371,7 +374,7 @@ func command_slots() -> Dictionary:
 		slots[5] = _command("TO BAT-B", "solar_b")
 		slots[6] = _command("DC OFF", "solar_off")
 	elif d.id == "BT-01":
-		slots[3] = _command("OPEN TIE" if d.closed else "CLOSE TIE", "open" if d.closed else "close")
+		slots[3] = _command("OPEN TIE" if d.commanded_closed else "CLOSE TIE", "open" if d.commanded_closed else "close")
 	elif not String(d.id).begins_with("BUS-"):
 		slots[3] = _command("OPEN" if d.connected else "CLOSE", "open" if d.connected else "close")
 	return slots
@@ -448,13 +451,15 @@ class EquipmentDiagram extends Control:
 					key.append([b.energized, b.unserved_kw > 0.000001,
 						"%.1f/%.1f/%.1f/%.1f/%.1f" % [b.generation_kw, b.demand_kw, b.served_kw, b.unserved_kw, b.generation_headroom_kw]])
 				var tie: Dictionary = snapshot.tie
-				key.append([tie.closed, tie.get("position_mismatch", false), tie.get("service_condition", ""), "%+.1f" % tie.power_kw, "%.0f" % tie.capacity_kw,
+				key.append([tie.closed, tie.commanded_closed, tie.get("position_mismatch", false), tie.get("service_condition", ""), "%+.1f" % tie.power_kw, "%.0f" % tie.capacity_kw,
 					_span_key(tie.power_kw / maxf(tie.capacity_kw, 0.001), 216.0),
 					0 if absf(tie.power_kw) < 0.000001 else signf(tie.power_kw)])
 		return key
 
 	func refresh(snapshot: Dictionary, selection: String) -> void:
 		var key := _visual_signature(snapshot, selection)
+		if _pressed.get("target") == "BT-01" and _pressed.get("action") in ["open", "close"] and not readings.is_empty() and readings.tie.commanded_closed != snapshot.tie.commanded_closed:
+			_pressed = {}
 		readings = snapshot
 		selected = selection
 		if key != _key:
@@ -503,7 +508,7 @@ class EquipmentDiagram extends Control:
 				for i in range(2):
 					var bus: String = ["A", "B"][i]
 					result.append(_region(Rect2(8 + i * 294, 30, 170, 190), "BUS-" + bus, "select", "BUS-" + bus + " / INSPECT"))
-				result.append(_region(Rect2(181, 88, 118, 76), "BT-01", "open" if readings.tie.closed else "close", "OPEN TIE" if readings.tie.closed else "CLOSE TIE"))
+				result.append(_region(Rect2(181, 88, 118, 76), "BT-01", "open" if readings.tie.commanded_closed else "close", "OPEN TIE" if readings.tie.commanded_closed else "CLOSE TIE"))
 				result.append(_region(Rect2(181, 30, 118, 48), "BT-01", "select", "BT-01 / INSPECT"))
 		return result
 
@@ -717,7 +722,7 @@ class EquipmentDiagram extends Control:
 		draw_line(Vector2(169, 119), Vector2(192, 119), accent if readings.buses.A.energized else dim, 2)
 		draw_line(Vector2(288, 119), Vector2(311, 119), accent if readings.buses.B.energized else dim, 2)
 		_contact(240, 119, tie.closed, readings.buses.A.energized, readings.buses.B.energized, "BT-01", 96)
-		_center(240, 151, "OPEN >" if tie.closed else "CLOSE >", 11)
+		_center(240, 151, "OPEN >" if tie.commanded_closed else "CLOSE >", 11)
 		_center(240, 192, "%+.1f kW" % tie.power_kw, 14)
 		_center(240, 244, "TIE TRANSFER / %.0f kW RATED" % tie.capacity_kw, 13)
 		var rect := Rect2(24, 264, 432, 24)

@@ -38,6 +38,7 @@ var _background: ColorRect
 var _alert_rule: ColorRect
 var _maintenance_frame: Control
 var _palette := "amber"
+var _palette_applied := false
 var _generation: Array[int] = [0,0,0,0,0,0,0,0,0,0]
 
 func _ready() -> void:
@@ -203,7 +204,11 @@ func invalidate_pointer_presses() -> void:
 		button.cancel_command_press()
 
 func apply_palette(id: String) -> void:
+	# Navigation still invalidates commands and refreshes readings separately.
+	if _palette_applied and id == _palette:
+		return
 	_palette = id
+	_palette_applied = true
 	theme = Palettes.make_theme(id)
 	_background.color = Palettes.color(id, "background")
 	_alert_rule.color = Palettes.color(id, "border")

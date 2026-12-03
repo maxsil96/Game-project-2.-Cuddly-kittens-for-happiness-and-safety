@@ -693,6 +693,7 @@ func _render() -> void:
 		shell.content.add_child(_logistics_page)
 		_logistics_page.facility_requested.connect(_open_logistics_facility.bind(_logistics_page))
 		if page == "logistics":
+			_refresh_logistics_traffic()
 			_bind(captions, 0, "RECLAM.", "logistics_reclamation")
 			_bind(captions, 1, "WAREHOUSE", "logistics_warehouse")
 			_bind(captions, 2, "SERVICE", "logistics_service")
@@ -1098,9 +1099,15 @@ func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 			service.refresh({"material": station_session.state.logistics_material_reading()})
 	# Diagnostics and schedule are static placeholders; no model query needed.
 
+func _refresh_logistics_traffic() -> void:
+	if page == "logistics" and is_instance_valid(_logistics_page) and _logistics_page.is_visible_in_tree() and not _logistics_page.preview_activity:
+		_logistics_page.refresh_traffic(station_session.state.logistics_traffic_readings())
+
 func _refresh_overview() -> void:
 	if is_instance_valid(_logistics_page) and _logistics_page is ServiceCenterPage:
 		_refresh_service_instrument(_logistics_page as ServiceCenterPage)
+	elif page == "logistics":
+		_refresh_logistics_traffic()
 	_refresh_archive()
 	_update_data_indicator()
 	var active_alerts := station_session.state.alerts.readings()

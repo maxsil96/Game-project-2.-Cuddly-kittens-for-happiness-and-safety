@@ -19,6 +19,8 @@ var shape_factor := "none"
 # Session-local SHAPES invalidation comparator. No new drawing surfaces.
 var narrow_invalidation := false
 var section_invalidation := false
+var prepared_reuse := false
+var _previous_runs: Array = []
 # Fixed authored sections, owned exclusively by this instrument instance.
 var _sections: Dictionary = {}
 var _section_collected: Array[String] = []
@@ -248,6 +250,7 @@ func _invalidate_static(reason: String = "full") -> void:
 				_pending_capture_reasons.append(classified)
 	if section_invalidation and reason in ["full", "resize", "transform", "guard"]:
 		_sections.clear()
+		_previous_runs.clear()
 	if narrow_invalidation and _native_geometry and shape_factor == "shapes":
 		match reason:
 			"header": _header_dirty = true
@@ -305,6 +308,19 @@ func _rebuild_static_cache() -> void:
 	var gauge_changed := gauge_geometry and (next_scale != _gauge_scale or _gauge_spans != _next_gauge_spans or _background_indices != _next_background_indices)
 	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands or gauge_changed
 	if geometry_changed:
+		var classify := capture != null and _native_geometry and shape_factor == "shapes"
+		var change: Dictionary = {}
+		if classify:
+			capture.begin_scope("ui.electrical.geometry.classify")
+			if _geometry_commands.is_empty() or _gauge_spans.is_empty():
+				change = {"kind": "initial", "gauges": []}
+			elif _geometry_resize_pending or next_scale != _gauge_scale:
+				change = {"kind": "layout", "gauges": []}
+			else:
+				change = GaugeBatch.classify_source_change(_geometry_commands, _gauge_spans, _background_indices, _next_geometry, _next_gauge_spans, _next_background_indices)
+			capture.end_scope()
+		if next_scale != _gauge_scale or _geometry_resize_pending or not prepared_reuse:
+			_previous_runs.clear()
 		if _native_geometry and (batched_geometry or mesh_geometry) and (_geometry_commands != _next_geometry or _batch_stats.is_empty() or gauge_changed):
 			if capture != null:
 				capture.begin_scope("ui.electrical." + _native_geometry_mode() + ".prepare" if gauge_geometry else ("ui.electrical.mixed.prepare" if mixed_geometry else ("ui.electrical.mesh.prepare" if mesh_geometry else "ui.electrical.batch.prepare")))
@@ -322,11 +338,18 @@ func _rebuild_static_cache() -> void:
 				_gauge_spans = _next_gauge_spans
 				if capture != null:
 					capture.end_scope()
-			var prepared := PreparedStroke.prepare(input, mixed_geometry, shape_factor, authorized) if mesh_geometry else StrokeBatch.prepare(input, true)
+			var reuse_enabled := prepared_reuse and section_invalidation and shape_factor == "shapes"
+			var prior: Variant = _previous_runs if reuse_enabled else null
+			var prepared := PreparedStroke.prepare(input, mixed_geometry, shape_factor, authorized, prior) if mesh_geometry else StrokeBatch.prepare(input, true)
+			_previous_runs = prepared.get("runs", [])
 			_batch_commands = prepared.commands
 			_batch_stats = prepared.stats
 			if capture != null:
 				capture.end_scope()
+				if classify:
+					capture.record_preparation_work(prepared.get("reuse", {"generated_groups": _batch_stats.triangle_groups, "generated_vertices": _batch_stats.vertices, "generated_indices": _batch_stats.indices}))
+		if classify:
+			capture.record_geometry_change(change.kind, change.gauges, int(_gauge_stats.get("batched_gauges", 0)))
 		_geometry_commands = _next_geometry
 		_geometry_resize_pending = false
 		if _native_geometry:
@@ -633,6 +656,7 @@ func _draw_static() -> void:
 	_bg = Palettes.color(palette_id, "background")
 	if _readings.is_empty():
 		_sections.clear()
+		_previous_runs.clear()
 		_text(Vector2(12, 27), "ELECTRICAL", 24, _ink)
 		_line(Vector2(8, 52), Vector2(952, 52), _frame)
 		_text(Vector2(8, 80), "NO TELEMETRY", 15, _warn)
@@ -701,6 +725,7 @@ func _draw_sections() -> void:
 	var style: Array = [palette_id, _font, _accent, _ink, _dim, _frame, _warn, _bg]
 	if style != _section_style:
 		_sections.clear()
+		_previous_runs.clear()
 		_section_style = style
 	var r := _readings
 	var live: Array = [r.buses.A.energized, r.buses.B.energized]

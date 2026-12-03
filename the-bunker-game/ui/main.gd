@@ -734,7 +734,7 @@ func _render() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview)
+			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset())
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -1680,7 +1680,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test"]:
 		return
 	match action:
 		"debug":
@@ -1698,6 +1698,17 @@ func _configuration_action(action: String) -> void:
 				_data_archive_view_id = ""
 				_data_software_selection = ""
 				page = "data"
+				_render()
+		"test_logistics_mixed", "test_logistics_fleet_loss":
+			if page == "settings" and _debug_view_open and not _profiler_open:
+				var preset := "mixed" if action == "test_logistics_mixed" else "fleet_loss"
+				if station_session.start_logistics_debug(preset):
+					_reset_loaded_workspaces()
+					page = "logistics_service"
+					_render()
+		"end_logistics_test":
+			if page == "settings" and _debug_view_open and not _profiler_open and station_session.end_logistics_debug():
+				_reset_loaded_workspaces()
 				_render()
 		"test_power":
 			if page == "settings" and _debug_view_open:
@@ -1743,7 +1754,8 @@ func _close_debug_view() -> void:
 func _profile_environment() -> Dictionary:
 	return {"time_rate": station_session.time_rate(), "vsync": preferences.vsync_enabled,
 		"fps_limit": preferences.fps_limit, "resolution": str(get_viewport_rect().size),
-		"power_static_cache": _power_static_cache, "logistics_activity_preview": _logistics_activity_preview}
+		"power_static_cache": _power_static_cache, "logistics_activity_preview": _logistics_activity_preview,
+		"logistics_debug_preset": station_session.logistics_debug_preset()}
 
 func _start_live_profile() -> void:
 	_profile_capture = SimulationProfiler.new()
@@ -2067,6 +2079,8 @@ func _confirm_quit() -> void:
 
 func _update_status() -> void:
 	shell.time_status.text = "PAUSED / %d×" % station_session.time_rate() if station_session.is_config_paused() else "TIME %d×" % station_session.time_rate()
+	if not station_session.logistics_debug_preset().is_empty():
+		shell.time_status.text = "TEST / " + shell.time_status.text
 	shell.time_status.show()
 	var notices := PackedStringArray()
 	for notice in [_vsync_notice, _notice, _resolution_notice]:

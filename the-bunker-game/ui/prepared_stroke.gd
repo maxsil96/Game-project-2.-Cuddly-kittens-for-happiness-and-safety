@@ -53,13 +53,27 @@ static func eligible(command: Array) -> bool:
 
 # Four independent vertices per quad; preserve native triangle diagonal and
 # per-line quad order. No general triangulation or cross-stroke vertex merging.
-static func _quad(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array, a: Vector2, b: Vector2, c: Vector2, d: Vector2, ca: Color, cb: Color, cc: Color, cd: Color) -> void:
-	var base := points.size()
-	points.append_array(PackedVector2Array([a, b, c, d]))
-	colors.append_array(PackedColorArray([ca, cb, cc, cd]))
-	indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+static func _quad(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array, quad_index: int, a: Vector2, b: Vector2, c: Vector2, d: Vector2, ca: Color, cb: Color, cc: Color, cd: Color) -> void:
+	var base := quad_index * 4
+	var index := quad_index * 6
+	points[base] = a
+	points[base + 1] = b
+	points[base + 2] = c
+	points[base + 3] = d
+	colors[base] = ca
+	colors[base + 1] = cb
+	colors[base + 2] = cc
+	colors[base + 3] = cd
+	indices[index] = base
+	indices[index + 1] = base + 1
+	indices[index + 2] = base + 2
+	indices[index + 3] = base
+	indices[index + 4] = base + 2
+	indices[index + 5] = base + 3
 
-static func _append_line(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array, command: Array) -> void:
+# Buffers are sized once per compatible run, rather than allocating arrays
+# for each individual quad. The line's position in the run sets its offsets.
+static func _write_line(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array, command: Array, line_index: int) -> void:
 	var a: Vector2 = command[1]
 	var b: Vector2 = command[2]
 	var ink: Color = command[3]
@@ -75,15 +89,15 @@ static func _append_line(points: PackedVector2Array, colors: PackedColorArray, i
 	var f := FEATHER * w if w < 1.0 else FEATHER
 	var side := n * f
 	var cap := diff.normalized() * f
-	_quad(points, colors, indices, bl, br, er, el, ink, ink, ink, ink)
-	_quad(points, colors, indices, bl, bl + side, el + side, el, ink, clear, clear, ink)
-	_quad(points, colors, indices, br, br - side, er - side, er, ink, clear, clear, ink)
-	_quad(points, colors, indices, bl, bl + cap, br + cap, br, ink, clear, clear, ink)
-	_quad(points, colors, indices, el, el - cap, er - cap, er, ink, clear, clear, ink)
-	_quad(points, colors, indices, bl, bl + cap, bl + side + cap, bl + side, ink, clear, clear, clear)
-	_quad(points, colors, indices, br, br + cap, br - side + cap, br - side, ink, clear, clear, clear)
-	_quad(points, colors, indices, el, el - cap, el + side - cap, el + side, ink, clear, clear, clear)
-	_quad(points, colors, indices, er, er - cap, er - side - cap, er - side, ink, clear, clear, clear)
+	_quad(points, colors, indices, line_index * 9 + 0, bl, br, er, el, ink, ink, ink, ink)
+	_quad(points, colors, indices, line_index * 9 + 1, bl, bl + side, el + side, el, ink, clear, clear, ink)
+	_quad(points, colors, indices, line_index * 9 + 2, br, br - side, er - side, er, ink, clear, clear, ink)
+	_quad(points, colors, indices, line_index * 9 + 3, bl, bl + cap, br + cap, br, ink, clear, clear, ink)
+	_quad(points, colors, indices, line_index * 9 + 4, el, el - cap, er - cap, er, ink, clear, clear, ink)
+	_quad(points, colors, indices, line_index * 9 + 5, bl, bl + cap, bl + side + cap, bl + side, ink, clear, clear, clear)
+	_quad(points, colors, indices, line_index * 9 + 6, br, br + cap, br - side + cap, br - side, ink, clear, clear, clear)
+	_quad(points, colors, indices, line_index * 9 + 7, el, el - cap, el + side - cap, el + side, ink, clear, clear, clear)
+	_quad(points, colors, indices, line_index * 9 + 8, er, er - cap, er - side - cap, er - side, ink, clear, clear, clear)
 
 static func prepare(source: Array) -> Dictionary:
 	var output: Array = []
@@ -116,8 +130,11 @@ static func prepare(source: Array) -> Dictionary:
 			var points := PackedVector2Array()
 			var colors := PackedColorArray()
 			var indices := PackedInt32Array()
+			points.resize(length * 36)
+			colors.resize(length * 36)
+			indices.resize(length * 54)
 			for index in range(i, end):
-				_append_line(points, colors, indices, source[index])
+				_write_line(points, colors, indices, source[index], index - i)
 			output.append(["triangles", indices, points, colors])
 			grouped_lines += length
 			groups += 1
@@ -133,6 +150,6 @@ static func prepare(source: Array) -> Dictionary:
 		"eligible_lines": eligible_lines, "grouped_lines": grouped_lines,
 		"singleton_lines": singletons, "unsupported_lines": unsupported_lines,
 		"triangle_groups": groups, "run_sizes": run_sizes,
-		"vertices": vertices, "indices": index_count, "triangles": index_count / 3,
+		"vertices": vertices, "indices": index_count, "triangles": grouped_lines * 18,
 		"hairline_runs": thin.stats.hairline_runs, "hairline_source_entries": hairlines,
 		"fallback_entries": source.size() - grouped_lines - hairlines}}

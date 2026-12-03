@@ -46,8 +46,12 @@ var _next_text: Array = []
 var _collecting := false
 var _rebuild_pending := false
 var _geometry_resize_pending := false
+var _size_request_pending := true
 var _geometry_pixels := Vector2i.ZERO
 var _gauge_fill_texture: ImageTexture
+# Immutable style pairs for the four supported palettes, plus one neutral mask.
+static var _shared_hit_styles: Dictionary = {}
+static var _shared_gauge_mask: ImageTexture
 
 func _init(palette: String = "amber", destination: String = SERVICE) -> void:
 	super(palette, destination, false)
@@ -95,12 +99,17 @@ func _add_hit(key: String, rect: Rect2, callback: Callable, hint: String) -> voi
 	button.focus_mode = Control.FOCUS_NONE
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.tooltip_text = hint
+	if not _shared_hit_styles.has(palette_id):
+		var outlines: Array[StyleBoxFlat] = []
+		for width in [0, 2]:
+			var outline := StyleBoxFlat.new()
+			outline.draw_center = false
+			outline.border_color = _color("accent")
+			outline.set_border_width_all(width)
+			outlines.append(outline)
+		_shared_hit_styles[palette_id] = outlines
 	for style in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
-		var outline := StyleBoxFlat.new()
-		outline.draw_center = false
-		outline.border_color = _color("accent")
-		outline.set_border_width_all(0 if style in ["normal", "disabled"] else 2)
-		button.add_theme_stylebox_override(style, outline)
+		button.add_theme_stylebox_override(style, _shared_hit_styles[palette_id][0 if style in ["normal", "disabled"] else 1])
 	button.set_command_binding([instrument, key])
 	button.command_pressed.connect(callback)
 	add_child(button)
@@ -289,12 +298,14 @@ func command_feedback(result: Dictionary) -> void:
 func _create_render_cache() -> void:
 	# White segmented mask shared by every gauge. Completed segments draw
 	# as one cropped texture; a final fractional segment is one rectangle.
-	# The mask is created once, not rebuilt as charge changes.
-	var mask := Image.create_empty(GAUGE_SIZE.x, GAUGE_SIZE.y, false, Image.FORMAT_RGBA8)
-	mask.fill(Color.TRANSPARENT)
-	for i in range(CHARGE_SEGMENTS):
-		mask.fill_rect(Rect2i(i * GAUGE_PITCH, 0, GAUGE_FILL_WIDTH, GAUGE_SIZE.y), Color.WHITE)
-	_gauge_fill_texture = ImageTexture.create_from_image(mask)
+	# Palette-independent and immutable across visits.
+	if _shared_gauge_mask == null:
+		var mask := Image.create_empty(GAUGE_SIZE.x, GAUGE_SIZE.y, false, Image.FORMAT_RGBA8)
+		mask.fill(Color.TRANSPARENT)
+		for i in range(CHARGE_SEGMENTS):
+			mask.fill_rect(Rect2i(i * GAUGE_PITCH, 0, GAUGE_FILL_WIDTH, GAUGE_SIZE.y), Color.WHITE)
+		_shared_gauge_mask = ImageTexture.create_from_image(mask)
+	_gauge_fill_texture = _shared_gauge_mask
 	_geometry_viewport = SubViewport.new()
 	_geometry_viewport.name = "ServiceGeometryCache"
 	_geometry_viewport.disable_3d = true
@@ -303,6 +314,7 @@ func _create_render_cache() -> void:
 	_geometry_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_geometry_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
 	_geometry_viewport.size_2d_override_stretch = true
+	_geometry_viewport.size = Vector2i(2, 2)
 	add_child(_geometry_viewport)
 	_geometry_surface = Control.new()
 	_geometry_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -331,8 +343,13 @@ func _viewport_size_changed() -> void:
 	_invalidate_render()
 
 func _resize_render_cache() -> void:
-	if not is_instance_valid(_geometry_viewport) or not is_visible_in_tree() or size.x <= 0.0 or size.y <= 0.0:
+	if not is_instance_valid(_geometry_viewport):
 		return
+	_size_request_pending = true
+	_invalidate_render()
+
+func _apply_render_size() -> void:
+	_size_request_pending = false
 	var screen_scale := get_screen_transform().get_scale().abs()
 	var pixels := Vector2i(clampi(ceili(size.x * screen_scale.x), 2, 4096), clampi(ceili(size.y * screen_scale.y), 2, 4096))
 	var logical := Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
@@ -348,7 +365,7 @@ func _resize_render_cache() -> void:
 func _invalidate_render() -> void:
 	if not is_instance_valid(_geometry_viewport):
 		queue_redraw()
-	elif is_visible_in_tree() and not _rebuild_pending:
+	elif is_inside_tree() and is_visible_in_tree() and not _rebuild_pending:
 		_rebuild_pending = true
 		_rebuild_render_cache.call_deferred()
 
@@ -356,6 +373,8 @@ func _rebuild_render_cache() -> void:
 	_rebuild_pending = false
 	if not is_inside_tree() or not is_visible_in_tree() or not is_instance_valid(_geometry_viewport) or size.x <= 0.0 or size.y <= 0.0:
 		return
+	if _size_request_pending:
+		_apply_render_size()
 	_next_geometry = []
 	_next_text = []
 	_collecting = true

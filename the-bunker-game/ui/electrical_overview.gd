@@ -46,6 +46,7 @@ var _text_canvas: Control
 var _collecting_static := false
 var _static_rebuild_pending := false
 var _geometry_resize_pending := true
+var _size_request_pending := true
 var _geometry_commands: Array = []
 var _text_commands: Array = []
 var _next_geometry: Array = []
@@ -77,6 +78,7 @@ func _ready() -> void:
 	if _cache_static:
 		_create_static_cache()
 		get_viewport().size_changed.connect(_resize_static_cache)
+		visibility_changed.connect(_cache_visibility_changed)
 	else:
 		_static_target = self
 	_interaction_canvas = Control.new()
@@ -104,6 +106,7 @@ func _create_static_cache() -> void:
 	_static_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_static_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
 	_static_viewport.size_2d_override_stretch = true
+	_static_viewport.size = Vector2i(2, 2)
 	add_child(_static_viewport)
 	_static_surface = Control.new()
 	_static_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -139,8 +142,18 @@ func _create_static_cache() -> void:
 func _resize_static_cache() -> void:
 	if not is_instance_valid(_static_viewport):
 		return
-	if size.x <= 0.0 or size.y <= 0.0:
+	_size_request_pending = true
+	_invalidate_static()
+
+func _cache_visibility_changed() -> void:
+	if not is_visible_in_tree():
+		_static_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_geometry_resize_pending = true
 		return
+	_resize_static_cache()
+
+func _apply_static_size() -> void:
+	_size_request_pending = false
 	# Match the current on-screen pixel density, not the 960x450 design grid.
 	var screen_scale := get_screen_transform().get_scale().abs()
 	var pixels := Vector2i(ceili(size.x * screen_scale.x), ceili(size.y * screen_scale.y))
@@ -156,13 +169,12 @@ func _resize_static_cache() -> void:
 	_static_surface.size = size
 	_geometry_resize_pending = true
 	_text_canvas.queue_redraw()
-	_invalidate_static()
 
 func _invalidate_static() -> void:
 	if is_instance_valid(_static_surface):
 		# Coalesce the snapshot, diagnostics and command-result publications
 		# from one command/tick into a single coherent presentation update.
-		if not _static_rebuild_pending:
+		if is_inside_tree() and is_visible_in_tree() and not _static_rebuild_pending:
 			_static_rebuild_pending = true
 			_rebuild_static_cache.call_deferred()
 	else:
@@ -170,8 +182,10 @@ func _invalidate_static() -> void:
 
 func _rebuild_static_cache() -> void:
 	_static_rebuild_pending = false
-	if not is_inside_tree() or not is_instance_valid(_static_surface):
+	if not is_inside_tree() or not is_visible_in_tree() or not is_instance_valid(_static_surface) or size.x <= 0.0 or size.y <= 0.0:
 		return
+	if _size_request_pending:
+		_apply_static_size()
 	_next_geometry = []
 	_next_text = []
 	_collecting_static = true
@@ -1527,7 +1541,7 @@ class RetainedHalos:
 					draw_rect(symbol.rect, Color(color, 1.0), false, 3.5)
 
 # Two 2D instanced batches: a combined luminous tail, and its bright dot.
-# Textures are generated once per instrument palette, no shaders or readbacks.
+# Immutable textures are generated once per supported palette, no shaders or readbacks.
 # Only transforms change per frame; clipped tail lengths remain exact.
 class BatchedParticles:
 	extends Node2D
@@ -1536,6 +1550,10 @@ class BatchedParticles:
 	const TAIL_LENGTH := 6.0
 	const TAIL_HEIGHT := 7.0
 	const DOT_SIZE := 4.0
+	# Only two fixed quad dimensions and four supported palettes are used.
+	# MultiMeshes, transforms and instance buffers remain instrument-local.
+	static var _shared_quads: Dictionary = {}
+	static var _shared_textures: Dictionary = {}
 	var palette_id := "amber"
 	var _routes: Array[Dictionary] = []
 	var _route_key: Array = []
@@ -1553,11 +1571,13 @@ class BatchedParticles:
 
 	func _make_batch(dimensions: Vector2) -> MultiMeshInstance2D:
 		var batch := MultiMeshInstance2D.new()
-		var quad := QuadMesh.new()
-		quad.size = dimensions
+		if not _shared_quads.has(dimensions):
+			var quad := QuadMesh.new()
+			quad.size = dimensions
+			_shared_quads[dimensions] = quad
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_2D
-		instances.mesh = quad
+		instances.mesh = _shared_quads[dimensions]
 		# The whole instrument is a conservative bound. Do not recalculate
 		# instance bounds for moving particles every frame.
 		instances.custom_aabb = AABB(Vector3(-16.0, -16.0, -1.0), Vector3(992.0, 482.0, 2.0))
@@ -1603,6 +1623,10 @@ class BatchedParticles:
 		dot_count = 0
 
 	func _update_textures() -> void:
+		if _shared_textures.has(palette_id):
+			_tails.texture = _shared_textures[palette_id][0]
+			_dots.texture = _shared_textures[palette_id][1]
+			return
 		var accent := Palettes.color(palette_id, "accent")
 		var bright := Palettes.color(palette_id, "text_bright")
 		# One cross-section encodes the original 5px translucent outer line
@@ -1626,6 +1650,7 @@ class BatchedParticles:
 				# The old circle was a filled 1.7px radius, without explicit AA.
 				dot.set_pixel(x, y, Color(bright, 1.0 if at.length() <= 1.7 else 0.0))
 		_dots.texture = ImageTexture.create_from_image(dot)
+		_shared_textures[palette_id] = [_tails.texture, _dots.texture]
 
 	# Godot's 2D MultiMesh buffer layout is two padded rows of four floats.
 	# x/y are basis columns, origin is the translated mesh center.

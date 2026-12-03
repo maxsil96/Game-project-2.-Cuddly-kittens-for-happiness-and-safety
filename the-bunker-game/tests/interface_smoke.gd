@@ -81,6 +81,7 @@ func _run() -> void:
 	await _test_configuration_layout()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
+	await _test_instrument_entry_resources()
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
@@ -1881,6 +1882,7 @@ func _test_weld_tie_debug() -> void:
 			app._dispatch(7)
 			await process_frame
 		overview = app._electrical_overview
+		check(is_instance_valid(overview._tie_fault_effect) and overview._tie_fault_effect.is_processing(), "Faulted overview reentry reconstructs retained mismatch layer")
 		app._set_maintenance_mode(true)
 		_click_schematic(overview, Vector2(480, 157))
 		var details: Dictionary = overview._maintenance._details
@@ -1957,6 +1959,20 @@ func _test_weld_tie_debug() -> void:
 			check(overlay._popup_hover.is_empty(), "Pointer exit clears button highlight")
 			_comms_click(repair_point)
 			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false), "Actual popup repair request dispatches")
+			var dispatched_state: Dictionary = state.export_state()
+			app._dispatch(4)
+			_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+			await process_frame
+			check(app.page == "logistics_service" and state.export_state() == dispatched_state, "Service navigation during active repair preserves station state")
+			app._dispatch(1)
+			await process_frame
+			overview = app._electrical_overview
+			check(is_instance_valid(overview._tie_fault_effect) and overview._tie_fault_effect.is_processing(), "Repair in flight retains fault animation after reentry")
+			app._set_maintenance_mode(true)
+			_click_schematic(overview, Vector2(480, 157))
+			overlay = overview._maintenance
+			origin = overlay.get_global_rect().position
+			check(overlay._details.service_rows[0][1].contains("REPAIR") and not overlay.action_available("REPAIR", "BT-01"), "Reopened maintenance reads current repair rather than stale eligibility")
 			session.advance(40.0)
 			check(overlay._details.condition == "VERIFY AFTER REPAIR" and overlay._details.service_rows[2][1].begins_with("SUCCESS") and not overlay.action_available("REPAIR", "BT-01") and not model.readings().tie.closed and not model.tie_position_mismatch(), "Repair follows previous OPEN but receipt is not physical health verification")
 			app._dispatch(7)
@@ -4784,6 +4800,132 @@ func _test_profiler_interface() -> void:
 	check(not app._profile_result.is_empty() and _press_config_button(app, "BACK / DEBUG") and app._debug_view_open, "Profiler back retains DEBUG hierarchy")
 	app._dispatch(7)
 	check(not app._debug_view_open and app.page == "settings", "DEBUG back remains CONFIG")
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _test_instrument_entry_resources() -> void:
+	var path := "user://entry_resources_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	var theme_before: Theme = app.shell.theme
+	var font_before: Font = theme_before.default_font
+	check(font_before == Palettes.technical_font(), "Shell and technical instruments use the same configured font")
+	app._start_live_profile()
+	app._dispatch(1)
+	await process_frame
+	await process_frame
+	var power = app._electrical_overview
+	power._rebuild_static_cache()
+	var tail: Texture2D = power._effects._particles._tails.texture
+	var dot: Texture2D = power._effects._particles._dots.texture
+	var tail_batch: MultiMesh = power._effects._particles._tails.multimesh
+	var dot_batch: MultiMesh = power._effects._particles._dots.multimesh
+	check(app.shell.theme == theme_before and power.get_theme_default_font() == font_before, "Same-palette navigation retains shell theme and font")
+	check(not power._geometry_commands.is_empty() and not power._size_request_pending, "Initial electrical entry composes latest valid geometry size")
+	var initial_pixels: Vector2i = power._static_viewport.size
+	power._resize_static_cache()
+	power._resize_static_cache()
+	check(power._size_request_pending and power._static_viewport.size == initial_pixels, "Electrical resize requests do not allocate immediately")
+	power._rebuild_static_cache()
+	check(not power._size_request_pending and power._static_viewport.size == initial_pixels, "Electrical coalesced sizing retains stable target dimensions")
+	app._dispatch(7)
+	check(not power.is_inside_tree(), "Electrical page is detached on departure")
+	app._dispatch(1)
+	var next_power = app._electrical_overview
+	check(next_power != power and next_power._effects._particles._tails.multimesh != tail_batch and next_power._effects._particles._dots.multimesh != dot_batch, "Electrical reentry owns independent instance buffers")
+	check(next_power._effects._particles._tails.texture == tail and next_power._effects._particles._dots.texture == dot, "Electrical reentry shares immutable textures")
+	check(next_power._effects._particles._tails.multimesh.mesh == tail_batch.mesh and next_power._effects._particles._dots.multimesh.mesh == dot_batch.mesh, "Electrical reentry shares fixed quad meshes")
+	# The first page may still have a deferred callback queued. It must not
+	# touch a detached viewport or the replacement page.
+	power._rebuild_static_cache()
+	await process_frame
+	await process_frame
+	next_power._rebuild_static_cache()
+	check(not next_power._geometry_commands.is_empty(), "Rapid electrical reentry composes independent fresh geometry")
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	await process_frame
+	await process_frame
+	var service: ServiceCenterPage = app._logistics_page
+	service._rebuild_render_cache()
+	var mask: Texture2D = service._gauge_fill_texture
+	var normal: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal")
+	var hover: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
+	check(service._font == font_before and service.hit_buttons["RBAY-01:slot:0"].get_theme_stylebox("hover") == hover and normal != hover, "Service shares font and identical immutable hit styles")
+	var service_pixels: Vector2i = service._geometry_viewport.size
+	service._viewport_size_changed()
+	service._viewport_size_changed()
+	check(service._size_request_pending and service._geometry_viewport.size == service_pixels, "Service resize requests do not allocate immediately")
+	service._rebuild_render_cache()
+	check(not service._size_request_pending and service._geometry_viewport.size == service_pixels, "Service coalesced sizing retains stable target dimensions")
+	var held = service.hit_buttons["logistics_schedule"]
+	held.button_down.emit()
+	app._dispatch(7)
+	held.pressed.emit()
+	check(app.page == "logistics" and not service.is_inside_tree(), "Detached service held command cannot navigate")
+	service._rebuild_render_cache()
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	var next_service: ServiceCenterPage = app._logistics_page
+	check(next_service != service and next_service.hit_buttons["logistics_schedule"] != held and next_service.selected_id.is_empty() and next_service._confirm_id.is_empty(), "Service reentry creates fresh commands and selection")
+	check(next_service._gauge_fill_texture == mask and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal") == normal and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover") == hover, "Service reentry reuses immutable styles and neutral mask")
+	await process_frame
+	await process_frame
+	next_service._rebuild_render_cache()
+	check(not next_service._geometry_commands.is_empty() and app.shell.theme == theme_before, "Repeated service entry retains theme and rebuilds current geometry")
+	app._dispatch(6)
+	var report: Dictionary = app._profile_result.profile
+	var scopes: Array = report.scopes.map(func(row: Dictionary) -> String: return row.scope)
+	for scope in ["ui.navigation.electrical", "ui.navigation.service", "ui.navigation.palette",
+		"ui.electrical.initialize", "ui.service.initialize", "ui.electrical.initial_readings", "ui.service.initial_readings",
+		"ui.electrical.geometry.first", "ui.service.geometry.first"]:
+		check(scope in scopes, "Live capture records " + scope)
+	var navigation: Dictionary = report.frames.navigation
+	for destination in ["electrical", "service"]:
+		check(navigation.get(destination + ".first", {}).get("visits", 0) == 1 and navigation.get(destination + ".repeat", {}).get("visits", 0) == 1, "Navigation capture distinguishes first and repeat " + destination)
+	check(app.station_session.state.export_state() == baseline, "Entry resource reuse and capture do not change station state")
+	var alternate := "spacecraft_blue" if app.preferences.palette != "spacecraft_blue" else "amber"
+	app.shell.apply_palette(alternate)
+	check(app.shell.theme != theme_before and app.shell.theme.default_font == font_before, "Actual palette change creates a new theme with shared font")
+	var colored := ServiceCenterPage.new(alternate)
+	colored.size = Vector2(640, 300)
+	root.add_child(colored)
+	colored.refresh(app.station_session.state.logistics_readings())
+	colored.size = Vector2(700, 330)
+	colored.size = Vector2(800, 375)
+	colored._rebuild_render_cache()
+	var expected := Vector2i(clampi(ceili(colored.size.x * absf(colored.get_screen_transform().get_scale().x)), 2, 4096), clampi(ceili(colored.size.y * absf(colored.get_screen_transform().get_scale().y)), 2, 4096))
+	check(colored._geometry_pixels == expected and colored._gauge_fill_texture == mask, "Service uses final layout dimensions and palette-independent mask")
+	check(colored.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover") != hover and colored.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover").border_color == Palettes.color(alternate, "accent"), "Alternate palette uses its own immutable outline")
+	colored.hide()
+	var hidden_pixels: Vector2i = colored._geometry_pixels
+	colored.size = Vector2(880, 405)
+	colored._rebuild_render_cache()
+	check(colored._geometry_pixels == hidden_pixels and colored._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Hidden service defers allocation and disables rendering")
+	colored.show()
+	colored._rebuild_render_cache()
+	check(not colored._size_request_pending and colored._geometry_pixels != hidden_pixels, "Visible service applies latest requested dimensions")
+	root.remove_child(colored)
+	colored._rebuild_render_cache()
+	colored.queue_free()
+	# Synthetic frame gaps validate bounded attribution, not host performance.
+	var capture := Profiler.new()
+	capture.record_navigation("electrical")
+	capture.record_frame_gap(20)
+	capture.record_frame_gap(30)
+	capture.record_frame_gap(1000)
+	capture.record_navigation("electrical")
+	capture.record_frame_gap(40)
+	capture.cancel_navigation_window()
+	capture.record_frame_gap(2000)
+	var gaps: Dictionary = capture.report().frames.navigation
+	check(gaps["electrical.first"] == {"visits": 1, "gaps": 2, "max_gap_us": 30} and gaps["electrical.repeat"] == {"visits": 1, "gaps": 1, "max_gap_us": 40}, "Navigation gaps are bounded and cancel on departure")
 	app.queue_free()
 	await process_frame
 	if FileAccess.file_exists(path):

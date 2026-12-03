@@ -33,6 +33,7 @@ const DataPage = preload("res://ui/data_page.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
+const PresentationResources = preload("res://ui/presentation_resources.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -142,6 +143,7 @@ var _power_static_cache := true
 var _native_geometry := false
 var _graphics_uncapped := false
 var _workspace_geometry: WorkspaceGeometry
+var _presentation_resources := PresentationResources.new()
 var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
 var _session_view_open := false
@@ -729,6 +731,7 @@ func _render_page() -> void:
 		var service := ServiceCenterPage.new(preferences.palette, page, _native_geometry)
 		_logistics_page = service
 		service.presentation_profiler = _active_presentation_profiler
+		service.shared_resources = _presentation_resources
 		if page == ServiceCenterPage.SERVICE and not _native_geometry:
 			service.workspace_geometry = _workspace_geometry
 		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -822,6 +825,7 @@ func _render_page() -> void:
 			navigation_capture.begin_scope("ui.electrical.initialize")
 		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_static_cache, _native_geometry)
 		_electrical_overview.presentation_profiler = _active_presentation_profiler
+		_electrical_overview.shared_resources = _presentation_resources
 		if _power_static_cache and not _native_geometry:
 			_electrical_overview.workspace_geometry = _workspace_geometry
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL

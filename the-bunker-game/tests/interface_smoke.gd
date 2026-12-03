@@ -3340,6 +3340,24 @@ func _test_rendering_preferences() -> void:
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
 	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "NATIVE") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG selects layered NATIVE and resumes POWER")
+	await process_frame
+	await process_frame
+	var native_power = app._electrical_overview
+	native_power._rebuild_static_cache()
+	check(native_power._native_geometry and native_power._cache_static and not is_instance_valid(native_power._static_viewport) and native_power._static_surface.get_parent() == native_power and not native_power._geometry_commands.is_empty(), "NATIVE POWER retains layered commands without offscreen target")
+	check(native_power._effects.is_processing() and not app._workspace_geometry.owns(native_power), "NATIVE POWER retains animation without workspace lease")
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	await process_frame
+	await process_frame
+	var native_service: ServiceCenterPage = app._logistics_page
+	native_service._rebuild_render_cache()
+	check(native_service._native_geometry and not is_instance_valid(native_service._geometry_viewport) and native_service._geometry_surface.get_parent() == native_service and not native_service._geometry_commands.is_empty(), "NATIVE Service Center retains layered commands without offscreen target")
+	check(not app._workspace_geometry.owns(native_service) and native_service.hit_buttons.has("IBAY-01:slot:0"), "NATIVE Service Center retains native input without lease")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "Restore CACHED after NATIVE comparison")
+	check(not app._native_geometry and app._power_static_cache and app.station_session.state.export_state() == snapshot, "NATIVE navigation and mode selection leave station unchanged")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
 	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
 	for limit in [60, 90, 120, 30]:

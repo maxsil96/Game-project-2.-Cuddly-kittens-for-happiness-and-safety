@@ -433,7 +433,7 @@ func advance(seconds: float) -> void:
 				profiler.end_scope()
 			if profiler != null:
 				profiler.begin_scope("logistics.advance")
-			var logistics_advanced := logistics.advance_interval(allocation)
+			var logistics_advanced := logistics.advance_interval(allocation, scenario_seconds() + 1)
 			assert(logistics_advanced, "Invalid logistics interval allocation")
 			if profiler != null:
 				profiler.end_scope()
@@ -599,7 +599,7 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID ENVIRONMENT"
 	if not electrical.restore_state(snapshot.electrical):
 		return "INVALID ELECTRICAL STATE"
-	if not logistics.restore_state(snapshot.logistics):
+	if not logistics.restore_state(snapshot.logistics, now):
 		return "INVALID LOGISTICS STATE"
 	if not communications.restore_state(snapshot.communications, elapsed_seconds()):
 		return "INVALID COMMUNICATIONS ELECTRONICS"

@@ -1,8 +1,9 @@
 extends RefCounted
 ## Initial service-center owner: docked fleet, charging, dock repair and local
-## bay recovery. Installed in StationState; autonomous sorties and service
-## orders are not implemented yet. Actual allocations are supplied by the caller, never inferred
+## bay recovery and abstract routine inspection duty. Explicit service orders
+## are not implemented yet. Actual allocations are supplied by the caller, never inferred
 ## from a feeder or UI. All mutable truth stays in this owner.
+const Rota = preload("res://simulation/logistics/inspection_rota.gd")
 const INSPECTION_BAY := "IBAY-01"
 const REPAIR_BAY := "RBAY-01"
 const MATERIAL_PICKUP := "MAT-01"
@@ -26,19 +27,25 @@ const FULL := "FULL"
 const MINIMUM := "MINIMUM"
 const INOPERATIVE := "INOPERATIVE"
 
-# Slots own assigned identity, not physical occupancy. This first increment
-# contains only docked units; later service/replacement logic will extend it.
+# Slots own assigned identity, not physical occupancy. Routine drones keep
+# their slots and consume endurance while away.
 var _bays: Dictionary = {}
 var _drones: Dictionary = {}
 var _material_pickup_operational := true
+var _rota: Rota
+var _roster_start: int
+var _targets: Array
 
-func _init() -> void:
+func _init(inspection_targets: Array = [], roster_start: int = 0) -> void:
+	_targets = inspection_targets.duplicate()
+	_roster_start = roster_start
+	_rota = Rota.new(_targets, _roster_start)
 	for bay_id in BAY_IDS:
 		var slots: Array = []
 		for slot in range(SLOT_COUNT):
 			var id := _initial_id(bay_id, slot)
 			slots.append(id)
-			_drones[id] = {"endurance": INITIAL_ENDURANCE[bay_id][slot], "repair_remaining": 0}
+			_drones[id] = {"endurance": INITIAL_ENDURANCE[bay_id][slot], "repair_remaining": 0, "routine": false}
 		_bays[bay_id] = {"condition": FULL, "recovery_remaining": 0, "slots": slots}
 
 static func _initial_id(bay_id: String, slot: int) -> String:
@@ -85,7 +92,7 @@ func _bay_demand(bay: Dictionary) -> float:
 		return BASE_KW
 	var count := 0
 	for id in bay.slots:
-		if _drones[id].endurance < ENDURANCE_SECONDS:
+		if not _drones[id].routine and _drones[id].endurance < ENDURANCE_SECONDS:
 			count += 1
 			if count == limit:
 				break
@@ -100,15 +107,38 @@ static func _valid_allocation(value: Variant, requested_kw: float) -> bool:
 # Advance exactly one authorized station second with the supply for that
 # interval. Validate all required values before any mutation. Additional
 # entries in a station-wide allocation are deliberately ignored.
-func advance_interval(allocation: Dictionary) -> bool:
+func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = Callable(), deliver: Callable = Callable()) -> bool:
+	if _rota.has_targets() and (now <= _roster_start or not acquire.is_valid() or not deliver.is_valid()):
+		return false
 	var inspection_kw := _bay_demand(_bays[INSPECTION_BAY])
 	var repair_kw := _bay_demand(_bays[REPAIR_BAY])
 	if not _valid_allocation(allocation.get(INSPECTION_BAY), inspection_kw) or not _valid_allocation(allocation.get(REPAIR_BAY), repair_kw) or not _valid_allocation(allocation.get(MATERIAL_PICKUP), BASE_KW):
 		return false
-	if float(allocation[INSPECTION_BAY]) + SUPPLY_EPS >= inspection_kw:
-		_advance_powered_bay(_bays[INSPECTION_BAY])
+	var inspection: Dictionary = _bays[INSPECTION_BAY]
+	var inspection_powered := float(allocation[INSPECTION_BAY]) + SUPPLY_EPS >= inspection_kw
+	var reporting: bool = inspection_powered and inspection.condition != INOPERATIVE
+	# Dock work precedes the abstract return boundary, so newly returning
+	# drones cannot charge retroactively. A restored bay cannot dispatch
+	# using capabilities that were absent at interval start.
+	if inspection_powered:
+		_advance_powered_bay(inspection)
 	if float(allocation[REPAIR_BAY]) + SUPPLY_EPS >= repair_kw:
 		_advance_powered_bay(_bays[REPAIR_BAY])
+	if _rota.has_targets():
+		var contributors := 0
+		for id in inspection.slots:
+			var drone: Dictionary = _drones[id]
+			if drone.routine:
+				contributors += 1
+				drone.endurance -= 1
+				if drone.endurance == 0:
+					drone.routine = false
+		_rota.advance_interval(contributors, now, reporting, acquire, deliver)
+		if reporting and _rota.can_dispatch():
+			for id in inspection.slots:
+				var drone: Dictionary = _drones[id]
+				if not drone.routine and drone.endurance == ENDURANCE_SECONDS and drone.repair_remaining == 0:
+					drone.routine = true
 	return true
 
 func _advance_powered_bay(bay: Dictionary) -> void:
@@ -122,6 +152,8 @@ func _advance_powered_bay(bay: Dictionary) -> void:
 	var repair_slots := charge_slots
 	for id in bay.slots:
 		var drone: Dictionary = _drones[id]
+		if drone.routine:
+			continue
 		# Independent operations; neither borrows the other's capacity.
 		if charge_slots > 0 and drone.endurance < ENDURANCE_SECONDS:
 			drone.endurance = mini(ENDURANCE_SECONDS, drone.endurance + CHARGE_PER_SECOND)
@@ -136,6 +168,8 @@ func drone_docked_state(id: String) -> String:
 	var drone: Dictionary = _drones.get(id, {})
 	if drone.is_empty():
 		return ""
+	if drone.routine:
+		return "ROUTINE"
 	if drone.repair_remaining > 0:
 		return "BAY_REPAIR"
 	return "READY" if drone.endurance == ENDURANCE_SECONDS else "TURNAROUND"
@@ -143,11 +177,21 @@ func drone_docked_state(id: String) -> String:
 func material_pickup_available(delivered_kw: float) -> bool:
 	return _material_pickup_operational and is_finite(delivered_kw) and delivered_kw + SUPPLY_EPS >= BASE_KW
 
+# Physical, read-only capacity; not a telemetry assertion.
+func routine_capacity() -> int:
+	var count := 0
+	for id in _bays[INSPECTION_BAY].slots:
+		count += int(_drones[id].routine)
+	return count
+
+func received_inspections(now: int) -> Array[Dictionary]:
+	return _rota.received_readings(now)
+
 # Explicit scenario inputs, not operator commands or random degradation.
-# This stage has no deployed drones; physical failure fixtures affect docks.
+# This fixture affects docked units only; field failures are future work.
 func damage_docked_drone_for_scenario(id: String) -> bool:
 	var drone: Dictionary = _drones.get(id, {})
-	if drone.is_empty() or drone.repair_remaining > 0:
+	if drone.is_empty() or drone.routine or drone.repair_remaining > 0:
 		return false
 	drone.repair_remaining = DOCK_REPAIR_SECONDS
 	return true
@@ -165,7 +209,7 @@ func set_material_pickup_operational_for_scenario(operational: bool) -> void:
 
 func export_state() -> Dictionary:
 	return {"bays": _bays.duplicate(true), "drones": _drones.duplicate(true),
-		"material_pickup_operational": _material_pickup_operational}
+		"material_pickup_operational": _material_pickup_operational, "rota": _rota.export_state()}
 
 static func _bounded_int(value: Variant, low: int, high: int) -> bool:
 	return value is int and value >= low and value <= high
@@ -173,13 +217,14 @@ static func _bounded_int(value: Variant, low: int, high: int) -> bool:
 # Validate the complete current owner schema before replacing any live data.
 # This increment has a fixed installed fleet; subsequent replacement support
 # must extend identity/slot validation, not relax it to accept arbitrary IDs.
-func restore_state(snapshot: Dictionary) -> bool:
-	if snapshot.size() != 3 or not snapshot.get("bays") is Dictionary or not snapshot.get("drones") is Dictionary or not snapshot.get("material_pickup_operational") is bool:
+func restore_state(snapshot: Dictionary, now: int = 0) -> bool:
+	if snapshot.size() != 4 or not snapshot.get("rota") is Dictionary or not snapshot.get("bays") is Dictionary or not snapshot.get("drones") is Dictionary or not snapshot.get("material_pickup_operational") is bool:
 		return false
 	var bays: Dictionary = snapshot.bays
 	var drones: Dictionary = snapshot.drones
 	if bays.size() != BAY_IDS.size() or drones.size() != SLOT_COUNT * BAY_IDS.size():
 		return false
+	var remaining_endurance := 0
 	for bay_id in BAY_IDS:
 		var bay: Variant = bays.get(bay_id)
 		if not bay is Dictionary or bay.size() != 3 or not bay.get("slots") is Array or not bay.get("condition") is String:
@@ -195,8 +240,16 @@ func restore_state(snapshot: Dictionary) -> bool:
 			if bay.slots[slot] != id:
 				return false
 			var drone: Variant = drones.get(id)
-			if not drone is Dictionary or drone.size() != 2 or not _bounded_int(drone.get("endurance"), 0, ENDURANCE_SECONDS) or not _bounded_int(drone.get("repair_remaining"), 0, DOCK_REPAIR_SECONDS):
+			if not drone is Dictionary or drone.size() != 3 or not drone.get("routine") is bool or not _bounded_int(drone.get("endurance"), 0, ENDURANCE_SECONDS) or not _bounded_int(drone.get("repair_remaining"), 0, DOCK_REPAIR_SECONDS):
 				return false
+			if drone.routine:
+				if bay_id != INSPECTION_BAY or not _rota.has_targets() or drone.endurance == 0 or drone.repair_remaining != 0:
+					return false
+				remaining_endurance += int(drone.endurance)
+	var candidate := Rota.new(_targets, _roster_start)
+	if not candidate.restore_state(snapshot.rota, now, remaining_endurance):
+		return false
+	_rota = candidate
 	_bays = bays.duplicate(true)
 	_drones = drones.duplicate(true)
 	_material_pickup_operational = snapshot.material_pickup_operational

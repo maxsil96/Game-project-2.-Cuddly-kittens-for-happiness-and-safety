@@ -1,0 +1,115 @@
+extends RefCounted
+## Equal-work cyclic roster, driven only by the station interval. Target
+## definitions and acquisition/delivery callbacks belong to station composition,
+## not saved state. Empty acquisition means unsuccessful physical inspection.
+const WORK_PER_ATTEMPT := 720
+const NOMINAL_CYCLE := 120
+const MAX_FINDING_LENGTH := 128
+var _targets: Array[String] = []
+var _start: int
+var _cursor := 0
+var _credit := 0
+var _latest: Dictionary = {}
+var _pending: Array[Dictionary] = []
+
+func _init(targets: Array = [], start_second: int = 0) -> void:
+	assert(start_second >= 0)
+	var seen := {}
+	for target in targets:
+		assert(target is String and not target.is_empty() and not seen.has(target), "Invalid inspection roster")
+		seen[target] = true
+		_targets.append(target)
+	_start = start_second
+
+func has_targets() -> bool:
+	return not _targets.is_empty()
+
+func can_dispatch() -> bool:
+	# A failed report delivery cannot grow a backlog indefinitely: do not
+	# authorize more sorties until the existing evidence has been delivered.
+	return has_targets() and _pending.is_empty()
+
+# Only the attempt boundary calls the target owner. A failed acquisition
+# spends its work, without fabricating a finding or resetting a due date.
+func advance_interval(contributors: int, now: int, reporting: bool, acquire: Callable, deliver: Callable) -> void:
+	if not has_targets():
+		return
+	_credit += contributors * _targets.size()
+	while _credit >= WORK_PER_ATTEMPT:
+		_credit -= WORK_PER_ATTEMPT
+		var target := _targets[_cursor]
+		_cursor = (_cursor + 1) % _targets.size()
+		var finding: Variant = acquire.call(target, now)
+		if finding is String and not finding.is_empty() and finding.length() <= MAX_FINDING_LENGTH:
+			_pending.append({"target": target, "acquired_at": now, "finding": finding})
+	if reporting and not _pending.is_empty():
+		var delivered := 0
+		for report in _pending:
+			# Target owner consumes a detached report in acquisition order.
+			if deliver.call(report.duplicate()) != true:
+				break
+			_latest[report.target] = {"acquired_at": report.acquired_at, "finding": report.finding}
+			delivered += 1
+		if delivered > 0:
+			_pending = _pending.slice(delivered)
+
+# Last RECEIVED evidence and intended due time, never an assertion of live
+# physical condition. Callers must gate live status on the reporting path.
+func received_readings(now: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for index in range(_targets.size()):
+		var target := _targets[index]
+		var last: Dictionary = _latest.get(target, {})
+		var due := _start + ceili(float((index + 1) * NOMINAL_CYCLE) / _targets.size())
+		if not last.is_empty():
+			due = int(last.acquired_at) + NOMINAL_CYCLE
+		result.append({"target": target, "last": last.duplicate(), "due_at": due,
+			"overdue_seconds": maxi(0, now - due)})
+	return result
+
+func export_state() -> Dictionary:
+	return {"cursor": _cursor, "credit": _credit, "latest": _latest.duplicate(true),
+		"pending": _pending.duplicate(true)}
+
+func _valid_evidence(record: Variant, now: int, pending: bool) -> bool:
+	if not record is Dictionary or record.size() != (3 if pending else 2):
+		return false
+	if not record.get("acquired_at") is int or record.acquired_at <= _start or record.acquired_at > now:
+		return false
+	return record.get("finding") is String and not record.finding.is_empty() and record.finding.length() <= MAX_FINDING_LENGTH
+
+# Rebuild only from validated state. Roster membership is scenario-owned.
+# At most 6 * 600 drone-seconds can remain after an undelivered report
+# stops dispatch: no more than five cycles of new evidence plus a boundary.
+func restore_state(snapshot: Dictionary, now: int, remaining_endurance: int) -> bool:
+	if snapshot.size() != 4 or not snapshot.get("cursor") is int or not snapshot.get("credit") is int or not snapshot.get("latest") is Dictionary or not snapshot.get("pending") is Array:
+		return false
+	if not has_targets():
+		return snapshot == export_state()
+	if now < _start or snapshot.cursor < 0 or snapshot.cursor >= _targets.size() or snapshot.credit < 0 or snapshot.credit >= WORK_PER_ATTEMPT:
+		return false
+	if snapshot.latest.size() > _targets.size() or snapshot.pending.size() > 5 * _targets.size() + 1:
+		return false
+	if not snapshot.pending.is_empty():
+		var possible: int = floori(float(snapshot.credit + remaining_endurance * _targets.size()) / WORK_PER_ATTEMPT)
+		if snapshot.pending.size() + possible > 5 * _targets.size() + 1:
+			return false
+	var last_times := {}
+	for target in snapshot.latest:
+		var record: Variant = snapshot.latest[target]
+		if target not in _targets or not _valid_evidence(record, now, false):
+			return false
+		last_times[target] = record.acquired_at
+	var previous_time := _start
+	for record in snapshot.pending:
+		if not _valid_evidence(record, now, true) or not record.get("target") is String or record.target not in _targets:
+			return false
+		if record.acquired_at < previous_time or record.acquired_at <= int(last_times.get(record.target, _start)):
+			return false
+		previous_time = record.acquired_at
+		last_times[record.target] = record.acquired_at
+	_cursor = snapshot.cursor
+	_credit = snapshot.credit
+	_latest = snapshot.latest.duplicate(true)
+	_pending.assign(snapshot.pending.duplicate(true))
+	return true

@@ -201,6 +201,7 @@ func _build_debug() -> void:
 	var actions := HBoxContainer.new()
 	add_child(actions)
 	_action(actions, "PROFILER", "profiler")
+	_action(actions, "SCALE BENCH", "scale_bench")
 	_action(actions, "TEST POWER / RESUME", "test_power")
 	_action(actions, "DATA SAMPLES", "test_data")
 	_label("DATA SAMPLES adds labelled local example files; records may persist in saves.", 12, "muted")

@@ -14,7 +14,7 @@ const UPDATES := 6
 var running := false
 var result: Dictionary = {}
 var palette: String
-var environment: Dictionary
+var environment_source: Callable
 var station_snapshot: Callable
 var _station_before: Dictionary = {}
 var _workspace: Control
@@ -61,9 +61,9 @@ var _expected_extent := Vector2.ZERO
 var _expected_projection := Vector2.ZERO
 var _expected_cap := 0
 
-func _init(colors: String, metadata: Dictionary, snapshot: Callable) -> void:
+func _init(colors: String, metadata: Callable, snapshot: Callable) -> void:
 	palette = colors
-	environment = metadata.duplicate(true)
+	environment_source = metadata
 	station_snapshot = snapshot
 
 func _button(parent: Control, caption: String, callback: Callable) -> Button:
@@ -160,7 +160,8 @@ func start(cases: Array) -> void:
 	_viewport_size = get_viewport_rect().size
 	_expected_cap = Engine.max_fps
 	result = Report.metadata()
-	result.merge(environment, true)
+	if environment_source.is_valid():
+		result.merge(environment_source.call(), true)
 	result.merge({"mode": "presentation_scale", "case": "process_network", "fixture_version": Fixture.VERSION, "instrumented": true,
 		"geometry_mode": "detached_fixture", "mesh_backend": "per_case", "case_order": _cases.duplicate(true), "cases": [], "status": "running", "interrupted": false}, true)
 	# Live Electrical mode is not the selected fixture backend.

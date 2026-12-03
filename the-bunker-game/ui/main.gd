@@ -6,6 +6,7 @@ const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const ProfilerPage = preload("res://ui/simulation_profiler_page.gd")
+const RenderScalePage = preload("res://ui/debug/render_scale_page.gd")
 const SimulationProfiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
@@ -126,6 +127,8 @@ var _menu_context: Array = []
 var _quit_confirmation := false
 var _debug_view_open := false
 var _profiler_open := false
+var _scale_open := false
+var _scale_page: RenderScalePage
 var _profiler_page: ProfilerPage
 var _profile_benchmark := ProfileBenchmark.new()
 var _profile_capture: SimulationProfiler
@@ -232,6 +235,8 @@ func _subsystem_for(instrument: String) -> String:
 	return instrument if instrument == "alerts" or (instrument in SUBSYSTEM_PAGES and not instrument.is_empty()) else "home"
 
 func _set_contextual_mode(enabled: bool) -> void:
+	if _scale_running():
+		return
 	if _contextual_mode == enabled:
 		return
 	_contextual_mode = enabled
@@ -382,7 +387,7 @@ func _remember_workspace() -> void:
 	_workspaces[_subsystem_for(_rendered_page)] = position
 
 func _switch_subsystem(destination: String) -> void:
-	if _profile_benchmark.running:
+	if _profile_benchmark.running or _scale_running():
 		return
 	if destination.is_empty() or destination not in SUBSYSTEM_PAGES:
 		return
@@ -433,6 +438,10 @@ func _switch_subsystem(destination: String) -> void:
 	_remember_workspace()
 
 func _dispatch(slot: int) -> void:
+	if _scale_running():
+		if slot == 7:
+			_scale_page.cancel()
+		return
 	if slot < 0 or slot >= 10:
 		return
 	if not _contextual_mode and slot < 7:
@@ -450,6 +459,10 @@ func _flash_context(slot: int) -> void:
 		shell.flash(slot)
 
 func _dispatch_context(slot: int) -> void:
+	if page == "settings" and _scale_open:
+		if slot == 7 and is_instance_valid(_scale_page):
+			_scale_page.back()
+		return
 	if page == "settings" and _profiler_open:
 		if slot == 7:
 			_profiler_action("back", null)
@@ -654,7 +667,9 @@ func _render_page() -> void:
 			_profile_benchmark.cancel()
 			_finish_benchmark_profile()
 		_profiler_open = false
+		_scale_open = false
 	_profiler_page = null
+	_scale_page = null
 	station_session.set_config_paused(page == "settings")
 	if page != "settings":
 		_quit_confirmation = false
@@ -806,6 +821,12 @@ func _render_page() -> void:
 		_update_alert_slots()
 		_update_status()
 		return
+	elif page == "settings" and _scale_open:
+		shell.heading.text = "MFD // CONFIGURATION / SCALE BENCH"
+		_scale_page = RenderScalePage.new(preferences.palette, _profile_environment, Callable(station_session.state, "export_state"))
+		_scale_page.back_requested.connect(_close_scale_view)
+		shell.content.add_child(_scale_page)
+		_bind(captions, 7, "CANCEL", "close_scale")
 	elif page == "settings" and _profiler_open:
 		shell.heading.text = "MFD // CONFIGURATION / PROFILER"
 		_profiler_page = ProfilerPage.new(preferences.palette, _profile_case, _profile_seconds, _profile_instrumented)
@@ -1386,7 +1407,7 @@ func _navigate_parent() -> void:
 	_render()
 
 func _open_alerts_from_bar(key: String) -> void:
-	if _profile_benchmark.running:
+	if _profile_benchmark.running or _scale_running():
 		return
 	_open_alert_register(key)
 	if not key.is_empty() and is_instance_valid(_alert_register) and _alert_register.selected_key() == key:
@@ -1836,6 +1857,8 @@ func _bind(captions: Array[String], slot: int, caption: String, action: String) 
 	_actions[slot] = action
 
 func _configuration_setting(kind: String, value: Variant) -> void:
+	if _scale_open:
+		return
 	if _debug_view_open:
 		if page == "settings" and kind == "power_static_cache" and value is bool:
 			_power_static_cache = value
@@ -1993,13 +2016,19 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
+	if _scale_open:
+		return
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "scale_bench", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
 			_open_debug_view()
 		"close_debug":
 			_close_debug_view()
+		"scale_bench":
+			if page == "settings" and _debug_view_open and not _profiler_open:
+				_scale_open = true
+				_render()
 		"profiler":
 			if page == "settings" and _debug_view_open:
 				_profiler_open = true
@@ -2060,7 +2089,17 @@ func _open_debug_view() -> void:
 	_debug_view_open = true
 	_render()
 
+func _scale_running() -> bool:
+	return is_instance_valid(_scale_page) and _scale_page.running
+
+func _close_scale_view() -> void:
+	if _scale_running():
+		return
+	_scale_open = false
+	_render()
+
 func _close_debug_view() -> void:
+	_scale_open = false
 	_profiler_open = false
 	if page != "settings" or not _debug_view_open:
 		return

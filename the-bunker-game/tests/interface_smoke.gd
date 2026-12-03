@@ -97,6 +97,7 @@ func _run() -> void:
 	await _test_satellite_command_holds()
 	await _test_comms_command_holds()
 	await _test_electrical_pointer_access()
+	await _test_electrical_maintenance()
 	await _test_comms_live_indications()
 	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
@@ -1665,6 +1666,97 @@ func _run() -> void:
 	print("Interface smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
 
+func _test_electrical_maintenance() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var toggle = app.shell.maintenance_toggle
+	check(not toggle.available and not toggle.engaged, "Maintenance unavailable on MAIN")
+	app._dispatch(1)
+	await process_frame
+	await process_frame
+	var overview = app._electrical_overview
+	var model = app.station_session.state.electrical
+	var before: Dictionary = model.export_state()
+	check(toggle.available and not toggle.engaged and not is_instance_valid(overview._maintenance), "Electrical maintenance is initially off and lazy")
+	var toggle_point: Vector2 = toggle.get_global_rect().get_center()
+	_comms_click(toggle_point)
+	await process_frame
+	check(app._maintenance_mode and toggle.engaged and overview.maintenance_active(), "Real footer click engages maintenance")
+	if not overview.maintenance_active():
+		app.queue_free()
+		await process_frame
+		return
+	var overlay = overview._maintenance
+	var keys: Array[String] = []
+	for zone in overlay._zones:
+		if not zone.get("navigation_only", false):
+			keys.append(zone.target)
+	check(keys.size() == 27 and keys.count("PV-CTRL") == 3 and not keys.has("GT-01"), "Maintenance includes 27 representations with shared PV controller and deferred generator bodies")
+	for target in ["BT-01", "GT-01/OUTPUT-CONTACT", "DG-01/OUTPUT-CONTACT", "BAT-A/AC-ISOLATOR", "BAT-A", "FDR-01/ISOLATOR", "FDR-01", "PV-01/DC-ISOLATOR", "PV-01", "AUX-01"]:
+		check(keys.has(target), "Installed maintenance target " + target)
+	var tie_point: Vector2 = overlay.get_global_rect().position + overlay._origin() + Vector2(480, 157) * overlay._factor()
+	_comms_click(tie_point)
+	check(overlay.selected_target == "BT-01" and overlay._details.get("inspection") == "NOT IMPLEMENTED" and model.export_state() == before, "Tie maintenance click opens actual detached details without operation")
+	if overlay.selected_target == "BT-01":
+		var popup_rect: Rect2 = overlay._popup_rect()
+		check(popup_rect.position.y >= 38.0 and Rect2(Vector2.ZERO, overlay.size).encloses(popup_rect), "Maintenance popup stays inside workspace below header")
+		check(overlay._details.rows.has(["POSITION", "OPEN"]), "Initial tie position is observed")
+		_comms_click(overlay.get_global_rect().position + popup_rect.get_center())
+		check(model.export_state() == before and overlay.selected_target == "BT-01", "Popup clicks cannot fall through to equipment commands")
+		app.station_session.electrical_command("close", "BT-01")
+		check(overlay._details.rows.has(["POSITION", "CLOSED"]), "Open popup refreshes on station publication")
+		app.station_session.electrical_command("open", "BT-01")
+		_right_click(tie_point)
+		check(overlay.selected_target.is_empty() and app._maintenance_mode, "Right-click closes popup before exiting mode")
+	_click_schematic(overview, Vector2(80, 155))
+	check(overlay.selected_target == "GT-01/OUTPUT-CONTACT", "Generator contact is separate from machinery")
+	if not overlay.selected_target.is_empty():
+		app._dispatch(7)
+	_click_schematic(overview, Vector2(75, 235))
+	check(overlay.selected_target == "BAT-A", "Inverter/charger graphic belongs to battery assembly, not contact")
+	if not overlay.selected_target.is_empty():
+		app._dispatch(7)
+	_click_schematic(overview, Vector2(160, 185))
+	check(overlay.selected_target == "FDR-01/ISOLATOR", "Feeder contact selected by stable identity")
+	if overlay.selected_target == "FDR-01/ISOLATOR":
+		var old_rect: Rect2 = overlay._zone_by_key("FDR-01/contact").rect
+		app.station_session.electrical_command("open", "FDR-01")
+		app.station_session.electrical_command("bus_b", "FDR-01")
+		check(overlay.selected_target == "FDR-01/ISOLATOR" and overlay._details.rows.has(["BUS", "B"]) and overlay._zone_by_key("FDR-01/contact").rect != old_rect, "Feeder reassignment relocates zone without changing target")
+		app.station_session.electrical_command("bus_a", "FDR-01")
+		app.station_session.electrical_command("close", "FDR-01")
+		app._dispatch(7)
+	# Held maintenance selection cannot become an operation after mode exit.
+	_left_button(tie_point, true)
+	app._dispatch(7)
+	var before_release: Dictionary = model.export_state()
+	_left_button(tie_point, false)
+	check(app.page == "electrical" and not app._maintenance_mode and not toggle.engaged and model.export_state() == before_release, "Overview BACK exits mode and invalidates held click")
+	_comms_click(tie_point)
+	check(model.readings().tie.closed, "Normal direct tie operation restored")
+	app.station_session.electrical_command("open", "BT-01")
+	# Entering mode while a normal contact is held must also cancel it.
+	_left_button(tie_point, true)
+	app._set_maintenance_mode(true)
+	before_release = model.export_state()
+	_left_button(tie_point, false)
+	check(overlay.selected_target.is_empty() and model.export_state() == before_release, "Mode entry cancels held normal operation")
+	app._dispatch(5)
+	await process_frame
+	check(app.page == "data" and not toggle.available and not toggle.engaged, "Unsupported instrument suspends maintenance")
+	_comms_click(toggle_point)
+	check(not app._maintenance_mode, "Disabled maintenance toggle cannot activate")
+	app._dispatch(1)
+	await process_frame
+	check(app.page == "electrical" and not app._maintenance_mode and toggle.available, "Returning from unsupported instrument starts normal operation in initial slice")
+	app._dispatch(7)
+	check(app.page == "home", "Inactive overview BACK follows normal hierarchy")
+	app.queue_free()
+	await process_frame
+
 func _test_electrical_pointer_access() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -3117,6 +3209,10 @@ func _test_compact_shell_layout() -> void:
 			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.heading.get_global_rect().position.y, "Reserved alert strip clear of workspace and heading")
 			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Alert strip wrapper and separator do not intercept child input")
 			check(shell._alert_rule.color == Palettes.color(palette, "border"), "Alert separator follows palette")
+			var toggle_rect: Rect2 = shell.maintenance_toggle.get_global_rect()
+			var alert_rect: Rect2 = shell.alert_bar.get_global_rect()
+			check(is_equal_approx(toggle_rect.size.x, 112.0) and toggle_rect.end.is_equal_approx(strip.end), "Fixed maintenance toggle remains at strip right edge")
+			check(alert_rect.end.x < toggle_rect.position.x and not shell.maintenance_toggle.available, "Alert register and maintenance control have separate input regions")
 			check(first.size.y >= 32.0 and first.size.y <= 45.0, "Compact softkey height")
 			# HBox distributes whole logical pixels at fractional expanded widths.
 			var horizontal_error := absf(last.end.x - (viewport_size.x - 8.0))

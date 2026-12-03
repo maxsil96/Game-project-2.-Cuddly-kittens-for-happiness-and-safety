@@ -391,6 +391,7 @@ func _replay_geometry(target: Control, phase: String) -> void:
 	var guarded := phase in ["gauge", "arrows", "shapes"]
 	var current_scale := _gauge_projection_scale() if guarded else Vector2.ZERO
 	var guard_fallback := guarded and current_scale != _gauge_scale
+	var guard_rebuild_pending := _static_rebuild_pending
 	if guard_fallback:
 		# A draw can precede the coalesced resize/transform rebuild. Never
 		# replay reordered geometry under a stale projection. One transition
@@ -418,7 +419,7 @@ func _replay_geometry(target: Control, phase: String) -> void:
 	target.draw_set_transform(Vector2.ZERO)
 	if capture != null:
 		if guard_fallback:
-			capture.record_gauge_guard_fallback("electrical." + phase, gauge_guard_reason(_batch_stats.is_empty(), _gauge_scale, current_scale), _size_request_pending, _static_rebuild_pending)
+			capture.record_gauge_guard_fallback("electrical." + phase, gauge_guard_reason(_batch_stats.is_empty(), _gauge_scale, current_scale), _size_request_pending, guard_rebuild_pending)
 		elif phase in ["mesh", "mixed", "gauge", "arrows", "shapes"] and not _batch_stats.is_empty():
 			capture.record_triangle_submission(_batch_stats.triangle_groups, _batch_stats.vertices, _batch_stats.indices, "electrical." + phase)
 		capture.end_scope()

@@ -65,6 +65,17 @@ func open_archive_record(id: String) -> bool:
 		_publish_readings()
 	return true
 
+# Explicit paused developer fault injection. Mutates the current test/live
+# station deliberately; it never creates received physical evidence.
+func debug_weld_tie() -> bool:
+	if not _config_paused or state.profiler != null:
+		return false
+	if not state.electrical.weld_tie_for_scenario(true):
+		return false
+	state.refresh_communications_power()
+	_publish_readings()
+	return true
+
 # Explicit paused developer command; no fictional receipt in normal play.
 func load_archive_samples() -> int:
 	if not _config_paused:
@@ -226,6 +237,8 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 		state.refresh_communications_power()
 		_publish_readings()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
+	if accepted and target == "BT-01" and action in ["open", "close"] and model.tie_position_mismatch():
+		message = "%s / %s / POSITION MISMATCH" % [target, action.to_upper()]
 	return {"accepted": accepted, "message": message}
 
 # Service commands require an observed eligible disabled unit or vacant slot.

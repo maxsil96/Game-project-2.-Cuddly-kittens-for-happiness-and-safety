@@ -163,16 +163,19 @@ func _close_rect() -> Rect2:
 	return Rect2(rect.end.x - 34, rect.position.y + 3, 21, 20)
 
 func _binding_at(point: Vector2) -> Dictionary:
-	if not selected_key.is_empty():
+	# The opaque window owns its entire rectangle, including disabled buttons.
+	# Exposed schematic zones remain selectable while the window is open.
+	var popup_open := not selected_key.is_empty()
+	if popup_open:
 		if _close_rect().has_point(point):
-			return {"kind": "dismiss"}
+			return {"kind": "dismiss", "source": selected_key, "control": "close"}
 		if _popup_rect().has_point(point):
-			return {"kind": "popup"}
-		return {"kind": "dismiss"}
+			return {"kind": "popup", "source": selected_key}
 	var zone := _zone_at(point)
 	if zone.is_empty():
-		return {}
-	return {"kind": "zone", "key": zone.key, "target": zone.target, "destination": zone.get("destination", "")}
+		return {"kind": "dismiss", "source": selected_key, "control": "background"} if popup_open else {}
+	return {"kind": "zone", "key": zone.key, "target": zone.target,
+		"destination": zone.get("destination", ""), "source": selected_key}
 
 func _gui_input(event: InputEvent) -> void:
 	if not active:
@@ -198,10 +201,18 @@ func _gui_input(event: InputEvent) -> void:
 			close_popup()
 		elif binding.kind == "zone":
 			if not String(binding.destination).is_empty():
+				# Explicit maintenance navigation is safe; no underlying
+				# operational control is ever invoked by this overlay.
+				close_popup()
 				destination_requested.emit(binding.destination, binding.target)
+				return
+			if selected_key == binding.key and selected_target == binding.target:
 				return
 			selected_key = binding.key
 			selected_target = binding.target
+			# Never display the previous target's observations while rebinding.
+			_details = {}
+			_popup.hide()
 			_hover = ""
 			queue_redraw()
 			selection_changed.emit(selected_target)
@@ -245,10 +256,10 @@ func _draw_popup() -> void:
 	var right := rect.end.x - 12.0
 	var y := rect.position.y
 	canvas.draw_rect(rect, Palettes.color(palette_id, "panel"))
-	canvas.draw_rect(rect, border, false)
 	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 26)), Palettes.color(palette_id, "panel_alt"))
-	Style.striped_cap(canvas, Rect2(rect.position + Vector2(1, 1), Vector2(8, 24)), palette_id)
-	Style.striped_cap(canvas, Rect2(rect.end.x - 9, y + 1, 8, 24), palette_id)
+	Style.striped_cap(canvas, Rect2(rect.position + Vector2(1, 1), Vector2(8, 24)), palette_id, true, Style.CapEdge.RIGHT)
+	Style.striped_cap(canvas, Rect2(rect.end.x - 9, y + 1, 8, 24), palette_id, true, Style.CapEdge.LEFT)
+	canvas.draw_rect(rect, border, false)
 	canvas.draw_string(font, Vector2(x, y + 17), "DETAILS / " + _details.id, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 52, 12, ink)
 	var close := _close_rect()
 	Style.recessed(canvas, close, palette_id, true, false)
@@ -278,5 +289,5 @@ func _draw_popup() -> void:
 	var button_width := (right - x - 6.0) * 0.5
 	for i in range(2):
 		var button := Rect2(x + i * (button_width + 6.0), y, button_width, 29)
-		Style.recessed(canvas, button, palette_id, false, false)
+		Style.action_button(canvas, button, palette_id, false, false)
 		canvas.draw_string(font, button.position + Vector2(2, 18), ["REQUEST INSPECTION", "REQUEST REPAIR"][i], HORIZONTAL_ALIGNMENT_CENTER, button.size.x - 4, 11, muted)

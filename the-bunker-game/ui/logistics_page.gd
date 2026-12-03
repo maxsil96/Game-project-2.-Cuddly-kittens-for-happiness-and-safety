@@ -17,7 +17,13 @@ const DESCRIPTIONS := {
 	"logistics_service": ["Coordinates shared inspection and physical maintenance.", "Houses, maintains and dispatches service units."]
 }
 const CANVAS := Vector2(960, 440)
-const FACILITY_RECTS := [Rect2(26, 132, 264, 158), Rect2(348, 132, 264, 158), Rect2(670, 132, 264, 158)]
+# Keep overview chrome independent of the height-fitted schematic, using
+# the same header and bottom-rule language as ELECTRICAL.
+const OVERVIEW_HEADER_HEIGHT := 38.0
+const OVERVIEW_FOOTER_HEIGHT := 28.0
+const OVERVIEW_FOOTER_Y := CANVAS.y - OVERVIEW_FOOTER_HEIGHT
+const FACILITY_RECTS := [Rect2(12, 112, 280, 178), Rect2(340, 112, 280, 178), Rect2(668, 112, 280, 178)]
+const FACILITY_HEADER_HEIGHT := 24.0
 const ART_SIZE := Vector2(156, 80)
 # White/alpha SVG textures, palette tinted and aspect fitted. Fixed filenames
 # are the drop-in asset contract; no runtime SVG parsing or file discovery.
@@ -29,10 +35,10 @@ const ART := [
 # One shared set of directed centerlines for static tracks and moving glyphs.
 # 0 = overhead cargo, 1 = floor cargo, 2 = service unit.
 const ROUTE_POINTS := [
-	[Vector2(245, 95), Vector2(245, 132)],
-	[Vector2(255, 79), Vector2(480, 79), Vector2(480, 132)],
-	[Vector2(290, 211), Vector2(348, 211)],
-	[Vector2(612, 211), Vector2(670, 211)],
+	[Vector2(245, 95), Vector2(245, 112)],
+	[Vector2(255, 79), Vector2(480, 79), Vector2(480, 112)],
+	[Vector2(292, 211), Vector2(340, 211)],
+	[Vector2(620, 211), Vector2(668, 211)],
 	[Vector2(158, 332), Vector2(158, 290)],
 	[Vector2(480, 290), Vector2(480, 332)],
 	[Vector2(746, 290), Vector2(746, 332)],
@@ -55,11 +61,9 @@ const GUIDEWAY_HALF_WIDTH := 4.0
 const HIGHLIGHT_OFFSET := 1.0
 const HIGHLIGHT_OPACITY := 0.85
 const DEPOT_RECT := Rect2(65, 63, 190, 32)
-const SUMMARY_RECTS := [Rect2(536, 53, 122, 50), Rect2(667, 53, 122, 50), Rect2(798, 53, 122, 50)]
-const ACTIVITY_RECT := Rect2(40, 332, 880, 68)
-const ACTIVITY_COLUMNS := [Rect2(40, 332, 280, 68), Rect2(320, 332, 320, 68), Rect2(640, 332, 280, 68)]
-const COMMAND_STRIP := Rect2(40, 404, 880, 28)
-const COMMAND_BAYS := [Rect2(46, 407, 211, 22), Rect2(265, 407, 211, 22), Rect2(484, 407, 211, 22), Rect2(703, 407, 211, 22)]
+const SUMMARY_RECTS := [Rect2(522, 1, 156, 34), Rect2(684, 1, 157, 34), Rect2(847, 1, 103, 34)]
+const ACTIVITY_RECT := Rect2(12, 332, 936, 68)
+const ACTIVITY_COLUMNS := [Rect2(12, 332, 312, 68), Rect2(324, 332, 312, 68), Rect2(636, 332, 312, 68)]
 const UNKNOWN := "—"
 var palette_id: String
 var instrument: String
@@ -121,9 +125,29 @@ func _ready() -> void:
 	_layout()
 	_sync_preview()
 
+static func overview_chrome_scale(width: float) -> float:
+	return minf(1.0, width / CANVAS.x)
+
+static func overview_right_shift(width: float) -> float:
+	return maxf(0.0, width - CANVAS.x)
+
+static func overview_summary_rect(index: int, width: float) -> Rect2:
+	var rect: Rect2 = SUMMARY_RECTS[index]
+	rect.position.x += overview_right_shift(width)
+	return rect
+
 func _layout() -> void:
-	_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
-	_offset = (size - CANVAS * _scale) * 0.5
+	if instrument == "logistics":
+		var chrome := overview_chrome_scale(size.x)
+		var header_pixels := OVERVIEW_HEADER_HEIGHT * chrome
+		var body_height := CANVAS.y - OVERVIEW_HEADER_HEIGHT - OVERVIEW_FOOTER_HEIGHT
+		var available := maxf(0.0, size.y - header_pixels - OVERVIEW_FOOTER_HEIGHT * chrome)
+		_scale = maxf(0.001, minf(size.x / CANVAS.x, available / body_height))
+		_offset = Vector2((size.x - CANVAS.x * _scale) * 0.5,
+			header_pixels + (available - body_height * _scale) * 0.5 - OVERVIEW_HEADER_HEIGHT * _scale)
+	else:
+		_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
+		_offset = (size - CANVAS * _scale) * 0.5
 	if is_instance_valid(_activity_layer):
 		_activity_layer.position = _offset
 		_activity_layer.scale = Vector2.ONE * _scale
@@ -204,7 +228,7 @@ static func fitted_art(available: Rect2, source_size: Vector2) -> Rect2:
 	return Rect2(available.get_center() - extent * 0.5, extent)
 
 static func facility_art_rect(rect: Rect2, source_size: Vector2 = ART_SIZE) -> Rect2:
-	return fitted_art(Rect2(rect.position + Vector2(10, 5), rect.size - Vector2(20, 33)), source_size)
+	return fitted_art(Rect2(rect.position + Vector2(10, FACILITY_HEADER_HEIGHT + 5), rect.size - Vector2(20, FACILITY_HEADER_HEIGHT + 33)), source_size)
 
 func _draw_facility_art(index: int, rect: Rect2) -> void:
 	var texture: Texture2D = ART[index]
@@ -397,34 +421,34 @@ static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
 
 func _draw() -> void:
-	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
-	# Match the open electrical/communications workspace: title, thin rule,
-	# and local instrument frames rather than an enclosing panel.
-	_caption(Vector2(12, 27), "LOGISTICS" if instrument == "logistics" else str(FACILITIES.get(instrument, "")), 24, "text_bright")
-	draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
-	if preview_activity:
-		_right(Vector2(952, 27), "DEBUG / DEMO ACTIVITY", 14, "warning")
 	if instrument != "logistics":
+		draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
+		_caption(Vector2(12, 27), str(FACILITIES.get(instrument, "")), 24, "text_bright")
+		draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
 		_draw_detail()
+		draw_set_transform(Vector2.ZERO)
 		return
-	# Depot directly above reclamation; compact supervision register at upper right.
+	_draw_overview_header()
+	draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
+	# Body uses one shared transform for schematic, native hit targets and
+	# both transport overlays. Header/footer remain anchored at the edges.
 	_frame(DEPOT_RECT)
-	_draw_supervision()
 	_center(Vector2(160, 83), "STRATEGIC DEPOT", 14, "muted")
 	# Same cached centerlines drive both infrastructure and effects.
 	for index in range(_paths.size()):
 		_draw_route(_paths[index].points, ROUTE_KINDS[index] != 0, ROUTE_KINDS[index] == 2)
 	for i in range(ORDER.size()):
 		var rect: Rect2 = FACILITY_RECTS[i]
-		# External headings and a narrow telemetry footer leave the body for art.
-		_caption(rect.position + Vector2(8, -8), FACILITIES[ORDER[i]], 15, "text_bright")
+		# Local framed instruments, matching the service-center bay windows.
 		draw_rect(rect, _color("border"), false, 1.0)
+		_caption(rect.position + Vector2(10, 17), FACILITIES[ORDER[i]], 14, "text_bright")
+		draw_line(rect.position + Vector2(8, FACILITY_HEADER_HEIGHT), Vector2(rect.end.x - 8, rect.position.y + FACILITY_HEADER_HEIGHT), _color("border"))
 		_draw_facility_art(i, rect)
 		draw_line(Vector2(rect.position.x + 8, rect.end.y - 24), Vector2(rect.end.x - 8, rect.end.y - 24), _color("border"))
 		_caption(Vector2(rect.position.x + 10, rect.end.y - 8), "STATUS", 12, "muted")
 		_right(Vector2(rect.end.x - 10, rect.end.y - 8), "NO TELEMETRY", 12, "muted")
-	_center(Vector2(319, 199), "STOCK", 12, "muted")
-	_center(Vector2(641, 199), "SUPPLY", 12, "muted")
+	_center(Vector2(316, 199), "STOCK", 11, "muted")
+	_center(Vector2(644, 199), "SUPPLY", 11, "muted")
 	# All station-facing transport is depicted as floor guideways. Service
 	# lanes remain distinct through their tint and separate direction labels.
 	_caption(Vector2(170, 315), "RETURNS", 13, "muted")
@@ -432,18 +456,27 @@ func _draw() -> void:
 	_right(Vector2(735, 315), "OUT", 12, "muted")
 	_caption(Vector2(866, 315), "RETURN", 12, "muted")
 	_draw_station_activity()
-	_draw_command_strip()
+	_draw_overview_footer()
+	draw_set_transform(Vector2.ZERO)
 
-func _draw_supervision() -> void:
-	# Presentation-only fields. No invented counts or countdowns; populate
-	# from owner readings once internal transport and servicing are implemented.
+func _draw_overview_header() -> void:
+	var factor := overview_chrome_scale(size.x)
+	if factor <= 0.0:
+		return
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
+	_caption(Vector2(0, 17), "LOGISTICS", 20, "text_bright")
+	_caption(Vector2(0, 32), "FACILITY SUPERVISION", 11, "muted")
+	if preview_activity:
+		_caption(Vector2(244, 27), "DEBUG / DEMO ACTIVITY", 12, "warning")
+	# Same column starts, right alignment and lettering as ELECTRICAL.
+	# These three quantities still have no supported owner reading.
 	var captions := ["INTERNAL MOVES", "SERVICE QUEUE", "NEXT INSPECTION"]
 	for index in range(SUMMARY_RECTS.size()):
-		var rect: Rect2 = SUMMARY_RECTS[index]
-		_frame(rect)
-		_center(Vector2(rect.get_center().x, rect.position.y + 16), captions[index], 12, "muted")
-		draw_line(rect.position + Vector2(6, 22), Vector2(rect.end.x - 6, rect.position.y + 22), _color("border"))
-		_center(Vector2(rect.get_center().x, rect.position.y + 42), UNKNOWN, 18, "muted")
+		var rect := overview_summary_rect(index, size.x)
+		draw_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
+		_right(Vector2(rect.end.x, 12), captions[index], 10, "muted")
+		_right(Vector2(rect.end.x, 30), UNKNOWN, 15, "muted")
+	draw_line(Vector2(0, OVERVIEW_HEADER_HEIGHT - 1), Vector2(CANVAS.x + overview_right_shift(size.x), OVERVIEW_HEADER_HEIGHT - 1), _color("border"))
 
 func _activity_column(index: int, heading: String, labels: Array, values: Array) -> void:
 	var rect: Rect2 = ACTIVITY_COLUMNS[index]
@@ -466,12 +499,15 @@ func _draw_station_activity() -> void:
 	# redraw the facility illustrations and patterned tracks.
 	_activity_column(2, "SERVICE DRONES", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA"], ["", "", ""])
 
-func _draw_command_strip() -> void:
-	# Empty panel wells reserve space only. No button nodes, input targets,
-	# captions or implied equipment commands until capabilities exist.
-	_frame(COMMAND_STRIP)
-	for rect in COMMAND_BAYS:
-		draw_rect(rect, _color("border"), false, 1.0)
+func _draw_overview_footer() -> void:
+	var factor := overview_chrome_scale(size.x)
+	if factor <= 0.0:
+		return
+	draw_set_transform(Vector2(0, size.y - CANVAS.y * factor), 0.0, Vector2.ONE * factor)
+	var right := CANVAS.x + overview_right_shift(size.x)
+	draw_line(Vector2(8, OVERVIEW_FOOTER_Y), Vector2(right - 8, OVERVIEW_FOOTER_Y), _color("border"))
+	_caption(Vector2(12, OVERVIEW_FOOTER_Y + 18), "SELECT FACILITY", 12, "muted")
+	_right(Vector2(right - 12, OVERVIEW_FOOTER_Y + 18), "FACILITY ACCESS / SYS KEYS", 11, "muted")
 
 func _draw_detail() -> void:
 	var index := ORDER.find(instrument)

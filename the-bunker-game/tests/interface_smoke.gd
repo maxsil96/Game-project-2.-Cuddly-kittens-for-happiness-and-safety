@@ -2149,6 +2149,17 @@ func _test_service_center() -> void:
 	var retrieve: Button = service.hit_buttons["IBAY-01:retrieve"]
 	_tap_button_signals(slot)
 	check(service.selected_id == "ID-01" and not abandon.disabled and not retrieve.disabled, "Service center selected disabled unit exposes eligible controls")
+	service._rebuild_render_cache()
+	var unknown_bar := Rect2(ServiceCenterPage.slot_rect(0, 0).position + Vector2(59, 26), Vector2(ServiceCenterPage.GAUGE_SIZE))
+	var unknown_fill := false
+	var unknown_hatch := false
+	for command in service._text_commands:
+		if command[0] == "gauge" and command[1] == unknown_bar:
+			unknown_fill = true
+	for command in service._geometry_commands:
+		if command[0] == "line" and command[1] == unknown_bar.position + Vector2(0, unknown_bar.size.y) and command[2] == unknown_bar.position + Vector2(unknown_bar.size.y, 0):
+			unknown_hatch = true
+	check(not service._selected_row().has("endurance") and not unknown_fill and unknown_hatch, "Service center disabled battery has unavailable hatch rather than measured zero fill")
 	var before := state.export_state()
 	_tap_button_signals(abandon)
 	check(service._confirm_id == "ID-01" and state.export_state() == before and not service.hit_buttons["IBAY-01:cancel"].disabled, "Service center abandonment confirmation is UI-only")
@@ -2232,6 +2243,13 @@ func _test_service_center() -> void:
 			panel.show()
 			panel._rebuild_render_cache()
 			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_ONCE, "Service center visible geometry target refreshes on demand")
+			check(panel.get_viewport().size_changed.is_connected(panel._viewport_size_changed), "Service center listens for viewport density changes")
+			var expected_pixels: Vector2i = panel._geometry_pixels
+			var slot_position: Vector2 = panel.hit_buttons["IBAY-01:slot:0"].position
+			panel._geometry_pixels = Vector2i.ZERO
+			panel._viewport_size_changed()
+			panel._rebuild_render_cache()
+			check(panel._geometry_pixels == expected_pixels and panel._geometry_viewport.size == expected_pixels and panel.hit_buttons["IBAY-01:slot:0"].position == slot_position, "Service center viewport refresh reconstructs geometry dimensions without moving logical hits")
 			var diagnostic_rect: Rect2 = ServiceCenterPage.HEADER_RECTS[0]
 			check(panel._hit_rects["logistics_diagnostics"] == diagnostic_rect, "Service center entire annunciator is the diagnostic navigation target")
 			var header_factor := ServiceCenterPage.header_scale(panel.size.x)
@@ -2289,12 +2307,37 @@ func _test_logistics_debug() -> void:
 	var build: Button = service.hit_buttons["RBAY-01:build"]
 	_tap_button_signals(vacant)
 	check(service.selected_id == "RBAY-01:slot:0" and build.visible and not build.disabled, "Developer observed vacant slot exposes build")
+	var cancel: Button = service.hit_buttons["RBAY-01:cancel"]
+	check(not cancel.visible and cancel.disabled, "Developer vacant slot exposes BUILD without CANCEL")
+	var before := app.station_session.state.export_state()
+	build.button_down.emit()
+	_tap_button_signals(service.hit_buttons["RBAY-01:slot:1"])
+	_tap_button_signals(service.hit_buttons["RBAY-01:abandon"])
+	check(cancel.visible and not cancel.disabled and not build.visible and build.disabled, "Developer abandonment confirmation exposes CANCEL without BUILD")
+	build.button_up.emit()
+	build.pressed.emit()
+	check(app.station_session.state.export_state() == before, "Developer held BUILD cannot activate after selection and confirmation change")
+	_tap_button_signals(cancel)
+	_tap_button_signals(vacant)
 	_tap_button_signals(build)
 	check(service._readings.bays[Logistics.REPAIR_BAY].slots[0].state == "BUILDING" and not build.visible and build.disabled, "Developer build reserves slot through real command")
 	app._dispatch(6)
+	var save_button: Button
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		if child.text == "SAVE / LOAD":
+			save_button = child as Button
+	check(is_instance_valid(save_button) and save_button.disabled, "Developer active test visibly disables gameplay save/load")
+	app._configuration_action("session")
+	check(not app._session_view_open, "Developer active test rejects direct save/load navigation")
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and app.page == "settings" and app._debug_view_open, "Developer ends test in paused DEBUG")
 	check(app.station_session.state == original and original.export_state() == initial and not app.shell.time_status.text.begins_with("TEST / "), "Developer end restores original and removes marker")
+	app._close_debug_view()
+	var save_enabled := false
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		if child.text == "SAVE / LOAD":
+			save_enabled = not child.disabled
+	check(save_enabled, "Developer end restores gameplay save/load entry")
 	app.queue_free()
 	await process_frame
 

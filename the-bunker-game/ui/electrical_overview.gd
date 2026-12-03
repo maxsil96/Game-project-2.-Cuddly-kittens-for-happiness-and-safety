@@ -352,7 +352,20 @@ func _rebuild_static_cache() -> void:
 	var gauge_changed := gauge_geometry and (next_scale != _gauge_scale or _gauge_spans != _next_gauge_spans or _background_indices != _next_background_indices)
 	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands or gauge_changed
 	if regional_geometry:
+		var region_layout_changed := _geometry_resize_pending or _effective_region_layout() != _region_layout_key
+		var change: Dictionary = {}
+		if capture != null and (geometry_changed or region_layout_changed):
+			capture.begin_scope("ui.electrical.geometry.classify")
+			if _geometry_commands.is_empty() or _gauge_spans.is_empty():
+				change = {"kind": "initial", "gauges": []}
+			elif region_layout_changed or next_scale != _gauge_scale:
+				change = {"kind": "layout", "gauges": []}
+			else:
+				change = GaugeBatch.classify_source_change(_geometry_commands, _gauge_spans, _background_indices, _next_geometry, _next_gauge_spans, _next_background_indices)
+			capture.end_scope()
 		geometry_changed = _prepare_regions(capture)
+		if capture != null and geometry_changed and not change.is_empty():
+			capture.record_geometry_change(change.kind, change.gauges, int(_gauge_stats.get("batched_gauges", 0)))
 	elif geometry_changed:
 		var classify := capture != null and _native_geometry and shape_factor == "shapes"
 		var change: Dictionary = {}

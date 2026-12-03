@@ -4167,7 +4167,14 @@ func _test_rendering_preferences() -> void:
 		shapes_service._rebuild_render_cache()
 		check(shapes_service.batched_geometry and shapes_service._native_geometry and shapes_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(shapes_service), "SHAPES leaves Service BATCHED and interaction")
 	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "GAUGE") and app._shape_factor == "none" and not app._narrow_invalidation and not app._section_invalidation and not app._prepared_reuse and not app._retained_mesh_resources and app._gauge_geometry, "GAUGE selection resets shape and invalidation factors")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "INV: RES") and app._regional_geometry, "Select regional mode for real Electrical entry")
+	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume regional Electrical")
+	await process_frame
+	await process_frame
+	var region_power = app._electrical_overview
+	check(region_power.regional_geometry and region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing() and app.shell.heading.text.contains("+ REGION"), "Actual Electrical uses regional prepared geometry with live effects")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "GAUGE") and app._shape_factor == "none" and not app._narrow_invalidation and not app._section_invalidation and not app._prepared_reuse and not app._retained_mesh_resources and not app._regional_geometry and app._gauge_geometry, "GAUGE selection resets shape and invalidation factors")
 	check(_press_config_button(app, "ARROWS") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and app._shape_factor == "none" and not app._gauge_geometry and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
 	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "MESH diagnostics preserve frozen station state")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
@@ -5740,6 +5747,19 @@ func _check_electrical_regions(view: Control, reference: Control, label: String)
 		var cold := PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds)
 		check(region.plan.commands == cold.commands and region.plan.stats == cold.stats, "Electrical region cold-plan parity: " + label)
 	check(source == reference._geometry_commands and spans == reference._gauge_spans and backgrounds == reference._background_indices and view._text_commands == reference._text_commands and view._header_key == reference._header_key, "Electrical regional exact ordered source/provenance and text parity: " + label)
+	# Headless ZERO is not the supported graphical eligibility case.
+	# Gauge reordering/remapped mask authorizations must remain identical.
+	for projection in [Vector2.ZERO, Vector2(2, 2)]:
+		var whole := GaugeBatch.prepare(reference._geometry_commands, reference._gauge_spans, projection, reference._background_indices if reference._gauge_spans.size() == 3 else [])
+		var local_commands: Array = []
+		var authorized: Dictionary = {}
+		for region in view._draw_regions:
+			var gauge := GaugeBatch.prepare(region.source, region.spans, projection, region.backgrounds)
+			var offset := local_commands.size()
+			for index in gauge.authorized_backgrounds:
+				authorized[int(index) + offset] = true
+			local_commands.append_array(gauge.commands)
+		check(local_commands == whole.commands and authorized == whole.authorized_backgrounds, "Electrical regional gauge command/mask parity at " + str(projection) + ": " + label)
 
 func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vector2) -> void:
 	var view := ElectricalOverview.new(palette, true, true)
@@ -5754,6 +5774,11 @@ func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vec
 		candidate.prepared_reuse = true
 		candidate.size = extent
 		root.add_child(candidate)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical regional no-telemetry display coherent")
+	_check_electrical_regions(view, reference, "no telemetry")
+	for candidate in [view, reference]:
 		candidate.refresh(readings)
 	await process_frame
 	await process_frame
@@ -5808,6 +5833,17 @@ func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vec
 	await process_frame
 	await process_frame
 	check(view._regions_coherent(), "Electrical visibility recovery")
+	var prior_generation: int = view._draw_regions[0].generation
+	view.position += Vector2(7, 3)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent() and int(view._draw_regions[0].generation) > prior_generation, "Electrical actual transform is not suppressed at ZERO projection")
+	root.remove_child(view)
+	root.add_child(view)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical regional detach/reentry coherence")
+	_check_electrical_regions(view, reference, "reattach")
 	for candidate in [view, reference]:
 		root.remove_child(candidate)
 		candidate.queue_free()

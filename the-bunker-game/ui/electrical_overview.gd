@@ -199,7 +199,8 @@ func _rebuild_static_cache() -> void:
 	_collecting_static = false
 	# Numeric changes need not redraw the render target if the actual
 	# shapes, colors and bars are identical.
-	if _geometry_resize_pending or _next_geometry != _geometry_commands:
+	var geometry_changed := _geometry_resize_pending or _next_geometry != _geometry_commands
+	if geometry_changed:
 		_geometry_commands = _next_geometry
 		_geometry_resize_pending = false
 		if _native_geometry:
@@ -216,25 +217,32 @@ func _rebuild_static_cache() -> void:
 	if lettering_changed or header_changed:
 		_text_canvas.queue_redraw()
 	if capture != null:
+		capture.record_composition("electrical.native" if _native_geometry else "electrical.cached",
+			_geometry_commands, _text_commands.size(), geometry_changed, lettering_changed or header_changed,
+			{"logical_size": str(size), "screen_scale": str(get_screen_transform().get_scale().abs()),
+			"cache_pixels": str(_static_pixels) if not _native_geometry else "not applicable"})
 		capture.end_scope()
 
 func _draw_native_geometry() -> void:
 	if _native_geometry and is_inside_tree() and is_visible_in_tree():
-		_replay_geometry(_static_surface)
+		_replay_geometry(_static_surface, "native")
 
 func _draw_cached_geometry() -> void:
 	if _owns_geometry():
-		_replay_geometry(_static_surface)
+		_replay_geometry(_static_surface, "cached")
 		workspace_geometry.mark_drawn(self)
 
 func _draw_bridge_geometry() -> void:
 	if _owns_geometry():
-		_replay_geometry(workspace_geometry.bridge)
+		_replay_geometry(workspace_geometry.bridge, "bridge")
 
-func _replay_geometry(target: Control) -> void:
+func _replay_geometry(target: Control, phase: String) -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
 		return
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.electrical.replay." + phase)
 	target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	for command in _geometry_commands:
 		match command[0]:
@@ -251,11 +259,16 @@ func _replay_geometry(target: Control) -> void:
 			"polygon":
 				target.draw_colored_polygon(command[1], command[2])
 	target.draw_set_transform(Vector2.ZERO)
+	if capture != null:
+		capture.end_scope()
 
 func _draw_direct_text() -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
 		return
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.electrical.text.draw")
 	if not _readings.is_empty():
 		draw_header(_text_canvas, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states)
 	_text_canvas.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
@@ -263,6 +276,8 @@ func _draw_direct_text() -> void:
 	for entry in _text_commands:
 		_text_canvas.draw_string(font, entry[0], entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, entry[2], entry[3])
 	_text_canvas.draw_set_transform(Vector2.ZERO)
+	if capture != null:
+		capture.end_scope()
 
 func refresh(snapshot: Dictionary) -> void:
 	# Retain full precision for telemetry; invalidate drawings only when the
@@ -395,7 +410,12 @@ func _bar_fraction(fraction: float) -> float:
 func _draw() -> void:
 	if not _cache_static:
 		_static_target = self
+		var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.electrical.legacy_direct.draw")
 		_draw_static()
+		if capture != null:
+			capture.end_scope()
 
 func _draw_static() -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)

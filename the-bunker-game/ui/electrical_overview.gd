@@ -9,6 +9,8 @@ var maintenance_service_provider: Callable
 var presentation_profiler: Callable
 const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
 var workspace_geometry: WorkspaceGeometry
+const PresentationResources = preload("res://ui/presentation_resources.gd")
+var shared_resources: PresentationResources
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
@@ -93,7 +95,10 @@ func _ready() -> void:
 	add_child(_interaction_canvas)
 	_interaction_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_interaction_canvas.draw.connect(_draw_interactions)
+	if shared_resources == null:
+		shared_resources = PresentationResources.new()
 	_effects = FlowEffects.new()
+	_effects.shared_resources = shared_resources
 	_effects.palette_id = palette_id
 	add_child(_effects)
 	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1508,6 +1513,7 @@ class FlowEffects:
 	var phase := 0.0
 	var _halos: RetainedHalos
 	var _particles: BatchedParticles
+	var shared_resources: PresentationResources
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1516,6 +1522,7 @@ class FlowEffects:
 		_halos.palette_id = palette_id
 		add_child(_halos)
 		_particles = BatchedParticles.new()
+		_particles.shared_resources = shared_resources
 		_particles.palette_id = palette_id
 		add_child(_particles)
 		resized.connect(_fit_layers)
@@ -1595,8 +1602,7 @@ class BatchedParticles:
 	const DOT_SIZE := 4.0
 	# Only two fixed quad dimensions and four supported palettes are used.
 	# MultiMeshes, transforms and instance buffers remain instrument-local.
-	static var _shared_quads: Dictionary = {}
-	static var _shared_textures: Dictionary = {}
+	var shared_resources: PresentationResources
 	var palette_id := "amber"
 	var _routes: Array[Dictionary] = []
 	var _route_key: Array = []
@@ -1608,19 +1614,21 @@ class BatchedParticles:
 	var dot_count := 0
 
 	func _ready() -> void:
+		if shared_resources == null:
+			shared_resources = PresentationResources.new()
 		_tails = _make_batch(Vector2(1.0, TAIL_HEIGHT))
 		_dots = _make_batch(Vector2(DOT_SIZE, DOT_SIZE))
 		_update_textures()
 
 	func _make_batch(dimensions: Vector2) -> MultiMeshInstance2D:
 		var batch := MultiMeshInstance2D.new()
-		if not _shared_quads.has(dimensions):
+		if not shared_resources.particle_quads.has(dimensions):
 			var quad := QuadMesh.new()
 			quad.size = dimensions
-			_shared_quads[dimensions] = quad
+			shared_resources.particle_quads[dimensions] = quad
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_2D
-		instances.mesh = _shared_quads[dimensions]
+		instances.mesh = shared_resources.particle_quads[dimensions]
 		# The whole instrument is a conservative bound. Do not recalculate
 		# instance bounds for moving particles every frame.
 		instances.custom_aabb = AABB(Vector3(-16.0, -16.0, -1.0), Vector3(992.0, 482.0, 2.0))
@@ -1666,9 +1674,9 @@ class BatchedParticles:
 		dot_count = 0
 
 	func _update_textures() -> void:
-		if _shared_textures.has(palette_id):
-			_tails.texture = _shared_textures[palette_id][0]
-			_dots.texture = _shared_textures[palette_id][1]
+		if shared_resources.particle_textures.has(palette_id):
+			_tails.texture = shared_resources.particle_textures[palette_id][0]
+			_dots.texture = shared_resources.particle_textures[palette_id][1]
 			return
 		var accent := Palettes.color(palette_id, "accent")
 		var bright := Palettes.color(palette_id, "text_bright")
@@ -1693,7 +1701,7 @@ class BatchedParticles:
 				# The old circle was a filled 1.7px radius, without explicit AA.
 				dot.set_pixel(x, y, Color(bright, 1.0 if at.length() <= 1.7 else 0.0))
 		_dots.texture = ImageTexture.create_from_image(dot)
-		_shared_textures[palette_id] = [_tails.texture, _dots.texture]
+		shared_resources.particle_textures[palette_id] = [_tails.texture, _dots.texture]
 
 	# Godot's 2D MultiMesh buffer layout is two padded rows of four floats.
 	# x/y are basis columns, origin is the translated mesh center.

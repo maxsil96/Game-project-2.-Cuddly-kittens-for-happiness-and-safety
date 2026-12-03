@@ -138,9 +138,10 @@ static func _add_service(detail: Dictionary, record: Dictionary, service: Dictio
 		_row("LAST FINDING", detail.inspection),
 		_row("ACQUIRED", "—" if last.is_empty() else _stamp(epoch, last.acquired_at)),
 		_row("AGE / NEXT DUE", ("—" if last.is_empty() else _duration(now - int(last.acquired_at))) + " / " + due_text)]
-	var active := "NO REPORTED ASSIGNMENT"
+	var active := "NO ACTIVE WORK REPORTED"
 	for mission in service.missions:
-		active = "%s %s / %s / %ds" % [mission.kind, mission.drone, mission.phase, mission.remaining]
+		var phase_label := "ARRIVES IN" if mission.phase == "DISPATCH" else "WORK ENDS IN"
+		active = "%s %s / %s %ds" % [mission.kind, mission.drone, phase_label, mission.phase_remaining]
 	var reporting: Dictionary = service.reporting
 	if not reporting.INSPECT or not reporting.REPAIR:
 		if service.missions.is_empty():

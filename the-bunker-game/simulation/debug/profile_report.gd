@@ -59,10 +59,14 @@ static func summary(result: Dictionary) -> String:
 		var graphics: Dictionary = profile.frames.get("graphics", {})
 		if not graphics.is_empty():
 			lines.append("GRAPHICS / main viewport counters only; steady gaps exclude first two after entry")
-			lines.append("Renderer: %s / %s / GPU: %s / window: %s / root texture: %s / effective cap: %s" % [
+			lines.append("Renderer: %s / %s / GPU: %s / window: %s / reported root texture: %s / effective cap: %s" % [
 				result.get("rendering_method", "unknown"), result.get("rendering_driver", "unknown"),
 				result.get("gpu", "unknown"), result.get("window_size", "unknown"),
 				result.get("root_texture_size", "unknown"), result.get("max_fps", "unknown")])
+			lines.append("OMIT (NATIVE diagnostic only): " + str(result.get("render_omit", "none")))
+			if result.has("resolution_audit"):
+				lines.append("Resolution audit: " + str(result.resolution_audit))
+				lines.append(str(result.get("root_texture_size_note", "")))
 			for bucket in graphics:
 				var entry: Dictionary = graphics[bucket]
 				lines.append("%s | gaps %d | samples %d | p50/p95/p99/max %.3f / %.3f / %.3f / %.3f ms" % [

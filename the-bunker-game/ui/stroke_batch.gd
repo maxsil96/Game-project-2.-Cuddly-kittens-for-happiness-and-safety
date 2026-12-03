@@ -6,8 +6,10 @@ extends RefCounted
 ## Negative-width rectangle outlines become disconnected edges with the same
 ## endpoints as the original line strip; corner raster parity requires testing.
 
-static func _style(command: Array, electrical: bool) -> Array:
+static func _style(command: Array, electrical: bool, wide_lines: bool) -> Array:
 	if command[0] == "line":
+		if electrical and not wide_lines:
+			return []
 		var color: Color = command[3]
 		var width: float = float(command[4]) if electrical else -1.0
 		if color.a == 1.0 and width != 0.0 and command[1] != command[2] and (not electrical or width > 0.0):
@@ -31,7 +33,7 @@ static func _append_points(points: PackedVector2Array, command: Array) -> void:
 		var d := Vector2(rect.position.x, rect.end.y)
 		points.append_array(PackedVector2Array([a, b, b, c, c, d, d, a]))
 
-static func prepare(source: Array, electrical: bool) -> Dictionary:
+static func prepare(source: Array, electrical: bool, wide_lines: bool = true) -> Dictionary:
 	var output: Array = []
 	var i := 0
 	var hairline_runs := 0
@@ -40,13 +42,13 @@ static func prepare(source: Array, electrical: bool) -> Dictionary:
 	var grouped := 0
 	var grouped_segments := 0
 	while i < source.size():
-		var style := _style(source[i], electrical)
+		var style := _style(source[i], electrical, wide_lines)
 		if style.is_empty():
 			output.append(source[i])
 			i += 1
 			continue
 		var end := i + 1
-		while end < source.size() and _style(source[end], electrical) == style:
+		while end < source.size() and _style(source[end], electrical, wide_lines) == style:
 			end += 1
 		if end - i < 2:
 			output.append(source[i])

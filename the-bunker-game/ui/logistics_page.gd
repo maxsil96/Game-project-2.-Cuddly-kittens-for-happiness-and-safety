@@ -5,6 +5,9 @@ signal facility_requested(destination: String)
 const Palettes = preload("res://ui/palettes.gd")
 const TrafficModel = preload("res://simulation/logistics/logistics_system.gd")
 const CommandButton = preload("res://ui/command_button.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+# Resolve at draw time; do not retain a stopped capture.
+var draw_profiler_source: Callable
 const FACILITIES := {
 	"logistics_reclamation": "RECLAMATION CENTER",
 	"logistics_warehouse": "WAREHOUSE",
@@ -428,6 +431,14 @@ static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
 
 func _draw() -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.logistics_draw")
+	_draw_contents()
+	if capture != null:
+		capture.end_scope()
+
+func _draw_contents() -> void:
 	if instrument != "logistics":
 		draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
 		_caption(Vector2(12, 27), str(FACILITIES.get(instrument, "")), 24, "text_bright")

@@ -89,6 +89,7 @@ func _run() -> void:
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
+	await _test_alignment_profile_navigation()
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
@@ -3763,7 +3764,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_combined_body", "network": "native_combined_map", "remote_node": "native_context_map", "logistics": "native_combined_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)
@@ -5475,6 +5476,54 @@ func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vec
 	for candidate in [view, reference]:
 		root.remove_child(candidate)
 		candidate.queue_free()
+
+# Exercise real page construction and capture attachment; synthetic gaps
+# below test accounting, not hardware timings.
+func _test_alignment_profile_navigation() -> void:
+	var path := "user://alignment_profile_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	app._start_live_profile()
+	for destination in ["communications", "network", "logistics"]:
+		for visit in range(2):
+			app.page = destination
+			app._render()
+			await process_frame
+			await process_frame
+			await process_frame
+			app.page = "home"
+			app._render()
+			await process_frame
+	app.page = "settings"
+	app._render()
+	var report: Dictionary = app._profile_result.profile
+	var scopes: Array = report.scopes.map(func(row: Dictionary) -> String: return row.scope)
+	for destination in ["comms", "network", "logistics"]:
+		check(report.frames.navigation.get(destination + ".first", {}).get("visits", 0) == 1 and report.frames.navigation.get(destination + ".repeat", {}).get("visits", 0) == 1, "Alignment capture distinguishes entry visits: " + destination)
+		check(report.frames.graphics.has(destination + ".native") and ("ui.navigation." + destination) in scopes, "Alignment capture separates graphics and navigation: " + destination)
+	for scope in ["ui.comms_draw_body", "ui.network_draw_map", "ui.logistics_draw", "ui.logistics_readings", "ui.logistics_refresh"]:
+		check(scope in scopes, "Alignment capture records " + scope)
+	check(app.station_session.state.export_state() == baseline and app.station_session.state.profiler == null, "Alignment capture preserves station state and detaches")
+	var synthetic := Profiler.new()
+	for destination in ["comms", "network", "remote_node", "logistics"]:
+		synthetic.record_navigation(destination, "native")
+		synthetic.record_frame_gap(20)
+		synthetic.record_frame_gap(30)
+		synthetic.record_frame_gap(1000)
+		synthetic.cancel_navigation_window()
+		synthetic.record_frame_gap(2000)
+	var frames: Dictionary = synthetic.report().frames
+	for destination in ["comms", "network", "remote_node", "logistics"]:
+		check(frames.navigation[destination + ".first"].max_gap_us == 30 and frames.graphics[destination + ".native"].gap_count == 1 and frames.graphics[destination + ".native"].max_gap_us == 1000, "Alignment frame attribution excludes entry and departure: " + destination)
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 func _test_instrument_entry_resources() -> void:
 	var path := "user://entry_resources_%d.cfg" % OS.get_process_id()

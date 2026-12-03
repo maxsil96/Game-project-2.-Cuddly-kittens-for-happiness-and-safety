@@ -17,61 +17,90 @@ static func _find(readings: Dictionary, group: String, id: String) -> Dictionary
 			return item
 	return {}
 
-static func describe(readings: Dictionary, target: String) -> Dictionary:
+# Resolve the complete identifier against installed readings and supported
+# component roles. This is a presentation identity, not a service catalogue.
+static func _resolve(readings: Dictionary, target: String) -> Dictionary:
 	if readings.is_empty() or target.is_empty():
 		return {}
-	var parent := target.get_slice("/", 0)
-	var role := target.get_slice("/", 1)
-	var rows: Array = []
-	var name := ""
+	var parts := target.split("/", true)
+	if parts.size() > 2 or parts[0].is_empty() or (parts.size() == 2 and parts[1].is_empty()):
+		return {}
+	var parent := parts[0]
+	var role := parts[1] if parts.size() == 2 else ""
+	var group := ""
+	var kind := ""
 	var record: Dictionary = {}
 	if target == "BT-01":
-		record = readings.tie
-		name = "BUS TIE CONTACT"
-		rows = [_row("TERMINALS", "A / B"), _row("POSITION", _position(record.closed)), _row("TRANSFER", "%+.1f kW" % record.power_kw), _row("RATING", "%.0f kW" % record.capacity_kw)]
+		record = readings.get("tie", {})
+		kind = "tie"
+	elif target == "AUX-01":
+		record = readings.get("auxiliary", {})
+		kind = "auxiliary"
+	elif target == "PV-CTRL":
+		if readings.has("solar_target") and readings.has("solar_available_kw") and readings.has("solar_output_kw"):
+			return {"parent": parent, "kind": "solar_controller", "record": readings}
+		return {}
 	elif role == "OUTPUT-CONTACT":
-		record = _find(readings, "generators", parent)
-		if record.is_empty():
-			return {}
-		name = "GENERATOR OUTPUT CONTACT"
-		rows = [_row("GENERATOR", parent), _row("BUS", record.bus), _row("POSITION", _position(record.connected)), _row("OUTPUT", "%.1f kW" % record.output_kw)]
-	elif parent.begins_with("FDR-"):
-		record = _find(readings, "feeders", parent)
-		if record.is_empty():
-			return {}
-		if role == "ISOLATOR":
+		group = "generators"
+		kind = "generator_contact"
+	elif parent.begins_with("FDR-") and role in ["", "ISOLATOR"]:
+		group = "feeders"
+		kind = "feeder" if role.is_empty() else "feeder_contact"
+	elif parent.begins_with("BAT-") and role in ["", "AC-ISOLATOR"]:
+		group = "banks"
+		kind = "battery" if role.is_empty() else "battery_contact"
+	elif parent.begins_with("PV-") and role in ["", "DC-ISOLATOR"]:
+		group = "panels"
+		kind = "panel" if role.is_empty() else "panel_contact"
+	if not group.is_empty():
+		record = _find(readings, group, parent)
+	if kind.is_empty() or record.is_empty() or record.get("id", "") != parent:
+		return {}
+	return {"parent": parent, "kind": kind, "record": record}
+
+# Zone reconstruction only needs identity validation, not formatted telemetry.
+static func supports_target(readings: Dictionary, target: String) -> bool:
+	return not _resolve(readings, target).is_empty()
+
+static func describe(readings: Dictionary, target: String) -> Dictionary:
+	var resolved := _resolve(readings, target)
+	if resolved.is_empty():
+		return {}
+	var parent: String = resolved.parent
+	var record: Dictionary = resolved.record
+	var rows: Array = []
+	var name := ""
+	match resolved.kind:
+		"tie":
+			name = "BUS TIE CONTACT"
+			rows = [_row("TERMINALS", "A / B"), _row("POSITION", _position(record.closed)), _row("TRANSFER", "%+.1f kW" % record.power_kw), _row("RATING", "%.0f kW" % record.capacity_kw)]
+		"generator_contact":
+			name = "GENERATOR OUTPUT CONTACT"
+			rows = [_row("GENERATOR", parent), _row("BUS", record.bus), _row("POSITION", _position(record.connected)), _row("OUTPUT", "%.1f kW" % record.output_kw)]
+		"feeder_contact":
 			name = "FEEDER ISOLATION CONTACT"
 			rows = [_row("FEEDER", parent), _row("BUS", record.bus), _row("POSITION", _position(record.connected)), _row("DELIVERED", "%.1f kW" % record.served_kw)]
-		elif role.is_empty():
+		"feeder":
 			name = "DISTRIBUTION FEEDER"
 			rows = [_row("BUS", record.bus), _row("CONTACT", _position(record.connected)), _row("DEL / DEMAND", "%.1f / %.1f kW" % [record.served_kw, record.demand_kw]), _row("UNSERVED", "%.1f kW" % record.unserved_kw), _row("RATING", "%.0f kW" % record.capacity_kw)]
-	elif parent.begins_with("BAT-"):
-		record = _find(readings, "banks", parent)
-		if record.is_empty():
-			return {}
-		if role == "AC-ISOLATOR":
+		"battery_contact":
 			name = "BATTERY AC CONTACT"
 			rows = [_row("ASSEMBLY", parent), _row("BUS", record.bus), _row("POSITION", _position(record.connected)), _row("AC CHARGE", "%.2f kW" % record.ac_charge_kw), _row("AC DISCHARGE", "%.2f kW" % record.discharge_kw)]
-		elif role.is_empty():
+		"battery":
 			name = "BATTERY ASSEMBLY"
 			rows = [_row("BUS", record.bus), _row("STATUS", record.status), _row("CHARGE", "%.1f%%" % (record.soc * 100.0)), _row("ENERGY", "%.1f / %.0f kWh" % [record.stored_kwh, record.capacity_kwh]), _row("NET STORAGE", "%+.2f kW" % record.storage_power_kw)]
-	elif target == "PV-CTRL":
-		name = "SOLAR CONTROLLER"
-		rows = [_row("DESTINATION", readings.solar_target if not readings.solar_target.is_empty() else "OFF"), _row("AVAILABLE", "%.2f kW" % readings.solar_available_kw), _row("OUTPUT", "%.2f kW" % readings.solar_output_kw)]
-	elif parent.begins_with("PV-"):
-		record = _find(readings, "panels", parent)
-		if record.is_empty():
-			return {}
-		if role == "DC-ISOLATOR":
+		"solar_controller":
+			name = "SOLAR CONTROLLER"
+			rows = [_row("DESTINATION", record.solar_target if not record.solar_target.is_empty() else "OFF"), _row("AVAILABLE", "%.2f kW" % record.solar_available_kw), _row("OUTPUT", "%.2f kW" % record.solar_output_kw)]
+		"panel_contact":
 			name = "SOLAR ISOLATION CONTACT"
 			rows = [_row("PANEL", parent), _row("POSITION", _position(record.connected)), _row("OUTPUT", "%.2f kW" % record.output_kw)]
-		elif role.is_empty():
+		"panel":
 			name = "SOLAR PANEL"
 			rows = [_row("STATUS", record.status), _row("CONTACT", _position(record.connected)), _row("AVAILABLE", "%.2f kW" % record.available_kw), _row("OUTPUT", "%.2f kW" % record.output_kw), _row("RATING", "%.2f kW" % record.rated_kw)]
-	elif target == "AUX-01":
-		record = readings.auxiliary
-		name = "STATION AUXILIARY BUFFER"
-		rows = [_row("MODE", record.mode), _row("STATUS", record.status), _row("ENERGY", "%.2f / %.2f kWh" % [record.stored_kwh, record.capacity_kwh]), _row("OUTPUT A / B", "%.1f / %.1f kW" % [record.output_kw.A, record.output_kw.B]), _row("CHARGE", "%.1f kW" % record.charge_kw)]
+		"auxiliary":
+			name = "STATION AUXILIARY BUFFER"
+			rows = [_row("MODE", record.mode), _row("STATUS", record.status), _row("ENERGY", "%.2f / %.2f kWh" % [record.stored_kwh, record.capacity_kwh]), _row("OUTPUT A / B", "%.1f / %.1f kW" % [record.output_kw.A, record.output_kw.B]), _row("CHARGE", "%.1f kW" % record.charge_kw)]
 	if name.is_empty():
 		return {}
 	return {"id": target, "name": name, "rows": rows, "condition": "NOT ASSESSED", "inspection": "NOT IMPLEMENTED", "servicing": "NOT IMPLEMENTED"}

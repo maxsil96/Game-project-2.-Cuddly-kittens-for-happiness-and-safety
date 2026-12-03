@@ -6,7 +6,6 @@ const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const ProfilerPage = preload("res://ui/simulation_profiler_page.gd")
-const RenderScalePage = preload("res://ui/debug/render_scale_page.gd")
 const SimulationProfiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
@@ -33,9 +32,7 @@ const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
-const WorkspaceGeometry = preload("res://ui/workspace_geometry_target.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
-const RenderProbe = preload("res://ui/render_probe.gd")
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -127,8 +124,6 @@ var _menu_context: Array = []
 var _quit_confirmation := false
 var _debug_view_open := false
 var _profiler_open := false
-var _scale_open := false
-var _scale_page: RenderScalePage
 var _profiler_page: ProfilerPage
 var _profile_benchmark := ProfileBenchmark.new()
 var _profile_capture: SimulationProfiler
@@ -143,21 +138,7 @@ var _profile_start_us := 0
 var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
-var _power_static_cache := true
-var _native_geometry := false
-var _batched_geometry := false
-var _mesh_geometry := false
-var _mixed_geometry := false
-var _gauge_geometry := false
-var _shape_factor := "none"
-var _narrow_invalidation := false
-var _section_invalidation := false
-var _prepared_reuse := false
-var _retained_mesh_resources := false
-var _regional_geometry := false
 var _graphics_uncapped := false
-var _render_omit := "none"
-var _workspace_geometry: WorkspaceGeometry
 var _presentation_resources := PresentationResources.new()
 var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
@@ -184,9 +165,6 @@ func _ready() -> void:
 	shell = Shell.new()
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_workspace_geometry = WorkspaceGeometry.new()
-	_workspace_geometry.name = "WorkspaceGeometryTarget"
-	add_child(_workspace_geometry)
 	shell.slot_pressed.connect(_dispatch)
 	shell.command_menu.about_to_popup.connect(_capture_menu_context)
 	shell.context_command_requested.connect(_dispatch_menu_context)
@@ -236,8 +214,6 @@ func _subsystem_for(instrument: String) -> String:
 	return instrument if instrument == "alerts" or (instrument in SUBSYSTEM_PAGES and not instrument.is_empty()) else "home"
 
 func _set_contextual_mode(enabled: bool) -> void:
-	if _scale_running():
-		return
 	if _contextual_mode == enabled:
 		return
 	_contextual_mode = enabled
@@ -388,7 +364,7 @@ func _remember_workspace() -> void:
 	_workspaces[_subsystem_for(_rendered_page)] = position
 
 func _switch_subsystem(destination: String) -> void:
-	if _profile_benchmark.running or _scale_running():
+	if _profile_benchmark.running:
 		return
 	if destination.is_empty() or destination not in SUBSYSTEM_PAGES:
 		return
@@ -439,10 +415,6 @@ func _switch_subsystem(destination: String) -> void:
 	_remember_workspace()
 
 func _dispatch(slot: int) -> void:
-	if _scale_running():
-		if slot == 7:
-			_scale_page.cancel()
-		return
 	if slot < 0 or slot >= 10:
 		return
 	if not _contextual_mode and slot < 7:
@@ -460,10 +432,6 @@ func _flash_context(slot: int) -> void:
 		shell.flash(slot)
 
 func _dispatch_context(slot: int) -> void:
-	if page == "settings" and _scale_open:
-		if slot == 7 and is_instance_valid(_scale_page):
-			_scale_page.back()
-		return
 	if page == "settings" and _profiler_open:
 		if slot == 7:
 			_profiler_action("back", null)
@@ -668,9 +636,7 @@ func _render_page() -> void:
 			_profile_benchmark.cancel()
 			_finish_benchmark_profile()
 		_profiler_open = false
-		_scale_open = false
 	_profiler_page = null
-	_scale_page = null
 	station_session.set_config_paused(page == "settings")
 	if page != "settings":
 		_quit_confirmation = false
@@ -739,10 +705,6 @@ func _render_page() -> void:
 	_distribution_commands.clear()
 	_control_commands.clear()
 	for child in shell.content.get_children():
-		# Release before detachment; the persistent target stays in the
-		# controller tree, not the outgoing instrument's subtree.
-		if child is Control and _workspace_geometry.owns(child):
-			_workspace_geometry.release(child)
 		shell.content.remove_child(child)
 		child.queue_free()
 	var electrical_detail: bool = page in ["diagnostics", "auxiliary", "power_management", "distribution", "electrical_control"]
@@ -755,20 +717,13 @@ func _render_page() -> void:
 		shell.heading.text = "MFD // LOGISTICS / SERVICE CENTER"
 		if navigation_capture != null:
 			navigation_capture.begin_scope("ui.service.initialize")
-		var service := ServiceCenterPage.new(preferences.palette, page, _native_geometry)
+		var service := ServiceCenterPage.new(preferences.palette, page, true)
 		_logistics_page = service
 		service.presentation_profiler = _active_presentation_profiler
 		service.shared_resources = _presentation_resources
-		if page == ServiceCenterPage.SERVICE and _native_geometry:
-			service.batched_geometry = _batched_geometry
-			service.regional_geometry = _regional_geometry and _batched_geometry
-			service.render_omit = _render_omit
-			if _batched_geometry:
-				shell.heading.text += " // BATCHED + REGION" if service.regional_geometry else " // BATCHED"
-			if _render_omit != "none":
-				shell.heading.text += " // OMIT " + _render_omit.to_upper()
-		if page == ServiceCenterPage.SERVICE and not _native_geometry:
-			service.workspace_geometry = _workspace_geometry
+		if page == ServiceCenterPage.SERVICE:
+			service.batched_geometry = true
+			service.regional_geometry = true
 		service.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(service)
 		if navigation_capture != null:
@@ -823,12 +778,6 @@ func _render_page() -> void:
 		_update_alert_slots()
 		_update_status()
 		return
-	elif page == "settings" and _scale_open:
-		shell.heading.text = "MFD // CONFIGURATION / SCALE BENCH"
-		_scale_page = RenderScalePage.new(preferences.palette, _profile_environment, Callable(station_session.state, "export_state"))
-		_scale_page.back_requested.connect(_close_scale_view)
-		shell.content.add_child(_scale_page)
-		_bind(captions, 7, "CANCEL", "close_scale")
 	elif page == "settings" and _profiler_open:
 		shell.heading.text = "MFD // CONFIGURATION / PROFILER"
 		_profiler_page = ProfilerPage.new(preferences.palette, _profile_case, _profile_seconds, _profile_instrumented)
@@ -841,7 +790,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _power_static_cache, _logistics_activity_preview, station_session.logistics_debug_preset(), _native_geometry, _graphics_uncapped, _render_omit, _batched_geometry, _mesh_geometry, _mixed_geometry, _gauge_geometry, _shape_factor, _narrow_invalidation, _section_invalidation, _prepared_reuse, _retained_mesh_resources, _regional_geometry)
+			_debug_view_open, _logistics_activity_preview, station_session.logistics_debug_preset(), _graphics_uncapped)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -864,39 +813,16 @@ func _render_page() -> void:
 		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
 		if navigation_capture != null:
 			navigation_capture.begin_scope("ui.electrical.initialize")
-		_electrical_overview = ElectricalOverview.new(preferences.palette, _power_static_cache, _native_geometry)
+		_electrical_overview = ElectricalOverview.new(preferences.palette, true, true)
 		_electrical_overview.presentation_profiler = _active_presentation_profiler
 		_electrical_overview.shared_resources = _presentation_resources
-		if _native_geometry:
-			_electrical_overview.mesh_geometry = _mesh_geometry
-			_electrical_overview.mixed_geometry = _mixed_geometry
-			_electrical_overview.gauge_geometry = _gauge_geometry
-			_electrical_overview.shape_factor = _shape_factor
-			_electrical_overview.narrow_invalidation = _narrow_invalidation and _shape_factor == "shapes"
-			_electrical_overview.section_invalidation = _section_invalidation and _shape_factor == "shapes"
-			_electrical_overview.prepared_reuse = _prepared_reuse and _section_invalidation and _shape_factor == "shapes"
-			_electrical_overview.retained_mesh_resources = _retained_mesh_resources and _electrical_overview.prepared_reuse
-			_electrical_overview.regional_geometry = _regional_geometry and _electrical_overview.prepared_reuse
-			_electrical_overview.batched_geometry = _batched_geometry and not _mesh_geometry
-			_electrical_overview.render_omit = _render_omit
-			if _shape_factor != "none":
-				shell.heading.text += " // " + _shape_factor.to_upper()
-				if _narrow_invalidation and _shape_factor == "shapes":
-					shell.heading.text += " + INV"
-				elif _section_invalidation and _shape_factor == "shapes":
-					shell.heading.text += " + REGION" if _regional_geometry else (" + RES" if _retained_mesh_resources else (" + PREP" if _prepared_reuse else " + SECT"))
-			elif _gauge_geometry:
-				shell.heading.text += " // GAUGE"
-			elif _mixed_geometry:
-				shell.heading.text += " // MIXED"
-			elif _mesh_geometry:
-				shell.heading.text += " // MESH"
-			elif _batched_geometry:
-				shell.heading.text += " // BATCHED"
-			if _render_omit != "none":
-				shell.heading.text += " // OMIT " + _render_omit.to_upper()
-		if _power_static_cache and not _native_geometry:
-			_electrical_overview.workspace_geometry = _workspace_geometry
+		_electrical_overview.mesh_geometry = true
+		_electrical_overview.mixed_geometry = true
+		_electrical_overview.gauge_geometry = true
+		_electrical_overview.shape_factor = "shapes"
+		_electrical_overview.section_invalidation = true
+		_electrical_overview.prepared_reuse = true
+		_electrical_overview.regional_geometry = true
 		_electrical_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_overview)
 		if navigation_capture != null:
@@ -1106,7 +1032,7 @@ func _render_page() -> void:
 		return
 	elif page == "distribution":
 		shell.heading.text = "MFD // DISTRIBUTION"
-		_distribution = Distribution.new(preferences.palette, _distribution_target, _power_static_cache)
+		_distribution = Distribution.new(preferences.palette, _distribution_target, true)
 		_distribution.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_distribution)
 		_distribution.slots_changed.connect(_update_distribution_slots)
@@ -1408,7 +1334,7 @@ func _navigate_parent() -> void:
 	_render()
 
 func _open_alerts_from_bar(key: String) -> void:
-	if _profile_benchmark.running or _scale_running():
+	if _profile_benchmark.running:
 		return
 	_open_alert_register(key)
 	if not key.is_empty() and is_instance_valid(_alert_register) and _alert_register.selected_key() == key:
@@ -1858,153 +1784,8 @@ func _bind(captions: Array[String], slot: int, caption: String, action: String) 
 	_actions[slot] = action
 
 func _configuration_setting(kind: String, value: Variant) -> void:
-	if _scale_open:
-		return
 	if _debug_view_open:
-		if page == "settings" and kind == "power_static_cache" and value is bool:
-			_power_static_cache = value
-			_native_geometry = false
-			_batched_geometry = false
-			_mesh_geometry = false
-			_mixed_geometry = false
-			_gauge_geometry = false
-			_shape_factor = "none"
-			_narrow_invalidation = false
-			_section_invalidation = false
-			_prepared_reuse = false
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_render_omit = "none"
-			_render()
-		elif page == "settings" and kind == "native_geometry" and value is bool and value:
-			_power_static_cache = true
-			_native_geometry = true
-			_batched_geometry = false
-			_mesh_geometry = false
-			_mixed_geometry = false
-			_gauge_geometry = false
-			_shape_factor = "none"
-			_narrow_invalidation = false
-			_section_invalidation = false
-			_prepared_reuse = false
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_render_omit = "none"
-			_render()
-		elif page == "settings" and kind == "batched_geometry" and value is bool and value:
-			_power_static_cache = true
-			_native_geometry = true
-			_batched_geometry = true
-			_mesh_geometry = false
-			_mixed_geometry = false
-			_gauge_geometry = false
-			_shape_factor = "none"
-			_narrow_invalidation = false
-			_section_invalidation = false
-			_prepared_reuse = false
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_render_omit = "none"
-			_render()
-		elif page == "settings" and kind == "mesh_geometry" and value is bool and value:
-			_power_static_cache = true
-			_native_geometry = true
-			_batched_geometry = true
-			_mesh_geometry = true
-			_mixed_geometry = false
-			_gauge_geometry = false
-			_shape_factor = "none"
-			_narrow_invalidation = false
-			_section_invalidation = false
-			_prepared_reuse = false
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_render_omit = "none"
-			_render()
-		elif page == "settings" and kind == "mixed_geometry" and value is bool and value:
-			_power_static_cache = true
-			_native_geometry = true
-			_batched_geometry = true
-			_mesh_geometry = true
-			_mixed_geometry = true
-			_gauge_geometry = false
-			_shape_factor = "none"
-			_narrow_invalidation = false
-			_section_invalidation = false
-			_prepared_reuse = false
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_render_omit = "none"
-			_render()
-		elif page == "settings" and kind == "gauge_geometry" and value is bool and value:
-			_power_static_cache = true
-			_native_geometry = true
-			_batched_geometry = true
-			_mesh_geometry = true
-			_mixed_geometry = true
-			_gauge_geometry = true
-			_shape_factor = "none"
-			_narrow_invalidation = false
-			_section_invalidation = false
-			_prepared_reuse = false
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_render_omit = "none"
-			_render()
-		elif page == "settings" and kind == "shape_factor" and value is String and value in ["arrows", "shapes"]:
-			_power_static_cache = true
-			_native_geometry = true
-			_batched_geometry = true
-			_mesh_geometry = true
-			_mixed_geometry = true
-			_gauge_geometry = true
-			_shape_factor = value
-			_narrow_invalidation = false
-			_section_invalidation = false
-			_prepared_reuse = false
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_render_omit = "none"
-			_render()
-		elif page == "settings" and kind == "narrow_invalidation" and _shape_factor == "shapes" and value is bool:
-			_narrow_invalidation = value
-			_section_invalidation = false
-			_prepared_reuse = false
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_render()
-		elif page == "settings" and kind == "section_invalidation" and _shape_factor == "shapes" and value is bool:
-			_section_invalidation = value
-			_prepared_reuse = false
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_narrow_invalidation = false
-			_render()
-		elif page == "settings" and kind == "prepared_reuse" and _shape_factor == "shapes" and value is bool:
-			_prepared_reuse = value
-			_retained_mesh_resources = false
-			_regional_geometry = false
-			_section_invalidation = value
-			_narrow_invalidation = false
-			_render()
-		elif page == "settings" and kind == "retained_mesh_resources" and _shape_factor == "shapes" and value is bool:
-			_retained_mesh_resources = value
-			_regional_geometry = false
-			_prepared_reuse = value
-			_section_invalidation = value
-			_narrow_invalidation = false
-			_render()
-		elif page == "settings" and kind == "regional_geometry" and _shape_factor == "shapes" and value is bool:
-			_regional_geometry = value
-			_retained_mesh_resources = false
-			_prepared_reuse = value
-			_section_invalidation = value
-			_narrow_invalidation = false
-			_render()
-		elif page == "settings" and kind == "render_omit" and _native_geometry and not _batched_geometry and value is String and value in RenderProbe.MODES:
-			_render_omit = value
-			_render()
-		elif page == "settings" and kind == "graphics_uncapped" and value is bool:
+		if page == "settings" and kind == "graphics_uncapped" and value is bool:
 			_graphics_uncapped = value
 			Engine.max_fps = 0 if _graphics_uncapped else preferences.fps_limit
 			_render()
@@ -2035,19 +1816,13 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _scale_open:
-		return
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "scale_bench", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
 			_open_debug_view()
 		"close_debug":
 			_close_debug_view()
-		"scale_bench":
-			if page == "settings" and _debug_view_open and not _profiler_open:
-				_scale_open = true
-				_render()
 		"profiler":
 			if page == "settings" and _debug_view_open:
 				_profiler_open = true
@@ -2108,17 +1883,7 @@ func _open_debug_view() -> void:
 	_debug_view_open = true
 	_render()
 
-func _scale_running() -> bool:
-	return is_instance_valid(_scale_page) and _scale_page.running
-
-func _close_scale_view() -> void:
-	if _scale_running():
-		return
-	_scale_open = false
-	_render()
-
 func _close_debug_view() -> void:
-	_scale_open = false
 	_profiler_open = false
 	if page != "settings" or not _debug_view_open:
 		return
@@ -2132,19 +1897,8 @@ func _active_presentation_profiler() -> SimulationProfiler:
 	return _profile_capture
 
 func _effective_geometry_mode(destination: String) -> String:
-	if _shape_factor != "none" and destination == "electrical":
-		return _shape_factor
-	if _gauge_geometry and destination == "electrical":
-		return "gauge"
-	if _mixed_geometry and destination == "electrical":
-		return "mixed"
-	if _mesh_geometry and destination == "electrical":
-		return "mesh"
-	if _batched_geometry:
-		return "regional" if destination == "service" and _regional_geometry else "batched"
-	if _native_geometry:
-		return "native"
-	return "direct" if destination == "electrical" and not _power_static_cache else "cached"
+	# Keep established capture bucket names for comparison with historical reports.
+	return "shapes" if destination == "electrical" else ("regional" if destination == "service" else "cached")
 
 func _profile_environment() -> Dictionary:
 	var graphical := DisplayServer.get_name() != "headless"
@@ -2157,9 +1911,9 @@ func _profile_environment() -> Dictionary:
 		"fps_limit": preferences.fps_limit, "max_fps": Engine.max_fps, "resolution": str(get_viewport_rect().size),
 		"window_size": str(window.size), "root_texture_size": root_texture_size,
 		"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
-		"render_omit": _render_omit if _native_geometry else "none",
-		"mesh_backend": "array_mesh" if _retained_mesh_resources else ("triangle_array" if _mesh_geometry else "none"),
-		"shape_factor": _shape_factor, "narrow_invalidation": _narrow_invalidation, "section_invalidation": _section_invalidation, "prepared_reuse": _prepared_reuse, "retained_mesh_resources": _retained_mesh_resources, "regional_geometry": _regional_geometry,
+		"render_omit": "none",
+		"mesh_backend": "triangle_array",
+		"shape_factor": "shapes", "narrow_invalidation": false, "section_invalidation": true, "prepared_reuse": true, "retained_mesh_resources": false, "regional_geometry": true,
 		"resolution_audit": {"requested": str(preferences.resolution()), "window_mode": int(window.mode),
 			"content_scale_size": str(window.content_scale_size), "content_scale_factor": window.content_scale_factor,
 			"content_scale_mode": int(window.content_scale_mode), "content_scale_aspect": int(window.content_scale_aspect),
@@ -2175,7 +1929,7 @@ func _profile_environment() -> Dictionary:
 		"gpu_api": RenderingServer.get_video_adapter_api_version() if graphical else "unavailable",
 		"gpu_driver_info": Array(OS.get_video_adapter_driver_info()) if graphical else [],
 		"palette": preferences.palette, "embedded": Engine.is_embedded_in_editor(),
-		"power_static_cache": _power_static_cache, "geometry_mode": _effective_geometry_mode("electrical"),
+		"power_static_cache": true, "geometry_mode": _effective_geometry_mode("electrical"),
 		"service_geometry_mode": _effective_geometry_mode("service"), "logistics_activity_preview": _logistics_activity_preview}
 
 func _start_live_profile() -> void:

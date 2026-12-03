@@ -537,7 +537,8 @@ func _prepare_regions(capture) -> bool:
 		for id in range(_draw_regions.size()):
 			if id not in touched:
 				capture.record_region_work("avoided_group_submissions", int(_draw_regions[id].plan.get("stats", {}).get("triangle_groups", 0)))
-	_geometry_commands = _next_geometry
+	if _geometry_commands != _next_geometry:
+		_geometry_commands = _next_geometry
 	_gauge_spans = _next_gauge_spans
 	_background_indices = _next_background_indices
 	_gauge_scale = _gauge_projection_scale()

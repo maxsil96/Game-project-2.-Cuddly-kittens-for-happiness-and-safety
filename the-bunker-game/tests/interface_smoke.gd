@@ -19,7 +19,6 @@ const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
 const RetainedMeshSurface = preload("res://ui/retained_mesh_surface.gd")
 const RenderScaleFixture = preload("res://ui/debug/render_scale_fixture.gd")
-const RenderScalePage = preload("res://ui/debug/render_scale_page.gd")
 const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
@@ -1033,8 +1032,9 @@ func _run() -> void:
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
 	check(instrument._interaction_canvas.get_parent() == instrument and instrument._interaction_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._interaction_canvas.draw.is_connected(instrument._draw_interactions), "POWER interaction overlay is independent and non-interactive")
-	check(instrument._static_target == instrument._static_surface and instrument._static_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._static_viewport.gui_disable_input, "Static schematic cache is separate and non-interactive")
-	check(instrument._static_surface.draw.is_connected(instrument._draw_cached_geometry) and instrument._static_texture.texture == instrument._static_viewport.get_texture(), "Static cache uses retained render target")
+	check(instrument.regional_geometry and instrument._draw_regions.size() == 4 and not is_instance_valid(instrument._static_viewport), "Production schematic uses four native geometry surfaces")
+	for region in instrument._draw_regions:
+		check(region.target.get_parent() == instrument and region.target.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Regional schematic geometry cannot consume input")
 	check(instrument._text_canvas.get_parent() == instrument and instrument._text_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._text_canvas.draw.is_connected(instrument._draw_direct_text), "Cached schematic text is drawn in the main viewport")
 	instrument._rebuild_static_cache()
 	check(not instrument._geometry_commands.is_empty() and not instrument._text_commands.is_empty(), "Static cache records shapes and text separately")
@@ -3402,18 +3402,14 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
-			for debug_mode: String in ["cached", "mixed", "gauge", "arrows", "shapes", "native_omit"]:
-				var mixed: bool = debug_mode in ["mixed", "gauge", "arrows", "shapes"]
-				var native: bool = debug_mode != "cached"
-				var omit: String = "geometry" if debug_mode == "native_omit" else "none"
-				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, true, false, "", native, true, omit, mixed, mixed, mixed, debug_mode in ["gauge", "arrows", "shapes"], debug_mode if debug_mode in ["arrows", "shapes"] else "none", false, debug_mode == "shapes", debug_mode == "shapes", debug_mode == "shapes")
-				shell.content.add_child(debug)
-				await process_frame
-				await process_frame
-				for child in debug.find_children("*", "Button", true, false):
-					check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG %s button fits workspace: %s" % [debug_mode, (child as Button).text])
-				shell.content.remove_child(debug)
-				debug.queue_free()
+			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, false, "", true)
+			shell.content.add_child(debug)
+			await process_frame
+			await process_frame
+			for child in debug.find_children("*", "Button", true, false):
+				check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace: " + (child as Button).text)
+			shell.content.remove_child(debug)
+			debug.queue_free()
 			var slots: Array[Dictionary] = [
 				{"slot": 1, "status": "AVAILABLE", "saved_at": 1796036400, "playable_seconds": 128937},
 				{"slot": 2, "status": "INVALID", "error": "UNSUPPORTED SAVE VERSION"},
@@ -3667,73 +3663,6 @@ func _test_scale_activity() -> void:
 		for view in [prep, res]:
 			root.remove_child(view)
 			view.queue_free()
-
-func _test_scale_runner(app: Control, snapshot: Dictionary, partition: String = "WHOLE", policy: String = "FORCE", representative: bool = false) -> void:
-	check(_press_config_button(app, "SCALE BENCH") and app._scale_open and app._scale_page is RenderScalePage and app.station_session.is_config_paused(), "Scale developer page opens with station paused")
-	var runner: RenderScalePage = app._scale_page
-	if not is_instance_valid(runner):
-		return
-	await process_frame
-	runner.start([[8, "PREP", partition, policy]], representative)
-	runner.set_process(false)
-	app._dispatch(0)
-	check(runner.running and app.page == "settings", "Scale runner blocks subsystem navigation")
-	# Skip real wall waits in smoke, but retain real deferred draws and exact events.
-	runner._phase_start -= 2 * RenderScalePage.SECOND
-	runner._process(0.0)
-	await process_frame
-	await process_frame
-	runner._process(0.0)
-	runner._phase_start -= 2 * RenderScalePage.SECOND
-	runner._process(0.0)
-	check(runner._phase == "idle", "Scale runner observes initial entry before idle")
-	runner._phase_start -= 10 * RenderScalePage.SECOND
-	runner._process(0.0)
-	if representative:
-		check(runner._phase == "activity", "Representative runner enters animated-only phase")
-		await process_frame
-		await process_frame
-		runner._phase_start -= 10 * RenderScalePage.SECOND
-		runner._process(0.0)
-	var update_phases: Array = ["mixed"] if representative else ["text", "sparse", "broad"]
-	for phase in update_phases:
-		if not runner.running or runner._phase != phase:
-			check(false, "Scale runner entered expected update phase " + phase)
-			break
-		for i in range(runner._update_count()):
-			runner._next_due = 0
-			runner._process(0.0)
-			await process_frame
-			await process_frame
-			runner._process(0.0)
-		check(runner._events.size() == runner._update_count(), "Scale runner observes every scheduled update")
-		runner._next_due = 0
-		runner._process(0.0)
-	for repeat in range(0 if representative else 2):
-		if not runner.running:
-			break
-		runner._phase_start -= RenderScalePage.SECOND
-		runner._process(0.0)
-		await process_frame
-		await process_frame
-		runner._process(0.0)
-		runner._phase_start -= 2 * RenderScalePage.SECOND
-		runner._process(0.0)
-	check(not runner.running and runner.result.get("status") == "complete" and runner.result.get("station_unchanged", false) and runner.result.cases.size() == 1 and runner.result.cases[0].phases.size() == (4 if representative else 9), "Scale runner completes expected phases with unchanged station: " + partition)
-	if runner.result.get("status") == "complete":
-		var entry: Dictionary = runner.result.cases[0].phases[0]
-		check(runner.result.cases[0].partition == partition and runner.result.cases[0].entry_policy == policy and not entry.entry_trace.is_empty() and entry.entry_trace.size() <= RenderScaleFixture.TRACE_LIMIT and entry.first_observed_frame_us >= 0, "Scale report records partition and bounded coherent entry trace")
-		if representative:
-			var mixed: Dictionary = runner.result.cases[0].phases[3]
-			check(runner.result.workload == "representative" and mixed.events.size() == 12 and int(mixed.work.activity_frames) > 0 and int(mixed.work.geometry_draws) == 8 and int(mixed.work.text_draws) == 12, "Representative mixed exact workload accounting")
-			for i in range(mixed.events.size()):
-				check(mixed.events[i].regime == RenderScalePage.MIXED_REGIMES[i] and mixed.events[i].actual_regions == mixed.events[i].expected_regions, "Representative mixed schedule and exact regional callbacks")
-	runner.start([[8, "RES", partition, policy]], representative)
-	runner.set_process(false)
-	app._dispatch(7)
-	check(not runner.running and runner.result.get("status") == "cancelled" and runner.result.get("station_unchanged", false), "Scale contextual cancel preserves station and partial report")
-	app._dispatch(7)
-	check(not app._scale_open and app._debug_view_open and app.station_session.state.export_state() == snapshot, "Scale back returns to DEBUG without station mutation")
 
 func _test_retained_mesh_resources() -> void:
 	# All normalized-byte channel values and all four actual palettes.
@@ -4105,194 +4034,28 @@ func _test_rendering_preferences() -> void:
 	app._dispatch(6)
 	var snapshot: Dictionary = app.station_session.state.export_state()
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
-	await _test_scale_runner(app, snapshot)
-	await _test_scale_runner(app, snapshot, "ROW")
-	await _test_scale_runner(app, snapshot, "ROW", "EQUAL")
-	await _test_scale_runner(app, snapshot, "ROW", "EQUAL", true)
-	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
-	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
+	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG leaves paused station unchanged")
+	for retired in ["DIRECT", "CACHED", "NATIVE", "BATCHED", "MESH", "MIXED", "GAUGE", "ARROWS", "SHAPES", "INV: REGION", "SCALE BENCH", "OMIT: NONE"]:
+		check(not _press_config_button(app, retired), "Retired experimental control absent: " + retired)
 	app._dispatch(7)
 	check(app.page == "settings" and not app._debug_view_open, "DEBUG right rail returns to CONFIG")
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG direct POWER test")
-	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.is_processing(), "Direct fallback retains normal POWER animation")
-	check(not app._electrical_overview._cache_static and app._electrical_overview._static_target == app._electrical_overview, "Direct mode bypasses static texture")
-	app._open_distribution("")
-	check(not app._distribution._cache_static and not is_instance_valid(app._distribution._geometry_viewport) and app._distribution._geometry_surface.get_parent() == app._distribution, "DIRECT also bypasses distribution geometry cache")
-	check(not app._distribution._geometry_commands.is_empty() and app._distribution.is_processing(), "DIRECT distribution retains geometry and animations")
-	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
-	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "NATIVE") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG selects layered NATIVE and resumes POWER")
-	check(not app.station_session.is_physics_processing(), "NATIVE test resumes presentation without enabling fixture physics")
-	await process_frame
-	await process_frame
-	var native_power = app._electrical_overview
-	native_power._rebuild_static_cache()
-	check(native_power._native_geometry and native_power._cache_static and not is_instance_valid(native_power._static_viewport) and native_power._static_surface.get_parent() == native_power and not native_power._geometry_commands.is_empty(), "NATIVE POWER retains layered commands without offscreen target")
-	check(native_power._effects.is_processing() and not app._workspace_geometry.owns(native_power), "NATIVE POWER retains animation without workspace lease")
-	_enter_rendering_service(app)
-	check(not app.station_session.is_physics_processing(), "Service navigation preserves disabled fixture physics")
-	await process_frame
-	await process_frame
-	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
-		var native_service: ServiceCenterPage = app._logistics_page
-		native_service._rebuild_render_cache()
-		check(native_service._native_geometry and not is_instance_valid(native_service._geometry_viewport) and native_service._geometry_surface.get_parent() == native_service and not native_service._geometry_commands.is_empty(), "NATIVE Service Center retains layered commands without offscreen target")
-		check(not app._workspace_geometry.owns(native_service) and native_service.hit_buttons.has("IBAY-01:slot:0"), "NATIVE Service Center retains native input without lease")
-	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "Restore CACHED after NATIVE comparison")
-	check(not app._native_geometry and app._power_static_cache and app.station_session.state.export_state() == snapshot, "NATIVE navigation and mode selection leave station unchanged")
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "NATIVE") and _press_config_button(app, "OMIT: NONE") and app._render_omit == "strokes", "Native diagnostic cycles omission")
-	check(_press_config_button(app, "TEST POWER / RESUME") and app._electrical_overview.render_omit == "strokes" and app.shell.heading.text.contains("OMIT STROKES"), "Omission is explicit on native instrument")
-	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and app._render_omit == "none" and _press_config_button(app, "BACK TO CONFIG"), "Cached mode resets omission")
-	var probe_commands: Array = [["line"], ["rect", Rect2(), Color.WHITE, false, 1.0], ["rect", Rect2(), Color.WHITE, true, -1.0], ["circle"], ["texture"], ["transform"]]
-	var render_probe = preload("res://ui/render_probe.gd")
-	check(render_probe.geometry_for(probe_commands, "none") == probe_commands and render_probe.geometry_for(probe_commands, "strokes") == probe_commands.slice(2), "Stroke filter preserves order and non-stroke entries")
-	check(render_probe.geometry_for(probe_commands, "shapes") == [probe_commands[0], probe_commands[1], probe_commands[4], probe_commands[5]] and render_probe.geometry_for(probe_commands, "textures").size() == 5 and render_probe.geometry_for(probe_commands, "geometry").is_empty() and probe_commands.size() == 6, "Geometry probe filters without mutating source")
-	check(app.station_session.state.export_state() == snapshot, "Omission controls do not change simulation state")
-	var batch = preload("res://ui/stroke_batch.gd")
-	var first := Rect2(1, 2, 4, 6)
-	var second := Rect2(7, 2, 4, 6)
-	var a: Array = ["rect", first, Color.WHITE, false, -1.0]
-	var b: Array = ["rect", second, Color.WHITE, false, -1.0]
-	var fill: Array = ["rect", first, Color.WHITE, true, -1.0]
-	var transform: Array = ["transform", Vector2(3, 5), Vector2.ONE]
-	var thick: Array = ["rect", first, Color.WHITE, false, 1.0]
-	var transparent: Array = ["rect", first, Color(1, 1, 1, 0.5), false, -1.0]
-	var source: Array = [a, b, fill, a, transform, b, thick, thick, transparent, transparent]
-	var prepared: Dictionary = batch.prepare(source, false)
-	var emitted: Array = prepared.commands
-	check(source.size() == 10 and source[0] == a and emitted.size() == 9 and emitted.slice(1) == source.slice(2), "Batch only consecutive compatible opaque hairline outlines; preserve barriers and source")
-	var expected_points := PackedVector2Array([Vector2(1, 2), Vector2(5, 2), Vector2(5, 2), Vector2(5, 8), Vector2(5, 8), Vector2(1, 8), Vector2(1, 8), Vector2(1, 2), Vector2(7, 2), Vector2(11, 2), Vector2(11, 2), Vector2(11, 8), Vector2(11, 8), Vector2(7, 8), Vector2(7, 8), Vector2(7, 2)])
-	check(emitted[0] == ["multiline", expected_points, Color.WHITE, -1.0, false] and prepared.stats.outline_runs == 1 and prepared.stats.grouped_segments == 8 and prepared.stats.fallback_entries == 8, "Prepared outline endpoints, width, color and counters")
-	var line_a: Array = ["line", Vector2.ZERO, Vector2(1, 2), Color.WHITE, 1.2]
-	var line_b: Array = ["line", Vector2(3, 4), Vector2(4, 5), Color.WHITE, 1.2]
-	var other_width: Array = ["line", Vector2.ZERO, Vector2.ONE, Color.WHITE, 2.0]
-	var other_color: Array = ["line", Vector2.ZERO, Vector2.ONE, Color.RED, 1.2]
-	var line_plan: Dictionary = batch.prepare([line_a, line_b, other_width, other_color, line_a], true)
-	check(line_plan.commands == [["multiline", PackedVector2Array([Vector2.ZERO, Vector2(1, 2), Vector2(3, 4), Vector2(4, 5)]), Color.WHITE, 1.2, true], other_width, other_color, line_a] and line_plan.stats.wide_runs == 1, "Wide AA line batch preserves width, color, order and native fallback")
-	var thin_plan: Dictionary = batch.prepare([line_a.slice(0, 4), line_b.slice(0, 4)], false)
-	check(thin_plan.stats.hairline_runs == 1 and thin_plan.commands[0][3] == -1.0 and not thin_plan.commands[0][4], "Service hairlines remain unscaled and non-AA")
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "NATIVE") and _press_config_button(app, "OMIT: NONE") and _press_config_button(app, "BATCHED") and app._batched_geometry and app._render_omit == "none", "BATCHED selects complete native workload and clears omissions")
-	app._configuration_setting("render_omit", "geometry")
-	check(app._render_omit == "none", "BATCHED rejects omitted workload")
-	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume batched electrical")
-	await process_frame
-	await process_frame
-	var batched_power = app._electrical_overview
-	batched_power._rebuild_static_cache()
-	check(batched_power.batched_geometry and batched_power._native_geometry and not app._workspace_geometry.owns(batched_power) and not batched_power._geometry_commands.is_empty() and batched_power._batch_stats.source_entries == batched_power._geometry_commands.size() and app._effective_geometry_mode("electrical") == "batched", "Electrical batched retains complete native composition")
-	check(batched_power._effects.is_processing(), "Batched electrical keeps flow animation")
-	_enter_rendering_service(app)
-	await process_frame
-	await process_frame
-	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
-		var batched_service: ServiceCenterPage = app._logistics_page
-		batched_service._rebuild_render_cache()
-		check(batched_service.batched_geometry and batched_service._native_geometry and not app._workspace_geometry.owns(batched_service) and batched_service._batch_stats.outline_runs > 0 and batched_service._batch_commands.size() < batched_service._geometry_commands.size(), "Service batches repeated outlines without viewport lease")
-		check(batched_service.hit_buttons.has("IBAY-01:slot:0") and app._effective_geometry_mode("service") == "batched", "Batched service preserves controls and effective mode")
-	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and not app._batched_geometry and not app._native_geometry, "Restore cached renderer after batching")
-	check(app.station_session.state.export_state() == snapshot, "Batch diagnostics preserve frozen station state")
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "NATIVE") and _press_config_button(app, "OMIT: NONE") and _press_config_button(app, "MESH") and app._mesh_geometry and app._native_geometry and app._batched_geometry and app._render_omit == "none", "MESH selects full geometry and clears omissions")
-	app._configuration_setting("render_omit", "geometry")
-	check(app._render_omit == "none" and app._effective_geometry_mode("electrical") == "mesh" and app._effective_geometry_mode("service") == "batched" and app._profile_environment().mesh_backend == "triangle_array", "MESH exports effective modes and rejects omission")
-	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume prepared stroke ELECTRICAL")
-	await process_frame
-	await process_frame
-	var mesh_power = app._electrical_overview
-	mesh_power._rebuild_static_cache()
-	check(mesh_power.mesh_geometry and not mesh_power.batched_geometry and mesh_power._native_geometry and not app._workspace_geometry.owns(mesh_power) and not mesh_power._geometry_commands.is_empty() and mesh_power._batch_stats.triangle_groups > 0 and mesh_power._effects.is_processing(), "Prepared strokes retain native surface, live geometry and effects")
-	_enter_rendering_service(app)
-	await process_frame
-	await process_frame
-	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
-		var mesh_service: ServiceCenterPage = app._logistics_page
-		mesh_service._rebuild_render_cache()
-		check(mesh_service.batched_geometry and mesh_service._native_geometry and mesh_service._batch_stats.outline_runs > 0 and mesh_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(mesh_service), "MESH retains Service BATCHED geometry and controls")
-	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "BATCHED") and not app._mesh_geometry and app._batched_geometry, "Selecting BATCHED resets MESH")
-	check(_press_config_button(app, "NATIVE") and _press_config_button(app, "OMIT: NONE") and _press_config_button(app, "MIXED") and app._mixed_geometry and app._mesh_geometry and app._native_geometry and app._batched_geometry and app._render_omit == "none", "MIXED selects complete geometry and clears omission")
-	app._configuration_setting("render_omit", "geometry")
-	check(app._render_omit == "none" and app._effective_geometry_mode("electrical") == "mixed" and app._effective_geometry_mode("service") == "batched" and app._profile_environment().mesh_backend == "triangle_array", "MIXED exports actual backend and rejects omission")
-	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume MIXED electrical")
-	await process_frame
-	await process_frame
-	var mixed_power = app._electrical_overview
-	mixed_power._rebuild_static_cache()
-	check(mixed_power.mixed_geometry and mixed_power.mesh_geometry and not mixed_power.batched_geometry and mixed_power._native_geometry and mixed_power._batch_stats.mixed_groups > 0 and mixed_power._batch_stats.grouped_circles > 0 and mixed_power._effects.is_processing() and not app._workspace_geometry.owns(mixed_power) and app.shell.heading.text.contains(" // MIXED"), "MIXED retains native surface, live effects and prepared contacts")
-	_enter_rendering_service(app)
-	await process_frame
-	await process_frame
-	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
-		var mixed_service: ServiceCenterPage = app._logistics_page
-		mixed_service._rebuild_render_cache()
-		check(mixed_service.batched_geometry and mixed_service._native_geometry and mixed_service._batch_stats.outline_runs > 0 and mixed_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(mixed_service), "MIXED keeps Service BATCHED and its interaction")
-	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "MESH") and app._mesh_geometry and not app._mixed_geometry, "MESH selection resets MIXED")
-	check(_press_config_button(app, "MIXED") and _press_config_button(app, "BATCHED") and not app._mixed_geometry and not app._mesh_geometry, "BATCHED selection resets mixed preparation")
-	check(_press_config_button(app, "NATIVE") and _press_config_button(app, "OMIT: NONE") and _press_config_button(app, "GAUGE") and app._gauge_geometry and app._mixed_geometry and app._mesh_geometry and app._native_geometry and app._batched_geometry and app._render_omit == "none", "GAUGE selects full mixed geometry and clears omission")
-	app._configuration_setting("render_omit", "geometry")
-	check(app._render_omit == "none" and app._effective_geometry_mode("electrical") == "gauge" and app._effective_geometry_mode("service") == "batched" and app._profile_environment().mesh_backend == "triangle_array", "GAUGE reports actual modes and rejects omission")
-	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume GAUGE electrical")
-	await process_frame
-	await process_frame
-	var gauge_power = app._electrical_overview
-	gauge_power._rebuild_static_cache()
-	check(gauge_power.gauge_geometry and gauge_power.mixed_geometry and gauge_power.mesh_geometry and gauge_power._gauge_spans.size() == 3 and gauge_power._native_geometry and not app._workspace_geometry.owns(gauge_power) and gauge_power._effects.is_processing() and app.shell.heading.text.contains(" // GAUGE"), "GAUGE retains live native composition and three authored spans")
-	if DisplayServer.get_name() == "headless":
-		check(gauge_power._gauge_stats.fallback_gauges == 3 and gauge_power._gauge_stats.batched_gauges == 0, "Headless cannot establish projected raster support")
-	_enter_rendering_service(app)
-	await process_frame
-	await process_frame
-	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
-		var gauge_service: ServiceCenterPage = app._logistics_page
-		gauge_service._rebuild_render_cache()
-		check(gauge_service.batched_geometry and gauge_service._native_geometry and gauge_service._batch_stats.outline_runs > 0 and gauge_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(gauge_service), "GAUGE leaves Service BATCHED and its interaction")
-	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "MIXED") and not app._gauge_geometry and app._mixed_geometry, "MIXED selection clears GAUGE")
-	check(_press_config_button(app, "ARROWS") and app._shape_factor == "arrows" and app._gauge_geometry and app._effective_geometry_mode("electrical") == "arrows", "ARROWS factor selects GAUGE plus arrows")
-	check(_press_config_button(app, "SHAPES") and app._shape_factor == "shapes" and app._gauge_geometry and app._effective_geometry_mode("electrical") == "shapes" and app._effective_geometry_mode("service") == "batched" and app._profile_environment().shape_factor == "shapes", "SHAPES factor selects guarded geometry and reports mode")
-	check(_press_config_button(app, "INV: OFF") and app._narrow_invalidation and app._profile_environment().narrow_invalidation, "SHAPES enables session-local invalidation comparator")
-	check(_press_config_button(app, "INV: ON") and app._section_invalidation and not app._narrow_invalidation and app._profile_environment().section_invalidation, "Stage B selects section comparison instead of Stage A")
-	check(_press_config_button(app, "INV: SECT") and app._section_invalidation and app._prepared_reuse and app._profile_environment().prepared_reuse, "PREP extends section comparator")
-	check(_press_config_button(app, "INV: PREP") and app._section_invalidation and app._prepared_reuse and app._retained_mesh_resources and app._profile_environment().mesh_backend == "array_mesh", "RES extends PREP with requested mesh backend")
-	check(_press_config_button(app, "INV: RES") and app._regional_geometry and app._prepared_reuse and app._section_invalidation and not app._retained_mesh_resources and app._profile_environment().regional_geometry, "REGION extends PREP with regional surfaces")
-	check(_press_config_button(app, "INV: REGION") and not app._section_invalidation and not app._narrow_invalidation and not app._prepared_reuse and not app._retained_mesh_resources and not app._regional_geometry, "REGION cycles back to original SHAPES")
-	check(_press_config_button(app, "INV: OFF") and _press_config_button(app, "INV: ON") and _press_config_button(app, "INV: SECT") and _press_config_button(app, "INV: PREP"), "Select RES comparator for live instrument")
-	app._configuration_setting("render_omit", "geometry")
-	check(app._render_omit == "none", "SHAPES rejects omission")
-	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume SHAPES electrical")
-	await process_frame
-	await process_frame
-	var shapes_power = app._electrical_overview
-	shapes_power._rebuild_static_cache()
-	check(shapes_power.section_invalidation and shapes_power.prepared_reuse and shapes_power.retained_mesh_resources and shapes_power._static_surface is RetainedMeshSurface and not shapes_power.narrow_invalidation and shapes_power.shape_factor == "shapes" and shapes_power._gauge_spans.size() == 3 and shapes_power._batch_stats.grouped_backgrounds > 0 and shapes_power._effects.is_processing() and not app._workspace_geometry.owns(shapes_power) and app.shell.heading.text.contains(" // SHAPES"), "SHAPES retains native geometry, guard and live effects")
-	_enter_rendering_service(app)
-	await process_frame
-	await process_frame
-	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
-		var shapes_service: ServiceCenterPage = app._logistics_page
-		shapes_service._rebuild_render_cache()
-		check(shapes_service.batched_geometry and shapes_service._native_geometry and shapes_service.hit_buttons.has("IBAY-01:slot:0") and not app._workspace_geometry.owns(shapes_service), "SHAPES leaves Service BATCHED and interaction")
-	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "INV: RES") and app._regional_geometry, "Select regional mode for real Electrical entry")
-	check(_press_config_button(app, "TEST POWER / RESUME"), "Resume regional Electrical")
+	app._dispatch(1)
 	await process_frame
 	await process_frame
 	var region_power = app._electrical_overview
-	check(region_power.regional_geometry and region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing() and app.shell.heading.text.contains("+ REGION"), "Actual Electrical uses regional prepared geometry with live effects")
+	check(region_power.regional_geometry and region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing() and not is_instance_valid(region_power._static_viewport), "Production Electrical uses native regional prepared geometry with live effects")
+	check(not region_power.retained_mesh_resources and region_power.shape_factor == "shapes" and region_power.prepared_reuse and region_power.section_invalidation and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
+	app._open_distribution("")
+	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)
 	await process_frame
 	await process_frame
 	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
 		var regional_service: ServiceCenterPage = app._logistics_page
-		check(regional_service.regional_geometry and regional_service._regions_coherent() and app._effective_geometry_mode("service") == "regional" and app.shell.heading.text.contains("+ REGION"), "Actual Service Center regional mode and attribution")
+		check(regional_service.regional_geometry and regional_service._regions_coherent() and app._effective_geometry_mode("service") == "regional" and not is_instance_valid(regional_service._geometry_viewport), "Production Service Center native region attribution and coherent display")
+		check(regional_service.hit_buttons.has("IBAY-01:slot:0"), "Production Service Center retains input")
 	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "GAUGE") and app._shape_factor == "none" and not app._narrow_invalidation and not app._section_invalidation and not app._prepared_reuse and not app._retained_mesh_resources and not app._regional_geometry and app._gauge_geometry, "GAUGE selection resets shape and invalidation factors")
-	check(_press_config_button(app, "ARROWS") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG") and app._shape_factor == "none" and not app._gauge_geometry and not app._mixed_geometry and not app._mesh_geometry and not app._batched_geometry and not app._native_geometry, "Cached reset clears experimental modes")
-	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "MESH diagnostics preserve frozen station state")
+	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "Production navigation preserves frozen station state")
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
 	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
@@ -4324,7 +4087,7 @@ func _test_rendering_preferences() -> void:
 	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._native_geometry and not restarted._batched_geometry and not restarted._mesh_geometry and not restarted._mixed_geometry and not restarted._gauge_geometry and restarted._shape_factor == "none" and not restarted._narrow_invalidation and not restarted._section_invalidation and not restarted._prepared_reuse and not restarted._retained_mesh_resources and not restarted._regional_geometry and restarted._render_omit == "none" and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._profile_environment().regional_geometry and not restarted._debug_view_open, "Restart retains production renderer without diagnostic state")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -5973,8 +5736,6 @@ func _test_instrument_entry_resources() -> void:
 	await process_frame
 	app.station_session.set_physics_process(false)
 	var baseline: Dictionary = app.station_session.state.export_state()
-	var target_owner = app._workspace_geometry
-	check(not is_instance_valid(target_owner.viewport), "Workspace target is lazy before first cached entry")
 	var theme_before: Theme = app.shell.theme
 	var font_before: Font = theme_before.default_font
 	check(font_before == Palettes.technical_font(), "Shell and technical instruments use the same configured font")
@@ -5990,58 +5751,29 @@ func _test_instrument_entry_resources() -> void:
 	var dot_batch: MultiMesh = power._effects._particles._dots.multimesh
 	check(app.shell.theme == theme_before and power.get_theme_default_font() == font_before, "Same-palette navigation retains shell theme and font")
 	check(not power._geometry_commands.is_empty() and not power._size_request_pending, "Initial electrical entry composes latest valid geometry size")
-	var initial_pixels: Vector2i = power._static_viewport.size
-	var retained_target: SubViewport = power._static_viewport
-	var retained_texture: Texture2D = retained_target.get_texture()
+	check(power.regional_geometry and power._regions_coherent() and not is_instance_valid(power._static_viewport), "Production entry retains coherent regional native draw lists")
 	var previous_surface: Control = power._static_surface
-	var previous_display: TextureRect = power._static_texture
-	var previous_generation: int = target_owner._generation
-	check(target_owner.owns(power) and retained_target == target_owner.viewport and retained_target.get_parent() == target_owner, "Electrical borrows controller-owned viewport")
-	power._resize_static_cache()
-	power._resize_static_cache()
-	check(power._size_request_pending and power._static_viewport.size == initial_pixels, "Electrical resize requests do not allocate immediately")
-	power._rebuild_static_cache()
-	check(not power._size_request_pending and power._static_viewport.size == initial_pixels, "Electrical coalesced sizing retains stable target dimensions")
 	app._dispatch(7)
-	check(not power.is_inside_tree(), "Electrical page is detached on departure")
-	check(not target_owner.owns(power) and retained_target.get_child_count() == 0 and retained_target.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Electrical departure releases surface and disables retained target")
-	check(previous_surface.get_parent() == null and previous_surface.draw.get_connections().is_empty() and previous_display.texture == null and not previous_display.visible, "Released geometry callbacks and texture are severed")
+	check(not power.is_inside_tree(), "Electrical page detaches on departure")
 	app._dispatch(1)
 	var next_power = app._electrical_overview
-	check(target_owner.owns(next_power) and next_power._static_viewport == retained_target and retained_target.get_texture() == retained_texture and next_power._static_surface != previous_surface, "Electrical reentry reuses target and texture but creates fresh drawing surface")
-	check(not next_power._static_texture.visible and target_owner.bridge.visible, "New electrical lease uses direct geometry until fresh offscreen frame")
-	target_owner._finish_frame(previous_generation)
-	check(not next_power._static_texture.visible and target_owner.bridge.visible, "Old frame completion cannot reveal stale texture on new lease")
-	check(next_power != power and next_power._effects._particles._tails.multimesh != tail_batch and next_power._effects._particles._dots.multimesh != dot_batch, "Electrical reentry owns independent instance buffers")
+	check(next_power != power and next_power._static_surface != previous_surface and next_power._effects._particles._tails.multimesh != tail_batch and next_power._effects._particles._dots.multimesh != dot_batch, "Electrical reentry owns independent region and instance buffers")
 	check(next_power._effects._particles._tails.texture == tail and next_power._effects._particles._dots.texture == dot, "Electrical reentry shares immutable textures")
 	check(next_power._effects._particles._tails.multimesh.mesh == tail_batch.mesh and next_power._effects._particles._dots.multimesh.mesh == dot_batch.mesh, "Electrical reentry shares fixed quad meshes")
-	# The first page may still have a deferred callback queued. It must not
-	# touch a detached viewport or the replacement page.
 	power._rebuild_static_cache()
 	await process_frame
 	await process_frame
-	next_power._rebuild_static_cache()
-	check(not next_power._geometry_commands.is_empty(), "Rapid electrical reentry composes independent fresh geometry")
-	check(retained_target.size == initial_pixels and retained_target.get_child_count() == 1, "Repeated electrical entry keeps one target with one active surface")
+	check(next_power._regions_coherent() and not next_power._geometry_commands.is_empty(), "Rapid Electrical reentry displays fresh coherent geometry")
 	app._dispatch(4)
 	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
 	await process_frame
 	await process_frame
 	var service: ServiceCenterPage = app._logistics_page
-	service._rebuild_render_cache()
-	check(target_owner.owns(service) and service._geometry_viewport == retained_target and retained_target.get_texture() == retained_texture, "Service Center borrows the same retained workspace target")
-	check(retained_target.get_child_count() == 1 and not is_instance_valid(next_power), "Cross-instrument lease retains no electrical instrument or drawing surface")
+	check(service.regional_geometry and service._regions_coherent() and not is_instance_valid(service._geometry_viewport), "Service entry has coherent native geometry and overlays")
 	var mask: Texture2D = service._gauge_fill_texture
 	var normal: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal")
 	var hover: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
 	check(service._font == font_before and service.hit_buttons["RBAY-01:slot:0"].get_theme_stylebox("hover") == hover and normal != hover, "Service shares font and identical immutable hit styles")
-	var service_pixels: Vector2i = service._geometry_viewport.size
-	service._viewport_size_changed()
-	service._viewport_size_changed()
-	check(service._size_request_pending and service._geometry_viewport.size == service_pixels, "Service resize requests do not allocate immediately")
-	service._rebuild_render_cache()
-	check(not service._size_request_pending and service._geometry_viewport.size == service_pixels, "Service coalesced sizing retains stable target dimensions")
-	var service_generation: int = target_owner._generation
 	var service_surface: Control = service._geometry_surface
 	var held = service.hit_buttons["logistics_schedule"]
 	held.button_down.emit()
@@ -6051,15 +5783,11 @@ func _test_instrument_entry_resources() -> void:
 	service._rebuild_render_cache()
 	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
 	var next_service: ServiceCenterPage = app._logistics_page
-	check(target_owner.owns(next_service) and next_service._geometry_viewport == retained_target and next_service._geometry_surface != service_surface, "Repeated service entry retains target but not previous surface")
-	target_owner._finish_frame(service_generation)
-	check(not next_service._geometry_texture.visible and target_owner.bridge.visible, "Stale service frame completion cannot expose previous geometry")
-	check(next_service != service and next_service.hit_buttons["logistics_schedule"] != held and next_service.selected_id.is_empty() and next_service._confirm_id.is_empty(), "Service reentry creates fresh commands and selection")
+	check(next_service != service and next_service._geometry_surface != service_surface and next_service.hit_buttons["logistics_schedule"] != held and next_service.selected_id.is_empty() and next_service._confirm_id.is_empty(), "Service reentry creates fresh regions, commands and selection")
 	check(next_service._gauge_fill_texture == mask and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal") == normal and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover") == hover, "Service reentry reuses immutable styles and neutral mask")
 	await process_frame
 	await process_frame
-	next_service._rebuild_render_cache()
-	check(not next_service._geometry_commands.is_empty() and app.shell.theme == theme_before, "Repeated service entry retains theme and rebuilds current geometry")
+	check(next_service._regions_coherent() and app.shell.theme == theme_before, "Repeated service entry retains theme and displays coherent geometry")
 	app._dispatch(6)
 	var report: Dictionary = app._profile_result.profile
 	var scopes: Array = report.scopes.map(func(row: Dictionary) -> String: return row.scope)
@@ -6071,14 +5799,6 @@ func _test_instrument_entry_resources() -> void:
 	for destination in ["electrical", "service"]:
 		check(navigation.get(destination + ".first", {}).get("visits", 0) == 1 and navigation.get(destination + ".repeat", {}).get("visits", 0) == 1, "Navigation capture distinguishes first and repeat " + destination)
 	check(app.station_session.state.export_state() == baseline, "Entry resource reuse and capture do not change station state")
-	check(retained_target.get_child_count() == 0 and retained_target.render_target_update_mode == SubViewport.UPDATE_DISABLED, "CONFIG leaves target idle without a drawing surface")
-	app._power_static_cache = false
-	app.page = "electrical"
-	app._render()
-	check(not is_instance_valid(app._electrical_overview._static_viewport) and not target_owner.owns(app._electrical_overview) and retained_target.get_child_count() == 0, "Electrical DIRECT does not borrow or activate retained target")
-	app.page = "settings"
-	app._render()
-	app._power_static_cache = true
 	var alternate := "spacecraft_blue" if app.preferences.palette != "spacecraft_blue" else "amber"
 	app.shell.apply_palette(alternate)
 	check(app.shell.theme != theme_before and app.shell.theme.default_font == font_before, "Actual palette change creates a new theme with shared font")

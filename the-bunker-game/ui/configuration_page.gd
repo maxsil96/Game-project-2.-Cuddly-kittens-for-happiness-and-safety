@@ -18,25 +18,11 @@ var _vsync_enabled: bool
 var _fps_limit: int
 var _show_fps: bool
 var _debug_open: bool
-var _power_static_cache: bool
-var _native_geometry: bool
-var _batched_geometry: bool
-var _mesh_geometry: bool
-var _mixed_geometry: bool
-var _gauge_geometry: bool
-var _shape_factor: String
-var _narrow_invalidation: bool
-var _section_invalidation: bool
-var _prepared_reuse: bool
-var _retained_mesh_resources: bool
-var _regional_geometry: bool
 var _graphics_uncapped: bool
-const RenderProbe = preload("res://ui/render_probe.gd")
-var _render_omit: String
 var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", native_geometry: bool = false, graphics_uncapped: bool = false, render_omit: String = "none", batched_geometry: bool = false, mesh_geometry: bool = false, mixed_geometry: bool = false, gauge_geometry: bool = false, shape_factor: String = "none", narrow_invalidation: bool = false, section_invalidation: bool = false, prepared_reuse: bool = false, retained_mesh_resources: bool = false, regional_geometry: bool = false) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", graphics_uncapped: bool = false) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -47,20 +33,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_fps_limit = fps_limit
 	_show_fps = show_fps
 	_debug_open = debug_open
-	_power_static_cache = power_static_cache
-	_native_geometry = native_geometry
-	_batched_geometry = batched_geometry
-	_mesh_geometry = mesh_geometry
-	_mixed_geometry = mixed_geometry
-	_gauge_geometry = gauge_geometry
-	_shape_factor = shape_factor
-	_narrow_invalidation = narrow_invalidation
-	_section_invalidation = section_invalidation
-	_prepared_reuse = prepared_reuse
-	_retained_mesh_resources = retained_mesh_resources
-	_regional_geometry = regional_geometry
 	_graphics_uncapped = graphics_uncapped
-	_render_omit = render_omit
 	_logistics_activity_preview = logistics_activity_preview
 	_logistics_debug_preset = logistics_debug_preset
 
@@ -146,46 +119,14 @@ func _build_configuration() -> void:
 	_action(actions, "EXIT CONFIG / MAIN", "exit")
 	_action(actions, "QUIT GAME", "quit")
 
-func _cycle_invalidation() -> void:
-	if _regional_geometry:
-		setting_requested.emit("regional_geometry", false)
-	elif _retained_mesh_resources:
-		setting_requested.emit("regional_geometry", true)
-	elif _prepared_reuse:
-		setting_requested.emit("retained_mesh_resources", true)
-	elif _section_invalidation:
-		setting_requested.emit("prepared_reuse", true)
-	elif _narrow_invalidation:
-		setting_requested.emit("section_invalidation", true)
-	else:
-		setting_requested.emit("narrow_invalidation", true)
-
 func _build_debug() -> void:
 	add_theme_constant_override("separation", 6)
 	_label("DEVELOPER / DEBUG", 25, "text_bright")
 	_label("SIMULATION PAUSED // Explicit developer actions.", 14, "accent")
-	_label("POWER / RENDERING", 18, "text_bright")
-	var cache_row := _row("GEOMETRY")
-	(cache_row.get_child(0) as Control).custom_minimum_size.x = 75
-	cache_row.add_theme_constant_override("separation", 4)
-	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache and not _native_geometry)
-	_setting(cache_row, "DIRECT", "power_static_cache", false, not _power_static_cache)
-	_setting(cache_row, "NATIVE", "native_geometry", true, _native_geometry and not _batched_geometry)
-	_setting(cache_row, "BATCHED", "batched_geometry", true, _batched_geometry and not _mesh_geometry)
-	_setting(cache_row, "MESH", "mesh_geometry", true, _mesh_geometry and not _mixed_geometry)
-	_setting(cache_row, "MIXED", "mixed_geometry", true, _mixed_geometry and not _gauge_geometry)
-	_setting(cache_row, "GAUGE", "gauge_geometry", true, _gauge_geometry and _shape_factor == "none")
-	var factors_row := _row("FACTORS")
-	(factors_row.get_child(0) as Control).custom_minimum_size.x = 75
-	factors_row.add_theme_constant_override("separation", 4)
-	_setting(factors_row, "ARROWS", "shape_factor", "arrows", _shape_factor == "arrows")
-	_setting(factors_row, "SHAPES", "shape_factor", "shapes", _shape_factor == "shapes")
-	_setting(factors_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
-	var next_omit: String = RenderProbe.MODES[(RenderProbe.MODES.find(_render_omit) + 1) % RenderProbe.MODES.size()]
-	_button(factors_row, "OMIT: " + _render_omit.to_upper(), func() -> void: setting_requested.emit("render_omit", next_omit), _render_omit != "none", _native_geometry and not _batched_geometry)
-
-	var inv_label := "INV: REGION" if _regional_geometry else ("INV: RES" if _retained_mesh_resources else ("INV: PREP" if _prepared_reuse else ("INV: SECT" if _section_invalidation else ("INV: ON" if _narrow_invalidation else "INV: OFF"))))
-	_button(factors_row, inv_label, _cycle_invalidation, _narrow_invalidation or _section_invalidation, _shape_factor == "shapes")
+	_label("RENDERING", 18, "text_bright")
+	var frame_row := _row("FRAME CAP")
+	_setting(frame_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
+	_label("Electrical / Service Center use native regional geometry.", 12, "muted")
 
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
@@ -205,7 +146,6 @@ func _build_debug() -> void:
 	var actions := HBoxContainer.new()
 	add_child(actions)
 	_action(actions, "PROFILER", "profiler")
-	_action(actions, "SCALE BENCH", "scale_bench")
 	_action(actions, "TEST POWER / RESUME", "test_power")
 	_action(actions, "DATA SAMPLES", "test_data")
 	_label("DATA SAMPLES adds labelled local example files; records may persist in saves.", 12, "muted")

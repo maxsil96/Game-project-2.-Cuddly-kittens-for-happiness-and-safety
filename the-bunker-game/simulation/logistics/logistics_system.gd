@@ -230,6 +230,35 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 	_invalidate_bay_work()
 	return {"order": order, "drone": selected}
 
+# Focused detached projection for equipment details. Do not query full fleet
+# readings or expose an unreported mission through an unavailable bay.
+func target_service_reading(target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	if target not in _targets and target not in _repair_targets:
+		return {}
+	var reading := {"actions": {}, "reporting": {}, "missions": [], "inspection": {}}
+	for kind in [INSPECT, REPAIR]:
+		if not _supports_service(kind, target):
+			continue
+		var bay_id := INSPECTION_BAY if kind == INSPECT else REPAIR_BAY
+		var reporting := _bay_available(bay_id, allocation)
+		reading.reporting[kind] = reporting
+		reading.actions[kind] = service_availability(kind, target, now, allocation, eligible)
+		if not reporting:
+			continue
+		for id in _missions:
+			var mission: Dictionary = _missions[id]
+			if mission.target != target or mission.kind != kind:
+				continue
+			reading.missions.append({"order": mission.order, "kind": kind, "drone": id,
+				"phase": drone_docked_state(id), "remaining": mission.remaining,
+				"work_remaining": maxi(0, int(mission.remaining) - RETURN_SECONDS)})
+	# Received inspection evidence and its intended due time survive outages.
+	for record in received_inspections(now):
+		if record.target == target:
+			reading.inspection = record
+			break
+	return reading
+
 func _supports_service(kind: String, target: String) -> bool:
 	return (kind == INSPECT and target in _targets) or (kind == REPAIR and target in _repair_targets)
 

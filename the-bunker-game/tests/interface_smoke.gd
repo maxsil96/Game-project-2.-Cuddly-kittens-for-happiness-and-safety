@@ -89,6 +89,7 @@ func _run() -> void:
 	await _test_logistics_layout()
 	await _test_logistics_preview()
 	await _test_service_center()
+	await _test_logistics_debug()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -2225,6 +2226,35 @@ func _test_service_center() -> void:
 			shell.content.remove_child(panel)
 			panel.queue_free()
 	shell.queue_free()
+	await process_frame
+
+func _test_logistics_debug() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "MIXED FLEET") and app.page == "logistics_service", "Developer mixed preset opens service center")
+	check(app.station_session.logistics_debug_preset() == "mixed" and not app.station_session.is_config_paused() and app.shell.time_status.text.begins_with("TEST / "), "Developer test resumes with global marker")
+	var service: ServiceCenterPage = app._logistics_page
+	_tap_button_signals(service.hit_buttons["IBAY-01:slot:0"])
+	check(not service.hit_buttons["IBAY-01:retrieve"].disabled and not service.hit_buttons["IBAY-01:abandon"].disabled, "Developer test exposes real recovery actions")
+	_tap_button_signals(service.hit_buttons["IBAY-01:retrieve"])
+	check(app.station_session.state.logistics.drone_docked_state("ID-01") == "RETRIEVING", "Developer test uses real session command")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "FLEET LOSS") and app.page == "logistics_service", "Developer switches preset")
+	service = app._logistics_page
+	check(not service._readings.bays[Logistics.REPAIR_BAY].available and not service._readings.material.operational, "Developer fleet loss exposes observed faults only")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and app.page == "settings" and app._debug_view_open, "Developer ends test in paused DEBUG")
+	check(app.station_session.state == original and original.export_state() == initial and not app.shell.time_status.text.begins_with("TEST / "), "Developer end restores original and removes marker")
+	app.queue_free()
 	await process_frame
 
 func _test_shared_softkey_holds() -> void:

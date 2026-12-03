@@ -138,7 +138,7 @@ func record_canvas_sample(draw_calls: int, objects: int, primitives: int) -> voi
 
 # A transient replay used the original native commands rather than an
 # outdated gauge plan. Do not count it as a triangle submission.
-func record_gauge_guard_fallback(bucket: String = "electrical.gauge", reason: String = "other", resize_pending: bool = false, rebuild_pending: bool = false) -> void:
+func record_gauge_guard_fallback(bucket: String = "electrical.gauge", reason: String = "other", resize_pending: bool = false, rebuild_pending: bool = false, empty_source: bool = false) -> void:
 	if bucket not in ["electrical.gauge", "electrical.arrows", "electrical.shapes"]:
 		return
 	var row := _graphics_row(bucket)
@@ -149,6 +149,20 @@ func record_gauge_guard_fallback(bucket: String = "electrical.gauge", reason: St
 	row["gauge_guard_reasons"] = reasons
 	row["gauge_guard_resize_pending"] = int(row.get("gauge_guard_resize_pending", 0)) + int(resize_pending)
 	row["gauge_guard_rebuild_pending"] = int(row.get("gauge_guard_rebuild_pending", 0)) + int(rebuild_pending)
+	row["gauge_guard_empty_source"] = int(row.get("gauge_guard_empty_source", 0)) + int(empty_source)
+
+func record_sections(collected: Array[String], reused: Array[String]) -> void:
+	var row := _graphics_row("electrical.shapes")
+	row["section_assembly_passes"] = int(row.get("section_assembly_passes", 0)) + 1
+	row["sections_collected"] = int(row.get("sections_collected", 0)) + collected.size()
+	row["sections_reused"] = int(row.get("sections_reused", 0)) + reused.size()
+	var counts: Dictionary = row.get("section_counts", {})
+	for id in collected + reused:
+		var entry: Dictionary = counts.get(id, {"collected": 0, "reused": 0})
+		var key := "collected" if id in collected else "reused"
+		entry[key] += 1
+		counts[id] = entry
+	row["section_counts"] = counts
 
 func record_invalidation_request(bucket: String, reason: String) -> void:
 	if bucket != "electrical.shapes":

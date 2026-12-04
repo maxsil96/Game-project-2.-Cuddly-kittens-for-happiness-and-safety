@@ -8,19 +8,19 @@ const SERVICE := "logistics_warehouse"
 # Shared immutable white/alpha artwork; logical slot geometry is authored
 # against its viewBox. No material quantities or containers in the SVG.
 const RACK_ART = preload("res://assets/illustrations/warehouse_storage_rack.svg")
-const RACK_ART_SIZE := Vector2(190, 58)
+const RACK_ART_SIZE := Vector2(190, 90)
 const RACK_LABEL_HEIGHT := 22.0
 const RACK_GAUGE_SIZE := Vector2(78, 10)
 const RACK_GAUGE_SEGMENTS := 5
 const RACK_SLOT_COLUMNS := 5
 const RACK_SLOT_ROWS := 3
 const RACK_SLOT_COUNT := RACK_SLOT_COLUMNS * RACK_SLOT_ROWS
-const RACK_SLOT_ORIGIN := Vector2(13, 5)
-const RACK_SLOT_PITCH := Vector2(33, 16)
-const RACK_SLOT_SIZE := Vector2(29, 12)
-# Preserve rail-facing edges and rack centerlines; reclaim outer space.
-const RACKS := [Rect2(280, 80, 190, 81), Rect2(490, 80, 190, 81),
-	Rect2(280, 207, 190, 81), Rect2(490, 207, 190, 81)]
+const RACK_SLOT_ORIGIN := Vector2(13, 9)
+const RACK_SLOT_PITCH := Vector2(33, 24)
+const RACK_SLOT_SIZE := Vector2(29, 18)
+# Original equipment footprints; fewer, taller storage bays.
+const RACKS := [Rect2(280, 48, 190, 113), Rect2(490, 48, 190, 113),
+	Rect2(280, 207, 190, 113), Rect2(490, 207, 190, 113)]
 const STATIONS := [Rect2(12, 108, 108, 150), Rect2(840, 108, 108, 150)]
 const DOCK_RECTS := [Rect2(149, 242, 108, 78), Rect2(703, 242, 108, 78)]
 const PANELS := [Rect2(12, 336, 462, 94), Rect2(486, 336, 462, 94)]
@@ -197,7 +197,7 @@ static func occupied_slots(stored: int, capacity: int, rack_index: int) -> Array
 			result.append(slot)
 	return result
 
-# Label strips are on the outside of the compact equipment/hit frames,
+# Label strips are on the outside of the equipment/hit frames,
 # leaving the artwork adjacent to the rails.
 static func rack_art_rect(index: int) -> Rect2:
 	var offset := Vector2(0, RACK_LABEL_HEIGHT if index < 2 else 1.0)
@@ -482,16 +482,16 @@ func _draw_stock(layer: Node2D) -> void:
 			# Chamfered cassette face and fork-foot silhouette echo the
 			# overview warehouse icon, without baking stock into the asset.
 			var p := rect.position
-			# Leave more clearance above the cassette face; feet end at
-			# slot bottom, aligned to the SVG bearing plane (row y=17).
-			var outline := PackedVector2Array([p + Vector2(2, 4), p + Vector2(5, 2),
-				p + Vector2(24, 2), p + Vector2(27, 4), p + Vector2(27, 9.5),
-				p + Vector2(2, 9.5), p + Vector2(2, 4)])
+			# Taller cassette face; feet end at the slot bottom, aligned
+			# to the SVG bearing planes (27, 51, 75).
+			var outline := PackedVector2Array([p + Vector2(2, 5), p + Vector2(5, 2),
+				p + Vector2(24, 2), p + Vector2(27, 5), p + Vector2(27, 14.5),
+				p + Vector2(2, 14.5), p + Vector2(2, 5)])
 			layer.draw_colored_polygon(outline.slice(0, outline.size() - 1), _color("active_bg"))
 			layer.draw_polyline(outline, _color("border_bright"), 1.0, true)
-			layer.draw_line(p + Vector2(11, 6), p + Vector2(18, 6), _color("text"), 1.0)
+			layer.draw_line(p + Vector2(11, 8), p + Vector2(18, 8), _color("text"), 1.0)
 			for foot in [5, 13, 21]:
-				layer.draw_rect(Rect2(p + Vector2(foot, 9.5), Vector2(3, 2.5)), _color("border_bright"))
+				layer.draw_rect(Rect2(p + Vector2(foot, 14.5), Vector2(3, 3.5)), _color("border_bright"))
 
 static func _staged_total(entry: Dictionary) -> int:
 	var total := 0

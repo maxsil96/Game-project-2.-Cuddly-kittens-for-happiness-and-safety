@@ -3112,7 +3112,7 @@ func _test_warehouse() -> void:
 		"Warehouse live native instrument has no frame clock")
 	check(view._readings.racks.size() == 4 and view._stock_key[0][1].size() == 12
 		and view._readings.racks[0].stored == 80, "Warehouse initial live occupancy")
-	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 232), "Warehouse shared rack artwork has authored extent")
+	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 360), "Warehouse shared rack artwork has authored extent")
 	check(WarehousePage.DOCK_ART.get_size() == Vector2(432, 264)
 		and WarehousePage.DOCK_ENGAGED_ART.get_size() == WarehousePage.DOCK_ART.get_size()
 		and WarehousePage.HANDLER_ART.get_size() == Vector2(160, 72), "Warehouse dock variants and vehicle artwork extents")
@@ -3167,17 +3167,17 @@ func _test_warehouse() -> void:
 		check(label.encloses(gauge) and not art.intersects(gauge)
 			and gauge.get_center().y == label.get_center().y,
 			"Warehouse stock gauge fits centered label strip away from rails")
-		check(rack.size == Vector2(190, 81) and art.size == Vector2(190, 58)
+		check(rack.size == Vector2(190, 113) and art.size == Vector2(190, 90)
 			and (rack.end.y == 161.0 if i < 2 else rack.position.y == 207.0),
 			"Warehouse three-tier frames keep the existing rail-facing edges")
 		check(view._hits[WarehousePage.Model.RACK_IDS[i]] == rack,
-			"Warehouse rack hit bounds match the compact frame")
+			"Warehouse rack hit bounds match the restored full-height frame")
 		for slot in range(WarehousePage.RACK_SLOT_COUNT):
 			var cell := WarehousePage.slot_rect(i, slot)
 			var row := floori(float(slot) / float(WarehousePage.RACK_SLOT_COLUMNS))
-			check(art.encloses(cell) and not cell.intersects(label),
+			check(art.encloses(cell) and not cell.intersects(label) and cell.size == Vector2(29, 18),
 				"Warehouse cargo overlay lies within rack scaffold and outside label")
-			check(is_equal_approx(cell.end.y - art.position.y, 17.0 + row * 16.0),
+			check(is_equal_approx(cell.end.y - art.position.y, 27.0 + row * 24.0),
 				"Warehouse cassette feet seat on the authored shelf plane")
 		var name_width := Palettes.technical_font().get_string_size(WarehousePage.Model.Inventory.CATEGORIES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		check(label.position.x + 9.0 + name_width + 3.0 <= gauge.position.x,

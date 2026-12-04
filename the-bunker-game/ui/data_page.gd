@@ -638,7 +638,10 @@ func _draw_binder(button: CommandButton, name: String) -> void:
 	# Vertical spine label, not a caption outside the illustration.
 	button.draw_set_transform(Vector2(25, 63) * factor, -PI * 0.5, factor)
 	button.draw_string(font, Vector2(0, 0), BINDER_NAMES[name], HORIZONTAL_ALIGNMENT_CENTER, 54, 10, ink)
-	button.draw_set_transform(Vector2(12, 63) * factor, -PI * 0.5, factor)
+	# Center the rotated code's font box between the spine label's left
+	# edge (x=7) and divider (x=16), rather than centering its baseline.
+	var code_baseline := 11.5 + (font.get_ascent(8) - font.get_descent(8)) * 0.5
+	button.draw_set_transform(Vector2(code_baseline, 63) * factor, -PI * 0.5, factor)
 	button.draw_string(font, Vector2(0, 0), BINDER_CODES[name], HORIZONTAL_ALIGNMENT_CENTER, 54, 8, ink)
 	button.draw_set_transform(Vector2.ZERO, 0.0, factor)
 	button.draw_string(font, Vector2(5, 75), "%02d%s" % [count, "*" if unread > 0 else ""], HORIZONTAL_ALIGNMENT_CENTER, 36, 10, ink)

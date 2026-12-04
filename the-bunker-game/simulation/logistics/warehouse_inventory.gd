@@ -65,6 +65,32 @@ static func _dispatch_charge(state: Dictionary) -> int:
 			result += int(job.units)
 	return result
 
+# Narrow read-only queries for the machinery owner. Claims and cargo are
+# derived from the two bounded handler slots; no detached full-state copy.
+func available_receiving(category: String) -> int:
+	if category not in CATEGORIES:
+		return 0
+	return int(_state.receiving[category]) - _reserved_source(_state, INBOUND, category)
+
+func outbound_committed(category: String) -> int:
+	if category not in CATEGORIES:
+		return 0
+	var result := int(_state.dispatch[category])
+	for job in _state.handlers.values():
+		if job.direction == OUTBOUND and job.category == category:
+			result += int(job.units)
+	return result
+
+func dispatch_space() -> int:
+	return STAGING_CAPACITY - _dispatch_charge(_state)
+
+func handler_job(handler: String) -> Dictionary:
+	return _state.handlers.get(handler, {}).duplicate()
+
+func handoff_job(receiving: bool) -> Dictionary:
+	var job: Dictionary = _state.receipt if receiving else _state.release
+	return job.duplicate()
+
 func production_allowance(category: String) -> int:
 	if category not in CATEGORIES:
 		return 0

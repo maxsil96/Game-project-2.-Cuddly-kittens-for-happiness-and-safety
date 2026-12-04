@@ -559,9 +559,16 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 	layer.draw_colored_polygon(body, _color("panel_alt"))
 	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, _color("warning") if key[2] == "BLOCKED" else _color("border_bright"))
 	if key[1]:
-		layer.draw_rect(CAR_CARGO_RECT, _color("active_bg"))
-		layer.draw_rect(CAR_CARGO_RECT, _color("accent"), false, 1.0)
-		layer.draw_line(CAR_CARGO_RECT.position + Vector2(3, 3), CAR_CARGO_RECT.position + Vector2(13, 3), _color("accent"))
+		var p := CAR_CARGO_RECT.position
+		var extent := CAR_CARGO_RECT.size
+		var cargo := PackedVector2Array([p + Vector2(2, 0), p + Vector2(extent.x - 2, 0),
+			p + Vector2(extent.x, 2), p + Vector2(extent.x, extent.y - 2),
+			p + Vector2(extent.x - 2, extent.y), p + Vector2(2, extent.y),
+			p + Vector2(0, extent.y - 2), p + Vector2(0, 2)])
+		layer.draw_colored_polygon(cargo, _color("active_bg"))
+		var outline := cargo.duplicate()
+		outline.append(cargo[0])
+		layer.draw_polyline(outline, _color("accent"), 1.0, true)
 	# Keep the identifier upright even as the vehicle follows curves.
 	layer.draw_set_transform(Vector2.ZERO, -layer.rotation)
 	_paint_center(layer, Vector2(0, 3), "%02d" % (index + 1), 8, "text_bright")

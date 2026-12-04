@@ -1,23 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="72" viewBox="0 0 40 18">
-  <title>Meridian rail-guided material handler / orthographic plan v1</title>
-  <desc>Bidirectional low-profile transfer carriage, longitudinal axis horizontal, center anchor (20,9). Central empty cargo cradle; live cargo and identity drawn by instrument.</desc>
+  <title>Meridian rail-guided material handler / orthographic plan v2</title>
+  <desc>Bidirectional low-profile transfer carriage, paired end drive bogies and transverse cassette transfer slide. Horizontal long axis, centered anchor (20,9), live cargo envelope (12,4,16,10). No cargo or status baked into art.</desc>
   <g fill="none" stroke="#fff" stroke-linecap="square" stroke-linejoin="miter">
-    <g id="chassis" stroke-opacity=".96">
-      <path d="M3 2H37L39 4V14L37 16H3L1 14V4Z" stroke-width="1.15"/>
-      <path d="M4 4H36V14H4Z" stroke-width=".55" stroke-opacity=".63"/>
-      <path d="M4 1H10V2 M30 1H36V2 M4 17H10V16 M30 17H36V16" stroke-width="1.25"/>
-      <path d="M1 6H3 M1 12H3 M37 6H39 M37 12H39" stroke-width=".85"/>
+    <!-- One continuous chassis, with two distinct motor/bogie modules.
+         Wheel outlines straddle the vehicle centerline. -->
+    <path d="M3 2H37L39 4V14L37 16H3L1 14V4Z" stroke-width="1.15" stroke-opacity=".96"/>
+    <g id="end-drive-modules">
+      <path d="M3.5 4H10V14H3.5Z M30 4H36.5V14H30Z" stroke-width=".85" stroke-opacity=".88" fill="#fff" fill-opacity=".055"/>
+      <path d="M5 5.5H8.5 M31.5 5.5H35 M5 12.5H8.5 M31.5 12.5H35" stroke-width="1.1" stroke-opacity=".92"/>
+      <path d="M5 9H8.5 M31.5 9H35" stroke-width="1.1" stroke-opacity=".75"/>
     </g>
-    <g id="transfer-cradle" stroke-opacity=".88">
-      <path d="M11 3H29V15H11Z" stroke-width=".85"/>
-      <path d="M12 5H28 M12 13H28" stroke-width=".65"/>
-      <path d="M13 7v4 M17 7v4 M23 7v4 M27 7v4" stroke-width=".55" stroke-opacity=".48"/>
-      <path d="M10 6H8V12H10 M30 6H32V12H30" stroke-width=".8"/>
-    </g>
-    <g id="drive-and-electronics" stroke-opacity=".75">
-      <path d="M5 5H9V13H5Z M31 5H35V13H31Z" stroke-width=".65"/>
-      <path d="M6 7h2 M6 9h2 M6 11h2 M32 7h2 M32 9h2 M32 11h2" stroke-width=".5"/>
+    <!-- The central carrier is a transverse slide, with two fork rails
+         ending at the two side apertures. The open well is the live
+         cargo anchor, not a decorative second vehicle body. -->
+    <g id="transfer-cradle">
+      <path d="M11 3H29V15H11Z" stroke-width=".85" stroke-opacity=".78"/>
+      <path d="M13 2V16 M27 2V16" stroke-width="1.1" stroke-opacity=".88"/>
+      <path d="M15.5 4V6 M24.5 4V6 M15.5 12V14 M24.5 12V14" stroke-width=".9" stroke-opacity=".65"/>
+      <path d="M10 7H12 M10 11H12 M28 7H30 M28 11H30" stroke-width=".75" stroke-opacity=".6"/>
     </g>
   </g>
 </svg>

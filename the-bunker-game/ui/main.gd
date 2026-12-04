@@ -743,7 +743,7 @@ func _render_page() -> void:
 		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
 		_logistics_page = LogisticsPage.new(preferences.palette, page, _logistics_activity_preview)
 		if page == "logistics":
-			_logistics_page.shared_resources = _presentation_resources
+			_logistics_page.logistics_resources = _presentation_resources
 			_logistics_page.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 		_logistics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_logistics_page)

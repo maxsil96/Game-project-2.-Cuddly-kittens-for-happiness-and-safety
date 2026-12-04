@@ -2454,7 +2454,7 @@ func _test_logistics_retention() -> void:
 	root.add_child(view)
 	await process_frame
 	await process_frame
-	var resources = view.shared_resources
+	var resources = view.logistics_resources
 	var old_path = view._paths[0]
 	var old_style := view.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") as StyleBoxFlat
 	var old_id: int = view.facility_buttons["logistics_warehouse"].get_instance_id()
@@ -2467,7 +2467,7 @@ func _test_logistics_retention() -> void:
 		var half_width := LogisticsPage.GUIDEWAY_HALF_WIDTH if guideway else LogisticsPage.RAIL_HALF_WIDTH
 		check(track.is_read_only() and track.left == LogisticsPage.offset_rail(path.points, -half_width) and track.right == LogisticsPage.offset_rail(path.points, half_width), "Retained rail geometry matches original route " + str(index))
 		check(track.marks == LogisticsPage.route_marks(path.points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0), "Retained marks match original route " + str(index))
-		var edited: PackedVector2Array = track.left
+		var edited: PackedVector2Array = track.left.duplicate()
 		edited.append(Vector2(9999, 9999))
 		check(edited.size() == track.left.size() + 1, "Packed geometry edits preserve shared rail source")
 	for index in range(LogisticsPage.ART.size()):
@@ -2515,14 +2515,14 @@ func _test_logistics_retention() -> void:
 	check(view._body_layer.position == view._offset and view._body_layer.scale == Vector2.ONE * view._scale, "Hidden/zero layout recovers coherent Logistics body")
 	view.free()
 	var next := LogisticsPage.new("amber")
-	next.shared_resources = resources
+	next.logistics_resources = resources
 	next.size = Vector2(960, 440)
 	root.add_child(next)
 	await process_frame
 	check(next._paths[0] == old_path and is_same(next._tracks, resources.logistics_geometry.tracks) and next.facility_buttons["logistics_warehouse"].get_instance_id() != old_id and next.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") == old_style, "Logistics reentry reuses immutable geometry and styles but not controls")
 	check(next._activity_layer == null and next._live_layer == null, "Reentry never retains prior effect nodes")
 	var alternate := LogisticsPage.new("spacecraft_blue")
-	alternate.shared_resources = resources
+	alternate.logistics_resources = resources
 	alternate.size = Vector2(960, 440)
 	root.add_child(alternate)
 	await process_frame

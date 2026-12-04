@@ -6,8 +6,8 @@ const Palettes = preload("res://ui/palettes.gd")
 const TrafficModel = preload("res://simulation/logistics/logistics_system.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
-const PresentationResources = preload("res://ui/presentation_resources.gd")
-var shared_resources: PresentationResources
+const LogisticsResources = preload("res://ui/presentation_resources.gd")
+var logistics_resources: LogisticsResources
 # Resolve at draw time; do not retain a stopped capture.
 var draw_profiler_source: Callable
 const FACILITIES := {
@@ -108,8 +108,8 @@ func _init(palette: String = "amber", destination: String = "logistics", preview
 func _ready() -> void:
 	set_process(false)
 	if instrument == "logistics":
-		if shared_resources == null:
-			shared_resources = PresentationResources.new()
+		if logistics_resources == null:
+			logistics_resources = LogisticsResources.new()
 		_prepare_infrastructure()
 		# Preserve header -> body -> footer -> controls -> live overlay order.
 		_header_layer = _new_overview_layer("Header", "header")
@@ -149,7 +149,7 @@ func _new_overview_layer(layer_name: String, region: String) -> Node2D:
 # lifetime owned by the controller. Paths are read-only after construction;
 # per-page arrays, controls and animated nodes never share mutable state.
 func _prepare_infrastructure() -> void:
-	if shared_resources.logistics_geometry.is_empty():
+	if logistics_resources.logistics_geometry.is_empty():
 		var paths: Array[TransportPath] = []
 		var tracks: Array = []
 		var art_rects: Array = []
@@ -175,20 +175,20 @@ func _prepare_infrastructure() -> void:
 		art_rects.make_read_only()
 		var geometry := {"paths": paths, "tracks": tracks, "art_rects": art_rects}
 		geometry.make_read_only()
-		shared_resources.logistics_geometry = geometry
-	_paths.assign(shared_resources.logistics_geometry.paths)
-	_tracks = shared_resources.logistics_geometry.tracks
-	_art_rects = shared_resources.logistics_geometry.art_rects
+		logistics_resources.logistics_geometry = geometry
+	_paths.assign(logistics_resources.logistics_geometry.paths)
+	_tracks = logistics_resources.logistics_geometry.tracks
+	_art_rects = logistics_resources.logistics_geometry.art_rects
 
 func _facility_style(normal: bool) -> StyleBoxFlat:
 	var key := [palette_id, normal]
-	if not shared_resources.logistics_hit_styles.has(key):
+	if not logistics_resources.logistics_hit_styles.has(key):
 		var box := StyleBoxFlat.new()
 		box.draw_center = false
 		box.border_color = _color("accent")
 		box.set_border_width_all(0 if normal else 2)
-		shared_resources.logistics_hit_styles[key] = box
-	return shared_resources.logistics_hit_styles[key]
+		logistics_resources.logistics_hit_styles[key] = box
+	return logistics_resources.logistics_hit_styles[key]
 
 static func overview_chrome_scale(width: float) -> float:
 	return minf(1.0, width / CANVAS.x)
@@ -263,18 +263,36 @@ func _sync_chrome() -> void:
 func _color(role: String) -> Color:
 	return Palettes.color(palette_id, role)
 
-func _caption(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+# Retain the inherited virtual helpers for ServiceCenterPage. Its ordered
+# command collector overrides _caption and _frame; _center and _right must
+# still dispatch through that override, not the overview-only paint path.
+func _caption(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	draw_string(_font, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, _color(role))
+
+func _center(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	_caption(at - Vector2(width * 0.5, 0), value, pixels, role)
+
+func _right(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	_caption(at - Vector2(width, 0), value, pixels, role)
+
+func _frame(rect: Rect2, role: String = "border") -> void:
+	draw_rect(rect, _color("panel"))
+	draw_rect(rect, _color(role), false, 1.0)
+
+func _paint_caption(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
 	target.draw_string(_font, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, _color(role))
 
-func _center(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+func _paint_center(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
-	_caption(target, at - Vector2(width * 0.5, 0), value, pixels, role)
+	_paint_caption(target, at - Vector2(width * 0.5, 0), value, pixels, role)
 
-func _right(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+func _paint_right(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
-	_caption(target, at - Vector2(width, 0), value, pixels, role)
+	_paint_caption(target, at - Vector2(width, 0), value, pixels, role)
 
-func _frame(target: CanvasItem, rect: Rect2, role: String = "border") -> void:
+func _paint_frame(target: CanvasItem, rect: Rect2, role: String = "border") -> void:
 	target.draw_rect(rect, _color("panel"))
 	target.draw_rect(rect, _color(role), false, 1.0)
 
@@ -321,7 +339,7 @@ func _draw_route(target: CanvasItem, index: int) -> void:
 static func fitted_art(available: Rect2, source_size: Vector2) -> Rect2:
 	var factor := minf(available.size.x / source_size.x, available.size.y / source_size.y)
 	var extent := source_size * factor
-	return Rect2(available.get_center(self, ) - extent * 0.5, extent)
+	return Rect2(available.get_center() - extent * 0.5, extent)
 
 static func facility_art_rect(rect: Rect2, source_size: Vector2 = ART_SIZE) -> Rect2:
 	return fitted_art(Rect2(rect.position + Vector2(10, FACILITY_HEADER_HEIGHT + 5), rect.size - Vector2(20, FACILITY_HEADER_HEIGHT + 33)), source_size)
@@ -522,7 +540,7 @@ func _draw() -> void:
 	if instrument == "logistics":
 		return
 	draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
-	_caption(self, Vector2(12, 27), str(FACILITIES.get(instrument, "")), 24, "text_bright")
+	_caption(Vector2(12, 27), str(FACILITIES.get(instrument, "")), 24, "text_bright")
 	draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
 	_draw_detail()
 	draw_set_transform(Vector2.ZERO)
@@ -543,8 +561,8 @@ func _draw_overview_region(region: String, target: Node2D) -> void:
 func _draw_overview_body(target: CanvasItem) -> void:
 	# Body uses one shared transform for schematic, native hit targets and
 	# both transport overlays. Header/footer remain anchored at the edges.
-	_frame(target, DEPOT_RECT)
-	_center(target, Vector2(160, 68), "STRATEGIC DEPOT", 14, "muted")
+	_paint_frame(target, DEPOT_RECT)
+	_paint_center(target, Vector2(160, 68), "STRATEGIC DEPOT", 14, "muted")
 	# Same cached centerlines drive both infrastructure and effects.
 	for index in range(_paths.size()):
 		_draw_route(target, index)
@@ -552,48 +570,48 @@ func _draw_overview_body(target: CanvasItem) -> void:
 		var rect: Rect2 = FACILITY_RECTS[i]
 		# Local framed instruments, matching the service-center bay windows.
 		target.draw_rect(rect, _color("border"), false, 1.0)
-		_caption(target, rect.position + Vector2(10, 17), FACILITIES[ORDER[i]], 14, "text_bright")
+		_paint_caption(target, rect.position + Vector2(10, 17), FACILITIES[ORDER[i]], 14, "text_bright")
 		target.draw_line(rect.position + Vector2(8, FACILITY_HEADER_HEIGHT), Vector2(rect.end.x - 8, rect.position.y + FACILITY_HEADER_HEIGHT), _color("border"))
 		_draw_facility_art(target, i)
 		target.draw_line(Vector2(rect.position.x + 8, rect.end.y - 24), Vector2(rect.end.x - 8, rect.end.y - 24), _color("border"))
-		_caption(target, Vector2(rect.position.x + 10, rect.end.y - 8), "STATUS", 12, "muted")
-		_right(target, Vector2(rect.end.x - 10, rect.end.y - 8), "NO TELEMETRY", 12, "muted")
-	_center(target, Vector2(316, 199), "STOCK", 11, "muted")
-	_center(target, Vector2(644, 199), "SUPPLY", 11, "muted")
+		_paint_caption(target, Vector2(rect.position.x + 10, rect.end.y - 8), "STATUS", 12, "muted")
+		_paint_right(target, Vector2(rect.end.x - 10, rect.end.y - 8), "NO TELEMETRY", 12, "muted")
+	_paint_center(target, Vector2(316, 199), "STOCK", 11, "muted")
+	_paint_center(target, Vector2(644, 199), "SUPPLY", 11, "muted")
 	# All station-facing transport is depicted as floor guideways. Service
 	# lanes remain distinct through their tint and separate direction labels.
-	_caption(target, Vector2(170, 315), "RETURNS", 13, "muted")
-	_caption(target, Vector2(492, 315), "DISPATCH", 13, "muted")
-	_right(target, Vector2(735, 315), "OUT", 12, "muted")
-	_caption(target, Vector2(866, 315), "RETURN", 12, "muted")
+	_paint_caption(target, Vector2(170, 315), "RETURNS", 13, "muted")
+	_paint_caption(target, Vector2(492, 315), "DISPATCH", 13, "muted")
+	_paint_right(target, Vector2(735, 315), "OUT", 12, "muted")
+	_paint_caption(target, Vector2(866, 315), "RETURN", 12, "muted")
 	_draw_station_activity(target)
 
 func _draw_overview_header(target: CanvasItem) -> void:
-	_caption(target, Vector2(0, 17), "LOGISTICS", 20, "text_bright")
-	_caption(target, Vector2(0, 32), "FACILITY SUPERVISION", 11, "muted")
+	_paint_caption(target, Vector2(0, 17), "LOGISTICS", 20, "text_bright")
+	_paint_caption(target, Vector2(0, 32), "FACILITY SUPERVISION", 11, "muted")
 	if preview_activity:
-		_caption(target, Vector2(244, 27), "DEBUG / DEMO ACTIVITY", 12, "warning")
+		_paint_caption(target, Vector2(244, 27), "DEBUG / DEMO ACTIVITY", 12, "warning")
 	# Same column starts, right alignment and lettering as ELECTRICAL.
 	# These three quantities still have no supported owner reading.
 	var captions := ["INTERNAL MOVES", "SERVICE QUEUE", "NEXT INSPECTION"]
 	for index in range(SUMMARY_RECTS.size()):
 		var rect := overview_summary_rect(index, size.x)
 		target.draw_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
-		_right(target, Vector2(rect.end.x, 12), captions[index], 10, "muted")
-		_right(target, Vector2(rect.end.x, 30), UNKNOWN, 15, "muted")
+		_paint_right(target, Vector2(rect.end.x, 12), captions[index], 10, "muted")
+		_paint_right(target, Vector2(rect.end.x, 30), UNKNOWN, 15, "muted")
 	target.draw_line(Vector2(0, OVERVIEW_HEADER_HEIGHT - 1), Vector2(CANVAS.x + overview_right_shift(size.x), OVERVIEW_HEADER_HEIGHT - 1), _color("border"))
 
 func _activity_column(target: CanvasItem, index: int, heading: String, labels: Array, values: Array) -> void:
 	var rect: Rect2 = ACTIVITY_COLUMNS[index]
-	_caption(target, rect.position + Vector2(10, 17), heading, 14, "text_bright")
+	_paint_caption(target, rect.position + Vector2(10, 17), heading, 14, "text_bright")
 	for row in range(labels.size()):
 		var baseline := rect.position.y + 34 + row * 14
-		_caption(target, Vector2(rect.position.x + 10, baseline), labels[row], 13, "text")
-		_right(target, Vector2(rect.end.x - 10, baseline), values[row], 14, "muted")
+		_paint_caption(target, Vector2(rect.position.x + 10, baseline), labels[row], 13, "text")
+		_paint_right(target, Vector2(rect.end.x - 10, baseline), values[row], 14, "muted")
 
 func _draw_station_activity(target: CanvasItem) -> void:
 	# A station-boundary register, not a fourth selectable facility.
-	_frame(target, ACTIVITY_RECT)
+	_paint_frame(target, ACTIVITY_RECT)
 	target.draw_line(Vector2(ACTIVITY_RECT.position.x, ACTIVITY_RECT.position.y + 20), Vector2(ACTIVITY_RECT.end.x, ACTIVITY_RECT.position.y + 20), _color("border"))
 	for index in range(1, ACTIVITY_COLUMNS.size()):
 		var column: Rect2 = ACTIVITY_COLUMNS[index]
@@ -607,28 +625,28 @@ func _draw_station_activity(target: CanvasItem) -> void:
 func _draw_overview_footer(target: CanvasItem) -> void:
 	var right := CANVAS.x + overview_right_shift(size.x)
 	target.draw_line(Vector2(8, OVERVIEW_FOOTER_Y), Vector2(right - 8, OVERVIEW_FOOTER_Y), _color("border"))
-	_caption(target, Vector2(12, OVERVIEW_FOOTER_Y + 18), "SELECT FACILITY", 12, "muted")
-	_right(target, Vector2(right - 12, OVERVIEW_FOOTER_Y + 18), "FACILITY ACCESS / SYS KEYS", 11, "muted")
+	_paint_caption(target, Vector2(12, OVERVIEW_FOOTER_Y + 18), "SELECT FACILITY", 12, "muted")
+	_paint_right(target, Vector2(right - 12, OVERVIEW_FOOTER_Y + 18), "FACILITY ACCESS / SYS KEYS", 11, "muted")
 
 func _draw_detail() -> void:
 	var index := ORDER.find(instrument)
 	if index < 0:
 		return
-	_frame(self, Rect2(22, 75, 270, 212), "border_bright")
-	_center(self, Vector2(157, 101), FACILITIES[instrument], 17, "text_bright")
+	_frame(Rect2(22, 75, 270, 212), "border_bright")
+	_center(Vector2(157, 101), FACILITIES[instrument], 17, "text_bright")
 	var texture: Texture2D = ART[index]
 	draw_texture_rect(texture, fitted_art(Rect2(36, 118, 242, 145), texture.get_size()), false, _color("text_bright"))
-	_frame(self, Rect2(310, 75, 628, 212))
-	_caption(self, Vector2(328, 102), "// FACILITY ROLE", 15, "accent")
+	_frame(Rect2(310, 75, 628, 212))
+	_caption(Vector2(328, 102), "// FACILITY ROLE", 15, "accent")
 	var lines: Array = DESCRIPTIONS[instrument]
 	for i in range(lines.size()):
-		_caption(self, Vector2(328, 135 + i * 24), lines[i], 15, "text")
-	_caption(self, Vector2(328, 220), "STATUS: NO TELEMETRY", 17, "muted")
-	_caption(self, Vector2(328, 250), "OPERATIONAL CONTROLS NOT IMPLEMENTED", 14, "muted")
-	_frame(self, Rect2(22, 308, 916, 93))
-	_caption(self, Vector2(39, 338), "LIVE OPERATIONS", 15, "accent")
-	_caption(self, Vector2(39, 370), "Readings and controls will be provided by the simulation owner.", 15, "muted")
-	_caption(self, Vector2(22, 425), "BACK / LOGISTICS TO RETURN TO OVERVIEW", 13, "accent")
+		_caption(Vector2(328, 135 + i * 24), lines[i], 15, "text")
+	_caption(Vector2(328, 220), "STATUS: NO TELEMETRY", 17, "muted")
+	_caption(Vector2(328, 250), "OPERATIONAL CONTROLS NOT IMPLEMENTED", 14, "muted")
+	_frame(Rect2(22, 308, 916, 93))
+	_caption(Vector2(39, 338), "LIVE OPERATIONS", 15, "accent")
+	_caption(Vector2(39, 370), "Readings and controls will be provided by the simulation owner.", 15, "muted")
+	_caption(Vector2(22, 425), "BACK / LOGISTICS TO RETURN TO OVERVIEW", 13, "accent")
 
 # A small independently invalidated text register for the live overview.
 class ServiceRegister:

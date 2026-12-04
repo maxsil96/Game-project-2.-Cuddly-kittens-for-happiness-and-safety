@@ -1,6 +1,6 @@
 # Existing instrument presentation alignment
 
-**Status: laptop acceptance isolated the pre-existing pan stall to Windows touchscreen dragging; confirmed upstream Godot regression is a strong match. Hardware acceptance and benchmark remain pending.** Base: main at `e9b023cb72c475eb4e7e5e848bcdbbc869c4c7ac` (merged PR #75). Primary scope: COMMS overview, NETWORK including its shared remote workspace map, and LOGISTICS MAIN (the logistics facility overview, not station MAIN or the already optimized Service Center). Audit other existing instrument families and implement only concrete, proportionate improvements. This is a bounded production engineering pass, not a second rendering research campaign.
+**Status: Windows touch stall reproduced independently in Godot editor and accepted as upstream limitation; speculative pointer mitigation reverted. Proceed to matched performance validation and hardware acceptance.** Base: main at `e9b023cb72c475eb4e7e5e848bcdbbc869c4c7ac` (merged PR #75). Primary scope: COMMS overview, NETWORK including its shared remote workspace map, and LOGISTICS MAIN (the logistics facility overview, not station MAIN or the already optimized Service Center). Audit other existing instrument families and implement only concrete, proportionate improvements. This is a bounded production engineering pass, not a second rendering research campaign.
 
 ## Authority and completion criteria
 
@@ -142,7 +142,7 @@ Review every remaining family in the survey against the contract. Record evidenc
 - [x] Stage 3 strict CI passed after inheritance correction (47238572544); source review complete.
 - [x] Stage 4 source sweep and bounded SAT/HF/contact-register improvements authored.
 - [x] Stage 4 secondary-instrument strict CI passed (47239040718); dedicated DATA pass and source review complete.
-- [ ] Final cumulative strict CI including DATA and review corrections.
+- [x] Final cumulative strict CI including DATA and review corrections passed (47240970301); exact pre-mitigation runtime/test files restored, replacement CI required.
 - [ ] Stage 5: final acceptance, documentation, review and merge.
 
 Next action: check final cumulative strict CI, then carry out the bounded hardware acceptance below. Primary implementation and secondary sweep complete; no additional optimization unless verification exposes a concrete defect. Final owning-spec and baseline consolidation follows actual acceptance evidence.
@@ -255,3 +255,32 @@ Both baseline and PR retain the same positive-width antialiased dashed-line cons
 #### Owner isolation — Windows touch input and upstream engine bug
 
 Owner cannot reproduce on desktop or with rapid laptop trackpad panning; touchscreen dragging on laptop triggers the original slowdown on main and PR77. This shifts diagnosis away from map redraw cost. Upstream [Godot issue #122791](https://github.com/godotengine/godot/issues/122791), opened 2026-08-25, reports touch-only progressive freeze and delayed recovery even dragging nodes in the editor, reproducible on 4.7.2 and 4.8-dev3 but not 4.7.1. A maintainer reproduced lag with a 60 Hz touchscreen on Windows 10; the reporter confirmed the fix, and the issue closed 2026-08-27 via [#122825](https://github.com/godotengine/godot/pull/122825), milestone 4.8. [Official archive](https://godotengine.org/download/archive/) lists 4.7.2 stable and 4.8-rc1 (2026-11-27) as of 2026-12-04. Strong upstream match, not yet independently confirmed on owner hardware. No additional runtime changes, engine upgrade or diagnostic renderer ablation warranted at present. Optional low-cost verification: reproduce by dragging a scene-tree node with touch in the current editor (without dropping/reparenting it), or compare in a disposable project copy on 4.7.1 / 4.8-rc1. Keep production engine and benchmark engine version fixed. Recommend reverting standalone pointer coalescing mitigation 4f34ce3 after owner agreement because it did not solve observed issue; perform matched main/PR benchmarks with trackpad/mouse. Record Windows touch as a known platform limitation until validated against a fixed stable engine. Revisit with separate engine upgrade; check ARM64 cyberdeck touch separately. No reason to classify this as an established PR77 renderer regression.
+
+
+#### Resolution / owner decision
+
+Owner reproduced the same freeze by touchscreen dragging in the Godot editor itself and agrees to treat the Windows touch behavior as upstream limitation for now. No NETWORK-specific rendering investigation or ablation remains warranted by this symptom. Revert the speculative pointer coalescing change exactly: network_page.gd and interface_smoke.gd restored to review commit c371612 (last green pre-mitigation revision). Historical diagnostic notes above retained as chronology, not outstanding work. Keep engine fixed at Godot 4.7.2, track upstream fix #122825 and retest after a separately validated stable upgrade. Mouse/trackpad for Windows benchmark; separate Linux cyberdeck touch acceptance. Do not mark Windows touch behavior fixed.
+
+## Stage 5 — matched validation benchmark (owner approved)
+
+Baseline branch [perf/instrument-benchmark-baseline](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/tree/perf/instrument-benchmark-baseline) points exactly to `34309e702db965cd083357e8bb306f5d000cdabc` (main e9b023c plus Stage 0 capture-only attribution/tests/plan). No rendering alignment changes. Use PR77 final green head for candidate. Record exact checked-out SHAs and build type in report notes; do not compare uninstrumented main's missing buckets. Existing baseline CI 47230411283 passed. No additional branch experiment, renderer mode, game or simulation change.
+
+### Settings and procedure
+
+Use same laptop, charger/power plan, Godot 4.7.2 standalone exported Windows builds (or both standalone editor-run, not embedded; do not mix), 1366×768 or same actual viewport, same palette/window mode, same fresh or saved station (reload same starting state before each matched capture), 1× time, VSync OFF, debug uncapped override enabled on both, FPS overlay same on both. Confirm metadata max_fps=0 and vsync_reported disabled; otherwise report actual cap. No touchscreen. Keep other applications and thermal conditions comparable; alternate baseline/candidate when practical. Separate graphical acceptance at ordinary VSync/60 FPS settings. Do not manufacture activity if unavailable. Explicit DATA SAMPLES or Logistics preview only in matching disposable runs; preview is not observed traffic.
+
+Use CONFIG → DEBUG → PROFILER → ARM / RESUME MAIN, perform one workload group, return CONFIG to stop, DEBUG → PROFILER → EXPORT JSON / TXT. One capture per group, per build; repeat only if results noisy or anomalous. The existing profiler reports per-destination settled gap samples and first/repeat two-gap tails; secondary pages have no separate graphics buckets and their exact frame-gap distribution is not available. Do not conflate aggregated whole-capture scopes with per-phase measurements. For the primary comparison use separate idle and interactive captures (each returns through MAIN and visits the same target twice to record first/repeat entry). Keep group durations/actions as close as possible; annotate deviations. Save reports externally or in clearly named benchmark result directory; do not commit save files.
+
+| Capture | Actions (per build) |
+| --- | --- |
+| Control | Electrical 15 s, leave/reenter 15 s; Service Center 15 s, leave/reenter 15 s. No commands. |
+| COMMS idle | Enter, settle 15 s, MAIN/back/reenter, settle 15 s. |
+| COMMS interaction | 2 visits × 20 s; select/deselect SAT-01, SAT-02, HF-01, racks in same order, open/cancel routing preview where eligible. No committed equipment changes. |
+| NETWORK idle | 2 visits × 15 s; default pan, same filter. |
+| NETWORK pan | 2 visits × 20 s; normal short main-map and minimap sweeps between same landmarks; select/deselect and preview if available. Trackpad/mouse only. |
+| Logistics MAIN idle | 2 visits × 15 s; open/back facility once between visits. |
+| Logistics preview | Enable same explicit preview before capture; 2 visits × 20 s; inspect same routes. Disable afterward. |
+| Secondary / DATA | Subjective 20 s DATA sample navigation (categories, sort, reader/back/software); SAT/HF and catalogue checks. Optional separate capture for whole-capture frame count/max gap only; no destination-specific metrics. |
+| 5× optional | Repeat COMMS interaction or NETWORK pan with same initial state and matched 5× settings if representative workload changes. |
+
+Use same visit/navigation sequence for both. Main and PR include the same historical Electrical/Service renderer. Compare per-bucket median/p95/p99/max gap (plus sample counts), first/repeat max gaps, sparse canvas draw/object/primitive counts, whole capture frame count/wall duration and inclusive/exclusive scopes normalized by matched active duration or relevant publication count. COMMS body scopes now aggregate many smaller callbacks; compare total exclusive and inclusive parent work across matched visits rather than mean per-region call. NETWORK map excludes backdrop and node-hit preparation after split; consider full relevant presentation work including refresh/pan, not one draw scope alone. Logistics split draw scopes share parent name; avoid double counting children. No GPU elapsed-time claim from script timing. Acknowledge uninstrumented secondary distributions, sample truncation and human input differences. Report objective differences and observed responsiveness; investigate material regressions only, no new benchmark matrix. Cyberdeck normal capped export smoke remains required before consolidation/merge.

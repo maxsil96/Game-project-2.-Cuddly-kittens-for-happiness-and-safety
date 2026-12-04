@@ -308,7 +308,7 @@ func _coordinate_routes(entries: Array) -> void:
 		var key := _job_key(entry)
 		var old_key := _job_key(old)
 		var plan: Dictionary = previous.get("plan", {})
-		var new_job := not job.is_empty() and (key != old_key or plan.is_empty()
+		var new_job: bool = not job.is_empty() and (key != old_key or plan.is_empty()
 			or (not job.picked and old_job.get("picked", false))
 			or (job.get("picked", false) == old_job.get("picked", false) and int(entry.get("remaining", 0)) > int(old.get("remaining", 0))))
 		if handler_off(entry):

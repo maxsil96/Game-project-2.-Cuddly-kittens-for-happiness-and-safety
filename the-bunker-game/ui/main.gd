@@ -265,6 +265,8 @@ func _command_context(slot: int, action: String) -> Variant:
 	match action:
 		"data_action":
 			return [_data_commands.get(slot, []), _archive_page.position()]
+		"data_back":
+			return _archive_page.position()
 		"control":
 			return [_control_commands[slot], _electrical_controls.selected_id]
 		"distribution_command":
@@ -372,6 +374,8 @@ func _switch_subsystem(destination: String) -> void:
 		return
 	var current := _subsystem_for(page)
 	if current == destination and page == destination:
+		if destination == "data" and is_instance_valid(_archive_page):
+			_archive_page.close_binder()
 		return
 	var position: Dictionary = {} if current == destination else _workspaces.get(destination, {})
 	var instrument: String = position.get("page", destination)
@@ -414,6 +418,8 @@ func _switch_subsystem(destination: String) -> void:
 	_resume_context = position if instrument == position.get("page", "") else {}
 	page = instrument
 	_render()
+	if current == destination and destination == "data" and is_instance_valid(_archive_page):
+		_archive_page.close_binder()
 	_remember_workspace()
 
 func _dispatch(slot: int) -> void:
@@ -1332,6 +1338,8 @@ func _service_recovery_command(action: String, target: String, confirmed: bool, 
 	source.command_feedback(station_session.logistics_command(action, target, confirmed))
 
 func _navigate_parent() -> void:
+	if page == "data" and is_instance_valid(_archive_page) and _archive_page.close_binder():
+		return
 	if page == "distribution" and not _distribution_target.is_empty():
 		_open_distribution("")
 		return
@@ -2641,8 +2649,11 @@ func _remote_view_local(id: String, source: RemoteNodePage) -> void:
 	if page != "remote_node" or source != _remote_node or not station_session.state.archive.contains(id):
 		return
 	# Explicit cross-subsystem jump; DATA retains its own fixed BACK parent.
-	_data_position["category"] = "ALL"
-	_data_position["selection"] = id
+	var record: Dictionary = station_session.state.archive.record(id)
+	_data_position["category"] = record.category
+	_data_position["pane"] = "library"
+	_data_position["library_id"] = id
+	_data_position["library_page"] = 0
 	_data_position["scroll"] = 0
 	_data_view_id = id
 	if not station_session.open_archive_record(id):

@@ -83,6 +83,10 @@ Single-click selects a record without marking it read; double-click or explicit 
 
 Contextual interaction follows actual content: read text, view images, play media, inspect and explicitly install compatible software, or apply a supported import/processing action. Media playback and installation are intended later functionality, not a requirement to implement simulated codecs, a package manager or placeholders in the layout overhaul. Retain the existing reader and acquisition functionality during the presentation migration. Use the existing SOFTWARE workspace without redesigning it.
 
+### Structural implementation checkpoint
+
+The first structural slice introduces the compact header, separate generated register and authored category shelf, common bounded browser, counts dashboard, sorting and full-workspace reader. Binder labels and record representations are provisional native controls; palette-aware SVG artwork and final visual refinement follow separately. The existing five authored categories map to the corresponding binder labels; MEDIA is an empty presentation category pending actual media definitions. No save schema changes.
+
 ### Presentation development and scope
 
 Follow the [presentation development contract](ARCHITECTURE.md#presentation-development-contract) and [rendering engineering guide](docs/engineering/RENDERING_GUIDE.md). Start with native controls, reusable palette-aware vector artwork and stable record bindings. Separate authored shelf/frame geometry, counts, register rows, selected collection, metadata and selection treatment by their actual update dependencies. A pointer/selection change must not rebuild unrelated collections or request a new whole-archive snapshot; routine expiry must not rebuild unchanged binder contents. Reuse bounded visible controls and immutable artwork; instantiate only the selected collection and active viewer. Do not introduce a custom renderer, hidden page pool or generic UI framework merely for this design.

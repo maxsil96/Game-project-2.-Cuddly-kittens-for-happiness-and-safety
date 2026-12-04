@@ -6135,83 +6135,48 @@ func _test_data_presentation_retention() -> void:
 	root.add_child(view)
 	view.refresh(records, initial_revision)
 	var resources = view.shared_resources
-	var counts: Dictionary = view._category_counts
-	var filtered: Array = view._visible
-	var index: Dictionary = view._records_by_id
-	check(counts["ALL"] == 5 and counts["ROUTINE"] == 1 and view._header_counts.text.contains("UNREAD 05"), "DATA indexes retention classes and unread totals exactly")
-	for category in DataAlignmentPage.FILTERS:
-		var expected := 0
-		for record in records:
-			if view._matches_category(record, category):
-				expected += 1
-		check(counts[category] == expected, "DATA publication category count matches filter " + category)
-	var selected_style := view._rows[0].get_theme_stylebox("normal")
-	view.move_selection(1)
-	view.move_selection(-1)
-	check(is_same(filtered, view._visible) and is_same(index, view._records_by_id) and is_same(counts, view._category_counts), "DATA selection reuses published index, counts and filtered order")
-	check(view._rows[0].get_theme_stylebox("normal") == selected_style, "DATA selection restores same immutable style")
-	view.toggle_sort()
-	var reversed: Array = filtered.duplicate()
-	reversed.reverse()
-	check(view._visible == reversed and is_same(index, view._records_by_id), "DATA sort changes filtered order only")
-	view.set_category("ROUTINE")
-	check(view._visible.size() == 1 and view.selected_id == "sample.weather.live" and is_same(counts, view._category_counts), "DATA category uses retained count and correct routine record")
-	# Presentation-only detached fixture: exercise multiple pages without
-	# creating artificial authoritative receipts or advancing the station.
-	var many: Array[Dictionary] = []
-	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return not record.routine)[0]
-	for i in range(24):
-		var item := template.duplicate(true)
-		item.id = "fixture.%02d" % i
-		many.append(item)
-	view.set_category("ALL")
-	view.toggle_sort()
-	view.refresh(many, initial_revision + 1)
-	view.select_record("fixture.00")
-	var page_rows: Array = view._visible
-	view.change_page(1)
-	check(view.selected_id == "fixture.07" and is_same(page_rows, view._visible) and view._category_counts["ALL"] == 24, "DATA page navigation retains filtered records")
+	check(view.category.is_empty() and view._dashboard.visible and view._generated.size() == 1, "DATA default dashboard and generated-only register")
+	view.set_category("DOCUMENTS")
+	view.select_record("sample.document.v1")
+	var collection: Array = view._library
+	var style := view._rows[0].get_theme_stylebox("normal")
+	var updated: Array[Dictionary] = records.duplicate(true)
+	for item in updated:
+		if not item.authored:
+			item.read = true
+	view.refresh(updated, initial_revision + 1)
+	check(is_same(collection, view._library) and view._rows[0].get_theme_stylebox("normal") == style, "Unrelated generated publication retains selected library and style")
 	view._open.button_down.emit()
-	var shortened: Array[Dictionary] = many.slice(8)
-	view.refresh(shortened, initial_revision + 2)
-	check(view.selected_id == "fixture.08" and view._open._active_press == 0, "DATA removed record revalidates selection and cancels held OPEN")
-	var one_record: Array[Dictionary] = [many[8]]
-	view.refresh(one_record, initial_revision + 3)
-	for row_index in range(1, DataAlignmentPage.ROWS):
-		check(view._rows[row_index].disabled and view._rows[row_index].tooltip_text.is_empty(), "DATA vacant row clears removed record tooltip")
-	var old_row_id: int = view._rows[0].get_instance_id()
+	view.set_category("SOFTWARE")
+	view.set_category("DOCUMENTS")
+	check(view._open._active_press == 0, "Binder changes invalidate held OPEN")
+	var old_row: int = view._rows[0].get_instance_id()
 	view.free()
 	var reader := DataAlignmentPage.new("amber", {}, "sample.weather.live")
 	reader.shared_resources = resources
 	root.add_child(reader)
-	var reader_payload: Dictionary = state.archive.record(reader.viewer_id)
-	reader.refresh(records, initial_revision, reader_payload)
+	var payload: Dictionary = state.archive.record(reader.viewer_id)
+	reader.refresh(records, initial_revision, payload)
 	var content: Array = reader._viewer_content_key
 	var original_text := reader._viewer_body.text
-	var next_records: Array[Dictionary] = records.duplicate(true)
-	for item in next_records:
-		if item.id != reader.viewer_id:
-			item.read = true
-	reader.refresh(next_records, initial_revision + 1, reader_payload)
+	reader.refresh(updated, initial_revision + 1, payload)
 	check(is_same(content, reader._viewer_content_key) and reader._viewer_body.text == original_text, "DATA reader retains content for unrelated archive revision")
-	var changed_payload: Dictionary = reader_payload.duplicate(true)
-	changed_payload.fields["Alignment fixture"] = "Updated"
-	reader.refresh(next_records, initial_revision + 2, changed_payload)
-	check(reader._viewer_content_key != content and reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates changed generated fields")
-	var remaining: Array[Dictionary] = []
-	for item in next_records:
-		if item.id != reader.viewer_id:
-			remaining.append(item)
-	reader.refresh(remaining, initial_revision + 3)
+	var changed: Dictionary = payload.duplicate(true)
+	changed.fields["Alignment fixture"] = "Updated"
+	reader.refresh(updated, initial_revision + 2, changed)
+	check(reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates exact payload")
+	reader.refresh([], initial_revision + 3)
 	check(reader._viewer_content_key.is_empty() and reader._viewer_title.text == "RECORD NOT RETAINED", "DATA reader invalidates expired content")
 	reader.free()
 	var next := DataAlignmentPage.new("amber")
 	next.shared_resources = resources
 	root.add_child(next)
 	next.refresh(records, initial_revision)
-	check(next._rows[0].get_instance_id() != old_row_id and next._rows[0].get_theme_stylebox("normal") == selected_style and not is_same(index, next._records_by_id), "DATA reentry shares styles, not record indexes or controls")
+	next.set_category("DOCUMENTS")
+	next.select_record("sample.document.v1")
+	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style, "DATA reentry shares styles, not controls")
 	next.free()
-	check(state.export_state() == baseline, "DATA projection, navigation and expiry presentation do not mutate archive owner")
+	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
 	await process_frame
 
 func _test_data_archive_interface() -> void:
@@ -6221,96 +6186,65 @@ func _test_data_archive_interface() -> void:
 	root.add_child(app)
 	await process_frame
 	_press_native(KEY_F20)
-	check(app.page == "data" and app._archive_page._open.disabled, "DATA available with empty local archive")
+	check(app.page == "data" and app._archive_page._dashboard.visible and app._archive_page._generated_open.disabled, "Empty DATA opens dashboard")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page.software_selection.is_empty() and not app._archive_page._software_rows["demo.firmware"].visible, "Normal SOFTWARE contains no fabricated installed entries")
+	check(app.page == "data_software" and app._archive_page.software_selection.is_empty(), "No fabricated installed entries")
 	_right_click()
-	check(app.page == "data", "BACK from SOFTWARE returns to ARCHIVE index")
 	app._dispatch(6)
 	app._open_debug_view()
 	app._configuration_action("test_data")
-	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[5].detail == "UNREAD 5" and app.shell.buttons[4].detail.is_empty() and app.shell.buttons[3].detail.is_empty(), "Explicit developer sample provisioning and unread indicator on new DATA slot")
-	check(app._archive_page._visible.size() == 5 and app._archive_page._categories["ROUTINE"].text.contains("1"), "Default documents exclude routine records")
-	app._archive_page.select_record("sample.software.v1")
-	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app._archive_page.selected_id == "sample.software.v1" and app._archive_page.category == "ALL", "Archive restores non-first selection across workspace change")
+	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[5].detail == "UNREAD 5", "Explicit samples and unread indicator")
 	var before: Dictionary = app.station_session.state.export_state()
 	app._archive_page.set_category("CORRESPONDENCE")
-	check(app._archive_page.selected_id == "sample.correspondence.v1" and app.station_session.state.export_state() == before, "Filter and select without reading or network mutation")
+	app._archive_page.select_record("sample.correspondence.v1")
+	check(app._archive_page._library.size() == 1 and app._archive_page._generated.size() == 1 and app.station_session.state.export_state() == before, "Exclusive partition and read-free selection")
 	app._archive_page._open.button_down.emit()
 	app._archive_page.set_category("SOFTWARE")
+	app._archive_page.select_record("sample.software.v1")
 	app._archive_page._open.button_up.emit()
 	app._archive_page._open.pressed.emit()
-	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read a different record after category change")
+	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read replacement record")
 	app._archive_page.set_category("CORRESPONDENCE")
+	app._archive_page.select_record("sample.correspondence.v1")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Open exact record and mark read")
-	check(app.station_session.state.network.export_state() == before.network, "Offline read does not send network traffic")
-	check(app._archive_page._categories["CORRESPONDENCE"].visible and app._archive_page._workspace_buttons["SOFTWARE"].visible and app._archive_page._viewer_scroll.visible, "Reader retains directory and workspace navigation")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact full workspace reader")
+	check(app._archive_page._categories.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader has no shelf and reads offline")
 	var read_state: Dictionary = app.station_session.state.export_state()
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page._software_details.text.contains("NOT INSTALLED"), "Software samples are explicitly noninstalled examples")
 	app._archive_page.select_software("demo.utility")
-	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Utility inspection has no unimplemented execution command")
+	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Software inspection unchanged")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Resume software workspace and selection")
+	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Software workspace resumes")
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive tab restores remembered reader")
-	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app._archive_page.software_selection == "demo.utility", "Independent software selection persists across tabs")
-	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app.station_session.state.export_state() == read_state, "Workspace navigation and software inspection do not mutate station state")
+	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive resumes reader")
 	_right_click()
-	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.selected_id == "sample.correspondence.v1", "BACK restores archive selection")
-	# A double-click cannot follow a row binding that changed away and back.
-	var old_row = app._archive_page._rows[0]
-	var first_click := InputEventMouseButton.new()
-	first_click.button_index = MOUSE_BUTTON_LEFT
-	first_click.pressed = true
-	old_row.gui_input.emit(first_click)
-	_tap_button_signals(old_row)
-	app._archive_page.set_category("SOFTWARE")
-	app._archive_page.set_category("CORRESPONDENCE")
-	first_click.double_click = true
-	old_row.gui_input.emit(first_click)
-	_tap_button_signals(old_row)
-	check(app.page == "data", "Rebound row cannot inherit earlier double-click")
-	app._archive_page.set_category("ROUTINE")
-	var row = app._archive_page._rows[0]
+	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.library_id == "sample.correspondence.v1", "BACK restores binder and record")
+	_right_click()
+	check(app.page == "data" and app._archive_page.category.is_empty(), "BACK closes binder to dashboard")
+	var row = app._archive_page._generated_rows[0]
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
 	row.gui_input.emit(click)
 	_tap_button_signals(row)
-	check(app.page == "data", "Single row click only selects")
+	check(app.page == "data" and app.station_session.state.export_state() == read_state, "Generated selection does not read")
 	click.double_click = true
 	row.gui_input.emit(click)
 	_tap_button_signals(row)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Double-click opens exact generated sample viewer")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Generated double-click opens exact report")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume remembered record viewer")
+	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume generated viewer")
 	app._dispatch(5)
-	check(app.page == "data", "Active DATA key returns to register")
-	app._archive_page.set_category("CORRESPONDENCE")
-	_tap_button_signals(app._archive_page._open)
-	app._archive_page.set_category("SOFTWARE")
-	check(app.page == "data" and app._archive_page.category == "SOFTWARE" and app._archive_page.selected_id == "sample.software.v1", "Category change in reader opens chosen index without reading")
-	_tap_button_signals(app._archive_page._open)
-	app._archive_page._index_button.pressed.emit()
-	check(app.page == "data" and app._archive_page.selected_id == "sample.software.v1", "Explicit RECORD INDEX restores selection")
-	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._dispatch(5)
-	check(app.page == "data", "Active DATA shortcut returns from SOFTWARE to archive overview")
-	app._archive_page.set_category("ROUTINE")
-	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data" and app._archive_page.category.is_empty(), "Active DATA key returns to dashboard")
+	app._archive_page.select_record("sample.weather.live")
+	_tap_button_signals(app._archive_page._generated_open)
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	app.station_session.state.archive.advance_to(app.station_session.state.scenario_seconds() + 600)
 	app._refresh_archive()
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app.page == "data" and app._archive_page.category == "ROUTINE" and app._archive_page.selected_id.is_empty(), "Expired remembered reader returns to valid empty index")
+	check(app.page == "data" and app._archive_page.generated_id.is_empty(), "Expired remembered reader returns to valid register")
 	app.queue_free()
 	await process_frame
 

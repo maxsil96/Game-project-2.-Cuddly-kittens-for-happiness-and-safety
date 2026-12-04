@@ -51,6 +51,7 @@ class NetworkMap extends Control:
 	var _shown: Dictionary = {}
 	var _scale_factor := 1.0
 	var _origin := Vector2.ZERO
+	var _node_hit_key: Array = []
 	var _hit_nodes: Dictionary = {}
 	var _hit_edges: Dictionary = {}
 	var _hit_uplinks: Dictionary = {}
@@ -94,6 +95,7 @@ class NetworkMap extends Control:
 		selection_kind = kind
 		selection_id = id
 		_update_visibility()
+		_sync_node_hits()
 		var key := _visual_signature()
 		if key != _visual_key:
 			_visual_key = key
@@ -101,6 +103,9 @@ class NetworkMap extends Control:
 			_rebuild_traffic_segments()
 		_sync_backdrop_and_frame()
 		_sync_ground_layer()
+		_sync_orbital_layer()
+
+	func _sync_orbital_layer() -> void:
 		var orbital_key := _orbital_signature()
 		if orbital_key != _orbital_key:
 			_orbital_key = orbital_key
@@ -117,7 +122,7 @@ class NetworkMap extends Control:
 				continue
 			key.append([id, node.definition.duplicate(true), node.status, _local_contact(id),
 				selection_kind == "node" and selection_id == id,
-				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes])
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, _hovering("node", id)])
 		return key
 
 	# Compare only map-visible semantics. Registers still receive the complete
@@ -228,6 +233,7 @@ class NetworkMap extends Control:
 		else:
 			_apply_pan(pan)
 		_clear_hits()
+		_sync_node_hits()
 		queue_redraw()
 		if is_instance_valid(_orbital_layer):
 			_orbital_layer.queue_redraw()
@@ -239,6 +245,7 @@ class NetworkMap extends Control:
 		_rebuild_traffic_segments()
 
 	func _clear_hits() -> void:
+		_node_hit_key = []
 		_hit_nodes.clear()
 		_hit_edges.clear()
 		_hit_uplinks.clear()
@@ -247,19 +254,81 @@ class NetworkMap extends Control:
 		_clear_hover()
 
 	func _clear_hover() -> void:
-		if not _hover.is_empty():
-			var orbital_hover := _has_orbital_hover(_hover)
-			_hover.clear()
-			queue_redraw()
-			_sync_ground_layer()
-			if orbital_hover and is_instance_valid(_orbital_layer):
-				_orbital_layer.queue_redraw()
+		_set_hover([])
+
+	func _set_hover(candidates: Array) -> void:
+		if candidates == _hover:
+			return
+		var orbital_hover := _has_orbital_hover(_hover) or _has_orbital_hover(candidates)
+		_hover = candidates
+		# Pointer hits can only produce nodes. Connections are telemetry,
+		# not hover targets, so they never need a pointer-driven redraw.
+		_sync_ground_layer()
+		if orbital_hover and is_instance_valid(_orbital_layer):
+			_sync_orbital_layer()
 
 	func _has_orbital_hover(items: Array) -> bool:
 		for item in items:
 			if snapshot.get("nodes", {}).get(item.id, {}).get("definition", {}).get("kind", "") == "ORBITAL":
 				return true
 		return false
+
+	# The hit transform and geometry belong to the current publication and
+	# effective viewport, not to the last deferred CanvasItem draw. The
+	# ordered key holds exactly the visible glyph positions and hit classes.
+	func _sync_node_hits() -> void:
+		_scale_factor = view_scale()
+		var extent := visible_extent()
+		_origin = Vector2(maxf(0.0, size.x - extent.x * _scale_factor) * 0.5, 0.0)
+		var crop := Rect2(Vector2.ZERO, extent)
+		var key: Array = []
+		if not snapshot.is_empty() and size.x > 0.0 and size.y > 0.0:
+			if crop.has_point(ground_point("MERIDIAN")):
+				key.append(["MERIDIAN", ground_point("MERIDIAN"), "station"])
+			for id in snapshot.nodes:
+				if not _shown.has(id):
+					continue
+				var p := _point(id)
+				if not crop.has_point(p):
+					continue
+				var definition: Dictionary = snapshot.nodes[id].definition
+				var kind := "ground"
+				if definition.kind == "ORBITAL":
+					kind = "heo" if definition.get("orbit_class", "") == "HEO" else "leo"
+				key.append([id, p, kind])
+		if key == _node_hit_key:
+			return
+		_node_hit_key = key
+		_hit_nodes.clear()
+		_hit_glyphs.clear()
+		for label_id in _hit_labels.keys():
+			if label_id.begins_with("node/"):
+				_hit_labels.erase(label_id)
+		for entry in key:
+			var id: String = entry[0]
+			var p: Vector2 = entry[1]
+			match entry[2]:
+				"station":
+					var rect := _station_rect()
+					_hit_nodes[id] = rect
+					_hit_glyphs[id] = rect
+					_record_label("node", id, Rect2(p + Vector2(-33, 6), Vector2(80, 18)))
+				"heo", "leo":
+					var heo: bool = entry[2] == "heo"
+					_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
+					_hit_glyphs[id] = Rect2(p - Vector2(8, 8), Vector2(16, 16))
+					_record_label("node", id, Rect2(p + Vector2(-22 if heo else -15, 9), Vector2(90 if heo else 31, 15)))
+				_:
+					_hit_nodes[id] = Rect2(p - Vector2(40,22), Vector2(80,58))
+					_hit_glyphs[id] = Rect2(p - Vector2(22,22), Vector2(44,44))
+					_record_label("node", id, Rect2(p + Vector2(-29, 22), Vector2(80, 24)))
+		# A disappearing contact must not retain an invalid hover. Retain
+		# order/ambiguity for remaining visible nodes.
+		var retained: Array = []
+		for item in _hover:
+			if _hit_nodes.has(item.id):
+				retained.append(item)
+		_set_hover(retained)
 
 	func _hovering(kind: String, id: String) -> bool:
 		return {"kind": kind, "id": id} in _hover
@@ -315,6 +384,7 @@ class NetworkMap extends Control:
 			capture.begin_scope("ui.network_pan")
 		pan = next
 		_clear_hits()
+		_sync_node_hits()
 		queue_redraw()
 		_sync_backdrop_and_frame()
 		_sync_ground_layer()
@@ -590,10 +660,6 @@ class NetworkMap extends Control:
 		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 		if capture != null:
 			capture.begin_scope("ui.network_draw_map")
-		_scale_factor = view_scale()
-		var extent := visible_extent()
-		var spare := size - extent * _scale_factor
-		_origin = Vector2(maxf(0.0, spare.x) * 0.5, 0.0)
 		draw_set_transform(_origin, 0.0, Vector2.ONE * _scale_factor)
 		var border := Colors.color(palette_id, "border")
 		var muted := Colors.color(palette_id, "muted")
@@ -601,11 +667,12 @@ class NetworkMap extends Control:
 		var accent := Colors.color(palette_id, "accent")
 		var warning := Colors.color(palette_id, "warning")
 		var fill := Colors.color(palette_id, "panel")
-		_hit_nodes.clear()
+		# Preserve noninteractive route geometry records without touching node hits.
 		_hit_edges.clear()
 		_hit_uplinks.clear()
-		_hit_glyphs.clear()
-		_hit_labels.clear()
+		for label_id in _hit_labels.keys():
+			if not label_id.begins_with("node/"):
+				_hit_labels.erase(label_id)
 		var active_edges := {}
 		var selected_path: Dictionary = {}
 		var marks := chain_marks()
@@ -703,26 +770,6 @@ class NetworkMap extends Control:
 				draw_rect(label_rect, bright, false, 1.0)
 			_label(mid + Vector2(-21,4),link.id,ink,11)
 			_record_label("uplink", link.id, label_rect)
-		# Record node hits in the same directory order as the original map.
-		var station_rect := _station_rect()
-		if Rect2(Vector2.ZERO, extent).has_point(ground_point("MERIDIAN")):
-			_hit_nodes["MERIDIAN"] = station_rect
-			_hit_glyphs["MERIDIAN"] = station_rect
-			_record_label("node", "MERIDIAN", Rect2(ground_point("MERIDIAN") + Vector2(-33, 6), Vector2(80, 18)))
-		for id in snapshot.nodes:
-			var node: Dictionary = snapshot.nodes[id]
-			var p := _point(id)
-			if not _shown.has(id) or not Rect2(Vector2.ZERO, extent).has_point(p):
-				continue
-			if node.definition.kind == "ORBITAL":
-				var heo: bool = node.definition.get("orbit_class", "") == "HEO"
-				_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
-				_hit_glyphs[id] = Rect2(p - Vector2(8, 8), Vector2(16, 16))
-				_record_label("node", id, Rect2(p + Vector2(-22 if heo else -15, 9), Vector2(90 if heo else 31, 15)))
-			else:
-				_hit_nodes[id] = Rect2(p - Vector2(40,22), Vector2(80,58))
-				_hit_glyphs[id] = Rect2(p - Vector2(22,22), Vector2(44,44))
-				_record_label("node", id, Rect2(p + Vector2(-29, 22), Vector2(80, 24)))
 		draw_set_transform(Vector2.ZERO)
 		if capture != null:
 			capture.end_scope()
@@ -807,8 +854,8 @@ class NetworkMap extends Control:
 		if capture != null:
 			capture.end_scope()
 
-	# Fixed orbital drawing is independent of horizontal pan. Its hit
-	# rectangles are still recorded by the parent in the original order.
+	# Fixed orbital drawing is independent of horizontal pan. Node hit
+	# rectangles are maintained independently in original directory order.
 	func _draw_orbitals() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
@@ -891,13 +938,7 @@ class NetworkMap extends Control:
 		if event is InputEventMouseMotion:
 			if not _dragging:
 				var candidates := hit_candidates((event.position - _origin) / maxf(_scale_factor, 0.001))
-				if candidates != _hover:
-					var orbital_hover := _has_orbital_hover(_hover) or _has_orbital_hover(candidates)
-					_hover = candidates
-					queue_redraw()
-					_sync_ground_layer()
-					if orbital_hover and is_instance_valid(_orbital_layer):
-						_orbital_layer.queue_redraw()
+				_set_hover(candidates)
 				return
 			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 				cancel_drag()

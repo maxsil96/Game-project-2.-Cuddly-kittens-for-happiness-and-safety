@@ -527,6 +527,7 @@ func _run() -> void:
 	pan_press.pressed = false
 	geometry_map._gui_input(pan_press)
 	check(not geometry_map._dragging and empty_clicks.is_empty(), "Release ends map drag without deselecting")
+	geometry_map._clear_hits() # Synthetic empty-hit fixture, not a production refresh.
 	pan_press.pressed = true
 	geometry_map._gui_input(pan_press)
 	pan_press.pressed = false
@@ -4515,6 +4516,40 @@ func _test_network_pan_layout() -> void:
 	map.pan_changed.connect(miniature.sync_viewport.unbind(1))
 	map.resized.connect(miniature.sync_viewport)
 	map.set_pan(634.0)
+	# Geometry is immediately usable before a deferred paint, including
+	# after pan. Exact glyph beats a coincident label/route as before.
+	var station_hit: Rect2 = map._hit_glyphs["MERIDIAN"]
+	check(station_hit == map._station_rect() and {"kind": "node", "id": "MERIDIAN"} in map.hit_candidates(station_hit.get_center()), "Pan immediately publishes exact station hit")
+	var immediate_key: Array = map._node_hit_key
+	await process_frame
+	await process_frame
+	check(is_same(immediate_key, map._node_hit_key) and map._hit_glyphs["MERIDIAN"] == station_hit, "Draw does not regenerate or replace node hit geometry")
+	var hover_counts := {"ground": 0, "orbital": 0}
+	map._ground_layer.draw.connect(func(): hover_counts.ground += 1)
+	map._orbital_layer.draw.connect(func(): hover_counts.orbital += 1)
+	for id in composition_counts:
+		composition_counts[id] = 0
+	var motion := InputEventMouseMotion.new()
+	motion.position = map._origin + station_hit.get_center() * map._scale_factor
+	map._gui_input(motion)
+	check(map._hovering("node", "MERIDIAN"), "Immediate ground glyph hover uses current layout")
+	await process_frame
+	await process_frame
+	check(hover_counts == {"ground": 1, "orbital": 0} and composition_counts == {"backdrop": 0, "routes": 0, "frame": 0}, "Ground hover redraws only ground marks")
+	map._clear_hover()
+	await process_frame
+	await process_frame
+	for id in hover_counts:
+		hover_counts[id] = 0
+	# Actual visible orbital hit, not a synthetic edge selection.
+	var orbital_hit: Rect2 = map._hit_glyphs[orbital_id]
+	motion.position = map._origin + orbital_hit.get_center() * map._scale_factor
+	map._gui_input(motion)
+	check(map._hovering("node", orbital_id), "Orbital hover uses same node hit priority")
+	await process_frame
+	await process_frame
+	check(hover_counts == {"ground": 0, "orbital": 1} and composition_counts == {"backdrop": 0, "routes": 0, "frame": 0}, "Orbital hover redraws only orbital marks")
+	map._clear_hover()
 	await process_frame
 	await process_frame
 	var ground_key: Array = map._ground_key
@@ -4526,6 +4561,7 @@ func _test_network_pan_layout() -> void:
 	miniature._view_fill.draw.connect(func(): layer_counts.fill += 1)
 	miniature._view_outline.draw.connect(func(): layer_counts.outline += 1)
 	map.set_pan(644.0)
+	check(map._hit_glyphs["MERIDIAN"] == Rect2(station_hit.position - Vector2(10, 0), station_hit.size), "Pan moves station hit immediately before draw")
 	check(is_same(ground_key, map._ground_key) and map._ground_layer.position.is_equal_approx(Vector2(-644, 0)), "Pan within visible ground set retains panorama geometry")
 	check(miniature._view_fill.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_outline.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_size == view_size, "Miniature moves both viewport layers without rebuilding rectangle")
 	await process_frame
@@ -4533,20 +4569,32 @@ func _test_network_pan_layout() -> void:
 	check(layer_counts == {"ground": 0, "miniature": 0, "marks": 0, "fill": 0, "outline": 0}, "Stable crop retains ground and miniature drawing commands")
 	# Crossing the original visibility boundary must remove ground glyphs.
 	map.set_pan(0.0)
+	check(not map._hit_glyphs.has("MERIDIAN"), "Off-crop node is immediately removed from hit directory")
 	check(map._ground_key != ground_key and map._ground_layer.position == Vector2.ZERO, "Crossing crop boundary invalidates ground marks")
 	map.set_pan(634.0)
 	var changed := snapshot.duplicate(true)
 	changed.nodes["RLY-01"].status = "NO REPLY"
 	map.refresh(changed, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
 	check(map._ground_key != ground_key, "Visible ground status change invalidates retained marks")
+	var same_hits: Array = map._node_hit_key
 	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
 	check(map._ground_key == ground_key, "Restored ground readings recover original display signature")
+	check(is_same(same_hits, map._node_hit_key), "Status-only publication retains hit geometry")
 	var prior_backdrop: Array = map._backdrop_key
 	var prior_frame: Array = map._frame_key
 	map.size = Vector2(960, 450)
 	check(map._backdrop_key != prior_backdrop and map._frame_key != prior_frame, "Actual map resize changes backdrop and frame dependencies")
+	check(map._scale_factor == map.view_scale() and map._hit_glyphs["MERIDIAN"] == map._station_rect(), "Resize publishes matching hit transform immediately")
 	check(miniature._view_size != view_size and miniature._view_size.is_equal_approx(miniature.viewport_box().size), "Resize changes retained miniature viewport width")
 	miniature.free()
+	map.show_all_satellites = true
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", orbital_id, contacts.timing_predictions(now - 60))
+	var full_hits := map._hit_glyphs.size()
+	map.context_only = true
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", orbital_id, contacts.timing_predictions(now - 60))
+	check(map._hit_glyphs.has(orbital_id) and map._hit_glyphs.size() <= full_hits, "Remote context filters hit geometry together with visible marks")
+	for hit_id in map._hit_glyphs:
+		check(map._shown.has(hit_id), "Context hit belongs to visible node " + hit_id)
 	map.set_pan(3000.0)
 	check(is_equal_approx(map.pan, 1920.0), "Settled viewport retains actual resize and pan limits")
 	map.free()

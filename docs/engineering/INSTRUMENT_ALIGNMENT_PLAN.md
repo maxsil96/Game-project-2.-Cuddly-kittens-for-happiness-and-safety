@@ -133,13 +133,15 @@ Review every remaining family in the survey against the contract. Record evidenc
 - [x] Stage 1 second increment: immutable resource reuse and bounded refresh/held-command cleanup implemented; regression expanded.
 - [x] Stage 1 second-increment strict CI passed (47234163108); graphical/performance acceptance deferred to combined primary-instrument smoke.
 - [x] Stage 2A: retained NETWORK/shared context-map backdrop and independent frame dependencies authored.
-- [ ] Stage 2A strict CI and source-equivalence verification.
-- [ ] Stage 2B/C: coherent hit geometry, hover locality and traffic preparation.
+- [x] Stage 2A strict CI (47234600797) and exact source-equivalence comparison passed.
+- [x] Stage 2B: coherent node hit geometry and hover locality authored.
+- [ ] Stage 2B strict CI.
+- [ ] Stage 2C: traffic preparation.
 - [ ] Stage 3: LOGISTICS MAIN production implementation and regression.
 - [ ] Stage 4: secondary instrument audit and bounded fixes.
 - [ ] Stage 5: final acceptance, documentation, review and merge.
 
-Next action: verify Stage 2A CI and source equivalence, then Stage 2B interaction (coherent hits and hover locality), followed by Stage 2C traffic preparation. Baseline instrumentation CI passed (47230411283), documentation CI passed (47230597213), ordered COMMS retention CI passed (47233082480). NETWORK and LOGISTICS inventories complete; their implementations remain pending.
+Next action: verify Stage 2B strict CI, then Stage 2C traffic preparation. Baseline instrumentation CI passed (47230411283), documentation CI passed (47230597213), ordered COMMS retention CI passed (47233082480). NETWORK and LOGISTICS inventories complete; their implementations remain pending.
 
 ### Stage 1 second implementation checkpoint
 
@@ -151,3 +153,7 @@ The retained native drawing primitives, layout, tooltip content and activity sem
 ### Stage 2A implementation checkpoint
 
 COMMS final resource/refresh verification passed in [47234163108](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47234163108); initial test's freed-instance reference was corrected in ac6aefc. NETWORK and the shared remote map now retain a separate backdrop behind the original parent connection drawing, with original crop, palette, transforms, captions and painter order. Frame dependencies are limited to actual size, palette and snapshot presence. Backdrop additionally depends on pan; the exact texture region is retained rather than changing sampling/clipping with a full-panorama texture transform. Parent still owns ordered connection labels/masks and hit recording; node/edge hover and traffic changes are deferred to the next increments. No changes to simulation, route display, selection policy, remote context filtering or traffic. Existing map and context capture buckets remain stable; the new backdrop scope and renderer metadata identify the split. Locality tests inspect actual draw callbacks for selection and pan, plus layout keys and ordering. CI and hardware acceptance pending; no new performance measurements.
+
+### Stage 2B interaction checkpoint
+
+Stage 2A strict CI passed ([47234600797](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47234600797)); exact comparison established unchanged authored terrain commands and connection/hit source before this increment. Node hit geometry now synchronizes from visible directory order, exact logical positions, crop and hit class during refresh/pan/resize, with the matching input transform updated before deferred drawing. Existing station/ground/LEO/HEO rectangles and exact glyph → node label → nearest broad-region arbitration are preserved. Status-only publications retain equivalent hit geometry. Removed contacts clear invalid hover. Node hover refreshes only affected ground/orbital mark surfaces; no connection redraw, backdrop or frame update. Orbital signature includes hover, preserving coherence after visibility transitions. Noninteractive edge/uplink geometry records remain on the parent draw path; their linework/labels still permit drag. No command, construction preview, route authoring, coordinate projection or simulation changes intended. Regression tests exercise immediate pan/resize hits, unchanged drawing, hover locality, crop removal, context filtering and existing pointer policy. CI/graphical acceptance pending. Traffic and broad route-signature cost remain Stage 2C.

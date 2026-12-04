@@ -17,6 +17,9 @@ const SOFTWARE_EXAMPLES := {
 }
 const ROWS := 7
 const LIBRARY_ROWS := 12
+const LIBRARY_COLUMNS := 4
+const FILE_ICON_SIZE := Vector2(44, 44)
+const FILE_CELL_SIZE := Vector2(100, 78)
 # Match the shared ELECTRICAL instrument header and shell workspace.
 const HEADER_HEIGHT := 38.0
 const SECTION_GAP := 4
@@ -101,6 +104,11 @@ var _viewer_title: Label
 var _viewer_meta: Label
 var _viewer_body: Label
 var _viewer_scroll: ScrollContainer
+var _viewer_sender: Label
+var _viewer_attachment: Label
+var _viewer_footer: VBoxContainer
+var _viewer_mode: Label
+var _reader_content: VBoxContainer
 var _initial_scroll := 0
 var _header_counts: Label
 var _header_mode: Label
@@ -150,8 +158,8 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 
 func _panel(parent: Control, expand: bool = false) -> VBoxContainer:
 	var panel := PanelContainer.new()
-	var frame := Palettes.style(palette_id, "background", "border" if workspace == "ARCHIVE" and viewer_id.is_empty() else "border_bright")
-	if workspace == "ARCHIVE" and viewer_id.is_empty():
+	var frame := Palettes.style(palette_id, "background", "border" if workspace == "ARCHIVE" else "border_bright")
+	if workspace == "ARCHIVE":
 		frame.content_margin_left = 6
 		frame.content_margin_right = 6
 	panel.add_theme_stylebox_override("panel", frame)
@@ -249,9 +257,6 @@ func _ready() -> void:
 	if workspace == "SOFTWARE":
 		_build_software()
 		return
-	if not viewer_id.is_empty():
-		_build_viewer(self)
-		return
 	_build_archive()
 
 func _build_archive() -> void:
@@ -320,6 +325,9 @@ func _build_archive() -> void:
 	contents.mouse_filter = Control.MOUSE_FILTER_PASS
 	_library_summary = _label(contents, "", 12, "accent")
 	_library_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not viewer_id.is_empty():
+		_build_viewer(contents)
+		return
 	_dashboard = VBoxContainer.new()
 	_dashboard.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	contents.add_child(_dashboard)
@@ -330,15 +338,14 @@ func _build_archive() -> void:
 	_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	contents.add_child(_browser)
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = LIBRARY_COLUMNS
 	grid.mouse_filter = Control.MOUSE_FILTER_PASS
 	_browser.add_child(grid)
 	for i in range(LIBRARY_ROWS):
 		var item := _record_button(grid, "library")
-		item.custom_minimum_size = Vector2(100, 44)
+		item.custom_minimum_size = FILE_CELL_SIZE
 		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		item.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		item.add_theme_constant_override("h_separation", 4)
+		_build_file_face(item)
 		_rows.append(item)
 	_contents_space = Control.new()
 	_contents_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -363,6 +370,36 @@ func _record_button(parent: Control, pane: String) -> CommandButton:
 	parent.add_child(row)
 	return row
 
+# Native button remains the single hit target; its children only paint
+# the reusable file face. Never construct new nodes on selection/publication.
+func _build_file_face(button: CommandButton) -> void:
+	var face := VBoxContainer.new()
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face.add_theme_constant_override("separation", 1)
+	button.add_child(face)
+	face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	face.offset_left = 4
+	face.offset_right = -4
+	face.offset_top = 3
+	face.offset_bottom = -3
+	var art := TextureRect.new()
+	art.name = "Artwork"
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.custom_minimum_size = FILE_ICON_SIZE
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.add_child(art)
+	var caption := _label(face, "", 11, "text_bright")
+	caption.name = "Caption"
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	caption.max_lines_visible = 2
+	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	caption.clip_text = true
+	button.set_meta("file_art", art)
+	button.set_meta("file_caption", caption)
+
 func _action_button(parent: Control, caption: String, callback: Callable) -> CommandButton:
 	var button := CommandButton.new()
 	button.text = caption
@@ -377,7 +414,7 @@ func _empty_shelf_input(event: InputEvent) -> void:
 		close_binder()
 
 func _empty_contents_input(event: InputEvent) -> void:
-	if category.is_empty() or not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
+	if not viewer_id.is_empty() or category.is_empty() or not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
 	# Clear the innermost selection first. With no selected file, blank
 	# contents space closes the binder, just like blank shelf space.
@@ -390,19 +427,35 @@ func _empty_contents_input(event: InputEvent) -> void:
 	_sync_register()
 
 func _build_viewer(parent: Control) -> void:
-	var record_panel := _panel(parent, true)
-	_label(record_panel, "// RECORD READER", 12, "accent")
-	_viewer_title = _label(record_panel, "", 20, "text_bright")
+	# The reader occupies precisely the existing lower contents region.
+	# No offscreen browser or duplicate panel frame is retained.
+	_reader_content = VBoxContainer.new()
+	_reader_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_reader_content.add_theme_constant_override("separation", 3)
+	parent.add_child(_reader_content)
+	var subject := HBoxContainer.new()
+	_reader_content.add_child(subject)
+	_viewer_mode = _label(subject, "", 11, "muted")
+	_viewer_mode.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_viewer_title = _label(subject, "", 15, "text_bright")
 	_viewer_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_viewer_meta = _label(record_panel, "", 12, "muted")
+	_viewer_sender = _label(_reader_content, "", 12, "text")
+	_viewer_sender.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_viewer_meta = _label(_reader_content, "", 11, "muted")
 	_viewer_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	record_panel.add_child(HSeparator.new())
+	_reader_content.add_child(HSeparator.new())
 	_viewer_scroll = ScrollContainer.new()
 	_viewer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_viewer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	record_panel.add_child(_viewer_scroll)
-	_viewer_body = _label(_viewer_scroll, "", 15, "text")
+	_reader_content.add_child(_viewer_scroll)
+	_viewer_body = _label(_viewer_scroll, "", 14, "text")
 	_viewer_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_viewer_footer = VBoxContainer.new()
+	_viewer_footer.add_theme_constant_override("separation", 3)
+	_reader_content.add_child(_viewer_footer)
+	_viewer_footer.add_child(HSeparator.new())
+	_viewer_attachment = _label(_viewer_footer, "", 12, "accent")
+	_viewer_attachment.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_restore_scroll.call_deferred()
 
 func _build_software() -> void:
@@ -487,11 +540,10 @@ func refresh(records: Array[Dictionary], current_revision: int, viewer_record: D
 	_index_publication()
 	if workspace == "SOFTWARE":
 		_sync_software()
-	elif not viewer_id.is_empty():
-		_sync_header_counts()
-		_sync_viewer()
 	else:
 		_sync_register()
+		if not viewer_id.is_empty():
+			_sync_viewer()
 
 # Partition detached metadata once per publication. Preserve unchanged
 # visible collections, including their order, across unrelated revisions.
@@ -615,6 +667,11 @@ func _choose_record(row: CommandButton, pane: String) -> void:
 		generated_id = id
 	else:
 		library_id = id
+	if not viewer_id.is_empty():
+		# A visible register selection returns to its index without reading.
+		_reset_double_click()
+		index_requested.emit()
+		return
 	_sync_register()
 	_last_clicked_row = row
 	_last_clicked_id = id
@@ -657,15 +714,21 @@ func _sync_categories() -> void:
 		if button.get_meta("binder_display", []) != display:
 			button.set_meta("binder_display", display)
 			button.queue_redraw()
-		var hint := "%s / %d RECORDS / %d UNREAD" % [BINDER_NAMES[name], count, unread]
-		if button.tooltip_text != hint:
-			button.tooltip_text = hint
 		button.set_command_binding(["binder", name, category == name])
 
 func _sync_register() -> void:
 	_sync_header_counts()
 	_sync_categories()
 	_sync_visible()
+	generated_page = _sync_pane("generated", _generated, _generated_rows, generated_page, _generated_prev, _generated_next, _generated_open)
+	_set_label_text(_generated_summary, "%02d RECORDS / PAGE %02d" % [_generated.size(), generated_page + 1])
+	if not viewer_id.is_empty():
+		# Keep shelf and register live; the lower pane is the reader.
+		_visible = _generated if active_pane == "generated" else _library
+		selected_id = generated_id if active_pane == "generated" else library_id
+		_index = _record_index(active_pane, selected_id)
+		slots_changed.emit()
+		return
 	_dashboard.visible = category.is_empty()
 	_browser.visible = not category.is_empty()
 	_set_label_text(_dashboard_total, "TOTAL RECORDS   %02d" % _records.size())
@@ -676,14 +739,9 @@ func _sync_register() -> void:
 		_header_sort.text = sort_caption
 	_header_sort.disabled = category.is_empty()
 	_header_sort.set_command_binding([] if category.is_empty() else ["sort", category, newest_first])
-	generated_page = _sync_pane("generated", _generated, _generated_rows, generated_page, _generated_prev, _generated_next, _generated_open)
 	library_page = _sync_pane("library", _library, _rows, library_page, _newer, _older, _open)
-	_set_label_text(_generated_summary, "%02d RECORDS / PAGE %02d" % [_generated.size(), generated_page + 1])
 	var entry: Dictionary = _records_by_id.get(library_id, {})
-	_set_label_text(_metadata, "%02d RECORDS / PAGE %02d" % [_library.size(), library_page + 1] if entry.is_empty() else "%s / %s" % [entry.title, _state_text(entry)])
-	var hint := "" if entry.is_empty() else _metadata_text(entry)
-	if _metadata.tooltip_text != hint:
-		_metadata.tooltip_text = hint
+	_set_label_text(_metadata, "%02d RECORDS / PAGE %02d" % [_library.size(), library_page + 1] if entry.is_empty() else "%s / %s%s" % [entry.title, _state_text(entry), " / SAMPLE" if entry.sample else ""])
 	_visible = _generated if active_pane == "generated" else _library
 	selected_id = generated_id if active_pane == "generated" else library_id
 	_index = _record_index(active_pane, selected_id)
@@ -721,25 +779,32 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			row.set_meta("record_id", target)
 		row.set_command_binding([] if target.is_empty() else ["select", pane, target])
 		row.disabled = target.is_empty()
+		var selected := not target.is_empty() and target == id and pane == active_pane
 		if pane == "library":
 			row.visible = not target.is_empty()
+			var art: TextureRect = row.get_meta("file_art")
+			var caption: Label = row.get_meta("file_caption")
 			var texture: Texture2D = FILE_ART.get(record.get("category", ""), null)
-			if row.icon != texture:
-				row.icon = texture
-		var caption := "—"
-		if not record.is_empty():
-			caption = "%s\n%s%s" % [_stamp(record.received_at) if pane == "generated" else _state_text(record), record.title, " / SAMPLE" if record.sample else ""]
-		if row.text != caption:
-			row.text = caption
-		var hint: String = record.get("title", "")
-		if row.tooltip_text != hint:
-			row.tooltip_text = hint
-		_style_selection(row, not target.is_empty() and target == id and pane == active_pane)
+			if art.texture != texture:
+				art.texture = texture
+			var title := "" if record.is_empty() else ("%s%s" % ["* " if not record.read else "", record.title])
+			_set_label_text(caption, title)
+			var art_color := Palettes.color(palette_id, "background" if selected else "accent")
+			var text_color := Palettes.color(palette_id, "background" if selected else "text_bright")
+			if art.modulate != art_color:
+				art.modulate = art_color
+			if caption.get_theme_color("font_color") != text_color:
+				caption.add_theme_color_override("font_color", text_color)
+		else:
+			var caption := "—" if record.is_empty() else "%s\n%s%s" % [_stamp(record.received_at), record.title, " / SAMPLE" if record.sample else ""]
+			if row.text != caption:
+				row.text = caption
+		_style_selection(row, selected)
 	prev.disabled = page_number == 0
 	next.disabled = (page_number + 1) * capacity >= records.size()
 	prev.set_command_binding([] if prev.disabled else ["page", pane, category if pane == "library" else "", page_number, -1, records[(page_number - 1) * capacity].id])
 	next.set_command_binding([] if next.disabled else ["page", pane, category if pane == "library" else "", page_number, 1, records[(page_number + 1) * capacity].id])
-	open.disabled = at < 0 or floori(at / float(capacity)) != page_number
+	open.disabled = not viewer_id.is_empty() or at < 0 or floori(at / float(capacity)) != page_number
 	open.set_command_binding([] if open.disabled else ["open", pane, id])
 	return page_number
 
@@ -752,11 +817,19 @@ func _metadata_text(record: Dictionary) -> String:
 func _sync_viewer() -> void:
 	var record: Dictionary = _viewer_record
 	if _records_by_id.has(viewer_id) and not record.is_empty():
+		var mail: bool = record.category == "CORRESPONDENCE"
 		_set_label_text(_summary, record.category + " / " + _state_text(record))
+		_set_label_text(_library_summary, "// CORRESPONDENCE / MESSAGE READER" if mail else "// RECORD READER")
+		_set_label_text(_viewer_mode, "SUBJECT:" if mail else "TITLE:")
 		_set_label_text(_viewer_title, record.title)
-		_set_label_text(_viewer_meta, _metadata_text(record))
-		# Authored bodies take precedence over generated fields, as before.
-		# Include field order in the key: it determines the rendered lines.
+		_viewer_sender.visible = mail and record.fields.has("sender")
+		_set_label_text(_viewer_sender, "SENDER: " + String(record.fields.get("sender", "")) if mail else "")
+		_set_label_text(_viewer_meta, _metadata_text(record) if not mail else ("DEVELOPMENT PREVIEW" if record.sample else "RECEIVED " + _stamp(record.received_at)))
+		var attachment: String = record.fields.get("attachment", "") if mail else ""
+		_viewer_footer.visible = not attachment.is_empty()
+		_set_label_text(_viewer_attachment, "ATTACHMENT: " + attachment if not attachment.is_empty() else "")
+		# The mail header/footer use public content fields, never private
+		# authoring metadata. The scroll area contains only the message.
 		var key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", record.fields.keys(), record.fields.values()]
 		if key != _viewer_content_key:
 			_viewer_content_key = key
@@ -765,17 +838,33 @@ func _sync_viewer() -> void:
 			else:
 				var lines := PackedStringArray()
 				for field in record.fields:
-					lines.append("%s: %s" % [field, record.fields[field]])
+					if not mail or field not in ["sender", "attachment"]:
+						lines.append("%s: %s" % [field, record.fields[field]])
 				_set_label_text(_viewer_body, "\n".join(lines))
 		return
 	_viewer_content_key = []
 	_set_label_text(_summary, "RECORD EXPIRED / UNAVAILABLE")
+	_set_label_text(_library_summary, "// RECORD READER")
+	_set_label_text(_viewer_mode, "TITLE:")
 	_set_label_text(_viewer_title, "RECORD NOT RETAINED")
 	_set_label_text(_viewer_meta, "LOCAL ARCHIVE")
+	_viewer_sender.hide()
+	_viewer_footer.hide()
 	_set_label_text(_viewer_body, "The selected record is no longer available. Return to the register.")
 
 func set_category(name: String) -> void:
-	if workspace != "ARCHIVE" or not viewer_id.is_empty() or (not name.is_empty() and name not in FILTERS):
+	if workspace != "ARCHIVE" or (not name.is_empty() and name not in FILTERS):
+		return
+	if not viewer_id.is_empty():
+		# The selected binder returns to its browser; another binder opens
+		# that collection. Blank shelf returns straight to the dashboard.
+		if name != category:
+			library_id = ""
+			library_page = 0
+		category = name
+		active_pane = "generated" if category.is_empty() else "library"
+		_reset_double_click()
+		index_requested.emit()
 		return
 	category = "" if name == category else name
 	active_pane = "generated" if category.is_empty() else "library"
@@ -785,7 +874,7 @@ func set_category(name: String) -> void:
 	_sync_register()
 
 func close_binder() -> bool:
-	if category.is_empty() or not viewer_id.is_empty() or workspace != "ARCHIVE":
+	if workspace != "ARCHIVE" or (category.is_empty() and viewer_id.is_empty()):
 		return false
 	set_category("")
 	return true
@@ -828,6 +917,9 @@ func _page_pane(pane: String, direction: int) -> void:
 		library_page += direction
 		library_id = ""
 	_reset_double_click()
+	if not viewer_id.is_empty():
+		index_requested.emit()
+		return
 	_sync_register()
 
 func change_page(direction: int) -> void:

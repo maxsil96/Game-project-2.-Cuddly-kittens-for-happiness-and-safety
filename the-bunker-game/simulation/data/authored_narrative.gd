@@ -9,53 +9,63 @@ const PREVIEW_SOURCE := "NARRATIVE PREVIEW"
 const DEFINITIONS := {
 	"narrative.entertainment.01.v1": {
 		"title": "Entertainment Channels update (1)", "category": "CORRESPONDENCE", "size": 307,
-		"metadata": {"tags":["mail"],"link":"entertainment1","attachment":"D7C04004812.VTR","ai":false},
-		"body": "Entertainment Channels update (1)\n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\n\nI cant really vouch for the content but this is the forward of the latest entertainment update.\n\nIt consists of 20 payloads. So I'll let it crawl through the network. It's probably going to take some time. \n\n\n\nATTACHMENT: D7C04004812.VTR"
+		"metadata": {"tags":["mail"],"link":"entertainment1","attachment":"D7C04004808.VTR","ai":false},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004808.VTR"},
+		"body": "I cant really vouch for the content but this is the forward of the latest entertainment update.\n\nIt consists of 20 payloads. So I'll let it crawl through the network. It's probably going to take some time. "
 	},
 	"narrative.entertainment.02.v1": {
 		"title": "Entertainment Channels update (2)", "category": "CORRESPONDENCE", "size": 164,
 		"metadata": {"tags":["mail"],"link":"entertainment2","attachment":"D7C04004812.VTR","ai":false},
-		"body": "Entertainment Channels update (2) \n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\n\nI'm not even going to try to reserve satellite time for this. \n\n\n\nATTACHMENT: D7C04004812.VTR"
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004812.VTR"},
+		"body": "I'm not even going to try to reserve satellite time for this. "
 	},
 	"narrative.entertainment.03.v1": {
 		"title": "Entertainment Channels update (3)", "category": "CORRESPONDENCE", "size": 239,
 		"metadata": {"tags":["mail"],"link":"entertainment3","attachment":"D7C04004841.VTR","ai":false},
-		"body": "Entertainment Channels update (3)\n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\n\nCan't they make even a little room in the budget for something proper. \nEven so, this cannot be the best that Public Access has to offer. \n\n\n\nATTACHMENT: D7C04004841.VTR"
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004841.VTR"},
+		"body": "Can't they make even a little room in the budget for something proper. \nEven so, this cannot be the best that Public Access has to offer. "
 	},
 	"narrative.entertainment.04.v1": {
 		"title": "Entertainment Channels update (4)", "category": "CORRESPONDENCE", "size": 311,
 		"metadata": {"tags":["mail"],"link":"entertainment4","attachment":"D7C04004852.VTR","ai":false},
-		"body": "Entertainment Channels update (4)\n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\nSorry for the delay. The payloads keep getting stuck because some priority scheduler downstream has assigned entertainment updates fairly low.\n\nI think this keeps happening at different nodes during the routing. \n\n\nATTACHMENT: D7C04004852.VTR"
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004852.VTR"},
+		"body": "Sorry for the delay. The payloads keep getting stuck because some priority scheduler downstream has assigned entertainment updates fairly low.\n\nI think this keeps happening at different nodes during the routing. "
 	},
 	"narrative.entertainment.05.v1": {
 		"title": "Entertainment Channels update (5)", "category": "CORRESPONDENCE", "size": 395,
 		"metadata": {"tags":["mail"],"link":"entertainment5","attachment":"D7C04004863.VTR","ai":false},
-		"body": "Entertainment Channels update (5)\n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\nMy colleague told me that they did try to get us some proper shows, even movies. \nTurns out transmitting them over the relay network would make them public domain. \nMakes sense when you think about it. \n\nUnless something is explicitly classified it goes to the public domain, these messages too. \n\n\nATTACHMENT: D7C04004863.VTR"
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004863.VTR"},
+		"body": "My colleague told me that they did try to get us some proper shows, even movies. \nTurns out transmitting them over the relay network would make them public domain. \nMakes sense when you think about it. \n\nUnless something is explicitly classified it goes to the public domain, these messages too. "
 	},
 	"narrative.entertainment.06.v1": {
 		"title": "Entertainment Channels update (6)", "category": "CORRESPONDENCE", "size": 209,
 		"metadata": {"tags":["mail"],"link":"entertainment6","attachment":"D7C04004879.VTR","ai":false},
-		"body": "Entertainment Channels update (6)\n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\nSo I guess they would have to either classify.. this.. or make a new law, \nspecifically exempting us somehow. \n\n\nATTACHMENT: D7C04004879.VTR"
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004879.VTR"},
+		"body": "So I guess they would have to either classify.. this.. or make a new law, \nspecifically exempting us somehow. "
 	},
 	"narrative.entertainment.07.v1": {
 		"title": "Entertainment Channels update (7)", "category": "CORRESPONDENCE", "size": 259,
 		"metadata": {"tags":["mail"],"link":"entertainment7","attachment":"D7C04004884.VTR","ai":false},
-		"body": "Entertainment Channels update (7)\n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\n\nPayload seven. I forwarded the others downstream. \n\nIf they get stuck again I'll defer forwarding them to the person topologically closest to the stuck node. \n\n\n\nATTACHMENT: D7C04004884.VTR"
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004884.VTR"},
+		"body": "Payload seven. I forwarded the others downstream. \n\nIf they get stuck again I'll defer forwarding them to the person topologically closest to the stuck node. "
 	},
 	"narrative.entertainment.08.v1": {
 		"title": "Entertainment Channels update (8)", "category": "CORRESPONDENCE", "size": 233,
 		"metadata": {"tags":["mail"],"link":"entertainment8","attachment":"D7C04004906.VTR","ai":false},
-		"body": "Entertainment Channels update (8)\n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\n\nI'm going to raise the issue at the next epr meeting. \nReach out to me if you're interested in putting your name down on the issue. \n\n\n\nATTACHMENT: D7C04004906.VTR"
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004906.VTR"},
+		"body": "I'm going to raise the issue at the next epr meeting. \nReach out to me if you're interested in putting your name down on the issue. "
 	},
 	"narrative.entertainment.09.v1": {
 		"title": "Entertainment Channels update (9)", "category": "CORRESPONDENCE", "size": 173,
 		"metadata": {"tags":["mail"],"link":"entertainment9","attachment":"D7C04004912.VTR","ai":false},
-		"body": "Entertainment Channels update (9)\n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\nBy \"the issue\" I meant the issue of the entertainment content being this. \n\n\nATTACHMENT: D7C04004912.VTR"
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004912.VTR"},
+		"body": "By \"the issue\" I meant the issue of the entertainment content being this. "
 	},
 	"narrative.entertainment.10.v1": {
 		"title": "Entertainment Channels update (10)", "category": "CORRESPONDENCE", "size": 113,
 		"metadata": {"tags":["mail"],"link":"entertainment10","attachment":"D7C04004937.VTR","ai":false},
-		"body": "Entertainment Channels update (10)\n\nSENDER: NET:7C04.91B2\\\\\\\\ID:Mel\n\n\nPayload ten. \n\n\nATTACHMENT: D7C04004937.VTR"
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004937.VTR"},
+		"body": "Payload ten. "
 	},
 	"narrative.sentryguns.entry.v1": {
 		"title": "TACTICAL SYSTEMS INTERFACE", "category": "DOCUMENTS", "size": 1995,

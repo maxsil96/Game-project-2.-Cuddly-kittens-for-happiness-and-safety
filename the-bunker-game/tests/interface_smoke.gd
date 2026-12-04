@@ -6142,7 +6142,7 @@ func _test_data_presentation_retention() -> void:
 	view.select_record("sample.document.v1")
 	var collection: Array = view._library
 	var style := view._rows[0].get_theme_stylebox("normal")
-	var art: Texture2D = view._rows[0].icon
+	var art: Texture2D = view._rows[0].get_meta("file_art").texture
 	var pane_key: Array = view._pane_keys["library"]
 	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and DataAlignmentPage.BINDER_ART.get_size() == DataAlignmentPage.BINDER_SIZE and view._categories["DOCUMENTS"].get_meta("binder_display") == [1, 1, true] and view._categories["DOCUMENTS"].text.is_empty(), "DATA full-spine artwork and integrated live unread state")
 	var updated: Array[Dictionary] = records.duplicate(true)
@@ -6150,7 +6150,7 @@ func _test_data_presentation_retention() -> void:
 		if not item.authored:
 			item.read = true
 	view.refresh(updated, initial_revision + 1)
-	check(is_same(collection, view._library) and view._rows[0].get_theme_stylebox("normal") == style and is_same(pane_key, view._pane_keys["library"]) and view._rows[0].icon == art, "Unrelated generated publication retains selected library, pane binding and artwork")
+	check(is_same(collection, view._library) and view._rows[0].get_theme_stylebox("normal") == style and is_same(pane_key, view._pane_keys["library"]) and view._rows[0].get_meta("file_art").texture == art, "Unrelated generated publication retains selected library, pane binding and artwork")
 	view._open.button_down.emit()
 	view.set_category("SOFTWARE")
 	view.set_category("DOCUMENTS")
@@ -6180,7 +6180,7 @@ func _test_data_presentation_retention() -> void:
 	view.move_selection(1)
 	check(view.library_page == 1 and view.library_id == view._library[DataAlignmentPage.LIBRARY_ROWS].id, "Native selection begins at current browser page")
 	view.set_category("SOFTWARE")
-	check(view._rows[0].icon == DataAlignmentPage.FILE_ART["SOFTWARE"] and not view._rows[1].visible and view._rows[1].icon == null, "Reused file cells replace artwork and hide vacant cells")
+	check(view._rows[0].get_meta("file_art").texture == DataAlignmentPage.FILE_ART["SOFTWARE"] and not view._rows[1].visible and view._rows[1].get_meta("file_art").texture == null, "Reused file cells replace artwork and hide vacant cells")
 	var old_row: int = view._rows[0].get_instance_id()
 	view.free()
 	var reader := DataAlignmentPage.new("amber", {}, "sample.weather.live")
@@ -6205,7 +6205,7 @@ func _test_data_presentation_retention() -> void:
 	next.refresh(records, initial_revision)
 	next.set_category("DOCUMENTS")
 	next.select_record("sample.document.v1")
-	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].icon == art, "DATA reentry shares artwork and styles, not controls")
+	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
 	next.free()
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
 	await process_frame
@@ -6272,11 +6272,28 @@ func _test_data_narrative_preview() -> void:
 	check(app.page == "data" and app._archive_page._records.size() == 12 and app._archive_page._generated.is_empty() and app.shell.buttons[5].detail == "UNREAD 12", "Explicit narrative preview opens DATA with authored content only")
 	app._archive_page.set_category("CORRESPONDENCE")
 	check(app._archive_page._library.size() == 10, "Entertainment correspondence populates ten browser entries")
+	await process_frame
+	await process_frame
+	var browser_view = app._archive_page
+	var file_cell: Button = browser_view._rows[0]
+	var file_art: TextureRect = file_cell.get_meta("file_art")
+	var file_caption: Label = file_cell.get_meta("file_caption")
+	check(file_art.size.y >= DataAlignmentPage.FILE_ICON_SIZE.y and file_art.get_global_rect().end.y <= file_caption.get_global_rect().position.y and file_caption.text.contains("Entertainment Channels update"), "File artwork above independent title label")
+	check(file_cell.tooltip_text.is_empty() and browser_view._categories["CORRESPONDENCE"].tooltip_text.is_empty() and browser_view._metadata.tooltip_text.is_empty(), "DATA does not restore floating tooltips")
+	var bounds: Rect2 = browser_view._contents_frame.get_global_rect()
+	check(bounds.grow(1.0).encloses(browser_view._open.get_global_rect()) and bounds.grow(1.0).encloses(browser_view._rows[9].get_global_rect()) and browser_view._open.get_global_rect().end.y <= app.shell.content.get_global_rect().end.y + 1.0, "Ten larger file cells and footer fit contents panel")
 	app._archive_page.select_record("narrative.entertainment.01.v1")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("ATTACHMENT: D7C04004812.VTR") and not app._archive_page._viewer_body.text.contains("//METADATA"), "Mail reader shows supplied attachment label without private metadata")
-	_right_click()
-	app._archive_page.set_category("SOFTWARE")
+	check(app.page == "data_record" and app._archive_page._viewer_title.text == "Entertainment Channels update (1)" and app._archive_page._viewer_mode.text == "SUBJECT:", "Mail reader presents the actual subject")
+	check(app._archive_page._viewer_sender.text == "SENDER: " + app.station_session.state.archive.record("narrative.entertainment.01.v1").fields.sender and app._archive_page._viewer_sender.visible, "Mail reader presents the supplied sender")
+	check(app._archive_page._viewer_attachment.text == "ATTACHMENT: D7C04004808.VTR" and app._archive_page._viewer_footer.visible and not app._archive_page._viewer_body.text.contains("ATTACHMENT:") and not app._archive_page._viewer_body.text.contains("SENDER:") and not app._archive_page._viewer_body.text.contains("//METADATA"), "Mail reader separates attachment, sender and message without private metadata")
+	check(app._archive_page._viewer_body.text.begins_with("I cant really vouch") and app._archive_page._viewer_body.text.contains("20 payloads"), "Mail reader retains the supplied message")
+	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app._archive_page._reader_content.get_parent() == app._archive_page._library_summary.get_parent(), "Integrated reader retains shelf, replaces browser without hidden cells")
+	await process_frame
+	await process_frame
+	check(app._archive_page._contents_frame.get_global_rect().is_equal_approx(bounds) and bounds.grow(1.0).encloses(app._archive_page._viewer_footer.get_global_rect()), "Reader replaces same lower panel, attachment stays inside frame")
+	_tap_button_signals(app._archive_page._categories["SOFTWARE"])
+	check(app.page == "data" and app._archive_page.category == "SOFTWARE", "Binder click in reader opens selected collection")
 	app._archive_page.select_record("narrative.sentryguns.firmware.v1")
 	_tap_button_signals(app._archive_page._open)
 	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("DESIGNATION: TSI-FW/04") and not app._archive_page._viewer_body.text.contains("[ai]"), "Firmware preview opens read-only flavor text without AI marker")
@@ -6311,8 +6328,8 @@ func _test_data_archive_interface() -> void:
 	app._archive_page.set_category("CORRESPONDENCE")
 	app._archive_page.select_record("sample.correspondence.v1")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact full workspace reader")
-	check(app._archive_page._categories.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader has no shelf and reads offline")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact integrated reader")
+	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader retains shelf, no hidden browser, and reads offline")
 	var read_state: Dictionary = app.station_session.state.export_state()
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	app._archive_page.select_software("demo.utility")

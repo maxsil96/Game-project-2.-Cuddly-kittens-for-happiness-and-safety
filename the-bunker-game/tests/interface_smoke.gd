@@ -3690,6 +3690,15 @@ func _test_warehouse() -> void:
 		"Warehouse double-fault escalation preview opens")
 	await process_frame
 	view = app._logistics_page
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]) == "[SERVICE FAULT]"
+		and WarehousePage.dock_fault_caption(view._readings.equipment["DCK-02"]).is_empty(),
+		"Warehouse powered failed dock reports explicit service fault")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]).is_empty(),
+		"Warehouse isolated dock does not claim live service fault")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]) == "[SERVICE FAULT]",
+		"Warehouse restored dock telemetry confirms service fault again")
 	app._set_maintenance_mode(true)
 	check(view.maintenance_active() and view._maintenance._zones.size() == 10
 		and not view.can_command("disable", "DCK-01"), "Warehouse maintenance mode offers ten stable targets without operation fallthrough")
@@ -3705,6 +3714,7 @@ func _test_warehouse() -> void:
 	check(dock_overlay._service_feedback.get("accepted", false), "Warehouse shared popup dispatches real repair")
 	session.advance(40.0)
 	check(view._readings.equipment["DCK-01"].maintenance.phase == "RETRIEVE"
+		and WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]).is_empty()
 		and not dock_overlay.action_available("REPAIR", "DCK-01"),
 		"Warehouse actual dock repair restores local retrieval and excludes duplicate dispatch")
 	app._set_maintenance_mode(false)

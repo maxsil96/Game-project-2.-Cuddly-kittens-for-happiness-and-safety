@@ -846,6 +846,11 @@ func _draw_structure(layer: Node2D) -> void:
 	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 21), INVENTORY_PANEL.position + Vector2(268, 21), _color("border"))
 	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 78), INVENTORY_PANEL.position + Vector2(268, 78), _color("border"))
 
+# A reporting controller can diagnose its independent service mechanism.
+# Isolation or loss of telemetry is not a confirmed physical fault.
+static func dock_fault_caption(entry: Dictionary) -> String:
+	return "[SERVICE FAULT]" if entry.get("reporting", false) and entry.get("status", "") == "FAULT" and entry.get("maintenance", {}).get("phase", "") == "ESCALATE" else ""
+
 func _draw_dock(layer: Node2D, index: int) -> void:
 	layer.draw_texture_rect(DOCK_ENGAGED_ART if _dock_engaged[index] else DOCK_ART,
 		dock_art_rect(index), false, _color("border_bright"))
@@ -911,7 +916,7 @@ func _draw_readouts(layer: Node2D) -> void:
 		maintenance_active += 1 if dock.get("status", "") == "ACTIVE" else 0
 		maintenance_fault = maintenance_fault or dock.get("status", "") == "FAULT"
 	var maintenance_caption := "FAULT" if maintenance_fault else ("%d ACTIVE" % maintenance_active if maintenance_known else "NO DATA")
-	_paint_caption(layer, Vector2(854, 29), maintenance_caption, 11, "warning" if maintenance_fault else "muted")
+	_paint_caption(layer, Vector2(854, 29), maintenance_caption, 11, "alert_warning" if maintenance_fault else "muted")
 	for i in range(4):
 		var rack := _rack(i)
 		var label := rack_label_rect(i)
@@ -960,7 +965,11 @@ func _draw_readouts(layer: Node2D) -> void:
 		var dock_status := str(dock.get("status", "UNAVAILABLE"))
 		if dock_status == "UNAVAILABLE":
 			dock_status = "UNAVAIL."
-		_paint_right(layer, DOCK_RECTS[i].end - Vector2(4, 3), dock_status, 10, "muted")
+		var fault_caption := dock_fault_caption(dock)
+		_paint_right(layer, DOCK_RECTS[i].end - Vector2(4, 3), dock_status, 10, "alert_warning" if not fault_caption.is_empty() else "muted")
+		if not fault_caption.is_empty():
+			var dock_rect: Rect2 = DOCK_RECTS[i]
+			_paint_center(layer, Vector2(dock_rect.get_center().x, dock_rect.end.y + 12), fault_caption, 10, "alert_warning")
 		entry = _equipment(Model.Inventory.HANDLERS[i])
 		p = PANELS[i].position
 		var job: Dictionary = entry.get("job", {})
@@ -1003,7 +1012,7 @@ func _draw_readouts(layer: Node2D) -> void:
 		var service_text := "LOCAL / STANDBY" if dock.get("reporting", false) else "LOCAL / NO DATA"
 		if not local.is_empty():
 			service_text = "EXTERNAL REQUIRED" if local.phase == "ESCALATE" else "%s / %ds" % [local.phase, local.remaining]
-		_paint_right(layer, p + Vector2(309, 57), "POS. DETAIL LIMITED" if _position_limited[i] else service_text, 10, "warning" if _position_limited[i] or local.get("phase", "") == "ESCALATE" else "muted")
+		_paint_right(layer, p + Vector2(309, 57), "POS. DETAIL LIMITED" if _position_limited[i] else service_text, 10, "alert_warning" if not fault_caption.is_empty() and not _position_limited[i] else ("warning" if _position_limited[i] else "muted"))
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 

@@ -39,7 +39,7 @@ static func run(check: Callable) -> void:
 		dynamic_rota.advance_interval(6, now, true, dynamic_fixture.acquire, dynamic_fixture.deliver, [], ["A", "C"])
 	check.call(dynamic_fixture.attempts == [{"target": "A", "at": 60}, {"target": "C", "at": 120}],
 		"Routine dynamic roster skips locally covered target and normalizes work")
-	var initial_evidence := dynamic_rota.received_reading("A", 120).last
+	var initial_evidence: Dictionary = dynamic_rota.received_reading("A", 120).last
 	for now in range(121, 241):
 		dynamic_rota.advance_interval(6, now, true, dynamic_fixture.acquire, dynamic_fixture.deliver, [], ["B"])
 	check.call(dynamic_fixture.attempts.back() == {"target": "B", "at": 240}

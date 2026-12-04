@@ -1,6 +1,6 @@
 # Existing instrument presentation alignment
 
-**Status: active implementation; COMMS and NETWORK verified, Logistics MAIN implementation authored.** Base: main at `e9b023cb72c475eb4e7e5e848bcdbbc869c4c7ac` (merged PR #75). Primary scope: COMMS overview, NETWORK including its shared remote workspace map, and LOGISTICS MAIN (the logistics facility overview, not station MAIN or the already optimized Service Center). Audit other existing instrument families and implement only concrete, proportionate improvements. This is a bounded production engineering pass, not a second rendering research campaign.
+**Status: comprehensive source review complete; final strict CI and hardware acceptance pending.** Base: main at `e9b023cb72c475eb4e7e5e848bcdbbc869c4c7ac` (merged PR #75). Primary scope: COMMS overview, NETWORK including its shared remote workspace map, and LOGISTICS MAIN (the logistics facility overview, not station MAIN or the already optimized Service Center). Audit other existing instrument families and implement only concrete, proportionate improvements. This is a bounded production engineering pass, not a second rendering research campaign.
 
 ## Authority and completion criteria
 
@@ -126,7 +126,7 @@ Review every remaining family in the survey against the contract. Record evidenc
 ## Handoff / progress
 
 - [x] PR #75 merged; initial source survey and scope approved including LOGISTICS MAIN.
-- [x] Stage 0 COMMS detailed dependency/painter-order inventory and bounded profiler attribution committed (CI pending at recording).
+- [x] Stage 0 COMMS detailed dependency/painter-order inventory and bounded profiler attribution; CI passed (47230411283).
 - [x] Stage 0 NETWORK/LOGISTICS detailed inventory; optional hardware baseline still uncollected (not a blocker for safe source-proven improvements).
 - [x] Stage 1 first increment: COMMS ordered local native retention and locality regression authored.
 - [x] Stage 1 ordered-retention CI passed (47233082480).
@@ -139,12 +139,13 @@ Review every remaining family in the survey against the contract. Record evidenc
 - [x] Stage 2C: shared edge inventory, scalar definition dependencies and independent traffic preparation authored.
 - [x] Stage 2C strict CI passed (47236228142); original ordered connection authoring and relevance predicate compared unchanged.
 - [x] Stage 3: LOGISTICS MAIN retained logical infrastructure/chrome and immutable resource reuse authored.
-- [ ] Stage 3 strict CI / final source review.
+- [x] Stage 3 strict CI passed after inheritance correction (47238572544); source review complete.
 - [x] Stage 4 source sweep and bounded SAT/HF/contact-register improvements authored.
-- [ ] Stage 4 strict CI / final review.
+- [x] Stage 4 secondary-instrument strict CI passed (47239040718); dedicated DATA pass and source review complete.
+- [ ] Final cumulative strict CI including DATA and review corrections.
 - [ ] Stage 5: final acceptance, documentation, review and merge.
 
-Next action: verify Logistics correction and secondary-sweep strict CI; address any regressions before Stage 5 hardware acceptance. Baseline instrumentation CI passed (47230411283), documentation CI passed (47230597213), ordered COMMS retention CI passed (47233082480). NETWORK and LOGISTICS inventories complete; their implementations remain pending.
+Next action: check final cumulative strict CI, then carry out the bounded hardware acceptance below. Primary implementation and secondary sweep complete; no additional optimization unless verification exposes a concrete defect. Final owning-spec and baseline consolidation follows actual acceptance evidence.
 
 ### Stage 1 second implementation checkpoint
 
@@ -203,3 +204,35 @@ New focused callback tests for SAT grid retention, terrain and resize, HF identi
 ### Stage 4 DATA follow-up (owner requested)
 
 Dedicated audit of ARCHIVE index, integrated reader and SOFTWARE inspection. The controller already requests detached archive readings only on revision change; keep that owner boundary and existing model unread/expiry behavior. DATA now indexes exact record identity and counts all retention/category totals in one pass per revision; selection/page navigation reuse the filtered order and identity index, while category/sort/revision changes rebuild only the disposable filter projection. Reader lookup is by ID; authored body or exact ordered generated fields determine a local content key, so unrelated revisions retain text. Selection styles share bounded immutable controller resources; no record data, controls or view state are retained across page instances by that cache. Software examples remain gated by the explicit sample record, resolved during publication. Preserve seven-row paging, original sort/tie order, held binding and double-click rules, reader expiry/scroll, read transitions and independent workspace memory. No simulation, schema, firmware installation or utility behavior changes. Regression includes actual sample counts and filter equivalence, detached multi-page workload, held OPEN on removed identity, reader unrelated/changed/expired content, resource lifetime and station-state preservation. No performance measurement or graphical certification yet; strict CI required.
+
+
+## Stage 5 — comprehensive implementation review
+
+Reviewed cumulative PR against merged main `e9b023c`, head `315bede` plus this correction. Scope: 14 changed files before review; runtime changes are UI/controller and opt-in profiler attribution only; no simulation owner, save format, assets, game content or Service Center/Electrical renderer source changes. The accepted PR75 renderer choices remain production paths. No new rendering modes, universal renderer, hidden persistent page trees or background simulation work introduced.
+
+| Area | Source review result / remaining risk |
+| --- | --- |
+| COMMS | All six original drawing helpers compare exactly after normalizing target parameter; original authored equipment order and interleaved outlines preserved. Region keys cover operation/POST progress, carrier, ice band, stale observations, motion phase, assignment and pairing. Shared geometry/styles are controller-owned, with local mutable controls/effects and defensive polygon copies. Coupled projection copy and detailed register remain intentionally conservative. Strict CI 47234163108 passed; check artwork, line/label overlap and real controls graphically. |
+| NETWORK / remote map | Original edge relevance, clipper, hit arbitration, ground/orbital draw authors and ordered connection primitives compare unchanged. Node hit rectangles and priority match previous authored values, now published before draw; backdrop retains original crop, frame and ground/orbital ordering. Independent traffic keys check directed valid observed endpoints and preserve clipping/count bounds, interval renewal and bounded off-crop expiry. Visible-edge inventory is rebuilt per publication, not a second persistent graph. Strict CI 47236228142 passed; check actual map clipping, mixed-space line endpoints, hover and traffic motion in narrow/normal/wide views. |
+| Logistics MAIN | Original rail/mark/art-fit helpers, direct detail author, live traffic and preview placement compare unchanged. Inherited caption/center/right/frame signatures and virtual dispatch restored; Service Center source untouched. Logical header/body/footer retention and shared paths/styles are bounded by authored geometry/palette; TransportPath is read-only by convention, not a frozen object. Exact layout and resource tests pass after import correction (47238572544). Moving from draw-set-transform to CanvasItem transform requires visual line/text/AA acceptance at fractional scale. |
+| SAT/HF/contact registers | Sky reference-grid and moving marker/trajectory authoring compare unchanged after target normalization; hit function unchanged. HF path draw unchanged, visual key contains rack, readiness, link and carrier/observation state and actual pointer/layout state; command generation checked independently. Style variants preserve original margins and roles. Secondary CI 47239040718 passed. Verify on graphical build; exact time-dependent forecasts intentionally not cached across revisions. |
+| DATA | Revision-gated controller owner readings unchanged. Detached ID/count/filter projection retains source sort order, routine exclusion and seven-row window; native buttons keep exact record identity and release/double-click logic. Reader key covers ordered scalar generated fields or authored body, expires explicitly; SOFTWARE fixture gating unchanged. Review fixes vacant-row stale tooltips and unnecessary equal SOFTWARE text writes. All new DATA tests registered in interface suite; final cumulative CI required. |
+| Shared resources / profiler | Bounded controller-owned immutable variants and fixed geometry only, standalone fallback for tests; mutable observations/commands, keys and effect nodes page-local. Existing scope and bucket names retained for comparison, with additional region/backdrop/traffic-prep scopes. New counters measure script work, not GPU elapsed time. |
+| Remaining menus | Prior Stage 4 dispositions stand. No measured reason to migrate Distribution or rewrite stable native controls. |
+
+Review fixes are deliberately limited to DATA tooltip clearing and idempotent SOFTWARE labels; no further renderer technique is justified. Earlier failed Logistics import and COMMS freed-node test are recorded, not concealed; corresponding correction CI passed. This is a static/source and automated-test review, not pixel-equivalence proof. No new performance measurements collected.
+
+### Bounded acceptance protocol (owner)
+
+Use final green PR head, exported build on primary 1024×600 cyberdeck; optional desktop/laptop comparison if convenient. Record revision, hardware, resolution, palette, VSync/cap and time rate. Normal capped 1x first, short representative 5x afterward; do not make a hardware timing assertion from headless CI. Compare against known PR75 experience if available.
+
+| Instrument | Acceptance actions |
+| --- | --- |
+| COMMS | First/repeated entry; select/deselect both dishes, HF and racks; inspect icing/POST/paired state if available; open/cancel assignment and visit SAT/HF detail. Check labels, line thickness, drawing order and pointer responsiveness. |
+| NETWORK | Pan both directions and to limits; hover/select ground and orbital marks, open/cancel build preview, inspect remote node map and return. Check terrain crop, fixed orbital positions, minimap, edge labels/masks and actual traffic when available. |
+| Logistics MAIN / Service | Check header/body/footer and art at fitted resolution; open/back facilities, inspect Service Center and existing service subpages; if desired enable explicit activity preview or existing logistics debug fixture, verify guideways, glyph directions, register and disable/end fixture. |
+| SAT-CTRL / HF-CTRL / catalogue | Inspect sky horizon/rings/markers and trajectory, selection and LEO overlay where available; HF path hover/controls and meters; switch catalogue pages/selection. |
+| DATA | Use existing DATA SAMPLES fixture if needed (separate disposable session); inspect category counts, sort, selection, open/double-click/read, reader scroll and BACK, SOFTWARE inspection and remembered view. Check expiry if convenient. |
+| Rest | Brief MAIN, Electrical, Distribution, AUX, power management, EQUIP, alerts and CONFIG navigation; ensure no visible regressions or input hitch. |
+
+A single short optional capture on a convenient Windows host using CONFIG → DEBUG → PROFILER → ARM / RESUME MAIN and two visits to each primary instrument (~10 seconds per visit, same representative actions) is sufficient; return CONFIG and export JSON/TXT. Historical initial baseline capture was not collected. If a quantitative before/after is wanted, use the pre-optimization instrument-attribution revision `34309e7` with identical settings/session and equivalent workloads, then final head. Without matched capture, report subjective acceptance only. Compare full per-instrument frame gaps and total work over matched visits: COMMS body now comprises multiple region callbacks (mean duration/call alone is misleading); NETWORK original map draw included backdrop and hit preparation, now split across scopes/refresh, so do not equate one scope reduction to overall GPU or frame-time gain. No mandatory large benchmark matrix or profiler run for every secondary menu. Record actual observed deficiencies and fix only those before merge.

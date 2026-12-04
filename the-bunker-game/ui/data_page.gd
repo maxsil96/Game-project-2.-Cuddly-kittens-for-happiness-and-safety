@@ -261,20 +261,20 @@ func _sync_software() -> void:
 	var examples := _has_software_examples()
 	if not examples or not SOFTWARE_EXAMPLES.has(software_selection):
 		software_selection = "demo.firmware" if examples else ""
-	_summary.text = "03 EXAMPLES / INSTALLED STATE UNAVAILABLE" if examples else "INSTALLED STATE UNAVAILABLE"
+	_set_label_text(_summary, "03 EXAMPLES / INSTALLED STATE UNAVAILABLE" if examples else "INSTALLED STATE UNAVAILABLE")
 	for id in _software_rows:
 		var row: Button = _software_rows[id]
 		row.visible = examples
 		_style_selection(row, id == software_selection)
 	if software_selection.is_empty():
-		_software_title.text = "NO COMPONENT SELECTED"
-		_software_details.text = "No owner-reported installed software records are available."
-		_software_description.text = "This workspace will display owner-reported software when installation and utility gameplay are implemented."
+		_set_label_text(_software_title, "NO COMPONENT SELECTED")
+		_set_label_text(_software_details, "No owner-reported installed software records are available.")
+		_set_label_text(_software_description, "This workspace will display owner-reported software when installation and utility gameplay are implemented.")
 	else:
 		var item: Dictionary = SOFTWARE_EXAMPLES[software_selection]
-		_software_title.text = item.title
-		_software_details.text = "DEVELOPMENT EXAMPLE / NOT INSTALLED\n%s\nVERSION: %s\nTARGET: %s" % [item.kind, item.version, item.target]
-		_software_description.text = item.description
+		_set_label_text(_software_title, item.title)
+		_set_label_text(_software_details, "DEVELOPMENT EXAMPLE / NOT INSTALLED\n%s\nVERSION: %s\nTARGET: %s" % [item.kind, item.version, item.target])
+		_set_label_text(_software_description, item.description)
 	slots_changed.emit()
 
 func select_software(id: String) -> void:
@@ -433,6 +433,8 @@ func _sync_register() -> void:
 			if row.text != "—":
 				row.text = "—"
 			row.disabled = true
+			if not row.tooltip_text.is_empty():
+				row.tooltip_text = ""
 			_bind_row(row, "", i)
 			_style_selection(row, false)
 			continue

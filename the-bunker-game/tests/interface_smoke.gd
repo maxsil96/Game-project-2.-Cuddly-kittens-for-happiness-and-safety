@@ -6175,6 +6175,10 @@ func _test_data_presentation_retention() -> void:
 	var shortened: Array[Dictionary] = many.slice(8)
 	view.refresh(shortened, initial_revision + 2)
 	check(view.selected_id == "fixture.08" and view._open._active_press == 0, "DATA removed record revalidates selection and cancels held OPEN")
+	var one_record: Array[Dictionary] = [many[8]]
+	view.refresh(one_record, initial_revision + 3)
+	for row_index in range(1, DataAlignmentPage.ROWS):
+		check(view._rows[row_index].disabled and view._rows[row_index].tooltip_text.is_empty(), "DATA vacant row clears removed record tooltip")
 	var old_row_id: int = view._rows[0].get_instance_id()
 	view.free()
 	var reader := DataAlignmentPage.new("amber", {}, "sample.weather.live")

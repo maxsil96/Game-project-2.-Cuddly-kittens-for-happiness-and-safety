@@ -3129,9 +3129,29 @@ func _test_warehouse() -> void:
 			and WarehousePage.point_along(path, WarehousePage._path_length(path)).is_equal_approx(source),
 			"Warehouse route interpolation endpoints")
 	for i in range(4):
-		var art := Rect2(WarehousePage.RACKS[i].position + WarehousePage.RACK_ART_OFFSET, WarehousePage.RACK_ART_SIZE)
+		var art := WarehousePage.rack_art_rect(i)
+		var label := WarehousePage.rack_label_rect(i)
+		var rack: Rect2 = WarehousePage.RACKS[i]
+		check(rack.encloses(art) and rack.encloses(label) and not art.intersects(label),
+			"Warehouse rack and outer label strip remain in disjoint equipment regions")
+		check(label.end.y <= art.position.y if i < 2 else label.position.y >= art.end.y,
+			"Warehouse label strip is away from the rail-facing rack edge")
+		var guides := WarehousePage.rack_access_points(i)
+		var rail_y: float = WarehousePage.RAIL_Y[0] - 3.0 if i < 2 else WarehousePage.RAIL_Y[1] + 3.0
+		var art_edge := art.end.y if i < 2 else art.position.y
+		check(guides[0].y == rail_y and guides[2].y == rail_y and guides[1].y == art_edge
+			and guides[3].y == art_edge and not label.has_point(guides[1]),
+			"Warehouse rack transfer guides connect exposed artwork to near rail")
 		for slot in range(25):
-			check(art.encloses(WarehousePage.slot_rect(i, slot)), "Warehouse cargo overlay lies within rack scaffold")
+			var cell := WarehousePage.slot_rect(i, slot)
+			var row := floori(float(slot) / 5.0)
+			check(art.encloses(cell) and not cell.intersects(label),
+				"Warehouse cargo overlay lies within rack scaffold and outside label")
+			check(is_equal_approx(cell.end.y - art.position.y, 17.0 + row * 16.0),
+				"Warehouse cassette feet seat on the authored shelf plane")
+		var name_width := Palettes.technical_font().get_string_size(WarehousePage.Model.Inventory.CATEGORIES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		var count_width := Palettes.technical_font().get_string_size("100 / 100", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		check(name_width + count_width + 18.0 < label.size.x, "Warehouse full category and max count fit separated label columns")
 		var full := WarehousePage.occupied_slots(100, 100, i)
 		var less := WarehousePage.occupied_slots(40, 100, i)
 		var middle := WarehousePage.occupied_slots(80, 100, i)

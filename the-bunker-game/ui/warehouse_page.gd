@@ -9,7 +9,10 @@ const SERVICE := "logistics_warehouse"
 # against its viewBox. No material quantities or containers in the SVG.
 const RACK_ART = preload("res://assets/illustrations/warehouse_storage_rack.svg")
 const RACK_ART_SIZE := Vector2(190, 90)
-const RACK_ART_OFFSET := Vector2(0, 22)
+const RACK_LABEL_HEIGHT := 22.0
+const RACK_SLOT_ORIGIN := Vector2(13, 5)
+const RACK_SLOT_PITCH := Vector2(33, 16)
+const RACK_SLOT_SIZE := Vector2(29, 12)
 const RACKS := [Rect2(280, 48, 190, 113), Rect2(490, 48, 190, 113),
 	Rect2(280, 207, 190, 113), Rect2(490, 207, 190, 113)]
 const STATIONS := [Rect2(12, 108, 108, 150), Rect2(840, 108, 108, 150)]
@@ -172,8 +175,31 @@ static func occupied_slots(stored: int, capacity: int, rack_index: int) -> Array
 			result.append(slot)
 	return result
 
+# The outer equipment/hit frame stays fixed. Only the artwork and its
+# label strip swap vertical order for the lower pair, away from the rails.
+static func rack_art_rect(index: int) -> Rect2:
+	var offset := Vector2(0, RACK_LABEL_HEIGHT if index < 2 else 1.0)
+	return Rect2(RACKS[index].position + offset, RACK_ART_SIZE)
+
+static func rack_label_rect(index: int) -> Rect2:
+	var rack: Rect2 = RACKS[index]
+	var y := rack.position.y if index < 2 else rack.end.y - RACK_LABEL_HEIGHT
+	return Rect2(Vector2(rack.position.x, y), Vector2(rack.size.x, RACK_LABEL_HEIGHT))
+
+static func rack_access_points(index: int) -> PackedVector2Array:
+	var art := rack_art_rect(index)
+	var rail_y: float = RAIL_Y[0] if index < 2 else RAIL_Y[1]
+	var edge := art.end.y if index < 2 else art.position.y
+	var x := art.get_center().x
+	# Two transfer-guide lips meet the near rail edge without suggesting
+	# a separate vehicle track through the storage frame.
+	var rail_edge := rail_y - 3.0 if index < 2 else rail_y + 3.0
+	return PackedVector2Array([Vector2(x - 5, rail_edge), Vector2(x - 5, edge),
+		Vector2(x + 5, rail_edge), Vector2(x + 5, edge)])
+
 static func slot_rect(index: int, slot: int) -> Rect2:
-	return Rect2(RACKS[index].position + RACK_ART_OFFSET + Vector2(13 + (slot % 5) * 33, 3 + floori(float(slot) / 5.0) * 16), Vector2(29, 13))
+	var offset := RACK_SLOT_ORIGIN + Vector2(slot % 5, floori(float(slot) / 5.0)) * RACK_SLOT_PITCH
+	return Rect2(rack_art_rect(index).position + offset, RACK_SLOT_SIZE)
 
 static func _dock_position(index: int) -> Vector2:
 	return DOCK_RECTS[index].position + Vector2(54, 51)
@@ -337,7 +363,8 @@ func _rail(layer: Node2D, points: PackedVector2Array) -> void:
 		layer.draw_multiline(marks, _color("border"), 1.0, true)
 
 func _draw_structure(layer: Node2D) -> void:
-	_paint_caption(layer, Vector2(12, 27), "WAREHOUSE", 24, "text_bright")
+	_paint_caption(layer, Vector2(12, 17), "WAREHOUSE", 20, "text_bright")
+	_paint_caption(layer, Vector2(12, 32), "STORAGE / MATERIAL HANDLING", 11, "muted")
 	layer.draw_line(Vector2(8, 39), Vector2(952, 39), _color("border"))
 	for rect in [Rect2(572, 1, 150, 34), Rect2(730, 1, 108, 34), Rect2(846, 1, 102, 34)]:
 		_paint_frame(layer, rect)
@@ -351,10 +378,12 @@ func _draw_structure(layer: Node2D) -> void:
 		_rail(layer, _dock_spurs[i])
 	for i in range(4):
 		var rect: Rect2 = RACKS[i]
-		var x := rect.get_center().x
-		layer.draw_line(Vector2(x, rect.end.y if i < 2 else rect.position.y), Vector2(x, RAIL_Y[0] if i < 2 else RAIL_Y[1]), _color("border_bright"), 2.0, true)
+		var label := rack_label_rect(i)
 		_paint_frame(layer, rect)
-		layer.draw_texture_rect(RACK_ART, Rect2(rect.position + RACK_ART_OFFSET, RACK_ART_SIZE), false, _color("border_bright"))
+		layer.draw_texture_rect(RACK_ART, rack_art_rect(i), false, _color("border_bright"))
+		var rule_y := label.end.y if i < 2 else label.position.y
+		layer.draw_line(Vector2(rect.position.x + 8, rule_y), Vector2(rect.end.x - 8, rule_y), _color("border"), 1.0)
+		layer.draw_multiline(rack_access_points(i), _color("border_bright"), 1.5, true)
 	for i in range(2):
 		var rect: Rect2 = STATIONS[i]
 		_paint_frame(layer, rect)
@@ -393,14 +422,16 @@ func _draw_stock(layer: Node2D) -> void:
 			# Chamfered cassette face and fork-foot silhouette echo the
 			# overview warehouse icon, without baking stock into the asset.
 			var p := rect.position
-			var outline := PackedVector2Array([p + Vector2(2, 3), p + Vector2(5, 1),
-				p + Vector2(24, 1), p + Vector2(27, 3), p + Vector2(27, 10),
-				p + Vector2(2, 10), p + Vector2(2, 3)])
+			# Leave more clearance above the cassette face; feet end at
+			# slot bottom, aligned to the SVG bearing plane (row y=17).
+			var outline := PackedVector2Array([p + Vector2(2, 4), p + Vector2(5, 2),
+				p + Vector2(24, 2), p + Vector2(27, 4), p + Vector2(27, 9.5),
+				p + Vector2(2, 9.5), p + Vector2(2, 4)])
 			layer.draw_colored_polygon(outline.slice(0, outline.size() - 1), _color("active_bg"))
 			layer.draw_polyline(outline, _color("border_bright"), 1.0, true)
-			layer.draw_line(p + Vector2(11, 5), p + Vector2(18, 5), _color("text"), 1.0)
+			layer.draw_line(p + Vector2(11, 6), p + Vector2(18, 6), _color("text"), 1.0)
 			for foot in [5, 13, 21]:
-				layer.draw_rect(Rect2(p + Vector2(foot, 10), Vector2(3, 2)), _color("border_bright"))
+				layer.draw_rect(Rect2(p + Vector2(foot, 9.5), Vector2(3, 2.5)), _color("border_bright"))
 
 static func _staged_total(entry: Dictionary) -> int:
 	var total := 0
@@ -419,14 +450,22 @@ func _draw_readouts(layer: Node2D) -> void:
 	_paint_caption(layer, Vector2(854, 29), "NO DATA", 11, "muted")
 	for i in range(4):
 		var rack := _rack(i)
-		var p: Vector2 = RACKS[i].position
-		_paint_caption(layer, p + Vector2(9, 17), Model.Inventory.CATEGORIES[i], 13, "text_bright")
-		var count := "%d/%d" % [rack.stored, rack.capacity] if rack.get("available", false) else UNKNOWN + "/100"
-		_paint_right(layer, p + Vector2(181, 17), count, 13, "text_bright")
-		if not rack.get("available", false):
-			_paint_center(layer, RACKS[i].get_center(), "NO TELEMETRY", 12, "warning")
-		elif not rack.get("accessible", true):
-			_paint_center(layer, RACKS[i].get_center(), "ACCESS BLOCKED", 12, "warning")
+		var label := rack_label_rect(i)
+		var baseline := label.position.y + 16.0
+		_paint_caption(layer, Vector2(label.position.x + 9, baseline), Model.Inventory.CATEGORIES[i], 13, "text")
+		var capacity: int = int(rack.get("capacity", Model.Inventory.CAPACITY))
+		var available: bool = rack.get("available", false)
+		var count := "%03d / %03d" % [rack.stored, capacity] if available else "%s / %03d" % [UNKNOWN, capacity]
+		_paint_right(layer, Vector2(label.end.x - 9, baseline), count, 14, "text_bright" if available else "muted")
+		var warning := "NO TELEMETRY" if not available else ("ACCESS BLOCKED" if not rack.get("accessible", true) else "")
+		if not warning.is_empty():
+			var art := rack_art_rect(i)
+			var at := art.position + Vector2(art.size.x * 0.5, 31)
+			var width := _font.get_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			var backing := Rect2(at - Vector2(width * 0.5 + 6, 12), Vector2(width + 12, 16))
+			layer.draw_rect(backing, _color("panel"))
+			layer.draw_rect(backing, _color("warning"), false, 1.0)
+			_paint_center(layer, at, warning, 11, "warning")
 	for i in range(2):
 		var entry := _equipment(STATION_IDS[i])
 		var p: Vector2 = STATIONS[i].position

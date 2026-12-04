@@ -22,3 +22,6 @@ var comms_source_styles: Dictionary = {}
 # Geometry containers are read-only; styles are bounded by palette/state.
 var logistics_geometry: Dictionary = {}
 var logistics_hit_styles: Dictionary = {}
+
+# DATA native selection style variants; no record data or view state.
+var data_styles: Dictionary = {}

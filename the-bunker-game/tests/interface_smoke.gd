@@ -21,6 +21,7 @@ const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
+const DataAlignmentPage = preload("res://ui/data_page.gd")
 const SatelliteAlignmentPage = preload("res://ui/satellite_page.gd")
 const HFAlignmentPage = preload("res://ui/hf_link_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
@@ -95,6 +96,7 @@ func _run() -> void:
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
+	await _test_data_presentation_retention()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
@@ -6122,6 +6124,91 @@ func _test_instrument_entry_resources() -> void:
 	await process_frame
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _test_data_presentation_retention() -> void:
+	var state := State.new()
+	state.archive.load_samples(0)
+	var records: Array[Dictionary] = state.archive.readings()
+	var initial_revision: int = state.archive.revision
+	var baseline: Dictionary = state.export_state()
+	var view := DataAlignmentPage.new("amber")
+	root.add_child(view)
+	view.refresh(records, initial_revision)
+	var resources = view.shared_resources
+	var counts: Dictionary = view._category_counts
+	var filtered: Array = view._visible
+	var index: Dictionary = view._records_by_id
+	check(counts["ALL"] == 5 and counts["ROUTINE"] == 1 and view._header_counts.text.contains("UNREAD 05"), "DATA indexes retention classes and unread totals exactly")
+	for category in DataAlignmentPage.FILTERS:
+		var expected := 0
+		for record in records:
+			if view._matches_category(record, category):
+				expected += 1
+		check(counts[category] == expected, "DATA publication category count matches filter " + category)
+	var selected_style := view._rows[0].get_theme_stylebox("normal")
+	view.move_selection(1)
+	view.move_selection(-1)
+	check(is_same(filtered, view._visible) and is_same(index, view._records_by_id) and is_same(counts, view._category_counts), "DATA selection reuses published index, counts and filtered order")
+	check(view._rows[0].get_theme_stylebox("normal") == selected_style, "DATA selection restores same immutable style")
+	view.toggle_sort()
+	var reversed: Array = filtered.duplicate()
+	reversed.reverse()
+	check(view._visible == reversed and is_same(index, view._records_by_id), "DATA sort changes filtered order only")
+	view.set_category("ROUTINE")
+	check(view._visible.size() == 1 and view.selected_id == "sample.weather.live" and is_same(counts, view._category_counts), "DATA category uses retained count and correct routine record")
+	# Presentation-only detached fixture: exercise multiple pages without
+	# creating artificial authoritative receipts or advancing the station.
+	var many: Array[Dictionary] = []
+	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return not record.routine)[0]
+	for i in range(24):
+		var item := template.duplicate(true)
+		item.id = "fixture.%02d" % i
+		many.append(item)
+	view.set_category("ALL")
+	view.toggle_sort()
+	view.refresh(many, initial_revision + 1)
+	view.select_record("fixture.00")
+	var page_rows: Array = view._visible
+	view.change_page(1)
+	check(view.selected_id == "fixture.07" and is_same(page_rows, view._visible) and view._category_counts["ALL"] == 24, "DATA page navigation retains filtered records")
+	view._open.button_down.emit()
+	var shortened: Array[Dictionary] = many.slice(8)
+	view.refresh(shortened, initial_revision + 2)
+	check(view.selected_id == "fixture.08" and view._open._active_press == 0, "DATA removed record revalidates selection and cancels held OPEN")
+	var old_row_id: int = view._rows[0].get_instance_id()
+	view.free()
+	var reader := DataAlignmentPage.new("amber", {}, "sample.weather.live")
+	reader.shared_resources = resources
+	root.add_child(reader)
+	reader.refresh(records, initial_revision)
+	var content: Array = reader._viewer_content_key
+	var original_text := reader._viewer_body.text
+	var next_records: Array[Dictionary] = records.duplicate(true)
+	for item in next_records:
+		if item.id != reader.viewer_id:
+			item.read = true
+	reader.refresh(next_records, initial_revision + 1)
+	check(is_same(content, reader._viewer_content_key) and reader._viewer_body.text == original_text, "DATA reader retains content for unrelated archive revision")
+	for item in next_records:
+		if item.id == reader.viewer_id:
+			item.fields["Alignment fixture"] = "Updated"
+	reader.refresh(next_records, initial_revision + 2)
+	check(reader._viewer_content_key != content and reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates changed generated fields")
+	var remaining: Array[Dictionary] = []
+	for item in next_records:
+		if item.id != reader.viewer_id:
+			remaining.append(item)
+	reader.refresh(remaining, initial_revision + 3)
+	check(reader._viewer_content_key.is_empty() and reader._viewer_title.text == "RECORD NOT RETAINED", "DATA reader invalidates expired content")
+	reader.free()
+	var next := DataAlignmentPage.new("amber")
+	next.shared_resources = resources
+	root.add_child(next)
+	next.refresh(records, initial_revision)
+	check(next._rows[0].get_instance_id() != old_row_id and next._rows[0].get_theme_stylebox("normal") == selected_style and not is_same(index, next._records_by_id), "DATA reentry shares styles, not record indexes or controls")
+	next.free()
+	check(state.export_state() == baseline, "DATA projection, navigation and expiry presentation do not mutate archive owner")
+	await process_frame
 
 func _test_data_archive_interface() -> void:
 	var app = Scene.instantiate()

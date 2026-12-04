@@ -758,6 +758,7 @@ func _render_page() -> void:
 	elif page in ["data", "data_record", "data_software"]:
 		shell.heading.text = "MFD // LOCAL DATA"
 		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_selection)
+		_archive_page.shared_resources = _presentation_resources
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_archive_page)
 		_archive_page.open_requested.connect(_open_data_record.bind(_archive_page))

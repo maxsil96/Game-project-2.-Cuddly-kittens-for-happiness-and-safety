@@ -314,12 +314,27 @@ func _update_controls() -> void:
 			label += " *"
 		var selected := value == _pending_rack
 		_set_button(b,("> " if selected else "  ")+label,"rack_pick",value,true)
-		var style := Palettes.style(palette_id,"active_bg" if selected else "panel","accent" if selected else "border")
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		b.add_theme_stylebox_override("normal",style)
+		var style := _register_style("active_bg" if selected else "panel","accent" if selected else "border", true)
+		if not b.has_theme_stylebox_override("normal") or b.get_theme_stylebox("normal") != style:
+			b.add_theme_stylebox_override("normal",style)
 	_set_button(_apply,"APPLY","rack_apply",_pending_rack,_pending_rack != _original_rack)
 	_set_button(_cancel,"CANCEL","cancel","",true)
+
+# Immutable variants are bounded by authored roles and margins.
+var _register_styles: Dictionary = {}
+
+func _register_style(fill: String, border: String, vertical: bool = false, horizontal: bool = false) -> StyleBoxFlat:
+	var key := [palette_id, fill, border, vertical, horizontal]
+	if not _register_styles.has(key):
+		var style := Palettes.style(palette_id, fill, border)
+		if vertical:
+			style.content_margin_top = 2
+			style.content_margin_bottom = 2
+		if horizontal:
+			style.content_margin_left = 3
+			style.content_margin_right = 3
+		_register_styles[key] = style
+	return _register_styles[key]
 
 func _stamp(seconds: int) -> String:
 	return "--" if seconds < 0 else "T+%03d:%02d:%02d" % [floori(float(seconds) / 3600.0), floori(float(seconds % 3600) / 60.0), seconds % 60]

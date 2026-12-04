@@ -21,6 +21,9 @@ const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
+const DataAlignmentPage = preload("res://ui/data_page.gd")
+const SatelliteAlignmentPage = preload("res://ui/satellite_page.gd")
+const HFAlignmentPage = preload("res://ui/hf_link_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 var failures := 0
@@ -89,13 +92,16 @@ func _run() -> void:
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
 	await _test_instrument_entry_resources()
+	await _test_alignment_profile_navigation()
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
+	await _test_data_presentation_retention()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
 	await _test_logistics_layout()
+	await _test_logistics_retention()
 	await _test_logistics_preview()
 	await _test_logistics_live_traffic()
 	await _test_service_center()
@@ -110,6 +116,7 @@ func _run() -> void:
 	await _test_weld_tie_debug()
 	await _test_maintenance_resize()
 	await _test_comms_live_indications()
+	await _test_comms_ordered_regions()
 	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
 	await _test_remote_node_interface()
@@ -117,6 +124,7 @@ func _run() -> void:
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
+	await _test_secondary_presentation_retention()
 	await _test_production_orbital_instruments()
 	await _test_long_range_instruments()
 	await _test_long_range_overview()
@@ -525,6 +533,7 @@ func _run() -> void:
 	pan_press.pressed = false
 	geometry_map._gui_input(pan_press)
 	check(not geometry_map._dragging and empty_clicks.is_empty(), "Release ends map drag without deselecting")
+	geometry_map._clear_hits() # Synthetic empty-hit fixture, not a production refresh.
 	pan_press.pressed = true
 	geometry_map._gui_input(pan_press)
 	pan_press.pressed = false
@@ -2444,6 +2453,150 @@ func _test_logistics_layout() -> void:
 	shell.queue_free()
 	await process_frame
 
+func _test_secondary_presentation_retention() -> void:
+	var sky := SatelliteAlignmentPage.SkyPlot.new()
+	sky.size = Vector2(320, 320)
+	root.add_child(sky)
+	sky.show_terrain = true
+	await process_frame
+	await process_frame
+	var sky_counts := {"grid": 0, "markers": 0}
+	sky._grid_layer.draw.connect(func(): sky_counts.grid += 1)
+	sky.draw.connect(func(): sky_counts.markers += 1)
+	var grid_key: Array = sky._grid_key
+	var contacts: Array[Dictionary] = []
+	sky.refresh({"azimuth_deg": 30.0, "elevation_deg": 40.0}, contacts)
+	await process_frame
+	await process_frame
+	check(sky_counts == {"grid": 0, "markers": 1} and is_same(grid_key, sky._grid_key), "Sky observation retains independent reference grid")
+	sky.show_terrain = false
+	await process_frame
+	await process_frame
+	check(sky_counts.grid == 1 and grid_key != sky._grid_key, "Terrain policy updates retained sky grid")
+	sky.size = Vector2(340, 320)
+	await process_frame
+	await process_frame
+	check(sky._grid_key[0] == sky.size and sky._grid_layer.show_behind_parent, "Sky reference layer matches actual layout and painter order")
+	sky.free()
+	var path := HFAlignmentPage.LinkPath.new()
+	path.size = Vector2(900, 52)
+	root.add_child(path)
+	var meters := HFAlignmentPage.ReceiverMeters.new()
+	meters.size = Vector2(320, 100)
+	root.add_child(meters)
+	var reading := {"rack": "NET-01", "rack_ready": true, "rack_free": true, "hf_ready": true, "active": false, "relay_id": "RLY-01", "state": "IDLE", "measurement": {"carrier": false, "noise_dbm": -95.0}}
+	path.refresh(reading)
+	meters.refresh(reading.measurement)
+	await process_frame
+	await process_frame
+	var counts := {"path": 0, "meters": 0}
+	path.draw.connect(func(): counts.path += 1)
+	meters.draw.connect(func(): counts.meters += 1)
+	var path_key: Array = path._visual_key
+	var unrelated: Dictionary = reading.duplicate(true)
+	unrelated["sent_bytes"] = 48
+	path.refresh(unrelated)
+	path.set_rack_access(true, 1)
+	meters.refresh(unrelated.measurement)
+	await process_frame
+	await process_frame
+	check(counts == {"path": 0, "meters": 0} and is_same(path_key, path._visual_key), "HF unchanged visible readings retain path and meters")
+	unrelated.measurement.carrier = true
+	unrelated.measurement.signal_dbm = -80.0
+	unrelated.measurement.snr_db = 15.0
+	path.refresh(unrelated)
+	meters.refresh(unrelated.measurement)
+	await process_frame
+	await process_frame
+	check(counts == {"path": 1, "meters": 1}, "HF carrier change updates path and observed meters")
+	path.free()
+	meters.free()
+	await process_frame
+
+func _test_logistics_retention() -> void:
+	var view := LogisticsPage.new("amber")
+	view.size = Vector2(960, 440)
+	root.add_child(view)
+	await process_frame
+	await process_frame
+	var resources = view.logistics_resources
+	var old_path = view._paths[0]
+	var old_style := view.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") as StyleBoxFlat
+	var old_id: int = view.facility_buttons["logistics_warehouse"].get_instance_id()
+	check(resources.logistics_geometry.is_read_only() and view._tracks.is_read_only(), "Logistics retained geometry containers are read-only")
+	check(view._header_layer.get_index() < view._body_layer.get_index() and view._body_layer.get_index() < view._footer_layer.get_index() and view._footer_layer.get_index() < view.facility_buttons["logistics_warehouse"].get_index() and view.facility_buttons["logistics_warehouse"].get_index() < view._live_register.get_index(), "Logistics preserves chrome/body/control/register painter order")
+	for index in range(view._paths.size()):
+		var path = view._paths[index]
+		var track: Dictionary = view._tracks[index]
+		var guideway: bool = LogisticsPage.ROUTE_KINDS[index] != 0
+		var half_width := LogisticsPage.GUIDEWAY_HALF_WIDTH if guideway else LogisticsPage.RAIL_HALF_WIDTH
+		check(track.is_read_only() and track.left == LogisticsPage.offset_rail(path.points, -half_width) and track.right == LogisticsPage.offset_rail(path.points, half_width), "Retained rail geometry matches original route " + str(index))
+		check(track.marks == LogisticsPage.route_marks(path.points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0), "Retained marks match original route " + str(index))
+		var edited: PackedVector2Array = track.left.duplicate()
+		edited.append(Vector2(9999, 9999))
+		check(edited.size() == track.left.size() + 1, "Packed geometry edits preserve shared rail source")
+	for index in range(LogisticsPage.ART.size()):
+		check(view._art_rects[index] == LogisticsPage.facility_art_rect(LogisticsPage.FACILITY_RECTS[index], LogisticsPage.ART[index].get_size()), "Retained art fit matches authored geometry")
+	var counts := {"header": 0, "body": 0, "footer": 0}
+	view._header_layer.draw.connect(func(): counts.header += 1)
+	view._body_layer.draw.connect(func(): counts.body += 1)
+	view._footer_layer.draw.connect(func(): counts.footer += 1)
+	var old_offset: Vector2 = view._offset
+	view._layout()
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0, "footer": 0}, "Equivalent Logistics layout retains every structural layer")
+	view.size = Vector2(960, 380)
+	check(view._offset != old_offset and view._body_layer.position == view._offset and view._body_layer.scale == Vector2.ONE * view._scale and view._live_register.position == view._offset, "Actual height change synchronizes body and overlay transforms")
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0, "footer": 0}, "Height-only layout retains logical schematic and chrome")
+	view.size = Vector2(1100, 380)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0, "footer": 1}, "Wider chrome redraws only header and footer")
+	for key in counts:
+		counts[key] = 0
+	view.set_preview_activity(true)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0, "footer": 0}, "Preview changes only header, not static infrastructure")
+	view.set_preview_activity(false)
+	await process_frame
+	await process_frame
+	for key in counts:
+		counts[key] = 0
+	var state := State.new()
+	view.refresh_traffic(state.logistics_traffic_readings())
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0, "footer": 0}, "Live publication retains all static layers")
+	view.hide()
+	view.size = Vector2.ZERO
+	view.size = Vector2(960, 440)
+	view.show()
+	await process_frame
+	await process_frame
+	check(view._body_layer.position == view._offset and view._body_layer.scale == Vector2.ONE * view._scale, "Hidden/zero layout recovers coherent Logistics body")
+	view.free()
+	var next := LogisticsPage.new("amber")
+	next.logistics_resources = resources
+	next.size = Vector2(960, 440)
+	root.add_child(next)
+	await process_frame
+	check(next._paths[0] == old_path and is_same(next._tracks, resources.logistics_geometry.tracks) and next.facility_buttons["logistics_warehouse"].get_instance_id() != old_id and next.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") == old_style, "Logistics reentry reuses immutable geometry and styles but not controls")
+	check(next._activity_layer == null and next._live_layer == null, "Reentry never retains prior effect nodes")
+	var alternate := LogisticsPage.new("spacecraft_blue")
+	alternate.logistics_resources = resources
+	alternate.size = Vector2(960, 440)
+	root.add_child(alternate)
+	await process_frame
+	var alternate_style := alternate.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") as StyleBoxFlat
+	check(alternate._paths[0] == old_path and alternate_style != old_style and alternate_style.border_color == Palettes.color("spacecraft_blue", "accent"), "Palette change retains geometry but uses correct immutable style")
+	next.free()
+	alternate.free()
+	await process_frame
+
 func _test_logistics_preview() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -3763,7 +3916,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)
@@ -4148,6 +4301,130 @@ func _test_alert_instruments() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_comms_ordered_regions() -> void:
+	var path := "user://comms_regions_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	app._dispatch(2)
+	await process_frame
+	await process_frame
+	var comms = app._communications
+	check(comms._sequence == null and comms._progress == null and comms._check_rows.is_empty(), "COMMS does not construct hidden POST widgets")
+	var old_path: Dictionary = comms._logical_path("HF-01", "NET-01")
+	var old_hatches: Array = comms._hatches("SAT-01", 3)
+	var old_region: PackedVector2Array = comms._region("SAT-01", "selection_region")
+	var changed_region: PackedVector2Array = comms._region("SAT-01", "selection_region")
+	changed_region.append(Vector2(9999, 9999))
+	check(comms._region("SAT-01", "selection_region") == old_region and old_path.is_read_only() and old_hatches.is_read_only(), "Shared COMMS source geometry protects ordered polygon edits and read-only containers")
+	var old_button: Button = comms._controls["HF-01/power"]
+	var old_button_id := old_button.get_instance_id()
+	var old_style: StyleBox = old_button.get_theme_stylebox("hover")
+	var old_keys: Dictionary = comms._body_keys
+	var old_pulses: Dictionary = comms._traffic_pulses
+	var old_page_id: int = comms.get_instance_id()
+	var old_port_style: StyleBox = comms._controls["HF-01/port"].get_theme_stylebox("disabled")
+	check(comms._controls["SAT-01/power"].get_theme_stylebox("hover") == old_style, "Equivalent compact inherited styles are shared within page")
+	check(comms._canvas.get_child(0) == comms._body_canvas and comms._canvas.get_child(1) == comms._header_canvas and comms._canvas.get_child(2) == comms._traffic_canvas, "COMMS ordered body before header and traffic")
+	check(comms._body_canvas.get_children() == [comms._routes_canvas, comms._pair_canvas, comms._equipment_root, comms._register_canvas], "COMMS preserves route/pair/equipment/register painter order")
+	var counts: Dictionary = {}
+	for id in comms._body_keys:
+		counts[id] = 0
+		var target: Control
+		match id:
+			"routes": target = comms._routes_canvas
+			"pair": target = comms._pair_canvas
+			"register": target = comms._register_canvas
+			_: target = comms._equipment_canvases[id]
+		check(target.mouse_filter == Control.MOUSE_FILTER_IGNORE and target.size == comms.CANVAS, "COMMS body region inherits coordinates without input interception " + id)
+		target.draw.connect(func(): counts[id] += 1)
+	for index in range(comms._devices.size()):
+		check(comms._equipment_root.get_child(index) == comms._equipment_canvases[comms._devices[index].id], "COMMS preserves authored device order")
+	# Reset after initial pending draw notifications; actual draw callbacks,
+	# not merely signature changes, establish locality.
+	await process_frame
+	await process_frame
+	for id in counts:
+		counts[id] = 0
+	app._refresh_overview()
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == 0, "Unchanged COMMS publication does not redraw " + id)
+	var original: Dictionary = comms._sat_snapshot
+	comms._sat_snapshot = original.duplicate(true)
+	var old_band: int = comms._ice_band(original["SAT-01"].ice)
+	comms._sat_snapshot["SAT-01"].ice = 0.1 if old_band == 0 else 0.0
+	comms._invalidate_diagram_if_changed()
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "SAT-01" else 0), "Local ice change draws only affected region " + id)
+		counts[id] = 0
+	comms._sat_snapshot = original
+	comms._invalidate_diagram_if_changed()
+	await process_frame
+	await process_frame
+	for id in counts:
+		counts[id] = 0
+	comms._deselect()
+	await process_frame
+	await process_frame
+	for id in counts:
+		counts[id] = 0
+	comms.select_device("HF-01")
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "HF-01" else 0), "Selection redraws only selected region " + id)
+	# Stale telemetry changes are the live refresh's only body dependency.
+	var traffic: Dictionary = app.station_session.state.communications_traffic()
+	var stale: Array[Dictionary] = [{"observation": Alerts.Observation.STALE, "source": "communications.electronics", "equipment_id": "HF-01", "id": "HF-01/POST"}]
+	var no_alerts: Array[Dictionary] = []
+	for id in counts:
+		counts[id] = 0
+	comms.refresh_live(traffic, stale)
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "HF-01" else 0), "New stale observation redraws affected equipment only " + id)
+		counts[id] = 0
+	comms.refresh_live(traffic, stale)
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == 0, "Unchanged live observation retains regions " + id)
+	comms.refresh_live(traffic, no_alerts)
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "HF-01" else 0), "Cleared stale observation restores affected equipment only " + id)
+	check(app.station_session.state.export_state() == baseline, "COMMS local rendering and selection preserve station state")
+	app.page = "home"
+	app._render()
+	check(not comms.is_inside_tree(), "COMMS regional body detaches on departure")
+	app.page = "communications"
+	app._render()
+	await process_frame
+	await process_frame
+	var next = app._communications
+	check(next.get_instance_id() != old_page_id and next._body_keys.size() == 9 and next._equipment_canvases.size() == 6, "COMMS reentry creates coherent independent regions")
+	check(next.shared_resources == app._presentation_resources and next._controls["HF-01/power"].get_instance_id() != old_button_id and next._controls["HF-01/power"].get_theme_stylebox("hover") == old_style and next._controls["HF-01/port"].get_theme_stylebox("disabled") == old_port_style, "COMMS reentry shares immutable styles but not controls")
+	check(is_same(next._logical_path("HF-01", "NET-01"), old_path) and is_same(next._hatches("SAT-01", 3), old_hatches) and next._region("SAT-01", "selection_region") == old_region, "COMMS reentry reuses fixed logical geometry")
+	check(not is_same(next._body_keys, old_keys) and not is_same(next._traffic_pulses, old_pulses), "COMMS mutable presentation remains local")
+	app.page = "equipment"
+	app._render()
+	await process_frame
+	check(is_instance_valid(app._communications._sequence) and is_instance_valid(app._communications._progress) and app._communications._check_rows.size() == 5 and not app._communications._sequence.text.is_empty(), "EQUIP retains and updates full POST register")
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
 func _test_comms_live_indications() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -4228,11 +4505,12 @@ func _test_comms_live_indications() -> void:
 	check(not comms._hatches("SAT-01",1).is_empty() and comms._hatches("SAT-01",5).size() > comms._hatches("SAT-01",1).size(), "Clipped hatch density increases")
 	check(comms._pulse_count(0) == 0 and comms._pulse_count(1) == 1 and comms._pulse_count(1000000) == 3, "Bounded pulse count")
 	check(comms._traffic_canvas.get_parent() == comms._canvas and comms._traffic_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._traffic_canvas.size == comms.CANVAS, "Traffic layer inherits diagram transform without intercepting input")
-	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._canvas.draw.is_connected(comms._draw_diagram), "Static and traffic drawings have separate CanvasItems")
+	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._routes_canvas.draw.is_connected(comms._draw_body_region.bind("routes", comms._routes_canvas)), "Static and traffic drawings have separate CanvasItems")
 	check(comms._header_canvas.draw.is_connected(comms._draw_header) and comms._header_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE, "COMMS countdown header has its own noninteractive canvas")
-	var body_key: Array = comms._diagram_key
+	var body_keys: Dictionary = comms._body_keys.duplicate()
 	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
-	check(is_same(body_key, comms._diagram_key), "Exchange register refresh retains equipment diagram")
+	for id in body_keys:
+		check(is_same(body_keys[id], comms._body_keys[id]), "Exchange register refresh retains body region " + id)
 	check(app.station_session.state.network.pending_exchange_readings() == app.station_session.state.network.readings().pending, "Narrow exchange projection matches full network reading")
 	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
 	# Detached presentation fixture: ice density must invalidate the body,
@@ -4241,24 +4519,29 @@ func _test_comms_live_indications() -> void:
 	comms._sat_snapshot = original_sat.duplicate(true)
 	comms._sat_snapshot["SAT-01"].ice = 0.0
 	comms._invalidate_diagram_if_changed()
-	var dry_key: Array = comms._diagram_key
+	var dry_key: Array = comms._body_keys["SAT-01"]
+	var other_keys: Dictionary = comms._body_keys.duplicate()
 	comms._sat_snapshot["SAT-01"].ice = 0.1
 	comms._invalidate_diagram_if_changed()
-	check(dry_key != comms._diagram_key, "Ice onset invalidates equipment diagram")
-	var ice_key: Array = comms._diagram_key
+	check(dry_key != comms._body_keys["SAT-01"], "Ice onset invalidates only local equipment")
+	for id in other_keys:
+		if id != "SAT-01":
+			check(is_same(other_keys[id], comms._body_keys[id]), "Ice onset preserves region " + id)
+	var ice_key: Array = comms._body_keys["SAT-01"]
 	comms._sat_snapshot["SAT-01"].ice = 0.11
 	comms._invalidate_diagram_if_changed()
-	check(is_same(ice_key, comms._diagram_key), "Same ice band retains diagram")
+	check(is_same(ice_key, comms._body_keys["SAT-01"]), "Same ice band retains equipment region")
 	comms._sat_snapshot = original_sat
 	comms._invalidate_diagram_if_changed()
 	var previous_hf: Dictionary = comms._hf_snapshot
 	comms._hf_snapshot = previous_hf.duplicate(true)
 	comms._hf_snapshot.rack = ""
 	comms._invalidate_diagram_if_changed()
-	var unassigned_key: Array = comms._diagram_key
+	var unassigned_key: Array = comms._body_keys["routes"]
+	var equipment_key: Array = comms._body_keys["HF-01"]
 	comms._hf_snapshot.rack = "NET-01"
 	comms._invalidate_diagram_if_changed()
-	check(unassigned_key != comms._diagram_key, "Rack assignment invalidates COMMS diagram")
+	check(unassigned_key != comms._body_keys["routes"] and is_same(equipment_key, comms._body_keys["HF-01"]), "Rack assignment invalidates routes, not HF equipment")
 	comms._hf_snapshot = previous_hf
 	comms._sync_rows()
 	var row: Button = comms._rows["HF-01"]
@@ -4342,6 +4625,25 @@ func _test_network_pan_layout() -> void:
 	if orbital_id.is_empty():
 		map.free()
 		return
+	# Independent backdrop retains the exact crop and frame through
+	# route/selection changes; map marks remain above the parent.
+	check(map._backdrop_layer.get_parent() == map and map._backdrop_layer.show_behind_parent and map._ground_layer.get_index() > map._backdrop_layer.get_index() and map._border_layer.get_index() < map._traffic_layer.get_index(), "NETWORK preserves backdrop/connection/mark/frame/traffic order")
+	var composition_counts := {"backdrop": 0, "routes": 0, "frame": 0}
+	map._backdrop_layer.draw.connect(func(): composition_counts.backdrop += 1)
+	map.draw.connect(func(): composition_counts.routes += 1)
+	map._border_layer.draw.connect(func(): composition_counts.frame += 1)
+	var backdrop_key: Array = map._backdrop_key
+	var frame_key: Array = map._frame_key
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", orbital_id, contacts.timing_predictions(now - 60))
+	await process_frame
+	await process_frame
+	check(is_same(backdrop_key, map._backdrop_key) and is_same(frame_key, map._frame_key), "Selection preserves backdrop and frame keys")
+	check(composition_counts == {"backdrop": 0, "routes": 1, "frame": 0}, "Selection redraws connections without resubmitting terrain or frame")
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	await process_frame
+	await process_frame
+	for id in composition_counts:
+		composition_counts[id] = 0
 	var orbit_before := map._point(orbital_id)
 	var draw_counts := {"map": 0, "orbitals": 0}
 	map.draw.connect(func(): draw_counts.map += 1)
@@ -4354,6 +4656,7 @@ func _test_network_pan_layout() -> void:
 	if draw_counts.map > 0:
 		check(draw_counts.orbitals == 0, "Pan redraw retains fixed orbital CanvasItem")
 	check(map._point(orbital_id) == orbit_before and is_equal_approx(map.pan, 120.0), "Stable viewport preserves orbital position during deferred pan")
+	check(composition_counts == {"backdrop": 1, "routes": 1, "frame": 0} and is_same(frame_key, map._frame_key) and backdrop_key != map._backdrop_key, "Actual pan refreshes exact crop and connections, not frame")
 	# The main map and regional preview share the original pan geometry.
 	var miniature := NetworkPage.PanoramaOverview.new()
 	miniature.map = map
@@ -4363,6 +4666,40 @@ func _test_network_pan_layout() -> void:
 	map.pan_changed.connect(miniature.sync_viewport.unbind(1))
 	map.resized.connect(miniature.sync_viewport)
 	map.set_pan(634.0)
+	# Geometry is immediately usable before a deferred paint, including
+	# after pan. Exact glyph beats a coincident label/route as before.
+	var station_hit: Rect2 = map._hit_glyphs["MERIDIAN"]
+	check(station_hit == map._station_rect() and {"kind": "node", "id": "MERIDIAN"} in map.hit_candidates(station_hit.get_center()), "Pan immediately publishes exact station hit")
+	var immediate_key: Array = map._node_hit_key
+	await process_frame
+	await process_frame
+	check(is_same(immediate_key, map._node_hit_key) and map._hit_glyphs["MERIDIAN"] == station_hit, "Draw does not regenerate or replace node hit geometry")
+	var hover_counts := {"ground": 0, "orbital": 0}
+	map._ground_layer.draw.connect(func(): hover_counts.ground += 1)
+	map._orbital_layer.draw.connect(func(): hover_counts.orbital += 1)
+	for id in composition_counts:
+		composition_counts[id] = 0
+	var motion := InputEventMouseMotion.new()
+	motion.position = map._origin + station_hit.get_center() * map._scale_factor
+	map._gui_input(motion)
+	check(map._hovering("node", "MERIDIAN"), "Immediate ground glyph hover uses current layout")
+	await process_frame
+	await process_frame
+	check(hover_counts == {"ground": 1, "orbital": 0} and composition_counts == {"backdrop": 0, "routes": 0, "frame": 0}, "Ground hover redraws only ground marks")
+	map._clear_hover()
+	await process_frame
+	await process_frame
+	for id in hover_counts:
+		hover_counts[id] = 0
+	# Actual visible orbital hit, not a synthetic edge selection.
+	var orbital_hit: Rect2 = map._hit_glyphs[orbital_id]
+	motion.position = map._origin + orbital_hit.get_center() * map._scale_factor
+	map._gui_input(motion)
+	check(map._hovering("node", orbital_id), "Orbital hover uses same node hit priority")
+	await process_frame
+	await process_frame
+	check(hover_counts == {"ground": 0, "orbital": 1} and composition_counts == {"backdrop": 0, "routes": 0, "frame": 0}, "Orbital hover redraws only orbital marks")
+	map._clear_hover()
 	await process_frame
 	await process_frame
 	var ground_key: Array = map._ground_key
@@ -4374,6 +4711,7 @@ func _test_network_pan_layout() -> void:
 	miniature._view_fill.draw.connect(func(): layer_counts.fill += 1)
 	miniature._view_outline.draw.connect(func(): layer_counts.outline += 1)
 	map.set_pan(644.0)
+	check(map._hit_glyphs["MERIDIAN"] == Rect2(station_hit.position - Vector2(10, 0), station_hit.size), "Pan moves station hit immediately before draw")
 	check(is_same(ground_key, map._ground_key) and map._ground_layer.position.is_equal_approx(Vector2(-644, 0)), "Pan within visible ground set retains panorama geometry")
 	check(miniature._view_fill.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_outline.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_size == view_size, "Miniature moves both viewport layers without rebuilding rectangle")
 	await process_frame
@@ -4381,17 +4719,32 @@ func _test_network_pan_layout() -> void:
 	check(layer_counts == {"ground": 0, "miniature": 0, "marks": 0, "fill": 0, "outline": 0}, "Stable crop retains ground and miniature drawing commands")
 	# Crossing the original visibility boundary must remove ground glyphs.
 	map.set_pan(0.0)
+	check(not map._hit_glyphs.has("MERIDIAN"), "Off-crop node is immediately removed from hit directory")
 	check(map._ground_key != ground_key and map._ground_layer.position == Vector2.ZERO, "Crossing crop boundary invalidates ground marks")
 	map.set_pan(634.0)
 	var changed := snapshot.duplicate(true)
 	changed.nodes["RLY-01"].status = "NO REPLY"
 	map.refresh(changed, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
 	check(map._ground_key != ground_key, "Visible ground status change invalidates retained marks")
+	var same_hits: Array = map._node_hit_key
 	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
 	check(map._ground_key == ground_key, "Restored ground readings recover original display signature")
+	check(is_same(same_hits, map._node_hit_key), "Status-only publication retains hit geometry")
+	var prior_backdrop: Array = map._backdrop_key
+	var prior_frame: Array = map._frame_key
 	map.size = Vector2(960, 450)
+	check(map._backdrop_key != prior_backdrop and map._frame_key != prior_frame, "Actual map resize changes backdrop and frame dependencies")
+	check(map._scale_factor == map.view_scale() and map._hit_glyphs["MERIDIAN"] == map._station_rect(), "Resize publishes matching hit transform immediately")
 	check(miniature._view_size != view_size and miniature._view_size.is_equal_approx(miniature.viewport_box().size), "Resize changes retained miniature viewport width")
 	miniature.free()
+	map.show_all_satellites = true
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", orbital_id, contacts.timing_predictions(now - 60))
+	var full_hits := map._hit_glyphs.size()
+	map.context_only = true
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", orbital_id, contacts.timing_predictions(now - 60))
+	check(map._hit_glyphs.has(orbital_id) and map._hit_glyphs.size() <= full_hits, "Remote context filters hit geometry together with visible marks")
+	for hit_id in map._hit_glyphs:
+		check(map._shown.has(hit_id), "Context hit belongs to visible node " + hit_id)
 	map.set_pan(3000.0)
 	check(is_equal_approx(map.pan, 1920.0), "Settled viewport retains actual resize and pan limits")
 	map.free()
@@ -4440,6 +4793,7 @@ func _test_network_graphical_chain() -> void:
 	var visual_key: Array = page._map._visual_key
 	page.refresh(state.network.readings(), page._predictions, page._earlier_predictions)
 	check(is_same(visual_key, page._map._visual_key), "Identical network map state retains visual key")
+	_check_network_edge_inventory(page._map)
 	var map_snapshot: Dictionary = state.network.readings()
 	var contacts: Array[Dictionary] = [{"id": "ORB-01", "visible": true}]
 	page._map.refresh(map_snapshot, contacts, "node", "MERIDIAN")
@@ -4461,6 +4815,7 @@ func _test_network_graphical_chain() -> void:
 	verified.nodes["RLY-02"].path = {"edges": ["T01"], "uplink": "HF-01"}
 	page._map.refresh(verified, contacts, "node", "RLY-01")
 	check(evidence_key != page._map._visual_key, "Verified-route evidence invalidates network map")
+	_check_network_edge_inventory(page._map)
 	page._map.refresh(map_snapshot, page._predictions, page.selection_kind, page.selected_id, page._earlier_predictions)
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
 	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
@@ -5121,6 +5476,14 @@ func _test_long_range_overview() -> void:
 	check(comms._traffic_ids() == ["HF-01", "SAT-LR"] and comms._traffic_ids().get_typed_builtin() == TYPE_STRING, "Coupled traffic identity list is a typed string array")
 	check(comms._uplink_data("SAT-01").rack.is_empty() and comms._uplink_data("SAT-02").rack.is_empty(), "Dormant LEO routing suppressed")
 	check(comms._controls["SAT-01/assign"].visible and not comms._controls["SAT-02/assign"].visible and comms._controls["SAT-02/connect"].text == "SAT DATA", "One paired command bank")
+	for key in ["SAT-02/track", "SAT-02/connect"]:
+		var paired_button: Button = comms._controls[key]
+		var final_binding: Dictionary = paired_button.get_meta("command")
+		paired_button.button_down.emit()
+		app._refresh_overview()
+		check(paired_button.has_meta("held_command") and is_same(paired_button.get_meta("command"), final_binding), "Unrelated refresh preserves paired navigation binding " + key)
+		if paired_button.has_meta("held_command"):
+			paired_button.remove_meta("held_command")
 	_comms_button(comms._controls["SAT-02/port"])
 	check(comms._assignment == "SAT-02" and comms._detail_title.text.contains("SAT-LR"), "Either physical port previews shared processor")
 	_comms_button(comms._controls["NET-01/port"])
@@ -5476,6 +5839,54 @@ func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vec
 		root.remove_child(candidate)
 		candidate.queue_free()
 
+# Exercise real page construction and capture attachment; synthetic gaps
+# below test accounting, not hardware timings.
+func _test_alignment_profile_navigation() -> void:
+	var path := "user://alignment_profile_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	app._start_live_profile()
+	for destination in ["communications", "network", "logistics"]:
+		for visit in range(2):
+			app.page = destination
+			app._render()
+			await process_frame
+			await process_frame
+			await process_frame
+			app.page = "home"
+			app._render()
+			await process_frame
+	app.page = "settings"
+	app._render()
+	var report: Dictionary = app._profile_result.profile
+	var scopes: Array = report.scopes.map(func(row: Dictionary) -> String: return row.scope)
+	for destination in ["comms", "network", "logistics"]:
+		check(report.frames.navigation.get(destination + ".first", {}).get("visits", 0) == 1 and report.frames.navigation.get(destination + ".repeat", {}).get("visits", 0) == 1, "Alignment capture distinguishes entry visits: " + destination)
+		check(report.frames.graphics.has(destination + ".native") and ("ui.navigation." + destination) in scopes, "Alignment capture separates graphics and navigation: " + destination)
+	for scope in ["ui.comms_draw_body", "ui.network_draw_map", "ui.logistics_draw", "ui.logistics_readings", "ui.logistics_refresh"]:
+		check(scope in scopes, "Alignment capture records " + scope)
+	check(app.station_session.state.export_state() == baseline and app.station_session.state.profiler == null, "Alignment capture preserves station state and detaches")
+	var synthetic := Profiler.new()
+	for destination in ["comms", "network", "remote_node", "logistics"]:
+		synthetic.record_navigation(destination, "native")
+		synthetic.record_frame_gap(20)
+		synthetic.record_frame_gap(30)
+		synthetic.record_frame_gap(1000)
+		synthetic.cancel_navigation_window()
+		synthetic.record_frame_gap(2000)
+	var frames: Dictionary = synthetic.report().frames
+	for destination in ["comms", "network", "remote_node", "logistics"]:
+		check(frames.navigation[destination + ".first"].max_gap_us == 30 and frames.graphics[destination + ".native"].gap_count == 1 and frames.graphics[destination + ".native"].max_gap_us == 1000, "Alignment frame attribution excludes entry and departure: " + destination)
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
 func _test_instrument_entry_resources() -> void:
 	var path := "user://entry_resources_%d.cfg" % OS.get_process_id()
 	var app = Scene.instantiate()
@@ -5714,6 +6125,95 @@ func _test_instrument_entry_resources() -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
+func _test_data_presentation_retention() -> void:
+	var state := State.new()
+	state.archive.load_samples(0)
+	var records: Array[Dictionary] = state.archive.readings()
+	var initial_revision: int = state.archive.revision
+	var baseline: Dictionary = state.export_state()
+	var view := DataAlignmentPage.new("amber")
+	root.add_child(view)
+	view.refresh(records, initial_revision)
+	var resources = view.shared_resources
+	var counts: Dictionary = view._category_counts
+	var filtered: Array = view._visible
+	var index: Dictionary = view._records_by_id
+	check(counts["ALL"] == 5 and counts["ROUTINE"] == 1 and view._header_counts.text.contains("UNREAD 05"), "DATA indexes retention classes and unread totals exactly")
+	for category in DataAlignmentPage.FILTERS:
+		var expected := 0
+		for record in records:
+			if view._matches_category(record, category):
+				expected += 1
+		check(counts[category] == expected, "DATA publication category count matches filter " + category)
+	var selected_style := view._rows[0].get_theme_stylebox("normal")
+	view.move_selection(1)
+	view.move_selection(-1)
+	check(is_same(filtered, view._visible) and is_same(index, view._records_by_id) and is_same(counts, view._category_counts), "DATA selection reuses published index, counts and filtered order")
+	check(view._rows[0].get_theme_stylebox("normal") == selected_style, "DATA selection restores same immutable style")
+	view.toggle_sort()
+	var reversed: Array = filtered.duplicate()
+	reversed.reverse()
+	check(view._visible == reversed and is_same(index, view._records_by_id), "DATA sort changes filtered order only")
+	view.set_category("ROUTINE")
+	check(view._visible.size() == 1 and view.selected_id == "sample.weather.live" and is_same(counts, view._category_counts), "DATA category uses retained count and correct routine record")
+	# Presentation-only detached fixture: exercise multiple pages without
+	# creating artificial authoritative receipts or advancing the station.
+	var many: Array[Dictionary] = []
+	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return not record.routine)[0]
+	for i in range(24):
+		var item := template.duplicate(true)
+		item.id = "fixture.%02d" % i
+		many.append(item)
+	view.set_category("ALL")
+	view.toggle_sort()
+	view.refresh(many, initial_revision + 1)
+	view.select_record("fixture.00")
+	var page_rows: Array = view._visible
+	view.change_page(1)
+	check(view.selected_id == "fixture.07" and is_same(page_rows, view._visible) and view._category_counts["ALL"] == 24, "DATA page navigation retains filtered records")
+	view._open.button_down.emit()
+	var shortened: Array[Dictionary] = many.slice(8)
+	view.refresh(shortened, initial_revision + 2)
+	check(view.selected_id == "fixture.08" and view._open._active_press == 0, "DATA removed record revalidates selection and cancels held OPEN")
+	var one_record: Array[Dictionary] = [many[8]]
+	view.refresh(one_record, initial_revision + 3)
+	for row_index in range(1, DataAlignmentPage.ROWS):
+		check(view._rows[row_index].disabled and view._rows[row_index].tooltip_text.is_empty(), "DATA vacant row clears removed record tooltip")
+	var old_row_id: int = view._rows[0].get_instance_id()
+	view.free()
+	var reader := DataAlignmentPage.new("amber", {}, "sample.weather.live")
+	reader.shared_resources = resources
+	root.add_child(reader)
+	reader.refresh(records, initial_revision)
+	var content: Array = reader._viewer_content_key
+	var original_text := reader._viewer_body.text
+	var next_records: Array[Dictionary] = records.duplicate(true)
+	for item in next_records:
+		if item.id != reader.viewer_id:
+			item.read = true
+	reader.refresh(next_records, initial_revision + 1)
+	check(is_same(content, reader._viewer_content_key) and reader._viewer_body.text == original_text, "DATA reader retains content for unrelated archive revision")
+	for item in next_records:
+		if item.id == reader.viewer_id:
+			item.fields["Alignment fixture"] = "Updated"
+	reader.refresh(next_records, initial_revision + 2)
+	check(reader._viewer_content_key != content and reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates changed generated fields")
+	var remaining: Array[Dictionary] = []
+	for item in next_records:
+		if item.id != reader.viewer_id:
+			remaining.append(item)
+	reader.refresh(remaining, initial_revision + 3)
+	check(reader._viewer_content_key.is_empty() and reader._viewer_title.text == "RECORD NOT RETAINED", "DATA reader invalidates expired content")
+	reader.free()
+	var next := DataAlignmentPage.new("amber")
+	next.shared_resources = resources
+	root.add_child(next)
+	next.refresh(records, initial_revision)
+	check(next._rows[0].get_instance_id() != old_row_id and next._rows[0].get_theme_stylebox("normal") == selected_style and not is_same(index, next._records_by_id), "DATA reentry shares styles, not record indexes or controls")
+	next.free()
+	check(state.export_state() == baseline, "DATA projection, navigation and expiry presentation do not mutate archive owner")
+	await process_frame
+
 func _test_data_archive_interface() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -5816,6 +6316,18 @@ func _test_data_archive_interface() -> void:
 
 # Compare actual shared drawing inputs/visibility against a full register,
 # without changing selection, pan or authoritative state.
+func _check_network_edge_inventory(map: NetworkPage.NetworkMap) -> void:
+	var active: Dictionary = {}
+	for node in map.snapshot.nodes.values():
+		if node.status == "REACHABLE":
+			for edge in node.path.get("edges", []):
+				active[edge] = true
+	var expected: Array = []
+	for id in map.snapshot.edges:
+		if map._edge_visible(id, active):
+			expected.append(id)
+	check(map._active_edges == active and map._visible_edges == expected and map._operation_marks == map.chain_marks(), "Shared NETWORK inventory matches original ordered edge predicate")
+
 func _check_docked_map_projection(app: Control, state: State) -> void:
 	var map: NetworkPage.NetworkMap = app._remote_map
 	var narrow: Dictionary = map.snapshot
@@ -5828,6 +6340,7 @@ func _check_docked_map_projection(app: Control, state: State) -> void:
 	var earlier := contacts.timing_predictions(now - 60)
 	map.refresh(state.network.readings(), current, "node", map.selection_id, earlier)
 	check(map._visual_signature() == visual_key and map._shown == shown and map.chain_marks() == marks, "Docked map drawing semantics match full NETWORK register")
+	_check_network_edge_inventory(map)
 	map.refresh(narrow, current, "node", map.selection_id, earlier)
 	check(map._visual_signature() == visual_key and not map.snapshot.has("events"), "Docked map returns to narrow projection")
 
@@ -5940,10 +6453,50 @@ func _test_remote_node_interface() -> void:
 	check(map._traffic_segments.size() == 1 and map._traffic_segments[0].a == map._point("RLY-01"), "RX arrows reverse direction")
 	var pool_size: int = map._traffic_glyphs.size()
 	var key: Array = map._visual_key.duplicate(true)
+	var segment_key: Array = map._traffic_geometry_key
+	var original_segments: Array = map._traffic_segments
+	var original_snapshot: Dictionary = map.snapshot
+	var selection_kind: String = map.selection_kind
+	var selected_id: String = map.selection_id
+	var current: Array[Dictionary] = state.satellites.contacts.timing_predictions(epoch)
+	var earlier: Array[Dictionary] = state.satellites.contacts.timing_predictions(epoch - 60)
+	map.refresh(original_snapshot, current, "node", "MERIDIAN", earlier)
+	check(is_same(segment_key, map._traffic_geometry_key) and is_same(original_segments, map._traffic_segments), "Selection-only publication retains prepared traffic segments")
+	map.refresh(original_snapshot, current, selection_kind, selected_id, earlier)
+	check(is_same(original_segments, map._traffic_segments), "Restored selection retains traffic geometry")
+	key = map._visual_key.duplicate(true)
+	var unrelated: Dictionary = original_snapshot.duplicate(true)
+	unrelated.nodes["WX-01"].definition["unused_test_caption"] = "Not map-visible"
+	map.refresh(unrelated, current, selection_kind, selected_id, earlier)
+	check(map._visual_key == key and is_same(original_segments, map._traffic_segments), "Nonvisual directory metadata does not invalidate map or traffic")
+	# Changed linked state must remove pulses regardless of map selection.
+	var disconnected: Dictionary = original_snapshot.duplicate(true)
+	for link in disconnected.uplinks:
+		if link.id == "HF-01":
+			link.linked = false
+	map.refresh(disconnected, current, selection_kind, selected_id, earlier)
+	check(map._traffic_segments.is_empty(), "Invalidated uplink removes observed traffic immediately")
+	map.refresh(original_snapshot, current, selection_kind, selected_id, earlier)
+	check(map._traffic_segments.size() == 1, "Still-fresh sample recovers valid geometry")
+	var repeat_segments: Array = map._traffic_segments
+	map._process(0.1)
+	sample.interval_end += 1
+	map.refresh_traffic(sample)
+	check(is_same(repeat_segments, map._traffic_segments) and is_zero_approx(map._traffic_age), "Equal fresh interval reuses geometry and restarts phase")
+	key = map._visual_key.duplicate(true)
+	pool_size = map._traffic_glyphs.size()
 	map._process(0.1)
 	check(map._traffic_glyphs.size() == pool_size and map._visual_key == key, "Animation reuses retained glyphs and leaves static topology unchanged")
 	map._process(1.0)
 	check(not map.is_processing() and map._traffic_segments.is_empty(), "Traffic animation expires and idles")
+	var prior_pan: float = map.pan
+	map.set_pan(map.pan_limit())
+	sample.interval_end += 1
+	map.refresh_traffic(sample)
+	check(map._traffic_segments.is_empty() and map.is_processing(), "Off-crop fresh interval retains only bounded expiry processing")
+	map._process(1.0)
+	map.set_pan(prior_pan)
+	check(map._traffic_routes.is_empty() and map._traffic_segments.is_empty() and not map.is_processing(), "Expired off-crop observation cannot replay after pan")
 	# Reset only the synthetic sample gate before continuing real gameplay.
 	map._traffic_interval = epoch
 

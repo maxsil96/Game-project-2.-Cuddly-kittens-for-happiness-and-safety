@@ -33,6 +33,8 @@ const DataPage = preload("res://ui/data_page.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
+# Fixed live capture attribution; ordinary navigation bypasses this map.
+const PROFILE_DESTINATIONS := {"electrical": "electrical", "logistics_service": "service", "communications": "comms", "network": "network", "remote_node": "remote_node", "logistics": "logistics"}
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -610,11 +612,11 @@ func _render() -> void:
 	if capture == null:
 		_render_page()
 		return
-	if page not in ["electrical", ServiceCenterPage.SERVICE]:
+	var destination: String = PROFILE_DESTINATIONS.get(page, "")
+	if destination.is_empty():
 		capture.cancel_navigation_window()
 		_render_page()
 		return
-	var destination := "electrical" if page == "electrical" else "service"
 	capture.record_navigation(destination, _effective_geometry_mode(destination))
 	capture.begin_scope("ui.navigation." + destination)
 	_render_page()
@@ -659,7 +661,7 @@ func _render_page() -> void:
 		_overview_selection = _electrical_overview.selected_id
 	if is_instance_valid(_distribution) and not _distribution.feeder_id.is_empty():
 		_feeder_selections[_distribution.feeder_id] = _distribution.selected_id
-	var navigation_capture: SimulationProfiler = _profile_capture if page in ["electrical", ServiceCenterPage.SERVICE] else null
+	var navigation_capture: SimulationProfiler = _profile_capture if _profile_capture != null and PROFILE_DESTINATIONS.has(page) else null
 	if navigation_capture != null:
 		navigation_capture.begin_scope("ui.navigation.palette")
 	shell.apply_palette(preferences.palette)
@@ -740,6 +742,9 @@ func _render_page() -> void:
 	elif page == "logistics" or page in LogisticsPage.FACILITIES:
 		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
 		_logistics_page = LogisticsPage.new(preferences.palette, page, _logistics_activity_preview)
+		if page == "logistics":
+			_logistics_page.logistics_resources = _presentation_resources
+			_logistics_page.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 		_logistics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_logistics_page)
 		_logistics_page.facility_requested.connect(_open_logistics_facility.bind(_logistics_page))
@@ -753,6 +758,7 @@ func _render_page() -> void:
 	elif page in ["data", "data_record", "data_software"]:
 		shell.heading.text = "MFD // LOCAL DATA"
 		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_selection)
+		_archive_page.shared_resources = _presentation_resources
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_archive_page)
 		_archive_page.open_requested.connect(_open_data_record.bind(_archive_page))
@@ -856,6 +862,7 @@ func _render_page() -> void:
 		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS" if page == "communications" else "MFD // EQUIPMENT / POST"
 		if page == "communications":
 			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
+			comms_overview.shared_resources = _presentation_resources
 			comms_overview.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 			comms_overview._explicitly_deselected = resume.get("deselected", false)
 			comms_overview.command_requested.connect(_dispatch_comms_pointer.bind(comms_overview))
@@ -1165,7 +1172,18 @@ func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 
 func _refresh_logistics_traffic() -> void:
 	if page == "logistics" and is_instance_valid(_logistics_page) and _logistics_page.is_visible_in_tree():
-		_logistics_page.refresh_traffic(station_session.state.logistics_traffic_readings())
+		var capture := station_session.state.profiler
+		if capture != null:
+			capture.begin_scope("ui.logistics_page")
+			capture.begin_scope("ui.logistics_readings")
+		var reading: Dictionary = station_session.state.logistics_traffic_readings()
+		if capture != null:
+			capture.end_scope()
+			capture.begin_scope("ui.logistics_refresh")
+		_logistics_page.refresh_traffic(reading)
+		if capture != null:
+			capture.end_scope()
+			capture.end_scope()
 
 func _refresh_overview() -> void:
 	if is_instance_valid(_logistics_page) and _logistics_page is ServiceCenterPage:
@@ -1888,7 +1906,11 @@ func _active_presentation_profiler() -> SimulationProfiler:
 
 func _effective_geometry_mode(destination: String) -> String:
 	# Keep established capture bucket names for comparison with historical reports.
-	return "shapes" if destination == "electrical" else ("regional" if destination == "service" else "cached")
+	match destination:
+		"electrical": return "shapes"
+		"service": return "regional"
+		"comms", "network", "remote_node", "logistics": return "native"
+	return "cached"
 
 func _profile_environment() -> Dictionary:
 	var graphical := DisplayServer.get_name() != "headless"
@@ -1920,7 +1942,8 @@ func _profile_environment() -> Dictionary:
 		"gpu_api": RenderingServer.get_video_adapter_api_version() if graphical else "unavailable",
 		"gpu_driver_info": Array(OS.get_video_adapter_driver_info()) if graphical else [],
 		"palette": preferences.palette, "embedded": Engine.is_embedded_in_editor(),
-		"production_renderers": {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached"},
+		"production_renderers": {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached",
+			"comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure"},
 		"power_static_cache": false, "geometry_mode": _effective_geometry_mode("electrical"),
 		"service_geometry_mode": _effective_geometry_mode("service"), "logistics_activity_preview": _logistics_activity_preview}
 

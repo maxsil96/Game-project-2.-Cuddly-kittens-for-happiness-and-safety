@@ -1199,7 +1199,8 @@ func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 
 func _refresh_warehouse() -> void:
 	if page == WarehousePage.SERVICE and is_instance_valid(_logistics_page) and _logistics_page is WarehousePage and _logistics_page.is_visible_in_tree():
-		(_logistics_page as WarehousePage).refresh(station_session.state.warehouse_readings())
+		var rate := station_session.time_rate() if station_session.is_physics_processing() and not station_session.is_config_paused() else 0
+		(_logistics_page as WarehousePage).refresh(station_session.state.warehouse_readings(), station_session.state.elapsed_seconds(), rate)
 
 func _refresh_logistics_traffic() -> void:
 	if page == "logistics" and is_instance_valid(_logistics_page) and _logistics_page.is_visible_in_tree():

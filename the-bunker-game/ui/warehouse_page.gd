@@ -1,7 +1,7 @@
 extends "res://ui/logistics_page.gd"
 ## First live warehouse schematic. Fixed geometry, stock and telemetry
 ## overlays, two retained carriage glyphs, native target-bound hit controls.
-## Only detached warehouse observations; no simulation access or frame clock.
+## Detached warehouse observations; bounded frame motion only for visible glyphs.
 signal equipment_command_requested(action: String, target: String)
 const Model = preload("res://simulation/logistics/warehouse_system.gd")
 const RailTopology = preload("res://ui/warehouse_rail_topology.gd")
@@ -70,6 +70,15 @@ var route_memory: Dictionary = {}
 var _task_plans: Array[Dictionary] = [{}, {}]
 var _position_limited: Array[bool] = [false, false]
 var _route_search_clear := true
+const VISUAL_RETURN_SECONDS := 3
+var _observed_second := -1
+var _motion_rate := 0
+var _visual_extra := 0.0
+var _motion_offsets: Array[float] = [0.0, 0.0]
+var _returns: Array[Dictionary] = [{}, {}]
+var _motion_entries: Array = [{}, {}]
+var _motion_plans: Array[Dictionary] = [{}, {}]
+var _guard_index := -1
 
 func _init(palette: String = "amber") -> void:
 	super(palette, SERVICE, false)
@@ -164,32 +173,48 @@ func _layout() -> void:
 
 func _layout_hits() -> void:
 	for key in _hits:
-		var button: Button = hit_buttons[key]
-		var rect: Rect2 = _hits[key]
-		var at := _offset + rect.position * _scale
-		var extent := rect.size * _scale
-		if button.position != at or button.size != extent:
+		_layout_hit(key)
+
+func _layout_hit(key: String, moving: bool = false) -> void:
+	var button: Button = hit_buttons[key]
+	var rect: Rect2 = _hits[key]
+	var at := _offset + rect.position * _scale
+	var extent := rect.size * _scale
+	if button.position != at or button.size != extent:
+		# A moving selection target keeps its identity; native release
+		# still has to land on it. Layout and command changes cancel.
+		if not moving:
 			button.cancel_command_press()
-			button.position = at
-			button.size = extent
-		if key.begins_with("command:"):
-			var pixels := maxi(9, roundi(11.0 * _scale))
-			if button.get_theme_font_size("font_size") != pixels:
-				button.add_theme_font_size_override("font_size", pixels)
+		button.position = at
+		button.size = extent
+	if key.begins_with("command:"):
+		var pixels := maxi(9, roundi(11.0 * _scale))
+		if button.get_theme_font_size("font_size") != pixels:
+			button.add_theme_font_size_override("font_size", pixels)
 
 func _warehouse_visibility() -> void:
 	for button in hit_buttons.values():
 		button.cancel_command_press()
 	if is_visible_in_tree():
 		_sync_dynamic()
+	else:
+		set_process(false)
 
 func _draw() -> void:
 	pass # The base placeholder must never draw beneath the warehouse.
 
-func refresh(readings: Dictionary) -> void:
-	if readings == _readings:
+func refresh(readings: Dictionary, observed_second: int = -1, motion_rate: int = 0) -> void:
+	var changed := readings != _readings
+	var clock_changed := observed_second != _observed_second or motion_rate != _motion_rate
+	if not changed and not clock_changed:
 		return
-	_readings = readings.duplicate(true)
+	if observed_second != _observed_second:
+		_visual_extra = 0.0
+		_motion_offsets = [0.0, 0.0]
+	_observed_second = observed_second
+	_motion_rate = motion_rate
+	if changed:
+		_readings = readings.duplicate(true)
 	if is_node_ready():
 		_sync_dynamic()
 
@@ -265,20 +290,32 @@ static func _path_length(points: PackedVector2Array) -> float:
 static func point_along(points: PackedVector2Array, distance: float) -> Vector2:
 	return RailTopology.point_along(points, distance)
 
-static func task_candidates(topology: RailTopology, index: int, job: Dictionary) -> Array[Dictionary]:
+static func task_candidates(topology: RailTopology, index: int, job: Dictionary, start_pose: Dictionary = {}) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if job.is_empty():
 		return result
 	var rack_index := Model.Inventory.CATEGORIES.find(job.get("category", ""))
 	if rack_index < 0:
 		return result
-	var rack := RailTopology.rail_node(index, "RACK-W" if rack_index % 2 == 0 else "RACK-E")
 	var inbound: bool = job.get("direction", "") == Model.Inventory.INBOUND
-	var source := RailTopology.rail_node(index, "RECEIVING") if inbound else rack
-	var destination := rack if inbound else RailTopology.rail_node(index, "DISPATCH")
-	for empty in topology.route_candidates(RailTopology.dock_node(index), source):
-		for loaded in topology.route_candidates(source, destination):
-			result.append({"empty": empty, "loaded": loaded})
+	# Keep the original preferred lane first, but offer both access
+	# lanes at an observed departure. They are equivalent abstractions.
+	var lane_groups: Array = [[], []]
+	for preference in range(2):
+		var lane := index if preference == 0 else 1 - index
+		var rack := RailTopology.rail_node(lane, "RACK-W" if rack_index % 2 == 0 else "RACK-E")
+		var source := RailTopology.rail_node(lane, "RECEIVING") if inbound else rack
+		var destination := rack if inbound else RailTopology.rail_node(lane, "DISPATCH")
+		var empty_routes := topology.route_candidates(RailTopology.dock_node(index), source) if start_pose.is_empty() else topology.routes_from_position(start_pose.position, source)
+		for empty in empty_routes:
+			for loaded in topology.route_candidates(source, destination):
+				lane_groups[preference].append({"empty": empty, "loaded": loaded})
+	# Interleave lane preferences so both shortest choices enter the
+	# bounded candidate search before long detours.
+	for j in range(maxi(lane_groups[0].size(), lane_groups[1].size())):
+		for group in lane_groups:
+			if j < group.size():
+				result.append(group[j])
 	return result
 
 static func task_plan(topology: RailTopology, index: int, job: Dictionary) -> Dictionary:
@@ -289,14 +326,39 @@ static func _job_key(entry: Dictionary) -> Array:
 	var job: Dictionary = entry.get("job", {})
 	return [] if job.is_empty() else [job.get("direction"), job.get("category"), job.get("units")]
 
+static func _completed_pose(old: Dictionary, plan: Dictionary, gap: int) -> Dictionary:
+	# Only infer the delivery anchor at a directly observed completion
+	# boundary, not after unobserved multi-task history.
+	if gap != 1 or old.get("status", "") != "ACTIVE" or old.get("remaining", 0) != 1:
+		return {}
+	if not old.get("job", {}).get("picked", false) or plan.is_empty():
+		return {}
+	return RailTopology.pose_at(plan.loaded, 1.0)
+
+func _return_entry(info: Dictionary) -> Dictionary:
+	var remaining := VISUAL_RETURN_SECONDS - maxi(0, _observed_second - int(info.get("started", _observed_second)))
+	return {"status": "ACTIVE", "job": {"picked": true, "units": VISUAL_RETURN_SECONDS},
+		"duration": VISUAL_RETURN_SECONDS, "remaining": maxi(0, remaining)}
+
+func _return_candidates(index: int, start: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if start.is_empty():
+		return result
+	for route in _rail_topology.routes_from_position(start.position, RailTopology.dock_node(index)):
+		if float(route.length) > 0.001:
+			result.append({"loaded": route})
+	return result
+
 func _coordinate_routes(entries: Array) -> void:
-	# The initial _ready sync has no real observation yet.
 	if entries[0].is_empty() or entries[1].is_empty():
 		return
 	var bases: Array[Dictionary] = [{}, {}]
 	var alternatives: Array = [[], []]
 	var stationary: Array = [{}, {}]
+	var effective: Array = entries.duplicate()
+	var returns: Array[Dictionary] = [{}, {}]
 	var changed := false
+	var gap := _observed_second - int(route_memory.get("stamp", _observed_second))
 	for i in range(2):
 		var id: String = Model.Inventory.HANDLERS[i]
 		var entry: Dictionary = entries[i]
@@ -308,50 +370,88 @@ func _coordinate_routes(entries: Array) -> void:
 		var key := _job_key(entry)
 		var old_key := _job_key(old)
 		var plan: Dictionary = previous.get("plan", {})
+		var old_return: Dictionary = previous.get("return", {})
+		var complete := _completed_pose(old, plan, gap)
 		var new_job: bool = not job.is_empty() and (key != old_key or plan.is_empty()
 			or (not job.picked and old_job.get("picked", false))
 			or (job.get("picked", false) == old_job.get("picked", false) and int(entry.get("remaining", 0)) > int(old.get("remaining", 0))))
 		if handler_off(entry):
-			# Retain the suspended job's plan and last displayed pose.
 			stationary[i] = last_observed_poses.get(id, {})
 			bases[i] = plan
 		elif not known:
-			# Unknown enabled work invalidates the plan; never infer hidden progress.
 			bases[i] = {}
 		elif job.is_empty():
-			bases[i] = {}
-			stationary[i] = carriage_pose(i, entry)
+			var returning: Dictionary = old_return
+			if not returning.is_empty() and _return_entry(returning).remaining <= 0:
+				returning = {}
+			elif returning.is_empty():
+				var start: Dictionary = complete
+				if start.is_empty() and handler_off(old) and gap >= 0 and gap <= 1:
+					start = last_observed_poses.get(id, {})
+				var candidates := _return_candidates(i, start)
+				if not candidates.is_empty():
+					returning = {"started": _observed_second, "plan": candidates[0]}
+					_motion_offsets[i] = _visual_extra
+					alternatives[i] = candidates
+					changed = true
+			returns[i] = returning
+			if returning.is_empty():
+				stationary[i] = carriage_pose(i, entry)
+			else:
+				effective[i] = _return_entry(returning)
+				bases[i] = returning.plan
+				stationary[i] = VisualRoutes.pose(bases[i], effective[i])
 		else:
 			if new_job:
-				# Only a new observed departure can choose an alternative
-				# route without moving the current pose discontinuously.
+				_motion_offsets[i] = _visual_extra
 				var resume: bool = handler_off(old) and not plan.is_empty() and previous.get("job_key", []) == key
 				if resume:
 					new_job = false
 				else:
-					var candidates := task_candidates(_rail_topology, i, job)
+					var start: Dictionary = {}
+					if not job.picked and is_zero_approx(VisualRoutes.phase(entry)) and gap >= 0 and gap <= 1:
+						start = complete
+						if start.is_empty() and not old_return.is_empty():
+							# Interrupt at the last displayed position, not at
+							# a predicted hidden future position.
+							start = last_observed_poses.get(id, {})
+							if start.is_empty():
+								start = VisualRoutes.pose(old_return.plan, _return_entry(old_return))
+					var candidates := task_candidates(_rail_topology, i, job, start)
+					if candidates.is_empty():
+						candidates = task_candidates(_rail_topology, i, job)
 					plan = candidates[0] if not candidates.is_empty() else {}
 					if not job.picked and is_zero_approx(VisualRoutes.phase(entry)):
 						alternatives[i] = candidates
 			bases[i] = plan
 			stationary[i] = VisualRoutes.pose(plan, entry)
+		if old.get("status", "") != entry.get("status", "") and entry.get("status", "") == "ACTIVE":
+			_motion_offsets[i] = _visual_extra
 		changed = changed or new_job or old.get("status", "") != entry.get("status", "") or (known and key != old_key)
+		changed = changed or old_return.is_empty() != returns[i].is_empty()
 	if changed:
-		var first := VisualRoutes.options(entries[0], bases[0], alternatives[0])
-		var second := VisualRoutes.options(entries[1], bases[1], alternatives[1])
-		var chosen := VisualRoutes.choose(entries, first, second, stationary)
+		var first := VisualRoutes.options(effective[0], bases[0], alternatives[0])
+		var second := VisualRoutes.options(effective[1], bases[1], alternatives[1])
+		var chosen := VisualRoutes.choose(effective, first, second, stationary)
 		bases[0] = chosen.plans[0]
 		bases[1] = chosen.plans[1]
 		route_memory["clear"] = chosen.clear
 	_route_search_clear = route_memory.get("clear", true)
+	_motion_entries = effective
+	_motion_plans = bases
+	_returns = returns
 	for i in range(2):
 		var id: String = Model.Inventory.HANDLERS[i]
 		var entry: Dictionary = entries[i]
 		var old_record: Dictionary = route_memory.get(id, {})
 		var remembered_key: Array = old_record.get("job_key", []) if handler_off(entry) else _job_key(entry)
-		_task_plans[i] = bases[i]
-		route_memory[id] = {"entry": entry, "plan": bases[i], "job_key": remembered_key}
-
+		if not returns[i].is_empty():
+			returns[i]["plan"] = bases[i]
+			_task_plans[i] = {}
+		else:
+			_task_plans[i] = bases[i]
+		route_memory[id] = {"entry": entry, "plan": _task_plans[i], "job_key": remembered_key, "return": returns[i]}
+	route_memory["stamp"] = _observed_second
 
 # Presentation coordinates, not physical path/position authority. At idle
 # show a parked carriage, otherwise interpolate the reported phase only.
@@ -407,63 +507,13 @@ func _sync_dynamic() -> void:
 	_selection_layer.queue_redraw()
 	var entries: Array = [_equipment(Model.Inventory.HANDLERS[0]), _equipment(Model.Inventory.HANDLERS[1])]
 	_coordinate_routes(entries)
-	var poses: Array[Dictionary] = [{}, {}]
-	for i in range(2):
-		var id: String = Model.Inventory.HANDLERS[i]
-		var entry: Dictionary = entries[i]
-		if entry.get("reporting", false):
-			poses[i] = carriage_pose(i, entry) if entry.get("job", {}).is_empty() else VisualRoutes.pose(_task_plans[i], entry)
-		elif handler_off(entry):
-			poses[i] = last_observed_poses.get(id, {})
-		elif not entry.is_empty():
-			last_observed_poses.erase(id)
-	_position_limited = [false, false]
-	# Final instantaneous guard, including unexpected coalesced updates.
-	# For an unresolved plan, also guard the next observed second. Prefer
-	# stationary/off presence; otherwise HND-01. No actual stop or delay.
-	var conflict := VisualRoutes.overlaps(poses[0], poses[1])
-	if not conflict and not _route_search_clear:
-		conflict = not VisualRoutes.pair_clear(entries, _task_plans, poses, 1.0)
-	if conflict and not poses[0].is_empty() and not poses[1].is_empty():
-		var hide_index := 0 if entries[1].get("status", "") != "ACTIVE" and entries[0].get("status", "") == "ACTIVE" else 1
-		_position_limited[hide_index] = true
-		poses[hide_index] = {}
-	for i in range(2):
-		var id: String = Model.Inventory.HANDLERS[i]
-		var entry: Dictionary = entries[i]
-		var known: bool = entry.get("reporting", false)
-		var job: Dictionary = entry.get("job", {})
-		var engaged := dock_engaged(entry, _equipment(Model.DOCKS[i]))
-		if engaged != _dock_engaged[i]:
-			_dock_engaged[i] = engaged
-			_dock_layers[i].queue_redraw()
-		var carriage := _carriages[i]
-		var pose: Dictionary = poses[i]
-		if known:
-			if not pose.is_empty():
-				last_observed_poses[id] = pose.duplicate()
-			elif _position_limited[i]:
-				last_observed_poses.erase(id)
-		var visible_pose := not pose.is_empty()
-		var key: Array = [visible_pose, known and job.get("picked", false), entry.get("status", "UNAVAILABLE")]
-		var at: Vector2 = pose.get("position", Vector2.ZERO)
-		var angle: float = pose.get("angle", 0.0)
-		_set_layer_transform(carriage, _offset + at * _scale, _scale)
-		if not is_equal_approx(carriage.rotation, angle):
-			carriage.rotation = angle
-			# The upright live identifier depends on this orientation.
-			carriage.queue_redraw()
-		carriage.visible = visible_pose
-		if key != _carriage_keys[i]:
-			_carriage_keys[i] = key
-			carriage.queue_redraw()
-		var rect := carriage_bounds(at, angle).grow(4.0)
-		_hits[id] = rect
-		var button: Button = hit_buttons[id]
-		if button.visible != visible_pose:
-			button.cancel_command_press()
-			button.visible = visible_pose
-			button.disabled = not visible_pose
+	_guard_index = -1
+	var initial := _display_poses(entries, 0.0)
+	if not initial[0].is_empty() and not initial[1].is_empty():
+		if VisualRoutes.overlaps(initial[0], initial[1]) or (not _route_search_clear and not VisualRoutes.pair_clear(_motion_entries, _motion_plans, initial, 1.0)):
+			_guard_index = _fallback_index()
+	_apply_carriages(entries)
+	_update_motion_processing()
 	for id in _command_targets:
 		var entry := _equipment(id)
 		var enabled: bool = entry.get("enabled", false)
@@ -475,6 +525,105 @@ func _sync_dynamic() -> void:
 		if button.text != caption:
 			button.text = caption
 	_layout_hits()
+
+func _display_poses(entries: Array, extra: float) -> Array[Dictionary]:
+	var poses: Array[Dictionary] = [{}, {}]
+	for i in range(2):
+		var id: String = Model.Inventory.HANDLERS[i]
+		var entry: Dictionary = entries[i]
+		if entry.get("reporting", false):
+			if not _returns[i].is_empty() or not entry.get("job", {}).is_empty():
+				var time := maxf(0.0, extra - _motion_offsets[i]) if _motion_entries[i].get("status", "") == "ACTIVE" else 0.0
+				poses[i] = VisualRoutes.pose(_motion_plans[i], _motion_entries[i], time)
+			else:
+				poses[i] = carriage_pose(i, entry)
+		elif handler_off(entry):
+			poses[i] = last_observed_poses.get(id, {})
+		elif not entry.is_empty():
+			last_observed_poses.erase(id)
+	return poses
+
+func _fallback_index() -> int:
+	# Prefer a genuine stationary obstacle over a moving glyph, and
+	# ordinary handling over decorative return when both are moving.
+	var a_active: bool = _motion_entries[0].get("status", "") == "ACTIVE"
+	var b_active: bool = _motion_entries[1].get("status", "") == "ACTIVE"
+	if a_active != b_active:
+		return 0 if a_active else 1
+	if _returns[0].is_empty() != _returns[1].is_empty():
+		return 1 if _returns[0].is_empty() else 0
+	return 1
+
+func _apply_carriages(entries: Array) -> void:
+	var poses := _display_poses(entries, _visual_extra)
+	var previous_limited := _position_limited
+	_position_limited = [false, false]
+	var hide_index := _guard_index
+	if hide_index < 0 and VisualRoutes.overlaps(poses[0], poses[1]):
+		hide_index = _fallback_index()
+	if hide_index >= 0 and not poses[0].is_empty() and not poses[1].is_empty():
+		_position_limited[hide_index] = true
+		poses[hide_index] = {}
+	if previous_limited != _position_limited:
+		_readout_layer.queue_redraw()
+	for i in range(2):
+		var id: String = Model.Inventory.HANDLERS[i]
+		var entry: Dictionary = entries[i]
+		var known: bool = entry.get("reporting", false)
+		var job: Dictionary = entry.get("job", {})
+		var carriage := _carriages[i]
+		var pose: Dictionary = poses[i]
+		var engaged: bool = dock_engaged(entry, _equipment(Model.DOCKS[i])) and not pose.is_empty() and Vector2(pose.position).is_equal_approx(_dock_position(i))
+		if engaged != _dock_engaged[i]:
+			_dock_engaged[i] = engaged
+			_dock_layers[i].queue_redraw()
+		if known:
+			if not pose.is_empty():
+				last_observed_poses[id] = pose.duplicate()
+			elif _position_limited[i]:
+				last_observed_poses.erase(id)
+		var visible_pose := not pose.is_empty()
+		var key: Array = [visible_pose, known and job.get("picked", false), entry.get("status", "UNAVAILABLE")]
+		var at: Vector2 = pose.get("position", Vector2.ZERO)
+		var angle: float = pose.get("angle", 0.0)
+		var position_on_canvas := _offset + at * _scale
+		if carriage.position != position_on_canvas or carriage.scale != Vector2.ONE * _scale:
+			_set_layer_transform(carriage, position_on_canvas, _scale)
+		if not is_equal_approx(carriage.rotation, angle):
+			carriage.rotation = angle
+			carriage.queue_redraw()
+		carriage.visible = visible_pose
+		if key != _carriage_keys[i]:
+			_carriage_keys[i] = key
+			carriage.queue_redraw()
+		var rect := carriage_bounds(at, angle).grow(4.0)
+		var button: Button = hit_buttons[id]
+		var hit_changed: bool = _hits[id] != rect or button.visible != visible_pose
+		_hits[id] = rect
+		if button.visible != visible_pose:
+			button.cancel_command_press()
+			button.visible = visible_pose
+			button.disabled = not visible_pose
+		if hit_changed:
+			_layout_hit(id, true)
+			if selected_id == id:
+				_selection_layer.queue_redraw()
+
+func _update_motion_processing() -> void:
+	var moving := false
+	for i in range(2):
+		if not _motion_plans[i].is_empty() and _motion_entries[i].get("status", "") == "ACTIVE":
+			moving = true
+	set_process(is_visible_in_tree() and _motion_rate > 0 and _visual_extra < 1.0 and moving)
+
+func _process(delta: float) -> void:
+	if not is_processing() or _motion_rate <= 0 or not is_visible_in_tree():
+		return
+	# Bounded depiction of the next nominal whole-second work interval.
+	# Freeze at its endpoint if a real publication has not arrived.
+	_visual_extra = minf(1.0, _visual_extra + maxf(0.0, delta) * float(_motion_rate))
+	_apply_carriages([_equipment(Model.Inventory.HANDLERS[0]), _equipment(Model.Inventory.HANDLERS[1])])
+	_update_motion_processing()
 
 func _select(id: String) -> void:
 	if not is_visible_in_tree() or id == selected_id:
@@ -675,6 +824,8 @@ func _draw_readouts(layer: Node2D) -> void:
 		var handler_status := str(entry.get("status", "UNAVAILABLE"))
 		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if off else ("warning" if handler_status == "BLOCKED" else "muted"))
 		var task: String = str(job.direction) + " / " + str(job.category) if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
+		if not _returns[i].is_empty():
+			task = "RETURN / VISUAL"
 		_paint_caption(layer, p + Vector2(9, 30), task, 11, "alert_warning" if off else "text")
 		var cargo := UNKNOWN if not entry.get("reporting", false) else ("%02d / 20" % (int(job.units) if job.get("picked", false) else 0))
 		_paint_caption(layer, p + Vector2(9, 44), "CARGO " + cargo, 11)

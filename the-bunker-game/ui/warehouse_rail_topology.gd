@@ -156,6 +156,52 @@ func shortest_route(start: String, finish: String, excluded_sections: Array = []
 	var candidates := route_candidates(start, finish, excluded_sections)
 	return candidates[0] if not candidates.is_empty() else {}
 
+# Start at a point on an authored section (e.g. interrupt decorative
+# parking). Split only that edge, then use simple named paths from either
+# endpoint. A partial first section is recorded as POSE -> named node.
+func routes_from_position(at: Vector2, finish: String) -> Array[Dictionary]:
+	var node := node_at(at)
+	if not node.is_empty():
+		return route_candidates(node, finish)
+	var result: Array[Dictionary] = []
+	if not _nodes.has(finish):
+		return result
+	var best_id := ""
+	var best_index := 0
+	var best_point := Vector2.ZERO
+	var best_distance := INF
+	for id in _sections:
+		var points: PackedVector2Array = _sections[id].points
+		for i in range(1, points.size()):
+			var closest := Geometry2D.get_closest_point_to_segment(at, points[i - 1], points[i])
+			var distance := at.distance_squared_to(closest)
+			if distance < best_distance:
+				best_distance = distance
+				best_id = str(id)
+				best_index = i
+				best_point = closest
+	if best_id.is_empty() or best_distance > 0.01:
+		return result
+	var edge: Dictionary = _sections[best_id]
+	var points: PackedVector2Array = edge.points
+	for side in range(2):
+		var endpoint: String = edge.start if side == 0 else edge.finish
+		var prefix := PackedVector2Array([best_point])
+		var indices := range(best_index - 1, -1, -1) if side == 0 else range(best_index, points.size())
+		for j in indices:
+			if not prefix[-1].is_equal_approx(points[j]):
+				prefix.append(points[j])
+		for tail in route_candidates(endpoint, finish, [best_id]):
+			var combined := prefix.duplicate()
+			for j in range(1, tail.points.size()):
+				combined.append(tail.points[j])
+			var sections: Array = [best_id] + tail.sections
+			result.append({"nodes": ["POSE"] + tail.nodes, "sections": sections,
+				"points": combined, "length": path_length(combined),
+				"key": "|".join(sections)})
+	result.sort_custom(_route_less)
+	return result
+
 static func path_length(points: PackedVector2Array) -> float:
 	var length := 0.0
 	for i in range(1, points.size()):

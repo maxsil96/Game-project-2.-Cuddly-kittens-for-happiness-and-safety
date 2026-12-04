@@ -25,11 +25,12 @@ static func map_progress(progress: float, mapping: Dictionary) -> float:
 	var t := clampf((progress - start) / (1.0 - start), 0.0, 1.0)
 	return lerpf(mapped, 1.0, t + float(mapping.get("bias", 0.0)) * t * (1.0 - t))
 
-static func pose(plan: Dictionary, entry: Dictionary) -> Dictionary:
+static func pose(plan: Dictionary, entry: Dictionary, extra_seconds: float = 0.0) -> Dictionary:
 	if plan.is_empty() or entry.get("job", {}).is_empty():
 		return {}
 	var key := "loaded" if entry.job.picked else "empty"
-	return Rails.pose_at(plan[key], map_progress(phase(entry), plan.get(key + "_curve", {})))
+	var p := clampf(phase(entry) + maxf(0.0, extra_seconds) / float(maxi(1, int(entry.get("duration", 1)))), 0.0, 1.0)
+	return Rails.pose_at(plan[key], map_progress(p, plan.get(key + "_curve", {})))
 
 static func pose_bounds(at: Dictionary) -> Rect2:
 	if at.is_empty():

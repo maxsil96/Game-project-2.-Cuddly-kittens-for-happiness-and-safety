@@ -3225,9 +3225,92 @@ func _test_warehouse_visual_routes() -> void:
 	check(WarehouseVisual.pose(adjusted, halfway) == WarehouseVisual.pose(first, halfway),
 		"Warehouse future speed adjustment preserves currently displayed pose")
 
+func _test_warehouse_motion() -> void:
+	var graph := WarehouseRails.new()
+	var cross := WarehouseRails.crossover(0)
+	var halfway := WarehouseRails.point_along(cross, WarehouseRails.path_length(cross) * 0.5)
+	var partial := graph.routes_from_position(halfway, "DCK-02")
+	check(not partial.is_empty() and partial[0].points[0].is_equal_approx(halfway)
+		and partial[0].points[-1] == graph.node_position("DCK-02")
+		and partial == graph.routes_from_position(halfway, "DCK-02"),
+		"Warehouse interruption routes from a sampled rail point to a named destination")
+	check(graph.routes_from_position(Vector2(480, 400), "DCK-02").is_empty(),
+		"Warehouse rejects an off-rail arbitrary start")
+	var view := WarehousePage.new()
+	root.add_child(view)
+	view.size = Vector2(960, 440)
+	var standby := {"enabled": true, "reporting": true, "status": "STANDBY"}
+	var active := {"enabled": true, "reporting": true, "status": "ACTIVE",
+		"job": {"direction": "INBOUND", "category": "ELECTRICAL", "units": 20, "picked": true},
+		"remaining": 1, "duration": 20}
+	var reading := {"reporting": true, "racks": [], "equipment": {
+		"HND-01": active, "HND-02": standby, "DCK-01": standby, "DCK-02": standby}}
+	view.refresh(reading, 0, 1)
+	var before: Vector2 = view.last_observed_poses["HND-01"].position
+	view._process(0.25)
+	var middle: Vector2 = view.last_observed_poses["HND-01"].position
+	check(view.is_processing() and not before.is_equal_approx(middle) and view._carriage_keys[0][1],
+		"Warehouse active frame motion advances a retained glyph without changing cargo")
+	view.hide()
+	view._process(1.0)
+	check(not view.is_processing() and view.last_observed_poses["HND-01"].position == middle,
+		"Warehouse hidden motion is stopped")
+	view.show()
+	view._process(10.0)
+	var arrived: Vector2 = view.last_observed_poses["HND-01"].position
+	check(view._visual_extra == 1.0 and not view.is_processing() and view._carriage_keys[0][1],
+		"Warehouse interpolation stops at one observed interval without inventing delivery")
+	reading.equipment["HND-01"] = standby
+	view.refresh(reading, 1, 1)
+	check(not view._returns[0].is_empty() and view.last_observed_poses["HND-01"].position.is_equal_approx(arrived)
+		and not view._dock_engaged[0] and not view._carriage_keys[0][1],
+		"Warehouse observed delivery begins empty decorative return at destination")
+	view._process(0.5)
+	var on_return: Vector2 = view.last_observed_poses["HND-01"].position
+	check(not on_return.is_equal_approx(arrived), "Warehouse decorative return follows rails")
+	var departure := {"enabled": true, "reporting": true, "status": "ACTIVE",
+		"job": {"direction": "OUTBOUND", "category": "STRUCTURAL", "units": 20, "picked": false},
+		"remaining": 5, "duration": 5}
+	reading.equipment["HND-01"] = departure
+	view.refresh(reading, 1, 1)
+	check(view._returns[0].is_empty() and view._task_plans[0].empty.points[0].is_equal_approx(on_return)
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(on_return),
+		"Warehouse assignment interrupts return at current displayed rail position")
+	var loaded := departure.duplicate(true)
+	loaded.job.picked = true
+	loaded.remaining = 1
+	loaded.duration = 20
+	reading.equipment["HND-01"] = loaded
+	view.refresh(reading, 2, 0)
+	var delivered_at := WarehouseRails.pose_at(view._task_plans[0].loaded, 1.0)
+	# A directly observed completion followed by another assignment
+	# uses the previous destination, not the dock.
+	var next := departure.duplicate(true)
+	next.job.category = "ELECTRONIC"
+	reading.equipment["HND-01"] = next
+	view.refresh(reading, 3, 0)
+	check(view._task_plans[0].empty.points[0].is_equal_approx(delivered_at.position),
+		"Warehouse consecutive job starts at observed delivery anchor")
+	loaded = next.duplicate(true)
+	loaded.job.picked = true
+	loaded.remaining = 1
+	loaded.duration = 20
+	reading.equipment["HND-01"] = loaded
+	view.refresh(reading, 4, 0)
+	reading.equipment["HND-01"] = standby
+	view.refresh(reading, 5, 0)
+	check(not view._returns[0].is_empty() and not view._dock_engaged[0],
+		"Warehouse dock remains retracted during decorative parking")
+	view.refresh(reading, 8, 0)
+	check(view._returns[0].is_empty() and view._dock_engaged[0]
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(WarehousePage._dock_position(0)),
+		"Warehouse completed return engages dock only at visible park anchor")
+	view.queue_free()
+
 func _test_warehouse() -> void:
 	_test_warehouse_rail_topology()
 	_test_warehouse_visual_routes()
+	_test_warehouse_motion()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)

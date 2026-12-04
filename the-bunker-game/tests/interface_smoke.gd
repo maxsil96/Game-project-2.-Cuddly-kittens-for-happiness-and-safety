@@ -6287,6 +6287,10 @@ func _test_data_narrative_preview() -> void:
 	var second_rect: Rect2 = second_cell.get_global_rect()
 	check(absf(second_rect.position.x - first_rect.position.x - DataAlignmentPage.FILE_CELL_SIZE.x - DataAlignmentPage.FILE_COLUMN_GAP) <= 1.0, "File hit targets use compact fixed column pitch")
 	check(file_caption.size.x <= DataAlignmentPage.FILE_CELL_SIZE.x + 1.0 and file_caption.max_lines_visible == 2 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "File caption remains bounded to two lines")
+	# Test actual visible lines, not merely the requested wrap configuration.
+	for i in range(10):
+		var mail_caption: Label = browser_view._rows[i].get_meta("file_caption")
+		check(mail_caption.get_line_count() >= 2 and mail_caption.get_visible_line_count() == 2, "Mail caption displays two lines: %s (%d visible of %d, height %.1f, line height %d)" % [mail_caption.text, mail_caption.get_visible_line_count(), mail_caption.get_line_count(), mail_caption.size.y, mail_caption.get_line_height()])
 	_comms_click(first_rect.get_center())
 	check(browser_view.library_id == file_cell.get_meta("record_id", ""), "Icon itself selects exact record")
 	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))

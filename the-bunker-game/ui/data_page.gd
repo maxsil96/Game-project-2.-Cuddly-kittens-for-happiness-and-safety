@@ -408,6 +408,13 @@ func _build_file_face(button: CommandButton, cell: Control) -> void:
 	caption.max_lines_visible = 2
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	caption.clip_text = true
+	# A maximum of two lines does not reserve their height. The default
+	# three-pixel interline gap can hide the second line in a compact cell,
+	# and the selected system font may differ between platforms.
+	caption.add_theme_constant_override("line_spacing", 0)
+	var line_height := ceilf(caption.get_theme_font("font").get_height(caption.get_theme_font_size("font_size")))
+	var caption_height := 2.0 * line_height + 1.0
+	cell.custom_minimum_size.y = maxf(FILE_CELL_SIZE.y, FILE_ICON_SIZE.y + 2.0 + caption_height)
 	caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	caption.offset_top = FILE_ICON_SIZE.y + 2
 	button.set_meta("file_art", art)

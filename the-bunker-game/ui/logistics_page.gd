@@ -5,6 +5,11 @@ signal facility_requested(destination: String)
 const Palettes = preload("res://ui/palettes.gd")
 const TrafficModel = preload("res://simulation/logistics/logistics_system.gd")
 const CommandButton = preload("res://ui/command_button.gd")
+const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+const LogisticsResources = preload("res://ui/presentation_resources.gd")
+var logistics_resources: LogisticsResources
+# Resolve at draw time; do not retain a stopped capture.
+var draw_profiler_source: Callable
 const FACILITIES := {
 	"logistics_reclamation": "RECLAMATION CENTER",
 	"logistics_warehouse": "WAREHOUSE",
@@ -74,6 +79,13 @@ var _offset := Vector2.ZERO
 var preview_activity := false
 var _activity_layer: Node2D
 var _paths: Array[TransportPath] = []
+var _tracks: Array = []
+var _art_rects: Array = []
+var _header_layer: Node2D
+var _body_layer: Node2D
+var _footer_layer: Node2D
+var _header_key: Array = []
+var _footer_key: Array = []
 var _glyphs: Array[TransportGlyph] = []
 var _endpoint_glows: Array[EndpointGlow] = []
 var _route_highlights: Array[RouteHighlight] = []
@@ -96,6 +108,13 @@ func _init(palette: String = "amber", destination: String = "logistics", preview
 func _ready() -> void:
 	set_process(false)
 	if instrument == "logistics":
+		if logistics_resources == null:
+			logistics_resources = LogisticsResources.new()
+		_prepare_infrastructure()
+		# Preserve header -> body -> footer -> controls -> live overlay order.
+		_header_layer = _new_overview_layer("Header", "header")
+		_body_layer = _new_overview_layer("Infrastructure", "body")
+		_footer_layer = _new_overview_layer("Footer", "footer")
 		for index in range(ORDER.size()):
 			var destination: String = ORDER[index]
 			var button := CommandButton.new()
@@ -105,16 +124,10 @@ func _ready() -> void:
 			button.tooltip_text = "OPEN " + FACILITIES[destination]
 			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			for style in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-				var box := StyleBoxFlat.new()
-				box.draw_center = false
-				box.border_color = _color("accent")
-				box.set_border_width_all(0 if style == "normal" else 2)
-				button.add_theme_stylebox_override(style, box)
+				button.add_theme_stylebox_override(style, _facility_style(style == "normal"))
 			button.command_pressed.connect(func() -> void: facility_requested.emit(destination))
 			add_child(button)
 			facility_buttons[destination] = button
-		for points in ROUTE_POINTS:
-			_paths.append(TransportPath.new(PackedVector2Array(points)))
 		_live_register = ServiceRegister.new()
 		_live_register.font = _font
 		_live_register.ink = _color("text_bright")
@@ -124,6 +137,58 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_layout()
 	_sync_preview()
+
+func _new_overview_layer(layer_name: String, region: String) -> Node2D:
+	var layer := Node2D.new()
+	layer.name = layer_name
+	add_child(layer)
+	layer.draw.connect(_draw_overview_region.bind(region, layer))
+	return layer
+
+# Fixed authored geometry is palette/layout independent, with a bounded
+# lifetime owned by the controller. Paths are read-only after construction;
+# per-page arrays, controls and animated nodes never share mutable state.
+func _prepare_infrastructure() -> void:
+	if logistics_resources.logistics_geometry.is_empty():
+		var paths: Array[TransportPath] = []
+		var tracks: Array = []
+		var art_rects: Array = []
+		for index in range(ROUTE_POINTS.size()):
+			var path := TransportPath.new(PackedVector2Array(ROUTE_POINTS[index]))
+			paths.append(path)
+			var guideway: bool = ROUTE_KINDS[index] != 0
+			var half_width := GUIDEWAY_HALF_WIDTH if guideway else RAIL_HALF_WIDTH
+			var edge := half_width + HIGHLIGHT_OFFSET
+			var track := {
+				"left": offset_rail(path.points, -half_width),
+				"right": offset_rail(path.points, half_width),
+				"marks": route_marks(path.points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0),
+				"highlight_left": offset_rail(path.points, -edge),
+				"highlight_right": offset_rail(path.points, edge)
+			}
+			track.make_read_only()
+			tracks.append(track)
+		for index in range(ART.size()):
+			art_rects.append(facility_art_rect(FACILITY_RECTS[index], ART[index].get_size()))
+		paths.make_read_only()
+		tracks.make_read_only()
+		art_rects.make_read_only()
+		var geometry := {"paths": paths, "tracks": tracks, "art_rects": art_rects}
+		geometry.make_read_only()
+		logistics_resources.logistics_geometry = geometry
+	_paths.assign(logistics_resources.logistics_geometry.paths)
+	_tracks = logistics_resources.logistics_geometry.tracks
+	_art_rects = logistics_resources.logistics_geometry.art_rects
+
+func _facility_style(normal: bool) -> StyleBoxFlat:
+	var key := [palette_id, normal]
+	if not logistics_resources.logistics_hit_styles.has(key):
+		var box := StyleBoxFlat.new()
+		box.draw_center = false
+		box.border_color = _color("accent")
+		box.set_border_width_all(0 if normal else 2)
+		logistics_resources.logistics_hit_styles[key] = box
+	return logistics_resources.logistics_hit_styles[key]
 
 static func overview_chrome_scale(width: float) -> float:
 	return minf(1.0, width / CANVAS.x)
@@ -148,24 +213,59 @@ func _layout() -> void:
 	else:
 		_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
 		_offset = (size - CANVAS * _scale) * 0.5
-	if is_instance_valid(_activity_layer):
-		_activity_layer.position = _offset
-		_activity_layer.scale = Vector2.ONE * _scale
-	for layer in [_live_layer, _live_register]:
+	for layer in [_body_layer, _activity_layer, _live_layer, _live_register]:
 		if is_instance_valid(layer):
-			layer.position = _offset
-			layer.scale = Vector2.ONE * _scale
+			_set_layer_transform(layer, _offset, _scale)
 	for index in range(ORDER.size()):
 		if facility_buttons.has(ORDER[index]):
 			var button: Button = facility_buttons[ORDER[index]]
 			var rect: Rect2 = FACILITY_RECTS[index]
-			button.position = _offset + rect.position * _scale
-			button.size = rect.size * _scale
-	queue_redraw()
+			var next_position := _offset + rect.position * _scale
+			var next_size := rect.size * _scale
+			if button.position != next_position:
+				button.position = next_position
+			if button.size != next_size:
+				button.size = next_size
+	if instrument == "logistics":
+		_sync_chrome()
+	else:
+		queue_redraw()
+
+func _set_layer_transform(layer: Node2D, at: Vector2, factor: float) -> void:
+	if layer.position != at:
+		layer.position = at
+	if layer.scale != Vector2.ONE * factor:
+		layer.scale = Vector2.ONE * factor
+
+# Width determines the logical right edge; height only anchors the footer.
+# Retain logical draw commands for equivalent layout and transform changes.
+func _sync_chrome() -> void:
+	if not is_instance_valid(_header_layer) or not is_instance_valid(_footer_layer):
+		return
+	var factor := overview_chrome_scale(size.x)
+	var visible_now := factor > 0.0
+	_header_layer.visible = visible_now
+	_footer_layer.visible = visible_now
+	if not visible_now:
+		return
+	_set_layer_transform(_header_layer, Vector2.ZERO, factor)
+	_set_layer_transform(_footer_layer, Vector2(0, size.y - CANVAS.y * factor), factor)
+	var right_shift := overview_right_shift(size.x)
+	var next_header: Array = [right_shift, preview_activity]
+	if next_header != _header_key:
+		_header_key = next_header
+		_header_layer.queue_redraw()
+	var next_footer: Array = [right_shift]
+	if next_footer != _footer_key:
+		_footer_key = next_footer
+		_footer_layer.queue_redraw()
 
 func _color(role: String) -> Color:
 	return Palettes.color(palette_id, role)
 
+# Retain the inherited virtual helpers for ServiceCenterPage. Its ordered
+# command collector overrides _caption and _frame; _center and _right must
+# still dispatch through that override, not the overview-only paint path.
 func _caption(at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
 	draw_string(_font, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, _color(role))
 
@@ -180,6 +280,21 @@ func _right(at: Vector2, value: String, pixels: int = 14, role: String = "text")
 func _frame(rect: Rect2, role: String = "border") -> void:
 	draw_rect(rect, _color("panel"))
 	draw_rect(rect, _color(role), false, 1.0)
+
+func _paint_caption(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	target.draw_string(_font, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, _color(role))
+
+func _paint_center(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	_paint_caption(target, at - Vector2(width * 0.5, 0), value, pixels, role)
+
+func _paint_right(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	_paint_caption(target, at - Vector2(width, 0), value, pixels, role)
+
+func _paint_frame(target: CanvasItem, rect: Rect2, role: String = "border") -> void:
+	target.draw_rect(rect, _color("panel"))
+	target.draw_rect(rect, _color(role), false, 1.0)
 
 # Offset a continuous centerline equally to either side. Use a miter at bends
 # so the rails meet instead of drawing disconnected, one-sided segments.
@@ -212,15 +327,14 @@ static func route_marks(points: PackedVector2Array, half_width: float, pitch: fl
 			distance += pitch
 	return marks
 
-func _draw_route(points: PackedVector2Array, guideway: bool, service: bool = false) -> void:
+func _draw_route(target: CanvasItem, index: int) -> void:
 	# Full-length static tracks. Direction is conveyed by actual movement.
-	var tint := _color("muted") if service else _color("border_bright")
-	var half_width := GUIDEWAY_HALF_WIDTH if guideway else RAIL_HALF_WIDTH
-	draw_polyline(offset_rail(points, -half_width), tint, 1.0, true)
-	draw_polyline(offset_rail(points, half_width), tint, 1.0, true)
-	var marks := route_marks(points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0)
-	if not marks.is_empty():
-		draw_multiline(marks, tint, 1.0, true)
+	var tint := _color("muted") if ROUTE_KINDS[index] == 2 else _color("border_bright")
+	var track: Dictionary = _tracks[index]
+	target.draw_polyline(track.left, tint, 1.0, true)
+	target.draw_polyline(track.right, tint, 1.0, true)
+	if not track.marks.is_empty():
+		target.draw_multiline(track.marks, tint, 1.0, true)
 
 static func fitted_art(available: Rect2, source_size: Vector2) -> Rect2:
 	var factor := minf(available.size.x / source_size.x, available.size.y / source_size.y)
@@ -230,9 +344,8 @@ static func fitted_art(available: Rect2, source_size: Vector2) -> Rect2:
 static func facility_art_rect(rect: Rect2, source_size: Vector2 = ART_SIZE) -> Rect2:
 	return fitted_art(Rect2(rect.position + Vector2(10, FACILITY_HEADER_HEIGHT + 5), rect.size - Vector2(20, FACILITY_HEADER_HEIGHT + 33)), source_size)
 
-func _draw_facility_art(index: int, rect: Rect2) -> void:
-	var texture: Texture2D = ART[index]
-	draw_texture_rect(texture, facility_art_rect(rect, texture.get_size()), false, _color("text_bright"))
+func _draw_facility_art(target: CanvasItem, index: int) -> void:
+	target.draw_texture_rect(ART[index], _art_rects[index], false, _color("text_bright"))
 
 func _build_activity_layer() -> void:
 	_activity_layer = Node2D.new()
@@ -241,12 +354,9 @@ func _build_activity_layer() -> void:
 	_activity_layer.position = _offset
 	_activity_layer.scale = Vector2.ONE * _scale
 	for index in range(_paths.size()):
-		var path := _paths[index]
 		var highlight := RouteHighlight.new()
-		var half_width := RAIL_HALF_WIDTH if ROUTE_KINDS[index] == 0 else GUIDEWAY_HALF_WIDTH
-		var edge := half_width + HIGHLIGHT_OFFSET
-		highlight.left = offset_rail(path.points, -edge)
-		highlight.right = offset_rail(path.points, edge)
+		highlight.left = _tracks[index].highlight_left
+		highlight.right = _tracks[index].highlight_right
 		highlight.ink = _color("accent")
 		highlight.hide()
 		_activity_layer.add_child(highlight)
@@ -272,7 +382,7 @@ func set_preview_activity(enabled: bool) -> void:
 	preview_activity = next
 	_preview_seconds = 0.0
 	_sync_preview()
-	queue_redraw()
+	_sync_chrome()
 
 func _sync_preview() -> void:
 	var visible_now := is_visible_in_tree()
@@ -356,10 +466,8 @@ func _build_live_layer() -> void:
 	_live_layer.scale = Vector2.ONE * _scale
 	for route in [SERVICE_OUT_ROUTE, SERVICE_RETURN_ROUTE]:
 		var highlight := RouteHighlight.new()
-		var path := _paths[route]
-		var edge := GUIDEWAY_HALF_WIDTH + HIGHLIGHT_OFFSET
-		highlight.left = offset_rail(path.points, -edge)
-		highlight.right = offset_rail(path.points, edge)
+		highlight.left = _tracks[route].highlight_left
+		highlight.right = _tracks[route].highlight_right
 		highlight.ink = _color("accent")
 		highlight.hide()
 		_live_layer.add_child(highlight)
@@ -428,93 +536,97 @@ static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
 
 func _draw() -> void:
-	if instrument != "logistics":
-		draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
-		_caption(Vector2(12, 27), str(FACILITIES.get(instrument, "")), 24, "text_bright")
-		draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
-		_draw_detail()
-		draw_set_transform(Vector2.ZERO)
+	# Direct detail placeholders retain their original simple path.
+	if instrument == "logistics":
 		return
-	_draw_overview_header()
 	draw_set_transform(_offset, 0.0, Vector2.ONE * _scale)
+	_caption(Vector2(12, 27), str(FACILITIES.get(instrument, "")), 24, "text_bright")
+	draw_line(Vector2(8, 41), Vector2(952, 41), _color("border"))
+	_draw_detail()
+	draw_set_transform(Vector2.ZERO)
+
+func _draw_overview_region(region: String, target: Node2D) -> void:
+	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.logistics_draw")
+		capture.begin_scope("ui.logistics_draw_" + region)
+	match region:
+		"header": _draw_overview_header(target)
+		"body": _draw_overview_body(target)
+		"footer": _draw_overview_footer(target)
+	if capture != null:
+		capture.end_scope()
+		capture.end_scope()
+
+func _draw_overview_body(target: CanvasItem) -> void:
 	# Body uses one shared transform for schematic, native hit targets and
 	# both transport overlays. Header/footer remain anchored at the edges.
-	_frame(DEPOT_RECT)
-	_center(Vector2(160, 68), "STRATEGIC DEPOT", 14, "muted")
+	_paint_frame(target, DEPOT_RECT)
+	_paint_center(target, Vector2(160, 68), "STRATEGIC DEPOT", 14, "muted")
 	# Same cached centerlines drive both infrastructure and effects.
 	for index in range(_paths.size()):
-		_draw_route(_paths[index].points, ROUTE_KINDS[index] != 0, ROUTE_KINDS[index] == 2)
+		_draw_route(target, index)
 	for i in range(ORDER.size()):
 		var rect: Rect2 = FACILITY_RECTS[i]
 		# Local framed instruments, matching the service-center bay windows.
-		draw_rect(rect, _color("border"), false, 1.0)
-		_caption(rect.position + Vector2(10, 17), FACILITIES[ORDER[i]], 14, "text_bright")
-		draw_line(rect.position + Vector2(8, FACILITY_HEADER_HEIGHT), Vector2(rect.end.x - 8, rect.position.y + FACILITY_HEADER_HEIGHT), _color("border"))
-		_draw_facility_art(i, rect)
-		draw_line(Vector2(rect.position.x + 8, rect.end.y - 24), Vector2(rect.end.x - 8, rect.end.y - 24), _color("border"))
-		_caption(Vector2(rect.position.x + 10, rect.end.y - 8), "STATUS", 12, "muted")
-		_right(Vector2(rect.end.x - 10, rect.end.y - 8), "NO TELEMETRY", 12, "muted")
-	_center(Vector2(316, 199), "STOCK", 11, "muted")
-	_center(Vector2(644, 199), "SUPPLY", 11, "muted")
+		target.draw_rect(rect, _color("border"), false, 1.0)
+		_paint_caption(target, rect.position + Vector2(10, 17), FACILITIES[ORDER[i]], 14, "text_bright")
+		target.draw_line(rect.position + Vector2(8, FACILITY_HEADER_HEIGHT), Vector2(rect.end.x - 8, rect.position.y + FACILITY_HEADER_HEIGHT), _color("border"))
+		_draw_facility_art(target, i)
+		target.draw_line(Vector2(rect.position.x + 8, rect.end.y - 24), Vector2(rect.end.x - 8, rect.end.y - 24), _color("border"))
+		_paint_caption(target, Vector2(rect.position.x + 10, rect.end.y - 8), "STATUS", 12, "muted")
+		_paint_right(target, Vector2(rect.end.x - 10, rect.end.y - 8), "NO TELEMETRY", 12, "muted")
+	_paint_center(target, Vector2(316, 199), "STOCK", 11, "muted")
+	_paint_center(target, Vector2(644, 199), "SUPPLY", 11, "muted")
 	# All station-facing transport is depicted as floor guideways. Service
 	# lanes remain distinct through their tint and separate direction labels.
-	_caption(Vector2(170, 315), "RETURNS", 13, "muted")
-	_caption(Vector2(492, 315), "DISPATCH", 13, "muted")
-	_right(Vector2(735, 315), "OUT", 12, "muted")
-	_caption(Vector2(866, 315), "RETURN", 12, "muted")
-	_draw_station_activity()
-	_draw_overview_footer()
-	draw_set_transform(Vector2.ZERO)
+	_paint_caption(target, Vector2(170, 315), "RETURNS", 13, "muted")
+	_paint_caption(target, Vector2(492, 315), "DISPATCH", 13, "muted")
+	_paint_right(target, Vector2(735, 315), "OUT", 12, "muted")
+	_paint_caption(target, Vector2(866, 315), "RETURN", 12, "muted")
+	_draw_station_activity(target)
 
-func _draw_overview_header() -> void:
-	var factor := overview_chrome_scale(size.x)
-	if factor <= 0.0:
-		return
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
-	_caption(Vector2(0, 17), "LOGISTICS", 20, "text_bright")
-	_caption(Vector2(0, 32), "FACILITY SUPERVISION", 11, "muted")
+func _draw_overview_header(target: CanvasItem) -> void:
+	_paint_caption(target, Vector2(0, 17), "LOGISTICS", 20, "text_bright")
+	_paint_caption(target, Vector2(0, 32), "FACILITY SUPERVISION", 11, "muted")
 	if preview_activity:
-		_caption(Vector2(244, 27), "DEBUG / DEMO ACTIVITY", 12, "warning")
+		_paint_caption(target, Vector2(244, 27), "DEBUG / DEMO ACTIVITY", 12, "warning")
 	# Same column starts, right alignment and lettering as ELECTRICAL.
 	# These three quantities still have no supported owner reading.
 	var captions := ["INTERNAL MOVES", "SERVICE QUEUE", "NEXT INSPECTION"]
 	for index in range(SUMMARY_RECTS.size()):
 		var rect := overview_summary_rect(index, size.x)
-		draw_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
-		_right(Vector2(rect.end.x, 12), captions[index], 10, "muted")
-		_right(Vector2(rect.end.x, 30), UNKNOWN, 15, "muted")
-	draw_line(Vector2(0, OVERVIEW_HEADER_HEIGHT - 1), Vector2(CANVAS.x + overview_right_shift(size.x), OVERVIEW_HEADER_HEIGHT - 1), _color("border"))
+		target.draw_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
+		_paint_right(target, Vector2(rect.end.x, 12), captions[index], 10, "muted")
+		_paint_right(target, Vector2(rect.end.x, 30), UNKNOWN, 15, "muted")
+	target.draw_line(Vector2(0, OVERVIEW_HEADER_HEIGHT - 1), Vector2(CANVAS.x + overview_right_shift(size.x), OVERVIEW_HEADER_HEIGHT - 1), _color("border"))
 
-func _activity_column(index: int, heading: String, labels: Array, values: Array) -> void:
+func _activity_column(target: CanvasItem, index: int, heading: String, labels: Array, values: Array) -> void:
 	var rect: Rect2 = ACTIVITY_COLUMNS[index]
-	_caption(rect.position + Vector2(10, 17), heading, 14, "text_bright")
+	_paint_caption(target, rect.position + Vector2(10, 17), heading, 14, "text_bright")
 	for row in range(labels.size()):
 		var baseline := rect.position.y + 34 + row * 14
-		_caption(Vector2(rect.position.x + 10, baseline), labels[row], 13, "text")
-		_right(Vector2(rect.end.x - 10, baseline), values[row], 14, "muted")
+		_paint_caption(target, Vector2(rect.position.x + 10, baseline), labels[row], 13, "text")
+		_paint_right(target, Vector2(rect.end.x - 10, baseline), values[row], 14, "muted")
 
-func _draw_station_activity() -> void:
+func _draw_station_activity(target: CanvasItem) -> void:
 	# A station-boundary register, not a fourth selectable facility.
-	_frame(ACTIVITY_RECT)
-	draw_line(Vector2(ACTIVITY_RECT.position.x, ACTIVITY_RECT.position.y + 20), Vector2(ACTIVITY_RECT.end.x, ACTIVITY_RECT.position.y + 20), _color("border"))
+	_paint_frame(target, ACTIVITY_RECT)
+	target.draw_line(Vector2(ACTIVITY_RECT.position.x, ACTIVITY_RECT.position.y + 20), Vector2(ACTIVITY_RECT.end.x, ACTIVITY_RECT.position.y + 20), _color("border"))
 	for index in range(1, ACTIVITY_COLUMNS.size()):
 		var column: Rect2 = ACTIVITY_COLUMNS[index]
-		draw_line(column.position, Vector2(column.position.x, column.end.y), _color("border"))
-	_activity_column(0, "MATERIAL RETURNS", ["IN TRANSIT", "NEXT RECEIPT ETA"], [UNKNOWN, UNKNOWN])
-	_activity_column(1, "SUPPLY DISPATCH", ["IN TRANSIT", "NEXT DELIVERY ETA"], [UNKNOWN, UNKNOWN])
+		target.draw_line(column.position, Vector2(column.position.x, column.end.y), _color("border"))
+	_activity_column(target, 0, "MATERIAL RETURNS", ["IN TRANSIT", "NEXT RECEIPT ETA"], [UNKNOWN, UNKNOWN])
+	_activity_column(target, 1, "SUPPLY DISPATCH", ["IN TRANSIT", "NEXT DELIVERY ETA"], [UNKNOWN, UNKNOWN])
 	# Values are a separate retained overlay; changing a countdown must not
 	# redraw the facility illustrations and patterned tracks.
-	_activity_column(2, "SERVICE DRONES", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA"], ["", "", ""])
+	_activity_column(target, 2, "SERVICE DRONES", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA"], ["", "", ""])
 
-func _draw_overview_footer() -> void:
-	var factor := overview_chrome_scale(size.x)
-	if factor <= 0.0:
-		return
-	draw_set_transform(Vector2(0, size.y - CANVAS.y * factor), 0.0, Vector2.ONE * factor)
+func _draw_overview_footer(target: CanvasItem) -> void:
 	var right := CANVAS.x + overview_right_shift(size.x)
-	draw_line(Vector2(8, OVERVIEW_FOOTER_Y), Vector2(right - 8, OVERVIEW_FOOTER_Y), _color("border"))
-	_caption(Vector2(12, OVERVIEW_FOOTER_Y + 18), "SELECT FACILITY", 12, "muted")
-	_right(Vector2(right - 12, OVERVIEW_FOOTER_Y + 18), "FACILITY ACCESS / SYS KEYS", 11, "muted")
+	target.draw_line(Vector2(8, OVERVIEW_FOOTER_Y), Vector2(right - 8, OVERVIEW_FOOTER_Y), _color("border"))
+	_paint_caption(target, Vector2(12, OVERVIEW_FOOTER_Y + 18), "SELECT FACILITY", 12, "muted")
+	_paint_right(target, Vector2(right - 12, OVERVIEW_FOOTER_Y + 18), "FACILITY ACCESS / SYS KEYS", 11, "muted")
 
 func _draw_detail() -> void:
 	var index := ORDER.find(instrument)

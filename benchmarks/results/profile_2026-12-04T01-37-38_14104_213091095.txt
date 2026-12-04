@@ -1,0 +1,163 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: interactive / workload: live_session / instrumented: true
+Completed seconds: 185 / wall seconds: 184.957 / measured work seconds: 4.933
+Correctness: not checked (live gameplay) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 2418420d1c704c7d3b382405b6aeefdff74b48dd
+Electrical solver mode: conditional
+Simulated s / wall s: 1.00
+Steps: 185 / median 6.888 ms / P95 10.334 ms / P99 11.606 ms / max 12.232 ms
+Frame max gap: 185.733 ms; step percentile samples: 185
+NAVIGATION (first/repeat in capture; next two frame gaps, not GPU timings)
+electrical.first | visits 1 | sampled gaps 2 | max 127.046 ms
+logistics.first | visits 1 | sampled gaps 2 | max 67.681 ms
+service.first | visits 1 | sampled gaps 2 | max 95.953 ms
+comms.first | visits 1 | sampled gaps 2 | max 185.733 ms
+comms.repeat | visits 5 | sampled gaps 10 | max 167.237 ms
+network.first | visits 1 | sampled gaps 2 | max 117.863 ms
+remote_node.first | visits 1 | sampled gaps 2 | max 121.539 ms
+network.repeat | visits 4 | sampled gaps 8 | max 108.368 ms
+service.repeat | visits 1 | sampled gaps 2 | max 91.373 ms
+logistics.repeat | visits 2 | sampled gaps 4 | max 65.679 ms
+remote_node.repeat | visits 2 | sampled gaps 4 | max 120.042 ms
+GRAPHICS / main viewport counters only; steady gaps exclude first two after entry
+Renderer: gl_compatibility / opengl3_angle / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / window: (1366, 768) / reported root texture: (1749.0, 984.0) / effective cap: 0
+Production rendering paths: { "electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure" }
+Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.
+Resolution audit: { "requested": "(1366, 768)", "window_mode": 3, "content_scale_size": "(1024, 600)", "content_scale_factor": 1.0, "content_scale_mode": 1, "content_scale_aspect": 4, "root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]", "root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "screen_size": "(1366, 768)", "screen_scale": 1.0, "screen_dpi": 96 }
+ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)
+electrical.shapes | gaps 967 | samples 967 | p50/p95/p99/max 17.456 / 19.778 / 25.083 / 55.294 ms
+  compositions 3 | geometry updates 2 | text updates 3 | latest commands { "line": 82, "circle": 40, "arc": 4, "polyline": 3, "polygon": 5, "rect": 117 } | text entries 100
+  layout: { "logical_size": "(1013.0, 468.0)", "screen_scale": "(1.0, 1.0)", "viewport_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "global_with_canvas": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "viewport_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "cache_pixels": "not applicable", "omit": "none", "prepared_shapes": { "backend": "triangle_array", "source_entries": 210, "emitted_entries": 95, "eligible_lines": 82, "grouped_lines": 79, "singleton_lines": 3, "unsupported_lines": 0, "triangle_groups": 21, "run_sizes": { 7: 2, 6: 5, 5: 4, 1: 3, 9: 1, 10: 1, 2: 3, 11: 1, 13: 1, 8: 2, 3: 1 }, "vertices": 5531, "indices": 12009, "triangles": 4003, "hairline_runs": 1, "hairline_source_entries": 5, "fallback_entries": 73, "eligible_circles": 40, "grouped_circles": 40, "singleton_circles": 0, "unsupported_circles": 0, "line_groups": 2, "circle_groups": 0, "mixed_groups": 8, "shape_factor": "shapes", "eligible_arrows": 5, "grouped_arrows": 5, "singleton_arrows": 0, "unsupported_arrows": 0, "authorized_backgrounds": 8, "eligible_backgrounds": 8, "grouped_backgrounds": 8, "singleton_backgrounds": 0, "fallback_backgrounds": 0, "shape_groups": 11 }, "geometry_replay_entries": 95, "gauge_batch": { "source_entries": 251, "emitted_entries": 210, "batched_gauges": 3, "fallback_gauges": 0, "batched_segments": 44, "batched_fills": 43, "outline_batches": 3, "minimum_gap_pixels": 1.5, "projected_scale": "(1.331434, 1.3312)", "spans": [{ "id": "DG-01 FUEL", "reason": "batched", "segments": 24, "fills": 24, "source_entries": 48, "emitted_entries": 25, "outline_batches": 1, "gap_pixels": 2.66286778450012 }, { "id": "BAT-A", "reason": "batched", "segments": 10, "fills": 9, "source_entries": 19, "emitted_entries": 10, "outline_batches": 1, "gap_pixels": 1.59771660748629 }, { "id": "BAT-B", "reason": "batched", "segments": 10, "fills": 10, "source_entries": 20, "emitted_entries": 11, "outline_batches": 1, "gap_pixels": 1.59765565927955 }] }, "regions": [{ "id": "supply", "source_entries": 85, "plan_stats": { "backend": "triangle_array", "source_entries": 62, "emitted_entries": 38, "eligible_lines": 18, "grouped_lines": 17, "singleton_lines": 1, "unsupported_lines": 0, "triangle_groups": 5, "run_sizes": { 7: 1, 6: 2, 5: 2, 1: 1 }, "vertices": 1278, "indices": 2844, "triangles": 948, "hairline_runs": 0, "hairline_source_entries": 0, "fallback_entries": 33, "eligible_circles": 10, "grouped_circles": 10, "singleton_circles": 0, "unsupported_circles": 0, "line_groups": 0, "circle_groups": 0, "mixed_groups": 3, "shape_factor": "shapes", "eligible_arrows": 2, "grouped_arrows": 2, "singleton_arrows": 0, "unsupported_arrows": 0, "authorized_backgrounds": 0, "eligible_backgrounds": 0, "grouped_backgrounds": 0, "singleton_backgrounds": 0, "fallback_backgrounds": 0, "shape_groups": 2 }, "draws": 2, "generation": 1, "displayed_generation": 1, "projection": "(1.331434, 1.3312)" }, { "id": "distribution", "source_entries": 57, "plan_stats": { "backend": "triangle_array", "source_entries": 57, "emitted_entries": 14, "eligible_lines": 26, "grouped_lines": 26, "singleton_lines": 0, "unsupported_lines": 0, "triangle_groups": 7, "run_sizes": { 9: 1, 10: 1, 2: 1, 11: 1, 6: 3 }, "vertices": 2023, "indices": 4521, "triangles": 1507, "hairline_runs": 0, "hairline_source_entries": 0, "fallback_entries": 7, "eligible_circles": 16, "grouped_circles": 16, "singleton_circles": 0, "unsupported_circles": 0, "line_groups": 0, "circle_groups": 0, "mixed_groups": 0, "shape_factor": "shapes", "eligible_arrows": 1, "grouped_arrows": 1, "singleton_arrows": 0, "unsupported_arrows": 0, "authorized_backgrounds": 7, "eligible_backgrounds": 7, "grouped_backgrounds": 7, "singleton_backgrounds": 0, "fallback_backgrounds": 0, "shape_groups": 7 }, "draws": 2, "generation": 1, "displayed_generation": 1, "projection": "(1.331434, 1.3312)" }, { "id": "storage", "source_entries": 101, "plan_stats": { "backend": "triangle_array", "source_entries": 83, "emitted_entries": 40, "eligible_lines": 35, "grouped_lines": 34, "singleton_lines": 1, "unsupported_lines": 0, "triangle_groups": 8, "run_sizes": { 5: 2, 2: 1, 1: 1, 13: 1, 7: 1, 8: 2, 3: 1 }, "vertices": 2158, "indices": 4536, "triangles": 1512, "hairline_runs": 0, "hairline_source_entries": 0, "fallback_entries": 32, "eligible_circles": 14, "grouped_circles": 14, "singleton_circles": 0, "unsupported_circles": 0, "line_groups": 1, "circle_groups": 0, "mixed_groups": 5, "shape_factor": "shapes", "eligible_arrows": 2, "grouped_arrows": 2, "singleton_arrows": 0, "unsupported_arrows": 0, "authorized_backgrounds": 1, "eligible_backgrounds": 1, "grouped_backgrounds": 1, "singleton_backgrounds": 0, "fallback_backgrounds": 0, "shape_groups": 2 }, "draws": 2, "generation": 2, "displayed_generation": 1, "projection": "(1.331434, 1.3312)" }, { "id": "registers", "source_entries": 8, "plan_stats": { "backend": "triangle_array", "source_entries": 8, "emitted_entries": 3, "eligible_lines": 3, "grouped_lines": 2, "singleton_lines": 1, "unsupported_lines": 0, "triangle_groups": 1, "run_sizes": { 2: 1, 1: 1 }, "vertices": 72, "indices": 108, "triangles": 36, "hairline_runs": 1, "hairline_source_entries": 5, "fallback_entries": 1, "eligible_circles": 0, "grouped_circles": 0, "singleton_circles": 0, "unsupported_circles": 0, "line_groups": 1, "circle_groups": 0, "mixed_groups": 0, "shape_factor": "shapes", "eligible_arrows": 0, "grouped_arrows": 0, "singleton_arrows": 0, "unsupported_arrows": 0, "authorized_backgrounds": 0, "eligible_backgrounds": 0, "grouped_backgrounds": 0, "singleton_backgrounds": 0, "fallback_backgrounds": 0, "shape_groups": 0 }, "draws": 2, "generation": 1, "displayed_generation": 1, "projection": "(1.331434, 1.3312)" }] }
+  transient gauge guard native replays: 4
+  guard reasons: { "no_plan": 4 } | resize pending 4 | rebuild pending 4
+  guard empty source callbacks: 4
+  invalidation requests: { "resize": 2, "full": 1, "telemetry": 3, "header": 2, "transform": 1, "guard": 4 }
+  coalesced invalidation passes: { "full:full,guard,header,resize,telemetry,transform": 1, "full:header,telemetry": 1, "full:telemetry": 1 }
+  geometry changes: { "initial": 1, "other_only": 1 } | gauges: {  }
+  fill-only with all spans accepted: 0
+  regional work: { "draws": 9, "draw_supply": 2, "draw_distribution": 2, "draw_storage": 3, "draw_registers": 2, "preparations": 5, "source_entries_prepared": 352, "prepared_supply": 1, "prepared_distribution": 1, "prepared_storage": 2, "prepared_registers": 1, "equivalent_layout_skips": 1, "avoided_group_submissions": 13 }
+  preparation generated/reused work: { "generated_groups": 22, "reused_groups": 7, "generated_vertices": 5570, "reused_vertices": 2119, "generated_indices": 12066, "reused_indices": 4479 }
+  section assemblies 3 | collected 17 | reused 16
+  section counts: { "rails": { "collected": 1, "reused": 2 }, "generators": { "collected": 1, "reused": 2 }, "fuel": { "collected": 1, "reused": 2 }, "auxiliary": { "collected": 1, "reused": 2 }, "feeders": { "collected": 3, "reused": 0 }, "banks": { "collected": 3, "reused": 0 }, "solar": { "collected": 1, "reused": 2 }, "register": { "collected": 3, "reused": 0 }, "links": { "collected": 1, "reused": 2 }, "context": { "collected": 1, "reused": 2 }, "footer": { "collected": 1, "reused": 2 } }
+  collected section changes: { "rails": { "new": 1 }, "generators": { "new": 1 }, "fuel": { "new": 1 }, "auxiliary": { "new": 1 }, "feeders": { "new": 1, "text_only": 2 }, "banks": { "new": 1, "text_only": 1, "geometry": 1 }, "solar": { "new": 1 }, "register": { "new": 1, "text_only": 2 }, "links": { "new": 1 }, "context": { "new": 1 }, "footer": { "new": 1 } }
+  prepared replays 5 | total requests 29 | triangle-array 29 | mesh 0 | submitted vertices 7689 | indices 16545
+  root canvas samples 64 | mean/max draws 283.0/283 | mean objects 1247.7 | mean primitives 8396.1
+logistics.native | gaps 1518 | samples 1518 | p50/p95/p99/max 14.748 / 17.030 / 21.976 / 25.900 ms
+  compositions 0 | geometry updates 0 | text updates 0 | latest commands {  } | text entries 0
+  layout: {  }
+  root canvas samples 101 | mean/max draws 199.0/200 | mean objects 1464.0 | mean primitives 2596.3
+service.regional | gaps 606 | samples 606 | p50/p95/p99/max 18.210 / 20.805 / 33.852 / 41.533 ms
+  compositions 13 | geometry updates 3 | text updates 13 | latest commands { "transform": 4, "rect": 170, "line": 10, "texture": 13 } | text entries 111
+  layout: { "logical_size": "(1013.0, 468.0)", "screen_scale": "(1.0, 1.0)", "viewport_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "global_with_canvas": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "viewport_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "cache_pixels": "not applicable", "omit": "none", "stroke_batch": { "source_entries": 197, "emitted_entries": 89, "grouped_source_entries": 120, "fallback_entries": 77, "hairline_runs": 12, "outline_runs": 12, "wide_runs": 0, "grouped_segments": 480 }, "geometry_replay_entries": 89, "regions": [{ "id": "header", "source_entries": 13, "overlay_entries": 15, "plan_stats": { "source_entries": 13, "emitted_entries": 13, "grouped_source_entries": 0, "fallback_entries": 13, "hairline_runs": 0, "outline_runs": 0, "wide_runs": 0, "grouped_segments": 0 }, "draws": 2, "overlay_draws": 2 }, { "id": "inspection", "source_entries": 88, "overlay_entries": 40, "plan_stats": { "source_entries": 88, "emitted_entries": 34, "grouped_source_entries": 60, "fallback_entries": 28, "hairline_runs": 6, "outline_runs": 6, "wide_runs": 0, "grouped_segments": 240 }, "draws": 2, "overlay_draws": 2 }, { "id": "repair", "source_entries": 87, "overlay_entries": 39, "plan_stats": { "source_entries": 87, "emitted_entries": 33, "grouped_source_entries": 60, "fallback_entries": 27, "hairline_runs": 6, "outline_runs": 6, "wide_runs": 0, "grouped_segments": 240 }, "draws": 2, "overlay_draws": 2 }, { "id": "information", "source_entries": 3, "overlay_entries": 11, "plan_stats": { "source_entries": 3, "emitted_entries": 3, "grouped_source_entries": 0, "fallback_entries": 3, "hairline_runs": 0, "outline_runs": 0, "wide_runs": 0, "grouped_segments": 0 }, "draws": 2, "overlay_draws": 2 }, { "id": "material", "source_entries": 6, "overlay_entries": 6, "plan_stats": { "source_entries": 6, "emitted_entries": 6, "grouped_source_entries": 0, "fallback_entries": 6, "hairline_runs": 0, "outline_runs": 0, "wide_runs": 0, "grouped_segments": 0 }, "draws": 2, "overlay_draws": 2 }] }
+  regional work: { "geometry_draws": 21, "geometry_entries_submitted": 211, "draw_header": 4, "draw_inspection": 4, "draw_repair": 5, "draw_information": 4, "draw_material": 4, "overlay_draws": 41, "overlay_entries_submitted": 1052, "overlay_header": 4, "overlay_inspection": 15, "overlay_repair": 14, "overlay_information": 4, "overlay_material": 4, "preparations": 11, "source_entries_prepared": 481, "equivalent_layout_skips": 2, "avoided_overlay_entries": 391, "avoided_geometry_entries": 56 }
+  root canvas samples 40 | mean/max draws 269.2/270 | mean objects 1120.4 | mean primitives 2967.8
+comms.native | gaps 2376 | samples 2376 | p50/p95/p99/max 18.808 / 23.069 / 35.634 / 67.573 ms
+  compositions 0 | geometry updates 0 | text updates 0 | latest commands {  } | text entries 0
+  layout: {  }
+  root canvas samples 158 | mean/max draws 263.9/278 | mean objects 1141.9 | mean primitives 3952.5
+network.native | gaps 3537 | samples 3537 | p50/p95/p99/max 14.223 / 18.977 / 38.628 / 70.271 ms
+  compositions 0 | geometry updates 0 | text updates 0 | latest commands {  } | text entries 0
+  layout: {  }
+  root canvas samples 235 | mean/max draws 166.0/189 | mean objects 1482.4 | mean primitives 2839.1
+remote_node.native | gaps 219 | samples 219 | p50/p95/p99/max 12.442 / 14.434 / 15.857 / 34.280 ms
+  compositions 0 | geometry updates 0 | text updates 0 | latest commands {  } | text entries 0
+  layout: {  }
+  root canvas samples 14 | mean/max draws 147.0/152 | mean objects 1145.5 | mean primitives 2759.5
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+network.full_readings | 61 | 520.360 | 447.358 | 8.530 | 10.947 | 9.1%
+ui.navigation.comms | 6 | 522.722 | 367.420 | 87.120 | 89.962 | 7.4%
+ui.comms_refresh | 60 | 324.247 | 324.247 | 5.404 | 24.804 | 6.6%
+electrical.diagnostics | 197 | 272.435 | 272.435 | 1.383 | 2.244 | 5.5%
+session.readings_publication | 200 | 1379.752 | 252.148 | 6.899 | 17.495 | 5.1%
+ui.network_page | 61 | 878.746 | 243.979 | 14.406 | 17.269 | 4.9%
+ui.network_pan | 354 | 220.022 | 217.551 | 0.622 | 0.933 | 4.4%
+ui.network_draw_ground | 81 | 206.012 | 206.012 | 2.543 | 4.876 | 4.2%
+station.readiness | 382 | 204.307 | 204.307 | 0.535 | 1.096 | 4.1%
+ui.navigation.network | 5 | 216.256 | 151.197 | 43.251 | 48.406 | 3.1%
+station.demand | 382 | 152.033 | 142.454 | 0.398 | 1.482 | 2.9%
+ui.network_draw_map | 372 | 139.900 | 139.900 | 0.376 | 1.736 | 2.8%
+station.step | 185 | 1358.019 | 126.312 | 7.341 | 12.232 | 2.6%
+ui.network_predictions | 68 | 126.309 | 126.309 | 1.857 | 2.269 | 2.6%
+network.path_reconstruct | 101 | 125.046 | 125.046 | 1.238 | 1.679 | 2.5%
+network.invalidate_local | 765 | 110.838 | 110.838 | 0.145 | 0.577 | 2.2%
+ui.navigation.remote_node | 3 | 121.993 | 96.121 | 40.664 | 41.297 | 1.9%
+ui.comms_readings | 60 | 96.011 | 96.011 | 1.600 | 1.925 | 1.9%
+ui.comms_draw_rf | 122 | 94.882 | 94.882 | 0.778 | 1.107 | 1.9%
+ui.comms_draw_header | 58 | 87.089 | 87.089 | 1.502 | 6.117 | 1.8%
+ui.service.geometry.refresh | 11 | 79.439 | 78.585 | 7.222 | 9.018 | 1.6%
+network.advance | 185 | 213.381 | 74.775 | 1.153 | 5.138 | 1.5%
+network.reconcile | 197 | 130.624 | 74.322 | 0.663 | 2.879 | 1.5%
+station.alerts | 197 | 67.936 | 67.936 | 0.345 | 1.037 | 1.4%
+satellite.advance | 185 | 63.507 | 63.507 | 0.343 | 1.122 | 1.3%
+ui.electrical.text.draw | 4 | 56.903 | 56.903 | 14.226 | 31.210 | 1.2%
+electrical.reuse_check | 370 | 53.580 | 53.580 | 0.145 | 0.844 | 1.1%
+ui.logistics_draw_body | 3 | 40.572 | 40.572 | 13.524 | 17.430 | 0.8%
+ui.service.text.draw | 41 | 39.956 | 39.956 | 0.975 | 7.068 | 0.8%
+ui.network_draw_backdrop | 358 | 39.951 | 39.951 | 0.112 | 0.303 | 0.8%
+ui.service.initialize | 2 | 39.947 | 39.947 | 19.974 | 20.709 | 0.8%
+ui.comms_draw_region.SAT-01 | 6 | 39.420 | 39.420 | 6.570 | 8.658 | 0.8%
+logistics.advance | 185 | 33.851 | 33.851 | 0.183 | 0.400 | 0.7%
+electrical.step | 185 | 77.684 | 24.104 | 0.420 | 1.085 | 0.5%
+network.map_readings | 7 | 23.450 | 23.450 | 3.350 | 4.396 | 0.5%
+network.schedule_auto | 185 | 64.306 | 21.674 | 0.348 | 2.580 | 0.4%
+ui.electrical.replay.shapes | 9 | 19.678 | 19.678 | 2.186 | 5.802 | 0.4%
+ui.service.geometry.first | 2 | 21.077 | 17.472 | 10.539 | 10.710 | 0.4%
+ui.network_draw_orbitals | 11 | 17.063 | 17.063 | 1.551 | 4.602 | 0.3%
+ui.comms_draw_region.SAT-02 | 19 | 17.055 | 17.055 | 0.898 | 1.791 | 0.3%
+ui.service.replay.regional | 21 | 16.359 | 16.359 | 0.779 | 2.824 | 0.3%
+station.reconcile | 197 | 684.948 | 15.707 | 3.477 | 6.511 | 0.3%
+ui.comms_draw_region.routes | 12 | 15.697 | 15.697 | 1.308 | 2.227 | 0.3%
+station.traffic | 185 | 14.944 | 14.944 | 0.081 | 0.125 | 0.3%
+ui.electrical.sections.assemble | 3 | 14.147 | 14.147 | 4.716 | 9.046 | 0.3%
+ui.navigation.logistics | 3 | 14.575 | 13.600 | 4.858 | 5.553 | 0.3%
+ui.electrical.regional.prepare | 5 | 13.301 | 13.301 | 2.660 | 4.187 | 0.3%
+network.exchange_advance | 51 | 12.686 | 12.686 | 0.249 | 0.847 | 0.3%
+communications.advance | 185 | 12.175 | 12.175 | 0.066 | 0.104 | 0.2%
+ui.remote_map | 7 | 47.731 | 11.896 | 6.819 | 8.253 | 0.2%
+ui.comms_draw_region.HF-01 | 11 | 10.499 | 10.499 | 0.954 | 1.528 | 0.2%
+electrical.solve | 10 | 9.579 | 9.579 | 0.958 | 1.047 | 0.2%
+ui.remote_terminal | 8 | 17.799 | 9.506 | 2.225 | 4.032 | 0.2%
+hf.advance | 185 | 7.173 | 7.173 | 0.039 | 0.225 | 0.1%
+ui.logistics_readings | 26 | 4.835 | 4.835 | 0.186 | 0.221 | 0.1%
+ui.comms_draw_region.register | 8 | 4.566 | 4.566 | 0.571 | 1.005 | 0.1%
+ui.logistics_draw_header | 3 | 4.479 | 4.479 | 1.493 | 3.134 | 0.1%
+ui.service.regional.prepare | 11 | 4.459 | 4.459 | 0.405 | 0.854 | 0.1%
+ui.network_draw_minimap_marks | 5 | 4.382 | 4.382 | 0.876 | 0.999 | 0.1%
+ui.electrical.initialize | 1 | 4.310 | 4.310 | 4.310 | 4.310 | 0.1%
+ui.electrical.geometry.refresh | 2 | 15.301 | 4.096 | 7.651 | 11.027 | 0.1%
+station.observations | 197 | 4.007 | 4.007 | 0.020 | 0.043 | 0.1%
+ui.navigation.service | 2 | 46.166 | 3.692 | 23.083 | 24.563 | 0.1%
+ui.electrical.geometry.classify | 2 | 3.583 | 3.583 | 1.792 | 3.577 | 0.1%
+network.schedule_remote | 185 | 7.376 | 3.317 | 0.040 | 2.312 | 0.1%
+ui.network_prepare_traffic | 81 | 2.954 | 2.954 | 0.036 | 0.060 | 0.1%
+network.remote_readings | 8 | 8.293 | 2.940 | 1.037 | 1.959 | 0.1%
+ui.electrical.initial_readings | 1 | 2.922 | 2.922 | 2.922 | 2.922 | 0.1%
+ui.comms_draw_region.NET-01 | 8 | 2.920 | 2.920 | 0.365 | 1.071 | 0.1%
+ui.logistics_refresh | 26 | 2.884 | 2.884 | 0.111 | 0.136 | 0.1%
+external.advance | 185 | 2.584 | 2.584 | 0.014 | 0.062 | 0.1%
+ui.service.initial_readings | 2 | 2.508 | 2.508 | 1.254 | 1.283 | 0.1%
+ui.comms_page | 60 | 422.635 | 2.377 | 7.044 | 26.538 | 0.0%
+ui.comms_draw_body | 84 | 94.986 | 2.328 | 1.131 | 8.691 | 0.0%
+ui.electrical.geometry.first | 1 | 21.842 | 2.016 | 21.842 | 21.842 | 0.0%
+ui.navigation.electrical | 1 | 9.242 | 2.002 | 9.242 | 9.242 | 0.0%
+ui.comms_draw_region.NET-02 | 8 | 1.441 | 1.441 | 0.180 | 0.907 | 0.0%
+ui.logistics_draw_footer | 3 | 1.156 | 1.156 | 0.385 | 0.642 | 0.0%
+ui.comms_draw_traffic | 13 | 1.080 | 1.080 | 0.083 | 0.280 | 0.0%
+ui.comms_draw_region.VHF-01 | 6 | 0.825 | 0.825 | 0.138 | 0.173 | 0.0%
+ui.logistics_page | 26 | 8.478 | 0.759 | 0.326 | 0.373 | 0.0%
+ui.network_draw_minimap | 5 | 0.278 | 0.278 | 0.056 | 0.064 | 0.0%
+ui.logistics_draw | 9 | 46.461 | 0.254 | 5.162 | 17.468 | 0.0%
+ui.comms_draw_region.pair | 6 | 0.235 | 0.235 | 0.039 | 0.068 | 0.0%
+ui.navigation.palette | 20 | 0.184 | 0.184 | 0.009 | 0.014 | 0.0%
+Elapsed solver intervals: 185 / reused 185 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259286 | 12.232
+259359 | 11.606
+259348 | 10.877
+259262 | 10.782
+259386 | 10.509
+259268 | 10.474
+259360 | 10.458
+259292 | 10.428
+259350 | 10.336
+259277 | 10.334

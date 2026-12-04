@@ -6,6 +6,8 @@ signal workspace_requested(workspace: String)
 signal index_requested
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
+const PresentationResources = preload("res://ui/presentation_resources.gd")
+var shared_resources: PresentationResources
 # Presentation-only examples, visible only with the explicit DATA SAMPLES fixture.
 # These are not installed software, capabilities or runtime model records.
 const SOFTWARE_EXAMPLES := {
@@ -32,6 +34,15 @@ var _index_button: Button
 var newest_first := true
 var _records: Array[Dictionary] = []
 var _visible: Array[Dictionary] = []
+# Disposable per-publication presentation index; no archive ownership or
+# hidden page retention. Entries reference the detached records only.
+var _records_by_id: Dictionary = {}
+var _category_counts: Dictionary = {}
+var _header_caption := ""
+var _software_examples_available := false
+var _visible_key: Array = []
+var _visible_indices: Dictionary = {}
+var _viewer_content_key: Array = []
 var _index := -1
 var _rows: Array[Button] = []
 var _categories: Dictionary = {}
@@ -135,6 +146,8 @@ func _request_index() -> void:
 		index_requested.emit()
 
 func _ready() -> void:
+	if shared_resources == null:
+		shared_resources = PresentationResources.new()
 	add_theme_constant_override("separation", 6)
 	_build_header()
 	if workspace == "SOFTWARE":
@@ -241,30 +254,27 @@ func _build_software() -> void:
 	# Preserve remembered selection until the first real snapshot arrives.
 
 func _has_software_examples() -> bool:
-	for record in _records:
-		if record.id == "sample.software.v1" and record.sample:
-			return true
-	return false
+	return _software_examples_available
 
 func _sync_software() -> void:
 	_sync_header_counts()
 	var examples := _has_software_examples()
 	if not examples or not SOFTWARE_EXAMPLES.has(software_selection):
 		software_selection = "demo.firmware" if examples else ""
-	_summary.text = "03 EXAMPLES / INSTALLED STATE UNAVAILABLE" if examples else "INSTALLED STATE UNAVAILABLE"
+	_set_label_text(_summary, "03 EXAMPLES / INSTALLED STATE UNAVAILABLE" if examples else "INSTALLED STATE UNAVAILABLE")
 	for id in _software_rows:
 		var row: Button = _software_rows[id]
 		row.visible = examples
 		_style_selection(row, id == software_selection)
 	if software_selection.is_empty():
-		_software_title.text = "NO COMPONENT SELECTED"
-		_software_details.text = "No owner-reported installed software records are available."
-		_software_description.text = "This workspace will display owner-reported software when installation and utility gameplay are implemented."
+		_set_label_text(_software_title, "NO COMPONENT SELECTED")
+		_set_label_text(_software_details, "No owner-reported installed software records are available.")
+		_set_label_text(_software_description, "This workspace will display owner-reported software when installation and utility gameplay are implemented.")
 	else:
 		var item: Dictionary = SOFTWARE_EXAMPLES[software_selection]
-		_software_title.text = item.title
-		_software_details.text = "DEVELOPMENT EXAMPLE / NOT INSTALLED\n%s\nVERSION: %s\nTARGET: %s" % [item.kind, item.version, item.target]
-		_software_description.text = item.description
+		_set_label_text(_software_title, item.title)
+		_set_label_text(_software_details, "DEVELOPMENT EXAMPLE / NOT INSTALLED\n%s\nVERSION: %s\nTARGET: %s" % [item.kind, item.version, item.target])
+		_set_label_text(_software_description, item.description)
 	slots_changed.emit()
 
 func select_software(id: String) -> void:
@@ -286,6 +296,7 @@ func refresh(records: Array[Dictionary], current_revision: int) -> void:
 		return
 	revision = current_revision
 	_records = records
+	_index_publication()
 	if workspace == "SOFTWARE":
 		_sync_software()
 	elif not viewer_id.is_empty():
@@ -294,6 +305,28 @@ func refresh(records: Array[Dictionary], current_revision: int) -> void:
 		_sync_viewer()
 	else:
 		_sync_register()
+
+# Count each retention/category class in one pass on revision change.
+# Preserve the authoritative newest-first order (including tie order).
+func _index_publication() -> void:
+	_records_by_id = {}
+	_category_counts = {}
+	for name in FILTERS:
+		_category_counts[name] = 0
+	var unread := 0
+	for record in _records:
+		_records_by_id[record.id] = record
+		if record.routine:
+			_category_counts["ROUTINE"] += 1
+		else:
+			_category_counts["ALL"] += 1
+			if record.category in FILTERS and record.category not in ["ALL", "ROUTINE"]:
+				_category_counts[record.category] += 1
+			if not record.read:
+				unread += 1
+	_header_caption = "DOCS %02d   UNREAD %02d   ROUTINE %02d" % [_category_counts["ALL"], unread, _category_counts["ROUTINE"]]
+	_software_examples_available = bool(_records_by_id.get("sample.software.v1", {}).get("sample", false))
+	_visible_key = []
 
 func position() -> Dictionary:
 	if workspace == "SOFTWARE":
@@ -315,28 +348,38 @@ func _filtered() -> Array[Dictionary]:
 		result.reverse()
 	return result
 
+func _sync_visible() -> void:
+	var key: Array = [revision, category, newest_first]
+	if key == _visible_key:
+		return
+	_visible_key = key
+	_visible = _filtered()
+	_visible_indices = {}
+	for i in range(_visible.size()):
+		_visible_indices[_visible[i].id] = i
+
 func _state_text(record: Dictionary) -> String:
 	return "ROUTINE" if record.routine else ("READ" if record.read else "UNREAD")
 
 func _sync_header_counts() -> void:
-	var docs := 0
-	var unread := 0
-	var routine := 0
-	for record in _records:
-		if record.routine:
-			routine += 1
-		else:
-			docs += 1
-			if not record.read:
-				unread += 1
-	_header_counts.text = "DOCS %02d   UNREAD %02d   ROUTINE %02d" % [docs, unread, routine]
+	_set_label_text(_header_counts, _header_caption)
+
+func _set_label_text(label: Label, value: String) -> void:
+	if label.text != value:
+		label.text = value
+
+func _selection_style(fill: String, border: String) -> StyleBoxFlat:
+	var key := [palette_id, fill, border]
+	if not shared_resources.data_styles.has(key):
+		shared_resources.data_styles[key] = Palettes.style(palette_id, fill, border)
+	return shared_resources.data_styles[key]
 
 func _style_selection(button: Button, selected: bool) -> void:
 	if button.has_meta("archive_selected") and button.get_meta("archive_selected") == selected:
 		return
 	button.set_meta("archive_selected", selected)
-	var normal := Palettes.style(palette_id, "text_bright" if selected else "background", "accent" if selected else "border")
-	var hover := Palettes.style(palette_id, "text_bright" if selected else "panel_alt", "accent")
+	var normal := _selection_style("text_bright" if selected else "background", "accent" if selected else "border")
+	var hover := _selection_style("text_bright" if selected else "panel_alt", "accent")
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", normal if selected else hover)
@@ -363,43 +406,45 @@ func _row_input(event: InputEvent, index: int) -> void:
 
 func _sync_categories() -> void:
 	for name in FILTERS:
-		var count := 0
-		for record in _records:
-			if _matches_category(record, name):
-				count += 1
+		var count: int = _category_counts.get(name, 0)
 		var button: Button = _categories[name]
-		button.text = "%s  %d" % ["ALL DOCS" if name == "ALL" else name, count]
-		button.set_pressed_no_signal(category == name)
+		var caption := "%s  %d" % ["ALL DOCS" if name == "ALL" else name, count]
+		if button.text != caption:
+			button.text = caption
+		if button.button_pressed != (category == name):
+			button.set_pressed_no_signal(category == name)
 		_style_selection(button, category == name)
 
 func _sync_register() -> void:
 	_sync_header_counts()
-	_visible = _filtered()
-	_index = -1
-	for i in range(_visible.size()):
-		if _visible[i].id == selected_id:
-			_index = i
-			break
+	_sync_visible()
+	_index = _visible_indices.get(selected_id, -1)
 	if _index < 0 and not _visible.is_empty():
 		_index = 0
 	selected_id = _visible[_index].id if _index >= 0 else ""
 	var first: int = floori(_index / float(ROWS)) * ROWS if _index >= 0 else 0
 	var last: int = mini(first + ROWS, _visible.size())
-	_summary.text = "%d–%d / %d RECORDS" % [first + 1 if last > 0 else 0, last, _visible.size()]
+	_set_label_text(_summary, "%d–%d / %d RECORDS" % [first + 1 if last > 0 else 0, last, _visible.size()])
 	_sync_categories()
 	for i in range(ROWS):
 		var row = _rows[i]
 		var at: int = first + i
 		if at >= _visible.size():
-			row.text = "—"
+			if row.text != "—":
+				row.text = "—"
 			row.disabled = true
+			if not row.tooltip_text.is_empty():
+				row.tooltip_text = ""
 			_bind_row(row, "", i)
 			_style_selection(row, false)
 			continue
 		var record: Dictionary = _visible[at]
 		row.disabled = false
-		row.text = "%s %s  %-8s  %s%s" % [">" if at == _index else " ", _stamp(record.received_at), _state_text(record), record.title, " / SAMPLE" if record.sample else ""]
-		row.tooltip_text = record.title
+		var caption := "%s %s  %-8s  %s%s" % [">" if at == _index else " ", _stamp(record.received_at), _state_text(record), record.title, " / SAMPLE" if record.sample else ""]
+		if row.text != caption:
+			row.text = caption
+		if row.tooltip_text != record.title:
+			row.tooltip_text = record.title
 		_bind_row(row, record.id, i)
 		_style_selection(row, at == _index)
 	_open.disabled = _index < 0
@@ -407,7 +452,7 @@ func _sync_register() -> void:
 	_newer.disabled = first == 0
 	_older.disabled = last == _visible.size()
 	_sort.text = "NEWEST FIRST" if newest_first else "OLDEST FIRST"
-	_metadata.text = "NO RECORDS IN THIS CATEGORY" if _index < 0 else _metadata_text(_visible[_index])
+	_set_label_text(_metadata, "NO RECORDS IN THIS CATEGORY" if _index < 0 else _metadata_text(_visible[_index]))
 	slots_changed.emit()
 
 func _metadata_text(record: Dictionary) -> String:
@@ -417,21 +462,29 @@ func _metadata_text(record: Dictionary) -> String:
 		"   VALID UNTIL " + _stamp(record.valid_until) + " / EXPIRES " + _stamp(record.expires_at) if record.routine else ""]
 
 func _sync_viewer() -> void:
-	for record in _records:
-		if record.id != viewer_id:
-			continue
-		_summary.text = record.category + " / " + _state_text(record)
-		_viewer_title.text = record.title
-		_viewer_meta.text = _metadata_text(record)
-		var lines := PackedStringArray()
-		for key in record.fields:
-			lines.append("%s: %s" % [key, record.fields[key]])
-		_viewer_body.text = record.body if not record.body.is_empty() else "\n".join(lines)
+	var record: Dictionary = _records_by_id.get(viewer_id, {})
+	if not record.is_empty():
+		_set_label_text(_summary, record.category + " / " + _state_text(record))
+		_set_label_text(_viewer_title, record.title)
+		_set_label_text(_viewer_meta, _metadata_text(record))
+		# Authored bodies take precedence over generated fields, as before.
+		# Include field order in the key: it determines the rendered lines.
+		var key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", record.fields.keys(), record.fields.values()]
+		if key != _viewer_content_key:
+			_viewer_content_key = key
+			if not record.body.is_empty():
+				_set_label_text(_viewer_body, record.body)
+			else:
+				var lines := PackedStringArray()
+				for field in record.fields:
+					lines.append("%s: %s" % [field, record.fields[field]])
+				_set_label_text(_viewer_body, "\n".join(lines))
 		return
-	_summary.text = "RECORD EXPIRED / UNAVAILABLE"
-	_viewer_title.text = "RECORD NOT RETAINED"
-	_viewer_meta.text = "LOCAL ARCHIVE"
-	_viewer_body.text = "The selected record is no longer available. Return to the register."
+	_viewer_content_key = []
+	_set_label_text(_summary, "RECORD EXPIRED / UNAVAILABLE")
+	_set_label_text(_viewer_title, "RECORD NOT RETAINED")
+	_set_label_text(_viewer_meta, "LOCAL ARCHIVE")
+	_set_label_text(_viewer_body, "The selected record is no longer available. Return to the register.")
 
 func set_category(name: String) -> void:
 	if workspace != "ARCHIVE" or name not in FILTERS:
@@ -446,11 +499,9 @@ func set_category(name: String) -> void:
 	_sync_register()
 
 func select_record(id: String) -> void:
-	for record in _visible:
-		if record.id == id:
-			selected_id = id
-			_sync_register()
-			return
+	if _visible_indices.has(id):
+		selected_id = id
+		_sync_register()
 
 func _choose_row(index: int) -> void:
 	var first: int = floori(_index / float(ROWS)) * ROWS if _index >= 0 else 0

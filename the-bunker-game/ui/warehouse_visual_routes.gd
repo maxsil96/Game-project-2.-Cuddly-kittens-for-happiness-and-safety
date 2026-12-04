@@ -9,8 +9,11 @@ const MAX_CHECKS := 48
 const MAX_SUBDIVISION := 9
 const BIASES := [0.0, 0.35, -0.35, 0.6, -0.6]
 
+static func movement_seconds(entry: Dictionary) -> float:
+	return float(maxi(1, int(entry.get("duration", 1)) - int(entry.get("rack_dwell_seconds", 0))))
+
 static func phase(entry: Dictionary) -> float:
-	return clampf(1.0 - float(entry.get("remaining", 0)) / float(maxi(1, int(entry.get("duration", 1)))), 0.0, 1.0)
+	return clampf(float(int(entry.get("duration", 1)) - int(entry.get("remaining", 0))) / movement_seconds(entry), 0.0, 1.0)
 
 static func curve(start: float = 0.0, mapped: float = 0.0, bias: float = 0.0) -> Dictionary:
 	return {"start": start, "mapped": mapped, "bias": clampf(bias, -0.6, 0.6)}
@@ -29,7 +32,7 @@ static func pose(plan: Dictionary, entry: Dictionary, extra_seconds: float = 0.0
 	if plan.is_empty() or entry.get("job", {}).is_empty():
 		return {}
 	var key := "loaded" if entry.job.picked else "empty"
-	var p := clampf(phase(entry) + maxf(0.0, extra_seconds) / float(maxi(1, int(entry.get("duration", 1)))), 0.0, 1.0)
+	var p := clampf(phase(entry) + maxf(0.0, extra_seconds) / movement_seconds(entry), 0.0, 1.0)
 	return Rails.pose_at(plan[key], map_progress(p, plan.get(key + "_curve", {})))
 
 static func pose_bounds(at: Dictionary) -> Rect2:
@@ -106,15 +109,17 @@ static func _legs(entry: Dictionary, plan: Dictionary) -> Array[Dictionary]:
 	var remaining := float(entry.remaining)
 	if remaining > 0.0:
 		result.append({"route": plan[key], "curve": plan.get(key + "_curve", {}),
-			"begin": 0.0, "end": remaining, "duration": float(entry.duration)})
+			"begin": 0.0, "end": remaining, "duration": float(entry.duration),
+			"dwell": float(entry.get("rack_dwell_seconds", 0))})
 	if key == "empty":
-		var duration := float(entry.job.units)
+		var dwell := float(entry.get("loaded_dwell_seconds", 0))
+		var duration := float(entry.job.units) + dwell
 		result.append({"route": plan.loaded, "curve": plan.get("loaded_curve", {}),
-			"begin": remaining, "end": remaining + duration, "duration": duration})
+			"begin": remaining, "end": remaining + duration, "duration": duration, "dwell": dwell})
 	return result
 
 static func _at(leg: Dictionary, time: float) -> float:
-	return map_progress(clampf(1.0 - (float(leg.end) - time) / float(leg.duration), 0.0, 1.0), leg.curve)
+	return map_progress(clampf((float(leg.duration) - float(leg.end) + time) / maxf(1.0, float(leg.duration) - float(leg.get("dwell", 0.0))), 0.0, 1.0), leg.curve)
 
 static func _sweep(legs: Array[Dictionary], stationary: Dictionary, begin: float, end: float) -> Rect2:
 	var midpoint := (begin + end) * 0.5
@@ -153,9 +158,9 @@ static func pair_clear(entries: Array, plans: Array, stationary: Array, limit: f
 		horizon = minf(horizon, limit)
 	var cuts: Array[float] = [0.0, horizon]
 	for leg in a + b:
-		var boundary := float(leg.end)
-		if boundary > 0.0 and boundary < horizon and boundary not in cuts:
-			cuts.append(boundary)
+		for boundary in [float(leg.end) - float(leg.get("dwell", 0.0)), float(leg.end)]:
+			if boundary > 0.0 and boundary < horizon and boundary not in cuts:
+				cuts.append(boundary)
 	cuts.sort()
 	for i in range(1, cuts.size()):
 		if not _clear_interval(a, b, pa, pb, cuts[i - 1], cuts[i], 0):

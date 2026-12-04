@@ -832,11 +832,12 @@ func _draw_readouts(layer: Node2D) -> void:
 		var cargo := UNKNOWN if not entry.get("reporting", false) else ("%02d / 20" % (int(job.units) if job.get("picked", false) else 0))
 		_paint_caption(layer, p + Vector2(9, 44), "CARGO " + cargo, 11)
 		if not job.is_empty():
-			var elapsed := (5 + int(job.units) - int(entry.remaining)) if job.picked else (5 - int(entry.remaining))
-			var fraction := clampf(float(elapsed) / float(5 + int(job.units)), 0.0, 1.0)
+			var total_duration := int(entry.get("task_duration", 5 + int(job.units)))
+			var task_remaining := int(entry.get("task_remaining", int(entry.remaining) + (0 if job.picked else int(job.units))))
+			var fraction := clampf(1.0 - float(task_remaining) / float(maxi(1, total_duration)), 0.0, 1.0)
 			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
 			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
-			_paint_caption(layer, p + Vector2(9, 57), ("BLOCKED" if entry.status == "BLOCKED" else ("CARRYING" if job.picked else "POSITIONING")) + " / %ds" % entry.remaining, 10, "muted")
+			_paint_caption(layer, p + Vector2(9, 57), ("BLOCKED" if entry.status == "BLOCKED" else str(entry.get("phase", "CARRYING" if job.picked else "POSITIONING"))) + " / %ds" % int(entry.get("phase_remaining", entry.remaining)), 10, "muted")
 		elif off and not _carriage_keys[i][0]:
 			# A red identifier in the panel when no last position is
 			# available; never place an invented vehicle on the schematic.

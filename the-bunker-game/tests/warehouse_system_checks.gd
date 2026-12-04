@@ -40,14 +40,41 @@ static func run(check: Callable) -> void:
 		"Warehouse active demand follows tasks")
 	check.call(_step(owner, 4) and not owner.export_state().inventory.handlers[H1].picked,
 		"Warehouse positioning retains source custody")
-	check.call(_step(owner, 1) and owner.export_state().inventory.handlers[H1].picked
-		and owner.export_state().inventory.handlers[H2].picked, "Warehouse pickup at five seconds")
+	check.call(_step(owner, 1) and not owner.export_state().inventory.handlers[H1].picked
+		and owner.export_state().inventory.handlers[H2].picked, "Warehouse receiving pickup at five seconds; rack load starts")
+	var dwell_supply := {}
+	for id in Warehouse.CONSUMERS:
+		dwell_supply[id] = owner.requested_kw(id)
+	var rack_load: Dictionary = owner.readings(dwell_supply).equipment[H1]
+	check.call(rack_load.phase == "RACK LOAD" and rack_load.phase_remaining == 3
+		and rack_load.task_remaining == 23, "Warehouse distinct three-second rack loading observation")
+	check.call(_step(owner, 2) and not owner.export_state().inventory.handlers[H1].picked
+		and owner.export_state().inventory.stored[M] == 80, "Warehouse rack load retains source until completion")
+	var loading_snapshot := owner.export_state()
+	var loading_restore := Warehouse.new()
+	check.call(loading_restore.restore_state(loading_snapshot) and _step(loading_restore, 1)
+		and _step(owner, 1) and loading_restore.export_state() == owner.export_state()
+		and owner.export_state().inventory.handlers[H1].picked
+		and owner.export_state().inventory.stored[M] == 60, "Warehouse rack load completes after three supplied seconds and survives restore")
 	s = owner.export_state()
 	check.call(_step(owner, 8, [], [H1, H2]) and owner.export_state() == s,
 		"Warehouse lost power retains progress and cargo")
 	check.call(owner.set_operable_for_scenario(Warehouse.DISPATCH, false)
-		and _step(owner, 20) and owner.export_state().inventory.stored[E] == 100
-		and owner.export_state().timers[H1] == 20, "Warehouse blocked destination pauses loaded outbound only")
+		and _step(owner, 17) and owner.export_state().inventory.stored[E] == 80
+		and owner.export_state().timers[H2] == 3
+		and owner.export_state().timers[H1] == 20, "Warehouse blocked destination pauses outbound; inbound reaches rack")
+	for id in Warehouse.CONSUMERS:
+		dwell_supply[id] = owner.requested_kw(id)
+	var rack_unload: Dictionary = owner.readings(dwell_supply).equipment[H2]
+	check.call(rack_unload.phase == "RACK UNLOAD" and rack_unload.phase_remaining == 3,
+		"Warehouse distinct three-second rack unloading observation")
+	var unloading_snapshot := owner.export_state()
+	check.call(_step(owner, 2, [], [H2]) and owner.export_state() == unloading_snapshot,
+		"Warehouse interrupted rack unload retains cargo and clock")
+	check.call(_step(owner, 2) and owner.export_state().inventory.stored[E] == 80
+		and owner.export_state().inventory.handlers[H2].picked, "Warehouse rack unload retains cargo until completion")
+	check.call(_step(owner, 1) and owner.export_state().inventory.stored[E] == 100,
+		"Warehouse rack unload completes after three supplied seconds")
 	check.call(owner.set_operable_for_scenario(Warehouse.DISPATCH, true)
 		and owner.set_enabled(H1, false) and _step(owner, 7)
 		and owner.export_state().timers[H1] == 20, "Warehouse manual isolation retains cargo")
@@ -70,12 +97,12 @@ static func run(check: Callable) -> void:
 	owner = Warehouse.new()
 	check.call(owner.begin_receipt(E, 20) and _step(owner, 10, [])
 		and owner.request_outbound(M, 60), "Warehouse fairness workload")
-	check.call(_step(owner, 25, [H1]) and owner.begin_release(M, 20)
-		and _step(owner, 25, [H1]), "Warehouse completes two preferred outbound tasks")
+	check.call(_step(owner, 28, [H1]) and owner.begin_release(M, 20)
+		and _step(owner, 28, [H1]), "Warehouse completes two preferred outbound tasks")
 	owner.reconcile([H1])
 	check.call(owner.export_state().inventory.handlers[H1].direction == Inventory.INBOUND,
 		"Warehouse third single-handler task serves waiting inbound")
-	check.call(_step(owner, 25, [H1]) and owner.export_state().inventory.stored[E] == 100,
+	check.call(_step(owner, 28, [H1]) and owner.export_state().inventory.stored[E] == 100,
 		"Warehouse bounded inbound waiting")
 
 static func run_station(check: Callable) -> void:

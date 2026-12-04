@@ -3219,6 +3219,20 @@ func _test_warehouse_visual_routes() -> void:
 			var at := WarehouseVisual.map_progress(float(i) / 100.0, mapping)
 			check(at >= previous and at <= 1.0, "Warehouse monotone visual distance mapping")
 			previous = at
+	# A rack dwell is a stationary portion of the same observed custody leg.
+	var dwell_entry := {"status": "ACTIVE", "job": job, "remaining": 3, "duration": 13, "rack_dwell_seconds": 3}
+	check(WarehouseVisual.pose(first, dwell_entry) == WarehouseVisual.pose(first, dwell_entry, 2.0)
+		and WarehouseVisual.pose(first, dwell_entry) == WarehouseRails.pose_at(upper, 1.0),
+		"Warehouse rack dwell holds position through interpolation")
+	var approaching := dwell_entry.duplicate()
+	approaching.remaining = 4
+	check(WarehouseVisual.pose(first, approaching, 1.0) == WarehouseVisual.pose(first, dwell_entry),
+		"Warehouse arrives at rack before stationary dwell")
+	var rack_endpoint := WarehouseRails.pose_at(upper, 1.0)
+	var crossing_end := {"loaded": {"points": PackedVector2Array([rack_endpoint.position + Vector2(0, -100), rack_endpoint.position + Vector2(0, 100)]), "length": 200.0}}
+	var crossing_entry := {"status": "ACTIVE", "job": job, "remaining": 3, "duration": 3}
+	check(not WarehouseVisual.pair_clear([dwell_entry, crossing_entry], [first, crossing_end], [{}, {}]),
+		"Warehouse clearance planner includes stationary rack operation")
 	var halfway := entry.duplicate()
 	halfway.remaining = 5
 	var adjusted := WarehouseVisual.adjusted(first, halfway, 0.6)
@@ -3474,7 +3488,15 @@ func _test_warehouse() -> void:
 	session.advance(5.0)
 	check(view._carriages[0] == h1 and view._carriages[1] == h2 and h1.position != start
 		and view._readings.equipment["HND-01"].job.picked
-		and view._readings.equipment["HND-02"].job.picked, "Warehouse retained glyphs track actual pickup boundary")
+		and not view._readings.equipment["HND-02"].job.picked
+		and view._readings.equipment["HND-02"].phase == "RACK LOAD", "Warehouse retained glyphs track receiving pickup and rack load start")
+	var rack_pose := h2.position
+	session.advance(2.0)
+	check(h2.position == rack_pose and not view._readings.equipment["HND-02"].job.picked,
+		"Warehouse rack loading holds the handler stationary until custody transfer")
+	session.advance(1.0)
+	check(view._readings.equipment["HND-02"].job.picked and h2.position == rack_pose,
+		"Warehouse rack pickup completes after three seconds at the same endpoint")
 	check(is_zero_approx(h1.rotation) and is_zero_approx(h2.rotation),
 		"Warehouse loaded carriages align to their through rails")
 	check(view._task_plans == initial_plans, "Warehouse unchanged observed job retains both phase routes across pickup")

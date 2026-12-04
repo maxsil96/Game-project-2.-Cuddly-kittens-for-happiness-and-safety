@@ -17,6 +17,8 @@ const DESCRIPTIONS := {"HND-01": "WAREHOUSE HANDLER 01", "HND-02": "WAREHOUSE HA
 	"DCK-01": "WAREHOUSE MAINTENANCE DOCK 01", "DCK-02": "WAREHOUSE MAINTENANCE DOCK 02"}
 const SUPPLY_EPS := 0.0000001
 const POSITION_SECONDS := 5
+const RACK_LOAD_SECONDS := 3
+const RACK_UNLOAD_SECONDS := 3
 var _inventory := Inventory.new()
 var _demand: Dictionary = {}
 var _enabled: Dictionary = {}
@@ -39,6 +41,19 @@ func _init() -> void:
 
 static func handoff_seconds(units: int) -> int:
 	return 5 + ceili(float(units) / 4.0)
+
+# Each custody leg ends in a rack dwell only when its endpoint is a rack.
+# Remaining time plus the existing picked flag uniquely determines the phase;
+# there is no duplicate phase clock or continuous position in the owner.
+static func rack_dwell_seconds(job: Dictionary, picked: bool) -> int:
+	if not picked and job.direction == Inventory.OUTBOUND:
+		return RACK_LOAD_SECONDS
+	if picked and job.direction == Inventory.INBOUND:
+		return RACK_UNLOAD_SECONDS
+	return 0
+
+static func handler_leg_seconds(job: Dictionary, picked: bool) -> int:
+	return (int(job.units) if picked else POSITION_SECONDS) + rack_dwell_seconds(job, picked)
 
 func _usable(id: String) -> bool:
 	return _enabled[id] and _operable[id]
@@ -162,7 +177,7 @@ func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPAT
 		if not _inventory.reserve_handler(id, job.direction, job.category, job.units):
 			assert(false, "Warehouse candidate lost its reservation")
 			return assigned
-		_timers[id] = POSITION_SECONDS
+		_timers[id] = handler_leg_seconds(job, false)
 		assigned = true
 		if choose_in:
 			_outbound_streak = 0
@@ -279,7 +294,7 @@ func advance_interval(allocation: Dictionary) -> bool:
 			if not job.picked:
 				var picked := _inventory.pickup(id)
 				assert(picked)
-				_timers[id] = job.units
+				_timers[id] = handler_leg_seconds(job, true)
 			else:
 				var placed := _inventory.place(id)
 				assert(placed)
@@ -318,7 +333,16 @@ func readings(allocation: Dictionary) -> Dictionary:
 				entry["status"] = "ACTIVE" if _phase_supplied(id, allocation) else "BLOCKED"
 				entry["job"] = job
 				entry["remaining"] = _timers[id]
-				entry["duration"] = (int(job.units) if job.picked else POSITION_SECONDS) if id in Inventory.HANDLERS else handoff_seconds(job.units)
+				entry["duration"] = handler_leg_seconds(job, job.picked) if id in Inventory.HANDLERS else handoff_seconds(job.units)
+				if id in Inventory.HANDLERS:
+					var dwell := rack_dwell_seconds(job, job.picked)
+					var remaining := int(_timers[id])
+					entry["rack_dwell_seconds"] = dwell
+					entry["loaded_dwell_seconds"] = rack_dwell_seconds(job, true)
+					entry["phase"] = ("RACK UNLOAD" if job.picked else "RACK LOAD") if dwell > 0 and remaining <= dwell else ("CARRYING" if job.picked else "POSITIONING")
+					entry["phase_remaining"] = remaining if remaining <= dwell else remaining - dwell
+					entry["task_duration"] = handler_leg_seconds(job, false) + handler_leg_seconds(job, true)
+					entry["task_remaining"] = remaining if job.picked else remaining + handler_leg_seconds(job, true)
 			if id == RECEIVING or id == DISPATCH:
 				var staged: Dictionary = inventory.receiving if id == RECEIVING else inventory.dispatch
 				entry["staged"] = staged.duplicate()
@@ -366,7 +390,7 @@ func restore_state(state: Dictionary) -> bool:
 			continue
 		active += 1
 		var remaining: Variant = timers.get(id)
-		var maximum: int = (int(job.units) if job.picked else POSITION_SECONDS) if id in Inventory.HANDLERS else handoff_seconds(job.units)
+		var maximum: int = handler_leg_seconds(job, job.picked) if id in Inventory.HANDLERS else handoff_seconds(job.units)
 		if not remaining is int or remaining <= 0 or remaining > maximum:
 			return false
 	if active != timers.size():

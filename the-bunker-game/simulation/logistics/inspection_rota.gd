@@ -42,17 +42,24 @@ func acquire_target(target: String, now: int, acquire: Callable) -> bool:
 
 # Only the attempt boundary calls the target owner. A failed acquisition
 # spends its work, without fabricating a finding or resetting a due date.
-func advance_interval(contributors: int, now: int, reporting: bool, acquire: Callable, deliver: Callable, already_attempted: Array = []) -> void:
+func advance_interval(contributors: int, now: int, reporting: bool, acquire: Callable, deliver: Callable, already_attempted: Array = [], active_targets: Variant = null) -> void:
 	if not has_targets():
 		return
-	_credit += contributors * _targets.size()
-	while _credit >= WORK_PER_ATTEMPT:
+	var active: Array = _targets if active_targets == null else active_targets
+	# Keep the stable catalogue cursor and received/pending evidence across
+	# coverage changes. Work credit is normalized to the active roster size.
+	_credit += contributors * active.size()
+	while not active.is_empty() and _credit >= WORK_PER_ATTEMPT:
 		_credit -= WORK_PER_ATTEMPT
-		var target := _targets[_cursor]
-		_cursor = (_cursor + 1) % _targets.size()
-		# Do not sample the same target twice at a shared completion boundary.
-		if target not in already_attempted:
-			acquire_target(target, now, acquire)
+		for i in range(_targets.size()):
+			var target := _targets[_cursor]
+			_cursor = (_cursor + 1) % _targets.size()
+			if target not in active:
+				continue
+			# Do not duplicate explicit inspection/repair at this boundary.
+			if target not in already_attempted:
+				acquire_target(target, now, acquire)
+			break
 	if reporting and not _pending.is_empty():
 		var delivered := 0
 		for report in _pending:

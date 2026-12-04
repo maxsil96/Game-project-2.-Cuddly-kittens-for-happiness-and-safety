@@ -142,7 +142,8 @@ func _build_debug() -> void:
 	var fault_row := _row("ELECTRICAL FAULT")
 	_action(fault_row, "CLOSE + WELD BT-01", "test_weld_tie")
 	_action(fault_row, "WAREHOUSE RECOVERY", "test_warehouse_recovery")
-	_label("Weld mutates current station. Warehouse recovery starts an isolated test.", 12, "muted")
+	_action(fault_row, "WAREHOUSE ESCALATION", "test_warehouse_escalation")
+	_label("Weld mutates current station. Warehouse fault presets are isolated tests.", 12, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

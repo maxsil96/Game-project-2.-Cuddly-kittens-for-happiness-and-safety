@@ -326,3 +326,66 @@ static func run_station(check: Callable) -> void:
 		bad.warehouse.timers[H1] = -1
 		check.call(not State.new().restore_candidate(bad).is_empty(), "Warehouse station rejects corrupt phase")
 	session.free()
+	_test_external_servicing(check)
+
+static func _test_external_servicing(check: Callable) -> void:
+	var session := Session.new()
+	session.set_config_paused(true)
+	check.call(session.start_logistics_debug("warehouse_escalation"), "Warehouse isolated double-fault fixture")
+	session.set_config_paused(false)
+	var state := session.state
+	var dock := Warehouse.DOCKS[0]
+	var before := state.warehouse.export_state()
+	check.call(state.routine_service_targets().size() == 9
+		and dock in state.routine_service_targets() and H1 in state.routine_service_targets()
+		and H2 not in state.routine_service_targets(), "Warehouse dynamic external roster covers failed local pair only")
+	check.call(not session.equipment_service_command("REPAIR", dock).accepted
+		and not session.equipment_service_command("INSPECT", H2).accepted,
+		"Warehouse repair needs diagnosis; healthy local pair excludes external service")
+	var inspection := session.equipment_service_command("INSPECT", dock)
+	check.call(inspection.accepted, "Warehouse external inspection dispatches actual drone")
+	state.advance(39.0)
+	check.call(state.warehouse.service_evidence(dock).last.is_empty()
+		and state.warehouse.export_state().parking[H1] == before.parking[H1],
+		"Warehouse inspection cannot diagnose early or retrieve through failed dock")
+	state.advance(1.0)
+	check.call(state.warehouse.service_evidence(dock).last.get("finding") == Warehouse.FINDING_FAULT
+		and state.equipment_service_reading(dock).actions.REPAIR.available,
+		"Warehouse received external diagnosis authorizes repair before drone return")
+	var repair := session.equipment_service_command("REPAIR", dock)
+	check.call(repair.accepted, "Warehouse shared repair drone dispatch")
+	var saved := state.export_state()
+	var restored := State.new()
+	var problem := restored.restore_candidate(saved)
+	check.call(problem.is_empty() and restored.export_state() == saved, "Warehouse external mission restore: " + problem)
+	state.advance(39.0)
+	check.call(state.warehouse.export_state().faults[dock]
+		and state.warehouse.export_state().parking[H1] == before.parking[H1],
+		"Warehouse failed dock persists until external work completes")
+	state.advance(1.0)
+	check.call(not state.warehouse.export_state().faults[dock]
+		and state.warehouse.export_state().parking[H1].remaining == Warehouse.RETRIEVAL_SECONDS
+		and state.warehouse.service_evidence(dock).outcomes.REPAIR.success,
+		"Warehouse external dock repair restores capability without retroactive retrieval")
+	if problem.is_empty():
+		restored.advance(40.0)
+		check.call(restored.export_state() == state.export_state(), "Warehouse external servicing restore continuation")
+	check.call(dock not in state.routine_service_targets() and H1 not in state.routine_service_targets()
+		and state.warehouse.service_evidence(dock).last.get("finding") == Warehouse.FINDING_FAULT,
+		"Warehouse restored local coverage preserves received external evidence")
+	state.advance(float(Warehouse.RETRIEVAL_SECONDS + Warehouse.LOCAL_INSPECTION_SECONDS + Warehouse.LOCAL_REPAIR_SECONDS))
+	check.call(not state.warehouse.export_state().faults[H1]
+		and state.warehouse.export_state().parking[H1].mode == "REDEPLOY"
+		and state.warehouse.export_state().timers[H1] == before.timers[H1],
+		"Warehouse repaired dock independently recovers handler and preserves suspended task")
+	var completed := state.export_state()
+	check.call(State.new().restore_candidate(completed).is_empty(), "Warehouse multi-owner service evidence restores coherently")
+	session.free()
+	# Exercise representative stationary faults independently of scenario gates.
+	var owner := Warehouse.new()
+	for target in Warehouse.RACK_IDS + [Warehouse.RECEIVING, Warehouse.DISPATCH]:
+		check.call(owner.fail_external_equipment_for_scenario(target)
+			and owner.acquire_service_finding(target, 1) == Warehouse.FINDING_FAULT
+			and owner.complete_service_repair(target, 2)
+			and owner.acquire_service_finding(target, 3) == Warehouse.FINDING_CLEAR,
+			"Warehouse stationary representative inspection/repair " + target)

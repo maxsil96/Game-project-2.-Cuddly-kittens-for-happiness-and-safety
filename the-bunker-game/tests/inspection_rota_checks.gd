@@ -33,6 +33,18 @@ static func _step(owner: Logistics, fixture: InspectionFixture, first: int, last
 	return true
 
 static func run(check: Callable) -> void:
+	var dynamic_rota := Rota.new(["A", "B", "C"])
+	var dynamic_fixture := InspectionFixture.new()
+	for now in range(1, 121):
+		dynamic_rota.advance_interval(6, now, true, dynamic_fixture.acquire, dynamic_fixture.deliver, [], ["A", "C"])
+	check.call(dynamic_fixture.attempts == [{"target": "A", "at": 60}, {"target": "C", "at": 120}],
+		"Routine dynamic roster skips locally covered target and normalizes work")
+	var initial_evidence := dynamic_rota.received_reading("A", 120).last
+	for now in range(121, 241):
+		dynamic_rota.advance_interval(6, now, true, dynamic_fixture.acquire, dynamic_fixture.deliver, [], ["B"])
+	check.call(dynamic_fixture.attempts.back() == {"target": "B", "at": 240}
+		and dynamic_rota.received_reading("A", 240).last == initial_evidence,
+		"Routine coverage transition preserves cursor and historical evidence")
 	# The roster's constant-capacity oracle is independent of battery duty
 	# cycles. Thirty targets make each of the six contributors worth five
 	# successful attempts in 120 seconds.

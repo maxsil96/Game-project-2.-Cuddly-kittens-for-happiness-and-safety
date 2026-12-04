@@ -452,7 +452,7 @@ func _deliver_services(inspection_reporting: bool, repair_reporting: bool, deliv
 # Advance exactly one authorized station second with the supply for that
 # interval. Validate all required values before any mutation. Additional
 # entries in a station-wide allocation are deliberately ignored.
-func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = Callable(), deliver: Callable = Callable(), complete_repair: Callable = Callable(), deliver_service: Callable = Callable()) -> bool:
+func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = Callable(), deliver: Callable = Callable(), complete_repair: Callable = Callable(), deliver_service: Callable = Callable(), active_targets: Variant = null) -> bool:
 	if _rota.has_targets() and (now <= _roster_start or not acquire.is_valid() or not deliver.is_valid()):
 		return false
 	if not _missions.is_empty() or not _pending_services.is_empty():
@@ -494,7 +494,11 @@ func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = 
 				if drone.endurance == 0:
 					drone.routine = false
 					_invalidate_bay_work()
-		_rota.advance_interval(contributors, now, reporting, acquire, deliver, inspected)
+		if active_targets != null:
+			for mission in _missions.values():
+				if mission.remaining >= RETURN_SECONDS and mission.target not in inspected:
+					inspected.append(mission.target)
+		_rota.advance_interval(contributors, now, reporting, acquire, deliver, inspected, active_targets)
 		if reporting and _rota.can_dispatch():
 			for id in inspection.slots:
 				if not _docked(id):
@@ -605,7 +609,7 @@ func set_material_pickup_operational_for_scenario(operational: bool) -> void:
 # Detached projection, requested only for the visible instrument or a
 # command boundary. No hidden fleet state, live countdown, or guessed
 # historical charge is exposed through a failed reporting path.
-func service_readings(allocation: Dictionary, now: int) -> Dictionary:
+func service_readings(allocation: Dictionary, now: int, active_targets: Variant = null) -> Dictionary:
 	var bays := {}
 	var repair_reporting := _bay_available(REPAIR_BAY, allocation)
 	for bay_id in BAY_IDS:
@@ -688,10 +692,14 @@ func service_readings(allocation: Dictionary, now: int) -> Dictionary:
 		schedule["routine"] = routine_capacity()
 		var inspections := received_inspections(now)
 		var overdue := 0
+		var active_count := 0
 		for record in inspections:
+			if active_targets != null and record.target not in active_targets:
+				continue
+			active_count += 1
 			if record.overdue_seconds > 0:
 				overdue += 1
-		schedule["targets"] = inspections.size()
+		schedule["targets"] = active_count
 		schedule["overdue"] = overdue
 	return {"bays": bays, "schedule": schedule, "material": material_reading(float(allocation.get(MATERIAL_PICKUP, 0.0)))}
 

@@ -106,7 +106,7 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "warehouse", "warehouse_loop", "warehouse_recovery"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation"] or state.profiler != null:
 		return false
 	var candidate := StationState.new()
 	var preview: WarehouseTraversalPreview
@@ -116,7 +116,7 @@ func start_logistics_debug(preset: String) -> bool:
 			return false
 		# Issue the first ordinary receipt before the first publication.
 		preview.tick(candidate.warehouse, candidate.elapsed_seconds())
-	elif preset == "warehouse_recovery":
+	elif preset in ["warehouse_recovery", "warehouse_escalation"]:
 		# A real loaded job fails on the rails; the independent dock owns
 		# the recovery and normal station time advances every phase.
 		if not candidate.warehouse.request_outbound("MECHANICAL", 40):
@@ -124,6 +124,8 @@ func start_logistics_debug(preset: String) -> bool:
 		candidate.refresh_communications_power()
 		candidate.advance(float(Warehouse.POSITION_SECONDS + Warehouse.RACK_LOAD_SECONDS + 4))
 		if not candidate.warehouse.fail_drive_for_scenario("HND-01"):
+			return false
+		if preset == "warehouse_escalation" and not candidate.warehouse.set_dock_fault_for_scenario("DCK-01", true):
 			return false
 	elif preset == "warehouse":
 		# Real bounded receipt and demand on an isolated fresh station.
@@ -291,7 +293,7 @@ func equipment_service_command(kind: String, target: String) -> Dictionary:
 		return {"accepted": false, "message": "REJECTED: CONFIG PAUSED"}
 	var allocation := state.logistics_allocation()
 	var now := state.scenario_seconds()
-	var authorization := state.electrical.service_authorization
+	var authorization := state.equipment_service_authorization
 	var availability := state.logistics.service_availability(kind, target, now, allocation, authorization)
 	if not availability.available:
 		return {"accepted": false, "message": "%s / %s / REJECTED: %s" % [target, kind, availability.reason]}

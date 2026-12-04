@@ -3,6 +3,10 @@ extends "res://ui/logistics_page.gd"
 ## overlays, two retained carriage glyphs, native target-bound hit controls.
 ## Detached warehouse observations; bounded frame motion only for visible glyphs.
 signal equipment_command_requested(action: String, target: String)
+signal maintenance_service_requested(kind: String, target: String)
+const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
+var maintenance_service_provider: Callable
+var _maintenance: MaintenanceOverlay
 const Model = preload("res://simulation/logistics/warehouse_system.gd")
 const RailTopology = preload("res://ui/warehouse_rail_topology.gd")
 const VisualRoutes = preload("res://ui/warehouse_visual_routes.gd")
@@ -193,6 +197,91 @@ func _layout_hit(key: String, moving: bool = false) -> void:
 		var pixels := maxi(9, roundi(11.0 * _scale))
 		if button.get_theme_font_size("font_size") != pixels:
 			button.add_theme_font_size_override("font_size", pixels)
+
+func maintenance_active() -> bool:
+	return is_instance_valid(_maintenance) and _maintenance.active
+
+func set_maintenance_mode(enabled: bool) -> void:
+	if enabled == maintenance_active():
+		return
+	for button in hit_buttons.values():
+		button.cancel_command_press()
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE if enabled else Control.MOUSE_FILTER_STOP
+	if enabled:
+		_select("")
+		if not is_instance_valid(_maintenance):
+			_maintenance = MaintenanceOverlay.new()
+			_maintenance.palette_id = palette_id
+			add_child(_maintenance)
+			_maintenance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_maintenance.configure_geometry(CANVAS, FACILITY_HEADER_HEIGHT)
+			_maintenance.selection_changed.connect(_refresh_maintenance_details)
+			_maintenance.service_requested.connect(func(kind: String, target: String) -> void:
+				maintenance_service_requested.emit(kind, target))
+		_maintenance.set_active(true)
+		# Stable handler supervision headers remain selectable even during
+		# movement or telemetry loss, without frame-dependent popup bindings.
+		var zones: Array[Dictionary] = []
+		for target in Model.EXTERNAL_TARGETS:
+			var key: String = "panel:" + target if target in Model.Inventory.HANDLERS else target
+			zones.append({"key": key, "target": target, "rect": _hits[key]})
+		_maintenance.set_zones(zones)
+	else:
+		_maintenance.set_active(false)
+
+func close_maintenance_popup() -> bool:
+	return maintenance_active() and _maintenance.close_popup()
+
+func open_maintenance_target(target: String) -> bool:
+	return maintenance_active() and _maintenance.open_target(target)
+
+static func _service_stamp(epoch: int, second: int) -> String:
+	return Time.get_datetime_string_from_unix_time(epoch + second, true).replace("T", " ")
+
+static func _service_result(report: Dictionary, epoch: int) -> String:
+	return "NO RECEIPT" if report.is_empty() else ("%s / %s" % ["SUCCESS" if report.success else "FAILED", _service_stamp(epoch, report.completed_at)])
+
+func _refresh_maintenance_details(target: String) -> void:
+	if not maintenance_active() or target.is_empty() or not maintenance_service_provider.is_valid():
+		return
+	var service: Dictionary = maintenance_service_provider.call(target)
+	if service.is_empty():
+		_maintenance.set_details({})
+		return
+	var entry := _equipment(target)
+	var name: String = Model.DESCRIPTIONS.get(target, "STORAGE / " + str(Model.Inventory.CATEGORIES[Model.RACK_IDS.find(target)]) if target in Model.RACK_IDS else target)
+	var rows: Array = []
+	if target in Model.RACK_IDS:
+		var rack := _rack(Model.RACK_IDS.find(target))
+		rows = [["STOCK", inventory_quantity_text(rack)], ["ACCESS", "UNKNOWN" if not rack.get("available", false) else ("AVAILABLE" if rack.get("accessible", false) else "BLOCKED")]]
+	else:
+		rows = [["STATUS", str(entry.get("status", "UNAVAILABLE"))],
+			["DEL / DEMAND", "%.1f / %.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)]]]
+	rows.append(["COVERAGE", "LOCAL DOCK" if service.local_coverage else "EXTERNAL"])
+	var inspection: Dictionary = service.inspection
+	var last: Dictionary = inspection.last
+	var epoch: int = service.epoch_unix
+	var due: int = inspection.due_at
+	var now: int = service.now
+	var due_text := "LOCAL / EXCLUDED" if service.local_coverage else (("OVERDUE %ds" % (now - due)) if now > due else ("IN %ds" % (due - now)))
+	var active := "NO ACTIVE WORK REPORTED"
+	for mission in service.missions:
+		active = "%s %s / %s %ds" % [mission.kind, mission.drone, "ARRIVES IN" if mission.phase == "DISPATCH" else "WORK ENDS IN", mission.phase_remaining]
+	if service.missions.is_empty() and (not service.reporting.INSPECT or not service.reporting.REPAIR):
+		active = "LIVE STATUS INCOMPLETE"
+	var actions: Dictionary = service.actions.duplicate(true)
+	for kind in ["INSPECT", "REPAIR"]:
+		if actions[kind].reason == "EQUIPMENT NOT AUTHORIZED":
+			actions[kind].reason = "LOCAL COVERAGE" if service.local_coverage else ("NO ELIGIBLE DIAGNOSED FAULT / ACCESS" if kind == "REPAIR" else "NOT AUTHORIZED")
+	_maintenance.set_details({"id": target, "name": name, "rows": rows,
+		"condition": service.condition, "inspection": last.get("finding", "NO REPORT RECEIVED"),
+		"servicing": "EXTERNAL / DRONES", "inspection_rows": [
+			["LAST FINDING", last.get("finding", "NO REPORT RECEIVED")],
+			["ACQUIRED", "—" if last.is_empty() else _service_stamp(epoch, last.acquired_at)],
+			["NEXT DUE", due_text]],
+		"service_rows": [["MISSION", active], ["INSPECT RESULT", _service_result(service.outcomes.get("INSPECT", {}), epoch)],
+			["REPAIR RESULT", _service_result(service.outcomes.get("REPAIR", {}), epoch)]],
+		"actions": actions, "reporting": service.reporting})
 
 func _warehouse_visibility() -> void:
 	for button in hit_buttons.values():
@@ -561,6 +650,8 @@ func _sync_dynamic() -> void:
 		if button.text != caption:
 			button.text = caption
 	_layout_hits()
+	if maintenance_active():
+		_refresh_maintenance_details(_maintenance.selected_target)
 
 func _display_poses(entries: Array, extra: float) -> Array[Dictionary]:
 	var poses: Array[Dictionary] = [{}, {}]
@@ -684,7 +775,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func can_command(action: String, id: String) -> bool:
 	var entry := _equipment(id)
-	return is_visible_in_tree() and _command_targets.has(id) and not entry.is_empty() and action == ("disable" if entry.enabled else "enable")
+	return not maintenance_active() and is_visible_in_tree() and _command_targets.has(id) and not entry.is_empty() and action == ("disable" if entry.enabled else "enable")
 
 func _command(id: String) -> void:
 	var action := "disable" if _equipment(id).get("enabled", false) else "enable"

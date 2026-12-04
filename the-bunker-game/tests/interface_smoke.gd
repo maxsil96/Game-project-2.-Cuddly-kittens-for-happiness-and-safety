@@ -3686,6 +3686,34 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
 		"Warehouse recovery debug restores original station exactly")
+	check(_press_config_button(app, "WAREHOUSE ESCALATION") and app.page == "logistics_warehouse",
+		"Warehouse double-fault escalation preview opens")
+	await process_frame
+	view = app._logistics_page
+	app._set_maintenance_mode(true)
+	check(view.maintenance_active() and view._maintenance._zones.size() == 10
+		and not view.can_command("disable", "DCK-01"), "Warehouse maintenance mode offers ten stable targets without operation fallthrough")
+	check(view.open_maintenance_target("DCK-01"), "Warehouse maintenance opens failed dock")
+	var dock_overlay = view._maintenance
+	check(dock_overlay.action_available("INSPECT", "DCK-01") and not dock_overlay.action_available("REPAIR", "DCK-01"),
+		"Warehouse dock popup exposes actual diagnosis-gated servicing")
+	dock_overlay.service_requested.emit("INSPECT", "DCK-01")
+	check(dock_overlay._service_feedback.get("accepted", false), "Warehouse shared popup dispatches real inspection")
+	session.advance(40.0)
+	check(dock_overlay.action_available("REPAIR", "DCK-01"), "Warehouse shared popup updates after physical inspection receipt")
+	dock_overlay.service_requested.emit("REPAIR", "DCK-01")
+	check(dock_overlay._service_feedback.get("accepted", false), "Warehouse shared popup dispatches real repair")
+	session.advance(40.0)
+	check(view._readings.equipment["DCK-01"].maintenance.phase == "RETRIEVE"
+		and not dock_overlay.action_available("REPAIR", "DCK-01"),
+		"Warehouse actual dock repair restores local retrieval and excludes duplicate dispatch")
+	app._set_maintenance_mode(false)
+	check(not view.maintenance_active() and view.can_command("disable", "DCK-01"),
+		"Warehouse normal controls restored on maintenance exit")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse escalation preview restores exact original station")
 	app.queue_free()
 	await process_frame
 

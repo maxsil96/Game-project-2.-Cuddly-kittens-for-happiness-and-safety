@@ -764,8 +764,12 @@ func _render_page() -> void:
 		warehouse.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(warehouse)
 		warehouse.equipment_command_requested.connect(_warehouse_command.bind(warehouse))
+		warehouse.maintenance_service_provider = func(target: String) -> Dictionary:
+			return station_session.state.equipment_service_reading(target)
+		warehouse.maintenance_service_requested.connect(_dispatch_maintenance_service.bind(warehouse))
 		warehouse.visibility_changed.connect(_refresh_warehouse)
 		_refresh_warehouse()
+		_register_maintenance_instrument(warehouse, retain_maintenance)
 		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page == "logistics" or page in LogisticsPage.FACILITIES:
 		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
@@ -1761,16 +1765,16 @@ func _set_maintenance_mode(enabled: bool) -> void:
 			_maintenance_instrument.call("set_maintenance_mode", next)
 	shell.set_maintenance_state(available, next)
 
-func _dispatch_maintenance_service(kind: String, target: String, source: ElectricalOverview) -> void:
-	if page != "electrical" or not _maintenance_mode or not _maintenance_available() or source != _electrical_overview or source != _maintenance_instrument:
+func _dispatch_maintenance_service(kind: String, target: String, source: Control) -> void:
+	if not _maintenance_mode or not _maintenance_available() or source != _maintenance_instrument:
 		return
-	var overlay := source._maintenance
+	var overlay = source.get("_maintenance")
 	if not is_instance_valid(overlay) or not overlay.action_available(kind, target):
 		return
 	var result := station_session.equipment_service_command(kind, target)
 	# Synchronous publication may refresh the popup. Do not bind a result
 	# to a different target or a retired instrument.
-	if is_instance_valid(overlay) and source == _electrical_overview:
+	if is_instance_valid(overlay) and source == _maintenance_instrument:
 		overlay.show_service_result(target, result)
 
 func _dispatch_schematic_command(action: String, target: String) -> void:
@@ -1868,7 +1872,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1897,9 +1901,9 @@ func _configuration_action(action: String) -> void:
 					_reset_loaded_workspaces()
 					page = "logistics_service"
 					_render()
-		"test_warehouse", "test_warehouse_loop", "test_warehouse_recovery":
+		"test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation":
 			if page == "settings" and _debug_view_open and not _profiler_open:
-				var preset := "warehouse_recovery" if action == "test_warehouse_recovery" else ("warehouse_loop" if action == "test_warehouse_loop" else "warehouse")
+				var preset := action.trim_prefix("test_")
 				if station_session.start_logistics_debug(preset):
 					_reset_loaded_workspaces()
 					page = WarehousePage.SERVICE

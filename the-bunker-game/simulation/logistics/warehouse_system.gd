@@ -16,6 +16,9 @@ const RETRIEVAL_SECONDS := 12
 const LOCAL_INSPECTION_SECONDS := 5
 const LOCAL_REPAIR_SECONDS := 10
 const LOCAL_TARGETS := ["HND-01", "HND-02", "DCK-01", "DCK-02"]
+const EXTERNAL_TARGETS := ["STG-01", "STG-02", "STG-03", "STG-04", "RCV-01", "DSP-01", "DCK-01", "DCK-02", "HND-01", "HND-02"]
+const FINDING_FAULT := "SERVICE FAULT REPORTED"
+const FINDING_CLEAR := "NO COVERED FAULT REPORTED"
 const DESCRIPTIONS := {"HND-01": "WAREHOUSE HANDLER 01", "HND-02": "WAREHOUSE HANDLER 02",
 	RECEIVING: "WAREHOUSE RECEIVING", DISPATCH: "WAREHOUSE DISPATCH",
 	"DCK-01": "WAREHOUSE MAINTENANCE DOCK 01", "DCK-02": "WAREHOUSE MAINTENANCE DOCK 02"}
@@ -41,6 +44,7 @@ var _parking: Dictionary = {}
 # controller/telemetry remains independent of its failed service mechanism.
 var _faults: Dictionary = {}
 var _maintenance: Dictionary = {}
+var _service_evidence: Dictionary = {}
 var _outbound_streak := 0
 var _dirty := true
 var _last_ready: Array = []
@@ -53,8 +57,9 @@ func _init() -> void:
 	for id in CONSUMERS:
 		_enabled[id] = true
 		_operable[id] = true
-	for id in LOCAL_TARGETS:
+	for id in EXTERNAL_TARGETS:
 		_faults[id] = false
+		_service_evidence[id] = {"last": {}, "outcomes": {}}
 	for id in Inventory.HANDLERS:
 		_parking[id] = {"mode": "PARKED", "remaining": 0, "shutdown": false, "origin": {}}
 		_maintenance[id] = {"phase": "IDLE", "remaining": 0}
@@ -83,7 +88,7 @@ static func transfer_phase(job: Dictionary, picked: bool) -> String:
 	return "DSP UNLOAD" if picked else "RACK LOAD"
 
 func _usable(id: String) -> bool:
-	return _enabled[id] and _operable[id] and not (id in Inventory.HANDLERS and _faults[id])
+	return _enabled[id] and _operable[id] and not (id in ORDINARY_CONSUMERS and _faults[id])
 
 static func dock_for_handler(id: String) -> String:
 	return DOCKS[Inventory.HANDLERS.find(id)]
@@ -113,6 +118,104 @@ func set_dock_fault_for_scenario(id: String, failed: bool) -> bool:
 	_faults[id] = failed
 	_dirty = true
 	return true
+
+# A failed or manually isolated dock loses integrated coverage; temporary
+# electrical shedding pauses local work rather than churning the roster.
+func local_coverage(target: String) -> bool:
+	if target in Inventory.HANDLERS:
+		var dock := dock_for_handler(target)
+		return _enabled[dock] and _operable[dock] and not _faults[dock]
+	if target in DOCKS:
+		return _enabled[target] and _operable[target] and not _faults[target]
+	return false
+
+func routine_external_targets() -> Array:
+	var result: Array = []
+	for target in EXTERNAL_TARGETS:
+		if not local_coverage(target):
+			result.append(target)
+	return result
+
+# Representative rack access and station mechanism faults are independent
+# from scenario availability switches.
+func fail_external_equipment_for_scenario(target: String) -> bool:
+	if target not in RACK_IDS + [RECEIVING, DISPATCH] or _faults[target]:
+		return false
+	_faults[target] = true
+	_dirty = true
+	return true
+
+func _rack_accessible(category: String) -> bool:
+	return _accessible[category] and not _faults[RACK_IDS[Inventory.CATEGORIES.find(category)]]
+
+static func valid_service_finding(finding: Variant) -> bool:
+	return finding is String and finding in [FINDING_FAULT, FINDING_CLEAR]
+
+func acquire_service_finding(target: String, _now: int) -> String:
+	if target not in EXTERNAL_TARGETS or local_coverage(target):
+		return ""
+	return FINDING_FAULT if _faults[target] else FINDING_CLEAR
+
+func service_condition(target: String) -> String:
+	var evidence: Dictionary = _service_evidence.get(target, {})
+	var last: Dictionary = evidence.get("last", {})
+	var repair: Dictionary = evidence.get("outcomes", {}).get("REPAIR", {})
+	if not repair.is_empty() and repair.success and (last.is_empty() or repair.completed_at >= last.acquired_at):
+		return "VERIFY AFTER REPAIR"
+	return last.get("finding", "NOT ASSESSED")
+
+func service_authorization(kind: String, target: String, _now: int) -> bool:
+	if target not in EXTERNAL_TARGETS or local_coverage(target):
+		return false
+	if kind == "INSPECT":
+		return true
+	# A stranded carriage cannot be repaired on the rails in this slice.
+	# Restore its dock and retrieve it first.
+	return kind == "REPAIR" and service_condition(target) == FINDING_FAULT and (target not in Inventory.HANDLERS or _parking[target].mode == "PARKED")
+
+func complete_service_repair(target: String, _now: int) -> bool:
+	if target not in EXTERNAL_TARGETS or not _faults[target] or local_coverage(target):
+		return false
+	if target in Inventory.HANDLERS:
+		if _parking[target].mode != "PARKED":
+			return false
+		_maintenance[target] = {"phase": "IDLE", "remaining": 0}
+	_faults[target] = false
+	_dirty = true
+	return true
+
+static func _valid_service_last(record: Variant) -> bool:
+	return record is Dictionary and (record.is_empty() or (record.size() == 2 and record.get("acquired_at") is int and record.acquired_at >= 0 and valid_service_finding(record.get("finding"))))
+
+static func _valid_service_outcome(report: Variant, kind: String, target: String) -> bool:
+	return report is Dictionary and report.size() == 6 and kind in ["INSPECT", "REPAIR"] and report.get("kind") == kind and report.get("target") == target and report.get("order") is int and report.order > 0 and report.get("completed_at") is int and report.completed_at >= 0 and report.get("success") is bool and report.get("drone") is String and not report.drone.is_empty()
+
+func receive_service_inspection(report: Dictionary) -> bool:
+	var target: String = report.get("target", "")
+	if target not in EXTERNAL_TARGETS or report.size() != 3:
+		return false
+	var record := {"acquired_at": report.get("acquired_at"), "finding": report.get("finding")}
+	if not _valid_service_last(record) or record.is_empty():
+		return false
+	var previous: Dictionary = _service_evidence[target].last
+	if not previous.is_empty() and record.acquired_at <= previous.acquired_at:
+		return record == previous
+	_service_evidence[target].last = record
+	return true
+
+func receive_service_outcome(report: Dictionary) -> bool:
+	var target: String = report.get("target", "")
+	var kind: String = report.get("kind", "")
+	if target not in EXTERNAL_TARGETS or not _valid_service_outcome(report, kind, target):
+		return false
+	var previous: Dictionary = _service_evidence[target].outcomes.get(kind, {})
+	if not previous.is_empty() and report.order <= previous.order:
+		return report == previous
+	_service_evidence[target].outcomes[kind] = report.duplicate(true)
+	return true
+
+func service_evidence(target: String) -> Dictionary:
+	return _service_evidence.get(target, {}).duplicate(true)
 
 func _dock_work(id: String) -> bool:
 	if not _usable(id) or _faults[id]:
@@ -206,7 +309,7 @@ func _candidate(direction: String, ready_stations: Array) -> Dictionary:
 	if station not in ready_stations or not _usable(station):
 		return {}
 	for category in Inventory.CATEGORIES:
-		if not _accessible[category]:
+		if not _rack_accessible(category):
 			continue
 		var units := _inventory.available_receiving(category)
 		if direction == Inventory.OUTBOUND:
@@ -318,8 +421,8 @@ func _work_available(id: String) -> bool:
 		return true
 	var job := _inventory.handler_job(id)
 	if job.direction == Inventory.INBOUND:
-		return _accessible[job.category] if job.picked else _usable(RECEIVING)
-	return _usable(DISPATCH) if job.picked else _accessible[job.category]
+		return _rack_accessible(job.category) if job.picked else _usable(RECEIVING)
+	return _usable(DISPATCH) if job.picked else _rack_accessible(job.category)
 
 func _phase_available(id: String) -> bool:
 	if id in Inventory.HANDLERS:
@@ -497,7 +600,7 @@ func readings(allocation: Dictionary) -> Dictionary:
 		var rack := {"id": RACK_IDS[i], "category": category, "capacity": Inventory.CAPACITY, "available": reporting}
 		if reporting:
 			rack["stored"] = inventory.stored[category]
-			rack["accessible"] = _accessible[category]
+			rack["accessible"] = _rack_accessible(category)
 		result.racks.append(rack)
 	for id in CONSUMERS:
 		var powered := _supplied(id, allocation)
@@ -575,7 +678,8 @@ func export_state() -> Dictionary:
 		"enabled": _enabled.duplicate(), "operable": _operable.duplicate(),
 		"accessible": _accessible.duplicate(), "timers": _timers.duplicate(),
 		"outbound_streak": _outbound_streak, "parking": _parking.duplicate(true),
-		"faults": _faults.duplicate(), "maintenance": _maintenance.duplicate(true)}
+		"faults": _faults.duplicate(), "maintenance": _maintenance.duplicate(true),
+		"service_evidence": _service_evidence.duplicate(true)}
 
 static func _valid_flags(value: Variant, ids: Array) -> bool:
 	if not value is Dictionary or value.size() != ids.size():
@@ -596,7 +700,7 @@ static func _valid_origin(origin: Dictionary) -> bool:
 	return origin.remaining >= 0 and origin.remaining <= handler_leg_seconds(job, job.picked)
 
 func restore_state(state: Dictionary) -> bool:
-	if state.size() != 10 or not state.get("inventory") is Dictionary:
+	if state.size() != 11 or not state.get("inventory") is Dictionary:
 		return false
 	var candidate := Inventory.new()
 	if not candidate.restore_state(state.inventory):
@@ -626,8 +730,18 @@ func restore_state(state: Dictionary) -> bool:
 			return false
 	if active != timers.size():
 		return false
-	if not _valid_flags(state.get("faults"), LOCAL_TARGETS):
+	if not _valid_flags(state.get("faults"), EXTERNAL_TARGETS):
 		return false
+	var evidence_state: Variant = state.get("service_evidence")
+	if not evidence_state is Dictionary or evidence_state.size() != EXTERNAL_TARGETS.size():
+		return false
+	for target in EXTERNAL_TARGETS:
+		var evidence: Variant = evidence_state.get(target)
+		if not evidence is Dictionary or evidence.size() != 2 or not _valid_service_last(evidence.get("last")) or not evidence.get("outcomes") is Dictionary:
+			return false
+		for kind in evidence.outcomes:
+			if not kind is String or not _valid_service_outcome(evidence.outcomes[kind], kind, target):
+				return false
 	var maintenance_state: Variant = state.get("maintenance")
 	if not maintenance_state is Dictionary or maintenance_state.size() != Inventory.HANDLERS.size():
 		return false
@@ -682,6 +796,7 @@ func restore_state(state: Dictionary) -> bool:
 	_timers = timers.duplicate()
 	_parking = parking_state.duplicate(true)
 	_faults = state.faults.duplicate()
+	_service_evidence = evidence_state.duplicate(true)
 	_maintenance = maintenance_state.duplicate(true)
 	_outbound_streak = streak
 	_dirty = true

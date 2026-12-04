@@ -3110,9 +3110,9 @@ func _test_warehouse() -> void:
 	var view: WarehousePage = app._logistics_page
 	check(view is WarehousePage and not view.is_processing() and not view.preview_activity,
 		"Warehouse live native instrument has no frame clock")
-	check(view._readings.racks.size() == 4 and view._stock_key[0][1].size() == 20
+	check(view._readings.racks.size() == 4 and view._stock_key[0][1].size() == 12
 		and view._readings.racks[0].stored == 80, "Warehouse initial live occupancy")
-	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 360), "Warehouse shared rack artwork has authored extent")
+	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 232), "Warehouse shared rack artwork has authored extent")
 	check(WarehousePage.DOCK_ART.get_size() == Vector2(432, 264)
 		and WarehousePage.DOCK_ENGAGED_ART.get_size() == WarehousePage.DOCK_ART.get_size()
 		and WarehousePage.HANDLER_ART.get_size() == Vector2(160, 72), "Warehouse dock variants and vehicle artwork extents")
@@ -3167,9 +3167,14 @@ func _test_warehouse() -> void:
 		check(label.encloses(gauge) and not art.intersects(gauge)
 			and gauge.get_center().y == label.get_center().y,
 			"Warehouse stock gauge fits centered label strip away from rails")
-		for slot in range(25):
+		check(rack.size == Vector2(190, 81) and art.size == Vector2(190, 58)
+			and (rack.end.y == 161.0 if i < 2 else rack.position.y == 207.0),
+			"Warehouse three-tier frames keep the existing rail-facing edges")
+		check(view._hits[WarehousePage.Model.RACK_IDS[i]] == rack,
+			"Warehouse rack hit bounds match the compact frame")
+		for slot in range(WarehousePage.RACK_SLOT_COUNT):
 			var cell := WarehousePage.slot_rect(i, slot)
-			var row := floori(float(slot) / 5.0)
+			var row := floori(float(slot) / float(WarehousePage.RACK_SLOT_COLUMNS))
 			check(art.encloses(cell) and not cell.intersects(label),
 				"Warehouse cargo overlay lies within rack scaffold and outside label")
 			check(is_equal_approx(cell.end.y - art.position.y, 17.0 + row * 16.0),
@@ -3180,10 +3185,16 @@ func _test_warehouse() -> void:
 		var full := WarehousePage.occupied_slots(100, 100, i)
 		var less := WarehousePage.occupied_slots(40, 100, i)
 		var middle := WarehousePage.occupied_slots(80, 100, i)
-		check(full.size() == 25 and less.size() == 10 and middle.size() == 20
+		check(full.size() == 15 and less.size() == 6 and middle.size() == 12
 			and middle == WarehousePage.occupied_slots(80, 100, i), "Warehouse deterministic rack occupancy")
-		for slot in less:
-			check(slot in middle and slot in full, "Warehouse depletion is monotonic by slot")
+		var previous: Array = []
+		for quantity in range(101):
+			var cells := WarehousePage.occupied_slots(quantity, 100, i)
+			check(cells.size() == roundi(15.0 * float(quantity) / 100.0),
+				"Warehouse occupancy matches quantity at every stock level")
+			for slot in previous:
+				check(slot in cells, "Warehouse depletion is monotonic by slot")
+			previous = cells
 	check(is_equal_approx(WarehousePage.rack_stock_fraction({"available": true, "stored": 80, "capacity": 100}), 0.8)
 		and WarehousePage.rack_stock_fraction({"available": true, "stored": 0, "capacity": 100}) == 0.0
 		and WarehousePage.rack_stock_fraction({"available": true, "stored": 100, "capacity": 100}) == 1.0,

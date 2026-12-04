@@ -8,15 +8,19 @@ const SERVICE := "logistics_warehouse"
 # Shared immutable white/alpha artwork; logical slot geometry is authored
 # against its viewBox. No material quantities or containers in the SVG.
 const RACK_ART = preload("res://assets/illustrations/warehouse_storage_rack.svg")
-const RACK_ART_SIZE := Vector2(190, 90)
+const RACK_ART_SIZE := Vector2(190, 58)
 const RACK_LABEL_HEIGHT := 22.0
 const RACK_GAUGE_SIZE := Vector2(78, 10)
 const RACK_GAUGE_SEGMENTS := 5
+const RACK_SLOT_COLUMNS := 5
+const RACK_SLOT_ROWS := 3
+const RACK_SLOT_COUNT := RACK_SLOT_COLUMNS * RACK_SLOT_ROWS
 const RACK_SLOT_ORIGIN := Vector2(13, 5)
 const RACK_SLOT_PITCH := Vector2(33, 16)
 const RACK_SLOT_SIZE := Vector2(29, 12)
-const RACKS := [Rect2(280, 48, 190, 113), Rect2(490, 48, 190, 113),
-	Rect2(280, 207, 190, 113), Rect2(490, 207, 190, 113)]
+# Preserve rail-facing edges and rack centerlines; reclaim outer space.
+const RACKS := [Rect2(280, 80, 190, 81), Rect2(490, 80, 190, 81),
+	Rect2(280, 207, 190, 81), Rect2(490, 207, 190, 81)]
 const STATIONS := [Rect2(12, 108, 108, 150), Rect2(840, 108, 108, 150)]
 const DOCK_RECTS := [Rect2(149, 242, 108, 78), Rect2(703, 242, 108, 78)]
 const PANELS := [Rect2(12, 336, 462, 94), Rect2(486, 336, 462, 94)]
@@ -183,17 +187,18 @@ func _rack(index: int) -> Dictionary:
 	var racks: Array = _readings.get("racks", [])
 	return racks[index] if index < racks.size() else {}
 
-# The 25 slots are graphic occupancy only, not actual material identities.
+# Slots are graphical occupancy only, not material identities. Seven is
+# coprime with the 15-cell grid, so each rank occurs exactly once per rack.
 static func occupied_slots(stored: int, capacity: int, rack_index: int) -> Array:
 	var result: Array = []
-	var count := clampi(roundi(25.0 * float(stored) / float(maxi(1, capacity))), 0, 25)
-	for slot in range(25):
-		if (slot * 7 + rack_index * 3) % 25 < count:
+	var count := clampi(roundi(float(RACK_SLOT_COUNT) * float(stored) / float(maxi(1, capacity))), 0, RACK_SLOT_COUNT)
+	for slot in range(RACK_SLOT_COUNT):
+		if (slot * 7 + rack_index * 3) % RACK_SLOT_COUNT < count:
 			result.append(slot)
 	return result
 
-# The outer equipment/hit frame stays fixed. Only the artwork and its
-# label strip swap vertical order for the lower pair, away from the rails.
+# Label strips are on the outside of the compact equipment/hit frames,
+# leaving the artwork adjacent to the rails.
 static func rack_art_rect(index: int) -> Rect2:
 	var offset := Vector2(0, RACK_LABEL_HEIGHT if index < 2 else 1.0)
 	return Rect2(RACKS[index].position + offset, RACK_ART_SIZE)
@@ -216,7 +221,7 @@ static func rack_stock_fraction(rack: Dictionary) -> float:
 	return clampf(float(rack.stored) / float(capacity), 0.0, 1.0)
 
 static func slot_rect(index: int, slot: int) -> Rect2:
-	var offset := RACK_SLOT_ORIGIN + Vector2(slot % 5, floori(float(slot) / 5.0)) * RACK_SLOT_PITCH
+	var offset := RACK_SLOT_ORIGIN + Vector2(slot % RACK_SLOT_COLUMNS, floori(float(slot) / float(RACK_SLOT_COLUMNS))) * RACK_SLOT_PITCH
 	return Rect2(rack_art_rect(index).position + offset, RACK_SLOT_SIZE)
 
 static func dock_art_rect(index: int) -> Rect2:

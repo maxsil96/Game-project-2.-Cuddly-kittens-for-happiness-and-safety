@@ -56,6 +56,42 @@ Commit [34309e7](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-
 
 Minimal owner capture, **optional before starting safe refactoring**: one available Windows host, same saved session, resolution, palette and time rate for subsequent comparison; normal or uncapped debug setting (record which), VSync matching. CONFIG → DEBUG → PROFILER → ARM / RESUME MAIN. Visit each of COMMS, NETWORK, LOGISTICS MAIN twice, roughly 10 seconds settled each visit. COMMS select each antenna/rack and deselect, open/cancel routing preview where available; NETWORK pan both ways, select nodes, enter/cancel build preview if available; LOGISTICS select/open/back a facility and inspect normal traffic/register. Do not change equipment or force fictional traffic just to fill the capture; active transfer/demo/5x can be a short separate sample if needed. Return CONFIG to stop, DEBUG → PROFILER → EXPORT JSON / TXT. Keep captures concise and annotate revision/settings/actions. One comparable post-change capture plus primary cyberdeck exported smoke is enough by default. No quantified new baseline yet, no requirement to run all actions when unavailable. The existing qualitative observations remain historical context.
 
+## Stage 0 checkpoint — NETWORK and LOGISTICS MAIN detailed inventory
+
+### NETWORK / remote context map
+
+Source references are to the planning revision. The map already uses imported terrain texture, retained ground and orbital marks, a frame, bounded transform-driven traffic glyphs and an independent minimap with translated viewport indicators. Do not duplicate these mechanisms.
+
+| Existing ordered range | Dependencies and observed coupling | Candidate |
+| --- | --- | --- |
+| Parent background, terrain crop, horizon (537–564) | Palette, effective size/scale/origin, pan; no route or selection dependence. | Independent backdrop; preserve crop, tint and sampling exactly. Test full-panorama transform only if clipping is equivalent, including remote narrow map and centered wide layout. |
+| Edges in snapshot order, then uplinks (569–666) | Visibility/reachability, selected path/bridge, active/configured/predicted/operation state, preview/eligibility, exact clipped endpoints. Labels, opaque masks and operation badges interleave with lines. | Keep ordered line/label groups together initially. Cache actual visibility/derived segment data when useful, do not globally sort or move all labels above links. |
+| Hit nodes/edges/uplinks/glyphs/labels (555–559, 667–684) | Same fitted transform, visibility and crop; existing node hit policy only. | Separate node hit generation from painting with coherent snapshot and preserve priority: exact glyphs, node labels, then nearest broad node region. Lines/line labels are noninteractive and must continue to permit drag. Audit all consumers of edge/uplink hit dictionaries before removing anything. |
+| Ground marks (693–769) | Ground anchors, crop, status, selection, hover, eligibility, preview; ground transform shifts with pan. | Preserve existing transform-based layer; narrower hover/locality and avoid rebuilding static marks where safe. |
+| Fixed orbitals (110–119, 771–836) | Visible contacts/definition/status, selection, preview and orbital hover; fitted layout. | Preserve fixed coordinate space; no unnecessary pan-driven redraw. |
+| Map frame (838–840) | Size, palette and snapshot presence only. | Avoid route/selection-driven invalidation; retain legitimate layout/lifecycle redraw. |
+| Traffic (907–1025) | Fresh actual interval grants, link validity, route membership, coordinates/crop and elapsed phase. | Keep existing bounded glyph pool. Separate traffic segment validity from broad visual key; avoid rebuilding for selection-only changes, but retain correct link rejection, route removal and pan clipping. |
+| Minimap (1040–1145) | Panorama bounds, ground directory, translated viewport extent. | Already split into relief/fill/marks/outline. Preserve; inspect only unnecessary directory invalidation. |
+
+The broad map signature scans nodes/edges and duplicates visible definitions; narrower keys should reflect exact displayed dependencies without inventing approximate visibility. Hover currently requests a whole parent redraw even though only nodes can be hovered by normal input. Resize clears hits and cancels drag; initial pan restoration is deferred until valid layout. Preserve both, as well as bridge preview cancellation, context-only map filtering, clipping, MFD navigation and native command eligibility. Initial candidate sequence: detach backdrop/frame from route changes; derive node hit geometry coherently; isolate hover and traffic geometry changes; inspect actual route redraw cost before introducing finer regions or stroke preparation. This is a source inventory, not evidence that terrain sampling or route drawing dominates GPU cost.
+
+### LOGISTICS MAIN
+
+| Existing range | Dependencies | Candidate |
+| --- | --- | --- |
+| Header (480–498) | Width-dependent chrome scale/right shift, palette, preview label, unavailable metrics. | Independent header; preview toggle must not redraw tracks or art. |
+| Depot, eight ordered guideways, facilities, labels, activity register frame (450–477, 507–519) | Fixed logical geometry/art/placeholder fields; palette; body fit transform. | Retained logical body with independent transform. Keep relative painter order. Precompute immutable offset rails and marks from fixed path centerlines if useful. Provide natural facility boundaries for future live readings without speculative dynamic fields. |
+| Footer (520–529) | Width-dependent chrome and bottom anchoring. | Independent footer; actual layout updates only. |
+| Facility buttons (99–128,142–167) | Exact body transform, destination identity, native hover/press style. | Preserve held-command cancellation and native hit placement. Bounded immutable equivalent styles may be shared; do not retain nodes across pages. |
+| Live register and observed service traffic (348–429,558–563) | Detached reported counts/ETA, actual observed travel/recovery/slots, visibility and preview state. | Already retained independently. Preserve unavailable/zero distinction and per-slot glyph identity. Do not change observed progress cadence. |
+| Demo transport (240–347) | Explicit debug preview and local phase; lazy bounded pool. | Preserve distinction from live activity, no allocation when inactive and no hidden processing. |
+
+Existing `_draw_route` regenerates offset rail and sleeper arrays for each body redraw despite fixed paths, while preview and layout currently redraw the combined surface. The normal live refresh does not redraw the static body; do not claim a recurring telemetry defect where none exists. The implementation target is efficient entry/layout and natural extension points, not unnecessary per-facility machinery or new simulated transfers. Direct detail placeholders retain their simple path. Existing live register and transport layers must keep their actual order relative to facility hit targets. No known measured Logistics MAIN FPS deficit.
+
+### Stage 1 first implementation checkpoint
+
+COMMS uses explicit ordered native targets for routes, coupled pair, equipment in original model order, and information frame. Header, traffic, RF and native controls keep original relative order; selection stays interleaved with each equipment author (no global overlay reordering). The original drawing primitives and positions are retained with explicit target parameters. Region keys track local visible states; changes to one device do not invalidate unrelated bodies, rack assignment changes route target independently. Header reuses the already composed key. Existing capture bucket `comms.native` is unchanged for comparison; production path metadata and per-region capture scopes distinguish the new implementation. Tests cover actual draw callbacks after unchanged refresh, local icing and selection, ordered layers, input transparency, detached state and reentry. This is the first retention increment; shared immutable geometry/styles, hidden detail refresh and any measured follow-up work are still open. No new renderer modes and no prepared geometry forced into COMMS. CI/graphical acceptance pending; no measured performance claim.
+
 ## Stage 1 — COMMS overview
 
 1. Map painter order: logical connection paths and coupled bracket, equipment art/tint/status/mechanical/icing/RF, per-equipment selection, information frame, header, traffic and native controls. Choose natural contiguous ranges (route/pair, equipment-local ordered ranges, register); keep selection independent only if global overlap/order is equivalent. Not a fixed requirement for one node per machine. Existing native control positions and exact command bindings stay intact.
@@ -91,11 +127,12 @@ Review every remaining family in the survey against the contract. Record evidenc
 
 - [x] PR #75 merged; initial source survey and scope approved including LOGISTICS MAIN.
 - [x] Stage 0 COMMS detailed dependency/painter-order inventory and bounded profiler attribution committed (CI pending at recording).
-- [ ] Stage 0 NETWORK/LOGISTICS detailed inventory; optional baseline capture, not a blocker for safe source-proven improvements.
-- [ ] Stage 1: COMMS production implementation and regression.
+- [x] Stage 0 NETWORK/LOGISTICS detailed inventory; optional hardware baseline still uncollected (not a blocker for safe source-proven improvements).
+- [x] Stage 1 first increment: COMMS ordered local native retention and locality regression authored.
+- [ ] Stage 1 remaining: CI, immutable resource/refresh review, graphical/performance acceptance.
 - [ ] Stage 2: NETWORK/shared remote map production implementation and regression.
 - [ ] Stage 3: LOGISTICS MAIN production implementation and regression.
 - [ ] Stage 4: secondary instrument audit and bounded fixes.
 - [ ] Stage 5: final acceptance, documentation, review and merge.
 
-Next action: verify baseline instrumentation CI; complete NETWORK/LOGISTICS inventory, then implement COMMS ordered local retention (no extensive research). Runtime changes so far are opt-in measurement attribution only; no renderer refactor yet. Architectural proposals remain candidates, not an instruction to force every layer or optimization. If another chat resumes this work, read this plan and current PR diff first, then the active contract and relevant instrument source, not the entire PR #75 historical archive.
+Next action: verify COMMS ordered-retention CI, then bounded resource reuse/refresh cleanup. Baseline instrumentation CI passed (47230411283) and prior documentation CI passed (47230597213). NETWORK and LOGISTICS inventories complete; their implementations remain pending. Architectural proposals remain candidates, not an instruction to force every layer or optimization. If another chat resumes this work, read this plan and current PR diff first, then the active contract and relevant instrument source, not the entire PR #75 historical archive.

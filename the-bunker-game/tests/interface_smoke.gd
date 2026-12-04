@@ -111,6 +111,7 @@ func _run() -> void:
 	await _test_weld_tie_debug()
 	await _test_maintenance_resize()
 	await _test_comms_live_indications()
+	await _test_comms_ordered_regions()
 	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
 	await _test_remote_node_interface()
@@ -3764,7 +3765,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_combined_body", "network": "native_combined_map", "remote_node": "native_context_map", "logistics": "native_combined_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_combined_map", "remote_node": "native_context_map", "logistics": "native_combined_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)
@@ -4149,6 +4150,86 @@ func _test_alert_instruments() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_comms_ordered_regions() -> void:
+	var path := "user://comms_regions_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	app._dispatch(2)
+	await process_frame
+	await process_frame
+	var comms = app._communications
+	check(comms._canvas.get_child(0) == comms._body_canvas and comms._canvas.get_child(1) == comms._header_canvas and comms._canvas.get_child(2) == comms._traffic_canvas, "COMMS ordered body before header and traffic")
+	check(comms._body_canvas.get_children() == [comms._routes_canvas, comms._pair_canvas, comms._equipment_root, comms._register_canvas], "COMMS preserves route/pair/equipment/register painter order")
+	var counts: Dictionary = {}
+	for id in comms._body_keys:
+		counts[id] = 0
+		var target: Control
+		match id:
+			"routes": target = comms._routes_canvas
+			"pair": target = comms._pair_canvas
+			"register": target = comms._register_canvas
+			_: target = comms._equipment_canvases[id]
+		check(target.mouse_filter == Control.MOUSE_FILTER_IGNORE and target.size == comms.CANVAS, "COMMS body region inherits coordinates without input interception " + id)
+		target.draw.connect(func(): counts[id] += 1)
+	for index in range(comms._devices.size()):
+		check(comms._equipment_root.get_child(index) == comms._equipment_canvases[comms._devices[index].id], "COMMS preserves authored device order")
+	# Reset after initial pending draw notifications; actual draw callbacks,
+	# not merely signature changes, establish locality.
+	await process_frame
+	await process_frame
+	for id in counts:
+		counts[id] = 0
+	app._refresh_overview()
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == 0, "Unchanged COMMS publication does not redraw " + id)
+	var original: Dictionary = comms._sat_snapshot
+	comms._sat_snapshot = original.duplicate(true)
+	var old_band: int = comms._ice_band(original["SAT-01"].ice)
+	comms._sat_snapshot["SAT-01"].ice = 0.1 if old_band == 0 else 0.0
+	comms._invalidate_diagram_if_changed()
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "SAT-01" else 0), "Local ice change draws only affected region " + id)
+		counts[id] = 0
+	comms._sat_snapshot = original
+	comms._invalidate_diagram_if_changed()
+	await process_frame
+	await process_frame
+	for id in counts:
+		counts[id] = 0
+	comms._deselect()
+	await process_frame
+	await process_frame
+	for id in counts:
+		counts[id] = 0
+	comms.select_device("HF-01")
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "HF-01" else 0), "Selection redraws only selected region " + id)
+	check(app.station_session.state.export_state() == baseline, "COMMS local rendering and selection preserve station state")
+	app.page = "home"
+	app._render()
+	check(not comms.is_inside_tree(), "COMMS regional body detaches on departure")
+	app.page = "communications"
+	app._render()
+	await process_frame
+	await process_frame
+	var next = app._communications
+	check(next != comms and next._body_keys.size() == 9 and next._equipment_canvases.size() == 6, "COMMS reentry creates coherent independent regions")
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
 func _test_comms_live_indications() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -4229,11 +4310,12 @@ func _test_comms_live_indications() -> void:
 	check(not comms._hatches("SAT-01",1).is_empty() and comms._hatches("SAT-01",5).size() > comms._hatches("SAT-01",1).size(), "Clipped hatch density increases")
 	check(comms._pulse_count(0) == 0 and comms._pulse_count(1) == 1 and comms._pulse_count(1000000) == 3, "Bounded pulse count")
 	check(comms._traffic_canvas.get_parent() == comms._canvas and comms._traffic_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._traffic_canvas.size == comms.CANVAS, "Traffic layer inherits diagram transform without intercepting input")
-	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._canvas.draw.is_connected(comms._draw_diagram), "Static and traffic drawings have separate CanvasItems")
+	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._routes_canvas.draw.is_connected(comms._draw_body_region.bind("routes", comms._routes_canvas)), "Static and traffic drawings have separate CanvasItems")
 	check(comms._header_canvas.draw.is_connected(comms._draw_header) and comms._header_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE, "COMMS countdown header has its own noninteractive canvas")
-	var body_key: Array = comms._diagram_key
+	var body_keys: Dictionary = comms._body_keys.duplicate()
 	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
-	check(is_same(body_key, comms._diagram_key), "Exchange register refresh retains equipment diagram")
+	for id in body_keys:
+		check(is_same(body_keys[id], comms._body_keys[id]), "Exchange register refresh retains body region " + id)
 	check(app.station_session.state.network.pending_exchange_readings() == app.station_session.state.network.readings().pending, "Narrow exchange projection matches full network reading")
 	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
 	# Detached presentation fixture: ice density must invalidate the body,
@@ -4242,24 +4324,29 @@ func _test_comms_live_indications() -> void:
 	comms._sat_snapshot = original_sat.duplicate(true)
 	comms._sat_snapshot["SAT-01"].ice = 0.0
 	comms._invalidate_diagram_if_changed()
-	var dry_key: Array = comms._diagram_key
+	var dry_key: Array = comms._body_keys["SAT-01"]
+	var other_keys: Dictionary = comms._body_keys.duplicate()
 	comms._sat_snapshot["SAT-01"].ice = 0.1
 	comms._invalidate_diagram_if_changed()
-	check(dry_key != comms._diagram_key, "Ice onset invalidates equipment diagram")
-	var ice_key: Array = comms._diagram_key
+	check(dry_key != comms._body_keys["SAT-01"], "Ice onset invalidates only local equipment")
+	for id in other_keys:
+		if id != "SAT-01":
+			check(is_same(other_keys[id], comms._body_keys[id]), "Ice onset preserves region " + id)
+	var ice_key: Array = comms._body_keys["SAT-01"]
 	comms._sat_snapshot["SAT-01"].ice = 0.11
 	comms._invalidate_diagram_if_changed()
-	check(is_same(ice_key, comms._diagram_key), "Same ice band retains diagram")
+	check(is_same(ice_key, comms._body_keys["SAT-01"]), "Same ice band retains equipment region")
 	comms._sat_snapshot = original_sat
 	comms._invalidate_diagram_if_changed()
 	var previous_hf: Dictionary = comms._hf_snapshot
 	comms._hf_snapshot = previous_hf.duplicate(true)
 	comms._hf_snapshot.rack = ""
 	comms._invalidate_diagram_if_changed()
-	var unassigned_key: Array = comms._diagram_key
+	var unassigned_key: Array = comms._body_keys["routes"]
+	var equipment_key: Array = comms._body_keys["HF-01"]
 	comms._hf_snapshot.rack = "NET-01"
 	comms._invalidate_diagram_if_changed()
-	check(unassigned_key != comms._diagram_key, "Rack assignment invalidates COMMS diagram")
+	check(unassigned_key != comms._body_keys["routes"] and is_same(equipment_key, comms._body_keys["HF-01"]), "Rack assignment invalidates routes, not HF equipment")
 	comms._hf_snapshot = previous_hf
 	comms._sync_rows()
 	var row: Button = comms._rows["HF-01"]

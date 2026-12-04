@@ -476,7 +476,8 @@ func _coordinate_routes(entries: Array) -> void:
 		# Retain a plan across temporary loss of supply for deterministic
 		# reconstruction, but do not display unreported movement.
 		var remembered_travel: Dictionary = travels[i] if entry.get("reporting", false) or entry.get("dock_tracking", false) else old_record.get("return", {})
-		route_memory[id] = {"entry": entry, "plan": work_plans[i], "plan_key": plan_keys[i], "job_key": remembered_key, "return": remembered_travel}
+		var fault_tracked: bool = entry.get("dock_tracking", false) or (not entry.get("reporting", false) and old_record.get("fault_tracked", false))
+		route_memory[id] = {"entry": entry, "plan": work_plans[i], "plan_key": plan_keys[i], "job_key": remembered_key, "return": remembered_travel, "fault_tracked": fault_tracked}
 	route_memory["stamp"] = _observed_second
 
 static func carriage_pose(index: int, entry: Dictionary, plan: Dictionary = {}) -> Dictionary:
@@ -506,6 +507,20 @@ static func dock_engaged(handler: Dictionary, dock: Dictionary) -> bool:
 # alone does not assert OFF or remove a loaded vehicle's telemetry.
 static func handler_off(entry: Dictionary) -> bool:
 	return entry.has("enabled") and not entry.enabled and entry.get("status", "") == "OFF"
+
+# Dock tracking is an observed fault, not primary cargo telemetry. Retain
+# this evidence only within the current station's presentation lifetime.
+func _last_fault_position(index: int, entry: Dictionary) -> bool:
+	var id: String = Model.Inventory.HANDLERS[index]
+	return not entry.get("reporting", false) and not entry.get("dock_tracking", false) \
+		and route_memory.get(id, {}).get("fault_tracked", false) and last_observed_poses.has(id)
+
+func _carriage_status(index: int, entry: Dictionary) -> String:
+	if entry.get("dock_tracking", false):
+		return "FAULT"
+	if _last_fault_position(index, entry):
+		return "LAST POSITION"
+	return str(entry.get("status", "UNAVAILABLE"))
 
 static func inventory_quantity_text(rack: Dictionary) -> String:
 	var capacity := int(rack.get("capacity", 0))
@@ -558,6 +573,9 @@ func _display_poses(entries: Array, extra: float) -> Array[Dictionary]:
 				poses[i] = VisualRoutes.pose(_motion_plans[i], _motion_entries[i], time)
 			else:
 				poses[i] = carriage_pose(i, entry)
+		elif _last_fault_position(i, entry):
+			# No prediction, cargo claim or physical obstruction from stale evidence.
+			poses[i] = last_observed_poses[id]
 		elif handler_off(entry):
 			poses[i] = {"position": _dock_position(i), "angle": PI * 0.5} if entry.get("parked", false) else last_observed_poses.get(id, {})
 		elif not entry.is_empty():
@@ -567,6 +585,10 @@ func _display_poses(entries: Array, extra: float) -> Array[Dictionary]:
 func _fallback_index() -> int:
 	# Prefer a genuine stationary obstacle over a moving glyph, and
 	# ordinary handling over operational return when both are moving.
+	var a_stale := _last_fault_position(0, _equipment(Model.Inventory.HANDLERS[0]))
+	var b_stale := _last_fault_position(1, _equipment(Model.Inventory.HANDLERS[1]))
+	if a_stale != b_stale:
+		return 0 if a_stale else 1
 	var a_active: bool = _motion_entries[0].get("status", "") == "ACTIVE"
 	var b_active: bool = _motion_entries[1].get("status", "") == "ACTIVE"
 	if a_active != b_active:
@@ -598,13 +620,14 @@ func _apply_carriages(entries: Array) -> void:
 		if engaged != _dock_engaged[i]:
 			_dock_engaged[i] = engaged
 			_dock_layers[i].queue_redraw()
-		if known or entry.get("dock_tracking", false) or (handler_off(entry) and entry.get("parked", false)):
+		var stale := _last_fault_position(i, entry)
+		if not stale and (known or entry.get("dock_tracking", false) or (handler_off(entry) and entry.get("parked", false))):
 			if not pose.is_empty():
 				last_observed_poses[id] = pose.duplicate()
-			elif _position_limited[i]:
+			elif _position_limited[i] and not entry.get("dock_tracking", false):
 				last_observed_poses.erase(id)
 		var visible_pose := not pose.is_empty()
-		var key: Array = [visible_pose, known and job.get("picked", false), entry.get("status", "UNAVAILABLE")]
+		var key: Array = [visible_pose, known and job.get("picked", false), _carriage_status(i, entry)]
 		var at: Vector2 = pose.get("position", Vector2.ZERO)
 		var angle: float = pose.get("angle", 0.0)
 		var position_on_canvas := _offset + at * _scale
@@ -851,12 +874,15 @@ func _draw_readouts(layer: Node2D) -> void:
 		p = PANELS[i].position
 		var job: Dictionary = entry.get("job", {})
 		var off := handler_off(entry)
-		var handler_status := "SHUTDOWN" if entry.get("shutdown_pending", false) else str(entry.get("status", "UNAVAILABLE"))
-		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if off else ("warning" if handler_status == "BLOCKED" else "muted"))
+		var display_status := _carriage_status(i, entry)
+		var handler_status := "SHUTDOWN" if entry.get("shutdown_pending", false) else display_status
+		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if display_status == "FAULT" or off else ("warning" if handler_status == "BLOCKED" else "muted"))
 		var task: String = str(job.direction) + " / " + str(job.category) if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
 		var travel: Dictionary = entry.get("travel", {})
 		if not travel.is_empty():
 			task = "DOCK RETRIEVAL" if travel.kind == "RETRIEVE" else ("RETURN TO DOCK" if travel.kind == "RETURN" else "REDEPLOY / RESUME")
+		elif display_status == "LAST POSITION":
+			task = "TRACKING LOST"
 		elif off and entry.get("parked", false):
 			task = "PARKED / OFF"
 		elif entry.get("parked", false) and job.is_empty():
@@ -898,8 +924,10 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 	var body := PackedVector2Array([Vector2(-17, -7), Vector2(17, -7), Vector2(19, -5),
 		Vector2(19, 5), Vector2(17, 7), Vector2(-17, 7), Vector2(-19, 5), Vector2(-19, -5)])
 	layer.draw_colored_polygon(body, _color("panel_alt"))
-	var tint := "alert_warning" if key[2] == "OFF" else ("warning" if key[2] in ["BLOCKED", "FAULT"] else "border_bright")
-	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, _color(tint))
+	var tint := "alert_warning" if key[2] in ["OFF", "FAULT"] else ("warning" if key[2] == "BLOCKED" else "border_bright")
+	var stale_color := Color("#626970") if palette_id == "avionics_white" else Color("#969b9f")
+	var carriage_color: Color = stale_color if key[2] == "LAST POSITION" else _color(tint)
+	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, carriage_color)
 	if key[1]:
 		var p := CAR_CARGO_RECT.position
 		var extent := CAR_CARGO_RECT.size
@@ -913,7 +941,15 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 		layer.draw_polyline(outline, _color("accent"), 1.0, true)
 	# Keep the identifier upright even as the vehicle follows curves.
 	layer.draw_set_transform(Vector2.ZERO, -layer.rotation)
-	_paint_center(layer, Vector2(0, 3), "%02d" % (index + 1), 8, "alert_warning" if key[2] == "OFF" else "text_bright")
+	_paint_center(layer, Vector2(0, 3), "%02d" % (index + 1), 8, "alert_warning" if key[2] in ["OFF", "FAULT"] else "text_bright")
+	if key[2] in ["FAULT", "LAST POSITION"]:
+		var caption := "[%s]" % key[2]
+		# Keep the label above the rotated footprint, upright in screen space.
+		var top := carriage_bounds(Vector2.ZERO, layer.rotation).position.y
+		var at := Vector2(0, top - 4.0)
+		var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		layer.draw_rect(Rect2(at - Vector2(width * 0.5 + 2, 10), Vector2(width + 4, 13)), _color("panel"))
+		layer.draw_string(_font, at - Vector2(width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, carriage_color)
 	layer.draw_set_transform(Vector2.ZERO)
 
 func _draw_selection(layer: Node2D) -> void:

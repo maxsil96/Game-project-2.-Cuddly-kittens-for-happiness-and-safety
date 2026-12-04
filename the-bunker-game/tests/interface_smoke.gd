@@ -3632,6 +3632,47 @@ func _test_warehouse() -> void:
 	check(recovery.travel.kind == "RETRIEVE" and recovery.dock_tracking and not recovery.reporting
 		and recovery_dock.maintenance.phase == "RETRIEVE" and not view._dock_engaged[0],
 		"Warehouse independent observed retrieval does not invent cargo or dock engagement")
+	check(view._carriage_status(0, recovery) == "FAULT" and view._carriage_keys[0][2] == "FAULT",
+		"Warehouse live dock-tracked fault overrides retrieval activity tint")
+	# Use an isolated view with a single tracked handler to exercise loss of
+	# observation without depending on the concurrent-traffic visual fallback.
+	var tracking_view := WarehousePage.new()
+	root.add_child(tracking_view)
+	tracking_view.size = Vector2(960, 440)
+	var tracked: Dictionary = view._readings.duplicate(true)
+	tracked.equipment["HND-02"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
+	tracking_view.refresh(tracked, 0, 1)
+	check(tracking_view._carriage_keys[0] == [true, false, "FAULT"], "Warehouse fault glyph is live without cargo telemetry")
+	var last_pose: Dictionary = tracking_view.last_observed_poses["HND-01"].duplicate()
+	var lost := tracked.duplicate(true)
+	lost.equipment["HND-01"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
+	lost.equipment["DCK-01"] = {"enabled": false, "reporting": false, "status": "OFF"}
+	tracking_view.refresh(lost, 1, 1)
+	tracking_view._process(0.9)
+	check(tracking_view._carriage_keys[0] == [true, false, "LAST POSITION"]
+		and tracking_view.last_observed_poses["HND-01"] == last_pose
+		and not tracking_view.is_processing(), "Warehouse stale fault glyph remains frozen and grey without invented data")
+	var rebuilt := WarehousePage.new()
+	rebuilt.last_observed_poses = tracking_view.last_observed_poses
+	rebuilt.route_memory = tracking_view.route_memory
+	root.add_child(rebuilt)
+	rebuilt.size = Vector2(960, 440)
+	rebuilt.refresh(lost, 2, 1)
+	check(rebuilt._carriage_keys[0] == [true, false, "LAST POSITION"]
+		and rebuilt.last_observed_poses["HND-01"] == last_pose, "Warehouse stale fault evidence survives workspace rebuild")
+	rebuilt.refresh(tracked, 3, 1)
+	check(rebuilt._carriage_keys[0] == [true, false, "FAULT"], "Warehouse restored dock tracking returns live red fault glyph")
+	tracking_view.queue_free()
+	rebuilt.queue_free()
+	var dock_before: Dictionary = session.state.warehouse.export_state()
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	session.advance(2.0)
+	check(session.state.warehouse.export_state().parking["HND-01"] == dock_before.parking["HND-01"]
+		and not view._readings.equipment["HND-01"].get("dock_tracking", false),
+		"Warehouse actual dock isolation freezes retrieval and removes live tracking")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	check(view._carriage_status(0, view._readings.equipment["HND-01"]) == "FAULT",
+		"Warehouse actual restored dock supply resumes fault indication")
 	session.advance(float(WarehousePage.Model.RETRIEVAL_SECONDS))
 	check(view._readings.equipment["HND-01"].parked and view._dock_engaged[0]
 		and view._readings.equipment["DCK-01"].maintenance.phase == "INSPECT",
@@ -3639,6 +3680,8 @@ func _test_warehouse() -> void:
 	session.advance(float(WarehousePage.Model.LOCAL_INSPECTION_SECONDS + WarehousePage.Model.LOCAL_REPAIR_SECONDS))
 	check(view._readings.equipment["HND-01"].travel.kind == "REDEPLOY" and not view._dock_engaged[0],
 		"Warehouse repaired handler begins authoritative redeployment")
+	check(view._carriage_status(0, view._readings.equipment["HND-01"]) == "ACTIVE"
+		and not view.route_memory["HND-01"].fault_tracked, "Warehouse restored primary telemetry retires stale fault evidence")
 	app._dispatch(6)
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,

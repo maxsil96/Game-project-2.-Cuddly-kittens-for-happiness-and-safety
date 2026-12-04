@@ -4,6 +4,8 @@ signal command_requested(command: Dictionary)
 const ArtGeometry = preload("res://ui/comms_asset_geometry.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+const PresentationResources = preload("res://ui/presentation_resources.gd")
+var shared_resources: PresentationResources
 # Query the current owner attachment at draw time; never keep an ended capture.
 var draw_profiler_source: Callable
 const UPLINKS := ["SAT-01", "SAT-02", "HF-01"]
@@ -34,7 +36,7 @@ var _equipment_canvases: Dictionary = {}
 var _equipment_order: Array[String] = []
 var _body_keys: Dictionary = {}
 var _header_key: Array = []
-# Immutable styles scoped to this instrument and its palette.
+# Shared immutable styles; controls and command bindings remain instance-local.
 var _compact_styles: Dictionary = {}
 var _traffic_canvas: Control
 var _rf_wave_canvas: Control
@@ -67,6 +69,8 @@ var _exchange_label: Label
 var _traffic_interval := -2
 var _traffic_age := 0.0
 var _traffic_pulses: Dictionary = {}
+var _fitted_art_cache: Dictionary = {}
+var _anchor_cache: Dictionary = {}
 var _path_cache: Dictionary = {}
 var _region_cache: Dictionary = {}
 var _hatch_cache: Dictionary = {}
@@ -74,6 +78,14 @@ var _stale_faults: Dictionary = {}
 var _stale_ice: Dictionary = {}
 
 func _ready() -> void:
+	if shared_resources == null:
+		shared_resources = PresentationResources.new()
+	_compact_styles = shared_resources.comms_styles
+	_fitted_art_cache = shared_resources.comms_fitted_art
+	_anchor_cache = shared_resources.comms_anchors
+	_region_cache = shared_resources.comms_regions
+	_path_cache = shared_resources.comms_paths
+	_hatch_cache = shared_resources.comms_hatches
 	set_process(false)
 	visibility_changed.connect(_visibility_changed)
 	_holder = Control.new()
@@ -121,15 +133,7 @@ func _ready() -> void:
 	_detail_title = _placed_label(Rect2(494, 319, 256, 14), 12, "text_bright")
 	_status = _placed_label(Rect2(494, 333, 256, 13), 10, "accent")
 	_power = _placed_label(Rect2(494, 346, 256, 13), 10, "text")
-	# The original full POST instrument is retained as the EQUIP detail page.
-	var hidden := VBoxContainer.new()
-	hidden.hide()
-	_canvas.add_child(hidden)
-	_sequence = _label(hidden, "", 11, "text")
-	_progress = ProgressBar.new()
-	hidden.add_child(_progress)
-	for i in range(5):
-		_check_rows.append(_label(hidden, "", 11, "text"))
+	# EQUIP owns the full POST widgets. COMMS only draws the local POST bar.
 	_hf_detail = _detail_group()
 	_hf_status = _label(_hf_detail, "", 10, "text_bright")
 	_hf_config = _label(_hf_detail, "", 10, "text")
@@ -141,6 +145,10 @@ func _ready() -> void:
 	_sat_heat = _label(_sat_detail, "", 10, "text")
 	_sat_pass = _label(_sat_detail, "", 10, "text")
 	_sat_observation = _label(_sat_detail, "", 10, "text")
+	for group in [_hf_detail, _sat_detail]:
+		for child in group.get_children():
+			if child is Label:
+				child.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_rack_detail = _placed_label(Rect2(494, 359, 256, 38), 10, "text")
 	_hint = _placed_label(Rect2(494, 397, 256, 13), 10, "muted")
 	_exchange_label = _placed_label(Rect2(760, 317, 190, 13), 10, "accent")
@@ -193,8 +201,12 @@ func _fit_canvas() -> void:
 	var factor := minf(_holder.size.x / CANVAS.x, _holder.size.y / CANVAS.y)
 	if factor <= 0.0:
 		return
-	_canvas.scale = Vector2.ONE * factor
-	_canvas.position = (_holder.size - CANVAS * factor) * 0.5
+	var next_scale := Vector2.ONE * factor
+	var next_position := (_holder.size - CANVAS * factor) * 0.5
+	if _canvas.scale != next_scale:
+		_canvas.scale = next_scale
+	if _canvas.position != next_position:
+		_canvas.position = next_position
 
 func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 	var label := _label(_canvas, "", font_size, role)
@@ -221,12 +233,17 @@ func _compact_button(b: Button) -> void:
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var style: StyleBox = b.get_theme_stylebox(state)
 		if style.content_margin_left != 3.0 or style.content_margin_top != 2.0:
-			var compact := style.duplicate() as StyleBox
-			compact.content_margin_left = 3.0
-			compact.content_margin_right = 3.0
-			compact.content_margin_top = 2.0
-			compact.content_margin_bottom = 2.0
-			b.add_theme_stylebox_override(state, compact)
+			var key := [palette_id, state]
+			var cached: Dictionary = shared_resources.comms_source_styles.get(key, {})
+			if cached.is_empty() or not is_same(cached.source, style):
+				var compact := style.duplicate() as StyleBox
+				compact.content_margin_left = 3.0
+				compact.content_margin_right = 3.0
+				compact.content_margin_top = 2.0
+				compact.content_margin_bottom = 2.0
+				cached = {"source": style, "compact": compact}
+				shared_resources.comms_source_styles[key] = cached
+			b.add_theme_stylebox_override(state, cached.compact)
 
 # Reuse final compact resources, not full-margin styles followed by a
 # second override. Only replace a theme slot when its resource changes.
@@ -484,13 +501,21 @@ func refresh_network(snapshot: Dictionary) -> void:
 	if _active_exchanges != active.size():
 		_active_exchanges = active.size()
 		_invalidate_header_if_changed()
-	_exchange_label.text = "EXCHANGES / %02d" % _active_exchanges
+	var caption := "EXCHANGES / %02d" % _active_exchanges
+	if _exchange_label.text != caption:
+		_exchange_label.text = caption
 	for i in range(_exchange_rows.size()):
 		var entry: String = active[i] if i < active.size() else ("NONE" if i == 0 else "")
-		_exchange_rows[i].text = entry.get_slice("\n",0)
-		_exchange_phases[i].text = entry.get_slice("\n",1) if entry.contains("\n") else ""
-		_exchange_rows[i].tooltip_text = entry
-		_exchange_phases[i].tooltip_text = entry
+		var heading := entry.get_slice("\n",0)
+		var phase := entry.get_slice("\n",1) if entry.contains("\n") else ""
+		if _exchange_rows[i].text != heading:
+			_exchange_rows[i].text = heading
+		if _exchange_phases[i].text != phase:
+			_exchange_phases[i].text = phase
+		if _exchange_rows[i].tooltip_text != entry:
+			_exchange_rows[i].tooltip_text = entry
+		if _exchange_phases[i].tooltip_text != entry:
+			_exchange_phases[i].tooltip_text = entry
 
 func _byte_progress(bytes: int, total: int) -> String:
 	if total <= 0:
@@ -715,8 +740,7 @@ func _update_detail() -> void:
 	_register_button("equip","EQUIP","equipment",true)
 	for group in [_hf_detail,_sat_detail]:
 		for child in group.get_children():
-			if child is Label:
-				child.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			if child is Label and child.tooltip_text != child.text:
 				child.tooltip_text = child.text
 
 func _update_buttons() -> void:
@@ -738,14 +762,16 @@ func _update_buttons() -> void:
 			var expanded: bool = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 			_button(id,"target","CAT" if expanded else (s.target if not s.target.is_empty() else "ORB --"),"navigation" if expanded else "local","catalogue" if expanded else "choose_target",s.target,expanded or (not s.track_requested and not data.active and not _predictions.is_empty()))
 			var shared_bay := _coupled() and id == "SAT-02"
-			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty(), [s.target] + pair_binding)
-			_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect, link_binding)
-			_button(id, "assign", data.rack if not data.rack.is_empty() else "NO NET", "local", "assign", data.rack, not data.active, pair_binding)
-			_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer, link_binding)
-			# One shared command bank, independent of which dish is TX.
+			# Publish each final binding once. Transient ordinary bindings on the
+			# shared bay used to cancel unchanged held navigation commands.
 			if shared_bay:
 				_button(id, "track", "SAT CTRL", "navigation", "satellite", "", true, pair_binding)
 				_button(id, "connect", "SAT DATA", "navigation", "satellite_data", "", true, pair_binding)
+			else:
+				_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty(), [s.target] + pair_binding)
+				_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect, link_binding)
+				_button(id, "assign", data.rack if not data.rack.is_empty() else "NO NET", "local", "assign", data.rack, not data.active, pair_binding)
+				_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer, link_binding)
 			for key in ["assign", "upload"]:
 				var button: Button = _controls[id+"/"+key]
 				button.visible = not shared_bay
@@ -799,11 +825,13 @@ func _art_rect(id: String) -> Rect2:
 	return Rect2(52+240*ANTENNAS.find(id), 77, 136, 136)
 
 func _fitted_art(id: String) -> Rect2:
-	var rect := _art_rect(id)
-	var dims: Array = ArtGeometry.GEOMETRY[_kind(id)]["size"]
-	var source := Vector2(dims[0], dims[1])
-	var scaled := source * minf(rect.size.x/source.x, rect.size.y/source.y)
-	return Rect2(rect.get_center()-scaled*0.5, scaled)
+	if not _fitted_art_cache.has(id):
+		var rect := _art_rect(id)
+		var dims: Array = ArtGeometry.GEOMETRY[_kind(id)]["size"]
+		var source := Vector2(dims[0], dims[1])
+		var scaled := source * minf(rect.size.x/source.x, rect.size.y/source.y)
+		_fitted_art_cache[id] = Rect2(rect.get_center()-scaled*0.5, scaled)
+	return _fitted_art_cache[id]
 
 func _point(id: String, xy: Array) -> Vector2:
 	var rect := _fitted_art(id)
@@ -811,7 +839,10 @@ func _point(id: String, xy: Array) -> Vector2:
 	return rect.position + Vector2(float(xy[0])/dims[0], float(xy[1])/dims[1]) * rect.size
 
 func _anchor(id: String, role: String) -> Vector2:
-	return _point(id, ArtGeometry.GEOMETRY[_kind(id)].anchors[role])
+	var key := id + "/" + role
+	if not _anchor_cache.has(key):
+		_anchor_cache[key] = _point(id, ArtGeometry.GEOMETRY[_kind(id)].anchors[role])
+	return _anchor_cache[key]
 
 func _region(id: String, role: String) -> PackedVector2Array:
 	var key := id + "/" + role
@@ -1074,15 +1105,21 @@ func _traffic_matches(id: String, sample: Dictionary) -> bool:
 	return data.get("state", "") == "LINKED" and data.get("rack", "") == sample.get("rack", "") and sample.get("rack", "") in RACKS
 
 func refresh_live(traffic: Dictionary, active_alerts: Array[Dictionary]) -> void:
-	_stale_faults.clear()
-	_stale_ice.clear()
+	var faults: Dictionary = {}
+	var ice: Dictionary = {}
 	for item in active_alerts:
 		if item.observation != Alerts.Observation.STALE:
 			continue
 		if item.source == "communications.electronics":
-			_stale_faults[item.equipment_id] = true
+			faults[item.equipment_id] = true
 		elif item.source == "communications.antenna" and item.id.ends_with("/ICE"):
-			_stale_ice[item.equipment_id] = true
+			ice[item.equipment_id] = true
+	# refresh()/selection already check equipment/routing keys. A live
+	# interval alone does not change the body; only changed stale flags do.
+	if faults != _stale_faults or ice != _stale_ice:
+		_stale_faults = faults
+		_stale_ice = ice
+		_invalidate_diagram_if_changed()
 	var interval: int = traffic.get("interval_end", -1)
 	if _traffic_interval == -2:
 		# On first entry/resume the previous interval is history, not live traffic.
@@ -1102,7 +1139,6 @@ func refresh_live(traffic: Dictionary, active_alerts: Array[Dictionary]) -> void
 		if not _traffic_matches(id, _traffic_pulses[id]):
 			_traffic_pulses.erase(id)
 	set_process(not _traffic_pulses.is_empty() and is_visible_in_tree())
-	_invalidate_diagram_if_changed()
 	_sync_traffic_visuals()
 
 func _visibility_changed() -> void:
@@ -1145,7 +1181,9 @@ func _logical_path(id: String, rack: String) -> Dictionary:
 			var span := points[i].distance_to(points[i+1])
 			spans.append(span)
 			length += span
-		_path_cache[key] = {"points": points, "length": length, "spans": spans}
+		var path := {"points": points, "length": length, "spans": spans}
+		path.make_read_only()
+		_path_cache[key] = path
 	return _path_cache[key]
 
 func _path_position(path: Dictionary, fraction: float) -> Vector2:
@@ -1236,6 +1274,7 @@ func _hatches(id: String, band: int) -> Array:
 				var line := PackedVector2Array([Vector2(x,bounds.end.y),Vector2(x+bounds.size.y,bounds.position.y)])
 				clipped.append_array(Geometry2D.intersect_polyline_with_polygon(line,poly))
 				x += spacing
+		clipped.make_read_only()
 		_hatch_cache[key] = clipped
 	return _hatch_cache[key]
 
@@ -1333,7 +1372,10 @@ func _sync_traffic_visuals() -> void:
 	if key != _traffic_visual_key:
 		_traffic_visual_key = key
 		_traffic_canvas.queue_redraw()
-	_animate_traffic()
+		_animate_traffic()
+	elif not _traffic_pulses.is_empty():
+		# A fresh interval may have the same counts but a reset phase.
+		_animate_traffic()
 
 func _animate_traffic() -> void:
 	var index := 0

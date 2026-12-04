@@ -4163,6 +4163,17 @@ func _test_comms_ordered_regions() -> void:
 	await process_frame
 	await process_frame
 	var comms = app._communications
+	check(comms._sequence == null and comms._progress == null and comms._check_rows.is_empty(), "COMMS does not construct hidden POST widgets")
+	var old_path: Dictionary = comms._logical_path("HF-01", "NET-01")
+	var old_hatches: Array = comms._hatches("SAT-01", 3)
+	var old_region: PackedVector2Array = comms._region("SAT-01", "selection_region")
+	var changed_region: PackedVector2Array = comms._region("SAT-01", "selection_region")
+	changed_region.append(Vector2(9999, 9999))
+	check(comms._region("SAT-01", "selection_region") == old_region and old_path.is_read_only() and old_hatches.is_read_only(), "Shared COMMS source geometry protects ordered polygon edits and read-only containers")
+	var old_button: Button = comms._controls["HF-01/power"]
+	var old_style: StyleBox = old_button.get_theme_stylebox("hover")
+	var old_port_style: StyleBox = comms._controls["HF-01/port"].get_theme_stylebox("disabled")
+	check(comms._controls["SAT-01/power"].get_theme_stylebox("hover") == old_style, "Equivalent compact inherited styles are shared within page")
 	check(comms._canvas.get_child(0) == comms._body_canvas and comms._canvas.get_child(1) == comms._header_canvas and comms._canvas.get_child(2) == comms._traffic_canvas, "COMMS ordered body before header and traffic")
 	check(comms._body_canvas.get_children() == [comms._routes_canvas, comms._pair_canvas, comms._equipment_root, comms._register_canvas], "COMMS preserves route/pair/equipment/register painter order")
 	var counts: Dictionary = {}
@@ -4225,6 +4236,13 @@ func _test_comms_ordered_regions() -> void:
 	await process_frame
 	var next = app._communications
 	check(next != comms and next._body_keys.size() == 9 and next._equipment_canvases.size() == 6, "COMMS reentry creates coherent independent regions")
+	check(next.shared_resources == app._presentation_resources and next._controls["HF-01/power"] != old_button and next._controls["HF-01/power"].get_theme_stylebox("hover") == old_style and next._controls["HF-01/port"].get_theme_stylebox("disabled") == old_port_style, "COMMS reentry shares immutable styles but not controls")
+	check(is_same(next._logical_path("HF-01", "NET-01"), old_path) and is_same(next._hatches("SAT-01", 3), old_hatches) and next._region("SAT-01", "selection_region") == old_region, "COMMS reentry reuses fixed logical geometry")
+	check(not is_same(next._body_keys, comms._body_keys) and not is_same(next._traffic_pulses, comms._traffic_pulses), "COMMS mutable presentation remains local")
+	app.page = "equipment"
+	app._render()
+	await process_frame
+	check(is_instance_valid(app._communications._sequence) and is_instance_valid(app._communications._progress) and app._communications._check_rows.size() == 5 and not app._communications._sequence.text.is_empty(), "EQUIP retains and updates full POST register")
 	app.queue_free()
 	await process_frame
 	if FileAccess.file_exists(path):
@@ -5209,6 +5227,14 @@ func _test_long_range_overview() -> void:
 	check(comms._traffic_ids() == ["HF-01", "SAT-LR"] and comms._traffic_ids().get_typed_builtin() == TYPE_STRING, "Coupled traffic identity list is a typed string array")
 	check(comms._uplink_data("SAT-01").rack.is_empty() and comms._uplink_data("SAT-02").rack.is_empty(), "Dormant LEO routing suppressed")
 	check(comms._controls["SAT-01/assign"].visible and not comms._controls["SAT-02/assign"].visible and comms._controls["SAT-02/connect"].text == "SAT DATA", "One paired command bank")
+	for key in ["SAT-02/track", "SAT-02/connect"]:
+		var paired_button: Button = comms._controls[key]
+		var final_binding: Dictionary = paired_button.get_meta("command")
+		paired_button.button_down.emit()
+		app._refresh_overview()
+		check(paired_button.has_meta("held_command") and is_same(paired_button.get_meta("command"), final_binding), "Unrelated refresh preserves paired navigation binding " + key)
+		if paired_button.has_meta("held_command"):
+			paired_button.remove_meta("held_command")
 	_comms_button(comms._controls["SAT-02/port"])
 	check(comms._assignment == "SAT-02" and comms._detail_title.text.contains("SAT-LR"), "Either physical port previews shared processor")
 	_comms_button(comms._controls["NET-01/port"])

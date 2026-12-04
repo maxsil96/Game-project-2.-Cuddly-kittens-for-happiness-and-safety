@@ -6,3 +6,14 @@ var particle_quads: Dictionary = {}
 var particle_textures: Dictionary = {}
 var service_hit_styles: Dictionary = {}
 var service_gauge_mask: ImageTexture
+
+# COMMS logical geometry is independent of layout and palette. Compact styles
+# are palette-specific. Source-style entries retain only the current source
+# and its compact copy per palette/state, not an unbounded theme history.
+var comms_fitted_art: Dictionary = {}
+var comms_anchors: Dictionary = {}
+var comms_regions: Dictionary = {}
+var comms_paths: Dictionary = {}
+var comms_hatches: Dictionary = {}
+var comms_styles: Dictionary = {}
+var comms_source_styles: Dictionary = {}

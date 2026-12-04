@@ -6210,11 +6210,26 @@ func _test_data_presentation_retention() -> void:
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
 	await process_frame
 
+func _data_fixed_geometry(view: DataAlignmentPage, shell: Shell) -> Array[Rect2]:
+	var result: Array[Rect2] = [shell.content.get_global_rect(), shell.alert_strip.get_global_rect(),
+		shell.buttons[5].get_global_rect(), view._archive_header.get_global_rect(),
+		view._register_frame.get_global_rect(), view._shelf_frame.get_global_rect(),
+		view._contents_frame.get_global_rect(), view._generated_open.get_global_rect()]
+	for row in view._generated_rows:
+		result.append(row.get_global_rect())
+	return result
+
+func _check_data_fixed_geometry(view: DataAlignmentPage, shell: Shell, expected: Array[Rect2], caption: String) -> void:
+	var actual := _data_fixed_geometry(view, shell)
+	for i in range(expected.size()):
+		check(actual[i].is_equal_approx(expected[i]), "%s geometry %d: %s vs %s" % [caption, i, actual[i], expected[i]])
+
 func _test_data_archive_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
 	var state := State.new()
 	state.archive.load_samples(0)
+	state.archive.load_narrative_preview(0)
 	var records: Array[Dictionary] = state.archive.index_readings()
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
@@ -6228,6 +6243,10 @@ func _test_data_archive_layout() -> void:
 			await process_frame
 			await process_frame
 			var workspace: Rect2 = shell.content.get_global_rect()
+			var expected_workspace := Rect2(shell.global_position + Vector2(16, 16), shell.size - Vector2(54, 16 + Shell.WORKSPACE_BOTTOM))
+			check(workspace.is_equal_approx(expected_workspace), "DATA workspace stays within fixed shell anchors: %s vs %s" % [workspace, expected_workspace])
+			var fixed_geometry := _data_fixed_geometry(view, shell)
+			var browser_footer: Rect2 = view._open.get_global_rect()
 			var header: Rect2 = view._archive_header.get_global_rect()
 			var register: Rect2 = view._register_frame.get_global_rect()
 			var shelf: Rect2 = view._shelf_frame.get_global_rect()
@@ -6255,8 +6274,28 @@ func _test_data_archive_layout() -> void:
 				_comms_click(view._shelf_space.get_global_rect().get_center())
 				check(view.category.is_empty() and view.library_id.is_empty() and view._dashboard.visible and view._open._active_press == 0, "Blank shelf closes binder and cancels held OPEN")
 				check(state.export_state() == baseline, "Blank-space navigation is presentation only")
+			if view.category != "CORRESPONDENCE":
+				view.set_category("CORRESPONDENCE")
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(view, shell, fixed_geometry, "Populated correspondence browser")
+			check(view._open.get_global_rect().is_equal_approx(browser_footer), "DATA browser action strip stays fixed when opening dense binder")
+			view.select_record("narrative.entertainment.01.v1")
+			await process_frame
+			_check_data_fixed_geometry(view, shell, fixed_geometry, "Selected correspondence")
+			var position := view.position()
 			shell.content.remove_child(view)
 			view.free()
+			var reader := DataAlignmentPage.new(palette, position, "narrative.entertainment.01.v1")
+			reader.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(reader)
+			reader.refresh(records, state.archive.revision, state.archive.record(reader.viewer_id))
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Correspondence reader")
+			check(contents.grow(1.0).encloses(reader._viewer_footer.get_global_rect()) and reader._viewer_scroll.size.y > 0, "DATA reader attachment and message remain inside fixed lower panel")
+			shell.content.remove_child(reader)
+			reader.free()
 	shell.queue_free()
 	await process_frame
 
@@ -6297,7 +6336,7 @@ func _test_data_narrative_preview() -> void:
 	check(browser_view.category == "CORRESPONDENCE" and browser_view.library_id.is_empty(), "Gap between icons is empty-space deselection")
 	check(file_cell.tooltip_text.is_empty() and browser_view._categories["CORRESPONDENCE"].tooltip_text.is_empty() and browser_view._metadata.tooltip_text.is_empty(), "DATA does not restore floating tooltips")
 	var bounds: Rect2 = browser_view._contents_frame.get_global_rect()
-	check(bounds.grow(1.0).encloses(browser_view._open.get_global_rect()) and bounds.grow(1.0).encloses(browser_view._rows[9].get_global_rect()) and browser_view._open.get_global_rect().end.y <= app.shell.content.get_global_rect().end.y + 1.0, "Ten larger file cells and footer fit contents panel")
+	check(bounds.grow(1.0).encloses(browser_view._open.get_global_rect()) and bounds.grow(1.0).encloses(browser_view._browser_scroll.get_global_rect()) and browser_view._open.get_global_rect().end.y <= app.shell.content.get_global_rect().end.y + 1.0, "File viewport and fixed footer fit contents panel")
 	app._archive_page.select_record("narrative.entertainment.01.v1")
 	_tap_button_signals(app._archive_page._open)
 	check(app.page == "data_record" and app._archive_page._viewer_title.text == "Entertainment Channels update (1)" and app._archive_page._viewer_mode.text == "SUBJECT:", "Mail reader presents the actual subject")

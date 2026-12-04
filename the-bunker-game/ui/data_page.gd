@@ -122,6 +122,8 @@ var _shelf_frame: PanelContainer
 var _shelf_space: Control
 var _contents_space: Control
 var _contents_frame: PanelContainer
+var _contents_host: Control
+var _browser_scroll: ScrollContainer
 var _binder_styles := StyleBoxEmpty.new()
 
 func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, software_id: String = "") -> void:
@@ -158,7 +160,7 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 	parent.add_child(button)
 	return button
 
-func _panel(parent: Control, expand: bool = false) -> VBoxContainer:
+func _panel(parent: Control, expand: bool = false, bounded: bool = false) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	var frame := Palettes.style(palette_id, "background", "border" if workspace == "ARCHIVE" else "border_bright")
 	if workspace == "ARCHIVE":
@@ -171,7 +173,18 @@ func _panel(parent: Control, expand: bool = false) -> VBoxContainer:
 	parent.add_child(panel)
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 4)
-	panel.add_child(stack)
+	if bounded:
+		# Only the lower archive panel has variable content. A plain Control
+		# supplies a local layout boundary so child minimum sizes cannot
+		# enlarge the surrounding instrument or shared shell workspace.
+		_contents_host = Control.new()
+		_contents_host.mouse_filter = Control.MOUSE_FILTER_PASS
+		_contents_host.clip_contents = true
+		panel.add_child(_contents_host)
+		_contents_host.add_child(stack)
+		stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	else:
+		panel.add_child(stack)
 	return stack
 
 func _build_header() -> void:
@@ -320,8 +333,8 @@ func _build_archive() -> void:
 	_shelf_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_shelf_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	binders.add_child(_shelf_space)
-	var contents := _panel(right, true)
-	_contents_frame = contents.get_parent()
+	var contents := _panel(right, true, true)
+	_contents_frame = _contents_host.get_parent()
 	_contents_frame.mouse_filter = Control.MOUSE_FILTER_STOP
 	_contents_frame.gui_input.connect(_empty_contents_input)
 	contents.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -339,6 +352,20 @@ func _build_archive() -> void:
 	_browser.mouse_filter = Control.MOUSE_FILTER_PASS
 	_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	contents.add_child(_browser)
+	# Keep the action strip outside the scrolling content. At ordinary
+	# font sizes all three rows can fit; scroll only for overflow.
+	_browser_scroll = ScrollContainer.new()
+	_browser_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_browser_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_browser_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_browser_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_browser.add_child(_browser_scroll)
+	var file_area := VBoxContainer.new()
+	file_area.mouse_filter = Control.MOUSE_FILTER_PASS
+	file_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	file_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	file_area.add_theme_constant_override("separation", SECTION_GAP)
+	_browser_scroll.add_child(file_area)
 	var grid := GridContainer.new()
 	grid.columns = LIBRARY_COLUMNS
 	# Keep icon pitch fixed instead of spreading files across the full
@@ -347,7 +374,7 @@ func _build_archive() -> void:
 	grid.add_theme_constant_override("h_separation", FILE_COLUMN_GAP)
 	grid.add_theme_constant_override("v_separation", FILE_ROW_GAP)
 	grid.mouse_filter = Control.MOUSE_FILTER_PASS
-	_browser.add_child(grid)
+	file_area.add_child(grid)
 	for i in range(LIBRARY_ROWS):
 		# The cell is layout only. The icon is the sole command hit target;
 		# its separately anchored label and surrounding gaps are background.
@@ -361,7 +388,7 @@ func _build_archive() -> void:
 	_contents_space = Control.new()
 	_contents_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_contents_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_browser.add_child(_contents_space)
+	file_area.add_child(_contents_space)
 	var footer := HBoxContainer.new()
 	_browser.add_child(footer)
 	_metadata = _label(footer, "", 11, "muted")
@@ -480,6 +507,7 @@ func _build_viewer(parent: Control) -> void:
 	_viewer_scroll = ScrollContainer.new()
 	_viewer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_viewer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_viewer_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_reader_content.add_child(_viewer_scroll)
 	_viewer_body = _label(_viewer_scroll, "", 14, "text")
 	_viewer_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -799,6 +827,11 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 		page_number, id, pane == active_pane]
 	if _pane_keys.get(pane, []) == key:
 		return page_number
+	var previous_key: Array = _pane_keys.get(pane, [])
+	if pane == "library" and is_instance_valid(_browser_scroll) and (previous_key.is_empty() or previous_key[0] != key[0] or previous_key[1] != page_number):
+		# New collection/page starts at the top. Ordinary selection and
+		# unrelated publications do not reset the local scrolling position.
+		_browser_scroll.scroll_vertical = 0
 	_pane_keys[pane] = key
 	for i in range(rows.size()):
 		var row: CommandButton = rows[i]

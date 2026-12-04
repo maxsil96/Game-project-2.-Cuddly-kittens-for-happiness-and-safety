@@ -6140,16 +6140,45 @@ func _test_data_presentation_retention() -> void:
 	view.select_record("sample.document.v1")
 	var collection: Array = view._library
 	var style := view._rows[0].get_theme_stylebox("normal")
+	var art: Texture2D = view._rows[0].icon
+	var pane_key: Array = view._pane_keys["library"]
+	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and view._categories["DOCUMENTS"].icon == DataAlignmentPage.BINDER_ART and view._categories["DOCUMENTS"].text.contains("*"), "DATA graphical assets and live unread indication")
 	var updated: Array[Dictionary] = records.duplicate(true)
 	for item in updated:
 		if not item.authored:
 			item.read = true
 	view.refresh(updated, initial_revision + 1)
-	check(is_same(collection, view._library) and view._rows[0].get_theme_stylebox("normal") == style, "Unrelated generated publication retains selected library and style")
+	check(is_same(collection, view._library) and view._rows[0].get_theme_stylebox("normal") == style and is_same(pane_key, view._pane_keys["library"]) and view._rows[0].icon == art, "Unrelated generated publication retains selected library, pane binding and artwork")
 	view._open.button_down.emit()
 	view.set_category("SOFTWARE")
 	view.set_category("DOCUMENTS")
 	check(view._open._active_press == 0, "Binder changes invalidate held OPEN")
+	view._header_sort.button_down.emit()
+	view.set_category("SOFTWARE")
+	check(view._header_sort._active_press == 0, "Held sort cannot cross binder context")
+	view.set_category("DOCUMENTS")
+	var many: Array[Dictionary] = records.duplicate(true)
+	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return record.id == "sample.document.v1")[0]
+	for i in range(24):
+		var fixture := template.duplicate(true)
+		fixture.id = "fixture.%02d" % i
+		fixture.title = "Fixture %02d" % (23 - i)
+		many.append(fixture)
+	var generated: Dictionary = records.filter(func(record: Dictionary) -> bool: return not record.authored)[0].duplicate(true)
+	generated.id = "fixture.durable"
+	generated.routine = false
+	generated.category = "DOCUMENTS"
+	many.append(generated)
+	view.refresh(many, initial_revision + 2)
+	check(view._library.size() == 25 and view._generated.size() == 2 and view._rows.size() == DataAlignmentPage.LIBRARY_ROWS, "DATA bounded library and durable generated partition")
+	view.select_record("fixture.00")
+	view.toggle_sort()
+	check(view.library_id == "fixture.00" and view.library_page == 2 and not view._open.disabled, "Name sort retains exact selection on later page")
+	view.change_page(-1)
+	view.move_selection(1)
+	check(view.library_page == 1 and view.library_id == view._library[DataAlignmentPage.LIBRARY_ROWS].id, "Native selection begins at current browser page")
+	view.set_category("SOFTWARE")
+	check(view._rows[0].icon == DataAlignmentPage.FILE_ART["SOFTWARE"] and not view._rows[1].visible and view._rows[1].icon == null, "Reused file cells replace artwork and hide vacant cells")
 	var old_row: int = view._rows[0].get_instance_id()
 	view.free()
 	var reader := DataAlignmentPage.new("amber", {}, "sample.weather.live")
@@ -6174,7 +6203,7 @@ func _test_data_presentation_retention() -> void:
 	next.refresh(records, initial_revision)
 	next.set_category("DOCUMENTS")
 	next.select_record("sample.document.v1")
-	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style, "DATA reentry shares styles, not controls")
+	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].icon == art, "DATA reentry shares artwork and styles, not controls")
 	next.free()
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
 	await process_frame

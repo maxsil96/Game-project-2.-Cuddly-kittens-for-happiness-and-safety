@@ -85,7 +85,7 @@ Contextual interaction follows actual content: read text, view images, play medi
 
 ### Structural implementation checkpoint
 
-The first structural slice introduces the compact header, separate generated register and authored category shelf, common bounded browser, counts dashboard, sorting and full-workspace reader. Binder labels and record representations are provisional native controls; palette-aware SVG artwork and final visual refinement follow separately. The existing five authored categories map to the corresponding binder labels; MEDIA is an empty presentation category pending actual media definitions. No save schema changes.
+The first structural slice introduces the compact header, separate generated register and authored category shelf, common bounded browser, counts dashboard, sorting and full-workspace reader. The graphical pass uses palette-tinted SVG coverage masks on retained native buttons, live binder codes/counts with an unread asterisk and full-name/count tooltips, and inverted selection. The browser has twelve reusable cells (three columns), category-specific compact icons, hidden vacant cells and a slim action strip. Generated register retains seven rows. Visible pane updates are keyed by independent publication/collection generations, page and selection. Final proportions and artwork remain subject to rendered owner review. The existing five authored categories map to the corresponding binder labels; MEDIA is an empty presentation category pending actual media definitions. No save schema changes.
 
 ### Presentation development and scope
 

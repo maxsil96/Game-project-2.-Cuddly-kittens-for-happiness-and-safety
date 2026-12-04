@@ -16,6 +16,16 @@ const SOFTWARE_EXAMPLES := {
 	"demo.utility": {"title": "Data decoder", "kind": "UTILITY", "version": "1.00 (EXAMPLE)", "target": "Local records (example)", "description": "Illustrates an operator utility. A future decoder will accept a retained record and appropriate key material. Processing is not implemented."}
 }
 const ROWS := 7
+const LIBRARY_ROWS := 12
+const BINDER_ART = preload("res://assets/illustrations/data_binder.svg")
+const FILE_ART := {
+	"DOCUMENTS": preload("res://assets/illustrations/data_manual.svg"),
+	"CORRESPONDENCE": preload("res://assets/illustrations/data_message.svg"),
+	"SOFTWARE": preload("res://assets/illustrations/data_package.svg"),
+	"MEDIA": preload("res://assets/illustrations/data_media.svg"),
+	"INFRASTRUCTURE": preload("res://assets/illustrations/data_directory.svg"),
+	"ENVIRONMENTAL": preload("res://assets/illustrations/data_research.svg")
+}
 const FILTERS := ["DOCUMENTS", "CORRESPONDENCE", "SOFTWARE", "MEDIA", "INFRASTRUCTURE", "ENVIRONMENTAL"]
 const BINDER_NAMES := {"DOCUMENTS": "MANUALS", "CORRESPONDENCE": "MESSAGES", "SOFTWARE": "SOFTWARE", "MEDIA": "MEDIA", "INFRASTRUCTURE": "DIRECTORY", "ENVIRONMENTAL": "RESEARCH"}
 const BINDER_CODES := {"DOCUMENTS": "MNL", "CORRESPONDENCE": "MSG", "SOFTWARE": "PKG", "MEDIA": "AV", "INFRASTRUCTURE": "NET", "ENVIRONMENTAL": "SCI"}
@@ -31,6 +41,13 @@ var library_page := 0
 var _generated: Array[Dictionary] = []
 var _library: Array[Dictionary] = []
 var _groups: Dictionary = {}
+var _group_versions: Dictionary = {}
+var _generated_version := 0
+var _library_version := 0
+var _generated_indices: Dictionary = {}
+var _library_indices: Dictionary = {}
+var _pane_keys: Dictionary = {}
+var _category_unread: Dictionary = {}
 var _generated_rows: Array[Button] = []
 var _generated_open: CommandButton
 var _generated_prev: CommandButton
@@ -65,7 +82,6 @@ var _category_counts: Dictionary = {}
 var _header_caption := ""
 var _software_examples_available := false
 var _visible_key: Array = []
-var _visible_indices: Dictionary = {}
 var _viewer_content_key: Array = []
 var _index := -1
 var _rows: Array[Button] = []
@@ -75,7 +91,6 @@ var _metadata: Label
 var _open: CommandButton
 var _older: Button
 var _newer: Button
-var _sort: Button
 var _viewer_title: Label
 var _viewer_meta: Label
 var _viewer_body: Label
@@ -83,9 +98,7 @@ var _viewer_scroll: ScrollContainer
 var _initial_scroll := 0
 var _header_counts: Label
 var _header_mode: Label
-var _last_row_id := ""
-var _last_row_index := -1
-var _header_sort: Button
+var _header_sort: CommandButton
 
 func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, software_id: String = "") -> void:
 	palette_id = palette
@@ -159,12 +172,6 @@ func _build_header() -> void:
 		_workspace_buttons[name] = button
 	_summary = _label(lower, "", 12, "accent")
 	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if workspace == "ARCHIVE" and viewer_id.is_empty():
-		_header_sort = _button(lower, "NEWEST FIRST", toggle_sort)
-		_header_sort.custom_minimum_size.x = 130
-	elif workspace == "ARCHIVE":
-		_index_button = _button(lower, "RECORD INDEX", _request_index)
-		_index_button.custom_minimum_size.x = 130
 
 func _build_archive_header() -> void:
 	var header := _panel(self)
@@ -184,7 +191,7 @@ func _build_archive_header() -> void:
 	_header_counts = _label(top, "", 12, "text_bright")
 	_header_counts.size_flags_horizontal = Control.SIZE_SHRINK_END
 	if viewer_id.is_empty():
-		_header_sort = _button(top, "SORT: TIME", toggle_sort)
+		_header_sort = _action_button(top, "SORT: TIME", toggle_sort)
 		_header_sort.custom_minimum_size.x = 100
 	else:
 		_index_button = _button(top, "RECORD INDEX", _request_index)
@@ -242,9 +249,13 @@ func _build_archive() -> void:
 	for name in FILTERS:
 		var button := CommandButton.new()
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(42, 72)
-		button.add_theme_font_size_override("font_size", 11)
-		button.set_command_binding(["binder", name])
+		button.custom_minimum_size = Vector2(46, 84)
+		button.add_theme_font_size_override("font_size", 10)
+		button.icon = BINDER_ART
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		button.add_theme_constant_override("h_separation", 2)
+		button.set_command_binding(["binder", name, false])
 		button.command_pressed.connect(set_category.bind(name))
 		binders.add_child(button)
 		_categories[name] = button
@@ -252,6 +263,7 @@ func _build_archive() -> void:
 	shelf_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	binders.add_child(shelf_space)
 	var contents := _panel(right, true)
+	contents.mouse_filter = Control.MOUSE_FILTER_PASS
 	contents.gui_input.connect(_empty_contents_input)
 	_library_summary = _label(contents, "", 12, "accent")
 	_library_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -265,14 +277,20 @@ func _build_archive() -> void:
 	contents.add_child(_browser)
 	var grid := GridContainer.new()
 	grid.columns = 3
-	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid.mouse_filter = Control.MOUSE_FILTER_PASS
 	_browser.add_child(grid)
-	for i in range(ROWS):
+	for i in range(LIBRARY_ROWS):
 		var item := _record_button(grid, "library")
-		item.custom_minimum_size.y = 44
+		item.custom_minimum_size = Vector2(100, 44)
 		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		item.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		item.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		item.add_theme_constant_override("h_separation", 4)
 		_rows.append(item)
+	var empty_space := Control.new()
+	empty_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	empty_space.mouse_filter = Control.MOUSE_FILTER_STOP
+	empty_space.gui_input.connect(_empty_contents_input)
+	_browser.add_child(empty_space)
 	var footer := HBoxContainer.new()
 	_browser.add_child(footer)
 	_metadata = _label(footer, "", 11, "muted")
@@ -304,8 +322,9 @@ func _action_button(parent: Control, caption: String, callback: Callable) -> Com
 	return button
 
 func _empty_contents_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+	if not category.is_empty() and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		library_id = ""
+		active_pane = "library"
 		_reset_double_click()
 		_sync_register()
 
@@ -420,10 +439,12 @@ func _index_publication() -> void:
 	var groups: Dictionary = {}
 	var generated: Array[Dictionary] = []
 	_category_counts = {}
+	_category_unread = {}
 	_unread_total = 0
 	for name in FILTERS:
 		groups[name] = []
 		_category_counts[name] = 0
+		_category_unread[name] = 0
 	for record in _records:
 		_records_by_id[record.id] = record
 		if not record.routine and not record.read:
@@ -432,15 +453,18 @@ func _index_publication() -> void:
 			if groups.has(record.category):
 				groups[record.category].append(record)
 				_category_counts[record.category] += 1
+				if not record.read:
+					_category_unread[record.category] += 1
 		else:
 			generated.append(record)
 	if generated != _generated:
 		_generated = generated
+		_generated_version += 1
+		_generated_indices = _build_indices(_generated)
 	for name in FILTERS:
-		if groups[name] != _groups.get(name, []):
+		if not _groups.has(name) or groups[name] != _groups[name]:
 			_groups[name] = groups[name]
-		elif not _groups.has(name):
-			_groups[name] = []
+			_group_versions[name] = int(_group_versions.get(name, 0)) + 1
 	_header_caption = "TOTAL %02d   UNREAD %02d" % [_records.size(), _unread_total]
 	_software_examples_available = bool(_records_by_id.get("sample.software.v1", {}).get("sample", false))
 
@@ -454,7 +478,7 @@ func position() -> Dictionary:
 
 func _sync_visible() -> void:
 	var source: Array = _groups.get(category, [])
-	var key: Array = [category, newest_first, source]
+	var key: Array = [category, newest_first, _group_versions.get(category, 0)]
 	if key == _visible_key:
 		return
 	_visible_key = key
@@ -464,6 +488,18 @@ func _sync_visible() -> void:
 		_library.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			var comparison: int = String(a.title).nocasecmp_to(String(b.title))
 			return a.id < b.id if comparison == 0 else comparison < 0)
+	_library_version += 1
+	_library_indices = _build_indices(_library)
+
+func _build_indices(records: Array[Dictionary]) -> Dictionary:
+	var result := {}
+	for i in range(records.size()):
+		result[records[i].id] = i
+	return result
+
+func _record_index(pane: String, id: String) -> int:
+	var indices := _generated_indices if pane == "generated" else _library_indices
+	return indices.get(id, -1)
 
 func _state_text(record: Dictionary) -> String:
 	return "ROUTINE" if record.routine else ("READ" if record.read else "UNREAD")
@@ -493,6 +529,10 @@ func _style_selection(button: Button, selected: bool) -> void:
 	button.add_theme_stylebox_override("hover_pressed", normal if selected else hover)
 	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 		button.add_theme_color_override(role, Palettes.color(palette_id, "background" if selected else "text_bright"))
+	# SVGs are neutral coverage masks, tinted by the active palette. The
+	# imported texture is shared; selection never regenerates the artwork.
+	for role in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color"]:
+		button.add_theme_color_override(role, Palettes.color(palette_id, "background" if selected else "accent"))
 
 func _reset_double_click() -> void:
 	_last_clicked_row = null
@@ -522,59 +562,69 @@ func _choose_record(row: CommandButton, pane: String) -> void:
 
 func _sync_categories() -> void:
 	for name in FILTERS:
-		var button: Button = _categories[name]
-		var caption := "%s\n%02d\n○" % [BINDER_CODES[name], _category_counts.get(name, 0)]
+		var button: CommandButton = _categories[name]
+		var count: int = _category_counts.get(name, 0)
+		var unread: int = _category_unread.get(name, 0)
+		var caption := "%s\n%02d%s" % [BINDER_CODES[name], count, "*" if unread > 0 else ""]
 		if button.text != caption:
 			button.text = caption
-		button.tooltip_text = BINDER_NAMES[name]
+		var hint := "%s / %d RECORDS / %d UNREAD" % [BINDER_NAMES[name], count, unread]
+		if button.tooltip_text != hint:
+			button.tooltip_text = hint
+		button.set_command_binding(["binder", name, category == name])
 		_style_selection(button, category == name)
 
 func _sync_register() -> void:
 	_sync_header_counts()
 	_sync_categories()
 	_sync_visible()
-	# Reentry may originate from an exact remote record on a later page.
-	if revision >= 0 and not library_id.is_empty() and not category.is_empty():
-		var selected_at := _find_record(_library, library_id)
-		if selected_at >= 0:
-			library_page = floori(selected_at / float(ROWS))
 	_dashboard.visible = category.is_empty()
 	_browser.visible = not category.is_empty()
 	_set_label_text(_dashboard_total, "TOTAL RECORDS   %02d" % _records.size())
 	_set_label_text(_dashboard_unread, "UNREAD          %02d" % _unread_total)
 	_set_label_text(_library_summary, "// INFORMATION OVERVIEW" if category.is_empty() else "// " + BINDER_NAMES[category])
-	_header_sort.text = "SORT: TIME" if newest_first else "SORT: NAME"
+	var sort_caption := "SORT: TIME" if newest_first else "SORT: NAME"
+	if _header_sort.text != sort_caption:
+		_header_sort.text = sort_caption
 	_header_sort.disabled = category.is_empty()
+	_header_sort.set_command_binding([] if category.is_empty() else ["sort", category, newest_first])
 	generated_page = _sync_pane("generated", _generated, _generated_rows, generated_page, _generated_prev, _generated_next, _generated_open)
 	library_page = _sync_pane("library", _library, _rows, library_page, _newer, _older, _open)
 	_set_label_text(_generated_summary, "%02d RECORDS / PAGE %02d" % [_generated.size(), generated_page + 1])
 	var entry: Dictionary = _records_by_id.get(library_id, {})
-	_set_label_text(_metadata, "%02d RECORDS" % _library.size() if entry.is_empty() else String(entry.title))
+	_set_label_text(_metadata, "%02d RECORDS / PAGE %02d" % [_library.size(), library_page + 1] if entry.is_empty() else "%s / %s" % [entry.title, _state_text(entry)])
+	var hint := "" if entry.is_empty() else _metadata_text(entry)
+	if _metadata.tooltip_text != hint:
+		_metadata.tooltip_text = hint
 	_visible = _generated if active_pane == "generated" else _library
 	selected_id = generated_id if active_pane == "generated" else library_id
-	_index = _find_record(_visible, selected_id)
+	_index = _record_index(active_pane, selected_id)
 	slots_changed.emit()
-
-func _find_record(records: Array[Dictionary], id: String) -> int:
-	for i in range(records.size()):
-		if records[i].id == id:
-			return i
-	return -1
 
 func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], page_number: int,
 		prev: CommandButton, next: CommandButton, open: CommandButton) -> int:
 	var id := generated_id if pane == "generated" else library_id
-	if _find_record(records, id) < 0:
+	var at := _record_index(pane, id)
+	var capacity := rows.size()
+	if at < 0:
 		id = ""
+	else:
+		# Keep exact selected record visible if a newer receipt changes its page.
+		page_number = floori(at / float(capacity))
 	if pane == "generated":
 		generated_id = id
 	else:
 		library_id = id
-	page_number = clampi(page_number, 0, maxi(0, ceili(records.size() / float(ROWS)) - 1))
+	page_number = clampi(page_number, 0, maxi(0, ceili(records.size() / float(capacity)) - 1))
+	var key: Array = [_generated_version if pane == "generated" else _library_version,
+		page_number, id, pane == active_pane]
+	if _pane_keys.get(pane, []) == key:
+		return page_number
+	_pane_keys[pane] = key
 	for i in range(rows.size()):
 		var row: CommandButton = rows[i]
-		var at := page_number * ROWS + i
-		var record: Dictionary = records[at] if at < records.size() else {}
+		var slot := page_number * capacity + i
+		var record: Dictionary = records[slot] if slot < records.size() else {}
 		var target: String = record.get("id", "")
 		if row.get_meta("record_id", "") != target:
 			if row == _last_clicked_row:
@@ -583,19 +633,25 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			row.set_meta("record_id", target)
 		row.set_command_binding([] if target.is_empty() else ["select", pane, target])
 		row.disabled = target.is_empty()
+		if pane == "library":
+			row.visible = not target.is_empty()
+			var texture: Texture2D = FILE_ART.get(record.get("category", ""), null)
+			if row.icon != texture:
+				row.icon = texture
 		var caption := "—"
 		if not record.is_empty():
 			caption = "%s\n%s%s" % [_stamp(record.received_at) if pane == "generated" else _state_text(record), record.title, " / SAMPLE" if record.sample else ""]
 		if row.text != caption:
 			row.text = caption
-		row.tooltip_text = record.get("title", "")
+		var hint: String = record.get("title", "")
+		if row.tooltip_text != hint:
+			row.tooltip_text = hint
 		_style_selection(row, not target.is_empty() and target == id and pane == active_pane)
 	prev.disabled = page_number == 0
-	next.disabled = (page_number + 1) * ROWS >= records.size()
-	prev.set_command_binding([] if prev.disabled else ["page", pane, category if pane == "library" else "", page_number, -1])
-	next.set_command_binding([] if next.disabled else ["page", pane, category if pane == "library" else "", page_number, 1])
-	var at := _find_record(records, id)
-	open.disabled = at < 0 or floori(at / float(ROWS)) != page_number
+	next.disabled = (page_number + 1) * capacity >= records.size()
+	prev.set_command_binding([] if prev.disabled else ["page", pane, category if pane == "library" else "", page_number, -1, records[(page_number - 1) * capacity].id])
+	next.set_command_binding([] if next.disabled else ["page", pane, category if pane == "library" else "", page_number, 1, records[(page_number + 1) * capacity].id])
+	open.disabled = at < 0 or floori(at / float(capacity)) != page_number
 	open.set_command_binding([] if open.disabled else ["open", pane, id])
 	return page_number
 
@@ -653,14 +709,14 @@ func select_record(id: String) -> void:
 	if record.authored:
 		if record.category != category:
 			return
-		var at := _find_record(_library, id)
+		var at := _record_index("library", id)
 		if at < 0:
 			return
 		active_pane = "library"
 		library_id = id
-		library_page = floori(at / float(ROWS))
+		library_page = floori(at / float(LIBRARY_ROWS))
 	else:
-		var at := _find_record(_generated, id)
+		var at := _record_index("generated", id)
 		if at < 0:
 			return
 		active_pane = "generated"
@@ -671,7 +727,9 @@ func select_record(id: String) -> void:
 
 func move_selection(direction: int) -> void:
 	if not _visible.is_empty():
-		select_record(_visible[clampi(_index + direction, 0, _visible.size() - 1)].id)
+		var first := (generated_page * ROWS) if active_pane == "generated" else (library_page * LIBRARY_ROWS)
+		var target := first if _index < 0 else _index + direction
+		select_record(_visible[clampi(target, 0, _visible.size() - 1)].id)
 
 func _page_pane(pane: String, direction: int) -> void:
 	active_pane = pane
@@ -693,8 +751,8 @@ func toggle_sort() -> void:
 	newest_first = not newest_first
 	_reset_double_click()
 	_sync_visible()
-	var at := _find_record(_library, library_id)
-	library_page = floori(at / float(ROWS)) if at >= 0 else 0
+	var at := _record_index("library", library_id)
+	library_page = floori(at / float(LIBRARY_ROWS)) if at >= 0 else 0
 	_sync_register()
 
 func _open_pane(pane: String) -> void:
@@ -727,6 +785,22 @@ func command_slots() -> Dictionary:
 	if not category.is_empty():
 		slots[5] = ["SORT", "sort"]
 	return slots
+
+# Contextual held keys bind to the exact intended next/previous identity,
+# not just the current selection, which may remain unchanged on receipt.
+func command_context(action: String) -> Array:
+	var result := [position()]
+	if action in ["prev", "next"] and not _visible.is_empty():
+		var first := generated_page * ROWS if active_pane == "generated" else library_page * LIBRARY_ROWS
+		var target := first if _index < 0 else _index + (-1 if action == "prev" else 1)
+		result.append(_visible[clampi(target, 0, _visible.size() - 1)].id)
+	elif action in ["page_prev", "page_next"]:
+		var first := generated_page * ROWS if active_pane == "generated" else library_page * LIBRARY_ROWS
+		var capacity := ROWS if active_pane == "generated" else LIBRARY_ROWS
+		var target := first + (-capacity if action == "page_prev" else capacity)
+		if target >= 0 and target < _visible.size():
+			result.append(_visible[target].id)
+	return result
 
 func execute(action: String) -> void:
 	match action:

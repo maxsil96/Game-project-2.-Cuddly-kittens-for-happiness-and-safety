@@ -264,7 +264,7 @@ func _context_binding(slot: int) -> Array:
 func _command_context(slot: int, action: String) -> Variant:
 	match action:
 		"data_action":
-			return [_data_commands.get(slot, []), _archive_page.position()]
+			return [_data_commands.get(slot, []), _archive_page.command_context(_data_commands[slot][1])]
 		"data_back":
 			return _archive_page.position()
 		"control":

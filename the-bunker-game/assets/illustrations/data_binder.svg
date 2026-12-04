@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="30" height="46" viewBox="0 0 30 46">
+  <title>Meridian DATA binder interface symbol</title>
+  <desc>Palette-tinted alpha mask; no live text, state or physical storage implication.</desc>
+  <g fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="square" stroke-linejoin="miter">
+    <g id="spine" stroke-width="1"><path d="M3 3 L6 1 H25 L28 4 V43 L25 45 H3 Z" fill="#fff" fill-opacity=".09"/><path d="M3 3 H25 V45 M25 3 L28 4 M7 4 V43" stroke-opacity=".65"/><path d="M9 5 H23 V25 H9 Z" fill="#fff" fill-opacity=".14"/><path d="M11 8 H21 M11 11 H21 M11 14 H19 M11 20 H21 M11 22 H17" stroke-opacity=".8"/><path d="M9 27 H23 M9 29 H23" stroke-opacity=".5"/></g><g id="finger-hole"><circle cx="16" cy="36" r="4.3" stroke-width="1.5"/><circle cx="16" cy="36" r="2.6" stroke-opacity=".5"/><path d="M10 42 H22" stroke-opacity=".7"/></g>
+  </g>
+</svg>

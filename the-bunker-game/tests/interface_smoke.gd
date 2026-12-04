@@ -3113,10 +3113,26 @@ func _test_warehouse() -> void:
 	check(view._readings.racks.size() == 4 and view._stock_key[0][1].size() == 20
 		and view._readings.racks[0].stored == 80, "Warehouse initial live occupancy")
 	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 360), "Warehouse shared rack artwork has authored extent")
+	check(WarehousePage.DOCK_ART.get_size() == Vector2(432, 264)
+		and WarehousePage.HANDLER_ART.get_size() == Vector2(160, 72), "Warehouse dock and vehicle artwork extents")
 	for i in range(2):
+		var dock_art := WarehousePage.dock_art_rect(i)
+		var bay := WarehousePage.dock_bay_rect(i)
+		var parked := WarehousePage.carriage_pose(i, {})
+		var bounds := WarehousePage.carriage_bounds(parked.position, parked.angle)
+		check(WarehousePage.DOCK_RECTS[i].encloses(dock_art) and dock_art.encloses(bay)
+			and bay.encloses(bounds) and is_equal_approx(absf(parked.angle), PI * 0.5),
+			"Warehouse parked handler aligns with vertical bay and clears rear machinery")
+		check(WarehousePage.carriage_bounds(Vector2.ZERO, 0.0) == WarehousePage.CAR_RECT
+			and WarehousePage.CAR_RECT.encloses(WarehousePage.CAR_CARGO_RECT),
+			"Warehouse vehicle hit bounds and cargo cradle share art coordinates")
+		check(is_equal_approx(absf(view._carriages[i].rotation), PI * 0.5)
+			and view._hits[WarehousePage.Model.Inventory.HANDLERS[i]].encloses(bounds),
+			"Warehouse parked art and native hit geometry follow actual displayed pose")
 		var spur := WarehousePage.dock_spur(i)
 		var cross := WarehousePage.crossover(i)
-		check(spur[0] == WarehousePage._dock_position(i) and spur[-1].y == WarehousePage.RAIL_Y[1]
+		check(spur[0] == WarehousePage._dock_position(i) and spur[1] == dock_art.position + Vector2(54, 0)
+			and spur[-1].y == WarehousePage.RAIL_Y[1]
 			and cross[0].y == WarehousePage.RAIL_Y[1] and cross[-1].y == WarehousePage.RAIL_Y[0],
 			"Warehouse both dock leads join lower rail and crossover joins upper")
 		var source := Vector2(375, WarehousePage.RAIL_Y[i])
@@ -3201,6 +3217,8 @@ func _test_warehouse() -> void:
 	check(view._carriages[0] == h1 and view._carriages[1] == h2 and h1.position != start
 		and view._readings.equipment["HND-01"].job.picked
 		and view._readings.equipment["HND-02"].job.picked, "Warehouse retained glyphs track actual pickup boundary")
+	check(is_zero_approx(h1.rotation) and is_zero_approx(h2.rotation),
+		"Warehouse loaded carriages align to their through rails")
 	var captured := session.state.export_state()
 	var pos := h1.position
 	view._process(99.0)

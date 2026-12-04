@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="432" height="264" viewBox="0 0 108 66">
+  <title>Meridian handler maintenance dock / orthographic plan v1</title>
+  <desc>Fixed service assembly, open north rail entrance (54,0), parked handler center (54,30), 26-wide bay and rear equipment bank toward south. Static monochrome scaffold only.</desc>
+  <g fill="none" stroke="#fff" stroke-linecap="square" stroke-linejoin="miter">
+    <!-- Structural bed, open to the incoming rail. -->
+    <path d="M40 1H5L2 4V62L5 65H103L106 62V4L103 1H68" stroke-width="1.2" stroke-opacity=".95"/>
+    <path d="M40 3H7V63H101V3H68" stroke-width=".65" stroke-opacity=".55"/>
+    <!-- Open service lane with continuous guide rails; parked envelope
+         x=45..63, y=10..50; rear mechanical stops at y=51. -->
+    <g id="parking-lane">
+      <path d="M41 2V49L44 51H64L67 49V2" stroke-width="1.15" stroke-opacity=".9"/>
+      <path d="M51 0V50 M57 0V50" stroke-width=".9" stroke-opacity=".82"/>
+      <path d="M48 51H60 M48 49V52 M60 49V52" stroke-width="1.1" stroke-opacity=".88"/>
+      <path d="M51 6h6 M51 16h6 M51 26h6 M51 36h6 M51 46h6" stroke-width=".55" stroke-opacity=".42"/>
+      <path d="M44 8v5 M64 8v5 M44 43v5 M64 43v5" stroke-width=".75" stroke-opacity=".55"/>
+    </g>
+    <!-- Paired side service housings, tool carriages and telescopic heads.
+         Everything is stowed outside the parked envelope. -->
+    <g id="side-service-infrastructure">
+      <path d="M9 7H33L37 11V45L33 49H9Z M99 7H75L71 11V45L75 49H99Z" stroke-width="1" stroke-opacity=".87" fill="#fff" fill-opacity=".035"/>
+      <path d="M12 11H29V20H12Z M96 11H79V20H96Z M12 35H29V45H12Z M96 35H79V45H96Z" stroke-width=".7" stroke-opacity=".65"/>
+      <path d="M15 14h11m-11 3h11 M82 14h11m-11 3h11 M15 38h11m-11 3h11 M82 38h11m-11 3h11" stroke-width=".6" stroke-opacity=".55"/>
+      <path d="M33 13V44 M75 13V44" stroke-width="1.25" stroke-opacity=".78"/>
+      <rect x="28" y="23" width="11" height="10" stroke-width="1" stroke-opacity=".93"/>
+      <rect x="69" y="23" width="11" height="10" stroke-width="1" stroke-opacity=".93"/>
+      <path d="M39 26H43V30H39 M69 26H65V30H69" stroke-width="1" stroke-opacity=".9"/>
+      <circle cx="33.5" cy="28" r="2" stroke-width=".7" stroke-opacity=".73"/>
+      <circle cx="74.5" cy="28" r="2" stroke-width=".7" stroke-opacity=".73"/>
+      <path d="M10 50H34V54 M98 50H74V54" stroke-width=".7" stroke-opacity=".65"/>
+    </g>
+    <!-- Substantial rear service bank: power conversion, diagnostic and
+         tool-processing modules on a common bulkhead. -->
+    <g id="rear-machinery">
+      <path d="M7 54H41L44 52H64L67 54H101V63H7Z" stroke-width="1.25" stroke-opacity=".97" fill="#fff" fill-opacity=".07"/>
+      <path d="M10 56H30V61H10Z M34 56H49V61H34Z M53 56H74V61H53Z M78 56H98V61H78Z" stroke-width=".75" stroke-opacity=".8"/>
+      <path d="M13 57.5v2 M17 57.5v2 M21 57.5v2 M25 57.5v2 M37 58.5h9 M56 57.5h15m-15 2h15 M81 57.5v2 M85 57.5v2 M89 57.5v2 M93 57.5v2" stroke-width=".65" stroke-opacity=".65"/>
+      <path d="M31 54V63 M51 54V63 M76 54V63" stroke-width=".6" stroke-opacity=".62"/>
+    </g>
+  </g>
+</svg>

@@ -22,7 +22,15 @@ const DOCK_RECTS := [Rect2(149, 242, 108, 78), Rect2(703, 242, 108, 78)]
 const PANELS := [Rect2(12, 336, 462, 94), Rect2(486, 336, 462, 94)]
 const RAIL_Y := [173.0, 194.0]
 const STATION_IDS := [Model.RECEIVING, Model.DISPATCH]
-const CAR_RECT := Rect2(-23, -10, 46, 20)
+# Replaceable top-down assets: dock entrance (54,0), bay center (54,30),
+# handler local long axis +X; cargo cradle is centered on the anchor.
+const DOCK_ART = preload("res://assets/illustrations/warehouse_dock.svg")
+const HANDLER_ART = preload("res://assets/illustrations/warehouse_handler.svg")
+const DOCK_ART_SIZE := Vector2(108, 66)
+const DOCK_PARK_ANCHOR := Vector2(54, 30)
+const DOCK_BAY_RECT := Rect2(41, 2, 26, 49)
+const CAR_RECT := Rect2(-20, -9, 40, 18)
+const CAR_CARGO_RECT := Rect2(-8, -5, 16, 10)
 var _readings: Dictionary = {}
 var selected_id := ""
 var hit_buttons: Dictionary = {}
@@ -204,8 +212,14 @@ static func slot_rect(index: int, slot: int) -> Rect2:
 	var offset := RACK_SLOT_ORIGIN + Vector2(slot % 5, floori(float(slot) / 5.0)) * RACK_SLOT_PITCH
 	return Rect2(rack_art_rect(index).position + offset, RACK_SLOT_SIZE)
 
+static func dock_art_rect(index: int) -> Rect2:
+	return Rect2(DOCK_RECTS[index].position, DOCK_ART_SIZE)
+
 static func _dock_position(index: int) -> Vector2:
-	return DOCK_RECTS[index].position + Vector2(54, 51)
+	return dock_art_rect(index).position + DOCK_PARK_ANCHOR
+
+static func dock_bay_rect(index: int) -> Rect2:
+	return Rect2(dock_art_rect(index).position + DOCK_BAY_RECT.position, DOCK_BAY_RECT.size)
 
 static func _station_position(index: int, outbound: bool) -> Vector2:
 	return Vector2(821 if outbound else 139, RAIL_Y[index])
@@ -222,10 +236,11 @@ static func _mirror(index: int, p: Vector2) -> Vector2:
 	return p if index == 0 else Vector2(CANVAS.x - p.x, p.y)
 
 static func dock_spur(index: int) -> PackedVector2Array:
-	var points := PackedVector2Array([_dock_position(index), _mirror(index, Vector2(203, 254))])
+	var entrance := dock_art_rect(0).position + Vector2(DOCK_PARK_ANCHOR.x, 0)
+	var points := PackedVector2Array([_dock_position(index), _mirror(index, entrance)])
 	for step in range(1, 13):
 		var t := float(step) / 12.0
-		var point := Vector2(203, 254).bezier_interpolate(Vector2(203, 221), Vector2(230, RAIL_Y[1]), Vector2(263, RAIL_Y[1]), t)
+		var point := entrance.bezier_interpolate(Vector2(203, 220), Vector2(230, RAIL_Y[1]), Vector2(263, RAIL_Y[1]), t)
 		points.append(_mirror(index, point))
 	return points
 
@@ -264,18 +279,33 @@ static func point_along(points: PackedVector2Array, distance: float) -> Vector2:
 
 # Presentation coordinates, not physical path/position authority. At idle
 # show a parked carriage, otherwise interpolate the reported phase only.
-static func carriage_position(index: int, entry: Dictionary) -> Vector2:
+static func carriage_pose(index: int, entry: Dictionary) -> Dictionary:
 	var job: Dictionary = entry.get("job", {})
 	if job.is_empty():
-		return _dock_position(index)
+		return {"position": _dock_position(index), "angle": PI * 0.5}
 	var inbound: bool = job.direction == Model.Inventory.INBOUND
 	var source := _station_position(index, false) if inbound else _rack_position(index, job.category)
 	var destination := _rack_position(index, job.category) if inbound else _station_position(index, true)
 	var phase := clampf(1.0 - float(entry.remaining) / float(maxi(1, int(entry.duration))), 0.0, 1.0)
 	if job.picked:
-		return source.lerp(destination, phase)
+		return {"position": source.lerp(destination, phase), "angle": 0.0}
 	var path := positioning_path(index, source)
-	return point_along(path, _path_length(path) * phase)
+	var length := _path_length(path)
+	var distance := length * phase
+	var at := point_along(path, distance)
+	var tangent := point_along(path, minf(length, distance + 1.0)) - point_along(path, maxf(0.0, distance - 1.0))
+	# Bidirectional machine: align the longitudinal axis without flipping
+	# the glyph unnecessarily when it reverses along a straight track.
+	var angle := fposmod(tangent.angle() + PI * 0.5, PI) - PI * 0.5
+	return {"position": at, "angle": angle}
+
+static func carriage_position(index: int, entry: Dictionary) -> Vector2:
+	return carriage_pose(index, entry).position
+
+# Axis-aligned native hit region follows the rotated artwork, including
+# the vertical parked orientation. Selection does not depend on texture alpha.
+static func carriage_bounds(at: Vector2, angle: float) -> Rect2:
+	return Transform2D(angle, at) * CAR_RECT
 
 func _sync_dynamic() -> void:
 	if not is_instance_valid(_stock_layer):
@@ -296,13 +326,19 @@ func _sync_dynamic() -> void:
 		var job: Dictionary = entry.get("job", {})
 		var key: Array = [known, job.get("picked", false), entry.get("status", "UNAVAILABLE")]
 		var carriage := _carriages[i]
-		var at := carriage_position(i, entry)
+		var pose := carriage_pose(i, entry)
+		var at: Vector2 = pose.position
+		var angle: float = pose.angle
 		_set_layer_transform(carriage, _offset + at * _scale, _scale)
+		if not is_equal_approx(carriage.rotation, angle):
+			carriage.rotation = angle
+			# The upright live identifier depends on this orientation.
+			carriage.queue_redraw()
 		carriage.visible = known
 		if key != _carriage_keys[i]:
 			_carriage_keys[i] = key
 			carriage.queue_redraw()
-		var rect := Rect2(at + CAR_RECT.position - Vector2(3, 5), CAR_RECT.size + Vector2(6, 8))
+		var rect := carriage_bounds(at, angle).grow(4.0)
 		_hits[id] = rect
 		var button: Button = hit_buttons[id]
 		if button.visible != known:
@@ -393,19 +429,14 @@ func _draw_structure(layer: Node2D) -> void:
 		for slot in range(10):
 			layer.draw_rect(Rect2(rect.position + Vector2(25 + (slot % 2) * 30, 43 + floori(float(slot) / 2.0) * 15), Vector2(25, 12)), _color("border"), false, 1.0)
 		rect = DOCK_RECTS[i]
-		_paint_frame(layer, rect)
-		_paint_center(layer, rect.position + Vector2(54, 16), "DOCK %02d" % (i + 1), 13, "text_bright")
-		var p := rect.position
-		layer.draw_polyline(PackedVector2Array([p + Vector2(9, 64), p + Vector2(9, 23), p + Vector2(99, 23), p + Vector2(99, 64)]), _color("border_bright"), 2.0, true)
-		for side in [0, 1]:
-			var x := 17 if side == 0 else 91
-			var reach := 32 if side == 0 else 76
-			layer.draw_line(p + Vector2(x, 30), p + Vector2(reach, 39), _color("text"), 2.0, true)
-			layer.draw_circle(p + Vector2(reach, 39), 2.0, _color("border_bright"))
-		# The fixed dock frame covers its external spur; show the matching
-		# internal lead below the title and between the service arms.
-		_rail(layer, PackedVector2Array([p + Vector2(54, 22), _dock_position(i) + Vector2(0, 12)]))
-		layer.draw_rect(Rect2(_dock_position(i) + CAR_RECT.position, CAR_RECT.size), _color("border"), false, 1.0)
+		var art := dock_art_rect(i)
+		# Opaque panel backing clears the underlying through-lead drawing;
+		# the SVG has an open throat and matching internal rails.
+		layer.draw_rect(art, _color("panel"))
+		layer.draw_texture_rect(DOCK_ART, art, false, _color("border_bright"))
+		var footer := Rect2(Vector2(rect.position.x, art.end.y), Vector2(rect.size.x, rect.end.y - art.end.y))
+		_paint_frame(layer, footer)
+		_paint_caption(layer, footer.position + Vector2(4, 9), Model.DOCKS[i], 10, "text")
 		rect = PANELS[i]
 		_paint_frame(layer, rect)
 		_paint_caption(layer, rect.position + Vector2(9, 17), "HANDLER %02d" % (i + 1), 14, "text_bright")
@@ -497,7 +528,10 @@ func _draw_readouts(layer: Node2D) -> void:
 		if entry.has("remaining"):
 			_paint_center(layer, p + Vector2(54, 147), "%ds" % entry.remaining, 10, "muted")
 		var dock := _equipment(Model.DOCKS[i])
-		_paint_center(layer, DOCK_RECTS[i].position + Vector2(54, 74), str(dock.get("status", "UNAVAILABLE")), 10, "muted")
+		var dock_status := str(dock.get("status", "UNAVAILABLE"))
+		if dock_status == "UNAVAILABLE":
+			dock_status = "UNAVAIL."
+		_paint_right(layer, DOCK_RECTS[i].end - Vector2(4, 3), dock_status, 10, "muted")
 		entry = _equipment(Model.Inventory.HANDLERS[i])
 		p = PANELS[i].position
 		var job: Dictionary = entry.get("job", {})
@@ -519,13 +553,19 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 	var key: Array = _carriage_keys[index]
 	if key.is_empty() or not key[0]:
 		return
-	layer.draw_rect(CAR_RECT, _color("panel_alt"))
-	layer.draw_rect(CAR_RECT, _color("warning") if key[2] == "BLOCKED" else _color("border_bright"), false, 1.5)
-	layer.draw_rect(Rect2(-18, -6, 22, 12), _color("active_bg") if key[1] else _color("panel"), true)
-	layer.draw_rect(Rect2(-18, -6, 22, 12), _color("text"), false, 1.0)
+	# Opaque chassis silhouette prevents rails showing through the art.
+	var body := PackedVector2Array([Vector2(-17, -7), Vector2(17, -7), Vector2(19, -5),
+		Vector2(19, 5), Vector2(17, 7), Vector2(-17, 7), Vector2(-19, 5), Vector2(-19, -5)])
+	layer.draw_colored_polygon(body, _color("panel_alt"))
+	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, _color("warning") if key[2] == "BLOCKED" else _color("border_bright"))
 	if key[1]:
-		layer.draw_line(Vector2(-15, -3), Vector2(1, -3), _color("accent"))
-	_paint_center(layer, Vector2(13, 4), "%02d" % (index + 1), 10, "text_bright")
+		layer.draw_rect(CAR_CARGO_RECT, _color("active_bg"))
+		layer.draw_rect(CAR_CARGO_RECT, _color("accent"), false, 1.0)
+		layer.draw_line(CAR_CARGO_RECT.position + Vector2(3, 3), CAR_CARGO_RECT.position + Vector2(13, 3), _color("accent"))
+	# Keep the identifier upright even as the vehicle follows curves.
+	layer.draw_set_transform(Vector2.ZERO, -layer.rotation)
+	_paint_center(layer, Vector2(0, 3), "%02d" % (index + 1), 8, "text_bright")
+	layer.draw_set_transform(Vector2.ZERO)
 
 func _draw_selection(layer: Node2D) -> void:
 	if selected_id.is_empty() or not _hits.has(selected_id):

@@ -97,6 +97,7 @@ func _run() -> void:
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
 	await _test_logistics_layout()
+	await _test_logistics_retention()
 	await _test_logistics_preview()
 	await _test_logistics_live_traffic()
 	await _test_service_center()
@@ -2447,6 +2448,90 @@ func _test_logistics_layout() -> void:
 	shell.queue_free()
 	await process_frame
 
+func _test_logistics_retention() -> void:
+	var view := LogisticsPage.new("amber")
+	view.size = Vector2(960, 440)
+	root.add_child(view)
+	await process_frame
+	await process_frame
+	var resources = view.shared_resources
+	var old_path = view._paths[0]
+	var old_style := view.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") as StyleBoxFlat
+	var old_id: int = view.facility_buttons["logistics_warehouse"].get_instance_id()
+	check(resources.logistics_geometry.is_read_only() and view._tracks.is_read_only(), "Logistics retained geometry containers are read-only")
+	check(view._header_layer.get_index() < view._body_layer.get_index() and view._body_layer.get_index() < view._footer_layer.get_index() and view._footer_layer.get_index() < view.facility_buttons["logistics_warehouse"].get_index() and view.facility_buttons["logistics_warehouse"].get_index() < view._live_register.get_index(), "Logistics preserves chrome/body/control/register painter order")
+	for index in range(view._paths.size()):
+		var path = view._paths[index]
+		var track: Dictionary = view._tracks[index]
+		var guideway: bool = LogisticsPage.ROUTE_KINDS[index] != 0
+		var half_width := LogisticsPage.GUIDEWAY_HALF_WIDTH if guideway else LogisticsPage.RAIL_HALF_WIDTH
+		check(track.is_read_only() and track.left == LogisticsPage.offset_rail(path.points, -half_width) and track.right == LogisticsPage.offset_rail(path.points, half_width), "Retained rail geometry matches original route " + str(index))
+		check(track.marks == LogisticsPage.route_marks(path.points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0), "Retained marks match original route " + str(index))
+		var edited: PackedVector2Array = track.left
+		edited.append(Vector2(9999, 9999))
+		check(edited.size() == track.left.size() + 1, "Packed geometry edits preserve shared rail source")
+	for index in range(LogisticsPage.ART.size()):
+		check(view._art_rects[index] == LogisticsPage.facility_art_rect(LogisticsPage.FACILITY_RECTS[index], LogisticsPage.ART[index].get_size()), "Retained art fit matches authored geometry")
+	var counts := {"header": 0, "body": 0, "footer": 0}
+	view._header_layer.draw.connect(func(): counts.header += 1)
+	view._body_layer.draw.connect(func(): counts.body += 1)
+	view._footer_layer.draw.connect(func(): counts.footer += 1)
+	var old_offset: Vector2 = view._offset
+	view._layout()
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0, "footer": 0}, "Equivalent Logistics layout retains every structural layer")
+	view.size = Vector2(960, 380)
+	check(view._offset != old_offset and view._body_layer.position == view._offset and view._body_layer.scale == Vector2.ONE * view._scale and view._live_register.position == view._offset, "Actual height change synchronizes body and overlay transforms")
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0, "footer": 0}, "Height-only layout retains logical schematic and chrome")
+	view.size = Vector2(1100, 380)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0, "footer": 1}, "Wider chrome redraws only header and footer")
+	for key in counts:
+		counts[key] = 0
+	view.set_preview_activity(true)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0, "footer": 0}, "Preview changes only header, not static infrastructure")
+	view.set_preview_activity(false)
+	await process_frame
+	await process_frame
+	for key in counts:
+		counts[key] = 0
+	var state := State.new()
+	view.refresh_traffic(state.logistics_traffic_readings())
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0, "footer": 0}, "Live publication retains all static layers")
+	view.hide()
+	view.size = Vector2.ZERO
+	view.size = Vector2(960, 440)
+	view.show()
+	await process_frame
+	await process_frame
+	check(view._body_layer.position == view._offset and view._body_layer.scale == Vector2.ONE * view._scale, "Hidden/zero layout recovers coherent Logistics body")
+	view.free()
+	var next := LogisticsPage.new("amber")
+	next.shared_resources = resources
+	next.size = Vector2(960, 440)
+	root.add_child(next)
+	await process_frame
+	check(next._paths[0] == old_path and is_same(next._tracks, resources.logistics_geometry.tracks) and next.facility_buttons["logistics_warehouse"].get_instance_id() != old_id and next.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") == old_style, "Logistics reentry reuses immutable geometry and styles but not controls")
+	check(next._activity_layer == null and next._live_layer == null, "Reentry never retains prior effect nodes")
+	var alternate := LogisticsPage.new("spacecraft_blue")
+	alternate.shared_resources = resources
+	alternate.size = Vector2(960, 440)
+	root.add_child(alternate)
+	await process_frame
+	var alternate_style := alternate.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") as StyleBoxFlat
+	check(alternate._paths[0] == old_path and alternate_style != old_style and alternate_style.border_color == Palettes.color("spacecraft_blue", "accent"), "Palette change retains geometry but uses correct immutable style")
+	next.free()
+	alternate.free()
+	await process_frame
+
 func _test_logistics_preview() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -3766,7 +3851,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_combined_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)

@@ -17,3 +17,8 @@ var comms_paths: Dictionary = {}
 var comms_hatches: Dictionary = {}
 var comms_styles: Dictionary = {}
 var comms_source_styles: Dictionary = {}
+
+# Fixed Logistics MAIN paths, rails, marks, highlight edges and fitted art.
+# Geometry containers are read-only; styles are bounded by palette/state.
+var logistics_geometry: Dictionary = {}
+var logistics_hit_styles: Dictionary = {}

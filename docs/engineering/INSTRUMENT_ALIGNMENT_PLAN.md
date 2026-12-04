@@ -1,6 +1,6 @@
 # Existing instrument presentation alignment
 
-**Status: active implementation; COMMS and NETWORK increments authored, see handoff below.** Base: main at `e9b023cb72c475eb4e7e5e848bcdbbc869c4c7ac` (merged PR #75). Primary scope: COMMS overview, NETWORK including its shared remote workspace map, and LOGISTICS MAIN (the logistics facility overview, not station MAIN or the already optimized Service Center). Audit other existing instrument families and implement only concrete, proportionate improvements. This is a bounded production engineering pass, not a second rendering research campaign.
+**Status: active implementation; COMMS and NETWORK verified, Logistics MAIN implementation authored.** Base: main at `e9b023cb72c475eb4e7e5e848bcdbbc869c4c7ac` (merged PR #75). Primary scope: COMMS overview, NETWORK including its shared remote workspace map, and LOGISTICS MAIN (the logistics facility overview, not station MAIN or the already optimized Service Center). Audit other existing instrument families and implement only concrete, proportionate improvements. This is a bounded production engineering pass, not a second rendering research campaign.
 
 ## Authority and completion criteria
 
@@ -137,12 +137,13 @@ Review every remaining family in the survey against the contract. Record evidenc
 - [x] Stage 2B: coherent node hit geometry and hover locality authored.
 - [x] Stage 2B strict CI passed (47235280284).
 - [x] Stage 2C: shared edge inventory, scalar definition dependencies and independent traffic preparation authored.
-- [ ] Stage 2C strict CI / final NETWORK review.
-- [ ] Stage 3: LOGISTICS MAIN production implementation and regression.
+- [x] Stage 2C strict CI passed (47236228142); original ordered connection authoring and relevance predicate compared unchanged.
+- [x] Stage 3: LOGISTICS MAIN retained logical infrastructure/chrome and immutable resource reuse authored.
+- [ ] Stage 3 strict CI / final source review.
 - [ ] Stage 4: secondary instrument audit and bounded fixes.
 - [ ] Stage 5: final acceptance, documentation, review and merge.
 
-Next action: verify Stage 2C strict CI / final NETWORK source review, then Stage 3 Logistics MAIN implementation. Baseline instrumentation CI passed (47230411283), documentation CI passed (47230597213), ordered COMMS retention CI passed (47233082480). NETWORK and LOGISTICS inventories complete; their implementations remain pending.
+Next action: verify Stage 3 strict CI / source review, then Stage 4 remaining instrument sweep. Baseline instrumentation CI passed (47230411283), documentation CI passed (47230597213), ordered COMMS retention CI passed (47233082480). NETWORK and LOGISTICS inventories complete; their implementations remain pending.
 
 ### Stage 1 second implementation checkpoint
 
@@ -165,3 +166,8 @@ Stage 2A strict CI passed ([47234600797](https://github.com/maxsil96/Game-projec
 Stage 2B strict CI passed ([47235280284](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47235280284)). The map now constructs its ordered relevant/visible edge inventory once per refresh, retaining active-edge evidence and operation marks for signatures and draw. Context filtering still occurs before final edge inclusion; the original relevance predicate remains the reference. Scalar position/class/forward dependencies replace deep copies of visible node definitions; path arrays and the selected bridge remain conservatively compared. Drawing retains original edge and uplink ordering, all line/label/mask/preview operations and exact crop semantics.
 
 Traffic uses an independent candidate key of full valid directed endpoints, clamped counts and extent, based solely on observed routes, actual linked target, hop/node existence and layout; existing deduplication order and visible segment/glyph bounds retained. Equivalent candidates retain prepared segments; fresh equal intervals restart animation phase. Idle publications skip candidate construction; active publications still check valid candidates, and only changed candidate geometry incurs clipping/angle/segment rebuild (capture-only scope ui.network_prepare_traffic). A previously off-crop sample could stop processing and never age out; bounded visible-page expiry now continues until the normal 0.8 s lifetime even without visible segments. No hidden animation or history replay. Tests cover original edge predicate equivalence, context projection, unrelated metadata/selection, invalid linked state, equal fresh intervals, direction, expiry and off-crop pan. No measured improvement asserted; graphical acceptance remains outstanding.
+
+
+### Stage 3 Logistics MAIN implementation checkpoint
+
+NETWORK Stage 2C strict CI passed ([47236228142](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47236228142)); source comparison confirmed unchanged ordered edge/uplink drawing and relevance predicate. Logistics MAIN now retains native logical header, body and footer in their original painter order, followed by native facility buttons, live register and activity layers. Body uses the same fitted position/scale as buttons and transport; chrome is width-scaled and footer bottom-anchored. Width changes affecting logical right edge rebuild chrome; equivalent or transform-only layout keeps commands. Preview toggles only the header and existing live/demo layers. Shared controller-owned fixed path parameterization, rail pairs, patterned marks, highlight edges and fitted art use read-only containers, path objects read-only by convention after construction; controls, keys and effect nodes remain instance-local. Palette-specific transparent hit styles are bounded by palette and normal/outlined state. Detail placeholders retain ordinary parent drawing. Existing observed travel/preview timings, register semantics, order, held command cancellation and lazy bounded pools are preserved. Tests compare all authored guideways/art against original helpers, locality, layout, preview, publication, zero-size recovery and cross-entry/palette resource ownership. No new gameplay or facility telemetry, no prepared-triangle migration. CI and hardware/graphical acceptance pending; no measured performance claim. Native CanvasItem transforms replace the prior draw-set-transform for structural ranges, so graphical equivalence on target hardware remains an acceptance check.

@@ -1357,7 +1357,9 @@ func _open_alert_register(key: String = "") -> void:
 
 func _refresh_archive() -> void:
 	if is_instance_valid(_archive_page) and _archive_page.revision != station_session.state.archive.revision:
-		_archive_page.refresh(station_session.state.archive.readings(), station_session.state.archive.revision)
+		var archive = station_session.state.archive
+		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
+		_archive_page.refresh(archive.index_readings(), archive.revision, content)
 
 func _update_data_indicator() -> void:
 	if not is_instance_valid(shell) or shell.buttons.size() < 7:

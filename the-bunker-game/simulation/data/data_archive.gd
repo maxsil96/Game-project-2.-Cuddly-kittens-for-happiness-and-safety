@@ -128,6 +128,30 @@ func advance_to(now: int) -> void:
 		elif _next_expiry < 0 or expiry < _next_expiry:
 			_next_expiry = expiry
 
+# Compact, detached projection for library/register browsing. Authorship is
+# derived from the validated record representation, not retention or category.
+# No body or generated fields are copied until the exact record is requested.
+func index_readings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in _records:
+		var value: Dictionary = _records[id]
+		var authored: bool = not value.definition.is_empty()
+		var descriptor: Dictionary = value.generated
+		if authored:
+			descriptor = Examples.AUTHORED[value.definition] if value.sample else Authored.definition(value.definition).descriptor
+		# All surviving record fields and descriptor fields are validated scalars.
+		var entry: Dictionary = value.duplicate()
+		entry.erase("generated")
+		entry["id"] = id
+		entry["authored"] = authored
+		entry["title"] = descriptor.title
+		entry["category"] = descriptor.category
+		entry["size"] = descriptor.size
+		result.append(entry)
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.received_at > b.received_at if a.received_at != b.received_at else a.id < b.id)
+	return result
+
 func record(id: String) -> Dictionary:
 	if not _records.has(id):
 		return {}

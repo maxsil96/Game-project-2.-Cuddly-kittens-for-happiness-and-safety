@@ -3944,6 +3944,17 @@ func _test_local_data_archive() -> void:
 	session.set_config_paused(true)
 	check(session.load_archive_samples() == 6 and session.load_archive_samples() == 0, "Load five authored categories and one routine sample without duplicates")
 	check(state.archive.unread_count() == 5, "Routine sample does not count as unread documentation")
+	var compact: Array[Dictionary] = state.archive.index_readings()
+	var complete: Array[Dictionary] = state.archive.readings()
+	check(compact.size() == complete.size(), "DATA metadata projection includes every retained record")
+	for i in range(compact.size()):
+		var expected: Dictionary = complete[i].duplicate(true)
+		expected.erase("body")
+		expected.erase("fields")
+		expected["authored"] = not expected.definition.is_empty()
+		check(compact[i] == expected, "DATA metadata projection matches full record and order")
+	compact[0].title = "modified detached index"
+	check(state.archive.index_readings()[0].title == complete[0].title, "DATA index metadata is detached")
 	var before := state.export_state()
 	var records := state.archive.readings()
 	records[0].title = "modified detached copy"
@@ -3976,6 +3987,13 @@ func _test_local_data_archive() -> void:
 	check(state.archive.contains("sample.weather.live"), "Routine sample retained before expiry")
 	state.archive.advance_to(later)
 	check(not state.archive.contains("sample.weather.live") and state.archive.readings().size() == 5 and state.archive.unread_count() == 4, "Routine expiry does not remove durable documents or alter unread count")
+	# A durable generated report remains generated, even in a category also
+	# used for authored material. Projection must not conflate retention and origin.
+	var durable := {"title": "Generated technical report", "category": "DOCUMENTS", "size": 20, "fields": {"sample": 7}}
+	check(state.archive.receive_generated("fixture.durable", durable, "TEST", later, later, -1, -1), "Accept durable generated report")
+	var projected: Array[Dictionary] = state.archive.index_readings()
+	check(projected[0].id == "fixture.durable" and not projected[0].authored and not projected[0].routine and not projected[0].has("fields"), "Durable generated report is classified independently of retention and has no payload in index")
+	check(state.archive.record("fixture.durable").fields.sample == 7 and state.archive.unread_count() == 5, "Full generated payload remains available on exact record query")
 	session.free()
 
 # Remote services must use the existing router, not UI timers or hidden
@@ -4247,6 +4265,8 @@ func _test_remote_archive_acquisition() -> void:
 	var record := state.archive.record(document_id)
 	check(record.id == document_id and record.source == "WX-01" and record.size == RemoteServices.DOCUMENT.size and record.issued_at == RemoteServices.DOCUMENT.issued_at and record.received_at == state.scenario_seconds() and not record.sample and not record.read and not record.body.is_empty(), "Canonical authored receipt has exact provenance and body")
 	check(state.archive.unread_count() == 1, "New durable document is unread")
+	var canonical_index: Array[Dictionary] = state.archive.index_readings()
+	check(canonical_index.size() == 1 and canonical_index[0].id == document_id and canonical_index[0].authored and not canonical_index[0].has("body"), "Canonical acquired record is represented by authored metadata only in index")
 	check(session.hf_command("disconnect").accepted and session.open_archive_record(document_id) and state.archive.unread_count() == 0, "Committed record is readable offline")
 	var read_snapshot := state.export_state()
 	var repeated_receipt := {"id": document_id, "source": "WX-01", "size": RemoteServices.DOCUMENT.size,

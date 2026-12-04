@@ -33,6 +33,7 @@ var _software_description: Label
 var _index_button: Button
 var newest_first := true
 var _records: Array[Dictionary] = []
+var _viewer_record: Dictionary = {}
 var _visible: Array[Dictionary] = []
 # Disposable per-publication presentation index; no archive ownership or
 # hidden page retention. Entries reference the detached records only.
@@ -291,11 +292,14 @@ func _stamp(seconds: int) -> String:
 		return "—"
 	return "T+%03d:%02d:%02d" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60, seconds % 60]
 
-func refresh(records: Array[Dictionary], current_revision: int) -> void:
+func refresh(records: Array[Dictionary], current_revision: int, viewer_record: Dictionary = {}) -> void:
 	if revision == current_revision:
 		return
 	revision = current_revision
 	_records = records
+	# Only the active reader receives the exact content payload. The index
+	# contains metadata for all retained records, not document bodies.
+	_viewer_record = viewer_record if not viewer_id.is_empty() and viewer_record.get("id", "") == viewer_id else {}
 	_index_publication()
 	if workspace == "SOFTWARE":
 		_sync_software()
@@ -462,8 +466,8 @@ func _metadata_text(record: Dictionary) -> String:
 		"   VALID UNTIL " + _stamp(record.valid_until) + " / EXPIRES " + _stamp(record.expires_at) if record.routine else ""]
 
 func _sync_viewer() -> void:
-	var record: Dictionary = _records_by_id.get(viewer_id, {})
-	if not record.is_empty():
+	var record: Dictionary = _viewer_record
+	if _records_by_id.has(viewer_id) and not record.is_empty():
 		_set_label_text(_summary, record.category + " / " + _state_text(record))
 		_set_label_text(_viewer_title, record.title)
 		_set_label_text(_viewer_meta, _metadata_text(record))

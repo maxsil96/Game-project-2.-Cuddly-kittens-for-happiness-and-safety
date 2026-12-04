@@ -6128,7 +6128,7 @@ func _test_instrument_entry_resources() -> void:
 func _test_data_presentation_retention() -> void:
 	var state := State.new()
 	state.archive.load_samples(0)
-	var records: Array[Dictionary] = state.archive.readings()
+	var records: Array[Dictionary] = state.archive.index_readings()
 	var initial_revision: int = state.archive.revision
 	var baseline: Dictionary = state.export_state()
 	var view := DataAlignmentPage.new("amber")
@@ -6184,19 +6184,19 @@ func _test_data_presentation_retention() -> void:
 	var reader := DataAlignmentPage.new("amber", {}, "sample.weather.live")
 	reader.shared_resources = resources
 	root.add_child(reader)
-	reader.refresh(records, initial_revision)
+	var reader_payload: Dictionary = state.archive.record(reader.viewer_id)
+	reader.refresh(records, initial_revision, reader_payload)
 	var content: Array = reader._viewer_content_key
 	var original_text := reader._viewer_body.text
 	var next_records: Array[Dictionary] = records.duplicate(true)
 	for item in next_records:
 		if item.id != reader.viewer_id:
 			item.read = true
-	reader.refresh(next_records, initial_revision + 1)
+	reader.refresh(next_records, initial_revision + 1, reader_payload)
 	check(is_same(content, reader._viewer_content_key) and reader._viewer_body.text == original_text, "DATA reader retains content for unrelated archive revision")
-	for item in next_records:
-		if item.id == reader.viewer_id:
-			item.fields["Alignment fixture"] = "Updated"
-	reader.refresh(next_records, initial_revision + 2)
+	var changed_payload: Dictionary = reader_payload.duplicate(true)
+	changed_payload.fields["Alignment fixture"] = "Updated"
+	reader.refresh(next_records, initial_revision + 2, changed_payload)
 	check(reader._viewer_content_key != content and reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates changed generated fields")
 	var remaining: Array[Dictionary] = []
 	for item in next_records:

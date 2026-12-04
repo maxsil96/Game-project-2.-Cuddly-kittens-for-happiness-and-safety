@@ -3212,11 +3212,11 @@ func _test_warehouse_visual_routes() -> void:
 	for bias in WarehouseVisual.BIASES:
 		var mapping := WarehouseVisual.curve(0.2, 0.3, bias)
 		var previous := 0.3
-		check(is_equal_approx(WarehouseVisual.remap(0.2, mapping), 0.3)
-			and is_equal_approx(WarehouseVisual.remap(1.0, mapping), 1.0),
+		check(is_equal_approx(WarehouseVisual.map_progress(0.2, mapping), 0.3)
+			and is_equal_approx(WarehouseVisual.map_progress(1.0, mapping), 1.0),
 			"Warehouse speed remapping anchors existing position and phase endpoint")
 		for i in range(21, 101):
-			var at := WarehouseVisual.remap(float(i) / 100.0, mapping)
+			var at := WarehouseVisual.map_progress(float(i) / 100.0, mapping)
 			check(at >= previous and at <= 1.0, "Warehouse monotone visual distance mapping")
 			previous = at
 	var halfway := entry.duplicate()

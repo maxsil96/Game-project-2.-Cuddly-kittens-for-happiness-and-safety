@@ -17,7 +17,7 @@ static func curve(start: float = 0.0, mapped: float = 0.0, bias: float = 0.0) ->
 
 # Monotone quadratic remapping of remaining work. Replanning anchors
 # at the currently displayed fraction, not the original linear clock.
-static func remap(progress: float, mapping: Dictionary) -> float:
+static func map_progress(progress: float, mapping: Dictionary) -> float:
 	var start := float(mapping.get("start", 0.0))
 	var mapped := float(mapping.get("mapped", 0.0))
 	if start >= 1.0:
@@ -29,7 +29,7 @@ static func pose(plan: Dictionary, entry: Dictionary) -> Dictionary:
 	if plan.is_empty() or entry.get("job", {}).is_empty():
 		return {}
 	var key := "loaded" if entry.job.picked else "empty"
-	return Rails.pose_at(plan[key], remap(phase(entry), plan.get(key + "_curve", {})))
+	return Rails.pose_at(plan[key], map_progress(phase(entry), plan.get(key + "_curve", {})))
 
 static func pose_bounds(at: Dictionary) -> Rect2:
 	if at.is_empty():
@@ -113,7 +113,7 @@ static func _legs(entry: Dictionary, plan: Dictionary) -> Array[Dictionary]:
 	return result
 
 static func _at(leg: Dictionary, time: float) -> float:
-	return remap(clampf(1.0 - (float(leg.end) - time) / float(leg.duration), 0.0, 1.0), leg.curve)
+	return map_progress(clampf(1.0 - (float(leg.end) - time) / float(leg.duration), 0.0, 1.0), leg.curve)
 
 static func _sweep(legs: Array[Dictionary], stationary: Dictionary, begin: float, end: float) -> Rect2:
 	var midpoint := (begin + end) * 0.5
@@ -170,7 +170,7 @@ static func adjusted(plan: Dictionary, entry: Dictionary, bias: float) -> Dictio
 	var result := plan.duplicate()
 	var key := "loaded" if entry.job.picked else "empty"
 	var p := phase(entry)
-	result[key + "_curve"] = curve(p, remap(p, plan.get(key + "_curve", {})), bias)
+	result[key + "_curve"] = curve(p, map_progress(p, plan.get(key + "_curve", {})), bias)
 	if key == "empty":
 		result["loaded_curve"] = curve(0.0, 0.0, bias)
 	return result

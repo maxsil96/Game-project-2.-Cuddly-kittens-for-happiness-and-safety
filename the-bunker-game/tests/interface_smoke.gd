@@ -3114,12 +3114,23 @@ func _test_warehouse() -> void:
 		and view._readings.racks[0].stored == 80, "Warehouse initial live occupancy")
 	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 360), "Warehouse shared rack artwork has authored extent")
 	check(WarehousePage.DOCK_ART.get_size() == Vector2(432, 264)
-		and WarehousePage.HANDLER_ART.get_size() == Vector2(160, 72), "Warehouse dock and vehicle artwork extents")
+		and WarehousePage.DOCK_ENGAGED_ART.get_size() == WarehousePage.DOCK_ART.get_size()
+		and WarehousePage.HANDLER_ART.get_size() == Vector2(160, 72), "Warehouse dock variants and vehicle artwork extents")
+	var standby := {"reporting": true, "status": "STANDBY"}
+	check(WarehousePage.dock_engaged(standby, standby)
+		and not WarehousePage.dock_engaged({}, standby)
+		and not WarehousePage.dock_engaged(standby, {})
+		and not WarehousePage.dock_engaged(standby, {"reporting": false, "status": "OFF"})
+		and not WarehousePage.dock_engaged({"reporting": true, "status": "ACTIVE", "job": {"picked": false}}, standby),
+		"Warehouse engaged artwork only follows known idle parking and powered dock")
+	check(view._dock_engaged == [true, true], "Warehouse initial idle docks show engaged art")
 	for i in range(2):
 		var dock_art := WarehousePage.dock_art_rect(i)
 		var bay := WarehousePage.dock_bay_rect(i)
 		var parked := WarehousePage.carriage_pose(i, {})
 		var bounds := WarehousePage.carriage_bounds(parked.position, parked.angle)
+		check(parked.position == dock_art.position + Vector2(54, 26),
+			"Warehouse parking anchor aligns handler service pads with tool slide")
 		check(WarehousePage.DOCK_RECTS[i].encloses(dock_art) and dock_art.encloses(bay)
 			and bay.encloses(bounds) and is_equal_approx(absf(parked.angle), PI * 0.5),
 			"Warehouse parked handler aligns with vertical bay and clears rear machinery")
@@ -3192,11 +3203,13 @@ func _test_warehouse() -> void:
 	control.pressed.emit()
 	check(original.export_state() == initial, "Warehouse hidden control invalidates press")
 	_tap_button_signals(control)
+	check(view._dock_engaged == [false, true], "Warehouse disabled handler retracts only its observed dock art")
 	check(original.electrical.consumer_reading("HND-01").requested_kw == 0.0
 		and original.electrical.consumer_reading("DCK-01").requested_kw == 0.5,
 		"Warehouse handler control leaves dock supply independent")
 	_tap_button_signals(control)
 	check(original.warehouse.export_state() == initial.warehouse, "Warehouse independent enable/disable returns owner to baseline")
+	check(view._dock_engaged == [true, true], "Warehouse restored idle handler re-engages its dock art")
 	# Preserve the original live station through the existing test-session boundary.
 	var before_test := original.export_state()
 	app._dispatch(6)
@@ -3207,6 +3220,7 @@ func _test_warehouse() -> void:
 	await process_frame
 	check(session.logistics_debug_preset() == "warehouse" and session.state != original
 		and app.shell.time_status.text.begins_with("TEST / "), "Warehouse test is isolated and marked")
+	check(view._dock_engaged == [false, false], "Warehouse assigned work retracts both dock variants before departure")
 	var h1 := view._carriages[0]
 	var h2 := view._carriages[1]
 	var start := h1.position
@@ -3228,7 +3242,8 @@ func _test_warehouse() -> void:
 	session.state.refresh_communications_power()
 	app._refresh_overview()
 	check(not view._readings.reporting and not view._readings.racks[0].has("stored")
-		and not h1.visible and not h2.visible and not view._stock_key[0][0],
+		and not h1.visible and not h2.visible and not view._stock_key[0][0]
+		and view._dock_engaged == [false, false],
 		"Warehouse outage hides unknown stock and carriage telemetry")
 	check(session.state.electrical.set_connected("FDR-03", true), "Warehouse restore feeder")
 	session.state.refresh_communications_power()

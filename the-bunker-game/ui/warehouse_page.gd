@@ -22,12 +22,13 @@ const DOCK_RECTS := [Rect2(149, 242, 108, 78), Rect2(703, 242, 108, 78)]
 const PANELS := [Rect2(12, 336, 462, 94), Rect2(486, 336, 462, 94)]
 const RAIL_Y := [173.0, 194.0]
 const STATION_IDS := [Model.RECEIVING, Model.DISPATCH]
-# Replaceable top-down assets: dock entrance (54,0), bay center (54,30),
+# Replaceable top-down assets: dock entrance (54,0), bay center (54,26),
 # handler local long axis +X; cargo cradle is centered on the anchor.
 const DOCK_ART = preload("res://assets/illustrations/warehouse_dock.svg")
+const DOCK_ENGAGED_ART = preload("res://assets/illustrations/warehouse_dock_engaged.svg")
 const HANDLER_ART = preload("res://assets/illustrations/warehouse_handler.svg")
 const DOCK_ART_SIZE := Vector2(108, 66)
-const DOCK_PARK_ANCHOR := Vector2(54, 30)
+const DOCK_PARK_ANCHOR := Vector2(54, 26)
 const DOCK_BAY_RECT := Rect2(41, 2, 26, 49)
 const CAR_RECT := Rect2(-20, -9, 40, 18)
 const CAR_CARGO_RECT := Rect2(-8, -5, 16, 10)
@@ -37,6 +38,8 @@ var hit_buttons: Dictionary = {}
 var _hits: Dictionary = {}
 var _command_targets: Dictionary = {}
 var _structure: Node2D
+var _dock_layers: Array[Node2D] = []
+var _dock_engaged: Array[bool] = [false, false]
 var _stock_layer: Node2D
 var _readout_layer: Node2D
 var _selection_layer: Node2D
@@ -59,6 +62,8 @@ func _ready() -> void:
 		_dock_spurs.append(dock_spur(i))
 		_crossovers.append(crossover(i))
 	_structure = _layer("WarehouseStructure", _draw_structure)
+	for i in range(2):
+		_dock_layers.append(_layer("Dock%d" % (i + 1), _draw_dock.bind(i)))
 	_stock_layer = _layer("WarehouseStock", _draw_stock)
 	_readout_layer = _layer("WarehouseReadouts", _draw_readouts)
 	for i in range(2):
@@ -132,6 +137,8 @@ func _layout() -> void:
 	_scale = factor
 	_offset = offset
 	for layer in [_structure, _stock_layer, _readout_layer, _selection_layer]:
+		_set_layer_transform(layer, _offset, _scale)
+	for layer in _dock_layers:
 		_set_layer_transform(layer, _offset, _scale)
 	for button in hit_buttons.values():
 		button.cancel_command_press()
@@ -307,6 +314,14 @@ static func carriage_position(index: int, entry: Dictionary) -> Vector2:
 static func carriage_bounds(at: Vector2, angle: float) -> Rect2:
 	return Transform2D(angle, at) * CAR_RECT
 
+# Engaged artwork represents the idle parking abstraction, not a repair
+# state. Missing telemetry, disabled/unpowered dock, or assigned work
+# cannot assert engagement. No independent mechanical state is invented.
+static func dock_engaged(handler: Dictionary, dock: Dictionary) -> bool:
+	return handler.get("reporting", false) and handler.get("status", "") == "STANDBY" \
+		and handler.get("job", {}).is_empty() and dock.get("reporting", false) \
+		and dock.get("status", "") == "STANDBY"
+
 func _sync_dynamic() -> void:
 	if not is_instance_valid(_stock_layer):
 		return
@@ -324,6 +339,10 @@ func _sync_dynamic() -> void:
 		var entry := _equipment(id)
 		var known: bool = entry.get("reporting", false)
 		var job: Dictionary = entry.get("job", {})
+		var engaged := dock_engaged(entry, _equipment(Model.DOCKS[i]))
+		if engaged != _dock_engaged[i]:
+			_dock_engaged[i] = engaged
+			_dock_layers[i].queue_redraw()
 		var key: Array = [known, job.get("picked", false), entry.get("status", "UNAVAILABLE")]
 		var carriage := _carriages[i]
 		var pose := carriage_pose(i, entry)
@@ -433,7 +452,6 @@ func _draw_structure(layer: Node2D) -> void:
 		# Opaque panel backing clears the underlying through-lead drawing;
 		# the SVG has an open throat and matching internal rails.
 		layer.draw_rect(art, _color("panel"))
-		layer.draw_texture_rect(DOCK_ART, art, false, _color("border_bright"))
 		var footer := Rect2(Vector2(rect.position.x, art.end.y), Vector2(rect.size.x, rect.end.y - art.end.y))
 		_paint_frame(layer, footer)
 		_paint_caption(layer, footer.position + Vector2(4, 9), Model.DOCKS[i], 10, "text")
@@ -444,6 +462,10 @@ func _draw_structure(layer: Node2D) -> void:
 		layer.draw_rect(Rect2(rect.position + Vector2(10, 70), Vector2(212, 10)), _color("border"), false, 1.0)
 		_paint_caption(layer, rect.position + Vector2(248, 17), "HANDLING SUPPLY", 11, "muted")
 		_paint_caption(layer, rect.position + Vector2(248, 37), "DOCK SUPPLY", 11, "muted")
+
+func _draw_dock(layer: Node2D, index: int) -> void:
+	layer.draw_texture_rect(DOCK_ENGAGED_ART if _dock_engaged[index] else DOCK_ART,
+		dock_art_rect(index), false, _color("border_bright"))
 
 func _draw_stock(layer: Node2D) -> void:
 	for i in range(_stock_key.size()):

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="432" height="264" viewBox="0 0 108 66">
-  <title>Meridian handler maintenance dock / orthographic plan v2</title>
-  <desc>Fixed service bed with paired longitudinal tool slides, stowed transverse actuators, rear utility and tool-processing modules. Open entrance (54,0), parked center (54,30), clear bay (41,2,26,49). No live equipment indication.</desc>
+  <title>Meridian handler maintenance dock / orthographic plan v3 / retracted</title>
+  <desc>Fixed service bed with paired longitudinal tool slides, stowed transverse actuators, rear utility and tool-processing modules. Open entrance (54,0), parked center (54,26), clear bay (41,2,26,49). No live equipment indication.</desc>
   <g fill="none" stroke="#fff" stroke-linecap="square" stroke-linejoin="miter">
     <!-- A single structural footprint, open at the rail throat. -->
     <path d="M40 1H7L3 5V61L7 65H101L105 61V5L101 1H68" stroke-width="1.2" stroke-opacity=".92"/>
@@ -10,7 +10,7 @@
       <path d="M41 3V49L44 51H64L67 49V3" stroke-width=".85" stroke-opacity=".58"/>
       <path d="M51 0V49 M57 0V49" stroke-width=".95" stroke-opacity=".82"/>
       <path d="M51 8H57 M51 23H57 M51 38H57" stroke-width=".65" stroke-opacity=".4"/>
-      <path d="M48 49H60V52H48Z" stroke-width="1.15" stroke-opacity=".96" fill="#fff" fill-opacity=".08"/>
+      <path d="M44 49H48V52H44Z M60 49H64V52H60Z" stroke-width="1.15" stroke-opacity=".96" fill="#fff" fill-opacity=".08"/>
     </g>
     <!-- Side machine beds: each has a load-bearing guide and a carriage
          which can travel the length of the vehicle. Heads are retracted
@@ -27,7 +27,7 @@
       <!-- Short two-jaw tool holders, no decorative or extended arms. -->
       <path d="M38 23H42V25H40V27H42V29H38Z M70 23H66V25H68V27H66V29H70Z" stroke-width=".95" stroke-opacity=".96"/>
       <!-- Service feeds return along outer edge to common rear bulk. -->
-      <path d="M15 32V50H20V53 M93 32V50H88V53" stroke-width=".9" stroke-opacity=".6"/>
+      <path d="M15 29V50H20V53 M93 29V50H88V53" stroke-width=".95" stroke-opacity=".7"/>
     </g>
     <!-- Rear bank is a single structural mass with three distinct jobs:
          power conversion, central service coupling, tool exchange. -->
@@ -38,7 +38,8 @@
       <path d="M17 56V60 M24 56V60 M31 56V60" stroke-width="1.1" stroke-opacity=".75"/>
       <!-- Service connector aligned to the rear stop and powered bank. -->
       <path d="M45 55H63V61H45Z M50 55V52 M58 55V52" stroke-width=".95" stroke-opacity=".9"/>
-      <path d="M50 58H58" stroke-width="1" stroke-opacity=".65"/>
+      <!-- Retracted coupling head and telescopic linkage, clear of the bay. -->
+      <path d="M52 55V51H56V55 M49 50H59V52H49Z" stroke-width=".95" stroke-opacity=".94"/>
       <!-- Replaceable tool cassette sockets. -->
       <path d="M70 55H97V61H70Z M79 55V61 M88 55V61" stroke-width=".85" stroke-opacity=".83"/>
       <path d="M73 58H76 M82 58H85 M91 58H94" stroke-width="1" stroke-opacity=".8"/>

@@ -6278,7 +6278,18 @@ func _test_data_narrative_preview() -> void:
 	var file_cell: Button = browser_view._rows[0]
 	var file_art: TextureRect = file_cell.get_meta("file_art")
 	var file_caption: Label = file_cell.get_meta("file_caption")
-	check(file_art.size.y >= DataAlignmentPage.FILE_ICON_SIZE.y and file_art.get_global_rect().end.y <= file_caption.get_global_rect().position.y and file_caption.text.contains("Entertainment Channels update"), "File artwork above independent title label")
+	check(file_cell.size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE) and file_art.size.is_equal_approx(file_cell.size) and file_art.get_global_rect().end.y < file_caption.get_global_rect().position.y and file_caption.text.contains("Entertainment Channels update"), "File icon is fixed-size hit target above independent title label")
+	check(file_caption.get_parent() == file_cell.get_parent() and file_caption.mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_parent().mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_theme_stylebox("normal") is StyleBoxEmpty, "Unselected icons have no plate; label and grid cell are passive")
+	for texture in DataAlignmentPage.FILE_ART.values():
+		check(texture.get_size() == DataAlignmentPage.FILE_ICON_SIZE * 3.0, "Replaceable SVG icon imported at three times logical display size")
+	var second_cell: Button = browser_view._rows[1]
+	var first_rect: Rect2 = file_cell.get_global_rect()
+	var second_rect: Rect2 = second_cell.get_global_rect()
+	check(second_rect.position.x - first_rect.end.x >= DataAlignmentPage.FILE_COLUMN_GAP, "File hit targets have real empty horizontal space")
+	_comms_click(first_rect.get_center())
+	check(browser_view.library_id == file_cell.get_meta("record_id", ""), "Icon itself selects exact record")
+	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))
+	check(browser_view.category == "CORRESPONDENCE" and browser_view.library_id.is_empty(), "Gap between icons is empty-space deselection")
 	check(file_cell.tooltip_text.is_empty() and browser_view._categories["CORRESPONDENCE"].tooltip_text.is_empty() and browser_view._metadata.tooltip_text.is_empty(), "DATA does not restore floating tooltips")
 	var bounds: Rect2 = browser_view._contents_frame.get_global_rect()
 	check(bounds.grow(1.0).encloses(browser_view._open.get_global_rect()) and bounds.grow(1.0).encloses(browser_view._rows[9].get_global_rect()) and browser_view._open.get_global_rect().end.y <= app.shell.content.get_global_rect().end.y + 1.0, "Ten larger file cells and footer fit contents panel")

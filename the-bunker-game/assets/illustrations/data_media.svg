@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="34" viewBox="0 0 32 34">
-  <title>Meridian DATA media interface symbol</title>
-  <desc>Palette-tinted alpha mask; no live text, state or physical storage implication.</desc>
-  <g fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="square" stroke-linejoin="miter">
-    <g id="film"><rect x="2" y="5" width="28" height="24" fill="#fff" fill-opacity=".08"/><path d="M7 5 V29 M25 5 V29 M2 11 H7 M2 17 H7 M2 23 H7 M25 11 H30 M25 17 H30 M25 23 H30"/><path d="M13 11 V23 L22 17 Z" fill="#fff" fill-opacity=".55"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+  <title>Meridian DATA media placeholder</title>
+  <desc>Replaceable 44 logical pixel icon; white-alpha palette mask, no text or selection state.</desc>
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+    <rect x="5" y="8" width="34" height="28" fill="#fff" fill-opacity=".08"/><path d="M17 15 L29 22 L17 29 Z" fill="#fff" fill-opacity=".18"/><path d="M9 12 V32 M35 12 V32"/>
   </g>
 </svg>

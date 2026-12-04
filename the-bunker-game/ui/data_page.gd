@@ -19,7 +19,9 @@ const ROWS := 7
 const LIBRARY_ROWS := 12
 const LIBRARY_COLUMNS := 4
 const FILE_ICON_SIZE := Vector2(44, 44)
-const FILE_CELL_SIZE := Vector2(100, 78)
+const FILE_CELL_SIZE := Vector2(100, 74)
+const FILE_COLUMN_GAP := 12
+const FILE_ROW_GAP := 6
 # Match the shared ELECTRICAL instrument header and shell workspace.
 const HEADER_HEIGHT := 38.0
 const SECTION_GAP := 4
@@ -339,13 +341,20 @@ func _build_archive() -> void:
 	contents.add_child(_browser)
 	var grid := GridContainer.new()
 	grid.columns = LIBRARY_COLUMNS
+	grid.add_theme_constant_override("h_separation", FILE_COLUMN_GAP)
+	grid.add_theme_constant_override("v_separation", FILE_ROW_GAP)
 	grid.mouse_filter = Control.MOUSE_FILTER_PASS
 	_browser.add_child(grid)
 	for i in range(LIBRARY_ROWS):
-		var item := _record_button(grid, "library")
-		item.custom_minimum_size = FILE_CELL_SIZE
-		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_build_file_face(item)
+		# The cell is layout only. The icon is the sole command hit target;
+		# its separately anchored label and surrounding gaps are background.
+		var cell := Control.new()
+		cell.custom_minimum_size = FILE_CELL_SIZE
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		grid.add_child(cell)
+		var item := _record_button(cell, "library")
+		_build_file_face(item, cell)
 		_rows.append(item)
 	_contents_space = Control.new()
 	_contents_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -370,35 +379,50 @@ func _record_button(parent: Control, pane: String) -> CommandButton:
 	parent.add_child(row)
 	return row
 
-# Native button remains the single hit target; its children only paint
-# the reusable file face. Never construct new nodes on selection/publication.
-func _build_file_face(button: CommandButton) -> void:
-	var face := VBoxContainer.new()
-	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	face.add_theme_constant_override("separation", 1)
-	button.add_child(face)
-	face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	face.offset_left = 4
-	face.offset_right = -4
-	face.offset_top = 3
-	face.offset_bottom = -3
+# Fixed-size icon target within a passive layout cell. Label text never
+# enlarges the hit region, changes column geometry or receives clicks.
+func _build_file_face(button: CommandButton, cell: Control) -> void:
+	button.custom_minimum_size = FILE_ICON_SIZE
+	button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	button.offset_left = -FILE_ICON_SIZE.x * 0.5
+	button.offset_right = FILE_ICON_SIZE.x * 0.5
+	button.offset_top = 0
+	button.offset_bottom = FILE_ICON_SIZE.y
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		button.add_theme_stylebox_override(state, _binder_styles)
 	var art := TextureRect.new()
 	art.name = "Artwork"
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art.custom_minimum_size = FILE_ICON_SIZE
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	face.add_child(art)
-	var caption := _label(face, "", 11, "text_bright")
+	button.add_child(art)
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var caption := _label(cell, "", 11, "text_bright")
 	caption.name = "Caption"
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	caption.max_lines_visible = 2
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	caption.clip_text = true
+	caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	caption.offset_top = FILE_ICON_SIZE.y + 2
 	button.set_meta("file_art", art)
 	button.set_meta("file_caption", caption)
+
+# Ordinary file icons have no plate. Only their small icon target gets
+# a hover/selection highlight, never the whole grid cell or label.
+func _style_file_selection(button: CommandButton, selected: bool) -> void:
+	if button.has_meta("archive_selected") and button.get_meta("archive_selected") == selected:
+		return
+	button.set_meta("archive_selected", selected)
+	var normal: StyleBox = _selection_style("text_bright", "accent") if selected else _binder_styles
+	var hover := _selection_style("text_bright" if selected else "panel_alt", "accent")
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", hover)
+	button.add_theme_stylebox_override("hover_pressed", hover)
 
 func _action_button(parent: Control, caption: String, callback: Callable) -> CommandButton:
 	var button := CommandButton.new()
@@ -781,16 +805,22 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 		row.disabled = target.is_empty()
 		var selected := not target.is_empty() and target == id and pane == active_pane
 		if pane == "library":
+			# Retain blank layout cells only in the final populated row, so
+			# icons stay on a four-column grid even for a sparse binder.
+			var populated := mini(capacity, maxi(0, records.size() - page_number * capacity))
+			var occupied_cells := ceili(populated / float(LIBRARY_COLUMNS)) * LIBRARY_COLUMNS
+			row.get_parent().visible = i < occupied_cells
 			row.visible = not target.is_empty()
 			var art: TextureRect = row.get_meta("file_art")
 			var caption: Label = row.get_meta("file_caption")
+			caption.visible = not target.is_empty()
 			var texture: Texture2D = FILE_ART.get(record.get("category", ""), null)
 			if art.texture != texture:
 				art.texture = texture
 			var title := "" if record.is_empty() else ("%s%s" % ["* " if not record.read else "", record.title])
 			_set_label_text(caption, title)
 			var art_color := Palettes.color(palette_id, "background" if selected else "accent")
-			var text_color := Palettes.color(palette_id, "background" if selected else "text_bright")
+			var text_color := Palettes.color(palette_id, "accent" if selected else "text_bright")
 			if art.modulate != art_color:
 				art.modulate = art_color
 			if caption.get_theme_color("font_color") != text_color:
@@ -799,7 +829,10 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			var caption := "—" if record.is_empty() else "%s\n%s%s" % [_stamp(record.received_at), record.title, " / SAMPLE" if record.sample else ""]
 			if row.text != caption:
 				row.text = caption
-		_style_selection(row, selected)
+		if pane == "library":
+			_style_file_selection(row, selected)
+		else:
+			_style_selection(row, selected)
 	prev.disabled = page_number == 0
 	next.disabled = (page_number + 1) * capacity >= records.size()
 	prev.set_command_binding([] if prev.disabled else ["page", pane, category if pane == "library" else "", page_number, -1, records[(page_number - 1) * capacity].id])

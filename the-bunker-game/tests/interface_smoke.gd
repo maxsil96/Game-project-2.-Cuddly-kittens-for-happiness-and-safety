@@ -3124,6 +3124,16 @@ func _test_warehouse() -> void:
 		and not WarehousePage.dock_engaged({"reporting": true, "status": "ACTIVE", "job": {"picked": false}}, standby),
 		"Warehouse engaged artwork only follows known idle parking and powered dock")
 	check(view._dock_engaged == [true, true], "Warehouse initial idle docks show engaged art")
+	check(WarehousePage.inventory_quantity_text(view._readings.racks[0]) == "080 / 100"
+		and WarehousePage.inventory_quantity_text({"available": false, "capacity": 100}) == WarehousePage.UNKNOWN + " / 100"
+		and WarehousePage.inventory_quantity_text({"available": true, "stored": 0, "capacity": 100}) == "000 / 100",
+		"Warehouse central inventory distinguishes exact stored stock and unavailable telemetry")
+	for i in range(2):
+		var panel: Rect2 = WarehousePage.PANELS[i]
+		check(not panel.intersects(WarehousePage.INVENTORY_PANEL)
+			and panel.encloses(view._hits["command:" + WarehousePage.Model.Inventory.HANDLERS[i]])
+			and panel.encloses(view._hits["command:" + WarehousePage.Model.DOCKS[i]]),
+			"Warehouse compact handler controls remain inside independent panels")
 	for i in range(2):
 		var dock_art := WarehousePage.dock_art_rect(i)
 		var bay := WarehousePage.dock_bay_rect(i)
@@ -3213,8 +3223,13 @@ func _test_warehouse() -> void:
 	control.button_up.emit()
 	control.pressed.emit()
 	check(original.export_state() == initial, "Warehouse hidden control invalidates press")
+	var parked_position := view._carriages[0].position
 	_tap_button_signals(control)
 	check(view._dock_engaged == [false, true], "Warehouse disabled handler retracts only its observed dock art")
+	check(view._carriages[0].visible and view._carriages[0].position == parked_position
+		and view._carriage_keys[0] == [true, false, "OFF"]
+		and view.hit_buttons["HND-01"].visible,
+		"Warehouse deliberately disabled parked handler retains red last-known glyph")
 	check(original.electrical.consumer_reading("HND-01").requested_kw == 0.0
 		and original.electrical.consumer_reading("DCK-01").requested_kw == 0.5,
 		"Warehouse handler control leaves dock supply independent")
@@ -3244,8 +3259,22 @@ func _test_warehouse() -> void:
 		and view._readings.equipment["HND-02"].job.picked, "Warehouse retained glyphs track actual pickup boundary")
 	check(is_zero_approx(h1.rotation) and is_zero_approx(h2.rotation),
 		"Warehouse loaded carriages align to their through rails")
-	var captured := session.state.export_state()
 	var pos := h1.position
+	_tap_button_signals(view.hit_buttons["command:HND-01"])
+	check(h1.visible and h1.position == pos and view._carriage_keys[0] == [true, false, "OFF"]
+		and not view._readings.equipment["HND-01"].has("job"),
+		"Warehouse disabled loaded handler retains last pose without inventing cargo telemetry")
+	app._render()
+	await process_frame
+	view = app._logistics_page
+	h1 = view._carriages[0]
+	h2 = view._carriages[1]
+	check(h1.visible and h1.position == pos and view._carriage_keys[0] == [true, false, "OFF"],
+		"Warehouse last-known OFF position survives station-scoped page rebuild")
+	_tap_button_signals(view.hit_buttons["command:HND-01"])
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1],
+		"Warehouse re-enabled handler restores observed cargo at unchanged position")
+	var captured := session.state.export_state()
 	view._process(99.0)
 	check(h1.position == pos and session.state.export_state() == captured,
 		"Warehouse presentation cannot advance physical work")

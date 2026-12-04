@@ -23,7 +23,11 @@ const RACKS := [Rect2(280, 48, 190, 113), Rect2(490, 48, 190, 113),
 	Rect2(280, 207, 190, 113), Rect2(490, 207, 190, 113)]
 const STATIONS := [Rect2(12, 108, 108, 150), Rect2(840, 108, 108, 150)]
 const DOCK_RECTS := [Rect2(149, 242, 108, 78), Rect2(703, 242, 108, 78)]
-const PANELS := [Rect2(12, 336, 462, 94), Rect2(486, 336, 462, 94)]
+const PANELS := [Rect2(12, 336, 318, 94), Rect2(630, 336, 318, 94)]
+const INVENTORY_PANEL := Rect2(342, 336, 276, 94)
+const PANEL_PROGRESS := Rect2(9, 61, 150, 5)
+const HANDLER_CONTROL := Rect2(9, 69, 145, 22)
+const DOCK_CONTROL := Rect2(164, 69, 145, 22)
 const RAIL_Y := [173.0, 194.0]
 const STATION_IDS := [Model.RECEIVING, Model.DISPATCH]
 # Replaceable top-down assets: dock entrance (54,0), bay center (54,26),
@@ -49,6 +53,9 @@ var _readout_layer: Node2D
 var _selection_layer: Node2D
 var _carriages: Array[Node2D] = []
 var _carriage_keys: Array = [[], []]
+# Shared station-scoped presentation memory; only last OBSERVED poses.
+# Not serialized, not an authority on physical positions or cargo.
+var last_observed_poses: Dictionary = {}
 var _stock_key: Array = []
 var _feedback := ""
 var _feedback_rejected := false
@@ -82,9 +89,9 @@ func _ready() -> void:
 		_add_target(Model.Inventory.HANDLERS[i], Rect2())
 		# Fixed handler supervision header remains selectable when carriage
 		# telemetry is unavailable. The moving target is a separate hit.
-		_add_target("panel:" + Model.Inventory.HANDLERS[i], Rect2(PANELS[i].position, Vector2(220, 22)), Model.Inventory.HANDLERS[i])
-		_add_command(Model.Inventory.HANDLERS[i], Rect2(PANELS[i].position + Vector2(248, 64), Vector2(99, 23)))
-		_add_command(Model.DOCKS[i], Rect2(PANELS[i].position + Vector2(352, 64), Vector2(100, 23)))
+		_add_target("panel:" + Model.Inventory.HANDLERS[i], Rect2(PANELS[i].position, Vector2(PANELS[i].size.x, 22)), Model.Inventory.HANDLERS[i])
+		_add_command(Model.Inventory.HANDLERS[i], Rect2(PANELS[i].position + HANDLER_CONTROL.position, HANDLER_CONTROL.size))
+		_add_command(Model.DOCKS[i], Rect2(PANELS[i].position + DOCK_CONTROL.position, DOCK_CONTROL.size))
 	resized.connect(_layout)
 	visibility_changed.connect(_warehouse_visibility)
 	_layout()
@@ -327,6 +334,19 @@ static func dock_engaged(handler: Dictionary, dock: Dictionary) -> bool:
 		and handler.get("job", {}).is_empty() and dock.get("reporting", false) \
 		and dock.get("status", "") == "STANDBY"
 
+# An explicit OFF command is known independently of device telemetry.
+# Retain the last observed schematic position, but never invent a dock
+# position if an off handler has not been observed in this station session.
+static func handler_off(entry: Dictionary) -> bool:
+	return entry.has("enabled") and not entry.enabled and entry.get("status", "") == "OFF"
+
+static func inventory_quantity_text(rack: Dictionary) -> String:
+	var capacity := int(rack.get("capacity", 0))
+	if capacity <= 0:
+		return UNKNOWN
+	var quantity := ("%03d" % int(rack.stored)) if rack_stock_fraction(rack) >= 0.0 else UNKNOWN
+	return "%s / %03d" % [quantity, capacity]
+
 func _sync_dynamic() -> void:
 	if not is_instance_valid(_stock_layer):
 		return
@@ -348,27 +368,38 @@ func _sync_dynamic() -> void:
 		if engaged != _dock_engaged[i]:
 			_dock_engaged[i] = engaged
 			_dock_layers[i].queue_redraw()
-		var key: Array = [known, job.get("picked", false), entry.get("status", "UNAVAILABLE")]
+		var off := handler_off(entry)
 		var carriage := _carriages[i]
-		var pose := carriage_pose(i, entry)
-		var at: Vector2 = pose.position
-		var angle: float = pose.angle
+		var pose: Dictionary = {}
+		if known:
+			pose = carriage_pose(i, entry)
+			last_observed_poses[id] = pose.duplicate()
+		elif off:
+			pose = last_observed_poses.get(id, {})
+		elif not entry.is_empty():
+			# Unobserved enabled work cannot later masquerade as a
+			# confirmed position when the operator switches it off.
+			last_observed_poses.erase(id)
+		var visible_pose := not pose.is_empty()
+		var key: Array = [visible_pose, known and job.get("picked", false), entry.get("status", "UNAVAILABLE")]
+		var at: Vector2 = pose.get("position", Vector2.ZERO)
+		var angle: float = pose.get("angle", 0.0)
 		_set_layer_transform(carriage, _offset + at * _scale, _scale)
 		if not is_equal_approx(carriage.rotation, angle):
 			carriage.rotation = angle
 			# The upright live identifier depends on this orientation.
 			carriage.queue_redraw()
-		carriage.visible = known
+		carriage.visible = visible_pose
 		if key != _carriage_keys[i]:
 			_carriage_keys[i] = key
 			carriage.queue_redraw()
 		var rect := carriage_bounds(at, angle).grow(4.0)
 		_hits[id] = rect
 		var button: Button = hit_buttons[id]
-		if button.visible != known:
+		if button.visible != visible_pose:
 			button.cancel_command_press()
-			button.visible = known
-			button.disabled = not known
+			button.visible = visible_pose
+			button.disabled = not visible_pose
 	for id in _command_targets:
 		var entry := _equipment(id)
 		var enabled: bool = entry.get("enabled", false)
@@ -462,11 +493,13 @@ func _draw_structure(layer: Node2D) -> void:
 		_paint_caption(layer, footer.position + Vector2(4, 9), Model.DOCKS[i], 10, "text")
 		rect = PANELS[i]
 		_paint_frame(layer, rect)
-		_paint_caption(layer, rect.position + Vector2(9, 17), "HANDLER %02d" % (i + 1), 14, "text_bright")
-		layer.draw_line(rect.position + Vector2(236, 7), rect.position + Vector2(236, 87), _color("border"))
-		layer.draw_rect(Rect2(rect.position + Vector2(10, 70), Vector2(212, 10)), _color("border"), false, 1.0)
-		_paint_caption(layer, rect.position + Vector2(248, 17), "HANDLING SUPPLY", 11, "muted")
-		_paint_caption(layer, rect.position + Vector2(248, 37), "DOCK SUPPLY", 11, "muted")
+		_paint_caption(layer, rect.position + Vector2(9, 16), "HANDLER %02d" % (i + 1), 14, "text_bright")
+		layer.draw_line(rect.position + Vector2(164, 23), rect.position + Vector2(164, 66), _color("border"))
+		layer.draw_rect(Rect2(rect.position + PANEL_PROGRESS.position, PANEL_PROGRESS.size), _color("border"), false, 1.0)
+	_paint_frame(layer, INVENTORY_PANEL)
+	_paint_caption(layer, INVENTORY_PANEL.position + Vector2(9, 16), "INVENTORY / STORED", 13, "text_bright")
+	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 21), INVENTORY_PANEL.position + Vector2(268, 21), _color("border"))
+	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 78), INVENTORY_PANEL.position + Vector2(268, 78), _color("border"))
 
 func _draw_dock(layer: Node2D, index: int) -> void:
 	layer.draw_texture_rect(DOCK_ENGAGED_ART if _dock_engaged[index] else DOCK_ART,
@@ -542,6 +575,21 @@ func _draw_readouts(layer: Node2D) -> void:
 			layer.draw_rect(backing, _color("panel"))
 			layer.draw_rect(backing, _color("warning"), false, 1.0)
 			_paint_center(layer, at, warning, 11, "warning")
+	var total_stored := 0
+	var total_capacity := 0
+	var all_known := true
+	for i in range(4):
+		var rack := _rack(i)
+		var at := INVENTORY_PANEL.position + Vector2(9, 33 + i * 14)
+		var known := rack_stock_fraction(rack) >= 0.0
+		all_known = all_known and known
+		total_stored += int(rack.get("stored", 0)) if known else 0
+		total_capacity += int(rack.get("capacity", 0))
+		_paint_caption(layer, at, Model.Inventory.CATEGORIES[i], 11, "text")
+		_paint_right(layer, Vector2(INVENTORY_PANEL.end.x - 9, at.y), inventory_quantity_text(rack), 12, "text_bright" if known else "muted")
+	_paint_caption(layer, INVENTORY_PANEL.position + Vector2(9, 89), "TOTAL", 10, "muted")
+	var total_text := ("%03d / %03d" % [total_stored, total_capacity]) if all_known else (UNKNOWN + (" / %03d" % total_capacity if total_capacity > 0 else ""))
+	_paint_right(layer, INVENTORY_PANEL.position + Vector2(267, 89), total_text, 11, "text_bright" if all_known else "muted")
 	for i in range(2):
 		var entry := _equipment(STATION_IDS[i])
 		var p: Vector2 = STATIONS[i].position
@@ -562,17 +610,26 @@ func _draw_readouts(layer: Node2D) -> void:
 		entry = _equipment(Model.Inventory.HANDLERS[i])
 		p = PANELS[i].position
 		var job: Dictionary = entry.get("job", {})
-		_paint_caption(layer, p + Vector2(9, 35), str(entry.get("status", "UNAVAILABLE")) if job.is_empty() else job.direction + " / " + job.category, 12)
+		var off := handler_off(entry)
+		var handler_status := str(entry.get("status", "UNAVAILABLE"))
+		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if off else ("warning" if handler_status == "BLOCKED" else "muted"))
+		var task := job.direction + " / " + job.category if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
+		_paint_caption(layer, p + Vector2(9, 30), task, 11, "alert_warning" if off else "text")
 		var cargo := UNKNOWN if not entry.get("reporting", false) else ("%02d / 20" % (int(job.units) if job.get("picked", false) else 0))
-		_paint_caption(layer, p + Vector2(9, 52), "CARGO " + cargo, 12)
+		_paint_caption(layer, p + Vector2(9, 44), "CARGO " + cargo, 11)
 		if not job.is_empty():
 			var elapsed := (5 + int(job.units) - int(entry.remaining)) if job.picked else (5 - int(entry.remaining))
 			var fraction := clampf(float(elapsed) / float(5 + int(job.units)), 0.0, 1.0)
-			layer.draw_rect(Rect2(p + Vector2(11, 71), Vector2(210 * fraction, 8)), _color("accent"))
-			_paint_caption(layer, p + Vector2(9, 65), ("BLOCKED" if entry.status == "BLOCKED" else ("CARRYING" if job.picked else "POSITIONING")) + " / %ds" % entry.remaining, 10, "muted")
-		_paint_right(layer, p + Vector2(451, 17), "%.1f / %.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)], 11)
-		_paint_right(layer, p + Vector2(451, 37), "%.1f / %.1f kW" % [dock.get("delivered_kw", 0.0), dock.get("requested_kw", 0.0)], 11)
-		_paint_caption(layer, p + Vector2(248, 54), "AUTO REPAIR — NO TELEMETRY", 10, "muted")
+			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
+			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
+			_paint_caption(layer, p + Vector2(9, 57), ("BLOCKED" if entry.status == "BLOCKED" else ("CARRYING" if job.picked else "POSITIONING")) + " / %ds" % entry.remaining, 10, "muted")
+		elif off and not _carriage_keys[i][0]:
+			# A red identifier in the panel when no last position is
+			# available; never place an invented vehicle on the schematic.
+			_paint_caption(layer, p + Vector2(9, 57), "OFF / NO POSITION", 10, "alert_warning")
+		_paint_right(layer, p + Vector2(309, 30), "HND %.1f/%.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)], 11)
+		_paint_right(layer, p + Vector2(309, 44), "DCK %.1f/%.1f kW" % [dock.get("delivered_kw", 0.0), dock.get("requested_kw", 0.0)], 11)
+		_paint_right(layer, p + Vector2(309, 57), "REPAIR / NO DATA", 10, "muted")
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 
@@ -584,7 +641,8 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 	var body := PackedVector2Array([Vector2(-17, -7), Vector2(17, -7), Vector2(19, -5),
 		Vector2(19, 5), Vector2(17, 7), Vector2(-17, 7), Vector2(-19, 5), Vector2(-19, -5)])
 	layer.draw_colored_polygon(body, _color("panel_alt"))
-	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, _color("warning") if key[2] == "BLOCKED" else _color("border_bright"))
+	var tint := "alert_warning" if key[2] == "OFF" else ("warning" if key[2] == "BLOCKED" else "border_bright")
+	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, _color(tint))
 	if key[1]:
 		var p := CAR_CARGO_RECT.position
 		var extent := CAR_CARGO_RECT.size
@@ -598,7 +656,7 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 		layer.draw_polyline(outline, _color("accent"), 1.0, true)
 	# Keep the identifier upright even as the vehicle follows curves.
 	layer.draw_set_transform(Vector2.ZERO, -layer.rotation)
-	_paint_center(layer, Vector2(0, 3), "%02d" % (index + 1), 8, "text_bright")
+	_paint_center(layer, Vector2(0, 3), "%02d" % (index + 1), 8, "alert_warning" if key[2] == "OFF" else "text_bright")
 	layer.draw_set_transform(Vector2.ZERO)
 
 func _draw_selection(layer: Node2D) -> void:

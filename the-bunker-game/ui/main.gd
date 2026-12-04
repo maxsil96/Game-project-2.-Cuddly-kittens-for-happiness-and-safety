@@ -45,6 +45,9 @@ var _alert_selection := ""
 var _overview: Overview
 var _archive_page: DataPage
 var _logistics_page: LogisticsPage
+# Narrow presentation-only cache, scoped by station identity (including test sessions).
+var _warehouse_pose_station: WeakRef
+var _warehouse_last_poses: Dictionary = {}
 var _data_position: Dictionary = {}
 var _data_view_id := ""
 var _data_archive_view_id := ""
@@ -749,6 +752,10 @@ func _render_page() -> void:
 	elif page == WarehousePage.SERVICE:
 		shell.heading.text = "MFD // LOGISTICS / WAREHOUSE"
 		var warehouse := WarehousePage.new(preferences.palette)
+		if _warehouse_pose_station == null or _warehouse_pose_station.get_ref() != station_session.state:
+			_warehouse_pose_station = weakref(station_session.state)
+			_warehouse_last_poses = {}
+		warehouse.last_observed_poses = _warehouse_last_poses
 		_logistics_page = warehouse
 		warehouse.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(warehouse)

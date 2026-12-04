@@ -5,6 +5,11 @@ extends "res://ui/logistics_page.gd"
 signal equipment_command_requested(action: String, target: String)
 const Model = preload("res://simulation/logistics/warehouse_system.gd")
 const SERVICE := "logistics_warehouse"
+# Shared immutable white/alpha artwork; logical slot geometry is authored
+# against its viewBox. No material quantities or containers in the SVG.
+const RACK_ART = preload("res://assets/illustrations/warehouse_storage_rack.svg")
+const RACK_ART_SIZE := Vector2(190, 90)
+const RACK_ART_OFFSET := Vector2(0, 22)
 const RACKS := [Rect2(280, 48, 190, 113), Rect2(490, 48, 190, 113),
 	Rect2(280, 207, 190, 113), Rect2(490, 207, 190, 113)]
 const STATIONS := [Rect2(12, 108, 108, 150), Rect2(840, 108, 108, 150)]
@@ -28,6 +33,8 @@ var _stock_key: Array = []
 var _feedback := ""
 var _feedback_rejected := false
 var _layout_key: Array = []
+var _dock_spurs: Array[PackedVector2Array] = []
+var _crossovers: Array[PackedVector2Array] = []
 
 func _init(palette: String = "amber") -> void:
 	super(palette, SERVICE, false)
@@ -35,6 +42,9 @@ func _init(palette: String = "amber") -> void:
 
 func _ready() -> void:
 	set_process(false)
+	for i in range(2):
+		_dock_spurs.append(dock_spur(i))
+		_crossovers.append(crossover(i))
 	_structure = _layer("WarehouseStructure", _draw_structure)
 	_stock_layer = _layer("WarehouseStock", _draw_stock)
 	_readout_layer = _layer("WarehouseReadouts", _draw_readouts)
@@ -162,8 +172,8 @@ static func occupied_slots(stored: int, capacity: int, rack_index: int) -> Array
 			result.append(slot)
 	return result
 
-func _slot_rect(index: int, slot: int) -> Rect2:
-	return Rect2(RACKS[index].position + Vector2(13 + (slot % 5) * 33, 25 + floori(float(slot) / 5.0) * 16), Vector2(29, 13))
+static func slot_rect(index: int, slot: int) -> Rect2:
+	return Rect2(RACKS[index].position + RACK_ART_OFFSET + Vector2(13 + (slot % 5) * 33, 3 + floori(float(slot) / 5.0) * 16), Vector2(29, 13))
 
 static func _dock_position(index: int) -> Vector2:
 	return DOCK_RECTS[index].position + Vector2(54, 51)
@@ -174,6 +184,54 @@ static func _station_position(index: int, outbound: bool) -> Vector2:
 static func _rack_position(index: int, category: String) -> Vector2:
 	var rack_index := Model.Inventory.CATEGORIES.find(category)
 	return Vector2(RACKS[maxi(0, rack_index)].get_center().x, RAIL_Y[index])
+
+# The two spur centerlines are mirrored. Each has a straight dock lead,
+# then a tangent-continuous curve into the LOWER through rail. Crossovers
+# have shallow S curves, with tangent joins to both through rails. These
+# are schematic turnouts, not engineering-scale track plans.
+static func _mirror(index: int, p: Vector2) -> Vector2:
+	return p if index == 0 else Vector2(CANVAS.x - p.x, p.y)
+
+static func dock_spur(index: int) -> PackedVector2Array:
+	var points := PackedVector2Array([_dock_position(index), _mirror(index, Vector2(203, 254))])
+	for step in range(1, 13):
+		var t := float(step) / 12.0
+		var point := Vector2(203, 254).bezier_interpolate(Vector2(203, 221), Vector2(230, RAIL_Y[1]), Vector2(263, RAIL_Y[1]), t)
+		points.append(_mirror(index, point))
+	return points
+
+static func crossover(index: int) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for step in range(13):
+		var t := float(step) / 12.0
+		var point := Vector2(271, RAIL_Y[1]).bezier_interpolate(Vector2(302, RAIL_Y[1]), Vector2(319, RAIL_Y[0]), Vector2(350, RAIL_Y[0]), t)
+		points.append(_mirror(index, point))
+	return points
+
+static func positioning_path(index: int, source: Vector2) -> PackedVector2Array:
+	var points := dock_spur(index)
+	if index == 0:
+		# Upper lane is reached through the actual crossover, never by
+		# crossing the lower rail without a junction.
+		points.append_array(crossover(index))
+	if not points[points.size() - 1].is_equal_approx(source):
+		points.append(source)
+	return points
+
+static func _path_length(points: PackedVector2Array) -> float:
+	var length := 0.0
+	for i in range(1, points.size()):
+		length += points[i - 1].distance_to(points[i])
+	return length
+
+static func point_along(points: PackedVector2Array, distance: float) -> Vector2:
+	var left := maxf(0.0, distance)
+	for i in range(1, points.size()):
+		var span := points[i - 1].distance_to(points[i])
+		if left <= span and span > 0.001:
+			return points[i - 1].lerp(points[i], left / span)
+		left -= span
+	return points[points.size() - 1]
 
 # Presentation coordinates, not physical path/position authority. At idle
 # show a parked carriage, otherwise interpolate the reported phase only.
@@ -187,12 +245,8 @@ static func carriage_position(index: int, entry: Dictionary) -> Vector2:
 	var phase := clampf(1.0 - float(entry.remaining) / float(maxi(1, int(entry.duration))), 0.0, 1.0)
 	if job.picked:
 		return source.lerp(destination, phase)
-	# The initial schematic abstracts off-rail positioning via the dock
-	# branch; this does not assert a separately simulated return journey.
-	var branch := Vector2(_dock_position(index).x, RAIL_Y[index])
-	if phase < 0.35:
-		return _dock_position(index).lerp(branch, phase / 0.35)
-	return branch.lerp(source, (phase - 0.35) / 0.65)
+	var path := positioning_path(index, source)
+	return point_along(path, _path_length(path) * phase)
 
 func _sync_dynamic() -> void:
 	if not is_instance_valid(_stock_layer):
@@ -268,7 +322,17 @@ func command_feedback(result: Dictionary) -> void:
 func _rail(layer: Node2D, points: PackedVector2Array) -> void:
 	for side in [-3.0, 3.0]:
 		layer.draw_polyline(offset_rail(points, side), _color("border_bright"), 1.0, true)
-	var marks := route_marks(points, 3.0, 12.0, 0.0)
+	# Ties use continuous distance rather than restarting at every short
+	# curve sample. Geometry is authored once in the retained structure.
+	var marks := PackedVector2Array()
+	var length := _path_length(points)
+	var distance := 6.0
+	while distance <= length - 6.0:
+		var center := point_along(points, distance)
+		var normal := (point_along(points, distance + 1.0) - point_along(points, distance - 1.0)).normalized().orthogonal()
+		marks.append(center - normal * 3.0)
+		marks.append(center + normal * 3.0)
+		distance += 12.0
 	if not marks.is_empty():
 		layer.draw_multiline(marks, _color("border"), 1.0, true)
 
@@ -283,19 +347,14 @@ func _draw_structure(layer: Node2D) -> void:
 	for y in RAIL_Y:
 		_rail(layer, PackedVector2Array([Vector2(120, y), Vector2(840, y)]))
 	for i in range(2):
-		var at := _dock_position(i)
-		var x := at.x - 39.0 if i == 0 else at.x + 39.0
-		_rail(layer, PackedVector2Array([Vector2(x, RAIL_Y[i]), Vector2(at.x, 233), at]))
+		_rail(layer, _crossovers[i])
+		_rail(layer, _dock_spurs[i])
 	for i in range(4):
 		var rect: Rect2 = RACKS[i]
 		var x := rect.get_center().x
 		layer.draw_line(Vector2(x, rect.end.y if i < 2 else rect.position.y), Vector2(x, RAIL_Y[0] if i < 2 else RAIL_Y[1]), _color("border_bright"), 2.0, true)
 		_paint_frame(layer, rect)
-		for slot in range(25):
-			layer.draw_rect(_slot_rect(i, slot), _color("border"), false, 1.0)
-		for row in range(5):
-			var y := rect.position.y + 39 + row * 16
-			layer.draw_line(Vector2(rect.position.x + 9, y), Vector2(rect.end.x - 9, y), _color("border_bright"), 1.0)
+		layer.draw_texture_rect(RACK_ART, Rect2(rect.position + RACK_ART_OFFSET, RACK_ART_SIZE), false, _color("border_bright"))
 	for i in range(2):
 		var rect: Rect2 = STATIONS[i]
 		_paint_frame(layer, rect)
@@ -312,6 +371,9 @@ func _draw_structure(layer: Node2D) -> void:
 			var reach := 32 if side == 0 else 76
 			layer.draw_line(p + Vector2(x, 30), p + Vector2(reach, 39), _color("text"), 2.0, true)
 			layer.draw_circle(p + Vector2(reach, 39), 2.0, _color("border_bright"))
+		# The fixed dock frame covers its external spur; show the matching
+		# internal lead below the title and between the service arms.
+		_rail(layer, PackedVector2Array([p + Vector2(54, 22), _dock_position(i) + Vector2(0, 12)]))
 		layer.draw_rect(Rect2(_dock_position(i) + CAR_RECT.position, CAR_RECT.size), _color("border"), false, 1.0)
 		rect = PANELS[i]
 		_paint_frame(layer, rect)
@@ -327,11 +389,18 @@ func _draw_stock(layer: Node2D) -> void:
 		if not key[0]:
 			continue
 		for slot in key[1]:
-			var rect := _slot_rect(i, slot)
-			layer.draw_rect(rect, _color("active_bg"))
-			layer.draw_rect(rect, _color("border_bright"), false, 1.0)
-			layer.draw_line(rect.position + Vector2(4, 4), rect.position + Vector2(24, 4), _color("text"), 1.0)
-			layer.draw_line(rect.position + Vector2(24, 4), rect.position + Vector2(24, 9), _color("text"), 1.0)
+			var rect := slot_rect(i, slot)
+			# Chamfered cassette face and fork-foot silhouette echo the
+			# overview warehouse icon, without baking stock into the asset.
+			var p := rect.position
+			var outline := PackedVector2Array([p + Vector2(2, 3), p + Vector2(5, 1),
+				p + Vector2(24, 1), p + Vector2(27, 3), p + Vector2(27, 10),
+				p + Vector2(2, 10), p + Vector2(2, 3)])
+			layer.draw_colored_polygon(outline.slice(0, outline.size() - 1), _color("active_bg"))
+			layer.draw_polyline(outline, _color("border_bright"), 1.0, true)
+			layer.draw_line(p + Vector2(11, 5), p + Vector2(18, 5), _color("text"), 1.0)
+			for foot in [5, 13, 21]:
+				layer.draw_rect(Rect2(p + Vector2(foot, 10), Vector2(3, 2)), _color("border_bright"))
 
 static func _staged_total(entry: Dictionary) -> int:
 	var total := 0
@@ -389,7 +458,7 @@ func _draw_readouts(layer: Node2D) -> void:
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 
-func _draw_carriage(index: int, layer: Node2D) -> void:
+func _draw_carriage(layer: Node2D, index: int) -> void:
 	var key: Array = _carriage_keys[index]
 	if key.is_empty() or not key[0]:
 		return

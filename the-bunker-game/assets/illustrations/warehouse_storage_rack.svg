@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="360" viewBox="0 0 190 90">
+  <title>Meridian warehouse modular cassette rack, empty scaffold v1</title>
+  <desc>Front elevation of five-by-five automated cassette storage. Fixed shelf beams, upright posts, recessed fork guides and anchored base. Live cargo is drawn separately. Logical slot origin (13,3), pitch (33,16), extent (29,13).</desc>
+  <g fill="none" stroke="#fff" stroke-linecap="square" stroke-linejoin="miter">
+    <g id="frame" stroke-width="1.25" stroke-opacity=".92">
+      <path d="M7 1H181V4H7Z M7 2V84 M181 2V84 M10 4V82 M178 4V82"/>
+      <path d="M5 83H185V87H5Z M9 87V89H181V87" fill="#fff" fill-opacity=".035"/>
+      <path d="M44 4V83" stroke-width="1.7" stroke-opacity=".75"/>
+      <path d="M77 4V83" stroke-width="1.7" stroke-opacity=".75"/>
+      <path d="M110 4V83" stroke-width="1.7" stroke-opacity=".75"/>
+      <path d="M143 4V83" stroke-width="1.7" stroke-opacity=".75"/>
+    </g>
+    <g id="shelf-beams" stroke-width="1.2" stroke-opacity=".85">
+      <path d="M10 16.8H178 M10 18.400000000000002H178" />
+      <path d="M10 32.8H178 M10 34.4H178" />
+      <path d="M10 48.8H178 M10 50.4H178" />
+      <path d="M10 64.8H178 M10 66.39999999999999H178" />
+      <path d="M10 80.8H178 M10 82.39999999999999H178" />
+    </g>
+    <g id="recessed-fork-guides" stroke-width=".7" stroke-opacity=".44">
+      <path d="M15 15h5m5 0h5m5 0h5 M15 5v2m25 -2v2"/> <path d="M48 15h5m5 0h5m5 0h5 M48 5v2m25 -2v2"/> <path d="M81 15h5m5 0h5m5 0h5 M81 5v2m25 -2v2"/> <path d="M114 15h5m5 0h5m5 0h5 M114 5v2m25 -2v2"/> <path d="M147 15h5m5 0h5m5 0h5 M147 5v2m25 -2v2"/>
+      <path d="M15 31h5m5 0h5m5 0h5 M15 21v2m25 -2v2"/> <path d="M48 31h5m5 0h5m5 0h5 M48 21v2m25 -2v2"/> <path d="M81 31h5m5 0h5m5 0h5 M81 21v2m25 -2v2"/> <path d="M114 31h5m5 0h5m5 0h5 M114 21v2m25 -2v2"/> <path d="M147 31h5m5 0h5m5 0h5 M147 21v2m25 -2v2"/>
+      <path d="M15 47h5m5 0h5m5 0h5 M15 37v2m25 -2v2"/> <path d="M48 47h5m5 0h5m5 0h5 M48 37v2m25 -2v2"/> <path d="M81 47h5m5 0h5m5 0h5 M81 37v2m25 -2v2"/> <path d="M114 47h5m5 0h5m5 0h5 M114 37v2m25 -2v2"/> <path d="M147 47h5m5 0h5m5 0h5 M147 37v2m25 -2v2"/>
+      <path d="M15 63h5m5 0h5m5 0h5 M15 53v2m25 -2v2"/> <path d="M48 63h5m5 0h5m5 0h5 M48 53v2m25 -2v2"/> <path d="M81 63h5m5 0h5m5 0h5 M81 53v2m25 -2v2"/> <path d="M114 63h5m5 0h5m5 0h5 M114 53v2m25 -2v2"/> <path d="M147 63h5m5 0h5m5 0h5 M147 53v2m25 -2v2"/>
+      <path d="M15 79h5m5 0h5m5 0h5 M15 69v2m25 -2v2"/> <path d="M48 79h5m5 0h5m5 0h5 M48 69v2m25 -2v2"/> <path d="M81 79h5m5 0h5m5 0h5 M81 69v2m25 -2v2"/> <path d="M114 79h5m5 0h5m5 0h5 M114 69v2m25 -2v2"/> <path d="M147 79h5m5 0h5m5 0h5 M147 69v2m25 -2v2"/>
+    </g>
+    <g id="end-bracing" stroke-width=".65" stroke-opacity=".55">
+      <path d="M3 5L7 18 3 34 7 50 3 66 7 82 M185 5L181 18 185 34 181 50 185 66 181 82 M3 5V82 M185 5V82"/>
+      <path d="M5 81V83H9V81 M7 86V88"/>
+      <path d="M42 81V83H46V81 M44 86V88"/>
+      <path d="M75 81V83H79V81 M77 86V88"/>
+      <path d="M108 81V83H112V81 M110 86V88"/>
+      <path d="M141 81V83H145V81 M143 86V88"/>
+      <path d="M179 81V83H183V81 M181 86V88"/>
+    </g>
+  </g>
+</svg>

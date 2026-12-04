@@ -3112,7 +3112,26 @@ func _test_warehouse() -> void:
 		"Warehouse live native instrument has no frame clock")
 	check(view._readings.racks.size() == 4 and view._stock_key[0][1].size() == 20
 		and view._readings.racks[0].stored == 80, "Warehouse initial live occupancy")
+	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 360), "Warehouse shared rack artwork has authored extent")
+	for i in range(2):
+		var spur := WarehousePage.dock_spur(i)
+		var cross := WarehousePage.crossover(i)
+		check(spur[0] == WarehousePage._dock_position(i) and spur[-1].y == WarehousePage.RAIL_Y[1]
+			and cross[0].y == WarehousePage.RAIL_Y[1] and cross[-1].y == WarehousePage.RAIL_Y[0],
+			"Warehouse both dock leads join lower rail and crossover joins upper")
+		var source := Vector2(375, WarehousePage.RAIL_Y[i])
+		var path := WarehousePage.positioning_path(i, source)
+		check(path[0] == spur[0] and path[-1] == source and spur[-1] in path,
+			"Warehouse positioning uses shared dock path")
+		if i == 0:
+			check(cross[0] in path and cross[-1] in path, "Warehouse upper carriage follows crossover")
+		check(WarehousePage.point_along(path, 0.0) == path[0]
+			and WarehousePage.point_along(path, WarehousePage._path_length(path)).is_equal_approx(source),
+			"Warehouse route interpolation endpoints")
 	for i in range(4):
+		var art := Rect2(WarehousePage.RACKS[i].position + WarehousePage.RACK_ART_OFFSET, WarehousePage.RACK_ART_SIZE)
+		for slot in range(25):
+			check(art.encloses(WarehousePage.slot_rect(i, slot)), "Warehouse cargo overlay lies within rack scaffold")
 		var full := WarehousePage.occupied_slots(100, 100, i)
 		var less := WarehousePage.occupied_slots(40, 100, i)
 		var middle := WarehousePage.occupied_slots(80, 100, i)

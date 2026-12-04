@@ -3220,7 +3220,7 @@ func _test_warehouse_visual_routes() -> void:
 			check(at >= previous and at <= 1.0, "Warehouse monotone visual distance mapping")
 			previous = at
 	# A rack dwell is a stationary portion of the same observed custody leg.
-	var dwell_entry := {"status": "ACTIVE", "job": job, "remaining": 3, "duration": 13, "rack_dwell_seconds": 3}
+	var dwell_entry := {"status": "ACTIVE", "job": job, "remaining": 3, "duration": 13, "transfer_dwell_seconds": 3}
 	check(WarehouseVisual.pose(first, dwell_entry) == WarehouseVisual.pose(first, dwell_entry, 2.0)
 		and WarehouseVisual.pose(first, dwell_entry) == WarehouseRails.pose_at(upper, 1.0),
 		"Warehouse rack dwell holds position through interpolation")
@@ -3315,7 +3315,9 @@ func _test_warehouse_motion() -> void:
 	view.refresh(reading, 5, 0)
 	check(not view._returns[0].is_empty() and not view._dock_engaged[0],
 		"Warehouse dock remains retracted during decorative parking")
-	view.refresh(reading, 8, 0)
+	view.refresh(reading, 10, 0)
+	check(not view._returns[0].is_empty() and not view._dock_engaged[0], "Warehouse six-second return has not completed after five seconds")
+	view.refresh(reading, 5 + WarehousePage.VISUAL_RETURN_SECONDS, 0)
 	check(view._returns[0].is_empty() and view._dock_engaged[0]
 		and view.last_observed_poses["HND-01"].position.is_equal_approx(WarehousePage._dock_position(0)),
 		"Warehouse completed return engages dock only at visible park anchor")
@@ -3485,15 +3487,21 @@ func _test_warehouse() -> void:
 	check(view._readings.equipment["HND-01"].job.direction == "INBOUND"
 		and view._readings.equipment["HND-02"].job.direction == "OUTBOUND",
 		"Warehouse test runs actual concurrent directions")
-	session.advance(5.0)
+	session.advance(8.0)
 	check(view._carriages[0] == h1 and view._carriages[1] == h2 and h1.position != start
-		and view._readings.equipment["HND-01"].job.picked
+		and not view._readings.equipment["HND-01"].job.picked
 		and not view._readings.equipment["HND-02"].job.picked
-		and view._readings.equipment["HND-02"].phase == "RACK LOAD", "Warehouse retained glyphs track receiving pickup and rack load start")
+		and view._readings.equipment["HND-01"].phase == "RCV LOAD"
+		and view._readings.equipment["HND-02"].phase == "RACK LOAD", "Warehouse retained glyphs reach receiving and rack loading endpoints")
 	var rack_pose := h2.position
-	session.advance(2.0)
-	check(h2.position == rack_pose and not view._readings.equipment["HND-02"].job.picked,
-		"Warehouse rack loading holds the handler stationary until custody transfer")
+	var receiving_pose := h1.position
+	session.advance(1.0)
+	check(h1.position == receiving_pose and not view._readings.equipment["HND-01"].job.picked,
+		"Warehouse receiving loading holds handler stationary")
+	session.advance(1.0)
+	check(h1.position == receiving_pose and view._readings.equipment["HND-01"].job.picked
+		and h2.position == rack_pose and not view._readings.equipment["HND-02"].job.picked,
+		"Warehouse receiving pickup after two seconds; rack loading remains stationary")
 	session.advance(1.0)
 	check(view._readings.equipment["HND-02"].job.picked and h2.position == rack_pose,
 		"Warehouse rack pickup completes after three seconds at the same endpoint")

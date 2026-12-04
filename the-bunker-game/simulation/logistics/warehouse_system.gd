@@ -16,7 +16,9 @@ const DESCRIPTIONS := {"HND-01": "WAREHOUSE HANDLER 01", "HND-02": "WAREHOUSE HA
 	RECEIVING: "WAREHOUSE RECEIVING", DISPATCH: "WAREHOUSE DISPATCH",
 	"DCK-01": "WAREHOUSE MAINTENANCE DOCK 01", "DCK-02": "WAREHOUSE MAINTENANCE DOCK 02"}
 const SUPPLY_EPS := 0.0000001
-const POSITION_SECONDS := 5
+const POSITION_SECONDS := 8
+const RECEIVING_LOAD_SECONDS := 2
+const DISPATCH_UNLOAD_SECONDS := 2
 const RACK_LOAD_SECONDS := 3
 const RACK_UNLOAD_SECONDS := 3
 var _inventory := Inventory.new()
@@ -42,18 +44,25 @@ func _init() -> void:
 static func handoff_seconds(units: int) -> int:
 	return 5 + ceili(float(units) / 4.0)
 
-# Each custody leg ends in a rack dwell only when its endpoint is a rack.
-# Remaining time plus the existing picked flag uniquely determines the phase;
-# there is no duplicate phase clock or continuous position in the owner.
-static func rack_dwell_seconds(job: Dictionary, picked: bool) -> int:
-	if not picked and job.direction == Inventory.OUTBOUND:
-		return RACK_LOAD_SECONDS
-	if picked and job.direction == Inventory.INBOUND:
-		return RACK_UNLOAD_SECONDS
-	return 0
+# Each custody leg ends in a stationary transfer at its endpoint.
+# Remaining time plus the picked flag determines the phase; there is no
+# duplicate phase clock or continuous position in the owner.
+static func transfer_dwell_seconds(job: Dictionary, picked: bool) -> int:
+	if job.direction == Inventory.INBOUND:
+		return RACK_UNLOAD_SECONDS if picked else RECEIVING_LOAD_SECONDS
+	return DISPATCH_UNLOAD_SECONDS if picked else RACK_LOAD_SECONDS
+
+static func loaded_travel_seconds(units: int) -> int:
+	# Round half seconds up to the station's whole-second work boundary.
+	return ceili(float(units) * 0.5)
 
 static func handler_leg_seconds(job: Dictionary, picked: bool) -> int:
-	return (int(job.units) if picked else POSITION_SECONDS) + rack_dwell_seconds(job, picked)
+	return (loaded_travel_seconds(int(job.units)) if picked else POSITION_SECONDS) + transfer_dwell_seconds(job, picked)
+
+static func transfer_phase(job: Dictionary, picked: bool) -> String:
+	if job.direction == Inventory.INBOUND:
+		return "RACK UNLOAD" if picked else "RCV LOAD"
+	return "DSP UNLOAD" if picked else "RACK LOAD"
 
 func _usable(id: String) -> bool:
 	return _enabled[id] and _operable[id]
@@ -335,11 +344,12 @@ func readings(allocation: Dictionary) -> Dictionary:
 				entry["remaining"] = _timers[id]
 				entry["duration"] = handler_leg_seconds(job, job.picked) if id in Inventory.HANDLERS else handoff_seconds(job.units)
 				if id in Inventory.HANDLERS:
-					var dwell := rack_dwell_seconds(job, job.picked)
+					var dwell := transfer_dwell_seconds(job, job.picked)
 					var remaining := int(_timers[id])
-					entry["rack_dwell_seconds"] = dwell
-					entry["loaded_dwell_seconds"] = rack_dwell_seconds(job, true)
-					entry["phase"] = ("RACK UNLOAD" if job.picked else "RACK LOAD") if dwell > 0 and remaining <= dwell else ("CARRYING" if job.picked else "POSITIONING")
+					entry["transfer_dwell_seconds"] = dwell
+					entry["loaded_dwell_seconds"] = transfer_dwell_seconds(job, true)
+					entry["loaded_duration"] = handler_leg_seconds(job, true)
+					entry["phase"] = transfer_phase(job, job.picked) if remaining <= dwell else ("CARRYING" if job.picked else "POSITIONING")
 					entry["phase_remaining"] = remaining if remaining <= dwell else remaining - dwell
 					entry["task_duration"] = handler_leg_seconds(job, false) + handler_leg_seconds(job, true)
 					entry["task_remaining"] = remaining if job.picked else remaining + handler_leg_seconds(job, true)

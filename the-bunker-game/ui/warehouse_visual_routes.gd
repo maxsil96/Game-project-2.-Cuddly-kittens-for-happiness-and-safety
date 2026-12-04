@@ -10,7 +10,7 @@ const MAX_SUBDIVISION := 9
 const BIASES := [0.0, 0.35, -0.35, 0.6, -0.6]
 
 static func movement_seconds(entry: Dictionary) -> float:
-	return float(maxi(1, int(entry.get("duration", 1)) - int(entry.get("rack_dwell_seconds", 0))))
+	return float(maxi(1, int(entry.get("duration", 1)) - int(entry.get("transfer_dwell_seconds", 0))))
 
 static func phase(entry: Dictionary) -> float:
 	return clampf(float(int(entry.get("duration", 1)) - int(entry.get("remaining", 0))) / movement_seconds(entry), 0.0, 1.0)
@@ -110,10 +110,10 @@ static func _legs(entry: Dictionary, plan: Dictionary) -> Array[Dictionary]:
 	if remaining > 0.0:
 		result.append({"route": plan[key], "curve": plan.get(key + "_curve", {}),
 			"begin": 0.0, "end": remaining, "duration": float(entry.duration),
-			"dwell": float(entry.get("rack_dwell_seconds", 0))})
+			"dwell": float(entry.get("transfer_dwell_seconds", 0))})
 	if key == "empty":
 		var dwell := float(entry.get("loaded_dwell_seconds", 0))
-		var duration := float(entry.job.units) + dwell
+		var duration := float(entry.get("loaded_duration", float(entry.job.units) + dwell))
 		result.append({"route": plan.loaded, "curve": plan.get("loaded_curve", {}),
 			"begin": remaining, "end": remaining + duration, "duration": duration, "dwell": dwell})
 	return result

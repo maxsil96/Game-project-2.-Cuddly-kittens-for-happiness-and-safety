@@ -6274,25 +6274,41 @@ func _test_data_archive_layout() -> void:
 				_comms_click(view._shelf_space.get_global_rect().get_center())
 				check(view.category.is_empty() and view.library_id.is_empty() and view._dashboard.visible and view._open._active_press == 0, "Blank shelf closes binder and cancels held OPEN")
 				check(state.export_state() == baseline, "Blank-space navigation is presentation only")
+			if view.category != "SOFTWARE":
+				view.set_category("SOFTWARE")
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(view, shell, fixed_geometry, "Software cassette browser")
+			check(view._library_grid.columns == DataAlignmentPage.SOFTWARE_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.SOFTWARE_ICON_SIZE), "Software binder uses larger standalone cassette targets")
+			var software_caption: Label = view._rows[0].get_meta("file_caption")
+			check(software_caption.get_global_rect().position.y > view._rows[0].get_global_rect().end.y and view._open.get_global_rect().is_equal_approx(browser_footer), "Software caption and fixed footer remain correctly placed")
+			var browser_bar := view._browser_scroll.get_v_scroll_bar()
+			var track: StyleBoxFlat = browser_bar.get_theme_stylebox("scroll")
+			var thumb: StyleBoxFlat = browser_bar.get_theme_stylebox("grabber")
+			check(browser_bar.custom_minimum_size.x == DataAlignmentPage.SCROLLBAR_WIDTH and track.bg_color.is_equal_approx(Palettes.color(palette, "background")) and thumb.border_color.is_equal_approx(Palettes.color(palette, "accent")) and thumb.corner_radius_top_left == 0, "DATA scrollbar uses squared palette track and thumb")
 			if view.category != "CORRESPONDENCE":
 				view.set_category("CORRESPONDENCE")
 			await process_frame
 			await process_frame
 			_check_data_fixed_geometry(view, shell, fixed_geometry, "Populated correspondence browser")
+			check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE), "Ordinary file targets restore after software binder")
 			check(view._open.get_global_rect().is_equal_approx(browser_footer), "DATA browser action strip stays fixed when opening dense binder")
 			view.select_record("narrative.entertainment.01.v1")
 			await process_frame
 			_check_data_fixed_geometry(view, shell, fixed_geometry, "Selected correspondence")
 			var position := view.position()
+			var view_resources = view.shared_resources
 			shell.content.remove_child(view)
 			view.free()
 			var reader := DataAlignmentPage.new(palette, position, "narrative.entertainment.01.v1")
+			reader.shared_resources = view_resources
 			reader.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			shell.content.add_child(reader)
 			reader.refresh(records, state.archive.revision, state.archive.record(reader.viewer_id))
 			await process_frame
 			await process_frame
 			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Correspondence reader")
+			check(reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("scroll") == track and reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("grabber") == thumb, "Browser and reader share immutable palette scrollbar styles")
 			check(contents.grow(1.0).encloses(reader._viewer_footer.get_global_rect()) and reader._viewer_scroll.size.y > 0, "DATA reader attachment and message remain inside fixed lower panel")
 			shell.content.remove_child(reader)
 			reader.free()
@@ -6319,8 +6335,10 @@ func _test_data_narrative_preview() -> void:
 	var file_caption: Label = file_cell.get_meta("file_caption")
 	check(file_cell.size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE) and file_art.size.is_equal_approx(file_cell.size) and file_art.get_global_rect().end.y < file_caption.get_global_rect().position.y and file_caption.text.contains("Entertainment Channels update"), "File icon is fixed-size hit target above independent title label")
 	check(file_caption.get_parent() == file_cell.get_parent() and file_caption.mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_parent().mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_theme_stylebox("normal") is StyleBoxEmpty, "Unselected icons have no plate; label and grid cell are passive")
-	for texture in DataAlignmentPage.FILE_ART.values():
-		check(texture.get_size() == Vector2(132, 132) and texture.get_size().x >= DataAlignmentPage.FILE_ICON_SIZE.x * 2.5, "Replaceable SVG icon retains high-resolution import")
+	for category in DataAlignmentPage.FILE_ART:
+		var texture: Texture2D = DataAlignmentPage.FILE_ART[category]
+		var expected_size := DataAlignmentPage.SOFTWARE_ICON_SIZE * 3.0 if category == "SOFTWARE" else Vector2(132, 132)
+		check(texture.get_size() == expected_size, "Replaceable SVG icon retains high-resolution import")
 	var second_cell: Button = browser_view._rows[1]
 	var first_rect: Rect2 = file_cell.get_global_rect()
 	var second_rect: Rect2 = second_cell.get_global_rect()

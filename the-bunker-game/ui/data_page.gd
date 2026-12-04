@@ -22,6 +22,12 @@ const FILE_ICON_SIZE := Vector2(52, 52)
 const FILE_CELL_SIZE := Vector2(116, 80)
 const FILE_COLUMN_GAP := 6
 const FILE_ROW_GAP := 3
+const SOFTWARE_ICON_SIZE := Vector2(88, 68)
+const SOFTWARE_CELL_SIZE := Vector2(150, 100)
+const SOFTWARE_COLUMNS := 3
+const SOFTWARE_COLUMN_GAP := 8
+const SOFTWARE_ROW_GAP := 4
+const SCROLLBAR_WIDTH := 10
 # Match the shared ELECTRICAL instrument header and shell workspace.
 const HEADER_HEIGHT := 38.0
 const SECTION_GAP := 4
@@ -125,6 +131,8 @@ var _contents_space: Control
 var _contents_frame: PanelContainer
 var _contents_host: Control
 var _browser_scroll: ScrollContainer
+var _library_grid: GridContainer
+var _software_grid := false
 var _binder_styles := StyleBoxEmpty.new()
 
 func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, software_id: String = "") -> void:
@@ -361,6 +369,7 @@ func _build_archive() -> void:
 	_browser_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_browser_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_browser.add_child(_browser_scroll)
+	_style_scrollbar(_browser_scroll)
 	var file_area := VBoxContainer.new()
 	file_area.mouse_filter = Control.MOUSE_FILTER_PASS
 	file_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -368,6 +377,7 @@ func _build_archive() -> void:
 	file_area.add_theme_constant_override("separation", SECTION_GAP)
 	_browser_scroll.add_child(file_area)
 	var grid := GridContainer.new()
+	_library_grid = grid
 	grid.columns = LIBRARY_COLUMNS
 	# Keep icon pitch fixed instead of spreading files across the full
 	# library width. Extra workspace remains genuine blank space.
@@ -436,17 +446,64 @@ func _build_file_face(button: CommandButton, cell: Control) -> void:
 	caption.max_lines_visible = 2
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	caption.clip_text = true
-	# A maximum of two lines does not reserve their height. The default
-	# three-pixel interline gap can hide the second line in a compact cell,
-	# and the selected system font may differ between platforms.
+	# Reserve actual font height for two lines on all supported platforms.
 	caption.add_theme_constant_override("line_spacing", 0)
-	var line_height := ceilf(caption.get_theme_font("font").get_height(caption.get_theme_font_size("font_size")))
-	var caption_height := 2.0 * line_height + 1.0
-	cell.custom_minimum_size.y = maxf(FILE_CELL_SIZE.y, FILE_ICON_SIZE.y + 2.0 + caption_height)
 	caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	caption.offset_top = FILE_ICON_SIZE.y + 2
 	button.set_meta("file_art", art)
 	button.set_meta("file_caption", caption)
+	_size_file_face(button, false)
+
+func _size_file_face(button: Button, software: bool) -> void:
+	var icon_size := SOFTWARE_ICON_SIZE if software else FILE_ICON_SIZE
+	var cell_size := SOFTWARE_CELL_SIZE if software else FILE_CELL_SIZE
+	var cell: Control = button.get_parent()
+	var caption: Label = button.get_meta("file_caption")
+	button.custom_minimum_size = icon_size
+	button.offset_left = -icon_size.x * 0.5
+	button.offset_right = icon_size.x * 0.5
+	button.offset_top = 0
+	button.offset_bottom = icon_size.y
+	var line_height := ceilf(caption.get_theme_font("font").get_height(caption.get_theme_font_size("font_size")))
+	cell_size.y = maxf(cell_size.y, icon_size.y + 2.0 + 2.0 * line_height + 1.0)
+	cell.custom_minimum_size = cell_size
+	caption.offset_top = icon_size.y + 2.0
+
+# Only a category layout change touches geometry. Same bounded twelve
+# command cells, same identity bindings and pagination across categories.
+func _sync_library_layout() -> void:
+	var software := category == "SOFTWARE"
+	if software == _software_grid:
+		return
+	_software_grid = software
+	_library_grid.columns = SOFTWARE_COLUMNS if software else LIBRARY_COLUMNS
+	_library_grid.add_theme_constant_override("h_separation", SOFTWARE_COLUMN_GAP if software else FILE_COLUMN_GAP)
+	_library_grid.add_theme_constant_override("v_separation", SOFTWARE_ROW_GAP if software else FILE_ROW_GAP)
+	for button in _rows:
+		_size_file_face(button, software)
+
+# Immutable, palette-specific square track and thumb styles shared by
+# browser and reader. No theme changes to other station instruments.
+func _style_scrollbar(scroll: ScrollContainer) -> void:
+	var bar := scroll.get_v_scroll_bar()
+	bar.custom_minimum_size.x = SCROLLBAR_WIDTH
+	var roles := {
+		"scroll": ["background", "border"],
+		"scroll_focus": ["background", "border_bright"],
+		"grabber": ["active_bg", "accent"],
+		"grabber_highlight": ["accent", "text_bright"],
+		"grabber_pressed": ["text_bright", "accent"]
+	}
+	for state in roles:
+		var key := [palette_id, "scrollbar", state]
+		if not shared_resources.data_styles.has(key):
+			var style := Palettes.style(palette_id, roles[state][0], roles[state][1])
+			style.content_margin_left = 0
+			style.content_margin_right = 0
+			style.content_margin_top = 2 if state.begins_with("scroll") else 6
+			style.content_margin_bottom = 2 if state.begins_with("scroll") else 6
+			shared_resources.data_styles[key] = style
+		bar.add_theme_stylebox_override(state, shared_resources.data_styles[key])
+	bar.focus_mode = Control.FOCUS_NONE
 
 # Ordinary file icons have no plate. Only their small icon target gets
 # a hover/selection highlight, never the whole grid cell or label.
@@ -510,6 +567,7 @@ func _build_viewer(parent: Control) -> void:
 	_viewer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_viewer_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_reader_content.add_child(_viewer_scroll)
+	_style_scrollbar(_viewer_scroll)
 	_viewer_body = _label(_viewer_scroll, "", 14, "text")
 	_viewer_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_viewer_footer = VBoxContainer.new()
@@ -842,6 +900,7 @@ func _sync_register() -> void:
 		_header_sort.text = sort_caption
 	_header_sort.disabled = category.is_empty()
 	_header_sort.set_command_binding([] if category.is_empty() else ["sort", category, newest_first])
+	_sync_library_layout()
 	library_page = _sync_pane("library", _library, _rows, library_page, _newer, _older, _open)
 	var entry: Dictionary = _records_by_id.get(library_id, {})
 	_set_label_text(_metadata, "%02d RECORDS / PAGE %02d" % [_library.size(), library_page + 1] if entry.is_empty() else "%s / %s%s" % [entry.title, _state_text(entry), " / SAMPLE" if entry.sample else ""])
@@ -889,10 +948,10 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 		row.disabled = target.is_empty()
 		var selected := not target.is_empty() and target == id and pane == active_pane
 		if pane == "library":
-			# Retain blank layout cells only in the final populated row, so
-			# icons stay on a four-column grid even for a sparse binder.
+			# Retain blank layout cells only in the final populated row.
+			var columns := _library_grid.columns
 			var populated := mini(capacity, maxi(0, records.size() - page_number * capacity))
-			var occupied_cells := ceili(populated / float(LIBRARY_COLUMNS)) * LIBRARY_COLUMNS
+			var occupied_cells := ceili(populated / float(columns)) * columns
 			row.get_parent().visible = i < occupied_cells
 			row.visible = not target.is_empty()
 			var art: TextureRect = row.get_meta("file_art")

@@ -5,6 +5,7 @@ const StationState = preload("res://simulation/station_state.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
+const WarehouseTraversalPreview = preload("res://simulation/debug/warehouse_traversal_preview.gd")
 
 var state: StationState
 var _config_paused := false
@@ -12,6 +13,7 @@ var _time_rate := 1
 # The live station is suspended, not copied or serialized, during a debug test.
 var _logistics_debug_original: StationState
 var _logistics_debug_preset := ""
+var _warehouse_traversal_preview: WarehouseTraversalPreview
 
 func _init(scenario_fixture: RefCounted = null) -> void:
 	state = StationState.new(scenario_fixture)
@@ -47,6 +49,9 @@ func advance(delta: float) -> void:
 	var previous := state.elapsed_seconds()
 	state.advance(delta)
 	if state.elapsed_seconds() != previous:
+		if _warehouse_traversal_preview != null:
+			if _warehouse_traversal_preview.tick(state.warehouse, state.elapsed_seconds()):
+				state.refresh_communications_power()
 		_publish_readings()
 
 # Time the synchronous signal recipients (including actual instruments when attached).
@@ -101,10 +106,17 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "warehouse"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "warehouse", "warehouse_loop"] or state.profiler != null:
 		return false
 	var candidate := StationState.new()
-	if preset == "warehouse":
+	var preview: WarehouseTraversalPreview
+	if preset == "warehouse_loop":
+		preview = WarehouseTraversalPreview.new()
+		if not preview.start(candidate.warehouse):
+			return false
+		# Issue the first ordinary receipt before the first publication.
+		preview.tick(candidate.warehouse, candidate.elapsed_seconds())
+	elif preset == "warehouse":
 		# Real bounded receipt and demand on an isolated fresh station.
 		# Advance the receipt through its ordinary time/power path so both
 		# handler directions can be seen as soon as the instrument opens.
@@ -135,6 +147,7 @@ func start_logistics_debug(preset: String) -> bool:
 		_logistics_debug_original = state
 	state = candidate
 	_logistics_debug_preset = preset
+	_warehouse_traversal_preview = preview
 	_publish_readings()
 	return true
 
@@ -144,6 +157,7 @@ func end_logistics_debug() -> bool:
 	state = _logistics_debug_original
 	_logistics_debug_original = null
 	_logistics_debug_preset = ""
+	_warehouse_traversal_preview = null
 	_publish_readings()
 	return true
 

@@ -759,6 +759,7 @@ func _render_page() -> void:
 			_warehouse_route_memory = {}
 		warehouse.last_observed_poses = _warehouse_last_poses
 		warehouse.route_memory = _warehouse_route_memory
+		warehouse.traversal_preview = station_session.logistics_debug_preset() == "warehouse_loop"
 		_logistics_page = warehouse
 		warehouse.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(warehouse)
@@ -1867,7 +1868,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1896,11 +1897,13 @@ func _configuration_action(action: String) -> void:
 					_reset_loaded_workspaces()
 					page = "logistics_service"
 					_render()
-		"test_warehouse":
-			if page == "settings" and _debug_view_open and not _profiler_open and station_session.start_logistics_debug("warehouse"):
-				_reset_loaded_workspaces()
-				page = WarehousePage.SERVICE
-				_render()
+		"test_warehouse", "test_warehouse_loop":
+			if page == "settings" and _debug_view_open and not _profiler_open:
+				var preset := "warehouse_loop" if action == "test_warehouse_loop" else "warehouse"
+				if station_session.start_logistics_debug(preset):
+					_reset_loaded_workspaces()
+					page = WarehousePage.SERVICE
+					_render()
 		"end_logistics_test":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.end_logistics_debug():
 				_reset_loaded_workspaces()

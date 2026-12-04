@@ -67,6 +67,8 @@ var _rail_paths: Array[PackedVector2Array] = []
 # Preserve plans across workspace reconstruction within this station.
 # Only presentation state; no authority or persisted route reservations.
 var route_memory: Dictionary = {}
+# Set at construction only for the isolated continuous developer workload.
+var traversal_preview := false
 var _task_plans: Array[Dictionary] = [{}, {}]
 var _position_limited: Array[bool] = [false, false]
 var _route_search_clear := true
@@ -671,7 +673,7 @@ func _rail(layer: Node2D, points: PackedVector2Array) -> void:
 
 func _draw_structure(layer: Node2D) -> void:
 	_paint_caption(layer, Vector2(12, 17), "WAREHOUSE", 20, "text_bright")
-	_paint_caption(layer, Vector2(12, 32), "STORAGE / MATERIAL HANDLING", 11, "muted")
+	_paint_caption(layer, Vector2(12, 32), "TEST / TRAVERSAL LOOP" if traversal_preview else "STORAGE / MATERIAL HANDLING", 11, "accent" if traversal_preview else "muted")
 	layer.draw_line(Vector2(8, 39), Vector2(952, 39), _color("border"))
 	for rect in [Rect2(572, 1, 150, 34), Rect2(730, 1, 108, 34), Rect2(846, 1, 102, 34)]:
 		_paint_frame(layer, rect)

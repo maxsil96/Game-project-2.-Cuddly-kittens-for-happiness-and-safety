@@ -3523,6 +3523,48 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original
 		and original.export_state() == before_test, "Warehouse end test restores exact original station")
+	check(_press_config_button(app, "WAREHOUSE LOOP") and app.page == "logistics_warehouse",
+		"Warehouse continuous traversal preview opens from DEBUG")
+	await process_frame
+	view = app._logistics_page
+	check(view.traversal_preview and session.logistics_debug_preset() == "warehouse_loop"
+		and session.state != original and app.shell.time_status.text.begins_with("TEST / "),
+		"Warehouse loop is explicitly labeled and isolated")
+	var driver := session._warehouse_traversal_preview
+	var saw_loaded := false
+	var saw_return := false
+	var saw_concurrent := false
+	var saw_restart := false
+	for i in range(220):
+		session.advance(1.0)
+		var jobs := 0
+		for handler in WarehousePage.Model.Inventory.HANDLERS:
+			var observed: Dictionary = view._readings.equipment[handler]
+			var job: Dictionary = observed.get("job", {})
+			if not job.is_empty():
+				jobs += 1
+				saw_loaded = saw_loaded or job.get("picked", false)
+		saw_concurrent = saw_concurrent or jobs == 2
+		saw_return = saw_return or not view._returns[0].is_empty() or not view._returns[1].is_empty()
+		saw_restart = saw_restart or (driver.completed_cycles >= 1 and jobs > 0)
+		if driver.completed_cycles >= 2:
+			break
+	check(saw_loaded and saw_concurrent and saw_return and saw_restart and driver.completed_cycles >= 2,
+		"Warehouse loop exercises concurrent real tasks, parking and repeated cycles")
+	var warehouse_snapshot := session.state.warehouse.export_state()
+	check(warehouse_snapshot.inventory.stored == {"ELECTRICAL": 80, "ELECTRONIC": 80, "MECHANICAL": 80, "STRUCTURAL": 80}
+		and warehouse_snapshot.inventory.handlers.is_empty() and warehouse_snapshot.timers.is_empty(),
+		"Warehouse paired traversal cycles conserve balanced stock through real accepted handoffs")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "WAREHOUSE LOOP") and session._warehouse_traversal_preview != driver
+		and session._warehouse_traversal_preview.completed_cycles == 0,
+		"Warehouse loop restart resets workload rather than modifying suspended station")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session._warehouse_traversal_preview == null
+		and session.state == original and original.export_state() == before_test,
+		"Warehouse loop off restores exact original station and retires driver")
 	app.queue_free()
 	await process_frame
 

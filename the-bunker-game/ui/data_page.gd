@@ -635,7 +635,7 @@ func _draw_binder(button: CommandButton, name: String) -> void:
 	button.draw_set_transform(Vector2.ZERO, 0.0, factor)
 	button.draw_rect(Rect2(1, 1, 44, 88), fill)
 	button.draw_texture_rect(BINDER_ART, Rect2(Vector2.ZERO, BINDER_SIZE), false, ink)
-	# Two centered text lanes within one quiet label plate (x=8..38).
+	# Two inset text lanes in the label plate (x=7..38), separated at x=23.
 	# The short identifier is inset further from the spine's outer edge.
 	# Convert the lane center to a rotated font baseline.
 	var name_baseline := 30.0 + (font.get_ascent(10) - font.get_descent(10)) * 0.5

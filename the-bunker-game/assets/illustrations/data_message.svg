@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
-  <title>Meridian DATA message placeholder</title>
+  <title>Meridian DATA text correspondence placeholder</title>
   <desc>Replaceable 44 logical pixel icon; white-alpha palette mask, no text or selection state.</desc>
   <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
-    <path d="M5 8 H39 V34 H5 Z" fill="#fff" fill-opacity=".08"/><path d="M5 8 L22 23 L39 8 M5 34 L16 20 M39 34 L28 20"/>
+    <path d="M8 3 H27 L36 12 V41 H8 Z" fill="#fff" fill-opacity=".08"/>
+    <path d="M27 3 V12 H36"/>
+    <path d="M14 18 H30 M14 23 H30 M14 28 H30 M14 33 H25"/>
   </g>
 </svg>

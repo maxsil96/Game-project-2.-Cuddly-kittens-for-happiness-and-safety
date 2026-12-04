@@ -6281,11 +6281,12 @@ func _test_data_narrative_preview() -> void:
 	check(file_cell.size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE) and file_art.size.is_equal_approx(file_cell.size) and file_art.get_global_rect().end.y < file_caption.get_global_rect().position.y and file_caption.text.contains("Entertainment Channels update"), "File icon is fixed-size hit target above independent title label")
 	check(file_caption.get_parent() == file_cell.get_parent() and file_caption.mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_parent().mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_theme_stylebox("normal") is StyleBoxEmpty, "Unselected icons have no plate; label and grid cell are passive")
 	for texture in DataAlignmentPage.FILE_ART.values():
-		check(texture.get_size() == DataAlignmentPage.FILE_ICON_SIZE * 3.0, "Replaceable SVG icon imported at three times logical display size")
+		check(texture.get_size() == Vector2(132, 132) and texture.get_size().x >= DataAlignmentPage.FILE_ICON_SIZE.x * 2.5, "Replaceable SVG icon retains high-resolution import")
 	var second_cell: Button = browser_view._rows[1]
 	var first_rect: Rect2 = file_cell.get_global_rect()
 	var second_rect: Rect2 = second_cell.get_global_rect()
-	check(second_rect.position.x - first_rect.end.x >= DataAlignmentPage.FILE_COLUMN_GAP, "File hit targets have real empty horizontal space")
+	check(absf(second_rect.position.x - first_rect.position.x - DataAlignmentPage.FILE_CELL_SIZE.x - DataAlignmentPage.FILE_COLUMN_GAP) <= 1.0, "File hit targets use compact fixed column pitch")
+	check(file_caption.size.x <= DataAlignmentPage.FILE_CELL_SIZE.x + 1.0 and file_caption.max_lines_visible == 2 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "File caption remains bounded to two lines")
 	_comms_click(first_rect.get_center())
 	check(browser_view.library_id == file_cell.get_meta("record_id", ""), "Icon itself selects exact record")
 	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))

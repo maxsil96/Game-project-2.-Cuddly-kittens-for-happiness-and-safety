@@ -18,10 +18,10 @@ const SOFTWARE_EXAMPLES := {
 const ROWS := 7
 const LIBRARY_ROWS := 12
 const LIBRARY_COLUMNS := 4
-const FILE_ICON_SIZE := Vector2(44, 44)
-const FILE_CELL_SIZE := Vector2(100, 74)
-const FILE_COLUMN_GAP := 12
-const FILE_ROW_GAP := 6
+const FILE_ICON_SIZE := Vector2(52, 52)
+const FILE_CELL_SIZE := Vector2(116, 80)
+const FILE_COLUMN_GAP := 6
+const FILE_ROW_GAP := 3
 # Match the shared ELECTRICAL instrument header and shell workspace.
 const HEADER_HEIGHT := 38.0
 const SECTION_GAP := 4
@@ -341,6 +341,9 @@ func _build_archive() -> void:
 	contents.add_child(_browser)
 	var grid := GridContainer.new()
 	grid.columns = LIBRARY_COLUMNS
+	# Keep icon pitch fixed instead of spreading files across the full
+	# library width. Extra workspace remains genuine blank space.
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	grid.add_theme_constant_override("h_separation", FILE_COLUMN_GAP)
 	grid.add_theme_constant_override("v_separation", FILE_ROW_GAP)
 	grid.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -350,7 +353,6 @@ func _build_archive() -> void:
 		# its separately anchored label and surrounding gaps are background.
 		var cell := Control.new()
 		cell.custom_minimum_size = FILE_CELL_SIZE
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		grid.add_child(cell)
 		var item := _record_button(cell, "library")
@@ -397,7 +399,7 @@ func _build_file_face(button: CommandButton, cell: Control) -> void:
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	button.add_child(art)
 	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var caption := _label(cell, "", 11, "text_bright")
+	var caption := _label(cell, "", 10, "text_bright")
 	caption.name = "Caption"
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

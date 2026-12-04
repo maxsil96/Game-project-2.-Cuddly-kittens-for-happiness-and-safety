@@ -140,10 +140,11 @@ Review every remaining family in the survey against the contract. Record evidenc
 - [x] Stage 2C strict CI passed (47236228142); original ordered connection authoring and relevance predicate compared unchanged.
 - [x] Stage 3: LOGISTICS MAIN retained logical infrastructure/chrome and immutable resource reuse authored.
 - [ ] Stage 3 strict CI / final source review.
-- [ ] Stage 4: secondary instrument audit and bounded fixes.
+- [x] Stage 4 source sweep and bounded SAT/HF/contact-register improvements authored.
+- [ ] Stage 4 strict CI / final review.
 - [ ] Stage 5: final acceptance, documentation, review and merge.
 
-Next action: verify Stage 3 strict CI / source review, then Stage 4 remaining instrument sweep. Baseline instrumentation CI passed (47230411283), documentation CI passed (47230597213), ordered COMMS retention CI passed (47233082480). NETWORK and LOGISTICS inventories complete; their implementations remain pending.
+Next action: verify Logistics correction and secondary-sweep strict CI; address any regressions before Stage 5 hardware acceptance. Baseline instrumentation CI passed (47230411283), documentation CI passed (47230597213), ordered COMMS retention CI passed (47233082480). NETWORK and LOGISTICS inventories complete; their implementations remain pending.
 
 ### Stage 1 second implementation checkpoint
 
@@ -174,3 +175,26 @@ NETWORK Stage 2C strict CI passed ([47236228142](https://github.com/maxsil96/Gam
 
 
 Stage 3 import correction: CI 47237119564 exposed an inherited-interface conflict (ServiceCenterPage extends LogisticsPage, overrides caption/frame and owns its PresentationResources binding), plus an accidental get_center argument edit. Restore exact inherited helper signatures/virtual dispatch and original detail calls, use distinct overview-only paint helpers and logistics resource binding, restore get_center(). Service Center source remains unchanged. Replacement strict CI required.
+
+
+### Stage 4 remaining instrument sweep
+
+The complete existing menu family survey is recorded below. This is a source review, not a measured cost ranking. No blanket conversion to regional or prepared drawing.
+
+| Family / source | Findings and disposition |
+| --- | --- |
+| SAT-CTRL (satellite_page.gd) | SkyPlot resubmitted terrain horizon, floor, cardinal grid with every contact and pointing update. Split the exact original grid into a retained behind-parent layer keyed by size, palette, terrain flag and theme font. Preserve moving predictions, forecast generation, hit/command logic and original order. Reuse bounded exact row/path/heater styles, preserving margins. No forecast memoization across time or changed providers without evidence. |
+| HF-CTRL (hf_link_page.gd) | LinkPath redrew on every reading, rack eligibility and motion event. Exact path-visible key retains unchanged commands; command generation and cursor/hover checks still execute independently. Meter readings skip equal values; null/carrier masking unchanged. Reuse choice styles. |
+| SAT DATA / orbital catalogue | Repeated bounded row styles allocated in refresh; reuse the original variants and skip redundant overrides. Keep exact command bindings, provider calls, catalogue ordering, time-dependent forecast and transfer progress. |
+| EQUIP (communications_page.gd) | Existing stable row identity, selective style/text updates; full POST retained by COMMS cleanup. Keep native controls. |
+| Distribution | Existing cache/independent text, activity and interaction. No measured current defect or justified native migration. Retain. |
+| Electrical detail / AUX / power management | Visible schematic signatures, stable source/field rows, actual order-dependent rebuild, exact command bindings and selective gauge changes. Preserve. |
+| Electrical diagnostics / alert register | Bounded visible rows; event/alert selection and freshness matter. Remaining row formatting/style churn minor and unmeasured; leave for concrete workload evidence. Persistent alert bar already compares visible items and reflows hit regions on real changes. |
+| DATA / archive | Revision-gated native registers, software and reader. Preserve focused observation and scroll/selection semantics. |
+| Remote node | Entry rows rebuilt only on identity changes; small symbol configure keys; shared context map already optimized. Keep observation/command path. |
+| Station MAIN / station comms / link diagram | Existing retained station effects and status-dependent redraws; purposeful fault pulse. Retain without further experiments. |
+| CONFIG / profiler / diagnostics placeholders | Ordinary native controls, no dense recurring rendering workload; retain. |
+| Maintenance overlay / Service Center / Electrical overview | Existing localized interaction and PR75 production renderers; preserve. Logistics correction restores Service's inherited virtual helper contract. |
+| Logistics warehouse/reclamation placeholders and Service subpages | Simple direct placeholders / existing service regions. No new gameplay or speculative renderer. |
+
+New focused callback tests for SAT grid retention, terrain and resize, HF identical path/meter refresh and real carrier changes. Geometry authoring/order and native commands retained. No full benchmark matrix, no new renderer selection, no simulation changes. Style caches are per-page and bounded by existing authored roles/margins. All material changes await strict CI and target graphical acceptance.

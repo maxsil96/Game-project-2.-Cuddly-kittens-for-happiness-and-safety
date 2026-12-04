@@ -21,6 +21,8 @@ const GaugeBatch = preload("res://ui/gauge_batch.gd")
 const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
+const SatelliteAlignmentPage = preload("res://ui/satellite_page.gd")
+const HFAlignmentPage = preload("res://ui/hf_link_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 var failures := 0
@@ -120,6 +122,7 @@ func _run() -> void:
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
+	await _test_secondary_presentation_retention()
 	await _test_production_orbital_instruments()
 	await _test_long_range_instruments()
 	await _test_long_range_overview()
@@ -2446,6 +2449,66 @@ func _test_logistics_layout() -> void:
 			shell.content.remove_child(overview)
 			overview.queue_free()
 	shell.queue_free()
+	await process_frame
+
+func _test_secondary_presentation_retention() -> void:
+	var sky := SatelliteAlignmentPage.SkyPlot.new()
+	sky.size = Vector2(320, 320)
+	root.add_child(sky)
+	sky.show_terrain = true
+	await process_frame
+	await process_frame
+	var sky_counts := {"grid": 0, "markers": 0}
+	sky._grid_layer.draw.connect(func(): sky_counts.grid += 1)
+	sky.draw.connect(func(): sky_counts.markers += 1)
+	var grid_key: Array = sky._grid_key
+	var contacts: Array[Dictionary] = []
+	sky.refresh({"azimuth_deg": 30.0, "elevation_deg": 40.0}, contacts)
+	await process_frame
+	await process_frame
+	check(sky_counts == {"grid": 0, "markers": 1} and is_same(grid_key, sky._grid_key), "Sky observation retains independent reference grid")
+	sky.show_terrain = false
+	await process_frame
+	await process_frame
+	check(sky_counts.grid == 1 and grid_key != sky._grid_key, "Terrain policy updates retained sky grid")
+	sky.size = Vector2(340, 320)
+	await process_frame
+	await process_frame
+	check(sky._grid_key[0] == sky.size and sky._grid_layer.show_behind_parent, "Sky reference layer matches actual layout and painter order")
+	sky.free()
+	var path := HFAlignmentPage.LinkPath.new()
+	path.size = Vector2(900, 52)
+	root.add_child(path)
+	var meters := HFAlignmentPage.ReceiverMeters.new()
+	meters.size = Vector2(320, 100)
+	root.add_child(meters)
+	var reading := {"rack": "NET-01", "rack_ready": true, "rack_free": true, "hf_ready": true, "active": false, "relay_id": "RLY-01", "state": "IDLE", "measurement": {"carrier": false, "noise_dbm": -95.0}}
+	path.refresh(reading)
+	meters.refresh(reading.measurement)
+	await process_frame
+	await process_frame
+	var counts := {"path": 0, "meters": 0}
+	path.draw.connect(func(): counts.path += 1)
+	meters.draw.connect(func(): counts.meters += 1)
+	var path_key: Array = path._visual_key
+	var unrelated: Dictionary = reading.duplicate(true)
+	unrelated["sent_bytes"] = 48
+	path.refresh(unrelated)
+	path.set_rack_access(true, 1)
+	meters.refresh(unrelated.measurement)
+	await process_frame
+	await process_frame
+	check(counts == {"path": 0, "meters": 0} and is_same(path_key, path._visual_key), "HF unchanged visible readings retain path and meters")
+	unrelated.measurement.carrier = true
+	unrelated.measurement.signal_dbm = -80.0
+	unrelated.measurement.snr_db = 15.0
+	path.refresh(unrelated)
+	meters.refresh(unrelated.measurement)
+	await process_frame
+	await process_frame
+	check(counts == {"path": 1, "meters": 1}, "HF carrier change updates path and observed meters")
+	path.free()
+	meters.free()
 	await process_frame
 
 func _test_logistics_retention() -> void:

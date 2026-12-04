@@ -247,6 +247,22 @@ func show_result(result: Dictionary) -> void:
 	_result.text = result.message
 	_result.add_theme_color_override("font_color", Palettes.color(_palette, "accent" if result.accepted else "warning"))
 
+# Immutable variants are bounded by authored roles and margins.
+var _register_styles: Dictionary = {}
+
+func _register_style(fill: String, border: String, vertical: bool = false, horizontal: bool = false) -> StyleBoxFlat:
+	var key := [_palette, fill, border, vertical, horizontal]
+	if not _register_styles.has(key):
+		var style := Palettes.style(_palette, fill, border)
+		if vertical:
+			style.content_margin_top = 2
+			style.content_margin_bottom = 2
+		if horizontal:
+			style.content_margin_left = 3
+			style.content_margin_right = 3
+		_register_styles[key] = style
+	return _register_styles[key]
+
 func _update() -> void:
 	for i in range(_rows.size()):
 		var row := _rows[i]
@@ -256,10 +272,9 @@ func _update() -> void:
 		row.disabled = id.is_empty()
 		row.set_command_binding([] if id.is_empty() else [id, _revision])
 		row.text = "--" if id.is_empty() else "%s %-9s  %s %s" % [">" if id == selected_id else " ", id, "LOS" if contact.visible else "AOS", _duration(contact.seconds_remaining if contact.visible else contact.seconds_to_start)]
-		var style := Palettes.style(_palette, "active_bg" if id == selected_id and not id.is_empty() else "panel", "accent" if id == selected_id and not id.is_empty() else "border")
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		row.add_theme_stylebox_override("normal", style)
+		var style := _register_style("active_bg" if id == selected_id and not id.is_empty() else "panel", "accent" if id == selected_id and not id.is_empty() else "border", true)
+		if not row.has_theme_stylebox_override("normal") or row.get_theme_stylebox("normal") != style:
+			row.add_theme_stylebox_override("normal", style)
 	_page_label.text = "%02d/%02d  · %d KNOWN" % [_page + 1, _page_count(), _ids.size()]
 	_prev.disabled = _page == 0
 	_next.disabled = _page + 1 >= _page_count()

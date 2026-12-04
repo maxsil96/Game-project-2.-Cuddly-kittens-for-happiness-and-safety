@@ -228,11 +228,12 @@ func _build_archive_header() -> void:
 	# baseline 17, annotation baseline 32 and a single rule at y = 37.
 	_archive_header = Control.new()
 	_archive_header.custom_minimum_size.y = HEADER_HEIGHT
-	_archive_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_archive_header.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_archive_header)
 	_archive_header.draw.connect(_draw_archive_header)
 	_archive_header.resized.connect(_archive_header.queue_redraw)
 	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_PASS
 	top.add_theme_constant_override("separation", SECTION_GAP)
 	_archive_header.add_child(top)
 	top.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -281,30 +282,40 @@ func _ready() -> void:
 	if workspace == "SOFTWARE":
 		_build_software()
 		return
+	# Background GUI clicks outside the contents panel close the binder.
+	# Interactive controls keep their native input handling.
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	gui_input.connect(_empty_shelf_input)
 	_build_archive()
 
 func _build_archive() -> void:
 	var body := HBoxContainer.new()
 	_archive_body = body
+	body.mouse_filter = Control.MOUSE_FILTER_PASS
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", SECTION_GAP)
 	add_child(body)
 	var left := _panel(body, true)
 	_register_frame = left.get_parent()
+	_register_frame.mouse_filter = Control.MOUSE_FILTER_PASS
+	left.mouse_filter = Control.MOUSE_FILTER_PASS
 	_register_frame.custom_minimum_size.x = 280
 	_register_frame.size_flags_stretch_ratio = 1.0
-	_label(left, "// INFORMATION REGISTER", 12, "accent")
+	_label(left, "// INFORMATION REGISTER", 12, "accent").mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_generated_summary = _label(left, "", 11, "muted")
+	_generated_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for i in range(ROWS):
 		var row := _record_button(left, "generated")
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_generated_rows.append(row)
 	var generated_actions := HBoxContainer.new()
+	generated_actions.mouse_filter = Control.MOUSE_FILTER_PASS
 	left.add_child(generated_actions)
 	_generated_prev = _action_button(generated_actions, "PREV", _page_pane.bind("generated", -1))
 	_generated_next = _action_button(generated_actions, "NEXT", _page_pane.bind("generated", 1))
 	_generated_open = _action_button(generated_actions, "OPEN", _open_pane.bind("generated"))
 	var right := VBoxContainer.new()
+	right.mouse_filter = Control.MOUSE_FILTER_PASS
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_stretch_ratio = 2.0
 	right.add_theme_constant_override("separation", SECTION_GAP)
@@ -401,6 +412,7 @@ func _build_archive() -> void:
 	_contents_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	file_area.add_child(_contents_space)
 	var footer := HBoxContainer.new()
+	footer.mouse_filter = Control.MOUSE_FILTER_PASS
 	_browser.add_child(footer)
 	_metadata = _label(footer, "", 11, "muted")
 	_metadata.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -534,10 +546,9 @@ func _empty_shelf_input(event: InputEvent) -> void:
 func _empty_contents_input(event: InputEvent) -> void:
 	if not viewer_id.is_empty() or category.is_empty() or not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
-	# Clear the innermost selection first. With no selected file, blank
-	# contents space closes the binder, just like blank shelf space.
+	# The contents panel is a separate hit region. Blank clicks only
+	# clear a file selection; repeated blank clicks leave the binder open.
 	if library_id.is_empty():
-		close_binder()
 		return
 	library_id = ""
 	active_pane = "library"
@@ -946,6 +957,8 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			row.set_meta("record_id", target)
 		row.set_command_binding([] if target.is_empty() else ["select", pane, target])
 		row.disabled = target.is_empty()
+		if pane == "generated":
+			row.mouse_filter = Control.MOUSE_FILTER_IGNORE if target.is_empty() else Control.MOUSE_FILTER_STOP
 		var selected := not target.is_empty() and target == id and pane == active_pane
 		if pane == "library":
 			# Retain blank layout cells only in the final populated row.

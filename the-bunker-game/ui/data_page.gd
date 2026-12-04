@@ -635,12 +635,13 @@ func _draw_binder(button: CommandButton, name: String) -> void:
 	button.draw_set_transform(Vector2.ZERO, 0.0, factor)
 	button.draw_rect(Rect2(1, 1, 44, 88), fill)
 	button.draw_texture_rect(BINDER_ART, Rect2(Vector2.ZERO, BINDER_SIZE), false, ink)
-	# Vertical spine label, not a caption outside the illustration.
-	button.draw_set_transform(Vector2(25, 63) * factor, -PI * 0.5, factor)
+	# Two centered text lanes within one quiet label plate (x=8..38).
+	# The short identifier is inset further from the spine's outer edge.
+	# Convert the lane center to a rotated font baseline.
+	var name_baseline := 30.0 + (font.get_ascent(10) - font.get_descent(10)) * 0.5
+	button.draw_set_transform(Vector2(name_baseline, 63) * factor, -PI * 0.5, factor)
 	button.draw_string(font, Vector2(0, 0), BINDER_NAMES[name], HORIZONTAL_ALIGNMENT_CENTER, 54, 10, ink)
-	# Center the rotated code's font box between the spine label's left
-	# edge (x=7) and divider (x=16), rather than centering its baseline.
-	var code_baseline := 11.5 + (font.get_ascent(8) - font.get_descent(8)) * 0.5
+	var code_baseline := 17.0 + (font.get_ascent(8) - font.get_descent(8)) * 0.5
 	button.draw_set_transform(Vector2(code_baseline, 63) * factor, -PI * 0.5, factor)
 	button.draw_string(font, Vector2(0, 0), BINDER_CODES[name], HORIZONTAL_ALIGNMENT_CENTER, 54, 8, ink)
 	button.draw_set_transform(Vector2.ZERO, 0.0, factor)

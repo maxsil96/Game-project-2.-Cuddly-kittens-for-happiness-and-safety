@@ -4171,7 +4171,11 @@ func _test_comms_ordered_regions() -> void:
 	changed_region.append(Vector2(9999, 9999))
 	check(comms._region("SAT-01", "selection_region") == old_region and old_path.is_read_only() and old_hatches.is_read_only(), "Shared COMMS source geometry protects ordered polygon edits and read-only containers")
 	var old_button: Button = comms._controls["HF-01/power"]
+	var old_button_id := old_button.get_instance_id()
 	var old_style: StyleBox = old_button.get_theme_stylebox("hover")
+	var old_keys: Dictionary = comms._body_keys
+	var old_pulses: Dictionary = comms._traffic_pulses
+	var old_page_id: int = comms.get_instance_id()
 	var old_port_style: StyleBox = comms._controls["HF-01/port"].get_theme_stylebox("disabled")
 	check(comms._controls["SAT-01/power"].get_theme_stylebox("hover") == old_style, "Equivalent compact inherited styles are shared within page")
 	check(comms._canvas.get_child(0) == comms._body_canvas and comms._canvas.get_child(1) == comms._header_canvas and comms._canvas.get_child(2) == comms._traffic_canvas, "COMMS ordered body before header and traffic")
@@ -4226,6 +4230,28 @@ func _test_comms_ordered_regions() -> void:
 	await process_frame
 	for id in counts:
 		check(counts[id] == (1 if id == "HF-01" else 0), "Selection redraws only selected region " + id)
+	# Stale telemetry changes are the live refresh's only body dependency.
+	var traffic: Dictionary = app.station_session.state.communications_traffic()
+	var stale: Array[Dictionary] = [{"observation": Alerts.Observation.STALE, "source": "communications.electronics", "equipment_id": "HF-01", "id": "HF-01/POST"}]
+	var no_alerts: Array[Dictionary] = []
+	for id in counts:
+		counts[id] = 0
+	comms.refresh_live(traffic, stale)
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "HF-01" else 0), "New stale observation redraws affected equipment only " + id)
+		counts[id] = 0
+	comms.refresh_live(traffic, stale)
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == 0, "Unchanged live observation retains regions " + id)
+	comms.refresh_live(traffic, no_alerts)
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "HF-01" else 0), "Cleared stale observation restores affected equipment only " + id)
 	check(app.station_session.state.export_state() == baseline, "COMMS local rendering and selection preserve station state")
 	app.page = "home"
 	app._render()
@@ -4235,10 +4261,10 @@ func _test_comms_ordered_regions() -> void:
 	await process_frame
 	await process_frame
 	var next = app._communications
-	check(next != comms and next._body_keys.size() == 9 and next._equipment_canvases.size() == 6, "COMMS reentry creates coherent independent regions")
-	check(next.shared_resources == app._presentation_resources and next._controls["HF-01/power"] != old_button and next._controls["HF-01/power"].get_theme_stylebox("hover") == old_style and next._controls["HF-01/port"].get_theme_stylebox("disabled") == old_port_style, "COMMS reentry shares immutable styles but not controls")
+	check(next.get_instance_id() != old_page_id and next._body_keys.size() == 9 and next._equipment_canvases.size() == 6, "COMMS reentry creates coherent independent regions")
+	check(next.shared_resources == app._presentation_resources and next._controls["HF-01/power"].get_instance_id() != old_button_id and next._controls["HF-01/power"].get_theme_stylebox("hover") == old_style and next._controls["HF-01/port"].get_theme_stylebox("disabled") == old_port_style, "COMMS reentry shares immutable styles but not controls")
 	check(is_same(next._logical_path("HF-01", "NET-01"), old_path) and is_same(next._hatches("SAT-01", 3), old_hatches) and next._region("SAT-01", "selection_region") == old_region, "COMMS reentry reuses fixed logical geometry")
-	check(not is_same(next._body_keys, comms._body_keys) and not is_same(next._traffic_pulses, comms._traffic_pulses), "COMMS mutable presentation remains local")
+	check(not is_same(next._body_keys, old_keys) and not is_same(next._traffic_pulses, old_pulses), "COMMS mutable presentation remains local")
 	app.page = "equipment"
 	app._render()
 	await process_frame

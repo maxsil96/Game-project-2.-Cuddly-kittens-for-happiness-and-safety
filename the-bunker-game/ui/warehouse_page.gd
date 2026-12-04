@@ -613,7 +613,7 @@ func _draw_readouts(layer: Node2D) -> void:
 		var off := handler_off(entry)
 		var handler_status := str(entry.get("status", "UNAVAILABLE"))
 		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if off else ("warning" if handler_status == "BLOCKED" else "muted"))
-		var task := job.direction + " / " + job.category if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
+		var task: String = str(job.direction) + " / " + str(job.category) if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
 		_paint_caption(layer, p + Vector2(9, 30), task, 11, "alert_warning" if off else "text")
 		var cargo := UNKNOWN if not entry.get("reporting", false) else ("%02d / 20" % (int(job.units) if job.get("picked", false) else 0))
 		_paint_caption(layer, p + Vector2(9, 44), "CARGO " + cargo, 11)

@@ -101,25 +101,35 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "warehouse"] or state.profiler != null:
 		return false
 	var candidate := StationState.new()
-	var owner := candidate.logistics
-	# Conditional array literals are untyped in GDScript; both lists contain string IDs.
-	var stranded: Array = ["ID-01", "ID-02", "ID-03", "RD-01"] if preset == "mixed" else ["ID-01", "RD-01", "RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]
-	for id in stranded:
-		if not owner.strand_drone_for_scenario(id):
+	if preset == "warehouse":
+		# Real bounded receipt and demand on an isolated fresh station.
+		# Advance the receipt through its ordinary time/power path so both
+		# handler directions can be seen as soon as the instrument opens.
+		if not candidate.warehouse.begin_receipt("ELECTRICAL", 20):
 			return false
-	if preset == "mixed":
-		if not owner.damage_docked_drone_for_scenario("ID-04"):
+		candidate.advance(10.0)
+		if not candidate.warehouse.request_outbound("MECHANICAL", 40) or not candidate.warehouse.begin_receipt("ELECTRONIC", 20):
 			return false
 	else:
-		# One permanent loss leaves a known vacancy after telemetry returns.
-		if not owner.lose_disabled_drone_for_scenario("RD-01"):
-			return false
-		if not owner.damage_bay_for_scenario(Logistics.REPAIR_BAY):
-			return false
-		owner.set_material_pickup_operational_for_scenario(false)
+		var owner := candidate.logistics
+		# Conditional array literals are untyped in GDScript; both lists contain string IDs.
+		var stranded: Array = ["ID-01", "ID-02", "ID-03", "RD-01"] if preset == "mixed" else ["ID-01", "RD-01", "RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]
+		for id in stranded:
+			if not owner.strand_drone_for_scenario(id):
+				return false
+		if preset == "mixed":
+			if not owner.damage_docked_drone_for_scenario("ID-04"):
+				return false
+		else:
+			# One permanent loss leaves a known vacancy after telemetry returns.
+			if not owner.lose_disabled_drone_for_scenario("RD-01"):
+				return false
+			if not owner.damage_bay_for_scenario(Logistics.REPAIR_BAY):
+				return false
+			owner.set_material_pickup_operational_for_scenario(false)
 	candidate.refresh_communications_power()
 	if _logistics_debug_original == null:
 		_logistics_debug_original = state

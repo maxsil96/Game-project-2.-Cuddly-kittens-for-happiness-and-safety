@@ -2,6 +2,7 @@ extends RefCounted
 ## Local committed information only; no simulated transport or host filesystem.
 const Examples = preload("res://simulation/data/archive_examples.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
+const Narrative = preload("res://simulation/data/authored_narrative.gd")
 const CATEGORIES := ["ENVIRONMENTAL", "INFRASTRUCTURE", "SOFTWARE", "CORRESPONDENCE", "DOCUMENTS"]
 var _records: Dictionary = {}
 var _next_expiry := -1
@@ -55,10 +56,12 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 		return false
 	if record.definition.is_empty():
 		# Reserve canonical authored identities for their actual revision.
-		return not Authored.DEFINITIONS.has(id) and _valid_generated(record.generated)
+		return not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and _valid_generated(record.generated)
 	if id != record.definition or record.routine or not record.generated.is_empty():
 		return false
 	if record.sample:
+		if Narrative.DEFINITIONS.has(id):
+			return record.source == Narrative.PREVIEW_SOURCE and record.issued_at == record.received_at and record.valid_until == -1 and record.expires_at == -1
 		return Examples.AUTHORED.has(id)
 	var definition := Authored.definition(id)
 	return not definition.is_empty() and record.source == definition.source and record.issued_at == definition.descriptor.issued_at and record.valid_until == -1 and record.expires_at == -1
@@ -138,7 +141,7 @@ func index_readings() -> Array[Dictionary]:
 		var authored: bool = not value.definition.is_empty()
 		var descriptor: Dictionary = value.generated
 		if authored:
-			descriptor = Examples.AUTHORED[value.definition] if value.sample else Authored.definition(value.definition).descriptor
+			descriptor = _sample_definition(value.definition) if value.sample else Authored.definition(value.definition).descriptor
 		# All surviving record fields and descriptor fields are validated scalars.
 		var entry: Dictionary = value.duplicate()
 		entry.erase("generated")
@@ -159,7 +162,7 @@ func record(id: String) -> Dictionary:
 	var content: Dictionary = value.generated
 	if not value.definition.is_empty():
 		if value.sample:
-			content = Examples.AUTHORED[value.definition]
+			content = _sample_definition(value.definition)
 		else:
 			var definition := Authored.definition(value.definition)
 			content = definition.descriptor.duplicate(true)
@@ -172,6 +175,28 @@ func record(id: String) -> Dictionary:
 	value["fields"] = content.get("fields", {}).duplicate(true)
 	value.erase("generated")
 	return value
+
+# Authoring metadata is resolved only on explicit request for a possessed
+# record. It is not part of index_readings() or the viewer's record payload.
+# Saves retain the stable definition identity, not a second metadata copy.
+func authored_metadata(id: String) -> Dictionary:
+	if not contains(id) or _records[id].definition != id or not Narrative.DEFINITIONS.has(id):
+		return {}
+	return Narrative.DEFINITIONS[id].metadata.duplicate(true)
+
+func _sample_definition(id: String) -> Dictionary:
+	if Narrative.DEFINITIONS.has(id):
+		return Narrative.DEFINITIONS[id]
+	return Examples.AUTHORED.get(id, {})
+
+# Explicit developer preview of authored content whose world placement has
+# not been assigned. No transport evidence, attachment receipt or capability.
+func load_narrative_preview(now: int) -> int:
+	var added := 0
+	for id in Narrative.DEFINITIONS:
+		if receive_authored(id, Narrative.PREVIEW_SOURCE, now, now, true):
+			added += 1
+	return added
 
 func readings() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []

@@ -210,6 +210,7 @@ func _run() -> void:
 	for sat in initial_sats.units.values():
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_local_data_archive()
+	_test_narrative_preview()
 	_test_session_time_control()
 	_test_simulation_profiler()
 	_test_conditional_solver_trajectory()
@@ -3936,6 +3937,42 @@ func _test_conditional_solver_trajectory() -> void:
 		restored.advance(30.375)
 		restored_reference.advance(30.375)
 		_check_electrical_observation_reference(restored, restored_reference, "conditional restored continuation")
+
+func _test_narrative_preview() -> void:
+	var session := Session.new(TimingFixture.new())
+	var state := session.state
+	var id := "narrative.entertainment.01.v1"
+	var firmware_id := "narrative.sentryguns.firmware.v1"
+	var document_id := "narrative.sentryguns.entry.v1"
+	check(state.archive.authored_metadata(id).is_empty() and session.load_archive_narrative_preview() == 0, "Narrative preview requires explicit paused developer command")
+	session.set_config_paused(true)
+	var network_before := state.network.export_state()
+	check(session.load_archive_narrative_preview() == 12 and session.load_archive_narrative_preview() == 0, "Narrative preview loads twelve unique authored records")
+	check(state.archive.unread_count() == 12 and state.archive.readings().size() == 12, "All narrative records are durable unread material")
+	var counts := {"CORRESPONDENCE": 0, "DOCUMENTS": 0, "SOFTWARE": 0}
+	for entry in state.archive.index_readings():
+		counts[entry.category] += 1
+		check(entry.authored and entry.sample and not entry.has("metadata") and not entry.has("body"), "Narrative preview index contains compact player-facing metadata only")
+		var record := state.archive.record(entry.id)
+		check(not record.body.contains("//METADATA") and not record.body.contains("[ai]") and not record.body.contains("[mail]") and not record.has("metadata"), "Narrative authoring metadata excluded from player record")
+	check(counts == {"CORRESPONDENCE": 10, "DOCUMENTS": 1, "SOFTWARE": 1}, "Narrative category partition")
+	var meta := state.archive.authored_metadata(id)
+	check(meta.tags == ["mail"] and meta.link == "entertainment1" and not meta.ai and meta.attachment == "D7C04004812.VTR", "Mail authoring metadata preserves link and attachment")
+	check(state.archive.authored_metadata("narrative.entertainment.02.v1").attachment == meta.attachment, "Supplied repeated attachment reference is preserved")
+	check(state.archive.authored_metadata(document_id).tags == ["entry", "ai"] and state.archive.authored_metadata(firmware_id).tags == ["firmware", "ai"] and state.archive.authored_metadata(firmware_id).link == "sentryguns", "AI tags and distinct linked firmware/document identities preserved")
+	meta.tags.clear()
+	check(state.archive.authored_metadata(id).tags == ["mail"], "Authoring metadata is detached")
+	check(session.open_archive_record(id) and session.load_archive_narrative_preview() == 0 and state.archive.record(id).read and state.archive.unread_count() == 11, "Repeated preview preserves read state")
+	var saved := state.export_state()
+	var restored := State.new(TimingFixture.new())
+	check(restored.restore_candidate(saved).is_empty() and restored.export_state() == saved and restored.archive.authored_metadata(id) == state.archive.authored_metadata(id), "Narrative metadata resolves after save restore")
+	check(state.network.export_state() == network_before, "Narrative preview does not manufacture remote observations or receipts")
+	var now := state.scenario_seconds()
+	var receipt := {"id": firmware_id, "source": "NARRATIVE PREVIEW", "size": state.archive.record(firmware_id).size, "issued_at": now, "received_at": now}
+	check(not state.archive.commit_remote_receipt(receipt, now), "Unplaced narrative cannot be acquired through canonical remote receipt")
+	var fresh := State.new(TimingFixture.new())
+	check(not fresh.archive.receive_generated(id, {"title": "Invalid", "category": "DOCUMENTS", "size": 1, "fields": {"test": 1}}, "TEST", now, now, -1, -1), "Generated records cannot claim reserved narrative identity")
+	session.free()
 
 func _test_local_data_archive() -> void:
 	var session := Session.new(TimingFixture.new())

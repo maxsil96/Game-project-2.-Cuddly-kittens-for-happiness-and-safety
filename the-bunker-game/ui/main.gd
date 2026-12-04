@@ -1834,7 +1834,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1845,9 +1845,12 @@ func _configuration_action(action: String) -> void:
 			if page == "settings" and _debug_view_open:
 				_profiler_open = true
 				_render()
-		"test_data":
+		"test_data", "test_data_narrative":
 			if page == "settings" and _debug_view_open:
-				station_session.load_archive_samples()
+				if action == "test_data":
+					station_session.load_archive_samples()
+				else:
+					station_session.load_archive_narrative_preview()
 				_data_position = {}
 				_data_archive_view_id = ""
 				_data_software_selection = ""

@@ -96,6 +96,7 @@ func _run() -> void:
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
+	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
 	await _test_data_archive_layout()
 	await _test_alert_instruments()
@@ -6257,6 +6258,29 @@ func _test_data_archive_layout() -> void:
 			shell.content.remove_child(view)
 			view.free()
 	shell.queue_free()
+	await process_frame
+
+func _test_data_narrative_preview() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	app._open_debug_view()
+	app._configuration_action("test_data_narrative")
+	check(app.page == "data" and app._archive_page._records.size() == 12 and app._archive_page._generated.is_empty() and app.shell.buttons[5].detail == "UNREAD 12", "Explicit narrative preview opens DATA with authored content only")
+	app._archive_page.set_category("CORRESPONDENCE")
+	check(app._archive_page._library.size() == 10, "Entertainment correspondence populates ten browser entries")
+	app._archive_page.select_record("narrative.entertainment.01.v1")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("ATTACHMENT: D7C04004812.VTR") and not app._archive_page._viewer_body.text.contains("//METADATA"), "Mail reader shows supplied attachment label without private metadata")
+	_right_click()
+	app._archive_page.set_category("SOFTWARE")
+	app._archive_page.select_record("narrative.sentryguns.firmware.v1")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("DESIGNATION: TSI-FW/04") and not app._archive_page._viewer_body.text.contains("[ai]"), "Firmware preview opens read-only flavor text without AI marker")
+	app.queue_free()
 	await process_frame
 
 func _test_data_archive_interface() -> void:

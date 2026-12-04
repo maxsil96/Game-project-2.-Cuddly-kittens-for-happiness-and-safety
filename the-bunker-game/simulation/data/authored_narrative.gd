@@ -3,69 +3,121 @@ extends RefCounted
 ## These definitions are previewable through an explicit developer command.
 ## Metadata is authoring-only; do not project it into the player-facing UI.
 ## Links are opaque keys, not paths. Size is preview text bytes only, not a
-## final simulated transfer/package/media size. Preserve versioned identities.
+## final simulated transfer/package/media size. Zero-byte MEDIA definitions
+## are empty preview placeholders, not remote descriptors or real payloads.
+## Preserve versioned identities.
 
 const PREVIEW_SOURCE := "NARRATIVE PREVIEW"
 const DEFINITIONS := {
 	"narrative.entertainment.01.v1": {
 		"title": "Entertainment Channels update (1)", "category": "CORRESPONDENCE", "size": 307,
 		"metadata": {"tags":["mail"],"link":"entertainment1","attachment":"D7C04004808.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004808.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004808.VTR","attachment_id":"narrative.entertainment.media.01.v1"},
 		"body": "I cant really vouch for the content but this is the forward of the latest entertainment update.\n\nIt consists of 20 payloads. So I'll let it crawl through the network. It's probably going to take some time. "
 	},
 	"narrative.entertainment.02.v1": {
 		"title": "Entertainment Channels update (2)", "category": "CORRESPONDENCE", "size": 164,
 		"metadata": {"tags":["mail"],"link":"entertainment2","attachment":"D7C04004812.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004812.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004812.VTR","attachment_id":"narrative.entertainment.media.02.v1"},
 		"body": "I'm not even going to try to reserve satellite time for this. "
 	},
 	"narrative.entertainment.03.v1": {
 		"title": "Entertainment Channels update (3)", "category": "CORRESPONDENCE", "size": 239,
 		"metadata": {"tags":["mail"],"link":"entertainment3","attachment":"D7C04004841.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004841.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004841.VTR","attachment_id":"narrative.entertainment.media.03.v1"},
 		"body": "Can't they make even a little room in the budget for something proper. \nEven so, this cannot be the best that Public Access has to offer. "
 	},
 	"narrative.entertainment.04.v1": {
 		"title": "Entertainment Channels update (4)", "category": "CORRESPONDENCE", "size": 311,
 		"metadata": {"tags":["mail"],"link":"entertainment4","attachment":"D7C04004852.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004852.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004852.VTR","attachment_id":"narrative.entertainment.media.04.v1"},
 		"body": "Sorry for the delay. The payloads keep getting stuck because some priority scheduler downstream has assigned entertainment updates fairly low.\n\nI think this keeps happening at different nodes during the routing. "
 	},
 	"narrative.entertainment.05.v1": {
 		"title": "Entertainment Channels update (5)", "category": "CORRESPONDENCE", "size": 395,
 		"metadata": {"tags":["mail"],"link":"entertainment5","attachment":"D7C04004863.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004863.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004863.VTR","attachment_id":"narrative.entertainment.media.05.v1"},
 		"body": "My colleague told me that they did try to get us some proper shows, even movies. \nTurns out transmitting them over the relay network would make them public domain. \nMakes sense when you think about it. \n\nUnless something is explicitly classified it goes to the public domain, these messages too. "
 	},
 	"narrative.entertainment.06.v1": {
 		"title": "Entertainment Channels update (6)", "category": "CORRESPONDENCE", "size": 209,
 		"metadata": {"tags":["mail"],"link":"entertainment6","attachment":"D7C04004879.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004879.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004879.VTR","attachment_id":"narrative.entertainment.media.06.v1"},
 		"body": "So I guess they would have to either classify.. this.. or make a new law, \nspecifically exempting us somehow. "
 	},
 	"narrative.entertainment.07.v1": {
 		"title": "Entertainment Channels update (7)", "category": "CORRESPONDENCE", "size": 259,
 		"metadata": {"tags":["mail"],"link":"entertainment7","attachment":"D7C04004884.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004884.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004884.VTR","attachment_id":"narrative.entertainment.media.07.v1"},
 		"body": "Payload seven. I forwarded the others downstream. \n\nIf they get stuck again I'll defer forwarding them to the person topologically closest to the stuck node. "
 	},
 	"narrative.entertainment.08.v1": {
 		"title": "Entertainment Channels update (8)", "category": "CORRESPONDENCE", "size": 233,
 		"metadata": {"tags":["mail"],"link":"entertainment8","attachment":"D7C04004906.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004906.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004906.VTR","attachment_id":"narrative.entertainment.media.08.v1"},
 		"body": "I'm going to raise the issue at the next epr meeting. \nReach out to me if you're interested in putting your name down on the issue. "
 	},
 	"narrative.entertainment.09.v1": {
 		"title": "Entertainment Channels update (9)", "category": "CORRESPONDENCE", "size": 173,
 		"metadata": {"tags":["mail"],"link":"entertainment9","attachment":"D7C04004912.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004912.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004912.VTR","attachment_id":"narrative.entertainment.media.09.v1"},
 		"body": "By \"the issue\" I meant the issue of the entertainment content being this. "
 	},
 	"narrative.entertainment.10.v1": {
 		"title": "Entertainment Channels update (10)", "category": "CORRESPONDENCE", "size": 113,
 		"metadata": {"tags":["mail"],"link":"entertainment10","attachment":"D7C04004937.VTR","ai":false},
-		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004937.VTR"},
+		"fields": {"sender":"NET:7C04.91B2\\\\\\\\ID:Mel","attachment":"D7C04004937.VTR","attachment_id":"narrative.entertainment.media.10.v1"},
 		"body": "Payload ten. "
+	},
+	"narrative.entertainment.media.01.v1": {
+		"title": "D7C04004808.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment1","ai":false},
+		"body": ""
+	},
+	"narrative.entertainment.media.02.v1": {
+		"title": "D7C04004812.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment2","ai":false},
+		"body": ""
+	},
+	"narrative.entertainment.media.03.v1": {
+		"title": "D7C04004841.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment3","ai":false},
+		"body": ""
+	},
+	"narrative.entertainment.media.04.v1": {
+		"title": "D7C04004852.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment4","ai":false},
+		"body": ""
+	},
+	"narrative.entertainment.media.05.v1": {
+		"title": "D7C04004863.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment5","ai":false},
+		"body": ""
+	},
+	"narrative.entertainment.media.06.v1": {
+		"title": "D7C04004879.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment6","ai":false},
+		"body": ""
+	},
+	"narrative.entertainment.media.07.v1": {
+		"title": "D7C04004884.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment7","ai":false},
+		"body": ""
+	},
+	"narrative.entertainment.media.08.v1": {
+		"title": "D7C04004906.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment8","ai":false},
+		"body": ""
+	},
+	"narrative.entertainment.media.09.v1": {
+		"title": "D7C04004912.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment9","ai":false},
+		"body": ""
+	},
+	"narrative.entertainment.media.10.v1": {
+		"title": "D7C04004937.VTR", "category": "MEDIA", "size": 0,
+		"metadata": {"tags":["media"],"link":"entertainment10","ai":false},
+		"body": ""
 	},
 	"narrative.sentryguns.entry.v1": {
 		"title": "TACTICAL SYSTEMS INTERFACE", "category": "DOCUMENTS", "size": 1995,

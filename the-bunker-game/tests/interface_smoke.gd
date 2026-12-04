@@ -6308,7 +6308,7 @@ func _test_data_narrative_preview() -> void:
 	app._dispatch(6)
 	app._open_debug_view()
 	app._configuration_action("test_data_narrative")
-	check(app.page == "data" and app._archive_page._records.size() == 12 and app._archive_page._generated.is_empty() and app.shell.buttons[5].detail == "UNREAD 12", "Explicit narrative preview opens DATA with authored content only")
+	check(app.page == "data" and app._archive_page._records.size() == 22 and app._archive_page._generated.is_empty() and app.shell.buttons[5].detail == "UNREAD 22", "Explicit narrative preview opens DATA with authored content only")
 	app._archive_page.set_category("CORRESPONDENCE")
 	check(app._archive_page._library.size() == 10, "Entertainment correspondence populates ten browser entries")
 	await process_frame
@@ -6341,12 +6341,41 @@ func _test_data_narrative_preview() -> void:
 	_tap_button_signals(app._archive_page._open)
 	check(app.page == "data_record" and app._archive_page._viewer_title.text == "Entertainment Channels update (1)" and app._archive_page._viewer_mode.text == "SUBJECT:", "Mail reader presents the actual subject")
 	check(app._archive_page._viewer_sender.text == "SENDER: " + app.station_session.state.archive.record("narrative.entertainment.01.v1").fields.sender and app._archive_page._viewer_sender.visible, "Mail reader presents the supplied sender")
-	check(app._archive_page._viewer_attachment.text == "ATTACHMENT: D7C04004808.VTR" and app._archive_page._viewer_footer.visible and not app._archive_page._viewer_body.text.contains("ATTACHMENT:") and not app._archive_page._viewer_body.text.contains("SENDER:") and not app._archive_page._viewer_body.text.contains("//METADATA"), "Mail reader separates attachment, sender and message without private metadata")
+	check(app._archive_page._viewer_attachment.text == "D7C04004808.VTR" and not app._archive_page._viewer_attachment.disabled and app._archive_page._viewer_footer.visible and not app._archive_page._viewer_body.text.contains("ATTACHMENT:") and not app._archive_page._viewer_body.text.contains("SENDER:") and not app._archive_page._viewer_body.text.contains("//METADATA"), "Mail reader separates attachment, sender and message without private metadata")
 	check(app._archive_page._viewer_body.text.begins_with("I cant really vouch") and app._archive_page._viewer_body.text.contains("20 payloads"), "Mail reader retains the supplied message")
 	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app._archive_page._reader_content.get_parent() == app._archive_page._library_summary.get_parent(), "Integrated reader retains shelf, replaces browser without hidden cells")
 	await process_frame
 	await process_frame
 	check(app._archive_page._contents_frame.get_global_rect().is_equal_approx(bounds) and bounds.grow(1.0).encloses(app._archive_page._viewer_footer.get_global_rect()), "Reader replaces same lower panel, attachment stays inside frame")
+	var before_link: Dictionary = app.station_session.state.export_state()
+	var media_id: String = app.station_session.state.archive.record("narrative.entertainment.01.v1").fields.attachment_id
+	_comms_click(app._archive_page._viewer_attachment.get_global_rect().get_center())
+	check(app.page == "data" and app._archive_page.category == "MEDIA" and app._archive_page.library_id == media_id and app._archive_page._library.size() == 10, "Attachment hyperlink selects exact media without opening it")
+	check(app.station_session.state.export_state() == before_link and not app.station_session.state.archive.record(media_id).read, "Attachment selection is presentation only")
+	# Missing target in a detached snapshot cannot be linked by filename.
+	var position: Dictionary = app._archive_page.position()
+	var missing := DataAlignmentPage.new("amber", position, "narrative.entertainment.01.v1")
+	root.add_child(missing)
+	var index: Array[Dictionary] = app.station_session.state.archive.index_readings()
+	var reduced: Array[Dictionary] = []
+	for entry in index:
+		if entry.id != media_id:
+			reduced.append(entry)
+	var mail: Dictionary = app.station_session.state.archive.record(missing.viewer_id)
+	missing.refresh(reduced, 1, mail)
+	check(missing._viewer_attachment.disabled and missing._viewer_attachment_status.text == "NOT RETAINED LOCALLY" and missing._viewer_attachment._binding.is_empty(), "Missing attachment is informational, not actionable")
+	missing.refresh(index, 2, mail)
+	missing._viewer_attachment.button_down.emit()
+	missing.refresh(reduced, 3, mail)
+	check(missing._viewer_attachment._active_press == 0 and missing._viewer_attachment.disabled, "Attachment disappearance invalidates held command")
+	missing.free()
+	app._archive_page.set_category("CORRESPONDENCE")
+	app._archive_page.select_record("narrative.entertainment.10.v1")
+	_tap_button_signals(app._archive_page._open)
+	_tap_button_signals(app._archive_page._viewer_attachment)
+	check(app.page == "data" and app._archive_page.category == "MEDIA" and app._archive_page.library_id == "narrative.entertainment.media.10.v1", "Last attachment resolves exact media identity")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("NO PAYLOAD"), "Empty media inspection does not claim playback")
 	_tap_button_signals(app._archive_page._categories["SOFTWARE"])
 	check(app.page == "data" and app._archive_page.category == "SOFTWARE", "Binder click in reader opens selected collection")
 	app._archive_page.select_record("narrative.sentryguns.firmware.v1")

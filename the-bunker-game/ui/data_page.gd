@@ -107,7 +107,8 @@ var _viewer_meta: Label
 var _viewer_body: Label
 var _viewer_scroll: ScrollContainer
 var _viewer_sender: Label
-var _viewer_attachment: Label
+var _viewer_attachment: CommandButton
+var _viewer_attachment_status: Label
 var _viewer_footer: VBoxContainer
 var _viewer_mode: Label
 var _reader_content: VBoxContainer
@@ -515,9 +516,50 @@ func _build_viewer(parent: Control) -> void:
 	_viewer_footer.add_theme_constant_override("separation", 3)
 	_reader_content.add_child(_viewer_footer)
 	_viewer_footer.add_child(HSeparator.new())
-	_viewer_attachment = _label(_viewer_footer, "", 12, "accent")
-	_viewer_attachment.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var attachment_row := HBoxContainer.new()
+	_viewer_footer.add_child(attachment_row)
+	_label(attachment_row, "ATTACHMENT:", 12, "accent").size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_viewer_attachment = _action_button(attachment_row, "", _select_attachment)
+	_viewer_attachment.add_theme_font_size_override("font_size", 12)
+	_viewer_attachment.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_viewer_attachment.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		_viewer_attachment.add_theme_stylebox_override(state, _binder_styles)
+	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		_viewer_attachment.add_theme_color_override(role, Palettes.color(palette_id, "accent" if role == "font_color" else "text_bright"))
+	_viewer_attachment.draw.connect(_draw_attachment_underline)
+	_viewer_attachment_status = _label(attachment_row, "", 11, "muted")
 	_restore_scroll.call_deferred()
+
+func _draw_attachment_underline() -> void:
+	if not _viewer_attachment.disabled:
+		var y := _viewer_attachment.size.y - 1.0
+		_viewer_attachment.draw_line(Vector2(0, y), Vector2(_viewer_attachment.size.x, y), Palettes.color(palette_id, "accent"))
+
+# Resolve only exact, retained authored media identities. A matching filename
+# alone does not grant possession, and an unavailable target cannot navigate.
+func _attachment_target(record: Dictionary) -> String:
+	if record.get("category", "") != "CORRESPONDENCE":
+		return ""
+	var fields: Dictionary = record.get("fields", {})
+	var id: String = fields.get("attachment_id", "")
+	var target: Dictionary = _records_by_id.get(id, {})
+	if target.get("authored", false) and target.get("category", "") == "MEDIA" and target.get("title", "") == fields.get("attachment", ""):
+		return id
+	return ""
+
+func _select_attachment() -> void:
+	var target := _attachment_target(_viewer_record)
+	if viewer_id.is_empty() or target.is_empty() or not _records_by_id.has(viewer_id):
+		return
+	category = "MEDIA"
+	active_pane = "library"
+	library_id = target
+	library_page = 0
+	_reset_double_click()
+	# The existing index transition remembers the exact selection. Do not
+	# emit open_requested: navigation alone must not mark media read.
+	index_requested.emit()
 
 func _build_software() -> void:
 	var body := HBoxContainer.new()
@@ -881,6 +923,8 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 	next.set_command_binding([] if next.disabled else ["page", pane, category if pane == "library" else "", page_number, 1, records[(page_number + 1) * capacity].id])
 	open.disabled = not viewer_id.is_empty() or at < 0 or floori(at / float(capacity)) != page_number
 	open.set_command_binding([] if open.disabled else ["open", pane, id])
+	if pane == "library" and at >= 0 and is_instance_valid(_browser_scroll) and (previous_key.is_empty() or previous_key[2] != id or previous_key[1] != page_number):
+		_browser_scroll.ensure_control_visible.call_deferred(rows[at % capacity].get_parent())
 	return page_number
 
 func _metadata_text(record: Dictionary) -> String:
@@ -902,7 +946,11 @@ func _sync_viewer() -> void:
 		_set_label_text(_viewer_meta, _metadata_text(record) if not mail else ("DEVELOPMENT PREVIEW" if record.sample else "RECEIVED " + _stamp(record.received_at)))
 		var attachment: String = record.fields.get("attachment", "") if mail else ""
 		_viewer_footer.visible = not attachment.is_empty()
-		_set_label_text(_viewer_attachment, "ATTACHMENT: " + attachment if not attachment.is_empty() else "")
+		var target := _attachment_target(record)
+		_viewer_attachment.text = attachment
+		_viewer_attachment.disabled = target.is_empty()
+		_viewer_attachment.set_command_binding([] if target.is_empty() else ["attachment", viewer_id, target])
+		_set_label_text(_viewer_attachment_status, "NOT RETAINED LOCALLY" if target.is_empty() and not attachment.is_empty() else "")
 		# The mail header/footer use public content fields, never private
 		# authoring metadata. The scroll area contains only the message.
 		var key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", record.fields.keys(), record.fields.values()]
@@ -910,10 +958,12 @@ func _sync_viewer() -> void:
 			_viewer_content_key = key
 			if not record.body.is_empty():
 				_set_label_text(_viewer_body, record.body)
+			elif record.category == "MEDIA" and record.sample and record.size == 0:
+				_set_label_text(_viewer_body, "MEDIA PREVIEW / NO PAYLOAD\n\nPlayback is not implemented.")
 			else:
 				var lines := PackedStringArray()
 				for field in record.fields:
-					if not mail or field not in ["sender", "attachment"]:
+					if not mail or field not in ["sender", "attachment", "attachment_id"]:
 						lines.append("%s: %s" % [field, record.fields[field]])
 				_set_label_text(_viewer_body, "\n".join(lines))
 		return
@@ -925,6 +975,8 @@ func _sync_viewer() -> void:
 	_set_label_text(_viewer_meta, "LOCAL ARCHIVE")
 	_viewer_sender.hide()
 	_viewer_footer.hide()
+	_viewer_attachment.disabled = true
+	_viewer_attachment.set_command_binding([])
 	_set_label_text(_viewer_body, "The selected record is no longer available. Return to the register.")
 
 func set_category(name: String) -> void:

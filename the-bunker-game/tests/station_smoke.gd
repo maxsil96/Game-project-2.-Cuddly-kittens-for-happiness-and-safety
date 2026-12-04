@@ -3947,22 +3947,30 @@ func _test_narrative_preview() -> void:
 	check(state.archive.authored_metadata(id).is_empty() and session.load_archive_narrative_preview() == 0, "Narrative preview requires explicit paused developer command")
 	session.set_config_paused(true)
 	var network_before := state.network.export_state()
-	check(session.load_archive_narrative_preview() == 12 and session.load_archive_narrative_preview() == 0, "Narrative preview loads twelve unique authored records")
-	check(state.archive.unread_count() == 12 and state.archive.readings().size() == 12, "All narrative records are durable unread material")
-	var counts := {"CORRESPONDENCE": 0, "DOCUMENTS": 0, "SOFTWARE": 0}
+	check(session.load_archive_narrative_preview() == 22 and session.load_archive_narrative_preview() == 0, "Narrative preview loads twenty-two unique authored records")
+	check(state.archive.unread_count() == 22 and state.archive.readings().size() == 22, "All narrative records are durable unread material")
+	var counts := {"CORRESPONDENCE": 0, "DOCUMENTS": 0, "SOFTWARE": 0, "MEDIA": 0}
 	for entry in state.archive.index_readings():
 		counts[entry.category] += 1
 		check(entry.authored and entry.sample and not entry.has("metadata") and not entry.has("body"), "Narrative preview index contains compact player-facing metadata only")
 		var record := state.archive.record(entry.id)
 		check(not record.body.contains("//METADATA") and not record.body.contains("[ai]") and not record.body.contains("[mail]") and not record.has("metadata"), "Narrative authoring metadata excluded from player record")
-	check(counts == {"CORRESPONDENCE": 10, "DOCUMENTS": 1, "SOFTWARE": 1}, "Narrative category partition")
+	check(counts == {"CORRESPONDENCE": 10, "DOCUMENTS": 1, "SOFTWARE": 1, "MEDIA": 10}, "Narrative category partition")
+	var attachment_ids := {}
+	for i in range(1, 11):
+		var mail := state.archive.record("narrative.entertainment.%02d.v1" % i)
+		var media_id: String = mail.fields.attachment_id
+		var media := state.archive.record(media_id)
+		check(not attachment_ids.has(media_id) and media.category == "MEDIA" and media.title == mail.fields.attachment and media.size == 0 and media.body.is_empty() and media.fields.is_empty() and media.sample and not media.read, "Exact independent empty media preview for correspondence %d" % i)
+		check(state.archive.authored_metadata(media_id).link == "entertainment%d" % i, "Media preview preserves opaque authoring linker")
+		attachment_ids[media_id] = true
 	var meta := state.archive.authored_metadata(id)
 	check(meta.tags == ["mail"] and meta.link == "entertainment1" and not meta.ai and meta.attachment == "D7C04004808.VTR", "Mail authoring metadata preserves link and attachment")
 	check(state.archive.authored_metadata("narrative.entertainment.02.v1").attachment == "D7C04004812.VTR" and state.archive.record(id).fields.attachment == meta.attachment and state.archive.record(id).fields.sender.begins_with("NET:7C04.91B2") and not state.archive.record(id).body.contains("ATTACHMENT:"), "Corrected first attachment and public structured mail fields")
 	check(state.archive.authored_metadata(document_id).tags == ["entry", "ai"] and state.archive.authored_metadata(firmware_id).tags == ["firmware", "ai"] and state.archive.authored_metadata(firmware_id).link == "sentryguns", "AI tags and distinct linked firmware/document identities preserved")
 	meta.tags.clear()
 	check(state.archive.authored_metadata(id).tags == ["mail"], "Authoring metadata is detached")
-	check(session.open_archive_record(id) and session.load_archive_narrative_preview() == 0 and state.archive.record(id).read and state.archive.unread_count() == 11, "Repeated preview preserves read state")
+	check(session.open_archive_record(id) and session.load_archive_narrative_preview() == 0 and state.archive.record(id).read and state.archive.unread_count() == 21, "Repeated preview preserves read state")
 	var saved := state.export_state()
 	var restored := State.new(TimingFixture.new())
 	check(restored.restore_candidate(saved).is_empty() and restored.export_state() == saved and restored.archive.authored_metadata(id) == state.archive.authored_metadata(id), "Narrative metadata resolves after save restore")

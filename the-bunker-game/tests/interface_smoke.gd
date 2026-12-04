@@ -25,6 +25,7 @@ const DataAlignmentPage = preload("res://ui/data_page.gd")
 const SatelliteAlignmentPage = preload("res://ui/satellite_page.gd")
 const HFAlignmentPage = preload("res://ui/hf_link_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
+const WarehousePage = preload("res://ui/warehouse_page.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 var failures := 0
 
@@ -108,6 +109,7 @@ func _run() -> void:
 	await _test_logistics_preview()
 	await _test_logistics_live_traffic()
 	await _test_service_center()
+	await _test_warehouse()
 	await _test_logistics_debug()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
@@ -3091,6 +3093,101 @@ func _test_service_center() -> void:
 			shell.content.remove_child(panel)
 			panel.queue_free()
 	shell.queue_free()
+	await process_frame
+
+func _test_warehouse() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	var original: State = session.state
+	var initial := original.export_state()
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_warehouse"])
+	await process_frame
+	var view: WarehousePage = app._logistics_page
+	check(view is WarehousePage and not view.is_processing() and not view.preview_activity,
+		"Warehouse live native instrument has no frame clock")
+	check(view._readings.racks.size() == 4 and view._stock_key[0][1].size() == 20
+		and view._readings.racks[0].stored == 80, "Warehouse initial live occupancy")
+	for i in range(4):
+		var full := WarehousePage.occupied_slots(100, 100, i)
+		var less := WarehousePage.occupied_slots(40, 100, i)
+		var middle := WarehousePage.occupied_slots(80, 100, i)
+		check(full.size() == 25 and less.size() == 10 and middle.size() == 20
+			and middle == WarehousePage.occupied_slots(80, 100, i), "Warehouse deterministic rack occupancy")
+		for slot in less:
+			check(slot in middle and slot in full, "Warehouse depletion is monotonic by slot")
+	_tap_button_signals(view.hit_buttons["STG-01"])
+	check(view.selected_id == "STG-01", "Warehouse selectable rack")
+	var control: Button = view.hit_buttons["command:HND-01"]
+	control.pressed.emit()
+	check(original.export_state() == initial, "Warehouse rejects uncaptured control release")
+	control.button_down.emit()
+	view.hide()
+	view.show()
+	control.button_up.emit()
+	control.pressed.emit()
+	check(original.export_state() == initial, "Warehouse hidden control invalidates press")
+	_tap_button_signals(control)
+	check(original.electrical.consumer_reading("HND-01").requested_kw == 0.0
+		and original.electrical.consumer_reading("DCK-01").requested_kw == 0.5,
+		"Warehouse handler control leaves dock supply independent")
+	_tap_button_signals(control)
+	check(original.warehouse.export_state() == initial.warehouse, "Warehouse independent enable/disable returns owner to baseline")
+	# Preserve the original live station through the existing test-session boundary.
+	var before_test := original.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "WAREHOUSE") and app.page == "logistics_warehouse",
+		"Warehouse developer preset opens live instrument")
+	view = app._logistics_page
+	await process_frame
+	check(session.logistics_debug_preset() == "warehouse" and session.state != original
+		and app.shell.time_status.text.begins_with("TEST / "), "Warehouse test is isolated and marked")
+	var h1 := view._carriages[0]
+	var h2 := view._carriages[1]
+	var start := h1.position
+	check(view._readings.equipment["HND-01"].job.direction == "INBOUND"
+		and view._readings.equipment["HND-02"].job.direction == "OUTBOUND",
+		"Warehouse test runs actual concurrent directions")
+	session.advance(5.0)
+	check(view._carriages[0] == h1 and view._carriages[1] == h2 and h1.position != start
+		and view._readings.equipment["HND-01"].job.picked
+		and view._readings.equipment["HND-02"].job.picked, "Warehouse retained glyphs track actual pickup boundary")
+	var captured := session.state.export_state()
+	var pos := h1.position
+	view._process(99.0)
+	check(h1.position == pos and session.state.export_state() == captured,
+		"Warehouse presentation cannot advance physical work")
+	check(session.state.electrical.set_connected("FDR-03", false), "Warehouse blackout fixture")
+	session.state.refresh_communications_power()
+	app._refresh_overview()
+	check(not view._readings.reporting and not view._readings.racks[0].has("stored")
+		and not h1.visible and not h2.visible and not view._stock_key[0][0],
+		"Warehouse outage hides unknown stock and carriage telemetry")
+	check(session.state.electrical.set_connected("FDR-03", true), "Warehouse restore feeder")
+	session.state.refresh_communications_power()
+	app._refresh_overview()
+	check(h1.visible and h2.visible and h1.position == pos, "Warehouse restored reporting reconstructs retained cargo position")
+	for palette in Palettes.IDS:
+		app.preferences.palette = palette
+		app._render()
+		await process_frame
+		view = app._logistics_page
+		check(view.palette_id == palette and view._readings == session.state.warehouse_readings(),
+			"Warehouse palette and reentry retain observed state")
+		for button in view.hit_buttons.values():
+			if button.visible:
+				check(view.get_global_rect().grow(1.0).encloses(button.get_global_rect()),
+					"Warehouse hit control remains in workspace")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original
+		and original.export_state() == before_test, "Warehouse end test restores exact original station")
+	app.queue_free()
 	await process_frame
 
 func _test_logistics_debug() -> void:

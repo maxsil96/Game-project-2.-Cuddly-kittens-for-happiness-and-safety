@@ -126,7 +126,9 @@ func _layout_hits() -> void:
 			button.position = at
 			button.size = extent
 		if key.begins_with("command:"):
-			button.add_theme_font_size_override("font_size", maxi(9, roundi(11.0 * _scale)))
+			var pixels := maxi(9, roundi(11.0 * _scale))
+			if button.get_theme_font_size("font_size") != pixels:
+				button.add_theme_font_size_override("font_size", pixels)
 
 func _warehouse_visibility() -> void:
 	for button in hit_buttons.values():
@@ -266,8 +268,9 @@ func command_feedback(result: Dictionary) -> void:
 func _rail(layer: Node2D, points: PackedVector2Array) -> void:
 	for side in [-3.0, 3.0]:
 		layer.draw_polyline(offset_rail(points, side), _color("border_bright"), 1.0, true)
-	for mark in route_marks(points, 3.0, 12.0, 0.0):
-		layer.draw_line(mark[0], mark[1], _color("border"), 1.0, true)
+	var marks := route_marks(points, 3.0, 12.0, 0.0)
+	if not marks.is_empty():
+		layer.draw_multiline(marks, _color("border"), 1.0, true)
 
 func _draw_structure(layer: Node2D) -> void:
 	_paint_caption(layer, Vector2(12, 27), "WAREHOUSE", 24, "text_bright")
@@ -344,7 +347,7 @@ func _draw_readouts(layer: Node2D) -> void:
 		if _equipment(id).get("status", "") == "ACTIVE":
 			active += 1
 	_paint_caption(layer, Vector2(738, 29), str(active) + " / 4" if reporting else UNKNOWN, 12)
-	_paint_caption(layer, Vector2(854, 29), "NOT FITTED", 11, "muted")
+	_paint_caption(layer, Vector2(854, 29), "NO DATA", 11, "muted")
 	for i in range(4):
 		var rack := _rack(i)
 		var p: Vector2 = RACKS[i].position
@@ -382,7 +385,7 @@ func _draw_readouts(layer: Node2D) -> void:
 			_paint_caption(layer, p + Vector2(9, 65), ("BLOCKED" if entry.status == "BLOCKED" else ("CARRYING" if job.picked else "POSITIONING")) + " / %ds" % entry.remaining, 10, "muted")
 		_paint_right(layer, p + Vector2(451, 17), "%.1f / %.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)], 11)
 		_paint_right(layer, p + Vector2(451, 37), "%.1f / %.1f kW" % [dock.get("delivered_kw", 0.0), dock.get("requested_kw", 0.0)], 11)
-		_paint_caption(layer, p + Vector2(248, 54), "AUTO REPAIR — NOT AVAILABLE", 10, "muted")
+		_paint_caption(layer, p + Vector2(248, 54), "AUTO REPAIR — NO TELEMETRY", 10, "muted")
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 

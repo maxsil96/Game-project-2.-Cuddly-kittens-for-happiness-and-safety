@@ -98,6 +98,7 @@ func _run() -> void:
 	await _test_data_archive_interface()
 	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
+	await _test_data_scroll_retention()
 	await _test_data_archive_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
@@ -6133,6 +6134,7 @@ func _test_data_presentation_retention() -> void:
 	var records: Array[Dictionary] = state.archive.index_readings()
 	var initial_revision: int = state.archive.revision
 	var baseline: Dictionary = state.export_state()
+	var archive_before := state.archive.export_state()
 	var view := DataAlignmentPage.new("amber")
 	root.add_child(view)
 	view.refresh(records, initial_revision)
@@ -6173,6 +6175,9 @@ func _test_data_presentation_retention() -> void:
 	many.append(generated)
 	view.refresh(many, initial_revision + 2)
 	check(view._library.size() == 25 and view._generated.size() == 2 and view._rows.size() == DataAlignmentPage.LIBRARY_ROWS, "DATA bounded library and durable generated partition")
+	var durable_row: Button = view._generated_rows[view._record_index("generated", "fixture.durable")]
+	var routine_row: Button = view._generated_rows[view._record_index("generated", "sample.weather.live")]
+	check(durable_row.text.contains(" *\n") and not routine_row.text.contains(" *\n"), "Durable generated unread marker excludes routine records")
 	view.select_record("fixture.00")
 	view.toggle_sort()
 	check(view.library_id == "fixture.00" and view.library_page == 2 and not view._open.disabled, "Name sort retains exact selection on later page")
@@ -6199,6 +6204,17 @@ func _test_data_presentation_retention() -> void:
 	reader.refresh([], initial_revision + 3)
 	check(reader._viewer_content_key.is_empty() and reader._viewer_title.text == "RECORD NOT RETAINED", "DATA reader invalidates expired content")
 	reader.free()
+	# Exercise a real valid generated correspondence with typed scalar
+	# values that are not attachment metadata.
+	check(state.archive.receive_generated("fixture.generated.mail", {"title": "Generated mail category", "category": "CORRESPONDENCE", "size": 1, "fields": {"sender": 42, "attachment": true, "attachment_id": 7}}, "TEST", 0, 0, -1, -1), "Generated correspondence-category fixture accepted")
+	var generic := DataAlignmentPage.new("amber", {}, "fixture.generated.mail")
+	root.add_child(generic)
+	generic.refresh(state.archive.index_readings(), state.archive.revision, state.archive.record(generic.viewer_id))
+	check(generic._viewer_mode.text == "TITLE:" and not generic._viewer_sender.visible and not generic._viewer_footer.visible and generic._viewer_attachment.disabled and generic._viewer_body.text.contains("attachment: true") and generic._viewer_body.text.contains("attachment_id: 7"), "Generated correspondence uses generic reader, not attachment semantics")
+	generic.free()
+	# This test deliberately added a valid record; restore the original
+	# archive before checking the presentation-only invariant below.
+	check(state.archive.restore_state(archive_before, 0), "Restore original archive after generated fixture")
 	var next := DataAlignmentPage.new("amber")
 	next.shared_resources = resources
 	root.add_child(next)
@@ -6208,6 +6224,55 @@ func _test_data_presentation_retention() -> void:
 	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
 	next.free()
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
+	await process_frame
+
+func _test_data_scroll_retention() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	shell.size = Vector2(1024, 600)
+	var state := State.new()
+	state.archive.load_samples(0)
+	var records: Array[Dictionary] = state.archive.index_readings()
+	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return record.id == "sample.software.v1")[0]
+	for i in range(11):
+		var item := template.duplicate(true)
+		item.id = "fixture.software.%02d" % i
+		item.title = "Software %02d" % i
+		records.append(item)
+	var view := DataAlignmentPage.new("amber")
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shell.content.add_child(view)
+	view.refresh(records, 1)
+	view.set_category("SOFTWARE")
+	await process_frame
+	await process_frame
+	var scroll := view._browser_scroll
+	var bar := scroll.get_v_scroll_bar()
+	check(bar.max_value > bar.page, "Expanded software browser actually overflows")
+	scroll.scroll_vertical = int(bar.max_value - bar.page)
+	var before := scroll.scroll_vertical
+	var updated: Array[Dictionary] = records.duplicate(true)
+	updated[-1].read = true
+	view.refresh(updated, 2)
+	await process_frame
+	check(before > 0 and scroll.scroll_vertical == before, "Same-binder publication preserves manual scrolling")
+	view.select_record("fixture.software.10")
+	await process_frame
+	var moved: Array[Dictionary] = updated.duplicate(true)
+	var last: Dictionary = moved.pop_back()
+	moved.push_front(last)
+	view.refresh(moved, 3)
+	await process_frame
+	await process_frame
+	check(view.library_id == last.id and scroll.scroll_vertical == 0, "Publication moving selected identity into first row reveals it")
+	scroll.scroll_vertical = before
+	view.toggle_sort()
+	await process_frame
+	check(view.library_id == last.id and scroll.get_global_rect().intersects(view._rows[view._record_index("library", last.id) % DataAlignmentPage.LIBRARY_ROWS].get_global_rect()), "Explicit sorting reveals retained selected file")
+	view.set_category("DOCUMENTS")
+	await process_frame
+	check(scroll.scroll_vertical == 0, "Explicit binder change resets browser scroll")
+	shell.free()
 	await process_frame
 
 func _data_fixed_geometry(view: DataAlignmentPage, shell: Shell) -> Array[Rect2]:

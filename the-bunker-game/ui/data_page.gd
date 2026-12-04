@@ -64,6 +64,7 @@ var _library_version := 0
 var _generated_indices: Dictionary = {}
 var _library_indices: Dictionary = {}
 var _pane_keys: Dictionary = {}
+var _library_scroll_context: Array = []
 var _category_unread: Dictionary = {}
 var _generated_rows: Array[Button] = []
 var _generated_open: CommandButton
@@ -607,11 +608,16 @@ func _draw_attachment_underline() -> void:
 
 # Resolve only exact, retained authored media identities. A matching filename
 # alone does not grant possession, and an unavailable target cannot navigate.
+func _is_authored_mail(record: Dictionary) -> bool:
+	return record.get("category", "") == "CORRESPONDENCE" and _records_by_id.get(record.get("id", ""), {}).get("authored", false)
+
 func _attachment_target(record: Dictionary) -> String:
-	if record.get("category", "") != "CORRESPONDENCE":
+	if not _is_authored_mail(record):
 		return ""
 	var fields: Dictionary = record.get("fields", {})
-	var id: String = fields.get("attachment_id", "")
+	if not fields.get("attachment_id") is String or not fields.get("attachment") is String:
+		return ""
+	var id: String = fields.attachment_id
 	var target: Dictionary = _records_by_id.get(id, {})
 	if target.get("authored", false) and target.get("category", "") == "MEDIA" and target.get("title", "") == fields.get("attachment", ""):
 		return id
@@ -940,10 +946,17 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 	if _pane_keys.get(pane, []) == key:
 		return page_number
 	var previous_key: Array = _pane_keys.get(pane, [])
-	if pane == "library" and is_instance_valid(_browser_scroll) and (previous_key.is_empty() or previous_key[0] != key[0] or previous_key[1] != page_number):
-		# New collection/page starts at the top. Ordinary selection and
-		# unrelated publications do not reset the local scrolling position.
-		_browser_scroll.scroll_vertical = 0
+	var scroll_context_changed := false
+	var selected_slot_changed := false
+	if pane == "library" and is_instance_valid(_browser_scroll):
+		var context := [category, newest_first, page_number]
+		scroll_context_changed = context != _library_scroll_context
+		if scroll_context_changed:
+			_library_scroll_context = context
+			_browser_scroll.scroll_vertical = 0
+		# Capture the old binding before reusing cells. A publication may
+		# move the selected identity within the same page.
+		selected_slot_changed = at >= 0 and rows[at % capacity].get_meta("record_id", "") != id
 	_pane_keys[pane] = key
 	for i in range(rows.size()):
 		var row: CommandButton = rows[i]
@@ -982,7 +995,7 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			if caption.get_theme_color("font_color") != text_color:
 				caption.add_theme_color_override("font_color", text_color)
 		else:
-			var caption := "—" if record.is_empty() else "%s\n%s%s" % [_stamp(record.received_at), record.title, " / SAMPLE" if record.sample else ""]
+			var caption := "—" if record.is_empty() else "%s%s\n%s%s" % [_stamp(record.received_at), " *" if not record.routine and not record.read else "", record.title, " / SAMPLE" if record.sample else ""]
 			if row.text != caption:
 				row.text = caption
 		if pane == "library":
@@ -995,9 +1008,18 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 	next.set_command_binding([] if next.disabled else ["page", pane, category if pane == "library" else "", page_number, 1, records[(page_number + 1) * capacity].id])
 	open.disabled = not viewer_id.is_empty() or at < 0 or floori(at / float(capacity)) != page_number
 	open.set_command_binding([] if open.disabled else ["open", pane, id])
-	if pane == "library" and at >= 0 and is_instance_valid(_browser_scroll) and (previous_key.is_empty() or previous_key[2] != id or previous_key[1] != page_number):
-		_browser_scroll.ensure_control_visible.call_deferred(rows[at % capacity].get_parent())
+	if pane == "library" and at >= 0 and is_instance_valid(_browser_scroll) and (scroll_context_changed or selected_slot_changed or previous_key.is_empty() or previous_key[2] != id):
+		_ensure_library_selection_visible.call_deferred(id)
 	return page_number
+
+func _ensure_library_selection_visible(id: String) -> void:
+	if not is_instance_valid(_browser_scroll) or library_id != id or not _browser.visible:
+		return
+	var at := _record_index("library", id)
+	if at >= 0 and floori(at / float(LIBRARY_ROWS)) == library_page:
+		var row := _rows[at % LIBRARY_ROWS]
+		if row.get_meta("record_id", "") == id:
+			_browser_scroll.ensure_control_visible(row.get_parent())
 
 func _metadata_text(record: Dictionary) -> String:
 	return "%s / %s / %d SIMULATED B%s\nISSUED %s   RECEIVED %s%s" % [
@@ -1008,15 +1030,16 @@ func _metadata_text(record: Dictionary) -> String:
 func _sync_viewer() -> void:
 	var record: Dictionary = _viewer_record
 	if _records_by_id.has(viewer_id) and not record.is_empty():
-		var mail: bool = record.category == "CORRESPONDENCE"
+		var mail := _is_authored_mail(record)
 		_set_label_text(_summary, record.category + " / " + _state_text(record))
 		_set_label_text(_library_summary, "// CORRESPONDENCE / MESSAGE READER" if mail else "// RECORD READER")
 		_set_label_text(_viewer_mode, "SUBJECT:" if mail else "TITLE:")
 		_set_label_text(_viewer_title, record.title)
-		_viewer_sender.visible = mail and record.fields.has("sender")
-		_set_label_text(_viewer_sender, "SENDER: " + String(record.fields.get("sender", "")) if mail else "")
+		var sender: String = record.fields.sender if mail and record.fields.get("sender") is String else ""
+		_viewer_sender.visible = not sender.is_empty()
+		_set_label_text(_viewer_sender, "SENDER: " + sender if not sender.is_empty() else "")
 		_set_label_text(_viewer_meta, _metadata_text(record) if not mail else ("DEVELOPMENT PREVIEW" if record.sample else "RECEIVED " + _stamp(record.received_at)))
-		var attachment: String = record.fields.get("attachment", "") if mail else ""
+		var attachment: String = record.fields.attachment if mail and record.fields.get("attachment") is String else ""
 		_viewer_footer.visible = not attachment.is_empty()
 		var target := _attachment_target(record)
 		_viewer_attachment.text = attachment
@@ -1025,7 +1048,7 @@ func _sync_viewer() -> void:
 		_set_label_text(_viewer_attachment_status, "NOT RETAINED LOCALLY" if target.is_empty() and not attachment.is_empty() else "")
 		# The mail header/footer use public content fields, never private
 		# authoring metadata. The scroll area contains only the message.
-		var key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", record.fields.keys(), record.fields.values()]
+		var key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", mail, record.category, record.sample, record.size, record.fields.keys(), record.fields.values()]
 		if key != _viewer_content_key:
 			_viewer_content_key = key
 			if not record.body.is_empty():

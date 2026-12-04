@@ -4,6 +4,7 @@ extends "res://ui/logistics_page.gd"
 ## Only detached warehouse observations; no simulation access or frame clock.
 signal equipment_command_requested(action: String, target: String)
 const Model = preload("res://simulation/logistics/warehouse_system.gd")
+const RailTopology = preload("res://ui/warehouse_rail_topology.gd")
 const SERVICE := "logistics_warehouse"
 # Shared immutable white/alpha artwork; logical slot geometry is authored
 # against its viewBox. No material quantities or containers in the SVG.
@@ -28,7 +29,7 @@ const INVENTORY_PANEL := Rect2(342, 336, 276, 94)
 const PANEL_PROGRESS := Rect2(9, 61, 150, 5)
 const HANDLER_CONTROL := Rect2(9, 69, 145, 22)
 const DOCK_CONTROL := Rect2(164, 69, 145, 22)
-const RAIL_Y := [173.0, 194.0]
+const RAIL_Y = RailTopology.RAIL_Y
 const STATION_IDS := [Model.RECEIVING, Model.DISPATCH]
 # Replaceable top-down assets: dock entrance (54,0), bay center (54,26),
 # handler local long axis +X; cargo cradle is centered on the anchor.
@@ -60,8 +61,13 @@ var _stock_key: Array = []
 var _feedback := ""
 var _feedback_rejected := false
 var _layout_key: Array = []
-var _dock_spurs: Array[PackedVector2Array] = []
-var _crossovers: Array[PackedVector2Array] = []
+var _rail_topology := RailTopology.new()
+var _rail_paths: Array[PackedVector2Array] = []
+# Reuse both phase routes while the observed job inputs are unchanged.
+# Phase A keeps the existing dock-origin and per-handler lane convention;
+# current-position starts and conflict scheduling follow in later phases.
+var _task_plan_keys: Array = [[], []]
+var _task_plans: Array[Dictionary] = [{}, {}]
 
 func _init(palette: String = "amber") -> void:
 	super(palette, SERVICE, false)
@@ -69,9 +75,7 @@ func _init(palette: String = "amber") -> void:
 
 func _ready() -> void:
 	set_process(false)
-	for i in range(2):
-		_dock_spurs.append(dock_spur(i))
-		_crossovers.append(crossover(i))
+	_rail_paths = _rail_topology.drawing_paths()
 	_structure = _layer("WarehouseStructure", _draw_structure)
 	for i in range(2):
 		_dock_layers.append(_layer("Dock%d" % (i + 1), _draw_dock.bind(i)))
@@ -240,86 +244,62 @@ static func _dock_position(index: int) -> Vector2:
 static func dock_bay_rect(index: int) -> Rect2:
 	return Rect2(dock_art_rect(index).position + DOCK_BAY_RECT.position, DOCK_BAY_RECT.size)
 
-static func _station_position(index: int, outbound: bool) -> Vector2:
-	return Vector2(821 if outbound else 139, RAIL_Y[index])
-
-static func _rack_position(index: int, category: String) -> Vector2:
-	var rack_index := Model.Inventory.CATEGORIES.find(category)
-	return Vector2(RACKS[maxi(0, rack_index)].get_center().x, RAIL_Y[index])
-
-# The two spur centerlines are mirrored. Each has a straight dock lead,
-# then a tangent-continuous curve into the LOWER through rail. Crossovers
-# have shallow S curves, with tangent joins to both through rails. These
-# are schematic turnouts, not engineering-scale track plans.
-static func _mirror(index: int, p: Vector2) -> Vector2:
-	return p if index == 0 else Vector2(CANVAS.x - p.x, p.y)
-
 static func dock_spur(index: int) -> PackedVector2Array:
-	var entrance := dock_art_rect(0).position + Vector2(DOCK_PARK_ANCHOR.x, 0)
-	var points := PackedVector2Array([_dock_position(index), _mirror(index, entrance)])
-	for step in range(1, 13):
-		var t := float(step) / 12.0
-		var point := entrance.bezier_interpolate(Vector2(203, 220), Vector2(230, RAIL_Y[1]), Vector2(263, RAIL_Y[1]), t)
-		points.append(_mirror(index, point))
-	return points
+	return RailTopology.dock_spur(index)
 
 static func crossover(index: int) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	for step in range(13):
-		var t := float(step) / 12.0
-		var point := Vector2(271, RAIL_Y[1]).bezier_interpolate(Vector2(302, RAIL_Y[1]), Vector2(319, RAIL_Y[0]), Vector2(350, RAIL_Y[0]), t)
-		points.append(_mirror(index, point))
-	return points
+	return RailTopology.crossover(index)
 
+# Compatibility helper for focused route/geometry checks. All actual
+# planning uses the same named sections as the retained drawing paths.
 static func positioning_path(index: int, source: Vector2) -> PackedVector2Array:
-	var points := dock_spur(index)
-	if index == 0:
-		# Upper lane is reached through the actual crossover, never by
-		# crossing the lower rail without a junction.
-		points.append_array(crossover(index))
-	if not points[points.size() - 1].is_equal_approx(source):
-		points.append(source)
-	return points
+	var topology := RailTopology.new()
+	var route := topology.shortest_route(RailTopology.dock_node(index), topology.node_at(source))
+	return route.get("points", PackedVector2Array())
 
 static func _path_length(points: PackedVector2Array) -> float:
-	var length := 0.0
-	for i in range(1, points.size()):
-		length += points[i - 1].distance_to(points[i])
-	return length
+	return RailTopology.path_length(points)
 
 static func point_along(points: PackedVector2Array, distance: float) -> Vector2:
-	var left := maxf(0.0, distance)
-	for i in range(1, points.size()):
-		var span := points[i - 1].distance_to(points[i])
-		if left <= span and span > 0.001:
-			return points[i - 1].lerp(points[i], left / span)
-		left -= span
-	return points[points.size() - 1]
+	return RailTopology.point_along(points, distance)
+
+static func task_plan(topology: RailTopology, index: int, job: Dictionary) -> Dictionary:
+	if job.is_empty():
+		return {}
+	var rack_index := Model.Inventory.CATEGORIES.find(job.get("category", ""))
+	if rack_index < 0:
+		return {}
+	var rack := RailTopology.rail_node(index, "RACK-W" if rack_index % 2 == 0 else "RACK-E")
+	var inbound: bool = job.get("direction", "") == Model.Inventory.INBOUND
+	var source := RailTopology.rail_node(index, "RECEIVING") if inbound else rack
+	var destination := rack if inbound else RailTopology.rail_node(index, "DISPATCH")
+	var empty := topology.shortest_route(RailTopology.dock_node(index), source)
+	var loaded := topology.shortest_route(source, destination)
+	if empty.is_empty() or loaded.is_empty():
+		return {}
+	return {"empty": empty, "loaded": loaded}
+
+func _observed_task_plan(index: int, job: Dictionary) -> Dictionary:
+	var key: Array = [] if job.is_empty() else [job.get("direction"), job.get("category"), job.get("units")]
+	if key != _task_plan_keys[index]:
+		_task_plan_keys[index] = key
+		_task_plans[index] = task_plan(_rail_topology, index, job)
+	return _task_plans[index]
 
 # Presentation coordinates, not physical path/position authority. At idle
 # show a parked carriage, otherwise interpolate the reported phase only.
-static func carriage_pose(index: int, entry: Dictionary) -> Dictionary:
+static func carriage_pose(index: int, entry: Dictionary, plan: Dictionary = {}) -> Dictionary:
 	var job: Dictionary = entry.get("job", {})
 	if job.is_empty():
 		return {"position": _dock_position(index), "angle": PI * 0.5}
-	var inbound: bool = job.direction == Model.Inventory.INBOUND
-	var source := _station_position(index, false) if inbound else _rack_position(index, job.category)
-	var destination := _rack_position(index, job.category) if inbound else _station_position(index, true)
+	var paths := plan if not plan.is_empty() else task_plan(RailTopology.new(), index, job)
+	if paths.is_empty():
+		return {}
 	var phase := clampf(1.0 - float(entry.remaining) / float(maxi(1, int(entry.duration))), 0.0, 1.0)
-	if job.picked:
-		return {"position": source.lerp(destination, phase), "angle": 0.0}
-	var path := positioning_path(index, source)
-	var length := _path_length(path)
-	var distance := length * phase
-	var at := point_along(path, distance)
-	var tangent := point_along(path, minf(length, distance + 1.0)) - point_along(path, maxf(0.0, distance - 1.0))
-	# Bidirectional machine: align the longitudinal axis without flipping
-	# the glyph unnecessarily when it reverses along a straight track.
-	var angle := fposmod(tangent.angle() + PI * 0.5, PI) - PI * 0.5
-	return {"position": at, "angle": angle}
+	return RailTopology.pose_at(paths.loaded if job.picked else paths.empty, phase)
 
 static func carriage_position(index: int, entry: Dictionary) -> Vector2:
-	return carriage_pose(index, entry).position
+	return carriage_pose(index, entry).get("position", Vector2.ZERO)
 
 # Axis-aligned native hit region follows the rotated artwork, including
 # the vertical parked orientation. Selection does not depend on texture alpha.
@@ -372,8 +352,12 @@ func _sync_dynamic() -> void:
 		var carriage := _carriages[i]
 		var pose: Dictionary = {}
 		if known:
-			pose = carriage_pose(i, entry)
-			last_observed_poses[id] = pose.duplicate()
+			var plan := _observed_task_plan(i, job)
+			# Do not retry failed planning on every publication.
+			if job.is_empty() or not plan.is_empty():
+				pose = carriage_pose(i, entry, plan)
+			if not pose.is_empty():
+				last_observed_poses[id] = pose.duplicate()
 		elif off:
 			pose = last_observed_poses.get(id, {})
 		elif not entry.is_empty():
@@ -465,11 +449,8 @@ func _draw_structure(layer: Node2D) -> void:
 	_paint_caption(layer, Vector2(580, 13), "STOCK TELEMETRY", 10, "muted")
 	_paint_caption(layer, Vector2(738, 13), "ACTIVE WORK", 10, "muted")
 	_paint_caption(layer, Vector2(854, 13), "MAINTENANCE", 10, "muted")
-	for y in RAIL_Y:
-		_rail(layer, PackedVector2Array([Vector2(120, y), Vector2(840, y)]))
-	for i in range(2):
-		_rail(layer, _crossovers[i])
-		_rail(layer, _dock_spurs[i])
+	for path in _rail_paths:
+		_rail(layer, path)
 	for i in range(4):
 		var rect: Rect2 = RACKS[i]
 		var label := rack_label_rect(i)

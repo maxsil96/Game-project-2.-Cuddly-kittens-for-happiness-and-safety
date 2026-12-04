@@ -26,6 +26,7 @@ const SatelliteAlignmentPage = preload("res://ui/satellite_page.gd")
 const HFAlignmentPage = preload("res://ui/hf_link_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const WarehousePage = preload("res://ui/warehouse_page.gd")
+const WarehouseRails = preload("res://ui/warehouse_rail_topology.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 var failures := 0
 
@@ -3095,7 +3096,73 @@ func _test_service_center() -> void:
 	shell.queue_free()
 	await process_frame
 
+func _test_warehouse_rail_topology() -> void:
+	var graph := WarehouseRails.new()
+	var nodes := graph.node_ids()
+	var sections := graph.section_ids()
+	check(nodes.size() == 20 and sections.size() == 20 and graph.drawing_paths().size() == 6,
+		"Warehouse rail graph partitions the two rails, crossovers and spurs without extra links")
+	for start in nodes:
+		for finish in nodes:
+			var candidates := graph.route_candidates(str(start), str(finish))
+			check(not candidates.is_empty() and candidates.size() <= 2,
+				"Warehouse all named endpoints connected by bounded simple routes")
+			if candidates.is_empty():
+				continue
+			var chosen: Dictionary = candidates[0]
+			check(chosen == graph.shortest_route(str(start), str(finish))
+				and candidates == graph.route_candidates(str(start), str(finish)),
+				"Warehouse deterministic route candidate ordering and shortest choice")
+			for route in candidates:
+				var points: PackedVector2Array = route.points
+				check(points[0] == graph.node_position(str(start)) and points[-1] == graph.node_position(str(finish))
+					and route.nodes.size() == route.sections.size() + 1
+					and is_equal_approx(route.length, WarehouseRails.path_length(points)),
+					"Warehouse route anchors and cumulative distance")
+				var rebuilt := PackedVector2Array([points[0]])
+				for j in range(route.sections.size()):
+					var part := graph.section_points(route.sections[j], route.nodes[j])
+					check(not part.is_empty() and part[0] == graph.node_position(route.nodes[j])
+						and part[-1] == graph.node_position(route.nodes[j + 1]),
+						"Warehouse named sections join at exact shared endpoints")
+					for k in range(1, part.size()):
+						rebuilt.append(part[k])
+				check(rebuilt == points, "Warehouse path follows authored rail samples without shortcuts")
+				var reverse: Array = graph.route_candidates(str(finish), str(start))
+				var reversed_points := points.duplicate()
+				reversed_points.reverse()
+				var matched := false
+				for other in reverse:
+					if other.points == reversed_points and is_equal_approx(other.length, route.length):
+						matched = true
+				check(matched, "Warehouse every route has a reversible counterpart")
+			if candidates.size() == 2:
+				check(candidates[0].length <= candidates[1].length,
+					"Warehouse route candidates sorted by distance")
+	var alternative := graph.shortest_route("DCK-01", "U-RACK-W", ["CROSS-L"])
+	check(not alternative.is_empty() and "CROSS-R" in alternative.sections and "CROSS-L" not in alternative.sections,
+		"Warehouse excluded crossover selects the alternative connected route")
+	check(graph.shortest_route("DCK-01", "U-RACK-W", ["CROSS-L", "CROSS-R"]).is_empty()
+		and graph.shortest_route("DCK-01", "L-RECEIVING", ["SPUR-L"]).is_empty()
+		and graph.shortest_route("UNKNOWN", "U-RACK-W").is_empty(),
+		"Warehouse disconnected and unknown endpoints return no route")
+	# Both handlers can plan both transfer directions for every category.
+	for i in range(2):
+		for category in WarehousePage.Model.Inventory.CATEGORIES:
+			for direction in [WarehousePage.Model.Inventory.INBOUND, WarehousePage.Model.Inventory.OUTBOUND]:
+				var job := {"category": category, "direction": direction, "units": 20}
+				var plan := WarehousePage.task_plan(graph, i, job)
+				check(not plan.is_empty() and plan.empty.points[0] == WarehousePage._dock_position(i)
+					and plan.empty.points[-1] == plan.loaded.points[0],
+					"Warehouse empty and loaded phases meet at the same pickup anchor")
+				if not plan.is_empty():
+					var at_start := WarehouseRails.pose_at(plan.loaded, 0.0)
+					var at_end := WarehouseRails.pose_at(plan.loaded, 1.0)
+					check(at_start.position == plan.loaded.points[0] and at_end.position == plan.loaded.points[-1],
+						"Warehouse route pose preserves exact phase endpoints")
+
 func _test_warehouse() -> void:
+	_test_warehouse_rail_topology()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -3250,6 +3317,9 @@ func _test_warehouse() -> void:
 	var h1 := view._carriages[0]
 	var h2 := view._carriages[1]
 	var start := h1.position
+	var initial_plans := view._task_plans.duplicate(true)
+	check(not initial_plans[0].is_empty() and not initial_plans[1].is_empty(),
+		"Warehouse retains complete phase plans on observed assignment")
 	check(view._readings.equipment["HND-01"].job.direction == "INBOUND"
 		and view._readings.equipment["HND-02"].job.direction == "OUTBOUND",
 		"Warehouse test runs actual concurrent directions")
@@ -3259,6 +3329,7 @@ func _test_warehouse() -> void:
 		and view._readings.equipment["HND-02"].job.picked, "Warehouse retained glyphs track actual pickup boundary")
 	check(is_zero_approx(h1.rotation) and is_zero_approx(h2.rotation),
 		"Warehouse loaded carriages align to their through rails")
+	check(view._task_plans == initial_plans, "Warehouse unchanged observed job retains both phase routes across pickup")
 	var pos := h1.position
 	_tap_button_signals(view.hit_buttons["command:HND-01"])
 	check(h1.visible and h1.position == pos and view._carriage_keys[0] == [true, false, "OFF"]

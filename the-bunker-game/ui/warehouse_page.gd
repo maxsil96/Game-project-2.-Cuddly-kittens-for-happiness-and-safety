@@ -5,6 +5,7 @@ extends "res://ui/logistics_page.gd"
 signal equipment_command_requested(action: String, target: String)
 const Model = preload("res://simulation/logistics/warehouse_system.gd")
 const RailTopology = preload("res://ui/warehouse_rail_topology.gd")
+const VisualRoutes = preload("res://ui/warehouse_visual_routes.gd")
 const SERVICE := "logistics_warehouse"
 # Shared immutable white/alpha artwork; logical slot geometry is authored
 # against its viewBox. No material quantities or containers in the SVG.
@@ -63,11 +64,12 @@ var _feedback_rejected := false
 var _layout_key: Array = []
 var _rail_topology := RailTopology.new()
 var _rail_paths: Array[PackedVector2Array] = []
-# Reuse both phase routes while the observed job inputs are unchanged.
-# Phase A keeps the existing dock-origin and per-handler lane convention;
-# current-position starts and conflict scheduling follow in later phases.
-var _task_plan_keys: Array = [[], []]
+# Preserve plans across workspace reconstruction within this station.
+# Only presentation state; no authority or persisted route reservations.
+var route_memory: Dictionary = {}
 var _task_plans: Array[Dictionary] = [{}, {}]
+var _position_limited: Array[bool] = [false, false]
+var _route_search_clear := true
 
 func _init(palette: String = "amber") -> void:
 	super(palette, SERVICE, false)
@@ -263,28 +265,93 @@ static func _path_length(points: PackedVector2Array) -> float:
 static func point_along(points: PackedVector2Array, distance: float) -> Vector2:
 	return RailTopology.point_along(points, distance)
 
-static func task_plan(topology: RailTopology, index: int, job: Dictionary) -> Dictionary:
+static func task_candidates(topology: RailTopology, index: int, job: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
 	if job.is_empty():
-		return {}
+		return result
 	var rack_index := Model.Inventory.CATEGORIES.find(job.get("category", ""))
 	if rack_index < 0:
-		return {}
+		return result
 	var rack := RailTopology.rail_node(index, "RACK-W" if rack_index % 2 == 0 else "RACK-E")
 	var inbound: bool = job.get("direction", "") == Model.Inventory.INBOUND
 	var source := RailTopology.rail_node(index, "RECEIVING") if inbound else rack
 	var destination := rack if inbound else RailTopology.rail_node(index, "DISPATCH")
-	var empty := topology.shortest_route(RailTopology.dock_node(index), source)
-	var loaded := topology.shortest_route(source, destination)
-	if empty.is_empty() or loaded.is_empty():
-		return {}
-	return {"empty": empty, "loaded": loaded}
+	for empty in topology.route_candidates(RailTopology.dock_node(index), source):
+		for loaded in topology.route_candidates(source, destination):
+			result.append({"empty": empty, "loaded": loaded})
+	return result
 
-func _observed_task_plan(index: int, job: Dictionary) -> Dictionary:
-	var key: Array = [] if job.is_empty() else [job.get("direction"), job.get("category"), job.get("units")]
-	if key != _task_plan_keys[index]:
-		_task_plan_keys[index] = key
-		_task_plans[index] = task_plan(_rail_topology, index, job)
-	return _task_plans[index]
+static func task_plan(topology: RailTopology, index: int, job: Dictionary) -> Dictionary:
+	var candidates := task_candidates(topology, index, job)
+	return candidates[0] if not candidates.is_empty() else {}
+
+static func _job_key(entry: Dictionary) -> Array:
+	var job: Dictionary = entry.get("job", {})
+	return [] if job.is_empty() else [job.get("direction"), job.get("category"), job.get("units")]
+
+func _coordinate_routes(entries: Array) -> void:
+	# The initial _ready sync has no real observation yet.
+	if entries[0].is_empty() or entries[1].is_empty():
+		return
+	var bases: Array[Dictionary] = [{}, {}]
+	var alternatives: Array = [[], []]
+	var stationary: Array = [{}, {}]
+	var changed := false
+	for i in range(2):
+		var id: String = Model.Inventory.HANDLERS[i]
+		var entry: Dictionary = entries[i]
+		var previous: Dictionary = route_memory.get(id, {})
+		var old: Dictionary = previous.get("entry", {})
+		var job: Dictionary = entry.get("job", {})
+		var old_job: Dictionary = old.get("job", {})
+		var known: bool = entry.get("reporting", false)
+		var key := _job_key(entry)
+		var old_key := _job_key(old)
+		var plan: Dictionary = previous.get("plan", {})
+		var new_job := not job.is_empty() and (key != old_key or plan.is_empty()
+			or (not job.picked and old_job.get("picked", false))
+			or (job.get("picked", false) == old_job.get("picked", false) and int(entry.get("remaining", 0)) > int(old.get("remaining", 0))))
+		if handler_off(entry):
+			# Retain the suspended job's plan and last displayed pose.
+			stationary[i] = last_observed_poses.get(id, {})
+			bases[i] = plan
+		elif not known:
+			# Unknown enabled work invalidates the plan; never infer hidden progress.
+			bases[i] = {}
+		elif job.is_empty():
+			bases[i] = {}
+			stationary[i] = carriage_pose(i, entry)
+		else:
+			if new_job:
+				# Only a new observed departure can choose an alternative
+				# route without moving the current pose discontinuously.
+				var resume: bool = handler_off(old) and not plan.is_empty() and previous.get("job_key", []) == key
+				if resume:
+					new_job = false
+				else:
+					var candidates := task_candidates(_rail_topology, i, job)
+					plan = candidates[0] if not candidates.is_empty() else {}
+					if not job.picked and is_zero_approx(VisualRoutes.phase(entry)):
+						alternatives[i] = candidates
+			bases[i] = plan
+			stationary[i] = VisualRoutes.pose(plan, entry)
+		changed = changed or new_job or old.get("status", "") != entry.get("status", "") or (known and key != old_key)
+	if changed:
+		var first := VisualRoutes.options(entries[0], bases[0], alternatives[0])
+		var second := VisualRoutes.options(entries[1], bases[1], alternatives[1])
+		var chosen := VisualRoutes.choose(entries, first, second, stationary)
+		bases[0] = chosen.plans[0]
+		bases[1] = chosen.plans[1]
+		route_memory["clear"] = chosen.clear
+	_route_search_clear = route_memory.get("clear", true)
+	for i in range(2):
+		var id: String = Model.Inventory.HANDLERS[i]
+		var entry: Dictionary = entries[i]
+		var old_record: Dictionary = route_memory.get(id, {})
+		var remembered_key: Array = old_record.get("job_key", []) if handler_off(entry) else _job_key(entry)
+		_task_plans[i] = bases[i]
+		route_memory[id] = {"entry": entry, "plan": bases[i], "job_key": remembered_key}
+
 
 # Presentation coordinates, not physical path/position authority. At idle
 # show a parked carriage, otherwise interpolate the reported phase only.
@@ -295,8 +362,7 @@ static func carriage_pose(index: int, entry: Dictionary, plan: Dictionary = {}) 
 	var paths := plan if not plan.is_empty() else task_plan(RailTopology.new(), index, job)
 	if paths.is_empty():
 		return {}
-	var phase := clampf(1.0 - float(entry.remaining) / float(maxi(1, int(entry.duration))), 0.0, 1.0)
-	return RailTopology.pose_at(paths.loaded if job.picked else paths.empty, phase)
+	return VisualRoutes.pose(paths, entry)
 
 static func carriage_position(index: int, entry: Dictionary) -> Vector2:
 	return carriage_pose(index, entry).get("position", Vector2.ZERO)
@@ -339,31 +405,45 @@ func _sync_dynamic() -> void:
 		_stock_layer.queue_redraw()
 	_readout_layer.queue_redraw()
 	_selection_layer.queue_redraw()
+	var entries: Array = [_equipment(Model.Inventory.HANDLERS[0]), _equipment(Model.Inventory.HANDLERS[1])]
+	_coordinate_routes(entries)
+	var poses: Array[Dictionary] = [{}, {}]
 	for i in range(2):
 		var id: String = Model.Inventory.HANDLERS[i]
-		var entry := _equipment(id)
+		var entry: Dictionary = entries[i]
+		if entry.get("reporting", false):
+			poses[i] = carriage_pose(i, entry) if entry.get("job", {}).is_empty() else VisualRoutes.pose(_task_plans[i], entry)
+		elif handler_off(entry):
+			poses[i] = last_observed_poses.get(id, {})
+		elif not entry.is_empty():
+			last_observed_poses.erase(id)
+	_position_limited = [false, false]
+	# Final instantaneous guard, including unexpected coalesced updates.
+	# For an unresolved plan, also guard the next observed second. Prefer
+	# stationary/off presence; otherwise HND-01. No actual stop or delay.
+	var conflict := VisualRoutes.overlaps(poses[0], poses[1])
+	if not conflict and not _route_search_clear:
+		conflict = not VisualRoutes.pair_clear(entries, _task_plans, poses, 1.0)
+	if conflict and not poses[0].is_empty() and not poses[1].is_empty():
+		var hide_index := 0 if entries[1].get("status", "") != "ACTIVE" and entries[0].get("status", "") == "ACTIVE" else 1
+		_position_limited[hide_index] = true
+		poses[hide_index] = {}
+	for i in range(2):
+		var id: String = Model.Inventory.HANDLERS[i]
+		var entry: Dictionary = entries[i]
 		var known: bool = entry.get("reporting", false)
 		var job: Dictionary = entry.get("job", {})
 		var engaged := dock_engaged(entry, _equipment(Model.DOCKS[i]))
 		if engaged != _dock_engaged[i]:
 			_dock_engaged[i] = engaged
 			_dock_layers[i].queue_redraw()
-		var off := handler_off(entry)
 		var carriage := _carriages[i]
-		var pose: Dictionary = {}
+		var pose: Dictionary = poses[i]
 		if known:
-			var plan := _observed_task_plan(i, job)
-			# Do not retry failed planning on every publication.
-			if job.is_empty() or not plan.is_empty():
-				pose = carriage_pose(i, entry, plan)
 			if not pose.is_empty():
 				last_observed_poses[id] = pose.duplicate()
-		elif off:
-			pose = last_observed_poses.get(id, {})
-		elif not entry.is_empty():
-			# Unobserved enabled work cannot later masquerade as a
-			# confirmed position when the operator switches it off.
-			last_observed_poses.erase(id)
+			elif _position_limited[i]:
+				last_observed_poses.erase(id)
 		var visible_pose := not pose.is_empty()
 		var key: Array = [visible_pose, known and job.get("picked", false), entry.get("status", "UNAVAILABLE")]
 		var at: Vector2 = pose.get("position", Vector2.ZERO)
@@ -610,7 +690,7 @@ func _draw_readouts(layer: Node2D) -> void:
 			_paint_caption(layer, p + Vector2(9, 57), "OFF / NO POSITION", 10, "alert_warning")
 		_paint_right(layer, p + Vector2(309, 30), "HND %.1f/%.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)], 11)
 		_paint_right(layer, p + Vector2(309, 44), "DCK %.1f/%.1f kW" % [dock.get("delivered_kw", 0.0), dock.get("requested_kw", 0.0)], 11)
-		_paint_right(layer, p + Vector2(309, 57), "REPAIR / NO DATA", 10, "muted")
+		_paint_right(layer, p + Vector2(309, 57), "POS. DETAIL LIMITED" if _position_limited[i] else "REPAIR / NO DATA", 10, "warning" if _position_limited[i] else "muted")
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 

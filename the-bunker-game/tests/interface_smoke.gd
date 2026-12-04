@@ -27,6 +27,7 @@ const HFAlignmentPage = preload("res://ui/hf_link_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const WarehousePage = preload("res://ui/warehouse_page.gd")
 const WarehouseRails = preload("res://ui/warehouse_rail_topology.gd")
+const WarehouseVisual = preload("res://ui/warehouse_visual_routes.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 var failures := 0
 
@@ -3161,8 +3162,72 @@ func _test_warehouse_rail_topology() -> void:
 					check(at_start.position == plan.loaded.points[0] and at_end.position == plan.loaded.points[-1],
 						"Warehouse route pose preserves exact phase endpoints")
 
+func _test_warehouse_visual_routes() -> void:
+	var graph := WarehouseRails.new()
+	# Two passing vehicles on distinct parallel rails need no adjustment.
+	var upper := graph.shortest_route("U-RECEIVING", "U-DISPATCH")
+	var lower := graph.shortest_route("L-DISPATCH", "L-RECEIVING")
+	var job := {"picked": true, "units": 10}
+	var entry := {"status": "ACTIVE", "job": job, "remaining": 10, "duration": 10}
+	var entries: Array = [entry, entry]
+	var first: Dictionary = {"loaded": upper}
+	var second: Dictionary = {"loaded": lower}
+	check(WarehouseVisual.pair_clear(entries, [first, second], [{}, {}]),
+		"Warehouse visual swept clearance accepts parallel passing")
+	var opposing := graph.shortest_route("U-DISPATCH", "U-RECEIVING")
+	check(not WarehouseVisual.pair_clear(entries, [first, {"loaded": opposing}], [{}, {}]),
+		"Warehouse visual swept clearance rejects opposing shared track")
+	var options_a: Array[Dictionary] = [first]
+	var options_b: Array[Dictionary] = [{"loaded": opposing}, second]
+	var chosen := WarehouseVisual.choose(entries, options_a, options_b, [{}, {}])
+	check(chosen.clear and chosen.plans[1] == second and chosen.attempts == 2,
+		"Warehouse deterministic coordinator selects clear alternative")
+	check(chosen == WarehouseVisual.choose(entries, options_a, options_b, [{}, {}]),
+		"Warehouse repeated visual search is deterministic")
+	# Synthetic crossing isolates the speed adjustment algorithm from the
+	# authored graph. Both straight paths have the same endpoints/timers
+	# before and after the adjustment.
+	var east := {"loaded": {"points": PackedVector2Array([Vector2(0, 200), Vector2(400, 200)]), "length": 400.0}}
+	var south := {"loaded": {"points": PackedVector2Array([Vector2(200, 0), Vector2(200, 400)]), "length": 400.0}}
+	check(not WarehouseVisual.pair_clear(entries, [east, south], [{}, {}]),
+		"Warehouse simultaneous perpendicular passage conflicts without timing adjustment")
+	var timed := WarehouseVisual.choose(entries, WarehouseVisual.options(entry, east, []),
+		WarehouseVisual.options(entry, south, []), [{}, {}])
+	check(timed.clear and timed.plans != [east, south]
+		and timed.plans[0].loaded == east.loaded and timed.plans[1].loaded == south.loaded,
+		"Warehouse deterministic speed adjustment resolves a crossing without changing routes")
+	var blocked := {"status": "OFF"}
+	var obstruction := {"position": Vector2(480, 173), "angle": 0.0}
+	check(not WarehouseVisual.pair_clear([entry, blocked], [first, {}], [{}, obstruction]),
+		"Warehouse swept route avoids a stationary last-known obstruction")
+	var fail_options: Array[Dictionary] = [{}]
+	var failed := WarehouseVisual.choose([entry, blocked], options_a, fail_options, [{}, obstruction])
+	check(not failed.clear and failed.plans[0] == first,
+		"Warehouse impossible visual plan returns explicit fallback without changing task")
+	check(not WarehouseVisual.overlaps({"position": Vector2(480, 173), "angle": 0.0},
+		{"position": Vector2(480, 194), "angle": 0.0})
+		and WarehouseVisual.overlaps({"position": Vector2(480, 173), "angle": PI / 4.0},
+		{"position": Vector2(480, 194), "angle": 0.0}),
+		"Warehouse overlap checks full rotated footprint rather than center coincidence")
+	for bias in WarehouseVisual.BIASES:
+		var mapping := WarehouseVisual.curve(0.2, 0.3, bias)
+		var previous := 0.3
+		check(is_equal_approx(WarehouseVisual.remap(0.2, mapping), 0.3)
+			and is_equal_approx(WarehouseVisual.remap(1.0, mapping), 1.0),
+			"Warehouse speed remapping anchors existing position and phase endpoint")
+		for i in range(21, 101):
+			var at := WarehouseVisual.remap(float(i) / 100.0, mapping)
+			check(at >= previous and at <= 1.0, "Warehouse monotone visual distance mapping")
+			previous = at
+	var halfway := entry.duplicate()
+	halfway.remaining = 5
+	var adjusted := WarehouseVisual.adjusted(first, halfway, 0.6)
+	check(WarehouseVisual.pose(adjusted, halfway) == WarehouseVisual.pose(first, halfway),
+		"Warehouse future speed adjustment preserves currently displayed pose")
+
 func _test_warehouse() -> void:
 	_test_warehouse_rail_topology()
+	_test_warehouse_visual_routes()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)

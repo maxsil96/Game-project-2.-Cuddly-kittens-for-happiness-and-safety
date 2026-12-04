@@ -11,7 +11,11 @@ const CONSUMERS := ["HND-01", "HND-02", RECEIVING, DISPATCH, "DCK-01", "DCK-02"]
 const RACK_IDS := ["STG-01", "STG-02", "STG-03", "STG-04"]
 const DEFAULT_FEEDER := "FDR-03"
 const DOCK_STANDBY_KW := 0.5
-const DOCK_ACTIVE_KW := 3.0 # Reserved for the later physical maintenance implementation.
+const DOCK_ACTIVE_KW := 3.0
+const RETRIEVAL_SECONDS := 12
+const LOCAL_INSPECTION_SECONDS := 5
+const LOCAL_REPAIR_SECONDS := 10
+const LOCAL_TARGETS := ["HND-01", "HND-02", "DCK-01", "DCK-02"]
 const DESCRIPTIONS := {"HND-01": "WAREHOUSE HANDLER 01", "HND-02": "WAREHOUSE HANDLER 02",
 	RECEIVING: "WAREHOUSE RECEIVING", DISPATCH: "WAREHOUSE DISPATCH",
 	"DCK-01": "WAREHOUSE MAINTENANCE DOCK 01", "DCK-02": "WAREHOUSE MAINTENANCE DOCK 02"}
@@ -33,6 +37,10 @@ var _accessible: Dictionary = {}
 var _timers: Dictionary = {}
 # Separate operational travel clock; task timers and custody remain frozen during return/redeployment.
 var _parking: Dictionary = {}
+# Representative diagnosed drive and dock service-mechanism faults. Dock
+# controller/telemetry remains independent of its failed service mechanism.
+var _faults: Dictionary = {}
+var _maintenance: Dictionary = {}
 var _outbound_streak := 0
 var _dirty := true
 var _last_ready: Array = []
@@ -45,8 +53,11 @@ func _init() -> void:
 	for id in CONSUMERS:
 		_enabled[id] = true
 		_operable[id] = true
+	for id in LOCAL_TARGETS:
+		_faults[id] = false
 	for id in Inventory.HANDLERS:
 		_parking[id] = {"mode": "PARKED", "remaining": 0, "shutdown": false, "origin": {}}
+		_maintenance[id] = {"phase": "IDLE", "remaining": 0}
 
 static func handoff_seconds(_units: int) -> int:
 	return EXTERNAL_HANDOFF_SECONDS
@@ -72,7 +83,43 @@ static func transfer_phase(job: Dictionary, picked: bool) -> String:
 	return "DSP UNLOAD" if picked else "RACK LOAD"
 
 func _usable(id: String) -> bool:
-	return _enabled[id] and _operable[id]
+	return _enabled[id] and _operable[id] and not (id in Inventory.HANDLERS and _faults[id])
+
+static func dock_for_handler(id: String) -> String:
+	return DOCKS[Inventory.HANDLERS.find(id)]
+
+static func handler_for_dock(id: String) -> String:
+	return Inventory.HANDLERS[DOCKS.find(id)]
+
+# The first representative fault covers work and parked handlers. Faults
+# during other movement and authoritative obstructions are a later slice.
+# This is a scenario input, not a player command or automatic fault source.
+func fail_drive_for_scenario(id: String) -> bool:
+	if id not in Inventory.HANDLERS or _faults[id] or _parking[id].mode not in ["WORK", "PARKED"]:
+		return false
+	_faults[id] = true
+	if _parking[id].mode == "WORK":
+		_set_motion(id, "RETRIEVE", RETRIEVAL_SECONDS, _task_origin(id))
+	else:
+		_maintenance[id] = {"phase": "INSPECT", "remaining": LOCAL_INSPECTION_SECONDS}
+	_dirty = true
+	return true
+
+# External servicing will own actual dock repair; this controlled fixture
+# setter is deliberately not available through normal operator commands.
+func set_dock_fault_for_scenario(id: String, failed: bool) -> bool:
+	if id not in DOCKS:
+		return false
+	_faults[id] = failed
+	_dirty = true
+	return true
+
+func _dock_work(id: String) -> bool:
+	if not _usable(id) or _faults[id]:
+		return false
+	var handler := handler_for_dock(id)
+	return _faults[handler] and (_parking[handler].mode == "RETRIEVE" or
+		(_parking[handler].mode == "PARKED" and _maintenance[handler].phase != "IDLE"))
 
 # Enable intent is exposed through validated station commands; scenario
 # capability setters are not. Neither consumes material nor advances time.
@@ -133,7 +180,7 @@ func begin_release(category: String, units: int) -> bool:
 	return true
 
 func cancel_unpicked(handler: String) -> bool:
-	if handler not in Inventory.HANDLERS or _parking[handler].mode == "REDEPLOY":
+	if handler not in Inventory.HANDLERS or _parking[handler].mode in ["REDEPLOY", "RETRIEVE"]:
 		return false
 	var job := _inventory.handler_job(handler)
 	var remaining := int(_timers.get(handler, 0))
@@ -288,7 +335,7 @@ func requested_kw(id: String) -> float:
 	if id not in CONSUMERS or not _usable(id):
 		return 0.0
 	if id in DOCKS:
-		return DOCK_STANDBY_KW
+		return DOCK_ACTIVE_KW if _dock_work(id) else DOCK_STANDBY_KW
 	if _phase_available(id):
 		return 5.0 if id in Inventory.HANDLERS else 2.0
 	return 1.0 if id in Inventory.HANDLERS else 0.5
@@ -353,8 +400,13 @@ func advance_interval(allocation: Dictionary) -> bool:
 		var value: Variant = allocation.get(id)
 		if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0.0 or float(value) > demand + SUPPLY_EPS:
 			return false
-	if _timers.is_empty() and _parking["HND-01"].mode not in ["RETURN", "REDEPLOY"] and _parking["HND-02"].mode not in ["RETURN", "REDEPLOY"]:
+	if _timers.is_empty() and not _faults["HND-01"] and not _faults["HND-02"] and _parking["HND-01"].mode not in ["RETURN", "REDEPLOY"] and _parking["HND-02"].mode not in ["RETURN", "REDEPLOY"]:
 		return true
+	# Capture local service eligibility before any elapsed work commits.
+	var dock_work: Array = []
+	for dock in DOCKS:
+		if _dock_work(dock) and _supplied(dock, allocation):
+			dock_work.append(handler_for_dock(dock))
 	var travelling: Array = []
 	for id in ORDINARY_CONSUMERS:
 		if not _phase_supplied(id, allocation):
@@ -406,6 +458,28 @@ func advance_interval(allocation: Dictionary) -> bool:
 		else:
 			_set_motion(id, "WORK")
 		_dirty = true
+	for id in dock_work:
+		var parking: Dictionary = _parking[id]
+		var maintenance: Dictionary = _maintenance[id]
+		if parking.mode == "RETRIEVE":
+			parking.remaining -= 1
+			if parking.remaining == 0:
+				_set_motion(id, "PARKED")
+				if parking.shutdown:
+					_enabled[id] = false
+					parking.shutdown = false
+				_maintenance[id] = {"phase": "INSPECT", "remaining": LOCAL_INSPECTION_SECONDS}
+				_dirty = true
+		else:
+			maintenance.remaining -= 1
+			if maintenance.remaining == 0:
+				if maintenance.phase == "INSPECT":
+					_maintenance[id] = {"phase": "REPAIR", "remaining": LOCAL_REPAIR_SECONDS}
+				else:
+					assert(maintenance.phase == "REPAIR" and parking.mode == "PARKED")
+					_faults[id] = false
+					_maintenance[id] = {"phase": "IDLE", "remaining": 0}
+				_dirty = true
 	return true
 
 # Focused detached observed projection. The current provisional reporting
@@ -442,9 +516,29 @@ func readings(allocation: Dictionary) -> Dictionary:
 				entry["travel"] = {"kind": parking.mode, "remaining": parking.remaining,
 					"duration": RETURN_SECONDS if parking.mode == "RETURN" else REDEPLOY_SECONDS,
 					"origin": parking.origin.duplicate(true)}
+			# The independent dock reports the representative covered fault
+			# and its own retrieval position, never live primary cargo data.
+			var dock := dock_for_handler(id)
+			if _faults[id] and _supplied(dock, allocation):
+				entry["dock_tracking"] = true
+				entry["parked"] = parking.mode == "PARKED"
+				entry["status"] = "OFF" if not _enabled[id] else "FAULT"
+				if parking.mode == "RETRIEVE":
+					entry["status"] = "ACTIVE" if _dock_work(dock) else "BLOCKED"
+					entry["travel"] = {"kind": "RETRIEVE", "remaining": parking.remaining,
+						"duration": RETRIEVAL_SECONDS, "origin": parking.origin.duplicate(true)}
 		if id in DOCKS:
-			# Physical dock repair and condition observations are not installed.
-			entry["maintenance_supported"] = false
+			entry["maintenance_supported"] = true
+			if powered:
+				var handler := handler_for_dock(id)
+				var parking: Dictionary = _parking[handler]
+				var maintenance: Dictionary = _maintenance[handler]
+				if _faults[id]:
+					entry["status"] = "FAULT"
+					entry["maintenance"] = {"phase": "ESCALATE", "remaining": 0}
+				elif _dock_work(id):
+					entry["status"] = "ACTIVE"
+					entry["maintenance"] = {"phase": "RETRIEVE", "remaining": parking.remaining} if parking.mode == "RETRIEVE" else maintenance.duplicate()
 		elif powered:
 			var job: Dictionary = _inventory.handler_job(id) if id in Inventory.HANDLERS else _inventory.handoff_job(id == RECEIVING)
 			if not job.is_empty():
@@ -480,7 +574,8 @@ func export_state() -> Dictionary:
 	return {"inventory": _inventory.export_state(), "demand": _demand.duplicate(),
 		"enabled": _enabled.duplicate(), "operable": _operable.duplicate(),
 		"accessible": _accessible.duplicate(), "timers": _timers.duplicate(),
-		"outbound_streak": _outbound_streak, "parking": _parking.duplicate(true)}
+		"outbound_streak": _outbound_streak, "parking": _parking.duplicate(true),
+		"faults": _faults.duplicate(), "maintenance": _maintenance.duplicate(true)}
 
 static func _valid_flags(value: Variant, ids: Array) -> bool:
 	if not value is Dictionary or value.size() != ids.size():
@@ -501,7 +596,7 @@ static func _valid_origin(origin: Dictionary) -> bool:
 	return origin.remaining >= 0 and origin.remaining <= handler_leg_seconds(job, job.picked)
 
 func restore_state(state: Dictionary) -> bool:
-	if state.size() != 8 or not state.get("inventory") is Dictionary:
+	if state.size() != 10 or not state.get("inventory") is Dictionary:
 		return false
 	var candidate := Inventory.new()
 	if not candidate.restore_state(state.inventory):
@@ -531,6 +626,11 @@ func restore_state(state: Dictionary) -> bool:
 			return false
 	if active != timers.size():
 		return false
+	if not _valid_flags(state.get("faults"), LOCAL_TARGETS):
+		return false
+	var maintenance_state: Variant = state.get("maintenance")
+	if not maintenance_state is Dictionary or maintenance_state.size() != Inventory.HANDLERS.size():
+		return false
 	var parking_state: Variant = state.get("parking")
 	if not parking_state is Dictionary or parking_state.size() != Inventory.HANDLERS.size():
 		return false
@@ -539,7 +639,7 @@ func restore_state(state: Dictionary) -> bool:
 		if not parking is Dictionary or parking.size() != 4 or not parking.get("shutdown") is bool or not parking.get("remaining") is int or not parking.get("origin") is Dictionary:
 			return false
 		var mode: Variant = parking.get("mode")
-		if mode not in ["PARKED", "WORK", "AWAY", "RETURN", "REDEPLOY"]:
+		if mode not in ["PARKED", "WORK", "AWAY", "RETURN", "REDEPLOY", "RETRIEVE"]:
 			return false
 		var has_task: bool = timers.has(id)
 		var remaining: int = parking.remaining
@@ -549,11 +649,25 @@ func restore_state(state: Dictionary) -> bool:
 			return false
 		if mode == "WORK" and not has_task or mode == "AWAY" and has_task or mode == "REDEPLOY" and not has_task:
 			return false
-		var maximum: int = RETURN_SECONDS if mode == "RETURN" else (REDEPLOY_SECONDS if mode == "REDEPLOY" else 0)
+		var maintenance: Variant = maintenance_state.get(id)
+		if not maintenance is Dictionary or maintenance.size() != 2 or not maintenance.get("remaining") is int:
+			return false
+		var service_phase: Variant = maintenance.get("phase")
+		if service_phase not in ["IDLE", "INSPECT", "REPAIR"]:
+			return false
+		var service_max: int = LOCAL_INSPECTION_SECONDS if service_phase == "INSPECT" else (LOCAL_REPAIR_SECONDS if service_phase == "REPAIR" else 0)
+		if (service_max == 0 and maintenance.remaining != 0) or (service_max > 0 and (maintenance.remaining <= 0 or maintenance.remaining > service_max)):
+			return false
+		if state.faults[id]:
+			if mode not in ["PARKED", "RETRIEVE"] or (mode == "RETRIEVE" and (not has_task or service_phase != "IDLE")) or (mode == "PARKED" and service_phase == "IDLE"):
+				return false
+		elif mode == "RETRIEVE" or service_phase != "IDLE":
+			return false
+		var maximum: int = RETURN_SECONDS if mode == "RETURN" else (REDEPLOY_SECONDS if mode == "REDEPLOY" else (RETRIEVAL_SECONDS if mode == "RETRIEVE" else 0))
 		if (maximum == 0 and remaining != 0) or (maximum > 0 and (remaining <= 0 or remaining > maximum)):
 			return false
 		var origin: Dictionary = parking.origin
-		if mode in ["RETURN", "REDEPLOY", "AWAY"]:
+		if mode in ["RETURN", "REDEPLOY", "AWAY", "RETRIEVE"]:
 			if not _valid_origin(origin):
 				return false
 			if has_task and (origin.job != candidate.handler_job(id) or origin.remaining != timers[id]):
@@ -567,6 +681,8 @@ func restore_state(state: Dictionary) -> bool:
 	_accessible = state.accessible.duplicate()
 	_timers = timers.duplicate()
 	_parking = parking_state.duplicate(true)
+	_faults = state.faults.duplicate()
+	_maintenance = maintenance_state.duplicate(true)
 	_outbound_streak = streak
 	_dirty = true
 	_last_ready = []

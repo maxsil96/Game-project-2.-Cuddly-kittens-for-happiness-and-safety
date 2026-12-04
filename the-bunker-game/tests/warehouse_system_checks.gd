@@ -191,6 +191,64 @@ static func run(check: Callable) -> void:
 	corrupt.parking[H1].mode = "PARKED"
 	corrupt.parking[H1].remaining = 1
 	check.call(not Warehouse.new().restore_state(corrupt), "Warehouse rejects incoherent parking timer")
+	_test_local_recovery(check)
+
+static func _test_local_recovery(check: Callable) -> void:
+	var owner := Warehouse.new()
+	var dock := Warehouse.DOCKS[0]
+	check.call(owner.request_outbound(M, 20) and _step(owner, 15, [H1]), "Warehouse recovery fixture has loaded travelling handler")
+	var before := owner.export_state()
+	check.call(before.inventory.handlers[H1].picked and owner.fail_drive_for_scenario(H1)
+		and owner.requested_kw(H1) == 0.0 and owner.requested_kw(dock) == Warehouse.DOCK_ACTIVE_KW,
+		"Warehouse independent dock drives recovery without handler power")
+	var failed := owner.export_state()
+	check.call(failed.parking[H1].mode == "RETRIEVE" and failed.parking[H1].remaining == Warehouse.RETRIEVAL_SECONDS,
+		"Warehouse failed drive begins real retrieval, not teleportation")
+	check.call(_step(owner, 2, [], [dock]) and owner.export_state() == failed,
+		"Warehouse retrieval waits through dock supply loss")
+	check.call(owner.set_dock_fault_for_scenario(dock, true) and _step(owner, 3, [])
+		and owner.export_state().parking[H1].remaining == Warehouse.RETRIEVAL_SECONDS
+		and owner.requested_kw(dock) == Warehouse.DOCK_STANDBY_KW,
+		"Warehouse failed dock cannot retrieve failed handler")
+	var supply := {}
+	for id in Warehouse.CONSUMERS:
+		supply[id] = owner.requested_kw(id)
+	var readings := owner.readings(supply)
+	check.call(readings.equipment[dock].maintenance.phase == "ESCALATE"
+		and readings.equipment[H1].travel.kind == "RETRIEVE" and readings.equipment[H1].status == "BLOCKED"
+		and not readings.equipment[H1].has("job"), "Warehouse observed escalation and no fictitious primary cargo telemetry")
+	check.call(owner.set_dock_fault_for_scenario(dock, false) and _step(owner, Warehouse.RETRIEVAL_SECONDS - 1, [], [H1])
+		and owner.export_state().parking[H1].mode == "RETRIEVE"
+		and owner.export_state().maintenance[H1].phase == "IDLE", "Warehouse cannot inspect before actual dock arrival")
+	var saved := owner.export_state()
+	var restored := Warehouse.new()
+	check.call(restored.restore_state(saved) and _step(restored, 1, [], [H1])
+		and _step(owner, 1, [], [H1]) and restored.export_state() == owner.export_state()
+		and owner.export_state().parking[H1].mode == "PARKED"
+		and owner.export_state().maintenance[H1].remaining == Warehouse.LOCAL_INSPECTION_SECONDS,
+		"Warehouse retrieval restore and exact physical arrival")
+	check.call(_step(owner, Warehouse.LOCAL_INSPECTION_SECONDS, [], [H1])
+		and owner.export_state().maintenance[H1].phase == "REPAIR"
+		and owner.export_state().faults[H1], "Warehouse local inspection precedes material-free repair")
+	check.call(owner.set_enabled(dock, false), "Warehouse independent dock isolation")
+	saved = owner.export_state()
+	check.call(_step(owner, 3, []) and owner.export_state() == saved,
+		"Warehouse isolated dock pauses repair")
+	check.call(owner.set_enabled(dock, true) and _step(owner, Warehouse.LOCAL_REPAIR_SECONDS - 1, [], [H1])
+		and owner.export_state().faults[H1], "Warehouse no early physical repair")
+	check.call(_step(owner, 1, [], [H1]) and not owner.export_state().faults[H1]
+		and owner.export_state().inventory == before.inventory and owner.export_state().timers == before.timers,
+		"Warehouse repair preserves task and custody exactly")
+	check.call(_step(owner, Warehouse.REDEPLOY_SECONDS, [H1])
+		and owner.export_state().parking[H1].mode == "WORK" and owner.export_state().timers == before.timers,
+		"Warehouse repaired handler redeploys before resuming preserved task")
+	check.call(_step(owner, int(before.timers[H1]), [H1]) and owner.export_state().inventory.dispatch[M] == 20,
+		"Warehouse repaired task delivers cargo exactly once")
+	owner = Warehouse.new()
+	check.call(owner.set_enabled(H1, false) and owner.fail_drive_for_scenario(H1)
+		and _step(owner, Warehouse.LOCAL_INSPECTION_SECONDS + Warehouse.LOCAL_REPAIR_SECONDS, [], [H1])
+		and not owner.export_state().faults[H1] and not owner.export_state().enabled[H1]
+		and owner.requested_kw(H1) == 0.0, "Warehouse independent dock repairs isolated parked handler without enabling it")
 
 static func run_station(check: Callable) -> void:
 	var session := Session.new()

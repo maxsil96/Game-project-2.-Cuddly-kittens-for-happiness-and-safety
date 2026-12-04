@@ -141,7 +141,8 @@ func _build_debug() -> void:
 	_label("Isolated station; saves/loads blocked. Select a preset to start or restart; END TEST restores the original station." if _logistics_debug_preset.is_empty() else "TEST ACTIVE: " + _logistics_debug_preset.to_upper() + " // Original station suspended. Restart or END TEST.", 12, "muted")
 	var fault_row := _row("ELECTRICAL FAULT")
 	_action(fault_row, "CLOSE + WELD BT-01", "test_weld_tie")
-	_label("Mutates current station; fault persists in saves. No inspection evidence injected.", 12, "muted")
+	_action(fault_row, "WAREHOUSE RECOVERY", "test_warehouse_recovery")
+	_label("Weld mutates current station. Warehouse recovery starts an isolated test.", 12, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

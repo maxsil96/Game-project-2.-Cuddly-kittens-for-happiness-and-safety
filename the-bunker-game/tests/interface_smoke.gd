@@ -3623,6 +3623,26 @@ func _test_warehouse() -> void:
 	check(_press_config_button(app, "END TEST") and session._warehouse_traversal_preview == null
 		and session.state == original and original.export_state() == before_test,
 		"Warehouse loop off restores exact original station and retires driver")
+	check(_press_config_button(app, "WAREHOUSE RECOVERY") and app.page == "logistics_warehouse",
+		"Warehouse recovery opens isolated debug station")
+	await process_frame
+	view = app._logistics_page
+	var recovery: Dictionary = view._readings.equipment["HND-01"]
+	var recovery_dock: Dictionary = view._readings.equipment["DCK-01"]
+	check(recovery.travel.kind == "RETRIEVE" and recovery.dock_tracking and not recovery.reporting
+		and recovery_dock.maintenance.phase == "RETRIEVE" and not view._dock_engaged[0],
+		"Warehouse independent observed retrieval does not invent cargo or dock engagement")
+	session.advance(float(WarehousePage.Model.RETRIEVAL_SECONDS))
+	check(view._readings.equipment["HND-01"].parked and view._dock_engaged[0]
+		and view._readings.equipment["DCK-01"].maintenance.phase == "INSPECT",
+		"Warehouse retrieval arrival enables dock inspection")
+	session.advance(float(WarehousePage.Model.LOCAL_INSPECTION_SECONDS + WarehousePage.Model.LOCAL_REPAIR_SECONDS))
+	check(view._readings.equipment["HND-01"].travel.kind == "REDEPLOY" and not view._dock_engaged[0],
+		"Warehouse repaired handler begins authoritative redeployment")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse recovery debug restores original station exactly")
 	app.queue_free()
 	await process_frame
 

@@ -387,7 +387,7 @@ func _coordinate_routes(entries: Array) -> void:
 		var old: Dictionary = previous.get("entry", {})
 		var job: Dictionary = entry.get("job", {})
 		var old_job: Dictionary = old.get("job", {})
-		var known: bool = entry.get("reporting", false)
+		var known: bool = entry.get("reporting", false) or entry.get("dock_tracking", false)
 		var key := _job_key(entry)
 		var old_key: Array = _job_key(old) if old.get("reporting", false) else previous.get("job_key", [])
 		var plan: Dictionary = previous.get("plan", {})
@@ -475,7 +475,7 @@ func _coordinate_routes(entries: Array) -> void:
 		_task_plans[i] = work_plans[i]
 		# Retain a plan across temporary loss of supply for deterministic
 		# reconstruction, but do not display unreported movement.
-		var remembered_travel: Dictionary = travels[i] if entry.get("reporting", false) else old_record.get("return", {})
+		var remembered_travel: Dictionary = travels[i] if entry.get("reporting", false) or entry.get("dock_tracking", false) else old_record.get("return", {})
 		route_memory[id] = {"entry": entry, "plan": work_plans[i], "plan_key": plan_keys[i], "job_key": remembered_key, "return": remembered_travel}
 	route_memory["stamp"] = _observed_second
 
@@ -499,8 +499,8 @@ static func carriage_bounds(at: Vector2, angle: float) -> Rect2:
 # Engaged artwork requires reported authoritative parking and dock supply.
 # It is not evidence that inspection or repair is installed.
 static func dock_engaged(handler: Dictionary, dock: Dictionary) -> bool:
-	return handler.get("reporting", false) and handler.get("parked", false) \
-		and dock.get("reporting", false) and dock.get("status", "") == "STANDBY"
+	return (handler.get("reporting", false) or handler.get("dock_tracking", false)) and handler.get("parked", false) \
+		and dock.get("reporting", false) and (dock.get("status", "") == "STANDBY" or dock.get("maintenance", {}).get("phase", "") in ["INSPECT", "REPAIR"])
 
 # OFF confirms a completed parking/isolation sequence; shutdown intent
 # alone does not assert OFF or remove a loaded vehicle's telemetry.
@@ -552,7 +552,7 @@ func _display_poses(entries: Array, extra: float) -> Array[Dictionary]:
 	for i in range(2):
 		var id: String = Model.Inventory.HANDLERS[i]
 		var entry: Dictionary = entries[i]
-		if entry.get("reporting", false):
+		if entry.get("reporting", false) or entry.get("dock_tracking", false):
 			if not _returns[i].is_empty() or (not entry.get("parked", false) and not entry.get("job", {}).is_empty()):
 				var time := maxf(0.0, extra - _motion_offsets[i]) if _motion_entries[i].get("status", "") == "ACTIVE" else 0.0
 				poses[i] = VisualRoutes.pose(_motion_plans[i], _motion_entries[i], time)
@@ -598,7 +598,7 @@ func _apply_carriages(entries: Array) -> void:
 		if engaged != _dock_engaged[i]:
 			_dock_engaged[i] = engaged
 			_dock_layers[i].queue_redraw()
-		if known or (handler_off(entry) and entry.get("parked", false)):
+		if known or entry.get("dock_tracking", false) or (handler_off(entry) and entry.get("parked", false)):
 			if not pose.is_empty():
 				last_observed_poses[id] = pose.duplicate()
 			elif _position_limited[i]:
@@ -788,7 +788,16 @@ func _draw_readouts(layer: Node2D) -> void:
 		if _equipment(id).get("status", "") == "ACTIVE":
 			active += 1
 	_paint_caption(layer, Vector2(738, 29), str(active) + " / 4" if reporting else UNKNOWN, 12)
-	_paint_caption(layer, Vector2(854, 29), "NO DATA", 11, "muted")
+	var maintenance_active := 0
+	var maintenance_fault := false
+	var maintenance_known := false
+	for id in Model.DOCKS:
+		var dock := _equipment(id)
+		maintenance_known = maintenance_known or dock.get("reporting", false)
+		maintenance_active += 1 if dock.get("status", "") == "ACTIVE" else 0
+		maintenance_fault = maintenance_fault or dock.get("status", "") == "FAULT"
+	var maintenance_caption := "FAULT" if maintenance_fault else ("%d ACTIVE" % maintenance_active if maintenance_known else "NO DATA")
+	_paint_caption(layer, Vector2(854, 29), maintenance_caption, 11, "warning" if maintenance_fault else "muted")
 	for i in range(4):
 		var rack := _rack(i)
 		var label := rack_label_rect(i)
@@ -847,7 +856,7 @@ func _draw_readouts(layer: Node2D) -> void:
 		var task: String = str(job.direction) + " / " + str(job.category) if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
 		var travel: Dictionary = entry.get("travel", {})
 		if not travel.is_empty():
-			task = "RETURN TO DOCK" if travel.kind == "RETURN" else "REDEPLOY / RESUME"
+			task = "DOCK RETRIEVAL" if travel.kind == "RETRIEVE" else ("RETURN TO DOCK" if travel.kind == "RETURN" else "REDEPLOY / RESUME")
 		elif off and entry.get("parked", false):
 			task = "PARKED / OFF"
 		elif entry.get("parked", false) and job.is_empty():
@@ -873,7 +882,11 @@ func _draw_readouts(layer: Node2D) -> void:
 			_paint_caption(layer, p + Vector2(9, 57), "OFF / NO POSITION", 10, "alert_warning")
 		_paint_right(layer, p + Vector2(309, 30), "HND %.1f/%.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)], 11)
 		_paint_right(layer, p + Vector2(309, 44), "DCK %.1f/%.1f kW" % [dock.get("delivered_kw", 0.0), dock.get("requested_kw", 0.0)], 11)
-		_paint_right(layer, p + Vector2(309, 57), "POS. DETAIL LIMITED" if _position_limited[i] else "REPAIR / NO DATA", 10, "warning" if _position_limited[i] else "muted")
+		var local: Dictionary = dock.get("maintenance", {})
+		var service_text := "LOCAL / STANDBY" if dock.get("reporting", false) else "LOCAL / NO DATA"
+		if not local.is_empty():
+			service_text = "EXTERNAL REQUIRED" if local.phase == "ESCALATE" else "%s / %ds" % [local.phase, local.remaining]
+		_paint_right(layer, p + Vector2(309, 57), "POS. DETAIL LIMITED" if _position_limited[i] else service_text, 10, "warning" if _position_limited[i] or local.get("phase", "") == "ESCALATE" else "muted")
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 
@@ -885,7 +898,7 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 	var body := PackedVector2Array([Vector2(-17, -7), Vector2(17, -7), Vector2(19, -5),
 		Vector2(19, 5), Vector2(17, 7), Vector2(-17, 7), Vector2(-19, 5), Vector2(-19, -5)])
 	layer.draw_colored_polygon(body, _color("panel_alt"))
-	var tint := "alert_warning" if key[2] == "OFF" else ("warning" if key[2] == "BLOCKED" else "border_bright")
+	var tint := "alert_warning" if key[2] == "OFF" else ("warning" if key[2] in ["BLOCKED", "FAULT"] else "border_bright")
 	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, _color(tint))
 	if key[1]:
 		var p := CAR_CARGO_RECT.position

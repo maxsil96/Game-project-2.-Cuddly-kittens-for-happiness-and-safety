@@ -47,6 +47,9 @@ class NetworkMap extends Control:
 	var pan := DEFAULT_PAN
 	var _initial_pan_pending := false
 	var _requested_initial_pan := DEFAULT_PAN
+	# Pointer motion is latest-wins, not a queue of expensive pan commits.
+	var _pointer_pan_pending := false
+	var _pointer_pan_target := DEFAULT_PAN
 	var _recent: Dictionary = {}
 	var _shown: Dictionary = {}
 	# One ordered inventory per publication, shared by signature and draw.
@@ -228,6 +231,9 @@ class NetworkMap extends Control:
 			call_deferred("_schedule_initial_pan")
 
 	func _viewport_resized(initial: bool = false) -> void:
+		# Flush the latest accepted position against the new extent before
+		# revalidating the viewport. No pending motion survives a resize.
+		finish_pointer_pan()
 		cancel_drag()
 		if _initial_pan_pending:
 			# Do not clamp against the fallback reference extent in _ready.
@@ -375,9 +381,53 @@ class NetworkMap extends Control:
 		return result
 
 	func set_pan(value: float) -> void:
-		# An explicit operator pan supersedes the deferred restoration.
+		# Explicit/programmatic navigation is synchronous and supersedes
+		# deferred initial restoration and any older pointer motion.
 		_initial_pan_pending = false
+		_discard_pointer_pan()
 		_apply_pan(value)
+
+	func requested_pan() -> float:
+		return _pointer_pan_target if _pointer_pan_pending else pan
+
+	func request_pointer_pan(value: float) -> void:
+		_initial_pan_pending = false
+		var next := clampf(value, 0.0, pan_limit())
+		if not is_inside_tree():
+			set_pan(next)
+			return
+		if not is_visible_in_tree():
+			return
+		if is_equal_approx(next, pan):
+			_discard_pointer_pan()
+			return
+		_pointer_pan_target = next
+		_pointer_pan_pending = true
+		# One lifetime-bound callback, one scalar target. No per-motion
+		# deferred calls, no suspended coroutine and no work queue.
+		var frame := get_tree().process_frame
+		if not frame.is_connected(_commit_pointer_pan):
+			frame.connect(_commit_pointer_pan, Object.CONNECT_ONE_SHOT)
+
+	func _discard_pointer_pan() -> void:
+		_pointer_pan_pending = false
+		if is_inside_tree():
+			var frame := get_tree().process_frame
+			if frame.is_connected(_commit_pointer_pan):
+				frame.disconnect(_commit_pointer_pan)
+
+	func _commit_pointer_pan() -> void:
+		if not _pointer_pan_pending:
+			return
+		var next := _pointer_pan_target
+		_discard_pointer_pan()
+		if is_visible_in_tree():
+			_apply_pan(next)
+
+	func finish_pointer_pan() -> void:
+		# Release/cancel commits the last accepted position before another
+		# pointer action or workspace navigation can use the hit directory.
+		_commit_pointer_pan()
 
 	func _apply_pan(value: float) -> void:
 		var next := clampf(value, 0.0, pan_limit())
@@ -935,6 +985,7 @@ class NetworkMap extends Control:
 		if not _dragging:
 			return false
 		_dragging = false
+		finish_pointer_pan()
 		mouse_default_cursor_shape = Control.CURSOR_ARROW
 		return true
 
@@ -952,7 +1003,7 @@ class NetworkMap extends Control:
 			_drag_moved = _drag_moved or event.position.distance_to(_drag_start) > 4.0
 			var dx: float = event.position.x - _drag_last_x
 			_drag_last_x = event.position.x
-			set_pan(pan - dx / maxf(view_scale(), 0.001))
+			request_pointer_pan(requested_pan() - dx / maxf(view_scale(), 0.001))
 			accept_event()
 			return
 		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
@@ -1014,6 +1065,8 @@ class NetworkMap extends Control:
 
 	func _traffic_visibility() -> void:
 		if not is_visible_in_tree():
+			_discard_pointer_pan()
+			cancel_drag()
 			_traffic_routes.clear()
 			_traffic_segments.clear()
 			_traffic_geometry_key = []
@@ -1270,11 +1323,13 @@ class PanoramaOverview extends Control:
 
 	func _pan_to(pointer_x: float) -> void:
 		var bounds := _bounds()
-		map.set_pan((pointer_x - bounds.position.x - _grab_offset) * NetworkMap.PANORAMA.x / bounds.size.x)
+		map.request_pointer_pan((pointer_x - bounds.position.x - _grab_offset) * NetworkMap.PANORAMA.x / bounds.size.x)
 
 	func cancel_drag() -> bool:
 		var was_dragging := dragging
 		dragging = false
+		if was_dragging and is_instance_valid(map):
+			map.finish_pointer_pan()
 		return was_dragging
 
 	func _gui_input(event: InputEvent) -> void:
@@ -1289,11 +1344,11 @@ class PanoramaOverview extends Control:
 				dragging = true
 				_pan_to(event.position.x)
 			else:
-				dragging = false
+				cancel_drag()
 			accept_event()
 		elif event is InputEventMouseMotion and dragging:
 			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
-				dragging = false
+				cancel_drag()
 				return
 			_pan_to(event.position.x)
 			accept_event()

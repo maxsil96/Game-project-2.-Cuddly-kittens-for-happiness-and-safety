@@ -118,6 +118,7 @@ func _run() -> void:
 	await _test_comms_live_indications()
 	await _test_comms_ordered_regions()
 	await _test_network_pan_layout()
+	await _test_network_pointer_pan_burst()
 	await _test_network_graphical_chain()
 	await _test_remote_node_interface()
 	await _test_network_fault_activity()
@@ -522,17 +523,18 @@ func _run() -> void:
 	pan_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
 	pan_motion.position = Vector2(450, 390)
 	geometry_map._gui_input(pan_motion)
-	check(is_equal_approx(geometry_map.pan, 534.0), "Map drag follows horizontal motion at uniform scale")
-	check(is_equal_approx(probe.viewport_box().position.x, bounds.position.x + bounds.size.x * 534.0 / 2880.0), "Main map drag synchronizes overview geometry")
+	check(is_equal_approx(geometry_map.requested_pan(), 534.0) and is_equal_approx(geometry_map.pan, 634.0), "Map drag accumulates horizontal motion at uniform scale without immediate full commit")
+	geometry_map.finish_pointer_pan()
+	check(is_equal_approx(probe.viewport_box().position.x, bounds.position.x + bounds.size.x * 534.0 / 2880.0), "Committed main map drag synchronizes overview geometry")
 	pan_motion.position = Vector2(1500, 390)
 	geometry_map._gui_input(pan_motion)
-	check(is_zero_approx(geometry_map.pan), "Background drag clamps at left extent")
+	check(is_zero_approx(geometry_map.requested_pan()), "Background drag clamps requested position at left extent")
 	pan_motion.position = Vector2(1350, 390)
 	geometry_map._gui_input(pan_motion)
-	check(is_equal_approx(geometry_map.pan, 100.0), "Reverse drag responds immediately after clamp")
+	check(is_equal_approx(geometry_map.requested_pan(), 100.0), "Reverse drag responds immediately after requested clamp")
 	pan_press.pressed = false
 	geometry_map._gui_input(pan_press)
-	check(not geometry_map._dragging and empty_clicks.is_empty(), "Release ends map drag without deselecting")
+	check(not geometry_map._dragging and empty_clicks.is_empty() and is_equal_approx(geometry_map.pan, 100.0) and not geometry_map._pointer_pan_pending, "Release commits latest map pan without deselecting")
 	geometry_map._clear_hits() # Synthetic empty-hit fixture, not a production refresh.
 	pan_press.pressed = true
 	geometry_map._gui_input(pan_press)
@@ -4598,6 +4600,81 @@ func _comms_button(button: Button) -> void:
 
 # Keep asynchronous draw/layout checks isolated from the synchronous
 # navigation fixture, whose viewport has not yet been container-sorted.
+# A burst delivered without an intervening frame is deliberately much
+# larger than normal accumulated mouse input. Assert bounded commits,
+# not timing on the headless runner.
+func _test_network_pointer_pan_burst() -> void:
+	var state := State.new()
+	var before := state.export_state()
+	var map := NetworkPage.NetworkMap.new()
+	map.size = Vector2(640, 450)
+	map.clip_contents = true
+	root.add_child(map)
+	var now := state.scenario_seconds()
+	var contacts := state.satellites.contacts
+	map.refresh(state.network.readings(), contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	var miniature := NetworkPage.PanoramaOverview.new()
+	miniature.map = map
+	miniature.size = Vector2(240, 56)
+	root.add_child(miniature)
+	map.pan_changed.connect(miniature.sync_viewport.unbind(1))
+	await process_frame
+	await process_frame
+	var commits: Array[float] = []
+	map.pan_changed.connect(func(value: float): commits.append(value))
+	var draws := {"routes": 0, "backdrop": 0}
+	map.draw.connect(func(): draws.routes += 1)
+	map._backdrop_layer.draw.connect(func(): draws.backdrop += 1)
+	var bounds: Rect2 = miniature._bounds()
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = miniature.viewport_box().get_center()
+	miniature._gui_input(press)
+	var motion := InputEventMouseMotion.new()
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	var original_pan: float = map.pan
+	for i in range(1000):
+		motion.position = Vector2(bounds.end.x if i % 2 == 0 else bounds.position.x, bounds.get_center().y)
+		miniature._gui_input(motion)
+	motion.position.x = bounds.position.x + bounds.size.x * 0.65
+	miniature._gui_input(motion)
+	var target: float = map.requested_pan()
+	check(map._pointer_pan_pending and process_frame.is_connected(map._commit_pointer_pan) and commits.is_empty() and map.pan == original_pan, "Minimap input burst retains one pending target and no synchronous map commits")
+	await process_frame
+	await process_frame
+	check(commits.size() == 1 and is_equal_approx(map.pan, target) and not map._pointer_pan_pending and not process_frame.is_connected(map._commit_pointer_pan), "Minimap burst commits only latest target once")
+	check(draws == {"routes": 1, "backdrop": 1} and miniature._view_fill.position.is_equal_approx(miniature.viewport_box().position), "Burst yields one coherent route/backdrop and minimap update")
+	# Repeat a burst, then release before a frame. Final pan and hit
+	# directory must already be coherent and no deferred replay may remain.
+	commits.clear()
+	for i in range(1000):
+		motion.position.x = bounds.position.x if i % 2 == 0 else bounds.end.x
+		miniature._gui_input(motion)
+	target = map.requested_pan()
+	press.pressed = false
+	miniature._gui_input(press)
+	check(not miniature.dragging and commits.size() == 1 and map.pan == target and not map._pointer_pan_pending, "Minimap release immediately commits latest requested position")
+	await process_frame
+	await process_frame
+	check(commits.size() == 1, "Release leaves no stale frame callback")
+	map.request_pointer_pan(150.0)
+	map.set_pan(634.0)
+	await process_frame
+	check(map.pan == 634.0 and not map._pointer_pan_pending, "Explicit navigation supersedes queued pointer target")
+	map.request_pointer_pan(100.0)
+	map.hide()
+	map.show()
+	await process_frame
+	check(map.pan == 634.0 and not map._pointer_pan_pending, "Hidden instrument discards pending pointer work")
+	map.request_pointer_pan(100.0)
+	check(process_frame.is_connected(map._commit_pointer_pan), "Pending callback lifetime belongs to map")
+	miniature.free()
+	map.free()
+	await process_frame
+	await process_frame
+	check(state.export_state() == before, "Rapid pan, release and destruction preserve authoritative state")
+
 func _test_network_pan_layout() -> void:
 	var state := State.new()
 	var snapshot := state.network.readings()

@@ -1,12 +1,27 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" width="624" height="320" viewBox="0 0 156 80">
-  <title>Meridian warehouse / sectional storage and retrieval hall v10</title>
-  <desc>Front elevation of automated cassette storage, travelling stacker crane, foreground telescopic transfer shuttle and fixed handoff cradle. Illustrated retrieval position is conceptual, not live activity.</desc>
+  <title>Meridian warehouse / sectional storage and retrieval hall v11</title>
+  <desc>Sectional elevation of automated cassette storage with an open clamshell handler, extended cassette-transfer platform and fixed handoff cradle. Two independent floor monorails are shown with a small depth offset; captive running gear on the rear beam is visible, and the foreground beam has clear space for a second handler. The overhead gallery is a mast stabilizing guide, not another vehicle track. Illustrated retrieval position is conceptual, not live activity.</desc>
   <g fill="none" stroke="#ffffff" stroke-linecap="square" stroke-linejoin="miter">
     <g id="foundation">
-      <rect x="5" y="70" width="146" height="3" stroke-width="1.15" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.025"/>
-      <path d="M7 73 V75 H149 V73 M15 73 V75 M43 73 V75 M78 73 V75 M113 73 V75 M141 73 V75" stroke-width="0.65" stroke-opacity="0.42"/>
-      <path id="lower-travel-track" d="M10 71.5 H146" stroke-width="0.55" stroke-opacity="0.68"/>
+      <!-- The rack feet terminate at y=70. The two depth-offset travel
+           beams sit in front of the rack plane; each is ONE monorail,
+           not two conventional running rails. Keep the near lane clear. -->
+      <path d="M5 70H151 M5 79H151" stroke-width="0.6" stroke-opacity="0.44"/>
+      <g id="rear-monorail">
+        <!-- Omit beam contours only under the captive drive shoes, which
+             are drawn in the foreground handler assembly below. -->
+        <path d="M9 70.7H64 M71 70.7H85 M92 70.7H147
+                 M9 72.3H64 M71 72.3H85 M92 72.3H147
+                 M9 70.7V72.3 M147 70.7V72.3" stroke-width="0.95" stroke-opacity="0.92"/>
+        <path d="M17 72.3V73.7H22V72.3 M44 72.3V73.7H49V72.3 M76 72.3V73.7H81V72.3 M107 72.3V73.7H112V72.3 M134 72.3V73.7H139V72.3" stroke-width="0.72" stroke-opacity="0.58"/>
+      </g>
+      <g id="foreground-monorail">
+        <!-- Continuous, independently supported second beam. The
+             displaced elevation makes the clear second travel lane legible. -->
+        <path d="M5 75.6H151V77.2H5Z" stroke-width="1.05" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.045"/>
+        <path d="M13 77.2V78.8H18V77.2 M41 77.2V78.8H46V77.2 M76 77.2V78.8H81V77.2 M110 77.2V78.8H115V77.2 M138 77.2V78.8H143V77.2" stroke-width="0.72" stroke-opacity="0.63"/>
+      </g>
     </g>
     <g id="overhead-transfer-gallery">
       <path d="M70 14 H7 V5 H145 L149 9 V14 H86" stroke-width="1.15" stroke-opacity="0.95"/>
@@ -167,7 +182,7 @@
       <path d="M71 65.2 V67 M85 65.2 V67 M71 66.7 H85" stroke-width="0.73" stroke-opacity="0.7"/>
     </g>
     <g id="retrieval-gantry">
-      <title>Rack-face travelling stacker crane with depth-oriented telescopic forks</title>
+      <title>Open clamshell retrieval handler with depth-oriented telescopic cassette platform</title>
       <g id="upper-guide-bogie">
         <path d="M70 12.2 H86 V16.2 H83.2 V17.6 H72.8 V16.2 H70 Z" stroke-width="0.85" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.035"/>
         <path d="M72 14.1 H76 M80 14.1 H84" stroke-width="0.6" stroke-opacity="0.72"/>
@@ -204,10 +219,16 @@
         <path d="M72.5 45.2 V48 H74.5 V45.2 M77 45.2 V48 H79 V45.2 M81.5 45.2 V48 H83.5 V45.2" stroke-width="0.62" stroke-opacity="0.78"/>
       </g>
       <g id="lower-travel-bogie">
-        <!-- Drive chassis runs along the foundation rail, in front of the stationary handoff cradle. -->
-        <path d="M63 67 H93 L95 69 V70 H61 V69 Z" stroke-width="1.0" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.035"/>
-        <path d="M64.7 68.5 H69.4 M86.6 68.5 H91.3" stroke-width="0.58" stroke-opacity="0.65"/>
-        <path d="M64.7 70 V71.5 H69.2 V70 M86.8 70 V71.5 H91.3 V70" stroke-width="0.75" stroke-opacity="0.9"/>
+        <!-- The expanded clamshell is supported on two powered bogies
+             straddling the SAME beam. Drive rollers sit above the rail
+             head; the lower guide shoes capture it from below. -->
+        <path d="M63 67H93L95 69V70H61V69Z" stroke-width="1.05" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.045"/>
+        <path d="M64 68.5H71V70H64Z M85 68.5H92V70H85Z" stroke-width="0.85" stroke-opacity="0.92"/>
+        <circle cx="67.5" cy="69.5" r="1.35" stroke-width="0.8" stroke-opacity="0.98"/>
+        <circle cx="88.5" cy="69.5" r="1.35" stroke-width="0.8" stroke-opacity="0.98"/>
+        <path d="M64 70H65.3V72.6H69.7V70H71V73.5H64Z
+                 M85 70H86.3V72.6H90.7V70H92V73.5H85Z" stroke-width="0.85" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.05"/>
+        <path d="M65.3 71.5H69.7 M86.3 71.5H90.7" stroke-width="0.65" stroke-opacity="0.8"/>
       </g>
     </g>
   </g>

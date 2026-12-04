@@ -17,6 +17,7 @@ const DESCRIPTIONS := {"HND-01": "WAREHOUSE HANDLER 01", "HND-02": "WAREHOUSE HA
 	"DCK-01": "WAREHOUSE MAINTENANCE DOCK 01", "DCK-02": "WAREHOUSE MAINTENANCE DOCK 02"}
 const SUPPLY_EPS := 0.0000001
 const POSITION_SECONDS := 8
+const EXTERNAL_HANDOFF_SECONDS := 2
 const RECEIVING_LOAD_SECONDS := 2
 const DISPATCH_UNLOAD_SECONDS := 2
 const RACK_LOAD_SECONDS := 3
@@ -41,8 +42,8 @@ func _init() -> void:
 		_enabled[id] = true
 		_operable[id] = true
 
-static func handoff_seconds(units: int) -> int:
-	return 5 + ceili(float(units) / 4.0)
+static func handoff_seconds(_units: int) -> int:
+	return EXTERNAL_HANDOFF_SECONDS
 
 # Each custody leg ends in a stationary transfer at its endpoint.
 # Remaining time plus the picked flag determines the phase; there is no
@@ -53,8 +54,8 @@ static func transfer_dwell_seconds(job: Dictionary, picked: bool) -> int:
 	return DISPATCH_UNLOAD_SECONDS if picked else RACK_LOAD_SECONDS
 
 static func loaded_travel_seconds(units: int) -> int:
-	# Round half seconds up to the station's whole-second work boundary.
-	return ceili(float(units) * 0.5)
+	# Loaded traversal has a fixed travel floor and a modest cargo penalty.
+	return POSITION_SECONDS + ceili(float(units) / 3.0)
 
 static func handler_leg_seconds(job: Dictionary, picked: bool) -> int:
 	return (loaded_travel_seconds(int(job.units)) if picked else POSITION_SECONDS) + transfer_dwell_seconds(job, picked)

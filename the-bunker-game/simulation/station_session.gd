@@ -122,7 +122,7 @@ func start_logistics_debug(preset: String) -> bool:
 		# handler directions can be seen as soon as the instrument opens.
 		if not candidate.warehouse.begin_receipt("ELECTRICAL", 20):
 			return false
-		candidate.advance(10.0)
+		candidate.advance(float(Warehouse.handoff_seconds(20)))
 		if not candidate.warehouse.request_outbound("MECHANICAL", 40) or not candidate.warehouse.begin_receipt("ELECTRONIC", 20):
 			return false
 	else:

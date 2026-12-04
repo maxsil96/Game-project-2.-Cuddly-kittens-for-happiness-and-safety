@@ -1,8 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="30" height="46" viewBox="0 0 30 46">
-  <title>Meridian DATA binder interface symbol</title>
-  <desc>Palette-tinted alpha mask; no live text, state or physical storage implication.</desc>
-  <g fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="square" stroke-linejoin="miter">
-    <g id="spine" stroke-width="1"><path d="M3 3 L6 1 H25 L28 4 V43 L25 45 H3 Z" fill="#fff" fill-opacity=".09"/><path d="M3 3 H25 V45 M25 3 L28 4 M7 4 V43" stroke-opacity=".65"/><path d="M9 5 H23 V25 H9 Z" fill="#fff" fill-opacity=".14"/><path d="M11 8 H21 M11 11 H21 M11 14 H19 M11 20 H21 M11 22 H17" stroke-opacity=".8"/><path d="M9 27 H23 M9 29 H23" stroke-opacity=".5"/></g><g id="finger-hole"><circle cx="16" cy="36" r="4.3" stroke-width="1.5"/><circle cx="16" cy="36" r="2.6" stroke-opacity=".5"/><path d="M10 42 H22" stroke-opacity=".7"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="90" viewBox="0 0 46 90">
+  <title>Meridian DATA full-slot binder spine</title>
+  <desc>Palette-tinted alpha mask. The central label plate and count plate are intentionally blank for live native text. No physical storage implication.</desc>
+  <g fill="none" stroke="#fff" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter">
+    <g id="spine">
+      <path d="M1 1 H41 L45 5 V89 H1 Z" fill="#fff" fill-opacity=".08"/>
+      <path d="M41 1 V89 M42 5 H44 M4 3 V87" stroke-opacity=".6"/>
+      <rect x="7" y="5" width="31" height="60" fill="#fff" fill-opacity=".12"/>
+      <path d="M16 7 V63 M9 7 H36 M9 63 H36" stroke-opacity=".55"/>
+      <rect x="7" y="67" width="31" height="11" fill="#fff" fill-opacity=".12"/>
+    </g>
+    <g id="finger-hole">
+      <circle cx="23" cy="83.5" r="4.3" stroke-width="1.2"/>
+      <circle cx="23" cy="83.5" r="2.6" stroke-opacity=".6"/>
+      <path d="M7 86 H16 M30 86 H38" stroke-opacity=".65"/>
+    </g>
   </g>
 </svg>

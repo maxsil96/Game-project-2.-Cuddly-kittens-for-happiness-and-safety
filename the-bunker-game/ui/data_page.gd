@@ -17,6 +17,12 @@ const SOFTWARE_EXAMPLES := {
 }
 const ROWS := 7
 const LIBRARY_ROWS := 12
+# Match the shared ELECTRICAL instrument header and shell workspace.
+const HEADER_HEIGHT := 38.0
+const SECTION_GAP := 4
+const BINDER_SIZE := Vector2(46, 90)
+const BINDER_GAP := 3
+const BINDER_SHELF_TARGET := 12
 const BINDER_ART = preload("res://assets/illustrations/data_binder.svg")
 const FILE_ART := {
 	"DOCUMENTS": preload("res://assets/illustrations/data_manual.svg"),
@@ -99,6 +105,12 @@ var _initial_scroll := 0
 var _header_counts: Label
 var _header_mode: Label
 var _header_sort: CommandButton
+var _archive_header: Control
+var _archive_body: HBoxContainer
+var _register_frame: PanelContainer
+var _shelf_frame: PanelContainer
+var _contents_frame: PanelContainer
+var _binder_styles := StyleBoxEmpty.new()
 
 func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, software_id: String = "") -> void:
 	palette_id = palette
@@ -136,7 +148,11 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 
 func _panel(parent: Control, expand: bool = false) -> VBoxContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", Palettes.style(palette_id, "background", "border_bright"))
+	var frame := Palettes.style(palette_id, "background", "border" if workspace == "ARCHIVE" and viewer_id.is_empty() else "border_bright")
+	if workspace == "ARCHIVE" and viewer_id.is_empty():
+		frame.content_margin_left = 6
+		frame.content_margin_right = 6
+	panel.add_theme_stylebox_override("panel", frame)
 	if expand:
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -174,11 +190,21 @@ func _build_header() -> void:
 	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func _build_archive_header() -> void:
-	var header := _panel(self)
-	header.get_parent().custom_minimum_size.y = 38
+	# ELECTRICAL's heading is an unboxed 38 px instrument header, with title
+	# baseline 17, annotation baseline 32 and a single rule at y = 37.
+	_archive_header = Control.new()
+	_archive_header.custom_minimum_size.y = HEADER_HEIGHT
+	_archive_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_archive_header)
+	_archive_header.draw.connect(_draw_archive_header)
+	_archive_header.resized.connect(_archive_header.queue_redraw)
 	var top := HBoxContainer.new()
-	header.add_child(top)
-	_label(top, "DATA", 20, "text_bright").size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	top.add_theme_constant_override("separation", SECTION_GAP)
+	_archive_header.add_child(top)
+	top.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	top.offset_left = 154
+	top.offset_top = 1
+	top.offset_bottom = -3
 	for name in ["ARCHIVE", "SOFTWARE"]:
 		var button := _button(top, name, _request_workspace.bind(name))
 		button.custom_minimum_size.x = 94
@@ -188,6 +214,7 @@ func _build_archive_header() -> void:
 		_workspace_buttons[name] = button
 	_summary = _label(top, "", 12, "accent")
 	_summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_header_counts = _label(top, "", 12, "text_bright")
 	_header_counts.size_flags_horizontal = Control.SIZE_SHRINK_END
 	if viewer_id.is_empty():
@@ -195,6 +222,12 @@ func _build_archive_header() -> void:
 		_header_sort.custom_minimum_size.x = 100
 	else:
 		_index_button = _button(top, "RECORD INDEX", _request_index)
+
+func _draw_archive_header() -> void:
+	var font: Font = get_theme_default_font()
+	_archive_header.draw_string(font, Vector2(0, 17), "DATA", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Palettes.color(palette_id, "text_bright"))
+	_archive_header.draw_string(font, Vector2(0, 32), "LOCAL ARCHIVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Palettes.color(palette_id, "muted"))
+	_archive_header.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(_archive_header.size.x, HEADER_HEIGHT - 1), Palettes.color(palette_id, "border"))
 
 func _request_workspace(name: String) -> void:
 	for key in _workspace_buttons:
@@ -209,7 +242,7 @@ func _request_index() -> void:
 func _ready() -> void:
 	if shared_resources == null:
 		shared_resources = PresentationResources.new()
-	add_theme_constant_override("separation", 6)
+	add_theme_constant_override("separation", SECTION_GAP if workspace == "ARCHIVE" else 6)
 	_build_header()
 	if workspace == "SOFTWARE":
 		_build_software()
@@ -221,11 +254,14 @@ func _ready() -> void:
 
 func _build_archive() -> void:
 	var body := HBoxContainer.new()
+	_archive_body = body
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 6)
+	body.add_theme_constant_override("separation", SECTION_GAP)
 	add_child(body)
 	var left := _panel(body, true)
-	left.get_parent().size_flags_stretch_ratio = 1.0
+	_register_frame = left.get_parent()
+	_register_frame.custom_minimum_size.x = 280
+	_register_frame.size_flags_stretch_ratio = 1.0
 	_label(left, "// INFORMATION REGISTER", 12, "accent")
 	_generated_summary = _label(left, "", 11, "muted")
 	for i in range(ROWS):
@@ -240,29 +276,36 @@ func _build_archive() -> void:
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_stretch_ratio = 2.0
+	right.add_theme_constant_override("separation", SECTION_GAP)
 	body.add_child(right)
 	var shelf := _panel(right)
+	_shelf_frame = shelf.get_parent()
+	# Size for twelve future spines, without displaying empty/locked slots.
+	_shelf_frame.custom_minimum_size.x = BINDER_SHELF_TARGET * BINDER_SIZE.x + (BINDER_SHELF_TARGET - 1) * BINDER_GAP + 12
 	_label(shelf, "// TECHNICAL LIBRARY", 12, "accent")
 	var binders := HBoxContainer.new()
-	binders.add_theme_constant_override("separation", 3)
+	binders.add_theme_constant_override("separation", BINDER_GAP)
 	shelf.add_child(binders)
 	for name in FILTERS:
 		var button := CommandButton.new()
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(46, 84)
-		button.add_theme_font_size_override("font_size", 10)
-		button.icon = BINDER_ART
-		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		button.add_theme_constant_override("h_separation", 2)
+		button.custom_minimum_size = BINDER_SIZE
+		# The spine IS the hit target. No outer button plate, inset icon or
+		# caption underneath it. Retain the native validated command path.
+		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+			button.add_theme_stylebox_override(state, _binder_styles)
 		button.set_command_binding(["binder", name, false])
 		button.command_pressed.connect(set_category.bind(name))
 		binders.add_child(button)
+		button.draw.connect(_draw_binder.bind(button, name))
+		button.mouse_entered.connect(button.queue_redraw)
+		button.mouse_exited.connect(button.queue_redraw)
 		_categories[name] = button
 	var shelf_space := Control.new()
 	shelf_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	binders.add_child(shelf_space)
 	var contents := _panel(right, true)
+	_contents_frame = contents.get_parent()
 	contents.mouse_filter = Control.MOUSE_FILTER_PASS
 	contents.gui_input.connect(_empty_contents_input)
 	_library_summary = _label(contents, "", 12, "accent")
@@ -560,19 +603,42 @@ func _choose_record(row: CommandButton, pane: String) -> void:
 	if double_open:
 		_open_pane(pane)
 
+# Local retained spine composition: shared texture plus live text inside the
+# label plate. Only changed binder state (or hover/resize) invalidates it.
+func _draw_binder(button: CommandButton, name: String) -> void:
+	var state: Array = button.get_meta("binder_display", [0, 0, false])
+	var count: int = state[0]
+	var unread: int = state[1]
+	var selected: bool = state[2]
+	var ink := Palettes.color(palette_id, "background" if selected else "accent")
+	var fill := Palettes.color(palette_id, "text_bright" if selected else ("active_bg" if button.is_hovered() else "panel_alt"))
+	var font: Font = button.get_theme_default_font()
+	var factor := button.size / BINDER_SIZE
+	button.draw_set_transform(Vector2.ZERO, 0.0, factor)
+	button.draw_rect(Rect2(1, 1, 44, 88), fill)
+	button.draw_texture_rect(BINDER_ART, Rect2(Vector2.ZERO, BINDER_SIZE), false, ink)
+	# Vertical spine label, not a caption outside the illustration.
+	button.draw_set_transform(Vector2(25, 63) * factor, -PI * 0.5, factor)
+	button.draw_string(font, Vector2(0, 0), BINDER_NAMES[name], HORIZONTAL_ALIGNMENT_CENTER, 54, 10, ink)
+	button.draw_set_transform(Vector2(12, 63) * factor, -PI * 0.5, factor)
+	button.draw_string(font, Vector2(0, 0), BINDER_CODES[name], HORIZONTAL_ALIGNMENT_CENTER, 54, 8, ink)
+	button.draw_set_transform(Vector2.ZERO, 0.0, factor)
+	button.draw_string(font, Vector2(5, 75), "%02d%s" % [count, "*" if unread > 0 else ""], HORIZONTAL_ALIGNMENT_CENTER, 36, 10, ink)
+	button.draw_set_transform(Vector2.ZERO)
+
 func _sync_categories() -> void:
 	for name in FILTERS:
 		var button: CommandButton = _categories[name]
 		var count: int = _category_counts.get(name, 0)
 		var unread: int = _category_unread.get(name, 0)
-		var caption := "%s\n%02d%s" % [BINDER_CODES[name], count, "*" if unread > 0 else ""]
-		if button.text != caption:
-			button.text = caption
+		var display := [count, unread, category == name]
+		if button.get_meta("binder_display", []) != display:
+			button.set_meta("binder_display", display)
+			button.queue_redraw()
 		var hint := "%s / %d RECORDS / %d UNREAD" % [BINDER_NAMES[name], count, unread]
 		if button.tooltip_text != hint:
 			button.tooltip_text = hint
 		button.set_command_binding(["binder", name, category == name])
-		_style_selection(button, category == name)
 
 func _sync_register() -> void:
 	_sync_header_counts()

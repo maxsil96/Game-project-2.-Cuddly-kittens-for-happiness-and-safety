@@ -97,6 +97,7 @@ func _run() -> void:
 	await _test_main_layout()
 	await _test_data_archive_interface()
 	await _test_data_presentation_retention()
+	await _test_data_archive_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
@@ -6142,7 +6143,7 @@ func _test_data_presentation_retention() -> void:
 	var style := view._rows[0].get_theme_stylebox("normal")
 	var art: Texture2D = view._rows[0].icon
 	var pane_key: Array = view._pane_keys["library"]
-	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and view._categories["DOCUMENTS"].icon == DataAlignmentPage.BINDER_ART and view._categories["DOCUMENTS"].text.contains("*"), "DATA graphical assets and live unread indication")
+	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and DataAlignmentPage.BINDER_ART.get_size() == DataAlignmentPage.BINDER_SIZE and view._categories["DOCUMENTS"].get_meta("binder_display") == [1, 1, true] and view._categories["DOCUMENTS"].text.is_empty(), "DATA full-spine artwork and integrated live unread state")
 	var updated: Array[Dictionary] = records.duplicate(true)
 	for item in updated:
 		if not item.authored:
@@ -6206,6 +6207,40 @@ func _test_data_presentation_retention() -> void:
 	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].icon == art, "DATA reentry shares artwork and styles, not controls")
 	next.free()
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
+	await process_frame
+
+func _test_data_archive_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	var state := State.new()
+	state.archive.load_samples(0)
+	var records: Array[Dictionary] = state.archive.index_readings()
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			var view := DataAlignmentPage.new(palette)
+			view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(view)
+			view.refresh(records, state.archive.revision)
+			view.set_category("DOCUMENTS")
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			var header: Rect2 = view._archive_header.get_global_rect()
+			var register: Rect2 = view._register_frame.get_global_rect()
+			var shelf: Rect2 = view._shelf_frame.get_global_rect()
+			var contents: Rect2 = view._contents_frame.get_global_rect()
+			check(header.position.is_equal_approx(workspace.position) and is_equal_approx(header.size.y, ElectricalOverview.HEADER_SIZE.y) and is_equal_approx(header.end.x, workspace.end.x), "DATA header shares ELECTRICAL origin, height and width")
+			check(register.position.x == workspace.position.x and is_equal_approx(register.position.y, shelf.position.y) and is_equal_approx(register.end.y, contents.end.y) and is_equal_approx(contents.end.x, workspace.end.x) and is_equal_approx(contents.end.y, workspace.end.y), "DATA register and library frames align within shared workspace")
+			check(is_equal_approx(shelf.end.x, contents.end.x) and is_equal_approx(shelf.position.x, contents.position.x) and is_equal_approx(contents.position.y - shelf.end.y, DataAlignmentPage.SECTION_GAP) and register.end.x < shelf.position.x, "DATA aligned section borders and consistent gutters")
+			for binder in view._categories.values():
+				check(binder.size.is_equal_approx(DataAlignmentPage.BINDER_SIZE) and shelf.encloses(binder.get_global_rect()) and binder.text.is_empty(), "DATA full binder hit slot is the artwork bounds")
+			check(shelf.size.x >= DataAlignmentPage.BINDER_SHELF_TARGET * DataAlignmentPage.BINDER_SIZE.x + (DataAlignmentPage.BINDER_SHELF_TARGET - 1) * DataAlignmentPage.BINDER_GAP, "DATA shelf has room for twelve binder spines")
+			check(workspace.encloses(view._open.get_global_rect()) and view._open.get_global_rect().end.y <= shell.alert_strip.get_global_rect().position.y, "DATA compact footer clears persistent alert strip")
+			shell.content.remove_child(view)
+			view.free()
+	shell.queue_free()
 	await process_frame
 
 func _test_data_archive_interface() -> void:

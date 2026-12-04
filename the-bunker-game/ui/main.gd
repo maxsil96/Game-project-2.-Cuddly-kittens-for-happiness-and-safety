@@ -264,7 +264,9 @@ func _context_binding(slot: int) -> Array:
 func _command_context(slot: int, action: String) -> Variant:
 	match action:
 		"data_action":
-			return [_data_commands.get(slot, []), _archive_page.position()]
+			return [_data_commands.get(slot, []), _archive_page.command_context(_data_commands[slot][1])]
+		"data_back":
+			return _archive_page.position()
 		"control":
 			return [_control_commands[slot], _electrical_controls.selected_id]
 		"distribution_command":
@@ -372,6 +374,8 @@ func _switch_subsystem(destination: String) -> void:
 		return
 	var current := _subsystem_for(page)
 	if current == destination and page == destination:
+		if destination == "data" and is_instance_valid(_archive_page):
+			_archive_page.close_binder()
 		return
 	var position: Dictionary = {} if current == destination else _workspaces.get(destination, {})
 	var instrument: String = position.get("page", destination)
@@ -414,6 +418,8 @@ func _switch_subsystem(destination: String) -> void:
 	_resume_context = position if instrument == position.get("page", "") else {}
 	page = instrument
 	_render()
+	if current == destination and destination == "data" and is_instance_valid(_archive_page):
+		_archive_page.close_binder()
 	_remember_workspace()
 
 func _dispatch(slot: int) -> void:
@@ -1332,6 +1338,8 @@ func _service_recovery_command(action: String, target: String, confirmed: bool, 
 	source.command_feedback(station_session.logistics_command(action, target, confirmed))
 
 func _navigate_parent() -> void:
+	if page == "data" and is_instance_valid(_archive_page) and _archive_page.close_binder():
+		return
 	if page == "distribution" and not _distribution_target.is_empty():
 		_open_distribution("")
 		return
@@ -1357,7 +1365,9 @@ func _open_alert_register(key: String = "") -> void:
 
 func _refresh_archive() -> void:
 	if is_instance_valid(_archive_page) and _archive_page.revision != station_session.state.archive.revision:
-		_archive_page.refresh(station_session.state.archive.readings(), station_session.state.archive.revision)
+		var archive = station_session.state.archive
+		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
+		_archive_page.refresh(archive.index_readings(), archive.revision, content)
 
 func _update_data_indicator() -> void:
 	if not is_instance_valid(shell) or shell.buttons.size() < 7:
@@ -1824,7 +1834,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1835,9 +1845,12 @@ func _configuration_action(action: String) -> void:
 			if page == "settings" and _debug_view_open:
 				_profiler_open = true
 				_render()
-		"test_data":
+		"test_data", "test_data_narrative":
 			if page == "settings" and _debug_view_open:
-				station_session.load_archive_samples()
+				if action == "test_data":
+					station_session.load_archive_samples()
+				else:
+					station_session.load_archive_narrative_preview()
 				_data_position = {}
 				_data_archive_view_id = ""
 				_data_software_selection = ""
@@ -2639,8 +2652,11 @@ func _remote_view_local(id: String, source: RemoteNodePage) -> void:
 	if page != "remote_node" or source != _remote_node or not station_session.state.archive.contains(id):
 		return
 	# Explicit cross-subsystem jump; DATA retains its own fixed BACK parent.
-	_data_position["category"] = "ALL"
-	_data_position["selection"] = id
+	var record: Dictionary = station_session.state.archive.record(id)
+	_data_position["category"] = record.category
+	_data_position["pane"] = "library"
+	_data_position["library_id"] = id
+	_data_position["library_page"] = 0
 	_data_position["scroll"] = 0
 	_data_view_id = id
 	if not station_session.open_archive_record(id):

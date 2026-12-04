@@ -23,5 +23,5 @@ var comms_source_styles: Dictionary = {}
 var logistics_geometry: Dictionary = {}
 var logistics_hit_styles: Dictionary = {}
 
-# DATA native selection style variants; no record data or view state.
+# DATA native selection and scrollbar style variants; no record data or view state.
 var data_styles: Dictionary = {}

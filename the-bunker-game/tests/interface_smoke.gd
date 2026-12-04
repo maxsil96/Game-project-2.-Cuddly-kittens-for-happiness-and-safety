@@ -96,7 +96,10 @@ func _run() -> void:
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
+	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
+	await _test_data_scroll_retention()
+	await _test_data_archive_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
@@ -6128,90 +6131,350 @@ func _test_instrument_entry_resources() -> void:
 func _test_data_presentation_retention() -> void:
 	var state := State.new()
 	state.archive.load_samples(0)
-	var records: Array[Dictionary] = state.archive.readings()
+	var records: Array[Dictionary] = state.archive.index_readings()
 	var initial_revision: int = state.archive.revision
 	var baseline: Dictionary = state.export_state()
+	var archive_before := state.archive.export_state()
 	var view := DataAlignmentPage.new("amber")
 	root.add_child(view)
 	view.refresh(records, initial_revision)
 	var resources = view.shared_resources
-	var counts: Dictionary = view._category_counts
-	var filtered: Array = view._visible
-	var index: Dictionary = view._records_by_id
-	check(counts["ALL"] == 5 and counts["ROUTINE"] == 1 and view._header_counts.text.contains("UNREAD 05"), "DATA indexes retention classes and unread totals exactly")
-	for category in DataAlignmentPage.FILTERS:
-		var expected := 0
-		for record in records:
-			if view._matches_category(record, category):
-				expected += 1
-		check(counts[category] == expected, "DATA publication category count matches filter " + category)
-	var selected_style := view._rows[0].get_theme_stylebox("normal")
-	view.move_selection(1)
-	view.move_selection(-1)
-	check(is_same(filtered, view._visible) and is_same(index, view._records_by_id) and is_same(counts, view._category_counts), "DATA selection reuses published index, counts and filtered order")
-	check(view._rows[0].get_theme_stylebox("normal") == selected_style, "DATA selection restores same immutable style")
-	view.toggle_sort()
-	var reversed: Array = filtered.duplicate()
-	reversed.reverse()
-	check(view._visible == reversed and is_same(index, view._records_by_id), "DATA sort changes filtered order only")
-	view.set_category("ROUTINE")
-	check(view._visible.size() == 1 and view.selected_id == "sample.weather.live" and is_same(counts, view._category_counts), "DATA category uses retained count and correct routine record")
-	# Presentation-only detached fixture: exercise multiple pages without
-	# creating artificial authoritative receipts or advancing the station.
-	var many: Array[Dictionary] = []
-	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return not record.routine)[0]
-	for i in range(24):
-		var item := template.duplicate(true)
-		item.id = "fixture.%02d" % i
-		many.append(item)
-	view.set_category("ALL")
-	view.toggle_sort()
-	view.refresh(many, initial_revision + 1)
-	view.select_record("fixture.00")
-	var page_rows: Array = view._visible
-	view.change_page(1)
-	check(view.selected_id == "fixture.07" and is_same(page_rows, view._visible) and view._category_counts["ALL"] == 24, "DATA page navigation retains filtered records")
+	check(view.category.is_empty() and view._dashboard.visible and view._generated.size() == 1, "DATA default dashboard and generated-only register")
+	view.set_category("DOCUMENTS")
+	view.select_record("sample.document.v1")
+	var collection: Array = view._library
+	var style := view._rows[0].get_theme_stylebox("normal")
+	var art: Texture2D = view._rows[0].get_meta("file_art").texture
+	var pane_key: Array = view._pane_keys["library"]
+	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and DataAlignmentPage.BINDER_ART.get_size() == DataAlignmentPage.BINDER_SIZE and view._categories["DOCUMENTS"].get_meta("binder_display") == [1, 1, true] and view._categories["DOCUMENTS"].text.is_empty(), "DATA full-spine artwork and integrated live unread state")
+	var updated: Array[Dictionary] = records.duplicate(true)
+	for item in updated:
+		if not item.authored:
+			item.read = true
+	view.refresh(updated, initial_revision + 1)
+	check(is_same(collection, view._library) and view._rows[0].get_theme_stylebox("normal") == style and is_same(pane_key, view._pane_keys["library"]) and view._rows[0].get_meta("file_art").texture == art, "Unrelated generated publication retains selected library, pane binding and artwork")
 	view._open.button_down.emit()
-	var shortened: Array[Dictionary] = many.slice(8)
-	view.refresh(shortened, initial_revision + 2)
-	check(view.selected_id == "fixture.08" and view._open._active_press == 0, "DATA removed record revalidates selection and cancels held OPEN")
-	var one_record: Array[Dictionary] = [many[8]]
-	view.refresh(one_record, initial_revision + 3)
-	for row_index in range(1, DataAlignmentPage.ROWS):
-		check(view._rows[row_index].disabled and view._rows[row_index].tooltip_text.is_empty(), "DATA vacant row clears removed record tooltip")
-	var old_row_id: int = view._rows[0].get_instance_id()
+	view.set_category("SOFTWARE")
+	view.set_category("DOCUMENTS")
+	check(view._open._active_press == 0, "Binder changes invalidate held OPEN")
+	view._header_sort.button_down.emit()
+	view.set_category("SOFTWARE")
+	check(view._header_sort._active_press == 0, "Held sort cannot cross binder context")
+	view.set_category("DOCUMENTS")
+	var many: Array[Dictionary] = records.duplicate(true)
+	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return record.id == "sample.document.v1")[0]
+	for i in range(24):
+		var fixture := template.duplicate(true)
+		fixture.id = "fixture.%02d" % i
+		fixture.title = "Fixture %02d" % (23 - i)
+		many.append(fixture)
+	var generated: Dictionary = records.filter(func(record: Dictionary) -> bool: return not record.authored)[0].duplicate(true)
+	generated.id = "fixture.durable"
+	generated.routine = false
+	generated.category = "DOCUMENTS"
+	many.append(generated)
+	view.refresh(many, initial_revision + 2)
+	check(view._library.size() == 25 and view._generated.size() == 2 and view._rows.size() == DataAlignmentPage.LIBRARY_ROWS, "DATA bounded library and durable generated partition")
+	var durable_row: Button = view._generated_rows[view._record_index("generated", "fixture.durable")]
+	var routine_row: Button = view._generated_rows[view._record_index("generated", "sample.weather.live")]
+	check(durable_row.text.contains(" *\n") and not routine_row.text.contains(" *\n"), "Durable generated unread marker excludes routine records")
+	view.select_record("fixture.00")
+	view.toggle_sort()
+	check(view.library_id == "fixture.00" and view.library_page == 2 and not view._open.disabled, "Name sort retains exact selection on later page")
+	view.change_page(-1)
+	view.move_selection(1)
+	check(view.library_page == 1 and view.library_id == view._library[DataAlignmentPage.LIBRARY_ROWS].id, "Native selection begins at current browser page")
+	view.set_category("SOFTWARE")
+	check(view._rows[0].get_meta("file_art").texture == DataAlignmentPage.FILE_ART["SOFTWARE"] and not view._rows[1].visible and view._rows[1].get_meta("file_art").texture == null, "Reused file cells replace artwork and hide vacant cells")
+	var old_row: int = view._rows[0].get_instance_id()
 	view.free()
 	var reader := DataAlignmentPage.new("amber", {}, "sample.weather.live")
 	reader.shared_resources = resources
 	root.add_child(reader)
-	reader.refresh(records, initial_revision)
+	var payload: Dictionary = state.archive.record(reader.viewer_id)
+	reader.refresh(records, initial_revision, payload)
 	var content: Array = reader._viewer_content_key
 	var original_text := reader._viewer_body.text
-	var next_records: Array[Dictionary] = records.duplicate(true)
-	for item in next_records:
-		if item.id != reader.viewer_id:
-			item.read = true
-	reader.refresh(next_records, initial_revision + 1)
+	reader.refresh(updated, initial_revision + 1, payload)
 	check(is_same(content, reader._viewer_content_key) and reader._viewer_body.text == original_text, "DATA reader retains content for unrelated archive revision")
-	for item in next_records:
-		if item.id == reader.viewer_id:
-			item.fields["Alignment fixture"] = "Updated"
-	reader.refresh(next_records, initial_revision + 2)
-	check(reader._viewer_content_key != content and reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates changed generated fields")
-	var remaining: Array[Dictionary] = []
-	for item in next_records:
-		if item.id != reader.viewer_id:
-			remaining.append(item)
-	reader.refresh(remaining, initial_revision + 3)
+	var changed: Dictionary = payload.duplicate(true)
+	changed.fields["Alignment fixture"] = "Updated"
+	reader.refresh(updated, initial_revision + 2, changed)
+	check(reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates exact payload")
+	reader.refresh([], initial_revision + 3)
 	check(reader._viewer_content_key.is_empty() and reader._viewer_title.text == "RECORD NOT RETAINED", "DATA reader invalidates expired content")
 	reader.free()
+	# Exercise a real valid generated correspondence with typed scalar
+	# values that are not attachment metadata.
+	check(state.archive.receive_generated("fixture.generated.mail", {"title": "Generated mail category", "category": "CORRESPONDENCE", "size": 1, "fields": {"sender": 42, "attachment": true, "attachment_id": 7}}, "TEST", 0, 0, -1, -1), "Generated correspondence-category fixture accepted")
+	var generic := DataAlignmentPage.new("amber", {}, "fixture.generated.mail")
+	root.add_child(generic)
+	generic.refresh(state.archive.index_readings(), state.archive.revision, state.archive.record(generic.viewer_id))
+	check(generic._viewer_mode.text == "TITLE:" and not generic._viewer_sender.visible and not generic._viewer_footer.visible and generic._viewer_attachment.disabled and generic._viewer_body.text.contains("attachment: true") and generic._viewer_body.text.contains("attachment_id: 7"), "Generated correspondence uses generic reader, not attachment semantics")
+	generic.free()
+	# This test deliberately added a valid record; restore the original
+	# archive before checking the presentation-only invariant below.
+	check(state.archive.restore_state(archive_before, 0), "Restore original archive after generated fixture")
 	var next := DataAlignmentPage.new("amber")
 	next.shared_resources = resources
 	root.add_child(next)
 	next.refresh(records, initial_revision)
-	check(next._rows[0].get_instance_id() != old_row_id and next._rows[0].get_theme_stylebox("normal") == selected_style and not is_same(index, next._records_by_id), "DATA reentry shares styles, not record indexes or controls")
+	next.set_category("DOCUMENTS")
+	next.select_record("sample.document.v1")
+	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
 	next.free()
-	check(state.export_state() == baseline, "DATA projection, navigation and expiry presentation do not mutate archive owner")
+	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
+	await process_frame
+
+func _test_data_scroll_retention() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	shell.size = Vector2(1024, 600)
+	var state := State.new()
+	state.archive.load_samples(0)
+	var records: Array[Dictionary] = state.archive.index_readings()
+	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return record.id == "sample.software.v1")[0]
+	for i in range(11):
+		var item := template.duplicate(true)
+		item.id = "fixture.software.%02d" % i
+		item.title = "Software %02d" % i
+		records.append(item)
+	var view := DataAlignmentPage.new("amber")
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shell.content.add_child(view)
+	view.refresh(records, 1)
+	view.set_category("SOFTWARE")
+	await process_frame
+	await process_frame
+	var scroll := view._browser_scroll
+	var bar := scroll.get_v_scroll_bar()
+	check(bar.max_value > bar.page, "Expanded software browser actually overflows")
+	scroll.scroll_vertical = int(bar.max_value - bar.page)
+	var before := scroll.scroll_vertical
+	var updated: Array[Dictionary] = records.duplicate(true)
+	updated[-1].read = true
+	view.refresh(updated, 2)
+	await process_frame
+	check(before > 0 and scroll.scroll_vertical == before, "Same-binder publication preserves manual scrolling")
+	view.select_record("fixture.software.10")
+	await process_frame
+	var moved: Array[Dictionary] = updated.duplicate(true)
+	var last: Dictionary = moved.pop_back()
+	moved.push_front(last)
+	view.refresh(moved, 3)
+	await process_frame
+	await process_frame
+	check(view.library_id == last.id and scroll.scroll_vertical == 0, "Publication moving selected identity into first row reveals it")
+	scroll.scroll_vertical = before
+	view.toggle_sort()
+	await process_frame
+	check(view.library_id == last.id and scroll.get_global_rect().intersects(view._rows[view._record_index("library", last.id) % DataAlignmentPage.LIBRARY_ROWS].get_global_rect()), "Explicit sorting reveals retained selected file")
+	view.set_category("DOCUMENTS")
+	await process_frame
+	check(scroll.scroll_vertical == 0, "Explicit binder change resets browser scroll")
+	shell.free()
+	await process_frame
+
+func _data_fixed_geometry(view: DataAlignmentPage, shell: Shell) -> Array[Rect2]:
+	var result: Array[Rect2] = [shell.content.get_global_rect(), shell.alert_strip.get_global_rect(),
+		shell.buttons[5].get_global_rect(), view._archive_header.get_global_rect(),
+		view._register_frame.get_global_rect(), view._shelf_frame.get_global_rect(),
+		view._contents_frame.get_global_rect(), view._generated_open.get_global_rect()]
+	for row in view._generated_rows:
+		result.append(row.get_global_rect())
+	return result
+
+func _check_data_fixed_geometry(view: DataAlignmentPage, shell: Shell, expected: Array[Rect2], caption: String) -> void:
+	var actual := _data_fixed_geometry(view, shell)
+	for i in range(expected.size()):
+		check(actual[i].is_equal_approx(expected[i]), "%s geometry %d: %s vs %s" % [caption, i, actual[i], expected[i]])
+
+func _test_data_archive_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	var state := State.new()
+	state.archive.load_samples(0)
+	state.archive.load_narrative_preview(0)
+	var records: Array[Dictionary] = state.archive.index_readings()
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			var view := DataAlignmentPage.new(palette)
+			view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(view)
+			view.refresh(records, state.archive.revision)
+			view.set_category("DOCUMENTS")
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			var expected_workspace := Rect2(shell.global_position + Vector2(16, 16), shell.size - Vector2(54, 16 + Shell.WORKSPACE_BOTTOM))
+			check(workspace.is_equal_approx(expected_workspace), "DATA workspace stays within fixed shell anchors: %s vs %s" % [workspace, expected_workspace])
+			var fixed_geometry := _data_fixed_geometry(view, shell)
+			var browser_footer: Rect2 = view._open.get_global_rect()
+			var header: Rect2 = view._archive_header.get_global_rect()
+			var register: Rect2 = view._register_frame.get_global_rect()
+			var shelf: Rect2 = view._shelf_frame.get_global_rect()
+			var contents: Rect2 = view._contents_frame.get_global_rect()
+			check(header.position.is_equal_approx(workspace.position) and is_equal_approx(header.size.y, ElectricalOverview.HEADER_SIZE.y) and absf(header.end.x - workspace.end.x) <= 1.0, "DATA header shares ELECTRICAL origin, height and width: %s vs %s" % [header, workspace])
+			check(register.position.x == workspace.position.x and is_equal_approx(register.position.y, shelf.position.y) and is_equal_approx(register.end.y, contents.end.y) and absf(contents.end.x - workspace.end.x) <= 1.0 and is_equal_approx(contents.end.y, workspace.end.y), "DATA register and library frames align within shared workspace: %s / %s / %s" % [register, contents, workspace])
+			check(is_equal_approx(shelf.end.x, contents.end.x) and is_equal_approx(shelf.position.x, contents.position.x) and is_equal_approx(contents.position.y - shelf.end.y, DataAlignmentPage.SECTION_GAP) and register.end.x < shelf.position.x, "DATA aligned section borders and consistent gutters")
+			for binder in view._categories.values():
+				check(binder.size.is_equal_approx(DataAlignmentPage.BINDER_SIZE) and shelf.encloses(binder.get_global_rect()) and binder.text.is_empty(), "DATA full binder hit slot is the artwork bounds")
+			check(shelf.size.x >= DataAlignmentPage.BINDER_SHELF_TARGET * DataAlignmentPage.BINDER_SIZE.x + (DataAlignmentPage.BINDER_SHELF_TARGET - 1) * DataAlignmentPage.BINDER_GAP, "DATA shelf has room for twelve binder spines")
+			check(workspace.grow(1.0).encloses(view._open.get_global_rect()) and view._open.get_global_rect().end.y <= shell.alert_strip.get_global_rect().position.y, "DATA compact footer clears persistent alert strip")
+			if viewport_size == Vector2(1024, 600) and palette == "amber":
+				# Exercise the real viewport hit path, not emitted GUI signals.
+				var baseline: Dictionary = state.export_state()
+				view.select_record("sample.document.v1")
+				var space := view._contents_space.get_global_rect().get_center()
+				_comms_click(space)
+				check(view.category == "DOCUMENTS" and view.library_id.is_empty(), "Blank contents clears selected file first")
+				_comms_click(space)
+				check(view.category == "DOCUMENTS" and view.library_id.is_empty() and view._browser.visible, "Repeated blank contents clicks keep binder open")
+				_comms_click(Vector2(header.position.x + 30.0, header.position.y + 10.0))
+				check(view.category.is_empty() and view._dashboard.visible, "Blank header closes binder")
+				view.set_category("DOCUMENTS")
+				_comms_click(view._generated_rows[1].get_global_rect().get_center())
+				check(view.category.is_empty() and view._dashboard.visible, "Empty generated register slot closes binder")
+				view.set_category("DOCUMENTS")
+				_comms_click(Vector2((register.end.x + shelf.position.x) * 0.5, shelf.get_center().y))
+				check(view.category.is_empty() and view._dashboard.visible, "Blank inter-panel gutter closes binder")
+				_comms_click(view._categories["SOFTWARE"].get_global_rect().get_center())
+				check(view.category == "SOFTWARE", "Binder hit remains distinct from shelf background")
+				view.select_record("sample.software.v1")
+				view._open.button_down.emit()
+				_comms_click(view._shelf_space.get_global_rect().get_center())
+				check(view.category.is_empty() and view.library_id.is_empty() and view._dashboard.visible and view._open._active_press == 0, "Blank shelf closes binder and cancels held OPEN")
+				check(state.export_state() == baseline, "Blank-space navigation is presentation only")
+			if view.category != "SOFTWARE":
+				view.set_category("SOFTWARE")
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(view, shell, fixed_geometry, "Software cassette browser")
+			check(view._library_grid.columns == DataAlignmentPage.SOFTWARE_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.SOFTWARE_ICON_SIZE), "Software binder uses larger standalone cassette targets")
+			var software_caption: Label = view._rows[0].get_meta("file_caption")
+			check(software_caption.get_global_rect().position.y > view._rows[0].get_global_rect().end.y and view._open.get_global_rect().is_equal_approx(browser_footer), "Software caption and fixed footer remain correctly placed")
+			var browser_bar := view._browser_scroll.get_v_scroll_bar()
+			var track: StyleBoxFlat = browser_bar.get_theme_stylebox("scroll")
+			var thumb: StyleBoxFlat = browser_bar.get_theme_stylebox("grabber")
+			check(browser_bar.custom_minimum_size.x == DataAlignmentPage.SCROLLBAR_WIDTH and track.bg_color.is_equal_approx(Palettes.color(palette, "background")) and thumb.border_color.is_equal_approx(Palettes.color(palette, "accent")) and thumb.corner_radius_top_left == 0, "DATA scrollbar uses squared palette track and thumb")
+			if view.category != "CORRESPONDENCE":
+				view.set_category("CORRESPONDENCE")
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(view, shell, fixed_geometry, "Populated correspondence browser")
+			check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE), "Ordinary file targets restore after software binder")
+			check(view._open.get_global_rect().is_equal_approx(browser_footer), "DATA browser action strip stays fixed when opening dense binder")
+			view.select_record("narrative.entertainment.01.v1")
+			await process_frame
+			_check_data_fixed_geometry(view, shell, fixed_geometry, "Selected correspondence")
+			var position := view.position()
+			var view_resources = view.shared_resources
+			shell.content.remove_child(view)
+			view.free()
+			var reader := DataAlignmentPage.new(palette, position, "narrative.entertainment.01.v1")
+			reader.shared_resources = view_resources
+			reader.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(reader)
+			reader.refresh(records, state.archive.revision, state.archive.record(reader.viewer_id))
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Correspondence reader")
+			check(reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("scroll") == track and reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("grabber") == thumb, "Browser and reader share immutable palette scrollbar styles")
+			check(contents.grow(1.0).encloses(reader._viewer_footer.get_global_rect()) and reader._viewer_scroll.size.y > 0, "DATA reader attachment and message remain inside fixed lower panel")
+			shell.content.remove_child(reader)
+			reader.free()
+	shell.queue_free()
+	await process_frame
+
+func _test_data_narrative_preview() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	app._open_debug_view()
+	app._configuration_action("test_data_narrative")
+	check(app.page == "data" and app._archive_page._records.size() == 22 and app._archive_page._generated.is_empty() and app.shell.buttons[5].detail == "UNREAD 22", "Explicit narrative preview opens DATA with authored content only")
+	app._archive_page.set_category("CORRESPONDENCE")
+	check(app._archive_page._library.size() == 10, "Entertainment correspondence populates ten browser entries")
+	await process_frame
+	await process_frame
+	var browser_view = app._archive_page
+	var file_cell: Button = browser_view._rows[0]
+	var file_art: TextureRect = file_cell.get_meta("file_art")
+	var file_caption: Label = file_cell.get_meta("file_caption")
+	check(file_cell.size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE) and file_art.size.is_equal_approx(file_cell.size) and file_art.get_global_rect().end.y < file_caption.get_global_rect().position.y and file_caption.text.contains("Entertainment Channels update"), "File icon is fixed-size hit target above independent title label")
+	check(file_caption.get_parent() == file_cell.get_parent() and file_caption.mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_parent().mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_theme_stylebox("normal") is StyleBoxEmpty, "Unselected icons have no plate; label and grid cell are passive")
+	for category in DataAlignmentPage.FILE_ART:
+		var texture: Texture2D = DataAlignmentPage.FILE_ART[category]
+		var expected_size := DataAlignmentPage.SOFTWARE_ICON_SIZE * 3.0 if category == "SOFTWARE" else Vector2(132, 132)
+		check(texture.get_size() == expected_size, "Replaceable SVG icon retains high-resolution import")
+	var second_cell: Button = browser_view._rows[1]
+	var first_rect: Rect2 = file_cell.get_global_rect()
+	var second_rect: Rect2 = second_cell.get_global_rect()
+	check(absf(second_rect.position.x - first_rect.position.x - DataAlignmentPage.FILE_CELL_SIZE.x - DataAlignmentPage.FILE_COLUMN_GAP) <= 1.0, "File hit targets use compact fixed column pitch")
+	check(file_caption.size.x <= DataAlignmentPage.FILE_CELL_SIZE.x + 1.0 and file_caption.max_lines_visible == 2 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "File caption remains bounded to two lines")
+	# Test actual visible lines, not merely the requested wrap configuration.
+	for i in range(10):
+		var mail_caption: Label = browser_view._rows[i].get_meta("file_caption")
+		check(mail_caption.get_line_count() >= 2 and mail_caption.get_visible_line_count() == 2, "Mail caption displays two lines: %s (%d visible of %d, height %.1f, line height %d)" % [mail_caption.text, mail_caption.get_visible_line_count(), mail_caption.get_line_count(), mail_caption.size.y, mail_caption.get_line_height()])
+	_comms_click(first_rect.get_center())
+	check(browser_view.library_id == file_cell.get_meta("record_id", ""), "Icon itself selects exact record")
+	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))
+	check(browser_view.category == "CORRESPONDENCE" and browser_view.library_id.is_empty(), "Gap between icons is empty-space deselection")
+	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))
+	check(browser_view.category == "CORRESPONDENCE" and browser_view._browser.visible, "Repeated file gap click never closes binder")
+	check(file_cell.tooltip_text.is_empty() and browser_view._categories["CORRESPONDENCE"].tooltip_text.is_empty() and browser_view._metadata.tooltip_text.is_empty(), "DATA does not restore floating tooltips")
+	var bounds: Rect2 = browser_view._contents_frame.get_global_rect()
+	check(bounds.grow(1.0).encloses(browser_view._open.get_global_rect()) and bounds.grow(1.0).encloses(browser_view._browser_scroll.get_global_rect()) and browser_view._open.get_global_rect().end.y <= app.shell.content.get_global_rect().end.y + 1.0, "File viewport and fixed footer fit contents panel")
+	app._archive_page.select_record("narrative.entertainment.01.v1")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_title.text == "Entertainment Channels update (1)" and app._archive_page._viewer_mode.text == "SUBJECT:", "Mail reader presents the actual subject")
+	check(app._archive_page._viewer_sender.text == "SENDER: " + app.station_session.state.archive.record("narrative.entertainment.01.v1").fields.sender and app._archive_page._viewer_sender.visible, "Mail reader presents the supplied sender")
+	check(app._archive_page._viewer_attachment.text == "D7C04004808.VTR" and not app._archive_page._viewer_attachment.disabled and app._archive_page._viewer_footer.visible and not app._archive_page._viewer_body.text.contains("ATTACHMENT:") and not app._archive_page._viewer_body.text.contains("SENDER:") and not app._archive_page._viewer_body.text.contains("//METADATA"), "Mail reader separates attachment, sender and message without private metadata")
+	check(app._archive_page._viewer_body.text.begins_with("I cant really vouch") and app._archive_page._viewer_body.text.contains("20 payloads"), "Mail reader retains the supplied message")
+	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app._archive_page._reader_content.get_parent() == app._archive_page._library_summary.get_parent(), "Integrated reader retains shelf, replaces browser without hidden cells")
+	await process_frame
+	await process_frame
+	check(app._archive_page._contents_frame.get_global_rect().is_equal_approx(bounds) and bounds.grow(1.0).encloses(app._archive_page._viewer_footer.get_global_rect()), "Reader replaces same lower panel, attachment stays inside frame")
+	var before_link: Dictionary = app.station_session.state.export_state()
+	var media_id: String = app.station_session.state.archive.record("narrative.entertainment.01.v1").fields.attachment_id
+	_comms_click(app._archive_page._viewer_attachment.get_global_rect().get_center())
+	check(app.page == "data" and app._archive_page.category == "MEDIA" and app._archive_page.library_id == media_id and app._archive_page._library.size() == 10, "Attachment hyperlink selects exact media without opening it")
+	check(app.station_session.state.export_state() == before_link and not app.station_session.state.archive.record(media_id).read, "Attachment selection is presentation only")
+	# Missing target in a detached snapshot cannot be linked by filename.
+	var position: Dictionary = app._archive_page.position()
+	var missing := DataAlignmentPage.new("amber", position, "narrative.entertainment.01.v1")
+	root.add_child(missing)
+	var index: Array[Dictionary] = app.station_session.state.archive.index_readings()
+	var reduced: Array[Dictionary] = []
+	for entry in index:
+		if entry.id != media_id:
+			reduced.append(entry)
+	var mail: Dictionary = app.station_session.state.archive.record(missing.viewer_id)
+	missing.refresh(reduced, 1, mail)
+	check(missing._viewer_attachment.disabled and missing._viewer_attachment_status.text == "NOT RETAINED LOCALLY" and missing._viewer_attachment._binding.is_empty(), "Missing attachment is informational, not actionable")
+	missing.refresh(index, 2, mail)
+	missing._viewer_attachment.button_down.emit()
+	missing.refresh(reduced, 3, mail)
+	check(missing._viewer_attachment._active_press == 0 and missing._viewer_attachment.disabled, "Attachment disappearance invalidates held command")
+	missing.free()
+	app._archive_page.set_category("CORRESPONDENCE")
+	app._archive_page.select_record("narrative.entertainment.10.v1")
+	_tap_button_signals(app._archive_page._open)
+	_tap_button_signals(app._archive_page._viewer_attachment)
+	check(app.page == "data" and app._archive_page.category == "MEDIA" and app._archive_page.library_id == "narrative.entertainment.media.10.v1", "Last attachment resolves exact media identity")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("NO PAYLOAD"), "Empty media inspection does not claim playback")
+	_tap_button_signals(app._archive_page._categories["SOFTWARE"])
+	check(app.page == "data" and app._archive_page.category == "SOFTWARE", "Binder click in reader opens selected collection")
+	app._archive_page.select_record("narrative.sentryguns.firmware.v1")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("DESIGNATION: TSI-FW/04") and not app._archive_page._viewer_body.text.contains("[ai]"), "Firmware preview opens read-only flavor text without AI marker")
+	app.queue_free()
 	await process_frame
 
 func _test_data_archive_interface() -> void:
@@ -6221,96 +6484,65 @@ func _test_data_archive_interface() -> void:
 	root.add_child(app)
 	await process_frame
 	_press_native(KEY_F20)
-	check(app.page == "data" and app._archive_page._open.disabled, "DATA available with empty local archive")
+	check(app.page == "data" and app._archive_page._dashboard.visible and app._archive_page._generated_open.disabled, "Empty DATA opens dashboard")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page.software_selection.is_empty() and not app._archive_page._software_rows["demo.firmware"].visible, "Normal SOFTWARE contains no fabricated installed entries")
+	check(app.page == "data_software" and app._archive_page.software_selection.is_empty(), "No fabricated installed entries")
 	_right_click()
-	check(app.page == "data", "BACK from SOFTWARE returns to ARCHIVE index")
 	app._dispatch(6)
 	app._open_debug_view()
 	app._configuration_action("test_data")
-	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[5].detail == "UNREAD 5" and app.shell.buttons[4].detail.is_empty() and app.shell.buttons[3].detail.is_empty(), "Explicit developer sample provisioning and unread indicator on new DATA slot")
-	check(app._archive_page._visible.size() == 5 and app._archive_page._categories["ROUTINE"].text.contains("1"), "Default documents exclude routine records")
-	app._archive_page.select_record("sample.software.v1")
-	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app._archive_page.selected_id == "sample.software.v1" and app._archive_page.category == "ALL", "Archive restores non-first selection across workspace change")
+	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[5].detail == "UNREAD 5", "Explicit samples and unread indicator")
 	var before: Dictionary = app.station_session.state.export_state()
 	app._archive_page.set_category("CORRESPONDENCE")
-	check(app._archive_page.selected_id == "sample.correspondence.v1" and app.station_session.state.export_state() == before, "Filter and select without reading or network mutation")
+	app._archive_page.select_record("sample.correspondence.v1")
+	check(app._archive_page._library.size() == 1 and app._archive_page._generated.size() == 1 and app.station_session.state.export_state() == before, "Exclusive partition and read-free selection")
 	app._archive_page._open.button_down.emit()
 	app._archive_page.set_category("SOFTWARE")
+	app._archive_page.select_record("sample.software.v1")
 	app._archive_page._open.button_up.emit()
 	app._archive_page._open.pressed.emit()
-	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read a different record after category change")
+	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read replacement record")
 	app._archive_page.set_category("CORRESPONDENCE")
+	app._archive_page.select_record("sample.correspondence.v1")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Open exact record and mark read")
-	check(app.station_session.state.network.export_state() == before.network, "Offline read does not send network traffic")
-	check(app._archive_page._categories["CORRESPONDENCE"].visible and app._archive_page._workspace_buttons["SOFTWARE"].visible and app._archive_page._viewer_scroll.visible, "Reader retains directory and workspace navigation")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact integrated reader")
+	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader retains shelf, no hidden browser, and reads offline")
 	var read_state: Dictionary = app.station_session.state.export_state()
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page._software_details.text.contains("NOT INSTALLED"), "Software samples are explicitly noninstalled examples")
 	app._archive_page.select_software("demo.utility")
-	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Utility inspection has no unimplemented execution command")
+	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Software inspection unchanged")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Resume software workspace and selection")
+	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Software workspace resumes")
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive tab restores remembered reader")
-	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app._archive_page.software_selection == "demo.utility", "Independent software selection persists across tabs")
-	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app.station_session.state.export_state() == read_state, "Workspace navigation and software inspection do not mutate station state")
+	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive resumes reader")
 	_right_click()
-	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.selected_id == "sample.correspondence.v1", "BACK restores archive selection")
-	# A double-click cannot follow a row binding that changed away and back.
-	var old_row = app._archive_page._rows[0]
-	var first_click := InputEventMouseButton.new()
-	first_click.button_index = MOUSE_BUTTON_LEFT
-	first_click.pressed = true
-	old_row.gui_input.emit(first_click)
-	_tap_button_signals(old_row)
-	app._archive_page.set_category("SOFTWARE")
-	app._archive_page.set_category("CORRESPONDENCE")
-	first_click.double_click = true
-	old_row.gui_input.emit(first_click)
-	_tap_button_signals(old_row)
-	check(app.page == "data", "Rebound row cannot inherit earlier double-click")
-	app._archive_page.set_category("ROUTINE")
-	var row = app._archive_page._rows[0]
+	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.library_id == "sample.correspondence.v1", "BACK restores binder and record")
+	_right_click()
+	check(app.page == "data" and app._archive_page.category.is_empty(), "BACK closes binder to dashboard")
+	var row = app._archive_page._generated_rows[0]
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
 	row.gui_input.emit(click)
 	_tap_button_signals(row)
-	check(app.page == "data", "Single row click only selects")
+	check(app.page == "data" and app.station_session.state.export_state() == read_state, "Generated selection does not read")
 	click.double_click = true
 	row.gui_input.emit(click)
 	_tap_button_signals(row)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Double-click opens exact generated sample viewer")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Generated double-click opens exact report")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume remembered record viewer")
+	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume generated viewer")
 	app._dispatch(5)
-	check(app.page == "data", "Active DATA key returns to register")
-	app._archive_page.set_category("CORRESPONDENCE")
-	_tap_button_signals(app._archive_page._open)
-	app._archive_page.set_category("SOFTWARE")
-	check(app.page == "data" and app._archive_page.category == "SOFTWARE" and app._archive_page.selected_id == "sample.software.v1", "Category change in reader opens chosen index without reading")
-	_tap_button_signals(app._archive_page._open)
-	app._archive_page._index_button.pressed.emit()
-	check(app.page == "data" and app._archive_page.selected_id == "sample.software.v1", "Explicit RECORD INDEX restores selection")
-	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._dispatch(5)
-	check(app.page == "data", "Active DATA shortcut returns from SOFTWARE to archive overview")
-	app._archive_page.set_category("ROUTINE")
-	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data" and app._archive_page.category.is_empty(), "Active DATA key returns to dashboard")
+	app._archive_page.select_record("sample.weather.live")
+	_tap_button_signals(app._archive_page._generated_open)
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	app.station_session.state.archive.advance_to(app.station_session.state.scenario_seconds() + 600)
 	app._refresh_archive()
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app.page == "data" and app._archive_page.category == "ROUTINE" and app._archive_page.selected_id.is_empty(), "Expired remembered reader returns to valid empty index")
+	check(app.page == "data" and app._archive_page.generated_id.is_empty(), "Expired remembered reader returns to valid register")
 	app.queue_free()
 	await process_frame
 

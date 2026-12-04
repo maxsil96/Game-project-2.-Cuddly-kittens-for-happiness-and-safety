@@ -3136,12 +3136,10 @@ func _test_warehouse() -> void:
 			"Warehouse rack and outer label strip remain in disjoint equipment regions")
 		check(label.end.y <= art.position.y if i < 2 else label.position.y >= art.end.y,
 			"Warehouse label strip is away from the rail-facing rack edge")
-		var guides := WarehousePage.rack_access_points(i)
-		var rail_y: float = WarehousePage.RAIL_Y[0] - 3.0 if i < 2 else WarehousePage.RAIL_Y[1] + 3.0
-		var art_edge := art.end.y if i < 2 else art.position.y
-		check(guides[0].y == rail_y and guides[2].y == rail_y and guides[1].y == art_edge
-			and guides[3].y == art_edge and not label.has_point(guides[1]),
-			"Warehouse rack transfer guides connect exposed artwork to near rail")
+		var gauge := WarehousePage.rack_gauge_rect(i)
+		check(label.encloses(gauge) and not art.intersects(gauge)
+			and gauge.get_center().y == label.get_center().y,
+			"Warehouse stock gauge fits centered label strip away from rails")
 		for slot in range(25):
 			var cell := WarehousePage.slot_rect(i, slot)
 			var row := floori(float(slot) / 5.0)
@@ -3150,8 +3148,8 @@ func _test_warehouse() -> void:
 			check(is_equal_approx(cell.end.y - art.position.y, 17.0 + row * 16.0),
 				"Warehouse cassette feet seat on the authored shelf plane")
 		var name_width := Palettes.technical_font().get_string_size(WarehousePage.Model.Inventory.CATEGORIES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		var count_width := Palettes.technical_font().get_string_size("100 / 100", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-		check(name_width + count_width + 18.0 < label.size.x, "Warehouse full category and max count fit separated label columns")
+		check(label.position.x + 9.0 + name_width + 3.0 <= gauge.position.x,
+			"Warehouse full category and gauge fit separated label columns")
 		var full := WarehousePage.occupied_slots(100, 100, i)
 		var less := WarehousePage.occupied_slots(40, 100, i)
 		var middle := WarehousePage.occupied_slots(80, 100, i)
@@ -3159,6 +3157,13 @@ func _test_warehouse() -> void:
 			and middle == WarehousePage.occupied_slots(80, 100, i), "Warehouse deterministic rack occupancy")
 		for slot in less:
 			check(slot in middle and slot in full, "Warehouse depletion is monotonic by slot")
+	check(is_equal_approx(WarehousePage.rack_stock_fraction({"available": true, "stored": 80, "capacity": 100}), 0.8)
+		and WarehousePage.rack_stock_fraction({"available": true, "stored": 0, "capacity": 100}) == 0.0
+		and WarehousePage.rack_stock_fraction({"available": true, "stored": 100, "capacity": 100}) == 1.0,
+		"Warehouse stock gauge uses exact quantity ratio, not rounded graphic occupancy")
+	check(WarehousePage.rack_stock_fraction({"available": false, "capacity": 100}) < 0.0
+		and WarehousePage.rack_stock_fraction({"available": true, "capacity": 100}) < 0.0,
+		"Warehouse gauge distinguishes unavailable and missing readings from zero")
 	_tap_button_signals(view.hit_buttons["STG-01"])
 	check(view.selected_id == "STG-01", "Warehouse selectable rack")
 	var control: Button = view.hit_buttons["command:HND-01"]

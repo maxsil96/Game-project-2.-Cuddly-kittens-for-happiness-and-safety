@@ -10,6 +10,8 @@ const SERVICE := "logistics_warehouse"
 const RACK_ART = preload("res://assets/illustrations/warehouse_storage_rack.svg")
 const RACK_ART_SIZE := Vector2(190, 90)
 const RACK_LABEL_HEIGHT := 22.0
+const RACK_GAUGE_SIZE := Vector2(78, 10)
+const RACK_GAUGE_SEGMENTS := 5
 const RACK_SLOT_ORIGIN := Vector2(13, 5)
 const RACK_SLOT_PITCH := Vector2(33, 16)
 const RACK_SLOT_SIZE := Vector2(29, 12)
@@ -186,16 +188,17 @@ static func rack_label_rect(index: int) -> Rect2:
 	var y := rack.position.y if index < 2 else rack.end.y - RACK_LABEL_HEIGHT
 	return Rect2(Vector2(rack.position.x, y), Vector2(rack.size.x, RACK_LABEL_HEIGHT))
 
-static func rack_access_points(index: int) -> PackedVector2Array:
-	var art := rack_art_rect(index)
-	var rail_y: float = RAIL_Y[0] if index < 2 else RAIL_Y[1]
-	var edge := art.end.y if index < 2 else art.position.y
-	var x := art.get_center().x
-	# Two transfer-guide lips meet the near rail edge without suggesting
-	# a separate vehicle track through the storage frame.
-	var rail_edge := rail_y - 3.0 if index < 2 else rail_y + 3.0
-	return PackedVector2Array([Vector2(x - 5, rail_edge), Vector2(x - 5, edge),
-		Vector2(x + 5, rail_edge), Vector2(x + 5, edge)])
+static func rack_gauge_rect(index: int) -> Rect2:
+	var label := rack_label_rect(index)
+	return Rect2(Vector2(label.end.x - 9.0 - RACK_GAUGE_SIZE.x,
+		label.get_center().y - RACK_GAUGE_SIZE.y * 0.5), RACK_GAUGE_SIZE)
+
+# A negative fraction denotes unavailable telemetry, never empty stock.
+static func rack_stock_fraction(rack: Dictionary) -> float:
+	var capacity := int(rack.get("capacity", 0))
+	if not rack.get("available", false) or not rack.has("stored") or capacity <= 0:
+		return -1.0
+	return clampf(float(rack.stored) / float(capacity), 0.0, 1.0)
 
 static func slot_rect(index: int, slot: int) -> Rect2:
 	var offset := RACK_SLOT_ORIGIN + Vector2(slot % 5, floori(float(slot) / 5.0)) * RACK_SLOT_PITCH
@@ -383,7 +386,6 @@ func _draw_structure(layer: Node2D) -> void:
 		layer.draw_texture_rect(RACK_ART, rack_art_rect(i), false, _color("border_bright"))
 		var rule_y := label.end.y if i < 2 else label.position.y
 		layer.draw_line(Vector2(rect.position.x + 8, rule_y), Vector2(rect.end.x - 8, rule_y), _color("border"), 1.0)
-		layer.draw_multiline(rack_access_points(i), _color("border_bright"), 1.5, true)
 	for i in range(2):
 		var rect: Rect2 = STATIONS[i]
 		_paint_frame(layer, rect)
@@ -439,6 +441,23 @@ static func _staged_total(entry: Dictionary) -> int:
 		total += int(units)
 	return total
 
+func _draw_rack_gauge(layer: Node2D, index: int, fraction: float) -> void:
+	var rect := rack_gauge_rect(index)
+	layer.draw_rect(rect, _color("panel"))
+	var inner := rect.grow(-1.0)
+	if fraction < 0.0:
+		# A muted hatch explicitly distinguishes no reading from zero stock.
+		for x in range(0, int(inner.size.x) - 6, 8):
+			var start := inner.position + Vector2(x, inner.size.y)
+			layer.draw_line(start, start + Vector2(6, -inner.size.y), _color("muted"), 1.0)
+	else:
+		if fraction > 0.0:
+			layer.draw_rect(Rect2(inner.position, Vector2(inner.size.x * fraction, inner.size.y)), _color("accent"))
+		for step in range(1, RACK_GAUGE_SEGMENTS):
+			var x := inner.position.x + inner.size.x * float(step) / float(RACK_GAUGE_SEGMENTS)
+			layer.draw_line(Vector2(x, inner.position.y), Vector2(x, inner.end.y), _color("panel"), 1.0)
+	layer.draw_rect(rect, _color("border_bright") if fraction >= 0.0 else _color("muted"), false, 1.0)
+
 func _draw_readouts(layer: Node2D) -> void:
 	var reporting: bool = _readings.get("reporting", false)
 	_paint_caption(layer, Vector2(580, 29), "AVAILABLE" if reporting else "NO TELEMETRY", 12, "text_bright" if reporting else "warning")
@@ -453,10 +472,9 @@ func _draw_readouts(layer: Node2D) -> void:
 		var label := rack_label_rect(i)
 		var baseline := label.position.y + 16.0
 		_paint_caption(layer, Vector2(label.position.x + 9, baseline), Model.Inventory.CATEGORIES[i], 13, "text")
-		var capacity: int = int(rack.get("capacity", Model.Inventory.CAPACITY))
-		var available: bool = rack.get("available", false)
-		var count := "%03d / %03d" % [rack.stored, capacity] if available else "%s / %03d" % [UNKNOWN, capacity]
-		_paint_right(layer, Vector2(label.end.x - 9, baseline), count, 14, "text_bright" if available else "muted")
+		var fraction := rack_stock_fraction(rack)
+		var available := fraction >= 0.0
+		_draw_rack_gauge(layer, i, fraction)
 		var warning := "NO TELEMETRY" if not available else ("ACCESS BLOCKED" if not rack.get("accessible", true) else "")
 		if not warning.is_empty():
 			var art := rack_art_rect(i)

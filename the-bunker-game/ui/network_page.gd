@@ -72,6 +72,9 @@ class NetworkMap extends Control:
 	var _visual_key: Array = []
 	var _orbital_key: Array = []
 	var _ground_key: Array = []
+	var _backdrop_layer: Node2D
+	var _backdrop_key: Array = []
+	var _frame_key: Array = []
 	var _ground_layer: Node2D
 	var _orbital_layer: Node2D
 	var _border_layer: Node2D
@@ -95,9 +98,8 @@ class NetworkMap extends Control:
 		if key != _visual_key:
 			_visual_key = key
 			queue_redraw()
-			if is_instance_valid(_border_layer):
-				_border_layer.queue_redraw()
 			_rebuild_traffic_segments()
+		_sync_backdrop_and_frame()
 		_sync_ground_layer()
 		var orbital_key := _orbital_signature()
 		if orbital_key != _orbital_key:
@@ -122,7 +124,7 @@ class NetworkMap extends Control:
 	# snapshot every refresh, including all ages, byte counts and capacities.
 	func _visual_signature() -> Array:
 		var active_edges := {}
-		var key: Array = [selection_kind, selection_id, preview_edges.duplicate(),
+		var key: Array = [palette_id, selection_kind, selection_id, preview_edges.duplicate(),
 			preview_nodes.duplicate(), eligible_edges.duplicate(), eligible_nodes.duplicate(),
 			preview_uplink, preview_prefix_count, _shown.duplicate(), chain_marks()]
 		for id in snapshot.nodes:
@@ -186,8 +188,14 @@ class NetworkMap extends Control:
 
 	func _ready() -> void:
 		set_process(false)
-		# Parent draws terrain and clipped links. Ground marks retain their
-		# panorama geometry; orbital marks, frame and traffic draw above.
+		# Preserve original painter order: backdrop, parent connection lists,
+		# then ground/orbital marks, frame and traffic. The backdrop cannot
+		# intercept input; the parent still owns all GUI events.
+		_backdrop_layer = Node2D.new()
+		_backdrop_layer.name = "TerrainBackdrop"
+		_backdrop_layer.show_behind_parent = true
+		add_child(_backdrop_layer)
+		_backdrop_layer.draw.connect(_draw_backdrop)
 		_ground_layer = Node2D.new()
 		_ground_layer.name = "GroundInstallationMarks"
 		add_child(_ground_layer)
@@ -223,8 +231,7 @@ class NetworkMap extends Control:
 		queue_redraw()
 		if is_instance_valid(_orbital_layer):
 			_orbital_layer.queue_redraw()
-		if is_instance_valid(_border_layer):
-			_border_layer.queue_redraw()
+		_sync_backdrop_and_frame()
 		_sync_ground_layer()
 		# A layer that drew at zero size may have no retained commands yet.
 		if is_instance_valid(_ground_layer):
@@ -309,6 +316,7 @@ class NetworkMap extends Control:
 		pan = next
 		_clear_hits()
 		queue_redraw()
+		_sync_backdrop_and_frame()
 		_sync_ground_layer()
 		pan_changed.emit(pan)
 		# No active routes means there is no moving geometry to rebuild.
@@ -534,6 +542,48 @@ class NetworkMap extends Control:
 				marks[id].append("%d/%d %s" % [i + 1, chain.path.edges.size(), phase])
 		return marks
 
+	# The original cropped texture command and fixed map captions are
+	# retained together. Panning changes the source rect, but route,
+	# selection and observation changes alone cannot invalidate them.
+	func _sync_backdrop_and_frame() -> void:
+		if not is_instance_valid(_backdrop_layer) or not is_instance_valid(_border_layer):
+			return
+		var populated := not snapshot.is_empty()
+		var next_backdrop: Array = [populated, size, palette_id, pan]
+		if next_backdrop != _backdrop_key:
+			_backdrop_key = next_backdrop
+			_backdrop_layer.queue_redraw()
+		var next_frame: Array = [populated, size, palette_id]
+		if next_frame != _frame_key:
+			_frame_key = next_frame
+			_border_layer.queue_redraw()
+
+	func _draw_backdrop() -> void:
+		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
+			return
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_backdrop")
+		var factor := view_scale()
+		var extent := visible_extent()
+		var origin := Vector2(maxf(0.0, size.x - extent.x * factor) * 0.5, 0.0)
+		var fill := Colors.color(palette_id, "panel")
+		var muted := Colors.color(palette_id, "muted")
+		var border := Colors.color(palette_id, "border")
+		_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, size), fill)
+		_backdrop_layer.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
+		# One cached imported texture; no live vector rasterization or
+		# per-frame terrain mesh. Tint monochrome artwork with the palette.
+		_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, extent), fill)
+		_backdrop_layer.draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, extent), Rect2(Vector2(pan, 0), extent), muted)
+		_backdrop_layer.draw_line(Vector2(8, 66), Vector2(extent.x - 8, 66), border, 0.8)
+		_label(Vector2(12, 17), "HEO // LOGICAL", muted, 12, _backdrop_layer)
+		_label(Vector2(12, 82), "LEO", muted, 12, _backdrop_layer)
+		_label(Vector2(12, 166), "REGIONAL RELIEF / NTS", muted, 12, _backdrop_layer)
+		_backdrop_layer.draw_set_transform(Vector2.ZERO)
+		if capture != null:
+			capture.end_scope()
+
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
@@ -544,7 +594,6 @@ class NetworkMap extends Control:
 		var extent := visible_extent()
 		var spare := size - extent * _scale_factor
 		_origin = Vector2(maxf(0.0, spare.x) * 0.5, 0.0)
-		draw_rect(Rect2(Vector2.ZERO, size), Colors.color(palette_id, "panel"))
 		draw_set_transform(_origin, 0.0, Vector2.ONE * _scale_factor)
 		var border := Colors.color(palette_id, "border")
 		var muted := Colors.color(palette_id, "muted")
@@ -557,14 +606,6 @@ class NetworkMap extends Control:
 		_hit_uplinks.clear()
 		_hit_glyphs.clear()
 		_hit_labels.clear()
-		# One cached imported texture; no live vector rasterization or
-		# per-frame terrain mesh. Tint monochrome artwork with the palette.
-		draw_rect(Rect2(Vector2.ZERO, extent), fill)
-		draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, extent), Rect2(Vector2(pan, 0), extent), muted)
-		draw_line(Vector2(8, 66), Vector2(extent.x - 8, 66), border, 0.8)
-		_label(Vector2(12, 17), "HEO // LOGICAL", muted, 12)
-		_label(Vector2(12, 82), "LEO", muted, 12)
-		_label(Vector2(12, 166), "REGIONAL RELIEF / NTS", muted, 12)
 		var active_edges := {}
 		var selected_path: Dictionary = {}
 		var marks := chain_marks()

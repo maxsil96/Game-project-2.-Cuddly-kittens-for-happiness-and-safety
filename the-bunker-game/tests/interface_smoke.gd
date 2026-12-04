@@ -3765,7 +3765,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_combined_map", "remote_node": "native_context_map", "logistics": "native_combined_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_combined_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)
@@ -4474,6 +4474,25 @@ func _test_network_pan_layout() -> void:
 	if orbital_id.is_empty():
 		map.free()
 		return
+	# Independent backdrop retains the exact crop and frame through
+	# route/selection changes; map marks remain above the parent.
+	check(map._backdrop_layer.get_parent() == map and map._backdrop_layer.show_behind_parent and map._ground_layer.get_index() > map._backdrop_layer.get_index() and map._border_layer.get_index() < map._traffic_layer.get_index(), "NETWORK preserves backdrop/connection/mark/frame/traffic order")
+	var composition_counts := {"backdrop": 0, "routes": 0, "frame": 0}
+	map._backdrop_layer.draw.connect(func(): composition_counts.backdrop += 1)
+	map.draw.connect(func(): composition_counts.routes += 1)
+	map._border_layer.draw.connect(func(): composition_counts.frame += 1)
+	var backdrop_key: Array = map._backdrop_key
+	var frame_key: Array = map._frame_key
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", orbital_id, contacts.timing_predictions(now - 60))
+	await process_frame
+	await process_frame
+	check(is_same(backdrop_key, map._backdrop_key) and is_same(frame_key, map._frame_key), "Selection preserves backdrop and frame keys")
+	check(composition_counts == {"backdrop": 0, "routes": 1, "frame": 0}, "Selection redraws connections without resubmitting terrain or frame")
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	await process_frame
+	await process_frame
+	for id in composition_counts:
+		composition_counts[id] = 0
 	var orbit_before := map._point(orbital_id)
 	var draw_counts := {"map": 0, "orbitals": 0}
 	map.draw.connect(func(): draw_counts.map += 1)
@@ -4486,6 +4505,7 @@ func _test_network_pan_layout() -> void:
 	if draw_counts.map > 0:
 		check(draw_counts.orbitals == 0, "Pan redraw retains fixed orbital CanvasItem")
 	check(map._point(orbital_id) == orbit_before and is_equal_approx(map.pan, 120.0), "Stable viewport preserves orbital position during deferred pan")
+	check(composition_counts == {"backdrop": 1, "routes": 1, "frame": 0} and is_same(frame_key, map._frame_key) and backdrop_key != map._backdrop_key, "Actual pan refreshes exact crop and connections, not frame")
 	# The main map and regional preview share the original pan geometry.
 	var miniature := NetworkPage.PanoramaOverview.new()
 	miniature.map = map
@@ -4521,7 +4541,10 @@ func _test_network_pan_layout() -> void:
 	check(map._ground_key != ground_key, "Visible ground status change invalidates retained marks")
 	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
 	check(map._ground_key == ground_key, "Restored ground readings recover original display signature")
+	var prior_backdrop: Array = map._backdrop_key
+	var prior_frame: Array = map._frame_key
 	map.size = Vector2(960, 450)
+	check(map._backdrop_key != prior_backdrop and map._frame_key != prior_frame, "Actual map resize changes backdrop and frame dependencies")
 	check(miniature._view_size != view_size and miniature._view_size.is_equal_approx(miniature.viewport_box().size), "Resize changes retained miniature viewport width")
 	miniature.free()
 	map.set_pan(3000.0)

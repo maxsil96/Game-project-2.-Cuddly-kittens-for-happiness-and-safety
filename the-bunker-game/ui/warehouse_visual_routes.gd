@@ -64,6 +64,8 @@ static func overlaps(a: Dictionary, b: Dictionary) -> bool:
 # exact constant footprint extents; at bends use the circumscribed radius.
 # The expanded distance range covers the +/-1 tangent in Rails.pose_at.
 static func swept_bounds(route: Dictionary, from_fraction: float, to_fraction: float) -> Rect2:
+	if float(route.length) <= 0.001:
+		return pose_bounds(Rails.pose_at(route, 0.0))
 	var points: PackedVector2Array = route.points
 	var lo := float(route.length) * minf(from_fraction, to_fraction)
 	var hi := float(route.length) * maxf(from_fraction, to_fraction)

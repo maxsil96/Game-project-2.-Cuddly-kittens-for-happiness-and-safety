@@ -3253,7 +3253,7 @@ func _test_warehouse_motion() -> void:
 	var view := WarehousePage.new()
 	root.add_child(view)
 	view.size = Vector2(960, 440)
-	var standby := {"enabled": true, "reporting": true, "status": "STANDBY"}
+	var standby := {"enabled": true, "reporting": true, "status": "STANDBY", "parked": true}
 	var active := {"enabled": true, "reporting": true, "status": "ACTIVE",
 		"job": {"direction": "INBOUND", "category": "ELECTRICAL", "units": 20, "picked": true},
 		"remaining": 1, "duration": 20}
@@ -3274,14 +3274,17 @@ func _test_warehouse_motion() -> void:
 	var arrived: Vector2 = view.last_observed_poses["HND-01"].position
 	check(view._visual_extra == 1.0 and not view.is_processing() and view._carriage_keys[0][1],
 		"Warehouse interpolation stops at one observed interval without inventing delivery")
-	reading.equipment["HND-01"] = standby
+	var returning := {"enabled": true, "reporting": true, "status": "ACTIVE", "parked": false,
+		"travel": {"kind": "RETURN", "remaining": WarehousePage.RETURN_SECONDS,
+			"duration": WarehousePage.RETURN_SECONDS, "origin": {"job": active.job, "remaining": 0}}}
+	reading.equipment["HND-01"] = returning
 	view.refresh(reading, 1, 1)
 	check(not view._returns[0].is_empty() and view.last_observed_poses["HND-01"].position.is_equal_approx(arrived)
 		and not view._dock_engaged[0] and not view._carriage_keys[0][1],
-		"Warehouse observed delivery begins empty decorative return at destination")
+		"Warehouse observed delivery begins authoritative empty return at destination")
 	view._process(0.5)
 	var on_return: Vector2 = view.last_observed_poses["HND-01"].position
-	check(not on_return.is_equal_approx(arrived), "Warehouse decorative return follows rails")
+	check(not on_return.is_equal_approx(arrived), "Warehouse operational return follows rails")
 	var departure := {"enabled": true, "reporting": true, "status": "ACTIVE",
 		"job": {"direction": "OUTBOUND", "category": "STRUCTURAL", "units": 20, "picked": false},
 		"remaining": 5, "duration": 5}
@@ -3311,13 +3314,19 @@ func _test_warehouse_motion() -> void:
 	loaded.duration = 20
 	reading.equipment["HND-01"] = loaded
 	view.refresh(reading, 4, 0)
-	reading.equipment["HND-01"] = standby
+	returning = returning.duplicate(true)
+	returning.travel.origin.job = loaded.job
+	reading.equipment["HND-01"] = returning
 	view.refresh(reading, 5, 0)
 	check(not view._returns[0].is_empty() and not view._dock_engaged[0],
-		"Warehouse dock remains retracted during decorative parking")
+		"Warehouse dock remains retracted during operational parking")
+	returning = returning.duplicate(true)
+	returning.travel.remaining = 1
+	reading.equipment["HND-01"] = returning
 	view.refresh(reading, 10, 0)
 	check(not view._returns[0].is_empty() and not view._dock_engaged[0], "Warehouse six-second return has not completed after five seconds")
-	view.refresh(reading, 5 + WarehousePage.VISUAL_RETURN_SECONDS, 0)
+	reading.equipment["HND-01"] = standby
+	view.refresh(reading, 5 + WarehousePage.RETURN_SECONDS, 0)
 	check(view._returns[0].is_empty() and view._dock_engaged[0]
 		and view.last_observed_poses["HND-01"].position.is_equal_approx(WarehousePage._dock_position(0)),
 		"Warehouse completed return engages dock only at visible park anchor")
@@ -3347,7 +3356,7 @@ func _test_warehouse() -> void:
 	check(WarehousePage.DOCK_ART.get_size() == Vector2(432, 264)
 		and WarehousePage.DOCK_ENGAGED_ART.get_size() == WarehousePage.DOCK_ART.get_size()
 		and WarehousePage.HANDLER_ART.get_size() == Vector2(160, 72), "Warehouse dock variants and vehicle artwork extents")
-	var standby := {"reporting": true, "status": "STANDBY"}
+	var standby := {"reporting": true, "status": "STANDBY", "parked": true}
 	check(WarehousePage.dock_engaged(standby, standby)
 		and not WarehousePage.dock_engaged({}, standby)
 		and not WarehousePage.dock_engaged(standby, {})
@@ -3510,19 +3519,23 @@ func _test_warehouse() -> void:
 	check(view._task_plans == initial_plans, "Warehouse unchanged observed job retains both phase routes across pickup")
 	var pos := h1.position
 	_tap_button_signals(view.hit_buttons["command:HND-01"])
-	check(h1.visible and h1.position == pos and view._carriage_keys[0] == [true, false, "OFF"]
-		and not view._readings.equipment["HND-01"].has("job"),
-		"Warehouse disabled loaded handler retains last pose without inventing cargo telemetry")
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1]
+		and view._readings.equipment["HND-01"].shutdown_pending
+		and view._readings.equipment["HND-01"].job.picked
+		and session.state.electrical.consumer_reading("HND-01").requested_kw == 5.0,
+		"Warehouse shutdown request retains active loaded pose, power and cargo")
 	app._render()
 	await process_frame
 	view = app._logistics_page
 	h1 = view._carriages[0]
 	h2 = view._carriages[1]
-	check(h1.visible and h1.position == pos and view._carriage_keys[0] == [true, false, "OFF"],
-		"Warehouse last-known OFF position survives station-scoped page rebuild")
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1]
+		and view._readings.equipment["HND-01"].shutdown_pending,
+		"Warehouse shutdown intent and loaded position survive station-scoped page rebuild")
 	_tap_button_signals(view.hit_buttons["command:HND-01"])
-	check(h1.visible and h1.position == pos and view._carriage_keys[0][1],
-		"Warehouse re-enabled handler restores observed cargo at unchanged position")
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1]
+		and not view._readings.equipment["HND-01"].shutdown_pending,
+		"Warehouse cancellation restores ordinary operation at unchanged pose")
 	var captured := session.state.export_state()
 	view._process(99.0)
 	check(h1.position == pos and session.state.export_state() == captured,
@@ -3549,6 +3562,21 @@ func _test_warehouse() -> void:
 			if button.visible:
 				check(view.get_global_rect().grow(1.0).encloses(button.get_global_rect()),
 					"Warehouse hit control remains in workspace")
+	# Finish the current healthy task before isolating at its dock.
+	_tap_button_signals(view.hit_buttons["command:HND-01"])
+	var finishing: Dictionary = session.state.warehouse_readings().equipment["HND-01"]
+	session.advance(float(finishing.remaining))
+	var parking: Dictionary = view._readings.equipment["HND-01"]
+	check(parking.shutdown_pending and parking.travel.kind == "RETURN" and parking.travel.remaining == WarehousePage.RETURN_SECONDS
+		and not view._dock_engaged[0], "Warehouse active shutdown transitions to observed return")
+	session.advance(float(WarehousePage.RETURN_SECONDS - 1))
+	check(view._readings.equipment["HND-01"].shutdown_pending and not view._dock_engaged[0],
+		"Warehouse return cannot isolate or engage dock prematurely")
+	session.advance(1.0)
+	check(view._readings.equipment["HND-01"].status == "OFF" and view._readings.equipment["HND-01"].parked
+		and view._carriage_keys[0] == [true, false, "OFF"]
+		and view.last_observed_poses.get("HND-01", {}).get("position") == WarehousePage._dock_position(0),
+		"Warehouse completed shutdown displays parked OFF handler")
 	app._dispatch(6)
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original

@@ -224,6 +224,8 @@ static func pose_at(route: Dictionary, fraction: float) -> Dictionary:
 		return {}
 	var points: PackedVector2Array = route.points
 	var length: float = route.length
+	if length <= 0.001:
+		return {"position": points[0], "angle": float(route.get("angle", 0.0))}
 	var distance := length * clampf(fraction, 0.0, 1.0)
 	var at := point_along(points, distance)
 	var tangent := point_along(points, minf(length, distance + 1.0)) - point_along(points, maxf(0.0, distance - 1.0))

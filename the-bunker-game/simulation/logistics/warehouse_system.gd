@@ -17,6 +17,8 @@ const DESCRIPTIONS := {"HND-01": "WAREHOUSE HANDLER 01", "HND-02": "WAREHOUSE HA
 	"DCK-01": "WAREHOUSE MAINTENANCE DOCK 01", "DCK-02": "WAREHOUSE MAINTENANCE DOCK 02"}
 const SUPPLY_EPS := 0.0000001
 const POSITION_SECONDS := 8
+const RETURN_SECONDS := 6
+const REDEPLOY_SECONDS := 8
 const EXTERNAL_HANDOFF_SECONDS := 2
 const RECEIVING_LOAD_SECONDS := 2
 const DISPATCH_UNLOAD_SECONDS := 2
@@ -29,6 +31,8 @@ var _operable: Dictionary = {}
 var _accessible: Dictionary = {}
 # Timers contain remaining active seconds for the current phase only.
 var _timers: Dictionary = {}
+# Separate operational travel clock; task timers and custody remain frozen during return/redeployment.
+var _parking: Dictionary = {}
 var _outbound_streak := 0
 var _dirty := true
 var _last_ready: Array = []
@@ -41,6 +45,8 @@ func _init() -> void:
 	for id in CONSUMERS:
 		_enabled[id] = true
 		_operable[id] = true
+	for id in Inventory.HANDLERS:
+		_parking[id] = {"mode": "PARKED", "remaining": 0, "shutdown": false, "origin": {}}
 
 static func handoff_seconds(_units: int) -> int:
 	return EXTERNAL_HANDOFF_SECONDS
@@ -73,7 +79,19 @@ func _usable(id: String) -> bool:
 func set_enabled(id: String, enabled: bool) -> bool:
 	if id not in CONSUMERS:
 		return false
-	_enabled[id] = enabled
+	if id in Inventory.HANDLERS:
+		var parking: Dictionary = _parking[id]
+		if enabled:
+			_enabled[id] = true
+			parking.shutdown = false
+		elif parking.mode == "PARKED":
+			_enabled[id] = false
+			parking.shutdown = false
+		else:
+			# Actual isolation happens only on confirmed arrival.
+			parking.shutdown = true
+	else:
+		_enabled[id] = enabled
 	_dirty = true
 	return true
 
@@ -115,8 +133,14 @@ func begin_release(category: String, units: int) -> bool:
 	return true
 
 func cancel_unpicked(handler: String) -> bool:
+	if handler not in Inventory.HANDLERS or _parking[handler].mode == "REDEPLOY":
+		return false
+	var job := _inventory.handler_job(handler)
+	var remaining := int(_timers.get(handler, 0))
 	if not _inventory.cancel_handler(handler):
 		return false
+	if _parking[handler].mode == "WORK":
+		_set_motion(handler, "AWAY", 0, {"job": job, "remaining": remaining})
 	_timers.erase(handler)
 	_dirty = true
 	return true
@@ -146,6 +170,28 @@ func _candidate(direction: String, ready_stations: Array) -> Dictionary:
 			return {"direction": direction, "category": category, "units": units}
 	return {}
 
+func _set_motion(id: String, mode: String, remaining: int = 0, origin: Dictionary = {}) -> void:
+	var parking: Dictionary = _parking[id]
+	parking.mode = mode
+	parking.remaining = remaining
+	parking.origin = origin
+
+func _task_origin(id: String) -> Dictionary:
+	return {"job": _inventory.handler_job(id), "remaining": int(_timers[id])}
+
+func _start_return(id: String, origin: Dictionary) -> void:
+	_set_motion(id, "RETURN", RETURN_SECONDS, origin)
+
+func _endpoint_ready(id: String, ready_stations: Array) -> bool:
+	if not _work_available(id):
+		return false
+	var job := _inventory.handler_job(id)
+	if job.direction == Inventory.INBOUND and not job.picked:
+		return RECEIVING in ready_stations
+	if job.direction == Inventory.OUTBOUND and job.picked:
+		return DISPATCH in ready_stations
+	return true
+
 # The caller supplies availability for new assignments from the current
 # electrical boundary (standby supply or an equivalent explicit capability).
 # Already committed tasks are NEVER reassigned on a power change.
@@ -159,16 +205,29 @@ func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPAT
 	_last_ready = ready
 	_last_stations = ready_stations.duplicate()
 	_dirty = false
-	var assigned := false
+	var changed := false
+	var eligible: Array = []
+	for id in Inventory.HANDLERS:
+		var parking: Dictionary = _parking[id]
+		if parking.mode == "WORK" and parking.shutdown and _usable(id) and not _endpoint_ready(id, ready_stations):
+			_start_return(id, _task_origin(id))
+			changed = true
+		elif parking.mode == "PARKED" and _timers.has(id) and id in ready and not parking.shutdown and _endpoint_ready(id, ready_stations):
+			# Rejoin the abstract interrupted phase anchor before spending
+			# any of the preserved task time. No cargo transition here.
+			_set_motion(id, "REDEPLOY", REDEPLOY_SECONDS, _task_origin(id))
+			changed = true
+		if id in ready and not parking.shutdown:
+			eligible.append(id)
 	var busy_in := false
 	var busy_out := false
-	for id in ready:
+	for id in eligible:
 		var job := _inventory.handler_job(id)
 		if not job.is_empty():
 			busy_in = busy_in or job.direction == Inventory.INBOUND
 			busy_out = busy_out or job.direction == Inventory.OUTBOUND
-	for id in ready:
-		if _timers.has(id):
+	for id in eligible:
+		if _timers.has(id) or _parking[id].mode not in ["PARKED", "AWAY", "RETURN"]:
 			continue
 		var inbound := _candidate(Inventory.INBOUND, ready_stations)
 		var outbound := _candidate(Inventory.OUTBOUND, ready_stations)
@@ -178,7 +237,7 @@ func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPAT
 			break
 		var choose_in := outbound.is_empty()
 		if not inbound.is_empty() and not outbound.is_empty():
-			if ready.size() == 1:
+			if eligible.size() == 1:
 				choose_in = _outbound_streak >= 2
 			else:
 				# Prefer a direction not already served by a ready handler.
@@ -186,9 +245,10 @@ func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPAT
 		var job: Dictionary = inbound if choose_in else outbound
 		if not _inventory.reserve_handler(id, job.direction, job.category, job.units):
 			assert(false, "Warehouse candidate lost its reservation")
-			return assigned
+			return changed
 		_timers[id] = handler_leg_seconds(job, false)
-		assigned = true
+		_set_motion(id, "WORK")
+		changed = true
 		if choose_in:
 			_outbound_streak = 0
 			busy_in = true
@@ -196,9 +256,15 @@ func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPAT
 			if not inbound.is_empty():
 				_outbound_streak = mini(2, _outbound_streak + 1)
 			busy_out = true
-	return assigned
+	# Ordinary return is interruptible by a new assignment; a requested
+	# shutdown is not. AWAY is only a same-boundary completion/cancel state.
+	for id in Inventory.HANDLERS:
+		if _parking[id].mode == "AWAY":
+			_start_return(id, _parking[id].origin)
+			changed = true
+	return changed
 
-func _phase_available(id: String) -> bool:
+func _work_available(id: String) -> bool:
 	if not _usable(id) or not _timers.has(id):
 		return false
 	if id in [RECEIVING, DISPATCH]:
@@ -207,6 +273,16 @@ func _phase_available(id: String) -> bool:
 	if job.direction == Inventory.INBOUND:
 		return _accessible[job.category] if job.picked else _usable(RECEIVING)
 	return _usable(DISPATCH) if job.picked else _accessible[job.category]
+
+func _phase_available(id: String) -> bool:
+	if id in Inventory.HANDLERS:
+		if not _usable(id):
+			return false
+		if _parking[id].mode in ["RETURN", "REDEPLOY"]:
+			return true
+		if _parking[id].mode != "WORK":
+			return false
+	return _work_available(id)
 
 func requested_kw(id: String) -> float:
 	if id not in CONSUMERS or not _usable(id):
@@ -256,7 +332,7 @@ func reconcile_supply(allocation: Dictionary) -> bool:
 func _phase_supplied(id: String, allocation: Dictionary) -> bool:
 	if not _phase_available(id) or not _supplied(id, allocation):
 		return false
-	if id not in Inventory.HANDLERS:
+	if id not in Inventory.HANDLERS or _parking[id].mode in ["RETURN", "REDEPLOY"]:
 		return true
 	var job := _inventory.handler_job(id)
 	# Powered station access is needed during pickup from receiving or
@@ -277,13 +353,20 @@ func advance_interval(allocation: Dictionary) -> bool:
 		var value: Variant = allocation.get(id)
 		if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0.0 or float(value) > demand + SUPPLY_EPS:
 			return false
-	if _timers.is_empty():
+	if _timers.is_empty() and _parking["HND-01"].mode not in ["RETURN", "REDEPLOY"] and _parking["HND-02"].mode not in ["RETURN", "REDEPLOY"]:
 		return true
+	var travelling: Array = []
 	for id in ORDINARY_CONSUMERS:
-		if _phase_supplied(id, allocation):
+		if not _phase_supplied(id, allocation):
+			continue
+		if id in Inventory.HANDLERS and _parking[id].mode in ["RETURN", "REDEPLOY"]:
+			travelling.append(id)
+		else:
 			advancing.append(id)
 	for id in advancing:
 		_timers[id] -= 1
+	for id in travelling:
+		_parking[id].remaining -= 1
 	# Fixed completion order: external acceptance, release, then HND-01/02.
 	# Newly admitted or newly unblocked work never consumes the elapsed second.
 	for id in [RECEIVING, DISPATCH, "HND-01", "HND-02"]:
@@ -309,6 +392,19 @@ func advance_interval(allocation: Dictionary) -> bool:
 				var placed := _inventory.place(id)
 				assert(placed)
 				_timers.erase(id)
+				_set_motion(id, "AWAY", 0, {"job": job, "remaining": 0})
+		_dirty = true
+	for id in travelling:
+		var parking: Dictionary = _parking[id]
+		if parking.remaining != 0:
+			continue
+		if parking.mode == "RETURN":
+			_set_motion(id, "PARKED")
+			if parking.shutdown:
+				_enabled[id] = false
+				parking.shutdown = false
+		else:
+			_set_motion(id, "WORK")
 		_dirty = true
 	return true
 
@@ -334,6 +430,18 @@ func readings(allocation: Dictionary) -> Dictionary:
 		var entry := {"id": id, "enabled": _enabled[id], "requested_kw": requested_kw(id),
 			"delivered_kw": float(allocation.get(id, 0.0)), "reporting": powered,
 			"status": "OFF" if not _enabled[id] else ("UNAVAILABLE" if not powered else "STANDBY")}
+		if id in Inventory.HANDLERS:
+			var parking: Dictionary = _parking[id]
+			# Command intent is available independently of equipment supply.
+			entry["enabled"] = _enabled[id] and not parking.shutdown
+			entry["shutdown_pending"] = parking.shutdown
+			# OFF confirms a completed parking/isolation sequence, not live cargo.
+			if not _enabled[id] or powered:
+				entry["parked"] = parking.mode == "PARKED"
+			if powered and parking.mode in ["RETURN", "REDEPLOY"]:
+				entry["travel"] = {"kind": parking.mode, "remaining": parking.remaining,
+					"duration": RETURN_SECONDS if parking.mode == "RETURN" else REDEPLOY_SECONDS,
+					"origin": parking.origin.duplicate(true)}
 		if id in DOCKS:
 			# Physical dock repair and condition observations are not installed.
 			entry["maintenance_supported"] = false
@@ -354,6 +462,13 @@ func readings(allocation: Dictionary) -> Dictionary:
 					entry["phase_remaining"] = remaining if remaining <= dwell else remaining - dwell
 					entry["task_duration"] = handler_leg_seconds(job, false) + handler_leg_seconds(job, true)
 					entry["task_remaining"] = remaining if job.picked else remaining + handler_leg_seconds(job, true)
+			if id in Inventory.HANDLERS:
+				var parking: Dictionary = _parking[id]
+				if parking.mode in ["RETURN", "REDEPLOY"]:
+					entry["status"] = "ACTIVE"
+				elif parking.mode == "PARKED" and not job.is_empty():
+					entry["status"] = "BLOCKED"
+					entry["phase"] = "SUSPENDED"
 			if id == RECEIVING or id == DISPATCH:
 				var staged: Dictionary = inventory.receiving if id == RECEIVING else inventory.dispatch
 				entry["staged"] = staged.duplicate()
@@ -365,7 +480,7 @@ func export_state() -> Dictionary:
 	return {"inventory": _inventory.export_state(), "demand": _demand.duplicate(),
 		"enabled": _enabled.duplicate(), "operable": _operable.duplicate(),
 		"accessible": _accessible.duplicate(), "timers": _timers.duplicate(),
-		"outbound_streak": _outbound_streak}
+		"outbound_streak": _outbound_streak, "parking": _parking.duplicate(true)}
 
 static func _valid_flags(value: Variant, ids: Array) -> bool:
 	if not value is Dictionary or value.size() != ids.size():
@@ -375,8 +490,18 @@ static func _valid_flags(value: Variant, ids: Array) -> bool:
 			return false
 	return true
 
+static func _valid_origin(origin: Dictionary) -> bool:
+	if origin.size() != 2 or not origin.get("remaining") is int or not origin.get("job") is Dictionary:
+		return false
+	var job: Dictionary = origin.job
+	if job.size() != 4 or job.get("direction") not in [Inventory.INBOUND, Inventory.OUTBOUND] or job.get("category") not in Inventory.CATEGORIES:
+		return false
+	if not job.get("units") is int or job.units <= 0 or job.units > Inventory.HANDLER_CAPACITY or not job.get("picked") is bool:
+		return false
+	return origin.remaining >= 0 and origin.remaining <= handler_leg_seconds(job, job.picked)
+
 func restore_state(state: Dictionary) -> bool:
-	if state.size() != 7 or not state.get("inventory") is Dictionary:
+	if state.size() != 8 or not state.get("inventory") is Dictionary:
 		return false
 	var candidate := Inventory.new()
 	if not candidate.restore_state(state.inventory):
@@ -406,12 +531,42 @@ func restore_state(state: Dictionary) -> bool:
 			return false
 	if active != timers.size():
 		return false
+	var parking_state: Variant = state.get("parking")
+	if not parking_state is Dictionary or parking_state.size() != Inventory.HANDLERS.size():
+		return false
+	for id in Inventory.HANDLERS:
+		var parking: Variant = parking_state.get(id)
+		if not parking is Dictionary or parking.size() != 4 or not parking.get("shutdown") is bool or not parking.get("remaining") is int or not parking.get("origin") is Dictionary:
+			return false
+		var mode: Variant = parking.get("mode")
+		if mode not in ["PARKED", "WORK", "AWAY", "RETURN", "REDEPLOY"]:
+			return false
+		var has_task: bool = timers.has(id)
+		var remaining: int = parking.remaining
+		if not state.enabled[id] and (mode != "PARKED" or parking.shutdown):
+			return false
+		if mode == "PARKED" and parking.shutdown:
+			return false
+		if mode == "WORK" and not has_task or mode == "AWAY" and has_task or mode == "REDEPLOY" and not has_task:
+			return false
+		var maximum: int = RETURN_SECONDS if mode == "RETURN" else (REDEPLOY_SECONDS if mode == "REDEPLOY" else 0)
+		if (maximum == 0 and remaining != 0) or (maximum > 0 and (remaining <= 0 or remaining > maximum)):
+			return false
+		var origin: Dictionary = parking.origin
+		if mode in ["RETURN", "REDEPLOY", "AWAY"]:
+			if not _valid_origin(origin):
+				return false
+			if has_task and (origin.job != candidate.handler_job(id) or origin.remaining != timers[id]):
+				return false
+		elif not origin.is_empty():
+			return false
 	_inventory = candidate
 	_demand = demand.duplicate()
 	_enabled = state.enabled.duplicate()
 	_operable = state.operable.duplicate()
 	_accessible = state.accessible.duplicate()
 	_timers = timers.duplicate()
+	_parking = parking_state.duplicate(true)
 	_outbound_streak = streak
 	_dirty = true
 	_last_ready = []

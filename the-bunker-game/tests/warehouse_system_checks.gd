@@ -90,10 +90,39 @@ static func run(check: Callable) -> void:
 		and owner.export_state().inventory.handlers[H2].picked, "Warehouse rack unload retains cargo until completion")
 	check.call(_step(owner, 1) and owner.export_state().inventory.stored[E] == 100,
 		"Warehouse rack unload completes after three supplied seconds")
+	var suspended_time: int = owner.export_state().timers[H1]
+	check.call(owner.set_enabled(H1, false), "Warehouse accepts graceful shutdown request on blocked loaded task")
+	owner.reconcile([H1, H2])
+	var returning := owner.export_state()
+	check.call(returning.parking[H1].mode == "RETURN" and returning.parking[H1].remaining == Warehouse.RETURN_SECONDS
+		and returning.enabled[H1] and returning.parking[H1].shutdown and owner.requested_kw(H1) == 5.0,
+		"Warehouse blocked loaded handler returns on its own drive before isolation")
+	var return_restore := Warehouse.new()
+	check.call(return_restore.restore_state(returning) and _step(return_restore, 1, [], [H1, H2])
+		and _step(owner, 1, [], [H1, H2]) and return_restore.export_state() == owner.export_state()
+		and owner.export_state() == returning, "Warehouse interrupted return freezes both timers and survives restore")
+	check.call(_step(owner, Warehouse.RETURN_SECONDS - 1) and owner.export_state().enabled[H1]
+		and owner.export_state().parking[H1].remaining == 1, "Warehouse no early isolation during return")
+	check.call(_step(owner, 1) and not owner.export_state().enabled[H1]
+		and owner.export_state().parking[H1].mode == "PARKED"
+		and owner.export_state().inventory.handlers[H1].picked
+		and owner.export_state().timers[H1] == suspended_time and owner.requested_kw(H1) == 0.0,
+		"Warehouse parked OFF preserves loaded task, time and cargo")
+	check.call(owner.set_enabled(H1, true) and _step(owner, 2)
+		and owner.export_state().parking[H1].mode == "PARKED"
+		and owner.export_state().timers[H1] == suspended_time and owner.requested_kw(H1) == 1.0,
+		"Warehouse re-enabled blocked task waits at dock at standby power")
 	check.call(owner.set_operable_for_scenario(Warehouse.DISPATCH, true)
-		and owner.set_enabled(H1, false) and _step(owner, 7)
-		and owner.export_state().timers[H1] == Warehouse.loaded_travel_seconds(20) + Warehouse.DISPATCH_UNLOAD_SECONDS, "Warehouse manual isolation retains cargo")
-	check.call(owner.set_enabled(H1, true) and _step(owner, Warehouse.loaded_travel_seconds(20))
+		and _step(owner, Warehouse.REDEPLOY_SECONDS - 1)
+		and owner.export_state().parking[H1].mode == "REDEPLOY"
+		and owner.export_state().timers[H1] == suspended_time, "Warehouse redeployment preserves task clock")
+	var redeploy_snapshot := owner.export_state()
+	var redeploy_restore := Warehouse.new()
+	check.call(redeploy_restore.restore_state(redeploy_snapshot) and _step(redeploy_restore, 1)
+		and _step(owner, 1) and redeploy_restore.export_state() == owner.export_state()
+		and owner.export_state().parking[H1].mode == "WORK"
+		and owner.export_state().timers[H1] == suspended_time, "Warehouse resumes original task only after redeployment boundary")
+	check.call(_step(owner, Warehouse.loaded_travel_seconds(20))
 		and owner.export_state().inventory.dispatch[M] == 0, "Warehouse reaches dispatch before unloading")
 	for id in Warehouse.CONSUMERS:
 		dwell_supply[id] = owner.requested_kw(id)
@@ -129,6 +158,39 @@ static func run(check: Callable) -> void:
 		"Warehouse third single-handler task serves waiting inbound")
 	check.call(_step(owner, 28, [H1]) and owner.export_state().inventory.stored[E] == 100,
 		"Warehouse bounded inbound waiting")
+	# Healthy shutdown finishes work, prevents new admissions and powers
+	# the return even if another demand is waiting.
+	owner = Warehouse.new()
+	check.call(owner.request_outbound(M, 40), "Warehouse graceful shutdown workload")
+	check.call(_step(owner, 1, [H1]) and owner.set_enabled(H1, false)
+		and owner.requested_kw(H1) == 5.0 and owner.export_state().parking[H1].shutdown,
+		"Warehouse active shutdown intent does not isolate drive")
+	check.call(owner.set_enabled(H1, true) and not owner.export_state().parking[H1].shutdown
+		and owner.set_enabled(H1, false), "Warehouse cancels and can reissue shutdown")
+	check.call(_step(owner, 27, [H1]) and owner.export_state().inventory.dispatch[M] == 20
+		and owner.export_state().inventory.handlers.is_empty(), "Warehouse shutdown completes existing viable task only")
+	owner.reconcile([H1])
+	check.call(owner.export_state().parking[H1].mode == "RETURN"
+		and owner.export_state().parking[H1].remaining == Warehouse.RETURN_SECONDS, "Warehouse shutdown return admitted at delivery boundary")
+	check.call(owner.set_operable_for_scenario(H1, false) and _step(owner, 3, [H1])
+		and owner.export_state().parking[H1].remaining == Warehouse.RETURN_SECONDS
+		and owner.export_state().enabled[H1], "Warehouse disabling fault cannot assert parking")
+	check.call(owner.set_operable_for_scenario(H1, true) and _step(owner, Warehouse.RETURN_SECONDS, [H1])
+		and owner.export_state().parking[H1].mode == "PARKED" and not owner.export_state().enabled[H1]
+		and owner.export_state().inventory.dispatch[M] == 20, "Warehouse healthy recovery finishes parking before isolation")
+	check.call(owner.set_enabled(H1, true) and _step(owner, 28, [H1])
+		and owner.export_state().inventory.dispatch[M] == 40, "Warehouse re-enabled parked handler admits new work")
+	owner.reconcile([H1])
+	check.call(owner.export_state().parking[H1].mode == "RETURN" and owner.requested_kw(H1) == 5.0,
+		"Warehouse ordinary idle return is authoritative and powered")
+	check.call(owner.begin_release(M, 20) and owner.request_outbound(E, 1)
+		and _step(owner, Warehouse.handoff_seconds(20), [H1])
+		and _step(owner, 1, [H1]) and owner.export_state().parking[H1].mode == "WORK",
+		"Warehouse new assignment interrupts ordinary idle return")
+	var corrupt := owner.export_state()
+	corrupt.parking[H1].mode = "PARKED"
+	corrupt.parking[H1].remaining = 1
+	check.call(not Warehouse.new().restore_state(corrupt), "Warehouse rejects incoherent parking timer")
 
 static func run_station(check: Callable) -> void:
 	var session := Session.new()
@@ -188,9 +250,12 @@ static func run_station(check: Callable) -> void:
 			"Warehouse independent elapsed allocation")
 		check.call(not state.warehouse_readings().equipment[H1].reporting
 			and not state.warehouse_readings().equipment[H1].has("job"), "Warehouse no live cargo reading through shed supply")
+		var shutdown_timer: int = state.warehouse.export_state().timers[H2]
 		check.call(session.warehouse_command("disable", H2).accepted
-			and state.electrical.consumer_reading(H2).requested_kw == 0.0,
-			"Warehouse validated isolation affects power without advancing")
+			and state.electrical.consumer_reading(H2).requested_kw == 5.0
+			and state.warehouse.export_state().parking[H2].shutdown
+			and state.warehouse.export_state().timers[H2] == shutdown_timer,
+			"Warehouse validated shutdown preserves active power and task time without advancing")
 		before = state.warehouse.export_state()
 		check.call(not session.warehouse_command("inject", H2).accepted
 			and not session.warehouse_command("disable", "UNKNOWN").accepted

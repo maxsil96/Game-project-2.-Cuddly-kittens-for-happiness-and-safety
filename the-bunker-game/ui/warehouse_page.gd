@@ -72,7 +72,7 @@ var traversal_preview := false
 var _task_plans: Array[Dictionary] = [{}, {}]
 var _position_limited: Array[bool] = [false, false]
 var _route_search_clear := true
-const VISUAL_RETURN_SECONDS := 6
+const RETURN_SECONDS := Model.RETURN_SECONDS
 var _observed_second := -1
 var _motion_rate := 0
 var _visual_extra := 0.0
@@ -331,23 +331,40 @@ static func _job_key(entry: Dictionary) -> Array:
 static func _completed_pose(old: Dictionary, plan: Dictionary, gap: int) -> Dictionary:
 	# Only infer the delivery anchor at a directly observed completion
 	# boundary, not after unobserved multi-task history.
-	if gap != 1 or old.get("status", "") != "ACTIVE" or old.get("remaining", 0) != 1:
+	if gap != 1 or old.get("status", "") != "ACTIVE" or old.get("remaining", 0) != 1 or not old.get("travel", {}).is_empty():
 		return {}
 	if not old.get("job", {}).get("picked", false) or plan.is_empty():
 		return {}
 	return RailTopology.pose_at(plan.loaded, 1.0)
 
-func _return_entry(info: Dictionary) -> Dictionary:
-	var remaining := VISUAL_RETURN_SECONDS - maxi(0, _observed_second - int(info.get("started", _observed_second)))
-	return {"status": "ACTIVE", "job": {"picked": true, "units": VISUAL_RETURN_SECONDS},
-		"duration": VISUAL_RETURN_SECONDS, "remaining": maxi(0, remaining)}
+# Travel is an owner observation. The synthetic picked leg is only an
+# adapter for the visual clearance planner, never a cargo reading.
+func _travel_entry(entry: Dictionary) -> Dictionary:
+	var travel: Dictionary = entry.travel
+	return {"status": entry.status, "job": {"picked": true, "units": travel.duration},
+		"duration": travel.duration, "remaining": travel.remaining}
 
-func _return_candidates(index: int, start: Dictionary) -> Array[Dictionary]:
+func _origin_pose(origin: Dictionary, plan: Dictionary) -> Dictionary:
+	var job: Dictionary = origin.job
+	var dwell := Model.transfer_dwell_seconds(job, job.picked)
+	var entry := {"job": job, "remaining": origin.remaining,
+		"duration": Model.handler_leg_seconds(job, job.picked), "transfer_dwell_seconds": dwell}
+	return VisualRoutes.pose(plan, entry)
+
+func _travel_candidates(index: int, start: Dictionary, kind: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if start.is_empty():
 		return result
+	if Vector2(start.position).is_equal_approx(_dock_position(index)):
+		return [{"loaded": {"points": PackedVector2Array([_dock_position(index)]), "length": 0.0, "angle": PI * 0.5}}]
 	for route in _rail_topology.routes_from_position(start.position, RailTopology.dock_node(index)):
-		if float(route.length) > 0.001:
+		if kind == "REDEPLOY":
+			var reversed := route.duplicate()
+			var points: PackedVector2Array = route.points.duplicate()
+			points.reverse()
+			reversed.points = points
+			result.append({"loaded": reversed})
+		else:
 			result.append({"loaded": route})
 	return result
 
@@ -357,8 +374,10 @@ func _coordinate_routes(entries: Array) -> void:
 	var bases: Array[Dictionary] = [{}, {}]
 	var alternatives: Array = [[], []]
 	var stationary: Array = [{}, {}]
-	var effective: Array = entries.duplicate()
-	var returns: Array[Dictionary] = [{}, {}]
+	var effective: Array = [{}, {}]
+	var travels: Array[Dictionary] = [{}, {}]
+	var work_plans: Array[Dictionary] = [{}, {}]
+	var plan_keys: Array = [[], []]
 	var changed := false
 	var gap := _observed_second - int(route_memory.get("stamp", _observed_second))
 	for i in range(2):
@@ -370,67 +389,69 @@ func _coordinate_routes(entries: Array) -> void:
 		var old_job: Dictionary = old.get("job", {})
 		var known: bool = entry.get("reporting", false)
 		var key := _job_key(entry)
-		var old_key := _job_key(old)
+		var old_key: Array = _job_key(old) if old.get("reporting", false) else previous.get("job_key", [])
 		var plan: Dictionary = previous.get("plan", {})
-		var old_return: Dictionary = previous.get("return", {})
+		var plan_key: Array = previous.get("plan_key", [])
+		var old_travel: Dictionary = previous.get("return", {})
+		var travel: Dictionary = entry.get("travel", {})
 		var complete := _completed_pose(old, plan, gap)
-		var new_job: bool = not job.is_empty() and (key != old_key or plan.is_empty()
-			or (not job.picked and old_job.get("picked", false))
-			or (job.get("picked", false) == old_job.get("picked", false) and int(entry.get("remaining", 0)) > int(old.get("remaining", 0))))
+		var new_job := false
 		if handler_off(entry):
-			stationary[i] = last_observed_poses.get(id, {})
-			bases[i] = plan
-		elif not known:
-			bases[i] = {}
-		elif job.is_empty():
-			var returning: Dictionary = old_return
-			if not returning.is_empty() and _return_entry(returning).remaining <= 0:
-				returning = {}
-			elif returning.is_empty():
-				var start: Dictionary = complete
-				if start.is_empty() and handler_off(old) and gap >= 0 and gap <= 1:
-					start = last_observed_poses.get(id, {})
-				var candidates := _return_candidates(i, start)
-				if not candidates.is_empty():
-					returning = {"started": _observed_second, "plan": candidates[0]}
-					_motion_offsets[i] = _visual_extra
-					alternatives[i] = candidates
-					changed = true
-			returns[i] = returning
-			if returning.is_empty():
-				stationary[i] = carriage_pose(i, entry)
+			if entry.get("parked", false):
+				stationary[i] = {"position": _dock_position(i), "angle": PI * 0.5}
 			else:
-				effective[i] = _return_entry(returning)
-				bases[i] = returning.plan
-				stationary[i] = VisualRoutes.pose(bases[i], effective[i])
+				stationary[i] = last_observed_poses.get(id, {})
+		elif not known:
+			pass
+		elif not travel.is_empty():
+			var origin: Dictionary = travel.origin
+			var origin_key := _job_key({"job": origin.job})
+			if plan.is_empty() or plan_key != origin_key:
+				plan = task_plan(_rail_topology, i, origin.job)
+				plan_key = origin_key
+			var travel_plan: Dictionary = old_travel.get("plan", {})
+			if travel_plan.is_empty() or old_travel.get("kind") != travel.kind or old_travel.get("origin") != origin or int(travel.remaining) > int(old_travel.get("remaining", 0)):
+				var origin_pose := _origin_pose(origin, plan)
+				var candidates := _travel_candidates(i, origin_pose, travel.kind)
+				travel_plan = candidates[0] if not candidates.is_empty() else {}
+				alternatives[i] = candidates
+				_motion_offsets[i] = _visual_extra
+				changed = true
+			travels[i] = travel.duplicate(true)
+			effective[i] = _travel_entry(entry)
+			bases[i] = travel_plan
+			stationary[i] = VisualRoutes.pose(travel_plan, effective[i])
+		elif entry.get("parked", false) or job.is_empty():
+			stationary[i] = {"position": _dock_position(i), "angle": PI * 0.5}
 		else:
+			new_job = plan.is_empty() or key != plan_key or key != old_key or (not job.picked and old_job.get("picked", false)) \
+				or (job.picked == old_job.get("picked", false) and int(entry.get("remaining", 0)) > int(old.get("remaining", 0)) and old.get("reporting", false))
+			# Resuming a suspended job uses the original phase anchor.
+			if new_job and key == plan_key and (old_travel.get("kind") == "REDEPLOY" or (old.get("parked", false) and old_key == key)):
+				new_job = false
 			if new_job:
 				_motion_offsets[i] = _visual_extra
-				var resume: bool = handler_off(old) and not plan.is_empty() and previous.get("job_key", []) == key
-				if resume:
-					new_job = false
-				else:
-					var start: Dictionary = {}
-					if not job.picked and is_zero_approx(VisualRoutes.phase(entry)) and gap >= 0 and gap <= 1:
-						start = complete
-						if start.is_empty() and not old_return.is_empty():
-							# Interrupt at the last displayed position, not at
-							# a predicted hidden future position.
-							start = last_observed_poses.get(id, {})
-							if start.is_empty():
-								start = VisualRoutes.pose(old_return.plan, _return_entry(old_return))
-					var candidates := task_candidates(_rail_topology, i, job, start)
-					if candidates.is_empty():
-						candidates = task_candidates(_rail_topology, i, job)
-					plan = candidates[0] if not candidates.is_empty() else {}
-					if not job.picked and is_zero_approx(VisualRoutes.phase(entry)):
-						alternatives[i] = candidates
+				var departure: Dictionary = {}
+				if not job.picked and is_zero_approx(VisualRoutes.phase(entry)) and gap >= 0 and gap <= 1:
+					departure = complete
+					if departure.is_empty() and not old.get("parked", false) and old_travel.get("kind") == "RETURN" and int(old_travel.get("remaining", 0)) > gap:
+						departure = last_observed_poses.get(id, {})
+				var candidates := task_candidates(_rail_topology, i, job, departure)
+				if candidates.is_empty():
+					candidates = task_candidates(_rail_topology, i, job)
+				plan = candidates[0] if not candidates.is_empty() else {}
+				plan_key = key
+				if not job.picked and is_zero_approx(VisualRoutes.phase(entry)):
+					alternatives[i] = candidates
+			effective[i] = entry
 			bases[i] = plan
 			stationary[i] = VisualRoutes.pose(plan, entry)
+		work_plans[i] = plan
+		plan_keys[i] = plan_key
 		if old.get("status", "") != entry.get("status", "") and entry.get("status", "") == "ACTIVE":
 			_motion_offsets[i] = _visual_extra
 		changed = changed or new_job or old.get("status", "") != entry.get("status", "") or (known and key != old_key)
-		changed = changed or old_return.is_empty() != returns[i].is_empty()
+		changed = changed or old_travel.get("kind") != travel.get("kind") or old.get("parked", false) != entry.get("parked", false)
 	if changed:
 		var first := VisualRoutes.options(effective[0], bases[0], alternatives[0])
 		var second := VisualRoutes.options(effective[1], bases[1], alternatives[1])
@@ -441,25 +462,26 @@ func _coordinate_routes(entries: Array) -> void:
 	_route_search_clear = route_memory.get("clear", true)
 	_motion_entries = effective
 	_motion_plans = bases
-	_returns = returns
+	_returns = travels
 	for i in range(2):
 		var id: String = Model.Inventory.HANDLERS[i]
 		var entry: Dictionary = entries[i]
 		var old_record: Dictionary = route_memory.get(id, {})
-		var remembered_key: Array = old_record.get("job_key", []) if handler_off(entry) else _job_key(entry)
-		if not returns[i].is_empty():
-			returns[i]["plan"] = bases[i]
-			_task_plans[i] = {}
-		else:
-			_task_plans[i] = bases[i]
-		route_memory[id] = {"entry": entry, "plan": _task_plans[i], "job_key": remembered_key, "return": returns[i]}
+		var remembered_key: Array = _job_key(entry) if entry.get("reporting", false) else old_record.get("job_key", [])
+		if not travels[i].is_empty():
+			travels[i]["plan"] = bases[i]
+		elif not bases[i].is_empty() and not effective[i].get("job", {}).is_empty():
+			work_plans[i] = bases[i]
+		_task_plans[i] = work_plans[i]
+		# Retain a plan across temporary loss of supply for deterministic
+		# reconstruction, but do not display unreported movement.
+		var remembered_travel: Dictionary = travels[i] if entry.get("reporting", false) else old_record.get("return", {})
+		route_memory[id] = {"entry": entry, "plan": work_plans[i], "plan_key": plan_keys[i], "job_key": remembered_key, "return": remembered_travel}
 	route_memory["stamp"] = _observed_second
 
-# Presentation coordinates, not physical path/position authority. At idle
-# show a parked carriage, otherwise interpolate the reported phase only.
 static func carriage_pose(index: int, entry: Dictionary, plan: Dictionary = {}) -> Dictionary:
 	var job: Dictionary = entry.get("job", {})
-	if job.is_empty():
+	if entry.get("parked", false) or job.is_empty():
 		return {"position": _dock_position(index), "angle": PI * 0.5}
 	var paths := plan if not plan.is_empty() else task_plan(RailTopology.new(), index, job)
 	if paths.is_empty():
@@ -474,17 +496,14 @@ static func carriage_position(index: int, entry: Dictionary) -> Vector2:
 static func carriage_bounds(at: Vector2, angle: float) -> Rect2:
 	return Transform2D(angle, at) * CAR_RECT
 
-# Engaged artwork represents the idle parking abstraction, not a repair
-# state. Missing telemetry, disabled/unpowered dock, or assigned work
-# cannot assert engagement. No independent mechanical state is invented.
+# Engaged artwork requires reported authoritative parking and dock supply.
+# It is not evidence that inspection or repair is installed.
 static func dock_engaged(handler: Dictionary, dock: Dictionary) -> bool:
-	return handler.get("reporting", false) and handler.get("status", "") == "STANDBY" \
-		and handler.get("job", {}).is_empty() and dock.get("reporting", false) \
-		and dock.get("status", "") == "STANDBY"
+	return handler.get("reporting", false) and handler.get("parked", false) \
+		and dock.get("reporting", false) and dock.get("status", "") == "STANDBY"
 
-# An explicit OFF command is known independently of device telemetry.
-# Retain the last observed schematic position, but never invent a dock
-# position if an off handler has not been observed in this station session.
+# OFF confirms a completed parking/isolation sequence; shutdown intent
+# alone does not assert OFF or remove a loaded vehicle's telemetry.
 static func handler_off(entry: Dictionary) -> bool:
 	return entry.has("enabled") and not entry.enabled and entry.get("status", "") == "OFF"
 
@@ -523,7 +542,7 @@ func _sync_dynamic() -> void:
 		var action := "disable" if enabled else "enable"
 		button.set_command_binding([SERVICE, id, action] if not entry.is_empty() else [])
 		button.disabled = entry.is_empty()
-		var caption := ("DOCK" if id in Model.DOCKS else "HANDLER") + (" OFF" if enabled else " ON")
+		var caption := "CANCEL OFF" if entry.get("shutdown_pending", false) else (("DOCK" if id in Model.DOCKS else "HANDLER") + (" OFF" if enabled else " ON"))
 		if button.text != caption:
 			button.text = caption
 	_layout_hits()
@@ -534,20 +553,20 @@ func _display_poses(entries: Array, extra: float) -> Array[Dictionary]:
 		var id: String = Model.Inventory.HANDLERS[i]
 		var entry: Dictionary = entries[i]
 		if entry.get("reporting", false):
-			if not _returns[i].is_empty() or not entry.get("job", {}).is_empty():
+			if not _returns[i].is_empty() or (not entry.get("parked", false) and not entry.get("job", {}).is_empty()):
 				var time := maxf(0.0, extra - _motion_offsets[i]) if _motion_entries[i].get("status", "") == "ACTIVE" else 0.0
 				poses[i] = VisualRoutes.pose(_motion_plans[i], _motion_entries[i], time)
 			else:
 				poses[i] = carriage_pose(i, entry)
 		elif handler_off(entry):
-			poses[i] = last_observed_poses.get(id, {})
+			poses[i] = {"position": _dock_position(i), "angle": PI * 0.5} if entry.get("parked", false) else last_observed_poses.get(id, {})
 		elif not entry.is_empty():
 			last_observed_poses.erase(id)
 	return poses
 
 func _fallback_index() -> int:
 	# Prefer a genuine stationary obstacle over a moving glyph, and
-	# ordinary handling over decorative return when both are moving.
+	# ordinary handling over operational return when both are moving.
 	var a_active: bool = _motion_entries[0].get("status", "") == "ACTIVE"
 	var b_active: bool = _motion_entries[1].get("status", "") == "ACTIVE"
 	if a_active != b_active:
@@ -579,7 +598,7 @@ func _apply_carriages(entries: Array) -> void:
 		if engaged != _dock_engaged[i]:
 			_dock_engaged[i] = engaged
 			_dock_layers[i].queue_redraw()
-		if known:
+		if known or (handler_off(entry) and entry.get("parked", false)):
 			if not pose.is_empty():
 				last_observed_poses[id] = pose.duplicate()
 			elif _position_limited[i]:
@@ -823,21 +842,31 @@ func _draw_readouts(layer: Node2D) -> void:
 		p = PANELS[i].position
 		var job: Dictionary = entry.get("job", {})
 		var off := handler_off(entry)
-		var handler_status := str(entry.get("status", "UNAVAILABLE"))
+		var handler_status := "SHUTDOWN" if entry.get("shutdown_pending", false) else str(entry.get("status", "UNAVAILABLE"))
 		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if off else ("warning" if handler_status == "BLOCKED" else "muted"))
 		var task: String = str(job.direction) + " / " + str(job.category) if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
-		if not _returns[i].is_empty():
-			task = "RETURN / VISUAL"
+		var travel: Dictionary = entry.get("travel", {})
+		if not travel.is_empty():
+			task = "RETURN TO DOCK" if travel.kind == "RETURN" else "REDEPLOY / RESUME"
+		elif off and entry.get("parked", false):
+			task = "PARKED / OFF"
+		elif entry.get("parked", false) and job.is_empty():
+			task = "PARKED"
 		_paint_caption(layer, p + Vector2(9, 30), task, 11, "alert_warning" if off else "text")
 		var cargo := UNKNOWN if not entry.get("reporting", false) else ("%02d / 20" % (int(job.units) if job.get("picked", false) else 0))
 		_paint_caption(layer, p + Vector2(9, 44), "CARGO " + cargo, 11)
-		if not job.is_empty():
+		if not travel.is_empty():
+			var fraction := clampf(1.0 - float(travel.remaining) / float(travel.duration), 0.0, 1.0)
+			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
+			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
+			_paint_caption(layer, p + Vector2(9, 57), "%s / %ds" % [travel.kind, travel.remaining], 10, "muted")
+		elif not job.is_empty():
 			var total_duration := int(entry.get("task_duration", 5 + int(job.units)))
 			var task_remaining := int(entry.get("task_remaining", int(entry.remaining) + (0 if job.picked else int(job.units))))
 			var fraction := clampf(1.0 - float(task_remaining) / float(maxi(1, total_duration)), 0.0, 1.0)
 			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
 			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
-			_paint_caption(layer, p + Vector2(9, 57), ("BLOCKED" if entry.status == "BLOCKED" else str(entry.get("phase", "CARRYING" if job.picked else "POSITIONING"))) + " / %ds" % int(entry.get("phase_remaining", entry.remaining)), 10, "muted")
+			_paint_caption(layer, p + Vector2(9, 57), ("SUSPENDED" if entry.get("parked", false) else ("BLOCKED" if entry.status == "BLOCKED" else str(entry.get("phase", "CARRYING" if job.picked else "POSITIONING")))) + " / %ds" % int(entry.get("phase_remaining", entry.remaining)), 10, "muted")
 		elif off and not _carriage_keys[i][0]:
 			# A red identifier in the panel when no last position is
 			# available; never place an invented vehicle on the schematic.

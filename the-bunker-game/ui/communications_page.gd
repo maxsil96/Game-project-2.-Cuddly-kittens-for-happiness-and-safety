@@ -235,6 +235,12 @@ func _update_detail() -> void:
 	_set_label_ink(_status, Palettes.color(palette_id, _role(unit.operation_state)))
 	var supply: Dictionary = _consumers.get(unit.id, {})
 	_power.text = "FEED %s    %.2f / %.2f kW    RESTART %s" % [supply.get("feeder_id", "--"), unit.delivered_kw, supply.get("requested_kw", 0.0), "AUTO" if unit.auto_restart else "MANUAL"]
+	if is_instance_valid(_sequence):
+		_update_post_detail(unit)
+	_update_hf_detail()
+	_update_sat_detail()
+
+func _update_post_detail(unit: Dictionary) -> void:
 	var heading := "POST / NOT RUN"
 	if unit.operation_state == "INITIALIZING":
 		heading = "POST / IN PROGRESS"
@@ -252,8 +258,6 @@ func _update_detail() -> void:
 			var test: Dictionary = unit.tests[i]
 			line.text = "%02d  %-25s %s" % [i + 1, test.label, test.result]
 			_set_label_ink(line, Palettes.color(palette_id, _role(test.result)))
-	_update_hf_detail()
-	_update_sat_detail()
 
 func _update_hf_detail() -> void:
 	_hf_detail.visible = selected_id == "HF-01" and not _hf_snapshot.is_empty()

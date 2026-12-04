@@ -1,0 +1,437 @@
+MERIDIAN // PRESENTATION SCALE BENCHMARK
+Status: complete / fixture v1 / wall 220.961 s / station unchanged: true
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 4941a7b2c9a1f40ae910c797ea7844c07fad8dea
+Renderer: gl_compatibility / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / window: (1366, 768) / cap: 0 / VSync: false
+Frame-start gaps, not GPU timings. Entry and phase transition samples are separate.
+
+1X / 8 UNITS / PREP / complete
+entry | 2.00s | frames 125 | P50/P95/P99/max 14.658/16.065/16.669/187.970 ms | updates 0/0
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  entry construct 0.412 ms | draw callbacks 84.162 ms | next observed frame 187.970 ms
+  root draws mean/max 196.0/196 | samples 8
+  work: { "guard_fallbacks": 1, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 8, "geometry_sections_reused": 8, "text_sections_collected": 16, "prepared_generated_groups": 32, "prepared_reused_groups": 0, "prepared_generated_vertices": 6400, "prepared_reused_vertices": 0, "prepared_generated_indices": 12552, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 32, "submitted_vertices": 6400, "submitted_indices": 12552, "array_submissions": 32 }
+  ui.scale.replay | calls 3 | incl/excl 51.545/51.545 ms | max 28.427 ms
+  ui.scale.prepare | calls 2 | incl/excl 18.022/13.734 ms | max 9.016 ms
+  ui.scale.text | calls 3 | incl/excl 7.779/7.779 ms | max 7.009 ms
+  ui.scale.gauge | calls 2 | incl/excl 4.288/4.288 ms | max 2.392 ms
+  ui.scale.author | calls 2 | incl/excl 2.037/2.037 ms | max 1.486 ms
+  ui.scale.construct | calls 1 | incl/excl 0.416/0.416 ms | max 0.416 ms
+idle | 10.01s | frames 677 | P50/P95/P99/max 14.750/16.277/17.196/18.278 ms | updates 0/0
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 196.0/196 | samples 45
+  work: {  }
+text | 6.07s | frames 412 | P50/P95/P99/max 14.486/16.477/18.119/21.157 ms | updates 6/6
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 196.0/196 | samples 27
+  work: { "compositions": 6, "geometry_sections_collected": 0, "geometry_sections_reused": 48, "text_sections_collected": 48, "text_draws": 6 }
+  ui.scale.text | calls 6 | incl/excl 8.813/8.813 ms | max 1.858 ms
+  ui.scale.author | calls 6 | incl/excl 4.403/4.403 ms | max 0.804 ms
+sparse | 6.08s | frames 366 | P50/P95/P99/max 14.721/16.355/119.617/138.175 ms | updates 6/6
+  source 210 | text 82 (429 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 196.0/196 | samples 24
+  work: { "compositions": 6, "geometry_sections_collected": 6, "geometry_sections_reused": 42, "text_sections_collected": 48, "prepared_generated_groups": 12, "prepared_reused_groups": 84, "prepared_generated_vertices": 2418, "prepared_reused_vertices": 16782, "prepared_generated_indices": 4734, "prepared_reused_indices": 32922, "preparations": 6, "prepared_submissions": 96, "submitted_vertices": 19200, "submitted_indices": 37656, "array_submissions": 96, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 156.024/156.024 ms | max 31.228 ms
+  ui.scale.prepare | calls 6 | incl/excl 39.298/25.815 ms | max 6.972 ms
+  ui.scale.gauge | calls 6 | incl/excl 13.483/13.483 ms | max 2.557 ms
+  ui.scale.text | calls 6 | incl/excl 7.716/7.716 ms | max 1.548 ms
+  ui.scale.author | calls 6 | incl/excl 6.444/6.444 ms | max 1.166 ms
+broad | 6.05s | frames 365 | P50/P95/P99/max 14.790/16.473/117.459/122.271 ms | updates 6/6
+  source 210 | text 82 (429 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 196.0/196 | samples 24
+  work: { "compositions": 6, "geometry_sections_collected": 48, "geometry_sections_reused": 0, "text_sections_collected": 48, "prepared_generated_groups": 96, "prepared_reused_groups": 0, "prepared_generated_vertices": 19200, "prepared_reused_vertices": 0, "prepared_generated_indices": 37656, "prepared_reused_indices": 0, "preparations": 6, "prepared_submissions": 96, "submitted_vertices": 19200, "submitted_indices": 37656, "array_submissions": 96, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 141.229/141.229 ms | max 26.079 ms
+  ui.scale.prepare | calls 6 | incl/excl 56.190/43.336 ms | max 9.949 ms
+  ui.scale.gauge | calls 6 | incl/excl 12.854/12.854 ms | max 2.354 ms
+  ui.scale.author | calls 6 | incl/excl 9.703/9.703 ms | max 1.899 ms
+  ui.scale.text | calls 6 | incl/excl 7.264/7.264 ms | max 1.392 ms
+neutral_1 | 1.00s | frames 100 | P50/P95/P99/max 9.727/10.907/11.601/12.095 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_1 | 2.01s | frames 127 | P50/P95/P99/max 14.764/16.631/17.997/145.160 ms | updates 0/0
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  entry construct 0.594 ms | draw callbacks 70.041 ms | next observed frame 145.160 ms
+  root draws mean/max 196.0/196 | samples 8
+  work: { "guard_fallbacks": 1, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 8, "geometry_sections_reused": 8, "text_sections_collected": 16, "prepared_generated_groups": 32, "prepared_reused_groups": 0, "prepared_generated_vertices": 6400, "prepared_reused_vertices": 0, "prepared_generated_indices": 12552, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 32, "submitted_vertices": 6400, "submitted_indices": 12552, "array_submissions": 32 }
+  ui.scale.replay | calls 3 | incl/excl 41.636/41.636 ms | max 21.031 ms
+  ui.scale.prepare | calls 2 | incl/excl 18.426/14.341 ms | max 9.444 ms
+  ui.scale.gauge | calls 2 | incl/excl 4.085/4.085 ms | max 2.070 ms
+  ui.scale.text | calls 3 | incl/excl 2.793/2.793 ms | max 2.182 ms
+  ui.scale.author | calls 2 | incl/excl 2.292/2.292 ms | max 1.528 ms
+  ui.scale.construct | calls 1 | incl/excl 0.599/0.599 ms | max 0.599 ms
+neutral_2 | 1.01s | frames 96 | P50/P95/P99/max 10.001/12.745/14.501/14.501 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_2 | 2.00s | frames 124 | P50/P95/P99/max 14.856/17.931/21.139/141.716 ms | updates 0/0
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  entry construct 0.523 ms | draw callbacks 73.148 ms | next observed frame 141.716 ms
+  root draws mean/max 196.0/196 | samples 8
+  work: { "guard_fallbacks": 1, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 8, "geometry_sections_reused": 8, "text_sections_collected": 16, "prepared_generated_groups": 32, "prepared_reused_groups": 0, "prepared_generated_vertices": 6400, "prepared_reused_vertices": 0, "prepared_generated_indices": 12552, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 32, "submitted_vertices": 6400, "submitted_indices": 12552, "array_submissions": 32 }
+  ui.scale.replay | calls 3 | incl/excl 46.034/46.034 ms | max 28.029 ms
+  ui.scale.prepare | calls 2 | incl/excl 19.966/16.014 ms | max 11.395 ms
+  ui.scale.gauge | calls 2 | incl/excl 3.952/3.952 ms | max 2.042 ms
+  ui.scale.author | calls 2 | incl/excl 1.808/1.808 ms | max 1.231 ms
+  ui.scale.text | calls 3 | incl/excl 1.265/1.265 ms | max 0.636 ms
+  ui.scale.construct | calls 1 | incl/excl 0.529/0.529 ms | max 0.529 ms
+
+1X / 8 UNITS / RES / complete
+entry | 2.00s | frames 125 | P50/P95/P99/max 14.701/16.818/18.132/174.387 ms | updates 0/0
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  entry construct 0.386 ms | draw callbacks 81.465 ms | next observed frame 174.387 ms
+  root draws mean/max 196.0/196 | samples 8
+  work: { "guard_fallbacks": 1, "mesh_created_groups": 16, "mesh_reused_groups": 16, "mesh_created_vertices": 3200, "mesh_reused_vertices": 3200, "mesh_created_indices": 6276, "mesh_reused_indices": 6276, "mesh_draws": 32, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 16, "mesh_peak_resources": 16, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 8, "geometry_sections_reused": 8, "text_sections_collected": 16, "prepared_generated_groups": 32, "prepared_reused_groups": 0, "prepared_generated_vertices": 6400, "prepared_reused_vertices": 0, "prepared_generated_indices": 12552, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 32, "submitted_vertices": 6400, "submitted_indices": 12552 }
+  ui.scale.replay | calls 3 | incl/excl 53.793/38.191 ms | max 36.163 ms
+  ui.scale.prepare | calls 2 | incl/excl 18.536/13.522 ms | max 9.282 ms
+  ui.scale.resources.create | calls 16 | incl/excl 11.034/11.034 ms | max 1.315 ms
+  ui.scale.gauge | calls 2 | incl/excl 5.014/5.014 ms | max 2.600 ms
+  ui.scale.resources.resolve_miss | calls 16 | incl/excl 15.602/4.568 ms | max 1.456 ms
+  ui.scale.author | calls 2 | incl/excl 1.858/1.858 ms | max 1.206 ms
+  ui.scale.text | calls 3 | incl/excl 1.311/1.311 ms | max 0.654 ms
+  ui.scale.construct | calls 1 | incl/excl 0.390/0.390 ms | max 0.390 ms
+idle | 10.00s | frames 671 | P50/P95/P99/max 14.832/16.420/16.972/18.816 ms | updates 0/0
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 196.0/196 | samples 44
+  work: {  }
+text | 6.05s | frames 403 | P50/P95/P99/max 14.909/16.516/17.454/18.841 ms | updates 6/6
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 196.0/196 | samples 26
+  work: { "compositions": 6, "geometry_sections_collected": 0, "geometry_sections_reused": 48, "text_sections_collected": 48, "text_draws": 6 }
+  ui.scale.text | calls 6 | incl/excl 6.941/6.941 ms | max 1.300 ms
+  ui.scale.author | calls 6 | incl/excl 4.210/4.210 ms | max 0.877 ms
+sparse | 6.04s | frames 369 | P50/P95/P99/max 14.935/16.550/97.687/109.020 ms | updates 6/6
+  source 210 | text 82 (429 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 196.0/196 | samples 24
+  work: { "compositions": 6, "geometry_sections_collected": 6, "geometry_sections_reused": 42, "text_sections_collected": 48, "prepared_generated_groups": 12, "prepared_reused_groups": 84, "prepared_generated_vertices": 2418, "prepared_reused_vertices": 16782, "prepared_generated_indices": 4734, "prepared_reused_indices": 32922, "preparations": 6, "prepared_submissions": 96, "submitted_vertices": 19200, "submitted_indices": 37656, "mesh_created_groups": 12, "mesh_reused_groups": 84, "mesh_created_vertices": 2418, "mesh_reused_vertices": 16782, "mesh_created_indices": 4734, "mesh_reused_indices": 32922, "mesh_draws": 96, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 16, "mesh_peak_resources": 18, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 125.508/114.622 ms | max 24.123 ms
+  ui.scale.prepare | calls 6 | incl/excl 39.759/25.791 ms | max 7.569 ms
+  ui.scale.gauge | calls 6 | incl/excl 13.968/13.968 ms | max 2.772 ms
+  ui.scale.resources.create | calls 12 | incl/excl 7.679/7.679 ms | max 0.914 ms
+  ui.scale.text | calls 6 | incl/excl 7.139/7.139 ms | max 1.307 ms
+  ui.scale.author | calls 6 | incl/excl 6.958/6.958 ms | max 1.514 ms
+  ui.scale.resources.resolve_miss | calls 12 | incl/excl 10.886/3.207 ms | max 1.308 ms
+broad | 6.07s | frames 357 | P50/P95/P99/max 14.791/16.662/138.326/142.307 ms | updates 6/6
+  source 210 | text 82 (429 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 196.0/196 | samples 23
+  work: { "compositions": 6, "geometry_sections_collected": 48, "geometry_sections_reused": 0, "text_sections_collected": 48, "prepared_generated_groups": 96, "prepared_reused_groups": 0, "prepared_generated_vertices": 19200, "prepared_reused_vertices": 0, "prepared_generated_indices": 37656, "prepared_reused_indices": 0, "preparations": 6, "prepared_submissions": 96, "submitted_vertices": 19200, "submitted_indices": 37656, "mesh_created_groups": 96, "mesh_reused_groups": 0, "mesh_created_vertices": 19200, "mesh_reused_vertices": 0, "mesh_created_indices": 37656, "mesh_reused_indices": 0, "mesh_draws": 96, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 16, "mesh_peak_resources": 32, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 217.802/123.740 ms | max 39.926 ms
+  ui.scale.resources.create | calls 96 | incl/excl 65.868/65.868 ms | max 1.404 ms
+  ui.scale.prepare | calls 6 | incl/excl 56.558/43.479 ms | max 11.036 ms
+  ui.scale.resources.resolve_miss | calls 96 | incl/excl 94.062/28.194 ms | max 1.882 ms
+  ui.scale.gauge | calls 6 | incl/excl 13.079/13.079 ms | max 2.489 ms
+  ui.scale.author | calls 6 | incl/excl 9.855/9.855 ms | max 1.826 ms
+  ui.scale.text | calls 6 | incl/excl 7.120/7.120 ms | max 1.343 ms
+neutral_1 | 1.01s | frames 100 | P50/P95/P99/max 9.771/11.243/11.473/11.797 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_1 | 2.01s | frames 125 | P50/P95/P99/max 14.877/16.554/17.342/158.805 ms | updates 0/0
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  entry construct 0.491 ms | draw callbacks 78.927 ms | next observed frame 158.805 ms
+  root draws mean/max 196.0/196 | samples 8
+  work: { "guard_fallbacks": 1, "mesh_created_groups": 16, "mesh_reused_groups": 16, "mesh_created_vertices": 3200, "mesh_reused_vertices": 3200, "mesh_created_indices": 6276, "mesh_reused_indices": 6276, "mesh_draws": 32, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 16, "mesh_peak_resources": 16, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 8, "geometry_sections_reused": 8, "text_sections_collected": 16, "prepared_generated_groups": 32, "prepared_reused_groups": 0, "prepared_generated_vertices": 6400, "prepared_reused_vertices": 0, "prepared_generated_indices": 12552, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 32, "submitted_vertices": 6400, "submitted_indices": 12552 }
+  ui.scale.replay | calls 3 | incl/excl 52.180/34.594 ms | max 37.354 ms
+  ui.scale.prepare | calls 2 | incl/excl 17.336/12.969 ms | max 8.783 ms
+  ui.scale.resources.create | calls 16 | incl/excl 12.458/12.458 ms | max 1.326 ms
+  ui.scale.resources.resolve_miss | calls 16 | incl/excl 17.586/5.128 ms | max 1.879 ms
+  ui.scale.gauge | calls 2 | incl/excl 4.367/4.367 ms | max 2.354 ms
+  ui.scale.text | calls 3 | incl/excl 2.991/2.991 ms | max 2.381 ms
+  ui.scale.author | calls 2 | incl/excl 2.275/2.275 ms | max 1.531 ms
+  ui.scale.construct | calls 1 | incl/excl 0.495/0.495 ms | max 0.495 ms
+neutral_2 | 1.01s | frames 100 | P50/P95/P99/max 9.778/11.194/12.092/13.046 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_2 | 2.01s | frames 127 | P50/P95/P99/max 14.800/15.986/16.899/152.678 ms | updates 0/0
+  source 210 | text 82 (441 chars) | projection (1.189187, 1.188978)
+  entry construct 0.726 ms | draw callbacks 81.081 ms | next observed frame 152.678 ms
+  root draws mean/max 196.0/196 | samples 8
+  work: { "guard_fallbacks": 1, "mesh_created_groups": 16, "mesh_reused_groups": 16, "mesh_created_vertices": 3200, "mesh_reused_vertices": 3200, "mesh_created_indices": 6276, "mesh_reused_indices": 6276, "mesh_draws": 32, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 16, "mesh_peak_resources": 16, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 8, "geometry_sections_reused": 8, "text_sections_collected": 16, "prepared_generated_groups": 32, "prepared_reused_groups": 0, "prepared_generated_vertices": 6400, "prepared_reused_vertices": 0, "prepared_generated_indices": 12552, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 32, "submitted_vertices": 6400, "submitted_indices": 12552 }
+  ui.scale.replay | calls 3 | incl/excl 54.694/38.440 ms | max 36.838 ms
+  ui.scale.prepare | calls 2 | incl/excl 18.183/13.765 ms | max 9.130 ms
+  ui.scale.resources.create | calls 16 | incl/excl 11.391/11.391 ms | max 0.933 ms
+  ui.scale.resources.resolve_miss | calls 16 | incl/excl 16.254/4.863 ms | max 1.397 ms
+  ui.scale.gauge | calls 2 | incl/excl 4.418/4.418 ms | max 2.332 ms
+  ui.scale.author | calls 2 | incl/excl 2.163/2.163 ms | max 1.574 ms
+  ui.scale.text | calls 3 | incl/excl 1.601/1.601 ms | max 0.944 ms
+  ui.scale.construct | calls 1 | incl/excl 0.730/0.730 ms | max 0.730 ms
+
+2X / 16 UNITS / RES / complete
+entry | 2.01s | frames 86 | P50/P95/P99/max 19.361/21.739/357.123/357.123 ms | updates 0/0
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  entry construct 0.410 ms | draw callbacks 168.877 ms | next observed frame 357.123 ms
+  root draws mean/max 292.0/292 | samples 5
+  work: { "guard_fallbacks": 1, "mesh_created_groups": 32, "mesh_reused_groups": 32, "mesh_created_vertices": 6400, "mesh_reused_vertices": 6400, "mesh_created_indices": 12552, "mesh_reused_indices": 12552, "mesh_draws": 64, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 32, "mesh_peak_resources": 32, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 16, "geometry_sections_reused": 16, "text_sections_collected": 32, "prepared_generated_groups": 64, "prepared_reused_groups": 0, "prepared_generated_vertices": 12800, "prepared_reused_vertices": 0, "prepared_generated_indices": 25104, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 64, "submitted_vertices": 12800, "submitted_indices": 25104 }
+  ui.scale.replay | calls 3 | incl/excl 115.820/82.953 ms | max 73.033 ms
+  ui.scale.prepare | calls 2 | incl/excl 34.686/26.210 ms | max 17.508 ms
+  ui.scale.resources.create | calls 32 | incl/excl 23.433/23.433 ms | max 1.216 ms
+  ui.scale.resources.resolve_miss | calls 32 | incl/excl 32.867/9.434 ms | max 1.573 ms
+  ui.scale.text | calls 3 | incl/excl 8.705/8.705 ms | max 4.977 ms
+  ui.scale.gauge | calls 2 | incl/excl 8.476/8.476 ms | max 4.322 ms
+  ui.scale.author | calls 2 | incl/excl 3.728/3.728 ms | max 2.483 ms
+  ui.scale.construct | calls 1 | incl/excl 0.414/0.414 ms | max 0.414 ms
+idle | 10.01s | frames 505 | P50/P95/P99/max 19.631/21.809/22.988/23.917 ms | updates 0/0
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 292.0/292 | samples 33
+  work: {  }
+text | 6.08s | frames 307 | P50/P95/P99/max 19.649/21.676/24.737/26.368 ms | updates 6/6
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 292.0/292 | samples 20
+  work: { "compositions": 6, "geometry_sections_collected": 0, "geometry_sections_reused": 96, "text_sections_collected": 96, "text_draws": 6 }
+  ui.scale.text | calls 6 | incl/excl 31.466/31.466 ms | max 5.776 ms
+  ui.scale.author | calls 6 | incl/excl 7.171/7.171 ms | max 1.326 ms
+sparse | 6.09s | frames 258 | P50/P95/P99/max 19.586/21.346/190.119/211.792 ms | updates 6/6
+  source 420 | text 162 (782 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 292.0/292 | samples 17
+  work: { "compositions": 6, "geometry_sections_collected": 6, "geometry_sections_reused": 90, "text_sections_collected": 96, "prepared_generated_groups": 12, "prepared_reused_groups": 180, "prepared_generated_vertices": 2418, "prepared_reused_vertices": 35982, "prepared_generated_indices": 4734, "prepared_reused_indices": 70578, "preparations": 6, "prepared_submissions": 192, "submitted_vertices": 38400, "submitted_indices": 75312, "mesh_created_groups": 12, "mesh_reused_groups": 180, "mesh_created_vertices": 2418, "mesh_reused_vertices": 35982, "mesh_created_indices": 4734, "mesh_reused_indices": 70578, "mesh_draws": 192, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 32, "mesh_peak_resources": 34, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 220.056/207.452 ms | max 41.200 ms
+  ui.scale.prepare | calls 6 | incl/excl 69.774/44.558 ms | max 12.470 ms
+  ui.scale.text | calls 6 | incl/excl 31.846/31.846 ms | max 5.816 ms
+  ui.scale.gauge | calls 6 | incl/excl 25.216/25.216 ms | max 4.469 ms
+  ui.scale.author | calls 6 | incl/excl 10.363/10.363 ms | max 2.129 ms
+  ui.scale.resources.create | calls 12 | incl/excl 8.851/8.851 ms | max 1.245 ms
+  ui.scale.resources.resolve_miss | calls 12 | incl/excl 12.604/3.753 ms | max 1.683 ms
+broad | 6.10s | frames 230 | P50/P95/P99/max 19.732/23.344/276.783/289.018 ms | updates 6/6
+  source 420 | text 162 (782 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 292.0/292 | samples 15
+  work: { "compositions": 6, "geometry_sections_collected": 96, "geometry_sections_reused": 0, "text_sections_collected": 96, "prepared_generated_groups": 192, "prepared_reused_groups": 0, "prepared_generated_vertices": 38400, "prepared_reused_vertices": 0, "prepared_generated_indices": 75312, "prepared_reused_indices": 0, "preparations": 6, "prepared_submissions": 192, "submitted_vertices": 38400, "submitted_indices": 75312, "mesh_created_groups": 192, "mesh_reused_groups": 0, "mesh_created_vertices": 38400, "mesh_reused_vertices": 0, "mesh_created_indices": 75312, "mesh_reused_indices": 0, "mesh_draws": 192, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 32, "mesh_peak_resources": 64, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 425.920/236.276 ms | max 80.159 ms
+  ui.scale.resources.create | calls 192 | incl/excl 135.055/135.055 ms | max 1.587 ms
+  ui.scale.prepare | calls 6 | incl/excl 112.251/85.596 ms | max 22.438 ms
+  ui.scale.resources.resolve_miss | calls 192 | incl/excl 189.644/54.589 ms | max 1.947 ms
+  ui.scale.text | calls 6 | incl/excl 30.950/30.950 ms | max 5.504 ms
+  ui.scale.gauge | calls 6 | incl/excl 26.655/26.655 ms | max 5.347 ms
+  ui.scale.author | calls 6 | incl/excl 17.201/17.201 ms | max 3.218 ms
+neutral_1 | 1.01s | frames 97 | P50/P95/P99/max 9.902/12.062/13.743/13.743 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_1 | 2.01s | frames 86 | P50/P95/P99/max 19.824/21.791/322.338/322.338 ms | updates 0/0
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  entry construct 0.598 ms | draw callbacks 165.512 ms | next observed frame 322.338 ms
+  root draws mean/max 292.0/292 | samples 5
+  work: { "guard_fallbacks": 1, "mesh_created_groups": 32, "mesh_reused_groups": 32, "mesh_created_vertices": 6400, "mesh_reused_vertices": 6400, "mesh_created_indices": 12552, "mesh_reused_indices": 12552, "mesh_draws": 64, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 32, "mesh_peak_resources": 32, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 16, "geometry_sections_reused": 16, "text_sections_collected": 32, "prepared_generated_groups": 64, "prepared_reused_groups": 0, "prepared_generated_vertices": 12800, "prepared_reused_vertices": 0, "prepared_generated_indices": 25104, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 64, "submitted_vertices": 12800, "submitted_indices": 25104 }
+  ui.scale.replay | calls 3 | incl/excl 111.130/77.292 ms | max 75.209 ms
+  ui.scale.prepare | calls 2 | incl/excl 34.824/25.968 ms | max 17.580 ms
+  ui.scale.resources.create | calls 32 | incl/excl 24.059/24.059 ms | max 1.496 ms
+  ui.scale.text | calls 3 | incl/excl 10.827/10.827 ms | max 5.770 ms
+  ui.scale.resources.resolve_miss | calls 32 | incl/excl 33.838/9.779 ms | max 1.647 ms
+  ui.scale.gauge | calls 2 | incl/excl 8.856/8.856 ms | max 4.725 ms
+  ui.scale.author | calls 2 | incl/excl 3.810/3.810 ms | max 2.590 ms
+  ui.scale.construct | calls 1 | incl/excl 0.601/0.601 ms | max 0.601 ms
+neutral_2 | 1.00s | frames 100 | P50/P95/P99/max 9.587/10.894/13.140/13.817 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_2 | 2.01s | frames 88 | P50/P95/P99/max 19.597/22.331/303.176/303.176 ms | updates 0/0
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  entry construct 0.544 ms | draw callbacks 154.751 ms | next observed frame 303.176 ms
+  root draws mean/max 292.0/292 | samples 5
+  work: { "guard_fallbacks": 1, "mesh_created_groups": 32, "mesh_reused_groups": 32, "mesh_created_vertices": 6400, "mesh_reused_vertices": 6400, "mesh_created_indices": 12552, "mesh_reused_indices": 12552, "mesh_draws": 64, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 32, "mesh_peak_resources": 32, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 16, "geometry_sections_reused": 16, "text_sections_collected": 32, "prepared_generated_groups": 64, "prepared_reused_groups": 0, "prepared_generated_vertices": 12800, "prepared_reused_vertices": 0, "prepared_generated_indices": 25104, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 64, "submitted_vertices": 12800, "submitted_indices": 25104 }
+  ui.scale.replay | calls 3 | incl/excl 100.262/69.908 ms | max 70.971 ms
+  ui.scale.prepare | calls 2 | incl/excl 35.447/27.172 ms | max 18.303 ms
+  ui.scale.resources.create | calls 32 | incl/excl 20.799/20.799 ms | max 1.241 ms
+  ui.scale.text | calls 3 | incl/excl 10.151/10.151 ms | max 5.071 ms
+  ui.scale.resources.resolve_miss | calls 32 | incl/excl 30.354/9.555 ms | max 1.697 ms
+  ui.scale.gauge | calls 2 | incl/excl 8.275/8.275 ms | max 4.234 ms
+  ui.scale.author | calls 2 | incl/excl 3.695/3.695 ms | max 2.543 ms
+  ui.scale.construct | calls 1 | incl/excl 0.551/0.551 ms | max 0.551 ms
+
+2X / 16 UNITS / PREP / complete
+entry | 2.01s | frames 86 | P50/P95/P99/max 19.705/23.069/328.497/328.497 ms | updates 0/0
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  entry construct 0.472 ms | draw callbacks 161.603 ms | next observed frame 328.497 ms
+  root draws mean/max 292.0/292 | samples 5
+  work: { "guard_fallbacks": 1, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 16, "geometry_sections_reused": 16, "text_sections_collected": 32, "prepared_generated_groups": 64, "prepared_reused_groups": 0, "prepared_generated_vertices": 12800, "prepared_reused_vertices": 0, "prepared_generated_indices": 25104, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 64, "submitted_vertices": 12800, "submitted_indices": 25104, "array_submissions": 64 }
+  ui.scale.replay | calls 3 | incl/excl 105.187/105.187 ms | max 55.174 ms
+  ui.scale.prepare | calls 2 | incl/excl 35.729/26.575 ms | max 17.911 ms
+  ui.scale.text | calls 3 | incl/excl 10.328/10.328 ms | max 5.352 ms
+  ui.scale.gauge | calls 2 | incl/excl 9.154/9.154 ms | max 4.675 ms
+  ui.scale.author | calls 2 | incl/excl 3.669/3.669 ms | max 2.526 ms
+  ui.scale.construct | calls 1 | incl/excl 0.477/0.477 ms | max 0.477 ms
+idle | 10.00s | frames 510 | P50/P95/P99/max 19.553/21.597/22.949/23.913 ms | updates 0/0
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 292.0/292 | samples 34
+  work: {  }
+text | 6.09s | frames 309 | P50/P95/P99/max 19.556/21.540/24.453/29.379 ms | updates 6/6
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 292.0/292 | samples 20
+  work: { "compositions": 6, "geometry_sections_collected": 0, "geometry_sections_reused": 96, "text_sections_collected": 96, "text_draws": 6 }
+  ui.scale.text | calls 6 | incl/excl 32.103/32.103 ms | max 7.063 ms
+  ui.scale.author | calls 6 | incl/excl 7.900/7.900 ms | max 1.754 ms
+sparse | 6.08s | frames 243 | P50/P95/P99/max 19.455/23.286/238.222/260.919 ms | updates 6/6
+  source 420 | text 162 (782 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 292.0/292 | samples 16
+  work: { "compositions": 6, "geometry_sections_collected": 6, "geometry_sections_reused": 90, "text_sections_collected": 96, "prepared_generated_groups": 12, "prepared_reused_groups": 180, "prepared_generated_vertices": 2418, "prepared_reused_vertices": 35982, "prepared_generated_indices": 4734, "prepared_reused_indices": 70578, "preparations": 6, "prepared_submissions": 192, "submitted_vertices": 38400, "submitted_indices": 75312, "array_submissions": 192, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 287.541/287.541 ms | max 59.989 ms
+  ui.scale.prepare | calls 6 | incl/excl 70.968/44.605 ms | max 12.566 ms
+  ui.scale.text | calls 6 | incl/excl 31.502/31.502 ms | max 5.504 ms
+  ui.scale.gauge | calls 6 | incl/excl 26.363/26.363 ms | max 5.208 ms
+  ui.scale.author | calls 6 | incl/excl 10.736/10.736 ms | max 1.918 ms
+broad | 6.07s | frames 245 | P50/P95/P99/max 19.427/22.394/231.357/237.132 ms | updates 6/6
+  source 420 | text 162 (782 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 292.0/292 | samples 16
+  work: { "compositions": 6, "geometry_sections_collected": 96, "geometry_sections_reused": 0, "text_sections_collected": 96, "prepared_generated_groups": 192, "prepared_reused_groups": 0, "prepared_generated_vertices": 38400, "prepared_reused_vertices": 0, "prepared_generated_indices": 75312, "prepared_reused_indices": 0, "preparations": 6, "prepared_submissions": 192, "submitted_vertices": 38400, "submitted_indices": 75312, "array_submissions": 192, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 252.637/252.637 ms | max 50.722 ms
+  ui.scale.prepare | calls 6 | incl/excl 108.352/82.836 ms | max 18.607 ms
+  ui.scale.text | calls 6 | incl/excl 32.265/32.265 ms | max 5.878 ms
+  ui.scale.gauge | calls 6 | incl/excl 25.516/25.516 ms | max 4.497 ms
+  ui.scale.author | calls 6 | incl/excl 18.719/18.719 ms | max 3.403 ms
+neutral_1 | 1.00s | frames 97 | P50/P95/P99/max 9.855/12.185/13.687/13.687 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_1 | 2.01s | frames 91 | P50/P95/P99/max 19.174/21.004/279.429/279.429 ms | updates 0/0
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  entry construct 0.502 ms | draw callbacks 142.630 ms | next observed frame 279.429 ms
+  root draws mean/max 292.0/292 | samples 6
+  work: { "guard_fallbacks": 1, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 16, "geometry_sections_reused": 16, "text_sections_collected": 32, "prepared_generated_groups": 64, "prepared_reused_groups": 0, "prepared_generated_vertices": 12800, "prepared_reused_vertices": 0, "prepared_generated_indices": 25104, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 64, "submitted_vertices": 12800, "submitted_indices": 25104, "array_submissions": 64 }
+  ui.scale.replay | calls 3 | incl/excl 87.067/87.067 ms | max 51.887 ms
+  ui.scale.prepare | calls 2 | incl/excl 35.786/26.638 ms | max 18.064 ms
+  ui.scale.text | calls 3 | incl/excl 10.313/10.313 ms | max 5.459 ms
+  ui.scale.gauge | calls 2 | incl/excl 9.148/9.148 ms | max 4.776 ms
+  ui.scale.author | calls 2 | incl/excl 3.649/3.649 ms | max 2.506 ms
+  ui.scale.construct | calls 1 | incl/excl 0.506/0.506 ms | max 0.506 ms
+neutral_2 | 1.00s | frames 98 | P50/P95/P99/max 9.860/12.205/13.175/13.175 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_2 | 2.01s | frames 89 | P50/P95/P99/max 19.459/21.147/290.856/290.856 ms | updates 0/0
+  source 420 | text 162 (794 chars) | projection (1.189187, 1.188978)
+  entry construct 0.547 ms | draw callbacks 148.461 ms | next observed frame 290.856 ms
+  root draws mean/max 292.0/292 | samples 5
+  work: { "guard_fallbacks": 1, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 16, "geometry_sections_reused": 16, "text_sections_collected": 32, "prepared_generated_groups": 64, "prepared_reused_groups": 0, "prepared_generated_vertices": 12800, "prepared_reused_vertices": 0, "prepared_generated_indices": 25104, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 64, "submitted_vertices": 12800, "submitted_indices": 25104, "array_submissions": 64 }
+  ui.scale.replay | calls 3 | incl/excl 94.419/94.419 ms | max 51.289 ms
+  ui.scale.prepare | calls 2 | incl/excl 34.471/25.912 ms | max 17.322 ms
+  ui.scale.text | calls 3 | incl/excl 10.611/10.611 ms | max 5.322 ms
+  ui.scale.gauge | calls 2 | incl/excl 8.559/8.559 ms | max 4.402 ms
+  ui.scale.author | calls 2 | incl/excl 3.385/3.385 ms | max 2.319 ms
+  ui.scale.construct | calls 1 | incl/excl 0.551/0.551 ms | max 0.551 ms
+
+4X / 32 UNITS / PREP / complete
+entry | 2.02s | frames 48 | P50/P95/P99/max 28.469/32.018/669.367/669.367 ms | updates 0/0
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  entry construct 0.475 ms | draw callbacks 309.466 ms | next observed frame 669.367 ms
+  root draws mean/max 484.0/484 | samples 3
+  work: { "guard_fallbacks": 1, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 32, "geometry_sections_reused": 32, "text_sections_collected": 64, "prepared_generated_groups": 128, "prepared_reused_groups": 0, "prepared_generated_vertices": 25312, "prepared_reused_vertices": 0, "prepared_generated_indices": 49776, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 128, "submitted_vertices": 25312, "submitted_indices": 49776, "array_submissions": 128 }
+  ui.scale.replay | calls 3 | incl/excl 200.223/200.223 ms | max 103.160 ms
+  ui.scale.prepare | calls 2 | incl/excl 67.997/50.692 ms | max 34.055 ms
+  ui.scale.text | calls 3 | incl/excl 18.880/18.880 ms | max 9.747 ms
+  ui.scale.gauge | calls 2 | incl/excl 17.305/17.305 ms | max 9.029 ms
+  ui.scale.author | calls 2 | incl/excl 7.020/7.020 ms | max 5.110 ms
+  ui.scale.construct | calls 1 | incl/excl 0.479/0.479 ms | max 0.479 ms
+idle | 10.03s | frames 350 | P50/P95/P99/max 28.464/30.963/31.896/33.589 ms | updates 0/0
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 484.0/484 | samples 23
+  work: {  }
+text | 6.10s | frames 211 | P50/P95/P99/max 28.411/31.197/40.104/40.601 ms | updates 6/6
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 484.0/484 | samples 14
+  work: { "compositions": 6, "geometry_sections_collected": 0, "geometry_sections_reused": 192, "text_sections_collected": 192, "text_draws": 6 }
+  ui.scale.text | calls 6 | incl/excl 56.976/56.976 ms | max 10.165 ms
+  ui.scale.author | calls 6 | incl/excl 14.219/14.219 ms | max 2.619 ms
+sparse | 6.14s | frames 123 | P50/P95/P99/max 28.389/38.487/481.687/519.030 ms | updates 6/6
+  source 836 | text 322 (1486 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 484.0/484 | samples 8
+  work: { "compositions": 6, "geometry_sections_collected": 6, "geometry_sections_reused": 186, "text_sections_collected": 192, "prepared_generated_groups": 12, "prepared_reused_groups": 372, "prepared_generated_vertices": 2382, "prepared_reused_vertices": 73554, "prepared_generated_indices": 4680, "prepared_reused_indices": 144648, "preparations": 6, "prepared_submissions": 384, "submitted_vertices": 75936, "submitted_indices": 149328, "array_submissions": 384, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 511.048/511.048 ms | max 108.251 ms
+  ui.scale.prepare | calls 6 | incl/excl 139.038/85.282 ms | max 25.289 ms
+  ui.scale.text | calls 6 | incl/excl 56.305/56.305 ms | max 9.936 ms
+  ui.scale.gauge | calls 6 | incl/excl 53.756/53.756 ms | max 9.460 ms
+  ui.scale.author | calls 6 | incl/excl 17.992/17.992 ms | max 3.501 ms
+broad | 6.12s | frames 121 | P50/P95/P99/max 28.516/38.545/472.097/478.367 ms | updates 6/6
+  source 836 | text 322 (1486 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 484.0/484 | samples 8
+  work: { "compositions": 6, "geometry_sections_collected": 192, "geometry_sections_reused": 0, "text_sections_collected": 192, "prepared_generated_groups": 384, "prepared_reused_groups": 0, "prepared_generated_vertices": 75936, "prepared_reused_vertices": 0, "prepared_generated_indices": 149328, "prepared_reused_indices": 0, "preparations": 6, "prepared_submissions": 384, "submitted_vertices": 75936, "submitted_indices": 149328, "array_submissions": 384, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 566.575/566.575 ms | max 105.439 ms
+  ui.scale.prepare | calls 6 | incl/excl 215.241/160.342 ms | max 37.335 ms
+  ui.scale.text | calls 6 | incl/excl 57.390/57.390 ms | max 9.906 ms
+  ui.scale.gauge | calls 6 | incl/excl 54.899/54.899 ms | max 9.992 ms
+  ui.scale.author | calls 6 | incl/excl 32.188/32.188 ms | max 5.727 ms
+neutral_1 | 1.01s | frames 95 | P50/P95/P99/max 9.881/12.810/13.861/13.861 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_1 | 2.02s | frames 50 | P50/P95/P99/max 29.009/36.764/571.953/571.953 ms | updates 0/0
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  entry construct 0.581 ms | draw callbacks 285.480 ms | next observed frame 571.953 ms
+  root draws mean/max 484.0/484 | samples 3
+  work: { "guard_fallbacks": 1, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 32, "geometry_sections_reused": 32, "text_sections_collected": 64, "prepared_generated_groups": 128, "prepared_reused_groups": 0, "prepared_generated_vertices": 25312, "prepared_reused_vertices": 0, "prepared_generated_indices": 49776, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 128, "submitted_vertices": 25312, "submitted_indices": 49776, "array_submissions": 128 }
+  ui.scale.replay | calls 3 | incl/excl 182.926/182.926 ms | max 92.308 ms
+  ui.scale.prepare | calls 2 | incl/excl 66.792/48.935 ms | max 33.637 ms
+  ui.scale.text | calls 3 | incl/excl 18.909/18.909 ms | max 9.556 ms
+  ui.scale.gauge | calls 2 | incl/excl 17.857/17.857 ms | max 9.278 ms
+  ui.scale.author | calls 2 | incl/excl 6.881/6.881 ms | max 4.779 ms
+  ui.scale.construct | calls 1 | incl/excl 0.589/0.589 ms | max 0.589 ms
+neutral_2 | 1.00s | frames 95 | P50/P95/P99/max 9.804/12.792/13.393/13.393 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_2 | 2.02s | frames 52 | P50/P95/P99/max 28.673/33.798/553.724/553.724 ms | updates 0/0
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  entry construct 0.441 ms | draw callbacks 270.313 ms | next observed frame 553.724 ms
+  root draws mean/max 484.0/484 | samples 3
+  work: { "guard_fallbacks": 1, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 32, "geometry_sections_reused": 32, "text_sections_collected": 64, "prepared_generated_groups": 128, "prepared_reused_groups": 0, "prepared_generated_vertices": 25312, "prepared_reused_vertices": 0, "prepared_generated_indices": 49776, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 128, "submitted_vertices": 25312, "submitted_indices": 49776, "array_submissions": 128 }
+  ui.scale.replay | calls 3 | incl/excl 168.124/168.124 ms | max 92.186 ms
+  ui.scale.prepare | calls 2 | incl/excl 67.259/49.825 ms | max 33.799 ms
+  ui.scale.text | calls 3 | incl/excl 18.819/18.819 ms | max 9.502 ms
+  ui.scale.gauge | calls 2 | incl/excl 17.434/17.434 ms | max 8.884 ms
+  ui.scale.author | calls 2 | incl/excl 6.472/6.472 ms | max 4.373 ms
+  ui.scale.construct | calls 1 | incl/excl 0.445/0.445 ms | max 0.445 ms
+
+4X / 32 UNITS / RES / complete
+entry | 2.00s | frames 47 | P50/P95/P99/max 29.461/32.241/639.429/639.429 ms | updates 0/0
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  entry construct 0.716 ms | draw callbacks 341.807 ms | next observed frame 639.429 ms
+  root draws mean/max 484.0/484 | samples 3
+  work: { "guard_fallbacks": 1, "mesh_created_groups": 64, "mesh_reused_groups": 64, "mesh_created_vertices": 12656, "mesh_reused_vertices": 12656, "mesh_created_indices": 24888, "mesh_reused_indices": 24888, "mesh_draws": 128, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 64, "mesh_peak_resources": 64, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 32, "geometry_sections_reused": 32, "text_sections_collected": 64, "prepared_generated_groups": 128, "prepared_reused_groups": 0, "prepared_generated_vertices": 25312, "prepared_reused_vertices": 0, "prepared_generated_indices": 49776, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 128, "submitted_vertices": 25312, "submitted_indices": 49776 }
+  ui.scale.replay | calls 3 | incl/excl 227.185/162.723 ms | max 144.853 ms
+  ui.scale.prepare | calls 2 | incl/excl 69.262/51.399 ms | max 35.151 ms
+  ui.scale.resources.create | calls 64 | incl/excl 45.450/45.450 ms | max 1.413 ms
+  ui.scale.text | calls 3 | incl/excl 20.056/20.056 ms | max 10.705 ms
+  ui.scale.resources.resolve_miss | calls 64 | incl/excl 64.462/19.012 ms | max 1.801 ms
+  ui.scale.gauge | calls 2 | incl/excl 17.863/17.863 ms | max 9.097 ms
+  ui.scale.author | calls 2 | incl/excl 7.032/7.032 ms | max 4.831 ms
+  ui.scale.construct | calls 1 | incl/excl 0.721/0.721 ms | max 0.721 ms
+idle | 10.01s | frames 337 | P50/P95/P99/max 29.510/31.809/34.193/37.504 ms | updates 0/0
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 484.0/484 | samples 22
+  work: {  }
+text | 6.10s | frames 204 | P50/P95/P99/max 29.391/32.089/41.621/43.560 ms | updates 6/6
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 484.0/484 | samples 13
+  work: { "compositions": 6, "geometry_sections_collected": 0, "geometry_sections_reused": 192, "text_sections_collected": 192, "text_draws": 6 }
+  ui.scale.text | calls 6 | incl/excl 59.885/59.885 ms | max 10.908 ms
+  ui.scale.author | calls 6 | incl/excl 14.915/14.915 ms | max 2.877 ms
+sparse | 6.11s | frames 140 | P50/P95/P99/max 29.152/32.649/383.139/386.858 ms | updates 6/6
+  source 836 | text 322 (1486 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 484.0/484 | samples 9
+  work: { "compositions": 6, "geometry_sections_collected": 6, "geometry_sections_reused": 186, "text_sections_collected": 192, "prepared_generated_groups": 12, "prepared_reused_groups": 372, "prepared_generated_vertices": 2382, "prepared_reused_vertices": 73554, "prepared_generated_indices": 4680, "prepared_reused_indices": 144648, "preparations": 6, "prepared_submissions": 384, "submitted_vertices": 75936, "submitted_indices": 149328, "mesh_created_groups": 12, "mesh_reused_groups": 372, "mesh_created_vertices": 2382, "mesh_reused_vertices": 73554, "mesh_created_indices": 4680, "mesh_reused_indices": 144648, "mesh_draws": 384, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 64, "mesh_peak_resources": 66, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 441.307/429.628 ms | max 79.330 ms
+  ui.scale.prepare | calls 6 | incl/excl 138.340/83.642 ms | max 24.845 ms
+  ui.scale.text | calls 6 | incl/excl 57.220/57.220 ms | max 9.797 ms
+  ui.scale.gauge | calls 6 | incl/excl 54.698/54.698 ms | max 9.828 ms
+  ui.scale.author | calls 6 | incl/excl 18.754/18.754 ms | max 3.586 ms
+  ui.scale.resources.create | calls 12 | incl/excl 8.509/8.509 ms | max 1.017 ms
+  ui.scale.resources.resolve_miss | calls 12 | incl/excl 11.679/3.170 ms | max 1.162 ms
+broad | 6.13s | frames 102 | P50/P95/P99/max 29.341/518.844/546.483/552.817 ms | updates 6/6
+  source 836 | text 322 (1486 chars) | projection (1.189187, 1.188978)
+  root draws mean/max 484.0/484 | samples 6
+  work: { "compositions": 6, "geometry_sections_collected": 192, "geometry_sections_reused": 0, "text_sections_collected": 192, "prepared_generated_groups": 384, "prepared_reused_groups": 0, "prepared_generated_vertices": 75936, "prepared_reused_vertices": 0, "prepared_generated_indices": 149328, "prepared_reused_indices": 0, "preparations": 6, "prepared_submissions": 384, "submitted_vertices": 75936, "submitted_indices": 149328, "mesh_created_groups": 384, "mesh_reused_groups": 0, "mesh_created_vertices": 75936, "mesh_reused_vertices": 0, "mesh_created_indices": 149328, "mesh_reused_indices": 0, "mesh_draws": 384, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 64, "mesh_peak_resources": 128, "geometry_draws": 6, "text_draws": 6 }
+  ui.scale.replay | calls 6 | incl/excl 816.427/454.813 ms | max 142.147 ms
+  ui.scale.resources.create | calls 384 | incl/excl 251.705/251.705 ms | max 1.373 ms
+  ui.scale.prepare | calls 6 | incl/excl 212.651/158.720 ms | max 36.397 ms
+  ui.scale.resources.resolve_miss | calls 384 | incl/excl 361.614/109.909 ms | max 1.857 ms
+  ui.scale.text | calls 6 | incl/excl 56.207/56.207 ms | max 9.786 ms
+  ui.scale.gauge | calls 6 | incl/excl 53.931/53.931 ms | max 9.444 ms
+  ui.scale.author | calls 6 | incl/excl 33.052/33.052 ms | max 6.069 ms
+neutral_1 | 1.01s | frames 97 | P50/P95/P99/max 9.716/11.491/13.069/13.069 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_1 | 2.01s | frames 49 | P50/P95/P99/max 29.179/31.611/601.976/601.976 ms | updates 0/0
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  entry construct 0.587 ms | draw callbacks 293.848 ms | next observed frame 601.976 ms
+  root draws mean/max 484.0/484 | samples 3
+  work: { "guard_fallbacks": 1, "mesh_created_groups": 64, "mesh_reused_groups": 64, "mesh_created_vertices": 12656, "mesh_reused_vertices": 12656, "mesh_created_indices": 24888, "mesh_reused_indices": 24888, "mesh_draws": 128, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 64, "mesh_peak_resources": 64, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 32, "geometry_sections_reused": 32, "text_sections_collected": 64, "prepared_generated_groups": 128, "prepared_reused_groups": 0, "prepared_generated_vertices": 25312, "prepared_reused_vertices": 0, "prepared_generated_indices": 49776, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 128, "submitted_vertices": 25312, "submitted_indices": 49776 }
+  ui.scale.replay | calls 3 | incl/excl 191.766/128.394 ms | max 140.367 ms
+  ui.scale.prepare | calls 2 | incl/excl 69.196/51.775 ms | max 35.163 ms
+  ui.scale.resources.create | calls 64 | incl/excl 43.964/43.964 ms | max 1.178 ms
+  ui.scale.resources.resolve_miss | calls 64 | incl/excl 63.372/19.408 ms | max 1.751 ms
+  ui.scale.text | calls 3 | incl/excl 18.418/18.418 ms | max 9.495 ms
+  ui.scale.gauge | calls 2 | incl/excl 17.421/17.421 ms | max 8.987 ms
+  ui.scale.author | calls 2 | incl/excl 6.661/6.661 ms | max 4.583 ms
+  ui.scale.construct | calls 1 | incl/excl 0.591/0.591 ms | max 0.591 ms
+neutral_2 | 1.01s | frames 95 | P50/P95/P99/max 10.046/12.077/13.960/13.960 ms | updates 0/0
+  root draws mean/max 98.0/98 | samples 6
+repeat_2 | 2.01s | frames 48 | P50/P95/P99/max 29.159/32.300/631.052/631.052 ms | updates 0/0
+  source 836 | text 322 (1498 chars) | projection (1.189187, 1.188978)
+  entry construct 0.525 ms | draw callbacks 324.279 ms | next observed frame 631.052 ms
+  root draws mean/max 484.0/484 | samples 3
+  work: { "guard_fallbacks": 1, "mesh_created_groups": 64, "mesh_reused_groups": 64, "mesh_created_vertices": 12656, "mesh_reused_vertices": 12656, "mesh_created_indices": 24888, "mesh_reused_indices": 24888, "mesh_draws": 128, "mesh_array_fallbacks": 0, "array_submissions": 0, "mesh_live_resources": 64, "mesh_peak_resources": 64, "geometry_draws": 3, "text_draws": 3, "compositions": 2, "geometry_sections_collected": 32, "geometry_sections_reused": 32, "text_sections_collected": 64, "prepared_generated_groups": 128, "prepared_reused_groups": 0, "prepared_generated_vertices": 25312, "prepared_reused_vertices": 0, "prepared_generated_indices": 49776, "prepared_reused_indices": 0, "preparations": 2, "prepared_submissions": 128, "submitted_vertices": 25312, "submitted_indices": 49776 }
+  ui.scale.replay | calls 3 | incl/excl 218.451/154.590 ms | max 143.218 ms
+  ui.scale.prepare | calls 2 | incl/excl 72.527/54.078 ms | max 37.025 ms
+  ui.scale.resources.create | calls 64 | incl/excl 44.754/44.754 ms | max 1.142 ms
+  ui.scale.resources.resolve_miss | calls 64 | incl/excl 63.861/19.107 ms | max 1.584 ms
+  ui.scale.text | calls 3 | incl/excl 18.562/18.562 ms | max 9.722 ms
+  ui.scale.gauge | calls 2 | incl/excl 18.449/18.449 ms | max 9.535 ms
+  ui.scale.author | calls 2 | incl/excl 7.150/7.150 ms | max 4.972 ms
+  ui.scale.construct | calls 1 | incl/excl 0.530/0.530 ms | max 0.530 ms

@@ -77,6 +77,14 @@ func debug_weld_tie() -> bool:
 	return true
 
 # Explicit paused developer command; no fictional receipt in normal play.
+func load_archive_narrative_preview() -> int:
+	if not _config_paused:
+		return 0
+	var added := state.archive.load_narrative_preview(state.scenario_seconds())
+	if added > 0:
+		_publish_readings()
+	return added
+
 func load_archive_samples() -> int:
 	if not _config_paused:
 		return 0

@@ -12,10 +12,11 @@ const COLORS = {
 static func color(id: String, role: String) -> Color:
 	return Color.html(COLORS[id][role])
 
+# Shared read-only serialized resource; normal engine resource lifetime.
+const TECHNICAL_FONT = preload("res://ui/technical_font.tres")
+
 static func technical_font() -> SystemFont:
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Courier New", "monospace"])
-	return font
+	return TECHNICAL_FONT
 
 static func style(id: String, fill: String, border: String) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()

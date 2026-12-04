@@ -49,7 +49,79 @@ static func summary(result: Dictionary) -> String:
 	if not profile.is_empty():
 		var steps: Dictionary = profile.steps
 		lines.append("Steps: %d / median %.3f ms / P95 %.3f ms / P99 %.3f ms / max %.3f ms" % [steps.count, steps.median_us / 1000.0, steps.p95_us / 1000.0, steps.p99_us / 1000.0, steps.max_us / 1000.0])
-		lines.append("Frame max gap: %.3f ms; percentile samples: %d%s" % [profile.frames.max_gap_us / 1000.0, steps.sample_count, " (truncated)" if steps.samples_truncated else ""])
+		lines.append("Frame max gap: %.3f ms; step percentile samples: %d%s" % [profile.frames.max_gap_us / 1000.0, steps.sample_count, " (truncated)" if steps.samples_truncated else ""])
+		var navigation: Dictionary = profile.frames.get("navigation", {})
+		if not navigation.is_empty():
+			lines.append("NAVIGATION (first/repeat in capture; next two frame gaps, not GPU timings)")
+			for bucket in navigation:
+				var entry: Dictionary = navigation[bucket]
+				lines.append("%s | visits %d | sampled gaps %d | max %.3f ms" % [bucket, entry.visits, entry.gaps, entry.max_gap_us / 1000.0])
+		var graphics: Dictionary = profile.frames.get("graphics", {})
+		if not graphics.is_empty():
+			lines.append("GRAPHICS / main viewport counters only; steady gaps exclude first two after entry")
+			lines.append("Renderer: %s / %s / GPU: %s / window: %s / reported root texture: %s / effective cap: %s" % [
+				result.get("rendering_method", "unknown"), result.get("rendering_driver", "unknown"),
+				result.get("gpu", "unknown"), result.get("window_size", "unknown"),
+				result.get("root_texture_size", "unknown"), result.get("max_fps", "unknown")])
+			if result.has("production_renderers"):
+				lines.append("Production rendering paths: " + str(result.production_renderers))
+			else:
+				# Historical reports used selectable experimental factors.
+				lines.append("OMIT (NATIVE diagnostic only): " + str(result.get("render_omit", "none")))
+				lines.append("Prepared geometry backend: " + str(result.get("mesh_backend", "none")))
+				lines.append("Ordered shape factor: " + str(result.get("shape_factor", "none")))
+				lines.append("Narrow invalidation: " + str(result.get("narrow_invalidation", false)))
+				lines.append("Section invalidation: " + str(result.get("section_invalidation", false)))
+				lines.append("Prepared run reuse: " + str(result.get("prepared_reuse", false)))
+				lines.append("Regional geometry: " + str(result.get("regional_geometry", false)))
+				lines.append("Retained mesh resources: " + str(result.get("retained_mesh_resources", false)))
+			lines.append("Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.")
+			if result.has("resolution_audit"):
+				lines.append("Resolution audit: " + str(result.resolution_audit))
+				lines.append(str(result.get("root_texture_size_note", "")))
+			for bucket in graphics:
+				var entry: Dictionary = graphics[bucket]
+				lines.append("%s | gaps %d | samples %d | p50/p95/p99/max %.3f / %.3f / %.3f / %.3f ms" % [
+					bucket, entry.gap_count, entry.sample_count, entry.p50_us / 1000.0,
+					entry.p95_us / 1000.0, entry.p99_us / 1000.0, entry.max_gap_us / 1000.0])
+				lines.append("  compositions %d | geometry updates %d | text updates %d | latest commands %s | text entries %d" % [
+					entry.composition_count, entry.geometry_updates, entry.text_updates,
+					str(entry.geometry_commands), entry.text_commands])
+				lines.append("  layout: " + str(entry.layout))
+				if entry.has("gauge_guard_replay_fallbacks"):
+					lines.append("  transient gauge guard native replays: %d" % entry.gauge_guard_replay_fallbacks)
+					lines.append("  guard reasons: %s | resize pending %d | rebuild pending %d" % [str(entry.get("gauge_guard_reasons", {})), entry.get("gauge_guard_resize_pending", 0), entry.get("gauge_guard_rebuild_pending", 0)])
+					lines.append("  guard empty source callbacks: %d" % entry.get("gauge_guard_empty_source", 0))
+				if entry.has("invalidation_requests"):
+					lines.append("  invalidation requests: " + str(entry.invalidation_requests))
+				if entry.has("invalidation_passes"):
+					lines.append("  coalesced invalidation passes: " + str(entry.invalidation_passes))
+				if entry.has("geometry_change_kinds"):
+					lines.append("  geometry changes: " + str(entry.geometry_change_kinds) + " | gauges: " + str(entry.changed_gauges))
+					lines.append("  fill-only with all spans accepted: %d" % entry.get("fill_only_all_spans_accepted", 0))
+				if entry.has("region_work"):
+					lines.append("  regional work: " + str(entry.region_work))
+				if entry.has("preparation_work"):
+					lines.append("  preparation generated/reused work: " + str(entry.preparation_work))
+				if entry.has("section_assembly_passes"):
+					lines.append("  section assemblies %d | collected %d | reused %d" % [entry.section_assembly_passes, entry.sections_collected, entry.sections_reused])
+					lines.append("  section counts: " + str(entry.section_counts))
+					if entry.has("section_change_kinds"):
+						lines.append("  collected section changes: " + str(entry.section_change_kinds))
+				if entry.has("partial_text_passes"):
+					lines.append("  partial text passes %d | header %d | footer %d" % [entry.partial_text_passes, entry.partial_header_passes, entry.partial_footer_passes])
+				if entry.has("prepared_replays"):
+					lines.append("  prepared replays %d | total requests %d | triangle-array %d | mesh %d | submitted vertices %d | indices %d" % [entry.prepared_replays, entry.prepared_submission_requests, entry.triangle_submission_requests, entry.mesh_submission_requests, entry.submitted_vertices, entry.submitted_indices])
+				elif entry.has("triangle_replays"):
+					lines.append("  triangle replays %d | submission requests %d | submitted vertices %d | indices %d" % [entry.triangle_replays, entry.triangle_submission_requests, entry.submitted_vertices, entry.submitted_indices])
+				if entry.has("mesh_resource_work"):
+					lines.append("  retained mesh work: " + str(entry.mesh_resource_work))
+				if int(entry.canvas_samples) > 0:
+					lines.append("  root canvas samples %d | mean/max draws %.1f/%d | mean objects %.1f | mean primitives %.1f" % [
+						entry.canvas_samples, entry.canvas_draw_calls_mean, entry.canvas_draw_calls_max,
+						entry.canvas_objects_mean, entry.get("canvas_primitives_mean", entry.get("canvas_vertices_mean", 0.0))])
+				else:
+					lines.append("  root canvas counters unavailable / no valid samples")
 		lines.append("SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %")
 		for row in profile.scopes:
 			lines.append("%s | %d | %.3f | %.3f | %.3f | %.3f | %.1f%%" % [row.scope, row.calls, row.inclusive_us / 1000.0, row.exclusive_us / 1000.0, row.mean_us / 1000.0, row.max_us / 1000.0, row.exclusive_percent])

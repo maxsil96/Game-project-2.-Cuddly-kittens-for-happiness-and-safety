@@ -17,6 +17,27 @@ class LinkPath extends Control:
 	var _held_generation := -1
 	var generation := 0
 	var _hovered := false
+	var _visual_key: Array = []
+
+	func _ready() -> void:
+		mouse_exited.connect(_clear_pointer_hover)
+		resized.connect(_sync_visual)
+		_sync_visual()
+
+	func _clear_pointer_hover() -> void:
+		_hovered = false
+		mouse_default_cursor_shape = Control.CURSOR_ARROW
+		_sync_visual()
+
+	func _sync_visual() -> void:
+		var key: Array = []
+		if not snapshot.is_empty():
+			var measurement: Dictionary = snapshot.get("measurement", {})
+			var hot := is_inside_tree() and rack_selectable and _hovered and _rack_hit(get_local_mouse_position())
+			key = [palette_id, size, snapshot.rack, snapshot.rack_ready, snapshot.rack_free, snapshot.hf_ready, snapshot.active, snapshot.relay_id, snapshot.state, measurement.is_empty(), measurement.get("carrier", false), hot]
+		if key != _visual_key:
+			_visual_key = key
+			queue_redraw()
 
 	func _scale_factor() -> float:
 		return minf(size.x/PATH_SIZE.x,size.y/PATH_SIZE.y)
@@ -34,7 +55,7 @@ class LinkPath extends Control:
 		generation = revision
 		rack_selectable = enabled
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if enabled and _hovered else Control.CURSOR_ARROW
-		queue_redraw()
+		_sync_visual()
 
 	func _get_tooltip(at_position: Vector2) -> String:
 		if _rack_hit(at_position):
@@ -45,7 +66,7 @@ class LinkPath extends Control:
 		if event is InputEventMouseMotion:
 			_hovered = _rack_hit(event.position)
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if rack_selectable and _hovered else Control.CURSOR_ARROW
-			queue_redraw()
+			_sync_visual()
 		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				_held = rack_selectable and _rack_hit(event.position)
@@ -59,7 +80,7 @@ class LinkPath extends Control:
 
 	func refresh(value: Dictionary) -> void:
 		snapshot = value
-		queue_redraw()
+		_sync_visual()
 
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
@@ -115,11 +136,13 @@ class ReceiverMeters extends Control:
 	var values: Array = [null,null,null]
 
 	func refresh(observation: Dictionary) -> void:
-		values = [observation.get("signal_dbm"),observation.get("noise_dbm"),observation.get("snr_db")]
+		var next: Array = [observation.get("signal_dbm"),observation.get("noise_dbm"),observation.get("snr_db")]
 		if not observation.get("carrier",false):
-			values[0] = null
-			values[2] = null
-		queue_redraw()
+			next[0] = null
+			next[2] = null
+		if values != next:
+			values = next
+			queue_redraw()
 
 	func _draw() -> void:
 		var font := get_theme_default_font()
@@ -440,12 +463,27 @@ func _update_controls() -> void:
 			caption += " *"
 		var selected := value == _candidate
 		_set_button(b,("> " if selected else "  ")+caption,"pick",value,true)
-		var style := Palettes.style(palette_id,"active_bg" if selected else "panel","accent" if selected else "border")
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		b.add_theme_stylebox_override("normal",style)
+		var style := _register_style("active_bg" if selected else "panel","accent" if selected else "border", true)
+		if not b.has_theme_stylebox_override("normal") or b.get_theme_stylebox("normal") != style:
+			b.add_theme_stylebox_override("normal",style)
 	_set_button(_apply,"APPLY","apply",_candidate,_candidate != _original)
 	_set_button(_cancel,"CANCEL","cancel","",true)
+
+# Immutable variants are bounded by authored roles and margins.
+var _register_styles: Dictionary = {}
+
+func _register_style(fill: String, border: String, vertical: bool = false, horizontal: bool = false) -> StyleBoxFlat:
+	var key := [palette_id, fill, border, vertical, horizontal]
+	if not _register_styles.has(key):
+		var style := Palettes.style(palette_id, fill, border)
+		if vertical:
+			style.content_margin_top = 2
+			style.content_margin_bottom = 2
+		if horizontal:
+			style.content_margin_left = 3
+			style.content_margin_right = 3
+		_register_styles[key] = style
+	return _register_styles[key]
 
 func _stamp(seconds: int) -> String:
 	if seconds < 0:

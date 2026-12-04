@@ -5,6 +5,33 @@ signal command_requested(action: String, target: String)
 signal maintenance_service_requested(kind: String, target: String)
 # Injected by the active instrument controller. No query without selection.
 var maintenance_service_provider: Callable
+# Resolve the current opt-in capture at the actual deferred boundary.
+var presentation_profiler: Callable
+const PresentationResources = preload("res://ui/presentation_resources.gd")
+const RenderProbe = preload("res://ui/render_probe.gd")
+const PreparedStroke = preload("res://ui/prepared_stroke.gd")
+const GaugeBatch = preload("res://ui/gauge_batch.gd")
+## Ordered native regions retain authored sections and prepared runs.
+const REGION_IDS := ["supply", "distribution", "storage", "registers"]
+const REGION_STARTS := ["rails", "auxiliary", "banks", "register"]
+var _draw_regions: Array[Dictionary] = []
+var _section_offsets: Dictionary = {}
+var _region_layout_key: Array = []
+var _region_text_generation := 0
+var _region_text_displayed := -1
+# Fixed authored sections, owned exclusively by this instrument instance.
+var _sections: Dictionary = {}
+var _section_collected: Array[String] = []
+var _section_reused: Array[String] = []
+var _section_style: Array = []
+var _measure_section_changes := false
+var _section_changes: Dictionary = {}
+var _pending_capture_reasons: Array[String] = []
+var _background_indices: Array = []
+var _next_background_indices: Array = []
+var _gauge_spans: Array = []
+var _next_gauge_spans: Array = []
+var shared_resources: PresentationResources
 const Palettes = preload("res://ui/palettes.gd")
 const Diagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
@@ -36,16 +63,11 @@ var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
 var _tie_fault_effect: TieFaultEffect
-var _cache_static := true
-var _static_target: Control
-var _static_viewport: SubViewport
 var _static_surface: Control
-var _static_texture: TextureRect
-var _static_pixels := Vector2i.ZERO
 var _text_canvas: Control
-var _collecting_static := false
 var _static_rebuild_pending := false
 var _geometry_resize_pending := true
+var _size_request_pending := true
 var _geometry_commands: Array = []
 var _text_commands: Array = []
 var _next_geometry: Array = []
@@ -65,27 +87,28 @@ var _double_inspect := false
 var _command_result := ""
 var _command_accepted := true
 
-func _init(id: String = "amber", cache_static: bool = true) -> void:
+func _init(id: String = "amber") -> void:
 	palette_id = id
-	_cache_static = cache_static
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 
 func _ready() -> void:
 	resized.connect(_resize_schematic)
+	set_notify_transform(true)
 	mouse_exited.connect(_clear_hover)
-	if _cache_static:
-		_create_static_cache()
-		get_viewport().size_changed.connect(_resize_static_cache)
-	else:
-		_static_target = self
+	_create_static_cache()
+	get_viewport().size_changed.connect(_resize_static_cache)
+	visibility_changed.connect(_cache_visibility_changed)
 	_interaction_canvas = Control.new()
 	_interaction_canvas.name = "InteractionHighlights"
 	_interaction_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_interaction_canvas)
 	_interaction_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_interaction_canvas.draw.connect(_draw_interactions)
+	if shared_resources == null:
+		shared_resources = PresentationResources.new()
 	_effects = FlowEffects.new()
+	_effects.shared_resources = shared_resources
 	_effects.palette_id = palette_id
 	add_child(_effects)
 	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -93,41 +116,17 @@ func _ready() -> void:
 	_refresh_tie_fault_effect()
 	_invalidate_static()
 
-# A single GPU-resident render target replaces replaying hundreds of static
-# primitives every frame. No pixel readback, image conversion or simulation cache.
+# Geometry surfaces preserve authored painter order, followed by direct text.
 func _create_static_cache() -> void:
-	_static_viewport = SubViewport.new()
-	_static_viewport.name = "StaticSchematicCache"
-	_static_viewport.disable_3d = true
-	_static_viewport.transparent_bg = true
-	_static_viewport.gui_disable_input = true
-	_static_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_static_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
-	_static_viewport.size_2d_override_stretch = true
-	add_child(_static_viewport)
-	_static_surface = Control.new()
-	_static_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Match inherited header font, rather than the independent viewport theme.
-	var surface_theme := Theme.new()
-	surface_theme.default_font = get_theme_default_font()
-	_static_surface.theme = surface_theme
-	_static_viewport.add_child(_static_surface)
-	_static_target = _static_surface
-	_static_surface.draw.connect(_draw_cached_geometry)
-	_static_texture = TextureRect.new()
-	_static_texture.name = "CachedSchematic"
-	_static_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_static_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_static_texture.stretch_mode = TextureRect.STRETCH_SCALE
-	# Viewport textures contain composited premultiplied color.
-	var material := CanvasItemMaterial.new()
-	material.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
-	_static_texture.material = material
-	_static_texture.texture = _static_viewport.get_texture()
-	add_child(_static_texture)
-	_static_texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# Render all lettering directly in the main viewport, with its native
-	# font oversampling and pixel density. The texture holds geometry only.
+	for id in range(REGION_IDS.size()):
+		var target := Control.new()
+		target.name = "NativeRegion_" + str(REGION_IDS[id])
+		target.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(target)
+		target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_draw_regions.append({"target": target, "source": [], "spans": [], "backgrounds": [], "plan": {}, "scale": Vector2.ZERO, "generation": 0, "displayed": -1, "draws": 0})
+		target.draw.connect(_draw_native_region.bind(id))
+	_static_surface = _draw_regions[0].target
 	_text_canvas = Control.new()
 	_text_canvas.name = "DirectSchematicText"
 	_text_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -136,89 +135,380 @@ func _create_static_cache() -> void:
 	_text_canvas.draw.connect(_draw_direct_text)
 	_resize_static_cache()
 
-func _resize_static_cache() -> void:
-	if not is_instance_valid(_static_viewport):
-		return
-	if size.x <= 0.0 or size.y <= 0.0:
-		return
-	# Match the current on-screen pixel density, not the 960x450 design grid.
-	var screen_scale := get_screen_transform().get_scale().abs()
-	var pixels := Vector2i(ceili(size.x * screen_scale.x), ceili(size.y * screen_scale.y))
-	pixels = Vector2i(maxi(2, pixels.x), maxi(2, pixels.y))
-	# Keep within the renderer's practical texture limit at supported resolutions.
-	pixels = Vector2i(mini(4096, pixels.x), mini(4096, pixels.y))
-	var logical := Vector2i(maxi(2, roundi(size.x)), maxi(2, roundi(size.y)))
-	if pixels == _static_pixels and _static_viewport.size_2d_override == logical and _static_surface.size == size:
-		return
-	_static_pixels = pixels
-	_static_viewport.size = pixels
-	_static_viewport.size_2d_override = logical
-	_static_surface.size = size
-	_geometry_resize_pending = true
-	_text_canvas.queue_redraw()
-	_invalidate_static()
+func _has_layered_geometry() -> bool:
+	return is_instance_valid(_static_surface)
 
-func _invalidate_static() -> void:
-	if is_instance_valid(_static_surface):
+func _exit_tree() -> void:
+	_region_layout_key.clear()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_POST_ENTER_TREE and is_instance_valid(_text_canvas):
+		_region_layout_key.clear()
+		_resize_static_cache()
+	if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+		_region_layout_request("transform")
+
+# Pinned 4.7.2 viewport.cpp applies stretch * global_canvas_transform to
+# the renderer; get_global_transform_with_canvas adds canvas/item transform.
+# In root CANVAS_ITEMS mode Window uses screen_size as render target size
+# (window.cpp _update_viewport_size). Do not use ViewportTexture.get_size().
+func _gauge_projection_scale(target: Control = null) -> Vector2:
+	var viewport := get_viewport()
+	var window := viewport as Window
+	if window == null or window != get_tree().root or DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor() or window.is_embedded() or window.content_scale_mode != Window.CONTENT_SCALE_MODE_CANVAS_ITEMS or viewport.msaa_2d != Viewport.MSAA_DISABLED or viewport.is_snap_2d_transforms_to_pixel_enabled() or viewport.is_snap_2d_vertices_to_pixel_enabled() or RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		return Vector2.ZERO
+	if not is_instance_valid(_static_surface):
+		return Vector2.ZERO
+	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
+	var design := Transform2D(0.0, Vector2.ONE * factor, 0.0, (size - CANVAS * factor) * 0.5)
+	var item: Control = _static_surface if target == null else target
+	return GaugeBatch.projected_scale(viewport.get_final_transform() * item.get_global_transform_with_canvas() * design, factor > 0.0)
+
+func _resize_static_cache() -> void:
+	if _has_layered_geometry():
+		_region_layout_request("resize")
+
+func _cache_visibility_changed() -> void:
+	if not _has_layered_geometry():
+		return
+	if not is_visible_in_tree():
+		_geometry_resize_pending = true
+		_region_layout_key.clear()
+		return
+	_resize_static_cache()
+
+func _invalidate_static(reason: String = "full") -> void:
+	if presentation_profiler.is_valid():
+		var capture = presentation_profiler.call()
+		if capture != null:
+			capture.record_invalidation_request("electrical.shapes", reason)
+			var classified := reason if reason in ["header", "footer", "telemetry", "selection", "resize", "transform", "guard"] else "full"
+			if classified not in _pending_capture_reasons:
+				_pending_capture_reasons.append(classified)
+	if _has_layered_geometry():
 		# Coalesce the snapshot, diagnostics and command-result publications
 		# from one command/tick into a single coherent presentation update.
-		if not _static_rebuild_pending:
+		if is_inside_tree() and is_visible_in_tree() and not _static_rebuild_pending:
 			_static_rebuild_pending = true
 			_rebuild_static_cache.call_deferred()
-	else:
-		queue_redraw()
 
 func _rebuild_static_cache() -> void:
 	_static_rebuild_pending = false
-	if not is_inside_tree() or not is_instance_valid(_static_surface):
+	if not is_inside_tree() or not is_visible_in_tree() or not _has_layered_geometry() or size.x <= 0.0 or size.y <= 0.0:
 		return
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	var reasons := _pending_capture_reasons
+	_pending_capture_reasons = []
+	if capture != null:
+		capture.record_invalidation_pass(reasons, false)
+		capture.begin_scope("ui.electrical.geometry.first" if _geometry_commands.is_empty() else "ui.electrical.geometry.refresh")
+	_size_request_pending = false
+	_section_offsets.clear()
 	_next_geometry = []
 	_next_text = []
-	_collecting_static = true
+	_next_gauge_spans = []
+	_next_background_indices = []
+	_section_collected.clear()
+	_section_reused.clear()
+	var measuring_sections := capture != null and not _readings.is_empty()
+	_measure_section_changes = measuring_sections
+	_section_changes = {}
+	if measuring_sections:
+		capture.begin_scope("ui.electrical.sections.assemble")
 	_draw_static()
-	_collecting_static = false
-	# Numeric changes need not redraw the render target if the actual
-	# shapes, colors and bars are identical.
-	if _geometry_resize_pending or _next_geometry != _geometry_commands:
-		_geometry_commands = _next_geometry
-		_geometry_resize_pending = false
-		_static_surface.queue_redraw()
-		_static_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	var header: Array = [] if _readings.is_empty() else [balance_metrics(_readings), "%.0f" % _readings.ac_installed_kw, _diag_axes, _diag_states]
+	if measuring_sections:
+		capture.end_scope()
+		capture.record_sections(_section_collected, _section_reused)
+		capture.record_section_changes(_section_changes)
+	_measure_section_changes = false
+	# Classify whole-source changes only while profiling. Regional equality
+	# independently determines the production preparation and redraw work.
+	var change: Dictionary = {}
+	if capture != null:
+		var layout_changed := _geometry_resize_pending or _effective_region_layout() != _region_layout_key
+		var source_changed := _next_geometry != _geometry_commands or _gauge_spans != _next_gauge_spans or _background_indices != _next_background_indices
+		if source_changed or layout_changed:
+			capture.begin_scope("ui.electrical.geometry.classify")
+			if _geometry_commands.is_empty() or _gauge_spans.is_empty():
+				change = {"kind": "initial", "gauges": []}
+			elif layout_changed:
+				change = {"kind": "layout", "gauges": []}
+			else:
+				change = GaugeBatch.classify_source_change(_geometry_commands, _gauge_spans, _background_indices, _next_geometry, _next_gauge_spans, _next_background_indices)
+			capture.end_scope()
+	var geometry_changed := _prepare_regions(capture)
+	var header := _current_header_key()
 	var lettering_changed := _next_text != _text_commands
 	var header_changed := header != _header_key
 	if lettering_changed:
 		_text_commands = _next_text
 	if header_changed:
 		_header_key = header
-	if lettering_changed or header_changed:
+	if lettering_changed or header_changed or _region_text_displayed != _region_text_generation:
+		_region_text_generation += 1
 		_text_canvas.queue_redraw()
+	if capture != null:
+		var diagnostics := _aggregate_region_diagnostics()
+		if geometry_changed and not change.is_empty():
+			capture.record_geometry_change(change.kind, change.gauges, int(diagnostics.gauge.get("batched_gauges", 0)))
+		var layout := RenderProbe.layout(self)
+		layout["prepared_shapes"] = diagnostics.batch
+		layout["geometry_replay_entries"] = int(diagnostics.batch.get("emitted_entries", 0))
+		layout["gauge_batch"] = diagnostics.gauge
+		layout["regions"] = _region_report()
+		capture.record_composition("electrical.shapes", _geometry_commands, _text_commands.size(), geometry_changed, lettering_changed or header_changed, layout)
+		capture.end_scope()
 
-func _draw_cached_geometry() -> void:
+# Exact layout equality includes all actual target transforms even when the
+# gauge projection is unsupported. Real changes always win over retention.
+func _effective_region_layout() -> Array:
+	if not is_inside_tree() or not is_instance_valid(_text_canvas) or _draw_regions.is_empty():
+		return []
+	var key: Array = [size, get_viewport().get_final_transform(), get_global_transform_with_canvas(), _text_canvas.size, _text_canvas.get_global_transform_with_canvas()]
+	for region in _draw_regions:
+		var target: Control = region.target
+		key.append([target.size, target.get_global_transform_with_canvas(), _gauge_projection_scale(target)])
+	return key
+
+func _regions_coherent() -> bool:
+	if _region_layout_key.is_empty() or _region_layout_key != _effective_region_layout() or _region_text_generation != _region_text_displayed:
+		return false
+	for region in _draw_regions:
+		if region.plan.is_empty() or region.generation != region.displayed:
+			return false
+	return true
+
+func _region_layout_request(reason: String) -> void:
+	if not is_instance_valid(_text_canvas):
+		return
+	if is_visible_in_tree() and not _geometry_resize_pending and _regions_coherent():
+		var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+		if capture != null:
+			capture.record_region_work("equivalent_layout_skips")
+		return
+	_size_request_pending = true
+	_geometry_resize_pending = true
+	# A draw before deferred preparation must use the original source if
+	# projection changed. Do not retain stale reordered gauge commands.
+	for region in _draw_regions:
+		var target: Control = region.target
+		target.queue_redraw()
+	_region_text_generation += 1
+	_text_canvas.queue_redraw()
+	_invalidate_static(reason)
+
+# Slices follow authored order, not spatial clipping. Gauge spans and mask
+# provenance remain within their original section, with indices rebased.
+# Validate the complete authored map before distributing it. Invalid or crossing
+# spans must not silently authorize other masks or reorder any gauge cells.
+static func valid_region_provenance(source_size: int, boundaries: Array, spans: Array, backgrounds: Array) -> bool:
+	var last := 0
+	for span in spans:
+		if not span is Dictionary or not span.get("start") is int or not span.get("end") is int or span.start < last or span.end <= span.start or span.end > source_size:
+			return false
+		for boundary in boundaries:
+			if span.start < boundary and boundary < span.end:
+				return false
+		last = span.end
+	var seen: Dictionary = {}
+	for index in backgrounds:
+		if not index is int or index < 0 or index >= source_size or seen.has(index):
+			return false
+		for span in spans:
+			if index >= span.start and index < span.end:
+				return false
+		seen[index] = true
+	return true
+
+func _region_source(id: int, valid_provenance: bool) -> Dictionary:
+	var start := int(_section_offsets.get(REGION_STARTS[id], 0 if id == 0 else _next_geometry.size()))
+	var end := int(_section_offsets.get(REGION_STARTS[id + 1], _next_geometry.size())) if id + 1 < REGION_STARTS.size() else _next_geometry.size()
+	var spans: Array = []
+	var backgrounds: Array = []
+	if valid_provenance:
+		for original in _next_gauge_spans:
+			if int(original.start) >= start and int(original.end) <= end:
+				var span: Dictionary = original.duplicate()
+				span.start -= start
+				span.end -= start
+				spans.append(span)
+	if valid_provenance and _next_gauge_spans.size() == 3:
+		for index: int in _next_background_indices:
+			if index >= start and index < end:
+				backgrounds.append(index - start)
+	return {"source": _next_geometry.slice(start, end), "spans": spans, "backgrounds": backgrounds}
+
+func _prepare_regions(capture) -> bool:
+	var key := _effective_region_layout()
+	var layout_changed := _geometry_resize_pending or key != _region_layout_key
+	if layout_changed:
+		_region_text_generation += 1
+	var touched: Array[int] = []
+	var source_changed := false
+	var boundaries: Array = []
+	for id in range(1, REGION_STARTS.size()):
+		boundaries.append(int(_section_offsets.get(REGION_STARTS[id], _next_geometry.size())))
+	var valid_provenance := valid_region_provenance(_next_geometry.size(), boundaries, _next_gauge_spans, _next_background_indices)
+	for id in range(_draw_regions.size()):
+		var region: Dictionary = _draw_regions[id]
+		var target: Control = region.target
+		var source := _region_source(id, valid_provenance)
+		var local_source_changed: bool = region.source != source.source
+		source_changed = source_changed or local_source_changed
+		# Effective layout has five common fields, followed by per-target triples.
+		var scale: Vector2 = key[id + 5][2]
+		if not layout_changed and not local_source_changed and region.spans == source.spans and region.backgrounds == source.backgrounds and region.scale == scale and not region.plan.is_empty() and region.displayed == region.generation:
+			continue
+		if capture != null:
+			capture.begin_scope("ui.electrical.regional.prepare")
+		var gauge := GaugeBatch.prepare(source.source, source.spans, scale, source.backgrounds)
+		var prior: Array = [] if layout_changed or region.scale != scale else region.plan.get("runs", [])
+		var prepared := PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds, prior)
+		region.source = source.source
+		region.spans = source.spans
+		region.backgrounds = source.backgrounds
+		region.scale = scale
+		region.plan = prepared
+		region.gauge = gauge.stats
+		region.generation = int(region.generation) + 1
+		touched.append(id)
+		if capture != null:
+			capture.end_scope()
+			capture.record_preparation_work(prepared.reuse)
+			capture.record_region_work("preparations")
+			capture.record_region_work("source_entries_prepared", region.source.size())
+			capture.record_region_work("prepared_" + str(REGION_IDS[id]))
+	# No display submission until all plans correspond to the same snapshot.
+	for id in touched:
+		var target: Control = _draw_regions[id].target
+		target.queue_redraw()
+	if capture != null and not touched.is_empty():
+		for id in range(_draw_regions.size()):
+			if id not in touched:
+				capture.record_region_work("avoided_group_submissions", int(_draw_regions[id].plan.get("stats", {}).get("triangle_groups", 0)))
+	if source_changed:
+		_geometry_commands = _next_geometry
+	_gauge_spans = _next_gauge_spans
+	_background_indices = _next_background_indices
+	_region_layout_key = key
+	_geometry_resize_pending = false
+	return not touched.is_empty()
+
+# On-demand diagnostics only. The regional plans remain replay authority.
+func _aggregate_region_diagnostics() -> Dictionary:
+	var batch: Dictionary = {}
+	var gauge: Dictionary = {}
+	for region in _draw_regions:
+		_sum_region_stats(batch, region.plan.get("stats", {}))
+		_sum_region_stats(gauge, region.get("gauge", {}))
+	return {"batch": batch, "gauge": gauge}
+
+static func _sum_region_stats(total: Dictionary, stats: Dictionary) -> void:
+	for field in stats:
+		var value: Variant = stats[field]
+		if value is int:
+			total[field] = int(total.get(field, 0)) + int(value)
+		elif value is Array:
+			if not total.has(field):
+				total[field] = []
+			total[field].append_array(value)
+		elif value is Dictionary:
+			if not total.has(field):
+				total[field] = {}
+			for entry in value:
+				total[field][entry] = int(total[field].get(entry, 0)) + int(value[entry])
+		else:
+			total[field] = value
+
+func _region_report() -> Array:
+	var result: Array = []
+	for id in range(_draw_regions.size()):
+		var region: Dictionary = _draw_regions[id]
+		result.append({"id": REGION_IDS[id], "source_entries": region.source.size(), "plan_stats": region.plan.get("stats", {}), "draws": region.draws, "generation": region.generation, "displayed_generation": region.displayed, "projection": str(region.scale)})
+	return result
+
+func _draw_native_region(id: int) -> void:
+	if not is_inside_tree() or not is_visible_in_tree():
+		return
+	var region: Dictionary = _draw_regions[id]
+	var target: Control = region.target
+	_replay_geometry(target, region)
+	region.draws = int(region.draws) + 1
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.record_region_work("draws")
+		capture.record_region_work("draw_" + str(REGION_IDS[id]))
+
+func _current_header_key() -> Array:
+	return [] if _readings.is_empty() else [balance_metrics(_readings), "%.0f" % _readings.ac_installed_kw, _diag_axes, _diag_states]
+
+func _replay_geometry(target: Control, region: Dictionary) -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
 		return
-	_static_surface.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
-	for command in _geometry_commands:
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.electrical.replay.shapes")
+	target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
+	var source: Array = region.source
+	var commands: Array = region.plan.get("commands", source)
+	var stats: Dictionary = region.plan.get("stats", {})
+	var current_scale := _gauge_projection_scale(target)
+	var plan_scale: Vector2 = region.scale
+	var guard_fallback := current_scale != plan_scale
+	var guard_rebuild_pending := _static_rebuild_pending
+	if guard_fallback:
+		# A draw can precede the coalesced resize/transform rebuild. Never
+		# replay reordered geometry under a stale projection. One transition
+		# uses original native commands; prepare the new plan deferred.
+		commands = source
+		_invalidate_static("guard")
+	for command in commands:
 		match command[0]:
+			"triangles":
+				RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(), command[1], command[2], command[3])
+			"multiline":
+				target.draw_multiline(command[1], command[2], command[3], command[4])
 			"rect":
-				_static_surface.draw_rect(command[1], command[2], command[3], command[4])
+				target.draw_rect(command[1], command[2], command[3], command[4])
 			"line":
-				_static_surface.draw_line(command[1], command[2], command[3], command[4], true)
+				target.draw_line(command[1], command[2], command[3], command[4], true)
 			"circle":
-				_static_surface.draw_circle(command[1], command[2], command[3])
+				target.draw_circle(command[1], command[2], command[3])
 			"arc":
-				_static_surface.draw_arc(command[1], command[2], command[3], command[4], command[5], command[6], command[7], command[8])
+				target.draw_arc(command[1], command[2], command[3], command[4], command[5], command[6], command[7], command[8])
 			"polyline":
-				_static_surface.draw_polyline(command[1], command[2], command[3], command[4])
+				target.draw_polyline(command[1], command[2], command[3], command[4])
 			"polygon":
-				_static_surface.draw_colored_polygon(command[1], command[2])
-	_static_surface.draw_set_transform(Vector2.ZERO)
+				target.draw_colored_polygon(command[1], command[2])
+	target.draw_set_transform(Vector2.ZERO)
+	region.displayed = -1 if guard_fallback or region.plan.is_empty() else region.generation
+	if capture != null:
+		if guard_fallback:
+			capture.record_gauge_guard_fallback("electrical.shapes", gauge_guard_reason(stats.is_empty(), plan_scale, current_scale), _size_request_pending, guard_rebuild_pending, source.is_empty())
+		elif not stats.is_empty():
+			capture.record_triangle_submission(stats.triangle_groups, stats.vertices, stats.indices, "electrical.shapes")
+		capture.end_scope()
+
+# Classify only observed mismatches; zero is the unsupported projection sentinel.
+static func gauge_guard_reason(no_plan: bool, previous: Vector2, current: Vector2) -> String:
+	if no_plan:
+		return "no_plan"
+	if previous == Vector2.ZERO and current != Vector2.ZERO:
+		return "unsupported_to_supported"
+	if previous != Vector2.ZERO and current == Vector2.ZERO:
+		return "supported_to_unsupported"
+	if previous != Vector2.ZERO and current != Vector2.ZERO and previous != current:
+		return "scale_changed"
+	return "other"
 
 func _draw_direct_text() -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
 		return
+	var capture = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.electrical.text.draw")
 	if not _readings.is_empty():
 		draw_header(_text_canvas, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states)
 	_text_canvas.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
@@ -226,6 +516,9 @@ func _draw_direct_text() -> void:
 	for entry in _text_commands:
 		_text_canvas.draw_string(font, entry[0], entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, entry[2], entry[3])
 	_text_canvas.draw_set_transform(Vector2.ZERO)
+	_region_text_displayed = _region_text_generation
+	if capture != null:
+		capture.end_scope()
 
 func refresh(snapshot: Dictionary) -> void:
 	# Retain full precision for telemetry; invalidate drawings only when the
@@ -244,7 +537,7 @@ func refresh(snapshot: Dictionary) -> void:
 	var next_key := _static_signature(snapshot)
 	if next_key != _static_key:
 		_static_key = next_key
-		_invalidate_static()
+		_invalidate_static("telemetry")
 	_refresh_effects()
 	_refresh_tie_fault_effect()
 	_refresh_maintenance()
@@ -255,7 +548,7 @@ func refresh_diagnostics(report: Dictionary) -> void:
 	if axes != _diag_axes or states != _diag_states:
 		_diag_axes = axes
 		_diag_states = states
-		_invalidate_static()
+		_invalidate_static("header")
 
 func _refresh_effects() -> void:
 	if not is_instance_valid(_effects):
@@ -355,17 +648,12 @@ func _bar_fraction(fraction: float) -> float:
 	# One tenth of a percentage point is already subpixel at the base layout.
 	return roundf(clampf(fraction, 0.0, 1.0) * 1000.0) / 1000.0
 
-func _draw() -> void:
-	if not _cache_static:
-		_static_target = self
-		_draw_static()
-
-func _draw_static() -> void:
+# The cold unsectioned authoring branch is a source-only regression oracle;
+# it never creates or replays another renderer.
+func _draw_static(retain_sections: bool = true) -> void:
 	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
 	if factor <= 0.0:
 		return
-	if not _collecting_static:
-		_static_target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
 	_font = get_theme_default_font()
 	_accent = Palettes.color(palette_id, "accent")
 	_ink = Palettes.color(palette_id, "text_bright")
@@ -374,25 +662,118 @@ func _draw_static() -> void:
 	_warn = Palettes.color(palette_id, "warning")
 	_bg = Palettes.color(palette_id, "background")
 	if _readings.is_empty():
+		_sections.clear()
 		_text(Vector2(12, 27), "ELECTRICAL", 24, _ink)
 		_line(Vector2(8, 52), Vector2(952, 52), _frame)
 		_text(Vector2(8, 80), "NO TELEMETRY", 15, _warn)
-		if not _collecting_static:
-			_static_target.draw_set_transform(Vector2.ZERO)
 		return
-	# The common top strip is anchored independently of the height-fitted
-	# schematic, so page transitions cannot shift its title or annunciators.
-	if not _collecting_static:
-		_draw_balance()
-		_static_target.draw_set_transform((size - CANVAS * factor) * 0.5, 0.0, Vector2.ONE * factor)
-	_draw_network()
-	_draw_register()
-	_draw_inspection_links()
-	if not selected_id.is_empty():
-		_draw_context()
-	_draw_command_strip()
-	if not _collecting_static:
-		_static_target.draw_set_transform(Vector2.ZERO)
+	if retain_sections:
+		_draw_sections()
+	else:
+		_draw_network()
+		_draw_register()
+		_draw_inspection_links()
+		if not selected_id.is_empty():
+			_draw_context()
+		_draw_command_strip()
+
+# Collect each authored section into local coordinates in the command stream.
+# Rebase provenance on assembly, never mutate retained commands or spans.
+func _collect_section(id: String, key: Array, author: Callable) -> void:
+	_section_offsets[id] = _next_geometry.size()
+	var fragment: Dictionary = _sections.get(id, {})
+	if fragment.is_empty() or fragment.key != key:
+		var geometry := _next_geometry
+		var lettering := _next_text
+		var spans := _next_gauge_spans
+		var backgrounds := _next_background_indices
+		_next_geometry = []
+		_next_text = []
+		_next_gauge_spans = []
+		_next_background_indices = []
+		author.call()
+		if _measure_section_changes:
+			var kind := "new"
+			if not fragment.is_empty():
+				var changed_geometry: bool = fragment.geometry != _next_geometry or fragment.spans != _next_gauge_spans or fragment.backgrounds != _next_background_indices
+				kind = "geometry" if changed_geometry else ("text_only" if fragment.text != _next_text else "identical")
+			_section_changes[id] = kind
+		fragment = {"key": key.duplicate(true), "geometry": _next_geometry, "text": _next_text,
+			"spans": _next_gauge_spans, "backgrounds": _next_background_indices}
+		_sections[id] = fragment
+		_next_geometry = geometry
+		_next_text = lettering
+		_next_gauge_spans = spans
+		_next_background_indices = backgrounds
+		if _measure_section_changes:
+			_section_collected.append(id)
+	elif _measure_section_changes:
+		_section_reused.append(id)
+	var offset := _next_geometry.size()
+	_next_geometry.append_array(fragment.geometry)
+	_next_text.append_array(fragment.text)
+	for source: Dictionary in fragment.spans:
+		var span := source.duplicate()
+		span.start += offset
+		span.end += offset
+		_next_gauge_spans.append(span)
+	for index: int in fragment.backgrounds:
+		_next_background_indices.append(index + offset)
+
+# Exact dependencies are deliberately conservative; only display-formatted
+# fields and existing bar/flow thresholds may be reduced. Source methods
+# remain the single authority for authored geometry/text and their order.
+func _draw_sections() -> void:
+	var style: Array = [palette_id, _font, _accent, _ink, _dim, _frame, _warn, _bg]
+	if style != _section_style:
+		_sections.clear()
+		_section_style = style
+	var r := _readings
+	var live: Array = [r.buses.A.energized, r.buses.B.energized]
+	var tie: Dictionary = r.tie
+	_collect_section("rails", [live, tie.id, tie.from, tie.to, tie.closed, tie.get("position_mismatch", false), tie.get("service_condition", ""), "%+.1f" % tie.power_kw, _flow_sign(tie.power_kw)], _draw_network_rails)
+	var generators: Array = [live]
+	for unit in r.generators:
+		generators.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated, unit.startup_remaining,
+			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS,
+			Diagnostics.generator_operation(unit), Diagnostics.equipment_condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0)])
+	_collect_section("generators", generators, _draw_generators)
+	var fraction: float = r.fuel_l / r.fuel_capacity_l
+	_collect_section("fuel", ["%.0f / %.0f L" % [r.fuel_l, r.fuel_capacity_l], _bar_fraction(fraction), fraction > 0.1], _draw_fuel)
+	var aux: Dictionary = r.auxiliary
+	_collect_section("auxiliary", [live, aux.mode, aux.status, "%.0f" % (aux.soc * 100.0), aux.outputs.A, aux.outputs.B, aux.charge_feed,
+		"%+.1f" % (aux.output_kw.A + aux.output_kw.B + aux.recovery_kw - aux.charge_kw),
+		_flow_sign(aux.output_kw.A - (aux.charge_kw if aux.charge_feed == "A" else 0.0)),
+		_flow_sign(aux.output_kw.B - (aux.charge_kw if aux.charge_feed == "B" else 0.0)),
+		r.buses.A.local_charge_kw > EPS, r.buses.B.local_charge_kw > EPS], _draw_auxiliary)
+	var feeders: Array = [live]
+	for load in r.feeders:
+		feeders.append([load.id, load.bus, load.connected, load.priority, _feeder_value(load), load.unserved_kw > EPS])
+	_collect_section("feeders", feeders, _draw_loads)
+	var banks: Array = [live]
+	var solar: Array = [r.solar_target, "%.2f" % r.solar_output_kw, r.solar_output_kw > EPS]
+	for bank in r.banks:
+		banks.append([bank.id, bank.bus, bank.connected, bank.status, "%.1f%%" % (bank.soc * 100.0),
+			"%.1f/%.0f" % [bank.stored_kwh, bank.capacity_kwh], "%+.2f" % bank.storage_power_kw,
+			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.storage_power_kw) > EPS, bank.ac_charge_kw > EPS, bank.discharge_kw > EPS])
+		solar.append([bank.id, "%.2f" % bank.solar_charge_kw, bank.solar_charge_kw > EPS])
+	_collect_section("banks", banks, _draw_banks)
+	for panel in r.panels:
+		solar.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS])
+	_collect_section("solar", solar, _draw_solar)
+	var register: Array = [live, not selected_id.is_empty()]
+	for bus in ["A", "B"]:
+		var info: Dictionary = r.buses[bus]
+		register.append(["%.1f/%.1f/%.1f/%.1f/%.1f" % [info.generation_kw, info.demand_kw, info.served_kw, info.generation_headroom_kw, info.unserved_kw], info.unserved_kw > EPS])
+	_collect_section("register", register, _draw_register)
+	_collect_section("links", [], _draw_inspection_links)
+	var context: Array = [selected_id, _selected_record(), _equipment_actions(selected_id)]
+	if selected_id.begins_with("GT-"):
+		context.append(r.geothermal_factor)
+	elif selected_id == "PV-CTRL":
+		context.append_array([r.solar_target, r.solar_output_kw, r.solar_available_kw])
+	_collect_section("context", context, _draw_context)
+	_collect_section("footer", [_command_result, _command_accepted], _draw_command_strip)
 
 # Shared station balance presentation: quantities stay distinct from equipment output.
 static func balance_metrics(r: Dictionary) -> Array[Dictionary]:
@@ -470,10 +851,16 @@ static func draw_header(canvas: Control, palette: String, heading: String, r: Di
 	canvas.draw_line(Vector2(0, HEADER_SIZE.y - 1), Vector2(HEADER_SIZE.x + extra_width, HEADER_SIZE.y - 1), frame)
 	canvas.draw_set_transform(Vector2.ZERO)
 
-func _draw_balance() -> void:
-	draw_header(_static_target, palette_id, "ELECTRICAL", _readings, _diag_axes, _diag_states)
-
 func _draw_network() -> void:
+	_draw_network_rails()
+	_draw_generators()
+	_draw_fuel()
+	_draw_auxiliary()
+	_draw_loads()
+	_draw_banks()
+	_draw_solar()
+
+func _draw_network_rails() -> void:
 	var buses: Dictionary = _readings.buses
 	# Buses are layout rails; device positions are grouped by reported bus.
 	_line(Vector2(28, BUS_Y), Vector2(A_END, BUS_Y), _bus_ink("A"), 3)
@@ -482,18 +869,18 @@ func _draw_network() -> void:
 	_draw_bus_label("B", buses.B.energized)
 	_draw_tie(_readings.tie)
 
+func _draw_generators() -> void:
 	for item in _generator_layout():
 		_draw_generator(item.record, item.x)
-	_draw_fuel()
-	_draw_auxiliary()
 
+func _draw_loads() -> void:
 	# Feeder transfers change the actual tapped rail, not just the text.
 	for item in _load_layout():
 		_draw_load(item.record, item.x)
 
+func _draw_banks() -> void:
 	for bank in _readings.banks:
 		_draw_bank(bank, _bank_x(bank.id))
-	_draw_solar()
 
 # Keep bus labels in the clear space between the auxiliary taps and tie.
 func _bus_label_rect(bus: String) -> Rect2:
@@ -521,13 +908,13 @@ func _draw_auxiliary() -> void:
 		_vertical_switch(x, 132, BUS_Y, connected, ink, _bus_ink(bus) if connected else _dim)
 		_shape_circle(Vector2(x, BUS_Y), 2.4, ink)
 		# Small converter marks make the two paths distinct from the bus tie.
-		_shape_rect(Rect2(x - 8, 112, 16, 14), _bg)
+		_shape_background(Rect2(x - 8, 112, 16, 14), _bg)
 		_shape_rect(Rect2(x - 8, 112, 16, 14), ink, false, 1.0)
 		_line(Vector2(x - 5, 123), Vector2(x + 5, 115), ink)
 		if absf(flow) > EPS:
 			_arrow(Vector2(x, 105), Vector2(0, 1 if flow > 0.0 else -1), ink)
 	var ink := _warn if aux.status in ["EMPTY", "TIMEOUT"] else (_accent if aux.status == "SUPPLYING" else _ink)
-	_shape_rect(Rect2(406, 61, 148, 44), _bg)
+	_shape_background(Rect2(406, 61, 148, 44), _bg)
 	_shape_rect(Rect2(406, 61, 148, 44), ink, false, 1.0)
 	_center(480, 75, "AUX-01  %.0f%%" % (aux.soc * 100.0), 12, ink)
 	_center(480, 88, "%s / %s" % [aux.mode, aux.status], 10, ink)
@@ -544,6 +931,9 @@ func _draw_auxiliary() -> void:
 
 func _draw_command_strip() -> void:
 	_line(Vector2(8, 422), Vector2(952, 422), _frame)
+	_draw_command_text()
+
+func _draw_command_text() -> void:
 	var result := _command_result if not _command_result.is_empty() else "COMMAND READY"
 	var result_color := _warn if not _command_accepted else (_accent if not _command_result.is_empty() else _dim)
 	# Keep the command outcome at left, navigation in the middle, and the
@@ -691,9 +1081,6 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var target := _target_at(event.position)
 		var key: String = target.get("key", "")
-		var hint: String = target.get("hint", "")
-		if tooltip_text != hint:
-			tooltip_text = hint
 		if key != _hover_target:
 			_hover_target = key
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not key.is_empty() else Control.CURSOR_ARROW
@@ -730,9 +1117,6 @@ func _gui_input(event: InputEvent) -> void:
 					# A direct shortcut must not leave a stale context panel on return.
 					select_equipment("")
 				command_requested.emit(target.action, target.target)
-			# The command synchronously refreshes telemetry through the session.
-			var updated := _target_at(event.position)
-			tooltip_text = updated.get("hint", "")
 
 # The maintenance overlay is created only on first use of this instrument.
 # Its interaction and observation path is entirely separate from normal commands.
@@ -827,9 +1211,10 @@ func _refresh_maintenance(force: bool = false) -> void:
 		_maintenance_selection_changed(_maintenance.selected_target)
 
 func show_result(result: Dictionary) -> void:
+	var accepted: bool = result.accepted and not result.get("position_mismatch", false)
 	_command_result = result.message
-	_command_accepted = result.accepted and not result.get("position_mismatch", false)
-	_invalidate_static()
+	_command_accepted = accepted
+	_invalidate_static("footer")
 	_interaction_canvas.queue_redraw()
 
 func _clear_hover() -> void:
@@ -837,7 +1222,6 @@ func _clear_hover() -> void:
 	_pressed = {}
 	_blank_pressed = false
 	_double_inspect = false
-	tooltip_text = ""
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	if is_instance_valid(_interaction_canvas):
 		_interaction_canvas.queue_redraw()
@@ -848,7 +1232,7 @@ func select_equipment(id: String) -> void:
 	selected_id = id
 	_region_key = _region_signature()
 	_regions_dirty = true
-	_invalidate_static()
+	_invalidate_static("selection")
 	if is_instance_valid(_interaction_canvas):
 		_interaction_canvas.queue_redraw()
 
@@ -860,9 +1244,6 @@ func _resize_schematic() -> void:
 		_maintenance.cancel_press()
 		_refresh_maintenance(true)
 	_resize_static_cache()
-	if is_instance_valid(_text_canvas):
-		_text_canvas.queue_redraw()
-	_invalidate_static()
 	if is_instance_valid(_interaction_canvas):
 		_interaction_canvas.queue_redraw()
 
@@ -1085,7 +1466,7 @@ func _draw_load(load: Dictionary, x: float) -> void:
 	var c := _warn if load.unserved_kw > EPS else (bus_color if load.connected else _dim)
 	_vertical_switch(x, BUS_Y, 205, load.connected, bus_color, bus_color if load.connected else _dim)
 	_center(x + 20, 193, "CL" if load.connected else "OP", 10, _dim)
-	_shape_rect(Rect2(x - 35, 205, 70, 48), _bg)
+	_shape_background(Rect2(x - 35, 205, 70, 48), _bg)
 	_shape_rect(Rect2(x - 35, 205, 70, 48), c, false)
 	_center(x, 220, load.id, 13, _ink)
 	var value := _feeder_value(load)
@@ -1112,11 +1493,13 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 		_arrow(Vector2(x + 13, 249), Vector2.DOWN if bank.ac_charge_kw > EPS else Vector2.UP, _accent)
 	_shape_rect(Rect2(x - 32, 262, 64, 25), _ink, false, 1.5)
 	_shape_rect(Rect2(x - 8, 258, 16, 4), _ink)
+	var gauge_start := _next_geometry.size()
 	for i in range(10):
 		var fill := clampf(_bar_fraction(bank.soc) * 10.0 - i, 0.0, 1.0)
 		_shape_rect(Rect2(x - 28 + i * 5.7, 266, 4.5, 17), _frame, false)
 		if fill > 0.0:
 			_shape_rect(Rect2(x - 28 + i * 5.7, 266, 4.5 * fill, 17), flow_color if bank.soc > 0.1 else _warn)
+	_record_gauge_span(str(bank.id), gauge_start, 10, Vector2(x - 28, 266), 5.7, 4.5, 17.0)
 	_center(x, 305, bank.id, 14, _ink)
 	_center(x, 327, "%.1f%%" % (bank.soc * 100.0), 20, _warn if bank.soc <= 0.1 else _ink)
 	_center(x, 344, "%.1f/%.0f kWh" % [bank.stored_kwh, bank.capacity_kwh], 11, _dim)
@@ -1139,7 +1522,7 @@ func _draw_solar() -> void:
 		_center((end + center) * 0.5, 292, "%.2f kW DC" % bank.solar_charge_kw if selected else "DC OPEN", 11, c)
 	var bank_target: bool = _readings.solar_target in ["BAT-A", "BAT-B"]
 	_line(Vector2(center, 274), Vector2(center, 294), dc_ink if bank_target else _dim)
-	_shape_rect(Rect2(center - 57, 294, 114, 23), _bg)
+	_shape_background(Rect2(center - 57, 294, 114, 23), _bg)
 	_shape_rect(Rect2(center - 57, 294, 114, 23), dc_ink, false)
 	var local_pv: bool = _readings.solar_target.begins_with("AUX-")
 	_center(center, 308, "PV > " + _readings.solar_target if local_pv else "PV %.2f kW" % _readings.solar_output_kw, 11 if local_pv else 12, dc_ink)
@@ -1277,7 +1660,11 @@ func _draw_bus_register(bus: String, x: float, compact: bool) -> void:
 	_text(Vector2(x, 406), "UNSERVED", 11, _dim)
 	_right(Vector2(x + 195, 406), "%.1f" % info.unserved_kw, 14, _warn if info.unserved_kw > EPS else _dim)
 
+func _record_gauge_span(id: String, start: int, count: int, origin: Vector2, pitch: float, width: float, height: float) -> void:
+	_next_gauge_spans.append({"id": id, "start": start, "end": _next_geometry.size(), "count": count, "origin": origin, "pitch": pitch, "width": width, "height": height})
+
 func _bar(rect: Rect2, fraction: float) -> void:
+	var gauge_start := _next_geometry.size()
 	var segment := rect.size.x / 24.0
 	for i in range(24):
 		var part := clampf(_bar_fraction(fraction) * 24.0 - i, 0.0, 1.0)
@@ -1285,6 +1672,7 @@ func _bar(rect: Rect2, fraction: float) -> void:
 		_shape_rect(Rect2(pos, Vector2(segment - 2, rect.size.y)), _frame, false)
 		if part > 0.0:
 			_shape_rect(Rect2(pos, Vector2((segment - 2) * part, rect.size.y)), _accent if fraction > 0.1 else _warn)
+	_record_gauge_span("DG-01 FUEL", gauge_start, 24, rect.position, segment, segment - 2.0, rect.size.y)
 
 func _bus_ink(bus: String) -> Color:
 	return _accent if _readings.buses[bus].energized else _dim
@@ -1312,46 +1700,31 @@ func _arrow(point: Vector2, direction: Vector2, color: Color) -> void:
 		point - direction * 4 + side * 3, point - direction * 4 - side * 3]), color)
 
 func _line(a: Vector2, b: Vector2, color: Color, width: float = 1.2) -> void:
-	if _collecting_static:
-		_next_geometry.append(["line", a, b, color, width])
-	else:
-		_static_target.draw_line(a, b, color, width, true)
+	_next_geometry.append(["line", a, b, color, width])
+
+# Only these explicitly authored non-gauge backgrounds can be prepared
+# in SHAPES. The source command remains exactly the ordinary native rect.
+func _shape_background(rect: Rect2, color: Color) -> void:
+	_next_background_indices.append(_next_geometry.size())
+	_shape_rect(rect, color)
 
 func _shape_rect(rect: Rect2, color: Color, filled: bool = true, width: float = -1.0) -> void:
-	if _collecting_static:
-		_next_geometry.append(["rect", rect, color, filled, width])
-	else:
-		_static_target.draw_rect(rect, color, filled, width)
+	_next_geometry.append(["rect", rect, color, filled, width])
 
 func _shape_circle(center: Vector2, radius: float, color: Color) -> void:
-	if _collecting_static:
-		_next_geometry.append(["circle", center, radius, color])
-	else:
-		_static_target.draw_circle(center, radius, color)
+	_next_geometry.append(["circle", center, radius, color])
 
 func _shape_arc(center: Vector2, radius: float, start: float, end: float, count: int, color: Color, width: float, aa: bool) -> void:
-	if _collecting_static:
-		_next_geometry.append(["arc", center, radius, start, end, count, color, width, aa])
-	else:
-		_static_target.draw_arc(center, radius, start, end, count, color, width, aa)
+	_next_geometry.append(["arc", center, radius, start, end, count, color, width, aa])
 
 func _shape_polyline(points: PackedVector2Array, color: Color, width: float, aa: bool) -> void:
-	if _collecting_static:
-		_next_geometry.append(["polyline", points, color, width, aa])
-	else:
-		_static_target.draw_polyline(points, color, width, aa)
+	_next_geometry.append(["polyline", points, color, width, aa])
 
 func _shape_polygon(points: PackedVector2Array, color: Color) -> void:
-	if _collecting_static:
-		_next_geometry.append(["polygon", points, color])
-	else:
-		_static_target.draw_colored_polygon(points, color)
+	_next_geometry.append(["polygon", points, color])
 
 func _text(pos: Vector2, value: String, font_size: int, color: Color) -> void:
-	if _collecting_static:
-		_next_text.append([pos, value, font_size, color])
-	else:
-		_static_target.draw_string(_font, pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	_next_text.append([pos, value, font_size, color])
 
 func _center(x: float, y: float, value: String, font_size: int, color: Color) -> void:
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
@@ -1451,6 +1824,7 @@ class FlowEffects:
 	var phase := 0.0
 	var _halos: RetainedHalos
 	var _particles: BatchedParticles
+	var shared_resources: PresentationResources
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1459,6 +1833,7 @@ class FlowEffects:
 		_halos.palette_id = palette_id
 		add_child(_halos)
 		_particles = BatchedParticles.new()
+		_particles.shared_resources = shared_resources
 		_particles.palette_id = palette_id
 		add_child(_particles)
 		resized.connect(_fit_layers)
@@ -1527,7 +1902,7 @@ class RetainedHalos:
 					draw_rect(symbol.rect, Color(color, 1.0), false, 3.5)
 
 # Two 2D instanced batches: a combined luminous tail, and its bright dot.
-# Textures are generated once per instrument palette, no shaders or readbacks.
+# Immutable textures are generated once per supported palette, no shaders or readbacks.
 # Only transforms change per frame; clipped tail lengths remain exact.
 class BatchedParticles:
 	extends Node2D
@@ -1536,6 +1911,9 @@ class BatchedParticles:
 	const TAIL_LENGTH := 6.0
 	const TAIL_HEIGHT := 7.0
 	const DOT_SIZE := 4.0
+	# Only two fixed quad dimensions and four supported palettes are used.
+	# MultiMeshes, transforms and instance buffers remain instrument-local.
+	var shared_resources: PresentationResources
 	var palette_id := "amber"
 	var _routes: Array[Dictionary] = []
 	var _route_key: Array = []
@@ -1547,17 +1925,21 @@ class BatchedParticles:
 	var dot_count := 0
 
 	func _ready() -> void:
+		if shared_resources == null:
+			shared_resources = PresentationResources.new()
 		_tails = _make_batch(Vector2(1.0, TAIL_HEIGHT))
 		_dots = _make_batch(Vector2(DOT_SIZE, DOT_SIZE))
 		_update_textures()
 
 	func _make_batch(dimensions: Vector2) -> MultiMeshInstance2D:
 		var batch := MultiMeshInstance2D.new()
-		var quad := QuadMesh.new()
-		quad.size = dimensions
+		if not shared_resources.particle_quads.has(dimensions):
+			var quad := QuadMesh.new()
+			quad.size = dimensions
+			shared_resources.particle_quads[dimensions] = quad
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_2D
-		instances.mesh = quad
+		instances.mesh = shared_resources.particle_quads[dimensions]
 		# The whole instrument is a conservative bound. Do not recalculate
 		# instance bounds for moving particles every frame.
 		instances.custom_aabb = AABB(Vector3(-16.0, -16.0, -1.0), Vector3(992.0, 482.0, 2.0))
@@ -1603,6 +1985,10 @@ class BatchedParticles:
 		dot_count = 0
 
 	func _update_textures() -> void:
+		if shared_resources.particle_textures.has(palette_id):
+			_tails.texture = shared_resources.particle_textures[palette_id][0]
+			_dots.texture = shared_resources.particle_textures[palette_id][1]
+			return
 		var accent := Palettes.color(palette_id, "accent")
 		var bright := Palettes.color(palette_id, "text_bright")
 		# One cross-section encodes the original 5px translucent outer line
@@ -1626,6 +2012,7 @@ class BatchedParticles:
 				# The old circle was a filled 1.7px radius, without explicit AA.
 				dot.set_pixel(x, y, Color(bright, 1.0 if at.length() <= 1.7 else 0.0))
 		_dots.texture = ImageTexture.create_from_image(dot)
+		shared_resources.particle_textures[palette_id] = [_tails.texture, _dots.texture]
 
 	# Godot's 2D MultiMesh buffer layout is two padded rows of four floats.
 	# x/y are basis columns, origin is the translated mesh center.

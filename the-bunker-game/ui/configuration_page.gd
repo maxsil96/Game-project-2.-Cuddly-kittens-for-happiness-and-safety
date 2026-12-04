@@ -18,11 +18,11 @@ var _vsync_enabled: bool
 var _fps_limit: int
 var _show_fps: bool
 var _debug_open: bool
-var _power_static_cache: bool
+var _graphics_uncapped: bool
 var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, power_static_cache: bool = true, logistics_activity_preview: bool = false, logistics_debug_preset: String = "") -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", graphics_uncapped: bool = false) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -33,7 +33,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_fps_limit = fps_limit
 	_show_fps = show_fps
 	_debug_open = debug_open
-	_power_static_cache = power_static_cache
+	_graphics_uncapped = graphics_uncapped
 	_logistics_activity_preview = logistics_activity_preview
 	_logistics_debug_preset = logistics_debug_preset
 
@@ -108,7 +108,7 @@ func _build_configuration() -> void:
 	var speed_row := _row("SIMULATION SPEED")
 	_setting(speed_row, "1×", "time_rate", 1, _time_rate == 1)
 	_setting(speed_row, "5×", "time_rate", 5, _time_rate == 5)
-	_label("Native MFD keys remain enabled. Simulation speed applies on exit. VSync may further limit FPS.", 13, "muted")
+	_label("DEBUG cap override active; saved FPS limit applies when restored. VSync may still limit FPS." if _graphics_uncapped else "Native MFD keys remain enabled. Simulation speed applies on exit. VSync may further limit FPS.", 13, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)
@@ -120,14 +120,14 @@ func _build_configuration() -> void:
 	_action(actions, "QUIT GAME", "quit")
 
 func _build_debug() -> void:
-	add_theme_constant_override("separation", 8)
+	add_theme_constant_override("separation", 6)
 	_label("DEVELOPER / DEBUG", 25, "text_bright")
 	_label("SIMULATION PAUSED // Explicit developer actions.", 14, "accent")
-	_label("POWER / RENDERING", 18, "text_bright")
-	var cache_row := _row("STATIC SCHEMATIC")
-	_setting(cache_row, "CACHED", "power_static_cache", true, _power_static_cache)
-	_setting(cache_row, "DIRECT", "power_static_cache", false, not _power_static_cache)
-	_label("CACHED retains POWER and DISTRIBUTION geometry with direct text. DIRECT bypasses both geometry caches.", 13, "muted")
+	_label("RENDERING", 18, "text_bright")
+	var frame_row := _row("FRAME CAP")
+	_setting(frame_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
+	_label("Electrical / Service Center use native regional geometry.", 12, "muted")
+
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
 	_setting(logistics_row, "PREVIEW ON", "logistics_activity_preview", true, _logistics_activity_preview)
@@ -148,7 +148,8 @@ func _build_debug() -> void:
 	_action(actions, "PROFILER", "profiler")
 	_action(actions, "TEST POWER / RESUME", "test_power")
 	_action(actions, "DATA SAMPLES", "test_data")
-	_label("DATA SAMPLES adds labelled local example files; records may persist in saves.", 12, "muted")
+	_action(actions, "DATA NARRATIVE", "test_data_narrative")
+	_label("DATA previews add labelled local records; may persist in saves. No remote receipt.", 12, "muted")
 	_action(actions, "BACK TO CONFIG", "close_debug")
 
 func _build_quit() -> void:

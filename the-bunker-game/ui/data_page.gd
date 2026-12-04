@@ -109,6 +109,8 @@ var _archive_header: Control
 var _archive_body: HBoxContainer
 var _register_frame: PanelContainer
 var _shelf_frame: PanelContainer
+var _shelf_space: Control
+var _contents_space: Control
 var _contents_frame: PanelContainer
 var _binder_styles := StyleBoxEmpty.new()
 
@@ -282,8 +284,14 @@ func _build_archive() -> void:
 	_shelf_frame = shelf.get_parent()
 	# Size for twelve future spines, without displaying empty/locked slots.
 	_shelf_frame.custom_minimum_size.x = BINDER_SHELF_TARGET * BINDER_SIZE.x + (BINDER_SHELF_TARGET - 1) * BINDER_GAP + 12
-	_label(shelf, "// TECHNICAL LIBRARY", 12, "accent")
+	# Blank shelf, including its gutters and unallocated extension, closes
+	# the binder. Native binder buttons still consume their own commands.
+	_shelf_frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	_shelf_frame.gui_input.connect(_empty_shelf_input)
+	shelf.mouse_filter = Control.MOUSE_FILTER_PASS
+	_label(shelf, "// TECHNICAL LIBRARY", 12, "accent").mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var binders := HBoxContainer.new()
+	binders.mouse_filter = Control.MOUSE_FILTER_PASS
 	binders.add_theme_constant_override("separation", BINDER_GAP)
 	shelf.add_child(binders)
 	for name in FILTERS:
@@ -301,13 +309,15 @@ func _build_archive() -> void:
 		button.mouse_entered.connect(button.queue_redraw)
 		button.mouse_exited.connect(button.queue_redraw)
 		_categories[name] = button
-	var shelf_space := Control.new()
-	shelf_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	binders.add_child(shelf_space)
+	_shelf_space = Control.new()
+	_shelf_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shelf_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	binders.add_child(_shelf_space)
 	var contents := _panel(right, true)
 	_contents_frame = contents.get_parent()
+	_contents_frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	_contents_frame.gui_input.connect(_empty_contents_input)
 	contents.mouse_filter = Control.MOUSE_FILTER_PASS
-	contents.gui_input.connect(_empty_contents_input)
 	_library_summary = _label(contents, "", 12, "accent")
 	_library_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dashboard = VBoxContainer.new()
@@ -316,6 +326,7 @@ func _build_archive() -> void:
 	_dashboard_total = _label(_dashboard, "", 22, "text_bright")
 	_dashboard_unread = _label(_dashboard, "", 16, "accent")
 	_browser = VBoxContainer.new()
+	_browser.mouse_filter = Control.MOUSE_FILTER_PASS
 	_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	contents.add_child(_browser)
 	var grid := GridContainer.new()
@@ -329,11 +340,10 @@ func _build_archive() -> void:
 		item.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		item.add_theme_constant_override("h_separation", 4)
 		_rows.append(item)
-	var empty_space := Control.new()
-	empty_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	empty_space.mouse_filter = Control.MOUSE_FILTER_STOP
-	empty_space.gui_input.connect(_empty_contents_input)
-	_browser.add_child(empty_space)
+	_contents_space = Control.new()
+	_contents_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_contents_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_browser.add_child(_contents_space)
 	var footer := HBoxContainer.new()
 	_browser.add_child(footer)
 	_metadata = _label(footer, "", 11, "muted")
@@ -341,8 +351,6 @@ func _build_archive() -> void:
 	_newer = _action_button(footer, "PREV", _page_pane.bind("library", -1))
 	_older = _action_button(footer, "NEXT", _page_pane.bind("library", 1))
 	_open = _action_button(footer, "OPEN", _open_pane.bind("library"))
-	_browser.gui_input.connect(_empty_contents_input)
-	grid.gui_input.connect(_empty_contents_input)
 
 func _record_button(parent: Control, pane: String) -> CommandButton:
 	var row := CommandButton.new()
@@ -364,12 +372,22 @@ func _action_button(parent: Control, caption: String, callback: Callable) -> Com
 	parent.add_child(button)
 	return button
 
+func _empty_shelf_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		close_binder()
+
 func _empty_contents_input(event: InputEvent) -> void:
-	if not category.is_empty() and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		library_id = ""
-		active_pane = "library"
-		_reset_double_click()
-		_sync_register()
+	if category.is_empty() or not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
+		return
+	# Clear the innermost selection first. With no selected file, blank
+	# contents space closes the binder, just like blank shelf space.
+	if library_id.is_empty():
+		close_binder()
+		return
+	library_id = ""
+	active_pane = "library"
+	_reset_double_click()
+	_sync_register()
 
 func _build_viewer(parent: Control) -> void:
 	var record_panel := _panel(parent, true)

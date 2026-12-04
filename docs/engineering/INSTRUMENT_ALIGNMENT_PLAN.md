@@ -1,6 +1,6 @@
 # Existing instrument presentation alignment
 
-**Status: planning checkpoint, owner-approved scope; no implementation yet.** Base: main at `e9b023cb72c475eb4e7e5e848bcdbbc869c4c7ac` (merged PR #75). Primary scope: COMMS overview, NETWORK including its shared remote workspace map, and LOGISTICS MAIN (the logistics facility overview, not station MAIN or the already optimized Service Center). Audit other existing instrument families and implement only concrete, proportionate improvements. This is a bounded production engineering pass, not a second rendering research campaign.
+**Status: active implementation; COMMS and NETWORK increments authored, see handoff below.** Base: main at `e9b023cb72c475eb4e7e5e848bcdbbc869c4c7ac` (merged PR #75). Primary scope: COMMS overview, NETWORK including its shared remote workspace map, and LOGISTICS MAIN (the logistics facility overview, not station MAIN or the already optimized Service Center). Audit other existing instrument families and implement only concrete, proportionate improvements. This is a bounded production engineering pass, not a second rendering research campaign.
 
 ## Authority and completion criteria
 
@@ -135,13 +135,14 @@ Review every remaining family in the survey against the contract. Record evidenc
 - [x] Stage 2A: retained NETWORK/shared context-map backdrop and independent frame dependencies authored.
 - [x] Stage 2A strict CI (47234600797) and exact source-equivalence comparison passed.
 - [x] Stage 2B: coherent node hit geometry and hover locality authored.
-- [ ] Stage 2B strict CI.
-- [ ] Stage 2C: traffic preparation.
+- [x] Stage 2B strict CI passed (47235280284).
+- [x] Stage 2C: shared edge inventory, scalar definition dependencies and independent traffic preparation authored.
+- [ ] Stage 2C strict CI / final NETWORK review.
 - [ ] Stage 3: LOGISTICS MAIN production implementation and regression.
 - [ ] Stage 4: secondary instrument audit and bounded fixes.
 - [ ] Stage 5: final acceptance, documentation, review and merge.
 
-Next action: verify Stage 2B strict CI, then Stage 2C traffic preparation. Baseline instrumentation CI passed (47230411283), documentation CI passed (47230597213), ordered COMMS retention CI passed (47233082480). NETWORK and LOGISTICS inventories complete; their implementations remain pending.
+Next action: verify Stage 2C strict CI / final NETWORK source review, then Stage 3 Logistics MAIN implementation. Baseline instrumentation CI passed (47230411283), documentation CI passed (47230597213), ordered COMMS retention CI passed (47233082480). NETWORK and LOGISTICS inventories complete; their implementations remain pending.
 
 ### Stage 1 second implementation checkpoint
 
@@ -157,3 +158,10 @@ COMMS final resource/refresh verification passed in [47234163108](https://github
 ### Stage 2B interaction checkpoint
 
 Stage 2A strict CI passed ([47234600797](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47234600797)); exact comparison established unchanged authored terrain commands and connection/hit source before this increment. Node hit geometry now synchronizes from visible directory order, exact logical positions, crop and hit class during refresh/pan/resize, with the matching input transform updated before deferred drawing. Existing station/ground/LEO/HEO rectangles and exact glyph → node label → nearest broad-region arbitration are preserved. Status-only publications retain equivalent hit geometry. Removed contacts clear invalid hover. Node hover refreshes only affected ground/orbital mark surfaces; no connection redraw, backdrop or frame update. Orbital signature includes hover, preserving coherence after visibility transitions. Noninteractive edge/uplink geometry records remain on the parent draw path; their linework/labels still permit drag. No command, construction preview, route authoring, coordinate projection or simulation changes intended. Regression tests exercise immediate pan/resize hits, unchanged drawing, hover locality, crop removal, context filtering and existing pointer policy. CI/graphical acceptance pending. Traffic and broad route-signature cost remain Stage 2C.
+
+
+### Stage 2C traffic and route preparation checkpoint
+
+Stage 2B strict CI passed ([47235280284](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47235280284)). The map now constructs its ordered relevant/visible edge inventory once per refresh, retaining active-edge evidence and operation marks for signatures and draw. Context filtering still occurs before final edge inclusion; the original relevance predicate remains the reference. Scalar position/class/forward dependencies replace deep copies of visible node definitions; path arrays and the selected bridge remain conservatively compared. Drawing retains original edge and uplink ordering, all line/label/mask/preview operations and exact crop semantics.
+
+Traffic uses an independent candidate key of full valid directed endpoints, clamped counts and extent, based solely on observed routes, actual linked target, hop/node existence and layout; existing deduplication order and visible segment/glyph bounds retained. Equivalent candidates retain prepared segments; fresh equal intervals restart animation phase. Idle publications skip candidate construction; active publications still check valid candidates, and only changed candidate geometry incurs clipping/angle/segment rebuild (capture-only scope ui.network_prepare_traffic). A previously off-crop sample could stop processing and never age out; bounded visible-page expiry now continues until the normal 0.8 s lifetime even without visible segments. No hidden animation or history replay. Tests cover original edge predicate equivalence, context projection, unrelated metadata/selection, invalid linked state, equal fresh intervals, direction, expiry and off-crop pan. No measured improvement asserted; graphical acceptance remains outstanding.

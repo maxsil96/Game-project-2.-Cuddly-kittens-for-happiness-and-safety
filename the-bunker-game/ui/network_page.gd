@@ -49,6 +49,10 @@ class NetworkMap extends Control:
 	var _requested_initial_pan := DEFAULT_PAN
 	var _recent: Dictionary = {}
 	var _shown: Dictionary = {}
+	# One ordered inventory per publication, shared by signature and draw.
+	var _active_edges: Dictionary = {}
+	var _visible_edges: Array = []
+	var _operation_marks: Dictionary = {}
 	var _scale_factor := 1.0
 	var _origin := Vector2.ZERO
 	var _node_hit_key: Array = []
@@ -68,6 +72,7 @@ class NetworkMap extends Control:
 	var _traffic_age := 0.0
 	var _traffic_routes: Array = []
 	var _traffic_segments: Array = []
+	var _traffic_geometry_key: Array = []
 	var _traffic_layer: Node2D
 	var _traffic_glyphs: Array[Node2D] = []
 	var _visual_key: Array = []
@@ -100,7 +105,7 @@ class NetworkMap extends Control:
 		if key != _visual_key:
 			_visual_key = key
 			queue_redraw()
-			_rebuild_traffic_segments()
+		_sync_traffic_geometry()
 		_sync_backdrop_and_frame()
 		_sync_ground_layer()
 		_sync_orbital_layer()
@@ -120,32 +125,31 @@ class NetworkMap extends Control:
 			var node: Dictionary = snapshot.nodes[id]
 			if node.definition.kind != "ORBITAL" or not _shown.has(id):
 				continue
-			key.append([id, node.definition.duplicate(true), node.status, _local_contact(id),
+			key.append([id, _position_definition(node.definition), node.status, _local_contact(id),
 				selection_kind == "node" and selection_id == id,
 				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, _hovering("node", id)])
 		return key
 
+	# Extract the exact schematic position/class inputs rather than copying the
+	# complete directory definition (services, names, etc.).
+	func _position_definition(definition: Dictionary) -> Array:
+		return [definition.kind, definition.position, definition.get("orbital_id", ""), definition.get("orbit_class", "")]
+
 	# Compare only map-visible semantics. Registers still receive the complete
 	# snapshot every refresh, including all ages, byte counts and capacities.
 	func _visual_signature() -> Array:
-		var active_edges := {}
 		var key: Array = [palette_id, selection_kind, selection_id, preview_edges.duplicate(),
 			preview_nodes.duplicate(), eligible_edges.duplicate(), eligible_nodes.duplicate(),
-			preview_uplink, preview_prefix_count, _shown.duplicate(), chain_marks()]
+			preview_uplink, preview_prefix_count, _shown.duplicate(), _operation_marks]
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
-			if node.status == "REACHABLE":
-				for edge in node.path.get("edges", []):
-					active_edges[edge] = true
 			if _shown.has(id):
-				key.append([id, node.definition.duplicate(true), node.status, _local_contact(id),
+				key.append([id, _position_definition(node.definition), node.definition.get("forward", false), node.status, _local_contact(id),
 					node.path.get("edges", []).duplicate() if node.status == "REACHABLE" else [],
 					node.path.get("uplink", "") if node.status == "REACHABLE" else ""])
-		for id in snapshot.edges:
-			if not _edge_visible(id, active_edges):
-				continue
+		for id in _visible_edges:
 			var edge: Dictionary = snapshot.edges[id]
-			key.append([id, edge.a, edge.b, edge.configured, edge.predicted,
+			key.append([id, edge.a, edge.b, edge.configured, edge.predicted, _active_edges.has(id),
 				not edge.connection.operation.is_empty(), edge.has("orbital_id"), edge.has("crosslink")])
 		for link in snapshot.uplinks:
 			if link.configured:
@@ -242,7 +246,7 @@ class NetworkMap extends Control:
 		# A layer that drew at zero size may have no retained commands yet.
 		if is_instance_valid(_ground_layer):
 			_ground_layer.queue_redraw()
-		_rebuild_traffic_segments()
+		_sync_traffic_geometry()
 
 	func _clear_hits() -> void:
 		_node_hit_key = []
@@ -389,9 +393,7 @@ class NetworkMap extends Control:
 		_sync_backdrop_and_frame()
 		_sync_ground_layer()
 		pan_changed.emit(pan)
-		# No active routes means there is no moving geometry to rebuild.
-		if not _traffic_routes.is_empty():
-			_rebuild_traffic_segments()
+		_sync_traffic_geometry()
 		if capture != null:
 			capture.end_scope()
 
@@ -481,7 +483,8 @@ class NetworkMap extends Control:
 
 	func _update_visibility() -> void:
 		_shown = {"MERIDIAN": true}
-		var active_edges := {}
+		_active_edges = {}
+		var relevant_edges: Array = []
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			var definition: Dictionary = node.definition
@@ -489,13 +492,14 @@ class NetworkMap extends Control:
 				_shown[id] = true
 			if node.get("status", "") == "REACHABLE":
 				for edge in node.get("path", {}).get("edges", []):
-					active_edges[edge] = true
+					_active_edges[edge] = true
 		if selection_kind == "node" and snapshot.nodes.has(selection_id):
 			_shown[selection_id] = true
 		for id in preview_nodes:
 			_shown[id] = true
 		for id in snapshot.edges:
-			if _edge_relevant(id, active_edges):
+			if _edge_relevant(id, _active_edges):
+				relevant_edges.append(id)
 				var edge: Dictionary = snapshot.edges[id]
 				_shown[edge.a] = true
 				_shown[edge.b] = true
@@ -523,6 +527,12 @@ class NetworkMap extends Control:
 			for id in _shown.keys():
 				if snapshot.nodes.has(id) and snapshot.nodes[id].definition.kind == "ORBITAL" and not relevant.has(id):
 					_shown.erase(id)
+		_visible_edges = []
+		for id in relevant_edges:
+			var edge: Dictionary = snapshot.edges[id]
+			if _shown.has(edge.a) and _shown.has(edge.b):
+				_visible_edges.append(id)
+		_operation_marks = chain_marks()
 
 	# Clip mixed-layer segments to the logical map viewport before drawing
 	# or recording hit regions. The ground translation is never applied to
@@ -673,25 +683,19 @@ class NetworkMap extends Control:
 		for label_id in _hit_labels.keys():
 			if not label_id.begins_with("node/"):
 				_hit_labels.erase(label_id)
-		var active_edges := {}
+		var active_edges := _active_edges
 		var selected_path: Dictionary = {}
-		var marks := chain_marks()
+		var marks := _operation_marks
 		var inspected_bridge: Dictionary = snapshot.bridges.get(selection_id, {}) if selection_kind == "bridge" else {}
 		var bridge_edges: Array = []
 		for hop in inspected_bridge.get("orbital_hops", []):
 			bridge_edges.append(hop[0])
-		for id in snapshot.nodes:
-			var node: Dictionary = snapshot.nodes[id]
-			if node.status != "REACHABLE":
-				continue
-			for edge in node.path.get("edges", []):
-				active_edges[edge] = true
-			if selection_kind == "node" and selection_id == id:
+		if selection_kind == "node":
+			var node: Dictionary = snapshot.nodes.get(selection_id, {})
+			if node.get("status", "") == "REACHABLE":
 				selected_path = node.path
-		for id in snapshot.edges:
+		for id in _visible_edges:
 			var edge: Dictionary = snapshot.edges[id]
-			if not _edge_visible(id, active_edges):
-				continue
 			var segment := _clip_segment(_point(edge.a), _point(edge.b))
 			if segment.is_empty():
 				continue
@@ -994,6 +998,8 @@ class NetworkMap extends Control:
 		if interval <= _traffic_interval:
 			return
 		_traffic_interval = interval
+		if not is_visible_in_tree():
+			return
 		_traffic_age = 0.0
 		_traffic_routes = sample.get("routes", []).duplicate(true)
 		if native.get("interval_end", -1) == interval:
@@ -1004,34 +1010,32 @@ class NetworkMap extends Control:
 				for direction in ["tx", "rx"]:
 					if row.get("native_" + direction, 0) > 0:
 						_traffic_routes.append({"uplink": link.id, "nodes": [link.target], "edges": [], "direction": direction, "bytes": row["native_" + direction]})
-		_rebuild_traffic_segments()
+		_sync_traffic_geometry(true)
 
 	func _traffic_visibility() -> void:
 		if not is_visible_in_tree():
 			_traffic_routes.clear()
 			_traffic_segments.clear()
+			_traffic_geometry_key = []
 			_traffic_interval = -2
 			_animate_traffic()
 			set_process(false)
 
-	func _rebuild_traffic_segments() -> void:
-		if not is_instance_valid(_traffic_layer):
-			return
-		_traffic_segments.clear()
+	# Resolve only observed hops, with the original first-occurrence
+	# deduplication order. No selection, hover or preview dependency.
+	func _traffic_candidates() -> Array:
+		var candidates: Array = []
+		if _traffic_routes.is_empty() or snapshot.is_empty():
+			return candidates
 		var used := {}
-		var factor := view_scale()
-		var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
-		_traffic_layer.position = origin
-		_traffic_layer.scale = Vector2.ONE * factor
+		var linked := {}
+		for link in snapshot.get("uplinks", []):
+			if link.linked:
+				linked[[link.id, link.target]] = true
 		for route in _traffic_routes:
 			if route.bytes <= 0 or route.nodes.is_empty():
 				continue
-			var link_found := false
-			for link in snapshot.get("uplinks", []):
-				if link.id == route.uplink and link.linked and link.target == route.nodes[0]:
-					link_found = true
-					break
-			if not link_found:
+			if not linked.has([route.uplink, route.nodes[0]]):
 				continue
 			for i in range(route.nodes.size()):
 				var a_id: String = "MERIDIAN" if i == 0 else route.nodes[i - 1]
@@ -1054,26 +1058,65 @@ class NetworkMap extends Control:
 					var swap := a
 					a = b
 					b = swap
-				var clipped := _clip_segment(a, b)
-				if clipped.is_empty() or a.distance_to(b) < 1.0:
-					continue
-				# Use the full segment for motion, not its clipped endpoints,
-				# so panning never changes the represented direction.
-				_traffic_segments.append({"a": a, "b": b, "angle": (b - a).angle(), "count": clampi(ceili(float(route.bytes) / 32.0), 1, 4)})
-				if _traffic_segments.size() >= TRAFFIC_LIMIT:
-					break
-			if _traffic_segments.size() >= TRAFFIC_LIMIT:
+				candidates.append([a, b, clampi(ceili(float(route.bytes) / 32.0), 1, 4)])
+		return candidates
+
+	func _sync_traffic_geometry(restart_phase: bool = false) -> void:
+		if not is_instance_valid(_traffic_layer):
+			return
+		var factor := view_scale()
+		var extent := visible_extent()
+		var origin := Vector2(maxf(0.0, size.x - extent.x * factor) * 0.5, 0.0)
+		if _traffic_layer.position != origin:
+			_traffic_layer.position = origin
+		if _traffic_layer.scale != Vector2.ONE * factor:
+			_traffic_layer.scale = Vector2.ONE * factor
+		if _traffic_routes.is_empty() and _traffic_segments.is_empty() and _traffic_geometry_key.is_empty():
+			set_process(false)
+			return
+		var candidates := _traffic_candidates()
+		var key: Array = [extent, candidates] if not candidates.is_empty() else []
+		if key != _traffic_geometry_key:
+			_traffic_geometry_key = key
+			_rebuild_traffic_segments(candidates)
+			_animate_traffic()
+		elif restart_phase:
+			# Equal geometry in a new completed interval still restarts
+			# the pulse phase. Do not retain the old glyph positions.
+			_animate_traffic()
+		# Expire fresh observations even when all hops are outside the crop.
+		# This bounded lifetime prevents a later pan replaying old traffic.
+		set_process(is_visible_in_tree() and not _traffic_routes.is_empty() and _traffic_age < TRAFFIC_SECONDS)
+
+	func _rebuild_traffic_segments(candidates: Array) -> void:
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_prepare_traffic")
+		var segments: Array = []
+		for candidate in candidates:
+			var a: Vector2 = candidate[0]
+			var b: Vector2 = candidate[1]
+			var clipped := _clip_segment(a, b)
+			if clipped.is_empty() or a.distance_to(b) < 1.0:
+				continue
+			# Motion always uses full endpoints, not clipped endpoints.
+			segments.append({"a": a, "b": b, "angle": (b - a).angle(), "count": candidate[2]})
+			if segments.size() >= TRAFFIC_LIMIT:
 				break
-		_animate_traffic()
-		set_process(is_visible_in_tree() and not _traffic_segments.is_empty() and _traffic_age < TRAFFIC_SECONDS)
+		_traffic_segments = segments
+		if capture != null:
+			capture.end_scope()
 
 	func _process(delta: float) -> void:
 		_traffic_age += delta
 		if _traffic_age >= TRAFFIC_SECONDS:
 			_traffic_routes.clear()
 			_traffic_segments.clear()
+			_traffic_geometry_key = []
 			set_process(false)
-		_animate_traffic()
+			_animate_traffic()
+		elif not _traffic_segments.is_empty():
+			_animate_traffic()
 
 	func _animate_traffic() -> void:
 		if not is_instance_valid(_traffic_layer):

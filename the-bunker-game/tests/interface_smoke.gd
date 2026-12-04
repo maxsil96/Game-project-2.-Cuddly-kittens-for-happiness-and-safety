@@ -4643,6 +4643,7 @@ func _test_network_graphical_chain() -> void:
 	var visual_key: Array = page._map._visual_key
 	page.refresh(state.network.readings(), page._predictions, page._earlier_predictions)
 	check(is_same(visual_key, page._map._visual_key), "Identical network map state retains visual key")
+	_check_network_edge_inventory(page._map)
 	var map_snapshot: Dictionary = state.network.readings()
 	var contacts: Array[Dictionary] = [{"id": "ORB-01", "visible": true}]
 	page._map.refresh(map_snapshot, contacts, "node", "MERIDIAN")
@@ -4664,6 +4665,7 @@ func _test_network_graphical_chain() -> void:
 	verified.nodes["RLY-02"].path = {"edges": ["T01"], "uplink": "HF-01"}
 	page._map.refresh(verified, contacts, "node", "RLY-01")
 	check(evidence_key != page._map._visual_key, "Verified-route evidence invalidates network map")
+	_check_network_edge_inventory(page._map)
 	page._map.refresh(map_snapshot, page._predictions, page.selection_kind, page.selected_id, page._earlier_predictions)
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
 	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
@@ -6075,6 +6077,18 @@ func _test_data_archive_interface() -> void:
 
 # Compare actual shared drawing inputs/visibility against a full register,
 # without changing selection, pan or authoritative state.
+func _check_network_edge_inventory(map: NetworkPage.NetworkMap) -> void:
+	var active: Dictionary = {}
+	for node in map.snapshot.nodes.values():
+		if node.status == "REACHABLE":
+			for edge in node.path.get("edges", []):
+				active[edge] = true
+	var expected: Array = []
+	for id in map.snapshot.edges:
+		if map._edge_visible(id, active):
+			expected.append(id)
+	check(map._active_edges == active and map._visible_edges == expected and map._operation_marks == map.chain_marks(), "Shared NETWORK inventory matches original ordered edge predicate")
+
 func _check_docked_map_projection(app: Control, state: State) -> void:
 	var map: NetworkPage.NetworkMap = app._remote_map
 	var narrow: Dictionary = map.snapshot
@@ -6087,6 +6101,7 @@ func _check_docked_map_projection(app: Control, state: State) -> void:
 	var earlier := contacts.timing_predictions(now - 60)
 	map.refresh(state.network.readings(), current, "node", map.selection_id, earlier)
 	check(map._visual_signature() == visual_key and map._shown == shown and map.chain_marks() == marks, "Docked map drawing semantics match full NETWORK register")
+	_check_network_edge_inventory(map)
 	map.refresh(narrow, current, "node", map.selection_id, earlier)
 	check(map._visual_signature() == visual_key and not map.snapshot.has("events"), "Docked map returns to narrow projection")
 
@@ -6199,10 +6214,50 @@ func _test_remote_node_interface() -> void:
 	check(map._traffic_segments.size() == 1 and map._traffic_segments[0].a == map._point("RLY-01"), "RX arrows reverse direction")
 	var pool_size: int = map._traffic_glyphs.size()
 	var key: Array = map._visual_key.duplicate(true)
+	var segment_key: Array = map._traffic_geometry_key
+	var original_segments: Array = map._traffic_segments
+	var original_snapshot: Dictionary = map.snapshot
+	var selection_kind: String = map.selection_kind
+	var selected_id: String = map.selection_id
+	var current: Array[Dictionary] = state.satellites.contacts.timing_predictions(epoch)
+	var earlier: Array[Dictionary] = state.satellites.contacts.timing_predictions(epoch - 60)
+	map.refresh(original_snapshot, current, "node", "MERIDIAN", earlier)
+	check(is_same(segment_key, map._traffic_geometry_key) and is_same(original_segments, map._traffic_segments), "Selection-only publication retains prepared traffic segments")
+	map.refresh(original_snapshot, current, selection_kind, selected_id, earlier)
+	check(is_same(original_segments, map._traffic_segments), "Restored selection retains traffic geometry")
+	key = map._visual_key.duplicate(true)
+	var unrelated: Dictionary = original_snapshot.duplicate(true)
+	unrelated.nodes["WX-01"].definition["unused_test_caption"] = "Not map-visible"
+	map.refresh(unrelated, current, selection_kind, selected_id, earlier)
+	check(map._visual_key == key and is_same(original_segments, map._traffic_segments), "Nonvisual directory metadata does not invalidate map or traffic")
+	# Changed linked state must remove pulses regardless of map selection.
+	var disconnected: Dictionary = original_snapshot.duplicate(true)
+	for link in disconnected.uplinks:
+		if link.id == "HF-01":
+			link.linked = false
+	map.refresh(disconnected, current, selection_kind, selected_id, earlier)
+	check(map._traffic_segments.is_empty(), "Invalidated uplink removes observed traffic immediately")
+	map.refresh(original_snapshot, current, selection_kind, selected_id, earlier)
+	check(map._traffic_segments.size() == 1, "Still-fresh sample recovers valid geometry")
+	var repeat_segments: Array = map._traffic_segments
+	map._process(0.1)
+	sample.interval_end += 1
+	map.refresh_traffic(sample)
+	check(is_same(repeat_segments, map._traffic_segments) and is_zero_approx(map._traffic_age), "Equal fresh interval reuses geometry and restarts phase")
+	key = map._visual_key.duplicate(true)
+	pool_size = map._traffic_glyphs.size()
 	map._process(0.1)
 	check(map._traffic_glyphs.size() == pool_size and map._visual_key == key, "Animation reuses retained glyphs and leaves static topology unchanged")
 	map._process(1.0)
 	check(not map.is_processing() and map._traffic_segments.is_empty(), "Traffic animation expires and idles")
+	var prior_pan: float = map.pan
+	map.set_pan(map.pan_limit())
+	sample.interval_end += 1
+	map.refresh_traffic(sample)
+	check(map._traffic_segments.is_empty() and map.is_processing(), "Off-crop fresh interval retains only bounded expiry processing")
+	map._process(1.0)
+	map.set_pan(prior_pan)
+	check(map._traffic_routes.is_empty() and map._traffic_segments.is_empty() and not map.is_processing(), "Expired off-crop observation cannot replay after pan")
 	# Reset only the synthetic sample gate before continuing real gameplay.
 	map._traffic_interval = epoch
 

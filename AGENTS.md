@@ -76,6 +76,19 @@ If a restriction affects the project's core premise or intended simulation depth
 
 These instructions require candor within the agent's actual capabilities and applicable constraints; they do not require bypassing restrictions or disclosing protected internal instructions.
 
+## GitHub operational resilience
+
+A single failed operation does not establish that GitHub access is unavailable.
+
+- Before declaring access unavailable, inspect available connector capabilities and attempt a lightweight repository read. Distinguish local execution limitations from authenticated connector access.
+- Distinguish transient service failures, authentication, authorization, rate limits, payload restrictions and repository conflicts.
+- Recover from transient failures autonomously through reasonable, bounded retries or alternative authorized operations. Respect rate limits, authorization requirements and existing development approval boundaries.
+- After an ambiguous write failure, verify remote state before retrying. Preserve intervening changes and avoid duplicate operations.
+- Keep requests and write payloads proportionate. Resume interrupted work from the last verified state.
+- If recovery fails, report the specific error, attempted recovery and outstanding work. Request owner intervention only when necessary.
+
+Do not require the owner to reprompt merely to retry a recoverable failure.
+
 ## Honest delivery
 
 Report what was actually implemented, what was verified, what remains incomplete, and any significant assumptions or deviations from the approved scope. Distinguish a functional implementation from a demonstration, mock-up, scaffold, or placeholder. Do not claim that a feature works or has been tested when that has not been established.

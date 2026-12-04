@@ -24,6 +24,7 @@ const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
@@ -42,6 +43,7 @@ var electrical_diagnostics := ElectricalDiagnostics.new()
 var _last_electrical_history_revision := -1
 var communications := Communications.new()
 var logistics := Logistics.new([Electrical.TIE_SERVICE_TARGET], SCENARIO_START_SECONDS, [Electrical.TIE_SERVICE_TARGET])
+var warehouse := Warehouse.new()
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
@@ -81,12 +83,18 @@ func _init(scenario_fixture: RefCounted = null) -> void:
 	# additional dynamic demand; feeder assignment is electrical configuration.
 	var priority := 3
 	for request in _power_requests():
-		var feeder: String = Logistics.DEFAULT_FEEDER if Logistics.is_consumer(request.id) else "FDR-01"
-		var consumer_priority: int = Logistics.consumer_priority(request.id) if Logistics.is_consumer(request.id) else priority
+		var feeder := "FDR-01"
+		var consumer_priority := priority
+		if Logistics.is_consumer(request.id):
+			feeder = Logistics.DEFAULT_FEEDER
+			consumer_priority = Logistics.consumer_priority(request.id)
+		elif request.id in Warehouse.CONSUMERS:
+			feeder = Warehouse.DEFAULT_FEEDER
+			consumer_priority = Warehouse.consumer_priority(request.id)
 		var registered := electrical.register_consumer(request.id, feeder,
 			request.requested_kw, request.minimum_kw, consumer_priority, request.nominal_kw, request.description)
 		assert(registered, "Invalid installed station consumer")
-		if not Logistics.is_consumer(request.id):
+		if feeder == "FDR-01":
 			priority += 1
 	refresh_communications_power()
 	# Register after the initial coherent observation, not before supply settles.
@@ -119,6 +127,7 @@ func _power_requests(include_metadata: bool = true) -> Array[Dictionary]:
 	var requests := communications.requests(include_metadata)
 	requests.append_array(satellites.heater_requests(include_metadata))
 	requests.append_array(logistics.requests(include_metadata))
+	requests.append_array(warehouse.requests(include_metadata))
 	return requests
 
 # Historical method names retained for callers/reference tests. All installed
@@ -129,6 +138,12 @@ func _collect_communications_requests() -> Array[Dictionary]:
 	var requests := _power_requests(false)
 	var accepted := electrical.set_consumer_requests(requests)
 	assert(accepted, "Invalid station power requests")
+	# Admit new handling tasks at the solved readiness boundary, then submit
+	# any higher work demand before integrating the next elapsed interval.
+	if warehouse.reconcile_supply(warehouse_allocation()):
+		requests = _power_requests(false)
+		accepted = electrical.set_consumer_requests(requests)
+		assert(accepted, "Invalid warehouse work demand")
 	return requests
 
 func _communications_allocation(requests: Array[Dictionary]) -> Dictionary:
@@ -144,6 +159,15 @@ func logistics_allocation() -> Dictionary:
 	for id in [Logistics.INSPECTION_BAY, Logistics.REPAIR_BAY, Logistics.MATERIAL_PICKUP]:
 		allocation[id] = electrical.consumer_delivered_kw(id)
 	return allocation
+
+func warehouse_allocation() -> Dictionary:
+	var allocation := {}
+	for id in Warehouse.CONSUMERS:
+		allocation[id] = electrical.consumer_delivered_kw(id)
+	return allocation
+
+func warehouse_readings() -> Dictionary:
+	return warehouse.readings(warehouse_allocation())
 
 func logistics_readings() -> Dictionary:
 	return logistics.service_readings(logistics_allocation(), scenario_seconds())
@@ -475,6 +499,11 @@ func advance(seconds: float) -> void:
 			assert(logistics_advanced, "Invalid logistics interval allocation")
 			if profiler != null:
 				profiler.end_scope()
+				profiler.begin_scope("warehouse.advance")
+			var warehouse_advanced := warehouse.advance_interval(allocation)
+			assert(warehouse_advanced, "Invalid warehouse interval allocation")
+			if profiler != null:
+				profiler.end_scope()
 			_stepped_seconds += 1
 			_commit_remote_receipts()
 			archive.advance_to(scenario_seconds())
@@ -569,7 +598,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse"]
 
 func export_state() -> Dictionary:
 	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
@@ -582,7 +611,7 @@ func export_state() -> Dictionary:
 		"communications": communications.export_state(), "external_world": external_world.export_state(),
 		"hf_link": hf_link.export_state(), "satellites": satellites.export_state(),
 		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
-		"logistics": logistics.export_state()}
+		"logistics": logistics.export_state(), "warehouse": warehouse.export_state()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -639,6 +668,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID ELECTRICAL STATE"
 	if not logistics.restore_state(snapshot.logistics, now):
 		return "INVALID LOGISTICS STATE"
+	if not warehouse.restore_state(snapshot.warehouse):
+		return "INVALID WAREHOUSE STATE"
 	if not _valid_equipment_service_boundary(snapshot.logistics, now):
 		return "INCONSISTENT EQUIPMENT SERVICE EVIDENCE"
 	if not communications.restore_state(snapshot.communications, elapsed_seconds()):

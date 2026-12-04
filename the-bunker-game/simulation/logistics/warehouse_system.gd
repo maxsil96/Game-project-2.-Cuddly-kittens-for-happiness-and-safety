@@ -1,11 +1,20 @@
 extends RefCounted
-## Standalone timed warehouse owner. Station integration is a later increment.
+## Timed warehouse owner. No station/UI calls or local electrical solver.
 ## The caller reconciles at coherent boundaries, solves the requested loads,
 ## then advances one elapsed second with the actual delivered allocation.
 const Inventory = preload("res://simulation/logistics/warehouse_inventory.gd")
 const RECEIVING := "RCV-01"
 const DISPATCH := "DSP-01"
-const CONSUMERS := ["HND-01", "HND-02", RECEIVING, DISPATCH]
+const DOCKS := ["DCK-01", "DCK-02"]
+const ORDINARY_CONSUMERS := ["HND-01", "HND-02", RECEIVING, DISPATCH]
+const CONSUMERS := ["HND-01", "HND-02", RECEIVING, DISPATCH, "DCK-01", "DCK-02"]
+const RACK_IDS := ["STG-01", "STG-02", "STG-03", "STG-04"]
+const DEFAULT_FEEDER := "FDR-03"
+const DOCK_STANDBY_KW := 0.5
+const DOCK_ACTIVE_KW := 3.0 # Reserved for the later physical maintenance implementation.
+const DESCRIPTIONS := {"HND-01": "WAREHOUSE HANDLER 01", "HND-02": "WAREHOUSE HANDLER 02",
+	RECEIVING: "WAREHOUSE RECEIVING", DISPATCH: "WAREHOUSE DISPATCH",
+	"DCK-01": "WAREHOUSE MAINTENANCE DOCK 01", "DCK-02": "WAREHOUSE MAINTENANCE DOCK 02"}
 const SUPPLY_EPS := 0.0000001
 const POSITION_SECONDS := 5
 var _inventory := Inventory.new()
@@ -18,6 +27,7 @@ var _timers: Dictionary = {}
 var _outbound_streak := 0
 var _dirty := true
 var _last_ready: Array = []
+var _last_stations: Array = []
 
 func _init() -> void:
 	for category in Inventory.CATEGORIES:
@@ -33,8 +43,8 @@ static func handoff_seconds(units: int) -> int:
 func _usable(id: String) -> bool:
 	return _enabled[id] and _operable[id]
 
-# Scenario inputs only until validated station commands and equipment faults
-# exist. They do not consume material or advance time.
+# Enable intent is exposed through validated station commands; scenario
+# capability setters are not. Neither consumes material nor advances time.
 func set_enabled(id: String, enabled: bool) -> bool:
 	if id not in CONSUMERS:
 		return false
@@ -95,8 +105,9 @@ func cancel_handoff(id: String) -> bool:
 		_dirty = true
 	return canceled
 
-func _candidate(direction: String) -> Dictionary:
-	if not _usable(RECEIVING if direction == Inventory.INBOUND else DISPATCH):
+func _candidate(direction: String, ready_stations: Array) -> Dictionary:
+	var station: String = RECEIVING if direction == Inventory.INBOUND else DISPATCH
+	if station not in ready_stations or not _usable(station):
 		return {}
 	for category in Inventory.CATEGORIES:
 		if not _accessible[category]:
@@ -113,15 +124,17 @@ func _candidate(direction: String) -> Dictionary:
 # The caller supplies availability for new assignments from the current
 # electrical boundary (standby supply or an equivalent explicit capability).
 # Already committed tasks are NEVER reassigned on a power change.
-func reconcile(ready_handlers: Array) -> void:
+func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPATCH]) -> bool:
 	var ready: Array = []
 	for id in Inventory.HANDLERS:
 		if id in ready_handlers and _usable(id):
 			ready.append(id)
-	if not _dirty and ready == _last_ready:
-		return
+	if not _dirty and ready == _last_ready and ready_stations == _last_stations:
+		return false
 	_last_ready = ready
+	_last_stations = ready_stations.duplicate()
 	_dirty = false
+	var assigned := false
 	var busy_in := false
 	var busy_out := false
 	for id in ready:
@@ -132,8 +145,8 @@ func reconcile(ready_handlers: Array) -> void:
 	for id in ready:
 		if _timers.has(id):
 			continue
-		var inbound := _candidate(Inventory.INBOUND)
-		var outbound := _candidate(Inventory.OUTBOUND)
+		var inbound := _candidate(Inventory.INBOUND, ready_stations)
+		var outbound := _candidate(Inventory.OUTBOUND, ready_stations)
 		if inbound.is_empty():
 			_outbound_streak = 0
 		if inbound.is_empty() and outbound.is_empty():
@@ -148,8 +161,9 @@ func reconcile(ready_handlers: Array) -> void:
 		var job: Dictionary = inbound if choose_in else outbound
 		if not _inventory.reserve_handler(id, job.direction, job.category, job.units):
 			assert(false, "Warehouse candidate lost its reservation")
-			return
+			return assigned
 		_timers[id] = POSITION_SECONDS
+		assigned = true
 		if choose_in:
 			_outbound_streak = 0
 			busy_in = true
@@ -157,6 +171,7 @@ func reconcile(ready_handlers: Array) -> void:
 			if not inbound.is_empty():
 				_outbound_streak = mini(2, _outbound_streak + 1)
 			busy_out = true
+	return assigned
 
 func _phase_available(id: String) -> bool:
 	if not _usable(id) or not _timers.has(id):
@@ -171,9 +186,62 @@ func _phase_available(id: String) -> bool:
 func requested_kw(id: String) -> float:
 	if id not in CONSUMERS or not _usable(id):
 		return 0.0
+	if id in DOCKS:
+		return DOCK_STANDBY_KW
 	if _phase_available(id):
 		return 5.0 if id in Inventory.HANDLERS else 2.0
 	return 1.0 if id in Inventory.HANDLERS else 0.5
+
+static func nominal_kw(id: String) -> float:
+	return 1.0 if id in Inventory.HANDLERS else (DOCK_STANDBY_KW if id in DOCKS else 0.5)
+
+static func consumer_priority(id: String) -> int:
+	# Continue after the three installed service-center consumers on FDR-03.
+	return 4 + CONSUMERS.find(id)
+
+func requests(include_metadata: bool = true) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in CONSUMERS:
+		var demand := requested_kw(id)
+		var request := {"id": id, "requested_kw": demand, "minimum_kw": demand}
+		if include_metadata:
+			request["nominal_kw"] = nominal_kw(id)
+			request["description"] = DESCRIPTIONS[id]
+		result.append(request)
+	return result
+
+func _supplied(id: String, allocation: Dictionary) -> bool:
+	var demand := requested_kw(id)
+	return demand > 0.0 and float(allocation.get(id, 0.0)) + SUPPLY_EPS >= demand
+
+# Use actual current electrical readiness, not a local capacity estimate.
+# Assignment may raise demand; the coordinator submits the revised vector
+# once before integrating time. Shed committed work remains assigned.
+func reconcile_supply(allocation: Dictionary) -> bool:
+	var ready_handlers: Array = []
+	var ready_stations: Array = []
+	for id in Inventory.HANDLERS:
+		if _supplied(id, allocation):
+			ready_handlers.append(id)
+	for id in [RECEIVING, DISPATCH]:
+		if _supplied(id, allocation):
+			ready_stations.append(id)
+	return reconcile(ready_handlers, ready_stations)
+
+func _phase_supplied(id: String, allocation: Dictionary) -> bool:
+	if not _phase_available(id) or not _supplied(id, allocation):
+		return false
+	if id not in Inventory.HANDLERS:
+		return true
+	var job := _inventory.handler_job(id)
+	# Powered station access is needed during pickup from receiving or
+	# placement into dispatch. Other phases need only the handler and the
+	# applicable rack access gate; no retroactive progress on restoration.
+	if job.direction == Inventory.INBOUND and not job.picked:
+		return _supplied(RECEIVING, allocation)
+	if job.direction == Inventory.OUTBOUND and job.picked:
+		return _supplied(DISPATCH, allocation)
+	return true
 
 # Validate the complete allocation before touching any timers or custody.
 # All eligibility and supply checks use the start-of-interval state.
@@ -184,7 +252,10 @@ func advance_interval(allocation: Dictionary) -> bool:
 		var value: Variant = allocation.get(id)
 		if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0.0 or float(value) > demand + SUPPLY_EPS:
 			return false
-		if _phase_available(id) and float(value) + SUPPLY_EPS >= demand:
+	if _timers.is_empty():
+		return true
+	for id in ORDINARY_CONSUMERS:
+		if _phase_supplied(id, allocation):
 			advancing.append(id)
 	for id in advancing:
 		_timers[id] -= 1
@@ -215,6 +286,45 @@ func advance_interval(allocation: Dictionary) -> bool:
 				_timers.erase(id)
 		_dirty = true
 	return true
+
+# Focused detached observed projection. The current provisional reporting
+# model permits rack stock reporting while at least one ordinary warehouse
+# mechanism is supplied. Individual machine job details require its supply.
+# No latent fault/repair evidence or fake maintenance progress is reported.
+func readings(allocation: Dictionary) -> Dictionary:
+	var reporting := false
+	for id in ORDINARY_CONSUMERS:
+		reporting = reporting or _supplied(id, allocation)
+	var result := {"reporting": reporting, "racks": [], "equipment": {}}
+	var inventory := _inventory.export_state() if reporting else {}
+	for i in range(Inventory.CATEGORIES.size()):
+		var category: String = Inventory.CATEGORIES[i]
+		var rack := {"id": RACK_IDS[i], "category": category, "capacity": Inventory.CAPACITY, "available": reporting}
+		if reporting:
+			rack["stored"] = inventory.stored[category]
+			rack["accessible"] = _accessible[category]
+		result.racks.append(rack)
+	for id in CONSUMERS:
+		var powered := _supplied(id, allocation)
+		var entry := {"id": id, "enabled": _enabled[id], "requested_kw": requested_kw(id),
+			"delivered_kw": float(allocation.get(id, 0.0)), "reporting": powered,
+			"status": "OFF" if not _enabled[id] else ("UNAVAILABLE" if not powered else "STANDBY")}
+		if id in DOCKS:
+			# Physical dock repair and condition observations are not installed.
+			entry["maintenance_supported"] = false
+		elif powered:
+			var job: Dictionary = _inventory.handler_job(id) if id in Inventory.HANDLERS else _inventory.handoff_job(id == RECEIVING)
+			if not job.is_empty():
+				entry["status"] = "ACTIVE" if _phase_supplied(id, allocation) else "BLOCKED"
+				entry["job"] = job
+				entry["remaining"] = _timers[id]
+				entry["duration"] = (int(job.units) if job.picked else POSITION_SECONDS) if id in Inventory.HANDLERS else handoff_seconds(job.units)
+			if id == RECEIVING or id == DISPATCH:
+				var staged: Dictionary = inventory.receiving if id == RECEIVING else inventory.dispatch
+				entry["staged"] = staged.duplicate()
+				entry["capacity"] = Inventory.STAGING_CAPACITY
+		result.equipment[id] = entry
+	return result
 
 func export_state() -> Dictionary:
 	return {"inventory": _inventory.export_state(), "demand": _demand.duplicate(),
@@ -248,7 +358,7 @@ func restore_state(state: Dictionary) -> bool:
 		if not units is int or units < candidate.outbound_committed(category) or units > Inventory.CAPACITY:
 			return false
 	var active := 0
-	for id in CONSUMERS:
+	for id in ORDINARY_CONSUMERS:
 		var job: Dictionary = candidate.handler_job(id) if id in Inventory.HANDLERS else candidate.handoff_job(id == RECEIVING)
 		if job.is_empty():
 			if timers.has(id):
@@ -270,4 +380,5 @@ func restore_state(state: Dictionary) -> bool:
 	_outbound_streak = streak
 	_dirty = true
 	_last_ready = []
+	_last_stations = []
 	return true

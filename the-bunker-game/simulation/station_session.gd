@@ -4,6 +4,7 @@ signal readings_changed
 const StationState = preload("res://simulation/station_state.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
 
 var state: StationState
 var _config_paused := false
@@ -283,6 +284,17 @@ func logistics_command(action: String, target: String, confirmed: bool = false) 
 					accepted = not state.logistics.request_retrieval(target, state.scenario_seconds(), allocation).is_empty()
 				"abandon":
 					accepted = state.logistics.abandon_drone(target, confirmed, allocation)
+	if accepted:
+		state.refresh_communications_power()
+		_publish_readings()
+	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED"]}
+
+# Local enable intent is independent from electrical feeder configuration.
+# No material injection, fault setters or unimplemented maintenance commands.
+func warehouse_command(action: String, target: String) -> Dictionary:
+	var accepted := false
+	if not _config_paused and action in ["enable", "disable"] and (target in Warehouse.Inventory.HANDLERS or target in Warehouse.DOCKS):
+		accepted = state.warehouse.set_enabled(target, action == "enable")
 	if accepted:
 		state.refresh_communications_power()
 		_publish_readings()

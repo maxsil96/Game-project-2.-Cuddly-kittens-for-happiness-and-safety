@@ -1032,7 +1032,7 @@ func _run() -> void:
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
-	check(snapshot.consumers.size() == 12 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
+	check(snapshot.consumers.size() == 18 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
 	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
@@ -1595,7 +1595,7 @@ func _run() -> void:
 		check(app._distribution.palette_id == id and app._distribution._snapshot == model.readings(), "Distribution palette and telemetry")
 	app._dispatch(7)
 	# Preserve empty-feeder/pagination coverage with an explicit fixture.
-	for id in ["IBAY-01", "RBAY-01", "MAT-01"]:
+	for id in ["IBAY-01", "RBAY-01", "MAT-01", "HND-01", "HND-02", "RCV-01", "DSP-01", "DCK-01", "DCK-02"]:
 		check(model.consumer_reading(id).feeder_id == "FDR-03", "Logistics consumer default feeder")
 		check(model.assign_consumer(id, "FDR-04"), "Prepare empty FDR-03 fixture")
 	app._refresh_overview()

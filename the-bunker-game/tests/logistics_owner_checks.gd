@@ -179,10 +179,11 @@ static func fully_charge_for_fixture(owner: Logistics, now: int) -> void:
 	assert(accepted, "Invalid fully charged logistics fixture")
 
 static func run_station(check: Callable) -> void:
+	WarehouseSystemChecks.run_station(check)
 	var state := State.new()
 	var electrical := state.electrical
-	check.call(is_equal_approx(electrical.consumer_reading("RESIDUAL").requested_kw, 83.0), "Logistics nominal residual budget")
-	check.call(electrical.readings().consumers.size() == 12, "Logistics installs exactly three additional consumers")
+	check.call(is_equal_approx(electrical.consumer_reading("RESIDUAL").requested_kw, 79.0), "Logistics nominal residual budget including warehouse")
+	check.call(electrical.readings().consumers.size() == 18, "Station installs three service and six warehouse consumers")
 	check.call(is_equal_approx(electrical.readings().demand_kw, 122.0), "Logistics initial station demand")
 	for request in state.logistics.requests():
 		var consumer := electrical.consumer_reading(request.id)

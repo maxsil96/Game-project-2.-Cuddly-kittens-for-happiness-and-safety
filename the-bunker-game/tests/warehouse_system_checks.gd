@@ -1,6 +1,8 @@
 extends RefCounted
 const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
 const Inventory = preload("res://simulation/logistics/warehouse_inventory.gd")
+const State = preload("res://simulation/station_state.gd")
+const Session = preload("res://simulation/station_session.gd")
 const E := "ELECTRICAL"
 const M := "MECHANICAL"
 const H1 := "HND-01"
@@ -75,3 +77,76 @@ static func run(check: Callable) -> void:
 		"Warehouse third single-handler task serves waiting inbound")
 	check.call(_step(owner, 25, [H1]) and owner.export_state().inventory.stored[E] == 100,
 		"Warehouse bounded inbound waiting")
+
+static func run_station(check: Callable) -> void:
+	var session := Session.new()
+	var state := session.state
+	var initial := state.warehouse.export_state()
+	var reading := state.warehouse_readings()
+	check.call(reading.reporting and reading.racks.size() == 4 and reading.racks[0].stored == 80
+		and reading.equipment.size() == 6, "Warehouse installed focused readings")
+	for request in state.warehouse.requests():
+		var consumer := state.electrical.consumer_reading(request.id)
+		check.call(consumer.feeder_id == Warehouse.DEFAULT_FEEDER and consumer.requested_kw == request.requested_kw
+			and consumer.minimum_kw == request.minimum_kw and consumer.delivered_kw >= request.requested_kw,
+			"Warehouse installed consumer " + request.id)
+	reading.racks[0].stored = 1
+	check.call(state.warehouse.export_state() == initial, "Warehouse station projection is detached")
+	state.advance(1.0)
+	check.call(state.warehouse.export_state() == initial, "Warehouse normal play has no invented traffic")
+	check.call(state.warehouse.begin_receipt(E, 20) and state.warehouse.request_outbound(M, 20),
+		"Warehouse isolated station workload")
+	state.refresh_communications_power()
+	check.call(state.warehouse.export_state().timers[H1] == 5
+		and state.electrical.consumer_reading(H1).requested_kw == 5.0
+		and state.electrical.consumer_reading(Warehouse.RECEIVING).requested_kw == 2.0,
+		"Warehouse assignment requests actual work power before elapsed interval")
+	var interval_demand: float = state.electrical.readings().demand_kw
+	state.advance(0.375)
+	check.call(state.warehouse.export_state().timers[H1] == 5, "Warehouse no fractional advancement")
+	state.advance(0.625)
+	check.call(state.warehouse.export_state().timers[H1] == 4
+		and is_equal_approx(state.electrical.readings().last_interval.served_kwh, interval_demand / 3600.0),
+		"Warehouse whole-second actual work load accounted once")
+	state.advance(14.0)
+	var snapshot := state.export_state()
+	check.call(snapshot.warehouse.inventory.handlers[H1].picked and snapshot.warehouse.inventory.handlers[H2].picked,
+		"Warehouse two concurrent loaded handlers in live station")
+	var restored := State.new()
+	var problem := restored.restore_candidate(snapshot)
+	check.call(problem.is_empty() and restored.export_state() == snapshot, "Warehouse station save round trip: " + problem)
+	if problem.is_empty():
+		state.advance(20.0)
+		for i in range(20):
+			restored.advance(1.0)
+		check.call(state.export_state() == restored.export_state(), "Warehouse partitioned restored station continuation")
+	# Reset to an in-flight candidate for isolated electrical tests.
+	restored = State.new()
+	if restored.restore_candidate(snapshot).is_empty():
+		state = restored
+		session.state = state
+		check.call(state.electrical.set_connected("FDR-02", false) and state.electrical.assign_consumer(H1, "FDR-02"),
+			"Warehouse isolate one handler")
+		state.refresh_communications_power()
+		var before := state.warehouse.export_state()
+		state.advance(2.0)
+		check.call(state.warehouse.export_state().timers[H1] == before.timers[H1]
+			and state.warehouse.export_state().timers[H2] == before.timers[H2] - 2,
+			"Warehouse independent elapsed allocation")
+		check.call(not state.warehouse_readings().equipment[H1].reporting
+			and not state.warehouse_readings().equipment[H1].has("job"), "Warehouse no live cargo reading through shed supply")
+		check.call(session.warehouse_command("disable", H2).accepted
+			and state.electrical.consumer_reading(H2).requested_kw == 0.0,
+			"Warehouse validated isolation affects power without advancing")
+		before = state.warehouse.export_state()
+		check.call(not session.warehouse_command("inject", H2).accepted
+			and not session.warehouse_command("disable", "UNKNOWN").accepted
+			and state.warehouse.export_state() == before, "Warehouse rejects unsupported commands")
+		check.call(state.electrical.set_connected("FDR-03", false), "Warehouse blackout fixture")
+		state.refresh_communications_power()
+		reading = state.warehouse_readings()
+		check.call(not reading.reporting and not reading.racks[0].has("stored"), "Warehouse blackout does not report empty stock")
+		var bad := state.export_state()
+		bad.warehouse.timers[H1] = -1
+		check.call(not State.new().restore_candidate(bad).is_empty(), "Warehouse station rejects corrupt phase")
+	session.free()

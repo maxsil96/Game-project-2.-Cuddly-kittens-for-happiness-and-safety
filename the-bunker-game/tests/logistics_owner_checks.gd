@@ -1,5 +1,6 @@
 extends RefCounted
 ## Focused isolated logistics owner checks, invoked by station_smoke.gd.
+const WarehouseInventoryChecks = preload("res://tests/warehouse_inventory_checks.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const State = preload("res://simulation/station_state.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
@@ -69,6 +70,7 @@ static func _work_reuse_checks(check: Callable) -> void:
 	check.call(owner.restore_state(settled) and not owner._work_summary(Logistics.INSPECTION_BAY).active and owner.export_state() == settled, "Logistics restore discards derived work summary")
 
 static func run(check: Callable) -> void:
+	WarehouseInventoryChecks.run(check)
 	_work_reuse_checks(check)
 	var owner := Logistics.new()
 	var initial := owner.export_state()

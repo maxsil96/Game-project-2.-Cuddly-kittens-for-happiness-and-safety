@@ -124,15 +124,16 @@ static func run_station(check: Callable) -> void:
 	check.call(state.warehouse.begin_receipt(E, 20) and state.warehouse.request_outbound(M, 20),
 		"Warehouse isolated station workload")
 	state.refresh_communications_power()
-	check.call(state.warehouse.export_state().timers[H1] == 5
+	var outbound_pickup_seconds := Warehouse.POSITION_SECONDS + Warehouse.RACK_LOAD_SECONDS
+	check.call(state.warehouse.export_state().timers[H1] == outbound_pickup_seconds
 		and state.electrical.consumer_reading(H1).requested_kw == 5.0
 		and state.electrical.consumer_reading(Warehouse.RECEIVING).requested_kw == 2.0,
 		"Warehouse assignment requests actual work power before elapsed interval")
 	var interval_demand: float = state.electrical.readings().demand_kw
 	state.advance(0.375)
-	check.call(state.warehouse.export_state().timers[H1] == 5, "Warehouse no fractional advancement")
+	check.call(state.warehouse.export_state().timers[H1] == outbound_pickup_seconds, "Warehouse no fractional advancement")
 	state.advance(0.625)
-	check.call(state.warehouse.export_state().timers[H1] == 4
+	check.call(state.warehouse.export_state().timers[H1] == outbound_pickup_seconds - 1
 		and is_equal_approx(state.electrical.readings().last_interval.served_kwh, interval_demand / 3600.0),
 		"Warehouse whole-second actual work load accounted once")
 	state.advance(14.0)

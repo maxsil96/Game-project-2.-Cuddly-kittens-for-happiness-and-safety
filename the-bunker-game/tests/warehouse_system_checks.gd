@@ -54,8 +54,91 @@ static func _test_rail_identity(check: Callable) -> void:
 		and owner.rail_anchor(H1) == Warehouse.RailGraph.node_anchor("DCK-01"),
 		"Warehouse authoritative retrieval reaches dock before local inspection")
 
+static func _test_obstructions(check: Callable) -> void:
+	var graph := Warehouse.RailGraph.new()
+	var bridge := graph.section_anchor("L-DOCK-L:L-SW-L", 5000)
+	var left := Warehouse.RailGraph.node_anchor("DCK-01")
+	var right := Warehouse.RailGraph.node_anchor("DCK-02")
+	var rack := Warehouse.RailGraph.node_anchor("U-RACK-W")
+	check.call(graph.shortest_avoiding(left, rack, bridge).is_empty()
+		and not graph.shortest_avoiding(right, rack, bridge).is_empty(),
+		"Warehouse bridge obstruction separates only affected component")
+	var central := graph.section_anchor("L-RACK-W:L-RACK-E", 5000)
+	var detour := graph.shortest_avoiding(Warehouse.RailGraph.node_anchor("L-RACK-W"),
+		Warehouse.RailGraph.node_anchor("L-RACK-E"), central)
+	check.call(not detour.is_empty() and graph.route_clear(detour, central)
+		and graph.route_weight(detour) > 210 * Warehouse.RailGraph.SCALE,
+		"Warehouse central loop permits genuine alternate path")
+	var escape := graph.shortest_avoiding(graph.section_anchor("L-DOCK-L:L-SW-L", 2000), left, bridge)
+	check.call(not escape.is_empty() and graph.route_clear(escape, bridge),
+		"Warehouse carriage already on obstructed section can exit without crossing failure")
+	var junction := Warehouse.RailGraph.node_anchor("L-DOCK-L")
+	check.call(graph.shortest_avoiding(left, rack, junction).is_empty()
+		and not graph.shortest_avoiding(junction, left, junction).is_empty(),
+		"Warehouse obstructed junction blocks entry but permits departure")
+	# Commit both jobs before the fault; actual timers establish positions.
+	var owner := Warehouse.new()
+	check.call(owner.begin_receipt(E, 20) and _step(owner, Warehouse.handoff_seconds(20), [])
+		and owner.request_outbound(M, 20) and _step(owner, 4), "Warehouse active reroute fixture")
+	var before := owner.export_state()
+	var healthy_anchor := owner.rail_anchor(H2)
+	check.call(owner.set_dock_fault_for_scenario("DCK-01", true) and owner.fail_drive_for_scenario(H1),
+		"Warehouse fault stops independent retrieval")
+	var after := owner.export_state()
+	var fault := owner.rail_anchor(H1)
+	check.call(fault.get("section", "") == bridge.section
+		and after.routes[H2].work.empty != before.routes[H2].work.empty
+		and owner.rail_anchor(H2) == healthy_anchor
+		and not after.routes[H2].blocked
+		and graph.route_clear(after.routes[H2].work.empty, fault)
+		and graph.route_clear(after.routes[H2].work.loaded, fault),
+		"Warehouse active job replans from exact authoritative anchor")
+	check.call(after.inventory == before.inventory and after.timers[H2] >= before.timers[H2]
+		and owner.requested_kw(H2) == 5.0,
+		"Warehouse exceptional detour preserves custody and remaining budget")
+	var restored := Warehouse.new()
+	check.call(restored.restore_state(after) and restored.export_state() == after,
+		"Warehouse detoured route restores exactly")
+	check.call(_step(owner, 60) and _step(restored, 60)
+		and owner.export_state() == restored.export_state()
+		and owner.export_state().inventory.stored[E] == 100
+		and owner.export_state().faults[H1],
+		"Warehouse healthy handler completes accessible work despite stranded fault")
+
+	# HND-02 is carrying a batch at the narrow left bridge as HND-01
+	# departs its dock. No path exists from that component to either rack.
+	owner = Warehouse.new()
+	check.call(owner.begin_receipt(E, 20)
+		and _step(owner, Warehouse.handoff_seconds(20), [])
+		and _step(owner, Warehouse.POSITION_SECONDS + Warehouse.RECEIVING_LOAD_SECONDS + 7, [H2])
+		and owner.request_outbound(M, 20) and _step(owner, 1),
+		"Warehouse cut-off fixture")
+	before = owner.export_state()
+	check.call(owner.set_dock_fault_for_scenario("DCK-02", true) and owner.fail_drive_for_scenario(H2),
+		"Warehouse loaded bridge failure")
+	after = owner.export_state()
+	check.call(owner.rail_anchor(H2).get("section", "") == bridge.section
+		and after.routes[H1].blocked and after.inventory == before.inventory
+		and after.timers[H1] == before.timers[H1] and owner.requested_kw(H1) == 1.0,
+		"Warehouse disconnected committed work retains claims at standby")
+	check.call(_step(owner, 3) and owner.export_state() == after,
+		"Warehouse rail-blocked work and failed retrieval do not advance")
+	restored = Warehouse.new()
+	check.call(restored.restore_state(after) and restored.export_state() == after,
+		"Warehouse suspended rail blockage survives restore")
+	var invalid := after.duplicate(true)
+	invalid.routes[H1].blocked = false
+	check.call(not Warehouse.new().restore_state(invalid), "Warehouse rejects incoherent saved obstruction flag")
+	check.call(owner.set_dock_fault_for_scenario("DCK-02", false) and _step(owner, Warehouse.RETRIEVAL_SECONDS)
+		and not owner.export_state().routes[H1].blocked,
+		"Warehouse actual retrieval releases inaccessible route")
+	check.call(_step(owner, 60) and owner.export_state().inventory.dispatch[M] == 20
+		and owner.export_state().inventory.stored[E] == 100,
+		"Warehouse recovered operations deliver each original batch once")
+
 static func run(check: Callable) -> void:
 	_test_rail_identity(check)
+	_test_obstructions(check)
 	var owner := Warehouse.new()
 	var initial := owner.export_state()
 	check.call(_step(owner, 120) and owner.export_state() == initial, "Warehouse idle does not invent traffic")

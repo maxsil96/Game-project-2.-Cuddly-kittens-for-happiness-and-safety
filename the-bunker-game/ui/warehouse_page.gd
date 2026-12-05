@@ -53,6 +53,8 @@ var _hits: Dictionary = {}
 var _command_targets: Dictionary = {}
 var _structure: Node2D
 var _dock_layers: Array[Node2D] = []
+var _obstruction_layer: Node2D
+var _obstruction_key: Array = []
 var _dock_fault_labels: Array[Node2D] = []
 var _handler_fault_labels: Array[Node2D] = []
 const FAULT_PULSE_SECONDS := 1.6
@@ -99,6 +101,7 @@ func _ready() -> void:
 	set_process(false)
 	_rail_paths = _rail_topology.drawing_paths()
 	_structure = _layer("WarehouseStructure", _draw_structure)
+	_obstruction_layer = _layer("RailObstructions", _draw_obstructions)
 	for i in range(2):
 		_dock_layers.append(_layer("Dock%d" % (i + 1), _draw_dock.bind(i)))
 	_stock_layer = _layer("WarehouseStock", _draw_stock)
@@ -183,7 +186,7 @@ func _layout() -> void:
 	_layout_key = next
 	_scale = factor
 	_offset = offset
-	for layer in [_structure, _stock_layer, _readout_layer, _selection_layer]:
+	for layer in [_structure, _obstruction_layer, _stock_layer, _readout_layer, _selection_layer]:
 		_set_layer_transform(layer, _offset, _scale)
 	for layer in _dock_layers:
 		_set_layer_transform(layer, _offset, _scale)
@@ -672,6 +675,16 @@ func _sync_dynamic() -> void:
 	_readout_layer.queue_redraw()
 	_selection_layer.queue_redraw()
 	var entries: Array = [_equipment(Model.Inventory.HANDLERS[0]), _equipment(Model.Inventory.HANDLERS[1])]
+	var obstructions: Array = []
+	for entry in entries:
+		var anchor: Dictionary = entry.get("rail_obstruction", {})
+		if anchor.has("node"):
+			obstructions.append({"node": anchor.node})
+		elif anchor.has("section"):
+			obstructions.append({"section": anchor.section})
+	if obstructions != _obstruction_key:
+		_obstruction_key = obstructions
+		_obstruction_layer.queue_redraw()
 	_coordinate_routes(entries)
 	_guard_index = -1
 	var initial := _display_poses(entries, 0.0)
@@ -878,6 +891,16 @@ func _rail(layer: Node2D, points: PackedVector2Array) -> void:
 	if not marks.is_empty():
 		layer.draw_multiline(marks, _color("border"), 1.0, true)
 
+# Retained warning overlay. Only a supplied dock's confirmed location
+# is shown, never a stale UI pose or an inferred hidden fault.
+func _draw_obstructions(layer: Node2D) -> void:
+	for anchor in _obstruction_key:
+		var path := _rail_topology.obstruction_path(anchor)
+		if path.size() == 1:
+			layer.draw_arc(path[0], 7.0, 0.0, TAU, 20, _color("alert_warning"), 2.0, true)
+		elif path.size() > 1:
+			layer.draw_polyline(path, _color("alert_warning"), 2.5, true)
+
 func _draw_structure(layer: Node2D) -> void:
 	_paint_caption(layer, Vector2(12, 17), "WAREHOUSE", 20, "text_bright")
 	_paint_caption(layer, Vector2(12, 32), "TEST / TRAVERSAL LOOP" if traversal_preview else "STORAGE / MATERIAL HANDLING", 11, "accent" if traversal_preview else "muted")
@@ -1046,8 +1069,9 @@ func _draw_readouts(layer: Node2D) -> void:
 		var job: Dictionary = entry.get("job", {})
 		var off := handler_off(entry)
 		var display_status := _carriage_status(i, entry)
-		var handler_status := "SHUTDOWN" if entry.get("shutdown_pending", false) else display_status
-		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if display_status == "FAULT" or off else ("warning" if handler_status == "BLOCKED" else "muted"))
+		var rail_blocked: bool = entry.get("rail_blocked", false)
+		var handler_status := "RAIL BLOCKED" if rail_blocked else ("SHUTDOWN" if entry.get("shutdown_pending", false) else display_status)
+		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if display_status == "FAULT" or off else ("warning" if handler_status in ["BLOCKED", "RAIL BLOCKED"] else "muted"))
 		var task: String = str(job.direction) + " / " + str(job.category) if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
 		var travel: Dictionary = entry.get("travel", {})
 		if not travel.is_empty():
@@ -1065,14 +1089,14 @@ func _draw_readouts(layer: Node2D) -> void:
 			var fraction := clampf(1.0 - float(travel.remaining) / float(travel.duration), 0.0, 1.0)
 			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
 			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
-			_paint_caption(layer, p + Vector2(9, 57), "%s / %ds" % [travel.kind, travel.remaining], 10, "muted")
+			_paint_caption(layer, p + Vector2(9, 57), "%s / %ds" % ["RAIL BLOCKED" if rail_blocked else travel.kind, travel.remaining], 10, "warning" if rail_blocked else "muted")
 		elif not job.is_empty():
 			var total_duration := int(entry.get("task_duration", 5 + int(job.units)))
 			var task_remaining := int(entry.get("task_remaining", int(entry.remaining) + (0 if job.picked else int(job.units))))
 			var fraction := clampf(1.0 - float(task_remaining) / float(maxi(1, total_duration)), 0.0, 1.0)
 			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
 			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
-			_paint_caption(layer, p + Vector2(9, 57), ("SUSPENDED" if entry.get("parked", false) else ("BLOCKED" if entry.status == "BLOCKED" else str(entry.get("phase", "CARRYING" if job.picked else "POSITIONING")))) + " / %ds" % int(entry.get("phase_remaining", entry.remaining)), 10, "muted")
+			_paint_caption(layer, p + Vector2(9, 57), ("SUSPENDED" if entry.get("parked", false) else ("RAIL BLOCKED" if rail_blocked else ("BLOCKED" if entry.status == "BLOCKED" else str(entry.get("phase", "CARRYING" if job.picked else "POSITIONING"))))) + " / %ds" % int(entry.get("phase_remaining", entry.remaining)), 10, "muted")
 		elif off and not _carriage_keys[i][0]:
 			# A red identifier in the panel when no last position is
 			# available; never place an invented vehicle on the schematic.

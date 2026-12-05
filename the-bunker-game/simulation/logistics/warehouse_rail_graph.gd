@@ -176,18 +176,133 @@ func anchor_at(route: Dictionary, elapsed: int, duration: int) -> Dictionary:
 		distance -= span
 	return route.finish.duplicate()
 
-func task_plan(index: int, job: Dictionary, start: Dictionary) -> Dictionary:
+# Fault exclusion is separate from ordinary route planning. A junction
+# blocks entry through all incident sections; a section blocks traversal.
+func blocked_sections(obstruction: Dictionary) -> Array:
+	if obstruction.has("section"):
+		return [obstruction.section]
+	if obstruction.has("node"):
+		return _adjacency.get(obstruction.node, []).duplicate()
+	return []
+
+func tail(route: Dictionary, at: Dictionary) -> Dictionary:
+	if at == route.finish:
+		return {"start": at, "finish": at, "pieces": []}
+	for i in range(route.pieces.size()):
+		var piece: Array = route.pieces[i]
+		var offset: int = -1
+		if section_anchor(piece[0], piece[1]) == at:
+			offset = piece[1]
+		elif at.get("section", "") == piece[0] and int(at.offset) >= mini(piece[1], piece[2]) and int(at.offset) <= maxi(piece[1], piece[2]):
+			offset = at.offset
+		if offset >= 0 and offset != piece[2]:
+			return {"start": at, "finish": route.finish, "pieces": [[piece[0], offset, piece[2]]] + route.pieces.slice(i + 1)}
+	return {}
+
+func _escape_piece(piece: Array, start: Dictionary, obstruction: Dictionary) -> bool:
+	if obstruction.has("node"):
+		return start.get("node", "") == obstruction.node and section_anchor(piece[0], piece[2]) != obstruction
+	if start.get("section", "") != obstruction.get("section", "") or piece[0] != obstruction.section:
+		return false
+	# Retreat/exit on the side of the failed carriage already occupied;
+	# never cross its discrete offset, including exact coincidence.
+	var offset: int = int(obstruction.offset)
+	return (piece[1] < offset and piece[2] < offset) or (piece[1] > offset and piece[2] > offset)
+
+func route_clear(route: Dictionary, obstruction: Dictionary) -> bool:
+	if route.is_empty():
+		return false
+	if obstruction.is_empty():
+		return true
+	if route.finish == obstruction:
+		return false
+	var excluded := blocked_sections(obstruction)
+	if route.finish.get("section", "") in excluded:
+		return false
+	for i in range(route.pieces.size()):
+		var piece: Array = route.pieces[i]
+		if piece[0] in excluded and (i != 0 or not _escape_piece(piece, route.start, obstruction)):
+			return false
+	return true
+
+func shortest_avoiding(start: Dictionary, finish: Dictionary, obstruction: Dictionary) -> Dictionary:
+	if obstruction.is_empty():
+		return shortest(start, finish)
+	var excluded := blocked_sections(obstruction)
+	if finish == obstruction or finish.get("section", "") in excluded:
+		return {}
+	var routes := candidates(start, finish, excluded)
+	# If already on a blocked section or junction, allow a single safe
+	# exit prefix followed by an otherwise excluded-section-free route.
+	var prefixes: Array = []
+	if start.get("section", "") in excluded:
+		prefixes = _ends(start, true)
+	elif start == obstruction and start.has("node"):
+		for id in excluded:
+			var edge: Dictionary = _edges[id]
+			var forward: bool = edge.start == start.node
+			prefixes.append({"node": edge.finish if forward else edge.start,
+				"pieces": [[id, 0, SCALE] if forward else [id, SCALE, 0]]})
+	for prefix in prefixes:
+		if not _escape_piece(prefix.pieces[0], start, obstruction):
+			continue
+		for rest in candidates(node_anchor(prefix.node), finish, excluded):
+			var route := {"start": start, "finish": finish, "pieces": prefix.pieces + rest.pieces}
+			if valid_route(route) and route_clear(route, obstruction):
+				routes.append(route)
+	for i in range(routes.size() - 1, -1, -1):
+		if not route_clear(routes[i], obstruction):
+			routes.remove_at(i)
+	routes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var wa := route_weight(a)
+		var wb := route_weight(b)
+		return wa < wb if wa != wb else str(a.pieces) < str(b.pieces))
+	return routes[0] if not routes.is_empty() else {}
+
+func access_nodes(index: int, job: Dictionary, picked: bool) -> Array:
 	var rack_index := Inventory.CATEGORIES.find(job.category)
 	if rack_index < 0:
-		return {}
-	var rack := rail_node(index, "RACK-W" if rack_index % 2 == 0 else "RACK-E")
+		return []
 	var inbound: bool = job.direction == Inventory.INBOUND
-	var pickup := node_anchor(rail_node(index, "RECEIVING") if inbound else rack)
-	var delivery := node_anchor(rack if inbound else rail_node(index, "DISPATCH"))
-	return {"empty": shortest(start, pickup), "loaded": shortest(pickup, delivery)}
+	var rack_name := "RACK-W" if rack_index % 2 == 0 else "RACK-E"
+	var name := (rack_name if inbound else "DISPATCH") if picked else ("RECEIVING" if inbound else rack_name)
+	return [node_anchor(rail_node(index, name)), node_anchor(rail_node(1 - index, name))]
+
+func task_plan(index: int, job: Dictionary, start: Dictionary, obstruction: Dictionary = {}) -> Dictionary:
+	var result := {}
+	var best := -1
+	var pickups := access_nodes(index, job, false)
+	var deliveries := access_nodes(index, job, true)
+	for i in range(pickups.size()):
+		var empty := shortest_avoiding(start, pickups[i], obstruction)
+		if empty.is_empty():
+			continue
+		for j in range(deliveries.size()):
+			var loaded := shortest_avoiding(pickups[i], deliveries[j], obstruction)
+			if loaded.is_empty():
+				continue
+			if obstruction.is_empty():
+				return {"empty": empty, "loaded": loaded}
+			var weight := route_weight(empty) + route_weight(loaded)
+			if best < 0 or weight < best:
+				best = weight
+				result = {"empty": empty, "loaded": loaded}
+	return result
+
+func best_delivery(index: int, job: Dictionary, start: Dictionary, obstruction: Dictionary) -> Dictionary:
+	var result := {}
+	var best := -1
+	for finish in access_nodes(index, job, true):
+		var route := shortest_avoiding(start, finish, obstruction)
+		if route.is_empty():
+			continue
+		var weight := route_weight(route)
+		if best < 0 or weight < best:
+			best = weight
+			result = route
+	return result
 
 func valid_task_plan(value: Variant, job: Dictionary, index: int) -> bool:
 	if not value is Dictionary or value.size() != 2 or not valid_route(value.get("empty")) or not valid_route(value.get("loaded")):
 		return false
-	var expected := task_plan(index, job, value.empty.start)
-	return not expected.is_empty() and value.empty.finish == expected.empty.finish and value.loaded.start == value.empty.finish and value.loaded.finish == expected.loaded.finish
+	return value.empty.finish in access_nodes(index, job, false) and value.loaded.finish in access_nodes(index, job, true) and (job.get("picked", false) or value.loaded.start == value.empty.finish)

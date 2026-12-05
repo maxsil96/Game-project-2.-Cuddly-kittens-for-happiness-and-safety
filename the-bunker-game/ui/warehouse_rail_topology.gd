@@ -92,6 +92,13 @@ func section_ids() -> Array:
 func node_position(id: String) -> Vector2:
 	return _nodes[id]
 
+func obstruction_path(anchor: Dictionary) -> PackedVector2Array:
+	if anchor.has("node") and _nodes.has(anchor.node):
+		return PackedVector2Array([_nodes[anchor.node]])
+	if anchor.has("section") and _sections.has(anchor.section):
+		return _sections[anchor.section].points.duplicate()
+	return PackedVector2Array()
+
 func node_at(at: Vector2) -> String:
 	for id in _nodes:
 		if at.is_equal_approx(_nodes[id]):

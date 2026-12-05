@@ -1872,7 +1872,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1901,7 +1901,7 @@ func _configuration_action(action: String) -> void:
 					_reset_loaded_workspaces()
 					page = "logistics_service"
 					_render()
-		"test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation":
+		"test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff":
 			if page == "settings" and _debug_view_open and not _profiler_open:
 				var preset := action.trim_prefix("test_")
 				if station_session.start_logistics_debug(preset):

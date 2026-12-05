@@ -3761,6 +3761,38 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
 		"Warehouse escalation preview restores exact original station")
+	check(_press_config_button(app, "REROUTE") and app.page == "logistics_warehouse",
+		"Warehouse reroute fixture opens from DEBUG")
+	await process_frame
+	view = app._logistics_page
+	check(not view._obstruction_key.is_empty()
+		and view._readings.equipment["HND-02"].get("rail_blocked", false) == false
+		and view._readings.equipment["HND-02"].job.direction == "INBOUND",
+		"Warehouse confirmed obstruction and alternate active route")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "CUT-OFF") and app.page == "logistics_warehouse",
+		"Warehouse cut-off fixture opens from DEBUG")
+	await process_frame
+	view = app._logistics_page
+	check(not view._obstruction_key.is_empty()
+		and view._readings.equipment["HND-01"].get("rail_blocked", false)
+		and view._readings.equipment["HND-01"].requested_kw == 1.0,
+		"Warehouse cut-off displays confirmed rail obstruction and blocked standby")
+	var parked_anchor: Dictionary = view._readings.equipment["HND-01"].rail_anchor.duplicate()
+	session.advance(3.0)
+	check(view._readings.equipment["HND-01"].rail_anchor == parked_anchor,
+		"Warehouse rail blockage freezes healthy carriage position")
+	_tap_button_signals(view.hit_buttons["command:DCK-02"])
+	check(view._obstruction_key.is_empty() and view._readings.equipment["HND-01"].rail_blocked,
+		"Warehouse dock telemetry loss hides location, not actual rail constraint")
+	_tap_button_signals(view.hit_buttons["command:DCK-02"])
+	check(not view._obstruction_key.is_empty(),
+		"Warehouse restored dock telemetry reacquires obstruction")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse rail fixtures restore original station exactly")
 	app.queue_free()
 	await process_frame
 

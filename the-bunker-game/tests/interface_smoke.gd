@@ -14,6 +14,7 @@ const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
+const SharedGraphicsCompare = preload("res://tests/shared_graphics_compare.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
@@ -109,6 +110,7 @@ func _run() -> void:
 	await _test_logistics_live_traffic()
 	await _test_service_center()
 	await _test_logistics_debug()
+	await _test_shared_graphics_comparison()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -3091,6 +3093,39 @@ func _test_service_center() -> void:
 			shell.content.remove_child(panel)
 			panel.queue_free()
 	shell.queue_free()
+	await process_frame
+
+func _test_shared_graphics_comparison() -> void:
+	var cases := SharedGraphicsCompare.case_plan()
+	check(cases.size() == 24 and cases[0].page == "home" and not cases[0].frozen
+		and cases[-1].page == "home" and not cases[-1].frozen, "Shared graphics benchmark reverses page and mode order")
+	var counts: Dictionary = {}
+	for spec in cases:
+		var key := str(spec.page) + ":" + str(spec.frozen)
+		counts[key] = int(counts.get(key, 0)) + 1
+	check(counts.size() == 12, "Shared graphics benchmark covers every instrument/mode pair")
+	for key in counts:
+		check(counts[key] == 2, "Shared graphics benchmark repeats every pair")
+	var runner := SharedGraphicsCompare.new()
+	runner.test_mode = true
+	root.add_child(runner)
+	await process_frame
+	for i in range(12):
+		var spec: Dictionary = cases[i]
+		runner.index = i
+		var problem := runner.prepare_case(spec)
+		check(problem.is_empty(), "Shared graphics benchmark prepares " + str(spec.page) + ": " + problem)
+		if not problem.is_empty():
+			break
+		check(runner.app.station_session.state.export_state() == runner.baseline,
+			"Shared graphics benchmark restores exact branch-local baseline")
+		var before := runner.publications
+		runner.app.station_session.advance(1.0)
+		check(runner.app.station_session.state.elapsed_seconds() == (0 if spec.frozen else 1)
+			and runner.publications - before == (0 if spec.frozen else 1),
+			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
+		await process_frame
+	runner.queue_free()
 	await process_frame
 
 func _test_logistics_debug() -> void:

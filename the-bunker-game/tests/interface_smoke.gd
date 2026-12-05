@@ -3170,7 +3170,29 @@ func _test_warehouse_rail_mask(graph: WarehouseRails) -> void:
 			check(line_index == expected_lines.size(), "Warehouse rail atlas has all source strokes")
 	check(groups == paths.size() * 2 and total == 162, "Warehouse rail atlas complete ordered stroke inventory")
 
+func _test_warehouse_fixed_caption_plan() -> void:
+	var font := Palettes.technical_font()
+	var source: Array = [
+		[Vector2(12, 17), "WAREHOUSE", 20, "text_bright"],
+		[Vector2(12, 32), "STORAGE / MATERIAL HANDLING", 11, "muted"],
+		[Vector2(580, 13), "STOCK TELEMETRY", 10, "muted"],
+		[Vector2(738, 13), "ACTIVE WORK", 10, "muted"],
+		[Vector2(854, 13), "MAINTENANCE", 10, "muted"],
+		[Vector2(20, 200), "TEST", 11, "accent"]]
+	source.append_array(WarehousePage.fixed_readout_captions())
+	var grouped := WarehousePage.grouped_caption_plan(source, font)
+	check(grouped.size() == source.size() and grouped[0] == source[0], "Warehouse fixed caption group keeps entry count and initial title")
+	for entry in source:
+		check(grouped.count(entry) == source.count(entry), "Warehouse fixed caption plan preserves exact baseline, value, size and role")
+	check(grouped[2] == source[5] and WarehousePage.fixed_readout_captions().size() == 9,
+		"Warehouse disjoint captions group by font size, including fixed readout headings")
+	var overlap: Array = [[Vector2(10, 20), "ONE", 11, "text"], [Vector2(10, 20), "TWO", 20, "muted"],
+		[Vector2(10, 20), "THREE", 11, "text_bright"]]
+	check(WarehousePage.grouped_caption_plan(overlap, font) == overlap,
+		"Warehouse overlapping captions retain original text painter order")
+
 func _test_warehouse_rail_topology() -> void:
+	_test_warehouse_fixed_caption_plan()
 	var graph := WarehouseRails.new()
 	_test_warehouse_rail_mask(graph)
 	var nodes := graph.node_ids()
@@ -4004,13 +4026,18 @@ func _test_graphics_isolation() -> void:
 		return
 	check(app.page == WarehousePage.SERVICE and app.station_session.state != original
 		and app.station_session.time_rate() == 1 and not app.station_session.is_config_paused()
-		and app._logistics_page.isolation_omit == "none" and app._logistics_page.rail_backend() == "mask_atlas", "Graphical isolation starts full normal warehouse")
+		and app._logistics_page.isolation_omit == "none" and app._logistics_page.rail_backend() == "mask_atlas"
+		and app._logistics_page.lettering_backend() == "grouped_fixed", "Graphical isolation starts full normal warehouse")
 	app.station_session.advance(2.0)
 	app._graphics_isolation.index = 2
 	app._begin_graphics_isolation_case()
 	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "stock"
 		and app.station_session.state.export_state() == app._graphics_isolation_baseline,
 		"Graphical isolation reconstructs exact fixture and applies frozen omission")
+	app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 3
+	app._begin_graphics_isolation_case()
+	check(app._logistics_page.lettering_backend() == "native" and app._logistics_page.rail_backend() == "mask_atlas"
+		and app.station_session.is_config_paused(), "Graphical isolation lettering reference isolates text only")
 	var reference_index := GraphicsIsolation.CASES.size() - 2
 	app._graphics_isolation.index = reference_index
 	app._begin_graphics_isolation_case()

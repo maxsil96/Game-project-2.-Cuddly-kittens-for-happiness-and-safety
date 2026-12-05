@@ -17,6 +17,7 @@ const CASES := [
 	{"id": "electrical_frozen", "page": "electrical", "bucket": "electrical.shapes", "frozen": true, "omit": "none"},
 	{"id": "comms_normal", "page": "communications", "bucket": "comms.native", "frozen": false, "omit": "none"},
 	{"id": "comms_frozen", "page": "communications", "bucket": "comms.native", "frozen": true, "omit": "none"},
+	{"id": "warehouse_native_lettering", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "native_lettering"},
 	{"id": "warehouse_native_rails", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "native_rails"},
 	{"id": "warehouse_frozen_repeat", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "none"},
 ]
@@ -30,12 +31,14 @@ var _last_frame := 0
 var _sample_second := 0
 var _frames := 0
 var _rail_backend := ""
+var _lettering_backend := ""
 
 func current() -> Dictionary:
 	return CASES[index] if index < CASES.size() else {}
 
-func begin(now: int, rail_backend: String = "") -> void:
+func begin(now: int, rail_backend: String = "", lettering_backend: String = "") -> void:
 	_rail_backend = rail_backend
+	_lettering_backend = lettering_backend
 	_capture = Profiler.new()
 	_warmup_until = now + WARMUP_US
 	_sample_start = -1
@@ -75,6 +78,8 @@ func tick(now: int, station_second: int, viewport: Viewport = null) -> bool:
 	row["advanced_seconds"] = station_second - _sample_second
 	if not _rail_backend.is_empty():
 		row["rail_backend"] = _rail_backend
+	if not _lettering_backend.is_empty():
+		row["lettering_backend"] = _lettering_backend
 	if row.frozen and row.advanced_seconds != 0:
 		error = "FROZEN CASE ADVANCED: " + str(row.id)
 	elif not row.frozen and row.advanced_seconds <= 0:

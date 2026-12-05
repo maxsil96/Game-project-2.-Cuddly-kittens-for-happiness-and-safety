@@ -119,6 +119,11 @@ var _layout_key: Array = []
 var _rail_topology := RailTopology.new()
 var _rail_paths: Array[PackedVector2Array] = []
 var _rail_mask_compatible := false
+# Fixed text only. Source and reordered plan have the same baselines,
+# values, sizes and palette roles; no cached glyph raster or telemetry.
+var _collecting_fixed_captions := false
+var _fixed_caption_source: Array = []
+var _fixed_caption_plan: Array = []
 # Preserve plans across workspace reconstruction within this station.
 # Only presentation state; no authority or persisted route reservations.
 var route_memory: Dictionary = {}
@@ -1077,7 +1082,78 @@ func _draw_obstructions(layer: Node2D) -> void:
 		elif path.size() > 1:
 			layer.draw_polyline(path, _color("alert_warning"), 2.5, true)
 
+func lettering_backend() -> String:
+	if isolation_omit == "lettering":
+		return "omitted"
+	if isolation_omit == "native_lettering":
+		return "native"
+	return "grouped_fixed"
+
+static func _rack_caption(index: int) -> Array:
+	var label := rack_label_rect(index)
+	return [label.position + Vector2(9, 16), Model.Inventory.CATEGORIES[index], 13, "text"]
+
+static func _inventory_caption(index: int) -> Array:
+	return [INVENTORY_PANEL.position + Vector2(9, 33 + index * 14), Model.Inventory.CATEGORIES[index], 11, "text"]
+
+static func _total_caption() -> Array:
+	return [INVENTORY_PANEL.position + Vector2(9, 89), "TOTAL", 10, "muted"]
+
+static func fixed_readout_captions() -> Array:
+	var result: Array = []
+	for i in range(4):
+		result.append(_rack_caption(i))
+	for i in range(4):
+		result.append(_inventory_caption(i))
+	result.append(_total_caption())
+	return result
+
+# Use actual platform font bounds when deciding whether it is safe to
+# move a fixed caption past another caption. If any reordered pair may
+# overlap, retain the original text order rather than change its coverage.
+# All fixed captions occupy authored label/header regions, not stock,
+# carriage, gauge or warning backgrounds. Dynamic readouts remain native.
+static func grouped_caption_plan(source: Array, font: Font) -> Array:
+	var sizes: Array = []
+	var groups: Dictionary = {}
+	var bounds: Array[Rect2] = []
+	for i in range(source.size()):
+		var entry: Array = source[i]
+		var pixels: int = entry[2]
+		if not groups.has(pixels):
+			sizes.append(pixels)
+			groups[pixels] = []
+		groups[pixels].append(i)
+		var extent := font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
+		var at: Vector2 = entry[0]
+		bounds.append(Rect2(at - Vector2(0, font.get_ascent(pixels)), Vector2(extent.x, font.get_height(pixels))).grow(1.0))
+	var order: Array = []
+	for pixels in sizes:
+		order.append_array(groups[pixels])
+	var result: Array = []
+	for i in range(order.size()):
+		for j in range(i + 1, order.size()):
+			if int(order[i]) > int(order[j]) and bounds[order[i]].intersects(bounds[order[j]]):
+				return source.duplicate()
+		result.append(source[order[i]])
+	return result
+
+func _paint_fixed_entry(target: CanvasItem, entry: Array) -> void:
+	_paint_caption(target, entry[0], entry[1], entry[2], entry[3])
+
+func _finish_fixed_captions(layer: Node2D) -> void:
+	_collecting_fixed_captions = false
+	_fixed_caption_source.append_array(fixed_readout_captions())
+	_fixed_caption_plan = grouped_caption_plan(_fixed_caption_source, _font)
+	# Paint in contiguous font-size runs with the same native font path.
+	# No rasterization, offscreen surface, font substitution or quality change.
+	for entry in _fixed_caption_plan:
+		layer.draw_string(_font, entry[0], entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, entry[2], _color(entry[3]))
+
 func _draw_structure(layer: Node2D) -> void:
+	_collecting_fixed_captions = lettering_backend() == "grouped_fixed"
+	_fixed_caption_source = []
+	_fixed_caption_plan = []
 	var capture = _capture()
 	if capture != null:
 		capture.begin_scope("ui.warehouse.draw.structure")
@@ -1121,6 +1197,8 @@ func _draw_structure(layer: Node2D) -> void:
 	_paint_caption(layer, INVENTORY_PANEL.position + Vector2(9, 16), "INVENTORY / STORED", 13, "text_bright")
 	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 21), INVENTORY_PANEL.position + Vector2(268, 21), _color("border"))
 	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 78), INVENTORY_PANEL.position + Vector2(268, 78), _color("border"))
+	if _collecting_fixed_captions:
+		_finish_fixed_captions(layer)
 
 	if capture != null:
 		capture.end_scope()
@@ -1205,9 +1283,8 @@ func _draw_readouts(layer: Node2D) -> void:
 	_paint_caption(layer, Vector2(854, 29), maintenance_caption, 11, "alert_warning" if maintenance_fault else "muted")
 	for i in range(4):
 		var rack := _rack(i)
-		var label := rack_label_rect(i)
-		var baseline := label.position.y + 16.0
-		_paint_caption(layer, Vector2(label.position.x + 9, baseline), Model.Inventory.CATEGORIES[i], 13, "text")
+		if lettering_backend() != "grouped_fixed":
+			_paint_fixed_entry(layer, _rack_caption(i))
 		var fraction := rack_stock_fraction(rack)
 		var available := fraction >= 0.0
 		_draw_rack_gauge(layer, i, fraction)
@@ -1230,9 +1307,11 @@ func _draw_readouts(layer: Node2D) -> void:
 		all_known = all_known and known
 		total_stored += int(rack.get("stored", 0)) if known else 0
 		total_capacity += int(rack.get("capacity", 0))
-		_paint_caption(layer, at, Model.Inventory.CATEGORIES[i], 11, "text")
+		if lettering_backend() != "grouped_fixed":
+			_paint_fixed_entry(layer, _inventory_caption(i))
 		_paint_right(layer, Vector2(INVENTORY_PANEL.end.x - 9, at.y), inventory_quantity_text(rack), 12, "text_bright" if known else "muted")
-	_paint_caption(layer, INVENTORY_PANEL.position + Vector2(9, 89), "TOTAL", 10, "muted")
+	if lettering_backend() != "grouped_fixed":
+		_paint_fixed_entry(layer, _total_caption())
 	var total_text := ("%03d / %03d" % [total_stored, total_capacity]) if all_known else (UNKNOWN + (" / %03d" % total_capacity if total_capacity > 0 else ""))
 	_paint_right(layer, INVENTORY_PANEL.position + Vector2(267, 89), total_text, 11, "text_bright" if all_known else "muted")
 	for i in range(2):
@@ -1306,8 +1385,12 @@ func _draw_readouts(layer: Node2D) -> void:
 # Base alignment helpers call this virtual paint method; preserve native
 # command-button and shell lettering as common overhead in all cases.
 func _paint_caption(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
-	if isolation_omit != "lettering":
-		super(target, at, value, pixels, role)
+	if isolation_omit == "lettering":
+		return
+	if _collecting_fixed_captions:
+		_fixed_caption_source.append([at, value, pixels, role])
+		return
+	super(target, at, value, pixels, role)
 
 func _draw_fault_label(layer: Node2D, caption: String) -> void:
 	if isolation_omit == "lettering":

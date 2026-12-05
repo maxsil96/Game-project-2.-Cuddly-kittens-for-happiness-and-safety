@@ -757,10 +757,10 @@ static func _test_external_repair_boundary(check: Callable) -> void:
 	if not setup or not conflict or shadow.requested_kw(second_dock) != Warehouse.DOCK_STANDBY_KW:
 		session.free()
 		return
-	var inspected := session.equipment_service_command("INSPECT", first_dock).accepted
+	var inspected: bool = session.equipment_service_command("INSPECT", first_dock).accepted
 	check.call(inspected, "Warehouse conflicting dock inspection dispatched")
 	state.advance(40.0)
-	var dispatched := session.equipment_service_command("REPAIR", first_dock).accepted
+	var dispatched: bool = session.equipment_service_command("REPAIR", first_dock).accepted
 	check.call(dispatched, "Warehouse conflicting dock repair dispatched")
 	if not dispatched:
 		session.free()

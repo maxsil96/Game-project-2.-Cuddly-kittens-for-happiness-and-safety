@@ -33,6 +33,8 @@ static func metadata() -> Dictionary:
 		"revision": _revision()}
 
 static func summary(result: Dictionary) -> String:
+	if result.get("mode") == "graphical_isolation":
+		return _isolation_summary(result)
 	var lines: Array[String] = ["MERIDIAN // SIMULATION PROFILE",
 		"Mode: %s / workload: %s / instrumented: %s" % [result.get("mode", ""), result.get("case", ""), result.get("instrumented", false)],
 		"Completed seconds: %s / wall seconds: %.3f / measured work seconds: %.3f" % [result.get("completed_seconds", 0), float(result.get("wall_us", 0)) / 1000000.0, float(result.get("work_us", 0)) / 1000000.0],
@@ -133,6 +135,23 @@ static func summary(result: Dictionary) -> String:
 		lines.append("SLOWEST STEPS / SCENARIO SECOND | ms")
 		for spike in steps.worst:
 			lines.append("%d | %.3f" % [spike.station_second, spike.us / 1000.0])
+	return "\n".join(lines) + "\n"
+
+static func _isolation_summary(result: Dictionary) -> String:
+	var lines: Array[String] = ["MERIDIAN // GRAPHICAL ISOLATION",
+		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")],
+		"GPU: %s / %s / %s / window %s / cap %s / VSync %s" % [result.get("gpu", ""), result.get("rendering_method", ""), result.get("rendering_driver", ""), result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_reported", "")],
+		"Interrupted: %s / original station restored: %s / %s" % [result.get("interrupted", true), result.get("original_station_restored", false), result.get("error", "")],
+		"Same fresh idle fixture per case, fixed 1x, 1.5 s warmup / 5 s sample. No simulation timing instrumentation.",
+		"Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.",
+		"CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)"]
+	for row in result.get("isolation", []):
+		var graph: Dictionary = row.graphics
+		lines.append("%s | %.2f | %.2f / %.2f / %.2f / %.2f | %d | %s" % [
+			row.id, row.mean_fps, float(graph.get("p50_us", 0)) / 1000.0, float(graph.get("p95_us", 0)) / 1000.0,
+			float(graph.get("p99_us", 0)) / 1000.0, float(graph.get("max_gap_us", 0)) / 1000.0, row.advanced_seconds,
+			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
+	lines.append("Omissions are independent frozen comparisons; differences are not additive. Capped samples cannot establish headroom.")
 	return "\n".join(lines) + "\n"
 
 static func write(result: Dictionary, override_directory: String = "") -> Dictionary:

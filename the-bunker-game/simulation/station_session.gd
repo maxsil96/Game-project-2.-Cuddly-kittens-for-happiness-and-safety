@@ -106,11 +106,13 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery"] or state.profiler != null:
 		return false
 	var candidate := StationState.new()
 	var preview: WarehouseTraversalPreview
-	if preset == "warehouse_loop":
+	if preset == "graphics_isolation":
+		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
+	elif preset == "warehouse_loop":
 		preview = WarehouseTraversalPreview.new()
 		if not preview.start(candidate.warehouse):
 			return false
@@ -205,6 +207,17 @@ func start_logistics_debug(preset: String) -> bool:
 	state = candidate
 	_logistics_debug_preset = preset
 	_warehouse_traversal_preview = preview
+	_publish_readings()
+	return true
+
+# Swap only a fully restored detached fixture, never the suspended station.
+func restore_graphics_isolation_fixture(snapshot: Dictionary) -> bool:
+	if not _config_paused or _logistics_debug_preset != "graphics_isolation" or _logistics_debug_original == null or state.profiler != null:
+		return false
+	var candidate := StationState.new()
+	if not candidate.restore_candidate(snapshot).is_empty() or candidate.export_state() != snapshot:
+		return false
+	state = candidate
 	_publish_readings()
 	return true
 

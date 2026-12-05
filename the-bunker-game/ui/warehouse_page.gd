@@ -7,6 +7,8 @@ signal maintenance_service_requested(kind: String, target: String)
 const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
 var maintenance_service_provider: Callable
 var presentation_profiler: Callable
+# Set only before construction of an isolated diagnostic case.
+var isolation_omit := "none"
 var _maintenance: MaintenanceOverlay
 const Model = preload("res://simulation/logistics/warehouse_system.gd")
 const RailTopology = preload("res://ui/warehouse_rail_topology.gd")
@@ -1019,13 +1021,15 @@ func _draw_structure(layer: Node2D) -> void:
 	_paint_caption(layer, Vector2(580, 13), "STOCK TELEMETRY", 10, "muted")
 	_paint_caption(layer, Vector2(738, 13), "ACTIVE WORK", 10, "muted")
 	_paint_caption(layer, Vector2(854, 13), "MAINTENANCE", 10, "muted")
-	for path in _rail_paths:
-		_rail(layer, path)
+	if isolation_omit != "rails":
+		for path in _rail_paths:
+			_rail(layer, path)
 	for i in range(4):
 		var rect: Rect2 = RACKS[i]
 		var label := rack_label_rect(i)
 		_paint_frame(layer, rect)
-		layer.draw_texture_rect(RACK_ART, rack_art_rect(i), false, _color("border_bright"))
+		if isolation_omit != "equipment_art":
+			layer.draw_texture_rect(RACK_ART, rack_art_rect(i), false, _color("border_bright"))
 		var rule_y := label.end.y if i < 2 else label.position.y
 		layer.draw_line(Vector2(rect.position.x + 8, rule_y), Vector2(rect.end.x - 8, rule_y), _color("border"), 1.0)
 	for i in range(2):
@@ -1061,10 +1065,14 @@ static func dock_fault_caption(entry: Dictionary) -> String:
 	return "[SERVICE FAULT]" if entry.get("reporting", false) and entry.get("status", "") == "FAULT" and entry.get("maintenance", {}).get("phase", "") == "ESCALATE" else ""
 
 func _draw_dock(layer: Node2D, index: int) -> void:
+	if isolation_omit == "equipment_art":
+		return
 	layer.draw_texture_rect(DOCK_ENGAGED_ART if _dock_engaged[index] else DOCK_ART,
 		dock_art_rect(index), false, _color("border_bright"))
 
 func _draw_stock(layer: Node2D) -> void:
+	if isolation_omit == "stock":
+		return
 	var capture = _capture()
 	if capture != null:
 		capture.begin_scope("ui.warehouse.draw.stock")
@@ -1229,7 +1237,15 @@ func _draw_readouts(layer: Node2D) -> void:
 	if capture != null:
 		capture.end_scope()
 
+# Base alignment helpers call this virtual paint method; preserve native
+# command-button and shell lettering as common overhead in all cases.
+func _paint_caption(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
+	if isolation_omit != "lettering":
+		super(target, at, value, pixels, role)
+
 func _draw_fault_label(layer: Node2D, caption: String) -> void:
+	if isolation_omit == "lettering":
+		return
 	var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	layer.draw_string(_font, Vector2(-width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, _color("alert_warning"))
 
@@ -1249,13 +1265,14 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 		layer.draw_circle(Vector2.ZERO, 3.0, carriage_color)
 		layer.draw_rect(marker, _color("panel_alt"))
 		layer.draw_rect(marker, carriage_color, false, 1.0)
-		layer.draw_string(_font, offset + Vector2(-6, 4), "%02d" % (index + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, carriage_color)
+		if isolation_omit != "lettering":
+			layer.draw_string(_font, offset + Vector2(-6, 4), "%02d" % (index + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, carriage_color)
 		if key[2] in ["FAULT", "LAST POSITION"]:
 			var caption := "[%s]" % key[2]
 			var at := offset + Vector2(0, POSITION_MARKER_RECT.position.y - 4.0)
 			var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 			layer.draw_rect(Rect2(at - Vector2(width * 0.5 + 2, 10), Vector2(width + 4, 13)), _color("panel"))
-			if key[2] == "LAST POSITION":
+			if key[2] == "LAST POSITION" and isolation_omit != "lettering":
 				layer.draw_string(_font, at - Vector2(width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, carriage_color)
 		layer.draw_set_transform(Vector2.ZERO)
 		return
@@ -1263,7 +1280,8 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 	var body := PackedVector2Array([Vector2(-17, -7), Vector2(17, -7), Vector2(19, -5),
 		Vector2(19, 5), Vector2(17, 7), Vector2(-17, 7), Vector2(-19, 5), Vector2(-19, -5)])
 	layer.draw_colored_polygon(body, _color("panel_alt"))
-	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, carriage_color)
+	if isolation_omit != "equipment_art":
+		layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, carriage_color)
 	if key[1]:
 		var p := CAR_CARGO_RECT.position
 		var extent := CAR_CARGO_RECT.size
@@ -1285,7 +1303,7 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 		var at := Vector2(0, top - 4.0)
 		var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		layer.draw_rect(Rect2(at - Vector2(width * 0.5 + 2, 10), Vector2(width + 4, 13)), _color("panel"))
-		if key[2] == "LAST POSITION":
+		if key[2] == "LAST POSITION" and isolation_omit != "lettering":
 			layer.draw_string(_font, at - Vector2(width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, carriage_color)
 	layer.draw_set_transform(Vector2.ZERO)
 

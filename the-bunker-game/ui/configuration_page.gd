@@ -126,7 +126,8 @@ func _build_debug() -> void:
 	_label("RENDERING", 18, "text_bright")
 	var frame_row := _row("FRAME CAP")
 	_setting(frame_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
-	_label("Electrical / Service Center use native regional geometry.", 12, "muted")
+	_action(frame_row, "GRAPHICS ISOLATION", "graphics_isolation", _logistics_debug_preset.is_empty())
+	_label("Regional rendering / Isolation: automatic idle comparisons, then export. ESC or right click cancels.", 12, "muted")
 
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)

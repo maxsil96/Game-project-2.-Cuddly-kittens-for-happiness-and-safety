@@ -14,6 +14,8 @@ const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
+const GraphicsIsolation = preload("res://simulation/debug/graphics_isolation.gd")
+const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
@@ -113,6 +115,7 @@ func _run() -> void:
 	await _test_service_center()
 	await _test_warehouse()
 	await _test_logistics_debug()
+	await _test_graphics_isolation()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -3893,6 +3896,64 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
 		"Warehouse dual recovery restores original station exactly")
+	app.queue_free()
+	await process_frame
+
+func _test_graphics_isolation() -> void:
+	# Synthetic monotone frame timestamps test case progression and reporting
+	# without imposing hardware timing expectations or waiting in headless CI.
+	var capture := GraphicsIsolation.new()
+	for i in range(GraphicsIsolation.CASES.size()):
+		var current := capture.current()
+		capture.begin(0)
+		check(not capture.tick(GraphicsIsolation.WARMUP_US - 1, 0), "Graphical isolation excludes warmup")
+		check(not capture.tick(GraphicsIsolation.WARMUP_US, 0), "Graphical isolation starts sample")
+		for frame in range(1, 11):
+			var second := 0 if current.frozen else floori(float(frame) / 2.0)
+			var complete := capture.tick(GraphicsIsolation.WARMUP_US + frame * 500000, second)
+			check(complete == (frame == 10), "Graphical isolation case duration")
+	check(capture.complete() and capture.rows.size() == GraphicsIsolation.CASES.size()
+		and capture.rows[0].mean_fps == 2.0 and capture.rows[1].advanced_seconds == 0
+		and capture.rows[0].graphics.gap_count == 8,
+		"Graphical isolation captures each case and excludes navigation gaps from steady percentiles")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app.station_session.set_time_rate(5)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true), "Graphical isolation opens detached test")
+	if app._graphics_isolation == null:
+		app.queue_free()
+		return
+	check(app.page == WarehousePage.SERVICE and app.station_session.state != original
+		and app.station_session.time_rate() == 1 and not app.station_session.is_config_paused()
+		and app._logistics_page.isolation_omit == "none", "Graphical isolation starts full normal warehouse")
+	app.station_session.advance(2.0)
+	app._graphics_isolation.index = 2
+	app._begin_graphics_isolation_case()
+	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "stock"
+		and app.station_session.state.export_state() == app._graphics_isolation_baseline,
+		"Graphical isolation reconstructs exact fixture and applies frozen omission")
+	var frozen: Dictionary = app.station_session.state.export_state()
+	app.station_session.advance(5.0)
+	check(app.station_session.state.export_state() == frozen, "Graphical isolation frozen case cannot advance")
+	app._dispatch(0)
+	check(app.page == WarehousePage.SERVICE, "Graphical isolation blocks subsystem changes")
+	app._dispatch(7)
+	check(app._graphics_isolation == null and app.page == "settings" and app._profiler_open
+		and app.station_session.state == original and original.export_state() == initial
+		and app.station_session.time_rate() == 5 and Engine.max_fps == cap
+		and app.station_session.is_config_paused() and app.station_session.logistics_debug_preset().is_empty(),
+		"Graphical isolation cancellation restores original paused station and settings")
+	check(app._profile_result.interrupted and app._profile_result.original_station_restored
+		and ProfileReport.summary(app._profile_result).contains("GRAPHICAL ISOLATION"),
+		"Graphical isolation interruption remains exportable and labelled")
 	app.queue_free()
 	await process_frame
 

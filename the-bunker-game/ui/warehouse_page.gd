@@ -82,7 +82,8 @@ var route_memory: Dictionary = {}
 var traversal_preview := false
 var _task_plans: Array[Dictionary] = [{}, {}]
 var _position_limited: Array[bool] = [false, false]
-var _route_search_clear := true
+const POSITION_MARKER_RECT := Rect2(-13, -9, 26, 18)
+var _marker_offsets: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 const RETURN_SECONDS := Model.RETURN_SECONDS
 var _observed_second := -1
 var _motion_rate := 0
@@ -91,7 +92,6 @@ var _motion_offsets: Array[float] = [0.0, 0.0]
 var _returns: Array[Dictionary] = [{}, {}]
 var _motion_entries: Array = [{}, {}]
 var _motion_plans: Array[Dictionary] = [{}, {}]
-var _guard_index := -1
 
 func _init(palette: String = "amber") -> void:
 	super(palette, SERVICE, false)
@@ -592,7 +592,6 @@ func _coordinate_routes(entries: Array) -> void:
 		bases[0] = chosen.plans[0]
 		bases[1] = chosen.plans[1]
 		route_memory["clear"] = chosen.clear
-	_route_search_clear = route_memory.get("clear", true)
 	_motion_entries = effective
 	_motion_plans = bases
 	_returns = travels
@@ -690,11 +689,6 @@ func _sync_dynamic() -> void:
 		_obstruction_key = obstructions
 		_obstruction_layer.queue_redraw()
 	_coordinate_routes(entries)
-	_guard_index = -1
-	var initial := _display_poses(entries, 0.0)
-	if not initial[0].is_empty() and not initial[1].is_empty():
-		if VisualRoutes.overlaps(initial[0], initial[1]) or (not _route_search_clear and not VisualRoutes.pair_clear(_motion_entries, _motion_plans, initial, 1.0)):
-			_guard_index = _fallback_index()
 	_apply_carriages(entries)
 	for i in range(2):
 		_dock_fault_labels[i].visible = not dock_fault_caption(_equipment(Model.DOCKS[i])).is_empty()
@@ -735,10 +729,16 @@ func _display_poses(entries: Array, extra: float) -> Array[Dictionary]:
 	return poses
 
 func _fallback_index() -> int:
-	# Prefer a genuine stationary obstacle over a moving glyph, and
-	# ordinary handling over operational return when both are moving.
-	var a_stale := _last_fault_position(0, _equipment(Model.Inventory.HANDLERS[0]))
-	var b_stale := _last_fault_position(1, _equipment(Model.Inventory.HANDLERS[1]))
+	# Prefer full artwork for a confirmed fault, then a genuine stationary
+	# obstacle, then ordinary handling over return. Both remain represented.
+	var a := _equipment(Model.Inventory.HANDLERS[0])
+	var b := _equipment(Model.Inventory.HANDLERS[1])
+	var a_fault: bool = a.get("dock_tracking", false)
+	var b_fault: bool = b.get("dock_tracking", false)
+	if a_fault != b_fault:
+		return 1 if a_fault else 0
+	var a_stale := _last_fault_position(0, a)
+	var b_stale := _last_fault_position(1, b)
 	if a_stale != b_stale:
 		return 0 if a_stale else 1
 	var a_active: bool = _motion_entries[0].get("status", "") == "ACTIVE"
@@ -749,18 +749,39 @@ func _fallback_index() -> int:
 		return 1 if _returns[0].is_empty() else 0
 	return 1
 
+# Bounds include the upright fault/stale caption as well as the body.
+func _caption_bounds(body: Rect2, status: String) -> Rect2:
+	if status not in ["FAULT", "LAST POSITION"]:
+		return body
+	var width := _font.get_string_size("[%s]" % status, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
+	return body.merge(Rect2(Vector2(body.get_center().x - width * 0.5, body.position.y - 14.0), Vector2(width, 13.0)))
+
+# The label is offset in screen space; the dot stays on the reported rail
+# pose. Use a fixed bounded search, not a frame-time traffic solver.
+func _position_marker_offset(index: int, poses: Array[Dictionary], entries: Array) -> Vector2:
+	var other := 1 - index
+	var at: Vector2 = poses[index].position
+	var full := carriage_bounds(poses[other].position, poses[other].angle)
+	full = _caption_bounds(full, _carriage_status(other, entries[other])).grow(8.0)
+	var status := _carriage_status(index, entries[index])
+	var direction := 1.0 if at.x >= full.get_center().x else -1.0
+	for offset in [Vector2(42 * direction, 0), Vector2(-42 * direction, 0),
+		Vector2(0, 40), Vector2(0, -40), Vector2(72 * direction, 0),
+		Vector2(-72 * direction, 0), Vector2(0, 64), Vector2(0, -64)]:
+		var marker := Rect2(at + offset + POSITION_MARKER_RECT.position, POSITION_MARKER_RECT.size)
+		var bounds := _caption_bounds(marker, status).grow(4.0)
+		if not bounds.intersects(full) and Rect2(8, 40, 944, 289).encloses(bounds):
+			return offset
+	# Overlapping carriage centers are within one footprint; a lateral
+	# callout at this distance remains outside that footprint.
+	return Vector2(112 * direction, 0)
+
 func _apply_carriages(entries: Array) -> void:
 	var poses := _display_poses(entries, _visual_extra)
 	var previous_limited := _position_limited
 	_position_limited = [false, false]
-	var hide_index := _guard_index
-	if hide_index < 0 and VisualRoutes.overlaps(poses[0], poses[1]):
-		hide_index = _fallback_index()
-	if hide_index >= 0 and not poses[0].is_empty() and not poses[1].is_empty():
-		_position_limited[hide_index] = true
-		poses[hide_index] = {}
-	if previous_limited != _position_limited:
-		_readout_layer.queue_redraw()
+	if VisualRoutes.overlaps(poses[0], poses[1]):
+		_position_limited[_fallback_index()] = true
 	for i in range(2):
 		var id: String = Model.Inventory.HANDLERS[i]
 		var entry: Dictionary = entries[i]
@@ -776,12 +797,15 @@ func _apply_carriages(entries: Array) -> void:
 		if not stale and (known or entry.get("dock_tracking", false) or (handler_off(entry) and entry.get("parked", false))):
 			if not pose.is_empty():
 				last_observed_poses[id] = pose.duplicate()
-			elif _position_limited[i] and not entry.get("dock_tracking", false):
-				last_observed_poses.erase(id)
 		var visible_pose := not pose.is_empty()
 		var key: Array = [visible_pose, known and job.get("picked", false), _carriage_status(i, entry)]
 		var at: Vector2 = pose.get("position", Vector2.ZERO)
 		var angle: float = pose.get("angle", 0.0)
+		var marker_offset := _position_marker_offset(i, poses, entries) if _position_limited[i] else Vector2.ZERO
+		if previous_limited[i] != _position_limited[i] or _marker_offsets[i] != marker_offset:
+			_marker_offsets[i] = marker_offset
+			carriage.z_index = 1 if _position_limited[i] else 0
+			carriage.queue_redraw()
 		var position_on_canvas := _offset + at * _scale
 		if carriage.position != position_on_canvas or carriage.scale != Vector2.ONE * _scale:
 			_set_layer_transform(carriage, position_on_canvas, _scale)
@@ -792,13 +816,13 @@ func _apply_carriages(entries: Array) -> void:
 		var fault_label := _handler_fault_labels[i]
 		fault_label.visible = visible_pose and key[2] == "FAULT"
 		if fault_label.visible:
-			var top := carriage_bounds(Vector2.ZERO, angle).position.y
-			fault_label.position = Vector2(0, top - 4.0).rotated(-angle)
+			var top := POSITION_MARKER_RECT.position.y if _position_limited[i] else carriage_bounds(Vector2.ZERO, angle).position.y
+			fault_label.position = (marker_offset + Vector2(0, top - 4.0)).rotated(-angle)
 			fault_label.rotation = -angle
 		if key != _carriage_keys[i]:
 			_carriage_keys[i] = key
 			carriage.queue_redraw()
-		var rect := carriage_bounds(at, angle).grow(4.0)
+		var rect := (Rect2(at + marker_offset + POSITION_MARKER_RECT.position, POSITION_MARKER_RECT.size) if _position_limited[i] else carriage_bounds(at, angle)).grow(4.0)
 		var button: Button = hit_buttons[id]
 		var hit_changed: bool = _hits[id] != rect or button.visible != visible_pose
 		_hits[id] = rect
@@ -1112,7 +1136,7 @@ func _draw_readouts(layer: Node2D) -> void:
 		var service_text := "LOCAL / STANDBY" if dock.get("reporting", false) else "LOCAL / NO DATA"
 		if not local.is_empty():
 			service_text = "EXTERNAL REQUIRED" if local.phase == "ESCALATE" else "%s / %ds" % [local.phase, local.remaining]
-		_paint_right(layer, p + Vector2(309, 57), "POS. DETAIL LIMITED" if _position_limited[i] else service_text, 10, "alert_warning" if not fault_caption.is_empty() and not _position_limited[i] else ("warning" if _position_limited[i] or local.get("phase", "") in ["RAIL BLOCKED", "INTERLOCK"] else "muted"))
+		_paint_right(layer, p + Vector2(309, 57), service_text, 10, "alert_warning" if not fault_caption.is_empty() else ("warning" if local.get("phase", "") in ["RAIL BLOCKED", "INTERLOCK"] else "muted"))
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 
@@ -1124,13 +1148,32 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 	var key: Array = _carriage_keys[index]
 	if key.is_empty() or not key[0]:
 		return
+	var tint := "alert_warning" if key[2] in ["OFF", "FAULT"] else ("warning" if key[2] == "BLOCKED" else "border_bright")
+	var stale_color := Color("#626970") if palette_id == "avionics_white" else Color("#969b9f")
+	var carriage_color: Color = stale_color if key[2] == "LAST POSITION" else _color(tint)
+	if _position_limited[index]:
+		# An upright callout, not a second fabricated carriage position.
+		var offset: Vector2 = _marker_offsets[index]
+		var marker := Rect2(offset + POSITION_MARKER_RECT.position, POSITION_MARKER_RECT.size)
+		layer.draw_set_transform(Vector2.ZERO, -layer.rotation)
+		layer.draw_line(Vector2.ZERO, offset, carriage_color, 1.0, true)
+		layer.draw_circle(Vector2.ZERO, 3.0, carriage_color)
+		layer.draw_rect(marker, _color("panel_alt"))
+		layer.draw_rect(marker, carriage_color, false, 1.0)
+		layer.draw_string(_font, offset + Vector2(-6, 4), "%02d" % (index + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, carriage_color)
+		if key[2] in ["FAULT", "LAST POSITION"]:
+			var caption := "[%s]" % key[2]
+			var at := offset + Vector2(0, POSITION_MARKER_RECT.position.y - 4.0)
+			var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			layer.draw_rect(Rect2(at - Vector2(width * 0.5 + 2, 10), Vector2(width + 4, 13)), _color("panel"))
+			if key[2] == "LAST POSITION":
+				layer.draw_string(_font, at - Vector2(width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, carriage_color)
+		layer.draw_set_transform(Vector2.ZERO)
+		return
 	# Opaque chassis silhouette prevents rails showing through the art.
 	var body := PackedVector2Array([Vector2(-17, -7), Vector2(17, -7), Vector2(19, -5),
 		Vector2(19, 5), Vector2(17, 7), Vector2(-17, 7), Vector2(-19, 5), Vector2(-19, -5)])
 	layer.draw_colored_polygon(body, _color("panel_alt"))
-	var tint := "alert_warning" if key[2] in ["OFF", "FAULT"] else ("warning" if key[2] == "BLOCKED" else "border_bright")
-	var stale_color := Color("#626970") if palette_id == "avionics_white" else Color("#969b9f")
-	var carriage_color: Color = stale_color if key[2] == "LAST POSITION" else _color(tint)
 	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, carriage_color)
 	if key[1]:
 		var p := CAR_CARGO_RECT.position

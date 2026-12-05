@@ -3613,8 +3613,14 @@ func _test_warehouse() -> void:
 	var saw_return := false
 	var saw_concurrent := false
 	var saw_restart := false
+	var loop_visible := true
 	for i in range(220):
+		view.refresh(view._readings, view._observed_second, 1)
+		for frame in range(4):
+			view._process(0.25)
+			loop_visible = loop_visible and view._carriages[0].visible and view._carriages[1].visible
 		session.advance(1.0)
+		loop_visible = loop_visible and view._carriages[0].visible and view._carriages[1].visible
 		var jobs := 0
 		for handler in WarehousePage.Model.Inventory.HANDLERS:
 			var observed: Dictionary = view._readings.equipment[handler]
@@ -3629,6 +3635,7 @@ func _test_warehouse() -> void:
 			break
 	check(saw_loaded and saw_concurrent and saw_return and saw_restart and driver.completed_cycles >= 2,
 		"Warehouse loop exercises concurrent real tasks, parking and repeated cycles")
+	check(loop_visible, "Warehouse loop represents both reporting handlers at publications and interpolated frames")
 	var warehouse_snapshot := session.state.warehouse.export_state()
 	check(warehouse_snapshot.inventory.stored == {"ELECTRICAL": 80, "ELECTRONIC": 80, "MECHANICAL": 80, "STRUCTURAL": 80}
 		and warehouse_snapshot.inventory.handlers.is_empty() and warehouse_snapshot.timers.is_empty(),
@@ -3655,7 +3662,8 @@ func _test_warehouse() -> void:
 	check(view._carriage_status(0, recovery) == "FAULT" and view._carriage_keys[0][2] == "FAULT",
 		"Warehouse live dock-tracked fault overrides retrieval activity tint")
 	# Use an isolated view with a single tracked handler to exercise loss of
-	# observation without depending on the concurrent-traffic visual fallback.
+	# observation; then deliberately coincide two tracked poses to test the
+	# compact marker independently of ordinary route planning.
 	var tracking_view := WarehousePage.new()
 	root.add_child(tracking_view)
 	tracking_view.size = Vector2(960, 440)
@@ -3687,6 +3695,33 @@ func _test_warehouse() -> void:
 		and rebuilt.last_observed_poses["HND-01"] == last_pose, "Warehouse stale fault evidence survives workspace rebuild")
 	rebuilt.refresh(tracked, 3, 1)
 	check(rebuilt._carriage_keys[0] == [true, false, "FAULT"], "Warehouse restored dock tracking returns live red fault glyph")
+	var coincident := tracked.duplicate(true)
+	coincident.equipment["HND-01"].status = "BLOCKED"
+	coincident.equipment["HND-02"] = coincident.equipment["HND-01"].duplicate(true)
+	var overlap_view := WarehousePage.new()
+	root.add_child(overlap_view)
+	overlap_view.size = Vector2(960, 440)
+	overlap_view.refresh(coincident, 0, 1)
+	check(overlap_view._position_limited == [false, true]
+		and overlap_view._carriages[0].visible and overlap_view._carriages[1].visible
+		and overlap_view._handler_fault_labels[0].visible and overlap_view._handler_fault_labels[1].visible
+		and overlap_view.last_observed_poses["HND-01"] == overlap_view.last_observed_poses["HND-02"]
+		and not overlap_view._hits["HND-01"].intersects(overlap_view._hits["HND-02"])
+		and overlap_view.hit_buttons["HND-02"].visible,
+		"Warehouse coincident fault poses retain both identities, true anchors, pulse labels and separate hits")
+	var compact_lost := coincident.duplicate(true)
+	compact_lost.equipment["HND-02"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
+	overlap_view.refresh(compact_lost, 1, 1)
+	check(overlap_view._carriage_keys[1] == [true, false, "LAST POSITION"]
+		and overlap_view.last_observed_poses["HND-02"] == overlap_view.last_observed_poses["HND-01"]
+		and not overlap_view._handler_fault_labels[1].visible,
+		"Warehouse compact marker retains real last position, not offset callout location")
+	compact_lost.equipment["HND-02"] = {"enabled": true, "reporting": true, "status": "STANDBY", "parked": true}
+	overlap_view.refresh(compact_lost, 2, 1)
+	check(overlap_view._position_limited == [false, false]
+		and overlap_view._carriages[1].visible and overlap_view._marker_offsets[1] == Vector2.ZERO,
+		"Warehouse separated observations immediately restore full carriage artwork")
+	overlap_view.queue_free()
 	tracking_view.queue_free()
 	rebuilt.queue_free()
 	var dock_before: Dictionary = session.state.warehouse.export_state()
@@ -3775,11 +3810,12 @@ func _test_warehouse() -> void:
 		"Warehouse actual display marks fouled switch and uses right crossover")
 	var reroute_visible := true
 	for second in range(60):
+		view.refresh(view._readings, view._observed_second, 1)
 		for frame in range(4):
 			view._process(0.25)
-			reroute_visible = reroute_visible and view._carriages[1].visible and not view._position_limited[1]
+			reroute_visible = reroute_visible and view._carriages[0].visible and view._carriages[1].visible
 		session.advance(1.0)
-		reroute_visible = reroute_visible and view._carriages[1].visible and not view._position_limited[1]
+		reroute_visible = reroute_visible and view._carriages[0].visible and view._carriages[1].visible
 	check(reroute_visible and session.state.warehouse.export_state().inventory.stored["ELECTRICAL"] == 100,
 		"Warehouse reroute stays visible throughout movement and delivers batch")
 	app._dispatch(6)
@@ -3816,12 +3852,23 @@ func _test_warehouse() -> void:
 		and view._readings.equipment["DCK-02"].maintenance.phase == "RAIL BLOCKED"
 		and view._readings.equipment["DCK-02"].requested_kw == 0.5,
 		"Warehouse blocked recovery is visible from independently supplied dock")
+	check(not view._carriages[0].visible and view._carriages[1].visible
+		and not view.last_observed_poses.has("HND-01"),
+		"Warehouse initial isolated dock cannot invent an unobserved failed handler position")
 	_tap_button_signals(view.hit_buttons["command:DCK-01"])
 	session.advance(1.0)
 	check(view._readings.equipment["HND-01"].travel.remaining == WarehousePage.Model.RETRIEVAL_SECONDS - 1
 		and view._readings.equipment["HND-02"].travel.remaining == WarehousePage.Model.RETRIEVAL_SECONDS,
 		"Warehouse clearing retrieval advances without premature second recovery")
-	session.advance(180.0)
+	var dual_visible := view._carriages[0].visible and view._carriages[1].visible
+	for second in range(180):
+		view.refresh(view._readings, view._observed_second, 1)
+		for frame in range(4):
+			view._process(0.25)
+			dual_visible = dual_visible and view._carriages[0].visible and view._carriages[1].visible
+		session.advance(1.0)
+		dual_visible = dual_visible and view._carriages[0].visible and view._carriages[1].visible
+	check(dual_visible, "Warehouse both tracked handlers stay represented throughout dual recovery")
 	check(not session.state.warehouse.export_state().faults["HND-01"] and not session.state.warehouse.export_state().faults["HND-02"]
 		and view._obstruction_key.is_empty(),
 		"Warehouse both recovery faults and obstruction annotations clear")

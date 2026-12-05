@@ -74,8 +74,15 @@ static func _test_obstructions(check: Callable) -> void:
 	check.call("CROSS-R" in switch_sections and "CROSS-L" not in switch_sections
 		and graph.route_clear(switch_route, bridge),
 		"Warehouse alternate receiving route must use right crossover")
-	var unsafe := graph.shortest(right, Warehouse.RailGraph.node_anchor("U-RECEIVING"), ["L-DOCK-L:L-SW-L"])
-	check.call(not unsafe.is_empty() and not graph.route_clear(unsafe, bridge),
+	# Force the alternative left crossover: the unconstrained shortest
+	# path from the right dock already uses CROSS-R and is safe.
+	var unsafe := graph.shortest(right, Warehouse.RailGraph.node_anchor("U-RECEIVING"), ["L-DOCK-L:L-SW-L", "CROSS-R"])
+	var unsafe_sections: Array = []
+	for piece in unsafe.get("pieces", []):
+		unsafe_sections.append(piece[0])
+	check.call(graph.valid_route(unsafe) and "CROSS-L" in unsafe_sections
+		and "CROSS-R" not in unsafe_sections and bridge.section not in unsafe_sections
+		and not graph.route_clear(unsafe, bridge),
 		"Warehouse rejects a section-clear route through a fouled switch")
 	var central := graph.section_anchor("L-RACK-W:L-RACK-E", 5000)
 	var detour := graph.shortest_avoiding(Warehouse.RailGraph.node_anchor("L-RACK-W"),

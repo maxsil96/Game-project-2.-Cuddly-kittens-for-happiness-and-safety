@@ -1,0 +1,23 @@
+MERIDIAN // GRAPHICAL ISOLATION
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 5e097260623ba4dc6830b4cbba7d357c1e3150a1
+GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / gl_compatibility / opengl3_angle / window (1366, 768) / cap 0 / VSync 0
+Interrupted: false / original station restored: true / 
+Same fresh idle fixture per case, fixed 1x, 1.5 s warmup / 5 s sample. No simulation timing instrumentation.
+Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.
+CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)
+warehouse_normal | 59.53 | 16.40 / 20.25 / 23.98 / 31.03 | 5 | 203.0 / 2544.9
+warehouse_frozen | 61.45 | 16.20 / 17.75 / 18.17 / 18.25 | 0 | 203.0 / 2545.0
+warehouse_no_stock | 62.65 | 15.98 / 17.18 / 18.00 / 18.68 | 0 | 200.0 / 2257.0
+warehouse_no_rails | 62.00 | 16.11 / 17.40 / 17.73 / 17.89 | 0 | 202.0 / 2521.0
+warehouse_no_lettering | 64.62 | 15.10 / 16.70 / 24.33 / 25.31 | 0 | 182.0 / 1681.0
+warehouse_no_equipment_art | 60.75 | 15.75 / 22.90 / 25.90 / 27.46 | 0 | 196.0 / 2529.0
+service_normal | 49.55 | 19.57 / 22.63 / 35.67 / 37.65 | 5 | 271.9 / 3069.3
+service_frozen | 50.30 | 19.60 / 22.08 / 27.60 / 29.23 | 0 | 269.0 / 3062.0
+electrical_normal | 48.97 | 19.45 / 29.57 / 33.26 / 42.84 | 5 | 284.0 / 8467.4
+electrical_frozen | 42.74 | 22.27 / 30.98 / 32.36 / 36.13 | 0 | 284.0 / 8469.0
+comms_normal | 50.30 | 19.47 / 21.88 / 33.94 / 34.60 | 5 | 255.0 / 3319.0
+comms_frozen | 50.51 | 19.46 / 22.70 / 25.61 / 28.54 | 0 | 252.0 / 3215.0
+warehouse_native_lettering | 56.63 | 17.37 / 19.84 / 24.52 / 26.59 | 0 | 220.0 / 2545.0
+warehouse_native_rails | 51.27 | 19.51 / 21.04 / 22.34 / 24.57 | 0 | 244.0 / 6013.0
+warehouse_frozen_repeat | 61.35 | 16.24 / 17.75 / 18.15 / 18.78 | 0 | 203.0 / 2545.0
+Omissions are independent frozen comparisons; differences are not additive. Capped samples cannot establish headroom.

@@ -35,7 +35,7 @@ const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const WarehousePage = preload("res://ui/warehouse_page.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 # Fixed live capture attribution; ordinary navigation bypasses this map.
-const PROFILE_DESTINATIONS := {"electrical": "electrical", "logistics_service": "service", "communications": "comms", "network": "network", "remote_node": "remote_node", "logistics": "logistics"}
+const PROFILE_DESTINATIONS := {"electrical": "electrical", "logistics_service": "service", "communications": "comms", "network": "network", "remote_node": "remote_node", "logistics": "logistics", "logistics_warehouse": "warehouse"}
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -753,6 +753,7 @@ func _render_page() -> void:
 	elif page == WarehousePage.SERVICE:
 		shell.heading.text = "MFD // LOGISTICS / WAREHOUSE"
 		var warehouse := WarehousePage.new(preferences.palette)
+		warehouse.presentation_profiler = _active_presentation_profiler
 		if _warehouse_pose_station == null or _warehouse_pose_station.get_ref() != station_session.state:
 			_warehouse_pose_station = weakref(station_session.state)
 			_warehouse_last_poses = {}
@@ -1204,8 +1205,17 @@ func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 
 func _refresh_warehouse() -> void:
 	if page == WarehousePage.SERVICE and is_instance_valid(_logistics_page) and _logistics_page is WarehousePage and _logistics_page.is_visible_in_tree():
+		var capture := station_session.state.profiler
+		if capture != null:
+			capture.begin_scope("ui.warehouse.readings")
+		var readings := station_session.state.warehouse_readings()
+		if capture != null:
+			capture.end_scope()
+			capture.begin_scope("ui.warehouse.refresh")
 		var rate := station_session.time_rate() if station_session.is_physics_processing() and not station_session.is_config_paused() else 0
-		(_logistics_page as WarehousePage).refresh(station_session.state.warehouse_readings(), station_session.state.elapsed_seconds(), rate)
+		(_logistics_page as WarehousePage).refresh(readings, station_session.state.elapsed_seconds(), rate)
+		if capture != null:
+			capture.end_scope()
 
 func _refresh_logistics_traffic() -> void:
 	if page == "logistics" and is_instance_valid(_logistics_page) and _logistics_page.is_visible_in_tree():
@@ -1967,7 +1977,7 @@ func _effective_geometry_mode(destination: String) -> String:
 	match destination:
 		"electrical": return "shapes"
 		"service": return "regional"
-		"comms", "network", "remote_node", "logistics": return "native"
+		"comms", "network", "remote_node", "logistics", "warehouse": return "native"
 	return "cached"
 
 func _profile_environment() -> Dictionary:

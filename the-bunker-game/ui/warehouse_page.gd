@@ -6,6 +6,7 @@ signal equipment_command_requested(action: String, target: String)
 signal maintenance_service_requested(kind: String, target: String)
 const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
 var maintenance_service_provider: Callable
+var presentation_profiler: Callable
 var _maintenance: MaintenanceOverlay
 const Model = preload("res://simulation/logistics/warehouse_system.gd")
 const RailTopology = preload("res://ui/warehouse_rail_topology.gd")
@@ -24,6 +25,15 @@ const RACK_SLOT_COUNT := RACK_SLOT_COLUMNS * RACK_SLOT_ROWS
 const RACK_SLOT_ORIGIN := Vector2(13, 9)
 const RACK_SLOT_PITCH := Vector2(33, 24)
 const RACK_SLOT_SIZE := Vector2(29, 18)
+# Imported 4x white/alpha masks preserve the three original palette roles.
+# Non-overlapping slot extents allow same-texture passes without reordering
+# any overlapping cassette components. No per-page raster target.
+const CASSETTE_MASKS := [
+	preload("res://assets/illustrations/warehouse_cassette_fill.svg"),
+	preload("res://assets/illustrations/warehouse_cassette_outline.svg"),
+	preload("res://assets/illustrations/warehouse_cassette_mark.svg")
+]
+const CASSETTE_ROLES := ["active_bg", "border_bright", "text"]
 # Original equipment footprints; fewer, taller storage bays.
 const RACKS := [Rect2(280, 48, 190, 113), Rect2(490, 48, 190, 113),
 	Rect2(280, 207, 190, 113), Rect2(490, 207, 190, 113)]
@@ -70,6 +80,9 @@ var _carriage_keys: Array = [[], []]
 # Not serialized, not an authority on physical positions or cargo.
 var last_observed_poses: Dictionary = {}
 var _stock_key: Array = []
+var _readout_key: Array = []
+var _idle_publications_skipped := 0
+var _readout_invalidations := 0
 var _feedback := ""
 var _feedback_rejected := false
 var _layout_key: Array = []
@@ -352,7 +365,27 @@ func refresh(readings: Dictionary, observed_second: int = -1, motion_rate: int =
 	if changed:
 		_readings = readings.duplicate(true)
 	if is_node_ready():
-		_sync_dynamic()
+		# Clock-only publications at confirmed parked idle need no route,
+		# occupancy, hit or drawing refresh. Keep the observation stamp and
+		# selected maintenance details current, including their due countdown.
+		if not changed and _parked_idle_observations():
+			route_memory["stamp"] = _observed_second
+			_idle_publications_skipped += 1
+			_update_motion_processing()
+			if maintenance_active():
+				_refresh_maintenance_details(_maintenance.selected_target)
+		else:
+			_sync_dynamic()
+
+func _parked_idle_observations() -> bool:
+	for id in Model.Inventory.HANDLERS:
+		var entry := _equipment(id)
+		if not entry.get("reporting", false) or not entry.get("parked", false) or entry.get("status", "") != "STANDBY" or not entry.get("job", {}).is_empty() or not entry.get("travel", {}).is_empty():
+			return false
+	return true
+
+func _capture():
+	return presentation_profiler.call() if presentation_profiler.is_valid() else null
 
 func _equipment(id: String) -> Dictionary:
 	return _readings.get("equipment", {}).get(id, {})
@@ -689,6 +722,9 @@ static func inventory_quantity_text(rack: Dictionary) -> String:
 func _sync_dynamic() -> void:
 	if not is_instance_valid(_stock_layer):
 		return
+	var capture = _capture()
+	if capture != null:
+		capture.begin_scope("ui.warehouse.sync")
 	var stock: Array = []
 	for i in range(4):
 		var rack := _rack(i)
@@ -696,7 +732,6 @@ func _sync_dynamic() -> void:
 	if stock != _stock_key:
 		_stock_key = stock
 		_stock_layer.queue_redraw()
-	_readout_layer.queue_redraw()
 	_selection_layer.queue_redraw()
 	var entries: Array = [_equipment(Model.Inventory.HANDLERS[0]), _equipment(Model.Inventory.HANDLERS[1])]
 	var obstructions: Array = []
@@ -713,8 +748,19 @@ func _sync_dynamic() -> void:
 	if obstructions != _obstruction_key:
 		_obstruction_key = obstructions
 		_obstruction_layer.queue_redraw()
+	if capture != null:
+		capture.begin_scope("ui.warehouse.routes")
 	_coordinate_routes(entries)
+	if capture != null:
+		capture.end_scope()
 	_apply_carriages(entries)
+	# Include pose availability: it changes OFF / NO POSITION readouts.
+	# Snapshot dictionaries are detached and replaced, not mutated.
+	var readout_key: Array = [_readings, _carriage_keys.duplicate(true)]
+	if readout_key != _readout_key:
+		_readout_key = readout_key
+		_readout_invalidations += 1
+		_readout_layer.queue_redraw()
 	for i in range(2):
 		_dock_fault_labels[i].visible = not dock_fault_caption(_equipment(Model.DOCKS[i])).is_empty()
 	_update_fault_pulse(0.0)
@@ -732,6 +778,8 @@ func _sync_dynamic() -> void:
 	_layout_hits()
 	if maintenance_active():
 		_refresh_maintenance_details(_maintenance.selected_target)
+	if capture != null:
+		capture.end_scope()
 
 func _display_poses(entries: Array, extra: float) -> Array[Dictionary]:
 	var poses: Array[Dictionary] = [{}, {}]
@@ -892,6 +940,9 @@ func _update_motion_processing() -> void:
 func _process(delta: float) -> void:
 	if not is_processing() or not is_visible_in_tree():
 		return
+	var capture = _capture()
+	if capture != null:
+		capture.begin_scope("ui.warehouse.motion")
 	# Bounded depiction of the next nominal whole-second work interval.
 	# Freeze at its endpoint if a real publication has not arrived.
 	if _motion_pending():
@@ -899,6 +950,8 @@ func _process(delta: float) -> void:
 		_apply_carriages([_equipment(Model.Inventory.HANDLERS[0]), _equipment(Model.Inventory.HANDLERS[1])])
 	_update_fault_pulse(delta)
 	_update_motion_processing()
+	if capture != null:
+		capture.end_scope()
 
 func _select(id: String) -> void:
 	if not is_visible_in_tree() or id == selected_id:
@@ -955,6 +1008,9 @@ func _draw_obstructions(layer: Node2D) -> void:
 			layer.draw_polyline(path, _color("alert_warning"), 2.5, true)
 
 func _draw_structure(layer: Node2D) -> void:
+	var capture = _capture()
+	if capture != null:
+		capture.begin_scope("ui.warehouse.draw.structure")
 	_paint_caption(layer, Vector2(12, 17), "WAREHOUSE", 20, "text_bright")
 	_paint_caption(layer, Vector2(12, 32), "TEST / TRAVERSAL LOOP" if traversal_preview else "STORAGE / MATERIAL HANDLING", 11, "accent" if traversal_preview else "muted")
 	layer.draw_line(Vector2(8, 39), Vector2(952, 39), _color("border"))
@@ -996,6 +1052,9 @@ func _draw_structure(layer: Node2D) -> void:
 	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 21), INVENTORY_PANEL.position + Vector2(268, 21), _color("border"))
 	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 78), INVENTORY_PANEL.position + Vector2(268, 78), _color("border"))
 
+	if capture != null:
+		capture.end_scope()
+
 # A reporting controller can diagnose its independent service mechanism.
 # Isolation or loss of telemetry is not a confirmed physical fault.
 static func dock_fault_caption(entry: Dictionary) -> String:
@@ -1006,25 +1065,25 @@ func _draw_dock(layer: Node2D, index: int) -> void:
 		dock_art_rect(index), false, _color("border_bright"))
 
 func _draw_stock(layer: Node2D) -> void:
+	var capture = _capture()
+	if capture != null:
+		capture.begin_scope("ui.warehouse.draw.stock")
+	var occupied: Array[Rect2] = []
 	for i in range(_stock_key.size()):
 		var key: Array = _stock_key[i]
 		if not key[0]:
 			continue
 		for slot in key[1]:
-			var rect := slot_rect(i, slot)
-			# Chamfered cassette face and fork-foot silhouette echo the
-			# overview warehouse icon, without baking stock into the asset.
-			var p := rect.position
-			# Taller cassette face; feet end at the slot bottom, aligned
-			# to the SVG bearing planes (27, 51, 75).
-			var outline := PackedVector2Array([p + Vector2(2, 5), p + Vector2(5, 2),
-				p + Vector2(24, 2), p + Vector2(27, 5), p + Vector2(27, 14.5),
-				p + Vector2(2, 14.5), p + Vector2(2, 5)])
-			layer.draw_colored_polygon(outline.slice(0, outline.size() - 1), _color("active_bg"))
-			layer.draw_polyline(outline, _color("border_bright"), 1.0, true)
-			layer.draw_line(p + Vector2(11, 8), p + Vector2(18, 8), _color("text"), 1.0)
-			for foot in [5, 13, 21]:
-				layer.draw_rect(Rect2(p + Vector2(foot, 14.5), Vector2(3, 3.5)), _color("border_bright"))
+			occupied.append(slot_rect(i, slot))
+	# Three contiguous, shared-texture passes replace six interleaved
+	# polygon/AA polyline/line/foot commands per observed cassette.
+	for part in range(CASSETTE_MASKS.size()):
+		var texture: Texture2D = CASSETTE_MASKS[part]
+		var tint := _color(CASSETTE_ROLES[part])
+		for rect in occupied:
+			layer.draw_texture_rect(texture, rect, false, tint)
+	if capture != null:
+		capture.end_scope()
 
 static func _staged_total(entry: Dictionary) -> int:
 	var total := 0
@@ -1050,6 +1109,9 @@ func _draw_rack_gauge(layer: Node2D, index: int, fraction: float) -> void:
 	layer.draw_rect(rect, _color("border_bright") if fraction >= 0.0 else _color("muted"), false, 1.0)
 
 func _draw_readouts(layer: Node2D) -> void:
+	var capture = _capture()
+	if capture != null:
+		capture.begin_scope("ui.warehouse.draw.readouts")
 	var reporting: bool = _readings.get("reporting", false)
 	_paint_caption(layer, Vector2(580, 29), "AVAILABLE" if reporting else "NO TELEMETRY", 12, "text_bright" if reporting else "warning")
 	var active := 0
@@ -1164,6 +1226,8 @@ func _draw_readouts(layer: Node2D) -> void:
 		_paint_right(layer, p + Vector2(309, 57), service_text, 10, "alert_warning" if not fault_caption.is_empty() else ("warning" if local.get("phase", "") in ["RAIL BLOCKED", "INTERLOCK"] else "muted"))
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
+	if capture != null:
+		capture.end_scope()
 
 func _draw_fault_label(layer: Node2D, caption: String) -> void:
 	var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x

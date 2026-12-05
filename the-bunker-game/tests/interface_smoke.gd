@@ -3367,6 +3367,23 @@ func _test_warehouse() -> void:
 		"Warehouse live native instrument has no frame clock")
 	check(view._readings.racks.size() == 4 and view._stock_key[0][1].size() == 12
 		and view._readings.racks[0].stored == 80, "Warehouse initial live occupancy")
+	for texture in WarehousePage.CASSETTE_MASKS:
+		check(texture.get_size() == Vector2(116, 72), "Warehouse cassette masks preserve 4x slot extent")
+	var redraws := view._readout_invalidations
+	var skipped := view._idle_publications_skipped
+	var stamp := view._observed_second
+	view.refresh(view._readings, stamp + 1, 0)
+	check(view._readout_invalidations == redraws and view._idle_publications_skipped == skipped + 1
+		and view.route_memory.stamp == stamp + 1 and not view.is_processing(),
+		"Warehouse idle clock-only publication preserves retained drawing and observation stamp")
+	view.refresh(view._readings, stamp, 0)
+	var warehouse_capture := SimulationProfiler.new()
+	warehouse_capture.record_navigation("warehouse", "native")
+	warehouse_capture.record_frame_gap(1000)
+	warehouse_capture.record_frame_gap(1000)
+	warehouse_capture.record_frame_gap(2000)
+	check(warehouse_capture.report().frames.graphics["warehouse.native"].gap_count == 1,
+		"Warehouse has independent graphical capture bucket")
 	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 360), "Warehouse shared rack artwork has authored extent")
 	check(WarehousePage.DOCK_ART.get_size() == Vector2(432, 264)
 		and WarehousePage.DOCK_ENGAGED_ART.get_size() == WarehousePage.DOCK_ART.get_size()

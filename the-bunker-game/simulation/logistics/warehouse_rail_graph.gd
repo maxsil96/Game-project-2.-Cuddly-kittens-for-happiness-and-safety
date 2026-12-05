@@ -3,6 +3,10 @@ extends RefCounted
 ## integer distance weights belong here; the instrument supplies geometry.
 const Inventory = preload("res://simulation/logistics/warehouse_inventory.gd")
 const SCALE := 10000
+# Conservative combined carriage clearance in authored distance units.
+# A stopped carriage can foul a nearby switch even on another section.
+const JUNCTION_CLEARANCE := 42
+var _clearance_cache: Dictionary = {}
 const UPPER := ["WEST", "RECEIVING", "SW-L", "RACK-W", "RACK-E", "SW-R", "DISPATCH", "EAST"]
 const LOWER := ["WEST", "RECEIVING", "DOCK-L", "SW-L", "RACK-W", "RACK-E", "SW-R", "DOCK-R", "DISPATCH", "EAST"]
 const UPPER_WEIGHTS := [19, 211, 25, 210, 25, 211, 19]
@@ -176,14 +180,55 @@ func anchor_at(route: Dictionary, elapsed: int, duration: int) -> Dictionary:
 		distance -= span
 	return route.finish.duplicate()
 
-# Fault exclusion is separate from ordinary route planning. A junction
-# blocks entry through all incident sections; a section blocks traversal.
-func blocked_sections(obstruction: Dictionary) -> Array:
-	if obstruction.has("section"):
-		return [obstruction.section]
+# Fault exclusion is separate from ordinary route planning. The primary
+# section is always blocked. A short approach can also foul a junction:
+# use weighted graph distance rather than UI coordinates. Only junctions
+# with branching connections receive this extra conservative protection.
+func fouled_nodes(obstruction: Dictionary) -> Array:
+	if obstruction.is_empty():
+		return []
+	if obstruction == _clearance_cache.get("anchor", {}):
+		return _clearance_cache.nodes.duplicate()
+	var limit := JUNCTION_CLEARANCE * SCALE
+	var distances := {}
+	var frontier: Array = []
 	if obstruction.has("node"):
-		return _adjacency.get(obstruction.node, []).duplicate()
-	return []
+		distances[obstruction.node] = 0
+		frontier.append(obstruction.node)
+	else:
+		var edge: Dictionary = _edges[obstruction.section]
+		distances[edge.start] = int(edge.weight) * int(obstruction.offset)
+		distances[edge.finish] = int(edge.weight) * (SCALE - int(obstruction.offset))
+		frontier.append_array([edge.start, edge.finish])
+	# Bounded relaxation over the 20-node graph, only within the envelope.
+	while not frontier.is_empty():
+		var at: String = frontier.pop_front()
+		if int(distances[at]) > limit:
+			continue
+		for id in _adjacency[at]:
+			var edge: Dictionary = _edges[id]
+			var next: String = edge.finish if at == edge.start else edge.start
+			var distance := int(distances[at]) + int(edge.weight) * SCALE
+			if distance <= limit and distance < int(distances.get(next, limit + 1)):
+				distances[next] = distance
+				if next not in frontier:
+					frontier.append(next)
+	var result: Array = []
+	for node in _nodes:
+		if int(distances.get(node, limit + 1)) <= limit and (_adjacency[node].size() > 2 or obstruction.get("node", "") == node):
+			result.append(node)
+	_clearance_cache = {"anchor": obstruction.duplicate(), "nodes": result.duplicate()}
+	return result
+
+func blocked_sections(obstruction: Dictionary) -> Array:
+	var result: Array = []
+	if obstruction.has("section"):
+		result.append(obstruction.section)
+	for node in fouled_nodes(obstruction):
+		for id in _adjacency[node]:
+			if id not in result:
+				result.append(id)
+	return result
 
 func tail(route: Dictionary, at: Dictionary) -> Dictionary:
 	if at == route.finish:
@@ -199,65 +244,50 @@ func tail(route: Dictionary, at: Dictionary) -> Dictionary:
 			return {"start": at, "finish": route.finish, "pieces": [[piece[0], offset, piece[2]]] + route.pieces.slice(i + 1)}
 	return {}
 
-func _escape_piece(piece: Array, start: Dictionary, obstruction: Dictionary) -> bool:
-	if obstruction.has("node"):
-		return start.get("node", "") == obstruction.node and section_anchor(piece[0], piece[2]) != obstruction
-	if start.get("section", "") != obstruction.get("section", "") or piece[0] != obstruction.section:
-		return false
-	# Retreat/exit on the side of the failed carriage already occupied;
-	# never cross its discrete offset, including exact coincidence.
-	var offset: int = int(obstruction.offset)
-	return (piece[1] < offset and piece[2] < offset) or (piece[1] > offset and piece[2] > offset)
+# A carriage caught inside an exclusion may only leave it, not enter it
+# from elsewhere. On the failed section it cannot cross the fault.
+# On a fouled approach it must move away from the fouled junction.
+func _escape_piece(piece: Array, start: Dictionary, obstruction: Dictionary, fouled: Array) -> bool:
+	if obstruction.has("section") and piece[0] == obstruction.section:
+		if start.get("section", "") != obstruction.section:
+			return false
+		var offset: int = obstruction.offset
+		return (piece[1] < offset and piece[2] < offset) or (piece[1] > offset and piece[2] > offset)
+	var edge: Dictionary = _edges[piece[0]]
+	if piece[2] > piece[1]:
+		return edge.start in fouled and edge.finish not in fouled
+	return edge.finish in fouled and edge.start not in fouled
 
 func route_clear(route: Dictionary, obstruction: Dictionary) -> bool:
 	if route.is_empty():
 		return false
 	if obstruction.is_empty():
 		return true
-	if route.finish == obstruction:
-		return false
+	var fouled := fouled_nodes(obstruction)
 	var excluded := blocked_sections(obstruction)
-	if route.finish.get("section", "") in excluded:
+	if route.finish == obstruction or route.finish.get("node", "") in fouled or route.finish.get("section", "") in excluded:
 		return false
-	for i in range(route.pieces.size()):
-		var piece: Array = route.pieces[i]
-		if piece[0] in excluded and (i != 0 or not _escape_piece(piece, route.start, obstruction)):
-			return false
+	var escaping := true
+	var at: Dictionary = route.start
+	for piece in route.pieces:
+		if piece[0] in excluded:
+			if not escaping or not _escape_piece(piece, at, obstruction, fouled):
+				return false
+		else:
+			escaping = false
+		at = section_anchor(piece[0], piece[2])
 	return true
 
 func shortest_avoiding(start: Dictionary, finish: Dictionary, obstruction: Dictionary) -> Dictionary:
 	if obstruction.is_empty():
 		return shortest(start, finish)
-	var excluded := blocked_sections(obstruction)
-	if finish == obstruction or finish.get("section", "") in excluded:
-		return {}
-	var routes := candidates(start, finish, excluded)
-	# If already on a blocked section or junction, allow a single safe
-	# exit prefix followed by an otherwise excluded-section-free route.
-	var prefixes: Array = []
-	if start.get("section", "") in excluded:
-		prefixes = _ends(start, true)
-	elif start == obstruction and start.has("node"):
-		for id in excluded:
-			var edge: Dictionary = _edges[id]
-			var forward: bool = edge.start == start.node
-			prefixes.append({"node": edge.finish if forward else edge.start,
-				"pieces": [[id, 0, SCALE] if forward else [id, SCALE, 0]]})
-	for prefix in prefixes:
-		if not _escape_piece(prefix.pieces[0], start, obstruction):
-			continue
-		for rest in candidates(node_anchor(prefix.node), finish, excluded):
-			var route := {"start": start, "finish": finish, "pieces": prefix.pieces + rest.pieces}
-			if valid_route(route) and route_clear(route, obstruction):
-				routes.append(route)
-	for i in range(routes.size() - 1, -1, -1):
-		if not route_clear(routes[i], obstruction):
-			routes.remove_at(i)
-	routes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var wa := route_weight(a)
-		var wb := route_weight(b)
-		return wa < wb if wa != wb else str(a.pieces) < str(b.pieces))
-	return routes[0] if not routes.is_empty() else {}
+	# The installed graph has one loop. Enumerate its bounded simple paths
+	# then reject every unsafe entry/exit prefix. No route may tunnel through
+	# an occupied switch, including one adjacent to the failed section.
+	for route in candidates(start, finish):
+		if route_clear(route, obstruction):
+			return route
+	return {}
 
 func access_nodes(index: int, job: Dictionary, picked: bool) -> Array:
 	var rack_index := Inventory.CATEGORIES.find(job.category)

@@ -63,6 +63,20 @@ static func _test_obstructions(check: Callable) -> void:
 	check.call(graph.shortest_avoiding(left, rack, bridge).is_empty()
 		and not graph.shortest_avoiding(right, rack, bridge).is_empty(),
 		"Warehouse bridge obstruction separates only affected component")
+	check.call("L-SW-L" in graph.fouled_nodes(bridge)
+		and "CROSS-L" in graph.blocked_sections(bridge)
+		and "CROSS-R" not in graph.blocked_sections(bridge),
+		"Warehouse short failed section fouls adjacent crossover")
+	var switch_route := graph.shortest_avoiding(right, Warehouse.RailGraph.node_anchor("U-RECEIVING"), bridge)
+	var switch_sections: Array = []
+	for piece in switch_route.get("pieces", []):
+		switch_sections.append(piece[0])
+	check.call("CROSS-R" in switch_sections and "CROSS-L" not in switch_sections
+		and graph.route_clear(switch_route, bridge),
+		"Warehouse alternate receiving route must use right crossover")
+	var unsafe := graph.shortest(right, Warehouse.RailGraph.node_anchor("U-RECEIVING"), ["L-DOCK-L:L-SW-L"])
+	check.call(not unsafe.is_empty() and not graph.route_clear(unsafe, bridge),
+		"Warehouse rejects a section-clear route through a fouled switch")
 	var central := graph.section_anchor("L-RACK-W:L-RACK-E", 5000)
 	var detour := graph.shortest_avoiding(Warehouse.RailGraph.node_anchor("L-RACK-W"),
 		Warehouse.RailGraph.node_anchor("L-RACK-E"), central)
@@ -93,6 +107,11 @@ static func _test_obstructions(check: Callable) -> void:
 		and graph.route_clear(after.routes[H2].work.empty, fault)
 		and graph.route_clear(after.routes[H2].work.loaded, fault),
 		"Warehouse active job replans from exact authoritative anchor")
+	var actual_sections: Array = []
+	for piece in after.routes[H2].work.empty.pieces:
+		actual_sections.append(piece[0])
+	check.call("CROSS-R" in actual_sections and "CROSS-L" not in actual_sections,
+		"Warehouse actual reroute reverses toward clear right switch")
 	check.call(after.inventory == before.inventory and after.timers[H2] >= before.timers[H2]
 		and owner.requested_kw(H2) == 5.0,
 		"Warehouse exceptional detour preserves custody and remaining budget")

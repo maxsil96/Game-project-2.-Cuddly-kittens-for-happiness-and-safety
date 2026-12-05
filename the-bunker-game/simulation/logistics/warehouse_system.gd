@@ -806,6 +806,7 @@ func readings(allocation: Dictionary) -> Dictionary:
 					entry["rail_blocked"] = true
 				if entry.get("dock_tracking", false) and parking.mode == "RETRIEVE":
 					entry["rail_obstruction"] = entry.rail_anchor.duplicate()
+					entry["rail_fouled_nodes"] = _rail_graph.fouled_nodes(entry.rail_anchor)
 		if id in DOCKS:
 			entry["maintenance_supported"] = true
 			if powered:

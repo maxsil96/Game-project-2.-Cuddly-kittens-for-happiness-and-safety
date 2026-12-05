@@ -3769,6 +3769,19 @@ func _test_warehouse() -> void:
 		and view._readings.equipment["HND-02"].get("rail_blocked", false) == false
 		and view._readings.equipment["HND-02"].job.direction == "INBOUND",
 		"Warehouse confirmed obstruction and alternate active route")
+	check({"node": "L-SW-L"} in view._obstruction_key
+		and "CROSS-R" in view._task_plans[1].empty.sections
+		and "CROSS-L" not in view._task_plans[1].empty.sections,
+		"Warehouse actual display marks fouled switch and uses right crossover")
+	var reroute_visible := true
+	for second in range(60):
+		for frame in range(4):
+			view._process(0.25)
+			reroute_visible = reroute_visible and view._carriages[1].visible and not view._position_limited[1]
+		session.advance(1.0)
+		reroute_visible = reroute_visible and view._carriages[1].visible and not view._position_limited[1]
+	check(reroute_visible and session.state.warehouse.export_state().inventory.stored["ELECTRICAL"] == 100,
+		"Warehouse reroute stays visible throughout movement and delivers batch")
 	app._dispatch(6)
 	app._open_debug_view()
 	check(_press_config_button(app, "CUT-OFF") and app.page == "logistics_warehouse",

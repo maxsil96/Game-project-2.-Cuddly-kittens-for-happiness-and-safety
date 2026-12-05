@@ -682,6 +682,10 @@ func _sync_dynamic() -> void:
 			obstructions.append({"node": anchor.node})
 		elif anchor.has("section"):
 			obstructions.append({"section": anchor.section})
+		for node in entry.get("rail_fouled_nodes", []):
+			var marker := {"node": node}
+			if marker not in obstructions:
+				obstructions.append(marker)
 	if obstructions != _obstruction_key:
 		_obstruction_key = obstructions
 		_obstruction_layer.queue_redraw()

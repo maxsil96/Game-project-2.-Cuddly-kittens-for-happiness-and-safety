@@ -1074,7 +1074,8 @@ func _draw_readouts(layer: Node2D) -> void:
 		var off := handler_off(entry)
 		var display_status := _carriage_status(i, entry)
 		var rail_blocked: bool = entry.get("rail_blocked", false)
-		var handler_status := "RAIL BLOCKED" if rail_blocked else ("SHUTDOWN" if entry.get("shutdown_pending", false) else display_status)
+		var interlock: bool = entry.get("recovery_wait", false)
+		var handler_status := "RAIL BLOCKED" if rail_blocked else ("INTERLOCK" if interlock else ("SHUTDOWN" if entry.get("shutdown_pending", false) else display_status))
 		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if display_status == "FAULT" or off else ("warning" if handler_status in ["BLOCKED", "RAIL BLOCKED"] else "muted"))
 		var task: String = str(job.direction) + " / " + str(job.category) if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
 		var travel: Dictionary = entry.get("travel", {})
@@ -1093,7 +1094,7 @@ func _draw_readouts(layer: Node2D) -> void:
 			var fraction := clampf(1.0 - float(travel.remaining) / float(travel.duration), 0.0, 1.0)
 			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
 			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
-			_paint_caption(layer, p + Vector2(9, 57), "%s / %ds" % ["RAIL BLOCKED" if rail_blocked else travel.kind, travel.remaining], 10, "warning" if rail_blocked else "muted")
+			_paint_caption(layer, p + Vector2(9, 57), "%s / %ds" % ["RAIL BLOCKED" if rail_blocked else ("INTERLOCK" if interlock else travel.kind), travel.remaining], 10, "warning" if rail_blocked or interlock else "muted")
 		elif not job.is_empty():
 			var total_duration := int(entry.get("task_duration", 5 + int(job.units)))
 			var task_remaining := int(entry.get("task_remaining", int(entry.remaining) + (0 if job.picked else int(job.units))))
@@ -1111,7 +1112,7 @@ func _draw_readouts(layer: Node2D) -> void:
 		var service_text := "LOCAL / STANDBY" if dock.get("reporting", false) else "LOCAL / NO DATA"
 		if not local.is_empty():
 			service_text = "EXTERNAL REQUIRED" if local.phase == "ESCALATE" else "%s / %ds" % [local.phase, local.remaining]
-		_paint_right(layer, p + Vector2(309, 57), "POS. DETAIL LIMITED" if _position_limited[i] else service_text, 10, "alert_warning" if not fault_caption.is_empty() and not _position_limited[i] else ("warning" if _position_limited[i] else "muted"))
+		_paint_right(layer, p + Vector2(309, 57), "POS. DETAIL LIMITED" if _position_limited[i] else service_text, 10, "alert_warning" if not fault_caption.is_empty() and not _position_limited[i] else ("warning" if _position_limited[i] or local.get("phase", "") in ["RAIL BLOCKED", "INTERLOCK"] else "muted"))
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 

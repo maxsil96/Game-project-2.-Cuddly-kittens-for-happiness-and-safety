@@ -289,6 +289,52 @@ func shortest_avoiding(start: Dictionary, finish: Dictionary, obstruction: Dicti
 			return route
 	return {}
 
+# Conservative discrete swept claims for the next recovery interval only.
+# Claim each traversed section and its endpoint junctions (even for a
+# partial piece); this deliberately favors waiting over ambiguous clearance.
+# No claims exist for healthy traffic, and none are persisted.
+func recovery_sweep(route: Dictionary, start: Dictionary, finish: Dictionary) -> Dictionary:
+	var result := {"sections": [], "nodes": []}
+	if start.has("node"):
+		result.nodes.append(start.node)
+	if finish.has("node") and finish.node not in result.nodes:
+		result.nodes.append(finish.node)
+	if start == finish:
+		if start.has("section"):
+			result.sections.append(start.section)
+		return result
+	var remaining := tail(route, start)
+	for piece in remaining.get("pieces", []):
+		var id: String = piece[0]
+		var edge: Dictionary = _edges[id]
+		result.sections.append(id)
+		for node in [edge.start, edge.finish]:
+			if node not in result.nodes:
+				result.nodes.append(node)
+		if section_anchor(id, piece[2]) == finish or finish.get("section", "") == id:
+			break
+	return result
+
+func recovery_conflict(a: Dictionary, a_start: Dictionary, a_finish: Dictionary,
+		b: Dictionary, b_start: Dictionary, b_finish: Dictionary) -> bool:
+	var first := recovery_sweep(a, a_start, a_finish)
+	var second := recovery_sweep(b, b_start, b_finish)
+	for id in first.sections:
+		if id in second.sections:
+			return true
+	for node in first.nodes:
+		if node in second.nodes:
+			return true
+	# A move into another recovery's new junction-clearance envelope is
+	# also conflicting even if their exact section IDs differ.
+	for id in blocked_sections(a_finish):
+		if id in second.sections:
+			return true
+	for id in blocked_sections(b_finish):
+		if id in first.sections:
+			return true
+	return false
+
 func access_nodes(index: int, job: Dictionary, picked: bool) -> Array:
 	var rack_index := Inventory.CATEGORIES.find(job.category)
 	if rack_index < 0:

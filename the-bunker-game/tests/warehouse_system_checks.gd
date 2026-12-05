@@ -162,9 +162,112 @@ static func _test_obstructions(check: Callable) -> void:
 		and owner.export_state().inventory.stored[E] == 100,
 		"Warehouse recovered operations deliver each original batch once")
 
+static func _test_recovery_paths(check: Callable) -> void:
+	var graph := Warehouse.RailGraph.new()
+	var left := Warehouse.RailGraph.node_anchor("DCK-01")
+	var right := Warehouse.RailGraph.node_anchor("DCK-02")
+	var west := graph.section_anchor("SPUR-L", 5000)
+	var east := graph.section_anchor("SPUR-R", 5000)
+	var a := graph.shortest(west, left)
+	var b := graph.shortest(east, right)
+	check.call(not graph.recovery_conflict(a, west, left, b, east, right),
+		"Warehouse disjoint retrieval intervals may run together")
+	var across := graph.shortest(left, right)
+	var reverse := graph.shortest(right, left)
+	check.call(graph.recovery_conflict(across, left, right, reverse, right, left),
+		"Warehouse opposing recovery sweeps cannot swap through one another")
+	var owner := Warehouse.new()
+	# Fault during an empty ordinary return: completed delivery is not a
+	# new suspended task and never re-enters inventory custody.
+	check.call(owner.request_outbound(M, 20) and _step(owner, Warehouse.handler_leg_seconds({"direction": Inventory.OUTBOUND, "units": 20}, false) + Warehouse.handler_leg_seconds({"direction": Inventory.OUTBOUND, "units": 20}, true), [H1])
+		and _step(owner, 2, []), "Warehouse empty return fault fixture")
+	var before := owner.export_state()
+	var at := owner.rail_anchor(H1)
+	check.call(before.parking[H1].mode == "RETURN" and not before.timers.has(H1)
+		and owner.fail_drive_for_scenario(H1)
+		and owner.export_state().routes[H1].retrieval_start == at and owner.rail_anchor(H1) == at,
+		"Warehouse return fault starts at actual location without inventing task")
+	var failed := owner.export_state()
+	var restored := Warehouse.new()
+	check.call(restored.restore_state(failed) and _step(owner, 27, []) and _step(restored, 27, [])
+		and restored.export_state() == owner.export_state()
+		and owner.export_state().inventory == before.inventory and not owner.export_state().faults[H1]
+		and owner.export_state().parking[H1].mode == "PARKED",
+		"Warehouse empty return failure recovers and restores without duplicate custody")
+
+	# Fail a loaded handler twice, the second time during redeployment.
+	owner = Warehouse.new()
+	check.call(owner.request_outbound(M, 20) and _step(owner, 15, [H1]), "Warehouse redeployment fault fixture")
+	before = owner.export_state()
+	var resume := owner.rail_anchor(H1)
+	check.call(owner.fail_drive_for_scenario(H1) and _step(owner, 27, [])
+		and _step(owner, 3, [H1]), "Warehouse repaired handler enters redeployment")
+	at = owner.rail_anchor(H1)
+	check.call(owner.export_state().parking[H1].mode == "REDEPLOY" and owner.fail_drive_for_scenario(H1)
+		and owner.export_state().routes[H1].retrieval_start == at
+		and owner.rail_anchor(H1) == at and owner.export_state().timers == before.timers,
+		"Warehouse redeployment fault separates physical fault location from preserved work")
+	failed = owner.export_state()
+	restored = Warehouse.new()
+	check.call(restored.restore_state(failed) and _step(owner, 27, []) and _step(restored, 27, [])
+		and _step(owner, Warehouse.REDEPLOY_SECONDS, [H1]) and _step(restored, Warehouse.REDEPLOY_SECONDS, [H1])
+		and owner.rail_anchor(H1) == resume and restored.export_state() == owner.export_state()
+		and owner.export_state().timers == before.timers and owner.export_state().inventory == before.inventory,
+		"Warehouse second recovery returns to original suspended phase without spending task clock")
+	check.call(_step(owner, int(before.timers[H1]), [H1])
+		and owner.export_state().inventory.dispatch[M] == 20,
+		"Warehouse repeated retrieval still delivers committed cargo once")
+
+	# Both fail on disjoint dock spurs. There is no ordinary shared
+	# traffic reservation and no artificial global recovery serialization.
+	owner = Warehouse.new()
+	check.call(owner.request_outbound(M, 40) and _step(owner, 1)
+		and owner.fail_drive_for_scenario(H1) and owner.fail_drive_for_scenario(H2),
+		"Warehouse simultaneous disjoint drive failures")
+	check.call(owner.requested_kw("DCK-01") == 3.0 and owner.requested_kw("DCK-02") == 3.0
+		and _step(owner, 1, [])
+		and owner.export_state().parking[H1].remaining == Warehouse.RETRIEVAL_SECONDS - 1
+		and owner.export_state().parking[H2].remaining == Warehouse.RETRIEVAL_SECONDS - 1,
+		"Warehouse both disjoint recoveries consume one supplied interval")
+
+	# Real dual-failure debug fixture. The second carriage is trapped on
+	# the receiving tail, while the first can withdraw to its left dock.
+	var session := Session.new()
+	session.set_config_paused(true)
+	check.call(session.start_logistics_debug("warehouse_dual_recovery"), "Warehouse isolated dual recovery fixture")
+	session.set_config_paused(false)
+	var state := session.state
+	owner = state.warehouse
+	before = owner.export_state()
+	check.call(before.faults[H1] and before.faults[H2] and before.routes[H2].blocked
+		and not before.routes[H1].blocked and owner.requested_kw("DCK-02") == 0.5
+		and owner.requested_kw("DCK-01") == 0.0, "Warehouse second retrieval waits on real obstruction")
+	state.advance(3.0)
+	check.call(owner.export_state() == before, "Warehouse dual failure remains stationary while clearing dock isolated")
+	check.call(session.warehouse_command("enable", "DCK-01").accepted,
+		"Warehouse operator restores clearing dock")
+	var saved := state.export_state()
+	var restored_state := State.new()
+	var problem := restored_state.restore_candidate(saved)
+	check.call(problem.is_empty(), "Warehouse dual recovery station restore: " + problem)
+	state.advance(1.0)
+	check.call(owner.export_state().parking[H1].remaining == int(before.parking[H1].remaining) - 1
+		and owner.export_state().parking[H2].remaining == before.parking[H2].remaining,
+		"Warehouse waiting recovery cannot spend first clearing interval retroactively")
+	state.advance(180.0)
+	check.call(not owner.export_state().faults[H1] and not owner.export_state().faults[H2]
+		and owner.export_state().inventory.stored[E] == 100
+		and owner.export_state().inventory.dispatch[M] == 20,
+		"Warehouse clearing first recovery releases second and conserves both batches")
+	if problem.is_empty():
+		restored_state.advance(181.0)
+		check.call(restored_state.export_state() == state.export_state(), "Warehouse dual recovery continuation deterministic after restore")
+	session.free()
+
 static func run(check: Callable) -> void:
 	_test_rail_identity(check)
 	_test_obstructions(check)
+	_test_recovery_paths(check)
 	var owner := Warehouse.new()
 	var initial := owner.export_state()
 	check.call(_step(owner, 120) and owner.export_state() == initial, "Warehouse idle does not invent traffic")

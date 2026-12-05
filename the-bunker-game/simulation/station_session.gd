@@ -106,7 +106,7 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery"] or state.profiler != null:
 		return false
 	var candidate := StationState.new()
 	var preview: WarehouseTraversalPreview
@@ -132,6 +132,21 @@ func start_logistics_debug(preset: String) -> bool:
 		candidate.refresh_communications_power()
 		candidate.advance(4.0)
 		if not candidate.warehouse.set_dock_fault_for_scenario("DCK-01", true) or not candidate.warehouse.fail_drive_for_scenario("HND-01"):
+			return false
+	elif preset == "warehouse_dual_recovery":
+		# HND-02 loads at receiving before HND-01 reaches the left
+		# bridge. Both drives fail; the left dock can clear the bridge
+		# but is intentionally isolated until the operator enables it.
+		candidate.warehouse.set_enabled("HND-01", false)
+		if not candidate.warehouse.begin_receipt("ELECTRICAL", 20):
+			return false
+		candidate.advance(float(Warehouse.handoff_seconds(20) + Warehouse.POSITION_SECONDS))
+		if not candidate.warehouse.request_outbound("MECHANICAL", 20):
+			return false
+		candidate.warehouse.set_enabled("HND-01", true)
+		candidate.refresh_communications_power()
+		candidate.advance(4.0)
+		if not candidate.warehouse.set_enabled("DCK-01", false) or not candidate.warehouse.fail_drive_for_scenario("HND-01") or not candidate.warehouse.fail_drive_for_scenario("HND-02"):
 			return false
 	elif preset == "warehouse_cutoff":
 		# HND-02 carries a real inbound batch across the left bridge.

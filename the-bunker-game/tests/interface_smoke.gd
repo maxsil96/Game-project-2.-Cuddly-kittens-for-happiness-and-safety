@@ -3806,6 +3806,29 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
 		"Warehouse rail fixtures restore original station exactly")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "DUAL RECOVERY") and app.page == "logistics_warehouse",
+		"Warehouse dual recovery opens isolated fixture")
+	await process_frame
+	view = app._logistics_page
+	check(view._readings.equipment["HND-02"].get("rail_blocked", false)
+		and view._readings.equipment["DCK-02"].maintenance.phase == "RAIL BLOCKED"
+		and view._readings.equipment["DCK-02"].requested_kw == 0.5,
+		"Warehouse blocked recovery is visible from independently supplied dock")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	session.advance(1.0)
+	check(view._readings.equipment["HND-01"].travel.remaining == WarehousePage.Model.RETRIEVAL_SECONDS - 1
+		and view._readings.equipment["HND-02"].travel.remaining == WarehousePage.Model.RETRIEVAL_SECONDS,
+		"Warehouse clearing retrieval advances without premature second recovery")
+	session.advance(180.0)
+	check(not session.state.warehouse.export_state().faults["HND-01"] and not session.state.warehouse.export_state().faults["HND-02"]
+		and view._obstruction_key.is_empty(),
+		"Warehouse both recovery faults and obstruction annotations clear")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse dual recovery restores original station exactly")
 	app.queue_free()
 	await process_frame
 

@@ -68,7 +68,7 @@ func _init() -> void:
 	for id in Inventory.HANDLERS:
 		_parking[id] = {"mode": "PARKED", "remaining": 0, "shutdown": false, "origin": {}}
 		_maintenance[id] = {"phase": "IDLE", "remaining": 0}
-		_routes[id] = {"work": {}, "travel": {}, "timing": {"empty": {}, "loaded": {}, "travel": {}}, "blocked": false}
+		_routes[id] = {"work": {}, "travel": {}, "timing": {"empty": {}, "loaded": {}, "travel": {}}, "blocked": false, "retrieval_start": {}}
 
 static func handoff_seconds(_units: int) -> int:
 	return EXTERNAL_HANDOFF_SECONDS
@@ -102,17 +102,20 @@ static func dock_for_handler(id: String) -> String:
 static func handler_for_dock(id: String) -> String:
 	return Inventory.HANDLERS[DOCKS.find(id)]
 
-# The first representative fault covers work and parked handlers. Faults
-# during other movement and authoritative obstructions are a later slice.
-# This is a scenario input, not a player command or automatic fault source.
+# Representative drive failure at an observed simulation boundary.
+# This remains a scenario input, not a player command or random source.
 func fail_drive_for_scenario(id: String) -> bool:
-	if id not in Inventory.HANDLERS or _faults[id] or _parking[id].mode not in ["WORK", "PARKED"]:
+	if id not in Inventory.HANDLERS or _faults[id] or _parking[id].mode not in ["WORK", "PARKED", "RETURN", "REDEPLOY"]:
 		return false
+	var mode: String = _parking[id].mode
 	_faults[id] = true
-	if _parking[id].mode == "WORK":
-		_set_motion(id, "RETRIEVE", RETRIEVAL_SECONDS, _task_origin(id))
-	else:
+	if mode == "PARKED":
 		_maintenance[id] = {"phase": "INSPECT", "remaining": LOCAL_INSPECTION_SECONDS}
+	else:
+		# A return or redeployment already retains the original work
+		# phase. Retrieval departs from its CURRENT physical anchor.
+		var origin: Dictionary = _task_origin(id) if mode == "WORK" else _parking[id].origin.duplicate(true)
+		_set_motion(id, "RETRIEVE", RETRIEVAL_SECONDS, origin)
 	_dirty = true
 	_refresh_rail_constraints()
 	return true
@@ -224,12 +227,34 @@ func receive_service_outcome(report: Dictionary) -> bool:
 func service_evidence(target: String) -> Dictionary:
 	return _service_evidence.get(target, {}).duplicate(true)
 
+func _dock_can_retrieve(handler: String) -> bool:
+	var dock := dock_for_handler(handler)
+	return _usable(dock) and not _faults[dock] and _faults[handler] and _parking[handler].mode == "RETRIEVE" and not _routes[handler].blocked
+
+func _next_retrieval_anchor(id: String) -> Dictionary:
+	var record: Dictionary = _routes[id]
+	var duration: int = record.timing.travel.movement
+	return _rail_graph.anchor_at(record.travel, duration - int(_parking[id].remaining) + 1, duration)
+
+# Resolve simultaneous recovery from the same boundary. Stable HND-01
+# precedence is only needed for a conflicting next-interval sweep.
+# An unsupplied winning dock does not authorize the other to cross it.
+func _recovery_waiting(id: String) -> bool:
+	if id != Inventory.HANDLERS[1] or not _dock_can_retrieve(id):
+		return false
+	var first: String = Inventory.HANDLERS[0]
+	if not _dock_can_retrieve(first):
+		return false
+	return _rail_graph.recovery_conflict(_routes[first].travel, rail_anchor(first), _next_retrieval_anchor(first),
+		_routes[id].travel, rail_anchor(id), _next_retrieval_anchor(id))
+
 func _dock_work(id: String) -> bool:
 	if not _usable(id) or _faults[id]:
 		return false
 	var handler := handler_for_dock(id)
-	return _faults[handler] and (_parking[handler].mode == "RETRIEVE" or
-		(_parking[handler].mode == "PARKED" and _maintenance[handler].phase != "IDLE"))
+	if _parking[handler].mode == "RETRIEVE":
+		return _dock_can_retrieve(handler) and not _recovery_waiting(handler)
+	return _faults[handler] and _parking[handler].mode == "PARKED" and _maintenance[handler].phase != "IDLE"
 
 # Enable intent is exposed through validated station commands; scenario
 # capability setters are not. Neither consumes material nor advances time.
@@ -392,7 +417,7 @@ func _refresh_rail_constraints() -> bool:
 		var mode: String = _parking[id].mode
 		var obstruction := _obstruction_for(id)
 		var blocked := false
-		if not obstruction.is_empty() and not _faults[id]:
+		if not obstruction.is_empty() and (not _faults[id] or mode == "RETRIEVE"):
 			if mode == "WORK":
 				var job := _inventory.handler_job(id)
 				var key := "loaded" if job.picked else "empty"
@@ -424,7 +449,7 @@ func _refresh_rail_constraints() -> bool:
 								_revise_work_leg(id, "empty", replacement.empty, job, int(_timers[id]), true)
 								_revise_work_leg(id, "loaded", replacement.loaded, job, _duration(record.timing.loaded), false)
 								changed = true
-			elif mode in ["RETURN", "REDEPLOY"]:
+			elif mode in ["RETURN", "REDEPLOY", "RETRIEVE"]:
 				var at := rail_anchor(id)
 				var tail := _rail_graph.tail(record.travel, at)
 				if not _rail_graph.route_clear(tail, obstruction):
@@ -465,6 +490,7 @@ func _set_motion(id: String, mode: String, remaining: int = 0, origin: Dictionar
 	var parking: Dictionary = _parking[id]
 	if mode in ["RETURN", "RETRIEVE", "REDEPLOY"]:
 		var departure := rail_anchor(id)
+		_routes[id].retrieval_start = departure.duplicate() if mode == "RETRIEVE" else {}
 		var destination := RailGraph.node_anchor(dock_for_handler(id))
 		if mode == "REDEPLOY":
 			destination = _work_anchor(id, origin.job, origin.remaining)
@@ -474,6 +500,7 @@ func _set_motion(id: String, mode: String, remaining: int = 0, origin: Dictionar
 	elif mode != "AWAY":
 		_routes[id].travel = {}
 		_routes[id].timing.travel = {}
+		_routes[id].retrieval_start = {}
 		if mode == "PARKED" and not _timers.has(id):
 			_routes[id].work = {}
 			_routes[id].timing.empty = {}
@@ -802,8 +829,10 @@ func readings(allocation: Dictionary) -> Dictionary:
 						"duration": _duration(_routes[id].timing.travel), "origin": parking.origin.duplicate(true)}
 			if powered or entry.get("dock_tracking", false):
 				entry["rail_anchor"] = rail_anchor(id)
-				if powered and _routes[id].blocked:
+				if _routes[id].blocked:
 					entry["rail_blocked"] = true
+				if entry.get("dock_tracking", false) and _recovery_waiting(id):
+					entry["recovery_wait"] = true
 				if entry.get("dock_tracking", false) and parking.mode == "RETRIEVE":
 					entry["rail_obstruction"] = entry.rail_anchor.duplicate()
 					entry["rail_fouled_nodes"] = _rail_graph.fouled_nodes(entry.rail_anchor)
@@ -816,6 +845,12 @@ func readings(allocation: Dictionary) -> Dictionary:
 				if _faults[id]:
 					entry["status"] = "FAULT"
 					entry["maintenance"] = {"phase": "ESCALATE", "remaining": 0}
+				elif parking.mode == "RETRIEVE" and _routes[handler].blocked:
+					entry["status"] = "BLOCKED"
+					entry["maintenance"] = {"phase": "RAIL BLOCKED", "remaining": parking.remaining}
+				elif parking.mode == "RETRIEVE" and _recovery_waiting(handler):
+					entry["status"] = "BLOCKED"
+					entry["maintenance"] = {"phase": "INTERLOCK", "remaining": parking.remaining}
 				elif _dock_work(id):
 					entry["status"] = "ACTIVE"
 					entry["maintenance"] = {"phase": "RETRIEVE", "remaining": parking.remaining} if parking.mode == "RETRIEVE" else maintenance.duplicate()
@@ -964,7 +999,7 @@ func restore_state(state: Dictionary) -> bool:
 		if (service_max == 0 and maintenance.remaining != 0) or (service_max > 0 and (maintenance.remaining <= 0 or maintenance.remaining > service_max)):
 			return false
 		if state.faults[id]:
-			if mode not in ["PARKED", "RETRIEVE"] or (mode == "RETRIEVE" and (not has_task or service_phase != "IDLE")) or (mode == "PARKED" and service_phase == "IDLE"):
+			if mode not in ["PARKED", "RETRIEVE"] or (mode == "RETRIEVE" and service_phase != "IDLE") or (mode == "PARKED" and service_phase == "IDLE"):
 				return false
 		elif mode == "RETRIEVE" or service_phase != "IDLE":
 			return false
@@ -980,7 +1015,7 @@ func restore_state(state: Dictionary) -> bool:
 		elif not origin.is_empty():
 			return false
 		var route_record: Variant = route_state.get(id)
-		if not route_record is Dictionary or route_record.size() != 4 or not route_record.get("work") is Dictionary or not route_record.get("travel") is Dictionary or not route_record.get("timing") is Dictionary or not route_record.get("blocked") is bool:
+		if not route_record is Dictionary or route_record.size() != 5 or not route_record.get("retrieval_start") is Dictionary or not route_record.get("work") is Dictionary or not route_record.get("travel") is Dictionary or not route_record.get("timing") is Dictionary or not route_record.get("blocked") is bool:
 			return false
 		var route_job: Dictionary = candidate.handler_job(id) if has_task else origin.get("job", {})
 		var work: Dictionary = route_record.work
@@ -988,7 +1023,12 @@ func restore_state(state: Dictionary) -> bool:
 		var timing: Dictionary = route_record.timing
 		if timing.size() != 3 or not timing.get("empty") is Dictionary or not timing.get("loaded") is Dictionary or not timing.get("travel") is Dictionary:
 			return false
-		if route_record.blocked and (state.faults[id] or mode not in ["WORK", "RETURN", "REDEPLOY"]):
+		if route_record.blocked and mode not in ["WORK", "RETURN", "REDEPLOY", "RETRIEVE"]:
+			return false
+		if mode == "RETRIEVE":
+			if not _rail_graph.valid_anchor(route_record.retrieval_start):
+				return false
+		elif not route_record.retrieval_start.is_empty():
 			return false
 		if route_job.is_empty():
 			if not work.is_empty() or not timing.empty.is_empty() or not timing.loaded.is_empty():
@@ -1018,6 +1058,9 @@ func restore_state(state: Dictionary) -> bool:
 			if mode == "REDEPLOY":
 				if (timing.travel.spent == 0 and travel.start != dock) or travel.finish != origin_anchor:
 					return false
+			elif mode == "RETRIEVE":
+				if (timing.travel.spent == 0 and travel.start != route_record.retrieval_start) or travel.finish != dock:
+					return false
 			elif (timing.travel.spent == 0 and travel.start != origin_anchor) or travel.finish != dock:
 				return false
 		elif not travel.is_empty() or not timing.travel.is_empty():
@@ -1034,7 +1077,7 @@ func restore_state(state: Dictionary) -> bool:
 				var duration: int = other_record.timing.travel.movement
 				obstruction = _rail_graph.anchor_at(other_record.travel, duration - int(parking_state[other].remaining), duration)
 		var blocked := false
-		if not obstruction.is_empty() and not state.faults[id]:
+		if not obstruction.is_empty() and (not state.faults[id] or mode == "RETRIEVE"):
 			if mode == "WORK":
 				var job := candidate.handler_job(id)
 				var key := "loaded" if job.picked else "empty"
@@ -1044,7 +1087,7 @@ func restore_state(state: Dictionary) -> bool:
 				blocked = not _rail_graph.route_clear(_rail_graph.tail(record.work[key], at), obstruction)
 				if not job.picked:
 					blocked = blocked or not _rail_graph.route_clear(record.work.loaded, obstruction)
-			elif mode in ["RETURN", "REDEPLOY"]:
+			elif mode in ["RETURN", "REDEPLOY", "RETRIEVE"]:
 				var duration: int = record.timing.travel.movement
 				var at := _rail_graph.anchor_at(record.travel, duration - int(parking_state[id].remaining), duration)
 				blocked = not _rail_graph.route_clear(_rail_graph.tail(record.travel, at), obstruction)

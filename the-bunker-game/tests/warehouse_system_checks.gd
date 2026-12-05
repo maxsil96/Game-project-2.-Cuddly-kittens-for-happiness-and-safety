@@ -265,6 +265,7 @@ static func _test_recovery_paths(check: Callable) -> void:
 	session.free()
 
 static func run(check: Callable) -> void:
+	_test_periodic_local_inspections(check)
 	_test_rail_identity(check)
 	_test_obstructions(check)
 	_test_recovery_paths(check)
@@ -640,3 +641,88 @@ static func _test_external_servicing(check: Callable) -> void:
 			and owner.complete_service_repair(target, 2)
 			and owner.acquire_service_finding(target, 3) == Warehouse.FINDING_CLEAR,
 			"Warehouse stationary representative inspection/repair " + target)
+
+# Explicit boundary time for the scheduled service fixture. Other owner
+# fixtures continue to exercise mechanics independently of the calendar.
+static func _local_tick(owner: Warehouse, now: int, cut: Array = [], ready: Array = [H1, H2]) -> bool:
+	owner.reconcile(ready, [Warehouse.RECEIVING, Warehouse.DISPATCH], now)
+	var supply := {}
+	for id in Warehouse.CONSUMERS:
+		supply[id] = 0.0 if id in cut else owner.requested_kw(id)
+	return owner.advance_interval(supply, now + 1)
+
+static func _test_periodic_local_inspections(check: Callable) -> void:
+	var owner := Warehouse.new()
+	var due := Warehouse.ROUTINE_INSPECTION_INTERVAL
+	var dock := Warehouse.DOCKS[0]
+	check.call(_local_tick(owner, due - 1) and owner.requested_kw(dock) == Warehouse.DOCK_STANDBY_KW,
+		"Warehouse routine inspection does not start before due boundary")
+	owner.reconcile([H1, H2], [Warehouse.RECEIVING, Warehouse.DISPATCH], due)
+	var before := owner.export_state()
+	check.call(before.maintenance[H1] == {"phase": "ROUTINE", "remaining": Warehouse.LOCAL_INSPECTION_SECONDS}
+		and before.maintenance[H2].phase == "IDLE" and owner.requested_kw(dock) == Warehouse.DOCK_ACTIVE_KW,
+		"Warehouse staggered routine inspection admits full dock demand")
+	check.call(_local_tick(owner, due, [dock]) and owner.export_state() == before,
+		"Warehouse unsupplied inspection does not advance or issue evidence")
+	check.call(_local_tick(owner, due + 1) and owner.export_state().maintenance[H1].remaining == Warehouse.LOCAL_INSPECTION_SECONDS - 1,
+		"Warehouse supplied inspection advances exactly once")
+	var saved := owner.export_state()
+	var restored := Warehouse.new()
+	check.call(restored.restore_state(saved, due + 2), "Warehouse active routine inspection restores")
+	var bad := saved.duplicate(true)
+	bad.local_inspections[H1].due_at += 1
+	check.call(not Warehouse.new().restore_state(bad, due + 2), "Warehouse rejects inconsistent inspection schedule")
+	for i in range(Warehouse.LOCAL_INSPECTION_SECONDS - 1):
+		_local_tick(owner, due + 2 + i)
+		_local_tick(restored, due + 2 + i)
+	var completed := owner.export_state()
+	check.call(completed == restored.export_state() and completed.inventory == before.inventory
+		and completed.local_inspections[H1].last.acquired_at == due + Warehouse.LOCAL_INSPECTION_SECONDS + 1
+		and completed.local_inspections[H1].last.finding == Warehouse.FINDING_CLEAR
+		and completed.local_inspections[H1].due_at == completed.local_inspections[H1].last.acquired_at + due
+		and owner.service_evidence(H1).last.is_empty(),
+		"Warehouse completed pair check preserves custody, repeats from receipt and remains independent of external evidence")
+	check.call(owner.local_inspection_reading(dock, {}).last == owner.local_inspection_reading(H1, {}).last
+		and not owner.local_inspection_reading(dock, {}).reporting
+		and not owner.local_inspection_reading(dock, {}).has("maintenance"),
+		"Warehouse pair shares acquired evidence without inventing live progress")
+	owner = Warehouse.new()
+	owner.reconcile([H1], [Warehouse.RECEIVING, Warehouse.DISPATCH], due)
+	check.call(owner.set_enabled(dock, false) and owner.export_state().maintenance[H1].phase == "IDLE"
+		and H1 in owner.routine_external_targets() and dock in owner.routine_external_targets(),
+		"Warehouse loss of local coverage cancels routine check and returns pair to external rota")
+	check.call(owner.set_enabled(dock, true) and _local_tick(owner, due + 1)
+		and owner.export_state().maintenance[H1].remaining == Warehouse.LOCAL_INSPECTION_SECONDS - 1
+		and H1 not in owner.routine_external_targets(), "Warehouse overdue local coverage resumes with a fresh check")
+	owner = Warehouse.new()
+	check.call(owner.request_outbound(M, 40) and _local_tick(owner, due - 1, [], [H1]),
+		"Warehouse due-under-load fixture")
+	var committed := owner.export_state()
+	check.call(_local_tick(owner, due, [], [H1]) and owner.export_state().maintenance[H1].phase == "IDLE"
+		and owner.export_state().timers[H1] == committed.timers[H1] - 1,
+		"Warehouse due inspection does not interrupt committed handling")
+	var inspected := false
+	for i in range(70):
+		_local_tick(owner, due + 1 + i, [], [H1])
+		if not owner.export_state().local_inspections[H1].last.is_empty():
+			inspected = true
+			break
+	check.call(inspected and owner.export_state().inventory.dispatch[M] == 20
+		and owner.export_state().parking[H1].mode == "PARKED",
+		"Warehouse due handler delivers first batch and parks for inspection before taking another")
+	var state := State.new()
+	state.advance(float(due))
+	var snapshot := state.export_state()
+	var station_restored := State.new()
+	var problem := station_restored.restore_candidate(snapshot)
+	check.call(snapshot.warehouse.maintenance[H1].phase == "ROUTINE"
+		and state.electrical.consumer_reading(dock).requested_kw == Warehouse.DOCK_ACTIVE_KW
+		and state.equipment_service_reading(H1).local_inspection.maintenance.phase == "ROUTINE"
+		and problem.is_empty(), "Warehouse station scheduled inspection and power restore: " + problem)
+	if problem.is_empty():
+		state.advance(float(Warehouse.LOCAL_INSPECTION_SECONDS))
+		for i in range(Warehouse.LOCAL_INSPECTION_SECONDS):
+			station_restored.advance(1.0)
+		check.call(state.export_state() == station_restored.export_state()
+			and state.equipment_service_reading(dock).local_inspection.last.acquired_at == State.SCENARIO_START_SECONDS + due + Warehouse.LOCAL_INSPECTION_SECONDS,
+			"Warehouse station partitioned inspection continuation and receipt timestamp")

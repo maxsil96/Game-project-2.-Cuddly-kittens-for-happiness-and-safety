@@ -43,7 +43,7 @@ var electrical_diagnostics := ElectricalDiagnostics.new()
 var _last_electrical_history_revision := -1
 var communications := Communications.new()
 var logistics := Logistics.new([Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS, SCENARIO_START_SECONDS, [Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS)
-var warehouse := Warehouse.new()
+var warehouse := Warehouse.new(SCENARIO_START_SECONDS)
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
@@ -140,7 +140,7 @@ func _collect_communications_requests() -> Array[Dictionary]:
 	assert(accepted, "Invalid station power requests")
 	# Admit new handling tasks at the solved readiness boundary, then submit
 	# any higher work demand before integrating the next elapsed interval.
-	if warehouse.reconcile_supply(warehouse_allocation()):
+	if warehouse.reconcile_supply(warehouse_allocation(), scenario_seconds()):
 		requests = _power_requests(false)
 		accepted = electrical.set_consumer_requests(requests)
 		assert(accepted, "Invalid warehouse work demand")
@@ -206,6 +206,7 @@ func equipment_service_reading(target: String) -> Dictionary:
 	if target != Electrical.TIE_SERVICE_TARGET:
 		reading["condition"] = warehouse.service_condition(target)
 		reading["local_coverage"] = warehouse.local_coverage(target)
+		reading["local_inspection"] = warehouse.local_inspection_reading(target, warehouse_allocation())
 	reading["now"] = scenario_seconds()
 	reading["epoch_unix"] = _epoch_unix
 	return reading
@@ -524,7 +525,7 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				profiler.end_scope()
 				profiler.begin_scope("warehouse.advance")
-			var warehouse_advanced := warehouse.advance_interval(allocation)
+			var warehouse_advanced := warehouse.advance_interval(allocation, scenario_seconds() + 1)
 			assert(warehouse_advanced, "Invalid warehouse interval allocation")
 			if profiler != null:
 				profiler.end_scope()
@@ -692,7 +693,7 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID ELECTRICAL STATE"
 	if not logistics.restore_state(snapshot.logistics, now):
 		return "INVALID LOGISTICS STATE"
-	if not warehouse.restore_state(snapshot.warehouse):
+	if not warehouse.restore_state(snapshot.warehouse, now):
 		return "INVALID WAREHOUSE STATE"
 	if not _valid_equipment_service_boundary(snapshot.logistics, now):
 		return "INCONSISTENT EQUIPMENT SERVICE EVIDENCE"

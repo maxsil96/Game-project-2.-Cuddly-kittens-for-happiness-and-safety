@@ -284,20 +284,33 @@ func _refresh_maintenance_details(target: String) -> void:
 	var epoch: int = service.epoch_unix
 	var due: int = inspection.due_at
 	var now: int = service.now
-	var due_text := "LOCAL / EXCLUDED" if service.local_coverage else (("OVERDUE %ds" % (now - due)) if now > due else ("IN %ds" % (due - now)))
+	var local: Dictionary = service.get("local_inspection", {})
+	var local_covered: bool = service.local_coverage and not local.is_empty()
+	var source := "EXTERNAL"
+	if local_covered:
+		due = local.due_at
+		last = local.last
+		source = "LOCAL DOCK"
+	elif not local.is_empty() and not local.last.is_empty() and (last.is_empty() or local.last.acquired_at > last.acquired_at):
+		last = local.last
+		source = "LOCAL HISTORY"
+	var due_text := ("OVERDUE %ds" % (now - due)) if now > due else ("IN %ds" % (due - now))
 	var active := "NO ACTIVE WORK REPORTED"
 	for mission in service.missions:
 		active = "%s %s / %s %ds" % [mission.kind, mission.drone, "ARRIVES IN" if mission.phase == "DISPATCH" else "WORK ENDS IN", mission.phase_remaining]
 	if service.missions.is_empty() and (not service.reporting.INSPECT or not service.reporting.REPAIR):
 		active = "LIVE STATUS INCOMPLETE"
+	if local_covered:
+		var phase: Dictionary = local.get("maintenance", {})
+		active = "LOCAL / NO DATA" if not local.reporting else ("LOCAL INSPECT / %ds" % phase.remaining if phase.get("phase") == "ROUTINE" else "LOCAL / STANDBY")
 	var actions: Dictionary = service.actions.duplicate(true)
 	for kind in ["INSPECT", "REPAIR"]:
 		if actions[kind].reason == "EQUIPMENT NOT AUTHORIZED":
 			actions[kind].reason = "LOCAL COVERAGE" if service.local_coverage else ("NO ELIGIBLE DIAGNOSED FAULT / ACCESS" if kind == "REPAIR" else "NOT AUTHORIZED")
 	_maintenance.set_details({"id": target, "name": name, "rows": rows,
-		"condition": service.condition, "inspection": last.get("finding", "NO REPORT RECEIVED"),
-		"servicing": "EXTERNAL / DRONES", "inspection_rows": [
-			["LAST FINDING", last.get("finding", "NO REPORT RECEIVED")],
+		"condition": ("SEE LOCAL FINDING" if local_covered else service.condition), "inspection": last.get("finding", "NO REPORT RECEIVED"),
+		"servicing": ("LOCAL / DOCK" if local_covered else "EXTERNAL / DRONES"), "inspection_rows": [
+			["LAST / " + source, last.get("finding", "NO REPORT RECEIVED")],
 			["ACQUIRED", "—" if last.is_empty() else _service_stamp(epoch, last.acquired_at)],
 			["NEXT DUE", due_text]],
 		"service_rows": [["MISSION", active], ["INSPECT RESULT", _service_result(service.outcomes.get("INSPECT", {}), epoch)],
@@ -633,7 +646,7 @@ static func carriage_bounds(at: Vector2, angle: float) -> Rect2:
 # It is not evidence that inspection or repair is installed.
 static func dock_engaged(handler: Dictionary, dock: Dictionary) -> bool:
 	return (handler.get("reporting", false) or handler.get("dock_tracking", false)) and handler.get("parked", false) \
-		and dock.get("reporting", false) and (dock.get("status", "") == "STANDBY" or dock.get("maintenance", {}).get("phase", "") in ["INSPECT", "REPAIR"])
+		and dock.get("reporting", false) and (dock.get("status", "") == "STANDBY" or dock.get("maintenance", {}).get("phase", "") in ["INSPECT", "REPAIR", "ROUTINE"])
 
 # OFF confirms a completed parking/isolation sequence; shutdown intent
 # alone does not assert OFF or remove a loaded vehicle's telemetry.
@@ -1135,7 +1148,7 @@ func _draw_readouts(layer: Node2D) -> void:
 		var local: Dictionary = dock.get("maintenance", {})
 		var service_text := "LOCAL / STANDBY" if dock.get("reporting", false) else "LOCAL / NO DATA"
 		if not local.is_empty():
-			service_text = "EXTERNAL REQUIRED" if local.phase == "ESCALATE" else "%s / %ds" % [local.phase, local.remaining]
+			service_text = "EXTERNAL REQUIRED" if local.phase == "ESCALATE" else "%s / %ds" % ["INSPECT" if local.phase == "ROUTINE" else local.phase, local.remaining]
 		_paint_right(layer, p + Vector2(309, 57), service_text, 10, "alert_warning" if not fault_caption.is_empty() else ("warning" if local.get("phase", "") in ["RAIL BLOCKED", "INTERLOCK"] else "muted"))
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")

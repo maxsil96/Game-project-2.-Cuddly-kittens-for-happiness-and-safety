@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2912" height="532" viewBox="0 0 728 133" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter">
+  <!-- Generated from WarehouseRailTopology drawing paths: original per-path rail, then continuous 12-unit ties. Two white/alpha regions per path; tint separately. -->
+  <g id="p0_0" transform="translate(-116 -166)">
+    <polyline points="120,176 840,176"/>
+    <polyline points="120,170 840,170"/>
+  </g>
+  <g id="p0_1" transform="translate(-116 -154)">
+    <polyline points="126,176 126,170"/>
+    <polyline points="138,176 138,170"/>
+    <polyline points="150,176 150,170"/>
+    <polyline points="162,176 162,170"/>
+    <polyline points="174,176 174,170"/>
+    <polyline points="186,176 186,170"/>
+    <polyline points="198,176 198,170"/>
+    <polyline points="210,176 210,170"/>
+    <polyline points="222,176 222,170"/>
+    <polyline points="234,176 234,170"/>
+    <polyline points="246,176 246,170"/>
+    <polyline points="258,176 258,170"/>
+    <polyline points="270,176 270,170"/>
+    <polyline points="282,176 282,170"/>
+    <polyline points="294,176 294,170"/>
+    <polyline points="306,176 306,170"/>
+    <polyline points="318,176 318,170"/>
+    <polyline points="330,176 330,170"/>
+    <polyline points="342,176 342,170"/>
+    <polyline points="354,176 354,170"/>
+    <polyline points="366,176 366,170"/>
+    <polyline points="378,176 378,170"/>
+    <polyline points="390,176 390,170"/>
+    <polyline points="402,176 402,170"/>
+    <polyline points="414,176 414,170"/>
+    <polyline points="426,176 426,170"/>
+    <polyline points="438,176 438,170"/>
+    <polyline points="450,176 450,170"/>
+    <polyline points="462,176 462,170"/>
+    <polyline points="474,176 474,170"/>
+    <polyline points="486,176 486,170"/>
+    <polyline points="498,176 498,170"/>
+    <polyline points="510,176 510,170"/>
+    <polyline points="522,176 522,170"/>
+    <polyline points="534,176 534,170"/>
+    <polyline points="546,176 546,170"/>
+    <polyline points="558,176 558,170"/>
+    <polyline points="570,176 570,170"/>
+    <polyline points="582,176 582,170"/>
+    <polyline points="594,176 594,170"/>
+    <polyline points="606,176 606,170"/>
+    <polyline points="618,176 618,170"/>
+    <polyline points="630,176 630,170"/>
+    <polyline points="642,176 642,170"/>
+    <polyline points="654,176 654,170"/>
+    <polyline points="666,176 666,170"/>
+    <polyline points="678,176 678,170"/>
+    <polyline points="690,176 690,170"/>
+    <polyline points="702,176 702,170"/>
+    <polyline points="714,176 714,170"/>
+    <polyline points="726,176 726,170"/>
+    <polyline points="738,176 738,170"/>
+    <polyline points="750,176 750,170"/>
+    <polyline points="762,176 762,170"/>
+    <polyline points="774,176 774,170"/>
+    <polyline points="786,176 786,170"/>
+    <polyline points="798,176 798,170"/>
+    <polyline points="810,176 810,170"/>
+    <polyline points="822,176 822,170"/>
+    <polyline points="834,176 834,170"/>
+  </g>
+  <g id="p1_0" transform="translate(-116 -163)">
+    <polyline points="120,197 840,197"/>
+    <polyline points="120,191 840,191"/>
+  </g>
+  <g id="p1_1" transform="translate(-116 -151)">
+    <polyline points="126,197 126,191"/>
+    <polyline points="138,197 138,191"/>
+    <polyline points="150,197 150,191"/>
+    <polyline points="162,197 162,191"/>
+    <polyline points="174,197 174,191"/>
+    <polyline points="186,197 186,191"/>
+    <polyline points="198,197 198,191"/>
+    <polyline points="210,197 210,191"/>
+    <polyline points="222,197 222,191"/>
+    <polyline points="234,197 234,191"/>
+    <polyline points="246,197 246,191"/>
+    <polyline points="258,197 258,191"/>
+    <polyline points="270,197 270,191"/>
+    <polyline points="282,197 282,191"/>
+    <polyline points="294,197 294,191"/>
+    <polyline points="306,197 306,191"/>
+    <polyline points="318,197 318,191"/>
+    <polyline points="330,197 330,191"/>
+    <polyline points="342,197 342,191"/>
+    <polyline points="354,197 354,191"/>
+    <polyline points="366,197 366,191"/>
+    <polyline points="378,197 378,191"/>
+    <polyline points="390,197 390,191"/>
+    <polyline points="402,197 402,191"/>
+    <polyline points="414,197 414,191"/>
+    <polyline points="426,197 426,191"/>
+    <polyline points="438,197 438,191"/>
+    <polyline points="450,197 450,191"/>
+    <polyline points="462,197 462,191"/>
+    <polyline points="474,197 474,191"/>
+    <polyline points="486,197 486,191"/>
+    <polyline points="498,197 498,191"/>
+    <polyline points="510,197 510,191"/>
+    <polyline points="522,197 522,191"/>
+    <polyline points="534,197 534,191"/>
+    <polyline points="546,197 546,191"/>
+    <polyline points="558,197 558,191"/>
+    <polyline points="570,197 570,191"/>
+    <polyline points="582,197 582,191"/>
+    <polyline points="594,197 594,191"/>
+    <polyline points="606,197 606,191"/>
+    <polyline points="618,197 618,191"/>
+    <polyline points="630,197 630,191"/>
+    <polyline points="642,197 642,191"/>
+    <polyline points="654,197 654,191"/>
+    <polyline points="666,197 666,191"/>
+    <polyline points="678,197 678,191"/>
+    <polyline points="690,197 690,191"/>
+    <polyline points="702,197 702,191"/>
+    <polyline points="714,197 714,191"/>
+    <polyline points="726,197 726,191"/>
+    <polyline points="738,197 738,191"/>
+    <polyline points="750,197 750,191"/>
+    <polyline points="762,197 762,191"/>
+    <polyline points="774,197 774,191"/>
+    <polyline points="786,197 786,191"/>
+    <polyline points="798,197 798,191"/>
+    <polyline points="810,197 810,191"/>
+    <polyline points="822,197 822,191"/>
+    <polyline points="834,197 834,191"/>
+  </g>
+  <g id="p2_0" transform="translate(-266 -118)">
+    <polyline points="271.166,196.995 278.8,196.573 286.086,195.382 292.93,193.593 299.417,191.368 305.638,188.87 311.69,186.254 317.671,183.669 323.676,181.257 329.805,179.155 336.16,177.494 342.851,176.4 350.166,175.995"/>
+    <polyline points="270.834,191.005 278.149,190.6 284.84,189.506 291.195,187.845 297.324,185.743 303.329,183.331 309.31,180.746 315.362,178.13 321.583,175.632 328.07,173.407 334.914,171.618 342.2,170.427 349.834,170.005"/>
+  </g>
+  <g id="p2_1" transform="translate(-179 -118)">
+    <polyline points="277.156,196.664 276.825,190.673"/>
+    <polyline points="289.543,194.478 288.025,188.674"/>
+    <polyline points="301.291,190.615 299.056,185.048"/>
+    <polyline points="312.425,185.936 310.045,180.429"/>
+    <polyline points="323.383,181.374 321.242,175.769"/>
+    <polyline points="334.524,177.921 333.006,172.116"/>
+  </g>
+  <g id="p3_0" transform="translate(-22 -139)">
+    <polyline points="206,268 206,242.148 206.509,236.997 207.974,231.852 210.371,226.664 213.647,221.554 217.738,216.64 222.572,212.038 228.076,207.861 234.173,204.217 240.787,201.209 247.844,198.939 255.27,197.506 263.193,196.994"/>
+    <polyline points="200,268 200,241.852 200.591,235.871 202.331,229.759 205.098,223.773 208.797,218.002 213.349,212.534 218.678,207.462 224.713,202.882 231.383,198.894 238.619,195.604 246.351,193.116 254.505,191.543 262.807,191.006"/>
+  </g>
+  <g id="p3_1" transform="translate(48 -139)">
+    <polyline points="206,262 200,262"/>
+    <polyline points="206,250 200,250"/>
+    <polyline points="206.379,238.315 200.408,237.724"/>
+    <polyline points="209.787,227.929 204.34,225.412"/>
+    <polyline points="216.047,218.671 211.436,214.832"/>
+    <polyline points="224.165,210.829 220.538,206.05"/>
+    <polyline points="233.807,204.434 230.87,199.202"/>
+    <polyline points="244.316,200.074 242.478,194.362"/>
+    <polyline points="255.414,197.492 254.718,191.533"/>
+  </g>
+  <g id="p4_0" transform="translate(-291 -118)">
+    <polyline points="689.166,191.005 681.851,190.6 675.16,189.506 668.805,187.845 662.676,185.743 656.671,183.331 650.69,180.746 644.638,178.13 638.417,175.632 631.93,173.407 625.086,171.618 617.8,170.427 610.166,170.005"/>
+    <polyline points="688.834,196.995 681.2,196.573 673.914,195.382 667.07,193.593 660.583,191.368 654.362,188.87 648.31,186.254 642.329,183.669 636.324,181.257 630.195,179.155 623.84,177.494 617.149,176.4 609.834,175.995"/>
+  </g>
+  <g id="p4_1" transform="translate(-204 -118)">
+    <polyline points="683.175,190.673 682.844,196.664"/>
+    <polyline points="671.975,188.674 670.457,194.478"/>
+    <polyline points="660.944,185.048 658.709,190.615"/>
+    <polyline points="649.955,180.429 647.575,185.936"/>
+    <polyline points="638.758,175.769 636.617,181.374"/>
+    <polyline points="626.994,172.116 625.476,177.921"/>
+  </g>
+  <g id="p5_0" transform="translate(-204 -139)">
+    <polyline points="760,268 760,241.852 759.409,235.871 757.669,229.759 754.902,223.773 751.203,218.002 746.651,212.534 741.322,207.462 735.287,202.882 728.617,198.894 721.381,195.604 713.649,193.116 705.495,191.543 697.193,191.006"/>
+    <polyline points="754,268 754,242.148 753.491,236.997 752.026,231.852 749.629,226.664 746.353,221.554 742.262,216.64 737.428,212.038 731.924,207.861 725.827,204.217 719.213,201.209 712.156,198.939 704.73,197.506 696.807,196.994"/>
+  </g>
+  <g id="p5_1" transform="translate(-134 -139)">
+    <polyline points="760,262 754,262"/>
+    <polyline points="760,250 754,250"/>
+    <polyline points="759.592,237.724 753.621,238.315"/>
+    <polyline points="755.66,225.412 750.213,227.929"/>
+    <polyline points="748.564,214.832 743.953,218.671"/>
+    <polyline points="739.462,206.05 735.835,210.829"/>
+    <polyline points="729.13,199.202 726.193,204.434"/>
+    <polyline points="717.522,194.362 715.684,200.074"/>
+    <polyline points="705.282,191.533 704.586,197.492"/>
+  </g>
+</svg>

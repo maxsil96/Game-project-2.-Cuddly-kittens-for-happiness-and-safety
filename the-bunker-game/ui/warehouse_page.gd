@@ -47,6 +47,34 @@ const PANEL_PROGRESS := Rect2(9, 61, 150, 5)
 const HANDLER_CONTROL := Rect2(9, 69, 145, 22)
 const DOCK_CONTROL := Rect2(164, 69, 145, 22)
 const RAIL_Y = RailTopology.RAIL_Y
+# Fixed 4x transparent rail atlas, tightly packed per path and palette role.
+# Keep native rail geometry for reference and fallback if topology changes.
+const RAIL_MASK_ATLAS = preload("res://assets/illustrations/warehouse_rail_masks.svg")
+const RAIL_MASK_SIZE := Vector2(2912, 532)
+const RAIL_MASK_DESTS := [
+	Rect2(118, 168, 724, 10),
+	Rect2(118, 189, 724, 10),
+	Rect2(268, 168, 85, 31),
+	Rect2(198, 189, 68, 81),
+	Rect2(607, 168, 85, 31),
+	Rect2(694, 189, 68, 81)
+]
+const RAIL_MASK_SOURCES := [
+	[Rect2(8, 8, 2896, 40), Rect2(8, 56, 2896, 40)],
+	[Rect2(8, 104, 2896, 40), Rect2(8, 152, 2896, 40)],
+	[Rect2(8, 200, 340, 124), Rect2(356, 200, 340, 124)],
+	[Rect2(704, 200, 272, 324), Rect2(984, 200, 272, 324)],
+	[Rect2(1264, 200, 340, 124), Rect2(1612, 200, 340, 124)],
+	[Rect2(1960, 200, 272, 324), Rect2(2240, 200, 272, 324)]
+]
+const RAIL_MASK_CENTERLINES := [
+	[Vector2(120, 173), Vector2(840, 173)],
+	[Vector2(120, 194), Vector2(840, 194)],
+	[Vector2(271, 194), Vector2(278.475, 193.587), Vector2(285.463, 192.444), Vector2(292.063, 190.719), Vector2(298.37, 188.556), Vector2(304.484, 186.101), Vector2(310.5, 183.5), Vector2(316.516, 180.899), Vector2(322.63, 178.444), Vector2(328.938, 176.281), Vector2(335.537, 174.556), Vector2(342.525, 173.413), Vector2(350, 173)],
+	[Vector2(203, 268), Vector2(203, 242), Vector2(203.55, 236.434), Vector2(205.153, 230.806), Vector2(207.734, 225.219), Vector2(211.222, 219.778), Vector2(215.543, 214.587), Vector2(220.625, 209.75), Vector2(226.394, 205.372), Vector2(232.778, 201.556), Vector2(239.703, 198.406), Vector2(247.097, 196.028), Vector2(254.887, 194.524), Vector2(263, 194)],
+	[Vector2(689, 194), Vector2(681.525, 193.587), Vector2(674.537, 192.444), Vector2(667.938, 190.719), Vector2(661.63, 188.556), Vector2(655.516, 186.101), Vector2(649.5, 183.5), Vector2(643.484, 180.899), Vector2(637.37, 178.444), Vector2(631.063, 176.281), Vector2(624.463, 174.556), Vector2(617.475, 173.413), Vector2(610, 173)],
+	[Vector2(757, 268), Vector2(757, 242), Vector2(756.45, 236.434), Vector2(754.847, 230.806), Vector2(752.266, 225.219), Vector2(748.778, 219.778), Vector2(744.457, 214.587), Vector2(739.375, 209.75), Vector2(733.606, 205.372), Vector2(727.222, 201.556), Vector2(720.297, 198.406), Vector2(712.903, 196.028), Vector2(705.113, 194.524), Vector2(697, 194)]
+]
 const STATION_IDS := [Model.RECEIVING, Model.DISPATCH]
 # Replaceable top-down assets: dock entrance (54,0), bay center (54,26),
 # handler local long axis +X; cargo cradle is centered on the anchor.
@@ -90,6 +118,7 @@ var _feedback_rejected := false
 var _layout_key: Array = []
 var _rail_topology := RailTopology.new()
 var _rail_paths: Array[PackedVector2Array] = []
+var _rail_mask_compatible := false
 # Preserve plans across workspace reconstruction within this station.
 # Only presentation state; no authority or persisted route reservations.
 var route_memory: Dictionary = {}
@@ -115,6 +144,7 @@ func _init(palette: String = "amber") -> void:
 func _ready() -> void:
 	set_process(false)
 	_rail_paths = _rail_topology.drawing_paths()
+	_rail_mask_compatible = rail_mask_matches(_rail_paths)
 	_structure = _layer("WarehouseStructure", _draw_structure)
 	_obstruction_layer = _layer("RailObstructions", _draw_obstructions)
 	for i in range(2):
@@ -982,11 +1012,9 @@ func command_feedback(result: Dictionary) -> void:
 	_feedback_rejected = not result.get("accepted", false)
 	_readout_layer.queue_redraw()
 
-func _rail(layer: Node2D, points: PackedVector2Array) -> void:
-	for side in [-3.0, 3.0]:
-		layer.draw_polyline(offset_rail(points, side), _color("border_bright"), 1.0, true)
-	# Ties use continuous distance rather than restarting at every short
-	# curve sample. Geometry is authored once in the retained structure.
+# Shared source for native replay and mask-source regression. Ties use
+# continuous distance rather than restarting at every short curve sample.
+static func rail_geometry(points: PackedVector2Array) -> Array:
 	var marks := PackedVector2Array()
 	var length := _path_length(points)
 	var distance := 6.0
@@ -996,8 +1024,48 @@ func _rail(layer: Node2D, points: PackedVector2Array) -> void:
 		marks.append(center - normal * 3.0)
 		marks.append(center + normal * 3.0)
 		distance += 12.0
-	if not marks.is_empty():
-		layer.draw_multiline(marks, _color("border"), 1.0, true)
+	return [offset_rail(points, -3.0), offset_rail(points, 3.0), marks]
+
+static func rail_mask_matches(paths: Array[PackedVector2Array]) -> bool:
+	if paths.size() != RAIL_MASK_CENTERLINES.size() or RAIL_MASK_ATLAS.get_size() != RAIL_MASK_SIZE:
+		return false
+	for i in range(paths.size()):
+		var expected: Array = RAIL_MASK_CENTERLINES[i]
+		var points: PackedVector2Array = paths[i]
+		if points.size() != expected.size():
+			return false
+		for j in range(points.size()):
+			if points[j].distance_to(expected[j]) > 0.002:
+				return false
+	return true
+
+func rail_backend() -> String:
+	if isolation_omit == "rails":
+		return "omitted"
+	if isolation_omit == "native_rails" or not _rail_mask_compatible:
+		return "native"
+	return "mask_atlas"
+
+func _rail(layer: Node2D, points: PackedVector2Array) -> void:
+	var geometry := rail_geometry(points)
+	for i in range(2):
+		layer.draw_polyline(geometry[i], _color("border_bright"), 1.0, true)
+	if not geometry[2].is_empty():
+		layer.draw_multiline(geometry[2], _color("border"), 1.0, true)
+
+func _draw_rails(layer: Node2D) -> void:
+	match rail_backend():
+		"omitted":
+			return
+		"native":
+			for path in _rail_paths:
+				_rail(layer, path)
+		"mask_atlas":
+			# Preserve original painter order at crossovers and spurs:
+			# each path's bright rails, then dim ties, then the next path.
+			for i in range(RAIL_MASK_DESTS.size()):
+				layer.draw_texture_rect_region(RAIL_MASK_ATLAS, RAIL_MASK_DESTS[i], RAIL_MASK_SOURCES[i][0], _color("border_bright"))
+				layer.draw_texture_rect_region(RAIL_MASK_ATLAS, RAIL_MASK_DESTS[i], RAIL_MASK_SOURCES[i][1], _color("border"))
 
 # Retained warning overlay. Only a supplied dock's confirmed location
 # is shown, never a stale UI pose or an inferred hidden fault.
@@ -1021,9 +1089,7 @@ func _draw_structure(layer: Node2D) -> void:
 	_paint_caption(layer, Vector2(580, 13), "STOCK TELEMETRY", 10, "muted")
 	_paint_caption(layer, Vector2(738, 13), "ACTIVE WORK", 10, "muted")
 	_paint_caption(layer, Vector2(854, 13), "MAINTENANCE", 10, "muted")
-	if isolation_omit != "rails":
-		for path in _rail_paths:
-			_rail(layer, path)
+	_draw_rails(layer)
 	for i in range(4):
 		var rect: Rect2 = RACKS[i]
 		var label := rack_label_rect(i)

@@ -2106,7 +2106,10 @@ func _begin_graphics_isolation_case() -> void:
 	_render()
 	station_session.set_config_paused(current.frozen)
 	_update_status()
-	_graphics_isolation.begin(Time.get_ticks_usec())
+	var rail_backend := ""
+	if _logistics_page is WarehousePage:
+		rail_backend = (_logistics_page as WarehousePage).rail_backend()
+	_graphics_isolation.begin(Time.get_ticks_usec(), rail_backend)
 	set_process(true)
 
 func _tick_graphics_isolation() -> void:

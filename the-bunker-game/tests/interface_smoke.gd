@@ -3100,8 +3100,79 @@ func _test_service_center() -> void:
 	shell.queue_free()
 	await process_frame
 
+# Validate the actual imported SVG's authored stroke coordinates and tile
+# transforms against the same source used by the native rail reference.
+# This is source geometry parity, not a pixel/AA acceptance assertion.
+func _test_warehouse_rail_mask(graph: WarehouseRails) -> void:
+	var paths := graph.drawing_paths()
+	check(WarehousePage.rail_mask_matches(paths), "Warehouse rail atlas matches installed centerlines and extent")
+	var changed := paths.duplicate()
+	changed[0] = PackedVector2Array([paths[0][0], paths[0][1] + Vector2(1, 0)])
+	check(not WarehousePage.rail_mask_matches(changed), "Warehouse changed topology requires native rail fallback")
+	var parser := XMLParser.new()
+	var source := FileAccess.get_file_as_string("res://assets/illustrations/warehouse_rail_masks.svg")
+	if source.is_empty() or parser.open_buffer(source.to_utf8_buffer()) != OK:
+		check(false, "Warehouse rail atlas source available for parity check")
+		return
+	var path_index := -1
+	var part := -1
+	var line_index := 0
+	var total := 0
+	var groups := 0
+	var expected_lines: Array = []
+	while parser.read() == OK:
+		if parser.get_node_type() == XMLParser.NODE_ELEMENT and parser.get_node_name() == "g":
+			var id := parser.get_named_attribute_value("id")
+			var fields := id.trim_prefix("p").split("_")
+			check(fields.size() == 2, "Warehouse rail atlas group identity")
+			if fields.size() != 2:
+				return
+			path_index = int(fields[0])
+			part = int(fields[1])
+			check(path_index >= 0 and path_index < paths.size() and part in [0, 1]
+				and groups == path_index * 2 + part, "Warehouse rail atlas preserves path and role order")
+			if path_index < 0 or path_index >= paths.size() or part not in [0, 1]:
+				return
+			var dest: Rect2 = WarehousePage.RAIL_MASK_DESTS[path_index]
+			var tile: Rect2 = WarehousePage.RAIL_MASK_SOURCES[path_index][part]
+			var translation := tile.position / 4.0 - dest.position
+			check(parser.get_named_attribute_value("transform") == "translate(%d %d)" % [int(translation.x), int(translation.y)]
+				and tile.size == dest.size * 4.0, "Warehouse rail atlas tile projection exact")
+			var geometry := WarehousePage.rail_geometry(paths[path_index])
+			expected_lines = [geometry[0], geometry[1]] if part == 0 else []
+			if part == 1:
+				var marks: PackedVector2Array = geometry[2]
+				for i in range(0, marks.size(), 2):
+					expected_lines.append(PackedVector2Array([marks[i], marks[i + 1]]))
+			line_index = 0
+			groups += 1
+		elif parser.get_node_type() == XMLParser.NODE_ELEMENT and parser.get_node_name() == "polyline":
+			if line_index >= expected_lines.size():
+				check(false, "Warehouse rail atlas has no extra strokes")
+				return
+			var actual := parser.get_named_attribute_value("points").split(" ", false)
+			var expected: PackedVector2Array = expected_lines[line_index]
+			check(actual.size() == expected.size(), "Warehouse rail atlas stroke vertex count")
+			if actual.size() != expected.size():
+				return
+			for i in range(actual.size()):
+				var coordinates := actual[i].split(",")
+				check(coordinates.size() == 2, "Warehouse rail atlas point syntax")
+				if coordinates.size() != 2:
+					return
+				var point := Vector2(float(coordinates[0]), float(coordinates[1]))
+				# Mirroring swaps the normal of a line; tie endpoints may be
+				# reversed with no coverage difference. Compare ordered source.
+				check(point.distance_to(expected[i]) < 0.01, "Warehouse rail atlas stroke follows native geometry")
+			line_index += 1
+			total += 1
+		elif parser.get_node_type() == XMLParser.NODE_ELEMENT_END and parser.get_node_name() == "g":
+			check(line_index == expected_lines.size(), "Warehouse rail atlas has all source strokes")
+	check(groups == paths.size() * 2 and total == 162, "Warehouse rail atlas complete ordered stroke inventory")
+
 func _test_warehouse_rail_topology() -> void:
 	var graph := WarehouseRails.new()
+	_test_warehouse_rail_mask(graph)
 	var nodes := graph.node_ids()
 	var sections := graph.section_ids()
 	var model_graph := WarehousePage.Model.RailGraph.new()
@@ -3933,13 +4004,17 @@ func _test_graphics_isolation() -> void:
 		return
 	check(app.page == WarehousePage.SERVICE and app.station_session.state != original
 		and app.station_session.time_rate() == 1 and not app.station_session.is_config_paused()
-		and app._logistics_page.isolation_omit == "none", "Graphical isolation starts full normal warehouse")
+		and app._logistics_page.isolation_omit == "none" and app._logistics_page.rail_backend() == "mask_atlas", "Graphical isolation starts full normal warehouse")
 	app.station_session.advance(2.0)
 	app._graphics_isolation.index = 2
 	app._begin_graphics_isolation_case()
 	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "stock"
 		and app.station_session.state.export_state() == app._graphics_isolation_baseline,
 		"Graphical isolation reconstructs exact fixture and applies frozen omission")
+	var reference_index := GraphicsIsolation.CASES.size() - 2
+	app._graphics_isolation.index = reference_index
+	app._begin_graphics_isolation_case()
+	check(app._logistics_page.rail_backend() == "native" and app.station_session.is_config_paused(), "Graphical isolation retains native rail reference")
 	var frozen: Dictionary = app.station_session.state.export_state()
 	app.station_session.advance(5.0)
 	check(app.station_session.state.export_state() == frozen, "Graphical isolation frozen case cannot advance")

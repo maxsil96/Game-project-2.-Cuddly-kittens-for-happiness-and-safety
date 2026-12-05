@@ -1,15 +1,26 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" width="624" height="320" viewBox="0 0 156 80">
-  <title>Meridian warehouse / sectional storage and retrieval hall v10</title>
-  <desc>Front elevation of automated cassette storage, travelling stacker crane, foreground telescopic transfer shuttle and fixed handoff cradle. Illustrated retrieval position is conceptual, not live activity.</desc>
+  <title>Meridian warehouse / rear aisle section v13</title>
+  <desc>Looking down the warehouse aisle from behind an open clamshell handler on the left monorail. Left and right storage banks flank two side-by-side longitudinal floor monorails; the right lane is empty. The platform extends to the left storage bank at the selected shelf height. Floor beam tops are shown in shallow sectional projection to clarify depth. Conceptual retrieval, not live activity.</desc>
   <g fill="none" stroke="#ffffff" stroke-linecap="square" stroke-linejoin="miter">
     <g id="foundation">
-      <rect x="5" y="70" width="146" height="3" stroke-width="1.15" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.025"/>
-      <path d="M7 73 V75 H149 V73 M15 73 V75 M43 73 V75 M78 73 V75 M113 73 V75 M141 73 V75" stroke-width="0.65" stroke-opacity="0.42"/>
-      <path id="lower-travel-track" d="M10 71.5 H146" stroke-width="0.55" stroke-opacity="0.68"/>
+      <!-- Floor is below the running gear; keep the slab visually quiet. -->
+      <rect x="5" y="70" width="146" height="3" stroke-width="0.8" stroke-opacity="0.62" fill="#ffffff" fill-opacity="0.015"/>
+      <path d="M7 73V75H149V73" stroke-width="0.6" stroke-opacity="0.32"/>
+      <!-- Aisle section: the beam axes run INTO the view, not across the
+           rack faces. Shallow projection exposes the top and end faces.
+           Lane centers x=67.5 and 86.5; the right lane stays empty. -->
+      <g id="left-monorail">
+        <path d="M65.6 65H69.4L70 68.5H65Z" stroke-width="0.75" stroke-opacity="0.7" fill="#ffffff" fill-opacity="0.025"/>
+        <path d="M65 68.5H70V70H65Z" stroke-width="0.8" stroke-opacity="0.84"/>
+      </g>
+      <g id="right-monorail">
+        <path d="M84.6 62.5H88.4L89 68.5H84Z" stroke-width="0.8" stroke-opacity="0.76" fill="#ffffff" fill-opacity="0.025"/>
+        <path d="M84 68.5H89V70H84Z" stroke-width="0.8" stroke-opacity="0.8"/>
+      </g>
     </g>
     <g id="overhead-transfer-gallery">
-      <path d="M70 14 H7 V5 H145 L149 9 V14 H86" stroke-width="1.15" stroke-opacity="0.95"/>
+      <path d="M7 14V5H145L149 9V14H7Z" stroke-width="1.15" stroke-opacity="0.95"/>
       <path d="M10 8 H143 L146 10.5 V11 H10 Z" stroke-width="0.7" stroke-opacity="0.67"/>
       <path d="M12 8 V11 M12 8 L31 11" stroke-width="0.53" stroke-opacity="0.39"/>
       <path d="M31 8 V11 M31 11 L50 8" stroke-width="0.53" stroke-opacity="0.39"/>
@@ -23,7 +34,8 @@
       <rect x="56" y="14" width="2" height="4" stroke-width="0.85" stroke-opacity="0.82"/>
       <rect x="98" y="14" width="2" height="4" stroke-width="0.85" stroke-opacity="0.82"/>
       <rect x="146" y="14" width="2" height="4" stroke-width="0.85" stroke-opacity="0.82"/>
-      <path id="upper-travel-guide" d="M11 12.5 H70 M86 12.5 H145" stroke-width="0.55" stroke-opacity="0.66"/>
+      <!-- Continuous overhead structure, independent of the handler roof. -->
+      <path d="M11 12.5H145" stroke-width="0.55" stroke-opacity="0.55"/>
     </g>
     <g id="left-storage-bank">
       <g id="left-frame">
@@ -158,43 +170,43 @@
         <rect x="140.675" y="60.2" width="1.65" height="2.8" stroke-width="0.62" stroke-opacity="0.78" stroke="none" fill="#ffffff" fill-opacity=".48"/>
       </g>
     </g>
-    <g id="handoff-cradle">
-      <title>Fixed stock handoff cradle behind crane travel plane</title>
-      <!-- Raised lateral stops and three bearing pads at the bottom shelf height, separated by recessed fork channels. -->
-      <path d="M69.2 62.9 V58.9 H71.2 V61.4 M84.8 61.4 V58.9 H86.8 V62.9" stroke-width="0.85" stroke-opacity="0.94"/>
-      <path d="M69.2 63 H74.6 V64.2 H77 V63 H79 V64.2 H81.4 V63 H86.8" stroke-width="0.83" stroke-opacity="0.89"/>
-      <path d="M69.2 63 V65.2 H86.8 V63" stroke-width="0.92" stroke-opacity="0.91" fill="#ffffff" fill-opacity="0.025"/>
-      <path d="M71 65.2 V67 M85 65.2 V67 M71 66.7 H85" stroke-width="0.73" stroke-opacity="0.7"/>
+    <g id="handoff-cradle" transform="translate(67.5 0) scale(.75 1) translate(-78 0)">
+      <title>Fixed stock handoff cradle deeper in the left lane</title>
+      <!-- Original cradle, narrowed and placed behind the working handler. -->
+      <path d="M69.2 62.9 V58.9 H71.2 V61.4 M84.8 61.4 V58.9 H86.8 V62.9" stroke-width="0.85" stroke-opacity="0.72"/>
+      <path d="M69.2 63 H74.6 V64.2 H77 V63 H79 V64.2 H81.4 V63 H86.8" stroke-width="0.83" stroke-opacity="0.7"/>
+      <path d="M69.2 63 V65.2 H86.8 V63" stroke-width="0.92" stroke-opacity="0.72" fill="#ffffff" fill-opacity="0.025"/>
+      <path d="M71 65.2 V67 M85 65.2 V67 M71 66.7 H85" stroke-width="0.73" stroke-opacity="0.55"/>
     </g>
     <g id="retrieval-gantry">
-      <title>Rack-face travelling stacker crane with depth-oriented telescopic forks</title>
-      <g id="upper-guide-bogie">
-        <path d="M70 12.2 H86 V16.2 H83.2 V17.6 H72.8 V16.2 H70 Z" stroke-width="0.85" stroke-opacity="0.96" fill="#ffffff" fill-opacity="0.035"/>
-        <path d="M72 14.1 H76 M80 14.1 H84" stroke-width="0.6" stroke-opacity="0.72"/>
-      </g>
+      <title>Rear view of open clamshell handler in left aisle lane</title>
+      <!-- Narrowed to an 18-unit envelope centered on x=67.5. The
+           unobstructed right lane centered at x=86.5 has the equivalent
+           envelope available. Open cargo space remains full cassette width. -->
       <g id="hoist-drive">
-        <path d="M65 17.6 H91 L93 19.6 V24 H63 V19.6 Z" stroke-width="1.1" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.035"/>
-        <rect x="67" y="19.4" width="7" height="2.8" stroke-width="0.68" stroke-opacity="0.75"/>
-        <circle cx="86" cy="20.8" r="1.8" stroke-width="0.72" stroke-opacity="0.83"/>
-        <circle cx="86" cy="20.8" r="0.65" stroke-width="0.52" stroke-opacity="0.65"/>
+        <!-- A shallow integral roof cap, no projecting upper bogie. -->
+        <path d="M60 18H75L76 19.6V24H59V19.6Z" stroke-width="1.05" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.035"/>
+        <rect x="61.5" y="19.5" width="5.1" height="2.7" stroke-width="0.68" stroke-opacity="0.75"/>
+        <circle cx="72.2" cy="20.8" r="1.55" stroke-width="0.72" stroke-opacity="0.83"/>
       </g>
       <g id="continuous-mast-guides">
-        <!-- Split only at the moving bearing shoes, not at cargo or imaginary openings. -->
-        <path d="M64 24 H67 V39.4 M64 24 V39.4 M64 51 V67 M67 51 V67 M89 24 H92 V39.4 M89 24 V39.4 M89 51 V67 M92 51 V67" stroke-width="0.92" stroke-opacity="0.9"/>
-        <path d="M65.5 25 V38.5 M90.5 25 V38.5 M65.5 52 V66 M90.5 52 V66" stroke-width="0.54" stroke-opacity="0.52"/>
-        <!-- Lift suspension paths meet the carriage; the cargo space stays clear. -->
-        <path d="M69 24 V39.4 M87 24 V39.4" stroke-width="0.62" stroke-opacity="0.55"/>
+        <!-- Two slim shell halves flank the cargo opening. -->
+        <path d="M59 24H61.2V39.4 M59 24V39.4 M59 51V67 M61.2 51V67
+                 M73.8 24H76V39.4 M76 24V39.4 M73.8 51V67 M76 51V67" stroke-width="0.92" stroke-opacity="0.9"/>
+        <path d="M62.3 24V39.4 M72.7 24V39.4" stroke-width="0.62" stroke-opacity="0.55"/>
       </g>
       <g id="moving-lift-carriage">
-        <rect x="62.5" y="39.4" width="6.3" height="7.5" stroke-width="0.95" stroke-opacity="0.92" fill="#ffffff" fill-opacity=".035"/>
-        <rect x="87.2" y="39.4" width="6.3" height="11.6" stroke-width="0.95" stroke-opacity="0.92" fill="#ffffff" fill-opacity=".035"/>
-        <path d="M64.3 41.5 H67 M89 41.5 H91.7 M89 48.8 H91.7" stroke-width="0.58" stroke-opacity="0.66"/>
-        <path d="M61 46.9 H87.2 V51 H61 V49.8" stroke-width="0.95" stroke-opacity="0.96" fill="#ffffff" fill-opacity=".035"/>
-        <path d="M64 49.5 H84.8" stroke-width="0.58" stroke-opacity="0.62"/>
+        <rect x="58.5" y="39.4" width="3.1" height="7.5" stroke-width="0.95" stroke-opacity="0.92" fill="#ffffff" fill-opacity=".035"/>
+        <rect x="73.4" y="39.4" width="3.1" height="11.6" stroke-width="0.95" stroke-opacity="0.92" fill="#ffffff" fill-opacity=".035"/>
+        <path d="M59.5 42H60.5 M74.4 42H75.4 M74.4 48.8H75.4" stroke-width="0.58" stroke-opacity="0.66"/>
+        <!-- Retain the original shelf-height and cassette pickup position:
+             only shorten the platform's span to its offset handler. -->
+        <path d="M58.5 46.9H73.4V51H58.5V49.8" stroke-width="0.95" stroke-opacity="0.96" fill="#ffffff" fill-opacity=".035"/>
+        <path d="M61 49.5H71.8" stroke-width="0.58" stroke-opacity="0.62"/>
         <g id="extended-transfer-platform">
-          <path d="M45.2 46.9 H61 V49.8 H45.2 Z" stroke-width="0.9" stroke-opacity="0.94" fill="#ffffff" fill-opacity=".035"/>
-          <path d="M47.2 48.45 H59.4" stroke-width="0.55" stroke-opacity="0.65"/>
-          <path d="M57.8 47 V49.7" stroke-width="0.65" stroke-opacity="0.8"/>
+          <path d="M45.2 46.9H58.5V49.8H45.2Z" stroke-width="0.9" stroke-opacity="0.94" fill="#ffffff" fill-opacity=".035"/>
+          <path d="M47.2 48.45H57.2" stroke-width="0.55" stroke-opacity="0.65"/>
+          <path d="M56.3 47V49.7" stroke-width="0.65" stroke-opacity="0.8"/>
         </g>
       </g>
       <g id="carried-cassette" transform="translate(-25.30 -1.10)">
@@ -204,10 +216,13 @@
         <path d="M72.5 45.2 V48 H74.5 V45.2 M77 45.2 V48 H79 V45.2 M81.5 45.2 V48 H83.5 V45.2" stroke-width="0.62" stroke-opacity="0.78"/>
       </g>
       <g id="lower-travel-bogie">
-        <!-- Drive chassis runs along the foundation rail, in front of the stationary handoff cradle. -->
-        <path d="M63 67 H93 L95 69 V70 H61 V69 Z" stroke-width="1.0" stroke-opacity="0.95" fill="#ffffff" fill-opacity="0.035"/>
-        <path d="M64.7 68.5 H69.4 M86.6 68.5 H91.3" stroke-width="0.58" stroke-opacity="0.65"/>
-        <path d="M64.7 70 V71.5 H69.2 V70 M86.8 70 V71.5 H91.3 V70" stroke-width="0.75" stroke-opacity="0.9"/>
+        <!-- Rear-facing running assembly straddles ONE longitudinal beam.
+             The drive roller bears on its top, side jaws capture the beam
+             shoulders. Beam end remains visible beneath the guide shoes. -->
+        <path d="M59.5 66.5H75.5L76.5 67.5V68.2H58.5V67.5Z" stroke-width="0.95" stroke-opacity="0.92" fill="#ffffff" fill-opacity="0.035"/>
+        <!-- Short guide shoes terminate above y=70, the slab surface. -->
+        <path d="M63.8 68.2V69.4H65 M71.2 68.2V69.4H70" stroke-width="0.85" stroke-opacity="0.88"/>
+        <circle cx="67.5" cy="67.8" r="0.9" stroke-width="0.75" stroke-opacity="0.88" fill="#ffffff" fill-opacity="0.035"/>
       </g>
     </g>
   </g>

@@ -23,8 +23,8 @@ var _navigation_bucket := ""
 var _navigation_remaining := 0
 # Fixed buckets, bounded samples. Frame gaps include pacing and engine work,
 # not GPU timings. Exclude the two entry gaps from steady-state measurements.
-const NAVIGATION_DESTINATIONS := ["electrical", "service", "comms", "network", "remote_node", "logistics"]
-const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "electrical.batched", "electrical.mesh", "electrical.mixed", "electrical.gauge", "electrical.arrows", "electrical.shapes", "service.cached", "service.native", "service.batched", "service.regional", "comms.native", "network.native", "remote_node.native", "logistics.native"]
+const NAVIGATION_DESTINATIONS := ["electrical", "service", "comms", "network", "remote_node", "logistics", "warehouse"]
+const GRAPHICS_BUCKETS := ["electrical.cached", "electrical.native", "electrical.direct", "electrical.batched", "electrical.mesh", "electrical.mixed", "electrical.gauge", "electrical.arrows", "electrical.shapes", "service.cached", "service.native", "service.batched", "service.regional", "comms.native", "network.native", "remote_node.native", "logistics.native", "warehouse.native"]
 const CANVAS_SAMPLE_INTERVAL := 15
 var _graphics_bucket := ""
 var _graphics: Dictionary = {}

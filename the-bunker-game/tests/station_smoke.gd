@@ -379,9 +379,11 @@ func _test_save_transport_and_observations() -> void:
 	check(not store.write_slot(1, replacement).ok and store.read_slot(1).get("data", {}) == data, "Overwrite requires explicit consent")
 	var unsupported := replacement.duplicate(true)
 	unsupported.format_version = 1
-	check(SaveStore.FORMAT_VERSION == 18 and not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
-	unsupported.format_version = 17
-	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject version 17 without replacing current save")
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Version 1 cannot replace current file")
+	unsupported.format_version = SaveStore.FORMAT_VERSION - 1
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject previous version without replacing current save")
+	unsupported.format_version = SaveStore.FORMAT_VERSION + 1
+	check(not store.write_slot(1, unsupported, true).ok and store.read_slot(1).get("data", {}) == data, "Reject future version without replacing current save")
 	var object_data := replacement.duplicate(true)
 	object_data.state["invalid"] = environment
 	check(not store.write_slot(1, object_data, true).ok, "Objects are rejected before serialization")
@@ -440,7 +442,7 @@ func _test_communications() -> void:
 	var comms = station.communications
 	check(comms.readings().size() == 6, "Six independently registered electronics units")
 	check(is_equal_approx(model.readings().demand_kw, 120.0), "Initial base demand conserved plus 20 kW drone charging")
-	check(is_equal_approx(model.consumer_reading("RESIDUAL").requested_kw, 83.0), "Only nominal real loads replace residual")
+	check(is_equal_approx(model.consumer_reading("RESIDUAL").requested_kw, 79.0), "Only nominal real loads replace residual")
 	check(is_equal_approx(comms.equipment_reading("NET-01").rated_kw, 2.0) and is_equal_approx(comms.equipment_reading("NET-02").rated_kw, 2.0), "Rack demand is 2 kW each")
 	for unit in comms.readings():
 		var consumer: Dictionary = model.consumer_reading(unit.id)

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="72" viewBox="0 0 40 18">
+  <title>Meridian rail-guided material handler / orthographic plan v3</title>
+  <desc>Bidirectional low-profile transfer carriage, paired end drive bogies and transverse cassette transfer slide. Horizontal long axis, centered anchor (20,9), live cargo envelope (12,4,16,10). Symmetric end coupling sockets and lateral service pads align to the dock. No cargo or status baked into art.</desc>
+  <g fill="none" stroke="#fff" stroke-linecap="square" stroke-linejoin="miter">
+    <!-- One continuous chassis, with two distinct motor/bogie modules.
+         Wheel outlines straddle the vehicle centerline. -->
+    <path d="M3 2H37L39 4V14L37 16H3L1 14V4Z" stroke-width="1.15" stroke-opacity=".96"/>
+    <g id="end-drive-modules">
+      <path d="M3.5 4H10V14H3.5Z M30 4H36.5V14H30Z" stroke-width=".85" stroke-opacity=".88" fill="#fff" fill-opacity=".055"/>
+      <path d="M5 5.5H8.5 M31.5 5.5H35 M5 12.5H8.5 M31.5 12.5H35" stroke-width="1.1" stroke-opacity=".92"/>
+      <path d="M5 9H8.5 M31.5 9H35" stroke-width="1.1" stroke-opacity=".75"/>
+    </g>
+    <!-- Symmetric end sockets allow either orientation of the bidirectional
+         handler. In the dock, the +X socket faces the rear coupling.
+         Side service pads at the longitudinal center meet the tool jaws. -->
+    <g id="service-interfaces" stroke-width=".95" stroke-opacity=".97">
+      <path d="M1 6.5H3V11.5H1 M39 6.5H37V11.5H39"/>
+      <path d="M17 1H23V3H17Z M17 15H23V17H17Z" fill="#fff" fill-opacity=".09"/>
+    </g>
+    <!-- The central carrier is a transverse slide, with two fork rails
+         ending at the two side apertures. The open well is the live
+         cargo anchor, not a decorative second vehicle body. -->
+    <g id="transfer-cradle">
+      <path d="M11 3H29V15H11Z" stroke-width=".85" stroke-opacity=".78"/>
+      <path d="M13 2V16 M27 2V16" stroke-width="1.1" stroke-opacity=".88"/>
+      <path d="M15.5 4V6 M24.5 4V6 M15.5 12V14 M24.5 12V14" stroke-width=".9" stroke-opacity=".65"/>
+      <path d="M10 7H12 M10 11H12 M28 7H30 M28 11H30" stroke-width=".75" stroke-opacity=".6"/>
+    </g>
+  </g>
+</svg>

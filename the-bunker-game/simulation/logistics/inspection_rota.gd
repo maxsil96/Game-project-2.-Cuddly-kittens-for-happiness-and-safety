@@ -42,17 +42,24 @@ func acquire_target(target: String, now: int, acquire: Callable) -> bool:
 
 # Only the attempt boundary calls the target owner. A failed acquisition
 # spends its work, without fabricating a finding or resetting a due date.
-func advance_interval(contributors: int, now: int, reporting: bool, acquire: Callable, deliver: Callable, already_attempted: Array = []) -> void:
+func advance_interval(contributors: int, now: int, reporting: bool, acquire: Callable, deliver: Callable, already_attempted: Array = [], active_targets: Variant = null) -> void:
 	if not has_targets():
 		return
-	_credit += contributors * _targets.size()
-	while _credit >= WORK_PER_ATTEMPT:
+	var active: Array = _targets if active_targets == null else active_targets
+	# Keep the stable catalogue cursor and received/pending evidence across
+	# coverage changes. Work credit is normalized to the active roster size.
+	_credit += contributors * active.size()
+	while not active.is_empty() and _credit >= WORK_PER_ATTEMPT:
 		_credit -= WORK_PER_ATTEMPT
-		var target := _targets[_cursor]
-		_cursor = (_cursor + 1) % _targets.size()
-		# Do not sample the same target twice at a shared completion boundary.
-		if target not in already_attempted:
-			acquire_target(target, now, acquire)
+		for i in range(_targets.size()):
+			var target := _targets[_cursor]
+			_cursor = (_cursor + 1) % _targets.size()
+			if target not in active:
+				continue
+			# Do not duplicate explicit inspection/repair at this boundary.
+			if target not in already_attempted:
+				acquire_target(target, now, acquire)
+			break
 	if reporting and not _pending.is_empty():
 		var delivered := 0
 		for report in _pending:
@@ -66,23 +73,27 @@ func advance_interval(contributors: int, now: int, reporting: bool, acquire: Cal
 
 # Last RECEIVED evidence and intended due time, never an assertion of live
 # physical condition. Callers must gate live status on the reporting path.
-func _received_at(index: int, now: int) -> Dictionary:
+func _received_at(index: int, now: int, active_targets: Variant = null) -> Dictionary:
 	var target := _targets[index]
 	var last: Dictionary = _latest.get(target, {})
-	var due := _start + ceili(float((index + 1) * NOMINAL_CYCLE) / _targets.size())
+	var active: Array = _targets if active_targets == null else active_targets
+	var active_index := active.find(target)
+	# Initial due estimates reflect the participating roster, not the
+	# entire capability catalogue. Existing evidence keeps its own due date.
+	var due := _start + ceili(float((active_index + 1) * NOMINAL_CYCLE) / active.size()) if active_index >= 0 else _start + NOMINAL_CYCLE
 	if not last.is_empty():
 		due = int(last.acquired_at) + NOMINAL_CYCLE
 	return {"target": target, "last": last.duplicate(), "due_at": due,
 		"overdue_seconds": maxi(0, now - due)}
 
-func received_reading(target: String, now: int) -> Dictionary:
+func received_reading(target: String, now: int, active_targets: Variant = null) -> Dictionary:
 	var index := _targets.find(target)
-	return {} if index < 0 else _received_at(index, now)
+	return {} if index < 0 else _received_at(index, now, active_targets)
 
-func received_readings(now: int) -> Array[Dictionary]:
+func received_readings(now: int, active_targets: Variant = null) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for index in range(_targets.size()):
-		result.append(_received_at(index, now))
+		result.append(_received_at(index, now, active_targets))
 	return result
 
 # A retained successful explicit outcome requires its original finding, or

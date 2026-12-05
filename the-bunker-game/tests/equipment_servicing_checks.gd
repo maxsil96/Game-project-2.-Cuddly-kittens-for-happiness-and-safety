@@ -23,8 +23,8 @@ static func run(check: Callable) -> void:
 	var state := session.state
 	var start := state.scenario_seconds()
 	var reading := state.equipment_service_reading("BT-01")
-	check.call(start == State.SCENARIO_START_SECONDS and reading.inspection.last.is_empty() and reading.inspection.due_at == start + 120 and reading.inspection.overdue_seconds == 0, "Equipment service begins with anchored due time and no fictional history")
-	check.call(reading.actions.INSPECT.available and not reading.actions.REPAIR.available and state.equipment_service_reading("BAT-A").is_empty(), "Only installed tie has supported service operations")
+	check.call(start == State.SCENARIO_START_SECONDS and reading.inspection.last.is_empty() and state.routine_service_targets().size() == 7 and reading.inspection.due_at == start + ceili(120.0 / 7.0) and reading.inspection.overdue_seconds == 0, "Equipment service begins with anchored due time and no fictional history")
+	check.call(reading.actions.INSPECT.available and not reading.actions.REPAIR.available and state.equipment_service_reading("BAT-A").is_empty(), "Installed tie has supported service operations; unsupported battery does not")
 	var publications := [0]
 	session.readings_changed.connect(func() -> void: publications[0] += 1)
 	session.set_config_paused(true)

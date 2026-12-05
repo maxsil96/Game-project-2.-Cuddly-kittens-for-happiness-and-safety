@@ -33,6 +33,8 @@ static func metadata() -> Dictionary:
 		"revision": _revision()}
 
 static func summary(result: Dictionary) -> String:
+	if result.get("mode") == "shared_graphics_compare":
+		return _shared_graphics_summary(result)
 	if result.get("mode") == "graphical_isolation":
 		return _isolation_summary(result)
 	var lines: Array[String] = ["MERIDIAN // SIMULATION PROFILE",
@@ -152,6 +154,20 @@ static func _isolation_summary(result: Dictionary) -> String:
 			float(graph.get("p99_us", 0)) / 1000.0, float(graph.get("max_gap_us", 0)) / 1000.0, row.advanced_seconds,
 			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
 	lines.append("Omissions are independent frozen comparisons; differences are not additive. Capped samples cannot establish headroom.")
+	return "\n".join(lines) + "\n"
+
+static func _shared_graphics_summary(result: Dictionary) -> String:
+	var lines: Array[String] = ["MERIDIAN // SHARED GRAPHICS COMPARISON",
+		"Protocol: %s / revision: %s / host: %s / GPU: %s" % [result.get("protocol", ""), result.get("revision", ""), result.get("cpu", ""), result.get("gpu", "")],
+		"Window: %s / cap: %s / VSync: %s / palette: %s" % [result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_actual", ""), result.get("palette", "")],
+		"Interrupted: %s / %s" % [result.get("interrupted", true), result.get("error", "")],
+		"Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.",
+		"PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives"]
+	for row in result.get("comparisons", []):
+		lines.append("%s | %d | %s | %.2f | %.2f / %.2f / %.2f / %.2f | %d / %d | %s" % [
+			row.page, row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
+			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
+	lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
 	return "\n".join(lines) + "\n"
 
 static func write(result: Dictionary, override_directory: String = "") -> Dictionary:

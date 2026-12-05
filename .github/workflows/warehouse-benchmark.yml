@@ -1,0 +1,131 @@
+name: Warehouse benchmark
+
+# Investigation-only automatic benchmark. No wall-clock CI threshold.
+on:
+  push:
+    branches: [feature/warehouse]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warehouse-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GODOT_VERSION: '4.7.2'
+      BASE_REVISION: '2e0254ad94f25e6272381b91291258081ce4fd9c'
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@v4
+        with:
+          path: candidate
+      - name: Checkout fixed main baseline
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_REVISION }}
+          path: baseline
+      - name: Install pinned Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/$archive" -o "$RUNNER_TEMP/$archive"
+          unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/bin"
+          mv "$RUNNER_TEMP/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/bin/godot"
+          chmod +x "$RUNNER_TEMP/bin/godot"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Import both revisions and record environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          { godot --version; uname -a; lscpu; git -C baseline rev-parse HEAD; git -C candidate rev-parse HEAD; } > results/environment.txt
+          for revision in baseline candidate; do
+            godot --headless --path "$revision/the-bunker-game" --editor --import 2>&1 | tee "results/$revision-import.log"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:' "results/$revision-import.log"; then exit 1; fi
+          done
+      - name: Matched nominal runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_nominal() {
+            local revision="$1" label="$2" profile="$3"
+            local log="results/$revision-nominal-$label.log"
+            timeout 120s godot --headless --path "$revision/the-bunker-game" --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=bulk --profile="$profile" 2>&1 | tee "$log"
+            grep -Fx 'SUSPENSION_BENCH_RESULT failures=0' "$log"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$log"; then exit 1; fi
+          }
+          # Alternate order to reduce sequential host-load bias.
+          run_nominal baseline 1 0
+          run_nominal candidate 1 0
+          run_nominal candidate 2 0
+          run_nominal baseline 2 0
+          run_nominal baseline 3 0
+          run_nominal candidate 3 0
+          run_nominal baseline profile 1
+          run_nominal candidate profile 1
+      - name: Active warehouse, recovery and endurance
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in active:0 active:1 recovery:1 endurance:0; do
+            workload="${pair%:*}"
+            profile="${pair#*:}"
+            log="results/warehouse-$workload-$profile.log"
+            timeout 240s godot --headless --path candidate/the-bunker-game --script res://tests/warehouse_endurance_benchmark.gd -- --case="$workload" --profile="$profile" 2>&1 | tee "$log"
+            grep -Fx 'WAREHOUSE_BENCH_RESULT failures=0' "$log"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$log"; then exit 1; fi
+          done
+          grep -Fx 'WAREHOUSE_EQUIVALENCE full-state and forecast match' results/warehouse-endurance-0.log
+      - name: Summarize measured timings
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p results
+          python3 - <<'PY' | tee results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib, statistics
+          results = pathlib.Path("results")
+          print("## Warehouse benchmark (headless; no timing threshold)")
+          print("Same runner and pinned Godot; not target-device FPS or ten-hour acceptance.")
+          print()
+          medians = {}
+          for revision in ("baseline", "candidate"):
+              samples = []
+              for i in range(1, 4):
+                  p = results / f"{revision}-nominal-{i}.log"
+                  if p.exists():
+                      for line in p.read_text(errors="replace").splitlines():
+                          if line.startswith("{"):
+                              row = json.loads(line)
+                              if row.get("mode") == "bulk":
+                                  samples.append(row["wall_s"])
+              if samples:
+                  medians[revision] = statistics.median(samples)
+                  print(f"- {revision} nominal 600 s: {samples} s; median {medians[revision]:.4f} s")
+          if len(medians) == 2:
+              print(f"- Candidate median wall-time change: {(medians['candidate']/medians['baseline']-1)*100:+.2f}%")
+          print()
+          for p in sorted(results.glob("warehouse-*.log")):
+              for line in p.read_text(errors="replace").splitlines():
+                  if line.startswith("WAREHOUSE_BENCH "):
+                      row = json.loads(line.split(" ", 1)[1])
+                      print(f"- {p.stem}, restore interval {row['restore_every']}: {row['simulation_s']:.4f} s model work, {row['steps_per_s']:.1f} steps/s, {row['completed_cycles']} cycles, {row['routine_receipts']} routine receipts, {row['repair_receipts']} repairs")
+                  if line.startswith("WAREHOUSE_EQUIVALENCE "):
+                      print("- Endurance: " + line.split(" ", 1)[1])
+          print()
+          print("Raw scope profiles, logs and environment are in the artifact. Missing rows indicate incomplete execution.")
+          PY
+      - name: Preserve raw benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: warehouse-benchmark-${{ github.sha }}
+          path: results/
+          retention-days: 30

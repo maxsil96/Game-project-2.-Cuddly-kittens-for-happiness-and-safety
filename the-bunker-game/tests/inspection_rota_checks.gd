@@ -35,6 +35,9 @@ static func _step(owner: Logistics, fixture: InspectionFixture, first: int, last
 static func run(check: Callable) -> void:
 	var dynamic_rota := Rota.new(["A", "B", "C"])
 	var dynamic_fixture := InspectionFixture.new()
+	check.call(dynamic_rota.received_reading("A", 0, ["A", "C"]).due_at == 60
+		and dynamic_rota.received_reading("C", 0, ["A", "C"]).due_at == 120,
+		"Routine initial due estimates reflect participating roster")
 	for now in range(1, 121):
 		dynamic_rota.advance_interval(6, now, true, dynamic_fixture.acquire, dynamic_fixture.deliver, [], ["A", "C"])
 	check.call(dynamic_fixture.attempts == [{"target": "A", "at": 60}, {"target": "C", "at": 120}],

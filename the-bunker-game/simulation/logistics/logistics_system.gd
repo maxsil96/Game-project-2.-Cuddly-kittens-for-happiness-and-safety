@@ -241,7 +241,7 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 
 # Focused detached projection for equipment details. Do not query full fleet
 # readings or expose an unreported mission through an unavailable bay.
-func target_service_reading(target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+func target_service_reading(target: String, now: int, allocation: Dictionary, eligible: Callable, active_targets: Variant = null) -> Dictionary:
 	if target not in _targets and target not in _repair_targets:
 		return {}
 	var reading := {"actions": {}, "reporting": {}, "missions": [], "inspection": {}}
@@ -269,7 +269,7 @@ func target_service_reading(target: String, now: int, allocation: Dictionary, el
 				"phase": "DISPATCH" if outbound else "WORK",
 				"phase_remaining": remaining - RETURN_SECONDS - (SERVICE_SECONDS if outbound else 0)})
 	# Received inspection evidence and its intended due time survive outages.
-	reading.inspection = _rota.received_reading(target, now)
+	reading.inspection = _rota.received_reading(target, now, active_targets)
 	return reading
 
 func _supports_service(kind: String, target: String) -> bool:
@@ -581,8 +581,8 @@ func routine_capacity() -> int:
 			count += int(_drones[id].routine)
 	return count
 
-func received_inspections(now: int) -> Array[Dictionary]:
-	return _rota.received_readings(now)
+func received_inspections(now: int, active_targets: Variant = null) -> Array[Dictionary]:
+	return _rota.received_readings(now, active_targets)
 
 # Explicit scenario inputs, not operator commands or random degradation.
 # Dock-only damage is separate from the explicit stranding fixture.
@@ -690,7 +690,7 @@ func service_readings(allocation: Dictionary, now: int, active_targets: Variant 
 	if schedule.available:
 		schedule["configured"] = _rota.has_targets()
 		schedule["routine"] = routine_capacity()
-		var inspections := received_inspections(now)
+		var inspections := received_inspections(now, active_targets)
 		var overdue := 0
 		var active_count := 0
 		for record in inspections:

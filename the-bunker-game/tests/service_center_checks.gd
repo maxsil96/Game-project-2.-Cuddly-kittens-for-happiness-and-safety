@@ -9,7 +9,7 @@ static func run(check: Callable) -> void:
 	var reading := state.logistics_readings()
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots.size() == 6 and reading.bays[Logistics.REPAIR_BAY].slots.size() == 6, "Service terminal six observed slots per bay")
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].state == "READY" and reading.bays[Logistics.INSPECTION_BAY].slots[1].state == "CHARGING" and reading.bays[Logistics.INSPECTION_BAY].slots[1].charge_remaining == 20, "Service terminal observed charge state and eligible timer")
-	check.call(reading.schedule.configured and reading.schedule.targets == 1 and reading.schedule.overdue == 0 and reading.material.operational, "Service terminal truthful installed roster and material status")
+	check.call(reading.schedule.configured and reading.schedule.targets == 7 and reading.schedule.overdue == 0 and reading.material.operational, "Service terminal truthful installed roster and material status")
 	for bay_id in Logistics.BAY_IDS:
 		check.call(reading.bays[bay_id].docked == 6 and reading.bays[bay_id].assigned == 6, "Service terminal initial dock occupancy")
 		for row in reading.bays[bay_id].slots:

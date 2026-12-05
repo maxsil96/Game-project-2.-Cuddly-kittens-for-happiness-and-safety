@@ -199,7 +199,7 @@ func equipment_service_reading(target: String) -> Dictionary:
 	var evidence := _equipment_service_evidence(target)
 	if evidence.is_empty():
 		return {}
-	var reading := logistics.target_service_reading(target, scenario_seconds(), logistics_allocation(), equipment_service_authorization)
+	var reading := logistics.target_service_reading(target, scenario_seconds(), logistics_allocation(), equipment_service_authorization, routine_service_targets())
 	if reading.is_empty():
 		return {}
 	reading["outcomes"] = evidence.outcomes

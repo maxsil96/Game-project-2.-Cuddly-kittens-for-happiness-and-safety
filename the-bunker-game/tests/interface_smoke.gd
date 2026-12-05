@@ -3643,6 +3643,10 @@ func _test_warehouse() -> void:
 	tracked.equipment["HND-02"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
 	tracking_view.refresh(tracked, 0, 1)
 	check(tracking_view._carriage_keys[0] == [true, false, "FAULT"], "Warehouse fault glyph is live without cargo telemetry")
+	check(tracking_view._handler_fault_labels[0].visible and tracking_view.is_processing()
+		and is_equal_approx(WarehousePage.fault_pulse_alpha(0.0), 1.0)
+		and is_equal_approx(WarehousePage.fault_pulse_alpha(WarehousePage.FAULT_PULSE_SECONDS * 0.5), WarehousePage.FAULT_PULSE_MIN),
+		"Warehouse retained fault text pulses between readable limits")
 	var last_pose: Dictionary = tracking_view.last_observed_poses["HND-01"].duplicate()
 	var lost := tracked.duplicate(true)
 	lost.equipment["HND-01"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
@@ -3651,6 +3655,7 @@ func _test_warehouse() -> void:
 	tracking_view._process(0.9)
 	check(tracking_view._carriage_keys[0] == [true, false, "LAST POSITION"]
 		and tracking_view.last_observed_poses["HND-01"] == last_pose
+		and not tracking_view._handler_fault_labels[0].visible
 		and not tracking_view.is_processing(), "Warehouse stale fault glyph remains frozen and grey without invented data")
 	var rebuilt := WarehousePage.new()
 	rebuilt.last_observed_poses = tracking_view.last_observed_poses
@@ -3693,8 +3698,20 @@ func _test_warehouse() -> void:
 	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]) == "[SERVICE FAULT]"
 		and WarehousePage.dock_fault_caption(view._readings.equipment["DCK-02"]).is_empty(),
 		"Warehouse powered failed dock reports explicit service fault")
+	check(view._dock_fault_labels[0].visible and not view._dock_fault_labels[1].visible and view.is_processing(),
+		"Warehouse confirmed stationary dock fault activates retained label pulse")
+	var pulse_start: float = view._dock_fault_labels[0].self_modulate.a
+	view._process(WarehousePage.FAULT_PULSE_SECONDS * 0.5)
+	check(not is_equal_approx(view._dock_fault_labels[0].self_modulate.a, pulse_start)
+		and view._dock_fault_labels[0].self_modulate.a >= WarehousePage.FAULT_PULSE_MIN - 0.001
+		and view._dock_layers[0].self_modulate.a == 1.0,
+		"Warehouse pulse changes only label opacity, never the dock artwork")
+	if view._handler_fault_labels[0].visible:
+		check(is_equal_approx(view._handler_fault_labels[0].self_modulate.a, view._dock_fault_labels[0].self_modulate.a),
+			"Warehouse handler and dock fault pulses share one phase")
 	_tap_button_signals(view.hit_buttons["command:DCK-01"])
-	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]).is_empty(),
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]).is_empty()
+		and not view._dock_fault_labels[0].visible,
 		"Warehouse isolated dock does not claim live service fault")
 	_tap_button_signals(view.hit_buttons["command:DCK-01"])
 	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]) == "[SERVICE FAULT]",

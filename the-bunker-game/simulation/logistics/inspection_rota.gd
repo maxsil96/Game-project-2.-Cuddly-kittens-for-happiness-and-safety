@@ -73,23 +73,27 @@ func advance_interval(contributors: int, now: int, reporting: bool, acquire: Cal
 
 # Last RECEIVED evidence and intended due time, never an assertion of live
 # physical condition. Callers must gate live status on the reporting path.
-func _received_at(index: int, now: int) -> Dictionary:
+func _received_at(index: int, now: int, active_targets: Variant = null) -> Dictionary:
 	var target := _targets[index]
 	var last: Dictionary = _latest.get(target, {})
-	var due := _start + ceili(float((index + 1) * NOMINAL_CYCLE) / _targets.size())
+	var active: Array = _targets if active_targets == null else active_targets
+	var active_index := active.find(target)
+	# Initial due estimates reflect the participating roster, not the
+	# entire capability catalogue. Existing evidence keeps its own due date.
+	var due := _start + ceili(float((active_index + 1) * NOMINAL_CYCLE) / active.size()) if active_index >= 0 else _start + NOMINAL_CYCLE
 	if not last.is_empty():
 		due = int(last.acquired_at) + NOMINAL_CYCLE
 	return {"target": target, "last": last.duplicate(), "due_at": due,
 		"overdue_seconds": maxi(0, now - due)}
 
-func received_reading(target: String, now: int) -> Dictionary:
+func received_reading(target: String, now: int, active_targets: Variant = null) -> Dictionary:
 	var index := _targets.find(target)
-	return {} if index < 0 else _received_at(index, now)
+	return {} if index < 0 else _received_at(index, now, active_targets)
 
-func received_readings(now: int) -> Array[Dictionary]:
+func received_readings(now: int, active_targets: Variant = null) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for index in range(_targets.size()):
-		result.append(_received_at(index, now))
+		result.append(_received_at(index, now, active_targets))
 	return result
 
 # A retained successful explicit outcome requires its original finding, or

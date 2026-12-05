@@ -53,6 +53,11 @@ var _hits: Dictionary = {}
 var _command_targets: Dictionary = {}
 var _structure: Node2D
 var _dock_layers: Array[Node2D] = []
+var _dock_fault_labels: Array[Node2D] = []
+var _handler_fault_labels: Array[Node2D] = []
+const FAULT_PULSE_SECONDS := 1.6
+const FAULT_PULSE_MIN := 0.45
+var _fault_pulse_elapsed := 0.0
 var _dock_engaged: Array[bool] = [false, false]
 var _stock_layer: Node2D
 var _readout_layer: Node2D
@@ -99,8 +104,18 @@ func _ready() -> void:
 	_stock_layer = _layer("WarehouseStock", _draw_stock)
 	_readout_layer = _layer("WarehouseReadouts", _draw_readouts)
 	for i in range(2):
+		var label := _layer("DockFaultLabel%d" % (i + 1), _draw_fault_label.bind("[SERVICE FAULT]"))
+		label.hide()
+		_dock_fault_labels.append(label)
+	for i in range(2):
 		var carriage := _layer("Carriage%d" % (i + 1), _draw_carriage.bind(i))
 		_carriages.append(carriage)
+		var label := Node2D.new()
+		label.name = "FaultLabel"
+		carriage.add_child(label)
+		label.draw.connect(_draw_fault_label.bind(label, "[FAULT]"))
+		label.hide()
+		_handler_fault_labels.append(label)
 	_selection_layer = _layer("WarehouseSelection", _draw_selection)
 	for i in range(4):
 		_add_target(Model.RACK_IDS[i], RACKS[i])
@@ -172,6 +187,9 @@ func _layout() -> void:
 		_set_layer_transform(layer, _offset, _scale)
 	for layer in _dock_layers:
 		_set_layer_transform(layer, _offset, _scale)
+	for i in range(2):
+		var rect: Rect2 = DOCK_RECTS[i]
+		_set_layer_transform(_dock_fault_labels[i], _offset + Vector2(rect.get_center().x, rect.end.y + 12.0) * _scale, _scale)
 	for button in hit_buttons.values():
 		button.cancel_command_press()
 	_sync_dynamic()
@@ -638,6 +656,9 @@ func _sync_dynamic() -> void:
 		if VisualRoutes.overlaps(initial[0], initial[1]) or (not _route_search_clear and not VisualRoutes.pair_clear(_motion_entries, _motion_plans, initial, 1.0)):
 			_guard_index = _fallback_index()
 	_apply_carriages(entries)
+	for i in range(2):
+		_dock_fault_labels[i].visible = not dock_fault_caption(_equipment(Model.DOCKS[i])).is_empty()
+	_update_fault_pulse(0.0)
 	_update_motion_processing()
 	for id in _command_targets:
 		var entry := _equipment(id)
@@ -728,6 +749,12 @@ func _apply_carriages(entries: Array) -> void:
 			carriage.rotation = angle
 			carriage.queue_redraw()
 		carriage.visible = visible_pose
+		var fault_label := _handler_fault_labels[i]
+		fault_label.visible = visible_pose and key[2] == "FAULT"
+		if fault_label.visible:
+			var top := carriage_bounds(Vector2.ZERO, angle).position.y
+			fault_label.position = Vector2(0, top - 4.0).rotated(-angle)
+			fault_label.rotation = -angle
 		if key != _carriage_keys[i]:
 			_carriage_keys[i] = key
 			carriage.queue_redraw()
@@ -744,20 +771,44 @@ func _apply_carriages(entries: Array) -> void:
 			if selected_id == id:
 				_selection_layer.queue_redraw()
 
-func _update_motion_processing() -> void:
-	var moving := false
+func _motion_pending() -> bool:
+	if _motion_rate <= 0 or _visual_extra >= 1.0:
+		return false
 	for i in range(2):
 		if not _motion_plans[i].is_empty() and _motion_entries[i].get("status", "") == "ACTIVE":
-			moving = true
-	set_process(is_visible_in_tree() and _motion_rate > 0 and _visual_extra < 1.0 and moving)
+			return true
+	return false
+
+func _fault_pulse_active() -> bool:
+	for i in range(2):
+		if _dock_fault_labels[i].visible or _handler_fault_labels[i].visible:
+			return true
+	return false
+
+static func fault_pulse_alpha(elapsed: float) -> float:
+	return lerpf(FAULT_PULSE_MIN, 1.0, 0.5 + 0.5 * cos(TAU * elapsed / FAULT_PULSE_SECONDS))
+
+# Only retained label CanvasItems change opacity. No geometry rebuild,
+# per-frame owner query, or simulated-time dependency.
+func _update_fault_pulse(delta: float) -> void:
+	_fault_pulse_elapsed = fposmod(_fault_pulse_elapsed + maxf(0.0, delta), FAULT_PULSE_SECONDS) if _fault_pulse_active() else 0.0
+	var alpha := fault_pulse_alpha(_fault_pulse_elapsed)
+	for i in range(2):
+		for label in [_dock_fault_labels[i], _handler_fault_labels[i]]:
+			label.self_modulate = Color(1.0, 1.0, 1.0, alpha if label.visible else 1.0)
+
+func _update_motion_processing() -> void:
+	set_process(is_visible_in_tree() and (_motion_pending() or _fault_pulse_active()))
 
 func _process(delta: float) -> void:
-	if not is_processing() or _motion_rate <= 0 or not is_visible_in_tree():
+	if not is_processing() or not is_visible_in_tree():
 		return
 	# Bounded depiction of the next nominal whole-second work interval.
 	# Freeze at its endpoint if a real publication has not arrived.
-	_visual_extra = minf(1.0, _visual_extra + maxf(0.0, delta) * float(_motion_rate))
-	_apply_carriages([_equipment(Model.Inventory.HANDLERS[0]), _equipment(Model.Inventory.HANDLERS[1])])
+	if _motion_pending():
+		_visual_extra = minf(1.0, _visual_extra + maxf(0.0, delta) * float(_motion_rate))
+		_apply_carriages([_equipment(Model.Inventory.HANDLERS[0]), _equipment(Model.Inventory.HANDLERS[1])])
+	_update_fault_pulse(delta)
 	_update_motion_processing()
 
 func _select(id: String) -> void:
@@ -967,9 +1018,6 @@ func _draw_readouts(layer: Node2D) -> void:
 			dock_status = "UNAVAIL."
 		var fault_caption := dock_fault_caption(dock)
 		_paint_right(layer, DOCK_RECTS[i].end - Vector2(4, 3), dock_status, 10, "alert_warning" if not fault_caption.is_empty() else "muted")
-		if not fault_caption.is_empty():
-			var dock_rect: Rect2 = DOCK_RECTS[i]
-			_paint_center(layer, Vector2(dock_rect.get_center().x, dock_rect.end.y + 12), fault_caption, 10, "alert_warning")
 		entry = _equipment(Model.Inventory.HANDLERS[i])
 		p = PANELS[i].position
 		var job: Dictionary = entry.get("job", {})
@@ -1016,6 +1064,10 @@ func _draw_readouts(layer: Node2D) -> void:
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 
+func _draw_fault_label(layer: Node2D, caption: String) -> void:
+	var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	layer.draw_string(_font, Vector2(-width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, _color("alert_warning"))
+
 func _draw_carriage(layer: Node2D, index: int) -> void:
 	var key: Array = _carriage_keys[index]
 	if key.is_empty() or not key[0]:
@@ -1049,7 +1101,8 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 		var at := Vector2(0, top - 4.0)
 		var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		layer.draw_rect(Rect2(at - Vector2(width * 0.5 + 2, 10), Vector2(width + 4, 13)), _color("panel"))
-		layer.draw_string(_font, at - Vector2(width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, carriage_color)
+		if key[2] == "LAST POSITION":
+			layer.draw_string(_font, at - Vector2(width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, carriage_color)
 	layer.draw_set_transform(Vector2.ZERO)
 
 func _draw_selection(layer: Node2D) -> void:

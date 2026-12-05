@@ -204,7 +204,9 @@ func equipment_service_reading(target: String) -> Dictionary:
 		return {}
 	reading["outcomes"] = evidence.outcomes
 	if target != Electrical.TIE_SERVICE_TARGET:
-		reading["condition"] = warehouse.service_condition(target)
+		var assessment := warehouse.service_assessment(target)
+		reading["condition"] = assessment.condition
+		reading["assessment"] = assessment
 		reading["local_coverage"] = warehouse.local_coverage(target)
 		reading["local_inspection"] = warehouse.local_inspection_reading(target, warehouse_allocation())
 	reading["now"] = scenario_seconds()
@@ -517,16 +519,20 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				profiler.end_scope()
 			if profiler != null:
+				profiler.begin_scope("warehouse.advance")
+			# Consume the captured allocation before external repair callbacks
+			# can change warehouse eligibility or simultaneous-recovery demand.
+			# Restored machinery first participates in the following interval.
+			var external_targets := routine_service_targets()
+			var warehouse_advanced := warehouse.advance_interval(allocation, scenario_seconds() + 1)
+			assert(warehouse_advanced, "Invalid warehouse interval allocation")
+			if profiler != null:
+				profiler.end_scope()
 				profiler.begin_scope("logistics.advance")
 			var logistics_advanced := logistics.advance_interval(allocation, scenario_seconds() + 1,
 				_acquire_equipment_finding, _receive_equipment_inspection,
-				_complete_equipment_repair, _receive_equipment_outcome, routine_service_targets())
+				_complete_equipment_repair, _receive_equipment_outcome, external_targets)
 			assert(logistics_advanced, "Invalid logistics interval allocation")
-			if profiler != null:
-				profiler.end_scope()
-				profiler.begin_scope("warehouse.advance")
-			var warehouse_advanced := warehouse.advance_interval(allocation, scenario_seconds() + 1)
-			assert(warehouse_advanced, "Invalid warehouse interval allocation")
 			if profiler != null:
 				profiler.end_scope()
 			_stepped_seconds += 1

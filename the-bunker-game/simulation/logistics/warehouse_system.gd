@@ -73,7 +73,7 @@ func _init(start_time: int = 0) -> void:
 	for id in Inventory.HANDLERS:
 		_parking[id] = {"mode": "PARKED", "remaining": 0, "shutdown": false, "origin": {}}
 		_maintenance[id] = {"phase": "IDLE", "remaining": 0}
-		_local_inspections[id] = {"due_at": _initial_inspection_due(id), "last": {}}
+		_local_inspections[id] = {"due_at": _initial_inspection_due(id), "last": {}, "recovery_last": {}, "repair": {}}
 		_routes[id] = {"work": {}, "travel": {}, "timing": {"empty": {}, "loaded": {}, "travel": {}}, "blocked": false, "retrieval_start": {}}
 
 static func handoff_seconds(_units: int) -> int:
@@ -157,15 +157,32 @@ func _cancel_uncovered_routine(dock: String) -> void:
 	if not local_coverage(dock) and _maintenance[handler].phase == "ROUTINE":
 		_maintenance[handler] = {"phase": "IDLE", "remaining": 0}
 
-# Received pair-check evidence remains separate from the external rota.
+# Routine pair checks cover both assemblies; recovery inspection/repair
+# covers the handler drive only. Neither refreshes the external rota.
+func _local_finding(target: String) -> Dictionary:
+	if target not in LOCAL_TARGETS:
+		return {}
+	var handler := handler_for_dock(target) if target in DOCKS else target
+	var record: Dictionary = _local_inspections[handler]
+	var last: Dictionary = record.last
+	var recovery: Dictionary = record.recovery_last
+	if target in Inventory.HANDLERS and not recovery.is_empty() and (last.is_empty() or recovery.acquired_at > last.acquired_at):
+		last = recovery
+	return last
+
 # Only a currently supplied dock can report live inspection progress.
+# Historical evidence was received at the supplied completion boundary.
 func local_inspection_reading(target: String, allocation: Dictionary) -> Dictionary:
 	if target not in LOCAL_TARGETS:
 		return {}
 	var handler := handler_for_dock(target) if target in DOCKS else target
 	var dock := dock_for_handler(handler)
-	var result: Dictionary = _local_inspections[handler].duplicate(true)
-	result["reporting"] = _supplied(dock, allocation)
+	var record: Dictionary = _local_inspections[handler]
+	var result := {"due_at": record.due_at, "last": _local_finding(target).duplicate(),
+		"routine_last": record.last.duplicate(), "reporting": _supplied(dock, allocation)}
+	if target in Inventory.HANDLERS:
+		result["recovery_last"] = record.recovery_last.duplicate()
+		result["repair"] = record.repair.duplicate()
 	if result.reporting:
 		result["maintenance"] = _maintenance[handler].duplicate()
 	return result
@@ -197,13 +214,36 @@ func acquire_service_finding(target: String, _now: int) -> String:
 		return ""
 	return FINDING_FAULT if _faults[target] else FINDING_CLEAR
 
-func service_condition(target: String) -> String:
+# One evidence precedence rule for both operator readouts and authorization.
+# Keep the raw external receipt intact for cross-owner rota validation.
+# The coordinator commits external acquisition after local advancement;
+# an equally dated external finding/outcome wins the stable tie.
+func service_assessment(target: String) -> Dictionary:
 	var evidence: Dictionary = _service_evidence.get(target, {})
 	var last: Dictionary = evidence.get("last", {})
-	var repair: Dictionary = evidence.get("outcomes", {}).get("REPAIR", {})
-	if not repair.is_empty() and repair.success and (last.is_empty() or repair.completed_at >= last.acquired_at):
-		return "VERIFY AFTER REPAIR"
-	return last.get("finding", "NOT ASSESSED")
+	var source := "" if last.is_empty() else "EXTERNAL"
+	var local := _local_finding(target)
+	if not local.is_empty() and (last.is_empty() or local.acquired_at > last.acquired_at):
+		last = local
+		source = "LOCAL"
+	var external_repair: Dictionary = evidence.get("outcomes", {}).get("REPAIR", {})
+	var local_repair: Dictionary = _local_inspections[target].repair if target in Inventory.HANDLERS else {}
+	var repair := external_repair
+	var repair_source := "" if repair.is_empty() else "EXTERNAL"
+	if not local_repair.is_empty() and (repair.is_empty() or local_repair.completed_at > repair.completed_at):
+		repair = local_repair
+		repair_source = "LOCAL"
+	var condition: String = last.get("finding", "NOT ASSESSED")
+	# A failed later mission does not invalidate a previously received
+	# successful local repair. A new physical finding can supersede it.
+	for result in [external_repair, local_repair]:
+		if not result.is_empty() and result.success and (last.is_empty() or result.completed_at >= last.acquired_at):
+			condition = "VERIFY AFTER REPAIR"
+	return {"last": last.duplicate(), "source": source, "repair": repair.duplicate(),
+		"repair_source": repair_source, "condition": condition}
+
+func service_condition(target: String) -> String:
+	return service_assessment(target).condition
 
 func service_authorization(kind: String, target: String, _now: int) -> bool:
 	if target not in EXTERNAL_TARGETS or local_coverage(target):
@@ -811,14 +851,17 @@ func advance_interval(allocation: Dictionary, now: int = 0) -> bool:
 				if maintenance.phase == "ROUTINE":
 					# Both mechanisms pass the currently modeled covered checks.
 					# No receipt exists before all supplied work is complete.
-					_local_inspections[id] = {"due_at": now + ROUTINE_INSPECTION_INTERVAL,
-						"last": {"acquired_at": now, "finding": FINDING_CLEAR}}
+					_local_inspections[id].due_at = now + ROUTINE_INSPECTION_INTERVAL
+					_local_inspections[id].last = {"acquired_at": now, "finding": FINDING_CLEAR}
 					_maintenance[id] = {"phase": "IDLE", "remaining": 0}
 				elif maintenance.phase == "INSPECT":
+					assert(_faults[id])
+					_local_inspections[id].recovery_last = {"acquired_at": now, "finding": FINDING_FAULT}
 					_maintenance[id] = {"phase": "REPAIR", "remaining": LOCAL_REPAIR_SECONDS}
 				else:
 					assert(maintenance.phase == "REPAIR" and parking.mode == "PARKED")
 					_faults[id] = false
+					_local_inspections[id].repair = {"completed_at": now, "success": true}
 					_maintenance[id] = {"phase": "IDLE", "remaining": 0}
 				_dirty = true
 	# Retrieval movement can change the fault exclusion at the committed
@@ -1021,8 +1064,17 @@ func restore_state(state: Dictionary, now: int = -1) -> bool:
 		return false
 	for id in Inventory.HANDLERS:
 		var record: Variant = local_state.get(id)
-		if not record is Dictionary or record.size() != 2 or not record.get("due_at") is int or not _valid_service_last(record.get("last")):
+		if not record is Dictionary or record.size() != 4 or not record.get("due_at") is int or not _valid_service_last(record.get("last")) or not _valid_service_last(record.get("recovery_last")) or not record.get("repair") is Dictionary:
 			return false
+		var recovery: Dictionary = record.recovery_last
+		var repair: Dictionary = record.repair
+		if not recovery.is_empty() and (recovery.finding != FINDING_FAULT or (now >= 0 and (recovery.acquired_at < _inspection_start + LOCAL_INSPECTION_SECONDS or recovery.acquired_at > now))):
+			return false
+		if not repair.is_empty():
+			if recovery.is_empty() or repair.size() != 2 or not repair.get("completed_at") is int or repair.completed_at < 0 or not repair.get("success") is bool or not repair.success:
+				return false
+			if now >= 0 and (repair.completed_at < _inspection_start + LOCAL_INSPECTION_SECONDS + LOCAL_REPAIR_SECONDS or repair.completed_at > now or (repair.completed_at >= recovery.acquired_at and repair.completed_at < recovery.acquired_at + LOCAL_REPAIR_SECONDS)):
+				return false
 		if record.last.is_empty():
 			if record.due_at != _initial_inspection_due(id):
 				return false
@@ -1061,6 +1113,11 @@ func restore_state(state: Dictionary, now: int = -1) -> bool:
 		var service_max: int = LOCAL_INSPECTION_SECONDS if service_phase in ["INSPECT", "ROUTINE"] else (LOCAL_REPAIR_SECONDS if service_phase == "REPAIR" else 0)
 		if (service_max == 0 and maintenance.remaining != 0) or (service_max > 0 and (maintenance.remaining <= 0 or maintenance.remaining > service_max)):
 			return false
+		if service_phase == "REPAIR":
+			var recovery: Dictionary = local_state[id].recovery_last
+			var repair: Dictionary = local_state[id].repair
+			if recovery.is_empty() or (now >= 0 and (now < recovery.acquired_at + LOCAL_REPAIR_SECONDS - maintenance.remaining or (not repair.is_empty() and repair.completed_at >= recovery.acquired_at))):
+				return false
 		if state.faults[id]:
 			if mode not in ["PARKED", "RETRIEVE"] or (mode == "RETRIEVE" and service_phase != "IDLE") or (mode == "PARKED" and service_phase not in ["INSPECT", "REPAIR"]):
 				return false

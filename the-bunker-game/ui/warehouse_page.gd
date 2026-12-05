@@ -280,19 +280,20 @@ func _refresh_maintenance_details(target: String) -> void:
 			["DEL / DEMAND", "%.1f / %.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)]]]
 	rows.append(["COVERAGE", "LOCAL DOCK" if service.local_coverage else "EXTERNAL"])
 	var inspection: Dictionary = service.inspection
-	var last: Dictionary = inspection.last
+	var assessment: Dictionary = service.assessment
+	var last: Dictionary = assessment.last
 	var epoch: int = service.epoch_unix
 	var due: int = inspection.due_at
 	var now: int = service.now
 	var local: Dictionary = service.get("local_inspection", {})
 	var local_covered: bool = service.local_coverage and not local.is_empty()
-	var source := "EXTERNAL"
+	var source: String = assessment.source
 	if local_covered:
 		due = local.due_at
-		source = "EXTERNAL HISTORY" if not last.is_empty() else "LOCAL DOCK"
-	if not local.is_empty() and not local.last.is_empty() and (last.is_empty() or local.last.acquired_at >= last.acquired_at):
-		last = local.last
+	if source == "LOCAL":
 		source = "LOCAL DOCK" if local_covered else "LOCAL HISTORY"
+	elif source == "EXTERNAL" and local_covered:
+		source = "EXTERNAL HISTORY"
 	var due_text := ("OVERDUE %ds" % (now - due)) if now > due else ("IN %ds" % (due - now))
 	var active := "NO ACTIVE WORK REPORTED"
 	for mission in service.missions:
@@ -310,14 +311,21 @@ func _refresh_maintenance_details(target: String) -> void:
 	for kind in ["INSPECT", "REPAIR"]:
 		if actions[kind].reason == "EQUIPMENT NOT AUTHORIZED":
 			actions[kind].reason = "LOCAL COVERAGE" if service.local_coverage else ("NO ELIGIBLE DIAGNOSED FAULT / ACCESS" if kind == "REPAIR" else "NOT AUTHORIZED")
+	var inspect_result: Dictionary = service.outcomes.get("INSPECT", {})
+	var inspect_label := "INSPECT RESULT"
+	var local_last: Dictionary = local.get("last", {})
+	if not local_last.is_empty() and (inspect_result.is_empty() or local_last.acquired_at > inspect_result.completed_at):
+		inspect_result = {"success": true, "completed_at": local_last.acquired_at}
+		inspect_label = "INSPECT / LOCAL"
+	var repair_label := "REPAIR / LOCAL" if assessment.repair_source == "LOCAL" else "REPAIR RESULT"
 	_maintenance.set_details({"id": target, "name": name, "rows": rows,
-		"condition": ("SEE LOCAL FINDING" if local_covered else service.condition), "inspection": last.get("finding", "NO REPORT RECEIVED"),
+		"condition": service.condition, "inspection": last.get("finding", "NO REPORT RECEIVED"),
 		"servicing": ("LOCAL / DOCK" if local_covered else "EXTERNAL / DRONES"), "inspection_rows": [
-			["LAST FINDING" if local.is_empty() else "LAST / " + source, last.get("finding", "NO REPORT RECEIVED")],
+			["LAST FINDING" if source.is_empty() or local.is_empty() else "LAST / " + source, last.get("finding", "NO REPORT RECEIVED")],
 			["ACQUIRED", "—" if last.is_empty() else _service_stamp(epoch, last.acquired_at)],
 			["NEXT DUE", due_text]],
-		"service_rows": [["MISSION", active], ["INSPECT RESULT", _service_result(service.outcomes.get("INSPECT", {}), epoch)],
-			["REPAIR RESULT", _service_result(service.outcomes.get("REPAIR", {}), epoch)]],
+		"service_rows": [["MISSION", active], [inspect_label, _service_result(inspect_result, epoch)],
+			[repair_label, _service_result(assessment.repair, epoch)]],
 		"actions": actions, "reporting": service.reporting})
 
 func _warehouse_visibility() -> void:

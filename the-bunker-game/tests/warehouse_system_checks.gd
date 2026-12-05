@@ -266,6 +266,7 @@ static func _test_recovery_paths(check: Callable) -> void:
 
 static func run(check: Callable) -> void:
 	_test_periodic_local_inspections(check)
+	_test_local_recovery_evidence(check)
 	_test_rail_identity(check)
 	_test_obstructions(check)
 	_test_recovery_paths(check)
@@ -579,6 +580,7 @@ static func run_station(check: Callable) -> void:
 		check.call(not State.new().restore_candidate(bad).is_empty(), "Warehouse station rejects corrupt phase")
 	session.free()
 	_test_external_servicing(check)
+	_test_external_repair_boundary(check)
 
 static func _test_external_servicing(check: Callable) -> void:
 	var session := Session.new()
@@ -726,3 +728,130 @@ static func _test_periodic_local_inspections(check: Callable) -> void:
 		check.call(state.export_state() == station_restored.export_state()
 			and state.equipment_service_reading(dock).local_inspection.last.acquired_at == State.SCENARIO_START_SECONDS + due + Warehouse.LOCAL_INSPECTION_SECONDS,
 			"Warehouse station partitioned inspection continuation and receipt timestamp")
+
+# Restore a failed dock during a conflicting retrieval interval. The
+# pre-completion DCK-02 allocation is still authoritative for that second.
+static func _test_external_repair_boundary(check: Callable) -> void:
+	var session := Session.new()
+	var state := session.state
+	var owner := state.warehouse
+	var first_dock := Warehouse.DOCKS[0]
+	var second_dock := Warehouse.DOCKS[1]
+	var setup := owner.set_enabled(H1, false) and owner.begin_receipt(E, 20)
+	state.refresh_communications_power()
+	state.advance(float(Warehouse.EXTERNAL_HANDOFF_SECONDS + 6))
+	setup = setup and owner.request_outbound(M, 20) and owner.set_enabled(H1, true)
+	state.refresh_communications_power()
+	state.advance(1.0)
+	setup = setup and owner.set_dock_fault_for_scenario(first_dock, true) and owner.fail_drive_for_scenario(H1) and owner.fail_drive_for_scenario(H2)
+	state.refresh_communications_power()
+	# Hold the second dock without losing coverage or changing eligibility.
+	setup = setup and state.electrical.set_connected("FDR-02", false) and state.electrical.assign_consumer(second_dock, "FDR-02")
+	state.refresh_communications_power()
+	var before := owner.export_state()
+	var shadow := Warehouse.new(State.SCENARIO_START_SECONDS)
+	var conflict := shadow.restore_state(before, state.scenario_seconds()) and shadow.set_dock_fault_for_scenario(first_dock, false)
+	check.call(setup and conflict and owner.requested_kw(second_dock) == Warehouse.DOCK_ACTIVE_KW
+		and shadow.requested_kw(second_dock) == Warehouse.DOCK_STANDBY_KW,
+		"Warehouse external repair fixture changes a conflicting retrieval from active to interlock")
+	if not setup or not conflict or shadow.requested_kw(second_dock) != Warehouse.DOCK_STANDBY_KW:
+		session.free()
+		return
+	var inspected := session.equipment_service_command("INSPECT", first_dock).accepted
+	check.call(inspected, "Warehouse conflicting dock inspection dispatched")
+	state.advance(40.0)
+	var dispatched := session.equipment_service_command("REPAIR", first_dock).accepted
+	check.call(dispatched, "Warehouse conflicting dock repair dispatched")
+	if not dispatched:
+		session.free()
+		return
+	state.advance(39.0)
+	check.call(owner.export_state().parking == before.parking and owner.export_state().faults[first_dock],
+		"Warehouse both recovery clocks held until final repair boundary")
+	check.call(state.electrical.assign_consumer(second_dock, Warehouse.DEFAULT_FEEDER), "Warehouse restore second dock supply")
+	state.refresh_communications_power()
+	check.call(state.electrical.consumer_reading(second_dock).delivered_kw == Warehouse.DOCK_ACTIVE_KW,
+		"Warehouse captured second dock active allocation before repair")
+	var snapshot := state.export_state()
+	var restored := State.new()
+	var problem := restored.restore_candidate(snapshot)
+	check.call(problem.is_empty(), "Warehouse conflicting repair boundary restore: " + problem)
+	state.advance(1.0)
+	var after := owner.export_state()
+	check.call(not after.faults[first_dock]
+		and after.parking[H1].remaining == before.parking[H1].remaining
+		and after.parking[H2].remaining == int(before.parking[H2].remaining) - 1
+		and after.inventory == before.inventory
+		and owner.service_evidence(first_dock).outcomes.REPAIR.success,
+		"Warehouse repair cannot retroactively revoke the other dock's elapsed retrieval or start its own")
+	if problem.is_empty():
+		restored.advance(1.0)
+		check.call(restored.export_state() == state.export_state(), "Warehouse repair/interlock boundary restores deterministically")
+	session.free()
+
+static func _test_local_recovery_evidence(check: Callable) -> void:
+	var owner := Warehouse.new()
+	var dock := Warehouse.DOCKS[0]
+	check.call(owner.set_enabled(dock, false) and owner.fail_drive_for_scenario(H1)
+		and owner.receive_service_inspection({"target": H1, "acquired_at": 1, "finding": owner.acquire_service_finding(H1, 1)})
+		and owner.service_authorization("REPAIR", H1, 1), "Warehouse external diagnosis initially authorizes repair")
+	check.call(owner.set_enabled(dock, true), "Warehouse restore local coverage for evidence fixture")
+	for i in range(Warehouse.LOCAL_INSPECTION_SECONDS - 1):
+		_local_tick(owner, 1 + i)
+	check.call(owner.local_inspection_reading(H1, {}).last.is_empty(),
+		"Warehouse recovery inspection emits no premature finding")
+	_local_tick(owner, 5)
+	var local := owner.local_inspection_reading(H1, {})
+	check.call(local.last == {"acquired_at": 6, "finding": Warehouse.FINDING_FAULT}
+		and local.recovery_last == local.last and local.repair.is_empty()
+		and local.due_at == Warehouse.ROUTINE_INSPECTION_INTERVAL
+		and owner.local_inspection_reading(dock, {}).last.is_empty(),
+		"Warehouse completed recovery inspection diagnoses handler only and preserves periodic schedule")
+	var saved := owner.export_state()
+	var restored := Warehouse.new()
+	check.call(restored.restore_state(saved, 6), "Warehouse recovery finding restores during repair")
+	var bad := saved.duplicate(true)
+	bad.local_inspections[H1].recovery_last.acquired_at = 7
+	check.call(not Warehouse.new().restore_state(bad, 6), "Warehouse rejects future local recovery finding")
+	bad = saved.duplicate(true)
+	bad.local_inspections[H1].recovery_last = {}
+	check.call(not Warehouse.new().restore_state(bad, 6), "Warehouse rejects local repair without inspection evidence")
+	for i in range(Warehouse.LOCAL_REPAIR_SECONDS - 1):
+		_local_tick(owner, 6 + i)
+		_local_tick(restored, 6 + i)
+	check.call(owner.service_assessment(H1).condition == Warehouse.FINDING_FAULT
+		and owner.local_inspection_reading(H1, {}).repair.is_empty(),
+		"Warehouse repair outcome is not emitted before physical completion")
+	_local_tick(owner, 15)
+	_local_tick(restored, 15)
+	var assessed := owner.service_assessment(H1)
+	check.call(owner.export_state() == restored.export_state()
+		and assessed.last.finding == Warehouse.FINDING_FAULT and assessed.source == "LOCAL"
+		and assessed.repair == {"completed_at": 16, "success": true} and assessed.repair_source == "LOCAL"
+		and assessed.condition == "VERIFY AFTER REPAIR",
+		"Warehouse completed repair records outcome without inventing a clear finding")
+	check.call(owner.set_enabled(dock, false) and not owner.service_authorization("REPAIR", H1, 16)
+		and owner.service_evidence(H1).last.finding == Warehouse.FINDING_FAULT,
+		"Warehouse newer local recovery supersedes obsolete external diagnosis without rewriting external history")
+	var delayed := {"target": H1, "acquired_at": 3, "finding": Warehouse.FINDING_FAULT}
+	check.call(owner.receive_service_inspection(delayed) and not owner.service_authorization("REPAIR", H1, 17)
+		and owner.service_assessment(H1).source == "LOCAL", "Warehouse delayed older external report cannot revive diagnosis")
+	check.call(owner.set_enabled(dock, true), "Warehouse reestablish periodic local coverage")
+	for i in range(Warehouse.LOCAL_INSPECTION_SECONDS):
+		_local_tick(owner, Warehouse.ROUTINE_INSPECTION_INTERVAL + i)
+	assessed = owner.service_assessment(H1)
+	check.call(assessed.last.finding == Warehouse.FINDING_CLEAR and assessed.condition == Warehouse.FINDING_CLEAR
+		and owner.local_inspection_reading(dock, {}).last == assessed.last
+		and owner.local_inspection_reading(H1, {}).recovery_last.acquired_at == 6,
+		"Warehouse subsequent routine check verifies repair while retaining recovery history")
+	check.call(owner.set_enabled(dock, false) and not owner.service_authorization("REPAIR", H1, 305),
+		"Warehouse newer clear local finding denies superseded external diagnosis after coverage loss")
+	check.call(owner.fail_drive_for_scenario(H1)
+		and owner.receive_service_inspection({"target": H1, "acquired_at": 306, "finding": owner.acquire_service_finding(H1, 306)})
+		and owner.service_authorization("REPAIR", H1, 306)
+		and owner.service_assessment(H1).source == "EXTERNAL", "Warehouse newer external fault supersedes local history")
+	saved = owner.export_state()
+	check.call(Warehouse.new().restore_state(saved, 306), "Warehouse mixed local/external history restores")
+	bad = saved.duplicate(true)
+	bad.local_inspections[H1].repair.completed_at = 7
+	check.call(not Warehouse.new().restore_state(bad, 306), "Warehouse rejects repair outcome before supplied work can complete")

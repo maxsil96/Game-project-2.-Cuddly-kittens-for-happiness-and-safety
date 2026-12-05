@@ -504,6 +504,7 @@ static func _test_local_recovery(check: Callable) -> void:
 		and owner.requested_kw(H1) == 0.0, "Warehouse independent dock repairs isolated parked handler without enabling it")
 
 static func run_station(check: Callable) -> void:
+	_test_idle_demand_reuse(check)
 	var session := Session.new()
 	var state := session.state
 	var initial := state.warehouse.export_state()
@@ -855,3 +856,59 @@ static func _test_local_recovery_evidence(check: Callable) -> void:
 	bad = saved.duplicate(true)
 	bad.local_inspections[H1].repair.completed_at = 7
 	check.call(not Warehouse.new().restore_state(bad, 306), "Warehouse rejects repair outcome before supplied work can complete")
+
+# Paired station run covers changes that must invalidate the idle proof:
+# electrical supply, elapsed inspection deadline, input, and restored state.
+static func _test_idle_demand_reuse(check: Callable) -> void:
+	var optimized := State.new()
+	var reference := State.new()
+	reference.warehouse.force_uncached_demand_for_test = true
+	reference.electrical.force_linear_consumer_lookup_for_test = true
+	var before := optimized.export_state()
+	check.call(reference.restore_candidate(before).is_empty(), "Warehouse idle reference fixture restores")
+	reference.warehouse.force_uncached_demand_for_test = true
+	reference.electrical.force_linear_consumer_lookup_for_test = true
+	optimized.refresh_communications_power()
+	reference.refresh_communications_power()
+	check.call(optimized.warehouse.can_skip_idle_reconcile(optimized.scenario_seconds())
+		and not reference.warehouse.can_skip_idle_reconcile(reference.scenario_seconds()),
+		"Warehouse idle proof admits reuse only on optimized path")
+	var identical := true
+	for second in range(390):
+		for state in [optimized, reference]:
+			if second == 10:
+				state.electrical.set_connected("FDR-03", false)
+				state.refresh_communications_power()
+			elif second == 20:
+				state.electrical.set_connected("FDR-03", true)
+				state.refresh_communications_power()
+			elif second == 30:
+				state.warehouse.begin_receipt(E, 20)
+				state.warehouse.request_outbound(M, 20)
+				state.refresh_communications_power()
+			elif second == 290:
+				state.warehouse.set_enabled("DCK-01", false)
+				state.refresh_communications_power()
+			elif second == 310:
+				state.warehouse.set_enabled("DCK-01", true)
+				state.refresh_communications_power()
+			state.advance(1.0)
+		identical = identical and optimized.export_state() == reference.export_state() and optimized.electrical.readings() == reference.electrical.readings()
+		if not identical:
+			break
+	check.call(identical, "Warehouse cached and uncached demand paths match every supplied boundary")
+	check.call(optimized.warehouse.export_state().inventory.stored[E] == 100
+		and optimized.warehouse.export_state().inventory.dispatch[M] == 20
+		and not optimized.warehouse.local_inspection_reading(H1, {}).last.is_empty()
+		and not optimized.warehouse.local_inspection_reading(H2, {}).last.is_empty(),
+		"Warehouse idle reuse fixture actually exercises custody and both scheduled inspections")
+	var snapshot := optimized.export_state()
+	var restored := State.new()
+	var problem := restored.restore_candidate(snapshot)
+	check.call(problem.is_empty() and restored.export_state() == snapshot
+		and restored.electrical.readings() == optimized.electrical.readings(),
+		"Warehouse demand and consumer indices reconstruct after restore: " + problem)
+	if problem.is_empty():
+		optimized.advance(10.0)
+		restored.advance(10.0)
+		check.call(restored.export_state() == optimized.export_state(), "Warehouse restored derived state preserves continuation")

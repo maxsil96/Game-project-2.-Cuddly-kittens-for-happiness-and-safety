@@ -60,6 +60,11 @@ func _measure(baseline: Dictionary, case_id: String, seconds: int, instrumented:
 	var problem := state.restore_candidate(baseline)
 	if not problem.is_empty():
 		return _failure("baseline restore: " + problem)
+	# Endurance reference uses the prior scalar calculations and linear
+	# registry scans, in addition to reconstructing runtime state at saves.
+	var reference := restore_every > 0
+	state.warehouse.force_uncached_demand_for_test = reference
+	state.electrical.force_linear_consumer_lookup_for_test = reference
 	var preview := Preview.new()
 	if not preview.start(state.warehouse):
 		return _failure("traffic setup")
@@ -137,6 +142,8 @@ func _measure(baseline: Dictionary, case_id: String, seconds: int, instrumented:
 			if not problem.is_empty() or candidate.export_state() != checkpoint:
 				return _failure("checkpoint restore at %d: %s" % [second + 1, problem])
 			state = candidate
+			state.warehouse.force_uncached_demand_for_test = reference
+			state.electrical.force_linear_consumer_lookup_for_test = reference
 			state.set_profiler(capture)
 			restores += 1
 			before = state.warehouse.export_state()
@@ -149,7 +156,7 @@ func _measure(baseline: Dictionary, case_id: String, seconds: int, instrumented:
 	if repair_receipts != fault_count or before.faults["HND-01"] or before.faults["HND-02"]:
 		return _failure("expected completed local recoveries: %d / %d (last fixture %d)" % [repair_receipts, fault_count, fault_index])
 	var metrics := {"case": case_id, "seconds": seconds, "instrumented": instrumented,
-		"restore_every": restore_every, "restores": restores, "wall_s": wall_us / 1000000.0,
+		"restore_every": restore_every, "restores": restores, "reference_lookup": reference, "wall_s": wall_us / 1000000.0,
 		"simulation_s": work_us / 1000000.0, "fixture_s": fixture_us / 1000000.0,
 		"checks_s": check_us / 1000000.0, "steps_per_s": seconds * 1000000.0 / maxf(1.0, float(work_us)),
 		"completed_cycles": preview.completed_cycles, "active_seconds": active_seconds,

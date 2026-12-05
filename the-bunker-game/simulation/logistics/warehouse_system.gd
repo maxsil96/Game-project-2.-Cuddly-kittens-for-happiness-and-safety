@@ -55,9 +55,42 @@ var _local_inspections: Dictionary = {}
 var _inspection_start: int
 var _service_evidence: Dictionary = {}
 var _outbound_streak := 0
-var _dirty := true
+# Runtime-only derived demand and proof of no assignment work. A timer
+# decrement alone does not change demand, except retrieval (which changes
+# swept interlock eligibility and already dirties reconciliation).
+var _demand_cache: Dictionary = {}
+var _idle_quiescent := false
+var force_uncached_demand_for_test := false
+var _dirty := true:
+	set(value):
+		_dirty = value
+		if value:
+			_invalidate_demand()
 var _last_ready: Array = []
 var _last_stations: Array = []
+
+func _invalidate_demand() -> void:
+	_demand_cache.clear()
+	_idle_quiescent = false
+
+# A previously reconciled, parked, empty-work owner cannot admit any
+# assignment in response to changed supply. Still check both due times.
+# Commands, receipts, failures, recovery and restore revoke this proof.
+func can_skip_idle_reconcile(now: int) -> bool:
+	return not force_uncached_demand_for_test and _idle_quiescent and not _dirty \
+		and now < int(_local_inspections["HND-01"].due_at) and now < int(_local_inspections["HND-02"].due_at)
+
+func _update_idle_proof() -> void:
+	_idle_quiescent = false
+	if _dirty or not _timers.is_empty() or _outbound_streak != 0:
+		return
+	for id in Inventory.HANDLERS:
+		if _faults[id] or _parking[id].mode != "PARKED" or _maintenance[id].phase != "IDLE":
+			return
+	for category in Inventory.CATEGORIES:
+		if int(_demand[category]) != 0 or _inventory.available_receiving(category) != 0:
+			return
+	_idle_quiescent = true
 
 func _init(start_time: int = 0) -> void:
 	_inspection_start = start_time
@@ -539,6 +572,8 @@ func _refresh_rail_constraints() -> bool:
 		if record.blocked != blocked:
 			record.blocked = blocked
 			changed = true
+	if changed:
+		_invalidate_demand()
 	return changed
 
 func _work_anchor(id: String, job: Dictionary, remaining: int) -> Dictionary:
@@ -562,6 +597,7 @@ func rail_anchor(id: String) -> Dictionary:
 	return {}
 
 func _set_motion(id: String, mode: String, remaining: int = 0, origin: Dictionary = {}) -> void:
+	_invalidate_demand()
 	var parking: Dictionary = _parking[id]
 	if mode in ["RETURN", "RETRIEVE", "REDEPLOY"]:
 		var departure := rail_anchor(id)
@@ -611,6 +647,7 @@ func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPAT
 	for id in Inventory.HANDLERS:
 		if _routine_due(id, now) and _parking[id].mode == "PARKED" and _maintenance[id].phase == "IDLE":
 			_maintenance[id] = {"phase": "ROUTINE", "remaining": LOCAL_INSPECTION_SECONDS}
+			_invalidate_demand()
 			routine_started = true
 	var ready: Array = []
 	for id in Inventory.HANDLERS:
@@ -621,6 +658,8 @@ func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPAT
 	_last_ready = ready
 	_last_stations = ready_stations.duplicate()
 	_dirty = false
+	# Full reconciliation may admit work or revise an effective path.
+	_invalidate_demand()
 	var changed := _refresh_rail_constraints() or routine_started
 	var eligible: Array = []
 	for id in Inventory.HANDLERS:
@@ -682,7 +721,9 @@ func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPAT
 		if _parking[id].mode == "AWAY":
 			_start_return(id, _parking[id].origin)
 			changed = true
-	return _refresh_rail_constraints() or changed
+	changed = _refresh_rail_constraints() or changed
+	_update_idle_proof()
+	return changed
 
 func _work_available(id: String) -> bool:
 	if not _usable(id) or not _timers.has(id):
@@ -705,6 +746,13 @@ func _phase_available(id: String) -> bool:
 	return _work_available(id)
 
 func requested_kw(id: String) -> float:
+	if force_uncached_demand_for_test or id not in CONSUMERS:
+		return _calculate_requested_kw(id)
+	if not _demand_cache.has(id):
+		_demand_cache[id] = _calculate_requested_kw(id)
+	return float(_demand_cache[id])
+
+func _calculate_requested_kw(id: String) -> float:
 	if id not in CONSUMERS or not _usable(id):
 		return 0.0
 	if id in DOCKS:

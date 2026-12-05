@@ -140,7 +140,8 @@ func _collect_communications_requests() -> Array[Dictionary]:
 	assert(accepted, "Invalid station power requests")
 	# Admit new handling tasks at the solved readiness boundary, then submit
 	# any higher work demand before integrating the next elapsed interval.
-	if warehouse.reconcile_supply(warehouse_allocation(), scenario_seconds()):
+	var now := scenario_seconds()
+	if not warehouse.can_skip_idle_reconcile(now) and warehouse.reconcile_supply(warehouse_allocation(), now):
 		requests = _power_requests(false)
 		accepted = electrical.set_consumer_requests(requests)
 		assert(accepted, "Invalid warehouse work demand")

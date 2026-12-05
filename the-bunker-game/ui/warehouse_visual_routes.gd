@@ -28,12 +28,33 @@ static func map_progress(progress: float, mapping: Dictionary) -> float:
 	var t := clampf((progress - start) / (1.0 - start), 0.0, 1.0)
 	return lerpf(mapped, 1.0, t + float(mapping.get("bias", 0.0)) * t * (1.0 - t))
 
+# Authoritative paths retain exact integer-second and section boundaries.
+# A local speed bias within each interval is only a cosmetic interpolation.
+static func route_progress(route: Dictionary, progress: float, mapping: Dictionary, duration: float) -> float:
+	if not route.has("spans") or route.weight <= 0:
+		return map_progress(progress, mapping)
+	var p := clampf(progress, 0.0, 1.0)
+	var lo := floorf(p * duration + 0.000001) / duration
+	var hi := minf(1.0, lo + 1.0 / duration)
+	var previous := 0.0
+	for span in route.spans:
+		var boundary := float(span.weight_end) / float(route.weight)
+		if p <= boundary:
+			lo = maxf(lo, previous)
+			hi = minf(hi, boundary)
+			break
+		previous = boundary
+	if hi <= lo + 0.000001 or p <= lo or p >= hi:
+		return p
+	var t := (p - lo) / (hi - lo)
+	return lerpf(lo, hi, t + clampf(float(mapping.get("bias", 0.0)), -0.6, 0.6) * t * (1.0 - t))
+
 static func pose(plan: Dictionary, entry: Dictionary, extra_seconds: float = 0.0) -> Dictionary:
 	if plan.is_empty() or entry.get("job", {}).is_empty():
 		return {}
 	var key := "loaded" if entry.job.picked else "empty"
 	var p := clampf(phase(entry) + maxf(0.0, extra_seconds) / movement_seconds(entry), 0.0, 1.0)
-	return Rails.pose_at(plan[key], map_progress(p, plan.get(key + "_curve", {})))
+	return Rails.pose_at(plan[key], route_progress(plan[key], p, plan.get(key + "_curve", {}), movement_seconds(entry)))
 
 static func pose_bounds(at: Dictionary) -> Rect2:
 	if at.is_empty():
@@ -67,8 +88,8 @@ static func swept_bounds(route: Dictionary, from_fraction: float, to_fraction: f
 	if float(route.length) <= 0.001:
 		return pose_bounds(Rails.pose_at(route, 0.0))
 	var points: PackedVector2Array = route.points
-	var lo := float(route.length) * minf(from_fraction, to_fraction)
-	var hi := float(route.length) * maxf(from_fraction, to_fraction)
+	var lo := float(route.length) * Rails.geometric_fraction(route, minf(from_fraction, to_fraction))
+	var hi := float(route.length) * Rails.geometric_fraction(route, maxf(from_fraction, to_fraction))
 	var first := Rails.point_along(points, lo)
 	var last := Rails.point_along(points, hi)
 	var lower := first.min(last)
@@ -121,7 +142,9 @@ static func _legs(entry: Dictionary, plan: Dictionary) -> Array[Dictionary]:
 	return result
 
 static func _at(leg: Dictionary, time: float) -> float:
-	return map_progress(clampf((float(leg.duration) - float(leg.end) + time) / maxf(1.0, float(leg.duration) - float(leg.get("dwell", 0.0))), 0.0, 1.0), leg.curve)
+	var duration := maxf(1.0, float(leg.duration) - float(leg.get("dwell", 0.0)))
+	var p := clampf((float(leg.duration) - float(leg.end) + time) / duration, 0.0, 1.0)
+	return route_progress(leg.route, p, leg.curve, duration)
 
 static func _sweep(legs: Array[Dictionary], stationary: Dictionary, begin: float, end: float) -> Rect2:
 	var midpoint := (begin + end) * 0.5

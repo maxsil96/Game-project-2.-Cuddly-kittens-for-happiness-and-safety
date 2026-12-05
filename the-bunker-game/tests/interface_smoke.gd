@@ -3101,6 +3101,21 @@ func _test_warehouse_rail_topology() -> void:
 	var graph := WarehouseRails.new()
 	var nodes := graph.node_ids()
 	var sections := graph.section_ids()
+	var model_graph := WarehousePage.Model.RailGraph.new()
+	check(nodes == model_graph.node_ids() and sections == model_graph.section_ids(),
+		"Warehouse drawing topology matches authoritative graph IDs")
+	var partial_start := model_graph.section_anchor("L-RACK-W:L-RACK-E", 5000)
+	var partial_end := model_graph.section_anchor("CROSS-R", 3000)
+	var record := model_graph.shortest(partial_start, partial_end)
+	var drawn := graph.route_from_record(record)
+	check(drawn.points[0].is_equal_approx(graph.anchor_position(partial_start))
+		and drawn.points[-1].is_equal_approx(graph.anchor_position(partial_end)),
+		"Warehouse authoritative partial routes reconstruct exact geometry endpoints")
+	for step in range(9):
+		var p := float(step) / 8.0
+		var point := WarehouseRails.pose_at(drawn, WarehouseVisual.route_progress(drawn, p, {"bias": 0.6}, 8.0))
+		check(Vector2(point.position).distance_to(graph.anchor_position(model_graph.anchor_at(record, step, 8))) < 0.05,
+			"Warehouse visual bias preserves authoritative whole-second location")
 	check(nodes.size() == 20 and sections.size() == 20 and graph.drawing_paths().size() == 6,
 		"Warehouse rail graph partitions the two rails, crossovers and spurs without extra links")
 	for start in nodes:
@@ -3493,6 +3508,11 @@ func _test_warehouse() -> void:
 	var initial_plans := view._task_plans.duplicate(true)
 	check(not initial_plans[0].is_empty() and not initial_plans[1].is_empty(),
 		"Warehouse retains complete phase plans on observed assignment")
+	for i in range(2):
+		var reading: Dictionary = view._readings.equipment[WarehousePage.Model.Inventory.HANDLERS[i]]
+		check(initial_plans[i].empty.sections == view._rail_topology.route_from_record(reading.rail_work.empty).sections
+			and initial_plans[i].loaded.sections == view._rail_topology.route_from_record(reading.rail_work.loaded).sections,
+			"Warehouse actual view uses owner-authorized section sequence")
 	check(view._readings.equipment["HND-01"].job.direction == "INBOUND"
 		and view._readings.equipment["HND-02"].job.direction == "OUTBOUND",
 		"Warehouse test runs actual concurrent directions")

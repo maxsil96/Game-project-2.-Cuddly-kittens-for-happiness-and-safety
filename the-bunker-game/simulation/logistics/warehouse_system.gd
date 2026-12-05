@@ -3,6 +3,7 @@ extends RefCounted
 ## The caller reconciles at coherent boundaries, solves the requested loads,
 ## then advances one elapsed second with the actual delivered allocation.
 const Inventory = preload("res://simulation/logistics/warehouse_inventory.gd")
+const RailGraph = preload("res://simulation/logistics/warehouse_rail_graph.gd")
 const RECEIVING := "RCV-01"
 const DISPATCH := "DSP-01"
 const DOCKS := ["DCK-01", "DCK-02"]
@@ -40,6 +41,10 @@ var _accessible: Dictionary = {}
 var _timers: Dictionary = {}
 # Separate operational travel clock; task timers and custody remain frozen during return/redeployment.
 var _parking: Dictionary = {}
+var _rail_graph := RailGraph.new()
+# Route identity is retained independently of task/parking clocks. No
+# ordinary occupation or traffic exclusion is introduced in F1.
+var _routes: Dictionary = {}
 # Representative diagnosed drive and dock service-mechanism faults. Dock
 # controller/telemetry remains independent of its failed service mechanism.
 var _faults: Dictionary = {}
@@ -63,6 +68,7 @@ func _init() -> void:
 	for id in Inventory.HANDLERS:
 		_parking[id] = {"mode": "PARKED", "remaining": 0, "shutdown": false, "origin": {}}
 		_maintenance[id] = {"phase": "IDLE", "remaining": 0}
+		_routes[id] = {"work": {}, "travel": {}}
 
 static func handoff_seconds(_units: int) -> int:
 	return EXTERNAL_HANDOFF_SECONDS
@@ -292,6 +298,8 @@ func cancel_unpicked(handler: String) -> bool:
 	if _parking[handler].mode == "WORK":
 		_set_motion(handler, "AWAY", 0, {"job": job, "remaining": remaining})
 	_timers.erase(handler)
+	if _parking[handler].mode == "PARKED":
+		_routes[handler].work = {}
 	_dirty = true
 	return true
 
@@ -320,8 +328,38 @@ func _candidate(direction: String, ready_stations: Array) -> Dictionary:
 			return {"direction": direction, "category": category, "units": units}
 	return {}
 
+func _work_anchor(id: String, job: Dictionary, remaining: int) -> Dictionary:
+	var route: Dictionary = _routes[id].work["loaded" if job.picked else "empty"]
+	var movement := loaded_travel_seconds(job.units) if job.picked else POSITION_SECONDS
+	return _rail_graph.anchor_at(route, movement - maxi(0, remaining - transfer_dwell_seconds(job, job.picked)), movement)
+
+func rail_anchor(id: String) -> Dictionary:
+	var parking: Dictionary = _parking[id]
+	match parking.mode:
+		"PARKED":
+			return RailGraph.node_anchor(dock_for_handler(id))
+		"WORK":
+			return _work_anchor(id, _inventory.handler_job(id), int(_timers[id]))
+		"AWAY":
+			return _work_anchor(id, parking.origin.job, parking.origin.remaining)
+		"RETURN", "REDEPLOY", "RETRIEVE":
+			var duration := RETURN_SECONDS if parking.mode == "RETURN" else (REDEPLOY_SECONDS if parking.mode == "REDEPLOY" else RETRIEVAL_SECONDS)
+			return _rail_graph.anchor_at(_routes[id].travel, duration - int(parking.remaining), duration)
+	return {}
+
 func _set_motion(id: String, mode: String, remaining: int = 0, origin: Dictionary = {}) -> void:
 	var parking: Dictionary = _parking[id]
+	if mode in ["RETURN", "RETRIEVE", "REDEPLOY"]:
+		var departure := rail_anchor(id)
+		var destination := RailGraph.node_anchor(dock_for_handler(id))
+		if mode == "REDEPLOY":
+			destination = _work_anchor(id, origin.job, origin.remaining)
+		_routes[id].travel = _rail_graph.shortest(departure, destination)
+		assert(not _routes[id].travel.is_empty())
+	elif mode != "AWAY":
+		_routes[id].travel = {}
+		if mode == "PARKED" and not _timers.has(id):
+			_routes[id].work = {}
 	parking.mode = mode
 	parking.remaining = remaining
 	parking.origin = origin
@@ -393,9 +431,11 @@ func reconcile(ready_handlers: Array, ready_stations: Array = [RECEIVING, DISPAT
 				# Prefer a direction not already served by a ready handler.
 				choose_in = busy_out and not busy_in
 		var job: Dictionary = inbound if choose_in else outbound
+		var departure := rail_anchor(id)
 		if not _inventory.reserve_handler(id, job.direction, job.category, job.units):
 			assert(false, "Warehouse candidate lost its reservation")
 			return changed
+		_routes[id].work = _rail_graph.task_plan(Inventory.HANDLERS.find(id), job, departure)
 		_timers[id] = handler_leg_seconds(job, false)
 		_set_motion(id, "WORK")
 		changed = true
@@ -615,7 +655,10 @@ func readings(allocation: Dictionary) -> Dictionary:
 			# OFF confirms a completed parking/isolation sequence, not live cargo.
 			if not _enabled[id] or powered:
 				entry["parked"] = parking.mode == "PARKED"
+			if powered and parking.mode == "WORK":
+				entry["rail_work"] = _routes[id].work.duplicate(true)
 			if powered and parking.mode in ["RETURN", "REDEPLOY"]:
+				entry["rail_travel"] = _routes[id].travel.duplicate(true)
 				entry["travel"] = {"kind": parking.mode, "remaining": parking.remaining,
 					"duration": RETURN_SECONDS if parking.mode == "RETURN" else REDEPLOY_SECONDS,
 					"origin": parking.origin.duplicate(true)}
@@ -627,9 +670,12 @@ func readings(allocation: Dictionary) -> Dictionary:
 				entry["parked"] = parking.mode == "PARKED"
 				entry["status"] = "OFF" if not _enabled[id] else "FAULT"
 				if parking.mode == "RETRIEVE":
+					entry["rail_travel"] = _routes[id].travel.duplicate(true)
 					entry["status"] = "ACTIVE" if _dock_work(dock) else "BLOCKED"
 					entry["travel"] = {"kind": "RETRIEVE", "remaining": parking.remaining,
 						"duration": RETRIEVAL_SECONDS, "origin": parking.origin.duplicate(true)}
+			if powered or entry.get("dock_tracking", false):
+				entry["rail_anchor"] = rail_anchor(id)
 		if id in DOCKS:
 			entry["maintenance_supported"] = true
 			if powered:
@@ -679,7 +725,7 @@ func export_state() -> Dictionary:
 		"accessible": _accessible.duplicate(), "timers": _timers.duplicate(),
 		"outbound_streak": _outbound_streak, "parking": _parking.duplicate(true),
 		"faults": _faults.duplicate(), "maintenance": _maintenance.duplicate(true),
-		"service_evidence": _service_evidence.duplicate(true)}
+		"service_evidence": _service_evidence.duplicate(true), "routes": _routes.duplicate(true)}
 
 static func _valid_flags(value: Variant, ids: Array) -> bool:
 	if not value is Dictionary or value.size() != ids.size():
@@ -700,7 +746,7 @@ static func _valid_origin(origin: Dictionary) -> bool:
 	return origin.remaining >= 0 and origin.remaining <= handler_leg_seconds(job, job.picked)
 
 func restore_state(state: Dictionary) -> bool:
-	if state.size() != 11 or not state.get("inventory") is Dictionary:
+	if state.size() != 12 or not state.get("inventory") is Dictionary:
 		return false
 	var candidate := Inventory.new()
 	if not candidate.restore_state(state.inventory):
@@ -745,6 +791,9 @@ func restore_state(state: Dictionary) -> bool:
 	var maintenance_state: Variant = state.get("maintenance")
 	if not maintenance_state is Dictionary or maintenance_state.size() != Inventory.HANDLERS.size():
 		return false
+	var route_state: Variant = state.get("routes")
+	if not route_state is Dictionary or route_state.size() != Inventory.HANDLERS.size():
+		return false
 	var parking_state: Variant = state.get("parking")
 	if not parking_state is Dictionary or parking_state.size() != Inventory.HANDLERS.size():
 		return false
@@ -788,6 +837,31 @@ func restore_state(state: Dictionary) -> bool:
 				return false
 		elif not origin.is_empty():
 			return false
+		var route_record: Variant = route_state.get(id)
+		if not route_record is Dictionary or route_record.size() != 2 or not route_record.get("work") is Dictionary or not route_record.get("travel") is Dictionary:
+			return false
+		var route_job: Dictionary = candidate.handler_job(id) if has_task else origin.get("job", {})
+		var work: Dictionary = route_record.work
+		var travel: Dictionary = route_record.travel
+		if route_job.is_empty():
+			if not work.is_empty():
+				return false
+		elif not _rail_graph.valid_task_plan(work, route_job, Inventory.HANDLERS.find(id)):
+			return false
+		if mode in ["RETURN", "REDEPLOY", "RETRIEVE"]:
+			if not _rail_graph.valid_route(travel):
+				return false
+			var dock := RailGraph.node_anchor(dock_for_handler(id))
+			var origin_route: Dictionary = work["loaded" if origin.job.picked else "empty"]
+			var movement := loaded_travel_seconds(origin.job.units) if origin.job.picked else POSITION_SECONDS
+			var origin_anchor := _rail_graph.anchor_at(origin_route, movement - maxi(0, int(origin.remaining) - transfer_dwell_seconds(origin.job, origin.job.picked)), movement)
+			if mode == "REDEPLOY":
+				if travel.start != dock or travel.finish != origin_anchor:
+					return false
+			elif travel.start != origin_anchor or travel.finish != dock:
+				return false
+		elif not travel.is_empty():
+			return false
 	_inventory = candidate
 	_demand = demand.duplicate()
 	_enabled = state.enabled.duplicate()
@@ -795,6 +869,7 @@ func restore_state(state: Dictionary) -> bool:
 	_accessible = state.accessible.duplicate()
 	_timers = timers.duplicate()
 	_parking = parking_state.duplicate(true)
+	_routes = route_state.duplicate(true)
 	_faults = state.faults.duplicate()
 	_service_evidence = evidence_state.duplicate(true)
 	_maintenance = maintenance_state.duplicate(true)

@@ -18,7 +18,44 @@ static func _step(owner: Warehouse, seconds: int, ready: Array = [H1, H2], cut: 
 			return false
 	return true
 
+static func _test_rail_identity(check: Callable) -> void:
+	var graph := Warehouse.RailGraph.new()
+	check.call(graph.node_ids().size() == 20 and graph.section_ids().size() == 20,
+		"Warehouse coordinate-free graph matches installed topology")
+	for start in graph.node_ids():
+		for finish in graph.node_ids():
+			var a := Warehouse.RailGraph.node_anchor(start)
+			var b := Warehouse.RailGraph.node_anchor(finish)
+			var routes := graph.candidates(a, b)
+			check.call(not routes.is_empty() and routes.size() <= 2 and graph.valid_route(routes[0])
+				and routes == graph.candidates(a, b), "Warehouse deterministic bounded model paths")
+	var edge := "L-RACK-W:L-RACK-E"
+	var middle := graph.section_anchor(edge, Warehouse.RailGraph.SCALE / 2)
+	var route := graph.shortest(middle, Warehouse.RailGraph.node_anchor("L-RACK-E"))
+	check.call(graph.valid_route(route) and graph.anchor_at(route, 0, 8) == middle
+		and graph.anchor_at(route, 8, 8) == Warehouse.RailGraph.node_anchor("L-RACK-E"),
+		"Warehouse model partial segment starts and arrives at exact node")
+	var owner := Warehouse.new()
+	check.call(owner.request_outbound(M, 20) and _step(owner, 4, [H1]), "Warehouse route identity fixture")
+	var saved := owner.export_state()
+	var anchor := owner.rail_anchor(H1)
+	var restored := Warehouse.new()
+	check.call(restored.restore_state(saved) and restored.rail_anchor(H1) == anchor
+		and restored.export_state() == saved, "Warehouse authoritative route and location restore")
+	check.call(_step(owner, 3, [H1], [H1]) and owner.rail_anchor(H1) == anchor
+		and owner.export_state() == saved, "Warehouse route anchor freezes with interrupted supply")
+	check.call(owner.fail_drive_for_scenario(H1)
+		and owner.export_state().routes[H1].travel.start == anchor
+		and owner.rail_anchor(H1) == anchor, "Warehouse retrieval starts at owner fault location")
+	var corrupt := owner.export_state()
+	corrupt.routes[H1].travel.pieces[0][0] = "UNKNOWN"
+	check.call(not Warehouse.new().restore_state(corrupt), "Warehouse rejects unknown persisted section")
+	check.call(_step(owner, Warehouse.RETRIEVAL_SECONDS, [], [H1])
+		and owner.rail_anchor(H1) == Warehouse.RailGraph.node_anchor("DCK-01"),
+		"Warehouse authoritative retrieval reaches dock before local inspection")
+
 static func run(check: Callable) -> void:
+	_test_rail_identity(check)
 	var owner := Warehouse.new()
 	var initial := owner.export_state()
 	check.call(_step(owner, 120) and owner.export_state() == initial, "Warehouse idle does not invent traffic")
@@ -56,6 +93,8 @@ static func run(check: Callable) -> void:
 	var rack_load: Dictionary = owner.readings(dwell_supply).equipment[H1]
 	check.call(rack_load.phase == "RACK LOAD" and rack_load.phase_remaining == 3
 		and rack_load.task_remaining == 20, "Warehouse distinct three-second rack loading observation")
+	check.call(rack_load.rail_anchor == s.routes[H1].work.empty.finish
+		and rack_load.rail_work == s.routes[H1].work, "Warehouse endpoint dwell retains observed authoritative route")
 	var receiving_load: Dictionary = owner.readings(dwell_supply).equipment[H2]
 	check.call(receiving_load.phase == "RCV LOAD" and receiving_load.phase_remaining == 2,
 		"Warehouse distinct two-second receiving load observation")

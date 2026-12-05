@@ -510,6 +510,29 @@ func _coordinate_routes(entries: Array) -> void:
 				stationary[i] = last_observed_poses.get(id, {})
 		elif not known:
 			pass
+		elif not travel.is_empty() and entry.has("rail_travel"):
+			# The owner provides the complete route, including partial ends.
+			# Only cosmetic timing variants may enter the clearance planner.
+			var travel_plan: Dictionary = old_travel.get("plan", {})
+			if travel_plan.is_empty() or old.get("rail_travel", {}) != entry.rail_travel or old_travel.get("kind") != travel.kind or int(travel.remaining) > int(old_travel.get("remaining", 0)):
+				travel_plan = {"loaded": _rail_topology.route_from_record(entry.rail_travel)}
+				_motion_offsets[i] = _visual_extra
+				changed = true
+			travels[i] = travel.duplicate(true)
+			effective[i] = _travel_entry(entry)
+			bases[i] = travel_plan
+			stationary[i] = VisualRoutes.pose(travel_plan, effective[i])
+		elif entry.has("rail_work") and not job.is_empty() and not entry.get("parked", false):
+			var record: Dictionary = entry.rail_work
+			new_job = plan.is_empty() or key != plan_key or old.get("rail_work", {}) != record \
+				or (job.picked == old_job.get("picked", false) and int(entry.get("remaining", 0)) > int(old.get("remaining", 0)))
+			if new_job:
+				plan = {"empty": _rail_topology.route_from_record(record.empty), "loaded": _rail_topology.route_from_record(record.loaded)}
+				plan_key = key
+				_motion_offsets[i] = _visual_extra
+			effective[i] = entry
+			bases[i] = plan
+			stationary[i] = VisualRoutes.pose(plan, entry)
 		elif not travel.is_empty():
 			var origin: Dictionary = travel.origin
 			var origin_key := _job_key({"job": origin.job})

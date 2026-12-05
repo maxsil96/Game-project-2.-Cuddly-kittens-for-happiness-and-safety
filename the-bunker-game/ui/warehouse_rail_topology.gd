@@ -1,7 +1,8 @@
 extends RefCounted
-## Warehouse presentation topology. Named, bidirectional sections share
-## authored centerline geometry with the instrument. No equipment authority,
-## elapsed work, traffic reservations, or serialized state belongs here.
+## Geometry adapter for the shared coordinate-free warehouse graph.
+## No equipment authority, elapsed work or serialized state belongs here.
+const Graph = preload("res://simulation/logistics/warehouse_rail_graph.gd")
+var _graph := Graph.new()
 const RAIL_Y := [173.0, 194.0]
 const HALL_WIDTH := 960.0
 const UPPER_ANCHORS := [["WEST", 120.0], ["RECEIVING", 139.0], ["SW-L", 350.0],
@@ -37,12 +38,16 @@ func _init() -> void:
 		_add_section("SPUR-" + side, dock_node(i), rail_node(1, "DOCK-" + side), spur)
 		_draw_paths.append(cross)
 		_draw_paths.append(spur)
+	assert(_nodes.size() == _graph.node_ids().size() and _sections.size() == _graph.section_ids().size())
+	for id in _graph.section_ids():
+		var edge := _graph.section(id)
+		assert(_sections.has(id) and _sections[id].start == edge.start and _sections[id].finish == edge.finish)
 
 static func rail_node(lane: int, anchor: String) -> String:
-	return ("U-" if lane == 0 else "L-") + anchor
+	return Graph.rail_node(lane, anchor)
 
 static func dock_node(index: int) -> String:
-	return "DCK-01" if index == 0 else "DCK-02"
+	return Graph.dock_node(index)
 
 static func _mirror(index: int, at: Vector2) -> Vector2:
 	return at if index == 0 else Vector2(HALL_WIDTH - at.x, at.y)
@@ -202,6 +207,65 @@ func routes_from_position(at: Vector2, finish: String) -> Array[Dictionary]:
 	result.sort_custom(_route_less)
 	return result
 
+# Reconstruct the exact authorized section sequence, including partial
+# start/end pieces. Weighted spans map owner progress to geometry only.
+func anchor_position(anchor: Dictionary) -> Vector2:
+	if anchor.has("node"):
+		return _nodes[anchor.node]
+	var edge: Dictionary = _sections[anchor.section]
+	return point_along(edge.points, float(edge.length) * float(anchor.offset) / Graph.SCALE)
+
+func route_from_record(record: Dictionary) -> Dictionary:
+	if not _graph.valid_route(record):
+		return {}
+	var points := PackedVector2Array([anchor_position(record.start)])
+	var spans: Array = []
+	var sections: Array = []
+	var weight := 0
+	var distance := 0.0
+	for piece in record.pieces:
+		var id: String = piece[0]
+		var edge: Dictionary = _sections[id]
+		var start := float(edge.length) * float(piece[1]) / Graph.SCALE
+		var finish := float(edge.length) * float(piece[2]) / Graph.SCALE
+		var segment: PackedVector2Array = edge.points
+		var partial := PackedVector2Array([point_along(segment, minf(start, finish))])
+		var walked := 0.0
+		for i in range(1, segment.size()):
+			walked += segment[i - 1].distance_to(segment[i])
+			if walked > minf(start, finish) + 0.00001 and walked < maxf(start, finish) - 0.00001:
+				partial.append(segment[i])
+		partial.append(point_along(segment, maxf(start, finish)))
+		if finish < start:
+			partial.reverse()
+		for i in range(1, partial.size()):
+			points.append(partial[i])
+		weight += _graph.piece_weight(piece)
+		distance += path_length(partial)
+		spans.append({"weight_end": weight, "distance_end": distance})
+		sections.append(id)
+	var angle := PI * 0.5 if record.start.get("node", "") in ["DCK-01", "DCK-02"] else 0.0
+	return {"points": points, "length": path_length(points), "sections": sections,
+		"key": "|".join(sections), "weight": weight, "spans": spans, "angle": angle}
+
+# Owner routes use integer section weights. Convert to actual drawing
+# distance only at the geometry boundary; both pose and swept tests agree.
+static func geometric_fraction(route: Dictionary, fraction: float) -> float:
+	var p := clampf(fraction, 0.0, 1.0)
+	if not route.has("spans") or route.weight <= 0 or route.length <= 0.001:
+		return p
+	var wanted := p * float(route.weight)
+	var w0 := 0.0
+	var d0 := 0.0
+	for span in route.spans:
+		var w1 := float(span.weight_end)
+		var d1 := float(span.distance_end)
+		if wanted <= w1:
+			return clampf(lerpf(d0, d1, (wanted - w0) / (w1 - w0)) / float(route.length), 0.0, 1.0)
+		w0 = w1
+		d0 = d1
+	return 1.0
+
 static func path_length(points: PackedVector2Array) -> float:
 	var length := 0.0
 	for i in range(1, points.size()):
@@ -226,7 +290,7 @@ static func pose_at(route: Dictionary, fraction: float) -> Dictionary:
 	var length: float = route.length
 	if length <= 0.001:
 		return {"position": points[0], "angle": float(route.get("angle", 0.0))}
-	var distance := length * clampf(fraction, 0.0, 1.0)
+	var distance := length * geometric_fraction(route, fraction)
 	var at := point_along(points, distance)
 	var tangent := point_along(points, minf(length, distance + 1.0)) - point_along(points, maxf(0.0, distance - 1.0))
 	# A bidirectional vehicle aligns its axis without flipping on reversal.

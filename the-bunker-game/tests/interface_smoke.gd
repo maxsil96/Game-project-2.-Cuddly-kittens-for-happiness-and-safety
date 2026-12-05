@@ -3377,7 +3377,7 @@ func _test_warehouse() -> void:
 		and view.route_memory.stamp == stamp + 1 and not view.is_processing(),
 		"Warehouse idle clock-only publication preserves retained drawing and observation stamp")
 	view.refresh(view._readings, stamp, 0)
-	var warehouse_capture := SimulationProfiler.new()
+	var warehouse_capture := Profiler.new()
 	warehouse_capture.record_navigation("warehouse", "native")
 	warehouse_capture.record_frame_gap(1000)
 	warehouse_capture.record_frame_gap(1000)

@@ -289,11 +289,10 @@ func _refresh_maintenance_details(target: String) -> void:
 	var source := "EXTERNAL"
 	if local_covered:
 		due = local.due_at
+		source = "EXTERNAL HISTORY" if not last.is_empty() else "LOCAL DOCK"
+	if not local.is_empty() and not local.last.is_empty() and (last.is_empty() or local.last.acquired_at >= last.acquired_at):
 		last = local.last
-		source = "LOCAL DOCK"
-	elif not local.is_empty() and not local.last.is_empty() and (last.is_empty() or local.last.acquired_at > last.acquired_at):
-		last = local.last
-		source = "LOCAL HISTORY"
+		source = "LOCAL DOCK" if local_covered else "LOCAL HISTORY"
 	var due_text := ("OVERDUE %ds" % (now - due)) if now > due else ("IN %ds" % (due - now))
 	var active := "NO ACTIVE WORK REPORTED"
 	for mission in service.missions:
@@ -301,8 +300,12 @@ func _refresh_maintenance_details(target: String) -> void:
 	if service.missions.is_empty() and (not service.reporting.INSPECT or not service.reporting.REPAIR):
 		active = "LIVE STATUS INCOMPLETE"
 	if local_covered:
-		var phase: Dictionary = local.get("maintenance", {})
-		active = "LOCAL / NO DATA" if not local.reporting else ("LOCAL INSPECT / %ds" % phase.remaining if phase.get("phase") == "ROUTINE" else "LOCAL / STANDBY")
+		var dock_id := target if target in Model.DOCKS else Model.dock_for_handler(target)
+		var dock_entry := _equipment(dock_id)
+		var phase: Dictionary = dock_entry.get("maintenance", {})
+		active = "LOCAL / NO DATA"
+		if dock_entry.get("reporting", false):
+			active = "LOCAL / STANDBY" if phase.is_empty() else "%s / %ds" % ["INSPECT" if phase.phase == "ROUTINE" else phase.phase, phase.remaining]
 	var actions: Dictionary = service.actions.duplicate(true)
 	for kind in ["INSPECT", "REPAIR"]:
 		if actions[kind].reason == "EQUIPMENT NOT AUTHORIZED":
@@ -310,7 +313,7 @@ func _refresh_maintenance_details(target: String) -> void:
 	_maintenance.set_details({"id": target, "name": name, "rows": rows,
 		"condition": ("SEE LOCAL FINDING" if local_covered else service.condition), "inspection": last.get("finding", "NO REPORT RECEIVED"),
 		"servicing": ("LOCAL / DOCK" if local_covered else "EXTERNAL / DRONES"), "inspection_rows": [
-			["LAST / " + source, last.get("finding", "NO REPORT RECEIVED")],
+			["LAST FINDING" if local.is_empty() else "LAST / " + source, last.get("finding", "NO REPORT RECEIVED")],
 			["ACQUIRED", "—" if last.is_empty() else _service_stamp(epoch, last.acquired_at)],
 			["NEXT DUE", due_text]],
 		"service_rows": [["MISSION", active], ["INSPECT RESULT", _service_result(service.outcomes.get("INSPECT", {}), epoch)],
@@ -643,10 +646,11 @@ static func carriage_bounds(at: Vector2, angle: float) -> Rect2:
 	return Transform2D(angle, at) * CAR_RECT
 
 # Engaged artwork requires reported authoritative parking and dock supply.
-# It is not evidence that inspection or repair is installed.
+# A supplied routine check also confirms the isolated carriage is parked.
 static func dock_engaged(handler: Dictionary, dock: Dictionary) -> bool:
-	return (handler.get("reporting", false) or handler.get("dock_tracking", false)) and handler.get("parked", false) \
-		and dock.get("reporting", false) and (dock.get("status", "") == "STANDBY" or dock.get("maintenance", {}).get("phase", "") in ["INSPECT", "REPAIR", "ROUTINE"])
+	var phase: String = dock.get("maintenance", {}).get("phase", "")
+	return (handler.get("reporting", false) or handler.get("dock_tracking", false) or (phase == "ROUTINE" and handler_off(handler))) and handler.get("parked", false) \
+		and dock.get("reporting", false) and (dock.get("status", "") == "STANDBY" or phase in ["INSPECT", "REPAIR", "ROUTINE"])
 
 # OFF confirms a completed parking/isolation sequence; shutdown intent
 # alone does not assert OFF or remove a loaded vehicle's telemetry.

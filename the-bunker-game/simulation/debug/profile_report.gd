@@ -12,18 +12,48 @@ static func directory() -> String:
 	var root := _repo_root()
 	return ProjectSettings.globalize_path(USER_DIRECTORY) if root.is_empty() else root.path_join("benchmarks/results")
 
-static func _revision() -> String:
-	var root := _repo_root()
-	if root.is_empty():
-		return "unknown"
-	var head := root.path_join(".git/HEAD")
+static func _git_path(base: String, path: String) -> String:
+	return path.simplify_path() if path.is_absolute_path() else base.path_join(path).simplify_path()
+
+static func _revision_at(root: String) -> String:
+	var git_dir := root.path_join(".git")
+	if FileAccess.file_exists(git_dir):
+		var pointer := FileAccess.get_file_as_string(git_dir).strip_edges()
+		if not pointer.begins_with("gitdir: "):
+			return "unknown"
+		git_dir = _git_path(root, pointer.trim_prefix("gitdir: "))
+	var head := git_dir.path_join("HEAD")
 	if not FileAccess.file_exists(head):
 		return "unknown"
+	var common_dir := git_dir
+	var common_pointer := git_dir.path_join("commondir")
+	if FileAccess.file_exists(common_pointer):
+		common_dir = _git_path(git_dir, FileAccess.get_file_as_string(common_pointer).strip_edges())
 	var value := FileAccess.get_file_as_string(head).strip_edges()
-	if value.begins_with("ref: "):
-		var ref_path := root.path_join(".git").path_join(value.trim_prefix("ref: "))
-		value = FileAccess.get_file_as_string(ref_path).strip_edges() if FileAccess.file_exists(ref_path) else ""
-	return value if value.length() == 40 else "unknown"
+	# Follow a bounded number of symbolic references; detached HEAD needs none.
+	for _depth in range(4):
+		if not value.begins_with("ref: "):
+			break
+		var ref_name := value.trim_prefix("ref: ")
+		value = ""
+		for directory_path in [git_dir, common_dir]:
+			var ref_path: String = str(directory_path).path_join(ref_name)
+			if FileAccess.file_exists(ref_path):
+				value = FileAccess.get_file_as_string(ref_path).strip_edges()
+				break
+		if value.is_empty():
+			var packed := common_dir.path_join("packed-refs")
+			if FileAccess.file_exists(packed):
+				for line in FileAccess.get_file_as_string(packed).split("\n"):
+					var fields: PackedStringArray = line.strip_edges().split(" ", false, 1)
+					if fields.size() == 2 and fields[1] == ref_name:
+						value = fields[0]
+						break
+	return value if value.length() == 40 and value.is_valid_hex_number() else "unknown"
+
+static func _revision() -> String:
+	var root := _repo_root()
+	return "unknown" if root.is_empty() else _revision_at(root)
 
 static func metadata() -> Dictionary:
 	return {"schema": 1, "utc": Time.get_datetime_string_from_system(true),
@@ -33,6 +63,10 @@ static func metadata() -> Dictionary:
 		"revision": _revision()}
 
 static func summary(result: Dictionary) -> String:
+	if result.get("mode") == "shared_graphics_compare":
+		return _shared_graphics_summary(result)
+	if result.get("mode") == "graphical_isolation":
+		return _isolation_summary(result)
 	var lines: Array[String] = ["MERIDIAN // SIMULATION PROFILE",
 		"Mode: %s / workload: %s / instrumented: %s" % [result.get("mode", ""), result.get("case", ""), result.get("instrumented", false)],
 		"Completed seconds: %s / wall seconds: %.3f / measured work seconds: %.3f" % [result.get("completed_seconds", 0), float(result.get("wall_us", 0)) / 1000000.0, float(result.get("work_us", 0)) / 1000000.0],
@@ -133,6 +167,37 @@ static func summary(result: Dictionary) -> String:
 		lines.append("SLOWEST STEPS / SCENARIO SECOND | ms")
 		for spike in steps.worst:
 			lines.append("%d | %.3f" % [spike.station_second, spike.us / 1000.0])
+	return "\n".join(lines) + "\n"
+
+static func _isolation_summary(result: Dictionary) -> String:
+	var lines: Array[String] = ["MERIDIAN // GRAPHICAL ISOLATION",
+		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")],
+		"GPU: %s / %s / %s / window %s / cap %s / VSync %s" % [result.get("gpu", ""), result.get("rendering_method", ""), result.get("rendering_driver", ""), result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_reported", "")],
+		"Interrupted: %s / original station restored: %s / %s" % [result.get("interrupted", true), result.get("original_station_restored", false), result.get("error", "")],
+		"Same fresh idle fixture per case, fixed 1x, 1.5 s warmup / 5 s sample. No simulation timing instrumentation.",
+		"Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.",
+		"CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)"]
+	for row in result.get("isolation", []):
+		var graph: Dictionary = row.graphics
+		lines.append("%s | %.2f | %.2f / %.2f / %.2f / %.2f | %d | %s" % [
+			row.id, row.mean_fps, float(graph.get("p50_us", 0)) / 1000.0, float(graph.get("p95_us", 0)) / 1000.0,
+			float(graph.get("p99_us", 0)) / 1000.0, float(graph.get("max_gap_us", 0)) / 1000.0, row.advanced_seconds,
+			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
+	lines.append("Omissions are independent frozen comparisons; differences are not additive. Capped samples cannot establish headroom.")
+	return "\n".join(lines) + "\n"
+
+static func _shared_graphics_summary(result: Dictionary) -> String:
+	var lines: Array[String] = ["MERIDIAN // SHARED GRAPHICS COMPARISON",
+		"Protocol: %s / revision: %s / host: %s / GPU: %s" % [result.get("protocol", ""), result.get("revision", ""), result.get("cpu", ""), result.get("gpu", "")],
+		"Window: %s / cap: %s / VSync: %s / palette: %s" % [result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_actual", ""), result.get("palette", "")],
+		"Interrupted: %s / %s" % [result.get("interrupted", true), result.get("error", "")],
+		"Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.",
+		"PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives"]
+	for row in result.get("comparisons", []):
+		lines.append("%s | %d | %s | %.2f | %.2f / %.2f / %.2f / %.2f | %d / %d | %s" % [
+			row.page, row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
+			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
+	lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
 	return "\n".join(lines) + "\n"
 
 static func write(result: Dictionary, override_directory: String = "") -> Dictionary:

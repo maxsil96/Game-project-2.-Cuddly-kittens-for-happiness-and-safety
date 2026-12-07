@@ -10,6 +10,7 @@ const SimulationProfiler = preload("res://simulation/debug/simulation_profiler.g
 const ProfileBenchmark = preload("res://simulation/debug/profile_benchmark.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const ProfileReport = preload("res://simulation/debug/profile_report.gd")
+const GraphicsIsolation = preload("res://simulation/debug/graphics_isolation.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Session = preload("res://simulation/station_session.gd")
 const StationState = preload("res://simulation/station_state.gd")
@@ -32,9 +33,10 @@ const CataloguePage = preload("res://ui/orbital_catalogue_page.gd")
 const DataPage = preload("res://ui/data_page.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
+const WarehousePage = preload("res://ui/warehouse_page.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 # Fixed live capture attribution; ordinary navigation bypasses this map.
-const PROFILE_DESTINATIONS := {"electrical": "electrical", "logistics_service": "service", "communications": "comms", "network": "network", "remote_node": "remote_node", "logistics": "logistics"}
+const PROFILE_DESTINATIONS := {"electrical": "electrical", "logistics_service": "service", "communications": "comms", "network": "network", "remote_node": "remote_node", "logistics": "logistics", "logistics_warehouse": "warehouse"}
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -44,6 +46,10 @@ var _alert_selection := ""
 var _overview: Overview
 var _archive_page: DataPage
 var _logistics_page: LogisticsPage
+# Narrow presentation-only cache, scoped by station identity (including test sessions).
+var _warehouse_pose_station: WeakRef
+var _warehouse_last_poses: Dictionary = {}
+var _warehouse_route_memory: Dictionary = {}
 var _data_position: Dictionary = {}
 var _data_view_id := ""
 var _data_archive_view_id := ""
@@ -141,6 +147,11 @@ var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _graphics_uncapped := false
+var _graphics_isolation: GraphicsIsolation
+var _graphics_isolation_baseline: Dictionary = {}
+var _graphics_isolation_environment: Dictionary = {}
+var _graphics_isolation_original: Dictionary = {}
+var _graphics_isolation_start_us := 0
 var _presentation_resources := PresentationResources.new()
 var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
@@ -189,6 +200,16 @@ func _exit_tree() -> void:
 	Engine.max_fps = _previous_max_fps
 
 func _input(event: InputEvent) -> void:
+	if _graphics_isolation != null:
+		# Do not let pointer, keyboard or touch commands mutate the fixture.
+		get_viewport().set_input_as_handled()
+		if event is InputEventKey and event.pressed and not event.echo:
+			var code: Key = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
+			if code == KEY_ESCAPE or Keys.slot_for(code, preferences.keyboard_compatibility) == 7:
+				_finish_graphics_isolation("CANCELLED")
+		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+			_finish_graphics_isolation("CANCELLED")
+		return
 	# Right-click is a pointer alias for the contextual top-right softkey.
 	# Consume both edges before GUI controls receive them; dispatch only on press.
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
@@ -423,6 +444,10 @@ func _switch_subsystem(destination: String) -> void:
 	_remember_workspace()
 
 func _dispatch(slot: int) -> void:
+	if _graphics_isolation != null:
+		if slot == 7:
+			_finish_graphics_isolation("CANCELLED")
+		return
 	if slot < 0 or slot >= 10:
 		return
 	if not _contextual_mode and slot < 7:
@@ -744,6 +769,30 @@ func _render_page() -> void:
 			_bind(captions, 0, "DIAG.", "logistics_diagnostics")
 			_bind(captions, 1, "SCHEDULE", "logistics_schedule")
 			_bind(captions, 2, "MAT. STATUS", "logistics_material")
+		_bind(captions, 7, "BACK", PARENTS[page])
+	elif page == WarehousePage.SERVICE:
+		shell.heading.text = "MFD // LOGISTICS / WAREHOUSE"
+		var warehouse := WarehousePage.new(preferences.palette)
+		if _graphics_isolation != null:
+			warehouse.isolation_omit = _graphics_isolation.current().omit
+		warehouse.presentation_profiler = _active_presentation_profiler
+		if _warehouse_pose_station == null or _warehouse_pose_station.get_ref() != station_session.state:
+			_warehouse_pose_station = weakref(station_session.state)
+			_warehouse_last_poses = {}
+			_warehouse_route_memory = {}
+		warehouse.last_observed_poses = _warehouse_last_poses
+		warehouse.route_memory = _warehouse_route_memory
+		warehouse.traversal_preview = station_session.logistics_debug_preset() == "warehouse_loop"
+		_logistics_page = warehouse
+		warehouse.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(warehouse)
+		warehouse.equipment_command_requested.connect(_warehouse_command.bind(warehouse))
+		warehouse.maintenance_service_provider = func(target: String) -> Dictionary:
+			return station_session.state.equipment_service_reading(target)
+		warehouse.maintenance_service_requested.connect(_dispatch_maintenance_service.bind(warehouse))
+		warehouse.visibility_changed.connect(_refresh_warehouse)
+		_refresh_warehouse()
+		_register_maintenance_instrument(warehouse, retain_maintenance)
 		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page == "logistics" or page in LogisticsPage.FACILITIES:
 		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
@@ -1176,6 +1225,20 @@ func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 			service.refresh({"material": station_session.state.logistics_material_reading()})
 	# Diagnostics and schedule are static placeholders; no model query needed.
 
+func _refresh_warehouse() -> void:
+	if page == WarehousePage.SERVICE and is_instance_valid(_logistics_page) and _logistics_page is WarehousePage and _logistics_page.is_visible_in_tree():
+		var capture := station_session.state.profiler
+		if capture != null:
+			capture.begin_scope("ui.warehouse.readings")
+		var readings := station_session.state.warehouse_readings()
+		if capture != null:
+			capture.end_scope()
+			capture.begin_scope("ui.warehouse.refresh")
+		var rate := station_session.time_rate() if station_session.is_physics_processing() and not station_session.is_config_paused() else 0
+		(_logistics_page as WarehousePage).refresh(readings, station_session.state.elapsed_seconds(), rate)
+		if capture != null:
+			capture.end_scope()
+
 func _refresh_logistics_traffic() -> void:
 	if page == "logistics" and is_instance_valid(_logistics_page) and _logistics_page.is_visible_in_tree():
 		var capture := station_session.state.profiler
@@ -1194,6 +1257,8 @@ func _refresh_logistics_traffic() -> void:
 func _refresh_overview() -> void:
 	if is_instance_valid(_logistics_page) and _logistics_page is ServiceCenterPage:
 		_refresh_service_instrument(_logistics_page as ServiceCenterPage)
+	elif page == WarehousePage.SERVICE:
+		_refresh_warehouse()
 	elif page == "logistics":
 		_refresh_logistics_traffic()
 	_refresh_archive()
@@ -1331,6 +1396,11 @@ func _open_service_instrument(destination: String, source: ServiceCenterPage) ->
 		return
 	page = destination
 	_render()
+
+func _warehouse_command(action: String, target: String, source: WarehousePage) -> void:
+	if page != WarehousePage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.can_command(action, target):
+		return
+	source.command_feedback(station_session.warehouse_command(action, target))
 
 func _service_recovery_command(action: String, target: String, confirmed: bool, source: ServiceCenterPage) -> void:
 	if page != ServiceCenterPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or source.selected_id != target:
@@ -1727,16 +1797,16 @@ func _set_maintenance_mode(enabled: bool) -> void:
 			_maintenance_instrument.call("set_maintenance_mode", next)
 	shell.set_maintenance_state(available, next)
 
-func _dispatch_maintenance_service(kind: String, target: String, source: ElectricalOverview) -> void:
-	if page != "electrical" or not _maintenance_mode or not _maintenance_available() or source != _electrical_overview or source != _maintenance_instrument:
+func _dispatch_maintenance_service(kind: String, target: String, source: Control) -> void:
+	if not _maintenance_mode or not _maintenance_available() or source != _maintenance_instrument:
 		return
-	var overlay := source._maintenance
+	var overlay = source.get("_maintenance")
 	if not is_instance_valid(overlay) or not overlay.action_available(kind, target):
 		return
 	var result := station_session.equipment_service_command(kind, target)
 	# Synchronous publication may refresh the popup. Do not bind a result
 	# to a different target or a retired instrument.
-	if is_instance_valid(overlay) and source == _electrical_overview:
+	if is_instance_valid(overlay) and source == _maintenance_instrument:
 		overlay.show_service_result(target, result)
 
 func _dispatch_schematic_command(action: String, target: String) -> void:
@@ -1834,7 +1904,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "graphics_isolation", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1845,6 +1915,8 @@ func _configuration_action(action: String) -> void:
 			if page == "settings" and _debug_view_open:
 				_profiler_open = true
 				_render()
+		"graphics_isolation":
+			_start_graphics_isolation()
 		"test_data", "test_data_narrative":
 			if page == "settings" and _debug_view_open:
 				if action == "test_data":
@@ -1862,6 +1934,13 @@ func _configuration_action(action: String) -> void:
 				if station_session.start_logistics_debug(preset):
 					_reset_loaded_workspaces()
 					page = "logistics_service"
+					_render()
+		"test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery":
+			if page == "settings" and _debug_view_open and not _profiler_open:
+				var preset := action.trim_prefix("test_")
+				if station_session.start_logistics_debug(preset):
+					_reset_loaded_workspaces()
+					page = WarehousePage.SERVICE
 					_render()
 		"end_logistics_test":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.end_logistics_debug():
@@ -1922,7 +2001,7 @@ func _effective_geometry_mode(destination: String) -> String:
 	match destination:
 		"electrical": return "shapes"
 		"service": return "regional"
-		"comms", "network", "remote_node", "logistics": return "native"
+		"comms", "network", "remote_node", "logistics", "warehouse": return "native"
 	return "cached"
 
 func _profile_environment() -> Dictionary:
@@ -1989,7 +2068,116 @@ func _finish_live_profile() -> void:
 	_profile_feedback = "LIVE CAPTURE STOPPED / EXPORT FROM PROFILER"
 	set_process(false)
 
+# A single unattended sequence on an isolated fresh station. Preserve
+# host rendering settings; only the disposable fixture runs at fixed 1x.
+func _start_graphics_isolation(allow_headless_for_test: bool = false) -> bool:
+	if page != "settings" or not _debug_view_open or _profiler_open or _graphics_isolation != null or _profile_capture != null or _profile_benchmark.running or not station_session.logistics_debug_preset().is_empty():
+		return false
+	if DisplayServer.get_name() == "headless" and not allow_headless_for_test:
+		return false
+	_graphics_isolation_original = {"rate": station_session.time_rate(), "notice": _notice,
+		"workspaces": _workspaces.duplicate(true), "resume": _resume_context.duplicate(true),
+		"preview": _logistics_activity_preview, "pose_station": _warehouse_pose_station,
+		"poses": _warehouse_last_poses, "routes": _warehouse_route_memory}
+	if not station_session.start_logistics_debug("graphics_isolation"):
+		_graphics_isolation_original.clear()
+		return false
+	_graphics_isolation_baseline = station_session.state.export_state()
+	station_session.set_time_rate(1)
+	_graphics_isolation_environment = ProfileReport.metadata()
+	_graphics_isolation_environment.merge(_profile_environment())
+	_graphics_isolation_environment["fixture"] = {"scenario": "fresh idle station", "initial_second": station_session.state.elapsed_seconds(),
+		"epoch_unix": _graphics_isolation_baseline.get("epoch_unix", 0), "warmup_us": GraphicsIsolation.WARMUP_US,
+		"sample_us": GraphicsIsolation.SAMPLE_US, "case_count": GraphicsIsolation.CASES.size()}
+	_graphics_isolation_start_us = Time.get_ticks_usec()
+	_graphics_isolation = GraphicsIsolation.new()
+	_reset_loaded_workspaces()
+	_begin_graphics_isolation_case()
+	return _graphics_isolation != null
+
+func _begin_graphics_isolation_case() -> void:
+	station_session.set_config_paused(true)
+	if not station_session.restore_graphics_isolation_fixture(_graphics_isolation_baseline):
+		_finish_graphics_isolation("FIXTURE RESTORE FAILED")
+		return
+	var current: Dictionary = _graphics_isolation.current()
+	page = current.page
+	_notice = "GRAPHICS TEST %02d/%02d // ESC / RIGHT CLICK CANCEL" % [_graphics_isolation.index + 1, GraphicsIsolation.CASES.size()]
+	_render()
+	station_session.set_config_paused(current.frozen)
+	_update_status()
+	var rail_backend := ""
+	var lettering_backend := ""
+	if _logistics_page is WarehousePage:
+		rail_backend = (_logistics_page as WarehousePage).rail_backend()
+		lettering_backend = (_logistics_page as WarehousePage).lettering_backend()
+	_graphics_isolation.begin(Time.get_ticks_usec(), rail_backend, lettering_backend)
+	set_process(true)
+
+func _tick_graphics_isolation() -> void:
+	if str(get_window().size) != _graphics_isolation_environment.window_size or str(get_viewport_rect().size) != _graphics_isolation_environment.resolution:
+		_finish_graphics_isolation("WINDOW SIZE CHANGED")
+		return
+	if DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and not get_window().has_focus():
+		_finish_graphics_isolation("WINDOW FOCUS LOST")
+		return
+	if not _graphics_isolation.tick(Time.get_ticks_usec(), station_session.state.elapsed_seconds(), get_viewport()):
+		return
+	if not _graphics_isolation.error.is_empty():
+		_finish_graphics_isolation(_graphics_isolation.error)
+	elif _graphics_isolation.complete():
+		_finish_graphics_isolation("")
+	else:
+		_begin_graphics_isolation_case()
+
+func _finish_graphics_isolation(reason: String) -> void:
+	if _graphics_isolation == null:
+		return
+	var original := _graphics_isolation_original
+	var result := _graphics_isolation_environment.duplicate(true)
+	result.merge({"mode": "graphical_isolation", "case": "warehouse_presentation", "instrumented": false,
+		"interrupted": not reason.is_empty(), "error": reason,
+		"wall_us": Time.get_ticks_usec() - _graphics_isolation_start_us,
+		"isolation": _graphics_isolation.rows.duplicate(true)})
+	_graphics_isolation = null
+	_graphics_isolation_baseline = {}
+	_graphics_isolation_environment = {}
+	_graphics_isolation_original = {}
+	station_session.set_config_paused(true)
+	var restored := station_session.end_logistics_debug()
+	station_session.set_time_rate(original.rate)
+	_reset_loaded_workspaces()
+	_workspaces = original.workspaces
+	_resume_context = original.resume
+	_logistics_activity_preview = original.preview
+	_warehouse_pose_station = original.pose_station
+	_warehouse_last_poses = original.poses
+	_warehouse_route_memory = original.routes
+	_notice = original.notice
+	result["original_station_restored"] = restored
+	if not restored:
+		result["interrupted"] = true
+		result["error"] = "ORIGINAL STATION RESTORE FAILED"
+	_profile_result = result
+	_profile_feedback = "GRAPHICAL ISOLATION " + ("COMPLETE" if not result.interrupted else "INTERRUPTED")
+	# Headless smoke checks lifecycle only, not host rendering evidence.
+	if DisplayServer.get_name() != "headless":
+		var written := ProfileReport.write(result)
+		if written.ok:
+			_profile_directory = str(written.directory)
+			_profile_feedback += " / SAVED " + str(written.path).get_file()
+		else:
+			_profile_feedback += " / EXPORT FAILED " + str(written.error)
+	page = "settings"
+	_debug_view_open = true
+	_profiler_open = true
+	set_process(false)
+	_render()
+
 func _process(_delta: float) -> void:
+	if _graphics_isolation != null:
+		_tick_graphics_isolation()
+		return
 	if _profile_capture != null:
 		var now := Time.get_ticks_usec()
 		if _profile_frame_us > 0:
@@ -2291,6 +2479,8 @@ func _update_status() -> void:
 	shell.time_status.text = "PAUSED / %d×" % station_session.time_rate() if station_session.is_config_paused() else "TIME %d×" % station_session.time_rate()
 	if not station_session.logistics_debug_preset().is_empty():
 		shell.time_status.text = "TEST / " + shell.time_status.text
+	if _graphics_isolation != null:
+		shell.time_status.text = "TEST / GRAPHICS"
 	shell.time_status.show()
 	var notices := PackedStringArray()
 	for notice in [_vsync_notice, _notice, _resolution_notice]:

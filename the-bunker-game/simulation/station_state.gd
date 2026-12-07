@@ -24,6 +24,7 @@ const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
@@ -41,7 +42,8 @@ var electrical_diagnostics := ElectricalDiagnostics.new()
 # Runtime stamp only; never saved or used to suppress full alert observation.
 var _last_electrical_history_revision := -1
 var communications := Communications.new()
-var logistics := Logistics.new([Electrical.TIE_SERVICE_TARGET], SCENARIO_START_SECONDS, [Electrical.TIE_SERVICE_TARGET])
+var logistics := Logistics.new([Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS, SCENARIO_START_SECONDS, [Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS)
+var warehouse := Warehouse.new(SCENARIO_START_SECONDS)
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
@@ -81,12 +83,18 @@ func _init(scenario_fixture: RefCounted = null) -> void:
 	# additional dynamic demand; feeder assignment is electrical configuration.
 	var priority := 3
 	for request in _power_requests():
-		var feeder: String = Logistics.DEFAULT_FEEDER if Logistics.is_consumer(request.id) else "FDR-01"
-		var consumer_priority: int = Logistics.consumer_priority(request.id) if Logistics.is_consumer(request.id) else priority
+		var feeder := "FDR-01"
+		var consumer_priority := priority
+		if Logistics.is_consumer(request.id):
+			feeder = Logistics.DEFAULT_FEEDER
+			consumer_priority = Logistics.consumer_priority(request.id)
+		elif request.id in Warehouse.CONSUMERS:
+			feeder = Warehouse.DEFAULT_FEEDER
+			consumer_priority = Warehouse.consumer_priority(request.id)
 		var registered := electrical.register_consumer(request.id, feeder,
 			request.requested_kw, request.minimum_kw, consumer_priority, request.nominal_kw, request.description)
 		assert(registered, "Invalid installed station consumer")
-		if not Logistics.is_consumer(request.id):
+		if feeder == "FDR-01":
 			priority += 1
 	refresh_communications_power()
 	# Register after the initial coherent observation, not before supply settles.
@@ -119,6 +127,7 @@ func _power_requests(include_metadata: bool = true) -> Array[Dictionary]:
 	var requests := communications.requests(include_metadata)
 	requests.append_array(satellites.heater_requests(include_metadata))
 	requests.append_array(logistics.requests(include_metadata))
+	requests.append_array(warehouse.requests(include_metadata))
 	return requests
 
 # Historical method names retained for callers/reference tests. All installed
@@ -129,6 +138,13 @@ func _collect_communications_requests() -> Array[Dictionary]:
 	var requests := _power_requests(false)
 	var accepted := electrical.set_consumer_requests(requests)
 	assert(accepted, "Invalid station power requests")
+	# Admit new handling tasks at the solved readiness boundary, then submit
+	# any higher work demand before integrating the next elapsed interval.
+	var now := scenario_seconds()
+	if not warehouse.can_skip_idle_reconcile(now) and warehouse.reconcile_supply(warehouse_allocation(), now):
+		requests = _power_requests(false)
+		accepted = electrical.set_consumer_requests(requests)
+		assert(accepted, "Invalid warehouse work demand")
 	return requests
 
 func _communications_allocation(requests: Array[Dictionary]) -> Dictionary:
@@ -145,19 +161,55 @@ func logistics_allocation() -> Dictionary:
 		allocation[id] = electrical.consumer_delivered_kw(id)
 	return allocation
 
+func warehouse_allocation() -> Dictionary:
+	var allocation := {}
+	for id in Warehouse.CONSUMERS:
+		allocation[id] = electrical.consumer_delivered_kw(id)
+	return allocation
+
+func warehouse_readings() -> Dictionary:
+	return warehouse.readings(warehouse_allocation())
+
 func logistics_readings() -> Dictionary:
-	return logistics.service_readings(logistics_allocation(), scenario_seconds())
+	return logistics.service_readings(logistics_allocation(), scenario_seconds(), routine_service_targets())
 
 # Equipment-facing observed status, not authoritative fleet or fault state.
 # Only request for the active instrument or command boundary.
+func routine_service_targets() -> Array:
+	return [Electrical.TIE_SERVICE_TARGET] + warehouse.routine_external_targets()
+
+func equipment_service_authorization(kind: String, target: String, now: int) -> bool:
+	return electrical.service_authorization(kind, target, now) if target == Electrical.TIE_SERVICE_TARGET else warehouse.service_authorization(kind, target, now)
+
+func _acquire_equipment_finding(target: String, now: int) -> String:
+	return electrical.acquire_service_finding(target, now) if target == Electrical.TIE_SERVICE_TARGET else warehouse.acquire_service_finding(target, now)
+
+func _receive_equipment_inspection(report: Dictionary) -> bool:
+	return electrical.receive_service_inspection(report) if report.get("target") == Electrical.TIE_SERVICE_TARGET else warehouse.receive_service_inspection(report)
+
+func _complete_equipment_repair(target: String, now: int) -> bool:
+	return electrical.complete_service_repair(target, now) if target == Electrical.TIE_SERVICE_TARGET else warehouse.complete_service_repair(target, now)
+
+func _receive_equipment_outcome(report: Dictionary) -> bool:
+	return electrical.receive_service_outcome(report) if report.get("target") == Electrical.TIE_SERVICE_TARGET else warehouse.receive_service_outcome(report)
+
+func _equipment_service_evidence(target: String) -> Dictionary:
+	return electrical.service_evidence(target) if target == Electrical.TIE_SERVICE_TARGET else warehouse.service_evidence(target)
+
 func equipment_service_reading(target: String) -> Dictionary:
-	var evidence := electrical.service_evidence(target)
+	var evidence := _equipment_service_evidence(target)
 	if evidence.is_empty():
 		return {}
-	var reading := logistics.target_service_reading(target, scenario_seconds(), logistics_allocation(), electrical.service_authorization)
+	var reading := logistics.target_service_reading(target, scenario_seconds(), logistics_allocation(), equipment_service_authorization, routine_service_targets())
 	if reading.is_empty():
 		return {}
 	reading["outcomes"] = evidence.outcomes
+	if target != Electrical.TIE_SERVICE_TARGET:
+		var assessment := warehouse.service_assessment(target)
+		reading["condition"] = assessment.condition
+		reading["assessment"] = assessment
+		reading["local_coverage"] = warehouse.local_coverage(target)
+		reading["local_inspection"] = warehouse.local_inspection_reading(target, warehouse_allocation())
 	reading["now"] = scenario_seconds()
 	reading["epoch_unix"] = _epoch_unix
 	return reading
@@ -468,10 +520,19 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				profiler.end_scope()
 			if profiler != null:
+				profiler.begin_scope("warehouse.advance")
+			# Consume the captured allocation before external repair callbacks
+			# can change warehouse eligibility or simultaneous-recovery demand.
+			# Restored machinery first participates in the following interval.
+			var external_targets := routine_service_targets()
+			var warehouse_advanced := warehouse.advance_interval(allocation, scenario_seconds() + 1)
+			assert(warehouse_advanced, "Invalid warehouse interval allocation")
+			if profiler != null:
+				profiler.end_scope()
 				profiler.begin_scope("logistics.advance")
 			var logistics_advanced := logistics.advance_interval(allocation, scenario_seconds() + 1,
-				electrical.acquire_service_finding, electrical.receive_service_inspection,
-				electrical.complete_service_repair, electrical.receive_service_outcome)
+				_acquire_equipment_finding, _receive_equipment_inspection,
+				_complete_equipment_repair, _receive_equipment_outcome, external_targets)
 			assert(logistics_advanced, "Invalid logistics interval allocation")
 			if profiler != null:
 				profiler.end_scope()
@@ -569,7 +630,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse"]
 
 func export_state() -> Dictionary:
 	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
@@ -582,7 +643,7 @@ func export_state() -> Dictionary:
 		"communications": communications.export_state(), "external_world": external_world.export_state(),
 		"hf_link": hf_link.export_state(), "satellites": satellites.export_state(),
 		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
-		"logistics": logistics.export_state()}
+		"logistics": logistics.export_state(), "warehouse": warehouse.export_state()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -639,6 +700,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID ELECTRICAL STATE"
 	if not logistics.restore_state(snapshot.logistics, now):
 		return "INVALID LOGISTICS STATE"
+	if not warehouse.restore_state(snapshot.warehouse, now):
+		return "INVALID WAREHOUSE STATE"
 	if not _valid_equipment_service_boundary(snapshot.logistics, now):
 		return "INCONSISTENT EQUIPMENT SERVICE EVIDENCE"
 	if not communications.restore_state(snapshot.communications, elapsed_seconds()):
@@ -672,40 +735,43 @@ func restore_candidate(snapshot: Dictionary) -> String:
 # rota retains the latest receipt for scheduling; the equipment owner has
 # the identical evidence for authorization. Never infer condition from it.
 func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) -> bool:
-	var evidence := electrical.service_evidence(Electrical.TIE_SERVICE_TARGET)
-	var latest: Dictionary = saved_logistics.rota.latest.get(Electrical.TIE_SERVICE_TARGET, {})
-	if evidence.last != latest:
-		return false
-	for report in saved_logistics.rota.pending:
-		if report.target != Electrical.TIE_SERVICE_TARGET or not Electrical.valid_tie_finding(report.finding):
-			return false
 	var seen_orders := {}
-	for kind in evidence.outcomes:
-		var report: Dictionary = evidence.outcomes[kind]
-		if report.completed_at < SCENARIO_START_SECONDS + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS or report.completed_at > now or report.order >= saved_logistics.next_order or seen_orders.has(report.order):
-			return false
-		seen_orders[report.order] = true
-		var prefix := "ID-" if kind == Logistics.INSPECT else "RD-"
-		if not report.drone.begins_with(prefix) or not report.drone.substr(3).is_valid_int():
-			return false
-		var serial := int(report.drone.substr(3))
-		var bay_id := Logistics.INSPECTION_BAY if kind == Logistics.INSPECT else Logistics.REPAIR_BAY
-		if serial < 1 or serial >= saved_logistics.bays[bay_id].next_serial or report.drone != ("%s%02d" % [prefix, serial]):
-			return false
-		if kind == Logistics.INSPECT and report.success:
-			if latest.is_empty() or latest.acquired_at < report.completed_at:
+	for report in saved_logistics.rota.pending:
+		if report.target == Electrical.TIE_SERVICE_TARGET:
+			if not Electrical.valid_tie_finding(report.finding):
 				return false
-		for pending in saved_logistics.pending_services:
-			if pending.order == report.order or (pending.kind == kind and pending.order <= report.order):
+		elif report.target not in Warehouse.EXTERNAL_TARGETS or not Warehouse.valid_service_finding(report.finding):
+			return false
+	for target in [Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS:
+		var evidence := _equipment_service_evidence(target)
+		var latest: Dictionary = saved_logistics.rota.latest.get(target, {})
+		if evidence.last != latest:
+			return false
+		for kind in evidence.outcomes:
+			var report: Dictionary = evidence.outcomes[kind]
+			if report.completed_at < SCENARIO_START_SECONDS + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS or report.completed_at > now or report.order >= saved_logistics.next_order or seen_orders.has(report.order):
 				return false
-		for id in saved_logistics.missions:
-			var mission: Dictionary = saved_logistics.missions[id]
-			if mission.order == report.order and (id != report.drone or mission.kind != kind or mission.target != report.target or mission.remaining > Logistics.RETURN_SECONDS or mission.started_at + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS != report.completed_at):
+			seen_orders[report.order] = true
+			var prefix := "ID-" if kind == Logistics.INSPECT else "RD-"
+			if not report.drone.begins_with(prefix) or not report.drone.substr(3).is_valid_int():
 				return false
+			var serial := int(report.drone.substr(3))
+			var bay_id := Logistics.INSPECTION_BAY if kind == Logistics.INSPECT else Logistics.REPAIR_BAY
+			if serial < 1 or serial >= saved_logistics.bays[bay_id].next_serial or report.drone != ("%s%02d" % [prefix, serial]):
+				return false
+			if kind == Logistics.INSPECT and report.success:
+				if latest.is_empty() or latest.acquired_at < report.completed_at:
+					return false
+			for pending in saved_logistics.pending_services:
+				if pending.order == report.order or (pending.kind == kind and pending.order <= report.order):
+					return false
+			for id in saved_logistics.missions:
+				var mission: Dictionary = saved_logistics.missions[id]
+				if mission.order == report.order and (id != report.drone or mission.kind != kind or mission.target != report.target or mission.remaining > Logistics.RETURN_SECONDS or mission.started_at + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS != report.completed_at):
+					return false
 	# A returning mission must have exactly one completion outcome, pending
 	# delivery or already received. Work must never silently disappear on load.
-	# For this target, a later same-kind mission cannot finish before the
-	# previous return ends (40 seconds to work versus 30 seconds to return).
+	# Each completed order is retained as a pending or received outcome.
 	for id in saved_logistics.missions:
 		var mission: Dictionary = saved_logistics.missions[id]
 		if mission.remaining > Logistics.RETURN_SECONDS:

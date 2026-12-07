@@ -14,6 +14,9 @@ const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
+const SharedGraphicsCompare = preload("res://tests/shared_graphics_compare.gd")
+const GraphicsIsolation = preload("res://simulation/debug/graphics_isolation.gd")
+const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
 const PreparedStroke = preload("res://ui/prepared_stroke.gd")
@@ -25,6 +28,9 @@ const DataAlignmentPage = preload("res://ui/data_page.gd")
 const SatelliteAlignmentPage = preload("res://ui/satellite_page.gd")
 const HFAlignmentPage = preload("res://ui/hf_link_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
+const WarehousePage = preload("res://ui/warehouse_page.gd")
+const WarehouseRails = preload("res://ui/warehouse_rail_topology.gd")
+const WarehouseVisual = preload("res://ui/warehouse_visual_routes.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 var failures := 0
 
@@ -108,7 +114,10 @@ func _run() -> void:
 	await _test_logistics_preview()
 	await _test_logistics_live_traffic()
 	await _test_service_center()
+	await _test_warehouse()
 	await _test_logistics_debug()
+	await _test_shared_graphics_comparison()
+	await _test_graphics_isolation()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -1032,7 +1041,7 @@ func _run() -> void:
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
-	check(snapshot.consumers.size() == 12 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
+	check(snapshot.consumers.size() == 18 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
 	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
@@ -1595,7 +1604,7 @@ func _run() -> void:
 		check(app._distribution.palette_id == id and app._distribution._snapshot == model.readings(), "Distribution palette and telemetry")
 	app._dispatch(7)
 	# Preserve empty-feeder/pagination coverage with an explicit fixture.
-	for id in ["IBAY-01", "RBAY-01", "MAT-01"]:
+	for id in ["IBAY-01", "RBAY-01", "MAT-01", "HND-01", "HND-02", "RCV-01", "DSP-01", "DCK-01", "DCK-02"]:
 		check(model.consumer_reading(id).feeder_id == "FDR-03", "Logistics consumer default feeder")
 		check(model.assign_consumer(id, "FDR-04"), "Prepare empty FDR-03 fixture")
 	app._refresh_overview()
@@ -3091,6 +3100,1046 @@ func _test_service_center() -> void:
 			shell.content.remove_child(panel)
 			panel.queue_free()
 	shell.queue_free()
+	await process_frame
+
+# Validate the actual imported SVG's authored stroke coordinates and tile
+# transforms against the same source used by the native rail reference.
+# This is source geometry parity, not a pixel/AA acceptance assertion.
+func _test_warehouse_rail_mask(graph: WarehouseRails) -> void:
+	var paths := graph.drawing_paths()
+	check(WarehousePage.rail_mask_matches(paths), "Warehouse rail atlas matches installed centerlines and extent")
+	var changed := paths.duplicate()
+	changed[0] = PackedVector2Array([paths[0][0], paths[0][1] + Vector2(1, 0)])
+	check(not WarehousePage.rail_mask_matches(changed), "Warehouse changed topology requires native rail fallback")
+	var parser := XMLParser.new()
+	var source := FileAccess.get_file_as_string("res://assets/illustrations/warehouse_rail_masks.svg")
+	if source.is_empty() or parser.open_buffer(source.to_utf8_buffer()) != OK:
+		check(false, "Warehouse rail atlas source available for parity check")
+		return
+	var path_index := -1
+	var part := -1
+	var line_index := 0
+	var total := 0
+	var groups := 0
+	var expected_lines: Array = []
+	while parser.read() == OK:
+		if parser.get_node_type() == XMLParser.NODE_ELEMENT and parser.get_node_name() == "g":
+			var id := parser.get_named_attribute_value("id")
+			var fields := id.trim_prefix("p").split("_")
+			check(fields.size() == 2, "Warehouse rail atlas group identity")
+			if fields.size() != 2:
+				return
+			path_index = int(fields[0])
+			part = int(fields[1])
+			check(path_index >= 0 and path_index < paths.size() and part in [0, 1]
+				and groups == path_index * 2 + part, "Warehouse rail atlas preserves path and role order")
+			if path_index < 0 or path_index >= paths.size() or part not in [0, 1]:
+				return
+			var dest: Rect2 = WarehousePage.RAIL_MASK_DESTS[path_index]
+			var tile: Rect2 = WarehousePage.RAIL_MASK_SOURCES[path_index][part]
+			var translation := tile.position / 4.0 - dest.position
+			check(parser.get_named_attribute_value("transform") == "translate(%d %d)" % [int(translation.x), int(translation.y)]
+				and tile.size == dest.size * 4.0, "Warehouse rail atlas tile projection exact")
+			var geometry := WarehousePage.rail_geometry(paths[path_index])
+			expected_lines = [geometry[0], geometry[1]] if part == 0 else []
+			if part == 1:
+				var marks: PackedVector2Array = geometry[2]
+				for i in range(0, marks.size(), 2):
+					expected_lines.append(PackedVector2Array([marks[i], marks[i + 1]]))
+			line_index = 0
+			groups += 1
+		elif parser.get_node_type() == XMLParser.NODE_ELEMENT and parser.get_node_name() == "polyline":
+			if line_index >= expected_lines.size():
+				check(false, "Warehouse rail atlas has no extra strokes")
+				return
+			var actual := parser.get_named_attribute_value("points").split(" ", false)
+			var expected: PackedVector2Array = expected_lines[line_index]
+			check(actual.size() == expected.size(), "Warehouse rail atlas stroke vertex count")
+			if actual.size() != expected.size():
+				return
+			for i in range(actual.size()):
+				var coordinates := actual[i].split(",")
+				check(coordinates.size() == 2, "Warehouse rail atlas point syntax")
+				if coordinates.size() != 2:
+					return
+				var point := Vector2(float(coordinates[0]), float(coordinates[1]))
+				# Mirroring swaps the normal of a line; tie endpoints may be
+				# reversed with no coverage difference. Compare ordered source.
+				check(point.distance_to(expected[i]) < 0.01, "Warehouse rail atlas stroke follows native geometry")
+			line_index += 1
+			total += 1
+		elif parser.get_node_type() == XMLParser.NODE_ELEMENT_END and parser.get_node_name() == "g":
+			check(line_index == expected_lines.size(), "Warehouse rail atlas has all source strokes")
+	check(groups == paths.size() * 2 and total == 162, "Warehouse rail atlas complete ordered stroke inventory")
+
+func _test_warehouse_fixed_caption_plan() -> void:
+	var font := Palettes.technical_font()
+	var source: Array = [
+		[Vector2(12, 17), "WAREHOUSE", 20, "text_bright"],
+		[Vector2(12, 32), "STORAGE / MATERIAL HANDLING", 11, "muted"],
+		[Vector2(580, 13), "STOCK TELEMETRY", 10, "muted"],
+		[Vector2(738, 13), "ACTIVE WORK", 10, "muted"],
+		[Vector2(854, 13), "MAINTENANCE", 10, "muted"],
+		[Vector2(20, 200), "TEST", 11, "accent"]]
+	source.append_array(WarehousePage.fixed_readout_captions())
+	var grouped := WarehousePage.grouped_caption_plan(source, font)
+	check(grouped.size() == source.size() and grouped[0] == source[0], "Warehouse fixed caption group keeps entry count and initial title")
+	for entry in source:
+		check(grouped.count(entry) == source.count(entry), "Warehouse fixed caption plan preserves exact baseline, value, size and role")
+	check(grouped[2] == source[5] and WarehousePage.fixed_readout_captions().size() == 9,
+		"Warehouse disjoint captions group by font size, including fixed readout headings")
+	var overlap: Array = [[Vector2(10, 20), "ONE", 11, "text"], [Vector2(10, 20), "TWO", 20, "muted"],
+		[Vector2(10, 20), "THREE", 11, "text_bright"]]
+	check(WarehousePage.grouped_caption_plan(overlap, font) == overlap,
+		"Warehouse overlapping captions retain original text painter order")
+
+func _test_warehouse_rail_topology() -> void:
+	_test_warehouse_fixed_caption_plan()
+	var graph := WarehouseRails.new()
+	_test_warehouse_rail_mask(graph)
+	var nodes := graph.node_ids()
+	var sections := graph.section_ids()
+	var model_graph := WarehousePage.Model.RailGraph.new()
+	check(nodes == model_graph.node_ids() and sections == model_graph.section_ids(),
+		"Warehouse drawing topology matches authoritative graph IDs")
+	var partial_start := model_graph.section_anchor("L-RACK-W:L-RACK-E", 5000)
+	var partial_end := model_graph.section_anchor("CROSS-R", 3000)
+	var partial_record := model_graph.shortest(partial_start, partial_end)
+	var drawn := graph.route_from_record(partial_record)
+	check(drawn.points[0].is_equal_approx(graph.anchor_position(partial_start))
+		and drawn.points[-1].is_equal_approx(graph.anchor_position(partial_end)),
+		"Warehouse authoritative partial routes reconstruct exact geometry endpoints")
+	for step in range(9):
+		var p := float(step) / 8.0
+		var point := WarehouseRails.pose_at(drawn, WarehouseVisual.route_progress(drawn, p, {"bias": 0.6}, 8.0))
+		check(Vector2(point.position).distance_to(graph.anchor_position(model_graph.anchor_at(partial_record, step, 8))) < 0.05,
+			"Warehouse visual bias preserves authoritative whole-second location")
+	check(nodes.size() == 20 and sections.size() == 20 and graph.drawing_paths().size() == 6,
+		"Warehouse rail graph partitions the two rails, crossovers and spurs without extra links")
+	for start in nodes:
+		for finish in nodes:
+			var start_anchor := {"node": start}
+			var finish_anchor := {"node": finish}
+			var candidates := model_graph.candidates(start_anchor, finish_anchor)
+			check(not candidates.is_empty() and candidates.size() <= 2,
+				"Warehouse all named endpoints connected by bounded owner routes")
+			for owner_record in candidates:
+				var route := graph.route_from_record(owner_record)
+				var points: PackedVector2Array = route.points
+				check(points[0].is_equal_approx(graph.node_position(str(start)))
+					and points[-1].is_equal_approx(graph.node_position(str(finish)))
+					and route.sections.size() == owner_record.pieces.size()
+					and route.weight == model_graph.route_weight(owner_record)
+					and is_equal_approx(route.length, WarehouseRails.path_length(points)),
+					"Warehouse projected owner route preserves anchors, sections and weights")
+				var rebuilt := PackedVector2Array([points[0]])
+				for piece in owner_record.pieces:
+					var edge := model_graph.section(piece[0])
+					var part := graph.section_points(piece[0], edge.start if piece[1] == 0 else edge.finish)
+					for k in range(1, part.size()):
+						rebuilt.append(part[k])
+				var same_geometry := rebuilt.size() == points.size()
+				if same_geometry:
+					for k in range(points.size()):
+						same_geometry = same_geometry and points[k].is_equal_approx(rebuilt[k])
+				check(same_geometry, "Warehouse projection follows authored rail samples without shortcuts")
+	# Both handlers can plan both transfer directions for every category.
+	for i in range(2):
+		for category in WarehousePage.Model.Inventory.CATEGORIES:
+			for direction in [WarehousePage.Model.Inventory.INBOUND, WarehousePage.Model.Inventory.OUTBOUND]:
+				var job := {"category": category, "direction": direction, "units": 20}
+				var record := model_graph.task_plan(i, job, {"node": WarehouseRails.dock_node(i)})
+				check(not record.is_empty(), "Warehouse owner finds a work route")
+				if record.is_empty():
+					continue
+				var empty := graph.route_from_record(record.empty)
+				var loaded := graph.route_from_record(record.loaded)
+				check(empty.points[0].is_equal_approx(WarehousePage._dock_position(i))
+					and empty.points[-1].is_equal_approx(loaded.points[0]),
+					"Warehouse projected work phases meet at the owner pickup anchor")
+				check(WarehouseRails.pose_at(loaded, 0.0).position.is_equal_approx(loaded.points[0])
+					and WarehouseRails.pose_at(loaded, 1.0).position.is_equal_approx(loaded.points[-1]),
+					"Warehouse route pose preserves exact phase endpoints")
+
+func _test_warehouse_visual_routes() -> void:
+	var graph := WarehouseRails.new()
+	# Two passing vehicles on distinct parallel rails need no adjustment.
+	var model_graph := WarehousePage.Model.RailGraph.new()
+	var upper := graph.route_from_record(model_graph.shortest({"node": "U-RECEIVING"}, {"node": "U-DISPATCH"}))
+	var lower := graph.route_from_record(model_graph.shortest({"node": "L-DISPATCH"}, {"node": "L-RECEIVING"}))
+	var job := {"picked": true, "units": 10}
+	var entry := {"status": "ACTIVE", "job": job, "remaining": 10, "duration": 10}
+	var entries: Array = [entry, entry]
+	var first: Dictionary = {"loaded": upper}
+	var second: Dictionary = {"loaded": lower}
+	check(WarehouseVisual.pair_clear(entries, [first, second], [{}, {}]),
+		"Warehouse visual swept clearance accepts parallel passing")
+	var opposing := graph.route_from_record(model_graph.shortest({"node": "U-DISPATCH"}, {"node": "U-RECEIVING"}))
+	check(not WarehouseVisual.pair_clear(entries, [first, {"loaded": opposing}], [{}, {}]),
+		"Warehouse visual swept clearance rejects opposing shared track")
+	var options_a: Array[Dictionary] = [first]
+	var options_b := WarehouseVisual.options(entry, second)
+	var chosen := WarehouseVisual.choose(entries, options_a, options_b, [{}, {}])
+	check(chosen.clear and chosen.plans[1] == second and chosen.attempts == 1,
+		"Warehouse deterministic coordinator preserves clear owner route")
+	check(chosen == WarehouseVisual.choose(entries, options_a, options_b, [{}, {}]),
+		"Warehouse repeated visual search is deterministic")
+	# Synthetic crossing isolates the speed adjustment algorithm from the
+	# authored graph. Both straight paths have the same endpoints/timers
+	# before and after the adjustment.
+	var east := {"loaded": {"points": PackedVector2Array([Vector2(0, 200), Vector2(400, 200)]), "length": 400.0}}
+	var south := {"loaded": {"points": PackedVector2Array([Vector2(200, 0), Vector2(200, 400)]), "length": 400.0}}
+	check(not WarehouseVisual.pair_clear(entries, [east, south], [{}, {}]),
+		"Warehouse simultaneous perpendicular passage conflicts without timing adjustment")
+	var timed := WarehouseVisual.choose(entries, WarehouseVisual.options(entry, east),
+		WarehouseVisual.options(entry, south), [{}, {}])
+	check(timed.clear and timed.plans != [east, south]
+		and timed.plans[0].loaded == east.loaded and timed.plans[1].loaded == south.loaded,
+		"Warehouse deterministic speed adjustment resolves a crossing without changing routes")
+	var blocked := {"status": "OFF"}
+	var obstruction := {"position": Vector2(480, 173), "angle": 0.0}
+	check(not WarehouseVisual.pair_clear([entry, blocked], [first, {}], [{}, obstruction]),
+		"Warehouse swept route avoids a stationary last-known obstruction")
+	var fail_options: Array[Dictionary] = [{}]
+	var failed := WarehouseVisual.choose([entry, blocked], options_a, fail_options, [{}, obstruction])
+	check(not failed.clear and failed.plans[0] == first,
+		"Warehouse impossible visual plan returns explicit fallback without changing task")
+	check(not WarehouseVisual.overlaps({"position": Vector2(480, 173), "angle": 0.0},
+		{"position": Vector2(480, 194), "angle": 0.0})
+		and WarehouseVisual.overlaps({"position": Vector2(480, 173), "angle": PI / 4.0},
+		{"position": Vector2(480, 194), "angle": 0.0}),
+		"Warehouse overlap checks full rotated footprint rather than center coincidence")
+	for bias in WarehouseVisual.BIASES:
+		var mapping := WarehouseVisual.curve(0.2, 0.3, bias)
+		var previous := 0.3
+		check(is_equal_approx(WarehouseVisual.map_progress(0.2, mapping), 0.3)
+			and is_equal_approx(WarehouseVisual.map_progress(1.0, mapping), 1.0),
+			"Warehouse speed remapping anchors existing position and phase endpoint")
+		for i in range(21, 101):
+			var at := WarehouseVisual.map_progress(float(i) / 100.0, mapping)
+			check(at >= previous and at <= 1.0, "Warehouse monotone visual distance mapping")
+			previous = at
+	# A rack dwell is a stationary portion of the same observed custody leg.
+	var dwell_entry := {"status": "ACTIVE", "job": job, "remaining": 3, "duration": 13, "transfer_dwell_seconds": 3}
+	check(WarehouseVisual.pose(first, dwell_entry) == WarehouseVisual.pose(first, dwell_entry, 2.0)
+		and WarehouseVisual.pose(first, dwell_entry) == WarehouseRails.pose_at(upper, 1.0),
+		"Warehouse rack dwell holds position through interpolation")
+	var approaching := dwell_entry.duplicate()
+	approaching.remaining = 4
+	check(WarehouseVisual.pose(first, approaching, 1.0) == WarehouseVisual.pose(first, dwell_entry),
+		"Warehouse arrives at rack before stationary dwell")
+	var rack_endpoint := WarehouseRails.pose_at(upper, 1.0)
+	var crossing_end := {"loaded": {"points": PackedVector2Array([rack_endpoint.position + Vector2(0, -100), rack_endpoint.position + Vector2(0, 100)]), "length": 200.0}}
+	var crossing_entry := {"status": "ACTIVE", "job": job, "remaining": 3, "duration": 3}
+	check(not WarehouseVisual.pair_clear([dwell_entry, crossing_entry], [first, crossing_end], [{}, {}]),
+		"Warehouse clearance planner includes stationary rack operation")
+	var halfway := entry.duplicate()
+	halfway.remaining = 5
+	var adjusted := WarehouseVisual.adjusted(first, halfway, 0.6)
+	check(WarehouseVisual.pose(adjusted, halfway) == WarehouseVisual.pose(first, halfway),
+		"Warehouse future speed adjustment preserves currently displayed pose")
+
+func _test_warehouse_motion() -> void:
+	var model_graph := WarehousePage.Model.RailGraph.new()
+	var graph := WarehouseRails.new()
+	var partial_start := model_graph.section_anchor("CROSS-L", 5000)
+	var partial := model_graph.shortest(partial_start, {"node": "DCK-02"})
+	var drawn := graph.route_from_record(partial)
+	check(drawn.points[0].is_equal_approx(graph.anchor_position(partial_start))
+		and drawn.points[-1].is_equal_approx(graph.node_position("DCK-02")),
+		"Warehouse interruption projects owner-authored partial rail record")
+	var view := WarehousePage.new()
+	root.add_child(view)
+	view.size = Vector2(960, 440)
+	var standby := {"enabled": true, "reporting": true, "status": "STANDBY", "parked": true}
+	var active := {"enabled": true, "reporting": true, "status": "ACTIVE",
+		"job": {"direction": "INBOUND", "category": "ELECTRICAL", "units": 20, "picked": true},
+		"remaining": 1, "duration": 15}
+	active["rail_work"] = model_graph.task_plan(0, active.job, {"node": "DCK-01"})
+	var reading := {"reporting": true, "racks": [], "equipment": {
+		"HND-01": active, "HND-02": standby, "DCK-01": standby, "DCK-02": standby}}
+	view.refresh(reading, 0, 1)
+	var before: Vector2 = view.last_observed_poses["HND-01"].position
+	view._process(0.25)
+	var middle: Vector2 = view.last_observed_poses["HND-01"].position
+	check(view.is_processing() and not before.is_equal_approx(middle) and view._carriage_keys[0][1],
+		"Warehouse active frame motion advances a retained glyph without changing cargo")
+	view.hide()
+	view._process(1.0)
+	check(not view.is_processing() and view.last_observed_poses["HND-01"].position == middle,
+		"Warehouse hidden motion is stopped")
+	view.show()
+	view._process(10.0)
+	var arrived: Vector2 = view.last_observed_poses["HND-01"].position
+	check(view._visual_extra == 1.0 and not view.is_processing() and view._carriage_keys[0][1],
+		"Warehouse interpolation stops at one observed interval without inventing delivery")
+	var returning := {"enabled": true, "reporting": true, "status": "ACTIVE", "parked": false,
+		"travel": {"kind": "RETURN", "remaining": WarehousePage.RETURN_SECONDS,
+			"duration": WarehousePage.RETURN_SECONDS}}
+	returning["rail_travel"] = model_graph.shortest(active.rail_work.loaded.finish, {"node": "DCK-01"})
+	reading.equipment["HND-01"] = returning
+	view.refresh(reading, 1, 1)
+	check(not view._returns[0].is_empty() and view.last_observed_poses["HND-01"].position.is_equal_approx(arrived)
+		and not view._dock_engaged[0] and not view._carriage_keys[0][1],
+		"Warehouse observed delivery begins authoritative empty return at destination")
+	view._process(0.5)
+	var on_return: Vector2 = view.last_observed_poses["HND-01"].position
+	check(not on_return.is_equal_approx(arrived), "Warehouse operational return follows rails")
+	var interrupted := model_graph.anchor_at(returning.rail_travel, 1, WarehousePage.RETURN_SECONDS)
+	var departure := {"enabled": true, "reporting": true, "status": "ACTIVE",
+		"job": {"direction": "OUTBOUND", "category": "STRUCTURAL", "units": 20, "picked": false},
+		"remaining": 11, "duration": 11, "transfer_dwell_seconds": 3}
+	departure["rail_work"] = model_graph.task_plan(0, departure.job, interrupted)
+	reading.equipment["HND-01"] = departure
+	view.refresh(reading, 2, 1)
+	var interrupted_position := graph.anchor_position(interrupted)
+	check(view._returns[0].is_empty() and view._task_plans[0].empty.points[0].is_equal_approx(interrupted_position)
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(interrupted_position),
+		"Warehouse assignment interrupts return at owner-authorized partial anchor")
+	var loaded := departure.duplicate(true)
+	loaded.job.picked = true
+	loaded.remaining = 1
+	loaded.duration = 15
+	loaded.transfer_dwell_seconds = 0
+	reading.equipment["HND-01"] = loaded
+	view.refresh(reading, 3, 0)
+	var delivered_at := WarehouseRails.pose_at(view._task_plans[0].loaded, 1.0)
+	var next := departure.duplicate(true)
+	next.job.category = "ELECTRONIC"
+	next["rail_work"] = model_graph.task_plan(0, next.job, loaded.rail_work.loaded.finish)
+	reading.equipment["HND-01"] = next
+	view.refresh(reading, 4, 0)
+	check(view._task_plans[0].empty.points[0].is_equal_approx(delivered_at.position),
+		"Warehouse consecutive job starts at observed delivery anchor")
+	# No path may be fabricated for an incomplete observation.
+	var missing := next.duplicate(true)
+	missing.erase("rail_work")
+	reading.equipment["HND-01"] = missing
+	view.refresh(reading, 5, 1)
+	check(not view._carriages[0].visible and view._motion_plans[0].is_empty()
+		and not view.is_processing(), "Warehouse missing route does not invent a carriage path")
+	missing["rail_anchor"] = next.rail_work.empty.start
+	reading.equipment["HND-01"] = missing
+	view.refresh(reading, 6, 1)
+	check(view._carriages[0].visible and not view.is_processing()
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(graph.anchor_position(missing.rail_anchor)),
+		"Warehouse incomplete route may show only its reported stationary anchor")
+	loaded = next.duplicate(true)
+	loaded.job.picked = true
+	loaded.remaining = 1
+	loaded.duration = 15
+	loaded.transfer_dwell_seconds = 0
+	reading.equipment["HND-01"] = loaded
+	view.refresh(reading, 7, 0)
+	returning = returning.duplicate(true)
+	returning["rail_travel"] = model_graph.shortest(loaded.rail_work.loaded.finish, {"node": "DCK-01"})
+	reading.equipment["HND-01"] = returning
+	view.refresh(reading, 8, 0)
+	check(not view._returns[0].is_empty() and not view._dock_engaged[0],
+		"Warehouse dock remains retracted during operational parking")
+	returning = returning.duplicate(true)
+	returning.travel.remaining = 1
+	reading.equipment["HND-01"] = returning
+	view.refresh(reading, 13, 0)
+	check(not view._returns[0].is_empty() and not view._dock_engaged[0], "Warehouse six-second return has not completed after five seconds")
+	reading.equipment["HND-01"] = standby
+	view.refresh(reading, 8 + WarehousePage.RETURN_SECONDS, 0)
+	check(view._returns[0].is_empty() and view._dock_engaged[0]
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(WarehousePage._dock_position(0)),
+		"Warehouse completed return engages dock only at visible park anchor")
+	view.queue_free()
+
+func _test_warehouse() -> void:
+	_test_warehouse_rail_topology()
+	_test_warehouse_visual_routes()
+	_test_warehouse_motion()
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	var original: State = session.state
+	var initial := original.export_state()
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_warehouse"])
+	await process_frame
+	var view: WarehousePage = app._logistics_page
+	check(view is WarehousePage and not view.is_processing() and not view.preview_activity,
+		"Warehouse live native instrument has no frame clock")
+	check(view._readings.racks.size() == 4 and view._stock_key[0][1].size() == 12
+		and view._readings.racks[0].stored == 80, "Warehouse initial live occupancy")
+	for texture in WarehousePage.CASSETTE_MASKS:
+		check(texture.get_size() == Vector2(116, 72), "Warehouse cassette masks preserve 4x slot extent")
+	var redraws := view._readout_invalidations
+	var skipped := view._idle_publications_skipped
+	var stamp := view._observed_second
+	view.refresh(view._readings, stamp + 1, 0)
+	check(view._readout_invalidations == redraws and view._idle_publications_skipped == skipped + 1
+		and view.route_memory.stamp == stamp + 1 and not view.is_processing(),
+		"Warehouse idle clock-only publication preserves retained drawing and observation stamp")
+	view.refresh(view._readings, stamp, 0)
+	var warehouse_capture := Profiler.new()
+	warehouse_capture.record_navigation("warehouse", "native")
+	warehouse_capture.record_frame_gap(1000)
+	warehouse_capture.record_frame_gap(1000)
+	warehouse_capture.record_frame_gap(2000)
+	check(warehouse_capture.report().frames.graphics["warehouse.native"].gap_count == 1,
+		"Warehouse has independent graphical capture bucket")
+	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 360), "Warehouse shared rack artwork has authored extent")
+	check(WarehousePage.DOCK_ART.get_size() == Vector2(432, 264)
+		and WarehousePage.DOCK_ENGAGED_ART.get_size() == WarehousePage.DOCK_ART.get_size()
+		and WarehousePage.HANDLER_ART.get_size() == Vector2(160, 72), "Warehouse dock variants and vehicle artwork extents")
+	var standby := {"reporting": true, "status": "STANDBY", "parked": true}
+	check(WarehousePage.dock_engaged(standby, standby)
+		and not WarehousePage.dock_engaged({}, standby)
+		and not WarehousePage.dock_engaged(standby, {})
+		and not WarehousePage.dock_engaged(standby, {"reporting": false, "status": "OFF"})
+		and not WarehousePage.dock_engaged({"reporting": true, "status": "ACTIVE", "job": {"picked": false}}, standby),
+		"Warehouse engaged artwork only follows known idle parking and powered dock")
+	check(view._dock_engaged == [true, true], "Warehouse initial idle docks show engaged art")
+	check(WarehousePage.inventory_quantity_text(view._readings.racks[0]) == "080 / 100"
+		and WarehousePage.inventory_quantity_text({"available": false, "capacity": 100}) == WarehousePage.UNKNOWN + " / 100"
+		and WarehousePage.inventory_quantity_text({"available": true, "stored": 0, "capacity": 100}) == "000 / 100",
+		"Warehouse central inventory distinguishes exact stored stock and unavailable telemetry")
+	for i in range(2):
+		var panel: Rect2 = WarehousePage.PANELS[i]
+		check(not panel.intersects(WarehousePage.INVENTORY_PANEL)
+			and panel.encloses(view._hits["command:" + WarehousePage.Model.Inventory.HANDLERS[i]])
+			and panel.encloses(view._hits["command:" + WarehousePage.Model.DOCKS[i]]),
+			"Warehouse compact handler controls remain inside independent panels")
+	for i in range(2):
+		var dock_art := WarehousePage.dock_art_rect(i)
+		var bay := WarehousePage.dock_bay_rect(i)
+		var parked: Dictionary = view.last_observed_poses[WarehousePage.Model.Inventory.HANDLERS[i]]
+		var bounds := WarehousePage.carriage_bounds(parked.position, parked.angle)
+		check(parked.position == dock_art.position + Vector2(54, 26),
+			"Warehouse parking anchor aligns handler service pads with tool slide")
+		check(WarehousePage.DOCK_RECTS[i].encloses(dock_art) and dock_art.encloses(bay)
+			and bay.encloses(bounds) and is_equal_approx(absf(parked.angle), PI * 0.5),
+			"Warehouse parked handler aligns with vertical bay and clears rear machinery")
+		check(WarehousePage.carriage_bounds(Vector2.ZERO, 0.0) == WarehousePage.CAR_RECT
+			and WarehousePage.CAR_RECT.encloses(WarehousePage.CAR_CARGO_RECT),
+			"Warehouse vehicle hit bounds and cargo cradle share art coordinates")
+		check(is_equal_approx(absf(view._carriages[i].rotation), PI * 0.5)
+			and view._hits[WarehousePage.Model.Inventory.HANDLERS[i]].encloses(bounds),
+			"Warehouse parked art and native hit geometry follow actual displayed pose")
+		var spur := WarehousePage.dock_spur(i)
+		var cross := WarehousePage.crossover(i)
+		check(spur[0] == WarehousePage._dock_position(i) and spur[1] == dock_art.position + Vector2(54, 0)
+			and spur[-1].y == WarehousePage.RAIL_Y[1]
+			and cross[0].y == WarehousePage.RAIL_Y[1] and cross[-1].y == WarehousePage.RAIL_Y[0],
+			"Warehouse both dock leads join lower rail and crossover joins upper")
+		var source := Vector2(375, WarehousePage.RAIL_Y[i])
+		var model_graph := WarehousePage.Model.RailGraph.new()
+		var record := model_graph.shortest({"node": WarehouseRails.dock_node(i)}, {"node": WarehouseRails.rail_node(i, "RACK-W")})
+		var path: PackedVector2Array = view._rail_topology.route_from_record(record).points
+		check(path[0].is_equal_approx(spur[0]) and path[-1].is_equal_approx(source) and spur[-1] in path,
+			"Warehouse positioning uses shared dock path")
+		if i == 0:
+			check(cross[0] in path and cross[-1] in path, "Warehouse upper carriage follows crossover")
+		check(WarehouseRails.point_along(path, 0.0).is_equal_approx(path[0])
+			and WarehouseRails.point_along(path, WarehouseRails.path_length(path)).is_equal_approx(source),
+			"Warehouse route interpolation endpoints")
+	for i in range(4):
+		var art := WarehousePage.rack_art_rect(i)
+		var label := WarehousePage.rack_label_rect(i)
+		var rack: Rect2 = WarehousePage.RACKS[i]
+		check(rack.encloses(art) and rack.encloses(label) and not art.intersects(label),
+			"Warehouse rack and outer label strip remain in disjoint equipment regions")
+		check(label.end.y <= art.position.y if i < 2 else label.position.y >= art.end.y,
+			"Warehouse label strip is away from the rail-facing rack edge")
+		var gauge := WarehousePage.rack_gauge_rect(i)
+		check(label.encloses(gauge) and not art.intersects(gauge)
+			and gauge.get_center().y == label.get_center().y,
+			"Warehouse stock gauge fits centered label strip away from rails")
+		check(rack.size == Vector2(190, 113) and art.size == Vector2(190, 90)
+			and (rack.end.y == 161.0 if i < 2 else rack.position.y == 207.0),
+			"Warehouse three-tier frames keep the existing rail-facing edges")
+		check(view._hits[WarehousePage.Model.RACK_IDS[i]] == rack,
+			"Warehouse rack hit bounds match the restored full-height frame")
+		for slot in range(WarehousePage.RACK_SLOT_COUNT):
+			var cell := WarehousePage.slot_rect(i, slot)
+			var row := floori(float(slot) / float(WarehousePage.RACK_SLOT_COLUMNS))
+			check(art.encloses(cell) and not cell.intersects(label) and cell.size == Vector2(29, 18),
+				"Warehouse cargo overlay lies within rack scaffold and outside label")
+			check(is_equal_approx(cell.end.y - art.position.y, 27.0 + row * 24.0),
+				"Warehouse cassette feet seat on the authored shelf plane")
+		var name_width := Palettes.technical_font().get_string_size(WarehousePage.Model.Inventory.CATEGORIES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		check(label.position.x + 9.0 + name_width + 3.0 <= gauge.position.x,
+			"Warehouse full category and gauge fit separated label columns")
+		var full := WarehousePage.occupied_slots(100, 100, i)
+		var less := WarehousePage.occupied_slots(40, 100, i)
+		var middle := WarehousePage.occupied_slots(80, 100, i)
+		check(full.size() == 15 and less.size() == 6 and middle.size() == 12
+			and middle == WarehousePage.occupied_slots(80, 100, i), "Warehouse deterministic rack occupancy")
+		var previous: Array = []
+		for quantity in range(101):
+			var cells := WarehousePage.occupied_slots(quantity, 100, i)
+			check(cells.size() == roundi(15.0 * float(quantity) / 100.0),
+				"Warehouse occupancy matches quantity at every stock level")
+			for slot in previous:
+				check(slot in cells, "Warehouse depletion is monotonic by slot")
+			previous = cells
+	check(is_equal_approx(WarehousePage.rack_stock_fraction({"available": true, "stored": 80, "capacity": 100}), 0.8)
+		and WarehousePage.rack_stock_fraction({"available": true, "stored": 0, "capacity": 100}) == 0.0
+		and WarehousePage.rack_stock_fraction({"available": true, "stored": 100, "capacity": 100}) == 1.0,
+		"Warehouse stock gauge uses exact quantity ratio, not rounded graphic occupancy")
+	check(WarehousePage.rack_stock_fraction({"available": false, "capacity": 100}) < 0.0
+		and WarehousePage.rack_stock_fraction({"available": true, "capacity": 100}) < 0.0,
+		"Warehouse gauge distinguishes unavailable and missing readings from zero")
+	_tap_button_signals(view.hit_buttons["STG-01"])
+	check(view.selected_id == "STG-01", "Warehouse selectable rack")
+	var control: Button = view.hit_buttons["command:HND-01"]
+	control.pressed.emit()
+	check(original.export_state() == initial, "Warehouse rejects uncaptured control release")
+	control.button_down.emit()
+	view.hide()
+	view.show()
+	control.button_up.emit()
+	control.pressed.emit()
+	check(original.export_state() == initial, "Warehouse hidden control invalidates press")
+	var parked_position := view._carriages[0].position
+	_tap_button_signals(control)
+	check(view._dock_engaged == [false, true], "Warehouse disabled handler retracts only its observed dock art")
+	check(view._carriages[0].visible and view._carriages[0].position == parked_position
+		and view._carriage_keys[0] == [true, false, "OFF"]
+		and view.hit_buttons["HND-01"].visible,
+		"Warehouse deliberately disabled parked handler retains red last-known glyph")
+	check(original.electrical.consumer_reading("HND-01").requested_kw == 0.0
+		and original.electrical.consumer_reading("DCK-01").requested_kw == 0.5,
+		"Warehouse handler control leaves dock supply independent")
+	_tap_button_signals(control)
+	check(original.warehouse.export_state() == initial.warehouse, "Warehouse independent enable/disable returns owner to baseline")
+	check(view._dock_engaged == [true, true], "Warehouse restored idle handler re-engages its dock art")
+	# Preserve the original live station through the existing test-session boundary.
+	var before_test := original.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "WAREHOUSE") and app.page == "logistics_warehouse",
+		"Warehouse developer preset opens live instrument")
+	view = app._logistics_page
+	await process_frame
+	check(session.logistics_debug_preset() == "warehouse" and session.state != original
+		and app.shell.time_status.text.begins_with("TEST / "), "Warehouse test is isolated and marked")
+	check(view._dock_engaged == [false, false], "Warehouse assigned work retracts both dock variants before departure")
+	var h1 := view._carriages[0]
+	var h2 := view._carriages[1]
+	var start := h1.position
+	var initial_plans := view._task_plans.duplicate(true)
+	check(not initial_plans[0].is_empty() and not initial_plans[1].is_empty(),
+		"Warehouse retains complete phase plans on observed assignment")
+	for i in range(2):
+		var reading: Dictionary = view._readings.equipment[WarehousePage.Model.Inventory.HANDLERS[i]]
+		check(initial_plans[i].empty.sections == view._rail_topology.route_from_record(reading.rail_work.empty).sections
+			and initial_plans[i].loaded.sections == view._rail_topology.route_from_record(reading.rail_work.loaded).sections,
+			"Warehouse actual view uses owner-authorized section sequence")
+	check(view._readings.equipment["HND-01"].job.direction == "INBOUND"
+		and view._readings.equipment["HND-02"].job.direction == "OUTBOUND",
+		"Warehouse test runs actual concurrent directions")
+	session.advance(8.0)
+	check(view._carriages[0] == h1 and view._carriages[1] == h2 and h1.position != start
+		and not view._readings.equipment["HND-01"].job.picked
+		and not view._readings.equipment["HND-02"].job.picked
+		and view._readings.equipment["HND-01"].phase == "RCV LOAD"
+		and view._readings.equipment["HND-02"].phase == "RACK LOAD", "Warehouse retained glyphs reach receiving and rack loading endpoints")
+	var rack_pose := h2.position
+	var receiving_pose := h1.position
+	session.advance(1.0)
+	check(h1.position == receiving_pose and not view._readings.equipment["HND-01"].job.picked,
+		"Warehouse receiving loading holds handler stationary")
+	session.advance(1.0)
+	check(h1.position == receiving_pose and view._readings.equipment["HND-01"].job.picked
+		and h2.position == rack_pose and not view._readings.equipment["HND-02"].job.picked,
+		"Warehouse receiving pickup after two seconds; rack loading remains stationary")
+	session.advance(1.0)
+	check(view._readings.equipment["HND-02"].job.picked and h2.position == rack_pose,
+		"Warehouse rack pickup completes after three seconds at the same endpoint")
+	check(is_zero_approx(h1.rotation) and is_zero_approx(h2.rotation),
+		"Warehouse loaded carriages align to their through rails")
+	check(view._task_plans == initial_plans, "Warehouse unchanged observed job retains both phase routes across pickup")
+	var pos := h1.position
+	_tap_button_signals(view.hit_buttons["command:HND-01"])
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1]
+		and view._readings.equipment["HND-01"].shutdown_pending
+		and view._readings.equipment["HND-01"].job.picked
+		and session.state.electrical.consumer_reading("HND-01").requested_kw == 5.0,
+		"Warehouse shutdown request retains active loaded pose, power and cargo")
+	app._render()
+	await process_frame
+	view = app._logistics_page
+	h1 = view._carriages[0]
+	h2 = view._carriages[1]
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1]
+		and view._readings.equipment["HND-01"].shutdown_pending,
+		"Warehouse shutdown intent and loaded position survive station-scoped page rebuild")
+	_tap_button_signals(view.hit_buttons["command:HND-01"])
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1]
+		and not view._readings.equipment["HND-01"].shutdown_pending,
+		"Warehouse cancellation restores ordinary operation at unchanged pose")
+	var captured := session.state.export_state()
+	view._process(99.0)
+	check(h1.position == pos and session.state.export_state() == captured,
+		"Warehouse presentation cannot advance physical work")
+	check(session.state.electrical.set_connected("FDR-03", false), "Warehouse blackout fixture")
+	session.state.refresh_communications_power()
+	app._refresh_overview()
+	check(not view._readings.reporting and not view._readings.racks[0].has("stored")
+		and not h1.visible and not h2.visible and not view._stock_key[0][0]
+		and view._dock_engaged == [false, false],
+		"Warehouse outage hides unknown stock and carriage telemetry")
+	check(session.state.electrical.set_connected("FDR-03", true), "Warehouse restore feeder")
+	session.state.refresh_communications_power()
+	app._refresh_overview()
+	check(h1.visible and h2.visible and h1.position == pos, "Warehouse restored reporting reconstructs retained cargo position")
+	for palette in Palettes.IDS:
+		app.preferences.palette = palette
+		app._render()
+		await process_frame
+		view = app._logistics_page
+		check(view.palette_id == palette and view._readings == session.state.warehouse_readings(),
+			"Warehouse palette and reentry retain observed state")
+		for button in view.hit_buttons.values():
+			if button.visible:
+				check(view.get_global_rect().grow(1.0).encloses(button.get_global_rect()),
+					"Warehouse hit control remains in workspace")
+	# Finish the current healthy task before isolating at its dock.
+	_tap_button_signals(view.hit_buttons["command:HND-01"])
+	var finishing: Dictionary = session.state.warehouse_readings().equipment["HND-01"]
+	session.advance(float(finishing.remaining))
+	var parking: Dictionary = view._readings.equipment["HND-01"]
+	check(parking.shutdown_pending and parking.travel.kind == "RETURN" and parking.travel.remaining == WarehousePage.RETURN_SECONDS
+		and not view._dock_engaged[0], "Warehouse active shutdown transitions to observed return")
+	session.advance(float(WarehousePage.RETURN_SECONDS - 1))
+	check(view._readings.equipment["HND-01"].shutdown_pending and not view._dock_engaged[0],
+		"Warehouse return cannot isolate or engage dock prematurely")
+	session.advance(1.0)
+	check(view._readings.equipment["HND-01"].status == "OFF" and view._readings.equipment["HND-01"].parked
+		and view._carriage_keys[0] == [true, false, "OFF"]
+		and view.last_observed_poses.get("HND-01", {}).get("position") == WarehousePage._dock_position(0),
+		"Warehouse completed shutdown displays parked OFF handler")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original
+		and original.export_state() == before_test, "Warehouse end test restores exact original station")
+	check(_press_config_button(app, "WAREHOUSE LOOP") and app.page == "logistics_warehouse",
+		"Warehouse continuous traversal preview opens from DEBUG")
+	await process_frame
+	view = app._logistics_page
+	check(view.traversal_preview and session.logistics_debug_preset() == "warehouse_loop"
+		and session.state != original and app.shell.time_status.text.begins_with("TEST / "),
+		"Warehouse loop is explicitly labeled and isolated")
+	var driver := session._warehouse_traversal_preview
+	var saw_loaded := false
+	var saw_return := false
+	var saw_concurrent := false
+	var saw_restart := false
+	var loop_visible := true
+	for i in range(220):
+		view.refresh(view._readings, view._observed_second, 1)
+		for frame in range(4):
+			view._process(0.25)
+			loop_visible = loop_visible and view._carriages[0].visible and view._carriages[1].visible
+		session.advance(1.0)
+		loop_visible = loop_visible and view._carriages[0].visible and view._carriages[1].visible
+		var jobs := 0
+		for handler in WarehousePage.Model.Inventory.HANDLERS:
+			var observed: Dictionary = view._readings.equipment[handler]
+			var job: Dictionary = observed.get("job", {})
+			if not job.is_empty():
+				jobs += 1
+				saw_loaded = saw_loaded or job.get("picked", false)
+		saw_concurrent = saw_concurrent or jobs == 2
+		saw_return = saw_return or not view._returns[0].is_empty() or not view._returns[1].is_empty()
+		saw_restart = saw_restart or (driver.completed_cycles >= 1 and jobs > 0)
+		if driver.completed_cycles >= 2:
+			break
+	check(saw_loaded and saw_concurrent and saw_return and saw_restart and driver.completed_cycles >= 2,
+		"Warehouse loop exercises concurrent real tasks, parking and repeated cycles")
+	check(loop_visible, "Warehouse loop represents both reporting handlers at publications and interpolated frames")
+	var warehouse_snapshot := session.state.warehouse.export_state()
+	check(warehouse_snapshot.inventory.stored == {"ELECTRICAL": 80, "ELECTRONIC": 80, "MECHANICAL": 80, "STRUCTURAL": 80}
+		and warehouse_snapshot.inventory.handlers.is_empty() and warehouse_snapshot.timers.is_empty(),
+		"Warehouse paired traversal cycles conserve balanced stock through real accepted handoffs")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "WAREHOUSE LOOP") and session._warehouse_traversal_preview != driver
+		and session._warehouse_traversal_preview.completed_cycles == 0,
+		"Warehouse loop restart resets workload rather than modifying suspended station")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session._warehouse_traversal_preview == null
+		and session.state == original and original.export_state() == before_test,
+		"Warehouse loop off restores exact original station and retires driver")
+	check(_press_config_button(app, "WAREHOUSE RECOVERY") and app.page == "logistics_warehouse",
+		"Warehouse recovery opens isolated debug station")
+	await process_frame
+	view = app._logistics_page
+	var recovery: Dictionary = view._readings.equipment["HND-01"]
+	var recovery_dock: Dictionary = view._readings.equipment["DCK-01"]
+	check(recovery.travel.kind == "RETRIEVE" and recovery.dock_tracking and not recovery.reporting
+		and recovery_dock.maintenance.phase == "RETRIEVE" and not view._dock_engaged[0],
+		"Warehouse independent observed retrieval does not invent cargo or dock engagement")
+	check(view._carriage_status(0, recovery) == "FAULT" and view._carriage_keys[0][2] == "FAULT",
+		"Warehouse live dock-tracked fault overrides retrieval activity tint")
+	# Use an isolated view with a single tracked handler to exercise loss of
+	# observation; then deliberately coincide two tracked poses to test the
+	# compact marker independently of ordinary route planning.
+	var tracking_view := WarehousePage.new()
+	root.add_child(tracking_view)
+	tracking_view.size = Vector2(960, 440)
+	var tracked: Dictionary = view._readings.duplicate(true)
+	tracked.equipment["HND-02"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
+	tracking_view.refresh(tracked, 0, 1)
+	check(tracking_view._carriage_keys[0] == [true, false, "FAULT"], "Warehouse fault glyph is live without cargo telemetry")
+	check(tracking_view._handler_fault_labels[0].visible and tracking_view.is_processing()
+		and is_equal_approx(WarehousePage.fault_pulse_alpha(0.0), 1.0)
+		and is_equal_approx(WarehousePage.fault_pulse_alpha(WarehousePage.FAULT_PULSE_SECONDS * 0.5), WarehousePage.FAULT_PULSE_MIN),
+		"Warehouse retained fault text pulses between readable limits")
+	var last_pose: Dictionary = tracking_view.last_observed_poses["HND-01"].duplicate()
+	var lost := tracked.duplicate(true)
+	lost.equipment["HND-01"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
+	lost.equipment["DCK-01"] = {"enabled": false, "reporting": false, "status": "OFF"}
+	tracking_view.refresh(lost, 1, 1)
+	tracking_view._process(0.9)
+	check(tracking_view._carriage_keys[0] == [true, false, "LAST POSITION"]
+		and tracking_view.last_observed_poses["HND-01"] == last_pose
+		and not tracking_view._handler_fault_labels[0].visible
+		and not tracking_view.is_processing(), "Warehouse stale fault glyph remains frozen and grey without invented data")
+	var rebuilt := WarehousePage.new()
+	rebuilt.last_observed_poses = tracking_view.last_observed_poses
+	rebuilt.route_memory = tracking_view.route_memory
+	root.add_child(rebuilt)
+	rebuilt.size = Vector2(960, 440)
+	rebuilt.refresh(lost, 2, 1)
+	check(rebuilt._carriage_keys[0] == [true, false, "LAST POSITION"]
+		and rebuilt.last_observed_poses["HND-01"] == last_pose, "Warehouse stale fault evidence survives workspace rebuild")
+	rebuilt.refresh(tracked, 3, 1)
+	check(rebuilt._carriage_keys[0] == [true, false, "FAULT"], "Warehouse restored dock tracking returns live red fault glyph")
+	var coincident := tracked.duplicate(true)
+	coincident.equipment["HND-01"].status = "BLOCKED"
+	coincident.equipment["HND-02"] = coincident.equipment["HND-01"].duplicate(true)
+	var overlap_view := WarehousePage.new()
+	root.add_child(overlap_view)
+	overlap_view.size = Vector2(960, 440)
+	overlap_view.refresh(coincident, 0, 1)
+	check(overlap_view._position_limited == [false, true]
+		and overlap_view._carriages[0].visible and overlap_view._carriages[1].visible
+		and overlap_view._handler_fault_labels[0].visible and overlap_view._handler_fault_labels[1].visible
+		and overlap_view.last_observed_poses["HND-01"] == overlap_view.last_observed_poses["HND-02"]
+		and not overlap_view._hits["HND-01"].intersects(overlap_view._hits["HND-02"])
+		and overlap_view.hit_buttons["HND-02"].visible,
+		"Warehouse coincident fault poses retain both identities, true anchors, pulse labels and separate hits")
+	var compact_lost := coincident.duplicate(true)
+	compact_lost.equipment["HND-02"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
+	overlap_view.refresh(compact_lost, 1, 1)
+	check(overlap_view._carriage_keys[1] == [true, false, "LAST POSITION"]
+		and overlap_view.last_observed_poses["HND-02"] == overlap_view.last_observed_poses["HND-01"]
+		and not overlap_view._handler_fault_labels[1].visible,
+		"Warehouse compact marker retains real last position, not offset callout location")
+	compact_lost.equipment["HND-02"] = {"enabled": true, "reporting": true, "status": "STANDBY", "parked": true}
+	overlap_view.refresh(compact_lost, 2, 1)
+	check(overlap_view._position_limited == [false, false]
+		and overlap_view._carriages[1].visible and overlap_view._marker_offsets[1] == Vector2.ZERO,
+		"Warehouse separated observations immediately restore full carriage artwork")
+	overlap_view.queue_free()
+	tracking_view.queue_free()
+	rebuilt.queue_free()
+	var dock_before: Dictionary = session.state.warehouse.export_state()
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	session.advance(2.0)
+	check(session.state.warehouse.export_state().parking["HND-01"] == dock_before.parking["HND-01"]
+		and not view._readings.equipment["HND-01"].get("dock_tracking", false),
+		"Warehouse actual dock isolation freezes retrieval and removes live tracking")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	check(view._carriage_status(0, view._readings.equipment["HND-01"]) == "FAULT",
+		"Warehouse actual restored dock supply resumes fault indication")
+	session.advance(float(WarehousePage.Model.RETRIEVAL_SECONDS))
+	check(view._readings.equipment["HND-01"].parked and view._dock_engaged[0]
+		and view._readings.equipment["DCK-01"].maintenance.phase == "INSPECT",
+		"Warehouse retrieval arrival enables dock inspection")
+	session.advance(float(WarehousePage.Model.LOCAL_INSPECTION_SECONDS + WarehousePage.Model.LOCAL_REPAIR_SECONDS))
+	check(view._readings.equipment["HND-01"].travel.kind == "REDEPLOY" and not view._dock_engaged[0],
+		"Warehouse repaired handler begins authoritative redeployment")
+	check(view._carriage_status(0, view._readings.equipment["HND-01"]) == "ACTIVE"
+		and not view.route_memory["HND-01"].fault_tracked, "Warehouse restored primary telemetry retires stale fault evidence")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse recovery debug restores original station exactly")
+	check(_press_config_button(app, "WAREHOUSE ESCALATION") and app.page == "logistics_warehouse",
+		"Warehouse double-fault escalation preview opens")
+	await process_frame
+	view = app._logistics_page
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]) == "[SERVICE FAULT]"
+		and WarehousePage.dock_fault_caption(view._readings.equipment["DCK-02"]).is_empty(),
+		"Warehouse powered failed dock reports explicit service fault")
+	check(view._dock_fault_labels[0].visible and not view._dock_fault_labels[1].visible and view.is_processing(),
+		"Warehouse confirmed stationary dock fault activates retained label pulse")
+	var pulse_start: float = view._dock_fault_labels[0].self_modulate.a
+	view._process(WarehousePage.FAULT_PULSE_SECONDS * 0.5)
+	check(not is_equal_approx(view._dock_fault_labels[0].self_modulate.a, pulse_start)
+		and view._dock_fault_labels[0].self_modulate.a >= WarehousePage.FAULT_PULSE_MIN - 0.001
+		and view._dock_layers[0].self_modulate.a == 1.0,
+		"Warehouse pulse changes only label opacity, never the dock artwork")
+	if view._handler_fault_labels[0].visible:
+		check(is_equal_approx(view._handler_fault_labels[0].self_modulate.a, view._dock_fault_labels[0].self_modulate.a),
+			"Warehouse handler and dock fault pulses share one phase")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]).is_empty()
+		and not view._dock_fault_labels[0].visible,
+		"Warehouse isolated dock does not claim live service fault")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]) == "[SERVICE FAULT]",
+		"Warehouse restored dock telemetry confirms service fault again")
+	app._set_maintenance_mode(true)
+	check(view.maintenance_active() and view._maintenance._zones.size() == 10
+		and not view.can_command("disable", "DCK-01"), "Warehouse maintenance mode offers ten stable targets without operation fallthrough")
+	check(view.open_maintenance_target("DCK-01"), "Warehouse maintenance opens failed dock")
+	var dock_overlay = view._maintenance
+	check(dock_overlay.action_available("INSPECT", "DCK-01") and not dock_overlay.action_available("REPAIR", "DCK-01"),
+		"Warehouse dock popup exposes actual diagnosis-gated servicing")
+	dock_overlay.service_requested.emit("INSPECT", "DCK-01")
+	check(dock_overlay._service_feedback.get("accepted", false), "Warehouse shared popup dispatches real inspection")
+	session.advance(40.0)
+	check(dock_overlay.action_available("REPAIR", "DCK-01"), "Warehouse shared popup updates after physical inspection receipt")
+	dock_overlay.service_requested.emit("REPAIR", "DCK-01")
+	check(dock_overlay._service_feedback.get("accepted", false), "Warehouse shared popup dispatches real repair")
+	session.advance(40.0)
+	check(view._readings.equipment["DCK-01"].maintenance.phase == "RETRIEVE"
+		and WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]).is_empty()
+		and not dock_overlay.action_available("REPAIR", "DCK-01"),
+		"Warehouse actual dock repair restores local retrieval and excludes duplicate dispatch")
+	app._set_maintenance_mode(false)
+	check(not view.maintenance_active() and view.can_command("disable", "DCK-01"),
+		"Warehouse normal controls restored on maintenance exit")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse escalation preview restores exact original station")
+	check(_press_config_button(app, "REROUTE") and app.page == "logistics_warehouse",
+		"Warehouse reroute fixture opens from DEBUG")
+	await process_frame
+	view = app._logistics_page
+	check(not view._obstruction_key.is_empty()
+		and view._readings.equipment["HND-02"].get("rail_blocked", false) == false
+		and view._readings.equipment["HND-02"].job.direction == "INBOUND",
+		"Warehouse confirmed obstruction and alternate active route")
+	check({"node": "L-SW-L"} in view._obstruction_key
+		and "CROSS-R" in view._task_plans[1].empty.sections
+		and "CROSS-L" not in view._task_plans[1].empty.sections,
+		"Warehouse actual display marks fouled switch and uses right crossover")
+	var reroute_visible := true
+	for second in range(60):
+		view.refresh(view._readings, view._observed_second, 1)
+		for frame in range(4):
+			view._process(0.25)
+			reroute_visible = reroute_visible and view._carriages[0].visible and view._carriages[1].visible
+		session.advance(1.0)
+		reroute_visible = reroute_visible and view._carriages[0].visible and view._carriages[1].visible
+	check(reroute_visible and session.state.warehouse.export_state().inventory.stored["ELECTRICAL"] == 100,
+		"Warehouse reroute stays visible throughout movement and delivers batch")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "CUT-OFF") and app.page == "logistics_warehouse",
+		"Warehouse cut-off fixture opens from DEBUG")
+	await process_frame
+	view = app._logistics_page
+	check(not view._obstruction_key.is_empty()
+		and view._readings.equipment["HND-01"].get("rail_blocked", false)
+		and view._readings.equipment["HND-01"].requested_kw == 1.0,
+		"Warehouse cut-off displays confirmed rail obstruction and blocked standby")
+	var parked_anchor: Dictionary = view._readings.equipment["HND-01"].rail_anchor.duplicate()
+	session.advance(3.0)
+	check(view._readings.equipment["HND-01"].rail_anchor == parked_anchor,
+		"Warehouse rail blockage freezes healthy carriage position")
+	_tap_button_signals(view.hit_buttons["command:DCK-02"])
+	check(view._obstruction_key.is_empty() and view._readings.equipment["HND-01"].rail_blocked,
+		"Warehouse dock telemetry loss hides location, not actual rail constraint")
+	_tap_button_signals(view.hit_buttons["command:DCK-02"])
+	check(not view._obstruction_key.is_empty(),
+		"Warehouse restored dock telemetry reacquires obstruction")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse rail fixtures restore original station exactly")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "DUAL RECOVERY") and app.page == "logistics_warehouse",
+		"Warehouse dual recovery opens isolated fixture")
+	await process_frame
+	view = app._logistics_page
+	check(view._readings.equipment["HND-02"].get("rail_blocked", false)
+		and view._readings.equipment["DCK-02"].maintenance.phase == "RAIL BLOCKED"
+		and view._readings.equipment["DCK-02"].requested_kw == 0.5,
+		"Warehouse blocked recovery is visible from independently supplied dock")
+	check(not view._carriages[0].visible and view._carriages[1].visible
+		and not view.last_observed_poses.has("HND-01"),
+		"Warehouse initial isolated dock cannot invent an unobserved failed handler position")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	session.advance(1.0)
+	check(view._readings.equipment["HND-01"].travel.remaining == WarehousePage.Model.RETRIEVAL_SECONDS - 1
+		and view._readings.equipment["HND-02"].travel.remaining == WarehousePage.Model.RETRIEVAL_SECONDS,
+		"Warehouse clearing retrieval advances without premature second recovery")
+	var dual_visible := view._carriages[0].visible and view._carriages[1].visible
+	for second in range(180):
+		view.refresh(view._readings, view._observed_second, 1)
+		for frame in range(4):
+			view._process(0.25)
+			dual_visible = dual_visible and view._carriages[0].visible and view._carriages[1].visible
+		session.advance(1.0)
+		dual_visible = dual_visible and view._carriages[0].visible and view._carriages[1].visible
+	check(dual_visible, "Warehouse both tracked handlers stay represented throughout dual recovery")
+	check(not session.state.warehouse.export_state().faults["HND-01"] and not session.state.warehouse.export_state().faults["HND-02"]
+		and view._obstruction_key.is_empty(),
+		"Warehouse both recovery faults and obstruction annotations clear")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse dual recovery restores original station exactly")
+	app.queue_free()
+	await process_frame
+
+func _test_profile_revision_metadata() -> void:
+	var root_path := ProjectSettings.globalize_path("user://profile-revision-fixture-%d" % Time.get_ticks_usec())
+	var git_dir := root_path.path_join(".git")
+	var ref_name := "refs/heads/fixture"
+	var sha := "0123456789abcdef0123456789abcdef01234567"
+	var loose_sha := "abcdef0123456789abcdef0123456789abcdef01"
+	DirAccess.make_dir_recursive_absolute(git_dir.path_join("refs/heads"))
+	var head := FileAccess.open(git_dir.path_join("HEAD"), FileAccess.WRITE)
+	head.store_string("ref: " + ref_name + "\n")
+	head.close()
+	var packed := FileAccess.open(git_dir.path_join("packed-refs"), FileAccess.WRITE)
+	packed.store_string("# pack-refs\n" + sha + " " + ref_name + "\n")
+	packed.close()
+	check(ProfileReport._revision_at(root_path) == sha, "Profiler resolves packed Git ref")
+	var loose := FileAccess.open(git_dir.path_join(ref_name), FileAccess.WRITE)
+	loose.store_string(loose_sha + "\n")
+	loose.close()
+	check(ProfileReport._revision_at(root_path) == loose_sha, "Profiler prefers loose Git ref over packed ref")
+	var worktree := root_path.path_join("checkout")
+	var worktree_git := git_dir.path_join("worktrees/fixture")
+	DirAccess.make_dir_recursive_absolute(worktree)
+	DirAccess.make_dir_recursive_absolute(worktree_git)
+	var pointer := FileAccess.open(worktree.path_join(".git"), FileAccess.WRITE)
+	pointer.store_string("gitdir: ../.git/worktrees/fixture\n")
+	pointer.close()
+	var common := FileAccess.open(worktree_git.path_join("commondir"), FileAccess.WRITE)
+	common.store_string("../..\n")
+	common.close()
+	var work_head := FileAccess.open(worktree_git.path_join("HEAD"), FileAccess.WRITE)
+	work_head.store_string("ref: " + ref_name + "\n")
+	work_head.close()
+	check(ProfileReport._revision_at(worktree) == loose_sha, "Profiler resolves linked worktree common ref")
+	work_head = FileAccess.open(worktree_git.path_join("HEAD"), FileAccess.WRITE)
+	work_head.store_string(sha + "\n")
+	work_head.close()
+	check(ProfileReport._revision_at(worktree) == sha, "Profiler resolves detached worktree HEAD")
+	for path in [worktree.path_join(".git"), worktree_git.path_join("HEAD"), worktree_git.path_join("commondir"),
+		git_dir.path_join(ref_name), git_dir.path_join("packed-refs"), git_dir.path_join("HEAD"),
+		worktree, worktree_git, git_dir.path_join("worktrees"), git_dir.path_join("refs/heads"), git_dir.path_join("refs"), git_dir, root_path]:
+		DirAccess.remove_absolute(path)
+
+func _test_graphics_isolation() -> void:
+	_test_profile_revision_metadata()
+	# Synthetic monotone frame timestamps test case progression and reporting
+	# without imposing hardware timing expectations or waiting in headless CI.
+	var capture := GraphicsIsolation.new()
+	for i in range(GraphicsIsolation.CASES.size()):
+		var current := capture.current()
+		capture.begin(0)
+		check(not capture.tick(GraphicsIsolation.WARMUP_US - 1, 0), "Graphical isolation excludes warmup")
+		check(not capture.tick(GraphicsIsolation.WARMUP_US, 0), "Graphical isolation starts sample")
+		for frame in range(1, 11):
+			var second := 0 if current.frozen else floori(float(frame) / 2.0)
+			var complete := capture.tick(GraphicsIsolation.WARMUP_US + frame * 500000, second)
+			check(complete == (frame == 10), "Graphical isolation case duration")
+	check(capture.complete() and capture.rows.size() == GraphicsIsolation.CASES.size()
+		and capture.rows[0].mean_fps == 2.0 and capture.rows[1].advanced_seconds == 0
+		and capture.rows[0].graphics.gap_count == 8,
+		"Graphical isolation captures each case and excludes navigation gaps from steady percentiles")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app.station_session.set_time_rate(5)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true), "Graphical isolation opens detached test")
+	if app._graphics_isolation == null:
+		app.queue_free()
+		return
+	check(app.page == WarehousePage.SERVICE and app.station_session.state != original
+		and app.station_session.time_rate() == 1 and not app.station_session.is_config_paused()
+		and app._logistics_page.isolation_omit == "none" and app._logistics_page.rail_backend() == "mask_atlas"
+		and app._logistics_page.lettering_backend() == "grouped_fixed", "Graphical isolation starts full normal warehouse")
+	app.station_session.advance(2.0)
+	app._graphics_isolation.index = 1
+	app._begin_graphics_isolation_case()
+	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "none"
+		and app.station_session.state.export_state() == app._graphics_isolation_baseline,
+		"Graphical isolation reconstructs exact fixture and freezes the full instrument")
+	app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 3
+	app._begin_graphics_isolation_case()
+	check(app._logistics_page.lettering_backend() == "native" and app._logistics_page.rail_backend() == "mask_atlas"
+		and app.station_session.is_config_paused(), "Graphical isolation lettering reference isolates text only")
+	var reference_index := GraphicsIsolation.CASES.size() - 2
+	app._graphics_isolation.index = reference_index
+	app._begin_graphics_isolation_case()
+	check(app._logistics_page.rail_backend() == "native" and app.station_session.is_config_paused(), "Graphical isolation retains native rail reference")
+	var frozen: Dictionary = app.station_session.state.export_state()
+	app.station_session.advance(5.0)
+	check(app.station_session.state.export_state() == frozen, "Graphical isolation frozen case cannot advance")
+	app._dispatch(0)
+	check(app.page == WarehousePage.SERVICE, "Graphical isolation blocks subsystem changes")
+	app._dispatch(7)
+	check(app._graphics_isolation == null and app.page == "settings" and app._profiler_open
+		and app.station_session.state == original and original.export_state() == initial
+		and app.station_session.time_rate() == 5 and Engine.max_fps == cap
+		and app.station_session.is_config_paused() and app.station_session.logistics_debug_preset().is_empty(),
+		"Graphical isolation cancellation restores original paused station and settings")
+	check(app._profile_result.interrupted and app._profile_result.original_station_restored
+		and ProfileReport.summary(app._profile_result).contains("GRAPHICAL ISOLATION"),
+		"Graphical isolation interruption remains exportable and labelled")
+	app.queue_free()
+	await process_frame
+
+func _test_shared_graphics_comparison() -> void:
+	var cases := SharedGraphicsCompare.case_plan()
+	check(cases.size() == 24 and cases[0].page == "home" and not cases[0].frozen
+		and cases[-1].page == "home" and not cases[-1].frozen, "Shared graphics benchmark reverses page and mode order")
+	var counts: Dictionary = {}
+	for spec in cases:
+		var key := str(spec.page) + ":" + str(spec.frozen)
+		counts[key] = int(counts.get(key, 0)) + 1
+	check(counts.size() == 12, "Shared graphics benchmark covers every instrument/mode pair")
+	for key in counts:
+		check(counts[key] == 2, "Shared graphics benchmark repeats every pair")
+	var runner := SharedGraphicsCompare.new()
+	runner.test_mode = true
+	root.add_child(runner)
+	await process_frame
+	for i in range(12):
+		var spec: Dictionary = cases[i]
+		runner.index = i
+		var problem := runner.prepare_case(spec)
+		check(problem.is_empty(), "Shared graphics benchmark prepares " + str(spec.page) + ": " + problem)
+		if not problem.is_empty():
+			break
+		check(runner.app.station_session.state.export_state() == runner.baseline,
+			"Shared graphics benchmark restores exact branch-local baseline")
+		var before := runner.publications
+		runner.app.station_session.advance(1.0)
+		check(runner.app.station_session.state.elapsed_seconds() == (0 if spec.frozen else 1)
+			and runner.publications - before == (0 if spec.frozen else 1),
+			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
+		await process_frame
+	runner.queue_free()
 	await process_frame
 
 func _test_logistics_debug() -> void:

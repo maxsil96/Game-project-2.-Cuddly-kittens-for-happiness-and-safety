@@ -1,0 +1,561 @@
+extends RefCounted
+## Standalone reclamation owner. The caller supplies warehouse capacity and
+## actual interval power. External handoffs are explicit two-phase transactions.
+const Inventory = preload("res://simulation/logistics/warehouse_inventory.gd")
+const CATEGORIES = Inventory.CATEGORIES
+const IMP := "IMP-01"
+const EXP := "EXP-01"
+const RCL := "RCL-01"
+const LINES := ["PRC-01", "PRC-02", "FAB-01", "FAB-02"]
+const IDS := [IMP, EXP, RCL, "PRC-01", "PRC-02", "FAB-01", "FAB-02"]
+const RAW_CAPACITY := 200
+const PREPARED_CAPACITY := 10
+const FINISHED_CAPACITY := 20
+const DELAY := 120
+const HANDOFF_LIMIT := 2147483647
+const EPS := 0.0000001
+const STANDBY := {IMP: 0.5, EXP: 0.5, RCL: 2.0, "PRC-01": 1.0, "PRC-02": 1.0, "FAB-01": 1.0, "FAB-02": 1.0}
+const ACTIVE := {IMP: 3.0, EXP: 3.0, RCL: 18.0, "PRC-01": 12.0, "PRC-02": 12.0, "FAB-01": 16.0, "FAB-02": 16.0}
+const MAINT_SECONDS := {"CHECK": 5, "DIAGNOSE": 5, "REPAIR": 30, "RESTORE": 300}
+var _state: Dictionary
+
+static func _counts(amount: int = 0) -> Dictionary:
+	var result := {}
+	for category in CATEGORIES:
+		result[category] = amount
+	return result
+
+static func _total(counts: Dictionary) -> int:
+	var total := 0
+	for category in CATEGORIES:
+		total += int(counts[category])
+	return total
+
+func _init(start_time: int = 0) -> void:
+	_state = {"raw": _counts(), "prepared": _counts(), "finished": _counts(), "credit": _counts(),
+		"deadline": _counts(-1), "machines": {}, "policy": ["AUTO", "AUTO"],
+		"pair_cursor": [0, 0], "rcl_cursor": 0, "rcl_preferred": true, "export_cursor": 0, "next_handoff": 1}
+	for i in range(IDS.size()):
+		_state.machines[IDS[i]] = {"enabled": true, "shutdown": false,
+			"primary_fault": false, "tooling_fault": false, "diagnosed": false,
+			"work": {}, "maintenance": {}, "suspended": {},
+			"due_at": start_time + 300 + 40 * i, "finding": {}, "repair_at": -1}
+
+func _machine(id: String) -> Dictionary:
+	return _state.machines[id]
+
+static func _job_units(job: Dictionary, category: String) -> int:
+	return int(job.units) if not job.is_empty() and job.category == category else 0
+
+static func _output(state: Dictionary, category: String) -> int:
+	var total := int(state.finished[category])
+	for id in LINES:
+		total += _job_units(state.machines[id].work, category)
+	return total
+
+func committed_output(category: String) -> int:
+	return _output(_state, category) if category in CATEGORIES else 0
+
+static func _prepared_claim(state: Dictionary, category: String) -> int:
+	var total := 0
+	for id in LINES:
+		var job: Dictionary = state.machines[id].work
+		if not job.is_empty() and job.mode == "FAST":
+			total += _job_units(job, category)
+	return total
+
+func _available_prepared(category: String) -> int:
+	return int(_state.prepared[category]) - _prepared_claim(_state, category)
+
+func _finished_space() -> int:
+	var total := 0
+	for category in CATEGORIES:
+		total += committed_output(category)
+	return FINISHED_CAPACITY - total
+
+func _raw_space() -> int:
+	var job: Dictionary = _machine(IMP).work
+	var claim := int(job.units) if not job.is_empty() and job.mode == "RETURN" else 0
+	return RAW_CAPACITY - _total(_state.raw) - claim
+
+static func _yield(units: int, credit: int) -> int:
+	@warning_ignore("integer_division")
+	return (3 * units + credit) / 4
+
+func _feed_open() -> bool:
+	var m := _machine(IMP)
+	return m.enabled and not m.primary_fault and m.maintenance.is_empty()
+
+func requested_kw(id: String) -> float:
+	if id not in IDS:
+		return 0.0
+	var m := _machine(id)
+	if not m.enabled:
+		return 0.0
+	var service: Dictionary = m.maintenance
+	if not service.is_empty():
+		return 3.0 if service.phase in ["CHECK", "DIAGNOSE"] else 4.0
+	var job: Dictionary = m.work
+	if m.primary_fault or job.is_empty() or job.remaining == 0:
+		return float(STANDBY[id])
+	if id in LINES and job.mode == "STRATEGIC" and not _feed_open():
+		return float(STANDBY[id])
+	return float(ACTIVE[id])
+
+func requests(include_metadata: bool = true) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for i in range(IDS.size()):
+		var id: String = IDS[i]
+		var kw := requested_kw(id)
+		var entry := {"id": id, "requested_kw": kw, "minimum_kw": kw}
+		if include_metadata:
+			entry["nominal_kw"] = STANDBY[id]
+			entry["description"] = "RECLAMATION " + id
+		result.append(entry)
+	return result
+
+func _valid_allocation(allocation: Dictionary) -> bool:
+	for id in IDS:
+		var value: Variant = allocation.get(id)
+		if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0.0 or float(value) > requested_kw(id) + EPS:
+			return false
+	return true
+
+func _supplied(id: String, allocation: Dictionary) -> bool:
+	var request := requested_kw(id)
+	return request > 0.0 and float(allocation.get(id, 0.0)) + EPS >= request
+
+func _idle_primary(id: String) -> bool:
+	var m := _machine(id)
+	return m.enabled and not m.shutdown and not m.primary_fault and m.maintenance.is_empty() and m.work.is_empty()
+
+func set_enabled(id: String, enabled: bool) -> bool:
+	if id not in IDS:
+		return false
+	var m := _machine(id)
+	if enabled:
+		if m.enabled and not m.shutdown:
+			return false
+		m.enabled = true
+		m.shutdown = false
+	else:
+		if not m.enabled or m.shutdown:
+			return false
+		m.shutdown = true
+		_finish_shutdown(id)
+	return true
+
+func _finish_shutdown(id: String) -> void:
+	var m := _machine(id)
+	if m.shutdown and m.work.is_empty() and m.maintenance.is_empty():
+		m.enabled = false
+		m.shutdown = false
+
+func set_policy(pair: int, category: String) -> bool:
+	if pair < 0 or pair >= 2 or (category != "AUTO" and category not in CATEGORIES.slice(pair * 2, pair * 2 + 2)) or _state.policy[pair] == category:
+		return false
+	_state.policy[pair] = category
+	return true
+
+# Only scenario/test callers inject latent faults. This is not a player command.
+func fail_for_scenario(id: String, tooling: bool = false) -> bool:
+	if id not in IDS:
+		return false
+	var m := _machine(id)
+	var key := "tooling_fault" if tooling else "primary_fault"
+	if m[key]:
+		return false
+	m[key] = true
+	if not tooling:
+		m.diagnosed = false
+	return true
+
+# External source retains cargo until accept_return succeeds. A full hopper
+# selects diversion, not an unbounded overflow inventory.
+func _new_handoff(category: String, mode: String, units: int) -> Dictionary:
+	var serial: int = _state.next_handoff
+	_state.next_handoff += 1
+	return {"category": category, "mode": mode, "units": units, "remaining": 5, "serial": serial}
+
+func begin_return(category: String, offered: int) -> int:
+	if category not in CATEGORIES or offered <= 0 or not _idle_primary(IMP) or _state.next_handoff >= HANDOFF_LIMIT:
+		return 0
+	var space := _raw_space()
+	var units := mini(10, offered)
+	var mode := "DIVERT" if space == 0 else "RETURN"
+	if mode == "RETURN":
+		units = mini(units, space)
+	_machine(IMP).work = _new_handoff(category, mode, units)
+	return units
+
+func begin_export() -> bool:
+	if not _idle_primary(EXP) or _state.next_handoff >= HANDOFF_LIMIT:
+		return false
+	for offset in range(4):
+		var index := (int(_state.export_cursor) + offset) % 4
+		var category: String = CATEGORIES[index]
+		var units := mini(10, int(_state.finished[category]))
+		if units > 0:
+			_machine(EXP).work = _new_handoff(category, "EXPORT", units)
+			_state.export_cursor = (index + 1) % 4
+			return true
+	return false
+
+func ready_handoff(id: String) -> Dictionary:
+	if id not in [IMP, EXP]:
+		return {}
+	var job: Dictionary = _machine(id).work
+	return job.duplicate() if not job.is_empty() and job.remaining == 0 else {}
+
+# Caller coordinates the matching source debit / destination acceptance.
+# An elapsed handoff remains ready and retains custody until acknowledged.
+func accept_handoff(id: String, expected: Dictionary) -> bool:
+	var job := ready_handoff(id)
+	if job.is_empty() or job != expected:
+		return false
+	if id == IMP and job.mode == "RETURN":
+		_state.raw[job.category] += job.units
+	elif id == EXP:
+		_state.finished[job.category] -= job.units
+	_machine(id).work = {}
+	_finish_shutdown(id)
+	return true
+
+func _maintain(id: String, now: int) -> void:
+	var m := _machine(id)
+	if not m.enabled:
+		return
+	var current: Dictionary = m.maintenance
+	if not current.is_empty():
+		if m.tooling_fault and current.phase != "RESTORE":
+			m.suspended = current
+			m.maintenance = {"phase": "RESTORE", "remaining": 300}
+		return
+	var busy: bool = not m.work.is_empty()
+	if m.shutdown and not busy:
+		_finish_shutdown(id)
+		return
+	if m.tooling_fault:
+		if m.primary_fault or not busy:
+			m.maintenance = {"phase": "RESTORE", "remaining": 300}
+		return
+	if m.primary_fault:
+		var phase := "REPAIR" if m.diagnosed else "DIAGNOSE"
+		m.maintenance = {"phase": phase, "remaining": MAINT_SECONDS[phase]}
+	elif not busy and not m.shutdown and now >= int(m.due_at):
+		m.maintenance = {"phase": "CHECK", "remaining": 5}
+
+func _rcl_candidate(category: String) -> int:
+	var space := PREPARED_CAPACITY - int(_state.prepared[category])
+	for n in range(mini(8, int(_state.raw[category])), 0, -1):
+		if _yield(n, int(_state.credit[category])) <= space:
+			return n
+	return 0
+
+func _admit_rcl(stored: Dictionary) -> void:
+	var preferred := ""
+	var general := ""
+	var lowest := PREPARED_CAPACITY + 1
+	for offset in range(4):
+		var index := (int(_state.rcl_cursor) + offset) % 4
+		var category: String = CATEGORIES[index]
+		if _rcl_candidate(category) == 0:
+			continue
+		if general.is_empty():
+			general = category
+		var prepared := _available_prepared(category)
+		if stored[category] < Inventory.CAPACITY and prepared < lowest:
+			preferred = category
+			lowest = prepared
+	var use_preferred: bool = not preferred.is_empty() and (_state.rcl_preferred or general.is_empty())
+	var selected := preferred if use_preferred else general
+	if selected.is_empty():
+		return
+	_machine(RCL).work = {"category": selected, "mode": "PREPARE", "units": _rcl_candidate(selected), "remaining": 5}
+	if not use_preferred:
+		_state.rcl_cursor = (CATEGORIES.find(selected) + 1) % 4
+	_state.rcl_preferred = not use_preferred
+
+func _line_candidate(category: String, allowance: Dictionary, now: int, feed: bool) -> Dictionary:
+	var units := mini(5, mini(_finished_space(), int(allowance[category]) - committed_output(category)))
+	if units <= 0:
+		return {}
+	var prepared := _available_prepared(category)
+	if prepared > 0:
+		units = mini(units, prepared)
+		return {"category": category, "mode": "FAST", "units": units, "remaining": 4 * units}
+	if not feed or int(_state.deadline[category]) < 0 or now < int(_state.deadline[category]):
+		return {}
+	return {"category": category, "mode": "STRATEGIC", "units": units, "remaining": 12 * units}
+
+func _admit_line(id: String, allowance: Dictionary, now: int, feed: bool) -> void:
+	@warning_ignore("integer_division")
+	var pair := LINES.find(id) / 2
+	var base := 2 * pair
+	var first: int = _state.pair_cursor[pair]
+	var policy: String = _state.policy[pair]
+	if policy != "AUTO":
+		first = CATEGORIES.find(policy) - base
+	else:
+		var other_id: String = LINES[base + (1 if id == LINES[base] else 0)]
+		var other: Dictionary = _machine(other_id).work
+		if not other.is_empty():
+			first = 1 - (CATEGORIES.find(other.category) - base)
+	for index in [first, 1 - first]:
+		var category: String = CATEGORIES[base + index]
+		var candidate := _line_candidate(category, allowance, now, feed)
+		if not candidate.is_empty():
+			_machine(id).work = candidate
+			if policy == "AUTO":
+				_state.pair_cursor[pair] = 1 - index
+			return
+
+static func _valid_counts(value: Variant, low: int, high: int) -> bool:
+	if not value is Dictionary or value.size() != 4:
+		return false
+	for category in CATEGORIES:
+		var n: Variant = value.get(category)
+		if not n is int or n < low or n > high:
+			return false
+	return true
+
+func _valid_warehouse(stored: Dictionary, allowance: Dictionary) -> bool:
+	if not _valid_counts(stored, 0, Inventory.CAPACITY) or not _valid_counts(allowance, 0, Inventory.CAPACITY):
+		return false
+	for category in CATEGORIES:
+		if stored[category] + allowance[category] > Inventory.CAPACITY or committed_output(category) > allowance[category]:
+			return false
+	return true
+
+# Returns acceptance, not whether demand changed. Caller collects the revised
+# requests once after reconciliation before integrating the next second.
+func reconcile(stored: Dictionary, allowance: Dictionary, allocation: Dictionary, now: int) -> bool:
+	if now < 0 or not _valid_warehouse(stored, allowance) or not _valid_allocation(allocation):
+		return false
+	for category in CATEGORIES:
+		if stored[category] == Inventory.CAPACITY:
+			_state.deadline[category] = -1
+			for pair in range(2):
+				if _state.policy[pair] == category:
+					_state.policy[pair] = "AUTO"
+		elif _state.deadline[category] == -1:
+			_state.deadline[category] = now + DELAY
+	# Capture prior readiness before changing any requests.
+	var ready := {}
+	for id in IDS:
+		ready[id] = _supplied(id, allocation)
+	for id in IDS:
+		_maintain(id, now)
+		_finish_shutdown(id)
+	if ready[RCL] and _idle_primary(RCL) and not _machine(RCL).tooling_fault:
+		_admit_rcl(stored)
+	var feed: bool = ready[IMP] and _feed_open() and not _machine(IMP).shutdown
+	for id in LINES:
+		if ready[id] and _idle_primary(id) and not _machine(id).tooling_fault:
+			_admit_line(id, allowance, now, feed)
+	return true
+
+func _complete_local(id: String, now: int) -> void:
+	var m := _machine(id)
+	var service: Dictionary = m.maintenance
+	var phase: String = service.phase
+	m.maintenance = {}
+	match phase:
+		"RESTORE":
+			m.tooling_fault = false
+			m.maintenance = m.suspended
+			m.suspended = {}
+		"CHECK", "DIAGNOSE":
+			m.diagnosed = m.primary_fault
+			m.finding = {"acquired_at": now, "finding": "PRIMARY FAULT" if m.primary_fault else "NO COVERED FAULT"}
+			if phase == "CHECK":
+				m.due_at = now + 300
+			# Do not lose diagnosis when an OFF request is finishing work.
+		"REPAIR":
+			m.primary_fault = false
+			m.diagnosed = false
+			m.repair_at = now
+	_finish_shutdown(id)
+
+func _complete_primary(id: String) -> void:
+	var m := _machine(id)
+	var job: Dictionary = m.work
+	var category: String = job.category
+	var units: int = job.units
+	if id in [IMP, EXP]:
+		return # Explicit external acceptance at a coherent boundary.
+	if id == RCL:
+		var credit := int(_state.credit[category])
+		_state.raw[category] -= units
+		_state.prepared[category] += _yield(units, credit)
+		_state.credit[category] = (3 * units + credit) % 4
+	else:
+		if job.mode == "FAST":
+			_state.prepared[category] -= units
+		_state.finished[category] += units
+	m.work = {}
+	_finish_shutdown(id)
+
+func advance_interval(allocation: Dictionary, now: int) -> bool:
+	if now < 0 or not _valid_allocation(allocation):
+		return false
+	var primary: Array[String] = []
+	var maintenance: Array[String] = []
+	var feed := _feed_open() and _supplied(IMP, allocation)
+	for id in IDS:
+		var m := _machine(id)
+		if not _supplied(id, allocation):
+			continue
+		if not m.maintenance.is_empty():
+			if m.maintenance.phase == "RESTORE" or not m.tooling_fault:
+				maintenance.append(id)
+		elif not m.primary_fault and not m.work.is_empty() and m.work.remaining > 0:
+			if id not in LINES or m.work.mode != "STRATEGIC" or feed:
+				primary.append(id)
+	# Eligibility was captured before any completed work changes a dependency.
+	for id in primary:
+		var m := _machine(id)
+		m.work.remaining -= 1
+		if m.work.remaining == 0:
+			_complete_primary(id)
+	for id in maintenance:
+		var m := _machine(id)
+		m.maintenance.remaining -= 1
+		if m.maintenance.remaining == 0:
+			_complete_local(id, now)
+	return true
+
+# This snapshot is physical truth for persistence/test fixtures, not telemetry.
+func export_state() -> Dictionary:
+	return _state.duplicate(true)
+
+static func _valid_service(value: Variant) -> bool:
+	if not value is Dictionary:
+		return false
+	if value.is_empty():
+		return true
+	var phase: Variant = value.get("phase")
+	return value.size() == 2 and phase in MAINT_SECONDS and value.get("remaining") is int and value.remaining > 0 and value.remaining <= MAINT_SECONDS[phase]
+
+static func _valid_work(id: String, value: Variant) -> bool:
+	if not value is Dictionary:
+		return false
+	if value.is_empty():
+		return true
+	if value.size() != (5 if id in [IMP, EXP] else 4) or value.get("category") not in CATEGORIES or not value.get("units") is int or value.units <= 0 or not value.get("remaining") is int:
+		return false
+	if id in [IMP, EXP] and (not value.get("serial") is int or value.serial <= 0 or value.serial >= HANDOFF_LIMIT):
+		return false
+	var mode: Variant = value.get("mode")
+	var limit := 5
+	var max_units := 10
+	if id == IMP:
+		if mode not in ["RETURN", "DIVERT"]:
+			return false
+	elif id == EXP:
+		if mode != "EXPORT":
+			return false
+	elif id == RCL:
+		if mode != "PREPARE":
+			return false
+		max_units = 8
+	else:
+		@warning_ignore("integer_division")
+		var pair := LINES.find(id) / 2
+		if mode not in ["FAST", "STRATEGIC"] or value.category not in CATEGORIES.slice(pair * 2, pair * 2 + 2):
+			return false
+		max_units = 5
+		limit = int(value.units) * (4 if mode == "FAST" else 12)
+	return value.units <= max_units and value.remaining >= (0 if id in [IMP, EXP] else 1) and value.remaining <= limit
+
+static func _valid_machine(id: String, m: Variant, now: int) -> bool:
+	if not m is Dictionary or m.size() != 11:
+		return false
+	for key in ["enabled", "shutdown", "primary_fault", "tooling_fault", "diagnosed"]:
+		if not m.get(key) is bool:
+			return false
+	if not _valid_work(id, m.get("work")) or not _valid_service(m.get("maintenance")) or not _valid_service(m.get("suspended")):
+		return false
+	if not m.get("due_at") is int or m.due_at < 0 or not m.get("repair_at") is int or m.repair_at < -1 or m.repair_at > now:
+		return false
+	var finding: Variant = m.get("finding")
+	if not finding is Dictionary:
+		return false
+	if not finding.is_empty() and (finding.size() != 2 or not finding.get("acquired_at") is int or finding.acquired_at < 0 or finding.acquired_at > now or finding.get("finding") not in ["PRIMARY FAULT", "NO COVERED FAULT"]):
+		return false
+	if m.diagnosed and (not m.primary_fault or finding.get("finding") != "PRIMARY FAULT"):
+		return false
+	if not m.enabled and (m.shutdown or not m.work.is_empty() or not m.maintenance.is_empty() or not m.suspended.is_empty()):
+		return false
+	if not m.suspended.is_empty():
+		if m.maintenance.get("phase") != "RESTORE" or m.suspended.phase == "RESTORE":
+			return false
+		if m.suspended.phase in ["DIAGNOSE", "REPAIR"] and not m.primary_fault:
+			return false
+		if m.suspended.phase == "REPAIR" and not m.diagnosed:
+			return false
+		if m.suspended.phase == "CHECK" and not m.work.is_empty():
+			return false
+	var phase: String = m.maintenance.get("phase", "")
+	if phase == "RESTORE" and not m.tooling_fault:
+		return false
+	if phase in ["DIAGNOSE", "REPAIR"] and not m.primary_fault:
+		return false
+	if phase == "REPAIR" and not m.diagnosed:
+		return false
+	if phase == "CHECK" and not m.work.is_empty():
+		return false
+	return true
+
+static func _valid_state(state: Dictionary, now: int) -> bool:
+	if state.size() != 12 or now < 0:
+		return false
+	if not _valid_counts(state.get("raw"), 0, RAW_CAPACITY) or not _valid_counts(state.get("prepared"), 0, PREPARED_CAPACITY) or not _valid_counts(state.get("finished"), 0, FINISHED_CAPACITY) or not _valid_counts(state.get("credit"), 0, 3) or not _valid_counts(state.get("deadline"), -1, now + DELAY):
+		return false
+	var machines: Variant = state.get("machines")
+	if not machines is Dictionary or machines.size() != IDS.size():
+		return false
+	for id in IDS:
+		if not _valid_machine(id, machines.get(id), now):
+			return false
+	var policy: Variant = state.get("policy")
+	var cursors: Variant = state.get("pair_cursor")
+	if not policy is Array or policy.size() != 2 or not cursors is Array or cursors.size() != 2:
+		return false
+	for pair in range(2):
+		if policy[pair] != "AUTO" and policy[pair] not in CATEGORIES.slice(pair * 2, pair * 2 + 2):
+			return false
+		if not cursors[pair] is int or cursors[pair] not in [0, 1]:
+			return false
+	for key in ["rcl_cursor", "export_cursor"]:
+		if not state.get(key) is int or state[key] < 0 or state[key] >= 4:
+			return false
+	if not state.get("rcl_preferred") is bool or not state.get("next_handoff") is int or state.next_handoff < 1 or state.next_handoff > HANDOFF_LIMIT:
+		return false
+	var serials: Array = []
+	for id in [IMP, EXP]:
+		var handoff: Dictionary = machines[id].work
+		if not handoff.is_empty():
+			if handoff.serial >= state.next_handoff or handoff.serial in serials:
+				return false
+			serials.append(handoff.serial)
+	var incoming: Dictionary = machines[IMP].work
+	var raw_claim := int(incoming.units) if not incoming.is_empty() and incoming.mode == "RETURN" else 0
+	if _total(state.raw) + raw_claim > RAW_CAPACITY:
+		return false
+	var prep: Dictionary = machines[RCL].work
+	var finished_charge := 0
+	for category in CATEGORIES:
+		var n := _job_units(prep, category)
+		if n > state.raw[category] or state.prepared[category] + _yield(n, state.credit[category]) > PREPARED_CAPACITY:
+			return false
+		if _prepared_claim(state, category) > state.prepared[category] or _job_units(machines[EXP].work, category) > state.finished[category]:
+			return false
+		finished_charge += _output(state, category)
+	return finished_charge <= FINISHED_CAPACITY
+
+func restore_state(snapshot: Dictionary, now: int) -> bool:
+	if not _valid_state(snapshot, now):
+		return false
+	_state = snapshot.duplicate(true)
+	return true

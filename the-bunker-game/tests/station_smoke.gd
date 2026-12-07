@@ -15,6 +15,7 @@ const SaveStore = preload("res://persistence/save_store.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const LogisticsOwnerChecks = preload("res://tests/logistics_owner_checks.gd")
+const ReclamationChecks = preload("res://tests/reclamation_checks.gd")
 const InspectionChecks = preload("res://tests/inspection_rota_checks.gd")
 const ServiceChecks = preload("res://tests/service_mission_checks.gd")
 const EquipmentServiceChecks = preload("res://tests/equipment_servicing_checks.gd")
@@ -192,6 +193,7 @@ func check(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	LogisticsOwnerChecks.run(check)
+	ReclamationChecks.run(check)
 	LogisticsOwnerChecks.run_station(check)
 	InspectionChecks.run(check)
 	ServiceChecks.run(check)

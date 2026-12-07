@@ -10,6 +10,11 @@ const EXPORT := Rect2(814, 141, 134, 116)
 const BUFFERS := [Rect2(392, 73, 100, 44), Rect2(392, 137, 100, 44), Rect2(392, 201, 100, 44), Rect2(392, 265, 100, 44)]
 const LINE_RECTS := [Rect2(542, 69, 236, 56), Rect2(542, 133, 236, 56), Rect2(542, 197, 236, 56), Rect2(542, 261, 236, 56)]
 const SHORT := ["ELEC", "ELTR", "MECH", "STRC"]
+const RETURN_LABEL := Rect2(12, 299, 130, 32)
+const EQUIPMENT_CONTROL := Rect2(12, 346, 180, 24)
+const PREPARED_BUS_X := 510.0
+const STRATEGIC_BUS_X := 530.0
+const LAMP_BOTTOM := 434.0
 const PLANT_LAMPS := ["IMPORT FAULT", "RCL FAULT", "EXPORT BLOCKED", "STAGE FULL", "POWER LIMITED", "FEED UNAVAILABLE"]
 const LINE_LAMPS := ["SHUTDOWN", "FAULT", "RESTORING"]
 signal equipment_command_requested(action: String, target: String, value: String)
@@ -53,7 +58,7 @@ func _ready() -> void:
 		var button := _new_button(Rect2(542 + pair * 120, 53, 116, 15), "AUTO")
 		button.command_pressed.connect(_request_policy.bind(pair))
 		_policy_buttons[pair] = button
-	_enable_button = _new_button(Rect2(780, 414, 168, 22), "SELECT EQUIPMENT")
+	_enable_button = _new_button(EQUIPMENT_CONTROL, "SELECT EQUIPMENT")
 	_enable_button.command_pressed.connect(_request_enable)
 	resized.connect(_layout)
 	visibility_changed.connect(_visibility)
@@ -201,6 +206,36 @@ func _pipe(points: Array, strategic: bool = false) -> void:
 	else:
 		_mimic.draw_polyline(packed, _color("border_bright"), 1.0)
 
+# Both categories in each pair connect to one manifold. Prepared and
+# strategic feed have separate inlet heights; crossing routes do not join.
+func _prepared_inlet(index: int) -> Vector2:
+	return Vector2(LINE_RECTS[index].position.x, BUFFERS[index].get_center().y)
+
+func _strategic_inlet(index: int) -> Vector2:
+	return Vector2(LINE_RECTS[index].position.x, LINE_RECTS[index].get_center().y - 12.0)
+
+func _prepared_route(category: int, line: int) -> PackedVector2Array:
+	if category < 0 or category >= 4 or line < 0 or line >= 4 or (category >> 1) != (line >> 1):
+		return PackedVector2Array()
+	var start := Vector2(BUFFERS[category].end.x, BUFFERS[category].get_center().y)
+	var finish := _prepared_inlet(line)
+	var points := [start, Vector2(PREPARED_BUS_X, start.y)]
+	if start.y != finish.y:
+		points.append(Vector2(PREPARED_BUS_X, finish.y))
+	points.append(finish)
+	return _route(points)
+
+func _strategic_route(line: int) -> PackedVector2Array:
+	var finish := _strategic_inlet(line)
+	return _route([Vector2(142, 77), Vector2(154, 77), Vector2(154, 64),
+		Vector2(STRATEGIC_BUS_X, 64), Vector2(STRATEGIC_BUS_X, finish.y), finish])
+
+func _plant_lamp_rect(index: int) -> Rect2:
+	return Rect2(12 + (index % 3) * 144, LAMP_BOTTOM - 50 + floori(float(index) / 3.0) * 27, 138, 23)
+
+func _line_lamp_rect(index: int, row: int) -> Rect2:
+	return Rect2(460 + index * 121, LAMP_BOTTOM - 52 + row * 18, 116, 16)
+
 func _draw_mimic() -> void:
 	var target := _mimic
 	_box(target, Rect2(4, 2, 952, 36))
@@ -211,8 +246,30 @@ func _draw_mimic() -> void:
 	_box(target, Rect2(12, 61, 130, 32))
 	_ink(target, Vector2(20, 74), "STRATEGIC DEPOT", 11, "text_bright")
 	_ink(target, Vector2(20, 87), "FEED / DIVERT", 10, "muted")
-	_ink(target, Vector2(12, 110), "DRONE RETURNS >", 10, "muted")
-	_pipe([Vector2(142, 77), Vector2(154, 77), Vector2(154, 64), Vector2(530, 64), Vector2(530, 289)], true)
+	_box(target, RETURN_LABEL)
+	_ink(target, RETURN_LABEL.position + Vector2(8, 13), "DRONE RETURNS", 11, "text_bright")
+	_ink(target, RETURN_LABEL.position + Vector2(8, 26), "RETURNED MATERIAL", 10, "muted")
+	_pipe([Vector2(77, 299), Vector2(77, 288)])
+	_pipe([Vector2(142, 77), Vector2(154, 77), Vector2(154, 64), Vector2(STRATEGIC_BUS_X, 64)], true)
+	# Break the dashed vertical route at solid prepared-feed crossings.
+	# Each strategic inlet is offset from the solid inlet.
+	var strategic_y := 64.0
+	for i in range(4):
+		var inlet := _strategic_inlet(i)
+		_pipe([Vector2(STRATEGIC_BUS_X, strategic_y), Vector2(STRATEGIC_BUS_X, inlet.y)], true)
+		_pipe([Vector2(STRATEGIC_BUS_X, inlet.y), inlet], true)
+		if i < 3:
+			var crossing := _prepared_inlet(i).y
+			_pipe([Vector2(STRATEGIC_BUS_X, inlet.y), Vector2(STRATEGIC_BUS_X, crossing - 3.0)], true)
+			strategic_y = crossing + 3.0
+	# Independent pair manifolds: no cross-pair paths.
+	for pair in range(2):
+		var first := _prepared_inlet(pair * 2)
+		var second := _prepared_inlet(pair * 2 + 1)
+		_pipe([Vector2(PREPARED_BUS_X, first.y), Vector2(PREPARED_BUS_X, second.y)])
+	# Single common output manifold, not four superimposed trunks.
+	_pipe([Vector2(798, LINE_RECTS[0].get_center().y), Vector2(798, LINE_RECTS[3].get_center().y)])
+	_pipe([Vector2(798, 193), Vector2(814, 193)])
 	_ink(target, Vector2(190, 61), "STRATEGIC FEED BYPASS", 10, "muted")
 	_pipe([Vector2(142, 193), Vector2(170, 193)])
 	_pipe([Vector2(358, 193), Vector2(379, 193), Vector2(379, 95)])
@@ -223,11 +280,10 @@ func _draw_mimic() -> void:
 		var y := buffer.get_center().y
 		var ly := line.get_center().y
 		_pipe([Vector2(379, y), Vector2(buffer.position.x, y)])
-		_pipe([Vector2(buffer.end.x, y), Vector2(506 + (i % 2) * 8, y), Vector2(506 + (i % 2) * 8, ly), Vector2(line.position.x, ly)])
-		# Each pair shares both compatible prepared feeds.
-		_pipe([Vector2(506 + (i % 2) * 8, y), Vector2(506 + (i % 2) * 8, LINE_RECTS[i ^ 1].get_center().y), Vector2(line.position.x, LINE_RECTS[i ^ 1].get_center().y)])
-		_pipe([Vector2(530, ly), Vector2(line.position.x, ly)], true)
-		_pipe([Vector2(line.end.x, ly), Vector2(798, ly), Vector2(798, 193), Vector2(814, 193)])
+		_pipe([Vector2(buffer.end.x, y), Vector2(PREPARED_BUS_X, y), _prepared_inlet(i)])
+		target.draw_circle(Vector2(PREPARED_BUS_X, y), 2.0, _color("border_bright"))
+		_pipe([Vector2(line.end.x, ly), Vector2(798, ly)])
+		target.draw_circle(Vector2(798, ly), 2.0, _color("border_bright"))
 		_box(target, buffer)
 		_box(target, line)
 		_ink(target, buffer.position + Vector2(6, 12), "BUF-0%d" % (i + 1), 10, "muted")
@@ -246,11 +302,9 @@ func _draw_mimic() -> void:
 	_ink(target, EXPORT.position + Vector2(8, 31), "FINISHED STAGE", 11, "muted")
 	_pipe([Vector2(881, 257), Vector2(881, 292), Vector2(948, 292)])
 	_ink(target, Vector2(851, 306), "TO WAREHOUSE >", 11, "muted")
-	target.draw_line(Vector2(12, 323), Vector2(948, 323), _color("border"))
-	_ink(target, Vector2(12, 336), "PLANT ANNUNCIATOR", 11, "muted")
-	_ink(target, Vector2(460, 336), "LINE ANNUNCIATOR / FIXED WINDOWS", 11, "muted")
+	# Keep the equipment identifiers; omit decorative annunciator headings.
 	for i in range(4):
-		_ink(target, Vector2(466 + i * 121, 351), Plant.LINES[i], 11, "text_bright")
+		_ink(target, Vector2(466 + i * 121, 377), Plant.LINES[i], 11, "text_bright")
 
 func _gauge(bounds: Rect2, ratio: float, known: bool, role: String = "accent", segments: int = 10) -> void:
 	var target := _registers
@@ -344,16 +398,16 @@ func _draw_registers() -> void:
 		finished_known and int(finished.get("total", 0)) + int(finished.get("reserved", 0)) >= 20, limited, imp.get("status") in ["OFF", "FAULT", "UNAVAILABLE"]]
 	var plant_known := [imp.get("reporting", false), rcl.get("reporting", false), exp.get("reporting", false), finished_known, not _readings.is_empty(), not imp.is_empty()]
 	for i in range(6):
-		var bounds := Rect2(12 + (i % 3) * 144, 346 + floori(float(i) / 3.0) * 27, 138, 23)
+		var bounds := _plant_lamp_rect(i)
 		_lamp(bounds, PLANT_LAMPS[i], plant_flags[i], "alert_warning" if i < 2 else "alert_caution", plant_known[i])
 	for i in range(4):
 		var entry := _entry(Plant.LINES[i])
 		var status: String = entry.get("status", "UNAVAILABLE")
 		for row in range(3):
 			var active: bool = status == LINE_LAMPS[row] or (row == 0 and status == "OFF")
-			_lamp(Rect2(460 + i * 121, 356 + row * 18, 116, 16), LINE_LAMPS[row], active, "alert_warning" if row == 1 else "alert_caution", entry.get("reporting", false) or status == "OFF")
-	var message := _feedback if not _feedback.is_empty() else ("SELECT AN ASSEMBLY / CONTROL" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))
-	_ink(target, Vector2(12, 430), message, 11, "muted")
+			_lamp(_line_lamp_rect(i, row), LINE_LAMPS[row], active, "alert_warning" if row == 1 else "alert_caution", entry.get("reporting", false) or status == "OFF")
+	var message := _feedback if not _feedback.is_empty() else ("" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))
+	_ink(target, Vector2(202, 361), message, 11, "muted")
 
 func _active(id: String) -> bool:
 	var entry := _entry(id)
@@ -376,11 +430,11 @@ func _rebuild_flows() -> void:
 		var category := Plant.CATEGORIES.find(job.category)
 		var ly: float = LINE_RECTS[i].get_center().y
 		if job.mode == "FAST" and category >= 0:
-			var y: float = BUFFERS[category].get_center().y
-			var x := 506 + (category % 2) * 8
-			_flow_routes.append(_route([Vector2(492, y), Vector2(x, y), Vector2(x, ly), Vector2(542, ly)]))
+			var route := _prepared_route(category, i)
+			if not route.is_empty():
+				_flow_routes.append(route)
 		elif job.mode == "STRATEGIC":
-			_flow_routes.append(_route([Vector2(142, 77), Vector2(154, 77), Vector2(154, 64), Vector2(530, 64), Vector2(530, ly), Vector2(542, ly)]))
+			_flow_routes.append(_strategic_route(i))
 		# Processing indication, not a transfer receipt or an item in transit.
 		_flow_routes.append(_route([Vector2(778, ly), Vector2(798, ly), Vector2(798, 193), Vector2(814, 193)]))
 	_motion.queue_redraw()

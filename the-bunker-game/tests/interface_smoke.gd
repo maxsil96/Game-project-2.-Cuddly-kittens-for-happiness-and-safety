@@ -2355,6 +2355,10 @@ func _test_logistics_navigation() -> void:
 		check(app.page == "logistics", "Facility command requires a captured press")
 		_tap_button_signals(target)
 		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Direct facility navigation")
+		# The old overview is still queued for deletion here. Test its stale
+		# signal before any process_frame can release it.
+		overview.facility_requested.emit("logistics_warehouse")
+		check(app.page == destination, "Stale overview cannot navigate")
 		if destination == "logistics_reclamation":
 			var plant = app._logistics_page
 			check(plant is ReclamationInstrument and plant._targets.size() == 7, "Reclamation live process mimic represents all seven assemblies")
@@ -2364,8 +2368,20 @@ func _test_logistics_navigation() -> void:
 				check(app.shell.content.get_global_rect().grow(1.0).encloses(button.get_global_rect()), "Reclamation equipment target stays inside workspace")
 			_tap_button_signals(plant._targets["RCL-01"])
 			check(plant.selected_id == "RCL-01" and not plant._enable_button.disabled, "Reclamation direct selection exposes validated equipment command")
-		overview.facility_requested.emit("logistics_warehouse")
-		check(app.page == destination, "Stale overview cannot navigate")
+			check(plant._plant_lamp_rect(5).end.y == plant._line_lamp_rect(3, 2).end.y
+				and plant._enable_button.position.y + plant._enable_button.size.y <= plant._plant_lamp_rect(0).position.y
+				and plant._enable_button.position.x < plant._line_lamp_rect(0, 0).position.x, "Reclamation annunciators share bottom edge and plant command is above its matrix")
+			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y, "Reclamation returns label below hopper")
+			for category in range(4):
+				for line in range(4):
+					var route: PackedVector2Array = plant._prepared_route(category, line)
+					if (category >> 1) == (line >> 1):
+						check(not route.is_empty() and route[0].x == ReclamationInstrument.BUFFERS[category].end.x
+							and route[-1] == plant._prepared_inlet(line), "Reclamation paired feed route matches inlet")
+					else:
+						check(route.is_empty(), "Reclamation no incompatible pair route")
+				var strategic: PackedVector2Array = plant._strategic_route(category)
+				check(strategic[-1] == plant._strategic_inlet(category) and strategic[-1] != plant._prepared_inlet(category), "Reclamation distinct strategic inlet")
 		app._dispatch(0)
 		app._dispatch(4)
 		check(app.page == destination, "Remember logistics facility workspace")

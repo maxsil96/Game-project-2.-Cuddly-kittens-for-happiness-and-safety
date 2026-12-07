@@ -192,9 +192,8 @@ static func pair_clear(entries: Array, plans: Array, stationary: Array, limit: f
 			return false
 	return true
 
-# Keep the current route and already displayed progress at a changed
-# planning boundary. Only future distance is remapped. New jobs may also
-# offer different paths; never change a moving vehicle's path underneath it.
+# Keep the owner-authorized route at a changed planning boundary.
+# Only cosmetic interpolation of future distance may be remapped.
 static func adjusted(plan: Dictionary, entry: Dictionary, bias: float) -> Dictionary:
 	if plan.is_empty():
 		return {}
@@ -206,22 +205,13 @@ static func adjusted(plan: Dictionary, entry: Dictionary, bias: float) -> Dictio
 		result["loaded_curve"] = curve(0.0, 0.0, bias)
 	return result
 
-static func options(entry: Dictionary, base: Dictionary, alternatives: Array) -> Array[Dictionary]:
+static func options(entry: Dictionary, base: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary] = [base]
 	if base.is_empty() or entry.get("status", "") != "ACTIVE":
 		return result
-	# Try small timing changes on the retained/shortest path first, then
-	# alternate paths, then their timing variants, in stable order.
+	# The owner alone selects paths. Try bounded cosmetic timing variants.
 	for bias in BIASES.slice(1):
 		result.append(adjusted(base, entry, float(bias)))
-	for alternative in alternatives:
-		if alternative != base:
-			result.append(alternative)
-	for alternative in alternatives:
-		if alternative == base:
-			continue
-		for bias in BIASES.slice(1):
-			result.append(adjusted(alternative, entry, float(bias)))
 	return result
 
 static func choose(entries: Array, first: Array[Dictionary], second: Array[Dictionary], stationary: Array) -> Dictionary:

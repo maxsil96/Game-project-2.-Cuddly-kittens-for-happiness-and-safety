@@ -7,10 +7,6 @@ const SAMPLE_US := 5000000
 const CASES := [
 	{"id": "warehouse_normal", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": false, "omit": "none"},
 	{"id": "warehouse_frozen", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "none"},
-	{"id": "warehouse_no_stock", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "stock"},
-	{"id": "warehouse_no_rails", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "rails"},
-	{"id": "warehouse_no_lettering", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "lettering"},
-	{"id": "warehouse_no_equipment_art", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "equipment_art"},
 	{"id": "service_normal", "page": "logistics_service", "bucket": "service.regional", "frozen": false, "omit": "none"},
 	{"id": "service_frozen", "page": "logistics_service", "bucket": "service.regional", "frozen": true, "omit": "none"},
 	{"id": "electrical_normal", "page": "electrical", "bucket": "electrical.shapes", "frozen": false, "omit": "none"},

@@ -483,63 +483,9 @@ static func dock_spur(index: int) -> PackedVector2Array:
 static func crossover(index: int) -> PackedVector2Array:
 	return RailTopology.crossover(index)
 
-# Compatibility helper for focused route/geometry checks. All actual
-# planning uses the same named sections as the retained drawing paths.
-static func positioning_path(index: int, source: Vector2) -> PackedVector2Array:
-	var topology := RailTopology.new()
-	var route := topology.shortest_route(RailTopology.dock_node(index), topology.node_at(source))
-	return route.get("points", PackedVector2Array())
-
-static func _path_length(points: PackedVector2Array) -> float:
-	return RailTopology.path_length(points)
-
-static func point_along(points: PackedVector2Array, distance: float) -> Vector2:
-	return RailTopology.point_along(points, distance)
-
-static func task_candidates(topology: RailTopology, index: int, job: Dictionary, start_pose: Dictionary = {}) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	if job.is_empty():
-		return result
-	var rack_index := Model.Inventory.CATEGORIES.find(job.get("category", ""))
-	if rack_index < 0:
-		return result
-	var inbound: bool = job.get("direction", "") == Model.Inventory.INBOUND
-	# Keep the original preferred lane first, but offer both access
-	# lanes at an observed departure. They are equivalent abstractions.
-	var lane_groups: Array = [[], []]
-	for preference in range(2):
-		var lane := index if preference == 0 else 1 - index
-		var rack := RailTopology.rail_node(lane, "RACK-W" if rack_index % 2 == 0 else "RACK-E")
-		var source := RailTopology.rail_node(lane, "RECEIVING") if inbound else rack
-		var destination := rack if inbound else RailTopology.rail_node(lane, "DISPATCH")
-		var empty_routes := topology.route_candidates(RailTopology.dock_node(index), source) if start_pose.is_empty() else topology.routes_from_position(start_pose.position, source)
-		for empty in empty_routes:
-			for loaded in topology.route_candidates(source, destination):
-				lane_groups[preference].append({"empty": empty, "loaded": loaded})
-	# Interleave lane preferences so both shortest choices enter the
-	# bounded candidate search before long detours.
-	for j in range(maxi(lane_groups[0].size(), lane_groups[1].size())):
-		for group in lane_groups:
-			if j < group.size():
-				result.append(group[j])
-	return result
-
-static func task_plan(topology: RailTopology, index: int, job: Dictionary) -> Dictionary:
-	var candidates := task_candidates(topology, index, job)
-	return candidates[0] if not candidates.is_empty() else {}
-
 static func _job_key(entry: Dictionary) -> Array:
 	var job: Dictionary = entry.get("job", {})
 	return [] if job.is_empty() else [job.get("direction"), job.get("category"), job.get("units")]
-
-static func _completed_pose(old: Dictionary, plan: Dictionary, gap: int) -> Dictionary:
-	# Only infer the delivery anchor at a directly observed completion
-	# boundary, not after unobserved multi-task history.
-	if gap != 1 or old.get("status", "") != "ACTIVE" or old.get("remaining", 0) != 1 or not old.get("travel", {}).is_empty():
-		return {}
-	if not old.get("job", {}).get("picked", false) or plan.is_empty():
-		return {}
-	return RailTopology.pose_at(plan.loaded, 1.0)
 
 # Travel is an owner observation. The synthetic picked leg is only an
 # adapter for the visual clearance planner, never a cargo reading.
@@ -548,42 +494,14 @@ func _travel_entry(entry: Dictionary) -> Dictionary:
 	return {"status": entry.status, "job": {"picked": true, "units": travel.duration},
 		"duration": travel.duration, "remaining": travel.remaining}
 
-func _origin_pose(origin: Dictionary, plan: Dictionary) -> Dictionary:
-	var job: Dictionary = origin.job
-	var dwell := Model.transfer_dwell_seconds(job, job.picked)
-	var entry := {"job": job, "remaining": origin.remaining,
-		"duration": Model.handler_leg_seconds(job, job.picked), "transfer_dwell_seconds": dwell}
-	return VisualRoutes.pose(plan, entry)
-
-func _travel_candidates(index: int, start: Dictionary, kind: String) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	if start.is_empty():
-		return result
-	if Vector2(start.position).is_equal_approx(_dock_position(index)):
-		return [{"loaded": {"points": PackedVector2Array([_dock_position(index)]), "length": 0.0, "angle": PI * 0.5}}]
-	for route in _rail_topology.routes_from_position(start.position, RailTopology.dock_node(index)):
-		if kind == "REDEPLOY":
-			var reversed := route.duplicate()
-			var points: PackedVector2Array = route.points.duplicate()
-			points.reverse()
-			reversed.points = points
-			result.append({"loaded": reversed})
-		else:
-			result.append({"loaded": route})
-	return result
-
 func _coordinate_routes(entries: Array) -> void:
-	if entries[0].is_empty() or entries[1].is_empty():
-		return
 	var bases: Array[Dictionary] = [{}, {}]
-	var alternatives: Array = [[], []]
 	var stationary: Array = [{}, {}]
 	var effective: Array = [{}, {}]
 	var travels: Array[Dictionary] = [{}, {}]
 	var work_plans: Array[Dictionary] = [{}, {}]
 	var plan_keys: Array = [[], []]
 	var changed := false
-	var gap := _observed_second - int(route_memory.get("stamp", _observed_second))
 	for i in range(2):
 		var id: String = Model.Inventory.HANDLERS[i]
 		var entry: Dictionary = entries[i]
@@ -598,7 +516,6 @@ func _coordinate_routes(entries: Array) -> void:
 		var plan_key: Array = previous.get("plan_key", [])
 		var old_travel: Dictionary = previous.get("return", {})
 		var travel: Dictionary = entry.get("travel", {})
-		var complete := _completed_pose(old, plan, gap)
 		var new_job := false
 		if handler_off(entry):
 			if entry.get("parked", false):
@@ -612,7 +529,8 @@ func _coordinate_routes(entries: Array) -> void:
 			# Only cosmetic timing variants may enter the clearance planner.
 			var travel_plan: Dictionary = old_travel.get("plan", {})
 			if travel_plan.is_empty() or old.get("rail_travel", {}) != entry.rail_travel or old_travel.get("kind") != travel.kind or int(travel.remaining) > int(old_travel.get("remaining", 0)):
-				travel_plan = {"loaded": _rail_topology.route_from_record(entry.rail_travel)}
+				var route := _rail_topology.route_from_record(entry.rail_travel)
+				travel_plan = {} if route.is_empty() else {"loaded": route}
 				_motion_offsets[i] = _visual_extra
 				changed = true
 			travels[i] = travel.duplicate(true)
@@ -624,55 +542,18 @@ func _coordinate_routes(entries: Array) -> void:
 			new_job = plan.is_empty() or key != plan_key or old.get("rail_work", {}) != record \
 				or (job.picked == old_job.get("picked", false) and int(entry.get("remaining", 0)) > int(old.get("remaining", 0)))
 			if new_job:
-				plan = {"empty": _rail_topology.route_from_record(record.empty), "loaded": _rail_topology.route_from_record(record.loaded)}
+				var empty := _rail_topology.route_from_record(record.get("empty", {}))
+				var loaded := _rail_topology.route_from_record(record.get("loaded", {}))
+				plan = {} if empty.is_empty() or loaded.is_empty() else {"empty": empty, "loaded": loaded}
 				plan_key = key
 				_motion_offsets[i] = _visual_extra
 			effective[i] = entry
 			bases[i] = plan
 			stationary[i] = VisualRoutes.pose(plan, entry)
-		elif not travel.is_empty():
-			var origin: Dictionary = travel.origin
-			var origin_key := _job_key({"job": origin.job})
-			if plan.is_empty() or plan_key != origin_key:
-				plan = task_plan(_rail_topology, i, origin.job)
-				plan_key = origin_key
-			var travel_plan: Dictionary = old_travel.get("plan", {})
-			if travel_plan.is_empty() or old_travel.get("kind") != travel.kind or old_travel.get("origin") != origin or int(travel.remaining) > int(old_travel.get("remaining", 0)):
-				var origin_pose := _origin_pose(origin, plan)
-				var candidates := _travel_candidates(i, origin_pose, travel.kind)
-				travel_plan = candidates[0] if not candidates.is_empty() else {}
-				alternatives[i] = candidates
-				_motion_offsets[i] = _visual_extra
-				changed = true
-			travels[i] = travel.duplicate(true)
-			effective[i] = _travel_entry(entry)
-			bases[i] = travel_plan
-			stationary[i] = VisualRoutes.pose(travel_plan, effective[i])
-		elif entry.get("parked", false) or job.is_empty():
-			stationary[i] = {"position": _dock_position(i), "angle": PI * 0.5}
 		else:
-			new_job = plan.is_empty() or key != plan_key or key != old_key or (not job.picked and old_job.get("picked", false)) \
-				or (job.picked == old_job.get("picked", false) and int(entry.get("remaining", 0)) > int(old.get("remaining", 0)) and old.get("reporting", false))
-			# Resuming a suspended job uses the original phase anchor.
-			if new_job and key == plan_key and (old_travel.get("kind") == "REDEPLOY" or (old.get("parked", false) and old_key == key)):
-				new_job = false
-			if new_job:
-				_motion_offsets[i] = _visual_extra
-				var departure: Dictionary = {}
-				if not job.picked and is_zero_approx(VisualRoutes.phase(entry)) and gap >= 0 and gap <= 1:
-					departure = complete
-					if departure.is_empty() and not old.get("parked", false) and old_travel.get("kind") == "RETURN" and int(old_travel.get("remaining", 0)) > gap:
-						departure = last_observed_poses.get(id, {})
-				var candidates := task_candidates(_rail_topology, i, job, departure)
-				if candidates.is_empty():
-					candidates = task_candidates(_rail_topology, i, job)
-				plan = candidates[0] if not candidates.is_empty() else {}
-				plan_key = key
-				if not job.picked and is_zero_approx(VisualRoutes.phase(entry)):
-					alternatives[i] = candidates
-			effective[i] = entry
-			bases[i] = plan
-			stationary[i] = VisualRoutes.pose(plan, entry)
+			# An incomplete observation cannot authorize a new route. Only
+			# confirmed parking or a reported anchor may supply a static pose.
+			stationary[i] = _observed_stationary_pose(i, entry)
 		work_plans[i] = plan
 		plan_keys[i] = plan_key
 		if old.get("status", "") != entry.get("status", "") and entry.get("status", "") == "ACTIVE":
@@ -680,8 +561,8 @@ func _coordinate_routes(entries: Array) -> void:
 		changed = changed or new_job or old.get("status", "") != entry.get("status", "") or (known and key != old_key)
 		changed = changed or old_travel.get("kind") != travel.get("kind") or old.get("parked", false) != entry.get("parked", false)
 	if changed:
-		var first := VisualRoutes.options(effective[0], bases[0], alternatives[0])
-		var second := VisualRoutes.options(effective[1], bases[1], alternatives[1])
+		var first := VisualRoutes.options(effective[0], bases[0])
+		var second := VisualRoutes.options(effective[1], bases[1])
 		var chosen := VisualRoutes.choose(effective, first, second, stationary)
 		bases[0] = chosen.plans[0]
 		bases[1] = chosen.plans[1]
@@ -706,17 +587,13 @@ func _coordinate_routes(entries: Array) -> void:
 		route_memory[id] = {"entry": entry, "plan": work_plans[i], "plan_key": plan_keys[i], "job_key": remembered_key, "return": remembered_travel, "fault_tracked": fault_tracked}
 	route_memory["stamp"] = _observed_second
 
-static func carriage_pose(index: int, entry: Dictionary, plan: Dictionary = {}) -> Dictionary:
-	var job: Dictionary = entry.get("job", {})
-	if entry.get("parked", false) or job.is_empty():
+func _observed_stationary_pose(index: int, entry: Dictionary) -> Dictionary:
+	if entry.get("parked", false):
 		return {"position": _dock_position(index), "angle": PI * 0.5}
-	var paths := plan if not plan.is_empty() else task_plan(RailTopology.new(), index, job)
-	if paths.is_empty():
-		return {}
-	return VisualRoutes.pose(paths, entry)
-
-static func carriage_position(index: int, entry: Dictionary) -> Vector2:
-	return carriage_pose(index, entry).get("position", Vector2.ZERO)
+	var anchor: Dictionary = entry.get("rail_anchor", {})
+	# A zero-length record validates the owner anchor using the same
+	# geometry adapter as movement, without inventing a path.
+	return RailTopology.pose_at(_rail_topology.route_from_record({"start": anchor, "finish": anchor, "pieces": []}), 0.0)
 
 # Axis-aligned native hit region follows the rotated artwork, including
 # the vertical parked orientation. Selection does not depend on texture alpha.
@@ -824,11 +701,11 @@ func _display_poses(entries: Array, extra: float) -> Array[Dictionary]:
 		var id: String = Model.Inventory.HANDLERS[i]
 		var entry: Dictionary = entries[i]
 		if entry.get("reporting", false) or entry.get("dock_tracking", false):
-			if not _returns[i].is_empty() or (not entry.get("parked", false) and not entry.get("job", {}).is_empty()):
+			if not _motion_plans[i].is_empty():
 				var time := maxf(0.0, extra - _motion_offsets[i]) if _motion_entries[i].get("status", "") == "ACTIVE" else 0.0
 				poses[i] = VisualRoutes.pose(_motion_plans[i], _motion_entries[i], time)
 			else:
-				poses[i] = carriage_pose(i, entry)
+				poses[i] = _observed_stationary_pose(i, entry)
 		elif _last_fault_position(i, entry):
 			# No prediction, cargo claim or physical obstruction from stale evidence.
 			poses[i] = last_observed_poses[id]
@@ -1021,11 +898,11 @@ func command_feedback(result: Dictionary) -> void:
 # continuous distance rather than restarting at every short curve sample.
 static func rail_geometry(points: PackedVector2Array) -> Array:
 	var marks := PackedVector2Array()
-	var length := _path_length(points)
+	var length := RailTopology.path_length(points)
 	var distance := 6.0
 	while distance <= length - 6.0:
-		var center := point_along(points, distance)
-		var normal := (point_along(points, distance + 1.0) - point_along(points, distance - 1.0)).normalized().orthogonal()
+		var center := RailTopology.point_along(points, distance)
+		var normal := (RailTopology.point_along(points, distance + 1.0) - RailTopology.point_along(points, distance - 1.0)).normalized().orthogonal()
 		marks.append(center - normal * 3.0)
 		marks.append(center + normal * 3.0)
 		distance += 12.0
@@ -1045,8 +922,6 @@ static func rail_mask_matches(paths: Array[PackedVector2Array]) -> bool:
 	return true
 
 func rail_backend() -> String:
-	if isolation_omit == "rails":
-		return "omitted"
 	if isolation_omit == "native_rails" or not _rail_mask_compatible:
 		return "native"
 	return "mask_atlas"
@@ -1060,8 +935,6 @@ func _rail(layer: Node2D, points: PackedVector2Array) -> void:
 
 func _draw_rails(layer: Node2D) -> void:
 	match rail_backend():
-		"omitted":
-			return
 		"native":
 			for path in _rail_paths:
 				_rail(layer, path)
@@ -1083,8 +956,6 @@ func _draw_obstructions(layer: Node2D) -> void:
 			layer.draw_polyline(path, _color("alert_warning"), 2.5, true)
 
 func lettering_backend() -> String:
-	if isolation_omit == "lettering":
-		return "omitted"
 	if isolation_omit == "native_lettering":
 		return "native"
 	return "grouped_fixed"
@@ -1170,8 +1041,7 @@ func _draw_structure(layer: Node2D) -> void:
 		var rect: Rect2 = RACKS[i]
 		var label := rack_label_rect(i)
 		_paint_frame(layer, rect)
-		if isolation_omit != "equipment_art":
-			layer.draw_texture_rect(RACK_ART, rack_art_rect(i), false, _color("border_bright"))
+		layer.draw_texture_rect(RACK_ART, rack_art_rect(i), false, _color("border_bright"))
 		var rule_y := label.end.y if i < 2 else label.position.y
 		layer.draw_line(Vector2(rect.position.x + 8, rule_y), Vector2(rect.end.x - 8, rule_y), _color("border"), 1.0)
 	for i in range(2):
@@ -1209,14 +1079,10 @@ static func dock_fault_caption(entry: Dictionary) -> String:
 	return "[SERVICE FAULT]" if entry.get("reporting", false) and entry.get("status", "") == "FAULT" and entry.get("maintenance", {}).get("phase", "") == "ESCALATE" else ""
 
 func _draw_dock(layer: Node2D, index: int) -> void:
-	if isolation_omit == "equipment_art":
-		return
 	layer.draw_texture_rect(DOCK_ENGAGED_ART if _dock_engaged[index] else DOCK_ART,
 		dock_art_rect(index), false, _color("border_bright"))
 
 func _draw_stock(layer: Node2D) -> void:
-	if isolation_omit == "stock":
-		return
 	var capture = _capture()
 	if capture != null:
 		capture.begin_scope("ui.warehouse.draw.stock")
@@ -1382,19 +1248,15 @@ func _draw_readouts(layer: Node2D) -> void:
 	if capture != null:
 		capture.end_scope()
 
-# Base alignment helpers call this virtual paint method; preserve native
-# command-button and shell lettering as common overhead in all cases.
+# Base alignment helpers call this virtual paint method. Collect only
+# fixed captions; live telemetry and controls retain native lettering.
 func _paint_caption(target: CanvasItem, at: Vector2, value: String, pixels: int = 14, role: String = "text") -> void:
-	if isolation_omit == "lettering":
-		return
 	if _collecting_fixed_captions:
 		_fixed_caption_source.append([at, value, pixels, role])
 		return
 	super(target, at, value, pixels, role)
 
 func _draw_fault_label(layer: Node2D, caption: String) -> void:
-	if isolation_omit == "lettering":
-		return
 	var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	layer.draw_string(_font, Vector2(-width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, _color("alert_warning"))
 
@@ -1414,14 +1276,13 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 		layer.draw_circle(Vector2.ZERO, 3.0, carriage_color)
 		layer.draw_rect(marker, _color("panel_alt"))
 		layer.draw_rect(marker, carriage_color, false, 1.0)
-		if isolation_omit != "lettering":
-			layer.draw_string(_font, offset + Vector2(-6, 4), "%02d" % (index + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, carriage_color)
+		layer.draw_string(_font, offset + Vector2(-6, 4), "%02d" % (index + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, carriage_color)
 		if key[2] in ["FAULT", "LAST POSITION"]:
 			var caption := "[%s]" % key[2]
 			var at := offset + Vector2(0, POSITION_MARKER_RECT.position.y - 4.0)
 			var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 			layer.draw_rect(Rect2(at - Vector2(width * 0.5 + 2, 10), Vector2(width + 4, 13)), _color("panel"))
-			if key[2] == "LAST POSITION" and isolation_omit != "lettering":
+			if key[2] == "LAST POSITION":
 				layer.draw_string(_font, at - Vector2(width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, carriage_color)
 		layer.draw_set_transform(Vector2.ZERO)
 		return
@@ -1429,8 +1290,7 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 	var body := PackedVector2Array([Vector2(-17, -7), Vector2(17, -7), Vector2(19, -5),
 		Vector2(19, 5), Vector2(17, 7), Vector2(-17, 7), Vector2(-19, 5), Vector2(-19, -5)])
 	layer.draw_colored_polygon(body, _color("panel_alt"))
-	if isolation_omit != "equipment_art":
-		layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, carriage_color)
+	layer.draw_texture_rect(HANDLER_ART, CAR_RECT, false, carriage_color)
 	if key[1]:
 		var p := CAR_CARGO_RECT.position
 		var extent := CAR_CARGO_RECT.size
@@ -1452,7 +1312,7 @@ func _draw_carriage(layer: Node2D, index: int) -> void:
 		var at := Vector2(0, top - 4.0)
 		var width := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		layer.draw_rect(Rect2(at - Vector2(width * 0.5 + 2, 10), Vector2(width + 4, 13)), _color("panel"))
-		if key[2] == "LAST POSITION" and isolation_omit != "lettering":
+		if key[2] == "LAST POSITION":
 			layer.draw_string(_font, at - Vector2(width * 0.5, 0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, carriage_color)
 	layer.draw_set_transform(Vector2.ZERO)
 

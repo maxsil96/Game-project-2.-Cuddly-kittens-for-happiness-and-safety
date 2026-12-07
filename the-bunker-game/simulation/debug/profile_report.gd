@@ -12,18 +12,48 @@ static func directory() -> String:
 	var root := _repo_root()
 	return ProjectSettings.globalize_path(USER_DIRECTORY) if root.is_empty() else root.path_join("benchmarks/results")
 
-static func _revision() -> String:
-	var root := _repo_root()
-	if root.is_empty():
-		return "unknown"
-	var head := root.path_join(".git/HEAD")
+static func _git_path(base: String, path: String) -> String:
+	return path.simplify_path() if path.is_absolute_path() else base.path_join(path).simplify_path()
+
+static func _revision_at(root: String) -> String:
+	var git_dir := root.path_join(".git")
+	if FileAccess.file_exists(git_dir):
+		var pointer := FileAccess.get_file_as_string(git_dir).strip_edges()
+		if not pointer.begins_with("gitdir: "):
+			return "unknown"
+		git_dir = _git_path(root, pointer.trim_prefix("gitdir: "))
+	var head := git_dir.path_join("HEAD")
 	if not FileAccess.file_exists(head):
 		return "unknown"
+	var common_dir := git_dir
+	var common_pointer := git_dir.path_join("commondir")
+	if FileAccess.file_exists(common_pointer):
+		common_dir = _git_path(git_dir, FileAccess.get_file_as_string(common_pointer).strip_edges())
 	var value := FileAccess.get_file_as_string(head).strip_edges()
-	if value.begins_with("ref: "):
-		var ref_path := root.path_join(".git").path_join(value.trim_prefix("ref: "))
-		value = FileAccess.get_file_as_string(ref_path).strip_edges() if FileAccess.file_exists(ref_path) else ""
-	return value if value.length() == 40 else "unknown"
+	# Follow a bounded number of symbolic references; detached HEAD needs none.
+	for _depth in range(4):
+		if not value.begins_with("ref: "):
+			break
+		var ref_name := value.trim_prefix("ref: ")
+		value = ""
+		for directory_path in [git_dir, common_dir]:
+			var ref_path: String = str(directory_path).path_join(ref_name)
+			if FileAccess.file_exists(ref_path):
+				value = FileAccess.get_file_as_string(ref_path).strip_edges()
+				break
+		if value.is_empty():
+			var packed := common_dir.path_join("packed-refs")
+			if FileAccess.file_exists(packed):
+				for line in FileAccess.get_file_as_string(packed).split("\n"):
+					var fields: PackedStringArray = line.strip_edges().split(" ", false, 1)
+					if fields.size() == 2 and fields[1] == ref_name:
+						value = fields[0]
+						break
+	return value if value.length() == 40 and value.is_valid_hex_number() else "unknown"
+
+static func _revision() -> String:
+	var root := _repo_root()
+	return "unknown" if root.is_empty() else _revision_at(root)
 
 static func metadata() -> Dictionary:
 	return {"schema": 1, "utc": Time.get_datetime_string_from_system(true),

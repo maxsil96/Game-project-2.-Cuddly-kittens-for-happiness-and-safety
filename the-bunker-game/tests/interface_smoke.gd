@@ -3204,82 +3204,69 @@ func _test_warehouse_rail_topology() -> void:
 		"Warehouse drawing topology matches authoritative graph IDs")
 	var partial_start := model_graph.section_anchor("L-RACK-W:L-RACK-E", 5000)
 	var partial_end := model_graph.section_anchor("CROSS-R", 3000)
-	var record := model_graph.shortest(partial_start, partial_end)
-	var drawn := graph.route_from_record(record)
+	var partial_record := model_graph.shortest(partial_start, partial_end)
+	var drawn := graph.route_from_record(partial_record)
 	check(drawn.points[0].is_equal_approx(graph.anchor_position(partial_start))
 		and drawn.points[-1].is_equal_approx(graph.anchor_position(partial_end)),
 		"Warehouse authoritative partial routes reconstruct exact geometry endpoints")
 	for step in range(9):
 		var p := float(step) / 8.0
 		var point := WarehouseRails.pose_at(drawn, WarehouseVisual.route_progress(drawn, p, {"bias": 0.6}, 8.0))
-		check(Vector2(point.position).distance_to(graph.anchor_position(model_graph.anchor_at(record, step, 8))) < 0.05,
+		check(Vector2(point.position).distance_to(graph.anchor_position(model_graph.anchor_at(partial_record, step, 8))) < 0.05,
 			"Warehouse visual bias preserves authoritative whole-second location")
 	check(nodes.size() == 20 and sections.size() == 20 and graph.drawing_paths().size() == 6,
 		"Warehouse rail graph partitions the two rails, crossovers and spurs without extra links")
 	for start in nodes:
 		for finish in nodes:
-			var candidates := graph.route_candidates(str(start), str(finish))
+			var start_anchor := {"node": start}
+			var finish_anchor := {"node": finish}
+			var candidates := model_graph.candidates(start_anchor, finish_anchor)
 			check(not candidates.is_empty() and candidates.size() <= 2,
-				"Warehouse all named endpoints connected by bounded simple routes")
-			if candidates.is_empty():
-				continue
-			var chosen: Dictionary = candidates[0]
-			check(chosen == graph.shortest_route(str(start), str(finish))
-				and candidates == graph.route_candidates(str(start), str(finish)),
-				"Warehouse deterministic route candidate ordering and shortest choice")
-			for route in candidates:
+				"Warehouse all named endpoints connected by bounded owner routes")
+			for owner_record in candidates:
+				var route := graph.route_from_record(owner_record)
 				var points: PackedVector2Array = route.points
-				check(points[0] == graph.node_position(str(start)) and points[-1] == graph.node_position(str(finish))
-					and route.nodes.size() == route.sections.size() + 1
+				check(points[0].is_equal_approx(graph.node_position(str(start)))
+					and points[-1].is_equal_approx(graph.node_position(str(finish)))
+					and route.sections.size() == owner_record.pieces.size()
+					and route.weight == model_graph.route_weight(owner_record)
 					and is_equal_approx(route.length, WarehouseRails.path_length(points)),
-					"Warehouse route anchors and cumulative distance")
+					"Warehouse projected owner route preserves anchors, sections and weights")
 				var rebuilt := PackedVector2Array([points[0]])
-				for j in range(route.sections.size()):
-					var part := graph.section_points(route.sections[j], route.nodes[j])
-					check(not part.is_empty() and part[0] == graph.node_position(route.nodes[j])
-						and part[-1] == graph.node_position(route.nodes[j + 1]),
-						"Warehouse named sections join at exact shared endpoints")
+				for piece in owner_record.pieces:
+					var edge := model_graph.section(piece[0])
+					var part := graph.section_points(piece[0], edge.start if piece[1] == 0 else edge.finish)
 					for k in range(1, part.size()):
 						rebuilt.append(part[k])
-				check(rebuilt == points, "Warehouse path follows authored rail samples without shortcuts")
-				var reverse: Array = graph.route_candidates(str(finish), str(start))
-				var reversed_points := points.duplicate()
-				reversed_points.reverse()
-				var matched := false
-				for other in reverse:
-					if other.points == reversed_points and is_equal_approx(other.length, route.length):
-						matched = true
-				check(matched, "Warehouse every route has a reversible counterpart")
-			if candidates.size() == 2:
-				check(candidates[0].length <= candidates[1].length,
-					"Warehouse route candidates sorted by distance")
-	var alternative := graph.shortest_route("DCK-01", "U-RACK-W", ["CROSS-L"])
-	check(not alternative.is_empty() and "CROSS-R" in alternative.sections and "CROSS-L" not in alternative.sections,
-		"Warehouse excluded crossover selects the alternative connected route")
-	check(graph.shortest_route("DCK-01", "U-RACK-W", ["CROSS-L", "CROSS-R"]).is_empty()
-		and graph.shortest_route("DCK-01", "L-RECEIVING", ["SPUR-L"]).is_empty()
-		and graph.shortest_route("UNKNOWN", "U-RACK-W").is_empty(),
-		"Warehouse disconnected and unknown endpoints return no route")
+				var same_geometry := rebuilt.size() == points.size()
+				if same_geometry:
+					for k in range(points.size()):
+						same_geometry = same_geometry and points[k].is_equal_approx(rebuilt[k])
+				check(same_geometry, "Warehouse projection follows authored rail samples without shortcuts")
 	# Both handlers can plan both transfer directions for every category.
 	for i in range(2):
 		for category in WarehousePage.Model.Inventory.CATEGORIES:
 			for direction in [WarehousePage.Model.Inventory.INBOUND, WarehousePage.Model.Inventory.OUTBOUND]:
 				var job := {"category": category, "direction": direction, "units": 20}
-				var plan := WarehousePage.task_plan(graph, i, job)
-				check(not plan.is_empty() and plan.empty.points[0] == WarehousePage._dock_position(i)
-					and plan.empty.points[-1] == plan.loaded.points[0],
-					"Warehouse empty and loaded phases meet at the same pickup anchor")
-				if not plan.is_empty():
-					var at_start := WarehouseRails.pose_at(plan.loaded, 0.0)
-					var at_end := WarehouseRails.pose_at(plan.loaded, 1.0)
-					check(at_start.position == plan.loaded.points[0] and at_end.position == plan.loaded.points[-1],
-						"Warehouse route pose preserves exact phase endpoints")
+				var record := model_graph.task_plan(i, job, {"node": WarehouseRails.dock_node(i)})
+				check(not record.is_empty(), "Warehouse owner finds a work route")
+				if record.is_empty():
+					continue
+				var empty := graph.route_from_record(record.empty)
+				var loaded := graph.route_from_record(record.loaded)
+				check(empty.points[0].is_equal_approx(WarehousePage._dock_position(i))
+					and empty.points[-1].is_equal_approx(loaded.points[0]),
+					"Warehouse projected work phases meet at the owner pickup anchor")
+				check(WarehouseRails.pose_at(loaded, 0.0).position.is_equal_approx(loaded.points[0])
+					and WarehouseRails.pose_at(loaded, 1.0).position.is_equal_approx(loaded.points[-1]),
+					"Warehouse route pose preserves exact phase endpoints")
 
 func _test_warehouse_visual_routes() -> void:
 	var graph := WarehouseRails.new()
 	# Two passing vehicles on distinct parallel rails need no adjustment.
-	var upper := graph.shortest_route("U-RECEIVING", "U-DISPATCH")
-	var lower := graph.shortest_route("L-DISPATCH", "L-RECEIVING")
+	var model_graph := WarehousePage.Model.RailGraph.new()
+	var upper := graph.route_from_record(model_graph.shortest({"node": "U-RECEIVING"}, {"node": "U-DISPATCH"}))
+	var lower := graph.route_from_record(model_graph.shortest({"node": "L-DISPATCH"}, {"node": "L-RECEIVING"}))
 	var job := {"picked": true, "units": 10}
 	var entry := {"status": "ACTIVE", "job": job, "remaining": 10, "duration": 10}
 	var entries: Array = [entry, entry]
@@ -3287,14 +3274,14 @@ func _test_warehouse_visual_routes() -> void:
 	var second: Dictionary = {"loaded": lower}
 	check(WarehouseVisual.pair_clear(entries, [first, second], [{}, {}]),
 		"Warehouse visual swept clearance accepts parallel passing")
-	var opposing := graph.shortest_route("U-DISPATCH", "U-RECEIVING")
+	var opposing := graph.route_from_record(model_graph.shortest({"node": "U-DISPATCH"}, {"node": "U-RECEIVING"}))
 	check(not WarehouseVisual.pair_clear(entries, [first, {"loaded": opposing}], [{}, {}]),
 		"Warehouse visual swept clearance rejects opposing shared track")
 	var options_a: Array[Dictionary] = [first]
-	var options_b: Array[Dictionary] = [{"loaded": opposing}, second]
+	var options_b := WarehouseVisual.options(entry, second)
 	var chosen := WarehouseVisual.choose(entries, options_a, options_b, [{}, {}])
-	check(chosen.clear and chosen.plans[1] == second and chosen.attempts == 2,
-		"Warehouse deterministic coordinator selects clear alternative")
+	check(chosen.clear and chosen.plans[1] == second and chosen.attempts == 1,
+		"Warehouse deterministic coordinator preserves clear owner route")
 	check(chosen == WarehouseVisual.choose(entries, options_a, options_b, [{}, {}]),
 		"Warehouse repeated visual search is deterministic")
 	# Synthetic crossing isolates the speed adjustment algorithm from the
@@ -3304,8 +3291,8 @@ func _test_warehouse_visual_routes() -> void:
 	var south := {"loaded": {"points": PackedVector2Array([Vector2(200, 0), Vector2(200, 400)]), "length": 400.0}}
 	check(not WarehouseVisual.pair_clear(entries, [east, south], [{}, {}]),
 		"Warehouse simultaneous perpendicular passage conflicts without timing adjustment")
-	var timed := WarehouseVisual.choose(entries, WarehouseVisual.options(entry, east, []),
-		WarehouseVisual.options(entry, south, []), [{}, {}])
+	var timed := WarehouseVisual.choose(entries, WarehouseVisual.options(entry, east),
+		WarehouseVisual.options(entry, south), [{}, {}])
 	check(timed.clear and timed.plans != [east, south]
 		and timed.plans[0].loaded == east.loaded and timed.plans[1].loaded == south.loaded,
 		"Warehouse deterministic speed adjustment resolves a crossing without changing routes")
@@ -3353,23 +3340,22 @@ func _test_warehouse_visual_routes() -> void:
 		"Warehouse future speed adjustment preserves currently displayed pose")
 
 func _test_warehouse_motion() -> void:
+	var model_graph := WarehousePage.Model.RailGraph.new()
 	var graph := WarehouseRails.new()
-	var cross := WarehouseRails.crossover(0)
-	var halfway := WarehouseRails.point_along(cross, WarehouseRails.path_length(cross) * 0.5)
-	var partial := graph.routes_from_position(halfway, "DCK-02")
-	check(not partial.is_empty() and partial[0].points[0].is_equal_approx(halfway)
-		and partial[0].points[-1] == graph.node_position("DCK-02")
-		and partial == graph.routes_from_position(halfway, "DCK-02"),
-		"Warehouse interruption routes from a sampled rail point to a named destination")
-	check(graph.routes_from_position(Vector2(480, 400), "DCK-02").is_empty(),
-		"Warehouse rejects an off-rail arbitrary start")
+	var partial_start := model_graph.section_anchor("CROSS-L", 5000)
+	var partial := model_graph.shortest(partial_start, {"node": "DCK-02"})
+	var drawn := graph.route_from_record(partial)
+	check(drawn.points[0].is_equal_approx(graph.anchor_position(partial_start))
+		and drawn.points[-1].is_equal_approx(graph.node_position("DCK-02")),
+		"Warehouse interruption projects owner-authored partial rail record")
 	var view := WarehousePage.new()
 	root.add_child(view)
 	view.size = Vector2(960, 440)
 	var standby := {"enabled": true, "reporting": true, "status": "STANDBY", "parked": true}
 	var active := {"enabled": true, "reporting": true, "status": "ACTIVE",
 		"job": {"direction": "INBOUND", "category": "ELECTRICAL", "units": 20, "picked": true},
-		"remaining": 1, "duration": 20}
+		"remaining": 1, "duration": 15}
+	active["rail_work"] = model_graph.task_plan(0, active.job, {"node": "DCK-01"})
 	var reading := {"reporting": true, "racks": [], "equipment": {
 		"HND-01": active, "HND-02": standby, "DCK-01": standby, "DCK-02": standby}}
 	view.refresh(reading, 0, 1)
@@ -3389,7 +3375,8 @@ func _test_warehouse_motion() -> void:
 		"Warehouse interpolation stops at one observed interval without inventing delivery")
 	var returning := {"enabled": true, "reporting": true, "status": "ACTIVE", "parked": false,
 		"travel": {"kind": "RETURN", "remaining": WarehousePage.RETURN_SECONDS,
-			"duration": WarehousePage.RETURN_SECONDS, "origin": {"job": active.job, "remaining": 0}}}
+			"duration": WarehousePage.RETURN_SECONDS}}
+	returning["rail_travel"] = model_graph.shortest(active.rail_work.loaded.finish, {"node": "DCK-01"})
 	reading.equipment["HND-01"] = returning
 	view.refresh(reading, 1, 1)
 	check(not view._returns[0].is_empty() and view.last_observed_poses["HND-01"].position.is_equal_approx(arrived)
@@ -3398,48 +3385,65 @@ func _test_warehouse_motion() -> void:
 	view._process(0.5)
 	var on_return: Vector2 = view.last_observed_poses["HND-01"].position
 	check(not on_return.is_equal_approx(arrived), "Warehouse operational return follows rails")
+	var interrupted := model_graph.anchor_at(returning.rail_travel, 1, WarehousePage.RETURN_SECONDS)
 	var departure := {"enabled": true, "reporting": true, "status": "ACTIVE",
 		"job": {"direction": "OUTBOUND", "category": "STRUCTURAL", "units": 20, "picked": false},
-		"remaining": 5, "duration": 5}
+		"remaining": 11, "duration": 11, "transfer_dwell_seconds": 3}
+	departure["rail_work"] = model_graph.task_plan(0, departure.job, interrupted)
 	reading.equipment["HND-01"] = departure
-	view.refresh(reading, 1, 1)
-	check(view._returns[0].is_empty() and view._task_plans[0].empty.points[0].is_equal_approx(on_return)
-		and view.last_observed_poses["HND-01"].position.is_equal_approx(on_return),
-		"Warehouse assignment interrupts return at current displayed rail position")
+	view.refresh(reading, 2, 1)
+	var interrupted_position := graph.anchor_position(interrupted)
+	check(view._returns[0].is_empty() and view._task_plans[0].empty.points[0].is_equal_approx(interrupted_position)
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(interrupted_position),
+		"Warehouse assignment interrupts return at owner-authorized partial anchor")
 	var loaded := departure.duplicate(true)
 	loaded.job.picked = true
 	loaded.remaining = 1
-	loaded.duration = 20
+	loaded.duration = 15
+	loaded.transfer_dwell_seconds = 0
 	reading.equipment["HND-01"] = loaded
-	view.refresh(reading, 2, 0)
+	view.refresh(reading, 3, 0)
 	var delivered_at := WarehouseRails.pose_at(view._task_plans[0].loaded, 1.0)
-	# A directly observed completion followed by another assignment
-	# uses the previous destination, not the dock.
 	var next := departure.duplicate(true)
 	next.job.category = "ELECTRONIC"
+	next["rail_work"] = model_graph.task_plan(0, next.job, loaded.rail_work.loaded.finish)
 	reading.equipment["HND-01"] = next
-	view.refresh(reading, 3, 0)
+	view.refresh(reading, 4, 0)
 	check(view._task_plans[0].empty.points[0].is_equal_approx(delivered_at.position),
 		"Warehouse consecutive job starts at observed delivery anchor")
+	# No path may be fabricated for an incomplete observation.
+	var missing := next.duplicate(true)
+	missing.erase("rail_work")
+	reading.equipment["HND-01"] = missing
+	view.refresh(reading, 5, 1)
+	check(not view._carriages[0].visible and view._motion_plans[0].is_empty()
+		and not view.is_processing(), "Warehouse missing route does not invent a carriage path")
+	missing["rail_anchor"] = next.rail_work.empty.start
+	reading.equipment["HND-01"] = missing
+	view.refresh(reading, 6, 1)
+	check(view._carriages[0].visible and not view.is_processing()
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(graph.anchor_position(missing.rail_anchor)),
+		"Warehouse incomplete route may show only its reported stationary anchor")
 	loaded = next.duplicate(true)
 	loaded.job.picked = true
 	loaded.remaining = 1
-	loaded.duration = 20
+	loaded.duration = 15
+	loaded.transfer_dwell_seconds = 0
 	reading.equipment["HND-01"] = loaded
-	view.refresh(reading, 4, 0)
+	view.refresh(reading, 7, 0)
 	returning = returning.duplicate(true)
-	returning.travel.origin.job = loaded.job
+	returning["rail_travel"] = model_graph.shortest(loaded.rail_work.loaded.finish, {"node": "DCK-01"})
 	reading.equipment["HND-01"] = returning
-	view.refresh(reading, 5, 0)
+	view.refresh(reading, 8, 0)
 	check(not view._returns[0].is_empty() and not view._dock_engaged[0],
 		"Warehouse dock remains retracted during operational parking")
 	returning = returning.duplicate(true)
 	returning.travel.remaining = 1
 	reading.equipment["HND-01"] = returning
-	view.refresh(reading, 10, 0)
+	view.refresh(reading, 13, 0)
 	check(not view._returns[0].is_empty() and not view._dock_engaged[0], "Warehouse six-second return has not completed after five seconds")
 	reading.equipment["HND-01"] = standby
-	view.refresh(reading, 5 + WarehousePage.RETURN_SECONDS, 0)
+	view.refresh(reading, 8 + WarehousePage.RETURN_SECONDS, 0)
 	check(view._returns[0].is_empty() and view._dock_engaged[0]
 		and view.last_observed_poses["HND-01"].position.is_equal_approx(WarehousePage._dock_position(0)),
 		"Warehouse completed return engages dock only at visible park anchor")
@@ -3507,7 +3511,7 @@ func _test_warehouse() -> void:
 	for i in range(2):
 		var dock_art := WarehousePage.dock_art_rect(i)
 		var bay := WarehousePage.dock_bay_rect(i)
-		var parked := WarehousePage.carriage_pose(i, {})
+		var parked: Dictionary = view.last_observed_poses[WarehousePage.Model.Inventory.HANDLERS[i]]
 		var bounds := WarehousePage.carriage_bounds(parked.position, parked.angle)
 		check(parked.position == dock_art.position + Vector2(54, 26),
 			"Warehouse parking anchor aligns handler service pads with tool slide")
@@ -3527,13 +3531,15 @@ func _test_warehouse() -> void:
 			and cross[0].y == WarehousePage.RAIL_Y[1] and cross[-1].y == WarehousePage.RAIL_Y[0],
 			"Warehouse both dock leads join lower rail and crossover joins upper")
 		var source := Vector2(375, WarehousePage.RAIL_Y[i])
-		var path := WarehousePage.positioning_path(i, source)
-		check(path[0] == spur[0] and path[-1] == source and spur[-1] in path,
+		var model_graph := WarehousePage.Model.RailGraph.new()
+		var record := model_graph.shortest({"node": WarehouseRails.dock_node(i)}, {"node": WarehouseRails.rail_node(i, "RACK-W")})
+		var path: PackedVector2Array = view._rail_topology.route_from_record(record).points
+		check(path[0].is_equal_approx(spur[0]) and path[-1].is_equal_approx(source) and spur[-1] in path,
 			"Warehouse positioning uses shared dock path")
 		if i == 0:
 			check(cross[0] in path and cross[-1] in path, "Warehouse upper carriage follows crossover")
-		check(WarehousePage.point_along(path, 0.0) == path[0]
-			and WarehousePage.point_along(path, WarehousePage._path_length(path)).is_equal_approx(source),
+		check(WarehouseRails.point_along(path, 0.0).is_equal_approx(path[0])
+			and WarehouseRails.point_along(path, WarehouseRails.path_length(path)).is_equal_approx(source),
 			"Warehouse route interpolation endpoints")
 	for i in range(4):
 		var art := WarehousePage.rack_art_rect(i)
@@ -3994,7 +4000,49 @@ func _test_warehouse() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_profile_revision_metadata() -> void:
+	var root_path := ProjectSettings.globalize_path("user://profile-revision-fixture-%d" % Time.get_ticks_usec())
+	var git_dir := root_path.path_join(".git")
+	var ref_name := "refs/heads/fixture"
+	var sha := "0123456789abcdef0123456789abcdef01234567"
+	var loose_sha := "abcdef0123456789abcdef0123456789abcdef01"
+	DirAccess.make_dir_recursive_absolute(git_dir.path_join("refs/heads"))
+	var head := FileAccess.open(git_dir.path_join("HEAD"), FileAccess.WRITE)
+	head.store_string("ref: " + ref_name + "\n")
+	head.close()
+	var packed := FileAccess.open(git_dir.path_join("packed-refs"), FileAccess.WRITE)
+	packed.store_string("# pack-refs\n" + sha + " " + ref_name + "\n")
+	packed.close()
+	check(ProfileReport._revision_at(root_path) == sha, "Profiler resolves packed Git ref")
+	var loose := FileAccess.open(git_dir.path_join(ref_name), FileAccess.WRITE)
+	loose.store_string(loose_sha + "\n")
+	loose.close()
+	check(ProfileReport._revision_at(root_path) == loose_sha, "Profiler prefers loose Git ref over packed ref")
+	var worktree := root_path.path_join("checkout")
+	var worktree_git := git_dir.path_join("worktrees/fixture")
+	DirAccess.make_dir_recursive_absolute(worktree)
+	DirAccess.make_dir_recursive_absolute(worktree_git)
+	var pointer := FileAccess.open(worktree.path_join(".git"), FileAccess.WRITE)
+	pointer.store_string("gitdir: ../.git/worktrees/fixture\n")
+	pointer.close()
+	var common := FileAccess.open(worktree_git.path_join("commondir"), FileAccess.WRITE)
+	common.store_string("../..\n")
+	common.close()
+	var work_head := FileAccess.open(worktree_git.path_join("HEAD"), FileAccess.WRITE)
+	work_head.store_string("ref: " + ref_name + "\n")
+	work_head.close()
+	check(ProfileReport._revision_at(worktree) == loose_sha, "Profiler resolves linked worktree common ref")
+	work_head = FileAccess.open(worktree_git.path_join("HEAD"), FileAccess.WRITE)
+	work_head.store_string(sha + "\n")
+	work_head.close()
+	check(ProfileReport._revision_at(worktree) == sha, "Profiler resolves detached worktree HEAD")
+	for path in [worktree.path_join(".git"), worktree_git.path_join("HEAD"), worktree_git.path_join("commondir"),
+		git_dir.path_join(ref_name), git_dir.path_join("packed-refs"), git_dir.path_join("HEAD"),
+		worktree, worktree_git, git_dir.path_join("worktrees"), git_dir.path_join("refs/heads"), git_dir.path_join("refs"), git_dir, root_path]:
+		DirAccess.remove_absolute(path)
+
 func _test_graphics_isolation() -> void:
+	_test_profile_revision_metadata()
 	# Synthetic monotone frame timestamps test case progression and reporting
 	# without imposing hardware timing expectations or waiting in headless CI.
 	var capture := GraphicsIsolation.new()
@@ -4031,11 +4079,11 @@ func _test_graphics_isolation() -> void:
 		and app._logistics_page.isolation_omit == "none" and app._logistics_page.rail_backend() == "mask_atlas"
 		and app._logistics_page.lettering_backend() == "grouped_fixed", "Graphical isolation starts full normal warehouse")
 	app.station_session.advance(2.0)
-	app._graphics_isolation.index = 2
+	app._graphics_isolation.index = 1
 	app._begin_graphics_isolation_case()
-	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "stock"
+	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "none"
 		and app.station_session.state.export_state() == app._graphics_isolation_baseline,
-		"Graphical isolation reconstructs exact fixture and applies frozen omission")
+		"Graphical isolation reconstructs exact fixture and freezes the full instrument")
 	app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 3
 	app._begin_graphics_isolation_case()
 	check(app._logistics_page.lettering_backend() == "native" and app._logistics_page.rail_backend() == "mask_atlas"

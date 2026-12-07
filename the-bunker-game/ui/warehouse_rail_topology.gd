@@ -12,7 +12,6 @@ const LOWER_ANCHORS := [["WEST", 120.0], ["RECEIVING", 139.0], ["DOCK-L", 263.0]
 	["DOCK-R", 697.0], ["DISPATCH", 821.0], ["EAST", 840.0]]
 var _nodes: Dictionary = {}
 var _sections: Dictionary = {}
-var _adjacency: Dictionary = {}
 var _draw_paths: Array[PackedVector2Array] = []
 
 func _init() -> void:
@@ -72,7 +71,6 @@ static func crossover(index: int) -> PackedVector2Array:
 func _add_node(id: String, at: Vector2) -> void:
 	assert(not _nodes.has(id))
 	_nodes[id] = at
-	_adjacency[id] = []
 
 func _add_section(id: String, start: String, finish: String, points: PackedVector2Array) -> void:
 	assert(not _sections.has(id) and _nodes.has(start) and _nodes.has(finish))
@@ -80,8 +78,6 @@ func _add_section(id: String, start: String, finish: String, points: PackedVecto
 	var length := path_length(points)
 	assert(length > 0.0)
 	_sections[id] = {"start": start, "finish": finish, "points": points, "length": length}
-	_adjacency[start].append(id)
-	_adjacency[finish].append(id)
 
 func node_ids() -> Array:
 	return _nodes.keys()
@@ -99,12 +95,6 @@ func obstruction_path(anchor: Dictionary) -> PackedVector2Array:
 		return _sections[anchor.section].points.duplicate()
 	return PackedVector2Array()
 
-func node_at(at: Vector2) -> String:
-	for id in _nodes:
-		if at.is_equal_approx(_nodes[id]):
-			return str(id)
-	return ""
-
 func drawing_paths() -> Array[PackedVector2Array]:
 	# Packed arrays use value semantics; duplicate the outer collection.
 	return _draw_paths.duplicate()
@@ -119,100 +109,6 @@ func section_points(id: String, from_node: String) -> PackedVector2Array:
 	if from_node == edge.finish:
 		points.reverse()
 	return points
-
-# The installed graph has two crossovers and two dead-end spurs: a single
-# cycle and at most two simple routes between any pair of nodes. Enumerate
-# simple paths only at planning boundaries; sort by length, then stable IDs.
-# Revisit the search strategy if the topology grows beyond this small graph.
-func route_candidates(start: String, finish: String, excluded_sections: Array = []) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	if not _nodes.has(start) or not _nodes.has(finish):
-		return result
-	var visited: Array[String] = [start]
-	var sections: Array[String] = []
-	_collect(start, finish, excluded_sections, visited, sections, result)
-	result.sort_custom(_route_less)
-	return result
-
-func _collect(current: String, finish: String, excluded: Array, visited: Array[String],
-		sections: Array[String], result: Array[Dictionary]) -> void:
-	if current == finish:
-		var points := PackedVector2Array([_nodes[visited[0]]])
-		for i in range(sections.size()):
-			var segment := section_points(sections[i], visited[i])
-			# Shared endpoints appear once; preserve all sampled curve points.
-			for j in range(1, segment.size()):
-				points.append(segment[j])
-		result.append({"nodes": visited.duplicate(), "sections": sections.duplicate(),
-			"points": points, "length": path_length(points), "key": "|".join(sections)})
-		return
-	for id in _adjacency[current]:
-		if id in excluded:
-			continue
-		var edge: Dictionary = _sections[id]
-		var next: String = edge.finish if edge.start == current else edge.start
-		if next in visited:
-			continue
-		visited.append(next)
-		sections.append(str(id))
-		_collect(next, finish, excluded, visited, sections, result)
-		sections.pop_back()
-		visited.pop_back()
-
-static func _route_less(a: Dictionary, b: Dictionary) -> bool:
-	if a.length != b.length:
-		return a.length < b.length
-	return str(a.key) < str(b.key)
-
-func shortest_route(start: String, finish: String, excluded_sections: Array = []) -> Dictionary:
-	var candidates := route_candidates(start, finish, excluded_sections)
-	return candidates[0] if not candidates.is_empty() else {}
-
-# Start at a point on an authored section (e.g. interrupt decorative
-# parking). Split only that edge, then use simple named paths from either
-# endpoint. A partial first section is recorded as POSE -> named node.
-func routes_from_position(at: Vector2, finish: String) -> Array[Dictionary]:
-	var node := node_at(at)
-	if not node.is_empty():
-		return route_candidates(node, finish)
-	var result: Array[Dictionary] = []
-	if not _nodes.has(finish):
-		return result
-	var best_id := ""
-	var best_index := 0
-	var best_point := Vector2.ZERO
-	var best_distance := INF
-	for id in _sections:
-		var points: PackedVector2Array = _sections[id].points
-		for i in range(1, points.size()):
-			var closest := Geometry2D.get_closest_point_to_segment(at, points[i - 1], points[i])
-			var distance := at.distance_squared_to(closest)
-			if distance < best_distance:
-				best_distance = distance
-				best_id = str(id)
-				best_index = i
-				best_point = closest
-	if best_id.is_empty() or best_distance > 0.01:
-		return result
-	var edge: Dictionary = _sections[best_id]
-	var points: PackedVector2Array = edge.points
-	for side in range(2):
-		var endpoint: String = edge.start if side == 0 else edge.finish
-		var prefix := PackedVector2Array([best_point])
-		var indices := range(best_index - 1, -1, -1) if side == 0 else range(best_index, points.size())
-		for j in indices:
-			if not prefix[-1].is_equal_approx(points[j]):
-				prefix.append(points[j])
-		for tail in route_candidates(endpoint, finish, [best_id]):
-			var combined := prefix.duplicate()
-			for j in range(1, tail.points.size()):
-				combined.append(tail.points[j])
-			var sections: Array = [best_id] + tail.sections
-			result.append({"nodes": ["POSE"] + tail.nodes, "sections": sections,
-				"points": combined, "length": path_length(combined),
-				"key": "|".join(sections)})
-	result.sort_custom(_route_less)
-	return result
 
 # Reconstruct the exact authorized section sequence, including partial
 # start/end pieces. Weighted spans map owner progress to geometry only.

@@ -222,7 +222,10 @@ static func run_station(check: Callable) -> void:
 	corrupt = station.export_state()
 	corrupt.reclamation.credit[E] = 4
 	check.call(not State.new().restore_candidate(corrupt).is_empty(), "Reclamation malformed saved credit rejected")
-	# Actual electrical isolation, not a fake local power state.
+	# Actual electrical isolation, not a fake local power state. FDR-02
+	# may be supplied by this point in the station fixture.
+	check.call(station.electrical.set_connected("FDR-02", false) or not station.electrical.readings().feeders[1].connected,
+		"Reclamation explicitly isolates destination feeder")
 	for id in Plant.IDS:
 		check.call(station.electrical.assign_consumer(id, "FDR-02"), "Reclamation reassign consumer " + id)
 	station.refresh_communications_power()

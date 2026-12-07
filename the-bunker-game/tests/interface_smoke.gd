@@ -1604,7 +1604,7 @@ func _run() -> void:
 		check(app._distribution.palette_id == id and app._distribution._snapshot == model.readings(), "Distribution palette and telemetry")
 	app._dispatch(7)
 	# Preserve empty-feeder/pagination coverage with an explicit fixture.
-	for id in ["IBAY-01", "RBAY-01", "MAT-01", "HND-01", "HND-02", "RCV-01", "DSP-01", "DCK-01", "DCK-02"]:
+	for id in ["IBAY-01", "RBAY-01", "MAT-01", "HND-01", "HND-02", "RCV-01", "DSP-01", "DCK-01", "DCK-02"] + State.Reclamation.IDS:
 		check(model.consumer_reading(id).feeder_id == "FDR-03", "Logistics consumer default feeder")
 		check(model.assign_consumer(id, "FDR-04"), "Prepare empty FDR-03 fixture")
 	app._refresh_overview()

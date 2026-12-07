@@ -350,7 +350,7 @@ func _draw_registers() -> void:
 		var entry := _entry(Plant.LINES[i])
 		var status: String = entry.get("status", "UNAVAILABLE")
 		for row in range(3):
-			var active := status == LINE_LAMPS[row] or (row == 0 and status == "OFF")
+			var active: bool = status == LINE_LAMPS[row] or (row == 0 and status == "OFF")
 			_lamp(Rect2(460 + i * 121, 356 + row * 18, 116, 16), LINE_LAMPS[row], active, "alert_warning" if row == 1 else "alert_caution", entry.get("reporting", false) or status == "OFF")
 	var message := _feedback if not _feedback.is_empty() else ("SELECT AN ASSEMBLY / CONTROL" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))
 	_ink(target, Vector2(12, 430), message, 11, "muted")

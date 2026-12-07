@@ -173,7 +173,41 @@ These are candidate-only references, not measured improvements over main. No qua
 
 On the owner's low-spec Pentium N4200 laptop, informal graphical testing of the service center initially showed approximately 30 FPS. The on-demand geometry cache improved settled operation to 60 FPS but charging at 5× still fell to approximately 15–20 FPS (45–50 FPS at 1×). Separating live gauge fills from cached geometry at `f8356ba` yielded the owner's accepted checkpoint of stable 60 FPS during charging at 1× and approximately 53–55 FPS at 5×. MAIN remained at 60 FPS at 5×. These are informal observations, not controlled benchmark results; matching renderer settings and exact working-tree state were not recorded. No cyberdeck performance or long-advance throughput conclusion follows.
 
-Preserve the [service center rendering and advancement contracts](LOGISTICS_SYSTEM.md#service-center-supervision-implemented): independently invalidated structural geometry, directly rendered lettering and compact live gauge overlay, conditional owner-local demand and dock-work calculation. The later [rendering investigation findings](#rendering-investigation-findings) compare the historical cached default with native batched and regional paths; native regional presentation was subsequently selected. The existing `logistics.advance` scope measures owner advancement. Dedicated logistics profiling/benchmark workloads and long advancement measurements are deferred until real equipment/material dependencies justify representative scenarios. Keep correctness regression tests independent of performance measurements. No timing threshold is a CI gate.
+Preserve the [service center rendering and advancement contracts](LOGISTICS_SYSTEM.md#service-center-supervision-implemented): independently invalidated structural geometry, directly rendered lettering and compact live gauge overlay, conditional owner-local demand and dock-work calculation. The later [rendering investigation findings](#rendering-investigation-findings) compare the historical cached default with native batched and regional paths; native regional presentation was subsequently selected. The existing `logistics.advance` scope measures owner advancement. Warehouse now has dedicated simulation and graphical workloads; see the following checkpoint. Further material-dependent profiling awaits actual integration. Keep correctness regression tests independent of performance measurements. No timing threshold is a CI gate.
+
+### Warehouse performance and acceptance — PR #79
+
+**Simulation evidence.** The pinned main baseline is `2e0254ad94f25e6272381b91291258081ce4fd9c`. [Warehouse benchmark workflow](.github/workflows/warehouse-benchmark.yml) runs three alternating uninstrumented 600-second nominal bulk samples per revision and instrumented nominal samples, then the candidate's active/recovery and endurance workloads. Headless measurements are CI-host-specific, not low-end hardware FPS or the 10-hour target. Raw workflow logs/CPU metadata are transient artifacts; preserve the key evidence here and raw laptop reports in [results index](benchmarks/results/README.md).
+
+| Revision / CI | Nominal main median | Nominal candidate median | Relative elapsed overhead |
+| --- | ---: | ---: | ---: |
+| `e113387`, [47472965942](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47472965942), EPYC 9V74 | 365.833 ms | 463.740 ms | +26.76% |
+| `1e81841`, [47474219550](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47474219550), Xeon Platinum 8573C | 498.200 ms | 525.587 ms | +5.50% |
+| `e0adc4c`, [47474986511](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47474986511), matched Xeon | 371.219 ms | 394.302 ms | +6.22% |
+
+Initial exclusive added cost concentrated in station demand collection and readiness rather than electrical solves. Indexing the existing ordered electrical consumer records by ID, caching derived scalar warehouse demand and proving quiescent idle assignment eliminated most relative overhead without a new saved authority or changing owner ordering. Do not compare absolute timings across unlike runners. In `1e81841`, main/candidate throughput 1204.34/1141.58 steps/s; both reused elapsed solver 600 times with zero fallback. Nominal profiled p95 step 959/1006 µs; active 600 s model 0.635682 s (943.87 steps/s, 560 active seconds, 10 cycles, two routine receipts); recovery 600 s nine cycles, 57 recovery seconds, two routine receipts and one repair. Uninterrupted 3600 s model 3.772475 s versus uncached/linear reference restored every 600 s 4.525757 s (−16.64% elapsed; five restores not included in model timing). Both 3354 active seconds, 58 cycles, 114 recovery seconds, 20 routine receipts, two repairs, full exported state and next electrical forecast exact; bounded evidence and conservation passed. Reference differs in restore history as well as cache choices, not a cache-only microbenchmark. Active and recovery scenarios are not matched main workloads. Latest [47857054680](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47857054680) and [clean smoke 47857054465](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47857054465) passed on report commit `1e6a74c`.
+
+**Laptop graphical evidence.** Windows Pentium N4200/Intel HD505, Godot 4.7.2 Compatibility ANGLE/D3D11, 1366×768 fullscreen amber, cap/VSync off. Idle warehouse initially ~37 FPS (informal), cassette masks/idle retention ~50.38 measured normal FPS, rail atlas 58.42, grouped lettering 59.53. Same-run frozen comparisons on the isolated fresh station:
+
+| Experiment | Native/reference FPS | Optimized FPS | Median frame ms | Draw calls | Canvas primitives |
+| --- | ---: | ---: | --- | --- | --- |
+| Rail atlas, `4c4f13a` | 50.82 | 59.59 (+17.3%) | 19.439 → 16.673 | 261 → 220 | 6013 → 2545 |
+| Grouped fixed native text, `5e09726` | 56.63 | 61.45 (+8.5%) | 17.372 → 16.200 | 220 → 203 | 2545 → 2545 |
+
+Rail atlas repeat 59.51 FPS; no-rail case 59.30. Owner accepted rail appearance. Grouped text repeat 61.35 FPS; remaining frozen omissions stock 62.65, rails 62.00, lettering 64.62, equipment artwork 60.75. Omission differences are not additive, short samples vary. Normal grouped median/p95 16.398/20.246 ms. Keep production optimizations; owner accepted current warehouse stage. No additional text/rail optimization warranted. Earlier live 1×/5× after cassette pass ~50/49 warehouse, ~52/50 Service Center; latest idle results do not prove sustained active 5×/ARM64 FPS. No hardware-dependent CI gate.
+
+**Shared instrument regression check (December 7).** Identical diagnostic runner/scene on main-derived `2e9a4ff` and candidate `2595c96` (game code identical to `ebad91c`); same host/settings, overlay ON, 24 cases per build, two reversed-order 10-second captures per page/mode after 2 seconds settle. All normal cases advanced/published ten times, frozen 0/0 and exact state retention. Arithmetic mean FPS of repetitions:
+
+| Instrument | Main normal | PR normal | Main frozen | PR frozen |
+| --- | ---: | ---: | ---: | ---: |
+| HOME | 71.52 | 76.25 | 71.44 | 77.82 |
+| DATA | 76.19 | 83.28 | 76.99 | 83.10 |
+| Electrical | 56.08 | 57.63 | 58.68 | 58.44 |
+| COMMS | 58.60 | 57.81 | 52.62 | 59.26 |
+| Logistics overview | 65.64 | 71.93 | 73.34 | 69.89 |
+| Service Center | 57.65 | 56.52 | 56.86 | 57.91 |
+
+Shared canvas counts effectively identical. Main DATA repetitions 67.63/84.76 normal, frozen COMMS 46.17/59.07. Earlier Dec 5 candidate same source Electrical/COMMS/Service normal ~53.16/52.45/51.61 vs Dec 7 57.63/57.81/56.52: host drift comparable to initially suspected degradation. No repeatable material shared regression established; do not attribute positive differences to new common renderers or claim exactly zero overhead. Existing publication tails remain (mean p95 main→candidate Electrical 20.407→19.284 ms, COMMS 18.469→19.142, Service 18.654→19.825), not demonstrated new regression. Keep source/diagnostic evidence, no speculative new optimization. Diagnostic reference branch is not for merge. See [raw reports](benchmarks/results/README.md#warehouse-and-shared-instruments-pr-79-2026-12-05--07).
 
 ### Communications performance verification
 

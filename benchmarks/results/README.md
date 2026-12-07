@@ -10,3 +10,18 @@ Report files contain timing aggregates and hardware/engine/build metadata, not g
 - Candidate `2418420`: [JSON](profile_2026-12-04T01-37-38_14104_213091095.json) / [TXT](profile_2026-12-04T01-37-38_14104_213091095.txt).
 
 Same Windows N4200/HD505 and Godot 4.7.2 settings, but actual main lacks the new per-instrument capture buckets and workloads differ. See the [technical interpretation](../../TECHNICAL_BASELINE.md#existing-instrument-alignment--pr-77-2026-12-04) and [full historical record](../../docs/engineering/INSTRUMENT_ALIGNMENT_PLAN.md). Preserve these raw reports without rewriting them. Cyberdeck graphical acceptance deferred; no ARM64 measurement implied.
+
+## Warehouse and shared instruments (PR #79, 2026-12-05–07)
+
+Windows N4200 / HD505, Godot 4.7.2. See [interpretation and CI simulation evidence](../../TECHNICAL_BASELINE.md#warehouse-performance-and-acceptance--pr-79).
+
+| Capture (revision) | JSON | TXT |
+| --- | --- | --- |
+| Cassette/idle retention, original rail isolation (`e0adc4c`) | [JSON](profile_2026-12-05T04-05-30_11100_169302576.json) | [TXT](profile_2026-12-05T04-05-30_11100_169302576.txt) |
+| Rail atlas + same-run native reference (`4c4f13a`) | [JSON](profile_2026-12-05T04-16-45_15132_130120634.json) | [TXT](profile_2026-12-05T04-16-45_15132_130120634.txt) |
+| Fixed caption grouping + same-run native reference (`5e09726`) | [JSON](profile_2026-12-05T04-36-10_12940_124576338.json) | [TXT](profile_2026-12-05T04-36-10_12940_124576338.txt) |
+| Earlier candidate shared comparison (`ebad91c`, Dec 5) | [JSON](profile_2026-12-05T04-50-40_1520_304071198.json) | [TXT](profile_2026-12-05T04-50-40_1520_304071198.txt) |
+| Matched main-derived comparison (`2e9a4ff`, Dec 7) | [JSON](profile_2026-12-07T15-31-10_15200_303043479.json) | [TXT](profile_2026-12-07T15-31-10_15200_303043479.txt) |
+| Matched candidate (`2595c96`, Dec 7) | [JSON](profile_2026-12-07T15-39-44_12620_306197784.json) | [TXT](profile_2026-12-07T15-39-44_12620_306197784.txt) |
+
+The second exports at 04:05:34, 04:16:47 and 04:36:28 contain identical parsed measurements to their respective first exports, not independent runs. Retain existing raw files unchanged. December 7 captures are the matched comparison; December 5 candidate illustrates host drift, not an additional baseline. No current ARM64 measurement or active-operation FPS guarantee.

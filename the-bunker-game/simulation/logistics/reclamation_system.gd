@@ -127,7 +127,7 @@ func _supplied(id: String, allocation: Dictionary) -> bool:
 
 func _idle_primary(id: String) -> bool:
 	var m := _machine(id)
-	return m.enabled and not m.shutdown and not m.primary_fault and m.maintenance.is_empty() and m.work.is_empty()
+	return m.enabled and not m.shutdown and not m.primary_fault and not m.tooling_fault and m.maintenance.is_empty() and m.work.is_empty()
 
 func set_enabled(id: String, enabled: bool) -> bool:
 	if id not in IDS:
@@ -347,11 +347,11 @@ func reconcile(stored: Dictionary, allowance: Dictionary, allocation: Dictionary
 	for id in IDS:
 		_maintain(id, now)
 		_finish_shutdown(id)
-	if ready[RCL] and _idle_primary(RCL) and not _machine(RCL).tooling_fault:
+	if ready[RCL] and _idle_primary(RCL):
 		_admit_rcl(stored)
 	var feed: bool = ready[IMP] and _feed_open() and not _machine(IMP).shutdown
 	for id in LINES:
-		if ready[id] and _idle_primary(id) and not _machine(id).tooling_fault:
+		if ready[id] and _idle_primary(id):
 			_admit_line(id, allowance, now, feed)
 	return true
 

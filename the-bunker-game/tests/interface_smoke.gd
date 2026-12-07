@@ -1,4 +1,5 @@
 extends SceneTree
+const ReclamationInstrument = preload("res://ui/reclamation_page.gd")
 const TimingFixture = preload("res://tests/orbital_timing_fixture.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
@@ -2354,6 +2355,15 @@ func _test_logistics_navigation() -> void:
 		check(app.page == "logistics", "Facility command requires a captured press")
 		_tap_button_signals(target)
 		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Direct facility navigation")
+		if destination == "logistics_reclamation":
+			var plant = app._logistics_page
+			check(plant is ReclamationInstrument and plant._targets.size() == 7, "Reclamation live process mimic represents all seven assemblies")
+			check(plant._readings == app.station_session.state.reclamation_readings() and not plant.is_processing(), "Reclamation uses detached observations and idle animation stops")
+			await process_frame
+			for button in plant._targets.values():
+				check(app.shell.content.get_global_rect().grow(1.0).encloses(button.get_global_rect()), "Reclamation equipment target stays inside workspace")
+			_tap_button_signals(plant._targets["RCL-01"])
+			check(plant.selected_id == "RCL-01" and not plant._enable_button.disabled, "Reclamation direct selection exposes validated equipment command")
 		overview.facility_requested.emit("logistics_warehouse")
 		check(app.page == destination, "Stale overview cannot navigate")
 		app._dispatch(0)

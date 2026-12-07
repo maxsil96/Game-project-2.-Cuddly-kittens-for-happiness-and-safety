@@ -34,6 +34,7 @@ const DataPage = preload("res://ui/data_page.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
 const WarehousePage = preload("res://ui/warehouse_page.gd")
+const ReclamationPage = preload("res://ui/reclamation_page.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 # Fixed live capture attribution; ordinary navigation bypasses this map.
 const PROFILE_DESTINATIONS := {"electrical": "electrical", "logistics_service": "service", "communications": "comms", "network": "network", "remote_node": "remote_node", "logistics": "logistics", "logistics_warehouse": "warehouse"}
@@ -794,6 +795,16 @@ func _render_page() -> void:
 		_refresh_warehouse()
 		_register_maintenance_instrument(warehouse, retain_maintenance)
 		_bind(captions, 7, "BACK", PARENTS[page])
+	elif page == ReclamationPage.SERVICE:
+		shell.heading.text = "MFD // LOGISTICS / RECLAMATION"
+		var plant := ReclamationPage.new(preferences.palette)
+		_logistics_page = plant
+		plant.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		shell.content.add_child(plant)
+		plant.equipment_command_requested.connect(_reclamation_command.bind(plant))
+		plant.visibility_changed.connect(_refresh_reclamation)
+		_refresh_reclamation()
+		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page == "logistics" or page in LogisticsPage.FACILITIES:
 		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
 		_logistics_page = LogisticsPage.new(preferences.palette, page, _logistics_activity_preview)
@@ -1225,6 +1236,11 @@ func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 			service.refresh({"material": station_session.state.logistics_material_reading()})
 	# Diagnostics and schedule are static placeholders; no model query needed.
 
+func _refresh_reclamation() -> void:
+	if page == ReclamationPage.SERVICE and is_instance_valid(_logistics_page) and _logistics_page is ReclamationPage and _logistics_page.is_visible_in_tree():
+		var rate := station_session.time_rate() if station_session.is_physics_processing() and not station_session.is_config_paused() else 0
+		(_logistics_page as ReclamationPage).refresh(station_session.state.reclamation_readings(), rate)
+
 func _refresh_warehouse() -> void:
 	if page == WarehousePage.SERVICE and is_instance_valid(_logistics_page) and _logistics_page is WarehousePage and _logistics_page.is_visible_in_tree():
 		var capture := station_session.state.profiler
@@ -1259,6 +1275,8 @@ func _refresh_overview() -> void:
 		_refresh_service_instrument(_logistics_page as ServiceCenterPage)
 	elif page == WarehousePage.SERVICE:
 		_refresh_warehouse()
+	elif page == ReclamationPage.SERVICE:
+		_refresh_reclamation()
 	elif page == "logistics":
 		_refresh_logistics_traffic()
 	_refresh_archive()
@@ -1396,6 +1414,13 @@ func _open_service_instrument(destination: String, source: ServiceCenterPage) ->
 		return
 	page = destination
 	_render()
+
+func _reclamation_command(action: String, target: String, value: String, source: ReclamationPage) -> void:
+	if page != ReclamationPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree():
+		return
+	if action in ["enable", "disable"] and source.selected_id != target:
+		return
+	source.command_feedback(station_session.reclamation_command(action, target, value))
 
 func _warehouse_command(action: String, target: String, source: WarehousePage) -> void:
 	if page != WarehousePage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.can_command(action, target):
@@ -1904,7 +1929,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "graphics_isolation", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "graphics_isolation", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1941,6 +1966,12 @@ func _configuration_action(action: String) -> void:
 				if station_session.start_logistics_debug(preset):
 					_reset_loaded_workspaces()
 					page = WarehousePage.SERVICE
+					_render()
+		"test_reclamation", "test_reclamation_recovery":
+			if page == "settings" and _debug_view_open and not _profiler_open:
+				if station_session.start_logistics_debug(action.trim_prefix("test_")):
+					_reset_loaded_workspaces()
+					page = ReclamationPage.SERVICE
 					_render()
 		"end_logistics_test":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.end_logistics_debug():

@@ -626,7 +626,13 @@ Selecting either preset automatically opens the service center and resumes the n
 
 ### Facility navigation
 
-Each primary facility opens its dedicated instrument directly. The depot and station-facing registers are informational, not additional selectable facilities. Warehouse and Service Center have live supervision as described above; Reclamation remains preliminary artwork/static role descriptions with unavailable telemetry. Follow the [MFD logistics navigation contract](MFD_INTERFACE.md#logistics-navigation) for pointer and softkey behavior.
+Each primary facility opens its dedicated instrument directly. The depot and station-facing registers are informational, not additional selectable facilities. Warehouse and Service Center have live supervision as described above. Reclamation uses a first-pass process mimic with live observed equipment, storage and batch readings; actual interfacility transport remains uncommissioned. Follow the [MFD logistics navigation contract](MFD_INTERFACE.md#logistics-navigation) for pointer and softkey behavior.
+
+### Reclamation instrument (first graphical increment)
+
+Use the owner-selected continuous left-to-right process mimic (concept A): subordinate depot and drone-return interface at left, IMP-01/raw hopper, prominent replaceable RCL-01 schematic, four compact prepared-material buffer gauges, four stacked production-line gauges with shared pair feed routes, EXP-01 finished staging and warehouse output. Fixed plant and line annunciator windows distinguish observed fault, restoration, shutdown, blocked output, capacity and supply conditions; unavailable readings are not zero. Each active machine is directly selectable, with a selected enable/disable command; each pair has a compact pointer policy selector cycling AUTO and its two compatible categories. All commands go through StationSession. No unsupported acknowledge, reset, material pickup or external servicing controls. Normal production remains gated until transfer integration; CONFIG / DEBUG production and recovery presets open the isolated live instrument, with END TEST restoring the original station.
+
+The first pass uses one fitted 960 × 440 logical workspace, retained static schematic, independently updated observed registers and a bounded route-trace overlay enabled only during observed primary work and visible real-time playback. Particle motion indicates active process paths, not individually tracked cargo. Do not animate uncommissioned external transfers or invent telemetry. Use the existing palettes, font, shell and held-command binding. Layout refinement, detailed maintenance overlay/servicing and artwork acceptance follow in-game testing at 1024 × 600. Verify native scale, text and clipping, selection/commands, unknown readings, navigation, preview isolation and active/idle rendering cost; headless smoke does not establish hardware FPS or graphical parity.
 
 ### Preliminary graphical implementation boundary
 

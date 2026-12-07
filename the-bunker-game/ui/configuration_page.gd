@@ -148,7 +148,10 @@ func _build_debug() -> void:
 	_action(rail_row, "REROUTE", "test_warehouse_reroute")
 	_action(rail_row, "CUT-OFF", "test_warehouse_cutoff")
 	_action(rail_row, "DUAL RECOVERY", "test_warehouse_dual_recovery")
-	_label("Weld mutates current station. Warehouse fault presets are isolated tests.", 12, "muted")
+	var plant_row := _row("RECLAMATION TEST")
+	_action(plant_row, "PRODUCTION", "test_reclamation")
+	_action(plant_row, "RECOVERY", "test_reclamation_recovery")
+	_label("Weld mutates current station. Logistics fault presets are isolated tests.", 12, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

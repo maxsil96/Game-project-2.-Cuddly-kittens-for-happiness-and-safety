@@ -25,6 +25,7 @@ const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_di
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
+const Reclamation = preload("res://simulation/logistics/reclamation_system.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
@@ -44,6 +45,10 @@ var _last_electrical_history_revision := -1
 var communications := Communications.new()
 var logistics := Logistics.new([Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS, SCENARIO_START_SECONDS, [Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS)
 var warehouse := Warehouse.new(SCENARIO_START_SECONDS)
+var reclamation := Reclamation.new(SCENARIO_START_SECONDS)
+# Temporary integration boundary, not a player setting or saved truth.
+# Only isolated developer fixtures may produce before real receipt claims exist.
+var _reclamation_preview := false
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
@@ -91,6 +96,9 @@ func _init(scenario_fixture: RefCounted = null) -> void:
 		elif request.id in Warehouse.CONSUMERS:
 			feeder = Warehouse.DEFAULT_FEEDER
 			consumer_priority = Warehouse.consumer_priority(request.id)
+		elif request.id in Reclamation.IDS:
+			feeder = Reclamation.DEFAULT_FEEDER
+			consumer_priority = Reclamation.consumer_priority(request.id)
 		var registered := electrical.register_consumer(request.id, feeder,
 			request.requested_kw, request.minimum_kw, consumer_priority, request.nominal_kw, request.description)
 		assert(registered, "Invalid installed station consumer")
@@ -128,6 +136,7 @@ func _power_requests(include_metadata: bool = true) -> Array[Dictionary]:
 	requests.append_array(satellites.heater_requests(include_metadata))
 	requests.append_array(logistics.requests(include_metadata))
 	requests.append_array(warehouse.requests(include_metadata))
+	requests.append_array(reclamation.requests(include_metadata))
 	return requests
 
 # Historical method names retained for callers/reference tests. All installed
@@ -141,10 +150,19 @@ func _collect_communications_requests() -> Array[Dictionary]:
 	# Admit new handling tasks at the solved readiness boundary, then submit
 	# any higher work demand before integrating the next elapsed interval.
 	var now := scenario_seconds()
-	if not warehouse.can_skip_idle_reconcile(now) and warehouse.reconcile_supply(warehouse_allocation(), now):
+	var warehouse_changed := not warehouse.can_skip_idle_reconcile(now) and warehouse.reconcile_supply(warehouse_allocation(), now)
+	var capacity := warehouse.reclamation_capacity_inputs()
+	var reconciled := reclamation.reconcile(capacity.stored, capacity.allowance, reclamation_allocation(), now, _reclamation_preview)
+	assert(reconciled, "Invalid reclamation capacity or readiness")
+	var reclamation_changed := false
+	for request in requests:
+		if request.id in Reclamation.IDS and request.requested_kw != reclamation.requested_kw(request.id):
+			reclamation_changed = true
+			break
+	if warehouse_changed or reclamation_changed:
 		requests = _power_requests(false)
 		accepted = electrical.set_consumer_requests(requests)
-		assert(accepted, "Invalid warehouse work demand")
+		assert(accepted, "Invalid logistics work demand")
 	return requests
 
 func _communications_allocation(requests: Array[Dictionary]) -> Dictionary:
@@ -166,6 +184,22 @@ func warehouse_allocation() -> Dictionary:
 	for id in Warehouse.CONSUMERS:
 		allocation[id] = electrical.consumer_delivered_kw(id)
 	return allocation
+
+func reclamation_allocation() -> Dictionary:
+	var allocation := {}
+	for id in Reclamation.IDS:
+		allocation[id] = electrical.consumer_delivered_kw(id)
+	return allocation
+
+func reclamation_readings() -> Dictionary:
+	return reclamation.readings(reclamation_allocation(), _reclamation_preview)
+
+# Only a detached fresh developer station may enable pre-transfer production.
+func enable_reclamation_preview_for_scenario() -> bool:
+	if _stepped_seconds != 0 or _elapsed != 0.0 or _reclamation_preview:
+		return false
+	_reclamation_preview = true
+	return true
 
 func warehouse_readings() -> Dictionary:
 	return warehouse.readings(warehouse_allocation())
@@ -529,6 +563,11 @@ func advance(seconds: float) -> void:
 			assert(warehouse_advanced, "Invalid warehouse interval allocation")
 			if profiler != null:
 				profiler.end_scope()
+				profiler.begin_scope("reclamation.advance")
+			var reclamation_advanced := reclamation.advance_interval(allocation, scenario_seconds() + 1)
+			assert(reclamation_advanced, "Invalid reclamation interval allocation")
+			if profiler != null:
+				profiler.end_scope()
 				profiler.begin_scope("logistics.advance")
 			var logistics_advanced := logistics.advance_interval(allocation, scenario_seconds() + 1,
 				_acquire_equipment_finding, _receive_equipment_inspection,
@@ -630,7 +669,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation"]
 
 func export_state() -> Dictionary:
 	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
@@ -643,7 +682,8 @@ func export_state() -> Dictionary:
 		"communications": communications.export_state(), "external_world": external_world.export_state(),
 		"hf_link": hf_link.export_state(), "satellites": satellites.export_state(),
 		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
-		"logistics": logistics.export_state(), "warehouse": warehouse.export_state()}
+		"logistics": logistics.export_state(), "warehouse": warehouse.export_state(),
+		"reclamation": reclamation.export_state()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -702,6 +742,11 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID LOGISTICS STATE"
 	if not warehouse.restore_state(snapshot.warehouse, now):
 		return "INVALID WAREHOUSE STATE"
+	if not reclamation.restore_state(snapshot.reclamation, now):
+		return "INVALID RECLAMATION STATE"
+	var capacity := warehouse.reclamation_capacity_inputs()
+	if not reclamation.valid_station_boundary(capacity.stored, capacity.allowance, _reclamation_preview):
+		return "INCONSISTENT RECLAMATION CAPACITY OR PREVIEW CARGO"
 	if not _valid_equipment_service_boundary(snapshot.logistics, now):
 		return "INCONSISTENT EQUIPMENT SERVICE EVIDENCE"
 	if not communications.restore_state(snapshot.communications, elapsed_seconds()):

@@ -1,6 +1,8 @@
 extends RefCounted
 ## Controlled counterpart: no normal-game cargo, station composition or UI.
 const Plant = preload("res://simulation/logistics/reclamation_system.gd")
+const State = preload("res://simulation/station_state.gd")
+const Session = preload("res://simulation/station_session.gd")
 const E := "ELECTRICAL"
 const T := "ELECTRONIC"
 const M := "MECHANICAL"
@@ -184,3 +186,70 @@ static func run(check: Callable) -> void:
 	allowance[E] = blocked.committed_output(E)
 	_tick(blocked, stored, allowance, 245)
 	check.call(_work(blocked, P2).get("category") == T and blocked.export_state().policy[0] == E, "Reclamation blocked priority serves other category without clearing latch")
+
+static func run_station(check: Callable) -> void:
+	var station := State.new()
+	var initial := station.export_state()
+	check.call(is_equal_approx(station.electrical.consumer_reading("RESIDUAL").requested_kw, 72.0)
+		and is_equal_approx(station.electrical.readings().demand_kw, 122.0), "Reclamation replaces exactly seven nominal residual kW")
+	for id in Plant.IDS:
+		var consumer := station.electrical.consumer_reading(id)
+		check.call(consumer.feeder_id == Plant.DEFAULT_FEEDER and consumer.priority == Plant.consumer_priority(id)
+			and consumer.requested_kw == Plant.STANDBY[id] and consumer.minimum_kw == consumer.requested_kw,
+			"Reclamation registered consumer " + id)
+	check.call(station.reclamation.export_state().deadline[E] == station.scenario_seconds() + Plant.DELAY, "Reclamation installed cycle latches at initial physical deficit")
+	station.advance(0.5)
+	check.call(station.reclamation.export_state() == initial.reclamation, "Reclamation fractional advance does not spend work")
+	station.advance(0.5)
+	var before := station.reclamation.export_state()
+	var reading := station.reclamation_readings()
+	check.call(not reading.production_available and reading.raw.get("total") == 0 and reading.equipment[P1].reporting,
+		"Reclamation staged installation exposes powered telemetry but no normal production")
+	reading.raw.counts[E] = 77
+	check.call(station.reclamation.export_state() == before, "Reclamation detached stock observations")
+	var snapshot := station.export_state()
+	var restored := State.new()
+	var problem := restored.restore_candidate(snapshot)
+	check.call(problem.is_empty() and restored.export_state() == snapshot, "Reclamation installed owner save round trip: " + problem)
+	if problem.is_empty():
+		station.advance(125.0)
+		restored.advance(125.0)
+		check.call(station.export_state() == restored.export_state() and station.reclamation.committed_output(E) == 0,
+			"Reclamation normal installation retains exact continuation and no premature production")
+	var corrupt := station.export_state()
+	corrupt.reclamation.raw[E] = 1
+	check.call(not State.new().restore_candidate(corrupt).is_empty(), "Reclamation normal save rejects isolated preview cargo")
+	corrupt = station.export_state()
+	corrupt.reclamation.credit[E] = 4
+	check.call(not State.new().restore_candidate(corrupt).is_empty(), "Reclamation malformed saved credit rejected")
+	# Actual electrical isolation, not a fake local power state.
+	for id in Plant.IDS:
+		check.call(station.electrical.assign_consumer(id, "FDR-02"), "Reclamation reassign consumer " + id)
+	station.refresh_communications_power()
+	reading = station.reclamation_readings()
+	check.call(not reading.raw.reporting and not reading.raw.has("total") and not reading.prepared[E].has("stored")
+		and not reading.finished.has("total") and not reading.equipment[P1].has("work"), "Reclamation absent reporting never presents false zero stock or hidden work")
+	var session := Session.new()
+	var live := session.state
+	check.call(session.reclamation_command("disable", P1).accepted and session.state.reclamation.requested_kw(P1) == 0.0,
+		"Reclamation validated operator shutdown")
+	check.call(session.reclamation_command("enable", P1).accepted and session.reclamation_command("policy", "PRC", E).accepted,
+		"Reclamation validated enable and pair policy")
+	check.call(not session.reclamation_command("policy", "FAB", E).accepted and not session.reclamation_command("fault", P1).accepted,
+		"Reclamation rejects incompatible category and scenario mutation")
+	session.set_config_paused(true)
+	check.call(not session.reclamation_command("disable", P1).accepted, "Reclamation CONFIG pause rejects operator command")
+	var live_snapshot := live.export_state()
+	var started := session.start_logistics_debug("reclamation")
+	check.call(started, "Reclamation isolated supplied material fixture")
+	if started:
+		check.call(session.state != live and session.state.reclamation_readings().production_available,
+			"Reclamation preview enabled only on detached station")
+		session.set_config_paused(false)
+		session.advance(30.0)
+		check.call(session.state.reclamation.committed_output(E) > 0 and session.state.reclamation.export_state().finished[E] > 0,
+			"Reclamation actual station power advances prepared production into staging")
+		session.set_config_paused(true)
+		check.call(session.end_logistics_debug() and session.state == live and live.export_state() == live_snapshot,
+			"Reclamation developer fixture restores original station exactly")
+	session.free()

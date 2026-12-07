@@ -5,6 +5,7 @@ const StationState = preload("res://simulation/station_state.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
+const Reclamation = preload("res://simulation/logistics/reclamation_system.gd")
 const WarehouseTraversalPreview = preload("res://simulation/debug/warehouse_traversal_preview.gd")
 
 var state: StationState
@@ -106,12 +107,29 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery"] or state.profiler != null:
 		return false
 	var candidate := StationState.new()
 	var preview: WarehouseTraversalPreview
 	if preset == "graphics_isolation":
 		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
+	elif preset in ["reclamation", "reclamation_recovery"]:
+		if not candidate.enable_reclamation_preview_for_scenario():
+			return false
+		# Explicit isolated source fixture. Real supplied handoff time and
+		# matching acceptance; no gameplay return generator or export sink.
+		for category in ["ELECTRICAL", "MECHANICAL"]:
+			if candidate.reclamation.begin_return(category, 8) != 8:
+				return false
+			candidate.refresh_communications_power()
+			candidate.advance(5.0)
+			var receipt := candidate.reclamation.ready_handoff(Reclamation.IMP)
+			if not candidate.reclamation.accept_handoff(Reclamation.IMP, receipt):
+				return false
+			candidate.refresh_communications_power()
+		if preset == "reclamation_recovery":
+			if not candidate.reclamation.fail_for_scenario(Reclamation.RCL) or not candidate.reclamation.fail_for_scenario(Reclamation.RCL, true):
+				return false
 	elif preset == "warehouse_loop":
 		preview = WarehouseTraversalPreview.new()
 		if not preview.start(candidate.warehouse):
@@ -389,6 +407,27 @@ func warehouse_command(action: String, target: String) -> Dictionary:
 	var accepted := false
 	if not _config_paused and action in ["enable", "disable"] and (target in Warehouse.Inventory.HANDLERS or target in Warehouse.DOCKS):
 		accepted = state.warehouse.set_enabled(target, action == "enable")
+	if accepted:
+		state.refresh_communications_power()
+		_publish_readings()
+	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED"]}
+
+# Reclamation commands express operator intent only; no scenario injection.
+func reclamation_command(action: String, target: String, value: String = "") -> Dictionary:
+	var accepted := false
+	if not _config_paused:
+		if action in ["enable", "disable"] and target in Reclamation.IDS:
+			accepted = state.reclamation.set_enabled(target, action == "enable")
+		elif action == "policy" and target in ["PRC", "FAB"]:
+			var pair := 0 if target == "PRC" else 1
+			var allocation := state.reclamation_allocation()
+			# Policy configuration requires a reporting controller in the pair.
+			for i in range(pair * 2, pair * 2 + 2):
+				var id: String = Reclamation.LINES[i]
+				var demand := state.reclamation.requested_kw(id)
+				if demand > 0.0 and float(allocation[id]) + Reclamation.EPS >= demand:
+					accepted = state.reclamation.set_policy(pair, value)
+					break
 	if accepted:
 		state.refresh_communications_power()
 		_publish_readings()

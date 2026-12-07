@@ -182,8 +182,8 @@ static func run_station(check: Callable) -> void:
 	WarehouseSystemChecks.run_station(check)
 	var state := State.new()
 	var electrical := state.electrical
-	check.call(is_equal_approx(electrical.consumer_reading("RESIDUAL").requested_kw, 79.0), "Logistics nominal residual budget including warehouse")
-	check.call(electrical.readings().consumers.size() == 18, "Station installs three service and six warehouse consumers")
+	check.call(is_equal_approx(electrical.consumer_reading("RESIDUAL").requested_kw, 72.0), "Logistics nominal residual budget including warehouse and reclamation")
+	check.call(electrical.readings().consumers.size() == 25, "Station installs three service, six warehouse and seven reclamation consumers")
 	check.call(is_equal_approx(electrical.readings().demand_kw, 122.0), "Logistics initial station demand")
 	for request in state.logistics.requests():
 		var consumer := electrical.consumer_reading(request.id)

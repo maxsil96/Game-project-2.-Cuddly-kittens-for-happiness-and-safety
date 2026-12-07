@@ -96,6 +96,9 @@ func production_allowance(category: String) -> int:
 		return 0
 	return CAPACITY - _storage_charge(_state, category) - _inbound_commitment(_state, category)
 
+func physical_stored(category: String) -> int:
+	return int(_state.stored[category]) if category in CATEGORIES else 0
+
 func available_stored(category: String) -> int:
 	if category not in CATEGORIES:
 		return 0

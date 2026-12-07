@@ -399,6 +399,16 @@ func set_accessible_for_scenario(category: String, accessible: bool) -> bool:
 	_dirty = true
 	return true
 
+# Narrow authoritative capacity projection for the reclamation coordinator.
+# Physical shelf stock is distinct from accessible stock and capacity charge.
+func reclamation_capacity_inputs() -> Dictionary:
+	var stored := {}
+	var allowance := {}
+	for category in Inventory.CATEGORIES:
+		stored[category] = _inventory.physical_stored(category)
+		allowance[category] = _inventory.production_allowance(category)
+	return {"stored": stored, "allowance": allowance}
+
 func begin_receipt(category: String, units: int) -> bool:
 	if not _usable(RECEIVING) or not _inventory.reserve_receipt(category, units):
 		return false

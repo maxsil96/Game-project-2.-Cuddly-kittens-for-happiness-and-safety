@@ -13,6 +13,10 @@ const PREPARED_CAPACITY := 10
 const FINISHED_CAPACITY := 20
 const DELAY := 120
 const HANDOFF_LIMIT := 2147483647
+const DEFAULT_FEEDER := "FDR-03"
+const DESCRIPTIONS := {IMP: "RECLAMATION IMPORT", EXP: "RECLAMATION EXPORT", RCL: "RECLAIMATOR",
+	"PRC-01": "PROCESSING LINE 01", "PRC-02": "PROCESSING LINE 02",
+	"FAB-01": "FABRICATION LINE 01", "FAB-02": "FABRICATION LINE 02"}
 const EPS := 0.0000001
 const STANDBY := {IMP: 0.5, EXP: 0.5, RCL: 2.0, "PRC-01": 1.0, "PRC-02": 1.0, "FAB-01": 1.0, "FAB-02": 1.0}
 const ACTIVE := {IMP: 3.0, EXP: 3.0, RCL: 18.0, "PRC-01": 12.0, "PRC-02": 12.0, "FAB-01": 16.0, "FAB-02": 16.0}
@@ -102,6 +106,9 @@ func requested_kw(id: String) -> float:
 		return float(STANDBY[id])
 	return float(ACTIVE[id])
 
+static func consumer_priority(id: String) -> int:
+	return 10 + IDS.find(id)
+
 func requests(include_metadata: bool = true) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for i in range(IDS.size()):
@@ -110,7 +117,7 @@ func requests(include_metadata: bool = true) -> Array[Dictionary]:
 		var entry := {"id": id, "requested_kw": kw, "minimum_kw": kw}
 		if include_metadata:
 			entry["nominal_kw"] = STANDBY[id]
-			entry["description"] = "RECLAMATION " + id
+			entry["description"] = DESCRIPTIONS[id]
 		result.append(entry)
 	return result
 
@@ -329,7 +336,7 @@ func _valid_warehouse(stored: Dictionary, allowance: Dictionary) -> bool:
 
 # Returns acceptance, not whether demand changed. Caller collects the revised
 # requests once after reconciliation before integrating the next second.
-func reconcile(stored: Dictionary, allowance: Dictionary, allocation: Dictionary, now: int) -> bool:
+func reconcile(stored: Dictionary, allowance: Dictionary, allocation: Dictionary, now: int, production_available: bool = true) -> bool:
 	if now < 0 or not _valid_warehouse(stored, allowance) or not _valid_allocation(allocation):
 		return false
 	for category in CATEGORIES:
@@ -347,6 +354,8 @@ func reconcile(stored: Dictionary, allowance: Dictionary, allocation: Dictionary
 	for id in IDS:
 		_maintain(id, now)
 		_finish_shutdown(id)
+	if not production_available:
+		return true
 	if ready[RCL] and _idle_primary(RCL):
 		_admit_rcl(stored)
 	var feed: bool = ready[IMP] and _feed_open() and not _machine(IMP).shutdown
@@ -424,6 +433,95 @@ func advance_interval(allocation: Dictionary, now: int) -> bool:
 		if m.maintenance.remaining == 0:
 			_complete_local(id, now)
 	return true
+
+# A station save before real transfer integration cannot contain preview cargo.
+# Check the coherent cross-owner state without making admissions/observations.
+func valid_station_boundary(stored: Dictionary, allowance: Dictionary, production_available: bool) -> bool:
+	if not _valid_warehouse(stored, allowance):
+		return false
+	for category in CATEGORIES:
+		if (stored[category] == Inventory.CAPACITY) != (_state.deadline[category] == -1):
+			return false
+		if stored[category] == Inventory.CAPACITY and category in _state.policy:
+			return false
+	if not production_available:
+		for key in ["raw", "prepared", "finished", "credit"]:
+			if _total(_state[key]) != 0:
+				return false
+		for id in IDS:
+			if not _machine(id).work.is_empty():
+				return false
+	return true
+
+# Detached live telemetry, distinct from physical truth and saved evidence.
+# A powered reporting path is required for numeric material quantities.
+func readings(allocation: Dictionary, production_available: bool) -> Dictionary:
+	var result := {"production_available": production_available, "equipment": {},
+		"policy": _state.policy.duplicate(), "raw": {"capacity": RAW_CAPACITY},
+		"prepared": {}, "finished": {"capacity": FINISHED_CAPACITY}, "cycles": {}}
+	var powered := {}
+	for id in IDS:
+		powered[id] = _supplied(id, allocation)
+	var feed := _feed_open() and bool(powered[IMP])
+	var raw_reporting: bool = powered[IMP] or powered[RCL]
+	var finished_reporting: bool = powered[EXP]
+	for id in LINES:
+		finished_reporting = finished_reporting or bool(powered[id])
+	result.raw["reporting"] = raw_reporting
+	result.finished["reporting"] = finished_reporting
+	if raw_reporting:
+		result.raw["counts"] = _state.raw.duplicate()
+		result.raw["total"] = _total(_state.raw)
+	if finished_reporting:
+		result.finished["counts"] = _state.finished.duplicate()
+		result.finished["total"] = _total(_state.finished)
+		result.finished["reserved"] = FINISHED_CAPACITY - _finished_space() - _total(_state.finished)
+	for i in range(CATEGORIES.size()):
+		var category: String = CATEGORIES[i]
+		@warning_ignore("integer_division")
+		var base := (i / 2) * 2
+		var reporting: bool = powered[RCL] or powered[LINES[base]] or powered[LINES[base + 1]]
+		var buffer := {"id": "BUF-0%d" % (i + 1), "category": category,
+			"capacity": PREPARED_CAPACITY, "reporting": reporting}
+		if reporting:
+			buffer["stored"] = _state.prepared[category]
+			buffer["reserved"] = _prepared_claim(_state, category)
+		result.prepared[category] = buffer
+		if reporting or finished_reporting:
+			result.cycles[category] = {"deadline": _state.deadline[category], "committed": committed_output(category)}
+	for id in IDS:
+		var m := _machine(id)
+		var reporting: bool = powered[id]
+		var entry := {"id": id, "enabled": m.enabled and not m.shutdown,
+			"shutdown_pending": m.shutdown, "reporting": reporting,
+			"requested_kw": requested_kw(id), "delivered_kw": float(allocation.get(id, 0.0)),
+			"status": "OFF" if not m.enabled else ("STANDBY" if reporting else "UNAVAILABLE"),
+			"last_finding": m.finding.duplicate(true), "repair_at": m.repair_at}
+		if reporting:
+			entry["work"] = m.work.duplicate(true)
+			entry["maintenance"] = m.maintenance.duplicate(true)
+			entry["due_at"] = m.due_at
+			if not m.maintenance.is_empty():
+				entry.status = "RESTORING" if m.maintenance.phase == "RESTORE" else "ACTIVE"
+			elif m.diagnosed:
+				entry.status = "FAULT"
+			elif m.primary_fault:
+				entry.status = "BLOCKED"
+			elif not m.work.is_empty():
+				if id in LINES and m.work.mode == "STRATEGIC" and not feed:
+					entry.status = "BLOCKED"
+					entry["blocked_cause"] = "IMPORT SUPPLY" if not powered[IMP] else "IMPORT UNAVAILABLE"
+				elif m.work.remaining == 0:
+					entry.status = "BLOCKED"
+					entry["blocked_cause"] = "HANDOFF ACCEPTANCE"
+				else:
+					entry.status = "ACTIVE"
+			if m.shutdown:
+				entry.status = "SHUTDOWN"
+		elif m.enabled and requested_kw(id) > 0.0:
+			entry["blocked_cause"] = "POWER"
+		result.equipment[id] = entry
+	return result
 
 # This snapshot is physical truth for persistence/test fixtures, not telemetry.
 func export_state() -> Dictionary:

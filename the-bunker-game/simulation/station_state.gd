@@ -56,10 +56,16 @@ var _reclamation_production := true
 # serial also identifies the warehouse's capacity reservation.
 const RECLAMATION_TRANSIT_SECONDS := 8
 var _reclamation_transfer: Dictionary = {}
-# One bounded category lot at the return terminal. This first adapter is
-# used only by explicit fixtures; later real material orders supply it.
+# One bounded category lot at the passive return terminal. Explicit fixtures
+# and actual recovered assemblies share the same timed IMP-01 acceptance.
 const RETURN_LOT_CAPACITY := Warehouse.Inventory.CAPACITY
 var _reclamation_return: Dictionary = {}
+# Latest successful BT-01 replacement and its recovered lot. Retain the
+# accepted identity as a bounded receipt watermark; no growing history.
+var _recovered_contact: Dictionary = {}
+const RECOVERED_DRONE := "DRONE RETURN"
+const RECOVERED_TERMINAL := "RETURN TERMINAL"
+const RECOVERED_ACCEPTED := "RETURN PROCESSED"
 # Single bounded ordinary fulfillment order. No drone is reserved here.
 var material_order := MaterialOrder.new()
 var actual_orbits: OrbitCatalogue
@@ -281,9 +287,17 @@ func _valid_reclamation_transfer(cargo: Dictionary) -> bool:
 # A busy terminal rejects the next lot without taking ownership. The
 # staged lot includes any reserved chunk until the timed handoff completes.
 func stage_reclamation_return_for_scenario(category: String, units: int) -> bool:
+	# A live material repair reserves the passive terminal for its return.
+	if material_order.live_order_status() == MaterialOrder.CARRIED or _contact_return_active():
+		return false
+	return _stage_reclamation_return(category, units)
+
+func _stage_reclamation_return(category: String, units: int, source_order: int = 0) -> bool:
 	if not _reclamation_production or category not in Reclamation.CATEGORIES or units < 1 or units > RETURN_LOT_CAPACITY or not _reclamation_return.is_empty() or not reclamation.handoff_claim(Reclamation.IMP).is_empty():
 		return false
 	_reclamation_return = {"category": category, "units": units, "claim": {}}
+	if source_order > 0:
+		_reclamation_return["source_order"] = source_order
 	return true
 
 func _reconcile_reclamation_return(allocation: Dictionary) -> void:
@@ -307,14 +321,44 @@ func _advance_reclamation_return() -> void:
 	if accepted:
 		_reclamation_return.units -= ready.units
 		_reclamation_return.claim = {}
+		if _reclamation_return.has("source_order"):
+			assert(not _recovered_contact.is_empty() and _recovered_contact.phase == RECOVERED_TERMINAL and _recovered_contact.order == _reclamation_return.source_order and _recovered_contact.remaining >= ready.units, "Missing recovered contact source or overdrawn lot")
+			_recovered_contact.remaining -= ready.units
+			if _recovered_contact.remaining == 0:
+				_recovered_contact.phase = RECOVERED_ACCEPTED
 		if _reclamation_return.units == 0:
 			_reclamation_return = {}
+
+func _contact_return_active() -> bool:
+	return not _recovered_contact.is_empty() and _recovered_contact.phase != RECOVERED_ACCEPTED
+
+func _contact_return_slot_available() -> bool:
+	return not _contact_return_active() and _reclamation_return.is_empty() and reclamation.handoff_claim(Reclamation.IMP).is_empty()
+
+# A successful replacement releases the removed assembly once, into the
+# assigned drone's custody. Return travel is already accounted for by LOGISTICS.
+func _recover_contact(mission: Dictionary, now: int) -> void:
+	assert(_contact_return_slot_available(), "Missing reserved contact return position")
+	_recovered_contact = {"order": mission.order, "drone": mission.drone, "completed_at": now,
+		"remaining": Electrical.TIE_RECOVERED_UNITS, "phase": RECOVERED_DRONE}
+
+func _advance_recovered_contact() -> void:
+	if not _contact_return_active() or _recovered_contact.phase != RECOVERED_DRONE or logistics.has_mission(_recovered_contact.drone):
+		return
+	# Existing return leg includes drop-off at the reserved passive terminal.
+	# Staging needs no powered processing; IMP-01 remains the supplied gate.
+	var staged := _stage_reclamation_return(Electrical.TIE_REPAIR_CATEGORY, _recovered_contact.remaining, _recovered_contact.order)
+	assert(staged, "Reserved contact return terminal unavailable")
+	if staged:
+		_recovered_contact.phase = RECOVERED_TERMINAL
 
 func _valid_reclamation_return(lot: Dictionary) -> bool:
 	var claim := reclamation.handoff_claim(Reclamation.IMP)
 	if lot.is_empty():
 		return claim.is_empty()
-	if not _reclamation_production or lot.size() != 3 or lot.get("category") not in Reclamation.CATEGORIES or not lot.get("units") is int or lot.units < 1 or lot.units > RETURN_LOT_CAPACITY or not lot.get("claim") is Dictionary:
+	if not _reclamation_production or lot.size() != (4 if lot.has("source_order") else 3) or lot.get("category") not in Reclamation.CATEGORIES or not lot.get("units") is int or lot.units < 1 or lot.units > RETURN_LOT_CAPACITY or not lot.get("claim") is Dictionary:
+		return false
+	if lot.has("source_order") and (not lot.source_order is int or lot.source_order <= 0):
 		return false
 	if lot.claim != claim:
 		return false
@@ -413,7 +457,7 @@ func equipment_service_authorization(kind: String, target: String, now: int) -> 
 	if target in Reclamation.IDS:
 		return reclamation.service_authorization(kind, target, now)
 	if target == Electrical.TIE_SERVICE_TARGET:
-		return electrical.service_authorization(kind, target, now) and (kind != Logistics.REPAIR or (material_order.awaiting_dispatch() and material_order.matches_requirement(electrical.tie_repair_requirement()) and logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))))
+		return electrical.service_authorization(kind, target, now) and (kind != Logistics.REPAIR or (material_order.awaiting_dispatch() and _contact_return_slot_available() and material_order.matches_requirement(electrical.tie_repair_requirement()) and logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))))
 	return warehouse.service_authorization(kind, target, now)
 
 # A repair request authorizes fulfillment, not immediate drone assignment.
@@ -477,6 +521,8 @@ func _complete_equipment_repair(target: String, now: int) -> bool:
 			return false
 		var requirement := electrical.tie_repair_requirement()
 		var success := material_order.matches_requirement(requirement) and material_order.work_authorized(target, requirement.diagnosis_at, mission) and electrical.complete_service_repair(target, now)
+		if success:
+			_recover_contact(mission, now)
 		material_order.finish_work(success)
 		return success
 	return warehouse.complete_service_repair(target, now)
@@ -545,11 +591,19 @@ func logistics_material_reading() -> Dictionary:
 	var delivered := electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP)
 	var result := logistics.material_reading(delivered)
 	if logistics.material_pickup_available(delivered):
-		result["order"] = material_order.reading(logistics.service_reporting(Logistics.REPAIR_BAY, logistics_allocation()))
+		var repair_reporting := logistics.service_reporting(Logistics.REPAIR_BAY, logistics_allocation())
+		result["order"] = material_order.reading(repair_reporting)
+		# Do not reveal latent field success through the material register.
+		var received: Dictionary = electrical.service_evidence(Electrical.TIE_SERVICE_TARGET).outcomes.get(Logistics.REPAIR, {})
+		if repair_reporting and not _recovered_contact.is_empty() and received.get("order") == _recovered_contact.order and received.get("success", false):
+			if _recovered_contact.phase == RECOVERED_DRONE or _endpoint_supplied(Reclamation.IMP, reclamation.requested_kw(Reclamation.IMP), reclamation_allocation()):
+				result["recovered"] = {"phase": _recovered_contact.phase, "category": Electrical.TIE_REPAIR_CATEGORY, "units": _recovered_contact.remaining}
+			else:
+				result["recovered"] = {"phase": "RETURN STATUS UNCONFIRMED"}
 	return result
 
-# Explicit controlled-source request only. No repair cost or authorization
-# is installed yet, and ordinary player commands cannot create this order.
+# Explicit controlled-source request only. This fixture has no diagnosis
+# or repair authority; normal requests use request_tie_repair_order().
 func request_repair_material_for_scenario(category: String, units: int) -> bool:
 	return _reclamation_production and material_order.begin(Electrical.TIE_SERVICE_TARGET, category, units, warehouse)
 
@@ -880,6 +934,7 @@ func advance(seconds: float) -> void:
 			assert(logistics_advanced, "Invalid logistics interval allocation")
 			if material_order.live_order_status() == MaterialOrder.FAILED_RETURN:
 				material_order.finish_failed_return(logistics.has_mission(material_order.cargo_drone()))
+			_advance_recovered_contact()
 			if profiler != null:
 				profiler.end_scope()
 			_stepped_seconds += 1
@@ -976,7 +1031,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "recovered_contact"]
 
 func export_state() -> Dictionary:
 	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
@@ -991,7 +1046,8 @@ func export_state() -> Dictionary:
 		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
 		"logistics": logistics.export_state(), "warehouse": warehouse.export_state(),
 		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate(),
-		"reclamation_return": _reclamation_return.duplicate(true), "material_order": material_order.export_state()}
+		"reclamation_return": _reclamation_return.duplicate(true), "material_order": material_order.export_state(),
+		"recovered_contact": _recovered_contact.duplicate()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -1068,6 +1124,9 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INCONSISTENT EQUIPMENT SERVICE EVIDENCE"
 	if not _valid_material_repair_boundary(snapshot.logistics, now):
 		return "INCONSISTENT REPAIR MATERIAL MISSION"
+	if not _valid_recovered_contact(snapshot.recovered_contact, snapshot.logistics, now):
+		return "INCONSISTENT RECOVERED CONTACT CUSTODY"
+	_recovered_contact = snapshot.recovered_contact.duplicate()
 	if not communications.restore_state(snapshot.communications, elapsed_seconds()):
 		return "INVALID COMMUNICATIONS ELECTRONICS"
 	if not external_world.restore_state(snapshot.external_world, now, elapsed_seconds()):
@@ -1138,6 +1197,40 @@ func _valid_material_repair_boundary(saved_logistics: Dictionary, now: int) -> b
 				return false
 			bound = true
 	return order.is_empty() or order.phase not in [MaterialOrder.CARRIED, MaterialOrder.FAILED_RETURN] or bound
+
+# Compare the bounded recovered-lot receipt to physical mission and report
+# evidence. Fixture terminal lots never masquerade as real recovered cargo.
+func _valid_recovered_contact(record: Dictionary, saved_logistics: Dictionary, now: int) -> bool:
+	var latest: Dictionary = electrical.service_evidence(Electrical.TIE_SERVICE_TARGET).outcomes.get(Logistics.REPAIR, {})
+	for report in saved_logistics.pending_services:
+		if report.kind == Logistics.REPAIR and report.target == Electrical.TIE_SERVICE_TARGET and report.order > int(latest.get("order", 0)):
+			latest = report
+	if _reclamation_return.has("source_order") and (record.is_empty() or record.get("phase") != RECOVERED_TERMINAL or record.get("order") != _reclamation_return.source_order):
+		return false
+	if record.is_empty():
+		return not latest.get("success", false) and (material_order.live_order_status() != MaterialOrder.CARRIED or _reclamation_return.is_empty())
+	if not _reclamation_production or record.size() != 5 or not record.get("order") is int or record.order < 1 or record.order >= saved_logistics.next_order or not record.get("drone") is String or not record.get("completed_at") is int or record.completed_at < SCENARIO_START_SECONDS + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS or record.completed_at > now or not record.get("remaining") is int or record.remaining < 0 or record.remaining > Electrical.TIE_RECOVERED_UNITS or record.get("phase") not in [RECOVERED_DRONE, RECOVERED_TERMINAL, RECOVERED_ACCEPTED]:
+		return false
+	if latest.is_empty() or record.order > latest.order:
+		return false
+	if latest.success or record.order == latest.order:
+		if not latest.success or record.order != latest.order or record.drone != latest.drone or record.completed_at != latest.completed_at:
+			return false
+	elif record.phase != RECOVERED_ACCEPTED:
+		return false # A later failed mission can follow only a completed return.
+	if not record.drone.begins_with("RD-") or not record.drone.substr(3).is_valid_int():
+		return false
+	var serial := int(record.drone.substr(3))
+	if serial < 1 or serial >= saved_logistics.bays[Logistics.REPAIR_BAY].next_serial or record.drone != "RD-%02d" % serial:
+		return false
+	if record.phase == RECOVERED_DRONE:
+		var mission: Dictionary = saved_logistics.missions.get(record.drone, {})
+		return record.remaining == Electrical.TIE_RECOVERED_UNITS and _reclamation_return.is_empty() and mission.get("order") == record.order and mission.get("kind") == Logistics.REPAIR and mission.get("target") == Electrical.TIE_SERVICE_TARGET and mission.remaining <= Logistics.RETURN_SECONDS and record.completed_at == mission.started_at + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS and material_order.live_order_status() != MaterialOrder.CARRIED
+	if now < record.completed_at + Logistics.RETURN_SECONDS:
+		return false
+	if record.phase == RECOVERED_TERMINAL:
+		return record.remaining > 0 and not _reclamation_return.is_empty() and _reclamation_return.get("source_order") == record.order and _reclamation_return.category == Electrical.TIE_REPAIR_CATEGORY and _reclamation_return.units == record.remaining and material_order.live_order_status() != MaterialOrder.CARRIED
+	return record.remaining == 0 and (material_order.live_order_status() != MaterialOrder.CARRIED or _reclamation_return.is_empty())
 
 func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) -> bool:
 	var seen_orders := {}

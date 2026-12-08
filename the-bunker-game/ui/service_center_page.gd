@@ -925,6 +925,12 @@ func _draw_placeholder() -> void:
 			_caption(Vector2(446, 270), "CONTROLLED FULFILLMENT TEST" if order.get("diagnosis_at", -1) < 0 else "DIAGNOSIS-AUTHORIZED REPAIR", 12, "muted")
 			if order.get("cancel_requested", false):
 				_caption(Vector2(446, 295), "UNUSED SUPPLIES RETURN REQUESTED", 12, "muted")
+		var recovered: Dictionary = material.get("recovered", {})
+		if not recovered.is_empty():
+			_caption(Vector2(446, 330), "// RECOVERED COMPONENTS", 14, "text_bright")
+			_caption(Vector2(446, 354), str(recovered.phase), 13, "accent")
+			if recovered.has("units"):
+				_caption(Vector2(446, 378), "%s / %02d UNITS REMAINING" % [recovered.category, recovered.units], 13, "muted")
 	elif instrument == "logistics_schedule":
 		_caption(Vector2(32, 94), "// DETAILED INSPECTION REGISTER", 18, "text_bright")
 		_caption(Vector2(32, 128), "DETAILED SCHEDULE INSTRUMENT NOT IMPLEMENTED", 14, "muted")

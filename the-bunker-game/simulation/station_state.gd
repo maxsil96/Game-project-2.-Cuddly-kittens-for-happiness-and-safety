@@ -967,6 +967,64 @@ func _equipment_service_evidence(target: String) -> Dictionary:
 		return reclamation.service_evidence(target)
 	return electrical.service_evidence(target) if target == Electrical.TIE_SERVICE_TARGET else warehouse.service_evidence(target)
 
+# Cancellation is a preview of the existing custody-preserving operation.
+# An accepted click must still identify the same ordinary authorization.
+func repair_cancellation_availability(target: String) -> Dictionary:
+	var job := repair_jobs.job_for(target)
+	if job.is_empty() or job.emergency:
+		return {}
+	var result := {"available": false, "reason": "ALREADY ASSIGNED", "job_id": job.id}
+	if job.lot_serial == 0:
+		result.available = true
+		result.reason = ""
+	elif material_order.includes_job(job.id):
+		if not logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP)):
+			result.reason = "MATERIAL STATUS UNCONFIRMED"
+		elif material_order.allocation_canceled(job.id):
+			result.reason = "RETURN REQUIRED"
+		elif material_order.live_order_status() in [MaterialOrder.WAIT, MaterialOrder.PREPARE, MaterialOrder.TRANSIT, MaterialOrder.RECEIVE, MaterialOrder.STAGED]:
+			result.available = true
+			result.reason = ""
+	return result
+
+# Only independently reported rack/dispatch observations support a specific
+# stock/access explanation. Otherwise retain a truthful broad wait reason.
+func _observed_material_wait(job: Dictionary, material: Dictionary) -> String:
+	var phase: String = material.get("phase", "")
+	if phase == "QUEUED" and material_order.has_order():
+		return "OUTBOUND CHANNEL OCCUPIED" if logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP)) else "MATERIAL STATUS UNCONFIRMED"
+	if phase in ["QUEUED", MaterialOrder.WAIT]:
+		var observed := warehouse.readings(warehouse_allocation())
+		for rack in observed.racks:
+			if rack.category != job.category:
+				continue
+			if not rack.available:
+				return "STOCK UNCONFIRMED"
+			if not rack.accessible:
+				return "RACK ACCESS BLOCKED"
+			if rack.stored < job.units:
+				return "INSUFFICIENT STOCK"
+		var dispatch: Dictionary = observed.equipment.get(Warehouse.DISPATCH, {})
+		if not dispatch.get("reporting", false):
+			return "DISPATCH UNAVAILABLE"
+		if dispatch.get("status") == "FAULT":
+			return "DISPATCH FAULT"
+		return "AWAITING WAREHOUSE HANDLING"
+	if phase == MaterialOrder.RECEIVE:
+		return "AWAITING MAT-01 RECEIPT"
+	if phase == MaterialOrder.STAGED:
+		return "AWAITING DRONE PICKUP"
+	return ""
+
+# Alert navigation is a presentation projection of the established incident.
+# Do not alter the persisted alert identity/route in existing format-55 saves.
+func operator_alert_readings() -> Array[Dictionary]:
+	var result := alerts.readings()
+	for record in result:
+		if record.source == "station" and record.id == "RCL_TELEMETRY":
+			record.destination = {"system": "logistics", "instrument": "maintenance", "equipment": Reclamation.RCL}
+	return result
+
 func equipment_service_reading(target: String) -> Dictionary:
 	var evidence := _equipment_service_evidence(target)
 	if evidence.is_empty():
@@ -1022,6 +1080,20 @@ func equipment_service_reading(target: String) -> Dictionary:
 		reading["assessment"] = assessment
 		reading["local_coverage"] = warehouse.local_coverage(target)
 		reading["local_inspection"] = warehouse.local_inspection_reading(target, warehouse_allocation())
+	# External history remains separate from the owner's combined assessment.
+	reading["external_last"] = evidence.get("last", {}).duplicate()
+	reading["external_due_applicable"] = target in routine_service_targets()
+	var cancel := repair_cancellation_availability(target)
+	if not cancel.is_empty():
+		reading.actions["CANCEL"] = cancel
+	if not job.is_empty():
+		reading["repair_job"] = {"id": job.id, "procedure": job.procedure, "units": job.units, "category": job.category, "emergency": job.emergency}
+		reading["material_wait"] = _observed_material_wait(job, reading.get("material_order", {}))
+	# Equipment specification is stable even if local telemetry is absent.
+	if target in Reclamation.IDS:
+		reading["integrated_owner"] = target
+	elif target in Warehouse.LOCAL_TARGETS:
+		reading["integrated_owner"] = target if target in Warehouse.DOCKS else Warehouse.dock_for_handler(target)
 	reading["now"] = scenario_seconds()
 	reading["epoch_unix"] = _epoch_unix
 	return reading

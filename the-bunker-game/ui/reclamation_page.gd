@@ -307,7 +307,7 @@ func _refresh_maintenance_details(target: String) -> void:
 	var rows := [["STATUS", str(entry.get("status", "UNAVAILABLE"))],
 		["DEL / DEMAND", "%.1f / %.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)]],
 		["COVERAGE", coverage]]
-	_maintenance.set_details({"id": target, "name": Plant.DESCRIPTIONS[target], "rows": rows,
+	var details := {"id": target, "name": Plant.DESCRIPTIONS[target], "rows": rows,
 		"condition": assessment.condition, "inspection": last.get("finding", "NO REPORT RECEIVED"),
 		"servicing": coverage,
 		"inspection_rows": [["LAST FINDING" if assessment.source.is_empty() else "LAST / " + assessment.source, last.get("finding", "NO REPORT RECEIVED")],
@@ -315,7 +315,8 @@ func _refresh_maintenance_details(target: String) -> void:
 			["NEXT DUE", due_text]],
 		"service_rows": [["MISSION", active], [inspect_label, _maintenance_result(inspect_result, epoch)],
 			["REPAIR / LOCAL" if assessment.repair_source == "LOCAL" else "REPAIR RESULT", _maintenance_result(assessment.repair, epoch)]],
-		"actions": actions, "reporting": service.reporting})
+		"actions": actions, "reporting": service.reporting}
+	_maintenance.set_details(MaintenanceOverlay.structured_details(details, service, entry, entry))
 
 func command_feedback(result: Dictionary) -> void:
 	_feedback = str(result.get("message", ""))

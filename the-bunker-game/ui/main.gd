@@ -699,7 +699,7 @@ func _render_page() -> void:
 	shell.apply_palette(preferences.palette)
 	if navigation_capture != null:
 		navigation_capture.end_scope()
-	shell.alert_bar.refresh(station_session.state.alerts.readings())
+	shell.alert_bar.refresh(station_session.state.operator_alert_readings())
 	_alert_register = null
 	_archive_page = null
 	_logistics_page = null
@@ -849,7 +849,7 @@ func _render_page() -> void:
 		shell.content.add_child(_alert_register)
 		_alert_register.selection_changed.connect(_update_alert_slots)
 		_alert_register.inspect_requested.connect(_inspect_alert_destination)
-		_alert_register.refresh(station_session.state.alerts.readings())
+		_alert_register.refresh(station_session.state.operator_alert_readings())
 		_alert_register.select_key(_alert_selection)
 		_update_alert_slots()
 		_update_status()
@@ -1297,7 +1297,7 @@ func _refresh_overview() -> void:
 		_refresh_logistics_traffic()
 	_refresh_archive()
 	_update_data_indicator()
-	var active_alerts := station_session.state.alerts.readings()
+	var active_alerts := station_session.state.operator_alert_readings()
 	shell.alert_bar.refresh(active_alerts)
 	if is_instance_valid(_alert_register):
 		_alert_register.refresh(active_alerts)
@@ -1581,6 +1581,8 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 		if instrument == "hf_link":
 			return target == "HF-01"
 		return instrument in ["satellite", "satellite_data"] and target in ["SAT-01", "SAT-02"]
+	if system == "logistics":
+		return instrument == "maintenance" and target == "RCL-01"
 	if system != "electrical":
 		return false
 	if instrument in ["overview", "diagnostics"]:
@@ -1631,6 +1633,11 @@ func _inspect_alert_destination(destination: Dictionary) -> void:
 		_communications_selection = target
 		page = "communications" if instrument == "overview" else instrument
 		_render()
+	elif system == "logistics":
+		page = "logistics_reclamation"
+		_render()
+		_set_maintenance_mode(true)
+		_logistics_page.open_maintenance_target(target)
 	else:
 		page = "home"
 		_render()
@@ -1849,7 +1856,7 @@ func _dispatch_maintenance_service(kind: String, target: String, source: Control
 	var overlay = source.get("_maintenance")
 	if not is_instance_valid(overlay) or not overlay.action_available(kind, target):
 		return
-	var result := station_session.equipment_service_command(kind, target)
+	var result := station_session.equipment_service_command(kind, target, overlay.action_job_id(kind))
 	# Synchronous publication may refresh the popup. Do not bind a result
 	# to a different target or a retired instrument.
 	if is_instance_valid(overlay) and source == _maintenance_instrument:

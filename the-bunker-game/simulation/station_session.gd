@@ -385,9 +385,16 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 # Targeted equipment servicing is separate from fleet recovery commands.
 # Revalidate the observed authorization against current solved allocation.
 # A rejected request never publishes or changes owner state.
-func equipment_service_command(kind: String, target: String) -> Dictionary:
+func equipment_service_command(kind: String, target: String, expected_job_id: int = 0) -> Dictionary:
 	if _config_paused:
 		return {"accepted": false, "message": "REJECTED: CONFIG PAUSED"}
+	if kind == "CANCEL":
+		var availability := state.repair_cancellation_availability(target)
+		if expected_job_id <= 0 or availability.get("job_id", 0) != expected_job_id or not availability.get("available", false) or not state.cancel_repair_job(expected_job_id):
+			return {"accepted": false, "message": "CANCEL / JOB NO LONGER ELIGIBLE"}
+		state.refresh_communications_power()
+		_publish_readings()
+		return {"accepted": true, "message": "CANCEL / AUTHORIZATION WITHDRAWN"}
 	if kind == "EMERGENCY" and target != Warehouse.REPLACEMENT_TARGET:
 		return {"accepted": false, "message": "EMERGENCY / LOGISTICS RECOVERY ONLY"}
 	if target == Warehouse.REPLACEMENT_TARGET and (kind == "EMERGENCY" or (kind == Logistics.REPAIR and not state.warehouse.replacement_requirement().is_empty())):

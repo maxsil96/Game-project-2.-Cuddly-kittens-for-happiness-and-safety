@@ -419,7 +419,8 @@ func _refresh_maintenance_details(target: String) -> void:
 	var requirement: Dictionary = service.get("material_requirement", {})
 	if not requirement.is_empty():
 		details["repair_cost"] = "%02d %s" % [requirement.units, requirement.category]
-	_maintenance.set_details(details)
+	var tooling: Dictionary = _equipment(service.integrated_owner) if service.has("integrated_owner") else {}
+	_maintenance.set_details(MaintenanceOverlay.structured_details(details, service, entry, tooling))
 
 func _warehouse_visibility() -> void:
 	for button in hit_buttons.values():

@@ -37,7 +37,7 @@ const WarehousePage = preload("res://ui/warehouse_page.gd")
 const ReclamationPage = preload("res://ui/reclamation_page.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 # Fixed live capture attribution; ordinary navigation bypasses this map.
-const PROFILE_DESTINATIONS := {"electrical": "electrical", "logistics_service": "service", "communications": "comms", "network": "network", "remote_node": "remote_node", "logistics": "logistics", "logistics_warehouse": "warehouse"}
+const PROFILE_DESTINATIONS := {"electrical": "electrical", "logistics_service": "service", "communications": "comms", "network": "network", "remote_node": "remote_node", "logistics": "logistics", "logistics_warehouse": "warehouse", "logistics_reclamation": "reclamation"}
 
 var preferences = Preferences.new()
 var shell: Shell
@@ -799,6 +799,9 @@ func _render_page() -> void:
 	elif page == ReclamationPage.SERVICE:
 		shell.heading.text = "MFD // LOGISTICS / RECLAMATION"
 		var plant := ReclamationPage.new(preferences.palette)
+		plant.presentation_profiler = _active_presentation_profiler
+		if _graphics_isolation != null:
+			plant.isolation_omit = _graphics_isolation.current().omit
 		_logistics_page = plant
 		plant.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(plant)
@@ -1245,7 +1248,16 @@ func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 func _refresh_reclamation() -> void:
 	if page == ReclamationPage.SERVICE and is_instance_valid(_logistics_page) and _logistics_page is ReclamationPage and _logistics_page.is_visible_in_tree():
 		var rate := station_session.time_rate() if station_session.is_physics_processing() and not station_session.is_config_paused() else 0
-		(_logistics_page as ReclamationPage).refresh(station_session.state.reclamation_readings(), rate)
+		var capture := station_session.state.profiler
+		if capture != null:
+			capture.begin_scope("ui.reclamation.readings")
+		var readings := station_session.state.reclamation_readings()
+		if capture != null:
+			capture.end_scope()
+			capture.begin_scope("ui.reclamation.refresh")
+		(_logistics_page as ReclamationPage).refresh(readings, rate)
+		if capture != null:
+			capture.end_scope()
 
 func _refresh_warehouse() -> void:
 	if page == WarehousePage.SERVICE and is_instance_valid(_logistics_page) and _logistics_page is WarehousePage and _logistics_page.is_visible_in_tree():
@@ -2043,7 +2055,7 @@ func _effective_geometry_mode(destination: String) -> String:
 	match destination:
 		"electrical": return "shapes"
 		"service": return "regional"
-		"comms", "network", "remote_node", "logistics", "warehouse": return "native"
+		"comms", "network", "remote_node", "logistics", "warehouse", "reclamation": return "native"
 	return "cached"
 
 func _profile_environment() -> Dictionary:
@@ -2077,7 +2089,7 @@ func _profile_environment() -> Dictionary:
 		"gpu_driver_info": Array(OS.get_video_adapter_driver_info()) if graphical else [],
 		"palette": preferences.palette, "embedded": Engine.is_embedded_in_editor(),
 		"production_renderers": {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached",
-			"comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure"},
+			"comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_retained_mimic_registers"},
 		"power_static_cache": false, "geometry_mode": _effective_geometry_mode("electrical"),
 		"service_geometry_mode": _effective_geometry_mode("service"), "logistics_activity_preview": _logistics_activity_preview}
 
@@ -2177,7 +2189,7 @@ func _finish_graphics_isolation(reason: String) -> void:
 		return
 	var original := _graphics_isolation_original
 	var result := _graphics_isolation_environment.duplicate(true)
-	result.merge({"mode": "graphical_isolation", "case": "warehouse_presentation", "instrumented": false,
+	result.merge({"mode": "graphical_isolation", "case": "logistics_presentation", "instrumented": false,
 		"interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _graphics_isolation_start_us,
 		"isolation": _graphics_isolation.rows.duplicate(true)})

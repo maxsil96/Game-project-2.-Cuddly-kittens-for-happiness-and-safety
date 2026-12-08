@@ -4324,6 +4324,31 @@ func _test_graphics_isolation() -> void:
 	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "none"
 		and app.station_session.state.export_state() == app._graphics_isolation_baseline,
 		"Graphical isolation reconstructs exact fixture and freezes the full instrument")
+	# New cases precede the historical final three warehouse references.
+	var reclamation_case := -1
+	for i in range(GraphicsIsolation.CASES.size()):
+		if GraphicsIsolation.CASES[i].id == "reclamation_without_mimic":
+			reclamation_case = i
+			break
+	check(reclamation_case >= 0, "Graphical isolation includes reclamation omission comparison")
+	if reclamation_case >= 0:
+		app._graphics_isolation.index = reclamation_case
+		app._begin_graphics_isolation_case()
+		var plant: ReclamationInstrument = app._logistics_page
+		check(app.station_session.is_config_paused() and not plant._mimic.visible and plant._registers.visible and plant._chrome.visible and plant._controls.visible
+			and app.station_session.state.export_state() == app._graphics_isolation_baseline, "Reclamation frozen mimic omission preserves other layers and station truth")
+		app._graphics_isolation.index = reclamation_case + 1
+		app._begin_graphics_isolation_case()
+		plant = app._logistics_page
+		check(plant._mimic.visible and not plant._registers.visible and plant._chrome.visible, "Reclamation register omission independent of mimic")
+		app._graphics_isolation.index = reclamation_case + 2
+		app._begin_graphics_isolation_case()
+		plant = app._logistics_page
+		check(plant._mimic.visible and plant._registers.visible and plant.isolation_omit == "none", "Reclamation full repeat restores ordinary layers")
+		app._graphics_isolation.index = reclamation_case - 2
+		app._begin_graphics_isolation_case()
+		plant = app._logistics_page
+		check(not app.station_session.is_config_paused() and plant._mimic.visible and plant._registers.visible, "Reclamation normal comparison uses full instrument and actual advancement")
 	app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 3
 	app._begin_graphics_isolation_case()
 	check(app._logistics_page.lettering_backend() == "native" and app._logistics_page.rail_backend() == "mask_atlas"

@@ -36,6 +36,9 @@ const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
 var maintenance_service_provider: Callable
 var _maintenance: MaintenanceOverlay
 
+var presentation_profiler: Callable
+# Detached graphical isolation only; never a player rendering preference.
+var isolation_omit := "none"
 var _chrome: Node2D
 var _chrome_key: Array = []
 var _mimic: Node2D
@@ -63,6 +66,8 @@ func _ready() -> void:
 	_mimic = _make_layer("ProcessSchematic", _draw_mimic)
 	_registers = _make_layer("ObservedRegisters", _draw_registers)
 	_motion = _make_layer("MaterialTraces", _draw_motion)
+	_mimic.visible = isolation_omit != "reclamation_mimic"
+	_registers.visible = isolation_omit != "reclamation_registers"
 	_controls = Node2D.new()
 	add_child(_controls)
 	for id in Plant.IDS:
@@ -95,9 +100,17 @@ func _ready() -> void:
 func _make_layer(label: String, callback: Callable) -> Node2D:
 	var layer := Node2D.new()
 	layer.name = label
-	layer.draw.connect(callback)
+	layer.draw.connect(_profile_draw.bind(label, callback))
 	add_child(layer)
 	return layer
+
+func _profile_draw(label: String, callback: Callable) -> void:
+	var capture: Profiler = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.reclamation.draw." + label)
+	callback.call()
+	if capture != null:
+		capture.end_scope()
 
 func _new_button(bounds: Rect2, label: String) -> CommandButton:
 	var button := CommandButton.new()
@@ -550,7 +563,7 @@ func _draw_plant_header() -> void:
 	_ink(target, Vector2(0, 17), "RECLAMATION CENTER", 20, "text_bright")
 	_ink(target, Vector2(0, 32), "MATERIAL PROCESSING / LOGISTICS", 11, "muted")
 	var labels := ["PRODUCTION", "DEL / DEMAND", "UNSERVED"]
-	var values := ["ISOLATED TEST" if _readings.get("production_available", false) else "NOT COMMISSIONED",
+	var values := ["ENABLED" if _readings.get("production_available", false) else "INHIBITED",
 		"%.1f / %.1f kW" % [power.x, power.y], "%.1f kW" % maxf(0.0, power.y - power.x)]
 	var roles := ["muted", "warning" if limited else "accent", "warning" if limited else "muted"]
 	for i in range(3):
@@ -711,7 +724,7 @@ func _export_status_rows(reading: Dictionary) -> Array:
 	elif not transfer.get("reporting", false):
 		phase = "NO TELEMETRY"
 	elif not reading.get("production_available", false):
-		phase = "NOT COMMISSIONED"
+		phase = "INHIBITED"
 	elif exp.get("status") == "OFF":
 		phase = "EXPORT OFF"
 	elif not exp.get("reporting", false):

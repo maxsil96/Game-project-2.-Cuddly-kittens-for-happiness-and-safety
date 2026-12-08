@@ -2372,6 +2372,31 @@ func _test_logistics_navigation() -> void:
 				and plant._enable_button.position.y + plant._enable_button.size.y <= plant._plant_lamp_rect(0).position.y
 				and plant._enable_button.position.x < plant._line_lamp_rect(0, 0).position.x, "Reclamation annunciators share bottom edge and plant command is above its matrix")
 			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y, "Reclamation returns label below hopper")
+			check(plant._hopper_polygon(0).is_empty() and plant._hopper_hatch_at(0).is_empty()
+				and not plant._hopper_hatch.is_empty(), "Reclamation empty hopper has no fill, fixed hatch prepared")
+			var hatch_before: PackedVector2Array = plant._hopper_hatch.duplicate()
+			for units in [1, 25, 50, 100, 150, 200]:
+				var level: float = plant._hopper_level(units)
+				var polygon: PackedVector2Array = plant._hopper_polygon(units)
+				var hatch: PackedVector2Array = plant._hopper_hatch_at(units)
+				check(polygon.size() >= 4 and is_equal_approx(polygon[0].y, level)
+					and level >= ReclamationInstrument.HATCH_TOP and level < ReclamationInstrument.HATCH_BOTTOM, "Reclamation proportional hopper level")
+				var inside := hatch.size() % 2 == 0
+				for point in hatch:
+					var span: Vector2 = plant._hopper_span(point.y)
+					inside = inside and point.y >= level - 0.002 and point.y <= ReclamationInstrument.HATCH_BOTTOM + 0.002
+					inside = inside and point.x >= span.x - 0.002 and point.x <= span.y + 0.002
+				check(inside and (units < 200 or hatch == hatch_before), "Reclamation hatch remains clipped to vessel and observed level")
+			check(plant._hopper_hatch == hatch_before, "Reclamation hatch lattice stays fixed across fill levels")
+			for i in range(6):
+				var lamp: Rect2 = plant._plant_lamp_rect(i)
+				check(ReclamationInstrument.PLANT_PLATE.encloses(lamp)
+					and lamp.encloses(plant._lamp_face_rect(lamp)), "Reclamation plant window recessed inside plate")
+			for i in range(4):
+				for row in range(3):
+					var lamp: Rect2 = plant._line_lamp_rect(i, row)
+					check(ReclamationInstrument.LINE_PLATE.encloses(lamp)
+						and lamp.encloses(plant._lamp_face_rect(lamp)), "Reclamation line window recessed inside plate")
 			var axis: float = ReclamationInstrument.HOPPER.get_center().y
 			check(ReclamationInstrument.RECLAIM.get_center().y == axis
 				and ReclamationInstrument.EXPORT.get_center().y == axis

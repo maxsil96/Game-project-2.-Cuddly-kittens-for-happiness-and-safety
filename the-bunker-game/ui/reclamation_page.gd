@@ -15,6 +15,13 @@ const EQUIPMENT_CONTROL := Rect2(12, 346, 180, 24)
 const PREPARED_BUS_X := 510.0
 const STRATEGIC_BUS_X := 530.0
 const LAMP_BOTTOM := 434.0
+const PLANT_PLATE := Rect2(8, 380, 434, 58)
+const LINE_PLATE := Rect2(456, 380, 487, 58)
+# Inset fill coordinates inside the existing tapered vessel outline.
+const HATCH_TOP := 42.0
+const HATCH_SHOULDER := 115.0
+const HATCH_BOTTOM := 129.0
+const HATCH_STEP := 7
 const ANNUNCIATOR_RULE_Y := 376.0
 const PREPARE_BUS_X := 379.0
 const OUTPUT_BUS_X := 798.0
@@ -33,6 +40,7 @@ var _enable_button: CommandButton
 var selected_id := ""
 var _feedback := ""
 var _flow_routes: Array[PackedVector2Array] = []
+var _hopper_hatch := PackedVector2Array()
 var _phase := 0.0
 var _motion_rate := 0
 
@@ -40,6 +48,7 @@ func _init(palette: String = "amber") -> void:
 	super(palette, SERVICE)
 
 func _ready() -> void:
+	_prepare_hopper_hatch()
 	_mimic = _make_layer("ProcessSchematic", _draw_mimic)
 	_registers = _make_layer("ObservedRegisters", _draw_registers)
 	_motion = _make_layer("MaterialTraces", _draw_motion)
@@ -258,6 +267,134 @@ func _plant_lamp_rect(index: int) -> Rect2:
 func _line_lamp_rect(index: int, row: int) -> Rect2:
 	return Rect2(460 + index * 121, LAMP_BOTTOM - 52 + row * 18, 116, 16)
 
+# Fixed metal mounting plates and the recessed edges of each lamp are
+# part of the static schematic, not reconstructed for telemetry updates.
+func _bevel(target: CanvasItem, bounds: Rect2, recessed: bool) -> void:
+	var base := _color("panel_alt")
+	var light := base.lerp(Color.WHITE, 0.24)
+	var dark := base.lerp(Color.BLACK, 0.50)
+	var upper := dark if recessed else light
+	var lower := light if recessed else dark
+	var tl := bounds.position
+	var br := bounds.end - Vector2.ONE
+	var tr := Vector2(br.x, tl.y)
+	var bl := Vector2(tl.x, br.y)
+	target.draw_rect(bounds, base)
+	target.draw_line(bl, tl, upper)
+	target.draw_line(tl, tr, upper)
+	target.draw_line(tr, br, lower)
+	target.draw_line(br, bl, lower)
+
+func _lamp_face_rect(bounds: Rect2) -> Rect2:
+	return bounds.grow(-2.0)
+
+func _draw_annunciator_frames() -> void:
+	_bevel(_mimic, PLANT_PLATE, false)
+	_bevel(_mimic, LINE_PLATE, false)
+	for i in range(6):
+		_bevel(_mimic, _plant_lamp_rect(i), true)
+	for i in range(4):
+		for row in range(3):
+			_bevel(_mimic, _line_lamp_rect(i, row), true)
+
+# The hatch has an anchored lattice; only the level truncates its lines.
+# All of these geometry helpers use local vessel coordinates until drawing.
+func _hopper_span(y: float) -> Vector2:
+	var taper := clampf((y - HATCH_SHOULDER) / (HATCH_BOTTOM - HATCH_SHOULDER), 0.0, 1.0)
+	return Vector2(lerpf(18.0, 44.0, taper), lerpf(112.0, 86.0, taper))
+
+func _hopper_level(units: int) -> float:
+	return lerpf(HATCH_BOTTOM, HATCH_TOP, clampf(float(units) / 200.0, 0.0, 1.0))
+
+func _hopper_polygon(units: int) -> PackedVector2Array:
+	var polygon := PackedVector2Array()
+	if units <= 0:
+		return polygon
+	var top := _hopper_level(units)
+	var span := _hopper_span(top)
+	var base := _hopper_span(HATCH_BOTTOM)
+	polygon.append(Vector2(span.x, top))
+	polygon.append(Vector2(span.y, top))
+	if top < HATCH_SHOULDER:
+		var shoulder := _hopper_span(HATCH_SHOULDER)
+		polygon.append(Vector2(shoulder.y, HATCH_SHOULDER))
+	polygon.append(Vector2(base.y, HATCH_BOTTOM))
+	polygon.append(Vector2(base.x, HATCH_BOTTOM))
+	if top < HATCH_SHOULDER:
+		var shoulder := _hopper_span(HATCH_SHOULDER)
+		polygon.append(Vector2(shoulder.x, HATCH_SHOULDER))
+	return polygon
+
+func _prepare_hopper_hatch() -> void:
+	_hopper_hatch.clear()
+	var polygon := _hopper_polygon(200)
+	# Intersect two families of fixed 45-degree lines with the convex
+	# silhouette once. The result is a packed list of ordered endpoints.
+	for direction in [-1.0, 1.0]:
+		for offset in range(-120, 246, HATCH_STEP):
+			var start := Vector2(float(offset), 0.0)
+			var finish := Vector2(float(offset) + float(direction) * HOPPER.size.y, HOPPER.size.y)
+			var first := Vector2.ZERO
+			var last := Vector2.ZERO
+			var count := 0
+			for i in range(polygon.size()):
+				var crossing: Variant = Geometry2D.segment_intersects_segment(start, finish, polygon[i], polygon[(i + 1) % polygon.size()])
+				if crossing == null:
+					continue
+				var at: Vector2 = crossing
+				if count == 0:
+					first = at
+					last = at
+				else:
+					if at.y < first.y:
+						first = at
+					if at.y > last.y:
+						last = at
+				count += 1
+			if count >= 2 and last.y - first.y > 0.001:
+				_hopper_hatch.append(first)
+				_hopper_hatch.append(last)
+
+func _hopper_hatch_at(units: int) -> PackedVector2Array:
+	if units >= 200:
+		return _hopper_hatch.duplicate()
+	var result := PackedVector2Array()
+	if units <= 0:
+		return result
+	var top := _hopper_level(units)
+	for i in range(0, _hopper_hatch.size(), 2):
+		var first := _hopper_hatch[i]
+		var last := _hopper_hatch[i + 1]
+		if last.y <= top:
+			continue
+		if first.y < top:
+			first = first.lerp(last, (top - first.y) / (last.y - first.y))
+		result.append(first)
+		result.append(last)
+	return result
+
+func _draw_hopper_fill(units: int, known: bool) -> void:
+	var target := _registers
+	if not known:
+		var label := "NO TELEMETRY"
+		var width := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		_ink(target, HOPPER.position + Vector2(65.0 - width * 0.5, 85), label, 10, "muted")
+		return
+	if units <= 0:
+		return
+	var polygon := _hopper_polygon(units)
+	var hatch := _hopper_hatch_at(units)
+	for i in range(polygon.size()):
+		polygon[i] += HOPPER.position
+	for i in range(hatch.size()):
+		hatch[i] += HOPPER.position
+	target.draw_colored_polygon(polygon, _color("panel_alt"))
+	if not hatch.is_empty():
+		target.draw_multiline(hatch, _color("border_bright"), 1.0)
+	var top := _hopper_level(units)
+	var span := _hopper_span(top)
+	target.draw_line(HOPPER.position + Vector2(span.x, top), HOPPER.position + Vector2(span.y, top), _color("accent"))
+
 func _draw_mimic() -> void:
 	var target := _mimic
 	_box(target, Rect2(4, 2, 952, 36))
@@ -318,6 +455,9 @@ func _draw_mimic() -> void:
 	for point in [Vector2(16, 40), Vector2(114, 40), Vector2(114, 117), Vector2(87, 131), Vector2(43, 131), Vector2(16, 117), Vector2(16, 40)]:
 		outline.append(HOPPER.position + point)
 	target.draw_polyline(outline, _color("border_bright"), 1.0)
+	for units in [50, 100, 150]:
+		var y := _hopper_level(units)
+		target.draw_line(HOPPER.position + Vector2(117, y), HOPPER.position + Vector2(123, y), _color("muted"))
 	_box(target, RECLAIM, "border_bright")
 	_ink(target, RECLAIM.position + Vector2(8, 20), "RCL-01", 17, "text_bright")
 	_ink(target, RECLAIM.position + Vector2(8, 35), "RECLAIMATOR", 11, "muted")
@@ -328,6 +468,7 @@ func _draw_mimic() -> void:
 	var export_x := EXPORT.get_center().x
 	_pipe([Vector2(export_x, EXPORT.end.y), Vector2(export_x, EXPORT.end.y + 35), Vector2(EXPORT.end.x, EXPORT.end.y + 35)])
 	_ink(target, Vector2(EXPORT.position.x + 37, EXPORT.end.y + 49), "TO WAREHOUSE >", 11, "muted")
+	_draw_annunciator_frames()
 	# A thin division rule with inset equipment labels, no bank headings.
 	target.draw_line(Vector2(12, ANNUNCIATOR_RULE_Y), Vector2(948, ANNUNCIATOR_RULE_Y), _color("border"))
 	for i in range(4):
@@ -366,12 +507,16 @@ func _status_role(entry: Dictionary) -> String:
 
 func _lamp(bounds: Rect2, legend: String, active: bool, role: String, known: bool = true) -> void:
 	var target := _registers
-	target.draw_rect(bounds, _color(role) if active else _color("panel"))
-	target.draw_rect(bounds, _color(role) if active else _color("border"), false)
+	var inner := _lamp_face_rect(bounds)
+	var face := _color(role) if active else _color("panel").lerp(_color("panel_alt"), 0.45)
+	target.draw_rect(inner, face)
+	# A narrow reflection and dark lower lip suggest a translucent lens.
+	target.draw_line(inner.position, inner.position + Vector2(inner.size.x - 1.0, 0), face.lerp(Color.WHITE, 0.17))
+	target.draw_line(Vector2(inner.position.x, inner.end.y - 1.0), inner.end - Vector2.ONE, face.lerp(Color.BLACK, 0.22))
 	var ink := "background" if active else ("muted" if known else "border_bright")
 	var value := legend if known or active else legend + " ?"
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	_ink(target, bounds.get_center() + Vector2(-width * 0.5, 3), value, 10, ink)
+	_ink(target, inner.get_center() + Vector2(-width * 0.5, 3), value, 10, ink)
 
 func _draw_registers() -> void:
 	var target := _registers
@@ -392,10 +537,7 @@ func _draw_registers() -> void:
 	var raw: Dictionary = _readings.get("raw", {})
 	var raw_known: bool = raw.get("reporting", false)
 	_ink(target, HOPPER.position + Vector2(16, 155), "%03d / 200" % raw.total if raw_known else "--- / 200", 15, "accent" if raw_known else "muted")
-	if raw_known:
-		var blocks := ceili(float(raw.total) / 5.0)
-		for i in range(mini(40, blocks)):
-			target.draw_rect(Rect2(HOPPER.position + Vector2(26 + (i % 10) * 8, 112 - floori(float(i) / 10.0) * 8), Vector2(6, 6)), _color("border_bright"))
+	_draw_hopper_fill(int(raw.get("total", 0)), raw_known)
 	var rcl := _entry(Plant.RCL)
 	var rcl_job: Dictionary = rcl.get("work", {})
 	_ink(target, RECLAIM.position + Vector2(10, 150), "PREPARE %02d RAW" % rcl_job.units if not rcl_job.is_empty() else "NO ACTIVE BATCH" if rcl.get("reporting", false) else "NO TELEMETRY", 11, "muted")

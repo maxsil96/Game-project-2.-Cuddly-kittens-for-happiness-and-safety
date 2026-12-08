@@ -2364,6 +2364,19 @@ func _test_logistics_navigation() -> void:
 			check(plant is ReclamationInstrument and plant._targets.size() == 7, "Reclamation live process mimic represents all seven assemblies")
 			check(plant._readings == app.station_session.state.reclamation_readings() and not plant.is_processing(), "Reclamation uses detached observations and idle animation stops")
 			await process_frame
+			check(plant._chrome.position == Vector2.ZERO and is_equal_approx(plant._chrome.scale.x, ElectricalOverview.header_scale(plant.size.x))
+				and plant._offset.y + 38.0 * plant._scale >= 38.0 * plant._chrome.scale.x - 0.01
+				and is_equal_approx(plant._offset.y + 440.0 * plant._scale, plant.size.y), "Reclamation header anchored like Electrical and body clears header")
+			check(plant._operation_detail({"reporting": true, "admission": {"reason": "MFG. DELAY", "remaining": 84}}) == "MFG. DELAY / 01:24", "Reclamation admission countdown formatting")
+			var lamp_reading := {"equipment": {"EXP-01": {"reporting": true, "status": "STANDBY"}}, "transfer": {"reporting": true, "phase": "WAIT RECEIPT"}, "finished": {"reporting": true, "total": 15, "reserved": 5}}
+			var lamps: Dictionary = plant._plant_annunciators(lamp_reading)
+			check(lamps.flags[2] and lamps.flags[3] and lamps.known[2] and lamps.known[3], "Carrier blockage and fully committed staging light annunciators")
+			lamp_reading.transfer.phase = "RECEIPT PAUSED"
+			check(plant._plant_annunciators(lamp_reading).flags[2], "Interrupted receiving lights export blocked")
+			lamp_reading.transfer.phase = "IN TRANSIT"
+			lamp_reading.finished.reserved = 4
+			lamps = plant._plant_annunciators(lamp_reading)
+			check(not lamps.flags[2] and not lamps.flags[3], "Moving carrier and available staging clear annunciators")
 			for button in plant._targets.values():
 				check(app.shell.content.get_global_rect().grow(1.0).encloses(button.get_global_rect()), "Reclamation equipment target stays inside workspace")
 			_tap_button_signals(plant._targets["RCL-01"])
@@ -2460,6 +2473,24 @@ func _test_logistics_navigation() -> void:
 	check(app.page == "logistics_reclamation", "Hidden reclamation cancels held shortcut")
 	_tap_button_signals(warehouse_link)
 	check(app.page == "logistics_warehouse", "Reclamation warehouse shortcut opens live warehouse")
+	var warehouse = app._logistics_page
+	var upstream: Button = warehouse.hit_buttons["link:logistics_reclamation"]
+	var downstream: Button = warehouse.hit_buttons["link:logistics_service"]
+	upstream.pressed.emit()
+	check(app.page == "logistics_warehouse", "Warehouse upstream shortcut requires captured press")
+	warehouse.set_maintenance_mode(true)
+	warehouse.facility_requested.emit("logistics_service")
+	check(app.page == "logistics_warehouse", "Maintenance mode blocks warehouse navigation commands")
+	warehouse.set_maintenance_mode(false)
+	_tap_button_signals(upstream)
+	check(app.page == "logistics_reclamation", "Warehouse receiving shortcut opens reclamation")
+	warehouse.facility_requested.emit("logistics_service")
+	check(app.page == "logistics_reclamation", "Stale warehouse source cannot navigate")
+	_tap_button_signals(app._logistics_page._warehouse_button)
+	warehouse = app._logistics_page
+	downstream = warehouse.hit_buttons["link:logistics_service"]
+	_tap_button_signals(downstream)
+	check(app.page == "logistics_service", "Warehouse dispatch shortcut opens service center")
 	app._dispatch(7)
 	check(app.page == "logistics", "Warehouse shortcut preserves fixed BACK parent")
 	if is_instance_valid(source):

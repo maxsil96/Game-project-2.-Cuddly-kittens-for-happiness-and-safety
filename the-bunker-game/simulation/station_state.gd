@@ -256,10 +256,18 @@ func _advance_reclamation_transfer(receipt_at_start: bool) -> void:
 			"serial": ready.serial, "remaining": RECLAMATION_TRANSIT_SECONDS}
 
 func reclamation_readings() -> Dictionary:
-	var result := reclamation.readings(reclamation_allocation(), _reclamation_preview)
+	var plant_supply := reclamation_allocation()
+	var warehouse_supply := warehouse_allocation()
+	var result := reclamation.readings(plant_supply, _reclamation_preview)
+	var capacity := _reclamation_capacity_inputs()
+	var warehouse_reporting := warehouse.stock_reporting(warehouse_supply)
+	for id in [Reclamation.RCL] + Reclamation.LINES:
+		var observation := reclamation.admission_observation(id, capacity.stored, capacity.allowance, scenario_seconds(), plant_supply, _reclamation_preview, warehouse_reporting)
+		if not observation.is_empty():
+			result.equipment[id]["admission"] = observation
 	# Endpoint telemetry is necessary for the transfer register. No
 	# invented carrier reports when both endpoints are unpowered.
-	var receiver_supplied := _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_allocation())
+	var receiver_supplied := _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_supply)
 	var reporting: bool = result.equipment[Reclamation.EXP].reporting or receiver_supplied
 	result["transfer"] = {"reporting": reporting}
 	if reporting:

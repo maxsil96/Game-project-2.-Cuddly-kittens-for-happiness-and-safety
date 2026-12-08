@@ -788,6 +788,7 @@ func _render_page() -> void:
 		warehouse.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(warehouse)
 		warehouse.equipment_command_requested.connect(_warehouse_command.bind(warehouse))
+		warehouse.facility_requested.connect(_open_logistics_facility.bind(warehouse))
 		warehouse.maintenance_service_provider = func(target: String) -> Dictionary:
 			return station_session.state.equipment_service_reading(target)
 		warehouse.maintenance_service_requested.connect(_dispatch_maintenance_service.bind(warehouse))
@@ -1409,7 +1410,8 @@ func _open_logistics_facility(destination: String, source: LogisticsPage) -> voi
 		return
 	var from_overview := page == "logistics" and destination in LogisticsPage.FACILITIES
 	var from_reclamation := page == ReclamationPage.SERVICE and source is ReclamationPage and destination == WarehousePage.SERVICE
-	if not from_overview and not from_reclamation:
+	var from_warehouse := page == WarehousePage.SERVICE and source is WarehousePage and not (source as WarehousePage).maintenance_active() and destination in [ReclamationPage.SERVICE, ServiceCenterPage.SERVICE]
+	if not from_overview and not from_reclamation and not from_warehouse:
 		return
 	page = destination
 	_render()

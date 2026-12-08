@@ -37,7 +37,24 @@ static func _seed_return(owner: Plant, category: String, units: int, now: int) -
 	var job := owner.ready_handoff(Plant.IMP)
 	return not job.is_empty() and owner.accept_handoff(Plant.IMP, job)
 
+static func _check_admission_observations(check: Callable) -> void:
+	var owner := Plant.new()
+	var stored := _counts(80)
+	var allowance := _counts(20)
+	owner.reconcile(stored, allowance, _supply(owner), 0)
+	var before := owner.export_state()
+	var reading := owner.admission_observation(P1, stored, allowance, 36, _supply(owner), true, true)
+	check.call(reading == {"reason": "MFG. DELAY", "remaining": 84}, "Reclamation idle assessment uses actual manufacturing deadline")
+	check.call(owner.admission_observation(Plant.RCL, stored, allowance, 36, _supply(owner), true, true) == {"reason": "RAW HOPPER EMPTY"}, "Reclaimator reports empty raw hopper")
+	check.call(owner.admission_observation(P1, stored, allowance, 36, _supply(owner), true, false) == {"reason": "WAREHOUSE NO DATA"}, "Reclamation does not disclose unobserved warehouse constraints")
+	check.call(owner.admission_observation(P1, stored, allowance, 36, _supply(owner, [P1]), true, true).is_empty(), "Shed line has no live admission observation")
+	check.call(owner.admission_observation(P1, _counts(100), _counts(0), 36, _supply(owner), true, true) == {"reason": "STOCK TARGET MET"}, "Reclamation full racks distinguished from commitments")
+	check.call(owner.admission_observation(P1, stored, _counts(0), 36, _supply(owner), true, true) == {"reason": "STOCK COMMITTED"}, "Reclamation commitments distinguished from physical stock")
+	check.call(owner.admission_observation(P1, stored, allowance, 120, _supply(owner, [Plant.IMP]), true, true) == {"reason": "IMPORT UNAVAILABLE"}, "Expired delay and unavailable import inhibit manufacture")
+	check.call(owner.export_state() == before, "Admission diagnostics never mutate owner or reservations")
+
 static func run(check: Callable) -> void:
+	_check_admission_observations(check)
 	var owner := Plant.new()
 	var stored := _counts(100)
 	var allowance := _counts(0)

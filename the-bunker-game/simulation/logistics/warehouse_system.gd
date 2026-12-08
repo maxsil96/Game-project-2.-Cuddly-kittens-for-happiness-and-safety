@@ -936,10 +936,14 @@ func advance_interval(allocation: Dictionary, now: int = 0) -> bool:
 # model permits rack stock reporting while at least one ordinary warehouse
 # mechanism is supplied. Individual machine job details require its supply.
 # No latent fault/repair evidence or fake maintenance progress is reported.
-func readings(allocation: Dictionary) -> Dictionary:
-	var reporting := false
+func stock_reporting(allocation: Dictionary) -> bool:
 	for id in ORDINARY_CONSUMERS:
-		reporting = reporting or _supplied(id, allocation)
+		if _supplied(id, allocation):
+			return true
+	return false
+
+func readings(allocation: Dictionary) -> Dictionary:
+	var reporting := stock_reporting(allocation)
 	var result := {"reporting": reporting, "racks": [], "equipment": {}}
 	var inventory := _inventory.export_state() if reporting else {}
 	for i in range(Inventory.CATEGORIES.size()):

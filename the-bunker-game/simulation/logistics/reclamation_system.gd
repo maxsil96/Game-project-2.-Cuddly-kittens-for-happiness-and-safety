@@ -283,8 +283,11 @@ func _admit_rcl(stored: Dictionary) -> void:
 		_state.rcl_cursor = (CATEGORIES.find(selected) + 1) % 4
 	_state.rcl_preferred = not use_preferred
 
+func _uncommitted_requirement(category: String, allowance: Dictionary) -> int:
+	return int(allowance[category]) - committed_output(category)
+
 func _line_candidate(category: String, allowance: Dictionary, now: int, feed: bool) -> Dictionary:
-	var units := mini(5, mini(_finished_space(), int(allowance[category]) - committed_output(category)))
+	var units := mini(5, mini(_finished_space(), _uncommitted_requirement(category, allowance)))
 	if units <= 0:
 		return {}
 	var prepared := _available_prepared(category)
@@ -452,6 +455,57 @@ func valid_station_boundary(stored: Dictionary, allowance: Dictionary, productio
 			if not _machine(id).work.is_empty():
 				return false
 	return true
+
+# Read-only assessment of the same admission predicates as the scheduler.
+# Only project this for a powered idle machine. Never advance or reserve here.
+func admission_observation(id: String, stored: Dictionary, allowance: Dictionary, now: int, allocation: Dictionary, production_available: bool, warehouse_reporting: bool) -> Dictionary:
+	if id != RCL and id not in LINES:
+		return {}
+	if not _supplied(id, allocation) or not _idle_primary(id):
+		return {}
+	if not production_available:
+		return {"reason": "NOT COMMISSIONED"}
+	if id == RCL:
+		if _total(_state.raw) == 0:
+			return {"reason": "RAW HOPPER EMPTY"}
+		for category in CATEGORIES:
+			if _rcl_candidate(category) > 0:
+				return {"reason": "READY"}
+		return {"reason": "PREPARED BUFFERS FULL"}
+	if not warehouse_reporting:
+		return {"reason": "WAREHOUSE NO DATA"}
+	@warning_ignore("integer_division")
+	var base := (LINES.find(id) / 2) * 2
+	var feed := _feed_open() and _supplied(IMP, allocation) and not _machine(IMP).shutdown
+	var required := false
+	var full := true
+	var delay := -1
+	var waiting_import := false
+	for index in range(base, base + 2):
+		var category: String = CATEGORIES[index]
+		full = full and int(stored[category]) == Inventory.CAPACITY
+		if _uncommitted_requirement(category, allowance) <= 0:
+			continue
+		required = true
+		if not _line_candidate(category, allowance, now, feed).is_empty():
+			return {"reason": "READY"}
+		if _available_prepared(category) > 0:
+			continue
+		var deadline: int = _state.deadline[category]
+		if deadline > now:
+			var remaining := deadline - now
+			delay = remaining if delay < 0 else mini(delay, remaining)
+		else:
+			waiting_import = true
+	if not required:
+		return {"reason": "STOCK TARGET MET" if full else "STOCK COMMITTED"}
+	if _finished_space() <= 0:
+		return {"reason": "OUTPUT STAGE FULL"}
+	if waiting_import:
+		return {"reason": "IMPORT UNAVAILABLE"}
+	if delay >= 0:
+		return {"reason": "MFG. DELAY", "remaining": delay}
+	return {"reason": "AWAITING FEEDSTOCK"}
 
 # Detached live telemetry, distinct from physical truth and saved evidence.
 # A powered reporting path is required for numeric material quantities.

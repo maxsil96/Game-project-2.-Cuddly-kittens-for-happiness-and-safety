@@ -32,6 +32,8 @@ const PLANT_LAMPS := ["IMPORT FAULT", "RCL FAULT", "EXPORT BLOCKED", "STAGE FULL
 const LINE_LAMPS := ["SHUTDOWN", "FAULT", "RESTORING"]
 signal equipment_command_requested(action: String, target: String, value: String)
 
+var _chrome: Node2D
+var _chrome_key: Array = []
 var _mimic: Node2D
 var _registers: Node2D
 var _motion: Node2D
@@ -53,6 +55,7 @@ func _init(palette: String = "amber") -> void:
 
 func _ready() -> void:
 	_prepare_hopper_hatch()
+	_chrome = _make_layer("ReclamationHeader", _draw_plant_header)
 	_mimic = _make_layer("ProcessSchematic", _draw_mimic)
 	_registers = _make_layer("ObservedRegisters", _draw_registers)
 	_motion = _make_layer("MaterialTraces", _draw_motion)
@@ -116,11 +119,19 @@ func _new_button(bounds: Rect2, label: String) -> CommandButton:
 	return button
 
 func _layout() -> void:
-	_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
-	_offset = (size - CANVAS * _scale) * 0.5
+	var chrome := overview_chrome_scale(size.x)
+	var header_pixels := OVERVIEW_HEADER_HEIGHT * chrome
+	var body_height := CANVAS.y - OVERVIEW_HEADER_HEIGHT
+	var available := maxf(0.0, size.y - header_pixels)
+	_scale = maxf(0.001, minf(size.x / CANVAS.x, available / body_height))
+	_offset = Vector2((size.x - CANVAS.x * _scale) * 0.5,
+		header_pixels + (available - body_height * _scale) - OVERVIEW_HEADER_HEIGHT * _scale)
 	for layer in [_mimic, _registers, _motion, _controls]:
 		if is_instance_valid(layer):
 			_set_layer_transform(layer, _offset, _scale)
+	if is_instance_valid(_chrome):
+		_set_layer_transform(_chrome, Vector2.ZERO, chrome)
+		_sync_plant_header()
 
 func _draw() -> void:
 	pass # Children own the three independent retained layers.
@@ -185,6 +196,7 @@ func refresh(reading: Dictionary, rate: int = 0) -> void:
 		_sync_controls()
 		_rebuild_flows()
 		_registers.queue_redraw()
+		_sync_plant_header()
 	_visibility()
 
 func _visibility() -> void:
@@ -406,11 +418,43 @@ func _draw_hopper_fill(units: int, known: bool) -> void:
 	var span := _hopper_span(top)
 	target.draw_line(HOPPER.position + Vector2(span.x, top), HOPPER.position + Vector2(span.y, top), _color("accent"))
 
+func _plant_power() -> Vector2:
+	var totals := Vector2.ZERO
+	for id in Plant.IDS:
+		var entry := _entry(id)
+		totals.x += float(entry.get("delivered_kw", 0.0))
+		totals.y += float(entry.get("requested_kw", 0.0))
+	return totals
+
+func _sync_plant_header() -> void:
+	if not is_instance_valid(_chrome):
+		return
+	var key: Array = [overview_right_shift(size.x), _plant_power(), _readings.get("production_available", false), not _readings.is_empty()]
+	if key != _chrome_key:
+		_chrome_key = key
+		_chrome.queue_redraw()
+
+func _draw_plant_header() -> void:
+	var target := _chrome
+	var shift := overview_right_shift(size.x)
+	var power := _plant_power()
+	var known := not _readings.is_empty()
+	var limited := power.x + Plant.EPS < power.y
+	_ink(target, Vector2(0, 17), "RECLAMATION CENTER", 20, "text_bright")
+	_ink(target, Vector2(0, 32), "MATERIAL PROCESSING / LOGISTICS", 11, "muted")
+	var labels := ["PRODUCTION", "DEL / DEMAND", "UNSERVED"]
+	var values := ["ISOLATED TEST" if _readings.get("production_available", false) else "NOT COMMISSIONED",
+		"%.1f / %.1f kW" % [power.x, power.y], "%.1f kW" % maxf(0.0, power.y - power.x)]
+	var roles := ["muted", "warning" if limited else "accent", "warning" if limited else "muted"]
+	for i in range(3):
+		var rect := overview_summary_rect(i, size.x)
+		target.draw_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
+		_right_ink(target, Vector2(rect.end.x, 12), labels[i], 10, "muted")
+		_right_ink(target, Vector2(rect.end.x, 30), values[i] if known else "--", 15 if i > 0 else 12, roles[i])
+	target.draw_line(Vector2(0, 37), Vector2(CANVAS.x + shift, 37), _color("border"))
+
 func _draw_mimic() -> void:
 	var target := _mimic
-	_box(target, Rect2(4, 2, 952, 36))
-	_ink(target, Vector2(14, 17), "RECLAMATION CENTER", 17, "text_bright")
-	_ink(target, Vector2(14, 31), "MERIDIAN / LOGISTICS", 11, "muted")
 	for section in [[12, "01 / MATERIAL INTAKE"], [170, "02 / PREPARATION"], [392, "03 / PREPARED FEED"], [542, "04 / PRODUCTION"], [814, "05 / DISPATCH"]]:
 		_ink(target, Vector2(section[0], 51), section[1], 10, "muted")
 	_box(target, DEPOT_TERMINAL)
@@ -581,29 +625,54 @@ func _draw_export_status() -> void:
 	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 61), rows[2], 10, "text_bright")
 	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 74), rows[3], 10, "muted")
 
+func _operation_detail(entry: Dictionary) -> String:
+	if entry.get("status") == "OFF":
+		return "DISABLED"
+	if entry.get("blocked_cause") == "POWER":
+		return "POWER LIMITED"
+	if not entry.get("reporting", false):
+		return "NO TELEMETRY"
+	var maintenance: Dictionary = entry.get("maintenance", {})
+	if not maintenance.is_empty():
+		return "%s / %02d s" % [maintenance.get("phase", "SERVICE"), int(maintenance.get("remaining", 0))]
+	if entry.has("blocked_cause"):
+		return str(entry.blocked_cause)
+	var admission: Dictionary = entry.get("admission", {})
+	if admission.has("remaining"):
+		var seconds := int(admission.remaining)
+		return "%s / %02d:%02d" % [admission.reason, floori(float(seconds) / 60.0), seconds % 60]
+	return str(admission.get("reason", "NO ACTIVE BATCH"))
+
+func _plant_annunciators(reading: Dictionary) -> Dictionary:
+	var equipment: Dictionary = reading.get("equipment", {})
+	var imp: Dictionary = equipment.get(Plant.IMP, {})
+	var rcl: Dictionary = equipment.get(Plant.RCL, {})
+	var exp: Dictionary = equipment.get(Plant.EXP, {})
+	var transfer: Dictionary = reading.get("transfer", {})
+	var finished: Dictionary = reading.get("finished", {})
+	var limited := false
+	for entry in equipment.values():
+		limited = limited or float(entry.get("delivered_kw", 0.0)) + Plant.EPS < float(entry.get("requested_kw", 0.0))
+	var blocked: bool = exp.get("status") == "BLOCKED" or (transfer.get("reporting", false) and transfer.get("phase") in ["WAIT RECEIPT", "RECEIPT PAUSED"])
+	var stage_full: bool = finished.get("reporting", false) and int(finished.get("total", 0)) + int(finished.get("reserved", 0)) >= Plant.FINISHED_CAPACITY
+	return {"flags": [imp.get("status") == "FAULT", rcl.get("status") == "FAULT", blocked, stage_full, limited, imp.get("status") in ["OFF", "FAULT", "UNAVAILABLE"]],
+		"known": [imp.get("reporting", false), rcl.get("reporting", false), blocked or (exp.get("reporting", false) and transfer.get("reporting", false)), finished.get("reporting", false), not reading.is_empty(), not imp.is_empty()]}
+
 func _draw_registers() -> void:
 	var target := _registers
-	var requested := 0.0
-	var delivered := 0.0
-	var limited := false
 	for id in Plant.IDS:
 		var entry := _entry(id)
-		requested += float(entry.get("requested_kw", 0.0))
-		delivered += float(entry.get("delivered_kw", 0.0))
-		limited = limited or float(entry.get("delivered_kw", 0.0)) + Plant.EPS < float(entry.get("requested_kw", 0.0))
 		var bounds := _equipment_rect(id)
 		_right_ink(target, Vector2(bounds.end.x - 6, bounds.position.y + 15), entry.get("status", "UNAVAILABLE"), 10, _status_role(entry))
 		if id == selected_id:
 			target.draw_rect(bounds.grow(2), _color("text_bright"), false, 1.0)
-	_right_ink(target, Vector2(946, 17), "PLANT %.1f / %.1f kW" % [delivered, requested], 14, "text_bright")
-	_right_ink(target, Vector2(946, 31), "TRANSFER TEST" if _readings.get("production_available", false) else "TRANSFER NOT COMMISSIONED", 10, "muted")
 	var raw: Dictionary = _readings.get("raw", {})
 	var raw_known: bool = raw.get("reporting", false)
 	_ink(target, HOPPER.position + Vector2(16, 155), "%03d / 200" % raw.total if raw_known else "--- / 200", 15, "accent" if raw_known else "muted")
 	_draw_hopper_fill(int(raw.get("total", 0)), raw_known)
 	var rcl := _entry(Plant.RCL)
 	var rcl_job: Dictionary = rcl.get("work", {})
-	_ink(target, RECLAIM.position + Vector2(10, 150), "PREPARE %02d RAW" % rcl_job.units if not rcl_job.is_empty() else "NO ACTIVE BATCH" if rcl.get("reporting", false) else "NO TELEMETRY", 11, "muted")
+	_ink(target, RECLAIM.position + Vector2(10, 150), "PREPARE %02d RAW" % rcl_job.units if not rcl_job.is_empty() and rcl.get("maintenance", {}).is_empty() and not rcl.has("blocked_cause") else _operation_detail(rcl), 11, "muted")
 	_gauge(Rect2(RECLAIM.position + Vector2(10, 159), Vector2(168, 12)), _work_progress(Plant.RCL, rcl_job), rcl.get("reporting", false))
 	for i in range(4):
 		var buffer: Rect2 = BUFFERS[i]
@@ -615,8 +684,8 @@ func _draw_registers() -> void:
 		var id: String = Plant.LINES[i]
 		var entry := _entry(id)
 		var job: Dictionary = entry.get("work", {})
-		var label := "NO ACTIVE BATCH" if entry.get("reporting", false) else "NO TELEMETRY"
-		if not job.is_empty():
+		var label := _operation_detail(entry)
+		if not job.is_empty() and not entry.has("blocked_cause") and entry.get("maintenance", {}).is_empty():
 			label = "%s / %s" % [job.category, job.mode]
 		_ink(target, line.position + Vector2(7, 29), label, 11, "muted")
 		var progress := _work_progress(id, job)
@@ -628,11 +697,9 @@ func _draw_registers() -> void:
 	_gauge(Rect2(EXPORT.position + Vector2(10, 65), Vector2(114, 13)), float(finished.get("total", 0)) / 20.0, finished_known)
 	_ink(target, EXPORT.position + Vector2(10, 98), "%d RESERVED" % finished.get("reserved", 0) if finished_known else "NO TELEMETRY", 11, "muted")
 	_draw_export_status()
-	var imp := _entry(Plant.IMP)
-	var exp := _entry(Plant.EXP)
-	var plant_flags := [imp.get("status") == "FAULT", rcl.get("status") == "FAULT", exp.get("status") == "BLOCKED",
-		finished_known and int(finished.get("total", 0)) + int(finished.get("reserved", 0)) >= 20, limited, imp.get("status") in ["OFF", "FAULT", "UNAVAILABLE"]]
-	var plant_known := [imp.get("reporting", false), rcl.get("reporting", false), exp.get("reporting", false), finished_known, not _readings.is_empty(), not imp.is_empty()]
+	var lamps := _plant_annunciators(_readings)
+	var plant_flags: Array = lamps.flags
+	var plant_known: Array = lamps.known
 	for i in range(6):
 		var bounds := _plant_lamp_rect(i)
 		_lamp(bounds, PLANT_LAMPS[i], plant_flags[i], "alert_warning" if i < 2 else "alert_caution", plant_known[i])

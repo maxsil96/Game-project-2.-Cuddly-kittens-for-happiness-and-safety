@@ -67,6 +67,9 @@ var _reclamation_return: Dictionary = {}
 var _recovered_contact: Dictionary = {}
 # One active dock collection or its latest bounded unloading receipt.
 var _dock_scrap: Dictionary = {}
+# Separate bounded receipt for the delivery drone, so a previous fallback
+# collection can coexist without competing for the newly removed module.
+var _delivery_scrap: Dictionary = {}
 const RECOVERED_DRONE := "DRONE RETURN"
 const RECOVERED_ACCEPTED := "RETURN PROCESSED"
 # Single bounded ordinary fulfillment order. No drone is reserved here.
@@ -416,34 +419,53 @@ func _admit_dock_scrap(now: int) -> bool:
 		return false
 	if not logistics.scrap_collection_mission().is_empty():
 		return false
-	var units := mini(warehouse.replacement_scrap_units(), Warehouse.Inventory.HANDLER_CAPACITY)
+	var reserved: int = _delivery_scrap.units if _delivery_scrap.get("phase") == "PICKUP" else 0
+	var units := mini(warehouse.replacement_scrap_units() - reserved, Warehouse.Inventory.HANDLER_CAPACITY)
+	if units <= 0:
+		return false
 	var mission := logistics.request_scrap_collection(now, logistics_allocation())
 	if mission.is_empty():
 		return false
 	_dock_scrap = {"order": mission.order, "drone": mission.drone, "started_at": now, "units": units, "phase": "PICKUP", "accepted": 0, "diverted": 0}
 	return true
 
+func _advance_delivery_return(now: int, cargo: MaterialOrder) -> void:
+	if cargo != null and cargo.live_order_status() in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED]:
+		var drone := cargo.cargo_drone()
+		var mission := logistics.delivery_mission_for(drone)
+		if not mission.is_empty() and not mission.has("delivery_route") and now == Logistics.mission_work_end(mission) + Logistics.DELIVERY_WAIT_SECONDS:
+			var collect := cargo.live_order_status() == MaterialOrder.LOCAL_CONSUMED
+			var chosen := logistics.select_delivery_return(drone, now, collect)
+			assert(chosen, "Delivery return route lost its reserved endurance")
+			if chosen and collect:
+				_delivery_scrap = {"order": mission.order, "drone": drone, "started_at": now, "units": Warehouse.REPLACEMENT_UNITS, "phase": "PICKUP", "accepted": 0, "diverted": 0}
+	if not _delivery_scrap.is_empty() and _delivery_scrap.phase != "UNLOADED":
+		_advance_scrap_custody(_delivery_scrap, logistics.delivery_scrap_mission())
+
 func _advance_dock_scrap() -> void:
-	if _dock_scrap.is_empty() or _dock_scrap.phase == "UNLOADED":
+	if not _dock_scrap.is_empty() and _dock_scrap.phase != "UNLOADED":
+		_advance_scrap_custody(_dock_scrap, logistics.scrap_collection_mission())
+
+func _advance_scrap_custody(record: Dictionary, mission: Dictionary) -> void:
+	if mission.get("order") != record.order or mission.get("drone") != record.drone:
 		return
-	var mission := logistics.scrap_collection_mission()
-	if mission.get("order") != _dock_scrap.order or mission.get("drone") != _dock_scrap.drone:
-		return
-	if mission.remaining == Logistics.SCRAP_RETURN_SECONDS and _dock_scrap.phase == "PICKUP":
-		var collected := warehouse.take_replacement_scrap(_dock_scrap.units)
+	if mission.remaining == Logistics.SCRAP_RETURN_SECONDS and record.phase == "PICKUP":
+		var collected := warehouse.take_replacement_scrap(record.units)
 		assert(collected, "Missing dock scrap at physical pickup")
 		if collected:
-			_dock_scrap.phase = "CARRIED"
-	elif mission.remaining == Logistics.RETURN_SECONDS and _dock_scrap.phase == "CARRIED":
-		var deposited := reclamation.deposit_damaged_components(Warehouse.REPLACEMENT_CATEGORY, _dock_scrap.units)
+			record.phase = "CARRIED"
+	elif mission.remaining == Logistics.RETURN_SECONDS and record.phase == "CARRIED":
+		var deposited := reclamation.deposit_damaged_components(Warehouse.REPLACEMENT_CATEGORY, record.units)
 		assert(not deposited.is_empty(), "Invalid identified dock scrap")
 		if not deposited.is_empty():
-			_dock_scrap.accepted = deposited.accepted
-			_dock_scrap.diverted = deposited.diverted
-			_dock_scrap.phase = "UNLOADED"
+			record.accepted = deposited.accepted
+			record.diverted = deposited.diverted
+			record.phase = "UNLOADED"
 
-func _valid_dock_scrap(record: Dictionary, saved_logistics: Dictionary, now: int) -> bool:
-	var active := logistics.scrap_collection_mission()
+func _valid_dock_scrap(record: Dictionary, saved_logistics: Dictionary, now: int, combined: bool = false) -> bool:
+	var active := logistics.delivery_scrap_mission() if combined else logistics.scrap_collection_mission()
+	var pickup_seconds := Logistics.SERVICE_SECONDS if combined else Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS
+	var total_seconds := pickup_seconds + Logistics.SCRAP_RETURN_SECONDS
 	if record.is_empty():
 		return active.is_empty()
 	if not _reclamation_production or record.size() != 7 or not record.get("order") is int or record.order < 1 or record.order >= saved_logistics.next_order or not record.get("drone") is String or not record.get("started_at") is int or record.started_at < SCENARIO_START_SECONDS or record.started_at > now:
@@ -455,15 +477,17 @@ func _valid_dock_scrap(record: Dictionary, saved_logistics: Dictionary, now: int
 	var serial := int(record.drone.substr(3))
 	if serial < 1 or serial >= saved_logistics.bays[Logistics.REPAIR_BAY].next_serial or record.drone != "RD-%02d" % serial:
 		return false
+	if combined and record.units != Warehouse.REPLACEMENT_UNITS:
+		return false
 	var elapsed: int = now - record.started_at
-	if elapsed < Logistics.SCRAP_MISSION_SECONDS:
+	if elapsed < total_seconds:
 		if active.get("order") != record.order or active.get("drone") != record.drone or active.get("started_at") != record.started_at:
 			return false
 	elif not active.is_empty():
 		return false
-	if elapsed < Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS:
+	if elapsed < pickup_seconds:
 		return record.get("phase") == "PICKUP" and record.accepted == 0 and record.diverted == 0 and warehouse.replacement_scrap_units() >= record.units
-	if elapsed < Logistics.SCRAP_MISSION_SECONDS - Logistics.RETURN_SECONDS:
+	if elapsed < total_seconds - Logistics.RETURN_SECONDS:
 		return record.get("phase") == "CARRIED" and record.accepted == 0 and record.diverted == 0
 	return record.get("phase") == "UNLOADED" and record.accepted + record.diverted == record.units
 
@@ -1340,6 +1364,7 @@ func advance(seconds: float) -> void:
 				_acquire_equipment_finding, _receive_equipment_inspection,
 				_complete_equipment_repair, _receive_equipment_outcome, external_targets, _extract_emergency_material)
 			assert(logistics_advanced, "Invalid logistics interval allocation")
+			_advance_delivery_return(scenario_seconds() + 1, local_cargo)
 			if emergency_material.live_order_status() == MaterialOrder.FAILED_RETURN:
 				# Both direct return handoffs end 30 s before bay arrival.
 				var return_mission := logistics.repair_mission_for(Warehouse.REPLACEMENT_TARGET, Logistics.RETURN_SECONDS)
@@ -1454,7 +1479,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "emergency_material", "return_material", "material_assignments", "repair_jobs", "recovered_contact", "dock_scrap"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "emergency_material", "return_material", "material_assignments", "repair_jobs", "recovered_contact", "dock_scrap", "delivery_scrap"]
 
 func _export_material_assignments() -> Dictionary:
 	var result := {}
@@ -1477,7 +1502,7 @@ func export_state() -> Dictionary:
 		"logistics": logistics.export_state(), "warehouse": warehouse.export_state(),
 		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate(),
 		"reclamation_return": _reclamation_return.duplicate(true), "material_order": material_order.export_state(), "emergency_material": emergency_material.export_state(), "return_material": return_material.export_state(), "material_assignments": _export_material_assignments(), "repair_jobs": repair_jobs.export_state(),
-		"recovered_contact": _recovered_contact.duplicate(), "dock_scrap": _dock_scrap.duplicate()}
+		"recovered_contact": _recovered_contact.duplicate(), "dock_scrap": _dock_scrap.duplicate(), "delivery_scrap": _delivery_scrap.duplicate()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -1571,6 +1596,13 @@ func restore_candidate(snapshot: Dictionary) -> String:
 	if not _valid_dock_scrap(snapshot.dock_scrap, snapshot.logistics, now):
 		return "INCONSISTENT DOCK SCRAP CUSTODY"
 	_dock_scrap = snapshot.dock_scrap.duplicate()
+	if not _valid_dock_scrap(snapshot.delivery_scrap, snapshot.logistics, now, true):
+		return "INCONSISTENT DELIVERY SCRAP CUSTODY"
+	_delivery_scrap = snapshot.delivery_scrap.duplicate()
+	var reserved_scrap: int = _dock_scrap.units if _dock_scrap.get("phase") == "PICKUP" else 0
+	reserved_scrap += int(_delivery_scrap.units) if _delivery_scrap.get("phase") == "PICKUP" else 0
+	if reserved_scrap > warehouse.replacement_scrap_units() or (not _dock_scrap.is_empty() and _dock_scrap.get("order") == _delivery_scrap.get("order")):
+		return "INCONSISTENT DOCK SCRAP SOURCE CLAIMS"
 	if not communications.restore_state(snapshot.communications, elapsed_seconds()):
 		return "INVALID COMMUNICATIONS ELECTRONICS"
 	if not external_world.restore_state(snapshot.external_world, now, elapsed_seconds()):
@@ -1761,6 +1793,12 @@ func _valid_handler_delivery_boundary(order: Dictionary, saved_logistics: Dictio
 				return false
 		else:
 			if order.phase not in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED, MaterialOrder.FAILED_RETURN, MaterialOrder.DEPOT_RETURNED, MaterialOrder.RACK_RETURNED]:
+				return false
+			var accepted_delivery: bool = order.phase in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED]
+			var wait_finished := now >= Logistics.mission_work_end(mission) + Logistics.DELIVERY_WAIT_SECONDS
+			if mission.has("delivery_route") != (accepted_delivery and wait_finished):
+				return false
+			if mission.get("delivery_route") == Logistics.DELIVERY_ROUTE_SCRAP and order.phase != MaterialOrder.LOCAL_CONSUMED:
 				return false
 			if order.supply_source != Logistics.SOURCE_ORDINARY:
 				if order.phase == MaterialOrder.FAILED_RETURN and mission.remaining <= Logistics.RETURN_SECONDS:

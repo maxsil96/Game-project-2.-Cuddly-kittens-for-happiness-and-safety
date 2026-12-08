@@ -569,10 +569,10 @@ static func _check_protected_emergency(check: Callable, same_target: bool) -> vo
 	bad.emergency_material.order.serial = old.serial
 	bad.emergency_material.order.shipment_serial = old.serial
 	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject duplicate serial across protected and ordinary lanes")
-	state.advance(float(Logistics.EMERGENCY_MISSION_SECONDS + State.Warehouse.LOCAL_REPAIR_SECONDS))
+	state.advance(float(Logistics.EMERGENCY_MISSION_SECONDS + Logistics.DELIVERY_SCRAP_RETURN_SECONDS - Logistics.RACK_RETURN_SECONDS))
 	check.call(not state.warehouse.export_state().faults[handler] and not state.emergency_material.has_order() and state.material_order.has_order() and state.material_order.lot_serial() == old.serial, "Emergency repair completes independently while ordinary cargo remains stranded")
 	if problem.is_empty():
-		copy.advance(float(Logistics.EMERGENCY_MISSION_SECONDS + State.Warehouse.LOCAL_REPAIR_SECONDS))
+		copy.advance(float(Logistics.EMERGENCY_MISSION_SECONDS + Logistics.DELIVERY_SCRAP_RETURN_SECONDS - Logistics.RACK_RETURN_SECONDS))
 		check.call(copy.export_state() == state.export_state(), "Protected recovery continuation deterministic")
 	state.logistics.set_material_pickup_operational_for_scenario(true)
 	state.refresh_communications_power()
@@ -580,7 +580,7 @@ static func _check_protected_emergency(check: Callable, same_target: bool) -> vo
 		if not state.repair_jobs.has_jobs():
 			break
 		state.advance(1.0)
-	check.call(not state.repair_jobs.has_jobs() and not state.material_order.has_order() and not state.emergency_material.has_order() and not state.warehouse.export_state().faults[handler] and (state.warehouse.replacement_scrap_units() == State.Warehouse.REPLACEMENT_UNITS or state.export_state().dock_scrap.get("units") == State.Warehouse.REPLACEMENT_UNITS), "Restored ordinary channel clears without duplicate installation")
+	check.call(not state.repair_jobs.has_jobs() and not state.material_order.has_order() and not state.emergency_material.has_order() and not state.warehouse.export_state().faults[handler] and (state.warehouse.replacement_scrap_units() == State.Warehouse.REPLACEMENT_UNITS or state.export_state().dock_scrap.get("units") == State.Warehouse.REPLACEMENT_UNITS or state.export_state().delivery_scrap.get("units") == State.Warehouse.REPLACEMENT_UNITS), "Restored ordinary channel clears without duplicate installation")
 	session.free()
 
 # Two real diagnosed procedures, not fabricated production targets.
@@ -811,7 +811,7 @@ static func _check_recoverable_depot_fixture(check: Callable) -> void:
 	if not dispatch.accepted:
 		session.free()
 		return
-	state.advance(float(Logistics.DEPOT_MISSION_SECONDS + State.Warehouse.LOCAL_REPAIR_SECONDS))
+	state.advance(float(Logistics.DEPOT_MISSION_SECONDS + Logistics.DELIVERY_SCRAP_RETURN_SECONDS - Logistics.DEPOT_RETURN_SECONDS))
 	check.call(not state.warehouse.export_state().faults[handler] and not state.material_order.has_order(), "Recoverable fixture installs depot lot and releases mission")
 	for target in [State.Warehouse.DISPATCH, rack, State.Warehouse.RECEIVING]:
 		var inspection_requested := false
@@ -961,7 +961,8 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool, d
 	else:
 		bad.material_assignments.erase(target)
 	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject local work without its delivered lot")
-	state.advance(float(Logistics.DEPOT_RETURN_SECONDS if depot else (Logistics.RACK_RETURN_SECONDS if emergency else Logistics.RETURN_SECONDS)))
+	_check_combined_delivery_scrap(check, delivered, dock, drone)
+	state.advance(float(Logistics.DELIVERY_DIRECT_RETURN_SECONDS))
 	var paused := state.export_state()
 	check.call(not state.logistics.has_mission(drone) and (paused.emergency_material.order if emergency else paused.material_assignments[target]).phase == State.MaterialOrder.LOCAL_STAGED and (paused.emergency_material.order if emergency else paused.material_assignments[target]).drone.is_empty() and paused.warehouse.faults[target] and paused.warehouse.maintenance[target].remaining == State.Warehouse.LOCAL_REPAIR_SECONDS, "Drone returns on time; unpowered dock retains supplies and unspent work")
 	copy = State.new(Fixture.new())
@@ -984,6 +985,56 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool, d
 	if not emergency:
 		_check_dock_scrap(check, state)
 	session.free()
+
+# Branch the real delivery at its handoff. The original branch retains the
+# power outage and tests delayed installation plus independent collection.
+static func _check_combined_delivery_scrap(check: Callable, snapshot: Dictionary, dock: String, drone: String) -> void:
+	var state := State.new(Fixture.new())
+	var problem := state.restore_candidate(snapshot)
+	check.call(problem.is_empty(), "Combined delivery handoff restores: " + problem)
+	if not problem.is_empty():
+		return
+	_bay_outage(state, dock, false)
+	check.call(state.reclamation.set_enabled(State.Reclamation.IMP, false) and state.reclamation.set_enabled(State.Reclamation.RCL, false), "Combined collection isolates powered reclamation")
+	state.refresh_communications_power()
+	state.advance(9.0)
+	check.call(state.export_state().delivery_scrap.is_empty() and state.warehouse.replacement_scrap_units() == 0, "No scrap before supplied installation")
+	state.advance(1.0)
+	var selected := state.export_state()
+	var units := State.Warehouse.REPLACEMENT_UNITS
+	var category := State.Warehouse.REPLACEMENT_CATEGORY
+	var record: Dictionary = selected.delivery_scrap
+	check.call(record.get("drone") == drone and record.get("phase") == "PICKUP" and selected.dock_scrap.is_empty() and selected.warehouse.replacement_scrap == units and selected.logistics.missions[drone].remaining == 80, "Delivery drone claims new scrap without a second sortie")
+	if record.is_empty():
+		return
+	var copy := State.new(Fixture.new())
+	problem = copy.restore_candidate(selected)
+	check.call(problem.is_empty(), "Combined route commitment restores: " + problem)
+	var bad := selected.duplicate(true)
+	bad.delivery_scrap = {}
+	check.call(State.new(Fixture.new()).restore_candidate(bad) == "INCONSISTENT DELIVERY SCRAP CUSTODY", "Reject missing combined collection record")
+	state.advance(9.0)
+	check.call(state.warehouse.replacement_scrap_units() == units, "Combined pickup requires real handling time")
+	state.advance(1.0)
+	var picked := state.export_state()
+	check.call(picked.delivery_scrap.phase == "CARRIED" and picked.warehouse.replacement_scrap == 0 and picked.logistics.missions[drone].remaining == Logistics.SCRAP_RETURN_SECONDS, "Delivery drone physically collects removed module")
+	if problem.is_empty():
+		copy.advance(10.0)
+		check.call(copy.export_state() == picked, "Combined pickup deterministic across restore")
+	state.advance(39.0)
+	var prior := state.export_state()
+	check.call(prior.delivery_scrap.phase == "CARRIED", "Combined cargo retained until hopper unloading")
+	state.advance(1.0)
+	var deposited := state.export_state()
+	check.call(deposited.delivery_scrap.phase == "UNLOADED" and deposited.delivery_scrap.accepted + deposited.delivery_scrap.diverted == units and deposited.reclamation.raw[category] == prior.reclamation.raw[category] + deposited.delivery_scrap.accepted and deposited.logistics.missions[drone].remaining == Logistics.RETURN_SECONDS, "Same drone deposits scrap into passive hopper or depot")
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(deposited)
+	check.call(problem.is_empty(), "Combined unloading restores: " + problem)
+	state.advance(30.0)
+	check.call(not state.logistics.has_mission(drone) and state.export_state().delivery_scrap == deposited.delivery_scrap and state.material_for_target(State.Warehouse.REPLACEMENT_TARGET) == null, "Combined sortie releases original delivery identity after return")
+	if problem.is_empty():
+		copy.advance(30.0)
+		check.call(copy.export_state() == state.export_state(), "Combined return deterministic after restore")
 
 static func _check_dock_scrap(check: Callable, state: State) -> void:
 	check.call(state.reclamation.set_enabled(State.Reclamation.IMP, false) and state.reclamation.set_enabled(State.Reclamation.RCL, false), "Dock scrap fixture isolates powered intake and preparation")

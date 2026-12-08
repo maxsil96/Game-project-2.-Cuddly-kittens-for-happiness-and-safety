@@ -36,7 +36,19 @@ const DEPOT_PICKUP_AT := DISPATCH_SECONDS + 120
 const DEPOT_RETURN_SECONDS := DISPATCH_SECONDS + SERVICE_SECONDS + RETURN_SECONDS
 const DEPOT_MISSION_SECONDS := DEPOT_PICKUP_AT + DISPATCH_SECONDS + SERVICE_SECONDS + DEPOT_RETURN_SECONDS
 
+# A successful delivery waits at most ten seconds for installation.
+# Failed handoffs retain their original source-specific return itinerary.
+const DELIVERY_WAIT_SECONDS := 10
+const DELIVERY_SCRAP_RETURN_SECONDS := DELIVERY_WAIT_SECONDS + SERVICE_SECONDS + SCRAP_RETURN_SECONDS
+const DELIVERY_DIRECT_RETURN_SECONDS := DELIVERY_WAIT_SECONDS + RETURN_SECONDS
+const DELIVERY_ROUTE_SCRAP := "SCRAP"
+const DELIVERY_ROUTE_DIRECT := "DIRECT"
+
 static func mission_return_seconds(mission: Dictionary) -> int:
+	if mission.get("delivery_route") == DELIVERY_ROUTE_SCRAP:
+		return DELIVERY_SCRAP_RETURN_SECONDS
+	if mission.get("delivery_route") == DELIVERY_ROUTE_DIRECT:
+		return DELIVERY_DIRECT_RETURN_SECONDS
 	if mission.get("supply_source") == SOURCE_DEPOT:
 		return DEPOT_RETURN_SECONDS
 	if mission.get("supply_source") == SOURCE_RACK:
@@ -47,11 +59,16 @@ static func emergency_pickup_at(mission: Dictionary) -> int:
 	return DEPOT_PICKUP_AT if mission.get("supply_source") == SOURCE_DEPOT else EMERGENCY_PICKUP_AT
 
 static func mission_duration(mission: Dictionary) -> int:
+	if mission.has("delivery_route"):
+		return delivery_handoff_seconds(mission) + mission_return_seconds(mission)
 	if mission.get("supply_source") == SOURCE_DEPOT:
 		return DEPOT_MISSION_SECONDS
 	if mission.get("emergency", false):
 		return EMERGENCY_MISSION_SECONDS
 	return SCRAP_MISSION_SECONDS if mission.get("scrap_return", false) or mission.get("kind") == COLLECT_SCRAP else MISSION_SECONDS
+
+static func delivery_handoff_seconds(mission: Dictionary) -> int:
+	return (emergency_pickup_at(mission) if mission.get("emergency", false) else 0) + DISPATCH_SECONDS + SERVICE_SECONDS
 
 static func mission_work_end(mission: Dictionary) -> int:
 	return int(mission.started_at) + mission_duration(mission) - mission_return_seconds(mission)
@@ -227,7 +244,7 @@ static func _valid_allocation(value: Variant, requested_kw: float) -> bool:
 # Check bay availability before exposing live assignment/capacity details.
 # The owner callback must be side-effect free and may reject on its own
 # observed authorization/interlock policy. It is not physical completion.
-func _service_dispatch(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, planning: bool = false, emergency: bool = false, supply_source: String = SOURCE_RACK) -> Dictionary:
+func _service_dispatch(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, planning: bool = false, emergency: bool = false, supply_source: String = SOURCE_RACK, delivery: bool = false) -> Dictionary:
 	if not _supports_service(kind, target) or (emergency and (kind != REPAIR or target != DELIVERY_TARGET or supply_source not in [SOURCE_RACK, SOURCE_DEPOT])):
 		return {"reason": "UNSUPPORTED OPERATION OR TARGET"}
 	if now < _roster_start or not eligible.is_valid():
@@ -265,13 +282,15 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 		return {"reason": ""} if eligible.call(kind, target, now) == true else {"reason": "EQUIPMENT NOT AUTHORIZED"}
 	# Prefer a healthy docked drone with sufficient endurance, then retask
 	# a routine inspection drone. Stable slot order breaks ties.
+	var route := {"emergency": emergency, "supply_source": supply_source if emergency else SOURCE_ORDINARY, "scrap_return": kind == REPAIR and target in _scrap_return_targets}
+	var required_endurance := delivery_handoff_seconds(route) + DELIVERY_SCRAP_RETURN_SECONDS if delivery else mission_duration(route)
 	var selected := ""
 	for routine in [false, true]:
 		for id in bay.slots:
 			if id.is_empty():
 				continue
 			var drone: Dictionary = _drones[id]
-			if drone.routine == routine and not drone.disabled and not _holds_cargo(id) and not _missions.has(id) and not _retrievals.has(id) and drone.repair_remaining == 0 and drone.endurance >= mission_duration({"emergency": emergency, "supply_source": supply_source if emergency else SOURCE_ORDINARY, "scrap_return": kind == REPAIR and target in _scrap_return_targets}):
+			if drone.routine == routine and not drone.disabled and not _holds_cargo(id) and not _missions.has(id) and not _retrievals.has(id) and drone.repair_remaining == 0 and drone.endurance >= required_endurance:
 				selected = id
 				break
 		if not selected.is_empty():
@@ -305,13 +324,13 @@ func has_mission(drone: String) -> bool:
 	return _missions.has(drone)
 
 func emergency_service_availability(target: String, now: int, allocation: Dictionary, eligible: Callable, supply_source: String = SOURCE_RACK) -> Dictionary:
-	var dispatch := _service_dispatch(REPAIR, target, now, allocation, eligible, false, true, supply_source)
+	var dispatch := _service_dispatch(REPAIR, target, now, allocation, eligible, false, true, supply_source, true)
 	return {"available": dispatch.has("drone"), "reason": dispatch.reason}
 
 func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, emergency: bool = false, delivery: bool = false, supply_source: String = SOURCE_RACK) -> Dictionary:
 	if (emergency and not delivery) or (delivery and (kind != REPAIR or target != DELIVERY_TARGET)):
 		return {}
-	var dispatch := _service_dispatch(kind, target, now, allocation, eligible, false, emergency, supply_source)
+	var dispatch := _service_dispatch(kind, target, now, allocation, eligible, false, emergency, supply_source, delivery)
 	if not dispatch.has("drone"):
 		return {}
 	var selected: String = dispatch.drone
@@ -328,6 +347,34 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 		_missions[selected]["scrap_return"] = true
 	_invalidate_bay_work()
 	return {"order": order, "drone": selected, "supply_source": supply_source} if emergency else {"order": order, "drone": selected}
+
+# Narrow detached identity for the local delivery owner. Retiming at the
+# wait boundary preserves the real handoff timestamp and elapsed endurance.
+func delivery_mission_for(drone: String) -> Dictionary:
+	var mission: Dictionary = _missions.get(drone, {})
+	return mission.duplicate() if mission.get("delivery", false) else {}
+
+func select_delivery_return(drone: String, now: int, collect: bool) -> bool:
+	var mission: Dictionary = _missions.get(drone, {})
+	if not mission.get("delivery", false) or mission.has("delivery_route") or now != mission_work_end(mission) + DELIVERY_WAIT_SECONDS:
+		return false
+	var remaining := (DELIVERY_SCRAP_RETURN_SECONDS if collect else DELIVERY_DIRECT_RETURN_SECONDS) - DELIVERY_WAIT_SECONDS
+	if _drones[drone].endurance < remaining:
+		return false
+	mission["delivery_route"] = DELIVERY_ROUTE_SCRAP if collect else DELIVERY_ROUTE_DIRECT
+	mission.remaining = remaining
+	return true
+
+func delivery_scrap_mission() -> Dictionary:
+	for id in _missions:
+		var mission: Dictionary = _missions[id]
+		if mission.get("delivery_route") == DELIVERY_ROUTE_SCRAP:
+			var result := mission.duplicate()
+			result["drone"] = id
+			# Shared scrap custody measures time from collection commitment.
+			result.started_at = mission_work_end(mission) + DELIVERY_WAIT_SECONDS
+			return result
+	return {}
 
 # Low-priority logistics-only mission. Source cargo stays with its owner
 # until the station observes the actual pickup boundary.
@@ -993,7 +1040,7 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 	var collecting := false
 	for id in snapshot.missions:
 		var mission: Variant = snapshot.missions[id]
-		if not snapshot.drones.has(id) or not mission is Dictionary or mission.size() != 5 + int(mission.has("emergency")) + int(mission.has("delivery")) + int(mission.has("supply_source")) + int(mission.has("scrap_return")):
+		if not snapshot.drones.has(id) or not mission is Dictionary or mission.size() != 5 + int(mission.has("emergency")) + int(mission.has("delivery")) + int(mission.has("supply_source")) + int(mission.has("scrap_return")) + int(mission.has("delivery_route")):
 			return false
 		if not mission.get("kind") is String or not mission.get("target") is String:
 			return false
@@ -1010,6 +1057,8 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 			return false
 		if mission.has("supply_source") != mission.has("emergency"):
 			return false
+		if mission.has("delivery_route") and (not mission.get("delivery", false) or mission.delivery_route not in [DELIVERY_ROUTE_SCRAP, DELIVERY_ROUTE_DIRECT]):
+			return false
 		var duration := mission_duration(mission)
 		var bay_id := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY
 		if id not in snapshot.bays[bay_id].slots:
@@ -1021,6 +1070,11 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		var drone: Dictionary = snapshot.drones[id]
 		if drone.disabled or drone.routine or drone.repair_remaining != 0 or drone.endurance < mission.remaining or drone.endurance + duration - mission.remaining > ENDURANCE_SECONDS:
 			return false
+		if mission.get("delivery", false):
+			if drone.endurance + duration - mission.remaining < delivery_handoff_seconds(mission) + DELIVERY_SCRAP_RETURN_SECONDS:
+				return false
+			if mission.has("delivery_route") and now < mission_work_end(mission) + DELIVERY_WAIT_SECONDS:
+				return false
 		if mission.kind == COLLECT_SCRAP:
 			if collecting:
 				return false

@@ -236,7 +236,7 @@ Historical temporary RCL STRESS sequence (retired): isolated station with third 
 
 ### Material servicing checkpoint — PR #82
 
-Functional checkpoint (8 December 2026), unmerged branch `feature/material-servicing`, verified runtime revision `6f3afea`, save format 51. The [current logistics contract](LOGISTICS_SYSTEM.md#material-dependent-servicing-implementation) owns timings, eligibility, custody and the ordered remaining implementation scope. Prior accepted warehouse/reclamation performance evidence remains valid for those measured revisions only.
+Functional checkpoint (8 December 2026), unmerged branch `feature/material-servicing`, verified runtime revision `306b8f7`, save format 53. The [current logistics contract](LOGISTICS_SYSTEM.md#material-dependent-servicing-implementation) owns timings, eligibility, custody and the ordered remaining implementation scope. Prior accepted warehouse/reclamation performance evidence remains valid for those measured revisions only.
 
 | Verified runtime increment | Revision | Successful push CI |
 | --- | --- | --- |

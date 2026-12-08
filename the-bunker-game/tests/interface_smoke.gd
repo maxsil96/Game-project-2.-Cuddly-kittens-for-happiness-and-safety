@@ -1958,6 +1958,7 @@ func _test_weld_tie_debug() -> void:
 		_click_schematic(overview, Vector2(480, 157))
 		var details: Dictionary = overview._maintenance._details
 		check(details.get("rows", []).has(["POSITION FEEDBACK", "MISMATCH"]) and details.get("condition") == "NOT ASSESSED", "Maintenance details reveal symptom but not latent weld")
+		check(details.get("faults", []) == [{"name": "POSITION MISMATCH", "status": "REQUIRES INSPECTION", "cost": "UNKNOWN", "role": "fault"}] and details.get("integrated", {}).is_empty(), "H1 marks observable mismatch red without latent cost or tooling")
 		# Follow the real persistent alert's inspection route, not a direct
 		# model call masquerading as a player command.
 		var state: State = session.state
@@ -1972,6 +1973,7 @@ func _test_weld_tie_debug() -> void:
 			# Exercise the exact bounded stripe cache independently of whether
 			# headless rendering emits the popup's draw callback.
 			var popup_rect: Rect2 = overlay._popup_rect()
+			check(is_equal_approx(popup_rect.size.x, 400.0) and overlay._service_panel_rect(0, popup_rect).size == overlay._service_panel_rect(1, popup_rect).size, "H1 shared 400px popup has equal external elements")
 			var header_rect := Rect2(popup_rect.position, Vector2(popup_rect.size.x, 26))
 			overlay._refresh_cap_geometry(header_rect)
 			var left_bands: Array = overlay._left_cap_bands
@@ -2014,6 +2016,7 @@ func _test_weld_tie_debug() -> void:
 			check(state.export_state() == before, "Held inspection request cannot reactivate after availability changes")
 			_comms_click(inspect_point)
 			check(overlay._details.service_rows[0][1].contains("ARRIVES IN 30s") and not overlay.action_available("INSPECT", "BT-01") and overlay._service_feedback.get("accepted", false), "Actual popup request assigns inspection, retains selection and shows feedback")
+			check(overlay._details.external_panels[0][3] == "ARRIVES IN 30s" and overlay._details.external_panels[1][2] == "NO ACTIVE WORK" and overlay._popup_rect() == popup_rect, "H1 inspection timer independent of repair element and stable geometry")
 			session.set_time_rate(5)
 			session.advance_realtime(5.8)
 			check(overlay._details.service_rows[0][1].contains("ARRIVES IN 1s"), "Outbound countdown ends at arrival")
@@ -2035,6 +2038,17 @@ func _test_weld_tie_debug() -> void:
 			app._refresh_overview()
 			_comms_click(repair_point)
 			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false) and state.material_order.is_repair_order(), "Actual popup authorizes material fulfillment")
+			var cancel_id: int = overlay.action_job_id("CANCEL")
+			check(cancel_id > 0 and overlay.action_available("CANCEL", "BT-01") and overlay._details.faults[0].cost == "05 ELECTRICAL", "H1 exact repair authorization and derived cost")
+			var authorized_state := state.export_state()
+			check(not session.equipment_service_command("CANCEL", "BT-01", cancel_id + 1).accepted and state.export_state() == authorized_state, "Stale cancellation identity is rejected without mutation")
+			var cancel_copy := Session.new(TimingFixture.new())
+			var cancel_problem := cancel_copy.state.restore_candidate(authorized_state)
+			check(cancel_problem.is_empty(), "Cancellation preview restores: " + cancel_problem)
+			if cancel_problem.is_empty():
+				check(cancel_copy.equipment_service_command("CANCEL", "BT-01", cancel_id).accepted, "Exact eligible authorization uses normal cancellation boundary")
+				check(not cancel_copy.equipment_service_command("CANCEL", "BT-01", cancel_id).accepted, "Canceled authorization cannot be canceled twice")
+			cancel_copy.free()
 			for second in range(120):
 				if state.material_status_for("BT-01") == State.MaterialOrder.CARRIED:
 					break
@@ -2674,6 +2688,7 @@ func _test_reclamation_maintenance() -> void:
 	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches real inspection")
 	session.advance(40.0)
 	check(overlay.action_available("REPAIR", target) and overlay._details.inspection == "PRIMARY + TOOLING FAULT", "Reclamation popup receives diagnosed combined fault")
+	check(overlay._details.faults.size() == 2 and overlay._details.integrated.owner == target and Rect2(Vector2.ZERO, overlay.size).encloses(overlay._popup_rect()), "H1 combined faults have separate rows and integrated footer fits")
 	overlay.service_requested.emit("REPAIR", target)
 	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches authorized repair")
 	session.advance(40.0)
@@ -2719,10 +2734,22 @@ func _test_reclamation_telemetry_maintenance() -> void:
 	var details: Dictionary = overlay._details
 	check(details.get("id") == target and details.get("rows", []).size() == 3 and details.get("rows", [])[2][1] == "UNCONFIRMED" and details.get("inspection_rows", [])[2][1] == "—", "Popup represents unknown coverage and due time without inferred external dependency")
 	check(not overlay.action_available("REPAIR", target) and state.export_state() == before, "Selecting unavailable telemetry is read-only and cannot authorize repair")
+	check(details.get("integrated", {}).get("owner") == target and details.integrated.diagnostics[0] == "UNCONFIRMED" and details.integrated.repair[0] == "UNCONFIRMED" and details.faults[0].role == "fault" and details.faults[0].status == "REQUIRES INSPECTION", "H1 unknown local tooling retains installed footer and red telemetry symptom")
+	var original_rect: Rect2 = overlay._popup_rect()
+	var original_inspect: Rect2 = overlay._service_button_rect(0)
+	var original_repair: Rect2 = overlay._service_button_rect(1)
 	session.advance(5.0)
 	check(overlay.selected_target == target and overlay._details.get("id") == target and not overlay.action_available("REPAIR", target), "Open telemetry popup survives automatic assignment without premature repair")
+	check(overlay._popup_rect() == original_rect and overlay._service_button_rect(0) == original_inspect and overlay._service_button_rect(1) == original_repair, "H1 investigation leaves geometry and controls stationary")
+	var confirmed_snapshot := state.export_state()
+	app._open_alerts_from_bar("station/RCL_TELEMETRY")
+	await process_frame
+	check(app.page == ReclamationInstrument.SERVICE and app._maintenance_mode and app._logistics_page._maintenance.selected_target == target and state.export_state() == confirmed_snapshot, "H1 RCL alert routes to maintenance without operation")
+	plant = app._logistics_page
+	overlay = plant._maintenance
 	session.advance(40.0)
 	check(overlay.selected_target == target and overlay._details.get("inspection") == "TELEMETRY FAULT" and overlay.action_available("REPAIR", target), "Open telemetry popup receives real diagnosis and authorizes repair")
+	check(overlay._details.faults[0].name == "TELEMETRY MODULE" and overlay._details.faults[0].cost == "NONE", "H1 telemetry diagnosis reports actual material-free procedure")
 	if overlay.action_available("REPAIR", target):
 		overlay.service_requested.emit("REPAIR", target)
 		check(overlay._service_feedback.get("accepted", false), "Telemetry popup dispatches authorized repair")

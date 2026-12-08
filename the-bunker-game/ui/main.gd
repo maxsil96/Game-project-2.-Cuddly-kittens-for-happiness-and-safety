@@ -1860,7 +1860,7 @@ func _dispatch_maintenance_service(kind: String, target: String, source: Control
 	# Synchronous publication may refresh the popup. Do not bind a result
 	# to a different target or a retired instrument.
 	if is_instance_valid(overlay) and source == _maintenance_instrument:
-		overlay.show_service_result(target, result)
+		overlay.show_service_result(target, result, kind)
 
 func _dispatch_schematic_command(action: String, target: String) -> void:
 	if page != "electrical" or not is_instance_valid(_electrical_overview):

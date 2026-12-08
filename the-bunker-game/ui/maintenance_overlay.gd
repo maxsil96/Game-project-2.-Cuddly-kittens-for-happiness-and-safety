@@ -154,9 +154,9 @@ func action_available(kind: String, target: String) -> bool:
 func action_job_id(kind: String) -> int:
 	return int(_details.get("actions", {}).get(kind, {}).get("job_id", 0))
 
-func show_service_result(target: String, result: Dictionary) -> void:
+func show_service_result(target: String, result: Dictionary, kind: String = "") -> void:
 	if active and target == selected_target and _details.get("id") == target:
-		_service_feedback = {"accepted": result.accepted, "message": result.message}
+		_service_feedback = {"accepted": result.accepted, "message": result.message, "kind": kind}
 		_popup.queue_redraw()
 
 func _clear_pointer() -> void:
@@ -219,7 +219,7 @@ func _service_kinds() -> Array:
 	return result
 
 func _header_body_height() -> float:
-	return 50.0 + 14.0 * ceilf(float(_details.get("header_rows", []).size()) / 2.0)
+	return 50.0 + 14.0 * maxf(2.0, ceilf(float(_details.get("header_rows", []).size()) / 2.0))
 
 func _register_height() -> float:
 	return 19.0 + REGISTER_ROW_HEIGHT * maxi(REGISTER_MIN_ROWS, _details.get("faults", []).size())
@@ -533,6 +533,13 @@ static func structured_details(detail: Dictionary, service: Dictionary, equipmen
 		elif phase not in ["IDLE", ""]:
 			repair_status = phase
 	var local_last: Dictionary = local.get("last", {})
+	# Only acquisition timestamps exist for most current receipts; do not
+	# label one as the time reporting last reached the station.
+	if equipment.get("status") == "NO TELEMETRY" and not local_last.is_empty():
+		header.append(["LAST LOCAL CHECK", _short_stamp(epoch, int(local_last.get("acquired_at", -1)))])
+	if local_reported and not covered and phase == "RESTORE":
+		diag_status = "UNAVAILABLE"
+		repair_status = "RESTORING"
 	var local_repair: Dictionary = local.get("repair", {})
 	var assessment: Dictionary = service.get("assessment", {})
 	if local_repair.is_empty() and assessment.get("repair_source") == "LOCAL":
@@ -542,7 +549,7 @@ static func structured_details(detail: Dictionary, service: Dictionary, equipmen
 	var local_repair_detail := _receipt(local_repair, epoch)
 	if diag_status == "INSPECTING":
 		local_diag_detail = "%ds REMAINING" % int(local_phase.get("remaining", 0))
-	if repair_status in ["REPAIR", "RESTORE", "RETRIEVE"]:
+	if repair_status in ["REPAIR", "RESTORE", "RESTORING", "RETRIEVE"]:
 		local_repair_detail = "%ds REMAINING" % int(local_phase.get("remaining", 0))
 	detail["integrated"] = {} if owner.is_empty() else {"owner": owner, "diagnostics": [diag_status, "LAST " + _short_stamp(epoch, int(local_last.get("acquired_at", -1))), local_diag_detail], "repair": [repair_status, local_repair_detail], "reporting": local_reported}
 	var external_last: Dictionary = service.get("external_last", {})
@@ -578,6 +585,8 @@ static func structured_details(detail: Dictionary, service: Dictionary, equipmen
 			repair_task = lines[0]
 			repair_detail = lines[1]
 	var due_text := _due(now, int(inspection.get("due_at", -1))) if service.get("external_due_applicable", false) else ("LOCAL COVERAGE" if coverage_known and covered else "NO ROUTINE DEADLINE")
+	if not has_repair_mission and not service.reporting.get("REPAIR", false) and material_phase in ["REPAIR DISPATCHED", "DELIVERY DISPATCHED"]:
+		repair_detail = "LIVE STATUS UNCONFIRMED"
 	var repair_outcome: Dictionary = service.outcomes.get("REPAIR", {})
 	detail["external_panels"] = [
 		["LAST " + _short_stamp(epoch, int(external_last.get("acquired_at", -1))), due_text, inspect_status, inspect_detail],
@@ -588,7 +597,7 @@ static func structured_details(detail: Dictionary, service: Dictionary, equipmen
 	var finding: String = detail.inspection
 	var status: String = equipment.get("status", "")
 	var requirement: Dictionary = service.get("material_requirement", {})
-	var cost := "NONE" if condition in ["WELD REPORTED", "SERVICE FAULT REPORTED", "PRIMARY FAULT", "TOOLING FAULT", "PRIMARY + TOOLING FAULT", "TELEMETRY FAULT"] else "UNKNOWN"
+	var cost := "NONE" if condition in ["SERVICE FAULT REPORTED", "PRIMARY FAULT", "TOOLING FAULT", "PRIMARY + TOOLING FAULT", "TELEMETRY FAULT"] else "UNKNOWN"
 	if not requirement.is_empty():
 		cost = "%02d %s" % [requirement.units, requirement.category]
 	elif not job.is_empty():
@@ -597,6 +606,9 @@ static func structured_details(detail: Dictionary, service: Dictionary, equipmen
 	var work_status := "REPAIR REQUIRED"
 	if not material_phase.is_empty():
 		work_status = wait if not wait.is_empty() else material_phase
+	if local_reported and phase in ["WAIT MATERIAL", "RAIL BLOCKED", "INTERLOCK"] and not has_repair_mission and material_phase.is_empty():
+		role = "waiting" if not job.is_empty() or phase != "WAIT MATERIAL" else "fault"
+		work_status = phase
 	if has_repair_mission:
 		role = "progress"
 		work_status = repair_task
@@ -612,13 +624,17 @@ static func structured_details(detail: Dictionary, service: Dictionary, equipmen
 		if local_work and condition != "TELEMETRY FAULT":
 			role = "progress"
 			work_status = phase
-		faults.append(_fault_row(finding, work_status, cost, role))
+		var name: String = {"WELD REPORTED": "CONTACT WELD", "DRIVE MODULE REPLACEMENT REQUIRED": "DRIVE MODULE", "SERVICE FAULT REPORTED": "SERVICE FAULT", "TELEMETRY FAULT": "TELEMETRY MODULE"}.get(condition, finding)
+		if not has_repair_mission and not service.reporting.get("REPAIR", false) and material_phase in ["REPAIR DISPATCHED", "DELIVERY DISPATCHED"] and not local_work:
+			role = "waiting"
+			work_status = "STATUS UNCONFIRMED"
+		faults.append(_fault_row(name, work_status, cost, role))
 	elif detail.rows.has(["POSITION FEEDBACK", "MISMATCH"]):
 		faults.append(_fault_row("POSITION MISMATCH", "REQUIRES INSPECTION", "UNKNOWN", "fault"))
 	elif status == "NO TELEMETRY" and not investigation.is_empty():
 		faults.append(_fault_row("TELEMETRY LOSS", "REQUIRES INSPECTION", "UNKNOWN", "fault"))
-	elif status == "FAULT":
-		faults.append(_fault_row("EQUIPMENT FAULT", "REQUIRES INSPECTION", "UNKNOWN", "fault"))
+	elif status == "FAULT" or detail.rows.has(["ACCESS", "BLOCKED"]):
+		faults.append(_fault_row("EQUIPMENT FAULT" if status == "FAULT" else "ACCESS BLOCKED", "REQUIRES INSPECTION", "UNKNOWN", "fault"))
 	# Unexpected telemetry loss remains conspicuous alongside other findings.
 	if status == "NO TELEMETRY" and not investigation.is_empty() and condition != "TELEMETRY FAULT" and not faults.is_empty() and faults[0].name != "TELEMETRY LOSS":
 		faults.append(_fault_row("TELEMETRY LOSS", "REQUIRES INSPECTION", "UNKNOWN", "fault"))
@@ -683,11 +699,15 @@ func _draw_structured_body(canvas: Control, rect: Rect2, font: Font, ink: Color,
 			if j == 3 and line.is_empty():
 				var action: Dictionary = _details.actions[SERVICE_KINDS[i]]
 				line = "READY" if action.available else action.reason
+				if i == 1 and _service_feedback.get("kind") in ["REPAIR", "CANCEL", "EMERGENCY"] and not _service_feedback.get("accepted", false):
+					line = str(_service_feedback.message)
 			_field(canvas, font, panel.position + Vector2(5, 31 + 14 * j), panel.size.x - 10, line, muted if j == 0 else ink, 10)
 		# Bottom strip belongs to the individual action element.
 		if i == 0:
 			var action: Dictionary = _details.actions.INSPECT
-			var feedback := str(_service_feedback.get("message", "")) if not _service_feedback.is_empty() else ("READY" if action.available else str(action.reason))
+			var feedback := "READY" if action.available else str(action.reason)
+			if _service_feedback.get("kind") == "INSPECT":
+				feedback = str(_service_feedback.message)
 			_field(canvas, font, panel.position + Vector2(5, 120), panel.size.x - 10, feedback, muted, 10)
 	for i in range(_service_kinds().size()):
 		var kind: String = _service_kinds()[i]

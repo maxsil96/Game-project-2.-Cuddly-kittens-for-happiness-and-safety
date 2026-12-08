@@ -213,7 +213,7 @@ Shared canvas counts effectively identical. Main DATA repetitions 67.63/84.76 no
 
 Current functional checkpoint: `710d551`. Owner accepted normal production and the full external servicing/Maintenance Mode in-game test; all intended-head CI suites passed. Earlier isolated transfer, header/diagnostic/navigation and first instrument acceptance remain valid; additional replenishment register deferred for lack of space. No merge approval yet.
 
-Owner reported approximately **42 FPS idle, approximately equal during production** in Reclamation at `710d551`. Host, viewport, time rate, frame cap and measurement duration were not specified; this is informal comparative evidence, not a controlled benchmark or a claim about ARM64. Similar idle/active FPS does not identify a bottleneck.
+Owner reported approximately **42 FPS idle, approximately equal during production** in Reclamation at `710d551`. Host, viewport, time rate, frame cap and measurement duration were not specified; this is informal comparative evidence, not a controlled benchmark or a claim about ARM64. Similar idle/active FPS does not identify a bottleneck. Owner also reports roughly 5 FPS loss while floating hover tooltips appear, alongside unwanted visual noise; removed native/custom floating tooltip sources across the game at owner request. This is separate from the instrument isolation experiment; post-removal performance is not yet measured.
 
 | Evidence | Result |
 | --- | --- |

@@ -213,7 +213,6 @@ func _build_sources() -> void:
 		grip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		grip.mouse_filter = Control.MOUSE_FILTER_STOP
 		grip.mouse_default_cursor_shape = Control.CURSOR_MOVE
-		grip.tooltip_text = "Drag to reorder dispatch"
 		grip.gui_input.connect(_source_grip.bind(id))
 		var stack := VBoxContainer.new()
 		stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -318,7 +317,6 @@ func _build_fields() -> void:
 		_settings_list.add_child(row)
 		var select := _button(row, f.label, select_field.bind(i), 145)
 		select.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		select.tooltip_text = _help_text(f)
 		if f.unit.is_empty():
 			var toggle := _button(row, "", _toggle.bind(i))
 			toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -525,7 +523,6 @@ func _sync() -> void:
 			else:
 				target = row.slider.value
 		_policy_meter.update_values(bank.soc, reserve / 100.0, target / 100.0)
-		_policy_meter.tooltip_text = "Hatched = protected reserve; bright marker = charge target; fill = actual state of charge."
 	else:
 		_source_info.text = "OUTPUT LIMITS [kW]"
 		_policy_meter.hide()

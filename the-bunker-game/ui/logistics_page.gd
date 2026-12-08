@@ -124,7 +124,6 @@ func _ready() -> void:
 			button.name = destination
 			button.focus_mode = Control.FOCUS_NONE
 			button.set_command_binding([instrument, destination])
-			button.tooltip_text = "OPEN " + FACILITIES[destination]
 			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			for style in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 				button.add_theme_stylebox_override(style, _facility_style(style == "normal"))

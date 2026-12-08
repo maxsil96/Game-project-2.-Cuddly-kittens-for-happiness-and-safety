@@ -25,11 +25,10 @@ func _ready() -> void:
 	for style_name in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 		add_theme_stylebox_override(style_name, StyleBoxEmpty.new())
 
-func configure(caption: String, hint: String, native_hint: String) -> void:
+func configure(caption: String, hint: String, _native_hint: String) -> void:
 	command = caption
 	key_hint = hint
 	disabled = command.is_empty()
-	tooltip_text = command + " / " + native_hint if not disabled else ""
 	queue_redraw()
 
 func _draw() -> void:

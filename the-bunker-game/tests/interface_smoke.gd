@@ -43,7 +43,26 @@ func check(condition: bool, message: String) -> void:
 		failures += 1
 		push_error(message)
 
+# Source-level regression: native hover popup paths must not be reintroduced
+# by dynamic refreshes or custom Control implementations. ItemList's
+# automatic fallback is checked against actual diagnostic rows below.
+func _check_no_hover_tooltip_sources() -> void:
+	var directory := DirAccess.open("res://ui")
+	check(directory != null, "Tooltip policy can inspect production UI sources")
+	if directory == null:
+		return
+	var paths := PackedStringArray(["res://main.tscn"])
+	for filename in directory.get_files():
+		if filename.ends_with(".gd") or filename.ends_with(".tscn"):
+			paths.append("res://ui/" + filename)
+	for path in paths:
+		var source := FileAccess.get_file_as_string(path)
+		check(not source.is_empty(), "Tooltip policy reads " + path)
+		for forbidden in ["tooltip_text", "_get_tooltip(", "_make_custom_tooltip(", "set_item_tooltip(", "set_tooltip("]:
+			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
+
 func _run() -> void:
+	_check_no_hover_tooltip_sources()
 	var native = [KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F24, KEY_F23, KEY_F22]
 	var regular = [KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10]
 	for slot in range(10):
@@ -161,6 +180,7 @@ func _run() -> void:
 	for slot in range(10):
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
 		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
+		check(app.shell.buttons[slot].tooltip_text.is_empty(), "Shared softkey has no floating tooltip")
 	check(app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
 	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
@@ -2198,6 +2218,8 @@ func _test_electrical_pointer_access() -> void:
 	app._dispatch(9)
 	var diagnostics = app._diagnostics_page
 	check(diagnostics._finding_list.item_count == diagnostics.finding_count() and diagnostics.finding_count() > 1, "Current findings have direct rows in SYS")
+	for i in range(diagnostics._finding_list.item_count):
+		check(not diagnostics._finding_list.is_item_tooltip_enabled(i), "Electrical finding disables native item tooltip fallback")
 	if diagnostics.finding_count() > 1:
 		diagnostics._finding_list.item_selected.emit(1)
 		check(diagnostics.position().finding == diagnostics._finding_list.get_item_metadata(1), "Finding row selects stable identity")
@@ -5233,7 +5255,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_retained_mimic_registers"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)

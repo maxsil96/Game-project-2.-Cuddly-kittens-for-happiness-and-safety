@@ -1950,7 +1950,6 @@ func _refresh_link_register() -> void:
 		_link_register.move_child(row, index)
 		index += 1
 		row.text = entry.text
-		row.tooltip_text = entry.text
 		row.disabled = entry.kind.is_empty()
 		row.set_pressed_no_signal(selection_kind == entry.kind and selected_id == entry.id)
 		row.set_command_binding([] if row.disabled else [entry.kind, entry.id])
@@ -2012,7 +2011,6 @@ func _refresh_connections() -> void:
 			_connection_rows[id] = button
 		var row = _connection_rows[id]
 		row.text = entry.text
-		row.tooltip_text = entry.text
 		row.set_command_binding([id, entry.owner, entry.build, _selection.duplicate(true)])
 	_connection_register.visible = not entries.is_empty()
 	_connection_heading.visible = not entries.is_empty()
@@ -2061,7 +2059,6 @@ func _refresh_operations() -> void:
 		var target: String = chain.path.nodes[-1]
 		var row = _operation_rows[uplink]
 		row.text = "%s > %s\n%s / %d/%d / %s" % [uplink, target, chain.desired, chain.next_index, chain.path.edges.size(), outcome]
-		row.tooltip_text = "%s\n%s\n%s" % [" > ".join(PackedStringArray(chain.path.nodes)), outcome, _stamp(chain.ended_at if chain.ended_at >= 0 else chain.started_at)]
 		row.disabled = uplink not in _ids("uplink")
 		row.set_command_binding([] if row.disabled else [uplink, chain.id])
 		row.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if chain.status in ["UNCERTAIN", "INTERRUPTED"] else "text_bright"))
@@ -2394,5 +2391,4 @@ func command_slots() -> Dictionary:
 
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message
-	_result.tooltip_text = result.message
 	_result.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if result.accepted else "warning"))

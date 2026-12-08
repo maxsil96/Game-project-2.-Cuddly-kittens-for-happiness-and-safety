@@ -209,6 +209,21 @@ Rail atlas repeat 59.51 FPS; no-rail case 59.30. Owner accepted rail appearance.
 
 Shared canvas counts effectively identical. Main DATA repetitions 67.63/84.76 normal, frozen COMMS 46.17/59.07. Earlier Dec 5 candidate same source Electrical/COMMS/Service normal ~53.16/52.45/51.61 vs Dec 7 57.63/57.81/56.52: host drift comparable to initially suspected degradation. No repeatable material shared regression established; do not attribute positive differences to new common renderers or claim exactly zero overhead. Existing publication tails remain (mean p95 main→candidate Electrical 20.407→19.284 ms, COMMS 18.469→19.142, Service 18.654→19.825), not demonstrated new regression. Keep source/diagnostic evidence, no speculative new optimization. Diagnostic reference branch is not for merge. See [raw reports](benchmarks/results/README.md).
 
+### Reclamation acceptance checkpoint — PR #81
+
+Current checkpoint: `ca43511` (diagnostic Boolean typing correction). Owner tested the isolated real transfer path, accepted the first reclamation instrument and subsequent header/diagnostic/navigation pass, and deferred the proposed replenishment register for lack of suitable space. This is functional/visual acceptance of the present increment, not a merge or normal-game commissioning approval.
+
+| Evidence | Result |
+| --- | --- |
+| [Standalone owner smoke, 2779945](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47910737343) | Passed |
+| [Physical instrument refinement](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47965470414) | Passed |
+| [Overview topology](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47966757677) | Passed |
+| [Isolated transfer integration, 9768839](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47975986261) | Passed |
+| [Export status/navigation, 03823d4](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47978033166) | Passed |
+| [Diagnostic/header/navigation, ca43511](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/47980508038) | Passed; resolves import error in run 47980225811 |
+
+CI covers import, station/electrical smoke and MFD interface smoke, including transfer timing/claims, cancellation and interruption, actual shelving, diagnostics and geometry. No new measured reclamation FPS, ARM64 acceptance, sustained throughput or suspension benchmark evidence is claimed. Preserve prior warehouse/renderer evidence without extrapolating it to the commissioned plant. Before merging PR #81, verify normal production and active-transfer persistence, representative sustained active/idle workload and target presentation costs proportionately; preserve actual measurements and any limitations.
+
 ### Communications performance verification
 
 Use the same pinned engine and host as the prior low-end laptop measurements. Use uninstrumented 600-second bulk comparisons and separate instrumented profiles before and after a substantive change. Capture exact Git HEAD and keep the JSON/TXT reports. Do not compare instrumented times directly against uninstrumented throughput. Run the fixture regressions first; no host timing threshold in CI.

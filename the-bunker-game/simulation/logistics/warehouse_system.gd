@@ -420,10 +420,10 @@ func bind_receipt_guard(guard: Callable) -> void:
 	assert(not _receipt_guard.is_valid() and guard.is_valid())
 	_receipt_guard = guard
 
-func begin_receipt(category: String, units: int, source_serial: int = 0) -> bool:
-	if _receipt_guard.is_valid() and not _receipt_guard.call(category, units, source_serial):
+func begin_receipt(category: String, units: int, source_serial: int = 0, source_kind: String = "") -> bool:
+	if _receipt_guard.is_valid() and not _receipt_guard.call(category, units, source_serial, source_kind):
 		return false
-	if not _usable(RECEIVING) or not _inventory.reserve_receipt(category, units, source_serial):
+	if not _usable(RECEIVING) or not _inventory.reserve_receipt(category, units, source_serial, source_kind):
 		return false
 	_timers[RECEIVING] = handoff_seconds(units)
 	_dirty = true

@@ -92,9 +92,9 @@ func _init(scenario_fixture: RefCounted = null, reclamation_production: bool = t
 	_reclamation_production = reclamation_production
 	# Weak reference avoids a station/warehouse lifetime cycle.
 	var station_ref: WeakRef = weakref(self)
-	warehouse.bind_receipt_guard(func(category: String, units: int, serial: int) -> bool:
+	warehouse.bind_receipt_guard(func(category: String, units: int, serial: int, source_kind: String) -> bool:
 		var station: Variant = station_ref.get_ref()
-		return station != null and station._allow_warehouse_receipt(category, units, serial))
+		return station != null and station._allow_warehouse_receipt(category, units, serial, source_kind))
 	warehouse.bind_release_guard(func(category: String, units: int, serial: int) -> bool:
 		var station: Variant = station_ref.get_ref()
 		return station != null and station.material_order.allows_release(category, units, serial))
@@ -241,12 +241,19 @@ func _reclamation_capacity_inputs() -> Dictionary:
 	var capacity := warehouse.reclamation_capacity_inputs()
 	if not _reclamation_transfer.is_empty() and not _matching_reclamation_receipt():
 		capacity.allowance[_reclamation_transfer.category] -= _reclamation_transfer.units
+	var returning := material_order.return_claim()
+	if not returning.is_empty() and not material_order.matching_receipt(warehouse):
+		capacity.allowance[returning.category] -= returning.units
 	return capacity
 
 # A competing receipt may use only uncommitted rack allowance. A tagged
 # receipt replaces the exact external carrier claim, never another claim.
-func _allow_warehouse_receipt(category: String, units: int, source_serial: int) -> bool:
+func _allow_warehouse_receipt(category: String, units: int, source_serial: int, source_kind: String = "") -> bool:
 	if category not in Reclamation.CATEGORIES or units <= 0 or source_serial < 0:
+		return false
+	if source_kind == "material_return":
+		return _reclamation_production and material_order.allows_receipt(category, units, source_serial)
+	if not source_kind.is_empty():
 		return false
 	if source_serial > 0:
 		return _reclamation_production and not _reclamation_transfer.is_empty() and _reclamation_transfer.remaining == 0 and _expected_reclamation_receipt() == {"category": category, "units": units, "source_serial": source_serial}
@@ -256,6 +263,8 @@ func _allow_warehouse_receipt(category: String, units: int, source_serial: int) 
 func _valid_reclamation_transfer(cargo: Dictionary) -> bool:
 	var receipt := warehouse.receiving_handoff()
 	var evidence := reclamation.export_in_flight()
+	if receipt.get("source_kind") == "material_return":
+		receipt = {} # Validated separately by the material order owner.
 	if cargo.is_empty():
 		return evidence.is_empty() and not receipt.has("source_serial")
 	if not _reclamation_production or cargo.size() != 4 or cargo.get("category") not in Reclamation.CATEGORIES or not cargo.get("units") is int or cargo.units < 1 or cargo.units > 10 or not cargo.get("serial") is int or cargo.serial < 1 or not cargo.get("remaining") is int or cargo.remaining < 0 or cargo.remaining > RECLAMATION_TRANSIT_SECONDS:
@@ -473,7 +482,7 @@ func request_repair_material_for_scenario(category: String, units: int) -> bool:
 	return _reclamation_production and material_order.begin(Electrical.TIE_SERVICE_TARGET, category, units, warehouse)
 
 func cancel_repair_material_for_scenario() -> bool:
-	return material_order.cancel_uncommitted(warehouse)
+	return material_order.request_cancel(warehouse)
 
 # Commands re-solve without integrating time. Publish a coherent current supply.
 func refresh_communications_power() -> void:
@@ -777,6 +786,7 @@ func advance(seconds: float) -> void:
 			var external_targets := routine_service_targets()
 			var transfer_receiving: bool = _reclamation_production and _matching_reclamation_receipt()
 			var material_supplied := logistics.material_pickup_available(float(allocation.get(Logistics.MATERIAL_PICKUP, 0.0)))
+			var material_receiving := material_order.matching_receipt(warehouse)
 			var warehouse_advanced := warehouse.advance_interval(allocation, scenario_seconds() + 1)
 			assert(warehouse_advanced, "Invalid warehouse interval allocation")
 			if profiler != null:
@@ -788,7 +798,7 @@ func advance(seconds: float) -> void:
 				if not _reclamation_return.is_empty():
 					_advance_reclamation_return()
 				_advance_reclamation_transfer(transfer_receiving)
-			material_order.advance_interval(warehouse, allocation, material_supplied)
+			material_order.advance_interval(warehouse, allocation, material_supplied, material_receiving)
 			if profiler != null:
 				profiler.end_scope()
 				profiler.begin_scope("logistics.advance")

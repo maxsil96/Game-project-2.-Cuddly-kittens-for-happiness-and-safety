@@ -106,7 +106,9 @@ func available_stored(category: String) -> int:
 
 # One receiving handoff at a time. The material still belongs to the source
 # until completion; the reservation charges both receiving and rack capacity.
-func reserve_receipt(category: String, units: int, source_serial: int = 0) -> bool:
+func reserve_receipt(category: String, units: int, source_serial: int = 0, source_kind: String = "") -> bool:
+	if source_kind != "" and (source_kind != "material_return" or source_serial <= 0):
+		return false
 	if category not in CATEGORIES or units <= 0 or units > STAGING_CAPACITY or not _state.receipt.is_empty() or source_serial < 0 or source_serial >= 2147483647:
 		return false
 	if units > production_allowance(category) or units > STAGING_CAPACITY - _receiving_charge(_state):
@@ -116,6 +118,8 @@ func reserve_receipt(category: String, units: int, source_serial: int = 0) -> bo
 	# Legacy independent scenario receipts have no source serial.
 	if source_serial > 0:
 		_state.receipt["source_serial"] = source_serial
+		if not source_kind.is_empty():
+			_state.receipt["source_kind"] = source_kind
 	return true
 
 func cancel_receipt() -> bool:
@@ -231,7 +235,9 @@ static func _valid_transfer(value: Variant, receiving: bool = false) -> bool:
 	if value.size() == 2:
 		return true
 	var identity := "source_serial" if receiving else "recipient_serial"
-	return value.size() == 3 and value.get(identity) is int and value[identity] > 0 and value[identity] < 2147483647
+	if not value.get(identity) is int or value[identity] <= 0 or value[identity] >= 2147483647:
+		return false
+	return value.size() == 3 or (receiving and value.size() == 4 and value.get("source_kind") == "material_return")
 
 static func _valid_state(state: Dictionary) -> bool:
 	if state.size() != 6:

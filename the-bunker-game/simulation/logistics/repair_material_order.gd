@@ -12,6 +12,9 @@ const PREPARE := "DISPATCH PREPARATION"
 const TRANSIT := "IN TRANSIT"
 const RECEIVE := "WAIT RECEIPT"
 const STAGED := "STAGED"
+const RETURN_PREPARE := "RETURN PREPARATION"
+const RETURN_TRANSIT := "RETURN TRANSIT"
+const RETURN_RECEIVE := "RETURN RECEIPT"
 var _next_serial := 1
 var _order: Dictionary = {}
 
@@ -31,7 +34,7 @@ func begin(target: String, category: String, units: int, warehouse: Warehouse) -
 			return false
 	if not warehouse.request_outbound(category, units):
 		return false
-	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": WAIT, "remaining": 0}
+	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": WAIT, "remaining": 0, "cancel_requested": false}
 	_next_serial += 1
 	return true
 
@@ -41,6 +44,30 @@ func cancel_uncommitted(warehouse: Warehouse) -> bool:
 	_order = {}
 	return true
 
+# Once stock is committed, finish the outward fulfillment and return it
+# intact. No handler reversal or deletion of physical cargo.
+func request_cancel(warehouse: Warehouse) -> bool:
+	if _order.is_empty() or _order.cancel_requested:
+		return false
+	if cancel_uncommitted(warehouse):
+		return true
+	_order.cancel_requested = true
+	if _order.phase == STAGED:
+		_order.phase = RETURN_PREPARE
+		_order.remaining = RECEIPT_SECONDS
+	return true
+
+func return_claim() -> Dictionary:
+	if _order.is_empty() or _order.phase not in [TRANSIT, RECEIVE, STAGED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE]:
+		return {}
+	return {"category": _order.category, "units": _order.units, "source_serial": _order.serial, "source_kind": "material_return"}
+
+func matching_receipt(warehouse: Warehouse) -> bool:
+	return not _order.is_empty() and _order.phase == RETURN_RECEIVE and warehouse.receiving_handoff() == return_claim()
+
+func allows_receipt(category: String, units: int, serial: int) -> bool:
+	return not _order.is_empty() and _order.phase == RETURN_RECEIVE and return_claim() == {"category": category, "units": units, "source_serial": serial, "source_kind": "material_return"}
+
 # Called at solved readiness boundary; new active demand is resubmitted.
 # A canceled preparation can retry without changing material identity.
 func reconcile(warehouse: Warehouse, allocation: Dictionary) -> bool:
@@ -48,6 +75,11 @@ func reconcile(warehouse: Warehouse, allocation: Dictionary) -> bool:
 		return false
 	if _order.phase == PREPARE and warehouse.dispatch_handoff().is_empty():
 		_order.phase = WAIT
+	if _order.phase == RETURN_RECEIVE:
+		var demand := warehouse.requested_kw(Warehouse.RECEIVING)
+		if demand <= 0.0 or float(allocation.get(Warehouse.RECEIVING, 0.0)) + Warehouse.SUPPLY_EPS < demand:
+			return false
+		return warehouse.begin_receipt(_order.category, _order.units, _order.serial, "material_return")
 	if _order.phase != WAIT:
 		return false
 	var demand := warehouse.requested_kw(Warehouse.DISPATCH)
@@ -60,7 +92,7 @@ func reconcile(warehouse: Warehouse, allocation: Dictionary) -> bool:
 
 # Called after warehouse elapsed work with the interval-start allocation.
 # A newly released consignment spends its first travel second next interval.
-func advance_interval(warehouse: Warehouse, allocation: Dictionary, material_supplied: bool) -> void:
+func advance_interval(warehouse: Warehouse, allocation: Dictionary, material_supplied: bool, receipt_at_start: bool = false) -> void:
 	if _order.is_empty():
 		return
 	match _order.phase:
@@ -77,15 +109,29 @@ func advance_interval(warehouse: Warehouse, allocation: Dictionary, material_sup
 			if material_supplied:
 				_order.remaining -= 1
 				if _order.remaining == 0:
-					_order.phase = STAGED
+					_order.phase = RETURN_PREPARE if _order.cancel_requested else STAGED
+					_order.remaining = RECEIPT_SECONDS if _order.cancel_requested else 0
+		RETURN_PREPARE:
+			if material_supplied:
+				_order.remaining -= 1
+				if _order.remaining == 0:
+					_order.phase = RETURN_TRANSIT
+					_order.remaining = TRANSIT_SECONDS
+		RETURN_TRANSIT:
+			_order.remaining -= 1
+			if _order.remaining == 0:
+				_order.phase = RETURN_RECEIVE
+		RETURN_RECEIVE:
+			if receipt_at_start and warehouse.receiving_handoff().is_empty():
+				_order = {}
 
 # Call only through the MAT-01 reporting gate. No hidden inventory access.
 func reading() -> Dictionary:
 	if _order.is_empty():
 		return {}
 	var result := _order.duplicate()
-	result["staged"] = _order.units if _order.phase == STAGED else 0
-	if _order.phase not in [TRANSIT, RECEIVE]:
+	result["staged"] = _order.units if _order.phase in [STAGED, RETURN_PREPARE] else 0
+	if _order.phase not in [TRANSIT, RECEIVE, RETURN_PREPARE, RETURN_TRANSIT]:
 		result.erase("remaining")
 	return result
 
@@ -102,12 +148,14 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		if claim.has("recipient_serial"):
 			return false
 	else:
-		if not enabled or order.size() != 6 or not order.get("serial") is int or order.serial != snapshot.next_serial - 1 or order.serial < 1 or order.get("target") != target or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
+		if not enabled or order.size() != 7 or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial != snapshot.next_serial - 1 or order.serial < 1 or order.get("target") != target or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
 			return false
 		var phase: Variant = order.get("phase")
-		if phase not in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED]:
+		if phase not in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE]:
 			return false
-		var maximum := TRANSIT_SECONDS if phase == TRANSIT else (RECEIPT_SECONDS if phase == RECEIVE else 0)
+		if (phase in [RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE] and not order.cancel_requested) or (phase == STAGED and order.cancel_requested):
+			return false
+		var maximum := TRANSIT_SECONDS if phase in [TRANSIT, RETURN_TRANSIT] else (RECEIPT_SECONDS if phase in [RECEIVE, RETURN_PREPARE] else 0)
 		if order.remaining < (1 if maximum > 0 else 0) or order.remaining > maximum:
 			return false
 		for key in Inventory.CATEGORIES:
@@ -119,6 +167,10 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 			if claim != expected:
 				return false
 		elif not claim.is_empty():
+			return false
+	var receipt := warehouse.receiving_handoff()
+	if receipt.get("source_kind") == "material_return":
+		if order.is_empty() or order.phase != RETURN_RECEIVE or receipt != {"category": order.category, "units": order.units, "source_serial": order.serial, "source_kind": "material_return"}:
 			return false
 	_next_serial = snapshot.next_serial
 	_order = order.duplicate()

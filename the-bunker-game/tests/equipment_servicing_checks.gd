@@ -879,7 +879,7 @@ static func _check_total_logistics_collapse(check: Callable) -> void:
 		for second in range(30):
 			copy.advance(10.0)
 		check.call(copy.export_state() == restored, "Collapsed station bulk and split restoration agree")
-	var building := session.logistics_command("build", inspection_slot).accepted and session.logistics_command("build", repair_slot).accepted
+	var building: bool = session.logistics_command("build", inspection_slot).accepted and session.logistics_command("build", repair_slot).accepted
 	check.call(building, "Operator can build replacement fleets through minimum bay capability")
 	if not building:
 		session.free()

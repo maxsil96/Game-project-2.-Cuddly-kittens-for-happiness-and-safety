@@ -261,12 +261,12 @@ static func _check_failed_material_repair(check: Callable) -> void:
 	session.advance(29.0)
 	check.call(state.material_status_for("BT-01") == State.MaterialOrder.FAILED_RETURN, "Unused cargo cannot leave returning drone early")
 	session.advance(1.0)
-	check.call(state.material_order.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.material_order.return_claim() == cargo, "Drone return retains intact lot at MAT-01")
+	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.return_material.return_claim() == cargo and not state.material_order.has_order(), "Drone return retains intact lot in independent return carrier")
 	for second in range(100):
-		if not state.material_order.has_order():
+		if not state.return_material.has_order():
 			break
 		session.advance(1.0)
-	check.call(not state.material_order.has_order(), "Failed repair supplies return through real receiving")
+	check.call(not state.return_material.has_order(), "Failed repair supplies return through real receiving")
 	session.free()
 
 
@@ -642,17 +642,42 @@ static func _check_parked_return_contention(check: Callable, snapshot: Dictionar
 	state.logistics.set_material_pickup_operational_for_scenario(false)
 	state.refresh_communications_power()
 	state.advance(float(Logistics.MISSION_SECONDS))
-	check.call(state.material_status_for(tie) == State.MaterialOrder.RETURN_WAIT and state.material_for_target(tie).return_claim() == original_claim and state.material_order.target_id() == handler, "Failed return waits intact outside occupied incoming position")
-	if state.material_status_for(tie) != State.MaterialOrder.RETURN_WAIT:
+	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.return_material.return_claim() == original_claim and state.material_order.target_id() == handler, "Failed return enters independent carrier despite occupied incoming position")
+	if state.return_material.live_order_status() != State.MaterialOrder.RETURN_PREPARE:
 		return
 	var parked := state.export_state()
 	var copy := State.new(Fixture.new())
 	problem = copy.restore_candidate(parked)
-	check.call(problem.is_empty() and copy.export_state() == parked, "Parked return and unrelated shipment restore: " + problem)
+	check.call(problem.is_empty() and copy.export_state() == parked, "Independent return and unrelated shipment restore: " + problem)
+	var malformed := parked.duplicate(true)
+	malformed.return_material.order.serial = malformed.material_order.order.serial
+	malformed.return_material.order.shipment_serial = malformed.material_order.order.serial
+	check.call(not State.new(Fixture.new()).restore_candidate(malformed).is_empty(), "Reject duplicate outbound and return serial")
+	malformed = parked.duplicate(true)
+	malformed.return_material.order = {}
+	check.call(not State.new(Fixture.new()).restore_candidate(malformed).is_empty(), "Reject lost return custody with live authorization")
+	state.warehouse.set_enabled(State.Warehouse.RECEIVING, false)
 	state.logistics.set_material_pickup_operational_for_scenario(true)
 	state.refresh_communications_power()
 	if problem.is_empty():
+		copy.warehouse.set_enabled(State.Warehouse.RECEIVING, false)
 		copy.logistics.set_material_pickup_operational_for_scenario(true)
+		copy.refresh_communications_power()
+	for i in range(240):
+		if state.repair_jobs.job_for(handler).is_empty():
+			break
+		state.advance(1.0)
+		if problem.is_empty():
+			copy.advance(1.0)
+	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_RECEIVE and state.return_material.return_claim() == original_claim and not state.material_order.has_order() and not state.warehouse.export_state().faults[handler], "Blocked warehouse receiver does not prevent unrelated shipment and repair completing")
+	var blocked := state.export_state()
+	var blocked_copy := State.new(Fixture.new())
+	var blocked_problem := blocked_copy.restore_candidate(blocked)
+	check.call(blocked_problem.is_empty() and blocked_copy.export_state() == blocked, "Blocked independent return restores: " + blocked_problem)
+	state.warehouse.set_enabled(State.Warehouse.RECEIVING, true)
+	state.refresh_communications_power()
+	if problem.is_empty():
+		copy.warehouse.set_enabled(State.Warehouse.RECEIVING, true)
 		copy.refresh_communications_power()
 	for i in range(240):
 		if not state.repair_jobs.has_jobs():

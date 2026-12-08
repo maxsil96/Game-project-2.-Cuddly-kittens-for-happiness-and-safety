@@ -339,9 +339,9 @@ func adopt_assignment(record: Dictionary) -> void:
 	_order = record
 	_next_serial = int(record.serial) + 1
 
-# The existing MAT-01 return carrier is still exclusive. An independently
-# returned lot waits at its reserved passive bay cargo position until the
-# carrier is free. No powered transfer occurs at bay arrival.
+# An independently returned lot waits at its reserved passive bay cargo
+# position until the separate return carrier is free. No powered transfer
+# occurs at bay arrival.
 func park_failed_assignment(mission_exists: bool) -> void:
 	if _order.is_empty() or _order.phase != FAILED_RETURN or mission_exists:
 		return
@@ -357,6 +357,18 @@ func accept_parked_return(record: Dictionary) -> bool:
 	_order.phase = RETURN_PREPARE
 	_order.remaining = RECEIPT_SECONDS
 	return true
+
+# A fully canceled, received repair shipment can leave the inbound
+# position at the next return-lane admission boundary. No powered work
+# or transit is spent by the custody transfer itself.
+func take_received_return() -> Dictionary:
+	if not is_repair_order() or _order.phase != RETURN_PREPARE or _order.remaining != RECEIPT_SECONDS or not _order.cancel_requested:
+		return {}
+	var record := _order
+	_order = {}
+	record.phase = RETURN_WAIT
+	record.remaining = 0
+	return record
 
 func take_parked_return() -> Dictionary:
 	if _order.is_empty() or _order.phase != RETURN_WAIT:
@@ -480,7 +492,7 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 	var order: Dictionary = snapshot.order
 	var claim := warehouse.dispatch_handoff()
 	if order.is_empty():
-		if lane != "emergency" and claim.has("recipient_serial"):
+		if lane not in ["emergency", "return"] and claim.has("recipient_serial"):
 			return false
 	else:
 		if not enabled or order.size() != 15 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("job_id") is int or order.job_id < 0 or order.job_id >= SERIAL_LIMIT or (order.diagnosis_at >= 0) != (order.job_id > 0) or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial >= snapshot.next_serial or order.serial < 1 or not order.get("shipment_serial") is int or order.shipment_serial < 1 or order.shipment_serial > order.serial or order.get("target") not in [target, Warehouse.REPLACEMENT_TARGET] or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
@@ -523,7 +535,9 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 			return false
 		if lane == "emergency" and (source == Logistics.SOURCE_ORDINARY or phase not in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, LOCAL_STAGED, LOCAL_CONSUMED]):
 			return false
-		if lane == "ordinary" and source != Logistics.SOURCE_ORDINARY:
+		if lane == "ordinary" and (source != Logistics.SOURCE_ORDINARY or (order.job_id > 0 and (phase in [RETURN_TRANSIT, RETURN_RECEIVE] or (phase == RETURN_PREPARE and order.remaining != RECEIPT_SECONDS)))):
+			return false
+		if lane == "return" and (source != Logistics.SOURCE_ORDINARY or order.job_id <= 0 or phase not in [RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE]):
 			return false
 		if source != Logistics.SOURCE_ORDINARY and (order.target != Warehouse.REPLACEMENT_TARGET or order.category != Warehouse.REPLACEMENT_CATEGORY or order.units != Warehouse.REPLACEMENT_UNITS or phase not in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, LOCAL_STAGED, LOCAL_CONSUMED]):
 			return false
@@ -546,7 +560,7 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		var maximum := TRANSIT_SECONDS if phase in [TRANSIT, RETURN_TRANSIT] else (RECEIPT_SECONDS if phase in [RECEIVE, RETURN_PREPARE] else 0)
 		if order.remaining < (1 if maximum > 0 else 0) or order.remaining > maximum:
 			return false
-		if not detached and lane != "emergency":
+		if not detached and lane not in ["emergency", "return"]:
 			for key in Inventory.CATEGORIES:
 				var required: int = order.units if key == order.category and phase in [WAIT, PREPARE] else 0
 				if warehouse.outbound_demand(key) != required:
@@ -563,9 +577,9 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		_order = order.duplicate(true)
 		_next_serial = snapshot.next_serial
 		return true
-	if lane == "ordinary" and (snapshot.depot_input != 0 or snapshot.depot_returned != 0):
+	if lane in ["ordinary", "return"] and (snapshot.depot_input != 0 or snapshot.depot_returned != 0):
 		return false
-	if lane != "ordinary":
+	if lane not in ["ordinary", "return"]:
 		var emergency := warehouse.emergency_claim()
 		if not order.is_empty() and order.phase == EMERGENCY_PICKUP and order.supply_source == Logistics.SOURCE_RACK:
 			if emergency != {"category": order.category, "units": order.units, "recipient_serial": order.serial}:
@@ -573,7 +587,7 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		elif not emergency.is_empty():
 			return false
 	var receipt := warehouse.receiving_handoff()
-	if lane != "emergency" and receipt.get("source_kind") == "material_return":
+	if lane not in ["emergency", "ordinary", "return"] and receipt.get("source_kind") == "material_return":
 		if order.is_empty() or order.phase != RETURN_RECEIVE or receipt != {"category": order.category, "units": order.units, "source_serial": order.serial, "source_kind": "material_return"}:
 			return false
 	_next_serial = snapshot.next_serial

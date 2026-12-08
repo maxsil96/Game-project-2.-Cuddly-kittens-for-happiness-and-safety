@@ -22,6 +22,10 @@ const LOCAL_TARGETS := ["HND-01", "HND-02", "DCK-01", "DCK-02"]
 const EXTERNAL_TARGETS := ["STG-01", "STG-02", "STG-03", "STG-04", "RCV-01", "DSP-01", "DCK-01", "DCK-02", "HND-01", "HND-02"]
 const FINDING_FAULT := "SERVICE FAULT REPORTED"
 const FINDING_CLEAR := "NO COVERED FAULT REPORTED"
+const FINDING_REPLACEMENT := "DRIVE MODULE REPLACEMENT REQUIRED"
+const REPLACEMENT_TARGET := "HND-01"
+const REPLACEMENT_CATEGORY := "MECHANICAL"
+const REPLACEMENT_UNITS := 5
 const DESCRIPTIONS := {"HND-01": "WAREHOUSE HANDLER 01", "HND-02": "WAREHOUSE HANDLER 02",
 	RECEIVING: "WAREHOUSE RECEIVING", DISPATCH: "WAREHOUSE DISPATCH",
 	"DCK-01": "WAREHOUSE MAINTENANCE DOCK 01", "DCK-02": "WAREHOUSE MAINTENANCE DOCK 02"}
@@ -55,6 +59,10 @@ var _routes: Dictionary = {}
 # controller/telemetry remains independent of its failed service mechanism.
 var _faults: Dictionary = {}
 var _maintenance: Dictionary = {}
+# One representative material-dependent handler fault. Removed assemblies
+# remain at the dock until a real scrap transport path is commissioned.
+var _replacement_required := false
+var _replacement_scrap := 0
 var _local_inspections: Dictionary = {}
 var _inspection_start: int
 var _service_evidence: Dictionary = {}
@@ -163,6 +171,42 @@ func fail_drive_for_scenario(id: String) -> bool:
 	_refresh_rail_constraints()
 	return true
 
+func fail_replacement_for_scenario() -> bool:
+	if _replacement_required or _replacement_scrap + REPLACEMENT_UNITS > Inventory.CAPACITY or not fail_drive_for_scenario(REPLACEMENT_TARGET):
+		return false
+	_replacement_required = true
+	return true
+
+# Actionable received local diagnosis, not a generic inferred drive fault.
+func replacement_requirement() -> Dictionary:
+	var assessment := service_assessment(REPLACEMENT_TARGET)
+	if assessment.condition != FINDING_REPLACEMENT or assessment.source != "LOCAL":
+		return {}
+	return {"category": REPLACEMENT_CATEGORY, "units": REPLACEMENT_UNITS, "diagnosis_at": assessment.last.acquired_at}
+
+func accept_local_replacement(diagnosis_at: int) -> bool:
+	var requirement := replacement_requirement()
+	if not _replacement_required or _maintenance[REPLACEMENT_TARGET].phase != "WAIT MATERIAL" or requirement.is_empty() or requirement.diagnosis_at != diagnosis_at:
+		return false
+	_maintenance[REPLACEMENT_TARGET] = {"phase": "REPAIR", "remaining": LOCAL_REPAIR_SECONDS}
+	_dirty = true
+	return true
+
+func local_replacement_work() -> bool:
+	return _replacement_required and _maintenance[REPLACEMENT_TARGET].phase == "REPAIR"
+
+func local_replacement_completed(now: int) -> bool:
+	return not _replacement_required and _local_inspections[REPLACEMENT_TARGET].repair.get("completed_at") == now
+
+func valid_local_replacement_custody(diagnosis_at: int, installed: bool, now: int) -> bool:
+	var evidence: Dictionary = _local_inspections[REPLACEMENT_TARGET]
+	if evidence.recovery_last.get("finding") != FINDING_REPLACEMENT or evidence.recovery_last.get("acquired_at") != diagnosis_at:
+		return false
+	if installed:
+		var completed: int = evidence.repair.get("completed_at", -1)
+		return not _replacement_required and _replacement_scrap >= REPLACEMENT_UNITS and evidence.repair.get("success", false) and completed >= diagnosis_at + LOCAL_REPAIR_SECONDS and completed <= now
+	return local_replacement_work()
+
 # External servicing will own actual dock repair; this controlled fixture
 # setter is deliberately not available through normal operator commands.
 func set_dock_fault_for_scenario(id: String, failed: bool) -> bool:
@@ -244,12 +288,12 @@ func _rack_accessible(category: String) -> bool:
 	return _accessible[category] and not _faults[RACK_IDS[Inventory.CATEGORIES.find(category)]]
 
 static func valid_service_finding(finding: Variant) -> bool:
-	return finding is String and finding in [FINDING_FAULT, FINDING_CLEAR]
+	return finding is String and finding in [FINDING_FAULT, FINDING_CLEAR, FINDING_REPLACEMENT]
 
 func acquire_service_finding(target: String, _now: int) -> String:
 	if target not in EXTERNAL_TARGETS or local_coverage(target):
 		return ""
-	return FINDING_FAULT if _faults[target] else FINDING_CLEAR
+	return FINDING_REPLACEMENT if target == REPLACEMENT_TARGET and _replacement_required else (FINDING_FAULT if _faults[target] else FINDING_CLEAR)
 
 # One evidence precedence rule for both operator readouts and authorization.
 # Keep the raw external receipt intact for cross-owner rota validation.
@@ -292,7 +336,7 @@ func service_authorization(kind: String, target: String, _now: int) -> bool:
 	return kind == "REPAIR" and service_condition(target) == FINDING_FAULT and (target not in Inventory.HANDLERS or _parking[target].mode == "PARKED")
 
 func complete_service_repair(target: String, _now: int) -> bool:
-	if target not in EXTERNAL_TARGETS or not _faults[target] or local_coverage(target):
+	if target not in EXTERNAL_TARGETS or not _faults[target] or local_coverage(target) or (target == REPLACEMENT_TARGET and _replacement_required):
 		return false
 	if target in Inventory.HANDLERS:
 		if _parking[target].mode != "PARKED":
@@ -362,7 +406,7 @@ func _dock_work(id: String) -> bool:
 	var handler := handler_for_dock(id)
 	if _parking[handler].mode == "RETRIEVE":
 		return _dock_can_retrieve(handler) and not _recovery_waiting(handler)
-	return _parking[handler].mode == "PARKED" and _maintenance[handler].phase != "IDLE"
+	return _parking[handler].mode == "PARKED" and _maintenance[handler].phase not in ["IDLE", "WAIT MATERIAL"]
 
 # Enable intent is exposed through validated station commands; scenario
 # capability setters are not. Neither consumes material nor advances time.
@@ -992,10 +1036,14 @@ func advance_interval(allocation: Dictionary, now: int = 0) -> bool:
 					_maintenance[id] = {"phase": "IDLE", "remaining": 0}
 				elif maintenance.phase == "INSPECT":
 					assert(_faults[id])
-					_local_inspections[id].recovery_last = {"acquired_at": now, "finding": FINDING_FAULT}
-					_maintenance[id] = {"phase": "REPAIR", "remaining": LOCAL_REPAIR_SECONDS}
+					var replacement := id == REPLACEMENT_TARGET and _replacement_required
+					_local_inspections[id].recovery_last = {"acquired_at": now, "finding": FINDING_REPLACEMENT if replacement else FINDING_FAULT}
+					_maintenance[id] = {"phase": "WAIT MATERIAL", "remaining": 0} if replacement else {"phase": "REPAIR", "remaining": LOCAL_REPAIR_SECONDS}
 				else:
 					assert(maintenance.phase == "REPAIR" and parking.mode == "PARKED")
+					if id == REPLACEMENT_TARGET and _replacement_required:
+						_replacement_required = false
+						_replacement_scrap += REPLACEMENT_UNITS
 					_faults[id] = false
 					_local_inspections[id].repair = {"completed_at": now, "success": true}
 					_maintenance[id] = {"phase": "IDLE", "remaining": 0}
@@ -1084,6 +1132,9 @@ func readings(allocation: Dictionary) -> Dictionary:
 				elif parking.mode == "RETRIEVE" and _recovery_waiting(handler):
 					entry["status"] = "BLOCKED"
 					entry["maintenance"] = {"phase": "INTERLOCK", "remaining": parking.remaining}
+				elif maintenance.phase == "WAIT MATERIAL":
+					entry["status"] = "BLOCKED"
+					entry["maintenance"] = maintenance.duplicate()
 				elif _dock_work(id):
 					entry["status"] = "ACTIVE"
 					entry["maintenance"] = {"phase": "RETRIEVE", "remaining": parking.remaining} if parking.mode == "RETRIEVE" else maintenance.duplicate()
@@ -1130,7 +1181,7 @@ func export_state() -> Dictionary:
 		"outbound_streak": _outbound_streak, "parking": _parking.duplicate(true),
 		"faults": _faults.duplicate(), "maintenance": _maintenance.duplicate(true),
 		"service_evidence": _service_evidence.duplicate(true), "routes": _routes.duplicate(true),
-		"local_inspections": _local_inspections.duplicate(true)}
+		"local_inspections": _local_inspections.duplicate(true), "replacement_required": _replacement_required, "replacement_scrap": _replacement_scrap}
 
 static func _valid_flags(value: Variant, ids: Array) -> bool:
 	if not value is Dictionary or value.size() != ids.size():
@@ -1159,7 +1210,7 @@ static func _valid_rail_timing(value: Dictionary, maximum_dwell: int) -> bool:
 	return value.dwell <= maximum_dwell and value.movement <= 100000 and value.spent <= 100000 and value.weight > 0 and value.weight <= 100000000
 
 func restore_state(state: Dictionary, now: int = -1) -> bool:
-	if state.size() != 13 or not state.get("inventory") is Dictionary:
+	if state.size() != 15 or not state.get("inventory") is Dictionary or not state.get("replacement_required") is bool or not state.get("replacement_scrap") is int or state.replacement_scrap < 0 or state.replacement_scrap > Inventory.CAPACITY or state.replacement_scrap % REPLACEMENT_UNITS != 0:
 		return false
 	var candidate := Inventory.new()
 	if not candidate.restore_state(state.inventory):
@@ -1211,7 +1262,7 @@ func restore_state(state: Dictionary, now: int = -1) -> bool:
 			return false
 		var recovery: Dictionary = record.recovery_last
 		var repair: Dictionary = record.repair
-		if not recovery.is_empty() and (recovery.finding != FINDING_FAULT or (now >= 0 and (recovery.acquired_at < _inspection_start + LOCAL_INSPECTION_SECONDS or recovery.acquired_at > now))):
+		if not recovery.is_empty() and ((recovery.finding != FINDING_FAULT and not (id == REPLACEMENT_TARGET and recovery.finding == FINDING_REPLACEMENT)) or (now >= 0 and (recovery.acquired_at < _inspection_start + LOCAL_INSPECTION_SECONDS or recovery.acquired_at > now))):
 			return false
 		if not repair.is_empty():
 			if recovery.is_empty() or repair.size() != 2 or not repair.get("completed_at") is int or repair.completed_at < 0 or not repair.get("success") is bool or not repair.success:
@@ -1251,18 +1302,25 @@ func restore_state(state: Dictionary, now: int = -1) -> bool:
 		if not maintenance is Dictionary or maintenance.size() != 2 or not maintenance.get("remaining") is int:
 			return false
 		var service_phase: Variant = maintenance.get("phase")
-		if service_phase not in ["IDLE", "INSPECT", "REPAIR", "ROUTINE"]:
+		if service_phase not in ["IDLE", "INSPECT", "REPAIR", "ROUTINE", "WAIT MATERIAL"]:
 			return false
 		var service_max: int = LOCAL_INSPECTION_SECONDS if service_phase in ["INSPECT", "ROUTINE"] else (LOCAL_REPAIR_SECONDS if service_phase == "REPAIR" else 0)
 		if (service_max == 0 and maintenance.remaining != 0) or (service_max > 0 and (maintenance.remaining <= 0 or maintenance.remaining > service_max)):
 			return false
+		if service_phase == "WAIT MATERIAL" and (id != REPLACEMENT_TARGET or not state.replacement_required or local_state[id].recovery_last.get("finding") != FINDING_REPLACEMENT):
+			return false
+		if id == REPLACEMENT_TARGET and state.replacement_required:
+			if not state.faults[id] or state.replacement_scrap + REPLACEMENT_UNITS > Inventory.CAPACITY or (service_phase == "REPAIR" and local_state[id].recovery_last.get("finding") != FINDING_REPLACEMENT):
+				return false
 		if service_phase == "REPAIR":
 			var recovery: Dictionary = local_state[id].recovery_last
+			if recovery.get("finding") == FINDING_REPLACEMENT and (id != REPLACEMENT_TARGET or not state.replacement_required):
+				return false
 			var repair: Dictionary = local_state[id].repair
 			if recovery.is_empty() or (now >= 0 and (now < recovery.acquired_at + LOCAL_REPAIR_SECONDS - maintenance.remaining or (not repair.is_empty() and repair.completed_at >= recovery.acquired_at))):
 				return false
 		if state.faults[id]:
-			if mode not in ["PARKED", "RETRIEVE"] or (mode == "RETRIEVE" and service_phase != "IDLE") or (mode == "PARKED" and service_phase not in ["INSPECT", "REPAIR"]):
+			if mode not in ["PARKED", "RETRIEVE"] or (mode == "RETRIEVE" and service_phase != "IDLE") or (mode == "PARKED" and service_phase not in ["INSPECT", "REPAIR", "WAIT MATERIAL"]):
 				return false
 		elif service_phase == "ROUTINE":
 			var dock := dock_for_handler(id)
@@ -1372,6 +1430,8 @@ func restore_state(state: Dictionary, now: int = -1) -> bool:
 	_service_evidence = evidence_state.duplicate(true)
 	_maintenance = maintenance_state.duplicate(true)
 	_local_inspections = local_state.duplicate(true)
+	_replacement_required = state.replacement_required
+	_replacement_scrap = state.replacement_scrap
 	_outbound_streak = streak
 	_dirty = true
 	_last_ready = []

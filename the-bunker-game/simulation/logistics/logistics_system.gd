@@ -20,7 +20,8 @@ const DISPATCH_SECONDS := 30
 const SERVICE_SECONDS := 10
 const RETURN_SECONDS := 30
 const MISSION_SECONDS := DISPATCH_SECONDS + SERVICE_SECONDS + RETURN_SECONDS
-# First emergency procedure is a five-unit BT-01 direct replacement.
+# First emergency procedure is a five-unit HND-01 dock delivery.
+const DELIVERY_TARGET := "HND-01"
 const EMERGENCY_EXTRACTION_SECONDS := 40 # 30 + 2 * 5
 const EMERGENCY_PICKUP_AT := DISPATCH_SECONDS + EMERGENCY_EXTRACTION_SECONDS
 const EMERGENCY_MISSION_SECONDS := EMERGENCY_PICKUP_AT + MISSION_SECONDS
@@ -188,7 +189,7 @@ static func _valid_allocation(value: Variant, requested_kw: float) -> bool:
 # The owner callback must be side-effect free and may reject on its own
 # observed authorization/interlock policy. It is not physical completion.
 func _service_dispatch(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, planning: bool = false, emergency: bool = false) -> Dictionary:
-	if not _supports_service(kind, target) or (emergency and (kind != REPAIR or target != "BT-01")):
+	if not _supports_service(kind, target) or (emergency and (kind != REPAIR or target != DELIVERY_TARGET)):
 		return {"reason": "UNSUPPORTED OPERATION OR TARGET"}
 	if now < _roster_start or not eligible.is_valid():
 		return {"reason": "SERVICE NOT INITIALIZED"}
@@ -267,7 +268,9 @@ func emergency_service_availability(target: String, now: int, allocation: Dictio
 	var dispatch := _service_dispatch(REPAIR, target, now, allocation, eligible, false, true)
 	return {"available": dispatch.has("drone"), "reason": dispatch.reason}
 
-func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, emergency: bool = false) -> Dictionary:
+func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, emergency: bool = false, delivery: bool = false) -> Dictionary:
+	if (emergency and not delivery) or (delivery and (kind != REPAIR or target != DELIVERY_TARGET)):
+		return {}
 	var dispatch := _service_dispatch(kind, target, now, allocation, eligible, false, emergency)
 	if not dispatch.has("drone"):
 		return {}
@@ -278,6 +281,8 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 	_missions[selected] = {"order": order, "kind": kind, "target": target, "started_at": now, "remaining": EMERGENCY_MISSION_SECONDS if emergency else MISSION_SECONDS}
 	if emergency:
 		_missions[selected]["emergency"] = true
+	if delivery:
+		_missions[selected]["delivery"] = true
 	_invalidate_bay_work()
 	return {"order": order, "drone": selected}
 
@@ -307,7 +312,7 @@ func target_service_reading(target: String, now: int, allocation: Dictionary, el
 			if remaining <= RETURN_SECONDS:
 				continue
 			var outbound := remaining > SERVICE_SECONDS + RETURN_SECONDS
-			reading.missions.append({"order": mission.order, "kind": kind, "drone": id,
+			reading.missions.append({"order": mission.order, "kind": "DELIVERY" if mission.get("delivery", false) else kind, "drone": id,
 				"phase": "DISPATCH" if outbound else "WORK",
 				"phase_remaining": remaining - RETURN_SECONDS - (SERVICE_SECONDS if outbound else 0)})
 	# Received inspection evidence and its intended due time survive outages.
@@ -471,8 +476,11 @@ func _advance_missions(now: int, acquire: Callable, complete_repair: Callable, e
 					inspected.append(mission.target)
 				else:
 					success = complete_repair.call(mission.target, now) == true
-				_pending_services.append({"order": mission.order, "kind": mission.kind, "target": mission.target,
-					"drone": id, "completed_at": now, "success": success})
+				# A delivery is not a field repair. Its physical handoff is
+				# recorded by the station material order and local dock.
+				if not mission.get("delivery", false):
+					_pending_services.append({"order": mission.order, "kind": mission.kind, "target": mission.target,
+						"drone": id, "completed_at": now, "success": success})
 			if mission.remaining == 0:
 				_missions.erase(id)
 				_invalidate_bay_work()
@@ -709,7 +717,7 @@ func service_readings(allocation: Dictionary, now: int, active_targets: Variant 
 			elif _missions.has(id):
 				var mission: Dictionary = _missions[id]
 				row["target"] = mission.target
-				row["operation"] = mission.kind
+				row["operation"] = "DELIVERY" if mission.get("delivery", false) else mission.kind
 				row["remaining"] = mission.remaining
 				if mission.remaining > RETURN_SECONDS:
 					row["work_remaining"] = int(mission.remaining) - RETURN_SECONDS
@@ -903,11 +911,13 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 	var work_windows := {}
 	for id in snapshot.missions:
 		var mission: Variant = snapshot.missions[id]
-		if not snapshot.drones.has(id) or not mission is Dictionary or mission.size() != (6 if mission.has("emergency") else 5):
+		if not snapshot.drones.has(id) or not mission is Dictionary or mission.size() != 5 + int(mission.has("emergency")) + int(mission.has("delivery")):
 			return false
 		if not mission.get("kind") is String or not mission.get("target") is String or not _supports_service(mission.kind, mission.target):
 			return false
-		if mission.has("emergency") and (mission.emergency != true or not mission.emergency is bool or mission.kind != REPAIR or mission.target != "BT-01"):
+		if mission.has("delivery") and (not mission.delivery is bool or not mission.delivery or mission.kind != REPAIR or mission.target != DELIVERY_TARGET):
+			return false
+		if mission.has("emergency") and (not mission.emergency is bool or not mission.emergency or not mission.get("delivery", false)):
 			return false
 		var duration := mission_duration(mission)
 		var bay_id := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY
@@ -943,7 +953,7 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 			return false
 		if snapshot.missions.has(report.drone):
 			var mission: Dictionary = snapshot.missions[report.drone]
-			if mission.order != report.order or mission.kind != report.kind or mission.target != report.target or mission.remaining > RETURN_SECONDS or report.completed_at != mission_work_end(mission):
+			if mission.get("delivery", false) or mission.order != report.order or mission.kind != report.kind or mission.target != report.target or mission.remaining > RETURN_SECONDS or report.completed_at != mission_work_end(mission):
 				return false
 		elif orders.has(report.order) or now < report.completed_at + RETURN_SECONDS:
 			return false

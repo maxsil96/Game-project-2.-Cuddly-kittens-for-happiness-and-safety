@@ -77,6 +77,8 @@ static func run(check: Callable) -> void:
 		copy.advance(1.0)
 		check.call(copy.export_state() == state.export_state(), "Pending inspection receipt restores deterministically")
 	check.call(state.logistics.drone_docked_state(request.drone) == "RETURNING" and state.equipment_service_reading("BT-01").actions.REPAIR.available, "Received diagnosis enables repair during inspector return")
+	var diagnosed := state.export_state()
+	check.call(not state.equipment_service_reading("BT-01").actions.has("EMERGENCY") and not session.equipment_service_command("EMERGENCY", "BT-01").accepted and state.export_state() == diagnosed, "Electrical emergency extraction prohibited even with actionable diagnosis")
 	# Power the real material path; no repair drone is reserved during fulfillment.
 	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1), "Supply material fulfillment")
 	state.refresh_communications_power()
@@ -353,73 +355,113 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 # Exercise ordinary request conversion, independent access, time/custody and
 # the actual shared repair outcome rather than a detached stock subtraction.
 static func _check_emergency_repair(check: Callable) -> void:
+	_check_handler_material_delivery(check, true)
+	_check_handler_material_delivery(check, false)
+
+static func _check_handler_material_delivery(check: Callable, emergency: bool) -> void:
 	var session := Session.new(Fixture.new())
 	var state := session.state
-	var category := Electrical.TIE_REPAIR_CATEGORY
-	var target := Electrical.TIE_SERVICE_TARGET
-	var units := Electrical.TIE_REPAIR_UNITS
-	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1) and state.electrical.weld_tie_for_scenario(true), "Emergency repair fixture")
-	for id in State.Warehouse.CONSUMERS:
-		check.call(state.warehouse.set_enabled(id, false) and state.warehouse.set_operable_for_scenario(id, false), "Emergency fixture disables ordinary warehouse machinery")
-	check.call(state.warehouse.set_accessible_for_scenario(category, false), "Emergency fixture blocks normal rack access")
-	state.logistics.set_material_pickup_operational_for_scenario(false)
+	var target := State.Warehouse.REPLACEMENT_TARGET
+	var category := State.Warehouse.REPLACEMENT_CATEGORY
+	var units := State.Warehouse.REPLACEMENT_UNITS
+	var dock := State.Warehouse.dock_for_handler(target)
+	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1) and state.warehouse.fail_replacement_for_scenario(), "Handler replacement fixture")
+	if emergency:
+		for id in State.Warehouse.CONSUMERS:
+			if id != dock:
+				check.call(state.warehouse.set_enabled(id, false) and state.warehouse.set_operable_for_scenario(id, false), "Emergency fixture disables ordinary warehouse machinery")
+		check.call(state.warehouse.set_accessible_for_scenario(category, false), "Emergency fixture blocks normal rack access")
+		state.logistics.set_material_pickup_operational_for_scenario(false)
 	state.refresh_communications_power()
 	var before := state.export_state()
-	check.call(not session.equipment_service_command("EMERGENCY", target).accepted and state.export_state() == before, "Emergency repair requires received diagnosis")
-	check.call(session.equipment_service_command(Logistics.INSPECT, target).accepted, "Emergency repair inspection")
-	session.advance(40.0)
-	check.call(session.equipment_service_command(Logistics.REPAIR, target).accepted and state.material_order.live_order_status() == State.MaterialOrder.WAIT, "Unavailable warehouse leaves an ordinary uncommitted order")
-	var ordinary := state.export_state()
-	var stock: int = ordinary.warehouse.inventory.stored[category]
-	var result := session.equipment_service_command("EMERGENCY", target)
-	check.call(result.accepted and state.material_order.live_order_status() == State.MaterialOrder.EMERGENCY_PICKUP, "Explicit emergency authorization switches uncommitted ordinary order despite blocked machinery")
-	if not result.accepted:
+	check.call(not session.equipment_service_command("EMERGENCY", target).accepted and state.export_state() == before, "Emergency delivery requires specific received diagnosis")
+	state.advance(float(State.Warehouse.LOCAL_INSPECTION_SECONDS))
+	var waiting := state.export_state()
+	check.call(waiting.warehouse.maintenance[target].phase == "WAIT MATERIAL" and state.warehouse.replacement_requirement().get("units") == units and waiting.warehouse.faults[target], "Local inspection identifies material-dependent drive fault")
+	if waiting.warehouse.maintenance[target].phase != "WAIT MATERIAL":
 		session.free()
 		return
+	check.call(session.equipment_service_command(Logistics.REPAIR, target).accepted and state.material_order.target_id() == target, "Diagnosed local procedure authorizes ordinary fulfillment")
+	var stock: int = state.warehouse.reclamation_capacity_inputs().stored[category]
+	if emergency:
+		var result := session.equipment_service_command("EMERGENCY", target)
+		check.call(result.accepted and state.material_order.live_order_status() == State.MaterialOrder.EMERGENCY_PICKUP, "Explicit emergency authorization converts uncommitted ordinary order despite blocked machinery")
+		if not result.accepted:
+			session.free()
+			return
+	else:
+		for second in range(120):
+			if state.material_order.live_order_status() == State.MaterialOrder.CARRIED:
+				break
+			state.advance(1.0)
+		check.call(state.material_order.live_order_status() == State.MaterialOrder.CARRIED, "Ordinary fulfillment dispatches local delivery only after staging")
+		if state.material_order.live_order_status() != State.MaterialOrder.CARRIED:
+			session.free()
+			return
 	var started := state.scenario_seconds()
 	var reserved := state.export_state()
-	var mission: Dictionary = reserved.logistics.missions[result.drone]
-	check.call(mission.emergency and mission.remaining == Logistics.EMERGENCY_MISSION_SECONDS and reserved.warehouse.inventory.emergency.units == units and reserved.warehouse.inventory.stored[category] == stock and reserved.warehouse.demand[category] == 0, "Emergency dispatch reserves real rack stock without early withdrawal")
-	check.call(not session.equipment_service_command("EMERGENCY", target).accepted and state.export_state() == reserved and not state.stage_reclamation_return_for_scenario(category, 1), "Emergency duplicate and conflicting return staging rejected atomically")
+	var drone: String = reserved.material_order.order.drone
+	var mission: Dictionary = reserved.logistics.missions[drone]
+	check.call(mission.delivery and mission.get("emergency", false) == emergency, "Delivery sortie distinct from field repair")
+	check.call(not session.equipment_service_command("EMERGENCY", target).accepted and state.export_state() == reserved, "Duplicate delivery authorization rejected")
 	var copy := State.new(Fixture.new())
 	var problem := copy.restore_candidate(reserved)
-	check.call(problem.is_empty() and copy.export_state() == reserved, "Emergency mission and rack claim restore: " + problem)
+	check.call(problem.is_empty() and copy.export_state() == reserved, "Delivery mission restores: " + problem)
 	var bad := reserved.duplicate(true)
-	bad.warehouse.inventory.emergency.recipient_serial += 1
-	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject unrelated emergency rack claim")
-	bad = reserved.duplicate(true)
 	bad.material_order.order = {}
-	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject emergency mission without cargo authorization")
-	# Autonomous extraction and repair continue after a service bay outage.
-	_bay_outage(state, Logistics.REPAIR_BAY, true)
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject delivery mission without material order")
+	# The dock may lose power after diagnosis. Physical drone handoff
+	# remains possible; powered local installation must not run.
+	_bay_outage(state, dock, true)
 	if problem.is_empty():
-		_bay_outage(copy, Logistics.REPAIR_BAY, true)
-	state.advance(float(Logistics.EMERGENCY_PICKUP_AT - 1))
-	check.call(state.warehouse.emergency_claim() == reserved.warehouse.inventory.emergency and state.warehouse.reclamation_capacity_inputs().stored[category] == stock and state.material_order.live_order_status() == State.MaterialOrder.EMERGENCY_PICKUP, "Emergency extraction has no early stock debit")
-	state.advance(1.0)
-	var picked := state.export_state()
-	check.call(picked.warehouse.inventory.emergency.is_empty() and picked.warehouse.inventory.stored[category] == stock - units and state.material_order.live_order_status() == State.MaterialOrder.CARRIED and picked.logistics.missions[result.drone].remaining == Logistics.MISSION_SECONDS, "Exact emergency pickup withdraws rack stock once and transfers to drone")
-	if problem.is_empty():
-		copy.advance(float(Logistics.EMERGENCY_PICKUP_AT))
-		check.call(copy.export_state() == picked, "Emergency restored pickup matches partitioned continuation")
-	copy = State.new(Fixture.new())
-	problem = copy.restore_candidate(picked)
-	check.call(problem.is_empty() and copy.export_state() == picked, "Emergency drone custody restores: " + problem)
+		_bay_outage(copy, dock, true)
+	if emergency:
+		check.call(mission.remaining == Logistics.EMERGENCY_MISSION_SECONDS and reserved.warehouse.inventory.emergency.units == units and reserved.warehouse.inventory.stored[category] == stock and reserved.warehouse.demand[category] == 0, "Emergency dispatch reserves real rack stock without early withdrawal")
+		bad = reserved.duplicate(true)
+		bad.warehouse.inventory.emergency.recipient_serial += 1
+		check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject unrelated emergency rack claim")
+		state.advance(float(Logistics.EMERGENCY_PICKUP_AT - 1))
+		check.call(state.warehouse.emergency_claim() == reserved.warehouse.inventory.emergency and state.warehouse.reclamation_capacity_inputs().stored[category] == stock and state.material_order.live_order_status() == State.MaterialOrder.EMERGENCY_PICKUP, "Emergency stock remains at rack before extraction completion")
+		state.advance(1.0)
+		var picked := state.export_state()
+		check.call(picked.warehouse.inventory.emergency.is_empty() and picked.warehouse.inventory.stored[category] == stock - units and state.material_order.live_order_status() == State.MaterialOrder.CARRIED, "Emergency extraction withdraws actual rack stock exactly once")
+		if problem.is_empty():
+			copy.advance(float(Logistics.EMERGENCY_PICKUP_AT))
+			check.call(copy.export_state() == picked, "Emergency extraction restored continuation matches")
+		copy = State.new(Fixture.new())
+		problem = copy.restore_candidate(picked)
+		check.call(problem.is_empty() and copy.export_state() == picked, "Extracted delivery cargo restores: " + problem)
 	state.advance(39.0)
-	check.call(state.electrical.acquire_service_finding(target, state.scenario_seconds()) == Electrical.TIE_WELD_FINDING, "Emergency delivery does not repair before work boundary")
+	check.call(state.export_state().warehouse.maintenance[target].phase == "WAIT MATERIAL", "Drone travel and handoff do not perform local repair early")
 	state.advance(1.0)
-	var completed := state.export_state()
-	check.call(state.scenario_seconds() == started + 110 and state.electrical.acquire_service_finding(target, state.scenario_seconds()) == Electrical.TIE_CLEAR_FINDING and state.material_order.live_order_status() == State.MaterialOrder.CONSUMED and completed.recovered_contact.remaining == units, "Emergency repair succeeds at 110 seconds without MAT-01 or warehouse operation")
+	var delivered := state.export_state()
+	check.call(state.scenario_seconds() == started + (110 if emergency else 40) and delivered.material_order.order.phase == State.MaterialOrder.LOCAL_STAGED and delivered.warehouse.faults[target] and delivered.warehouse.maintenance[target].remaining == State.Warehouse.LOCAL_REPAIR_SECONDS, "Delivery ends at handoff; repair waits for supplied local tooling")
 	if problem.is_empty():
 		copy.advance(40.0)
-		check.call(copy.export_state() == completed, "Emergency repair restored cargo completes identically")
-	copy = State.new(Fixture.new())
-	problem = copy.restore_candidate(completed)
-	check.call(problem.is_empty() and copy.export_state() == completed, "Emergency pending outcome restores: " + problem)
+		check.call(copy.export_state() == delivered, "Delivery restored continuation matches")
+	if state.material_order.live_order_status() != State.MaterialOrder.LOCAL_STAGED:
+		session.free()
+		return
+	check.call(not state.warehouse.service_evidence(target).outcomes.has("REPAIR") and delivered.recovered_contact.is_empty() and delivered.warehouse.replacement_scrap == 0, "Delivery produces no fictitious field repair or scrap")
+	bad = delivered.duplicate(true)
+	bad.material_order.order = {}
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject local work without its delivered lot")
 	state.advance(30.0)
-	var returned := state.export_state()
-	check.call(not state.logistics.has_mission(result.drone) and returned.recovered_contact.phase == State.RECOVERED_TERMINAL and returned.reclamation_return.units == units, "Emergency sortie returns recovered material after 140 seconds")
-	_bay_outage(state, Logistics.REPAIR_BAY, false)
+	var paused := state.export_state()
+	check.call(not state.logistics.has_mission(drone) and paused.material_order.order.phase == State.MaterialOrder.LOCAL_STAGED and paused.material_order.order.drone.is_empty() and paused.warehouse.faults[target] and paused.warehouse.maintenance[target].remaining == State.Warehouse.LOCAL_REPAIR_SECONDS, "Drone returns on time; unpowered dock retains supplies and unspent work")
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(paused)
+	check.call(problem.is_empty() and copy.export_state() == paused, "Unpowered local repair restores: " + problem)
+	_bay_outage(state, dock, false)
+	state.advance(float(State.Warehouse.LOCAL_REPAIR_SECONDS - 1))
+	check.call(state.export_state().warehouse.faults[target] and state.material_order.live_order_status() == State.MaterialOrder.LOCAL_STAGED, "Local installation consumes nothing early")
 	state.advance(1.0)
-	check.call(not state.material_order.has_order() and state.electrical.service_evidence(target).outcomes.get("REPAIR", {}).get("success", false), "Emergency outcome receipt closes consumed order")
+	var installed := state.export_state()
+	check.call(not installed.warehouse.faults[target] and installed.warehouse.replacement_scrap == units and installed.warehouse.local_inspections[target].repair.success and not state.material_order.has_order(), "Supplied dock installs parts, consumes lot and retains removed assembly")
+	if problem.is_empty():
+		_bay_outage(copy, dock, false)
+		copy.advance(float(State.Warehouse.LOCAL_REPAIR_SECONDS))
+		check.call(copy.export_state() == installed, "Local installation deterministic after restore")
+	state.advance(10.0)
+	check.call(state.export_state().warehouse.replacement_scrap == units, "Removed assembly generated exactly once")
 	session.free()

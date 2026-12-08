@@ -152,6 +152,7 @@ func _build_debug() -> void:
 	_action(plant_row, "PRODUCTION", "test_reclamation")
 	_action(plant_row, "RECOVERY", "test_reclamation_recovery")
 	_action(plant_row, "MAT. TRANSFER", "test_material_fulfillment")
+	_action(plant_row, "HANDLER PARTS", "test_handler_material_recovery")
 	_label("Weld mutates current station. Logistics fault presets are isolated tests.", 12, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL

@@ -15,6 +15,8 @@ const RECEIVE := "WAIT RECEIPT"
 const STAGED := "STAGED"
 const EMERGENCY_PICKUP := "EMERGENCY EXTRACTION"
 const CARRIED := "REPAIR IN PROGRESS"
+const LOCAL_STAGED := "DELIVERED TO LOCAL DOCK"
+const LOCAL_CONSUMED := "LOCAL REPAIR COMPLETE"
 const CONSUMED := "REPAIR REPORT PENDING"
 const FAILED_RETURN := "DRONE RETURNING SUPPLIES"
 const RETURN_PREPARE := "RETURN PREPARATION"
@@ -50,17 +52,19 @@ func begin(target: String, category: String, units: int, warehouse: Warehouse, d
 
 # Emergency conversion is allowed only before ordinary physical commitment.
 # The shared order remains the sole lot; no speculative duplicate delivery.
-func can_begin_emergency(category: String, units: int, warehouse: Warehouse) -> bool:
+func can_begin_emergency(target: String, category: String, units: int, warehouse: Warehouse) -> bool:
+	if target != Warehouse.REPLACEMENT_TARGET:
+		return false
 	if not warehouse.emergency_claim().is_empty() or units <= 0 or units > MAX_UNITS or warehouse.emergency_available(category) < units or _next_serial >= SERIAL_LIMIT:
 		return false
 	if _order.is_empty():
 		return can_begin(category, units, warehouse)
-	if not is_repair_order() or _order.phase != WAIT or _order.cancel_requested or _order.category != category or _order.units != units or not warehouse.dispatch_handoff().is_empty():
+	if not is_repair_order() or _order.target != target or _order.phase != WAIT or _order.cancel_requested or _order.category != category or _order.units != units or not warehouse.dispatch_handoff().is_empty():
 		return false
 	return warehouse.can_cancel_uncommitted_outbound(category, units)
 
 func begin_emergency(target: String, category: String, units: int, diagnosis_at: int, warehouse: Warehouse, assigned: Dictionary) -> bool:
-	if not can_begin_emergency(category, units, warehouse) or diagnosis_at < 0 or assigned.get("order", 0) <= 0 or String(assigned.get("drone", "")).is_empty():
+	if not can_begin_emergency(target, category, units, warehouse) or diagnosis_at < 0 or assigned.get("order", 0) <= 0 or String(assigned.get("drone", "")).is_empty():
 		return false
 	if not _order.is_empty():
 		var canceled := cancel_uncommitted(warehouse)
@@ -90,7 +94,7 @@ func cancel_uncommitted(warehouse: Warehouse) -> bool:
 # Once stock is committed, finish the outward fulfillment and return it
 # intact. No handler reversal or deletion of physical cargo.
 func request_cancel(warehouse: Warehouse) -> bool:
-	if _order.is_empty() or _order.cancel_requested or _order.phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, CONSUMED]:
+	if _order.is_empty() or _order.cancel_requested or _order.phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED]:
 		return false
 	if cancel_uncommitted(warehouse):
 		return true
@@ -101,7 +105,7 @@ func request_cancel(warehouse: Warehouse) -> bool:
 	return true
 
 func return_claim() -> Dictionary:
-	if _order.is_empty() or _order.phase not in [TRANSIT, RECEIVE, STAGED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, CARRIED, FAILED_RETURN]:
+	if _order.is_empty() or _order.phase not in [TRANSIT, RECEIVE, STAGED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, CARRIED, FAILED_RETURN, LOCAL_STAGED]:
 		return {}
 	return {"category": _order.category, "units": _order.units, "source_serial": _order.serial, "source_kind": "material_return"}
 
@@ -180,6 +184,29 @@ func awaiting_dispatch() -> bool:
 func has_order() -> bool:
 	return not _order.is_empty()
 
+func target_id() -> String:
+	return String(_order.get("target", ""))
+
+func local_delivery_accepted() -> void:
+	assert(_order.phase == CARRIED and _order.target == Warehouse.REPLACEMENT_TARGET)
+	_order.phase = LOCAL_STAGED
+
+func finish_local_installation() -> void:
+	assert(_order.phase == LOCAL_STAGED)
+	if _order.drone.is_empty():
+		_order = {}
+	else:
+		_order.phase = LOCAL_CONSUMED
+
+func finish_local_delivery_return(mission_exists: bool) -> void:
+	if _order.is_empty() or _order.phase not in [LOCAL_STAGED, LOCAL_CONSUMED] or mission_exists or _order.drone.is_empty():
+		return
+	if _order.phase == LOCAL_CONSUMED:
+		_order = {}
+	else:
+		_order.drone = ""
+		_order.service_order = 0
+
 func matches_requirement(requirement: Dictionary) -> bool:
 	return is_repair_order() and not requirement.is_empty() and _order.category == requirement.get("category") and _order.units == requirement.get("units") and _order.diagnosis_at <= int(requirement.get("diagnosis_at", -1))
 
@@ -236,6 +263,11 @@ func reading(repair_reporting: bool = false) -> Dictionary:
 		result["phase"] = "REPAIR DISPATCHED" if not repair_reporting or _order.phase == CONSUMED else _order.phase
 		result.erase("cancel_requested")
 	result["staged"] = _order.units if _order.phase in [STAGED, RETURN_PREPARE] else 0
+	# The local dock is a separate reporting path. MAT cannot expose its
+	# installation outcome or the field handoff as its own live telemetry.
+	if _order.phase in [LOCAL_STAGED, LOCAL_CONSUMED]:
+		result["phase"] = "DELIVERY DISPATCHED"
+		result.erase("cancel_requested")
 	if _order.phase not in [TRANSIT, RECEIVE, RETURN_PREPARE, RETURN_TRANSIT]:
 		result.erase("remaining")
 	return result
@@ -253,14 +285,16 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		if claim.has("recipient_serial"):
 			return false
 	else:
-		if not enabled or order.size() != 10 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial != snapshot.next_serial - 1 or order.serial < 1 or order.get("target") != target or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
+		if not enabled or order.size() != 10 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial != snapshot.next_serial - 1 or order.serial < 1 or order.get("target") not in [target, Warehouse.REPLACEMENT_TARGET] or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
 			return false
 		var phase: Variant = order.get("phase")
-		if phase not in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, CONSUMED]:
+		if phase not in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED]:
 			return false
-		if (phase in [RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, FAILED_RETURN] and not order.cancel_requested) or (phase in [STAGED, EMERGENCY_PICKUP, CARRIED, CONSUMED] and order.cancel_requested):
+		if (phase in [RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, FAILED_RETURN] and not order.cancel_requested) or (phase in [STAGED, EMERGENCY_PICKUP, CARRIED, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED] and order.cancel_requested):
 			return false
-		if phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, CONSUMED]:
+		if (phase in [EMERGENCY_PICKUP, LOCAL_STAGED, LOCAL_CONSUMED] and order.target != Warehouse.REPLACEMENT_TARGET) or (phase == CONSUMED and order.target != target) or (order.target == Warehouse.REPLACEMENT_TARGET and order.diagnosis_at < 0):
+			return false
+		if phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, CONSUMED, LOCAL_CONSUMED] or (phase == LOCAL_STAGED and not order.drone.is_empty()):
 			if order.diagnosis_at < 0 or order.service_order <= 0 or order.drone.is_empty():
 				return false
 		elif order.service_order != 0 or not order.drone.is_empty():

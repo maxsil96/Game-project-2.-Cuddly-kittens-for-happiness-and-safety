@@ -380,13 +380,13 @@ func _refresh_maintenance_details(target: String) -> void:
 		active = "%s %s / %s %ds" % [mission.kind, mission.drone, "ARRIVES IN" if mission.phase == "DISPATCH" else "WORK ENDS IN", mission.phase_remaining]
 	if service.missions.is_empty() and (not service.reporting.INSPECT or not service.reporting.REPAIR):
 		active = "LIVE STATUS INCOMPLETE"
-	if local_covered:
+	if local_covered and service.missions.is_empty():
 		var dock_id := target if target in Model.DOCKS else Model.dock_for_handler(target)
 		var dock_entry := _equipment(dock_id)
 		var phase: Dictionary = dock_entry.get("maintenance", {})
 		active = "LOCAL / NO DATA"
 		if dock_entry.get("reporting", false):
-			active = "LOCAL / STANDBY" if phase.is_empty() else "%s / %ds" % ["INSPECT" if phase.phase == "ROUTINE" else phase.phase, phase.remaining]
+			active = "LOCAL / STANDBY" if phase.is_empty() else ("WAIT MATERIAL" if phase.phase == "WAIT MATERIAL" else "%s / %ds" % ["INSPECT" if phase.phase == "ROUTINE" else phase.phase, phase.remaining])
 	var actions: Dictionary = service.actions.duplicate(true)
 	for kind in ["INSPECT", "REPAIR"]:
 		if actions[kind].reason == "EQUIPMENT NOT AUTHORIZED":
@@ -398,7 +398,7 @@ func _refresh_maintenance_details(target: String) -> void:
 		inspect_result = {"success": true, "completed_at": local_last.acquired_at}
 		inspect_label = "INSPECT / LOCAL"
 	var repair_label := "REPAIR / LOCAL" if assessment.repair_source == "LOCAL" else "REPAIR RESULT"
-	_maintenance.set_details({"id": target, "name": name, "rows": rows,
+	var details := {"id": target, "name": name, "rows": rows,
 		"condition": service.condition, "inspection": last.get("finding", "NO REPORT RECEIVED"),
 		"servicing": ("LOCAL / DOCK" if local_covered else "EXTERNAL / DRONES"), "inspection_rows": [
 			["LAST FINDING" if source.is_empty() or local.is_empty() else "LAST / " + source, last.get("finding", "NO REPORT RECEIVED")],
@@ -406,7 +406,11 @@ func _refresh_maintenance_details(target: String) -> void:
 			["NEXT DUE", due_text]],
 		"service_rows": [["MISSION", active], [inspect_label, _service_result(inspect_result, epoch)],
 			[repair_label, _service_result(assessment.repair, epoch)]],
-		"actions": actions, "reporting": service.reporting})
+		"actions": actions, "reporting": service.reporting}
+	var requirement: Dictionary = service.get("material_requirement", {})
+	if not requirement.is_empty():
+		details["repair_cost"] = "%02d %s" % [requirement.units, requirement.category]
+	_maintenance.set_details(details)
 
 func _warehouse_visibility() -> void:
 	for button in hit_buttons.values():
@@ -635,7 +639,7 @@ static func carriage_bounds(at: Vector2, angle: float) -> Rect2:
 static func dock_engaged(handler: Dictionary, dock: Dictionary) -> bool:
 	var phase: String = dock.get("maintenance", {}).get("phase", "")
 	return (handler.get("reporting", false) or handler.get("dock_tracking", false) or (phase == "ROUTINE" and handler_off(handler))) and handler.get("parked", false) \
-		and dock.get("reporting", false) and (dock.get("status", "") == "STANDBY" or phase in ["INSPECT", "REPAIR", "ROUTINE"])
+		and dock.get("reporting", false) and (dock.get("status", "") == "STANDBY" or phase in ["INSPECT", "REPAIR", "ROUTINE", "WAIT MATERIAL"])
 
 # OFF confirms a completed parking/isolation sequence; shutdown intent
 # alone does not assert OFF or remove a loaded vehicle's telemetry.

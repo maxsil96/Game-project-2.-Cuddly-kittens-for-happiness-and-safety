@@ -4,17 +4,20 @@ extends "res://ui/logistics_page.gd"
 const Plant = preload("res://simulation/logistics/reclamation_system.gd")
 const SERVICE := "logistics_reclamation"
 const RCL_ART = preload("res://assets/illustrations/reclamation_reclaimator.svg")
-const HOPPER := Rect2(12, 118, 130, 170)
-const RECLAIM := Rect2(170, 108, 188, 180)
-const EXPORT := Rect2(814, 141, 134, 116)
-const BUFFERS := [Rect2(392, 73, 100, 44), Rect2(392, 137, 100, 44), Rect2(392, 201, 100, 44), Rect2(392, 265, 100, 44)]
-const LINE_RECTS := [Rect2(542, 69, 236, 56), Rect2(542, 133, 236, 56), Rect2(542, 197, 236, 56), Rect2(542, 261, 236, 56)]
+const HOPPER := Rect2(12, 126, 130, 170)
+const RECLAIM := Rect2(170, 121, 188, 180)
+const EXPORT := Rect2(814, 153, 134, 116)
+const BUFFERS := [Rect2(392, 93, 100, 44), Rect2(392, 157, 100, 44), Rect2(392, 221, 100, 44), Rect2(392, 285, 100, 44)]
+const LINE_RECTS := [Rect2(542, 87, 236, 56), Rect2(542, 151, 236, 56), Rect2(542, 215, 236, 56), Rect2(542, 279, 236, 56)]
 const SHORT := ["ELEC", "ELTR", "MECH", "STRC"]
-const RETURN_LABEL := Rect2(12, 299, 130, 32)
+const RETURN_LABEL := Rect2(12, 307, 130, 32)
 const EQUIPMENT_CONTROL := Rect2(12, 346, 180, 24)
 const PREPARED_BUS_X := 510.0
 const STRATEGIC_BUS_X := 530.0
 const LAMP_BOTTOM := 434.0
+const ANNUNCIATOR_RULE_Y := 376.0
+const PREPARE_BUS_X := 379.0
+const OUTPUT_BUS_X := 798.0
 const PLANT_LAMPS := ["IMPORT FAULT", "RCL FAULT", "EXPORT BLOCKED", "STAGE FULL", "POWER LIMITED", "FEED UNAVAILABLE"]
 const LINE_LAMPS := ["SHUTDOWN", "FAULT", "RESTORING"]
 signal equipment_command_requested(action: String, target: String, value: String)
@@ -55,7 +58,7 @@ func _ready() -> void:
 		target.command_pressed.connect(_select_equipment.bind(id))
 		_targets[id] = target
 	for pair in range(2):
-		var button := _new_button(Rect2(542 + pair * 120, 53, 116, 15), "AUTO")
+		var button := _new_button(Rect2(542 + pair * 120, 64, 116, 19), "AUTO")
 		button.command_pressed.connect(_request_policy.bind(pair))
 		_policy_buttons[pair] = button
 	_enable_button = _new_button(EQUIPMENT_CONTROL, "SELECT EQUIPMENT")
@@ -230,6 +233,25 @@ func _strategic_route(line: int) -> PackedVector2Array:
 	return _route([Vector2(142, 77), Vector2(154, 77), Vector2(154, 64),
 		Vector2(STRATEGIC_BUS_X, 64), Vector2(STRATEGIC_BUS_X, finish.y), finish])
 
+func _intake_route() -> PackedVector2Array:
+	return _route([Vector2(HOPPER.end.x, HOPPER.get_center().y),
+		Vector2(RECLAIM.position.x, RECLAIM.get_center().y)])
+
+func _reclaim_route(index: int) -> PackedVector2Array:
+	var y: float = BUFFERS[index].get_center().y
+	var center := RECLAIM.get_center()
+	return _route([Vector2(RECLAIM.end.x, center.y), Vector2(PREPARE_BUS_X, center.y),
+		Vector2(PREPARE_BUS_X, y), Vector2(BUFFERS[index].position.x, y)])
+
+func _output_route(index: int) -> PackedVector2Array:
+	var y: float = LINE_RECTS[index].get_center().y
+	var finish_y := EXPORT.get_center().y
+	return _route([Vector2(LINE_RECTS[index].end.x, y), Vector2(OUTPUT_BUS_X, y),
+		Vector2(OUTPUT_BUS_X, finish_y), Vector2(EXPORT.position.x, finish_y)])
+
+func _line_label_rect(index: int) -> Rect2:
+	return Rect2(460 + index * 121, ANNUNCIATOR_RULE_Y - 9, 116, 13)
+
 func _plant_lamp_rect(index: int) -> Rect2:
 	return Rect2(12 + (index % 3) * 144, LAMP_BOTTOM - 50 + floori(float(index) / 3.0) * 27, 138, 23)
 
@@ -249,7 +271,7 @@ func _draw_mimic() -> void:
 	_box(target, RETURN_LABEL)
 	_ink(target, RETURN_LABEL.position + Vector2(8, 13), "DRONE RETURNS", 11, "text_bright")
 	_ink(target, RETURN_LABEL.position + Vector2(8, 26), "RETURNED MATERIAL", 10, "muted")
-	_pipe([Vector2(77, 299), Vector2(77, 288)])
+	_pipe([Vector2(RETURN_LABEL.get_center().x, RETURN_LABEL.position.y), Vector2(HOPPER.get_center().x, HOPPER.end.y)])
 	_pipe([Vector2(142, 77), Vector2(154, 77), Vector2(154, 64), Vector2(STRATEGIC_BUS_X, 64)], true)
 	# Break the dashed vertical route at solid prepared-feed crossings.
 	# Each strategic inlet is offset from the solid inlet.
@@ -268,22 +290,22 @@ func _draw_mimic() -> void:
 		var second := _prepared_inlet(pair * 2 + 1)
 		_pipe([Vector2(PREPARED_BUS_X, first.y), Vector2(PREPARED_BUS_X, second.y)])
 	# Single common output manifold, not four superimposed trunks.
-	_pipe([Vector2(798, LINE_RECTS[0].get_center().y), Vector2(798, LINE_RECTS[3].get_center().y)])
-	_pipe([Vector2(798, 193), Vector2(814, 193)])
+	_pipe([Vector2(OUTPUT_BUS_X, LINE_RECTS[0].get_center().y), Vector2(OUTPUT_BUS_X, LINE_RECTS[3].get_center().y)])
+	_pipe([Vector2(OUTPUT_BUS_X, EXPORT.get_center().y), Vector2(EXPORT.position.x, EXPORT.get_center().y)])
 	_ink(target, Vector2(190, 61), "STRATEGIC FEED BYPASS", 10, "muted")
-	_pipe([Vector2(142, 193), Vector2(170, 193)])
-	_pipe([Vector2(358, 193), Vector2(379, 193), Vector2(379, 95)])
-	_pipe([Vector2(379, 193), Vector2(379, 287)])
+	_pipe(Array(_intake_route()))
+	_pipe([Vector2(RECLAIM.end.x, RECLAIM.get_center().y), Vector2(PREPARE_BUS_X, RECLAIM.get_center().y)])
+	_pipe([Vector2(PREPARE_BUS_X, BUFFERS[0].get_center().y), Vector2(PREPARE_BUS_X, BUFFERS[3].get_center().y)])
 	for i in range(4):
 		var buffer: Rect2 = BUFFERS[i]
 		var line: Rect2 = LINE_RECTS[i]
 		var y := buffer.get_center().y
 		var ly := line.get_center().y
-		_pipe([Vector2(379, y), Vector2(buffer.position.x, y)])
+		_pipe([Vector2(PREPARE_BUS_X, y), Vector2(buffer.position.x, y)])
 		_pipe([Vector2(buffer.end.x, y), Vector2(PREPARED_BUS_X, y), _prepared_inlet(i)])
 		target.draw_circle(Vector2(PREPARED_BUS_X, y), 2.0, _color("border_bright"))
-		_pipe([Vector2(line.end.x, ly), Vector2(798, ly)])
-		target.draw_circle(Vector2(798, ly), 2.0, _color("border_bright"))
+		_pipe([Vector2(line.end.x, ly), Vector2(OUTPUT_BUS_X, ly)])
+		target.draw_circle(Vector2(OUTPUT_BUS_X, ly), 2.0, _color("border_bright"))
 		_box(target, buffer)
 		_box(target, line)
 		_ink(target, buffer.position + Vector2(6, 12), "BUF-0%d" % (i + 1), 10, "muted")
@@ -292,19 +314,27 @@ func _draw_mimic() -> void:
 	_box(target, HOPPER)
 	_ink(target, HOPPER.position + Vector2(8, 15), "IMP-01", 14, "text_bright")
 	_ink(target, HOPPER.position + Vector2(8, 28), "RAW HOPPER", 11, "muted")
-	target.draw_polyline(_route([Vector2(28, 158), Vector2(126, 158), Vector2(126, 235), Vector2(99, 249), Vector2(55, 249), Vector2(28, 235), Vector2(28, 158)]), _color("border_bright"), 1.0)
+	var outline := PackedVector2Array()
+	for point in [Vector2(16, 40), Vector2(114, 40), Vector2(114, 117), Vector2(87, 131), Vector2(43, 131), Vector2(16, 117), Vector2(16, 40)]:
+		outline.append(HOPPER.position + point)
+	target.draw_polyline(outline, _color("border_bright"), 1.0)
 	_box(target, RECLAIM, "border_bright")
 	_ink(target, RECLAIM.position + Vector2(8, 20), "RCL-01", 17, "text_bright")
 	_ink(target, RECLAIM.position + Vector2(8, 35), "RECLAIMATOR", 11, "muted")
-	target.draw_texture_rect(RCL_ART, Rect2(182, 152, 164, 92), false, _color("border_bright"))
+	target.draw_texture_rect(RCL_ART, Rect2(RECLAIM.position + Vector2(12, 44), Vector2(164, 92)), false, _color("border_bright"))
 	_box(target, EXPORT)
 	_ink(target, EXPORT.position + Vector2(8, 17), "EXP-01", 14, "text_bright")
 	_ink(target, EXPORT.position + Vector2(8, 31), "FINISHED STAGE", 11, "muted")
-	_pipe([Vector2(881, 257), Vector2(881, 292), Vector2(948, 292)])
-	_ink(target, Vector2(851, 306), "TO WAREHOUSE >", 11, "muted")
-	# Keep the equipment identifiers; omit decorative annunciator headings.
+	var export_x := EXPORT.get_center().x
+	_pipe([Vector2(export_x, EXPORT.end.y), Vector2(export_x, EXPORT.end.y + 35), Vector2(EXPORT.end.x, EXPORT.end.y + 35)])
+	_ink(target, Vector2(EXPORT.position.x + 37, EXPORT.end.y + 49), "TO WAREHOUSE >", 11, "muted")
+	# A thin division rule with inset equipment labels, no bank headings.
+	target.draw_line(Vector2(12, ANNUNCIATOR_RULE_Y), Vector2(948, ANNUNCIATOR_RULE_Y), _color("border"))
 	for i in range(4):
-		_ink(target, Vector2(466 + i * 121, 377), Plant.LINES[i], 11, "text_bright")
+		var label := _line_label_rect(i)
+		_box(target, label)
+		var width := _font.get_string_size(Plant.LINES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		_ink(target, label.get_center() + Vector2(-width * 0.5, 3.5), Plant.LINES[i], 10, "text_bright")
 
 func _gauge(bounds: Rect2, ratio: float, known: bool, role: String = "accent", segments: int = 10) -> void:
 	var target := _registers
@@ -361,15 +391,15 @@ func _draw_registers() -> void:
 	_right_ink(target, Vector2(946, 31), "TRANSFER TEST" if _readings.get("production_available", false) else "TRANSFER NOT COMMISSIONED", 10, "muted")
 	var raw: Dictionary = _readings.get("raw", {})
 	var raw_known: bool = raw.get("reporting", false)
-	_ink(target, Vector2(28, 273), "%03d / 200" % raw.total if raw_known else "--- / 200", 15, "accent" if raw_known else "muted")
+	_ink(target, HOPPER.position + Vector2(16, 155), "%03d / 200" % raw.total if raw_known else "--- / 200", 15, "accent" if raw_known else "muted")
 	if raw_known:
 		var blocks := ceili(float(raw.total) / 5.0)
 		for i in range(mini(40, blocks)):
-			target.draw_rect(Rect2(38 + (i % 10) * 8, 230 - floori(float(i) / 10.0) * 8, 6, 6), _color("border_bright"))
+			target.draw_rect(Rect2(HOPPER.position + Vector2(26 + (i % 10) * 8, 112 - floori(float(i) / 10.0) * 8), Vector2(6, 6)), _color("border_bright"))
 	var rcl := _entry(Plant.RCL)
 	var rcl_job: Dictionary = rcl.get("work", {})
-	_ink(target, Vector2(180, 258), "PREPARE %02d RAW" % rcl_job.units if not rcl_job.is_empty() else "NO ACTIVE BATCH" if rcl.get("reporting", false) else "NO TELEMETRY", 11, "muted")
-	_gauge(Rect2(180, 267, 168, 12), _work_progress(Plant.RCL, rcl_job), rcl.get("reporting", false))
+	_ink(target, RECLAIM.position + Vector2(10, 150), "PREPARE %02d RAW" % rcl_job.units if not rcl_job.is_empty() else "NO ACTIVE BATCH" if rcl.get("reporting", false) else "NO TELEMETRY", 11, "muted")
+	_gauge(Rect2(RECLAIM.position + Vector2(10, 159), Vector2(168, 12)), _work_progress(Plant.RCL, rcl_job), rcl.get("reporting", false))
 	for i in range(4):
 		var buffer: Rect2 = BUFFERS[i]
 		var store: Dictionary = _readings.get("prepared", {}).get(Plant.CATEGORIES[i], {})
@@ -389,9 +419,9 @@ func _draw_registers() -> void:
 		_right_ink(target, Vector2(line.end.x - 7, line.position.y + 47), "%d%%" % roundi(progress * 100.0) if not job.is_empty() else "--", 11, "muted")
 	var finished: Dictionary = _readings.get("finished", {})
 	var finished_known: bool = finished.get("reporting", false)
-	_ink(target, Vector2(830, 196), "%02d / 20" % finished.total if finished_known else "-- / 20", 17, "text_bright")
-	_gauge(Rect2(824, 206, 114, 13), float(finished.get("total", 0)) / 20.0, finished_known)
-	_ink(target, Vector2(824, 239), "%d RESERVED" % finished.get("reserved", 0) if finished_known else "NO TELEMETRY", 11, "muted")
+	_ink(target, EXPORT.position + Vector2(16, 55), "%02d / 20" % finished.total if finished_known else "-- / 20", 17, "text_bright")
+	_gauge(Rect2(EXPORT.position + Vector2(10, 65), Vector2(114, 13)), float(finished.get("total", 0)) / 20.0, finished_known)
+	_ink(target, EXPORT.position + Vector2(10, 98), "%d RESERVED" % finished.get("reserved", 0) if finished_known else "NO TELEMETRY", 11, "muted")
 	var imp := _entry(Plant.IMP)
 	var exp := _entry(Plant.EXP)
 	var plant_flags := [imp.get("status") == "FAULT", rcl.get("status") == "FAULT", exp.get("status") == "BLOCKED",
@@ -419,16 +449,14 @@ func _rebuild_flows() -> void:
 		var job: Dictionary = _entry(Plant.RCL).work
 		var index := Plant.CATEGORIES.find(job.category)
 		if index >= 0:
-			var y: float = BUFFERS[index].get_center().y
-			_flow_routes.append(_route([Vector2(142, 193), Vector2(170, 193)]))
-			_flow_routes.append(_route([Vector2(358, 193), Vector2(379, 193), Vector2(379, y), Vector2(392, y)]))
+			_flow_routes.append(_intake_route())
+			_flow_routes.append(_reclaim_route(index))
 	for i in range(4):
 		var id: String = Plant.LINES[i]
 		if not _active(id):
 			continue
 		var job: Dictionary = _entry(id).work
 		var category := Plant.CATEGORIES.find(job.category)
-		var ly: float = LINE_RECTS[i].get_center().y
 		if job.mode == "FAST" and category >= 0:
 			var route := _prepared_route(category, i)
 			if not route.is_empty():
@@ -436,7 +464,7 @@ func _rebuild_flows() -> void:
 		elif job.mode == "STRATEGIC":
 			_flow_routes.append(_strategic_route(i))
 		# Processing indication, not a transfer receipt or an item in transit.
-		_flow_routes.append(_route([Vector2(778, ly), Vector2(798, ly), Vector2(798, 193), Vector2(814, 193)]))
+		_flow_routes.append(_output_route(i))
 	_motion.queue_redraw()
 
 func _draw_motion() -> void:

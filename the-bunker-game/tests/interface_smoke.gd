@@ -2372,6 +2372,24 @@ func _test_logistics_navigation() -> void:
 				and plant._enable_button.position.y + plant._enable_button.size.y <= plant._plant_lamp_rect(0).position.y
 				and plant._enable_button.position.x < plant._line_lamp_rect(0, 0).position.x, "Reclamation annunciators share bottom edge and plant command is above its matrix")
 			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y, "Reclamation returns label below hopper")
+			var axis: float = ReclamationInstrument.HOPPER.get_center().y
+			check(ReclamationInstrument.RECLAIM.get_center().y == axis
+				and ReclamationInstrument.EXPORT.get_center().y == axis
+				and (ReclamationInstrument.BUFFERS[0].get_center().y + ReclamationInstrument.BUFFERS[3].get_center().y) * 0.5 == axis
+				and (ReclamationInstrument.LINE_RECTS[0].get_center().y + ReclamationInstrument.LINE_RECTS[3].get_center().y) * 0.5 == axis, "Reclamation device chain shares a common vertical center")
+			var intake: PackedVector2Array = plant._intake_route()
+			check(intake[0] == Vector2(ReclamationInstrument.HOPPER.end.x, axis)
+				and intake[-1] == Vector2(ReclamationInstrument.RECLAIM.position.x, axis), "Reclamation intake trace matches centered devices")
+			for index in range(4):
+				var prep: PackedVector2Array = plant._reclaim_route(index)
+				var output: PackedVector2Array = plant._output_route(index)
+				check(prep[0] == Vector2(ReclamationInstrument.RECLAIM.end.x, axis)
+					and prep[-1] == Vector2(ReclamationInstrument.BUFFERS[index].position.x, ReclamationInstrument.BUFFERS[index].get_center().y), "Reclamation preparation trace matches shifted equipment")
+				check(output[0] == Vector2(ReclamationInstrument.LINE_RECTS[index].end.x, ReclamationInstrument.LINE_RECTS[index].get_center().y)
+					and output[-1] == Vector2(ReclamationInstrument.EXPORT.position.x, axis), "Reclamation output trace matches shifted equipment")
+				check(plant._line_label_rect(index).end.y <= plant._line_lamp_rect(index, 0).position.y
+					and plant._line_label_rect(index).position.y <= ReclamationInstrument.ANNUNCIATOR_RULE_Y
+					and plant._line_label_rect(index).end.y >= ReclamationInstrument.ANNUNCIATOR_RULE_Y, "Reclamation equipment label inset in annunciator divider")
 			for category in range(4):
 				for line in range(4):
 					var route: PackedVector2Array = plant._prepared_route(category, line)

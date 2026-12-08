@@ -106,6 +106,9 @@ func _ready() -> void:
 func mimic_backend() -> String:
 	return "native_reference" if isolation_omit == "reclamation_native_mimic" else "native_grouped"
 
+func register_backend() -> String:
+	return "native_reference" if isolation_omit == "reclamation_native_registers" else "native_grouped_lamps"
+
 func _make_layer(label: String, callback: Callable) -> Node2D:
 	var layer := Node2D.new()
 	layer.name = label
@@ -784,18 +787,69 @@ func _status_role(entry: Dictionary) -> String:
 		return "alert_caution"
 	return "accent" if status == "ACTIVE" else "muted"
 
-func _lamp(bounds: Rect2, legend: String, active: bool, role: String, known: bool = true) -> void:
-	var target := _registers
+# One ordered native source for each lens, including exact observed text.
+func _lamp_commands(bounds: Rect2, legend: String, active: bool, role: String, known: bool = true) -> Array:
 	var inner := _lamp_face_rect(bounds)
 	var face := _color(role) if active else _color("panel").lerp(_color("panel_alt"), 0.45)
-	target.draw_rect(inner, face)
-	# A narrow reflection and dark lower lip suggest a translucent lens.
-	target.draw_line(inner.position, inner.position + Vector2(inner.size.x - 1.0, 0), face.lerp(Color.WHITE, 0.17))
-	target.draw_line(Vector2(inner.position.x, inner.end.y - 1.0), inner.end - Vector2.ONE, face.lerp(Color.BLACK, 0.22))
 	var ink := "background" if active else ("muted" if known else "border_bright")
 	var value := legend if known or active else legend + " ?"
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	_ink(target, inner.get_center() + Vector2(-width * 0.5, 3), value, 10, ink)
+	return [["rect", inner, face, true, -1.0],
+		["line", inner.position, inner.position + Vector2(inner.size.x - 1.0, 0), face.lerp(Color.WHITE, 0.17), -1.0],
+		["line", Vector2(inner.position.x, inner.end.y - 1.0), inner.end - Vector2.ONE, face.lerp(Color.BLACK, 0.22), -1.0],
+		["caption", [inner.get_center() + Vector2(-width * 0.5, 3), value, 10, ink]]]
+
+# Reorder only within this authored bank. Include actual caption extents
+# and a conservative hairline margin in each independent lens footprint.
+# If platform fonts or geometry overlap, replay the whole native bank.
+func _lamp_plan(groups: Array, grouped: bool) -> Array:
+	var native: Array = []
+	var coverage: Array[Rect2] = []
+	for group in groups:
+		native.append_array(group)
+		var inner: Rect2 = group[0][1]
+		coverage.append(inner.grow(1.0).merge(_caption_bounds(group[3][1])))
+	if not grouped:
+		return native
+	for i in range(coverage.size()):
+		for j in range(i + 1, coverage.size()):
+			if coverage[i].intersects(coverage[j], true):
+				return native
+	var result: Array = []
+	for group in groups:
+		result.append(group[0])
+	# Separate upper/lower passes preserve per-lens painter order. Exact
+	# color groups use the same negative-width native line endpoints.
+	for edge in [1, 2]:
+		var colors: Dictionary = {}
+		for group in groups:
+			var command: Array = group[edge]
+			var color: Color = command[3]
+			if not colors.has(color):
+				colors[color] = []
+			colors[color].append(command)
+		for color in colors:
+			var plan := StrokeBatch.prepare(colors[color], false)
+			result.append_array(plan.commands)
+	# All captions use the same native font size. Submit them consecutively
+	# after their own lens edges; no caption crosses another lens footprint.
+	for group in groups:
+		result.append(group[3])
+	return result
+
+func _draw_lamp_bank(groups: Array) -> void:
+	var target := _registers
+	for command in _lamp_plan(groups, register_backend() != "native_reference"):
+		match command[0]:
+			"rect":
+				target.draw_rect(command[1], command[2], command[3], command[4])
+			"line":
+				target.draw_line(command[1], command[2], command[3], command[4])
+			"multiline":
+				target.draw_multiline(command[1], command[2], command[3], command[4])
+			"caption":
+				var entry: Array = command[1]
+				_ink(target, entry[0], entry[1], entry[2], entry[3])
 
 # A display of actual committed work, not a fictional warehouse order queue.
 # The carrier takes precedence over any subsequent local batch.
@@ -921,15 +975,17 @@ func _draw_registers() -> void:
 	var lamps := _plant_annunciators(_readings)
 	var plant_flags: Array = lamps.flags
 	var plant_known: Array = lamps.known
+	var lens_groups: Array = []
 	for i in range(6):
 		var bounds := _plant_lamp_rect(i)
-		_lamp(bounds, PLANT_LAMPS[i], plant_flags[i], "alert_warning" if i < 2 else "alert_caution", plant_known[i])
+		lens_groups.append(_lamp_commands(bounds, PLANT_LAMPS[i], plant_flags[i], "alert_warning" if i < 2 else "alert_caution", plant_known[i]))
 	for i in range(4):
 		var entry := _entry(Plant.LINES[i])
 		var status: String = entry.get("status", "UNAVAILABLE")
 		for row in range(3):
 			var active: bool = status == LINE_LAMPS[row] or (row == 0 and status == "OFF")
-			_lamp(_line_lamp_rect(i, row), LINE_LAMPS[row], active, "alert_warning" if row == 1 else "alert_caution", entry.get("reporting", false) or status == "OFF")
+			lens_groups.append(_lamp_commands(_line_lamp_rect(i, row), LINE_LAMPS[row], active, "alert_warning" if row == 1 else "alert_caution", entry.get("reporting", false) or status == "OFF"))
+	_draw_lamp_bank(lens_groups)
 	var message := _feedback if not _feedback.is_empty() else ("" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))
 	_ink(target, Vector2(202, 361), message, 11, "muted")
 

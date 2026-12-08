@@ -177,6 +177,8 @@ static func _isolation_summary(result: Dictionary) -> String:
 		"Same restored fixture per case: %s. Case-specific rate; 1.5 s warmup / 5 s sample. No simulation timing instrumentation." % result.get("fixture", {}).get("scenario", "fresh idle station"),
 		"Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.",
 		"CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)"]
+	if result.has("original_max_fps"):
+		lines.insert(3, "Original effective cap: %s / restored: %s (0 = uncapped; saved preference unchanged)" % [result.original_max_fps, result.get("original_max_fps_restored", false)])
 	for row in result.get("isolation", []):
 		var graph: Dictionary = row.graphics
 		lines.append("%s | %.2f | %.2f / %.2f / %.2f / %.2f | %d | %s" % [

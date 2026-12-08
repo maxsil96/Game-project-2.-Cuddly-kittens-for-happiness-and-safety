@@ -2091,7 +2091,7 @@ func _profile_environment() -> Dictionary:
 		"gpu_driver_info": Array(OS.get_video_adapter_driver_info()) if graphical else [],
 		"palette": preferences.palette, "embedded": Engine.is_embedded_in_editor(),
 		"production_renderers": {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached",
-			"comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_native_registers"},
+			"comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_grouped_lamps"},
 		"power_static_cache": false, "geometry_mode": _effective_geometry_mode("electrical"),
 		"service_geometry_mode": _effective_geometry_mode("service"), "logistics_activity_preview": _logistics_activity_preview}
 
@@ -2134,14 +2134,19 @@ func _start_graphics_isolation(allow_headless_for_test: bool = false, stress: bo
 	_graphics_isolation_original = {"rate": station_session.time_rate(), "notice": _notice,
 		"workspaces": _workspaces.duplicate(true), "resume": _resume_context.duplicate(true),
 		"preview": _logistics_activity_preview, "pose_station": _warehouse_pose_station,
-		"poses": _warehouse_last_poses, "routes": _warehouse_route_memory}
+		"poses": _warehouse_last_poses, "routes": _warehouse_route_memory,
+		"max_fps": Engine.max_fps, "graphics_uncapped": _graphics_uncapped}
 	if not station_session.start_logistics_debug("reclamation_stress_isolation" if stress else "graphics_isolation"):
 		_graphics_isolation_original.clear()
 		return false
 	_graphics_isolation_baseline = station_session.state.export_state()
 	station_session.set_time_rate(1)
+	# Temporary process-global override, not a saved rendering preference.
+	_graphics_uncapped = true
+	Engine.max_fps = 0
 	_graphics_isolation_environment = ProfileReport.metadata()
 	_graphics_isolation_environment.merge(_profile_environment())
+	_graphics_isolation_environment["original_max_fps"] = _graphics_isolation_original.max_fps
 	_graphics_isolation = GraphicsIsolation.new(stress)
 	_graphics_isolation_environment["fixture"] = {"scenario": "reclamation concurrent strategic batches and returned material" if stress else "fresh idle station", "initial_second": station_session.state.elapsed_seconds(),
 		"epoch_unix": _graphics_isolation_baseline.get("epoch_unix", 0), "warmup_us": GraphicsIsolation.WARMUP_US,
@@ -2166,12 +2171,14 @@ func _begin_graphics_isolation_case() -> void:
 	var rail_backend := ""
 	var lettering_backend := ""
 	var mimic_backend := ""
+	var register_backend := ""
 	if _logistics_page is ReclamationPage:
 		mimic_backend = (_logistics_page as ReclamationPage).mimic_backend()
+		register_backend = (_logistics_page as ReclamationPage).register_backend()
 	if _logistics_page is WarehousePage:
 		rail_backend = (_logistics_page as WarehousePage).rail_backend()
 		lettering_backend = (_logistics_page as WarehousePage).lettering_backend()
-	_graphics_isolation.begin(Time.get_ticks_usec(), rail_backend, lettering_backend, mimic_backend)
+	_graphics_isolation.begin(Time.get_ticks_usec(), rail_backend, lettering_backend, mimic_backend, register_backend)
 	set_process(true)
 
 func _tick_graphics_isolation() -> void:
@@ -2203,6 +2210,9 @@ func _finish_graphics_isolation(reason: String) -> void:
 	_graphics_isolation_baseline = {}
 	_graphics_isolation_environment = {}
 	_graphics_isolation_original = {}
+	_graphics_uncapped = original.graphics_uncapped
+	Engine.max_fps = original.max_fps
+	result["original_max_fps_restored"] = Engine.max_fps == int(original.max_fps)
 	station_session.set_config_paused(true)
 	var restored := station_session.end_logistics_debug()
 	station_session.set_time_rate(original.rate)

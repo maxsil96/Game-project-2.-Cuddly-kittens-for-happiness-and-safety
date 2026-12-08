@@ -2377,6 +2377,29 @@ func _reclamation_expanded_plan(plan: Array) -> Array:
 			result.append(command)
 	return result
 
+func _check_reclamation_lamp_plan(plant: ReclamationInstrument) -> void:
+	var groups: Array = []
+	# Exercise active, inactive and unavailable text using the same native source.
+	for i in range(6):
+		groups.append(plant._lamp_commands(plant._plant_lamp_rect(i), plant.PLANT_LAMPS[i], i == 0, "alert_warning", i != 5))
+	for i in range(4):
+		for row in range(3):
+			groups.append(plant._lamp_commands(plant._line_lamp_rect(i, row), plant.LINE_LAMPS[row], row == 1 and i == 0, "alert_warning", i != 3))
+	var native := plant._lamp_plan(groups, false)
+	var grouped := plant._lamp_plan(groups, true)
+	var expanded := _reclamation_expanded_plan(grouped)
+	var reference := _reclamation_expanded_plan(native)
+	check(expanded.size() == reference.size() and native.size() == 72, "Reclamation lens bank preserves 18 complete native lamps")
+	for command in reference:
+		check(reference.count(command) == expanded.count(command), "Reclamation lens grouping preserves exact face, edge and text inventory")
+	# Explicit independent small labels guarantee a real batching opportunity,
+	# even on a font for which the authored bank must conservatively fall back.
+	var first := plant._lamp_commands(Rect2(0, 0, 140, 30), "A", false, "alert_warning")
+	var second := plant._lamp_commands(Rect2(160, 0, 140, 30), "B", false, "alert_warning")
+	var separate := plant._lamp_plan([first, second], true)
+	check(separate.size() < 8 and _reclamation_expanded_plan(separate).size() == 8, "Disjoint native lens edges batch with unchanged segment count")
+	check(plant._lamp_plan([first, first], true) == plant._lamp_plan([first, first], false), "Overlapping lens coverage retains original painter order")
+
 func _check_reclamation_mimic_plan(plant: ReclamationInstrument) -> void:
 	var source: Array = []
 	for command in plant._mimic_source_commands:
@@ -2447,6 +2470,7 @@ func _test_logistics_navigation() -> void:
 			check(plant._readings == app.station_session.state.reclamation_readings() and not plant.is_processing(), "Reclamation uses detached observations and idle animation stops")
 			check(plant.mimic_backend() == "native_grouped" and plant._mimic.get_parent() == plant and plant._mimic.get_child_count() == 0, "Reclamation uses native schematic without an offscreen viewport")
 			_check_reclamation_mimic_plan(plant)
+			_check_reclamation_lamp_plan(plant)
 			await process_frame
 			check(plant._chrome.position == Vector2.ZERO and is_equal_approx(plant._chrome.scale.x, ElectricalOverview.header_scale(plant.size.x))
 				and plant._offset.y + 38.0 * plant._scale >= 38.0 * plant._chrome.scale.x - 0.01
@@ -4387,12 +4411,17 @@ func _test_graphics_isolation() -> void:
 	var original: State = app.station_session.state
 	var initial := original.export_state()
 	var cap := Engine.max_fps
+	var uncapped: bool = app._graphics_uncapped
+	var saved_limit: int = app.preferences.fps_limit
 	app._dispatch(6)
 	app._open_debug_view()
 	check(app._start_graphics_isolation(true), "Graphical isolation opens detached test")
 	if app._graphics_isolation == null:
 		app.queue_free()
 		return
+	check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit
+		and app._graphics_isolation_environment.max_fps == 0 and app._graphics_isolation_environment.original_max_fps == cap,
+		"Graphical isolation temporarily uncaps without changing saved preferences and reports effective cap")
 	check(app.page == WarehousePage.SERVICE and app.station_session.state != original
 		and app.station_session.time_rate() == 1 and not app.station_session.is_config_paused()
 		and app._logistics_page.isolation_omit == "none" and app._logistics_page.rail_backend() == "mask_atlas"
@@ -4427,7 +4456,11 @@ func _test_graphics_isolation() -> void:
 		app._graphics_isolation.index = reclamation_case + 3
 		app._begin_graphics_isolation_case()
 		plant = app._logistics_page
-		check(plant._mimic.visible and plant._registers.visible and plant.isolation_omit == "none" and plant.mimic_backend() == "native_grouped", "Reclamation full repeat restores ordinary layers")
+		check(plant.mimic_backend() == "native_grouped" and plant.register_backend() == "native_reference" and plant._registers.visible, "Reclamation register reference isolates lens grouping only")
+		app._graphics_isolation.index = reclamation_case + 4
+		app._begin_graphics_isolation_case()
+		plant = app._logistics_page
+		check(plant._mimic.visible and plant._registers.visible and plant.register_backend() == "native_grouped_lamps" and plant.isolation_omit == "none" and plant.mimic_backend() == "native_grouped", "Reclamation full repeat restores ordinary layers")
 		app._graphics_isolation.index = reclamation_case - 2
 		app._begin_graphics_isolation_case()
 		plant = app._logistics_page
@@ -4448,10 +4481,10 @@ func _test_graphics_isolation() -> void:
 	app._dispatch(7)
 	check(app._graphics_isolation == null and app.page == "settings" and app._profiler_open
 		and app.station_session.state == original and original.export_state() == initial
-		and app.station_session.time_rate() == 5 and Engine.max_fps == cap
+		and app.station_session.time_rate() == 5 and Engine.max_fps == cap and app._graphics_uncapped == uncapped and app.preferences.fps_limit == saved_limit
 		and app.station_session.is_config_paused() and app.station_session.logistics_debug_preset().is_empty(),
 		"Graphical isolation cancellation restores original paused station and settings")
-	check(app._profile_result.interrupted and app._profile_result.original_station_restored
+	check(app._profile_result.interrupted and app._profile_result.original_station_restored and app._profile_result.original_max_fps_restored
 		and ProfileReport.summary(app._profile_result).contains("GRAPHICAL ISOLATION"),
 		"Graphical isolation interruption remains exportable and labelled")
 	app.queue_free()
@@ -4467,6 +4500,10 @@ func _test_reclamation_stress_isolation() -> void:
 	var initial := original.export_state()
 	app._dispatch(6)
 	app._open_debug_view()
+	# Already-uncapped developer preference must survive a completed sequence.
+	app._graphics_uncapped = true
+	Engine.max_fps = 0
+	var saved_limit: int = app.preferences.fps_limit
 	check(app._start_graphics_isolation(true, true), "Stress isolation prepares real concurrent plant work")
 	if app._graphics_isolation != null:
 		var plant: ReclamationInstrument = app._logistics_page
@@ -4485,8 +4522,10 @@ func _test_reclamation_stress_isolation() -> void:
 		app._begin_graphics_isolation_case()
 		plant = app._logistics_page
 		check(app.station_session.time_rate() == 5 and app.station_session.state.export_state() == baseline and not plant._motion.visible and not plant.is_processing() and plant._registers.visible, "Stress motion omission isolates only presentation")
-		app._dispatch(7)
-		check(app.station_session.state == original and original.export_state() == initial and app._profile_result.case == "reclamation_stress", "Stress cancellation restores exact original station and labels export")
+		check(Engine.max_fps == 0 and app._graphics_isolation_environment.max_fps == 0, "Stress sequence remains uncapped across cases")
+		app._finish_graphics_isolation("")
+		check(app.station_session.state == original and original.export_state() == initial and app._profile_result.case == "reclamation_stress" and not app._profile_result.interrupted, "Stress completion path restores exact original station and labels export")
+		check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit and app._profile_result.original_max_fps_restored, "Stress completion preserves preexisting uncapped override")
 	app.queue_free()
 	await process_frame
 
@@ -5349,7 +5388,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_native_registers"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_grouped_lamps"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)

@@ -428,7 +428,10 @@ func _draw_service_body(canvas: Control, rect: Rect2, font: Font, ink: Color, mu
 		y += 14.0
 	canvas.draw_line(Vector2(x, y - 6), Vector2(right, y - 6), border)
 	y += 8.0
-	canvas.draw_string(font, Vector2(x, y), "SERVICING / EXTERNAL DRONES", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, muted)
+	var service_heading := "SERVICING / EXTERNAL DRONES"
+	if _details.has("repair_cost"):
+		service_heading = "SERVICING / COST: " + String(_details.repair_cost)
+	canvas.draw_string(font, Vector2(x, y), service_heading, HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, muted)
 	y += 15.0
 	for row in _details.service_rows:
 		_service_row(canvas, font, x, right, y, row, muted, ink)

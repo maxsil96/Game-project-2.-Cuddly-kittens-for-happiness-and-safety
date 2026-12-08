@@ -146,6 +146,12 @@ static func _add_service(detail: Dictionary, record: Dictionary, service: Dictio
 	if not reporting.INSPECT or not reporting.REPAIR:
 		if service.missions.is_empty():
 			active = "LIVE STATUS INCOMPLETE"
+	var material: Dictionary = service.get("material_order", {})
+	if service.missions.is_empty() and not material.is_empty():
+		active = "REPAIR / " + String(material.get("phase", "MATERIAL STATUS UNCONFIRMED"))
+	var requirement: Dictionary = service.get("material_requirement", {})
+	if not requirement.is_empty():
+		detail["repair_cost"] = "%02d %s" % [requirement.units, requirement.category]
 	detail["service_rows"] = [
 		_row("MISSION", active),
 		_row("INSPECT RESULT", _outcome_text(service.outcomes.get("INSPECT", {}), epoch)),

@@ -371,6 +371,13 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 func equipment_service_command(kind: String, target: String) -> Dictionary:
 	if _config_paused:
 		return {"accepted": false, "message": "REJECTED: CONFIG PAUSED"}
+	if kind == Logistics.REPAIR and target == "BT-01":
+		var planned := state.tie_repair_order_availability()
+		if not planned.available or not state.request_tie_repair_order():
+			return {"accepted": false, "message": "%s / REPAIR / REJECTED: %s" % [target, planned.reason]}
+		state.refresh_communications_power()
+		_publish_readings()
+		return {"accepted": true, "message": "BT-01 / MATERIAL ORDER AUTHORIZED"}
 	var allocation := state.logistics_allocation()
 	var now := state.scenario_seconds()
 	var authorization := state.equipment_service_authorization

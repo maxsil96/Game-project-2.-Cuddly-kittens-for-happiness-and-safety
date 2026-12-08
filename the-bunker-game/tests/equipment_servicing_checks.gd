@@ -77,26 +77,42 @@ static func run(check: Callable) -> void:
 		copy.advance(1.0)
 		check.call(copy.export_state() == state.export_state(), "Pending inspection receipt restores deterministically")
 	check.call(state.logistics.drone_docked_state(request.drone) == "RETURNING" and state.equipment_service_reading("BT-01").actions.REPAIR.available, "Received diagnosis enables repair during inspector return")
-	# Put a real load on B with no alternate B supply, so opening the tie
-	# changes delivered power rather than merely changing a position bit.
-	check.call(session.electrical_command("assign_consumer", "RESIDUAL", "FDR-04").accepted and session.electrical_command("aux_mode", "AUX-01", "STANDBY").accepted, "Set up meaningful tie transfer for repair")
-	check.call(state.electrical.readings().tie.power_kw > 1.0 and state.electrical.consumer_delivered_kw("RESIDUAL") > 1.0, "Welded tie actually supplies bus B")
+	# Power the real material path; no repair drone is reserved during fulfillment.
+	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1), "Supply material fulfillment")
+	state.refresh_communications_power()
 	request = session.equipment_service_command(Logistics.REPAIR, "BT-01")
-	check.call(request.accepted, "Repair dispatch for received weld finding")
+	check.call(request.accepted and not request.has("drone") and state.material_order.is_repair_order() and state.material_order.live_order_status() != State.MaterialOrder.CARRIED, "Received weld authorizes material order without drone")
 	if not request.accepted:
 		session.free()
 		return
+	var duplicate_order := state.export_state()
+	check.call(not session.equipment_service_command(Logistics.REPAIR, "BT-01").accepted and state.export_state() == duplicate_order, "Duplicate material repair order rejected atomically")
+	for second in range(120):
+		if state.material_order.live_order_status() == State.MaterialOrder.CARRIED:
+			break
+		session.advance(1.0)
+	check.call(state.material_order.live_order_status() == State.MaterialOrder.CARRIED, "Fully staged material dispatches eligible repair drone")
+	if state.material_order.live_order_status() != State.MaterialOrder.CARRIED:
+		session.free()
+		return
+	var repair_started_at := state.scenario_seconds()
+	# Restore the original generation configuration before testing the tie
+	# topology and elapsed-interval energy with a real B-side load.
+	check.call(state.electrical.set_connected("GT-03", false) and state.electrical.set_generator_running_for_scenario("GT-03", false), "Restore original generating configuration")
+	state.refresh_communications_power()
+	check.call(session.electrical_command("assign_consumer", "RESIDUAL", "FDR-04").accepted and session.electrical_command("aux_mode", "AUX-01", "STANDBY").accepted, "Set up meaningful tie transfer for repair")
+	check.call(state.electrical.readings().tie.power_kw > 1.0 and state.electrical.consumer_delivered_kw("RESIDUAL") > 1.0, "Welded tie actually supplies bus B")
 	var overlap := state.export_state()
+	var cargo: Dictionary = overlap.material_order.order
 	var overlap_copy := State.new(Fixture.new())
 	var overlap_problem := overlap_copy.restore_candidate(overlap)
-	check.call(overlap.logistics.missions.size() == 2 and overlap_problem.is_empty() and overlap_copy.export_state() == overlap, "Restore returning inspection and outbound repair on same target: " + overlap_problem)
-	if overlap_problem.is_empty():
-		var invalid_overlap := overlap.duplicate(true)
-		var early_mission: Dictionary = invalid_overlap.logistics.missions[request.drone]
-		early_mission.started_at -= 2
-		early_mission.remaining -= 2
-		invalid_overlap.logistics.drones[request.drone].endurance -= 2
-		check.call(not overlap_copy.logistics.restore_state(invalid_overlap.logistics, state.scenario_seconds()) and overlap_copy.export_state() == overlap, "Restore rejects genuinely overlapping target work windows")
+	check.call(overlap_problem.is_empty() and overlap_copy.export_state() == overlap and overlap.logistics.missions[cargo.drone].order == cargo.service_order, "Restore repair and exact assigned material custody: " + overlap_problem)
+	var invalid_overlap := overlap.duplicate(true)
+	invalid_overlap.material_order.order.service_order += 1
+	check.call(State.new(Fixture.new()).restore_candidate(invalid_overlap) == "INCONSISTENT REPAIR MATERIAL MISSION", "Restore rejects wrong material mission identity")
+	invalid_overlap = overlap.duplicate(true)
+	invalid_overlap.material_order.order = {}
+	check.call(State.new(Fixture.new()).restore_candidate(invalid_overlap) == "INCONSISTENT REPAIR MATERIAL MISSION", "Restore rejects active repair without supplies")
 	_check_repair_partitions(check, overlap)
 	_bay_outage(state, Logistics.REPAIR_BAY, true)
 	session.advance(39.0)
@@ -112,6 +128,9 @@ static func run(check: Callable) -> void:
 	check.call(is_zero_approx(state.electrical.consumer_delivered_kw("RESIDUAL")) and is_equal_approx(repaired_forecast.last_interval.served_kwh * 3600.0, served_before), "Repair isolates B only for the next interval; elapsed energy uses prior allocation")
 	check.call(state.electrical.acquire_service_finding("BT-01", state.scenario_seconds()) == Electrical.TIE_CLEAR_FINDING and not state.electrical.readings().tie.closed and not state.electrical.tie_position_mismatch() and is_zero_approx(state.electrical.readings().tie.power_kw), "Physical repair follows outstanding OPEN at work boundary and reconciles topology")
 	check.call(not state.electrical.service_evidence("BT-01").outcomes.has("REPAIR") and state.equipment_service_reading("BT-01").missions.is_empty(), "Repair outcome and live mission remain unreported during bay outage")
+	check.call(state.material_order.live_order_status() == State.MaterialOrder.CONSUMED and state.material_order.return_claim().is_empty(), "Successful physical work consumes supplies before outcome receipt")
+	var material_reading := state.logistics_material_reading()
+	check.call(not material_reading.has("order") or material_reading.order.get("phase") == "REPAIR DISPATCHED", "Material terminal does not reveal unreceived repair result")
 	check.call(not _tie_alert(state).is_empty() and state.electrical.tie_service_condition() == "WELD REPORTED", "Unreported repair does not clear historical unresolved diagnosis")
 	if problem.is_empty():
 		copy.advance(1.0)
@@ -126,7 +145,7 @@ static func run(check: Callable) -> void:
 	_bay_outage(state, Logistics.REPAIR_BAY, false)
 	session.advance(1.0)
 	reading = state.equipment_service_reading("BT-01")
-	check.call(reading.outcomes.REPAIR.success and reading.outcomes.REPAIR.completed_at == start + 81 and not reading.actions.REPAIR.available, "Received repair outcome preserves work time and blocks obsolete repair authorization")
+	check.call(reading.outcomes.REPAIR.success and reading.outcomes.REPAIR.completed_at == repair_started_at + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS and not state.material_order.has_order() and not reading.actions.REPAIR.available, "Received repair outcome preserves work time and blocks obsolete repair authorization")
 	if problem.is_empty():
 		_bay_outage(copy, Logistics.REPAIR_BAY, false)
 		copy.advance(1.0)
@@ -140,6 +159,8 @@ static func run(check: Callable) -> void:
 	invalid.electrical.tie_inspection = {}
 	check.call(State.new(Fixture.new()).restore_candidate(invalid) == "INCONSISTENT EQUIPMENT SERVICE EVIDENCE", "Reject owner/roster receipt disagreement")
 	session.free()
+
+	_check_failed_material_repair(check)
 
 	# Routine coverage does not require opening the contact or a manual request.
 	var routine := State.new(Fixture.new())
@@ -190,3 +211,54 @@ static func _check_repair_partitions(check: Callable, snapshot: Dictionary) -> v
 		check.call(withdrawn.state.electrical.readings().tie.closed and withdrawn.state.electrical.acquire_service_finding("BT-01", withdrawn.state.scenario_seconds()) == Electrical.TIE_CLEAR_FINDING and not withdrawn.state.electrical.tie_position_mismatch(), "Repair honors withdrawn OPEN and leaves tie closed")
 	for candidate in [bulk, stepped, accelerated, withdrawn]:
 		candidate.free()
+
+
+static func _check_failed_material_repair(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	var state := session.state
+	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1) and state.electrical.weld_tie_for_scenario(true), "Failed repair fixture supplies real material handling")
+	state.refresh_communications_power()
+	check.call(session.equipment_service_command(Logistics.INSPECT, Electrical.TIE_SERVICE_TARGET).accepted, "Failed repair fixture requests diagnosis")
+	session.advance(40.0)
+	check.call(session.equipment_service_command(Logistics.REPAIR, Electrical.TIE_SERVICE_TARGET).accepted, "Failed repair fixture authorizes supplies")
+	_bay_outage(state, Logistics.REPAIR_BAY, true)
+	for second in range(120):
+		if state.material_order.live_order_status() == State.MaterialOrder.STAGED:
+			break
+		session.advance(1.0)
+	check.call(state.material_order.live_order_status() == State.MaterialOrder.STAGED and state.material_order.cargo_drone().is_empty(), "Ready supplies await a repair bay without occupying a drone")
+	if state.material_order.live_order_status() != State.MaterialOrder.STAGED:
+		session.free()
+		return
+	var waiting := state.export_state()
+	var restored := State.new(Fixture.new())
+	check.call(restored.restore_candidate(waiting).is_empty() and restored.export_state() == waiting, "Staged authorized repair restores while bay is offline")
+	_bay_outage(state, Logistics.REPAIR_BAY, false)
+	for second in range(20):
+		if state.material_order.live_order_status() == State.MaterialOrder.CARRIED:
+			break
+		session.advance(1.0)
+	check.call(state.material_order.live_order_status() == State.MaterialOrder.CARRIED, "Restored bay permits real staged repair dispatch")
+	if state.material_order.live_order_status() != State.MaterialOrder.CARRIED:
+		session.free()
+		return
+	var cargo := state.material_order.return_claim()
+	# Controlled physical intervention makes the assigned procedure obsolete;
+	# do not update the received diagnosis or manufacture another fault.
+	check.call(state.electrical.complete_service_repair(Electrical.TIE_SERVICE_TARGET, state.scenario_seconds()), "Controlled fixture removes weld after dispatch")
+	state.refresh_communications_power()
+	session.advance(40.0)
+	check.call(state.material_order.live_order_status() == State.MaterialOrder.FAILED_RETURN and state.material_order.return_claim() == cargo and not state.electrical.service_evidence(Electrical.TIE_SERVICE_TARGET).outcomes.get("REPAIR", {}).get("success", true), "Failed procedure consumes no supplies; return lot stays with drone")
+	var failed := state.export_state()
+	restored = State.new(Fixture.new())
+	check.call(restored.restore_candidate(failed).is_empty() and restored.export_state() == failed, "Failed sortie retains matching returned-cargo identity")
+	session.advance(29.0)
+	check.call(state.material_order.live_order_status() == State.MaterialOrder.FAILED_RETURN, "Unused cargo cannot leave returning drone early")
+	session.advance(1.0)
+	check.call(state.material_order.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.material_order.return_claim() == cargo, "Drone return retains intact lot at MAT-01")
+	for second in range(100):
+		if not state.material_order.has_order():
+			break
+		session.advance(1.0)
+	check.call(not state.material_order.has_order(), "Failed repair supplies return through real receiving")
+	session.free()

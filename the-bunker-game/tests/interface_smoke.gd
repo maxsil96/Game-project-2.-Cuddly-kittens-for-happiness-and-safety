@@ -2027,8 +2027,18 @@ func _test_weld_tie_debug() -> void:
 			check(overlay._popup_hover == "REPAIR", "Newly enabled repair request highlights")
 			overlay._clear_pointer()
 			check(overlay._popup_hover.is_empty(), "Pointer exit clears button highlight")
+			# Supply the real handling and transfer path. Requesting repair
+			# first creates an order; a ready sortie is assigned after staging.
+			check(model.set_generator_running_for_scenario("GT-03", true) and model.set_connected("GT-03", true) and model.set_feeder_priority("FDR-03", 1), "Material repair fixture supply")
+			state.refresh_communications_power()
+			app._refresh_overview()
 			_comms_click(repair_point)
-			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false), "Actual popup repair request dispatches")
+			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false) and state.material_order.is_repair_order(), "Actual popup authorizes material fulfillment")
+			for second in range(120):
+				if state.material_order.live_order_status() == State.MaterialOrder.CARRIED:
+					break
+				session.advance(1.0)
+			check(state.material_order.live_order_status() == State.MaterialOrder.CARRIED, "Material fulfillment dispatches actual repair")
 			var dispatched_state: Dictionary = state.export_state()
 			app._dispatch(4)
 			_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])

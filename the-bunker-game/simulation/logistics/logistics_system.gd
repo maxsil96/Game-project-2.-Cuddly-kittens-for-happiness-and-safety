@@ -98,6 +98,9 @@ func _bay_available(bay_id: String, allocation: Dictionary) -> bool:
 	var demand := _bay_demand(bay_id)
 	return bay.condition != INOPERATIVE and _valid_allocation(allocation.get(bay_id), demand) and float(allocation[bay_id]) + SUPPLY_EPS >= demand
 
+func service_reporting(bay_id: String, allocation: Dictionary) -> bool:
+	return bay_id in BAY_IDS and _bay_available(bay_id, allocation)
+
 static func is_consumer(id: String) -> bool:
 	return id in BAY_IDS or id == MATERIAL_PICKUP
 
@@ -174,7 +177,7 @@ static func _valid_allocation(value: Variant, requested_kw: float) -> bool:
 # Check bay availability before exposing live assignment/capacity details.
 # The owner callback must be side-effect free and may reject on its own
 # observed authorization/interlock policy. It is not physical completion.
-func _service_dispatch(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+func _service_dispatch(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, planning: bool = false) -> Dictionary:
 	if not _supports_service(kind, target):
 		return {"reason": "UNSUPPORTED OPERATION OR TARGET"}
 	if now < _roster_start or not eligible.is_valid():
@@ -207,6 +210,9 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 	# disclosing its contents or blocking unrelated targets.
 	if kind == REPAIR and _rota.has_pending_for(target):
 		return {"reason": "TARGET STATUS UNCONFIRMED"}
+	# Planning a material order does not reserve or require a ready drone.
+	if planning:
+		return {"reason": ""} if eligible.call(kind, target, now) == true else {"reason": "EQUIPMENT NOT AUTHORIZED"}
 	# Prefer a healthy docked drone with sufficient endurance, then retask
 	# a routine inspection drone. Stable slot order breaks ties.
 	var selected := ""
@@ -231,6 +237,21 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 func service_availability(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
 	var dispatch := _service_dispatch(kind, target, now, allocation, eligible)
 	return {"available": dispatch.has("drone"), "reason": dispatch.reason}
+
+func service_planning_availability(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	var result := _service_dispatch(kind, target, now, allocation, eligible, true)
+	return {"available": result.reason.is_empty(), "reason": result.reason}
+
+# Narrow physical mission identity for the station custody boundary.
+func repair_mission_for(target: String) -> Dictionary:
+	for id in _missions:
+		var mission: Dictionary = _missions[id]
+		if mission.kind == REPAIR and mission.target == target and mission.remaining == RETURN_SECONDS:
+			return {"order": mission.order, "drone": id}
+	return {}
+
+func has_mission(drone: String) -> bool:
+	return _missions.has(drone)
 
 func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
 	var dispatch := _service_dispatch(kind, target, now, allocation, eligible)

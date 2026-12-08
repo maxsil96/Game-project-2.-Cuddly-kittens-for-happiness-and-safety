@@ -800,8 +800,6 @@ func _render_page() -> void:
 		shell.heading.text = "MFD // LOGISTICS / RECLAMATION"
 		var plant := ReclamationPage.new(preferences.palette)
 		plant.presentation_profiler = _active_presentation_profiler
-		if _graphics_isolation != null:
-			plant.isolation_omit = _graphics_isolation.current().omit
 		_logistics_page = plant
 		plant.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(plant)
@@ -1952,7 +1950,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "graphics_isolation", "reclamation_stress_isolation", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "graphics_isolation", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1965,8 +1963,6 @@ func _configuration_action(action: String) -> void:
 				_render()
 		"graphics_isolation":
 			_start_graphics_isolation()
-		"reclamation_stress_isolation":
-			_start_graphics_isolation(false, true)
 		"test_data", "test_data_narrative":
 			if page == "settings" and _debug_view_open:
 				if action == "test_data":
@@ -2126,7 +2122,7 @@ func _finish_live_profile() -> void:
 
 # A single unattended sequence on an isolated fresh station. Preserve
 # host rendering settings; only the disposable fixture runs at fixed 1x.
-func _start_graphics_isolation(allow_headless_for_test: bool = false, stress: bool = false) -> bool:
+func _start_graphics_isolation(allow_headless_for_test: bool = false) -> bool:
 	if page != "settings" or not _debug_view_open or _profiler_open or _graphics_isolation != null or _profile_capture != null or _profile_benchmark.running or not station_session.logistics_debug_preset().is_empty():
 		return false
 	if DisplayServer.get_name() == "headless" and not allow_headless_for_test:
@@ -2136,7 +2132,7 @@ func _start_graphics_isolation(allow_headless_for_test: bool = false, stress: bo
 		"preview": _logistics_activity_preview, "pose_station": _warehouse_pose_station,
 		"poses": _warehouse_last_poses, "routes": _warehouse_route_memory,
 		"max_fps": Engine.max_fps, "graphics_uncapped": _graphics_uncapped}
-	if not station_session.start_logistics_debug("reclamation_stress_isolation" if stress else "graphics_isolation"):
+	if not station_session.start_logistics_debug("graphics_isolation"):
 		_graphics_isolation_original.clear()
 		return false
 	_graphics_isolation_baseline = station_session.state.export_state()
@@ -2147,8 +2143,8 @@ func _start_graphics_isolation(allow_headless_for_test: bool = false, stress: bo
 	_graphics_isolation_environment = ProfileReport.metadata()
 	_graphics_isolation_environment.merge(_profile_environment())
 	_graphics_isolation_environment["original_max_fps"] = _graphics_isolation_original.max_fps
-	_graphics_isolation = GraphicsIsolation.new(stress)
-	_graphics_isolation_environment["fixture"] = {"scenario": "reclamation concurrent strategic batches and returned material" if stress else "fresh idle station", "initial_second": station_session.state.elapsed_seconds(),
+	_graphics_isolation = GraphicsIsolation.new()
+	_graphics_isolation_environment["fixture"] = {"scenario": "fresh idle station", "initial_second": station_session.state.elapsed_seconds(),
 		"epoch_unix": _graphics_isolation_baseline.get("epoch_unix", 0), "warmup_us": GraphicsIsolation.WARMUP_US,
 		"sample_us": GraphicsIsolation.SAMPLE_US, "case_count": _graphics_isolation.case_count()}
 	_graphics_isolation_start_us = Time.get_ticks_usec()
@@ -2163,7 +2159,7 @@ func _begin_graphics_isolation_case() -> void:
 		return
 	var current: Dictionary = _graphics_isolation.current()
 	page = current.page
-	station_session.set_time_rate(int(current.get("rate", 1)))
+	station_session.set_time_rate(1)
 	_notice = "GRAPHICS TEST %02d/%02d // ESC / RIGHT CLICK CANCEL" % [_graphics_isolation.index + 1, _graphics_isolation.case_count()]
 	_render()
 	station_session.set_config_paused(current.frozen)
@@ -2202,7 +2198,7 @@ func _finish_graphics_isolation(reason: String) -> void:
 		return
 	var original := _graphics_isolation_original
 	var result := _graphics_isolation_environment.duplicate(true)
-	result.merge({"mode": "graphical_isolation", "case": "reclamation_stress" if station_session.logistics_debug_preset() == "reclamation_stress_isolation" else "logistics_presentation", "instrumented": false,
+	result.merge({"mode": "graphical_isolation", "case": "logistics_presentation", "instrumented": false,
 		"interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _graphics_isolation_start_us,
 		"isolation": _graphics_isolation.rows.duplicate(true)})

@@ -107,16 +107,13 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "reclamation_stress_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery"] or state.profiler != null:
 		return false
 	# Warehouse-only fixtures retain their controlled legacy supply workload.
 	var candidate := StationState.new(null, not preset.begins_with("warehouse"))
 	var preview: WarehouseTraversalPreview
 	if preset == "graphics_isolation":
 		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
-	elif preset == "reclamation_stress_isolation":
-		if not _prepare_reclamation_stress(candidate):
-			return false
 	elif preset in ["reclamation", "reclamation_recovery"]:
 		# Explicit isolated terminal lots use the same timed station coordinator
 		# for acceptance/diversion; never inject hopper stock directly.
@@ -228,42 +225,9 @@ func start_logistics_debug(preset: String) -> bool:
 	_publish_readings()
 	return true
 
-# Temporary graphical workload: fill raw hopper via real terminal receipts
-# with the production machines isolated, then admit all four strategic
-# batches and reclamation concurrently. No direct snapshot edits.
-func _prepare_reclamation_stress(candidate: StationState) -> bool:
-	if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
-		return false
-	var machines: Array = [Reclamation.RCL] + Reclamation.LINES
-	for id in machines:
-		if not candidate.reclamation.set_enabled(id, false):
-			return false
-	candidate.refresh_communications_power()
-	for category in Reclamation.CATEGORIES:
-		if not candidate.stage_reclamation_return_for_scenario(category, 40):
-			return false
-		candidate.refresh_communications_power()
-		candidate.advance(20.0)
-		if not candidate._reclamation_return.is_empty():
-			return false
-	candidate.advance(maxf(0.0, float(Reclamation.DELAY + 1) - candidate.elapsed_seconds()))
-	for id in machines:
-		if not candidate.reclamation.set_enabled(id, true):
-			return false
-	if not candidate.stage_reclamation_return_for_scenario(Reclamation.CATEGORIES[0], 40):
-		return false
-	candidate.refresh_communications_power()
-	candidate.advance(1.0)
-	var reading := candidate.reclamation_readings()
-	for id in machines:
-		var entry: Dictionary = reading.equipment[id]
-		if entry.status != "ACTIVE" or entry.get("work", {}).is_empty() or not entry.get("maintenance", {}).is_empty():
-			return false
-	return reading.equipment[Reclamation.IMP].status == "ACTIVE" and reading.finished.reserved == Reclamation.FINISHED_CAPACITY
-
 # Swap only a fully restored detached fixture, never the suspended station.
 func restore_graphics_isolation_fixture(snapshot: Dictionary) -> bool:
-	if not _config_paused or _logistics_debug_preset not in ["graphics_isolation", "reclamation_stress_isolation"] or _logistics_debug_original == null or state.profiler != null:
+	if not _config_paused or _logistics_debug_preset != "graphics_isolation" or _logistics_debug_original == null or state.profiler != null:
 		return false
 	var candidate := StationState.new()
 	if not candidate.restore_candidate(snapshot).is_empty() or candidate.export_state() != snapshot:

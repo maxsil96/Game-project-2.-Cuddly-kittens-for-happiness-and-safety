@@ -38,8 +38,6 @@ var maintenance_service_provider: Callable
 var _maintenance: MaintenanceOverlay
 
 var presentation_profiler: Callable
-# Detached graphical isolation only; never a player rendering preference.
-var isolation_omit := "none"
 var _chrome: Node2D
 var _chrome_key: Array = []
 var _mimic: Node2D
@@ -72,8 +70,6 @@ func _ready() -> void:
 	_mimic = _make_layer("ProcessSchematic", _draw_mimic)
 	_registers = _make_layer("ObservedRegisters", _draw_registers)
 	_motion = _make_layer("MaterialTraces", _draw_motion)
-	_mimic.visible = isolation_omit != "reclamation_mimic"
-	_registers.visible = isolation_omit != "reclamation_registers"
 	_controls = Node2D.new()
 	add_child(_controls)
 	for id in Plant.IDS:
@@ -104,10 +100,10 @@ func _ready() -> void:
 	_visibility()
 
 func mimic_backend() -> String:
-	return "native_reference" if isolation_omit == "reclamation_native_mimic" else "native_grouped"
+	return "native_grouped"
 
 func register_backend() -> String:
-	return "native_reference" if isolation_omit == "reclamation_native_registers" else "native_grouped_lamps"
+	return "native_grouped_lamps"
 
 func _make_layer(label: String, callback: Callable) -> Node2D:
 	var layer := Node2D.new()
@@ -334,7 +330,7 @@ func refresh(reading: Dictionary, rate: int = 0) -> void:
 func _visibility() -> void:
 	if not is_instance_valid(_motion):
 		return
-	var show_motion := isolation_omit != "reclamation_motion" and is_visible_in_tree() and not _flow_routes.is_empty()
+	var show_motion := is_visible_in_tree() and not _flow_routes.is_empty()
 	set_process(show_motion and _motion_rate > 0)
 	_motion.visible = show_motion
 	if not is_visible_in_tree():
@@ -627,13 +623,12 @@ func _prepare_mimic() -> void:
 	_mimic_source_commands = _authored_mimic()
 	_mimic_plan = []
 	_mimic_caption_count = 0
-	var grouped := mimic_backend() == "native_grouped"
-	_mimic_bevel_plan = _annunciator_commands(grouped)
+	_mimic_bevel_plan = _annunciator_commands(true)
 	var captions: Array = []
 	for i in range(_mimic_source_commands.size()):
 		var command: Array = _mimic_source_commands[i]
 		var movable := false
-		if grouped and command[0] == "caption" and command[2].has_area():
+		if command[0] == "caption" and command[2].has_area():
 			var bounds := _caption_bounds(command[1])
 			movable = command[2].encloses(bounds)
 			# Never cross any potentially overlapping caption, including
@@ -839,7 +834,7 @@ func _lamp_plan(groups: Array, grouped: bool) -> Array:
 
 func _draw_lamp_bank(groups: Array) -> void:
 	var target := _registers
-	for command in _lamp_plan(groups, register_backend() != "native_reference"):
+	for command in _lamp_plan(groups, true):
 		match command[0]:
 			"rect":
 				target.draw_rect(command[1], command[2], command[3], command[4])

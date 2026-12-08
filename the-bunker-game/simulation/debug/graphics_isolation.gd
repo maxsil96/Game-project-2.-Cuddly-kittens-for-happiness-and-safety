@@ -15,24 +15,11 @@ const CASES := [
 	{"id": "comms_frozen", "page": "communications", "bucket": "comms.native", "frozen": true, "omit": "none"},
 	{"id": "reclamation_normal", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": false, "omit": "none"},
 	{"id": "reclamation_frozen", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": true, "omit": "none"},
-	{"id": "reclamation_without_mimic", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": true, "omit": "reclamation_mimic"},
-	{"id": "reclamation_without_registers", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": true, "omit": "reclamation_registers"},
-	{"id": "reclamation_native_mimic", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": true, "omit": "reclamation_native_mimic"},
-	{"id": "reclamation_native_registers", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": true, "omit": "reclamation_native_registers"},
 	{"id": "reclamation_frozen_repeat", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": true, "omit": "none"},
 	{"id": "warehouse_native_lettering", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "native_lettering"},
 	{"id": "warehouse_native_rails", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "native_rails"},
 	{"id": "warehouse_frozen_repeat", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "none"},
 ]
-# Temporary active-production comparison, separate from the idle protocol.
-const STRESS_CASES := [
-	{"id": "reclamation_stress_1x", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": false, "omit": "none", "rate": 1},
-	{"id": "reclamation_stress_5x", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": false, "omit": "none", "rate": 5},
-	{"id": "reclamation_stress_frozen", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": true, "omit": "none", "rate": 1},
-	{"id": "reclamation_stress_5x_no_motion", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": false, "omit": "reclamation_motion", "rate": 5},
-	{"id": "reclamation_stress_5x_repeat", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": false, "omit": "none", "rate": 5},
-]
-var _cases: Array
 var index := 0
 var rows: Array[Dictionary] = []
 var error := ""
@@ -47,14 +34,11 @@ var _lettering_backend := ""
 var _mimic_backend := ""
 var _register_backend := ""
 
-func _init(stress: bool = false) -> void:
-	_cases = STRESS_CASES if stress else CASES
-
 func case_count() -> int:
-	return _cases.size()
+	return CASES.size()
 
 func current() -> Dictionary:
-	return _cases[index] if index < _cases.size() else {}
+	return CASES[index] if index < CASES.size() else {}
 
 func begin(now: int, rail_backend: String = "", lettering_backend: String = "", mimic_backend: String = "", register_backend: String = "") -> void:
 	_rail_backend = rail_backend
@@ -117,4 +101,4 @@ func tick(now: int, station_second: int, viewport: Viewport = null) -> bool:
 	return true
 
 func complete() -> bool:
-	return index == _cases.size() and error.is_empty()
+	return index == CASES.size() and error.is_empty()

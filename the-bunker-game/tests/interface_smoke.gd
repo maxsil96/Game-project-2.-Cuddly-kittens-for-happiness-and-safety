@@ -140,7 +140,7 @@ func _run() -> void:
 	await _test_logistics_debug()
 	await _test_shared_graphics_comparison()
 	await _test_graphics_isolation()
-	await _test_reclamation_stress_isolation()
+	await _test_graphics_isolation_uncapped_completion()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -4432,39 +4432,24 @@ func _test_graphics_isolation() -> void:
 	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "none"
 		and app.station_session.state.export_state() == app._graphics_isolation_baseline,
 		"Graphical isolation reconstructs exact fixture and freezes the full instrument")
-	# New cases precede the historical final three warehouse references.
+	# Retain the full normal/frozen Reclamation pair and frozen repeat,
+	# not investigation-only omissions or alternate production renderers.
 	var reclamation_case := -1
 	for i in range(GraphicsIsolation.CASES.size()):
-		if GraphicsIsolation.CASES[i].id == "reclamation_without_mimic":
+		if GraphicsIsolation.CASES[i].id == "reclamation_normal":
 			reclamation_case = i
 			break
-	check(reclamation_case >= 0, "Graphical isolation includes reclamation omission comparison")
+	check(GraphicsIsolation.CASES.size() == 14 and reclamation_case >= 0, "Graphical isolation retains 14 production/reference cases")
 	if reclamation_case >= 0:
-		app._graphics_isolation.index = reclamation_case
-		app._begin_graphics_isolation_case()
-		var plant: ReclamationInstrument = app._logistics_page
-		check(app.station_session.is_config_paused() and not plant._mimic.visible and plant._registers.visible and plant._chrome.visible and plant._controls.visible
-			and app.station_session.state.export_state() == app._graphics_isolation_baseline, "Reclamation frozen mimic omission preserves other layers and station truth")
-		app._graphics_isolation.index = reclamation_case + 1
-		app._begin_graphics_isolation_case()
-		plant = app._logistics_page
-		check(plant._mimic.visible and not plant._registers.visible and plant._chrome.visible, "Reclamation register omission independent of mimic")
-		app._graphics_isolation.index = reclamation_case + 2
-		app._begin_graphics_isolation_case()
-		plant = app._logistics_page
-		check(plant.mimic_backend() == "native_reference" and plant._mimic.visible and plant._registers.visible and plant._mimic_caption_count == 0 and plant._mimic_bevel_plan == plant._annunciator_commands(false), "Reclamation native mimic reference preserves the full ungrouped instrument")
-		app._graphics_isolation.index = reclamation_case + 3
-		app._begin_graphics_isolation_case()
-		plant = app._logistics_page
-		check(plant.mimic_backend() == "native_grouped" and plant.register_backend() == "native_reference" and plant._registers.visible, "Reclamation register reference isolates lens grouping only")
-		app._graphics_isolation.index = reclamation_case + 4
-		app._begin_graphics_isolation_case()
-		plant = app._logistics_page
-		check(plant._mimic.visible and plant._registers.visible and plant.register_backend() == "native_grouped_lamps" and plant.isolation_omit == "none" and plant.mimic_backend() == "native_grouped", "Reclamation full repeat restores ordinary layers")
-		app._graphics_isolation.index = reclamation_case - 2
-		app._begin_graphics_isolation_case()
-		plant = app._logistics_page
-		check(not app.station_session.is_config_paused() and plant._mimic.visible and plant._registers.visible, "Reclamation normal comparison uses full instrument and actual advancement")
+		for offset in range(3):
+			app._graphics_isolation.index = reclamation_case + offset
+			app._begin_graphics_isolation_case()
+			var plant: ReclamationInstrument = app._logistics_page
+			check(plant._mimic.visible and plant._registers.visible and plant._chrome.visible and plant._controls.visible
+				and plant.mimic_backend() == "native_grouped" and plant.register_backend() == "native_grouped_lamps"
+				and app.station_session.is_config_paused() == (offset != 0)
+				and app.station_session.state.export_state() == app._graphics_isolation_baseline,
+				"Reclamation isolation uses full accepted renderer and exact fixture")
 	app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 3
 	app._begin_graphics_isolation_case()
 	check(app._logistics_page.lettering_backend() == "native" and app._logistics_page.rail_backend() == "mask_atlas"
@@ -4490,7 +4475,7 @@ func _test_graphics_isolation() -> void:
 	app.queue_free()
 	await process_frame
 
-func _test_reclamation_stress_isolation() -> void:
+func _test_graphics_isolation_uncapped_completion() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -4500,32 +4485,17 @@ func _test_reclamation_stress_isolation() -> void:
 	var initial := original.export_state()
 	app._dispatch(6)
 	app._open_debug_view()
-	# Already-uncapped developer preference must survive a completed sequence.
 	app._graphics_uncapped = true
 	Engine.max_fps = 0
 	var saved_limit: int = app.preferences.fps_limit
-	check(app._start_graphics_isolation(true, true), "Stress isolation prepares real concurrent plant work")
+	check(app._start_graphics_isolation(true), "Already uncapped isolation opens")
 	if app._graphics_isolation != null:
-		var plant: ReclamationInstrument = app._logistics_page
-		check(app._graphics_isolation.case_count() == 5 and plant._flow_routes.size() == 10 and plant.mimic_backend() == "native_grouped", "Stress fixture presents four production lines and reclamation routes")
-		var baseline: Dictionary = app._graphics_isolation_baseline
-		app._graphics_isolation.index = 1
+		app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 1
 		app._begin_graphics_isolation_case()
-		check(app.station_session.time_rate() == 5 and app.station_session.state.export_state() == baseline, "Stress 5x starts from exact active snapshot")
-		app.station_session.advance(30.0)
-		var reading: Dictionary = app.station_session.state.reclamation_readings()
-		var concurrent := true
-		for id in ReclamationInstrument.Plant.LINES:
-			concurrent = concurrent and reading.equipment[id].status == "ACTIVE"
-		check(concurrent, "Stress workload retains four supplied strategic batches over sample")
-		app._graphics_isolation.index = 3
-		app._begin_graphics_isolation_case()
-		plant = app._logistics_page
-		check(app.station_session.time_rate() == 5 and app.station_session.state.export_state() == baseline and not plant._motion.visible and not plant.is_processing() and plant._registers.visible, "Stress motion omission isolates only presentation")
-		check(Engine.max_fps == 0 and app._graphics_isolation_environment.max_fps == 0, "Stress sequence remains uncapped across cases")
+		check(Engine.max_fps == 0 and app._graphics_isolation_environment.max_fps == 0, "Isolation remains uncapped across cases")
 		app._finish_graphics_isolation("")
-		check(app.station_session.state == original and original.export_state() == initial and app._profile_result.case == "reclamation_stress" and not app._profile_result.interrupted, "Stress completion path restores exact original station and labels export")
-		check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit and app._profile_result.original_max_fps_restored, "Stress completion preserves preexisting uncapped override")
+		check(app.station_session.state == original and original.export_state() == initial and app._profile_result.case == "logistics_presentation" and not app._profile_result.interrupted, "Isolation completion restores original station")
+		check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit and app._profile_result.original_max_fps_restored, "Isolation completion preserves preexisting uncapped override")
 	app.queue_free()
 	await process_frame
 

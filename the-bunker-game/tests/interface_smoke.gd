@@ -1797,6 +1797,14 @@ func _test_electrical_maintenance() -> void:
 		var zone_rect: Rect2 = zone.rect
 		_click_schematic(overview, zone_rect.get_center())
 		check(overlay.selected_key == zone.key and overlay.selected_target == zone.target and overlay._details.get("id") == zone.target and overlay._popup.visible, "Each installed maintenance representation opens correct popup: " + String(zone.key))
+		var details: Dictionary = overlay._details
+		var popup_rect: Rect2 = overlay._popup_rect()
+		check(details.has("external_panels") and details.header_rows == details.rows and is_equal_approx(popup_rect.size.x, 400.0) and Rect2(Vector2.ZERO, overlay.size).encloses(popup_rect), "All electrical identities share the fitted structured popup: " + String(zone.key))
+		if zone.target != "BT-01":
+			check(details.integrated.is_empty() and details.faults.is_empty() and details.fault_empty_text == "NO PHYSICAL ASSESSMENT AVAILABLE" and details.external_panels[0][0] == "NOT IMPLEMENTED" and details.external_panels[1][0] == "NOT IMPLEMENTED", "Read-only popup preserves unknown assessment without fabricated service: " + String(zone.key))
+			for i in range(2):
+				var point: Vector2 = overlay._service_button_rect(i).get_center()
+				check(not overlay.action_available(["INSPECT", "REPAIR"][i], zone.target) and overlay._binding_at(point).get("kind") == "popup", "Unmodeled request is disabled and opaque: " + String(zone.key))
 		overlay.close_popup()
 	check(model.export_state() == before and model.readings() == snapshot, "Observation resolution and all maintenance selections leave installed state unchanged")
 	var tie_point: Vector2 = overlay.get_global_rect().position + overlay._origin() + Vector2(480, 157) * overlay._factor()
@@ -2070,6 +2078,7 @@ func _test_weld_tie_debug() -> void:
 			check(overlay._details.service_rows[0][1].contains("REPAIR") and not overlay.action_available("REPAIR", "BT-01"), "Reopened maintenance reads current repair rather than stale eligibility")
 			session.advance(40.0)
 			check(overlay._details.condition == "VERIFY AFTER REPAIR" and overlay._details.service_rows[2][1].begins_with("SUCCESS") and not overlay.action_available("REPAIR", "BT-01") and not model.readings().tie.closed and not model.tie_position_mismatch(), "Repair follows previous OPEN but receipt is not physical health verification")
+			check(overlay._details.faults.size() == 1 and overlay._details.faults[0].status == "VERIFICATION REQUIRED" and overlay._details.faults[0].role == "unknown", "Post-repair verification is neutral rather than an active fault")
 			app._dispatch(7)
 			app._dispatch(7)
 			check(is_instance_valid(overview._tie_fault_effect) and not overview._tie_fault_effect.visible and not overview._tie_fault_effect.is_processing(), "Repair stops and hides animation without a further command")

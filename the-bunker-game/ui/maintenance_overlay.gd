@@ -115,6 +115,9 @@ func set_details(value: Dictionary) -> void:
 	if value.is_empty() or value.get("id", "") != selected_target:
 		close_popup()
 		return
+	# Every selectable target uses the same layout, including read-only equipment.
+	if not value.has("external_panels"):
+		value = structured_details(value, {})
 	if value != _details:
 		# Do not cancel a held request just because the clock/readings change.
 		# Any change to action authorization or geometry invalidates the press.
@@ -234,14 +237,9 @@ func _service_panel_rect(index: int, rect: Rect2) -> Rect2:
 func _popup_rect() -> Rect2:
 	if _details.is_empty():
 		return Rect2()
-	var structured := _details.has("external_panels")
-	var width := minf(WINDOW_WIDTH if structured else 368.0, size.x - 16.0)
-	var height: float = 234.0 + _details.rows.size() * 16.0
-	if structured:
-		var footer := FOOTER_HEIGHT if not _details.get("integrated", {}).is_empty() else COLLAPSED_FOOTER_HEIGHT
-		height = _header_body_height() + 6.0 + _register_height() + 6.0 + PANEL_HEIGHT + 6.0 + footer + 8.0
-	elif _details.has("actions"):
-		height = 302.0 + _details.rows.size() * 14.0
+	var width := minf(WINDOW_WIDTH, size.x - 16.0)
+	var footer := FOOTER_HEIGHT if not _details.get("integrated", {}).is_empty() else COLLAPSED_FOOTER_HEIGHT
+	var height := _header_body_height() + 6.0 + _register_height() + 6.0 + PANEL_HEIGHT + 6.0 + footer + 8.0
 	var zone := _zone_by_key(selected_key)
 	var target_x := size.x * 0.5
 	if not zone.is_empty():
@@ -259,17 +257,12 @@ func _close_rect() -> Rect2:
 # fixed across timer updates; coordinates are workspace-local.
 func _service_button_rect(index: int) -> Rect2:
 	var rect := _popup_rect()
-	if _details.has("external_panels"):
-		var kind: String = _service_kinds()[index]
-		var panel := _service_panel_rect(0 if kind == "INSPECT" else 1, rect)
-		if kind in SERVICE_KINDS:
-			return Rect2(panel.position + Vector2(5, 80), Vector2(panel.size.x - 10, 25))
-		var half := (panel.size.x - 14.0) * 0.5
-		return Rect2(panel.position + Vector2(5.0 + (half + 4.0 if kind == "EMERGENCY" else 0.0), 108), Vector2(half, 18))
-	var count := _service_kinds().size()
-	var width := (rect.size.x - 24.0 - 6.0 * (count - 1)) / count
-	return Rect2(rect.position.x + 12.0 + index * (width + 6.0),
-		rect.position.y + 226.0 + _details.rows.size() * 14.0, width, 29.0)
+	var kind: String = _service_kinds()[index]
+	var panel := _service_panel_rect(0 if kind == "INSPECT" else 1, rect)
+	if kind in SERVICE_KINDS:
+		return Rect2(panel.position + Vector2(5, 80), Vector2(panel.size.x - 10, 25))
+	var half := (panel.size.x - 14.0) * 0.5
+	return Rect2(panel.position + Vector2(5.0 + (half + 4.0 if kind == "EMERGENCY" else 0.0), 108), Vector2(half, 18))
 
 func _binding_at(point: Vector2) -> Dictionary:
 	# The opaque window owns its entire rectangle, including disabled buttons.
@@ -397,10 +390,6 @@ func _draw() -> void:
 			draw_rect(rect.grow(-1.0), ink if hot else accent, false, 1.6 if hot else 0.8)
 	draw_set_transform(Vector2.ZERO)
 
-func _right_text(canvas: Control, font: Font, right: float, y: float, value: String, ink: Color, font_size: int = 12) -> void:
-	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	canvas.draw_string(font, Vector2(right - width, y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
-
 func _refresh_cap_geometry(rect: Rect2) -> void:
 	if rect == _cap_geometry_rect and not _left_cap_bands.is_empty():
 		return
@@ -418,7 +407,6 @@ func _draw_popup() -> void:
 	var muted := Palettes.color(palette_id, "muted")
 	var border := Palettes.color(palette_id, "border_bright")
 	var x := rect.position.x + 12.0
-	var right := rect.end.x - 12.0
 	var y := rect.position.y
 	canvas.draw_rect(rect, Palettes.color(palette_id, "panel"))
 	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 26)), Palettes.color(palette_id, "panel_alt"))
@@ -431,42 +419,9 @@ func _draw_popup() -> void:
 	Style.recessed(canvas, close, palette_id, true, _pressed.get("control") == "close", _popup_hover == "close")
 	canvas.draw_string(font, close.position + Vector2(0, 14), "X", HORIZONTAL_ALIGNMENT_CENTER, close.size.x, 12, ink)
 	canvas.draw_string(font, Vector2(x, y + 45), _details.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
-	if _details.has("external_panels"):
-		_draw_structured_body(canvas, rect, font, ink, muted, border)
-		return
-	canvas.draw_string(font, Vector2(x, y + 64), "OPERATIONAL MONITORING", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, muted)
-	if _details.has("actions"):
-		_draw_service_body(canvas, rect, font, ink, muted, border)
-		return
-	y += 82
-	for row in _details.rows:
-		canvas.draw_string(font, Vector2(x, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, muted)
-		_right_text(canvas, font, right, y, row[1], ink)
-		y += 16
-	canvas.draw_string(font, Vector2(x, y), "PHYSICAL CONDITION", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, muted)
-	_right_text(canvas, font, right, y, _details.condition, ink)
-	y += 10
-	canvas.draw_line(Vector2(x, y), Vector2(right, y), border)
-	y += 16
-	canvas.draw_string(font, Vector2(x, y), "PHYSICAL INSPECTION", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, muted)
-	y += 17
-	canvas.draw_string(font, Vector2(x, y), "LAST REPORT / NEXT DUE", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, muted)
-	y += 16
-	canvas.draw_string(font, Vector2(x, y), _details.inspection, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ink)
-	y += 10
-	canvas.draw_line(Vector2(x, y), Vector2(right, y), border)
-	y += 16
-	canvas.draw_string(font, Vector2(x, y), "SERVICING / " + _details.servicing, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, muted)
-	y += 9
-	var button_width := (right - x - 6.0) * 0.5
-	for i in range(2):
-		var button := Rect2(x + i * (button_width + 6.0), y, button_width, 29)
-		Style.action_button(canvas, button, palette_id, false, false)
-		canvas.draw_string(font, button.position + Vector2(2, 18), ["REQUEST INSPECTION", "REQUEST REPAIR"][i], HORIZONTAL_ALIGNMENT_CENTER, button.size.x - 4, 11, muted)
+	_draw_structured_body(canvas, rect, font, ink, muted, border)
 
-# Shared detached presentation. Equipment-specific providers retain their
-# original rows for read-only details and existing evidence consumers; all
-# supported instruments use these independently sourced panels.
+# Shared detached presentation over modeled and read-only equipment.
 static func _short_stamp(epoch: int, second: int) -> String:
 	if second < 0:
 		return "NO RECORD"
@@ -496,16 +451,28 @@ static func _material_progress(phase: String, wait: String) -> String:
 	return "unknown" if not phase.is_empty() else "fault"
 
 static func structured_details(detail: Dictionary, service: Dictionary, equipment: Dictionary = {}, tooling: Dictionary = {}) -> Dictionary:
-	if detail.is_empty() or service.is_empty() or not detail.has("actions"):
+	if detail.is_empty():
 		return detail
-	var epoch: int = service.epoch_unix
-	var now: int = service.now
-	var actions: Dictionary = detail.actions
 	var header: Array = []
 	for row in detail.rows:
 		if row[0] != "COVERAGE":
 			header.append(row)
 	detail["header_rows"] = header
+	if service.is_empty() or not detail.has("actions"):
+		# No simulated service capability is implied by a selectable identity.
+		# Preserve operational observations, but invent neither faults nor
+		# history, deadlines, integrated tooling or repair requirements.
+		detail["actions"] = {"INSPECT": {"available": false, "reason": "NOT IMPLEMENTED"}, "REPAIR": {"available": false, "reason": "NOT IMPLEMENTED"}}
+		detail["external_panels"] = [
+			["NOT IMPLEMENTED", "NO INSPECTION DATA", "—", "—"],
+			["NOT IMPLEMENTED", "NO REPAIR DATA", "—", ""]
+		]
+		detail["integrated"] = {}
+		detail["faults"] = []
+		detail["fault_empty_text"] = "NO PHYSICAL ASSESSMENT AVAILABLE"
+		return detail
+	var epoch: int = service.epoch_unix
+	var now: int = service.now
 	var owner: String = service.get("integrated_owner", "")
 	var local: Dictionary = service.get("local_inspection", {})
 	var local_reported: bool = local.get("reporting", false)
@@ -616,7 +583,10 @@ static func structured_details(detail: Dictionary, service: Dictionary, equipmen
 	# Do not assign primary and tooling work to the same fault if only one
 	# procedure is progressing. Combined diagnoses remain distinct rows.
 	if condition == "VERIFY AFTER REPAIR":
-		faults.append(_fault_row(finding if not finding.begins_with("NO ") else "REPAIRED EQUIPMENT", "VERIFICATION REQUIRED", "—", "fault"))
+		faults.append(_fault_row(finding if not finding.begins_with("NO ") else "REPAIRED EQUIPMENT", "VERIFICATION REQUIRED", "—", "unknown"))
+		# A fresh observed mismatch is still an abnormality in its own right.
+		if detail.rows.has(["POSITION FEEDBACK", "MISMATCH"]):
+			faults.append(_fault_row("POSITION MISMATCH", "REQUIRES INSPECTION", "UNKNOWN", "fault"))
 	elif condition == "PRIMARY + TOOLING FAULT":
 		faults.append(_fault_row("PRIMARY FAULT", "REPAIRING" if local_work and phase == "REPAIR" else "REPAIR REQUIRED", "NONE", "progress" if local_work and phase == "REPAIR" else "fault"))
 		faults.append(_fault_row("TOOLING FAULT", "RESTORING" if local_work and phase == "RESTORE" else work_status, "NONE", "progress" if local_work and phase == "RESTORE" else role))
@@ -678,7 +648,7 @@ func _draw_structured_body(canvas: Control, rect: Rect2, font: Font, ink: Color,
 	_field(canvas, font, register.position + Vector2(5, 13), register.size.x - 10, "FAULT REGISTER", ink)
 	var faults: Array = _details.faults
 	if faults.is_empty():
-		_field(canvas, font, register.position + Vector2(5, 32), register.size.x - 10, "NO ACTIVE FAULT REPORTED", muted)
+		_field(canvas, font, register.position + Vector2(5, 32), register.size.x - 10, String(_details.get("fault_empty_text", "NO ACTIVE FAULT REPORTED")), muted)
 	for i in range(faults.size()):
 		var fault: Dictionary = faults[i]
 		var row_y := register.position.y + 19.0 + i * REGISTER_ROW_HEIGHT
@@ -738,56 +708,3 @@ func _draw_structured_body(canvas: Control, rect: Rect2, font: Font, ink: Color,
 		for j in range(lines.size()):
 			_field(canvas, font, point + Vector2(0, 13 + 13 * j), half - 5, str(lines[j]), ink if j == 0 else muted, 10)
 
-# Keep unsupported equipment on the original lightweight popup layout.
-# Supported servicing uses a compact fixed-row body with explicit receipt,
-# reporting and authorization information; no independent countdowns.
-func _draw_service_body(canvas: Control, rect: Rect2, font: Font, ink: Color, muted: Color, border: Color) -> void:
-	var x := rect.position.x + 12.0
-	var right := rect.end.x - 12.0
-	var y := rect.position.y + 78.0
-	var warning := Palettes.color(palette_id, "warning")
-	for row in _details.rows:
-		_service_row(canvas, font, x, right, y, row, muted, warning if row[1] == "MISMATCH" else ink)
-		y += 14.0
-	var condition: String = _details.condition
-	_service_row(canvas, font, x, right, y, ["PHYSICAL CONDITION", condition], muted, warning if condition == "WELD REPORTED" else ink)
-	y += 9.0
-	canvas.draw_line(Vector2(x, y), Vector2(right, y), border)
-	y += 15.0
-	canvas.draw_string(font, Vector2(x, y), "PHYSICAL INSPECTION / " + ("LIVE" if _details.reporting.INSPECT else "REPORTING OFFLINE"), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, muted)
-	y += 15.0
-	for row in _details.inspection_rows:
-		_service_row(canvas, font, x, right, y, row, muted, ink)
-		y += 14.0
-	canvas.draw_line(Vector2(x, y - 6), Vector2(right, y - 6), border)
-	y += 8.0
-	var service_heading := "SERVICING / EXTERNAL DRONES"
-	if _details.has("repair_cost"):
-		service_heading = "SERVICING / COST: " + String(_details.repair_cost)
-	canvas.draw_string(font, Vector2(x, y), service_heading, HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, muted)
-	y += 15.0
-	for row in _details.service_rows:
-		_service_row(canvas, font, x, right, y, row, muted, ink)
-		y += 14.0
-	for i in range(_service_kinds().size()):
-		var kind: String = _service_kinds()[i]
-		var button := _service_button_rect(i)
-		var enabled := action_available(kind, selected_target)
-		var held: bool = _pressed.get("kind") == "service" and _pressed.get("operation") == kind
-		Style.action_button(canvas, button, palette_id, enabled, held, enabled and _popup_hover == kind)
-		var captions := ["INSPECT", "REPAIR", "EMERGENCY"] if _service_kinds().size() == 3 else ["REQUEST INSPECTION", "REQUEST REPAIR"]
-		canvas.draw_string(font, button.position + Vector2(2, 18 + (1 if held else 0)), captions[i], HORIZONTAL_ALIGNMENT_CENTER, button.size.x - 4, 11, ink if enabled else muted)
-		var reason: String = _details.actions[kind].reason
-		var text := kind + " / " + ("READY" if enabled else reason)
-		canvas.draw_string(font, Vector2(x, button.end.y + 12 + i * 14), text, HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, muted)
-	if not _service_feedback.is_empty():
-		var feedback_y := _service_button_rect(0).end.y + 12.0 + _service_kinds().size() * 14.0
-		canvas.draw_string(font, Vector2(x, feedback_y), "LAST CMD / " + String(_service_feedback.message), HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, ink if _service_feedback.accepted else warning)
-
-func _service_row(canvas: Control, font: Font, x: float, right: float, y: float, row: Array, muted: Color, ink: Color) -> void:
-	# Leave room for long evidence timestamps and outcome strings without
-	# letting left and right columns overlap.
-	var value: String = row[1]
-	var value_width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	canvas.draw_string(font, Vector2(x, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, maxf(0.0, right - x - value_width - 8.0), 11, muted)
-	_right_text(canvas, font, right, y, value, ink, 11)

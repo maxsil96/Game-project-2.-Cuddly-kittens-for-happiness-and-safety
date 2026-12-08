@@ -802,6 +802,7 @@ func _render_page() -> void:
 		plant.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(plant)
 		plant.equipment_command_requested.connect(_reclamation_command.bind(plant))
+		plant.facility_requested.connect(_open_logistics_facility.bind(plant))
 		plant.visibility_changed.connect(_refresh_reclamation)
 		_refresh_reclamation()
 		_bind(captions, 7, "BACK", PARENTS[page])
@@ -1404,7 +1405,11 @@ func _cancel_navigation_previews() -> void:
 			overview._cancel_choice()
 
 func _open_logistics_facility(destination: String, source: LogisticsPage) -> void:
-	if page != "logistics" or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or destination not in LogisticsPage.FACILITIES:
+	if not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree():
+		return
+	var from_overview := page == "logistics" and destination in LogisticsPage.FACILITIES
+	var from_reclamation := page == ReclamationPage.SERVICE and source is ReclamationPage and destination == WarehousePage.SERVICE
+	if not from_overview and not from_reclamation:
 		return
 	page = destination
 	_render()

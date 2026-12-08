@@ -259,10 +259,19 @@ func reclamation_readings() -> Dictionary:
 	var result := reclamation.readings(reclamation_allocation(), _reclamation_preview)
 	# Endpoint telemetry is necessary for the transfer register. No
 	# invented carrier reports when both endpoints are unpowered.
-	var reporting: bool = result.equipment[Reclamation.EXP].reporting or _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_allocation())
+	var receiver_supplied := _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_allocation())
+	var reporting: bool = result.equipment[Reclamation.EXP].reporting or receiver_supplied
 	result["transfer"] = {"reporting": reporting}
 	if reporting:
-		result.transfer["phase"] = "IDLE" if _reclamation_transfer.is_empty() else ("IN TRANSIT" if _reclamation_transfer.remaining > 0 else ("RECEIVING" if _matching_reclamation_receipt() else "WAIT RECEIPT"))
+		var phase := "IDLE"
+		if not _reclamation_transfer.is_empty():
+			if _reclamation_transfer.remaining > 0:
+				phase = "IN TRANSIT"
+			elif not _matching_reclamation_receipt():
+				phase = "WAIT RECEIPT"
+			else:
+				phase = "RECEIVING" if receiver_supplied else "RECEIPT PAUSED"
+		result.transfer["phase"] = phase
 		if not _reclamation_transfer.is_empty():
 			result.transfer["category"] = _reclamation_transfer.category
 			result.transfer["units"] = _reclamation_transfer.units

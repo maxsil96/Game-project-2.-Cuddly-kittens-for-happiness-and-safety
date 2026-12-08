@@ -2425,6 +2425,18 @@ func _test_logistics_navigation() -> void:
 						check(route.is_empty(), "Reclamation no incompatible pair route")
 				var strategic: PackedVector2Array = plant._strategic_route(category)
 				check(strategic[-1] == plant._strategic_inlet(category) and strategic[-1] != plant._prepared_inlet(category), "Reclamation distinct strategic inlet")
+				check(strategic.size() == 4 and strategic[0].y == strategic[1].y and strategic[0] == plant._strategic_start()
+					and strategic[1].x == strategic[2].x and strategic[2].y > strategic[1].y, "Strategic feed runs straight then down")
+			check(ReclamationInstrument.EXPORT_STATUS.end.y < ReclamationInstrument.EXPORT.position.y
+				and ReclamationInstrument.WAREHOUSE_LINK.position.y > ReclamationInstrument.EXPORT.end.y
+				and app.shell.content.get_global_rect().grow(1.0).encloses(plant._warehouse_button.get_global_rect()), "Export status and navigation fit around export assembly")
+			check(plant._export_status_rows({}) == ["NO TELEMETRY", "--", "", ""], "Export register distinguishes unknown readings")
+			var observed := {"production_available": true, "equipment": {"EXP-01": {"reporting": true, "status": "ACTIVE", "work": {"category": "MECHANICAL", "units": 5, "remaining": 3}}}, "transfer": {"reporting": true, "phase": "IDLE"}}
+			check(plant._export_status_rows(observed) == ["LOADING", "MECHANICAL", "05 UNITS", "03 s WORK LEFT"], "Export register shows actual loading batch")
+			observed.transfer = {"reporting": true, "phase": "IN TRANSIT", "category": "ELECTRICAL", "units": 3, "remaining": 6}
+			check(plant._export_status_rows(observed) == ["IN TRANSIT", "ELECTRICAL", "03 UNITS", "06 s TO RECEIVER"], "Export register prioritizes actual carrier cargo")
+			observed.transfer.phase = "RECEIPT PAUSED"
+			check(plant._export_status_rows(observed)[0] == "RECEIPT PAUSED", "Export register shows interrupted receipt")
 		app._dispatch(0)
 		app._dispatch(4)
 		check(app.page == destination, "Remember logistics facility workspace")
@@ -2433,6 +2445,26 @@ func _test_logistics_navigation() -> void:
 		if is_instance_valid(overview):
 			overview.facility_requested.emit("logistics_warehouse")
 			check(app.page == "logistics", "Stale overview cannot navigate a replacement overview")
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_reclamation"])
+	var source = app._logistics_page
+	var warehouse_link: Button = source._warehouse_button
+	warehouse_link.pressed.emit()
+	check(app.page == "logistics_reclamation", "Warehouse shortcut requires captured press")
+	source.facility_requested.emit("logistics_service")
+	check(app.page == "logistics_reclamation", "Reclamation cannot navigate unrelated facilities")
+	warehouse_link.button_down.emit()
+	source.hide()
+	source.show()
+	warehouse_link.button_up.emit()
+	warehouse_link.pressed.emit()
+	check(app.page == "logistics_reclamation", "Hidden reclamation cancels held shortcut")
+	_tap_button_signals(warehouse_link)
+	check(app.page == "logistics_warehouse", "Reclamation warehouse shortcut opens live warehouse")
+	app._dispatch(7)
+	check(app.page == "logistics", "Warehouse shortcut preserves fixed BACK parent")
+	if is_instance_valid(source):
+		source.facility_requested.emit("logistics_warehouse")
+		check(app.page == "logistics", "Stale reclamation shortcut cannot navigate")
 	var held_overview = app._logistics_page
 	var held: Button = held_overview.facility_buttons["logistics_service"]
 	held.button_down.emit()

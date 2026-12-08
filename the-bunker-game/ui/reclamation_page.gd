@@ -7,6 +7,9 @@ const RCL_ART = preload("res://assets/illustrations/reclamation_reclaimator.svg"
 const HOPPER := Rect2(12, 126, 130, 170)
 const RECLAIM := Rect2(170, 121, 188, 180)
 const EXPORT := Rect2(814, 153, 134, 116)
+const EXPORT_STATUS := Rect2(814, 61, 134, 80)
+const WAREHOUSE_LINK := Rect2(814, 307, 134, 26)
+const DEPOT_TERMINAL := Rect2(12, 61, 130, 32)
 const BUFFERS := [Rect2(392, 93, 100, 44), Rect2(392, 157, 100, 44), Rect2(392, 221, 100, 44), Rect2(392, 285, 100, 44)]
 const LINE_RECTS := [Rect2(542, 87, 236, 56), Rect2(542, 151, 236, 56), Rect2(542, 215, 236, 56), Rect2(542, 279, 236, 56)]
 const SHORT := ["ELEC", "ELTR", "MECH", "STRC"]
@@ -37,6 +40,7 @@ var _readings := {}
 var _targets := {}
 var _policy_buttons := {}
 var _enable_button: CommandButton
+var _warehouse_button: CommandButton
 var selected_id := ""
 var _feedback := ""
 var _flow_routes: Array[PackedVector2Array] = []
@@ -72,6 +76,9 @@ func _ready() -> void:
 		_policy_buttons[pair] = button
 	_enable_button = _new_button(EQUIPMENT_CONTROL, "SELECT EQUIPMENT")
 	_enable_button.command_pressed.connect(_request_enable)
+	_warehouse_button = _new_button(WAREHOUSE_LINK, "TO WAREHOUSE >")
+	_warehouse_button.set_command_binding([SERVICE, "logistics_warehouse"])
+	_warehouse_button.command_pressed.connect(func() -> void: facility_requested.emit("logistics_warehouse"))
 	resized.connect(_layout)
 	visibility_changed.connect(_visibility)
 	_layout()
@@ -192,6 +199,7 @@ func _visibility() -> void:
 		for button in _policy_buttons.values():
 			button.cancel_command_press()
 		_enable_button.cancel_command_press()
+		_warehouse_button.cancel_command_press()
 
 func _process(delta: float) -> void:
 	_phase = fposmod(_phase + delta * float(_motion_rate) * 45.0, 1440.0)
@@ -237,10 +245,13 @@ func _prepared_route(category: int, line: int) -> PackedVector2Array:
 	points.append(finish)
 	return _route(points)
 
+func _strategic_start() -> Vector2:
+	return Vector2(DEPOT_TERMINAL.end.x, DEPOT_TERMINAL.get_center().y)
+
 func _strategic_route(line: int) -> PackedVector2Array:
 	var finish := _strategic_inlet(line)
-	return _route([Vector2(142, 77), Vector2(154, 77), Vector2(154, 64),
-		Vector2(STRATEGIC_BUS_X, 64), Vector2(STRATEGIC_BUS_X, finish.y), finish])
+	var start := _strategic_start()
+	return _route([start, Vector2(STRATEGIC_BUS_X, start.y), Vector2(STRATEGIC_BUS_X, finish.y), finish])
 
 func _intake_route() -> PackedVector2Array:
 	return _route([Vector2(HOPPER.end.x, HOPPER.get_center().y),
@@ -402,17 +413,18 @@ func _draw_mimic() -> void:
 	_ink(target, Vector2(14, 31), "MERIDIAN / LOGISTICS", 11, "muted")
 	for section in [[12, "01 / MATERIAL INTAKE"], [170, "02 / PREPARATION"], [392, "03 / PREPARED FEED"], [542, "04 / PRODUCTION"], [814, "05 / DISPATCH"]]:
 		_ink(target, Vector2(section[0], 51), section[1], 10, "muted")
-	_box(target, Rect2(12, 61, 130, 32))
+	_box(target, DEPOT_TERMINAL)
 	_ink(target, Vector2(20, 74), "STRATEGIC DEPOT", 11, "text_bright")
 	_ink(target, Vector2(20, 87), "FEED / DIVERT", 10, "muted")
 	_box(target, RETURN_LABEL)
 	_ink(target, RETURN_LABEL.position + Vector2(8, 13), "DRONE RETURNS", 11, "text_bright")
 	_ink(target, RETURN_LABEL.position + Vector2(8, 26), "RETURNED MATERIAL", 10, "muted")
 	_pipe([Vector2(RETURN_LABEL.get_center().x, RETURN_LABEL.position.y), Vector2(HOPPER.get_center().x, HOPPER.end.y)])
-	_pipe([Vector2(142, 77), Vector2(154, 77), Vector2(154, 64), Vector2(STRATEGIC_BUS_X, 64)], true)
+	var strategic_start := _strategic_start()
+	_pipe([strategic_start, Vector2(STRATEGIC_BUS_X, strategic_start.y)], true)
 	# Break the dashed vertical route at solid prepared-feed crossings.
 	# Each strategic inlet is offset from the solid inlet.
-	var strategic_y := 64.0
+	var strategic_y := strategic_start.y
 	for i in range(4):
 		var inlet := _strategic_inlet(i)
 		_pipe([Vector2(STRATEGIC_BUS_X, strategic_y), Vector2(STRATEGIC_BUS_X, inlet.y)], true)
@@ -429,7 +441,7 @@ func _draw_mimic() -> void:
 	# Single common output manifold, not four superimposed trunks.
 	_pipe([Vector2(OUTPUT_BUS_X, LINE_RECTS[0].get_center().y), Vector2(OUTPUT_BUS_X, LINE_RECTS[3].get_center().y)])
 	_pipe([Vector2(OUTPUT_BUS_X, EXPORT.get_center().y), Vector2(EXPORT.position.x, EXPORT.get_center().y)])
-	_ink(target, Vector2(190, 61), "STRATEGIC FEED BYPASS", 10, "muted")
+	_ink(target, Vector2(190, 72), "STRATEGIC FEED BYPASS", 10, "muted")
 	_pipe(Array(_intake_route()))
 	_pipe([Vector2(RECLAIM.end.x, RECLAIM.get_center().y), Vector2(PREPARE_BUS_X, RECLAIM.get_center().y)])
 	_pipe([Vector2(PREPARE_BUS_X, BUFFERS[0].get_center().y), Vector2(PREPARE_BUS_X, BUFFERS[3].get_center().y)])
@@ -465,9 +477,11 @@ func _draw_mimic() -> void:
 	_box(target, EXPORT)
 	_ink(target, EXPORT.position + Vector2(8, 17), "EXP-01", 14, "text_bright")
 	_ink(target, EXPORT.position + Vector2(8, 31), "FINISHED STAGE", 11, "muted")
+	_box(target, EXPORT_STATUS)
+	_ink(target, EXPORT_STATUS.position + Vector2(8, 14), "EXPORT STATUS", 11, "text_bright")
+	target.draw_line(EXPORT_STATUS.position + Vector2(5, 20), Vector2(EXPORT_STATUS.end.x - 5, EXPORT_STATUS.position.y + 20), _color("border"))
 	var export_x := EXPORT.get_center().x
-	_pipe([Vector2(export_x, EXPORT.end.y), Vector2(export_x, EXPORT.end.y + 35), Vector2(EXPORT.end.x, EXPORT.end.y + 35)])
-	_ink(target, Vector2(EXPORT.position.x + 37, EXPORT.end.y + 49), "TO WAREHOUSE >", 11, "muted")
+	_pipe([Vector2(export_x, EXPORT.end.y), Vector2(export_x, WAREHOUSE_LINK.position.y)])
 	_draw_annunciator_frames()
 	# A thin division rule with inset equipment labels, no bank headings.
 	target.draw_line(Vector2(12, ANNUNCIATOR_RULE_Y), Vector2(948, ANNUNCIATOR_RULE_Y), _color("border"))
@@ -518,6 +532,55 @@ func _lamp(bounds: Rect2, legend: String, active: bool, role: String, known: boo
 	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	_ink(target, inner.get_center() + Vector2(-width * 0.5, 3), value, 10, ink)
 
+# A display of actual committed work, not a fictional warehouse order queue.
+# The carrier takes precedence over any subsequent local batch.
+func _export_status_rows(reading: Dictionary) -> Array:
+	var transfer: Dictionary = reading.get("transfer", {})
+	var exp: Dictionary = reading.get("equipment", {}).get(Plant.EXP, {})
+	var work: Dictionary = exp.get("work", {})
+	var phase: String = transfer.get("phase", "")
+	var category := ""
+	var units := 0
+	var detail := ""
+	if transfer.get("reporting", false) and phase != "IDLE" and not phase.is_empty():
+		category = str(transfer.get("category", ""))
+		units = int(transfer.get("units", 0))
+		if phase == "IN TRANSIT":
+			detail = "%02d s TO RECEIVER" % int(transfer.get("remaining", 0))
+	elif exp.get("reporting", false) and not work.is_empty():
+		category = str(work.get("category", ""))
+		units = int(work.get("units", 0))
+		if not exp.get("maintenance", {}).is_empty() or exp.get("status") in ["FAULT", "RESTORING", "BLOCKED"] and int(work.get("remaining", 0)) > 0:
+			phase = "LOAD PAUSED"
+		elif int(work.get("remaining", 0)) == 0:
+			phase = "READY TO RELEASE"
+		else:
+			phase = "LOADING"
+			detail = "%02d s WORK LEFT" % int(work.get("remaining", 0))
+	elif not transfer.get("reporting", false):
+		phase = "NO TELEMETRY"
+	elif not reading.get("production_available", false):
+		phase = "NOT COMMISSIONED"
+	elif exp.get("status") == "OFF":
+		phase = "EXPORT OFF"
+	elif not exp.get("reporting", false):
+		phase = "EXPORT UNAVAILABLE"
+	elif exp.get("status") in ["FAULT", "RESTORING", "BLOCKED"]:
+		phase = str(exp.status)
+	else:
+		phase = "IDLE"
+	var quantity := "%02d UNITS" % units if not category.is_empty() else ""
+	return [phase, category if not category.is_empty() else ("--" if phase in ["NO TELEMETRY", "EXPORT UNAVAILABLE"] else "NO ACTIVE BATCH"), quantity, detail]
+
+func _draw_export_status() -> void:
+	var rows := _export_status_rows(_readings)
+	var phase: String = rows[0]
+	var role := "accent" if phase in ["LOADING", "IN TRANSIT", "RECEIVING", "READY TO RELEASE"] else ("alert_caution" if phase in ["WAIT RECEIPT", "RECEIPT PAUSED", "LOAD PAUSED", "FAULT", "BLOCKED", "RESTORING"] else "muted")
+	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 34), phase, 10, role)
+	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 48), rows[1], 11, "text")
+	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 61), rows[2], 10, "text_bright")
+	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 74), rows[3], 10, "muted")
+
 func _draw_registers() -> void:
 	var target := _registers
 	var requested := 0.0
@@ -564,6 +627,7 @@ func _draw_registers() -> void:
 	_ink(target, EXPORT.position + Vector2(16, 55), "%02d / 20" % finished.total if finished_known else "-- / 20", 17, "text_bright")
 	_gauge(Rect2(EXPORT.position + Vector2(10, 65), Vector2(114, 13)), float(finished.get("total", 0)) / 20.0, finished_known)
 	_ink(target, EXPORT.position + Vector2(10, 98), "%d RESERVED" % finished.get("reserved", 0) if finished_known else "NO TELEMETRY", 11, "muted")
+	_draw_export_status()
 	var imp := _entry(Plant.IMP)
 	var exp := _entry(Plant.EXP)
 	var plant_flags := [imp.get("status") == "FAULT", rcl.get("status") == "FAULT", exp.get("status") == "BLOCKED",

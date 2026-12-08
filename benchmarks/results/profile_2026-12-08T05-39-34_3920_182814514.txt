@@ -1,0 +1,14 @@
+MERIDIAN // GRAPHICAL ISOLATION
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev ecbb3fcece5a228fb16f9f4035b73a67a115dae7
+GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / gl_compatibility / opengl3_angle / window (1366, 768) / cap 0 / VSync 0
+Original effective cap: 60 / restored: true (0 = uncapped; saved preference unchanged)
+Interrupted: false / original station restored: true / 
+Same restored fixture per case: reclamation concurrent strategic batches and returned material. Case-specific rate; 1.5 s warmup / 5 s sample. No simulation timing instrumentation.
+Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.
+CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)
+reclamation_stress_1x | 50.80 | 19.15 / 22.85 / 37.68 / 41.66 | 5 | 263.6 / 3875.3
+reclamation_stress_5x | 45.96 | 19.16 / 37.42 / 40.80 / 44.79 | 25 | 265.1 / 3940.8
+reclamation_stress_frozen | 52.18 | 19.26 / 20.43 / 20.93 / 21.38 | 0 | 263.0 / 3858.0
+reclamation_stress_5x_no_motion | 47.23 | 18.58 / 37.08 / 40.73 / 41.45 | 25 | 264.1 / 3815.7
+reclamation_stress_5x_repeat | 45.59 | 19.20 / 37.55 / 41.38 / 43.72 | 25 | 265.2 / 3940.4
+Omissions are independent comparisons; differences are not additive. Capped samples cannot establish headroom.

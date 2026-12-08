@@ -1,0 +1,24 @@
+MERIDIAN // GRAPHICAL ISOLATION
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev cbaa23af0a2fa86a3b7228a2c9f31ecbee40abae
+GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / gl_compatibility / opengl3_angle / window (1366, 768) / cap 60 / VSync 0
+Interrupted: false / original station restored: true / 
+Same fresh idle fixture per case, fixed 1x, 1.5 s warmup / 5 s sample. No simulation timing instrumentation.
+Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.
+CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)
+warehouse_normal | 60.00 | 16.66 / 16.77 / 26.28 / 26.93 | 5 | 209.0 / 2639.0
+warehouse_frozen | 60.00 | 16.67 / 17.24 / 17.66 / 18.14 | 0 | 209.0 / 2639.0
+service_normal | 53.35 | 18.31 / 20.21 / 36.50 / 39.11 | 5 | 271.9 / 3069.3
+service_frozen | 52.20 | 18.76 / 22.51 / 26.17 / 29.50 | 0 | 269.0 / 3062.0
+electrical_normal | 49.06 | 20.07 / 23.89 / 33.41 / 45.70 | 5 | 284.0 / 8467.6
+electrical_frozen | 53.12 | 18.06 / 23.13 / 30.34 / 37.92 | 0 | 284.0 / 8469.9
+comms_normal | 53.98 | 18.17 / 20.21 / 34.09 / 35.22 | 5 | 255.0 / 3319.0
+comms_frozen | 55.31 | 17.99 / 19.70 / 20.38 / 20.53 | 0 | 252.0 / 3215.0
+reclamation_normal | 41.89 | 23.27 / 28.06 / 40.15 / 40.49 | 5 | 345.0 / 3597.0
+reclamation_frozen | 42.94 | 23.10 / 25.27 / 25.85 / 28.01 | 0 | 345.0 / 3597.0
+reclamation_without_mimic | 60.00 | 16.67 / 16.84 / 17.10 / 17.17 | 0 | 207.0 / 1994.0
+reclamation_without_registers | 53.56 | 18.57 / 20.23 / 20.69 / 20.77 | 0 | 257.0 / 2783.0
+reclamation_frozen_repeat | 42.81 | 23.24 / 25.42 / 25.90 / 26.37 | 0 | 345.0 / 3597.0
+warehouse_native_lettering | 59.17 | 16.76 / 18.50 / 19.43 / 19.51 | 0 | 226.0 / 2639.0
+warehouse_native_rails | 53.80 | 18.46 / 20.11 / 20.82 / 21.00 | 0 | 250.0 / 6107.0
+warehouse_frozen_repeat | 60.03 | 16.67 / 17.34 / 18.24 / 18.47 | 0 | 209.0 / 2639.0
+Omissions are independent frozen comparisons; differences are not additive. Capped samples cannot establish headroom.

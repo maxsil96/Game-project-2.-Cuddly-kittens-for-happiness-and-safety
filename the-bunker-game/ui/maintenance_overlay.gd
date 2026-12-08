@@ -14,6 +14,8 @@ var selected_target := ""
 var _zones: Array[Dictionary] = []
 var _canvas_size := Vector2(960, 450)
 var _header_height := 38.0
+var _body_factor := -1.0
+var _body_origin := Vector2.ZERO
 var _hover := ""
 var _popup_hover := ""
 var _pointer_inside := false
@@ -63,6 +65,18 @@ func configure_geometry(canvas_size: Vector2, header_height: float) -> void:
 	_canvas_size = canvas_size
 	_header_height = header_height
 	queue_redraw()
+
+# Instruments with independently anchored chrome may supply their actual
+# body transform; legacy centered instruments retain their default mapping.
+func configure_body_transform(origin: Vector2, factor: float) -> void:
+	if _body_origin == origin and _body_factor == factor:
+		return
+	_body_origin = origin
+	_body_factor = factor
+	cancel_press()
+	queue_redraw()
+	if is_instance_valid(_popup):
+		_popup.queue_redraw()
 
 func set_active(value: bool) -> void:
 	if active == value:
@@ -154,10 +168,10 @@ func _resized() -> void:
 		_popup.queue_redraw()
 
 func _factor() -> float:
-	return minf(size.x / _canvas_size.x, size.y / _canvas_size.y)
+	return _body_factor if _body_factor >= 0.0 else minf(size.x / _canvas_size.x, size.y / _canvas_size.y)
 
 func _origin() -> Vector2:
-	return (size - _canvas_size * _factor()) * 0.5
+	return _body_origin if _body_factor >= 0.0 else (size - _canvas_size * _factor()) * 0.5
 
 func _header_scale() -> float:
 	return minf(1.0, size.x / _canvas_size.x)

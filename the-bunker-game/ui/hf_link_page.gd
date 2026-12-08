@@ -57,11 +57,6 @@ class LinkPath extends Control:
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if enabled and _hovered else Control.CURSOR_ARROW
 		_sync_visual()
 
-	func _get_tooltip(at_position: Vector2) -> String:
-		if _rack_hit(at_position):
-			return "Open processor selection" if rack_selectable else "Processor selection unavailable"
-		return ""
-
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseMotion:
 			_hovered = _rack_hit(event.position)

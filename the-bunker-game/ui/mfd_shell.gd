@@ -143,13 +143,11 @@ func _ready() -> void:
 	header.add_child(status)
 	command_menu = MenuButton.new()
 	command_menu.text = "CMDS"
-	command_menu.tooltip_text = "Current instrument commands — pointer access without changing softkey mode"
 	_style_header_button(command_menu)
 	header.add_child(command_menu)
 	command_menu.get_popup().id_pressed.connect(func(slot: int) -> void: context_command_requested.emit(slot))
 	mode_button = Button.new()
 	mode_button.text = "MODE: SYS"
-	mode_button.tooltip_text = "Switch subsystem/contextual softkey mode"
 	_style_header_button(mode_button)
 	header.add_child(mode_button)
 	mode_button.pressed.connect(func() -> void: softkey_mode_requested.emit())

@@ -1,4 +1,5 @@
 extends SceneTree
+const ReclamationInstrument = preload("res://ui/reclamation_page.gd")
 const TimingFixture = preload("res://tests/orbital_timing_fixture.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
@@ -42,7 +43,26 @@ func check(condition: bool, message: String) -> void:
 		failures += 1
 		push_error(message)
 
+# Source-level regression: native hover popup paths must not be reintroduced
+# by dynamic refreshes or custom Control implementations. ItemList's
+# automatic fallback is checked against actual diagnostic rows below.
+func _check_no_hover_tooltip_sources() -> void:
+	var directory := DirAccess.open("res://ui")
+	check(directory != null, "Tooltip policy can inspect production UI sources")
+	if directory == null:
+		return
+	var paths := PackedStringArray(["res://main.tscn"])
+	for filename in directory.get_files():
+		if filename.ends_with(".gd") or filename.ends_with(".tscn"):
+			paths.append("res://ui/" + filename)
+	for path in paths:
+		var source := FileAccess.get_file_as_string(path)
+		check(not source.is_empty(), "Tooltip policy reads " + path)
+		for forbidden in ["tooltip_text", "_get_tooltip(", "_make_custom_tooltip(", "set_item_tooltip(", "set_tooltip("]:
+			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
+
 func _run() -> void:
+	_check_no_hover_tooltip_sources()
 	var native = [KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F24, KEY_F23, KEY_F22]
 	var regular = [KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10]
 	for slot in range(10):
@@ -109,15 +129,18 @@ func _run() -> void:
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
+	await _test_reclamation_maintenance()
 	await _test_logistics_layout()
 	await _test_logistics_retention()
 	await _test_logistics_preview()
 	await _test_logistics_live_traffic()
+	await _test_logistics_stock_transfer()
 	await _test_service_center()
 	await _test_warehouse()
 	await _test_logistics_debug()
 	await _test_shared_graphics_comparison()
 	await _test_graphics_isolation()
+	await _test_graphics_isolation_uncapped_completion()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -142,6 +165,9 @@ func _run() -> void:
 	await _test_long_range_overview()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
+	# This legacy cross-instrument suite asserts stable electrical flow;
+	# normal commissioned production has independent station coverage.
+	app.station_session.state = State.new(TimingFixture.new(), false)
 	root.add_child(app)
 	await process_frame
 	app.preferences.path = path
@@ -155,6 +181,7 @@ func _run() -> void:
 	for slot in range(10):
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
 		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
+		check(app.shell.buttons[slot].tooltip_text.is_empty(), "Shared softkey has no floating tooltip")
 	check(app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
 	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
@@ -1041,7 +1068,7 @@ func _run() -> void:
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
-	check(snapshot.consumers.size() == 18 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
+	check(snapshot.consumers.size() == 25 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
 	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
@@ -1604,7 +1631,7 @@ func _run() -> void:
 		check(app._distribution.palette_id == id and app._distribution._snapshot == model.readings(), "Distribution palette and telemetry")
 	app._dispatch(7)
 	# Preserve empty-feeder/pagination coverage with an explicit fixture.
-	for id in ["IBAY-01", "RBAY-01", "MAT-01", "HND-01", "HND-02", "RCV-01", "DSP-01", "DCK-01", "DCK-02"]:
+	for id in ["IBAY-01", "RBAY-01", "MAT-01", "HND-01", "HND-02", "RCV-01", "DSP-01", "DCK-01", "DCK-02"] + State.Reclamation.IDS:
 		check(model.consumer_reading(id).feeder_id == "FDR-03", "Logistics consumer default feeder")
 		check(model.assign_consumer(id, "FDR-04"), "Prepare empty FDR-03 fixture")
 	app._refresh_overview()
@@ -2192,6 +2219,8 @@ func _test_electrical_pointer_access() -> void:
 	app._dispatch(9)
 	var diagnostics = app._diagnostics_page
 	check(diagnostics._finding_list.item_count == diagnostics.finding_count() and diagnostics.finding_count() > 1, "Current findings have direct rows in SYS")
+	for i in range(diagnostics._finding_list.item_count):
+		check(not diagnostics._finding_list.is_item_tooltip_enabled(i), "Electrical finding disables native item tooltip fallback")
 	if diagnostics.finding_count() > 1:
 		diagnostics._finding_list.item_selected.emit(1)
 		check(diagnostics.position().finding == diagnostics._finding_list.get_item_metadata(1), "Finding row selects stable identity")
@@ -2332,6 +2361,83 @@ func _test_subsystem_navigation() -> void:
 	app.queue_free()
 	await process_frame
 
+# Compare submitted native primitives against the single authored reference.
+# This verifies ordered barriers and exact endpoint/colour/width inventory,
+# not physical-pixel corner rasterization or font fidelity on target hardware.
+func _reclamation_expanded_plan(plan: Array) -> Array:
+	var result: Array = []
+	for command in plan:
+		if command[0] == "multiline":
+			var points: PackedVector2Array = command[1]
+			for i in range(0, points.size(), 2):
+				result.append(["line", points[i], points[i + 1], command[2], command[3]])
+		elif command[0] == "caption":
+			result.append(["caption", command[1]])
+		else:
+			result.append(command)
+	return result
+
+func _check_reclamation_lamp_plan(plant: ReclamationInstrument) -> void:
+	var groups: Array = []
+	# Exercise active, inactive and unavailable text using the same native source.
+	for i in range(6):
+		groups.append(plant._lamp_commands(plant._plant_lamp_rect(i), plant.PLANT_LAMPS[i], i == 0, "alert_warning", i != 5))
+	for i in range(4):
+		for row in range(3):
+			groups.append(plant._lamp_commands(plant._line_lamp_rect(i, row), plant.LINE_LAMPS[row], row == 1 and i == 0, "alert_warning", i != 3))
+	var native := plant._lamp_plan(groups, false)
+	var grouped := plant._lamp_plan(groups, true)
+	var expanded := _reclamation_expanded_plan(grouped)
+	var reference := _reclamation_expanded_plan(native)
+	check(expanded.size() == reference.size() and native.size() == 72, "Reclamation lens bank preserves 18 complete native lamps")
+	for command in reference:
+		check(reference.count(command) == expanded.count(command), "Reclamation lens grouping preserves exact face, edge and text inventory")
+	# Explicit independent small labels guarantee a real batching opportunity,
+	# even on a font for which the authored bank must conservatively fall back.
+	var first := plant._lamp_commands(Rect2(0, 0, 140, 30), "A", false, "alert_warning")
+	var second := plant._lamp_commands(Rect2(160, 0, 140, 30), "B", false, "alert_warning")
+	var separate := plant._lamp_plan([first, second], true)
+	check(separate.size() < 8 and _reclamation_expanded_plan(separate).size() == 8, "Disjoint native lens edges batch with unchanged segment count")
+	check(plant._lamp_plan([first, first], true) == plant._lamp_plan([first, first], false), "Overlapping lens coverage retains original painter order")
+
+func _check_reclamation_mimic_plan(plant: ReclamationInstrument) -> void:
+	var source: Array = []
+	for command in plant._mimic_source_commands:
+		if command[0] == "annunciators":
+			source.append_array(plant._annunciator_commands(false))
+		else:
+			source.append(command)
+	var native := _reclamation_expanded_plan(source)
+	var grouped := _reclamation_expanded_plan(plant._mimic_plan)
+	check(native.size() == grouped.size(), "Reclamation native grouping preserves primitive and caption count")
+	for command in native:
+		check(native.count(command) == grouped.count(command), "Reclamation native grouping preserves exact authored primitive")
+	var native_frames := _reclamation_expanded_plan(plant._annunciator_commands(false))
+	var grouped_frames := _reclamation_expanded_plan(plant._mimic_bevel_plan)
+	check(native_frames.size() == grouped_frames.size() and plant._mimic_bevel_plan.size() < native_frames.size(), "Reclamation disjoint bevel batch reduces submitted commands")
+	check(grouped_frames.slice(0, 10) == native_frames.slice(0, 10), "Reclamation parent mounting plate order unchanged")
+	var native_barriers: Array = []
+	var grouped_barriers: Array = []
+	# Outside the disjoint child bevel bank, preserve every noncaption
+	# primitive's original sequence; that bank has its own coverage proof.
+	for command in native:
+		if command[0] != "caption" and command not in native_frames:
+			native_barriers.append(command)
+	for command in grouped:
+		if command[0] != "caption" and command not in grouped_frames:
+			grouped_barriers.append(command)
+	check(native_barriers == grouped_barriers, "Reclamation geometry retains authored noncaption barriers")
+	# Grouped lettering is optional on fonts with larger bounds.
+	var count: int = plant._mimic_caption_count
+	if count > 0:
+		for command in plant._mimic_plan.slice(-count):
+			var found := false
+			for original in plant._mimic_source_commands:
+				if original[0] == "caption" and original[1] == command[1] and original[2].has_area() and original[2].encloses(plant._caption_bounds(original[1])):
+					found = true
+					break
+			check(found, "Reclamation moved caption has authored safe area and fitting font bounds")
+
 func _test_logistics_navigation() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2354,8 +2460,114 @@ func _test_logistics_navigation() -> void:
 		check(app.page == "logistics", "Facility command requires a captured press")
 		_tap_button_signals(target)
 		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Direct facility navigation")
+		# The old overview is still queued for deletion here. Test its stale
+		# signal before any process_frame can release it.
 		overview.facility_requested.emit("logistics_warehouse")
 		check(app.page == destination, "Stale overview cannot navigate")
+		if destination == "logistics_reclamation":
+			var plant = app._logistics_page
+			check(plant is ReclamationInstrument and plant._targets.size() == 7, "Reclamation live process mimic represents all seven assemblies")
+			check(plant._readings == app.station_session.state.reclamation_readings() and not plant.is_processing(), "Reclamation uses detached observations and idle animation stops")
+			check(plant.mimic_backend() == "native_grouped" and plant._mimic.get_parent() == plant and plant._mimic.get_child_count() == 0, "Reclamation uses native schematic without an offscreen viewport")
+			_check_reclamation_mimic_plan(plant)
+			_check_reclamation_lamp_plan(plant)
+			await process_frame
+			check(plant._chrome.position == Vector2.ZERO and is_equal_approx(plant._chrome.scale.x, ElectricalOverview.header_scale(plant.size.x))
+				and plant._offset.y + 38.0 * plant._scale >= 38.0 * plant._chrome.scale.x - 0.01
+				and is_equal_approx(plant._offset.y + 440.0 * plant._scale, plant.size.y), "Reclamation header anchored like Electrical and body clears header")
+			check(plant._operation_detail({"reporting": true, "admission": {"reason": "MFG. DELAY", "remaining": 84}}) == "MFG. DELAY / 01:24", "Reclamation admission countdown formatting")
+			var lamp_reading := {"equipment": {"EXP-01": {"reporting": true, "status": "STANDBY"}}, "transfer": {"reporting": true, "phase": "WAIT RECEIPT"}, "finished": {"reporting": true, "total": 15, "reserved": 5}}
+			var lamps: Dictionary = plant._plant_annunciators(lamp_reading)
+			check(lamps.flags[2] and lamps.flags[3] and lamps.known[2] and lamps.known[3], "Carrier blockage and fully committed staging light annunciators")
+			lamp_reading.transfer.phase = "RECEIPT PAUSED"
+			check(plant._plant_annunciators(lamp_reading).flags[2], "Interrupted receiving lights export blocked")
+			lamp_reading.transfer.phase = "IN TRANSIT"
+			lamp_reading.finished.reserved = 4
+			lamps = plant._plant_annunciators(lamp_reading)
+			check(not lamps.flags[2] and not lamps.flags[3], "Moving carrier and available staging clear annunciators")
+			lamp_reading.equipment["IMP-01"] = {"status": "ACTIVE", "reporting": true, "diagnosed_fault": true, "strategic_feed_available": false}
+			lamp_reading.equipment["RCL-01"] = {"status": "RESTORING", "reporting": true, "diagnosed_fault": true}
+			lamps = plant._plant_annunciators(lamp_reading)
+			check(lamps.flags[0] and lamps.flags[1] and lamps.flags[5] and lamps.known[0] and lamps.known[1] and lamps.known[5], "Maintenance captions do not mask diagnosed plant faults or inhibited feed")
+			var line_lamps: Dictionary = plant._line_annunciators({"status": "SHUTDOWN", "enabled": false, "diagnosed_fault": true, "restoring_tooling": true})
+			check(line_lamps.flags == [true, true, true] and line_lamps.known == [true, true, true], "Line shutdown fault and restoration lamps can coexist")
+			line_lamps = plant._line_annunciators({"status": "UNAVAILABLE", "enabled": false})
+			check(line_lamps.flags == [true, false, false] and line_lamps.known == [true, false, false], "Line outage preserves shutdown intent and marks live fault/restoration unknown")
+			line_lamps = plant._line_annunciators({"status": "OFF", "enabled": false})
+			check(line_lamps.known == [true, false, false], "Isolated line does not assert live fault or restoration clearance")
+			for button in plant._targets.values():
+				check(app.shell.content.get_global_rect().grow(1.0).encloses(button.get_global_rect()), "Reclamation equipment target stays inside workspace")
+			_tap_button_signals(plant._targets["RCL-01"])
+			check(plant.selected_id == "RCL-01" and not plant._enable_button.disabled, "Reclamation direct selection exposes validated equipment command")
+			check(plant._plant_lamp_rect(5).end.y == plant._line_lamp_rect(3, 2).end.y
+				and plant._enable_button.position.y + plant._enable_button.size.y <= plant._plant_lamp_rect(0).position.y
+				and plant._enable_button.position.x < plant._line_lamp_rect(0, 0).position.x, "Reclamation annunciators share bottom edge and plant command is above its matrix")
+			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y, "Reclamation returns label below hopper")
+			check(plant._hopper_polygon(0).is_empty() and plant._hopper_hatch_at(0).is_empty()
+				and not plant._hopper_hatch.is_empty(), "Reclamation empty hopper has no fill, fixed hatch prepared")
+			var hatch_before: PackedVector2Array = plant._hopper_hatch.duplicate()
+			for units in [1, 25, 50, 100, 150, 200]:
+				var level: float = plant._hopper_level(units)
+				var polygon: PackedVector2Array = plant._hopper_polygon(units)
+				var hatch: PackedVector2Array = plant._hopper_hatch_at(units)
+				check(polygon.size() >= 4 and is_equal_approx(polygon[0].y, level)
+					and level >= ReclamationInstrument.HATCH_TOP and level < ReclamationInstrument.HATCH_BOTTOM, "Reclamation proportional hopper level")
+				var inside := hatch.size() % 2 == 0
+				for point in hatch:
+					var span: Vector2 = plant._hopper_span(point.y)
+					inside = inside and point.y >= level - 0.002 and point.y <= ReclamationInstrument.HATCH_BOTTOM + 0.002
+					inside = inside and point.x >= span.x - 0.002 and point.x <= span.y + 0.002
+				check(inside and (units < 200 or hatch == hatch_before), "Reclamation hatch remains clipped to vessel and observed level")
+			check(plant._hopper_hatch == hatch_before, "Reclamation hatch lattice stays fixed across fill levels")
+			for i in range(6):
+				var lamp: Rect2 = plant._plant_lamp_rect(i)
+				check(ReclamationInstrument.PLANT_PLATE.encloses(lamp)
+					and lamp.encloses(plant._lamp_face_rect(lamp)), "Reclamation plant window recessed inside plate")
+			for i in range(4):
+				for row in range(3):
+					var lamp: Rect2 = plant._line_lamp_rect(i, row)
+					check(ReclamationInstrument.LINE_PLATE.encloses(lamp)
+						and lamp.encloses(plant._lamp_face_rect(lamp)), "Reclamation line window recessed inside plate")
+			var axis: float = ReclamationInstrument.HOPPER.get_center().y
+			check(ReclamationInstrument.RECLAIM.get_center().y == axis
+				and ReclamationInstrument.EXPORT.get_center().y == axis
+				and (ReclamationInstrument.BUFFERS[0].get_center().y + ReclamationInstrument.BUFFERS[3].get_center().y) * 0.5 == axis
+				and (ReclamationInstrument.LINE_RECTS[0].get_center().y + ReclamationInstrument.LINE_RECTS[3].get_center().y) * 0.5 == axis, "Reclamation device chain shares a common vertical center")
+			var intake: PackedVector2Array = plant._intake_route()
+			check(intake[0] == Vector2(ReclamationInstrument.HOPPER.end.x, axis)
+				and intake[-1] == Vector2(ReclamationInstrument.RECLAIM.position.x, axis), "Reclamation intake trace matches centered devices")
+			for index in range(4):
+				var prep: PackedVector2Array = plant._reclaim_route(index)
+				var output: PackedVector2Array = plant._output_route(index)
+				check(prep[0] == Vector2(ReclamationInstrument.RECLAIM.end.x, axis)
+					and prep[-1] == Vector2(ReclamationInstrument.BUFFERS[index].position.x, ReclamationInstrument.BUFFERS[index].get_center().y), "Reclamation preparation trace matches shifted equipment")
+				check(output[0] == Vector2(ReclamationInstrument.LINE_RECTS[index].end.x, ReclamationInstrument.LINE_RECTS[index].get_center().y)
+					and output[-1] == Vector2(ReclamationInstrument.EXPORT.position.x, axis), "Reclamation output trace matches shifted equipment")
+				check(plant._line_label_rect(index).end.y <= plant._line_lamp_rect(index, 0).position.y
+					and plant._line_label_rect(index).position.y <= ReclamationInstrument.ANNUNCIATOR_RULE_Y
+					and plant._line_label_rect(index).end.y >= ReclamationInstrument.ANNUNCIATOR_RULE_Y, "Reclamation equipment label inset in annunciator divider")
+			for category in range(4):
+				for line in range(4):
+					var route: PackedVector2Array = plant._prepared_route(category, line)
+					if (category >> 1) == (line >> 1):
+						check(not route.is_empty() and route[0].x == ReclamationInstrument.BUFFERS[category].end.x
+							and route[-1] == plant._prepared_inlet(line), "Reclamation paired feed route matches inlet")
+					else:
+						check(route.is_empty(), "Reclamation no incompatible pair route")
+				var strategic: PackedVector2Array = plant._strategic_route(category)
+				check(strategic[-1] == plant._strategic_inlet(category) and strategic[-1] != plant._prepared_inlet(category), "Reclamation distinct strategic inlet")
+				check(strategic.size() == 4 and strategic[0].y == strategic[1].y and strategic[0] == plant._strategic_start()
+					and strategic[1].x == strategic[2].x and strategic[2].y > strategic[1].y, "Strategic feed runs straight then down")
+			check(ReclamationInstrument.EXPORT_STATUS.end.y < ReclamationInstrument.EXPORT.position.y
+				and ReclamationInstrument.WAREHOUSE_LINK.position.y > ReclamationInstrument.EXPORT.end.y
+				and app.shell.content.get_global_rect().grow(1.0).encloses(plant._warehouse_button.get_global_rect()), "Export status and navigation fit around export assembly")
+			check(plant._export_status_rows({}) == ["NO TELEMETRY", "--", "", ""], "Export register distinguishes unknown readings")
+			var observed := {"production_available": true, "equipment": {"EXP-01": {"reporting": true, "status": "ACTIVE", "work": {"category": "MECHANICAL", "units": 5, "remaining": 3}}}, "transfer": {"reporting": true, "phase": "IDLE"}}
+			check(plant._export_status_rows(observed) == ["LOADING", "MECHANICAL", "05 UNITS", "03 s WORK LEFT"], "Export register shows actual loading batch")
+			observed.transfer = {"reporting": true, "phase": "IN TRANSIT", "category": "ELECTRICAL", "units": 3, "remaining": 6}
+			check(plant._export_status_rows(observed) == ["IN TRANSIT", "ELECTRICAL", "03 UNITS", "06 s TO RECEIVER"], "Export register prioritizes actual carrier cargo")
+			observed.transfer.phase = "RECEIPT PAUSED"
+			check(plant._export_status_rows(observed)[0] == "RECEIPT PAUSED", "Export register shows interrupted receipt")
 		app._dispatch(0)
 		app._dispatch(4)
 		check(app.page == destination, "Remember logistics facility workspace")
@@ -2364,6 +2576,44 @@ func _test_logistics_navigation() -> void:
 		if is_instance_valid(overview):
 			overview.facility_requested.emit("logistics_warehouse")
 			check(app.page == "logistics", "Stale overview cannot navigate a replacement overview")
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_reclamation"])
+	var source = app._logistics_page
+	var warehouse_link: Button = source._warehouse_button
+	warehouse_link.pressed.emit()
+	check(app.page == "logistics_reclamation", "Warehouse shortcut requires captured press")
+	source.facility_requested.emit("logistics_service")
+	check(app.page == "logistics_reclamation", "Reclamation cannot navigate unrelated facilities")
+	warehouse_link.button_down.emit()
+	source.hide()
+	source.show()
+	warehouse_link.button_up.emit()
+	warehouse_link.pressed.emit()
+	check(app.page == "logistics_reclamation", "Hidden reclamation cancels held shortcut")
+	_tap_button_signals(warehouse_link)
+	check(app.page == "logistics_warehouse", "Reclamation warehouse shortcut opens live warehouse")
+	var warehouse = app._logistics_page
+	var upstream: Button = warehouse.hit_buttons["link:logistics_reclamation"]
+	var downstream: Button = warehouse.hit_buttons["link:logistics_service"]
+	upstream.pressed.emit()
+	check(app.page == "logistics_warehouse", "Warehouse upstream shortcut requires captured press")
+	warehouse.set_maintenance_mode(true)
+	warehouse.facility_requested.emit("logistics_service")
+	check(app.page == "logistics_warehouse", "Maintenance mode blocks warehouse navigation commands")
+	warehouse.set_maintenance_mode(false)
+	_tap_button_signals(upstream)
+	check(app.page == "logistics_reclamation", "Warehouse receiving shortcut opens reclamation")
+	warehouse.facility_requested.emit("logistics_service")
+	check(app.page == "logistics_reclamation", "Stale warehouse source cannot navigate")
+	_tap_button_signals(app._logistics_page._warehouse_button)
+	warehouse = app._logistics_page
+	downstream = warehouse.hit_buttons["link:logistics_service"]
+	_tap_button_signals(downstream)
+	check(app.page == "logistics_service", "Warehouse dispatch shortcut opens service center")
+	app._dispatch(7)
+	check(app.page == "logistics", "Warehouse shortcut preserves fixed BACK parent")
+	if is_instance_valid(source):
+		source.facility_requested.emit("logistics_warehouse")
+		check(app.page == "logistics", "Stale reclamation shortcut cannot navigate")
 	var held_overview = app._logistics_page
 	var held: Button = held_overview.facility_buttons["logistics_service"]
 	held.button_down.emit()
@@ -2378,6 +2628,51 @@ func _test_logistics_navigation() -> void:
 	app._dispatch(7)
 	check(app.page == "home", "Logistics overview BACK returns to MAIN")
 	check(app.station_session.state.export_state() == before, "Preliminary logistics navigation does not mutate simulation")
+	app.queue_free()
+	await process_frame
+
+func _test_reclamation_maintenance() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	var state: State = session.state
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_reclamation"])
+	var plant: ReclamationInstrument = app._logistics_page
+	await process_frame
+	var target := "RCL-01"
+	check(state.reclamation.fail_for_scenario(target, true) and state.reclamation.fail_for_scenario(target), "Reclamation maintenance combined fault fixture")
+	state.refresh_communications_power()
+	app._refresh_overview()
+	app._set_maintenance_mode(true)
+	check(plant.maintenance_active() and plant._maintenance._zones.size() == 7 and plant._enable_button.disabled, "Reclamation maintenance exposes seven equipment zones and inhibits operation")
+	var overlay = plant._maintenance
+	var before := state.export_state()
+	plant._targets[target].command_pressed.emit()
+	plant.facility_requested.emit("logistics_warehouse")
+	check(app.page == ReclamationInstrument.SERVICE and plant.selected_id.is_empty() and state.export_state() == before, "Maintenance rejects normal equipment and shortcut operations")
+	var rect: Rect2 = plant._equipment_rect(target)
+	var center: Vector2 = plant._offset + rect.get_center() * plant._scale
+	check(overlay._zone_at(center).get("target") == target, "Reclamation overlay uses actual bottom-anchored schematic transform")
+	check(plant.open_maintenance_target(target), "Reclamation shared popup opens selected assembly")
+	check(overlay.action_available("INSPECT", target) and not overlay.action_available("REPAIR", target), "Reclamation popup gates repair on physical diagnosis")
+	overlay.service_requested.emit("INSPECT", target)
+	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches real inspection")
+	session.advance(40.0)
+	check(overlay.action_available("REPAIR", target) and overlay._details.inspection == "PRIMARY + TOOLING FAULT", "Reclamation popup receives diagnosed combined fault")
+	overlay.service_requested.emit("REPAIR", target)
+	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches authorized repair")
+	session.advance(40.0)
+	check(not overlay.action_available("REPAIR", target) and overlay._details.rows[2][1] == "LOCAL TOOLING", "Reclamation popup observes restoration of local coverage")
+	app._dispatch(7)
+	check(app.page == ReclamationInstrument.SERVICE and plant.maintenance_active() and overlay.selected_target.is_empty(), "Reclamation BACK closes popup first")
+	app._set_maintenance_mode(false)
+	check(not plant.maintenance_active(), "Reclamation exits maintenance in place")
+	_tap_button_signals(plant._targets[target])
+	check(plant.selected_id == target and not plant._enable_button.disabled, "Reclamation normal selection restored")
 	app.queue_free()
 	await process_frame
 
@@ -2408,12 +2703,17 @@ func _test_logistics_layout() -> void:
 			var alternative := LogisticsPage.facility_art_rect(facility, source_size)
 			check(available.grow(0.01).encloses(alternative) and is_equal_approx(alternative.size.aspect(), source_size.aspect()), "Alternative SVG aspect ratio remains drop-in compatible")
 		check(body.encloses(facility) and not facility.intersects(footer), "Facility target clears anchored chrome")
-	# Repositioned facility boundaries retain all route endpoints.
+	# Ordinary supply flows only through reclamation, warehouse and service.
 	var routes := LogisticsPage.ROUTE_POINTS
 	var facilities := LogisticsPage.FACILITY_RECTS
-	check(routes[0][1].y == facilities[0].position.y and routes[1][2].y == facilities[1].position.y, "Depot routes meet facility top edges")
-	check(routes[2][0].x == facilities[0].end.x and routes[2][1].x == facilities[1].position.x and routes[3][0].x == facilities[1].end.x and routes[3][1].x == facilities[2].position.x, "Interfacility routes meet new side edges")
-	check(routes[4][1].y == facilities[0].end.y and routes[5][0].y == facilities[1].end.y and routes[6][0].y == facilities[2].end.y and routes[7][1].y == facilities[2].end.y, "Station-facing guideways retain facility attachment")
+	var depot := LogisticsPage.DEPOT_RECT
+	check(routes.size() == 6 and LogisticsPage.ROUTE_KINDS == [0, 0, 0, 1, 2, 2], "Overview has only the six agreed routes and matching carrier kinds")
+	check(routes[0] == [Vector2(depot.get_center().x, depot.end.y), Vector2(depot.get_center().x, facilities[0].position.y)], "Single straight depot rail centered below depot label")
+	check(routes[1][0].x == facilities[0].end.x and routes[1][1].x == facilities[1].position.x and routes[2][0].x == facilities[1].end.x and routes[2][1].x == facilities[2].position.x, "Interfacility rails retain facility attachment")
+	check(routes[3][1].y == facilities[0].end.y and routes[LogisticsPage.SERVICE_OUT_ROUTE][0].y == facilities[2].end.y and routes[LogisticsPage.SERVICE_RETURN_ROUTE][1].y == facilities[2].end.y, "Returns and service guideways retain facility attachment")
+	for route in routes:
+		for point in [route[0], route[-1]]:
+			check(not (point.x > facilities[1].position.x and point.x < facilities[1].end.x and point.y in [facilities[1].position.y, facilities[1].end.y]), "No direct depot or station-facing warehouse route")
 	# Straight and bent full-length tracks share a centerline with activity glyphs.
 	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
 		var left := LogisticsPage.offset_rail(points, -2.0)
@@ -2769,6 +3069,59 @@ func _test_logistics_live_traffic() -> void:
 	session.advance(15.0)
 	check(not overview._live_layer.visible and overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_glyphs[0] == first and not overview.is_processing(), "Live arrivals leave idle retained pool without ongoing work")
 	app.queue_free()
+	await process_frame
+
+# One real transfer observation on the existing STOCK route. Exercise the
+# retained view independently of the already tested physical cargo owner.
+func _test_logistics_stock_transfer() -> void:
+	var view := LogisticsPage.new()
+	root.add_child(view)
+	view.size = Vector2(960, 440)
+	await process_frame
+	var state := State.new()
+	var observation := state.logistics_traffic_readings()
+	view.refresh_traffic(observation)
+	check(view._overview_stock_layer == null and not view.is_processing(), "Stock rail idle allocates no live carrier")
+	observation.stock_transfer = {"reporting": true, "phase": "IN TRANSIT", "progress": 0.0}
+	view.refresh_traffic(observation)
+	check(view._overview_stock_layer != null, "Observed stock transfer creates retained glyph")
+	if view._overview_stock_layer != null:
+		var glyph := view._overview_stock_glyph
+		var path := view._paths[LogisticsPage.STOCK_ROUTE]
+		var source := glyph.position
+		check(view._overview_stock_layer.visible and view._overview_stock_highlight.visible and view._overview_stock_glow.visible, "Stock release shows source and live rail")
+		observation.stock_transfer.progress = 0.5
+		view.refresh_traffic(observation)
+		var middle: Vector2 = glyph.position
+		check(middle.is_equal_approx(path.points[0].lerp(path.points[-1], 0.5)) and middle.x > source.x and not view._overview_stock_glow.visible, "Stock carrier uses reported midpoint")
+		view._process(20.0)
+		check(glyph.position == middle and not view.is_processing(), "Live stock carrier has no independent clock")
+		observation.stock_transfer.phase = "WAIT RECEIPT"
+		observation.stock_transfer.progress = 1.0
+		view.refresh_traffic(observation)
+		var arrival: Vector2 = glyph.position
+		check(arrival.x > middle.x and not view._overview_stock_highlight.visible and glyph.modulate.a < 1.0, "Stock carrier waits at receiver without active route highlight")
+		observation.stock_transfer.phase = "RECEIVING"
+		view.refresh_traffic(observation)
+		check(glyph.position == arrival and view._overview_stock_glow.visible and view._overview_stock_highlight.visible, "Stock carrier holds during receiving")
+		observation.stock_transfer.phase = "RECEIPT PAUSED"
+		view.refresh_traffic(observation)
+		check(glyph.position == arrival and not view._overview_stock_glow.visible and not view._overview_stock_highlight.visible, "Interrupted receipt retains stationary cargo")
+		view.set_preview_activity(true)
+		check(not view._overview_stock_layer.visible and view._activity_layer.visible, "Demo suppresses actual stock carrier")
+		view.set_preview_activity(false)
+		check(view._overview_stock_layer.visible and view._overview_stock_glyph == glyph, "Leaving demo restores actual stock carrier")
+		view.hide()
+		check(not view._overview_stock_layer.visible, "Hidden overview suppresses stock effects")
+		view.show()
+		check(view._overview_stock_layer.visible and glyph.position == arrival, "Stock view reconstructs observed waiting position")
+		observation.stock_transfer = {"reporting": false}
+		view.refresh_traffic(observation)
+		check(not view._overview_stock_layer.visible, "Unknown stock transfer hides actual cargo")
+		observation.stock_transfer = {"reporting": true, "phase": "IDLE"}
+		view.refresh_traffic(observation)
+		check(not view._overview_stock_layer.visible and not view.is_processing(), "Receipt completion retires stock glyph")
+	view.queue_free()
 	await process_frame
 
 # Inspect actual retained draw commands; no dependency on GPU readback.
@@ -4068,12 +4421,17 @@ func _test_graphics_isolation() -> void:
 	var original: State = app.station_session.state
 	var initial := original.export_state()
 	var cap := Engine.max_fps
+	var uncapped: bool = app._graphics_uncapped
+	var saved_limit: int = app.preferences.fps_limit
 	app._dispatch(6)
 	app._open_debug_view()
 	check(app._start_graphics_isolation(true), "Graphical isolation opens detached test")
 	if app._graphics_isolation == null:
 		app.queue_free()
 		return
+	check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit
+		and app._graphics_isolation_environment.max_fps == 0 and app._graphics_isolation_environment.original_max_fps == cap,
+		"Graphical isolation temporarily uncaps without changing saved preferences and reports effective cap")
 	check(app.page == WarehousePage.SERVICE and app.station_session.state != original
 		and app.station_session.time_rate() == 1 and not app.station_session.is_config_paused()
 		and app._logistics_page.isolation_omit == "none" and app._logistics_page.rail_backend() == "mask_atlas"
@@ -4084,6 +4442,24 @@ func _test_graphics_isolation() -> void:
 	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "none"
 		and app.station_session.state.export_state() == app._graphics_isolation_baseline,
 		"Graphical isolation reconstructs exact fixture and freezes the full instrument")
+	# Retain the full normal/frozen Reclamation pair and frozen repeat,
+	# not investigation-only omissions or alternate production renderers.
+	var reclamation_case := -1
+	for i in range(GraphicsIsolation.CASES.size()):
+		if GraphicsIsolation.CASES[i].id == "reclamation_normal":
+			reclamation_case = i
+			break
+	check(GraphicsIsolation.CASES.size() == 14 and reclamation_case >= 0, "Graphical isolation retains 14 production/reference cases")
+	if reclamation_case >= 0:
+		for offset in range(3):
+			app._graphics_isolation.index = reclamation_case + offset
+			app._begin_graphics_isolation_case()
+			var plant: ReclamationInstrument = app._logistics_page
+			check(plant._mimic.visible and plant._registers.visible and plant._chrome.visible and plant._controls.visible
+				and plant.mimic_backend() == "native_grouped" and plant.register_backend() == "native_grouped_lamps"
+				and app.station_session.is_config_paused() == (offset != 0)
+				and app.station_session.state.export_state() == app._graphics_isolation_baseline,
+				"Reclamation isolation uses full accepted renderer and exact fixture")
 	app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 3
 	app._begin_graphics_isolation_case()
 	check(app._logistics_page.lettering_backend() == "native" and app._logistics_page.rail_backend() == "mask_atlas"
@@ -4100,12 +4476,36 @@ func _test_graphics_isolation() -> void:
 	app._dispatch(7)
 	check(app._graphics_isolation == null and app.page == "settings" and app._profiler_open
 		and app.station_session.state == original and original.export_state() == initial
-		and app.station_session.time_rate() == 5 and Engine.max_fps == cap
+		and app.station_session.time_rate() == 5 and Engine.max_fps == cap and app._graphics_uncapped == uncapped and app.preferences.fps_limit == saved_limit
 		and app.station_session.is_config_paused() and app.station_session.logistics_debug_preset().is_empty(),
 		"Graphical isolation cancellation restores original paused station and settings")
-	check(app._profile_result.interrupted and app._profile_result.original_station_restored
+	check(app._profile_result.interrupted and app._profile_result.original_station_restored and app._profile_result.original_max_fps_restored
 		and ProfileReport.summary(app._profile_result).contains("GRAPHICAL ISOLATION"),
 		"Graphical isolation interruption remains exportable and labelled")
+	app.queue_free()
+	await process_frame
+
+func _test_graphics_isolation_uncapped_completion() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	app._graphics_uncapped = true
+	Engine.max_fps = 0
+	var saved_limit: int = app.preferences.fps_limit
+	check(app._start_graphics_isolation(true), "Already uncapped isolation opens")
+	if app._graphics_isolation != null:
+		app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 1
+		app._begin_graphics_isolation_case()
+		check(Engine.max_fps == 0 and app._graphics_isolation_environment.max_fps == 0, "Isolation remains uncapped across cases")
+		app._finish_graphics_isolation("")
+		check(app.station_session.state == original and original.export_state() == initial and app._profile_result.case == "logistics_presentation" and not app._profile_result.interrupted, "Isolation completion restores original station")
+		check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit and app._profile_result.original_max_fps_restored, "Isolation completion preserves preexisting uncapped override")
 	app.queue_free()
 	await process_frame
 
@@ -4968,7 +5368,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_grouped_lamps"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)

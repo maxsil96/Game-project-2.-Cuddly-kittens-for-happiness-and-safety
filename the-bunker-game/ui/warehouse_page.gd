@@ -40,6 +40,8 @@ const CASSETTE_ROLES := ["active_bg", "border_bright", "text"]
 const RACKS := [Rect2(280, 48, 190, 113), Rect2(490, 48, 190, 113),
 	Rect2(280, 207, 190, 113), Rect2(490, 207, 190, 113)]
 const STATIONS := [Rect2(12, 108, 108, 150), Rect2(840, 108, 108, 150)]
+const FACILITY_LINKS := [Rect2(12, 74, 108, 24), Rect2(840, 74, 108, 24)]
+const LINK_DESTINATIONS := ["logistics_reclamation", "logistics_service"]
 const DOCK_RECTS := [Rect2(149, 242, 108, 78), Rect2(703, 242, 108, 78)]
 const PANELS := [Rect2(12, 336, 318, 94), Rect2(630, 336, 318, 94)]
 const INVENTORY_PANEL := Rect2(342, 336, 276, 94)
@@ -181,6 +183,8 @@ func _ready() -> void:
 		_add_target("panel:" + Model.Inventory.HANDLERS[i], Rect2(PANELS[i].position, Vector2(PANELS[i].size.x, 22)), Model.Inventory.HANDLERS[i])
 		_add_command(Model.Inventory.HANDLERS[i], Rect2(PANELS[i].position + HANDLER_CONTROL.position, HANDLER_CONTROL.size))
 		_add_command(Model.DOCKS[i], Rect2(PANELS[i].position + DOCK_CONTROL.position, DOCK_CONTROL.size))
+	for i in range(2):
+		_add_facility_link(i)
 	resized.connect(_layout)
 	visibility_changed.connect(_warehouse_visibility)
 	_layout()
@@ -225,6 +229,32 @@ func _add_command(id: String, rect: Rect2) -> void:
 	_hits[key] = rect
 	_command_targets[id] = button
 
+func _add_facility_link(index: int) -> void:
+	var destination: String = LINK_DESTINATIONS[index]
+	var key := "link:" + destination
+	var button := CommandButton.new()
+	button.text = "RECLAMATION" if index == 0 else "SERVICE CENTER"
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_font_override("font", _font)
+	button.add_theme_font_size_override("font_size", 11)
+	for role in ["font_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(role, _color("text_bright"))
+	for style in ["normal", "hover", "pressed", "disabled"]:
+		var skin := Palettes.style(palette_id, "panel" if style in ["normal", "disabled"] else "active_bg", "border" if style == "disabled" else "border_bright")
+		skin.content_margin_left = 2
+		skin.content_margin_right = 2
+		skin.content_margin_top = 0
+		skin.content_margin_bottom = 0
+		button.add_theme_stylebox_override(style, skin)
+	button.set_command_binding([SERVICE, destination])
+	button.command_pressed.connect(func() -> void:
+		if not maintenance_active():
+			facility_requested.emit(destination))
+	add_child(button)
+	hit_buttons[key] = button
+	_hits[key] = FACILITY_LINKS[index]
+
 func _layout() -> void:
 	if not is_instance_valid(_structure):
 		return
@@ -264,7 +294,7 @@ func _layout_hit(key: String, moving: bool = false) -> void:
 			button.cancel_command_press()
 		button.position = at
 		button.size = extent
-	if key.begins_with("command:"):
+	if key.begins_with("command:") or key.begins_with("link:"):
 		var pixels := maxi(9, roundi(11.0 * _scale))
 		if button.get_theme_font_size("font_size") != pixels:
 			button.add_theme_font_size_override("font_size", pixels)
@@ -979,35 +1009,9 @@ static func fixed_readout_captions() -> Array:
 	result.append(_total_caption())
 	return result
 
-# Use actual platform font bounds when deciding whether it is safe to
-# move a fixed caption past another caption. If any reordered pair may
-# overlap, retain the original text order rather than change its coverage.
-# All fixed captions occupy authored label/header regions, not stock,
-# carriage, gauge or warning backgrounds. Dynamic readouts remain native.
+# Shared native caption ordering; retain the warehouse diagnostic API.
 static func grouped_caption_plan(source: Array, font: Font) -> Array:
-	var sizes: Array = []
-	var groups: Dictionary = {}
-	var bounds: Array[Rect2] = []
-	for i in range(source.size()):
-		var entry: Array = source[i]
-		var pixels: int = entry[2]
-		if not groups.has(pixels):
-			sizes.append(pixels)
-			groups[pixels] = []
-		groups[pixels].append(i)
-		var extent := font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
-		var at: Vector2 = entry[0]
-		bounds.append(Rect2(at - Vector2(0, font.get_ascent(pixels)), Vector2(extent.x, font.get_height(pixels))).grow(1.0))
-	var order: Array = []
-	for pixels in sizes:
-		order.append_array(groups[pixels])
-	var result: Array = []
-	for i in range(order.size()):
-		for j in range(i + 1, order.size()):
-			if int(order[i]) > int(order[j]) and bounds[order[i]].intersects(bounds[order[j]]):
-				return source.duplicate()
-		result.append(source[order[i]])
-	return result
+	return LogisticsResources.grouped_caption_plan(source, font)
 
 func _paint_fixed_entry(target: CanvasItem, entry: Array) -> void:
 	_paint_caption(target, entry[0], entry[1], entry[2], entry[3])
@@ -1046,6 +1050,8 @@ func _draw_structure(layer: Node2D) -> void:
 		layer.draw_line(Vector2(rect.position.x + 8, rule_y), Vector2(rect.end.x - 8, rule_y), _color("border"), 1.0)
 	for i in range(2):
 		var rect: Rect2 = STATIONS[i]
+		var link: Rect2 = FACILITY_LINKS[i]
+		layer.draw_line(Vector2(link.get_center().x, link.end.y), Vector2(rect.get_center().x, rect.position.y), _color("border_bright"))
 		_paint_frame(layer, rect)
 		_paint_center(layer, rect.position + Vector2(54, 17), "RECEIVING" if i == 0 else "DISPATCH", 13, "text_bright")
 		for slot in range(10):

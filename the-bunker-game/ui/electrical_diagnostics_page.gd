@@ -62,7 +62,6 @@ func _ready() -> void:
 	_finding_list.add_theme_stylebox_override("selected_focus", Palettes.style(palette_id, "active_bg", "accent"))
 	_finding_list.add_theme_color_override("font_selected_color", Palettes.color(palette_id, "text_bright"))
 	_finding_list.auto_height = false
-	_finding_list.tooltip_text = "Local electrical findings, not the station-wide alert register."
 	_finding_list.item_selected.connect(_select_finding_row)
 	left.add_child(_finding_list)
 	_finding_button = _button(left, "", inspect_finding)
@@ -158,7 +157,7 @@ func _rebuild_finding_list() -> void:
 	for finding in _findings:
 		var caption := "[%s] %s / %s" % [Diagnostics.glyph(finding.severity), finding.target, finding.caption]
 		var i := _finding_list.add_item(caption)
-		_finding_list.set_item_tooltip(i, caption)
+		_finding_list.set_item_tooltip_enabled(i, false)
 		_finding_list.set_item_metadata(i, finding.id)
 		_finding_list.set_item_custom_fg_color(i, _severity_color(int(finding.severity)))
 
@@ -174,7 +173,6 @@ func _sync_findings() -> void:
 		_finding_id = ""
 		_finding_button.text = "NO CURRENT FINDINGS"
 		_finding_button.disabled = true
-		_finding_button.tooltip_text = ""
 		_finding_index.text = "00 / 00"
 	else:
 		if index < 0:
@@ -187,7 +185,6 @@ func _sync_findings() -> void:
 		_finding_button.text = "[%s] %s%s\n%s" % [Diagnostics.glyph(finding.severity), finding.target,
 			"  >" if link else "", finding.caption]
 		_finding_button.disabled = not link
-		_finding_button.tooltip_text = finding.caption + ("\nInspect " + finding.target if link else "\nStation-level finding")
 		var color := _severity_color(int(finding.severity))
 		_finding_button.add_theme_color_override("font_color", color)
 		_finding_button.add_theme_color_override("font_disabled_color", color)
@@ -303,7 +300,6 @@ func _sync_events() -> void:
 		if index < 0:
 			row.text = "NO OBSERVED TRANSITIONS" if i == 0 and _events.is_empty() else ""
 			row.disabled = true
-			row.tooltip_text = ""
 			_row_targets[i] = ""
 			row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "muted"))
 			continue
@@ -319,7 +315,6 @@ func _sync_events() -> void:
 		row.add_theme_color_override("font_color", color)
 		row.add_theme_color_override("font_disabled_color", color)
 		row.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if event.sequence == _selected_sequence else "panel", "accent" if event.sequence == _selected_sequence else "border"))
-		row.tooltip_text = row.text + ("\nInspect " + event.target if link else "\nSystem-level observation")
 		if link:
 			row.text += "  >"
 	if selected_target().is_empty():

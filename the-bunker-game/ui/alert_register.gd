@@ -167,12 +167,10 @@ func _sync() -> void:
 		button.disabled = i >= _records.size()
 		if button.disabled:
 			button.text = "—"
-			button.tooltip_text = ""
 			continue
 		var item := _records[i]
 		var color := Bar.severity_color(palette_id, item.severity)
 		button.text = "%-8s  %s  %s / %s" % [Bar.severity_name(item.severity), _stamp(item.raised_at), item.source.to_upper(), Bar.caption(item)]
-		button.tooltip_text = item.caption
 		for role in ["font_color", "font_hover_color", "font_pressed_color"]:
 			button.add_theme_color_override(role, color)
 		button.add_theme_stylebox_override("normal", Palettes.style(palette_id, "active_bg" if i == _index else "panel", "accent" if i == _index else "border"))

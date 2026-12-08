@@ -268,13 +268,12 @@ func _panel(parent: Container, ratio: float) -> VBoxContainer:
 	panel.add_child(stack)
 	return stack
 
-func _path_box(parent: Control, tooltip: String) -> Button:
+func _path_box(parent: Control) -> Button:
 	var button := Button.new()
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size = Vector2(110, 36)
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_size_override("font_size", 13)
-	button.tooltip_text = tooltip
 	parent.add_child(button)
 	return button
 
@@ -341,13 +340,13 @@ func _ready() -> void:
 	var path := HBoxContainer.new()
 	path.add_theme_constant_override("separation", 3)
 	add_child(path)
-	_rack_box = _path_box(path, "Open processor selection register. Drop active session first.")
+	_rack_box = _path_box(path)
 	_rack_box.pressed.connect(_open_rack)
 	_local_wire = _label(path, "----", 14, "muted")
-	_terminal_box = _path_box(path, "Open satellite data terminal")
+	_terminal_box = _path_box(path)
 	_terminal_box.pressed.connect(_navigate.bind("satellite_data",terminal_id))
 	_remote_wire = _label(path, "----", 14, "muted")
-	_orb_box = _path_box(path, "Open target selection register")
+	_orb_box = _path_box(path)
 	_orb_box.pressed.connect(_target_shortcut)
 	add_child(HSeparator.new())
 	var body := HBoxContainer.new()
@@ -679,7 +678,6 @@ func _refresh_smart() -> void:
 func _update_leo_toggle() -> void:
 	_leo_toggle.visible = _long_range
 	_set_button(_leo_toggle, "LEO DISPLAY: ON" if show_leo else "LEO DISPLAY: OFF", "leo_overlay", "OFF" if show_leo else "ON", _long_range)
-	_leo_toggle.tooltip_text = "Show or hide secondary LEO predictions; only HEO targets are selectable in LONG RANGE."
 
 func _update_controls() -> void:
 	if _unit.is_empty():
@@ -687,9 +685,7 @@ func _update_controls() -> void:
 	_refresh_smart()
 	_mode_status.text = "MODE: " + ("LONG RANGE" if _long_range else "STANDARD")
 	var blocker: String = _pair.get("mode_blocker", "")
-	_mode_status.tooltip_text = blocker
 	_set_button(_mode_button, ("SET STANDARD" if _long_range else "SET LONG RANGE") if blocker.is_empty() else blocker, "mode", "STANDARD" if _long_range else "LONG RANGE", not _preview_active() and blocker.is_empty())
-	_mode_button.tooltip_text = "Reconfigure both satellite terminals. Both must be held and disconnected."
 	_update_leo_toggle()
 	_role_button.visible = _long_range
 	_partner.visible = _long_range
@@ -701,7 +697,6 @@ func _update_controls() -> void:
 	_set_button(_track_button,"HOLD" if _unit.track_requested else "TRACK","hold" if _unit.track_requested else "track","",not _preview_active() and not _unit.target.is_empty())
 	var data: Dictionary = _unit.data
 	_set_button(_session_button, "DROP" if data.active else "CONNECT", "disconnect" if data.active else "connect", "", not _preview_active() and (data.active or data.can_connect))
-	_session_button.tooltip_text = "Drop active session" if data.active else ("Connect selected target" if data.can_connect else "Requires assigned ready processor and RF readiness; see SAT DATA")
 	for i in range(3):
 		var mode: String = ["OFF","ANTI-ICE","DE-ICE"][i]
 		var chosen: bool = _unit.heater_mode == mode
@@ -761,7 +756,6 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 		var other_id := "SAT-02" if terminal_id == "SAT-01" else "SAT-01"
 		var other: Dictionary = snapshot.units[other_id]
 		_partner.text = "%s %s / %s" % [other_id, other.role, other.contact]
-		_partner.tooltip_text = "%s / %s" % [_partner.text, other.motion]
 	_predictions.clear()
 	var leo_predictions: Array[Dictionary] = []
 	for prediction in snapshot.predictions:

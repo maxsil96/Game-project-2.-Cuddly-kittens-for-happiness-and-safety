@@ -1,0 +1,27 @@
+MERIDIAN // GRAPHICAL ISOLATION
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev ecbb3fcece5a228fb16f9f4035b73a67a115dae7
+GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / gl_compatibility / opengl3_angle / window (1366, 768) / cap 0 / VSync 0
+Original effective cap: 60 / restored: true (0 = uncapped; saved preference unchanged)
+Interrupted: false / original station restored: true / 
+Same restored fixture per case: fresh idle station. Case-specific rate; 1.5 s warmup / 5 s sample. No simulation timing instrumentation.
+Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.
+CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)
+warehouse_normal | 65.65 | 15.06 / 16.14 / 24.68 / 25.42 | 5 | 209.0 / 2639.0
+warehouse_frozen | 61.61 | 16.19 / 17.77 / 18.51 / 20.39 | 0 | 209.0 / 2639.0
+service_normal | 53.26 | 18.47 / 20.05 / 38.06 / 39.14 | 5 | 271.9 / 3069.3
+service_frozen | 53.75 | 18.46 / 20.58 / 21.45 / 23.32 | 0 | 269.0 / 3062.0
+electrical_normal | 55.05 | 17.90 / 19.25 / 29.00 / 31.07 | 5 | 284.0 / 8468.8
+electrical_frozen | 54.78 | 18.11 / 19.74 / 23.29 / 24.76 | 0 | 284.0 / 8467.7
+comms_normal | 54.87 | 17.84 / 19.48 / 33.43 / 36.27 | 5 | 255.0 / 3319.0
+comms_frozen | 55.99 | 17.68 / 19.20 / 19.86 / 20.32 | 0 | 252.0 / 3215.0
+reclamation_normal | 53.74 | 18.05 / 19.54 / 37.79 / 38.24 | 5 | 253.0 / 3597.0
+reclamation_frozen | 46.63 | 20.88 / 25.28 / 30.75 / 34.10 | 0 | 253.0 / 3597.0
+reclamation_without_mimic | 77.95 | 12.67 / 13.89 / 14.39 / 17.21 | 0 | 157.0 / 1994.0
+reclamation_without_registers | 62.59 | 15.84 / 17.22 / 17.56 / 18.38 | 0 | 214.0 / 2783.0
+reclamation_native_mimic | 48.50 | 20.48 / 21.78 / 22.33 / 22.93 | 0 | 295.0 / 3597.0
+reclamation_native_registers | 48.13 | 20.69 / 21.93 / 22.54 / 23.16 | 0 | 303.0 / 3597.0
+reclamation_frozen_repeat | 55.07 | 18.05 / 19.34 / 19.83 / 20.33 | 0 | 253.0 / 3597.0
+warehouse_native_lettering | 59.53 | 16.72 / 17.90 / 18.09 / 18.28 | 0 | 226.0 / 2639.0
+warehouse_native_rails | 54.02 | 18.35 / 19.84 / 20.37 / 21.18 | 0 | 250.0 / 6107.0
+warehouse_frozen_repeat | 56.63 | 16.31 / 27.07 / 28.01 / 28.33 | 0 | 209.0 / 2639.0
+Omissions are independent comparisons; differences are not additive. Capped samples cannot establish headroom.

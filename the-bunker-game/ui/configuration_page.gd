@@ -127,7 +127,7 @@ func _build_debug() -> void:
 	var frame_row := _row("FRAME CAP")
 	_setting(frame_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
 	_action(frame_row, "GRAPHICS ISOLATION", "graphics_isolation", _logistics_debug_preset.is_empty())
-	_label("Regional rendering / Isolation: automatic idle comparisons, then export. ESC or right click cancels.", 12, "muted")
+	_label("Isolation: uncapped idle comparisons, then export. Original cap restored. ESC / right click cancels.", 12, "muted")
 
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
@@ -148,7 +148,10 @@ func _build_debug() -> void:
 	_action(rail_row, "REROUTE", "test_warehouse_reroute")
 	_action(rail_row, "CUT-OFF", "test_warehouse_cutoff")
 	_action(rail_row, "DUAL RECOVERY", "test_warehouse_dual_recovery")
-	_label("Weld mutates current station. Warehouse fault presets are isolated tests.", 12, "muted")
+	var plant_row := _row("RECLAMATION TEST")
+	_action(plant_row, "PRODUCTION", "test_reclamation")
+	_action(plant_row, "RECOVERY", "test_reclamation_recovery")
+	_label("Weld mutates current station. Logistics fault presets are isolated tests.", 12, "muted")
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

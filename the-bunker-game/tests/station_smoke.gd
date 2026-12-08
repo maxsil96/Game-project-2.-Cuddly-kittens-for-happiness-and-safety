@@ -15,6 +15,7 @@ const SaveStore = preload("res://persistence/save_store.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
 const LogisticsOwnerChecks = preload("res://tests/logistics_owner_checks.gd")
+const ReclamationChecks = preload("res://tests/reclamation_checks.gd")
 const InspectionChecks = preload("res://tests/inspection_rota_checks.gd")
 const ServiceChecks = preload("res://tests/service_mission_checks.gd")
 const EquipmentServiceChecks = preload("res://tests/equipment_servicing_checks.gd")
@@ -192,6 +193,8 @@ func check(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	LogisticsOwnerChecks.run(check)
+	ReclamationChecks.run(check)
+	ReclamationChecks.run_station(check)
 	LogisticsOwnerChecks.run_station(check)
 	InspectionChecks.run(check)
 	ServiceChecks.run(check)
@@ -442,7 +445,7 @@ func _test_communications() -> void:
 	var comms = station.communications
 	check(comms.readings().size() == 6, "Six independently registered electronics units")
 	check(is_equal_approx(model.readings().demand_kw, 120.0), "Initial base demand conserved plus 20 kW drone charging")
-	check(is_equal_approx(model.consumer_reading("RESIDUAL").requested_kw, 79.0), "Only nominal real loads replace residual")
+	check(is_equal_approx(model.consumer_reading("RESIDUAL").requested_kw, 72.0), "Only nominal real loads replace residual")
 	check(is_equal_approx(comms.equipment_reading("NET-01").rated_kw, 2.0) and is_equal_approx(comms.equipment_reading("NET-02").rated_kw, 2.0), "Rack demand is 2 kW each")
 	for unit in comms.readings():
 		var consumer: Dictionary = model.consumer_reading(unit.id)

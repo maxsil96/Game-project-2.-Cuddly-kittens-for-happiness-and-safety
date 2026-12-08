@@ -35,6 +35,9 @@ const DISPATCH_UNLOAD_SECONDS := 2
 const RACK_LOAD_SECONDS := 3
 const RACK_UNLOAD_SECONDS := 3
 var _inventory := Inventory.new()
+# Installed stations provide the shared capacity admission boundary. Standalone
+# warehouse fixtures retain their independent owner contract; no guard is saved.
+var _receipt_guard: Callable
 var _demand: Dictionary = {}
 var _enabled: Dictionary = {}
 var _operable: Dictionary = {}
@@ -399,8 +402,27 @@ func set_accessible_for_scenario(category: String, accessible: bool) -> bool:
 	_dirty = true
 	return true
 
-func begin_receipt(category: String, units: int) -> bool:
-	if not _usable(RECEIVING) or not _inventory.reserve_receipt(category, units):
+# Narrow authoritative capacity projection for the reclamation coordinator.
+# Physical shelf stock is distinct from accessible stock and capacity charge.
+func reclamation_capacity_inputs() -> Dictionary:
+	var stored := {}
+	var allowance := {}
+	for category in Inventory.CATEGORIES:
+		stored[category] = _inventory.physical_stored(category)
+		allowance[category] = _inventory.production_allowance(category)
+	return {"stored": stored, "allowance": allowance}
+
+func receiving_handoff() -> Dictionary:
+	return _inventory.handoff_job(true)
+
+func bind_receipt_guard(guard: Callable) -> void:
+	assert(not _receipt_guard.is_valid() and guard.is_valid())
+	_receipt_guard = guard
+
+func begin_receipt(category: String, units: int, source_serial: int = 0) -> bool:
+	if _receipt_guard.is_valid() and not _receipt_guard.call(category, units, source_serial):
+		return false
+	if not _usable(RECEIVING) or not _inventory.reserve_receipt(category, units, source_serial):
 		return false
 	_timers[RECEIVING] = handoff_seconds(units)
 	_dirty = true
@@ -923,10 +945,14 @@ func advance_interval(allocation: Dictionary, now: int = 0) -> bool:
 # model permits rack stock reporting while at least one ordinary warehouse
 # mechanism is supplied. Individual machine job details require its supply.
 # No latent fault/repair evidence or fake maintenance progress is reported.
-func readings(allocation: Dictionary) -> Dictionary:
-	var reporting := false
+func stock_reporting(allocation: Dictionary) -> bool:
 	for id in ORDINARY_CONSUMERS:
-		reporting = reporting or _supplied(id, allocation)
+		if _supplied(id, allocation):
+			return true
+	return false
+
+func readings(allocation: Dictionary) -> Dictionary:
+	var reporting := stock_reporting(allocation)
 	var result := {"reporting": reporting, "racks": [], "equipment": {}}
 	var inventory := _inventory.export_state() if reporting else {}
 	for i in range(Inventory.CATEGORIES.size()):

@@ -39,7 +39,6 @@ func _leave() -> void:
 
 func _update_cursor() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if available else Control.CURSOR_ARROW
-	tooltip_text = "MAINTENANCE MODE / SELECT EQUIPMENT" if available else "MAINTENANCE MODE / UNAVAILABLE ON THIS INSTRUMENT"
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:

@@ -286,7 +286,7 @@ func _pointer_command(b: Button) -> void:
 		select_device(cmd.target)
 	execute_command(cmd)
 
-func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool, tooltip: String = "") -> void:
+func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool) -> void:
 	if b.has_meta("held_command") and (not enabled or b.get_meta("held_command") != cmd):
 		b.remove_meta("held_command")
 	if b.text != caption:
@@ -295,16 +295,13 @@ func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool, to
 		b.disabled = not enabled
 	if not b.has_meta("command") or b.get_meta("command") != cmd:
 		b.set_meta("command",cmd)
-	var hint := caption if tooltip.is_empty() else tooltip
-	if b.tooltip_text != hint:
-		b.tooltip_text = hint
 
 func _button(id: String, key: String, caption: String, domain: String, action: String, value: String, enabled: bool, binding: Array = []) -> void:
 	var b: Button = _controls[id + "/" + key]
 	var command := {"domain": domain, "action": action, "target": id, "value": value}
 	if not binding.is_empty():
 		command["binding"] = binding
-	_set_control(b, caption, command, enabled and not _preview_active(), caption + " / " + id)
+	_set_control(b, caption, command, enabled and not _preview_active())
 
 func _preview_active() -> bool:
 	return not _assignment.is_empty() or not _choice_source.is_empty()
@@ -512,10 +509,6 @@ func refresh_network(snapshot: Dictionary) -> void:
 			_exchange_rows[i].text = heading
 		if _exchange_phases[i].text != phase:
 			_exchange_phases[i].text = phase
-		if _exchange_rows[i].tooltip_text != entry:
-			_exchange_rows[i].tooltip_text = entry
-		if _exchange_phases[i].tooltip_text != entry:
-			_exchange_phases[i].tooltip_text = entry
 
 func _byte_progress(bytes: int, total: int) -> String:
 	if total <= 0:
@@ -579,9 +572,6 @@ func _sync_rows() -> void:
 				row.size = Vector2(RACK_STACK_WIDTH, 52)
 		# Parent selection styling is replaced with its final compact form.
 		_set_compact_style(row, "normal", "active_bg" if id == selected_id else "panel", "accent" if id == selected_id else "border")
-		var hint := row.text + ("\nOPEN SAT CTRL" if id.begins_with("SAT") else ("\nOPEN HF LINK" if id == "HF-01" else "\nOPEN EQUIP"))
-		if row.tooltip_text != hint:
-			row.tooltip_text = hint
 		row.disabled = not _choice_source.is_empty() or (not _assignment.is_empty() and (id not in RACKS or id == _assignment_original))
 	_update_buttons()
 	_invalidate_diagram_if_changed()
@@ -738,10 +728,6 @@ func _update_detail() -> void:
 		_hint.text = "PAIR / TX " + String(_shared_sat.tx) + " · RX " + String(_shared_sat.rx)
 		_hint.show()
 	_register_button("equip","EQUIP","equipment",true)
-	for group in [_hf_detail,_sat_detail]:
-		for child in group.get_children():
-			if child is Label and child.tooltip_text != child.text:
-				child.tooltip_text = child.text
 
 func _update_buttons() -> void:
 	_set_control(_controls["catalogue/open"], "CATALOGUE", {"domain":"navigation", "action":"catalogue", "target":selected_id, "value":""}, not _preview_active())
@@ -788,12 +774,12 @@ func _update_buttons() -> void:
 			var data := _uplink_data(id)
 			var port: Button = _controls[id+"/port"]
 			var binding: Array = [] if id == "HF-01" else [_coupled(), _shared_sat.get("tx", "") if _coupled() else ""]
-			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false), "PROCESSOR ROUTING / "+("SAT-LR" if _coupled() and id.begins_with("SAT") else id))
+			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
 			_set_compact_style(port, "disabled", "active_bg" if id == _assignment else "background", "accent" if id == _assignment else "border")
 		elif id in RACKS:
 			var port: Button = _controls[id+"/port"]
 			var routing := not _assignment.is_empty()
-			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original), id+" / "+_rack_condition(id))
+			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
 			_set_compact_style(port, "normal", "active_bg" if routing and id != _assignment_original else "panel", "accent" if routing and id != _assignment_original else "border")
 		if _sat_snapshot.has(id):
 			for i in range(3):

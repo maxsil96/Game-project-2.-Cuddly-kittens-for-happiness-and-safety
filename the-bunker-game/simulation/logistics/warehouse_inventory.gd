@@ -96,6 +96,9 @@ func production_allowance(category: String) -> int:
 		return 0
 	return CAPACITY - _storage_charge(_state, category) - _inbound_commitment(_state, category)
 
+func physical_stored(category: String) -> int:
+	return int(_state.stored[category]) if category in CATEGORIES else 0
+
 func available_stored(category: String) -> int:
 	if category not in CATEGORIES:
 		return 0
@@ -103,12 +106,16 @@ func available_stored(category: String) -> int:
 
 # One receiving handoff at a time. The material still belongs to the source
 # until completion; the reservation charges both receiving and rack capacity.
-func reserve_receipt(category: String, units: int) -> bool:
-	if category not in CATEGORIES or units <= 0 or units > STAGING_CAPACITY or not _state.receipt.is_empty():
+func reserve_receipt(category: String, units: int, source_serial: int = 0) -> bool:
+	if category not in CATEGORIES or units <= 0 or units > STAGING_CAPACITY or not _state.receipt.is_empty() or source_serial < 0 or source_serial >= 2147483647:
 		return false
 	if units > production_allowance(category) or units > STAGING_CAPACITY - _receiving_charge(_state):
 		return false
 	_state.receipt = {"category": category, "units": units}
+	# A tagged receipt belongs to exactly one external reclamation cargo.
+	# Legacy independent scenario receipts have no source serial.
+	if source_serial > 0:
+		_state.receipt["source_serial"] = source_serial
 	return true
 
 func cancel_receipt() -> bool:
@@ -206,13 +213,16 @@ static func _valid_counts(value: Variant) -> bool:
 			return false
 	return true
 
-static func _valid_transfer(value: Variant) -> bool:
+static func _valid_transfer(value: Variant, receiving: bool = false) -> bool:
 	if not value is Dictionary:
 		return false
 	if value.is_empty():
 		return true
-	return (value.size() == 2 and value.get("category") in CATEGORIES
-		and value.get("units") is int and value.units > 0 and value.units <= STAGING_CAPACITY)
+	if value.get("category") not in CATEGORIES or not value.get("units") is int or value.units <= 0 or value.units > STAGING_CAPACITY:
+		return false
+	if value.size() == 2:
+		return true
+	return receiving and value.size() == 3 and value.get("source_serial") is int and value.source_serial > 0 and value.source_serial < 2147483647
 
 static func _valid_state(state: Dictionary) -> bool:
 	if state.size() != 6:
@@ -220,7 +230,7 @@ static func _valid_state(state: Dictionary) -> bool:
 	for key in ["stored", "receiving", "dispatch"]:
 		if not _valid_counts(state.get(key)):
 			return false
-	if not _valid_transfer(state.get("receipt")) or not _valid_transfer(state.get("release")):
+	if not _valid_transfer(state.get("receipt"), true) or not _valid_transfer(state.get("release")):
 		return false
 	var handlers: Variant = state.get("handlers")
 	if not handlers is Dictionary or handlers.size() > HANDLERS.size():

@@ -295,26 +295,35 @@ func reclamation_readings() -> Dictionary:
 		var observation := reclamation.admission_observation(id, capacity.stored, capacity.allowance, scenario_seconds(), plant_supply, _reclamation_production, warehouse_reporting)
 		if not observation.is_empty():
 			result.equipment[id]["admission"] = observation
-	# Endpoint telemetry is necessary for the transfer register. No
-	# invented carrier reports when both endpoints are unpowered.
-	var receiver_supplied := _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_supply)
-	var reporting: bool = result.equipment[Reclamation.EXP].reporting or receiver_supplied
-	result["transfer"] = {"reporting": reporting}
-	if reporting:
-		var phase := "IDLE"
-		if not _reclamation_transfer.is_empty():
-			if _reclamation_transfer.remaining > 0:
-				phase = "IN TRANSIT"
-			elif not _matching_reclamation_receipt():
-				phase = "WAIT RECEIPT"
-			else:
-				phase = "RECEIVING" if receiver_supplied else "RECEIPT PAUSED"
-		result.transfer["phase"] = phase
-		if not _reclamation_transfer.is_empty():
-			result.transfer["category"] = _reclamation_transfer.category
-			result.transfer["units"] = _reclamation_transfer.units
-			result.transfer["remaining"] = _reclamation_transfer.remaining
+	result["transfer"] = reclamation_transfer_reading()
 	return result
+
+# Narrow shared endpoint-gated observation: no full plant/rack snapshots,
+# no latent cargo when neither endpoint reports, no presentation clock.
+func reclamation_transfer_reading() -> Dictionary:
+	var export_demand := reclamation.requested_kw(Reclamation.EXP)
+	var receiver_demand := warehouse.requested_kw(Warehouse.RECEIVING)
+	var export_supplied: bool = export_demand > 0.0 and electrical.consumer_delivered_kw(Reclamation.EXP) + Reclamation.EPS >= export_demand
+	var receiver_supplied: bool = receiver_demand > 0.0 and electrical.consumer_delivered_kw(Warehouse.RECEIVING) + Reclamation.EPS >= receiver_demand
+	var result := {"reporting": export_supplied or receiver_supplied}
+	if not result.reporting:
+		return result
+	result["phase"] = "IDLE"
+	if _reclamation_transfer.is_empty():
+		return result
+	var remaining: int = _reclamation_transfer.remaining
+	if remaining > 0:
+		result.phase = "IN TRANSIT"
+	elif not _matching_reclamation_receipt():
+		result.phase = "WAIT RECEIPT"
+	else:
+		result.phase = "RECEIVING" if receiver_supplied else "RECEIPT PAUSED"
+	result["category"] = _reclamation_transfer.category
+	result["units"] = _reclamation_transfer.units
+	result["remaining"] = remaining
+	result["progress"] = 1.0 - float(remaining) / RECLAMATION_TRANSIT_SECONDS
+	return result
+
 
 func warehouse_readings() -> Dictionary:
 	return warehouse.readings(warehouse_allocation())
@@ -366,10 +375,12 @@ func equipment_service_reading(target: String) -> Dictionary:
 # The overview needs only service travel and fleet counts, not the full
 # supervision instrument or inspection roster.
 func logistics_traffic_readings() -> Dictionary:
-	return logistics.traffic_readings({
+	var result := logistics.traffic_readings({
 		Logistics.INSPECTION_BAY: electrical.consumer_delivered_kw(Logistics.INSPECTION_BAY),
 		Logistics.REPAIR_BAY: electrical.consumer_delivered_kw(Logistics.REPAIR_BAY)
 	})
+	result["stock_transfer"] = reclamation_transfer_reading()
+	return result
 
 func logistics_material_reading() -> Dictionary:
 	return logistics.material_reading(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))

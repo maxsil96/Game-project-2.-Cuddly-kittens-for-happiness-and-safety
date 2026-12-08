@@ -319,6 +319,8 @@ static func _check_transfer(station: State, check: Callable) -> void:
 	var initial_stored: int = warehouse.reclamation_capacity_inputs().stored[category]
 	check.call(cargo.remaining == State.RECLAMATION_TRANSIT_SECONDS and units > 0 and units <= 10,
 		"Export release starts full transit time and bounded cargo")
+	var observed := station.logistics_traffic_readings().get("stock_transfer", {}) as Dictionary
+	check.call(observed.get("phase") == "IN TRANSIT" and observed.get("progress") == 0.0, "Overview observes actual carrier release")
 	_check_active_restore(station, check, "transit")
 	var allowance: Dictionary = warehouse.reclamation_capacity_inputs()
 	check.call(station._reclamation_capacity_inputs().allowance[category] == allowance.allowance[category] - units,
@@ -329,6 +331,8 @@ static func _check_transfer(station: State, check: Callable) -> void:
 	station.advance(1.0)
 	check.call(station._reclamation_transfer.get("remaining") == 0 and station._reclamation_transfer.get("serial") == serial
 		and warehouse.receiving_handoff().is_empty(), "Carrier waits at unavailable receiver without losing custody")
+	observed = station.reclamation_transfer_reading()
+	check.call(observed.get("phase") == "WAIT RECEIPT" and observed.get("progress") == 1.0, "Overview observes actual arrival and waiting")
 	_check_active_restore(station, check, "waiting")
 	check.call(warehouse.set_enabled(Warehouse.RECEIVING, true), "Transfer fixture restores receiving")
 	# An untagged admission cannot consume the carrier/plant commitments.
@@ -352,6 +356,10 @@ static func _check_transfer(station: State, check: Callable) -> void:
 	station.advance(3.0)
 	check.call(warehouse.receiving_handoff() == receipt and station._reclamation_transfer.get("serial") == serial,
 		"Unavailable receiver freezes receipt with source cargo retained")
+	observed = station.reclamation_transfer_reading()
+	check.call(observed.get("phase") == "RECEIPT PAUSED", "Overview observes interrupted receiving")
+	var before_observation := station.export_state()
+	check.call(station.reclamation_transfer_reading() == observed and station.export_state() == before_observation, "Overview transfer observation is detached and pure")
 	_check_active_restore(station, check, "paused receipt")
 	check.call(warehouse.cancel_handoff(Warehouse.RECEIVING), "Transfer fixture cancels interrupted receipt")
 	station.refresh_communications_power()

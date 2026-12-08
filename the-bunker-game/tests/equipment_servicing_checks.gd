@@ -268,6 +268,12 @@ static func _check_failed_material_repair(check: Callable) -> void:
 	var before_arrival := state.export_state()
 	var full := before_arrival.duplicate(true)
 	full.warehouse.inventory.stored[cargo.category] = State.Warehouse.Inventory.CAPACITY
+	# A counterfactual full rack must also have its already-solved
+	# replenishment deadline/policy state, just as on a normal boundary.
+	full.reclamation.deadline[cargo.category] = -1
+	for pair in range(full.reclamation.policy.size()):
+		if full.reclamation.policy[pair] == cargo.category:
+			full.reclamation.policy[pair] = "AUTO"
 	var overflow := State.new(Fixture.new())
 	var overflow_problem := overflow.restore_candidate(full)
 	check.call(overflow_problem.is_empty(), "Ordinary airborne cargo does not reserve full rack: " + overflow_problem)

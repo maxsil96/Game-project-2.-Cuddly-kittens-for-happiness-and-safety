@@ -541,6 +541,26 @@ static func _check_external_service(check: Callable) -> void:
 			if problem.is_empty():
 				restored.advance(20.0)
 				check.call(restored.export_state() == state.export_state(), "Reclamation external mission deterministic continuation")
+			# A field mission can finish while both its reporting bay and
+			# local restoration are unpowered. Its physical clear must
+			# survive save/restore before the outcome is received.
+			var pending_station := State.new()
+			if pending_station.restore_candidate(snapshot).is_empty():
+				check.call(pending_station.electrical.set_connected("FDR-03", false), "Pending repair evidence fixture isolates reporting")
+				pending_station.refresh_communications_power()
+				pending_station.advance(20.0)
+				var pending_snapshot := pending_station.export_state()
+				var pending_success := false
+				for report in pending_snapshot.logistics.pending_services:
+					if report.target == target and report.kind == "REPAIR" and report.success:
+						pending_success = true
+				check.call(pending_success and not pending_snapshot.reclamation.machines[target].tooling_fault, "External repair clears tooling before pending report delivery")
+				check.call(State.new().restore_candidate(pending_snapshot).is_empty(), "Pending successful repair restores with physical evidence")
+				pending_snapshot.reclamation.machines[target].cleared_at.TOOLING = -1
+				pending_snapshot.reclamation.machines[target].cleared_at.PRIMARY = -1
+				check.call(not State.new().restore_candidate(pending_snapshot).is_empty(), "Reject pending successful reclamation repair without physical clearing evidence")
+			else:
+				check.call(false, "Pending repair evidence fixture restores in-flight mission")
 			session.advance(35.0)
 			machine = state.reclamation.export_state().machines[target]
 			check.call(not machine.primary_fault and machine.repair_at >= 0, "Restored local tooling autonomously repairs primary fault")

@@ -1009,35 +1009,9 @@ static func fixed_readout_captions() -> Array:
 	result.append(_total_caption())
 	return result
 
-# Use actual platform font bounds when deciding whether it is safe to
-# move a fixed caption past another caption. If any reordered pair may
-# overlap, retain the original text order rather than change its coverage.
-# All fixed captions occupy authored label/header regions, not stock,
-# carriage, gauge or warning backgrounds. Dynamic readouts remain native.
+# Shared native caption ordering; retain the warehouse diagnostic API.
 static func grouped_caption_plan(source: Array, font: Font) -> Array:
-	var sizes: Array = []
-	var groups: Dictionary = {}
-	var bounds: Array[Rect2] = []
-	for i in range(source.size()):
-		var entry: Array = source[i]
-		var pixels: int = entry[2]
-		if not groups.has(pixels):
-			sizes.append(pixels)
-			groups[pixels] = []
-		groups[pixels].append(i)
-		var extent := font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
-		var at: Vector2 = entry[0]
-		bounds.append(Rect2(at - Vector2(0, font.get_ascent(pixels)), Vector2(extent.x, font.get_height(pixels))).grow(1.0))
-	var order: Array = []
-	for pixels in sizes:
-		order.append_array(groups[pixels])
-	var result: Array = []
-	for i in range(order.size()):
-		for j in range(i + 1, order.size()):
-			if int(order[i]) > int(order[j]) and bounds[order[i]].intersects(bounds[order[j]]):
-				return source.duplicate()
-		result.append(source[order[i]])
-	return result
+	return LogisticsResources.grouped_caption_plan(source, font)
 
 func _paint_fixed_entry(target: CanvasItem, entry: Array) -> void:
 	_paint_caption(target, entry[0], entry[1], entry[2], entry[3])

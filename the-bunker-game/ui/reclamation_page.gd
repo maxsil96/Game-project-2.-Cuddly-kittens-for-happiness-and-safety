@@ -2,6 +2,7 @@ extends "res://ui/logistics_page.gd"
 ## Process mimic: retained fixed schematic, observed registers and a bounded
 ## animation overlay. All decisions and elapsed work belong to StationState.
 const Plant = preload("res://simulation/logistics/reclamation_system.gd")
+const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const SERVICE := "logistics_reclamation"
 const RCL_ART = preload("res://assets/illustrations/reclamation_reclaimator.svg")
 const HOPPER := Rect2(12, 126, 130, 170)
@@ -42,10 +43,10 @@ var isolation_omit := "none"
 var _chrome: Node2D
 var _chrome_key: Array = []
 var _mimic: Node2D
-var _mimic_source: Node2D
-var _mimic_viewport: SubViewport
-var _mimic_texture: Sprite2D
-var _mimic_pixels := Vector2i.ZERO
+var _mimic_source_commands: Array = []
+var _mimic_plan: Array = []
+var _mimic_caption_count := 0
+var _mimic_bevel_plan: Array = []
 var _registers: Node2D
 var _motion: Node2D
 var _controls: Node2D
@@ -67,7 +68,8 @@ func _init(palette: String = "amber") -> void:
 func _ready() -> void:
 	_prepare_hopper_hatch()
 	_chrome = _make_layer("ReclamationHeader", _draw_plant_header)
-	_create_mimic()
+	_prepare_mimic()
+	_mimic = _make_layer("ProcessSchematic", _draw_mimic)
 	_registers = _make_layer("ObservedRegisters", _draw_registers)
 	_motion = _make_layer("MaterialTraces", _draw_motion)
 	_mimic.visible = isolation_omit != "reclamation_mimic"
@@ -96,57 +98,13 @@ func _ready() -> void:
 	_warehouse_button.set_command_binding([SERVICE, "logistics_warehouse"])
 	_warehouse_button.command_pressed.connect(func() -> void: facility_requested.emit("logistics_warehouse"))
 	resized.connect(_layout)
-	get_viewport().size_changed.connect(_layout)
 	visibility_changed.connect(_visibility)
 	_layout()
 	_sync_controls()
 	_visibility()
 
-# Fixed schematic only. Preserve the existing painter as the single source
-# of geometry and captions; the diagnostic native reference uses it too.
-func _create_mimic() -> void:
-	_mimic = Node2D.new()
-	_mimic.name = "ProcessSchematic"
-	add_child(_mimic)
-	_mimic_source = Node2D.new()
-	_mimic_source.name = "AuthoredMimic"
-	if isolation_omit == "reclamation_native_mimic" or isolation_omit == "reclamation_mimic":
-		_mimic.add_child(_mimic_source)
-	else:
-		_mimic_viewport = SubViewport.new()
-		_mimic_viewport.name = "StaticMimicCache"
-		_mimic_viewport.disable_3d = true
-		_mimic_viewport.transparent_bg = true
-		_mimic_viewport.gui_disable_input = true
-		_mimic_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-		_mimic_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
-		_mimic_viewport.size_2d_override = Vector2i(CANVAS)
-		_mimic_viewport.size_2d_override_stretch = true
-		_mimic.add_child(_mimic_viewport)
-		_mimic_viewport.add_child(_mimic_source)
-		_mimic_texture = Sprite2D.new()
-		_mimic_texture.name = "CachedMimic"
-		_mimic_texture.centered = false
-		_mimic_texture.texture = _mimic_viewport.get_texture()
-		_mimic.add_child(_mimic_texture)
-	_mimic_source.draw.connect(_profile_draw.bind("ProcessSchematic", _draw_mimic))
-
 func mimic_backend() -> String:
-	return "cached" if is_instance_valid(_mimic_viewport) else "native"
-
-func _resize_mimic_cache() -> void:
-	if not is_instance_valid(_mimic_viewport) or not _mimic.visible:
-		return
-	var screen_scale := get_screen_transform().get_scale().abs()
-	var pixels := Vector2i(clampi(ceili(CANVAS.x * _scale * screen_scale.x), 2, 4096),
-		clampi(ceili(CANVAS.y * _scale * screen_scale.y), 2, 4096))
-	if pixels == _mimic_pixels:
-		return
-	_mimic_pixels = pixels
-	_mimic_viewport.size = pixels
-	_mimic_texture.scale = CANVAS / Vector2(pixels)
-	_mimic_source.queue_redraw()
-	_mimic_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return "native_reference" if isolation_omit == "reclamation_native_mimic" else "native_grouped"
 
 func _make_layer(label: String, callback: Callable) -> Node2D:
 	var layer := Node2D.new()
@@ -197,7 +155,6 @@ func _layout() -> void:
 	for layer in [_mimic, _registers, _motion, _controls]:
 		if is_instance_valid(layer):
 			_set_layer_transform(layer, _offset, _scale)
-	_resize_mimic_cache()
 	if is_instance_valid(_chrome):
 		_set_layer_transform(_chrome, Vector2.ZERO, chrome)
 		_sync_plant_header()
@@ -395,20 +352,20 @@ func _ink(target: CanvasItem, at: Vector2, value: String, pixels: int = 12, role
 func _right_ink(target: CanvasItem, at: Vector2, value: String, pixels: int = 12, role: String = "text") -> void:
 	_ink(target, at - Vector2(_font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x, 0), value, pixels, role)
 
-func _box(target: CanvasItem, bounds: Rect2, role: String = "border") -> void:
-	target.draw_rect(bounds, _color("panel"))
-	target.draw_rect(bounds, _color(role), false, 1.0)
+func _mimic_box(source: Array, bounds: Rect2, role: String = "border") -> void:
+	source.append(["rect", bounds, _color("panel"), true, -1.0])
+	source.append(["rect", bounds, _color(role), false, 1.0])
 
 func _route(points: Array) -> PackedVector2Array:
 	return PackedVector2Array(points)
 
-func _pipe(points: Array, strategic: bool = false) -> void:
+func _mimic_pipe(source: Array, points: Array, strategic: bool = false) -> void:
 	var packed := _route(points)
 	if strategic:
 		for i in range(packed.size() - 1):
-			_mimic_source.draw_dashed_line(packed[i], packed[i+1], _color("border_bright"), 1.0, 5.0)
+			source.append(["dash", packed[i], packed[i+1], _color("border_bright")])
 	else:
-		_mimic_source.draw_polyline(packed, _color("border_bright"), 1.0)
+		source.append(["polyline", packed, _color("border_bright")])
 
 # Both categories in each pair connect to one manifold. Prepared and
 # strategic feed have separate inlet heights; crossing routes do not join.
@@ -462,9 +419,8 @@ func _plant_lamp_rect(index: int) -> Rect2:
 func _line_lamp_rect(index: int, row: int) -> Rect2:
 	return Rect2(460 + index * 121, LAMP_BOTTOM - 52 + row * 18, 116, 16)
 
-# Fixed metal mounting plates and the recessed edges of each lamp are
-# part of the static schematic, not reconstructed for telemetry updates.
-func _bevel(target: CanvasItem, bounds: Rect2, recessed: bool) -> void:
+# Same native hairline endpoints and original per-frame painter order.
+func _bevel_commands(bounds: Rect2, recessed: bool) -> Array:
 	var base := _color("panel_alt")
 	var light := base.lerp(Color.WHITE, 0.24)
 	var dark := base.lerp(Color.BLACK, 0.50)
@@ -474,23 +430,49 @@ func _bevel(target: CanvasItem, bounds: Rect2, recessed: bool) -> void:
 	var br := bounds.end - Vector2.ONE
 	var tr := Vector2(br.x, tl.y)
 	var bl := Vector2(tl.x, br.y)
-	target.draw_rect(bounds, base)
-	target.draw_line(bl, tl, upper)
-	target.draw_line(tl, tr, upper)
-	target.draw_line(tr, br, lower)
-	target.draw_line(br, bl, lower)
+	return [["rect", bounds, base, true, -1.0],
+		["line", bl, tl, upper, -1.0], ["line", tl, tr, upper, -1.0],
+		["line", tr, br, lower, -1.0], ["line", br, bl, lower, -1.0]]
 
 func _lamp_face_rect(bounds: Rect2) -> Rect2:
 	return bounds.grow(-2.0)
 
-func _draw_annunciator_frames() -> void:
-	_bevel(_mimic_source, PLANT_PLATE, false)
-	_bevel(_mimic_source, LINE_PLATE, false)
+func _lamp_frame_bounds() -> Array[Rect2]:
+	var frames: Array[Rect2] = []
 	for i in range(6):
-		_bevel(_mimic_source, _plant_lamp_rect(i), true)
+		frames.append(_plant_lamp_rect(i))
 	for i in range(4):
 		for row in range(3):
-			_bevel(_mimic_source, _line_lamp_rect(i, row), true)
+			frames.append(_line_lamp_rect(i, row))
+	return frames
+
+# Only the independent recessed child frames may be reordered. Parent
+# plates, later lettering, and all other structural primitives are barriers.
+# Conservatively reject touching/overlapping coverage, including hairlines.
+func _annunciator_commands(grouped: bool) -> Array:
+	var result := _bevel_commands(PLANT_PLATE, false)
+	result.append_array(_bevel_commands(LINE_PLATE, false))
+	var frames := _lamp_frame_bounds()
+	var disjoint := true
+	for i in range(frames.size()):
+		for j in range(i + 1, frames.size()):
+			if frames[i].grow(0.5).intersects(frames[j].grow(0.5), true):
+				disjoint = false
+	if not grouped or not disjoint:
+		for bounds in frames:
+			result.append_array(_bevel_commands(bounds, true))
+		return result
+	var upper: Array = []
+	var lower: Array = []
+	for bounds in frames:
+		var frame := _bevel_commands(bounds, true)
+		result.append(frame[0])
+		upper.append_array(frame.slice(1, 3))
+		lower.append_array(frame.slice(3, 5))
+	var edges := upper + lower
+	var plan := StrokeBatch.prepare(edges, false)
+	result.append_array(plan.commands)
+	return result
 
 # The hatch has an anchored lattice; only the level truncates its lines.
 # All of these geometry helpers use local vessel coordinates until drawing.
@@ -625,87 +607,154 @@ func _draw_plant_header() -> void:
 		_right_ink(target, Vector2(rect.end.x, 30), values[i] if known else "--", 15 if i > 0 else 12, roles[i])
 	target.draw_line(Vector2(0, 37), Vector2(CANVAS.x + shift, 37), _color("border"))
 
+# The fixed schematic's source remains native and ordered. Only captions
+# in explicitly authored safe panel areas can cross subsequent geometry.
+func _mimic_caption(source: Array, at: Vector2, value: String, pixels: int, role: String, safe: Rect2, right: bool = false) -> void:
+	if right:
+		at.x -= _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	source.append(["caption", [at, value, pixels, role], safe])
+
+func _caption_bounds(entry: Array) -> Rect2:
+	var pixels: int = entry[2]
+	var at: Vector2 = entry[0]
+	var extent := _font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
+	return Rect2(at - Vector2(0, _font.get_ascent(pixels)), Vector2(extent.x, _font.get_height(pixels))).grow(1.0)
+
+func _prepare_mimic() -> void:
+	_mimic_source_commands = _authored_mimic()
+	_mimic_plan = []
+	_mimic_caption_count = 0
+	var grouped := mimic_backend() == "native_grouped"
+	_mimic_bevel_plan = _annunciator_commands(grouped)
+	var captions: Array = []
+	for i in range(_mimic_source_commands.size()):
+		var command: Array = _mimic_source_commands[i]
+		var movable := false
+		if grouped and command[0] == "caption" and command[2].has_area():
+			var bounds := _caption_bounds(command[1])
+			movable = command[2].encloses(bounds)
+			# Never cross any potentially overlapping caption, including
+			# the native-only titles and any font-dependent fallback.
+			if movable:
+				for j in range(_mimic_source_commands.size()):
+					var other: Array = _mimic_source_commands[j]
+					if i != j and other[0] == "caption" and bounds.intersects(_caption_bounds(other[1]), true):
+						movable = false
+						break
+		if movable:
+			captions.append(command[1])
+		elif command[0] == "annunciators":
+			_mimic_plan.append_array(_mimic_bevel_plan)
+		else:
+			_mimic_plan.append(command)
+	_mimic_caption_count = captions.size()
+	for entry in LogisticsResources.grouped_caption_plan(captions, _font):
+		_mimic_plan.append(["caption", entry, Rect2()])
+
 func _draw_mimic() -> void:
-	var target := _mimic_source
+	var target := _mimic
+	for command in _mimic_plan:
+		match command[0]:
+			"caption":
+				var entry: Array = command[1]
+				_ink(target, entry[0], entry[1], entry[2], entry[3])
+			"rect":
+				target.draw_rect(command[1], command[2], command[3], command[4])
+			"line":
+				target.draw_line(command[1], command[2], command[3], command[4])
+			"multiline":
+				target.draw_multiline(command[1], command[2], command[3], command[4])
+			"dash":
+				target.draw_dashed_line(command[1], command[2], command[3], 1.0, 5.0)
+			"polyline":
+				target.draw_polyline(command[1], command[2], 1.0)
+			"circle":
+				target.draw_circle(command[1], command[2], command[3])
+			"texture":
+				target.draw_texture_rect(command[1], command[2], command[3], command[4])
+
+func _authored_mimic() -> Array:
+	var source: Array = []
 	for section in [[12, "01 / MATERIAL INTAKE"], [170, "02 / PREPARATION"], [392, "03 / PREPARED FEED"], [542, "04 / PRODUCTION"], [814, "05 / DISPATCH"]]:
-		_ink(target, Vector2(section[0], 51), section[1], 10, "muted")
-	_box(target, DEPOT_TERMINAL)
-	_ink(target, Vector2(20, 74), "STRATEGIC DEPOT", 11, "text_bright")
-	_ink(target, Vector2(20, 87), "FEED / DIVERT", 10, "muted")
-	_box(target, RETURN_LABEL)
-	_ink(target, RETURN_LABEL.position + Vector2(8, 13), "DRONE RETURNS", 11, "text_bright")
-	_ink(target, RETURN_LABEL.position + Vector2(8, 26), "RETURNED MATERIAL", 10, "muted")
-	_pipe([Vector2(RETURN_LABEL.get_center().x, RETURN_LABEL.position.y), Vector2(HOPPER.get_center().x, HOPPER.end.y)])
+		_mimic_caption(source, Vector2(section[0], 51), section[1], 10, "muted", Rect2(), false)
+	_mimic_box(source, DEPOT_TERMINAL)
+	_mimic_caption(source, Vector2(20, 74), "STRATEGIC DEPOT", 11, "text_bright", DEPOT_TERMINAL.grow(-2.0), false)
+	_mimic_caption(source, Vector2(20, 87), "FEED / DIVERT", 10, "muted", DEPOT_TERMINAL.grow(-2.0), false)
+	_mimic_box(source, RETURN_LABEL)
+	_mimic_caption(source, RETURN_LABEL.position + Vector2(8, 13), "DRONE RETURNS", 11, "text_bright", RETURN_LABEL.grow(-2.0), false)
+	_mimic_caption(source, RETURN_LABEL.position + Vector2(8, 26), "RETURNED MATERIAL", 10, "muted", RETURN_LABEL.grow(-2.0), false)
+	_mimic_pipe(source, [Vector2(RETURN_LABEL.get_center().x, RETURN_LABEL.position.y), Vector2(HOPPER.get_center().x, HOPPER.end.y)])
 	var strategic_start := _strategic_start()
-	_pipe([strategic_start, Vector2(STRATEGIC_BUS_X, strategic_start.y)], true)
+	_mimic_pipe(source, [strategic_start, Vector2(STRATEGIC_BUS_X, strategic_start.y)], true)
 	# Break the dashed vertical route at solid prepared-feed crossings.
 	# Each strategic inlet is offset from the solid inlet.
 	var strategic_y := strategic_start.y
 	for i in range(4):
 		var inlet := _strategic_inlet(i)
-		_pipe([Vector2(STRATEGIC_BUS_X, strategic_y), Vector2(STRATEGIC_BUS_X, inlet.y)], true)
-		_pipe([Vector2(STRATEGIC_BUS_X, inlet.y), inlet], true)
+		_mimic_pipe(source, [Vector2(STRATEGIC_BUS_X, strategic_y), Vector2(STRATEGIC_BUS_X, inlet.y)], true)
+		_mimic_pipe(source, [Vector2(STRATEGIC_BUS_X, inlet.y), inlet], true)
 		if i < 3:
 			var crossing := _prepared_inlet(i).y
-			_pipe([Vector2(STRATEGIC_BUS_X, inlet.y), Vector2(STRATEGIC_BUS_X, crossing - 3.0)], true)
+			_mimic_pipe(source, [Vector2(STRATEGIC_BUS_X, inlet.y), Vector2(STRATEGIC_BUS_X, crossing - 3.0)], true)
 			strategic_y = crossing + 3.0
 	# Independent pair manifolds: no cross-pair paths.
 	for pair in range(2):
 		var first := _prepared_inlet(pair * 2)
 		var second := _prepared_inlet(pair * 2 + 1)
-		_pipe([Vector2(PREPARED_BUS_X, first.y), Vector2(PREPARED_BUS_X, second.y)])
+		_mimic_pipe(source, [Vector2(PREPARED_BUS_X, first.y), Vector2(PREPARED_BUS_X, second.y)])
 	# Single common output manifold, not four superimposed trunks.
-	_pipe([Vector2(OUTPUT_BUS_X, LINE_RECTS[0].get_center().y), Vector2(OUTPUT_BUS_X, LINE_RECTS[3].get_center().y)])
-	_pipe([Vector2(OUTPUT_BUS_X, EXPORT.get_center().y), Vector2(EXPORT.position.x, EXPORT.get_center().y)])
-	_ink(target, Vector2(190, 72), "STRATEGIC FEED BYPASS", 10, "muted")
-	_pipe(Array(_intake_route()))
-	_pipe([Vector2(RECLAIM.end.x, RECLAIM.get_center().y), Vector2(PREPARE_BUS_X, RECLAIM.get_center().y)])
-	_pipe([Vector2(PREPARE_BUS_X, BUFFERS[0].get_center().y), Vector2(PREPARE_BUS_X, BUFFERS[3].get_center().y)])
+	_mimic_pipe(source, [Vector2(OUTPUT_BUS_X, LINE_RECTS[0].get_center().y), Vector2(OUTPUT_BUS_X, LINE_RECTS[3].get_center().y)])
+	_mimic_pipe(source, [Vector2(OUTPUT_BUS_X, EXPORT.get_center().y), Vector2(EXPORT.position.x, EXPORT.get_center().y)])
+	_mimic_caption(source, Vector2(190, 72), "STRATEGIC FEED BYPASS", 10, "muted", Rect2(), false)
+	_mimic_pipe(source, Array(_intake_route()))
+	_mimic_pipe(source, [Vector2(RECLAIM.end.x, RECLAIM.get_center().y), Vector2(PREPARE_BUS_X, RECLAIM.get_center().y)])
+	_mimic_pipe(source, [Vector2(PREPARE_BUS_X, BUFFERS[0].get_center().y), Vector2(PREPARE_BUS_X, BUFFERS[3].get_center().y)])
 	for i in range(4):
 		var buffer: Rect2 = BUFFERS[i]
 		var line: Rect2 = LINE_RECTS[i]
 		var y := buffer.get_center().y
 		var ly := line.get_center().y
-		_pipe([Vector2(PREPARE_BUS_X, y), Vector2(buffer.position.x, y)])
-		_pipe([Vector2(buffer.end.x, y), Vector2(PREPARED_BUS_X, y), _prepared_inlet(i)])
-		target.draw_circle(Vector2(PREPARED_BUS_X, y), 2.0, _color("border_bright"))
-		_pipe([Vector2(line.end.x, ly), Vector2(OUTPUT_BUS_X, ly)])
-		target.draw_circle(Vector2(OUTPUT_BUS_X, ly), 2.0, _color("border_bright"))
-		_box(target, buffer)
-		_box(target, line)
-		_ink(target, buffer.position + Vector2(6, 12), "BUF-0%d" % (i + 1), 10, "muted")
-		_right_ink(target, Vector2(buffer.end.x - 6, buffer.position.y + 12), SHORT[i], 11, "text_bright")
-		_ink(target, line.position + Vector2(7, 14), Plant.LINES[i], 13, "text_bright")
-	_box(target, HOPPER)
-	_ink(target, HOPPER.position + Vector2(8, 15), "IMP-01", 14, "text_bright")
-	_ink(target, HOPPER.position + Vector2(8, 28), "RAW HOPPER", 11, "muted")
+		_mimic_pipe(source, [Vector2(PREPARE_BUS_X, y), Vector2(buffer.position.x, y)])
+		_mimic_pipe(source, [Vector2(buffer.end.x, y), Vector2(PREPARED_BUS_X, y), _prepared_inlet(i)])
+		source.append(["circle", Vector2(PREPARED_BUS_X, y), 2.0, _color("border_bright")])
+		_mimic_pipe(source, [Vector2(line.end.x, ly), Vector2(OUTPUT_BUS_X, ly)])
+		source.append(["circle", Vector2(OUTPUT_BUS_X, ly), 2.0, _color("border_bright")])
+		_mimic_box(source, buffer)
+		_mimic_box(source, line)
+		_mimic_caption(source, buffer.position + Vector2(6, 12), "BUF-0%d" % (i + 1), 10, "muted", buffer.grow(-2.0), false)
+		_mimic_caption(source, Vector2(buffer.end.x - 6, buffer.position.y + 12), SHORT[i], 11, "text_bright", buffer.grow(-2.0), true)
+		_mimic_caption(source, line.position + Vector2(7, 14), Plant.LINES[i], 13, "text_bright", line.grow(-2.0), false)
+	_mimic_box(source, HOPPER)
+	_mimic_caption(source, HOPPER.position + Vector2(8, 15), "IMP-01", 14, "text_bright", Rect2(HOPPER.position + Vector2(2, 2), Vector2(HOPPER.size.x - 4, 36)), false)
+	_mimic_caption(source, HOPPER.position + Vector2(8, 28), "RAW HOPPER", 11, "muted", Rect2(HOPPER.position + Vector2(2, 2), Vector2(HOPPER.size.x - 4, 36)), false)
 	var outline := PackedVector2Array()
 	for point in [Vector2(16, 40), Vector2(114, 40), Vector2(114, 117), Vector2(87, 131), Vector2(43, 131), Vector2(16, 117), Vector2(16, 40)]:
 		outline.append(HOPPER.position + point)
-	target.draw_polyline(outline, _color("border_bright"), 1.0)
+	source.append(["polyline", outline, _color("border_bright")])
 	for units in [50, 100, 150]:
 		var y := _hopper_level(units)
-		target.draw_line(HOPPER.position + Vector2(117, y), HOPPER.position + Vector2(123, y), _color("muted"))
-	_box(target, RECLAIM, "border_bright")
-	_ink(target, RECLAIM.position + Vector2(8, 20), "RCL-01", 17, "text_bright")
-	_ink(target, RECLAIM.position + Vector2(8, 35), "RECLAIMATOR", 11, "muted")
-	target.draw_texture_rect(RCL_ART, Rect2(RECLAIM.position + Vector2(12, 44), Vector2(164, 92)), false, _color("border_bright"))
-	_box(target, EXPORT)
-	_ink(target, EXPORT.position + Vector2(8, 17), "EXP-01", 14, "text_bright")
-	_ink(target, EXPORT.position + Vector2(8, 31), "FINISHED STAGE", 11, "muted")
-	_box(target, EXPORT_STATUS)
-	_ink(target, EXPORT_STATUS.position + Vector2(8, 14), "EXPORT STATUS", 11, "text_bright")
-	target.draw_line(EXPORT_STATUS.position + Vector2(5, 20), Vector2(EXPORT_STATUS.end.x - 5, EXPORT_STATUS.position.y + 20), _color("border"))
+		source.append(["line", HOPPER.position + Vector2(117, y), HOPPER.position + Vector2(123, y), _color("muted"), -1.0])
+	_mimic_box(source, RECLAIM, "border_bright")
+	_mimic_caption(source, RECLAIM.position + Vector2(8, 20), "RCL-01", 17, "text_bright", Rect2(RECLAIM.position + Vector2(2, 2), Vector2(RECLAIM.size.x - 4, 40)), false)
+	_mimic_caption(source, RECLAIM.position + Vector2(8, 35), "RECLAIMATOR", 11, "muted", Rect2(RECLAIM.position + Vector2(2, 2), Vector2(RECLAIM.size.x - 4, 40)), false)
+	source.append(["texture", RCL_ART, Rect2(RECLAIM.position + Vector2(12, 44), Vector2(164, 92)), false, _color("border_bright")])
+	_mimic_box(source, EXPORT)
+	_mimic_caption(source, EXPORT.position + Vector2(8, 17), "EXP-01", 14, "text_bright", EXPORT.grow(-2.0), false)
+	_mimic_caption(source, EXPORT.position + Vector2(8, 31), "FINISHED STAGE", 11, "muted", EXPORT.grow(-2.0), false)
+	_mimic_box(source, EXPORT_STATUS)
+	_mimic_caption(source, EXPORT_STATUS.position + Vector2(8, 14), "EXPORT STATUS", 11, "text_bright", Rect2(EXPORT_STATUS.position + Vector2(2, 2), Vector2(EXPORT_STATUS.size.x - 4, 16)), false)
+	source.append(["line", EXPORT_STATUS.position + Vector2(5, 20), Vector2(EXPORT_STATUS.end.x - 5, EXPORT_STATUS.position.y + 20), _color("border"), -1.0])
 	var export_x := EXPORT.get_center().x
-	_pipe([Vector2(export_x, EXPORT.end.y), Vector2(export_x, WAREHOUSE_LINK.position.y)])
-	_draw_annunciator_frames()
+	_mimic_pipe(source, [Vector2(export_x, EXPORT.end.y), Vector2(export_x, WAREHOUSE_LINK.position.y)])
+	source.append(["annunciators"])
 	# A thin division rule with inset equipment labels, no bank headings.
-	target.draw_line(Vector2(12, ANNUNCIATOR_RULE_Y), Vector2(948, ANNUNCIATOR_RULE_Y), _color("border"))
+	source.append(["line", Vector2(12, ANNUNCIATOR_RULE_Y), Vector2(948, ANNUNCIATOR_RULE_Y), _color("border"), -1.0])
 	for i in range(4):
 		var label := _line_label_rect(i)
-		_box(target, label)
+		_mimic_box(source, label)
 		var width := _font.get_string_size(Plant.LINES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-		_ink(target, label.get_center() + Vector2(-width * 0.5, 3.5), Plant.LINES[i], 10, "text_bright")
+		_mimic_caption(source, label.get_center() + Vector2(-width * 0.5, 3.5), Plant.LINES[i], 10, "text_bright", Rect2(), false)
+	return source
 
 func _gauge(bounds: Rect2, ratio: float, known: bool, role: String = "accent", segments: int = 10) -> void:
 	var target := _registers

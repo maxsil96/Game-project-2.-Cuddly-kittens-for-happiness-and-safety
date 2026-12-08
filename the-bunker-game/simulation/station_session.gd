@@ -117,14 +117,17 @@ func start_logistics_debug(preset: String) -> bool:
 	elif preset in ["handler_material_recovery", "handler_depot_recovery"]:
 		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
 			return false
-		if not candidate.warehouse.fail_replacement_for_scenario() or not candidate.warehouse.set_enabled(Warehouse.DISPATCH, false) or not candidate.warehouse.set_accessible_for_scenario(Warehouse.REPLACEMENT_CATEGORY, false):
+		# Use real repairable physical faults, not permanent scenario
+		# availability overrides. The operator can restore every gate.
+		var rack: String = Warehouse.RACK_IDS[Warehouse.Inventory.CATEGORIES.find(Warehouse.REPLACEMENT_CATEGORY)]
+		if not candidate.warehouse.fail_replacement_for_scenario() or not candidate.warehouse.fail_external_equipment_for_scenario(Warehouse.DISPATCH) or not candidate.warehouse.fail_external_equipment_for_scenario(rack):
 			return false
 		if preset == "handler_depot_recovery":
-			if not candidate.warehouse.set_stored_for_scenario(Warehouse.REPLACEMENT_CATEGORY, 0) or not candidate.warehouse.set_enabled(Warehouse.RECEIVING, false):
+			# Block replenishment until the operator repairs the receiver.
+			# Leave reclamation and MAT-01 operational; the extreme
+			# forced-outage independence case belongs in owner tests.
+			if not candidate.warehouse.set_stored_for_scenario(Warehouse.REPLACEMENT_CATEGORY, 0) or not candidate.warehouse.fail_external_equipment_for_scenario(Warehouse.RECEIVING):
 				return false
-			candidate.logistics.set_material_pickup_operational_for_scenario(false)
-			for id in Reclamation.IDS:
-				candidate.reclamation.set_enabled(id, false)
 	elif preset == "material_fulfillment":
 		# Representative workload only, not a BT-01 diagnosis or repair cost.
 		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):

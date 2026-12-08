@@ -360,6 +360,57 @@ static func _check_emergency_repair(check: Callable) -> void:
 	_check_handler_material_delivery(check, true, 0)
 	_check_handler_material_delivery(check, true, 4)
 	_check_depot_failed_return(check)
+	_check_recoverable_depot_fixture(check)
+
+# The operator-facing fixture must be recoverable through the normal
+# commands, not merely prove that emergency material bypasses forced gates.
+static func _check_recoverable_depot_fixture(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	session.set_config_paused(true)
+	var started := session.start_logistics_debug("handler_depot_recovery")
+	check.call(started, "Recoverable depot fixture starts")
+	if not started:
+		session.free()
+		return
+	session.set_config_paused(false)
+	var state := session.state
+	var category := State.Warehouse.REPLACEMENT_CATEGORY
+	var handler := State.Warehouse.REPLACEMENT_TARGET
+	var rack: String = State.Warehouse.RACK_IDS[State.Warehouse.Inventory.CATEGORIES.find(category)]
+	state.advance(float(State.Warehouse.LOCAL_INSPECTION_SECONDS))
+	var dispatch := session.equipment_service_command("EMERGENCY", handler)
+	check.call(dispatch.accepted and dispatch.get("supply_source") == Logistics.SOURCE_DEPOT, "Recoverable fixture dispatches real depot delivery")
+	if not dispatch.accepted:
+		session.free()
+		return
+	state.advance(float(Logistics.DEPOT_MISSION_SECONDS + State.Warehouse.LOCAL_REPAIR_SECONDS))
+	check.call(not state.warehouse.export_state().faults[handler] and not state.material_order.has_order(), "Recoverable fixture installs depot lot and releases mission")
+	for target in [State.Warehouse.DISPATCH, rack, State.Warehouse.RECEIVING]:
+		var inspection_requested := false
+		var repair_requested := false
+		# Routine findings and temporary fleet/reporting contention are
+		# legitimate: use the same validated commands as the operator.
+		for attempt in range(60):
+			if session.equipment_service_command(Logistics.REPAIR, target).accepted:
+				repair_requested = true
+				break
+			if not inspection_requested:
+				inspection_requested = session.equipment_service_command(Logistics.INSPECT, target).accepted
+			state.advance(5.0)
+		check.call(repair_requested, "Recoverable fixture authorizes physical repair of " + target)
+		if not repair_requested:
+			session.free()
+			return
+		state.advance(float(Logistics.MISSION_SECONDS))
+		check.call(not state.warehouse.export_state().faults[target], "Recoverable fixture restores " + target)
+	# Real replenishment must be able to resume. No scenario flag reset or
+	# stock injection after entry; allow the slow strategic production path.
+	for attempt in range(120):
+		if state.warehouse.reclamation_capacity_inputs().stored[category] >= State.Warehouse.REPLACEMENT_UNITS:
+			break
+		state.advance(10.0)
+	check.call(state.warehouse.reclamation_capacity_inputs().stored[category] >= State.Warehouse.REPLACEMENT_UNITS, "Recovered warehouse resumes actual reclamation replenishment")
+	session.free()
 
 static func _check_handler_material_delivery(check: Callable, emergency: bool, depot_stock: int = -1) -> void:
 	var session := Session.new(Fixture.new())

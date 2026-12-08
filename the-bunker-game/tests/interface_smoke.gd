@@ -4385,7 +4385,7 @@ func _test_warehouse() -> void:
 	if handler_started:
 		await process_frame
 		var handler_fixture: Dictionary = session.state.warehouse.export_state()
-		check(handler_fixture.replacement_required and handler_fixture.faults["HND-01"] and not handler_fixture.enabled["DSP-01"] and not handler_fixture.accessible["MECHANICAL"], "HANDLER PARTS launches actual blocked replacement fixture")
+		check(handler_fixture.replacement_required and handler_fixture.faults["HND-01"] and handler_fixture.faults["DSP-01"] and handler_fixture.faults["STG-03"] and handler_fixture.enabled["DSP-01"] and handler_fixture.accessible["MECHANICAL"], "HANDLER PARTS launches repairable physical faults without availability overrides")
 		check(app.shell.time_status.text.begins_with("TEST / ") and not session.is_config_paused(), "HANDLER PARTS resumes with global test marker")
 		session.advance(float(WarehousePage.Model.LOCAL_INSPECTION_SECONDS))
 		view = app._logistics_page
@@ -4401,7 +4401,9 @@ func _test_warehouse() -> void:
 	var depot_started: bool = _press_config_button(app, "DEPOT PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_depot_recovery" and session.state != original
 	check(depot_started, "DEPOT PARTS button opens isolated depot fallback fixture")
 	if depot_started:
-		check(session.state.warehouse.reclamation_capacity_inputs().stored["MECHANICAL"] == 0 and not session.state.logistics_material_reading().get("operational", false), "Depot fixture starts with empty rack and unavailable MAT-01")
+		var depot_fixture: Dictionary = session.state.warehouse.export_state()
+		check(session.state.warehouse.reclamation_capacity_inputs().stored["MECHANICAL"] == 0 and depot_fixture.faults["RCV-01"] and depot_fixture.faults["DSP-01"] and depot_fixture.faults["STG-03"] and depot_fixture.enabled["RCV-01"] and depot_fixture.enabled["DSP-01"] and depot_fixture.accessible["MECHANICAL"], "Depot fixture starts with empty rack and repairable receiving, dispatch and rack faults")
+		check(session.state.logistics_material_reading().get("operational", false), "Depot fixture does not permanently disable MAT-01")
 		app._dispatch(6)
 		app._open_debug_view()
 		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "DEPOT PARTS restores suspended station")

@@ -110,7 +110,7 @@ var _control_selection := ""
 var _control_commands: Dictionary = {}
 # Instrument ownership, not visit history. Feeder detail shares the
 # distribution page script but has the selector as its immediate parent.
-const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "logistics_diagnostics": "logistics_service", "logistics_schedule": "logistics_service", "logistics_material": "logistics_service", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
+const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "logistics_diagnostics": "logistics_service", "logistics_schedule": "logistics_service", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications",
@@ -581,7 +581,7 @@ func _dispatch_context(slot: int) -> void:
 				_switch_subsystem("logistics")
 			elif page == "logistics":
 				_open_logistics_facility(action, _logistics_page)
-		"logistics_diagnostics", "logistics_schedule", "logistics_material":
+		"logistics_diagnostics", "logistics_schedule":
 			_open_service_instrument(action, _logistics_page as ServiceCenterPage)
 		"data":
 			_switch_subsystem("data")
@@ -760,6 +760,7 @@ func _render_page() -> void:
 		if navigation_capture != null:
 			navigation_capture.end_scope()
 		service.instrument_requested.connect(_open_service_instrument.bind(service))
+		service.facility_requested.connect(_open_logistics_facility.bind(service))
 		service.recovery_requested.connect(_service_recovery_command.bind(service))
 		if navigation_capture != null:
 			navigation_capture.begin_scope("ui.service.initial_readings")
@@ -769,7 +770,6 @@ func _render_page() -> void:
 		if page == ServiceCenterPage.SERVICE:
 			_bind(captions, 0, "DIAG.", "logistics_diagnostics")
 			_bind(captions, 1, "SCHEDULE", "logistics_schedule")
-			_bind(captions, 2, "MAT. STATUS", "logistics_material")
 		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page == WarehousePage.SERVICE:
 		shell.heading.text = "MFD // LOGISTICS / WAREHOUSE"
@@ -1239,8 +1239,6 @@ func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 	match service.instrument:
 		ServiceCenterPage.SERVICE:
 			service.refresh(station_session.state.logistics_readings())
-		"logistics_material":
-			service.refresh({"material": station_session.state.logistics_material_reading()})
 	# Diagnostics and schedule are static placeholders; no model query needed.
 
 func _refresh_reclamation() -> void:
@@ -1425,7 +1423,8 @@ func _open_logistics_facility(destination: String, source: LogisticsPage) -> voi
 	var from_overview := page == "logistics" and destination in LogisticsPage.FACILITIES
 	var from_reclamation := page == ReclamationPage.SERVICE and source is ReclamationPage and not (source as ReclamationPage).maintenance_active() and destination == WarehousePage.SERVICE
 	var from_warehouse := page == WarehousePage.SERVICE and source is WarehousePage and not (source as WarehousePage).maintenance_active() and destination in [ReclamationPage.SERVICE, ServiceCenterPage.SERVICE]
-	if not from_overview and not from_reclamation and not from_warehouse:
+	var from_service := page == ServiceCenterPage.SERVICE and source is ServiceCenterPage and destination == WarehousePage.SERVICE
+	if not from_overview and not from_reclamation and not from_warehouse and not from_service:
 		return
 	page = destination
 	_render()
@@ -2003,7 +2002,7 @@ func _configuration_action(action: String) -> void:
 		"test_material_fulfillment":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.start_logistics_debug("material_fulfillment"):
 				_reset_loaded_workspaces()
-				page = "logistics_material"
+				page = ServiceCenterPage.SERVICE
 				_render()
 		"test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry":
 			if page == "settings" and _debug_view_open and not _profiler_open:

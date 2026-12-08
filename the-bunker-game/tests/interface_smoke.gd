@@ -3380,15 +3380,29 @@ func _test_service_center() -> void:
 	var point: Vector2 = service.hit_buttons[Logistics.MATERIAL_PICKUP].get_global_rect().get_center()
 	_left_button(point, true, true)
 	_left_button(point, false)
-	check(app.page == "logistics_material", "Service center material pickup double click")
-	if app.page == "logistics_material":
-		app._dispatch(7)
+	check(app.page == ServiceCenterPage.SERVICE and not ServiceCenterPage.SUBPAGES.has("logistics_material") and not service.hit_buttons.has("logistics_material"), "MAT-01 double click no longer navigates to retired child")
+	check(not service._hit_rects[Logistics.MATERIAL_PICKUP].intersects(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT) and ServiceCenterPage.MATERIAL_RECT.encloses(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT), "MAT-01 warehouse link has its own nonoverlapping header hit")
+	var warehouse_link: Button = service.hit_buttons["logistics_warehouse"]
+	warehouse_link.pressed.emit()
+	check(app.page == ServiceCenterPage.SERVICE, "MAT-01 warehouse shortcut requires captured press")
+	service.facility_requested.emit("logistics_reclamation")
+	check(app.page == ServiceCenterPage.SERVICE, "Service cannot navigate unrelated facilities")
+	warehouse_link.button_down.emit()
+	service.hide()
+	service.show()
+	warehouse_link.button_up.emit()
+	warehouse_link.pressed.emit()
+	check(app.page == ServiceCenterPage.SERVICE, "Hidden service cancels held warehouse shortcut")
+	_tap_button_signals(warehouse_link)
+	check(app.page == WarehousePage.SERVICE and state.export_state() == initial, "MAT-01 warehouse link opens live warehouse without changing simulation")
+	if is_instance_valid(service):
+		service.facility_requested.emit("logistics_warehouse")
+	check(app.page == WarehousePage.SERVICE, "Stale service link cannot change workspace")
+	_tap_button_signals(app._logistics_page.hit_buttons["link:logistics_service"])
 	service = app._logistics_page
-	# BACK creates a fresh Control; the container assigns its render size
-	# during deferred layout. Inspect render commands only after that boundary.
 	await process_frame
 	await process_frame
-	check(service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty(), "Service center returned from material status with initialized render cache")
+	check(app.page == ServiceCenterPage.SERVICE and service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty() and state.export_state() == initial, "Reciprocal warehouse link returns to live service with initialized cache")
 	service._rebuild_render_cache()
 	check(_service_art_tints(service, 0, 0) == [service._color("text_bright")] and _service_art_tints(service, 0, 1) == [service._color("alert_caution")], "Service center docked ready and charging artwork retains task tint")
 	check(_service_has_caption(service, "ASSIGNED 06/06  DOCKED 06"), "Service center header reports assigned and physical dock counts")
@@ -3529,7 +3543,7 @@ func _test_service_center() -> void:
 				var expected_rect := ServiceCenterPage.header_rect(header_index, panel.size.x)
 				check(header_hit.position.is_equal_approx(expected_rect.position * header_factor) and header_hit.size.is_equal_approx(expected_rect.size * header_factor), "Service center header hit follows width-anchored drawing")
 			check(panel._offset.y + ServiceCenterPage.BAY_RECTS[0].position.y * panel._scale >= ServiceCenterPage.HEADER_HEIGHT * header_factor, "Service center height-fitted body clears anchored header")
-			check(not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]) and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[2]), "Service center annunciator clears adjacent header keys")
+			check(ServiceCenterPage.HEADER_KEYS.size() == 2 and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]), "Service center retains only diagnostic and schedule header keys")
 			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.DIAGNOSTIC_PLACEHOLDER == "NO DATA", "Service center diagnostics explicitly unassessed")
 			for cell_index in range(ServiceCenterPage.DIAGNOSTIC_NAMES.size()):
 				var cell := ServiceCenterPage.diagnostic_cell_rect(cell_index)
@@ -4489,11 +4503,18 @@ func _test_warehouse() -> void:
 		app._dispatch(6)
 		app._open_debug_view()
 		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "DEPOT PARTS restores suspended station")
-	var material_started: bool = _press_config_button(app, "MAT. TRANSFER") and app.page == "logistics_material" and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
+	var material_started: bool = _press_config_button(app, "MAT. TRANSFER") and app.page == ServiceCenterPage.SERVICE and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
 	check(material_started, "MAT. TRANSFER button opens isolated live material instrument")
 	if material_started:
 		await process_frame
 		check(session.state.material_order.has_order() and not session.state.material_order.is_repair_order() and not session.is_config_paused(), "MAT. TRANSFER launches actual controlled fulfillment")
+		var mat: ServiceCenterPage = app._logistics_page
+		var reading: Dictionary = session.state.logistics_material_reading()
+		var lanes: Dictionary = reading.get("lanes", {})
+		check(lanes.get("inbound", {}).get("planned", 0) > 0 and lanes.get("inbound", {}).get("units", -1) == 0 and lanes.get("return", {}).get("phase") == "IDLE", "MAT. TRANSFER displays planned but not yet loaded inbound material and idle return")
+		mat._rebuild_render_cache()
+		check(_service_has_caption(mat, "INBOUND") and _service_has_caption(mat, "RETURN") and _service_has_caption(mat, "WAREHOUSE"), "Main instrument renders both material lanes and warehouse link")
+		check(ServiceCenterPage.MATERIAL_ART.get_width() == ServiceCenterPage.MATERIAL_ART.get_height() and ServiceCenterPage.MATERIAL_RECT.encloses(ServiceCenterPage.MATERIAL_ART_RECT), "MAT-01 square art fits between lane readouts")
 		app._dispatch(6)
 		app._open_debug_view()
 		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "MAT. TRANSFER restores suspended station")

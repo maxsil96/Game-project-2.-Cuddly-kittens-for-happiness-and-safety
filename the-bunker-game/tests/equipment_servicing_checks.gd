@@ -134,7 +134,9 @@ static func run(check: Callable) -> void:
 	check.call(state.material_status_for("BT-01") == State.MaterialOrder.CONSUMED and state.material_for_target("BT-01").return_claim().is_empty(), "Successful physical work consumes supplies before outcome receipt")
 	check.call(state.export_state().recovered_contact.phase == State.RECOVERED_DRONE and not state.logistics_material_reading().has("recovered"), "Recovered cargo exists physically before outcome receipt but is not revealed")
 	var material_reading := state.logistics_material_reading()
-	check.call(not material_reading.has("order") or material_reading.order.get("phase") == "REPAIR DISPATCHED", "Material terminal does not reveal unreceived repair result")
+	if material_reading.has("lanes"):
+		check.call(material_reading.order.is_empty() and material_reading.lanes.inbound.phase == "IDLE" and material_reading.lanes["return"].phase == "IDLE", "Assigned repair never substitutes for empty physical material lanes")
+		check.call(material_reading.assignments.any(func(record: Dictionary) -> bool: return record.get("target") == "BT-01" and record.get("phase") == "REPAIR DISPATCHED"), "Independent material assignment does not reveal unreceived repair result")
 	check.call(not _tie_alert(state).is_empty() and state.electrical.tie_service_condition() == "WELD REPORTED", "Unreported repair does not clear historical unresolved diagnosis")
 	if problem.is_empty():
 		copy.advance(1.0)
@@ -239,6 +241,9 @@ static func _check_failed_material_repair(check: Callable) -> void:
 		session.free()
 		return
 	var waiting := state.export_state()
+	var staged_lanes: Dictionary = state.logistics_material_reading().get("lanes", {})
+	check.call(staged_lanes.get("inbound", {}).get("units", -1) == Electrical.TIE_REPAIR_UNITS and staged_lanes.get("inbound", {}).get("staged", -1) == Electrical.TIE_REPAIR_UNITS and staged_lanes.get("return", {}).get("units", -1) == 0, "MAT-01 staged supplies are physically reported despite repair-bay outage")
+	check.call(state.export_state() == waiting, "Physical lane observation does not mutate custody")
 	var restored := State.new(Fixture.new())
 	check.call(restored.restore_candidate(waiting).is_empty() and restored.export_state() == waiting, "Staged authorized repair restores while bay is offline")
 	_bay_outage(state, Logistics.REPAIR_BAY, false)
@@ -316,6 +321,8 @@ static func _check_failed_material_repair(check: Callable) -> void:
 		check.call(held_state.material_for_target("BT-01") == null and not held_state.return_material.has_order() and held_state.logistics.drone_docked_state(drone) != "RETURN CARGO", "Draining the full container releases drone and subsequent return")
 	session.advance(1.0)
 	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.return_material.claims().get(cargo.category, 0) == cargo.units and not state.material_order.has_order(), "Drone return retains intact lot in independent return carrier")
+	var return_lanes: Dictionary = state.logistics_material_reading().get("lanes", {})
+	check.call(return_lanes.get("inbound", {}).get("phase") == "IDLE" and return_lanes.get("return", {}).get("units", -1) == cargo.units and return_lanes.get("return", {}).get("counts", {}).get(cargo.category, 0) == cargo.units, "Unused returned cargo appears on return lane only at actual admission")
 	for second in range(100):
 		if not state.return_material.has_order():
 			break
@@ -702,6 +709,7 @@ static func _check_parked_return_contention(check: Callable, snapshot: Dictionar
 	if state.return_material.live_order_status() != State.MaterialOrder.RETURN_PREPARE:
 		return
 	var parked := state.export_state()
+	check.call(not state.logistics_material_reading().has("lanes"), "Faulted MAT-01 suppresses both live lane readings, rather than reporting false empty containers")
 	var copy := State.new(Fixture.new())
 	problem = copy.restore_candidate(parked)
 	check.call(problem.is_empty() and copy.export_state() == parked, "Independent return and unrelated shipment restore: " + problem)

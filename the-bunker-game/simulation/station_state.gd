@@ -1108,6 +1108,22 @@ func logistics_traffic_readings() -> Dictionary:
 	result["stock_transfer"] = reclamation_transfer_reading()
 	return result
 
+# Physical lane observations, distinct from authorized or assigned repair
+# jobs. A planned quantity is not a loaded container; staged means at MAT.
+static func _material_lane(record: Dictionary, inbound: bool) -> Dictionary:
+	if record.is_empty():
+		return {"phase": "IDLE", "units": 0, "planned": 0, "staged": 0, "counts": {}, "category": ""}
+	var phase: String = record.phase
+	var planned: int = record.units
+	var loaded := 0 if inbound and phase in [MaterialOrder.WAIT, MaterialOrder.PREPARE] else planned
+	var counts: Dictionary = record.get("counts", {}).duplicate()
+	if loaded > 0 and counts.is_empty():
+		counts[record.category] = loaded
+	var lane := {"phase": phase, "units": loaded, "planned": planned, "staged": record.get("staged", 0), "counts": counts, "category": record.category}
+	if record.has("remaining") and int(record.remaining) > 0:
+		lane["remaining"] = record.remaining
+	return lane
+
 func logistics_material_reading() -> Dictionary:
 	var delivered := electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP)
 	var result := logistics.material_reading(delivered)
@@ -1129,10 +1145,21 @@ func logistics_material_reading() -> Dictionary:
 		if not diversion.is_empty():
 			result["depot_diversion"] = diversion
 		result["assignments"] = assignments
-		# Preserve the old single-order instrument when there is no
-		# inbound container. The full multi-job UI is a later pass.
-		if result.order.is_empty() and not assignments.is_empty():
-			result["order"] = assignments[0].duplicate(true)
+		# The controlled transfer fixture uses the same legacy lot owner
+		# for its return itinerary; it is mutually exclusive with real jobs.
+		# A canceled real inbound lot waiting for return admission remains
+		# inbound custody until the independent mixed container accepts it.
+		var inbound: Dictionary = result.order
+		var outbound: Dictionary = result.get("return", {})
+		if not inbound.is_empty() and inbound.phase in [MaterialOrder.RETURN_PREPARE, MaterialOrder.RETURN_TRANSIT, MaterialOrder.RETURN_RECEIVE]:
+			if not material_order.is_repair_order():
+				outbound = inbound
+				inbound = {}
+			else:
+				inbound = inbound.duplicate()
+				inbound.phase = "AWAIT RETURN"
+				inbound.erase("remaining")
+		result["lanes"] = {"inbound": _material_lane(inbound, true), "return": _material_lane(outbound, false)}
 		# Do not reveal latent field success through the material register.
 		var received: Dictionary = electrical.service_evidence(Electrical.TIE_SERVICE_TARGET).outcomes.get(Logistics.REPAIR, {})
 		if repair_reporting and not _recovered_contact.is_empty() and received.get("order") == _recovered_contact.order and received.get("success", false):

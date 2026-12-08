@@ -16,14 +16,13 @@ const Model = preload("res://simulation/logistics/logistics_system.gd")
 const SERVICE := "logistics_service"
 const SUBPAGES := {
 	"logistics_diagnostics": "DIAGNOSTICS",
-	"logistics_schedule": "INSPECTION SCHEDULE",
-	"logistics_material": "MATERIAL PICKUP"
+	"logistics_schedule": "INSPECTION SCHEDULE"
 }
-const HEADER_KEYS := ["logistics_diagnostics", "logistics_schedule", "logistics_material"]
-const HEADER_CAPTIONS := ["DIAGNOSTICS", "SCHEDULE", "MAT. STATUS"]
+const HEADER_KEYS := ["logistics_diagnostics", "logistics_schedule"]
+const HEADER_CAPTIONS := ["DIAGNOSTICS", "SCHEDULE"]
 # Same 960-wide, 38-high independently anchored strip as ELECTRICAL.
 const HEADER_HEIGHT := 38.0
-const HEADER_RECTS := [Rect2(244, 1, 270, 34), Rect2(522, 1, 210, 34), Rect2(740, 1, 210, 34)]
+const HEADER_RECTS := [Rect2(244, 1, 270, 34), Rect2(522, 1, 210, 34)]
 const CHARGE_SEGMENTS := 10
 const GAUGE_PITCH := 8
 const GAUGE_FILL_WIDTH := GAUGE_PITCH - 1
@@ -33,6 +32,11 @@ const DIAGNOSTIC_PLACEHOLDER := "NO DATA"
 const BAY_RECTS := [Rect2(12, 48, 318, 382), Rect2(630, 48, 318, 382)]
 const DETAIL_RECT := Rect2(342, 48, 276, 222)
 const MATERIAL_RECT := Rect2(342, 280, 276, 150)
+const MATERIAL_WAREHOUSE_RECT := Rect2(510, 284, 100, 21)
+const MATERIAL_ART_RECT := Rect2(446, 319, 68, 68)
+const MATERIAL_CAPACITY := 20
+const MATERIAL_CATEGORIES := ["ELECTRICAL", "ELECTRONIC", "MECHANICAL", "STRUCTURAL"]
+const MATERIAL_SHORT := ["EL", "EC", "ME", "ST"]
 const DRONE_ART := [preload("res://assets/illustrations/logistics_inspection_drone.svg"), preload("res://assets/illustrations/logistics_repair_drone.svg")]
 const MATERIAL_ART = preload("res://assets/illustrations/logistics_material_pickup.svg")
 const COMMANDS := ["retrieve", "abandon", "cancel", "build"]
@@ -80,8 +84,8 @@ func _ready() -> void:
 			for command in range(COMMANDS.size()):
 				var action: String = COMMANDS[command]
 				_add_hit(_command_button(bay_id, action), command_rect(index, command), _command.bind(bay_id, action))
-		_add_hit(Model.MATERIAL_PICKUP, MATERIAL_RECT, _select.bind(Model.MATERIAL_PICKUP))
-		hit_buttons[Model.MATERIAL_PICKUP].gui_input.connect(_material_input)
+		_add_hit(Model.MATERIAL_PICKUP, Rect2(MATERIAL_RECT.position + Vector2(0, 29), Vector2(MATERIAL_RECT.size.x, MATERIAL_RECT.size.y - 29)), _select.bind(Model.MATERIAL_PICKUP))
+		_add_hit("logistics_warehouse", MATERIAL_WAREHOUSE_RECT, _open_warehouse)
 	visibility_changed.connect(_visibility_changed)
 	resized.connect(_layout)
 	_layout()
@@ -222,11 +226,9 @@ func _gui_input(event: InputEvent) -> void:
 		_select("")
 		accept_event()
 
-func _material_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click and is_visible_in_tree():
-		hit_buttons[Model.MATERIAL_PICKUP].cancel_command_press()
-		hit_buttons[Model.MATERIAL_PICKUP].accept_event()
-		_open("logistics_material")
+func _open_warehouse() -> void:
+	if instrument == SERVICE and is_visible_in_tree():
+		facility_requested.emit("logistics_warehouse")
 
 func _open(destination: String) -> void:
 	if instrument == SERVICE and is_visible_in_tree() and SUBPAGES.has(destination):
@@ -869,8 +871,8 @@ func _draw_information() -> void:
 	elif selected_id == Model.MATERIAL_PICKUP:
 		_caption(Vector2(354, 98), Model.MATERIAL_PICKUP, 16, "text_bright")
 		_detail_field(126, "SUPPLY", _power_label(_readings.get("material", {})))
-		_detail_field(150, "TRANSFERS", "UNAVAILABLE")
-		_caption(Vector2(354, 184), "DOUBLE CLICK FOR STATUS", 12, "muted")
+		_detail_field(150, "INBOUND", _lane_caption(_readings.get("material", {}).get("lanes", {}).get("inbound", {})))
+		_detail_field(174, "RETURN", _lane_caption(_readings.get("material", {}).get("lanes", {}).get("return", {})))
 	else:
 		_caption(Vector2(354, 98), "SERVICE SUMMARY", 16, "text_bright")
 		var schedule: Dictionary = _readings.get("schedule", {})
@@ -883,55 +885,84 @@ func _draw_information() -> void:
 		_line(DETAIL_RECT, 239)
 		_fit_text(Vector2(354, 257), _feedback, 252, 11, "alert_warning" if _feedback_rejected else "accent")
 
+# Use the actual observed container load, not an allocated repair job.
+static func _lane_caption(lane: Dictionary) -> String:
+	if lane.is_empty():
+		return "NO DATA"
+	var phase: String = lane.phase
+	return {
+		"IDLE": "IDLE", "WAIT STOCK": "AWAIT WAREHOUSE", "DISPATCH PREPARATION": "WAREHOUSE PREP",
+		"IN TRANSIT": "IN TRANSIT", "WAIT RECEIPT": "RECEIVING", "STAGED": "AWAIT PICKUP",
+		"AWAIT RETURN": "AWAIT RETURN", "RETURN PREPARATION": "PREPARING", "RETURN TRANSIT": "IN TRANSIT",
+		"RETURN RECEIPT": "AWAIT WAREHOUSE"
+	}.get(phase, phase)
+
+func _draw_material_lane(rect: Rect2, lane: Dictionary, inbound: bool) -> void:
+	var center := rect.get_center().x
+	_center(Vector2(center, rect.position.y + 10), "INBOUND" if inbound else "RETURN", 10, "muted")
+	var available := not lane.is_empty()
+	var units: int = lane.get("units", 0)
+	_center(Vector2(center, rect.position.y + 28), "%02d/%02d" % [units, MATERIAL_CAPACITY] if available else "—/20", 16, "text_bright" if available else "muted")
+	var gauge := Rect2(rect.position + Vector2(2, 33), Vector2(rect.size.x - 4, 7))
+	_shape_rect(gauge, _color("border"), false)
+	if available:
+		var offset := 0.0
+		var counts: Dictionary = lane.counts
+		for i in range(MATERIAL_CATEGORIES.size()):
+			var amount := int(counts.get(MATERIAL_CATEGORIES[i], 0))
+			if amount <= 0:
+				continue
+			var width := (gauge.size.x - 2.0) * float(amount) / MATERIAL_CAPACITY
+			_shape_rect(Rect2(gauge.position + Vector2(1 + offset, 1), Vector2(maxf(0.0, width - 0.5), gauge.size.y - 2)), _color(["text_bright", "accent", "muted", "border_bright"][i]))
+			offset += width
+	else:
+		_shape_line(gauge.position + Vector2(1, gauge.size.y - 1), gauge.position + Vector2(gauge.size.x - 1, 1), _color("muted"))
+	if not available:
+		_center(Vector2(center, rect.position.y + 54), "UNAVAILABLE", 9, "muted")
+		return
+	if inbound:
+		var category: String = lane.category
+		var index := MATERIAL_CATEGORIES.find(category)
+		var label: String = MATERIAL_SHORT[index] if index >= 0 else "—"
+		_center(Vector2(center, rect.position.y + 53), "%s PLAN %02d" % [label, lane.planned] if units == 0 and int(lane.planned) > 0 else label, 10, "muted")
+		_center(Vector2(center, rect.position.y + 65), "AT MAT %02d" % int(lane.staged), 10, "muted")
+	else:
+		# Compact fixed category cells retain the complete mixed composition.
+		_center(Vector2(center, rect.position.y + 53), "EL%02d EC%02d" % [lane.counts.get("ELECTRICAL", 0), lane.counts.get("ELECTRONIC", 0)], 9, "muted")
+		_center(Vector2(center, rect.position.y + 65), "ME%02d ST%02d" % [lane.counts.get("MECHANICAL", 0), lane.counts.get("STRUCTURAL", 0)], 9, "muted")
+
+func _draw_lane_process(rect: Rect2, lane: Dictionary, inbound: bool, y: float) -> void:
+	var label := ("IN / " if inbound else "OUT / ") + _lane_caption(lane)
+	_fit_text(Vector2(rect.position.x + 12, y), label, rect.size.x - 75, 11, "text" if not lane.is_empty() else "muted")
+	if lane.has("remaining"):
+		_right(Vector2(rect.end.x - 12, y), "%ds" % int(lane.remaining), 11, "text_bright")
+
 func _draw_material(rect: Rect2) -> void:
 	var material: Dictionary = _readings.get("material", {})
 	_frame(rect, "accent" if selected_id == Model.MATERIAL_PICKUP else "border")
-	_caption(rect.position + Vector2(12, 19), "MATERIAL PICKUP", 14, "text_bright")
-	_right(rect.position + Vector2(rect.size.x - 10, 19), Model.MATERIAL_PICKUP, 11, "muted")
-	_line(rect, rect.position.y + 28)
+	_caption(rect.position + Vector2(12, 19), Model.MATERIAL_PICKUP, 14, "text_bright")
+	_draw_key(MATERIAL_WAREHOUSE_RECT, "WAREHOUSE", true)
 	var status := "NO TELEMETRY"
 	var role := "muted"
 	if material.get("available", false):
 		status = "OPERATIONAL" if material.operational else "FAULT"
 		role = "text_bright" if material.operational else "alert_warning"
-	_shape_texture(MATERIAL_ART, fitted_art(Rect2(rect.position + Vector2(12, 34), Vector2(rect.size.x - 24, rect.size.y - 78)), MATERIAL_ART.get_size()), false, _color(role))
-	_caption(rect.position + Vector2(12, rect.size.y - 25), status, 12, role)
-	_right(rect.position + Vector2(rect.size.x - 10, rect.size.y - 25), _power_label(material), 12)
-	_line(rect, rect.end.y - 18)
-	var order: Dictionary = material.get("order", {})
-	var transfer_status := "NO TRANSFER DATA"
-	if material.has("order"):
-		transfer_status = "NO MATERIAL ORDER" if order.is_empty() else str(order.phase)
-	_caption(rect.position + Vector2(12, rect.size.y - 5), transfer_status, 11, "muted")
+	_caption(rect.position + Vector2(12, 32), status, 10, role)
+	_right(rect.position + Vector2(rect.size.x - 12, 32), _power_label(material), 10)
+	_line(rect, rect.position.y + 36)
+	var lanes: Dictionary = material.get("lanes", {})
+	var inbound: Dictionary = lanes.get("inbound", {})
+	var returning: Dictionary = lanes.get("return", {})
+	_draw_material_lane(Rect2(rect.position + Vector2(12, 39), Vector2(82, 68)), inbound, true)
+	_shape_texture(MATERIAL_ART, fitted_art(MATERIAL_ART_RECT, MATERIAL_ART.get_size()), false, _color(role))
+	_draw_material_lane(Rect2(rect.position + Vector2(182, 39), Vector2(82, 68)), returning, false)
+	_line(rect, rect.position.y + 110)
+	_draw_lane_process(rect, inbound, true, rect.position.y + 125)
+	_draw_lane_process(rect, returning, false, rect.position.y + 141)
 
 func _draw_placeholder() -> void:
 	_frame(Rect2(12, 52, 936, 378))
-	if instrument == "logistics_material":
-		_draw_material(Rect2(32, 74, 390, 236))
-		_caption(Vector2(446, 105), "// MATERIAL ORDER", 18, "text_bright")
-		var material: Dictionary = _readings.get("material", {})
-		var order: Dictionary = material.get("order", {})
-		if not material.has("order"):
-			_caption(Vector2(446, 137), "NO TRANSFER DATA", 13, "muted")
-		elif order.is_empty():
-			_caption(Vector2(446, 137), "NO MATERIAL ORDER", 13, "muted")
-		else:
-			_caption(Vector2(446, 137), "BATCH %06d / %s" % [order.serial, order.target], 14, "text_bright")
-			_caption(Vector2(446, 163), "%s / %02d UNITS" % [order.category, order.units], 14, "text_bright")
-			_caption(Vector2(446, 189), str(order.phase), 14, "accent")
-			_caption(Vector2(446, 215), "STAGED: %02d / %02d" % [order.staged, order.units], 14, "text_bright")
-			if order.has("remaining"):
-				_caption(Vector2(446, 241), "PHASE REMAINING: %ds" % order.remaining, 13, "muted")
-			_caption(Vector2(446, 270), "CONTROLLED FULFILLMENT TEST" if order.get("diagnosis_at", -1) < 0 else "DIAGNOSIS-AUTHORIZED REPAIR", 12, "muted")
-			if order.get("cancel_requested", false):
-				_caption(Vector2(446, 295), "UNUSED SUPPLIES RETURN REQUESTED", 12, "muted")
-		var recovered: Dictionary = material.get("recovered", {})
-		if not recovered.is_empty():
-			_caption(Vector2(446, 330), "// RECOVERED COMPONENTS", 14, "text_bright")
-			_caption(Vector2(446, 354), str(recovered.phase), 13, "accent")
-			if recovered.has("units"):
-				_caption(Vector2(446, 378), "%s / %02d UNITS REMAINING" % [recovered.category, recovered.units], 13, "muted")
-	elif instrument == "logistics_schedule":
+	if instrument == "logistics_schedule":
 		_caption(Vector2(32, 94), "// DETAILED INSPECTION REGISTER", 18, "text_bright")
 		_caption(Vector2(32, 128), "DETAILED SCHEDULE INSTRUMENT NOT IMPLEMENTED", 14, "muted")
 	else:

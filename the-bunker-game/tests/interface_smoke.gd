@@ -130,6 +130,7 @@ func _run() -> void:
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
 	await _test_reclamation_maintenance()
+	await _test_reclamation_telemetry_maintenance()
 	await _test_logistics_layout()
 	await _test_logistics_retention()
 	await _test_logistics_preview()
@@ -2683,6 +2684,51 @@ func _test_reclamation_maintenance() -> void:
 	check(not plant.maintenance_active(), "Reclamation exits maintenance in place")
 	_tap_button_signals(plant._targets[target])
 	check(plant.selected_id == target and not plant._enable_button.disabled, "Reclamation normal selection restored")
+	app.queue_free()
+	await process_frame
+
+# Use the actual isolated debug preset, not fabricated popup data. Keep
+# selection open across confirmation, dispatch, receipt and restoration.
+func _test_reclamation_telemetry_maintenance() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	session.set_config_paused(true)
+	var started := session.start_logistics_debug("reclamation_telemetry")
+	check(started, "RCL telemetry maintenance debug preset starts")
+	if not started:
+		app.queue_free()
+		await process_frame
+		return
+	session.set_config_paused(false)
+	var state: State = session.state
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_reclamation"])
+	var plant: ReclamationInstrument = app._logistics_page
+	await process_frame
+	var target := "RCL-01"
+	app._set_maintenance_mode(true)
+	var overlay = plant._maintenance
+	var reading := state.equipment_service_reading(target)
+	check(not reading.has("local_coverage") and not reading.local_inspection.reporting, "Telemetry outage omits unavailable coverage rather than revealing physical tooling")
+	var before := state.export_state()
+	check(plant.open_maintenance_target(target), "RCL telemetry outage popup opens")
+	var details: Dictionary = overlay._details
+	check(details.get("id") == target and details.get("rows", []).size() == 3 and details.get("rows", [])[2][1] == "UNCONFIRMED" and details.get("inspection_rows", [])[2][1] == "—", "Popup represents unknown coverage and due time without inferred external dependency")
+	check(not overlay.action_available("REPAIR", target) and state.export_state() == before, "Selecting unavailable telemetry is read-only and cannot authorize repair")
+	session.advance(5.0)
+	check(overlay.selected_target == target and overlay._details.get("id") == target and not overlay.action_available("REPAIR", target), "Open telemetry popup survives automatic assignment without premature repair")
+	session.advance(40.0)
+	check(overlay.selected_target == target and overlay._details.get("inspection") == "TELEMETRY FAULT" and overlay.action_available("REPAIR", target), "Open telemetry popup receives real diagnosis and authorizes repair")
+	if overlay.action_available("REPAIR", target):
+		overlay.service_requested.emit("REPAIR", target)
+		check(overlay._service_feedback.get("accepted", false), "Telemetry popup dispatches authorized repair")
+		session.advance(40.0)
+		details = overlay._details
+		check(details.get("id") == target and details.get("rows", []).size() == 3 and details.get("rows", [])[2][1] == "LOCAL TOOLING" and not overlay.action_available("REPAIR", target), "Open popup observes restored reporting and local coverage")
 	app.queue_free()
 	await process_frame
 

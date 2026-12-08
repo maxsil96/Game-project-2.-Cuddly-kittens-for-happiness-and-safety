@@ -270,8 +270,11 @@ func _refresh_maintenance_details(target: String) -> void:
 	var assessment: Dictionary = service.assessment
 	var last: Dictionary = assessment.last
 	var local: Dictionary = service.local_inspection
-	var covered: bool = service.local_coverage
-	var due: int = local.due_at if covered else service.inspection.due_at
+	# A missing coverage observation is not evidence that local tooling failed.
+	var coverage_known := service.has("local_coverage")
+	var covered: bool = service.get("local_coverage", false)
+	var coverage := ("LOCAL TOOLING" if covered else "EXTERNAL DRONES") if coverage_known else "UNCONFIRMED"
+	var due: int = (local.due_at if covered else service.inspection.due_at) if coverage_known else -1
 	var now: int = service.now
 	var epoch: int = service.epoch_unix
 	var due_text := "—" if due < 0 else ("OVERDUE %ds" % (now - due) if now > due else "IN %ds" % (due - now))
@@ -284,14 +287,17 @@ func _refresh_maintenance_details(target: String) -> void:
 			active = "LOCAL %s / %ds" % [phase.phase, phase.remaining]
 		elif covered:
 			active = "LOCAL / STANDBY"
-	elif covered:
+	elif covered or not coverage_known:
 		active = "LOCAL / NO DATA"
+	var investigation: Dictionary = service.get("investigation", {})
+	if not investigation.is_empty():
+		active = "AUTO INSPECT / " + String(investigation.phase)
 	for mission in service.missions:
 		active = "%s %s / %s %ds" % [mission.kind, mission.drone, "ARRIVES IN" if mission.phase == "DISPATCH" else "WORK ENDS IN", mission.phase_remaining]
 	var actions: Dictionary = service.actions.duplicate(true)
 	for kind in ["INSPECT", "REPAIR"]:
 		if actions[kind].reason == "EQUIPMENT NOT AUTHORIZED":
-			actions[kind].reason = "LOCAL COVERAGE" if covered else ("NO ELIGIBLE DIAGNOSED FAULT" if kind == "REPAIR" else "NOT AUTHORIZED")
+			actions[kind].reason = "LOCAL COVERAGE" if coverage_known and covered else ("NO ELIGIBLE DIAGNOSED FAULT" if kind == "REPAIR" else "NOT AUTHORIZED")
 	var inspect_result: Dictionary = service.outcomes.get("INSPECT", {})
 	var inspect_label := "INSPECT RESULT"
 	var local_last: Dictionary = local.last
@@ -300,10 +306,10 @@ func _refresh_maintenance_details(target: String) -> void:
 		inspect_label = "INSPECT / LOCAL"
 	var rows := [["STATUS", str(entry.get("status", "UNAVAILABLE"))],
 		["DEL / DEMAND", "%.1f / %.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)]],
-		["COVERAGE", "LOCAL TOOLING" if covered else "EXTERNAL DRONES"]]
+		["COVERAGE", coverage]]
 	_maintenance.set_details({"id": target, "name": Plant.DESCRIPTIONS[target], "rows": rows,
 		"condition": assessment.condition, "inspection": last.get("finding", "NO REPORT RECEIVED"),
-		"servicing": "LOCAL TOOLING" if covered else "EXTERNAL DRONES",
+		"servicing": coverage,
 		"inspection_rows": [["LAST FINDING" if assessment.source.is_empty() else "LAST / " + assessment.source, last.get("finding", "NO REPORT RECEIVED")],
 			["ACQUIRED", "—" if last.is_empty() else _maintenance_stamp(epoch, last.acquired_at)],
 			["NEXT DUE", due_text]],

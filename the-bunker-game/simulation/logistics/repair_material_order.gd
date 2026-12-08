@@ -51,8 +51,54 @@ func begin(target: String, category: String, units: int, warehouse: Warehouse, d
 		return false
 	if not warehouse.request_outbound(category, units):
 		return false
-	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": WAIT, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": 0, "drone": "", "supply_source": Logistics.SOURCE_ORDINARY, "job_id": job_id}
+	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": WAIT, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": 0, "drone": "", "supply_source": Logistics.SOURCE_ORDINARY, "job_id": job_id, "manifest": [{"job_id": job_id, "units": units}] if job_id > 0 else [], "canceled_jobs": []}
 	_next_serial += 1
+	return true
+
+# A single physical container carries the immutable, whole-job manifest.
+# The existing transport/receipt state machine advances the aggregate.
+# Multi-allocation pickup is intentionally admitted in increment C.
+func begin_shipment(jobs: Array, warehouse: Warehouse) -> bool:
+	if jobs.is_empty():
+		return false
+	var first: Dictionary = jobs[0]
+	var manifest: Array[Dictionary] = []
+	var total := 0
+	var previous_id := 0
+	for job in jobs:
+		if job.category != first.category or job.id <= previous_id or job.units <= 0 or job.diagnosis_at < 0:
+			return false
+		total += int(job.units)
+		if total > MAX_UNITS:
+			return false
+		manifest.append({"job_id": job.id, "units": job.units})
+		previous_id = job.id
+	if not begin(first.target, first.category, total, warehouse, first.diagnosis_at, first.id):
+		return false
+	_order.manifest = manifest
+	return true
+
+func is_shared_shipment() -> bool:
+	return not _order.is_empty() and _order.manifest.size() > 1
+
+func includes_job(id: int) -> bool:
+	if _order.is_empty() or id <= 0:
+		return false
+	for allocation in _order.manifest:
+		if allocation.job_id == id:
+			return true
+	return false
+
+# Mark a committed allocation without changing the container's physical
+# manifest or count. All-canceled containers use the existing return path.
+func cancel_allocation(id: int, warehouse: Warehouse) -> bool:
+	if not includes_job(id) or _order.cancel_requested or id in _order.canceled_jobs:
+		return false
+	if not is_shared_shipment():
+		return request_cancel(warehouse)
+	_order.canceled_jobs.append(id)
+	if _order.canceled_jobs.size() == _order.manifest.size():
+		return request_cancel(warehouse)
 	return true
 
 # Emergency conversion is allowed only before ordinary physical commitment.
@@ -67,7 +113,7 @@ func can_begin_emergency(target: String, category: String, units: int, warehouse
 		return false
 	if _order.is_empty():
 		return can_begin(category, units, warehouse)
-	if not is_repair_order() or _order.target != target or _order.phase != WAIT or _order.cancel_requested or _order.category != category or _order.units != units or not warehouse.dispatch_handoff().is_empty():
+	if not is_repair_order() or is_shared_shipment() or _order.target != target or _order.phase != WAIT or _order.cancel_requested or _order.category != category or _order.units != units or not warehouse.dispatch_handoff().is_empty():
 		return false
 	return warehouse.can_cancel_uncommitted_outbound(category, units)
 
@@ -83,7 +129,7 @@ func begin_emergency(target: String, category: String, units: int, diagnosis_at:
 		assert(reserved, "Validated emergency rack claim failed")
 		if not reserved:
 			return false
-	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": EMERGENCY_PICKUP, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": assigned.order, "drone": assigned.drone, "supply_source": source, "job_id": job_id}
+	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": EMERGENCY_PICKUP, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": assigned.order, "drone": assigned.drone, "supply_source": source, "job_id": job_id, "manifest": [{"job_id": job_id, "units": units}], "canceled_jobs": []}
 	_next_serial += 1
 	return true
 
@@ -110,6 +156,10 @@ func request_cancel(warehouse: Warehouse) -> bool:
 		return false
 	if cancel_uncommitted(warehouse):
 		return true
+	if is_shared_shipment():
+		for allocation in _order.manifest:
+			if allocation.job_id not in _order.canceled_jobs:
+				_order.canceled_jobs.append(allocation.job_id)
 	_order.cancel_requested = true
 	if _order.phase == STAGED:
 		_order.phase = RETURN_PREPARE
@@ -191,7 +241,7 @@ func is_repair_order() -> bool:
 	return not _order.is_empty() and _order.diagnosis_at >= 0
 
 func awaiting_dispatch() -> bool:
-	return is_repair_order() and _order.phase == STAGED and not _order.cancel_requested
+	return is_repair_order() and not is_shared_shipment() and _order.phase == STAGED and not _order.cancel_requested
 
 func has_order() -> bool:
 	return not _order.is_empty()
@@ -287,7 +337,7 @@ func live_order_status() -> String:
 func reading(repair_reporting: bool = false) -> Dictionary:
 	if _order.is_empty():
 		return {}
-	var result := _order.duplicate()
+	var result := _order.duplicate(true)
 	# MAT-01 knows its supplies have departed, not the unreceived result
 	# of the field procedure. The repair bay is the evidence path.
 	if _order.phase in [EMERGENCY_PICKUP, CARRIED, CONSUMED, FAILED_RETURN, DEPOT_RETURNED]:
@@ -304,7 +354,7 @@ func reading(repair_reporting: bool = false) -> Dictionary:
 	return result
 
 func export_state() -> Dictionary:
-	return {"next_serial": _next_serial, "order": _order.duplicate(), "depot_input": _depot_input, "depot_returned": _depot_returned}
+	return {"next_serial": _next_serial, "order": _order.duplicate(true), "depot_input": _depot_input, "depot_returned": _depot_returned}
 
 # Validate against the already detached/restored warehouse owner.
 func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, enabled: bool) -> bool:
@@ -318,10 +368,36 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		if claim.has("recipient_serial"):
 			return false
 	else:
-		if not enabled or order.size() != 12 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("job_id") is int or order.job_id < 0 or order.job_id >= SERIAL_LIMIT or (order.diagnosis_at >= 0) != (order.job_id > 0) or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial != snapshot.next_serial - 1 or order.serial < 1 or order.get("target") not in [target, Warehouse.REPLACEMENT_TARGET] or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
+		if not enabled or order.size() != 14 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("job_id") is int or order.job_id < 0 or order.job_id >= SERIAL_LIMIT or (order.diagnosis_at >= 0) != (order.job_id > 0) or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial != snapshot.next_serial - 1 or order.serial < 1 or order.get("target") not in [target, Warehouse.REPLACEMENT_TARGET] or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
 			return false
 		var phase: Variant = order.get("phase")
 		var source: Variant = order.get("supply_source")
+		if not order.get("manifest") is Array or not order.get("canceled_jobs") is Array:
+			return false
+		var previous_id := 0
+		var total := 0
+		var manifest_ids: Array = []
+		for entry in order.manifest:
+			if not entry is Dictionary or entry.size() != 2 or not entry.get("job_id") is int or entry.job_id <= previous_id or entry.job_id >= SERIAL_LIMIT or not entry.get("units") is int or entry.units <= 0 or entry.units > MAX_UNITS:
+				return false
+			previous_id = entry.job_id
+			total += int(entry.units)
+			manifest_ids.append(entry.job_id)
+		if order.job_id == 0:
+			if not manifest_ids.is_empty() or not order.canceled_jobs.is_empty():
+				return false
+		elif manifest_ids.is_empty() or manifest_ids[0] != order.job_id or total != order.units:
+			return false
+		var canceled_ids: Array = []
+		for id in order.canceled_jobs:
+			if not id is int or id not in manifest_ids or id in canceled_ids:
+				return false
+			canceled_ids.append(id)
+		if manifest_ids.size() > 1:
+			if source != Logistics.SOURCE_ORDINARY or phase not in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE] or (canceled_ids.size() == manifest_ids.size()) != order.cancel_requested:
+				return false
+		elif not canceled_ids.is_empty():
+			return false
 		if source not in [Logistics.SOURCE_ORDINARY, Logistics.SOURCE_RACK, Logistics.SOURCE_DEPOT]:
 			return false
 		if source != Logistics.SOURCE_ORDINARY and (order.target != Warehouse.REPLACEMENT_TARGET or order.category != Warehouse.REPLACEMENT_CATEGORY or order.units != Warehouse.REPLACEMENT_UNITS or phase not in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, LOCAL_STAGED, LOCAL_CONSUMED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE]):
@@ -368,5 +444,5 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 	_next_serial = snapshot.next_serial
 	_depot_input = snapshot.depot_input
 	_depot_returned = snapshot.depot_returned
-	_order = order.duplicate()
+	_order = order.duplicate(true)
 	return true

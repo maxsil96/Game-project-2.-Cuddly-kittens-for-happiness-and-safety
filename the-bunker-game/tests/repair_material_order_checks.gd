@@ -15,7 +15,94 @@ static func _restore(state: State, check: Callable, label: String) -> State:
 	check.call(problem.is_empty() and restored.export_state() == snapshot, "Material order restore " + label + ": " + problem)
 	return restored if problem.is_empty() else null
 
+# Controlled authorization fixtures exercise future same-category workloads
+# using the real warehouse and material transport owners. No production
+# equipment or repair outcomes are fabricated.
+static func _check_batch_transport(check: Callable) -> void:
+	var queue := State.RepairJobs.new()
+	var a := queue.authorize("BT-01", "TEST", E, 5, 0, 0)
+	var b := queue.authorize("TEST-02", "TEST", "STRUCTURAL", 5, 0, 1)
+	var c := queue.authorize("TEST-03", "TEST", E, 10, 0, 2)
+	var d := queue.authorize("TEST-04", "TEST", "MECHANICAL", 5, 0, 3)
+	var before := queue.export_state()
+	var all_available := {"ELECTRICAL": 80, "STRUCTURAL": 80, "MECHANICAL": 80}
+	var planned := queue.plan_shipment(all_available, 20)
+	check.call(planned.size() == 2 and planned[0].id == a and planned[1].id == c and queue.export_state() == before, "Batch planner groups oldest category, preserves request order and mutates nothing")
+	var limited := queue.plan_shipment({"ELECTRICAL": 2, "STRUCTURAL": 80, "MECHANICAL": 80}, 20)
+	check.call(limited.size() == 1 and limited[0].id == b, "Oldest fulfillable job skips shortage without losing priority")
+	limited = queue.plan_shipment(all_available, 10)
+	check.call(limited.size() == 1 and limited[0].id == a, "Batch planner never divides a job or exceeds capacity")
+	check.call(not queue.bind_shipment([a, b], 1) and not queue.bind_shipment([a, a], 1) and queue.export_state() == before, "Reject mixed-category and duplicate manifests atomically")
+	var full := State.RepairJobs.new()
+	for i in range(5):
+		full.authorize("FIXTURE-%d" % i, "TEST", E, 5, 0, i)
+	check.call(full.plan_shipment(all_available, 20).size() == 4, "Four complete five-unit allocations fill one container")
+	var warehouse := Warehouse.new()
+	var order := Order.new()
+	check.call(order.begin_shipment(planned, warehouse) and queue.bind_shipment([a, c], order.lot_serial()), "Commit aggregate shipment with reciprocal authorization manifest")
+	var committed: Dictionary = order.export_state().order
+	if committed.is_empty():
+		return
+	check.call(committed.units == 15 and committed.manifest == [{"job_id": a, "units": 5}, {"job_id": c, "units": 10}] and warehouse.outbound_demand(E) == 15 and warehouse.outbound_demand("STRUCTURAL") == 0, "One exact physical warehouse demand for two allocations")
+	var next_job := queue.authorize("TEST-05", "TEST", E, 5, 0, 4)
+	check.call(next_job > 0 and queue.plan_shipment(all_available, 20).is_empty() and order.export_state().order.manifest == committed.manifest, "Later authorization cannot alter committed container")
+	var now := 0
+	for i in range(120):
+		if order.live_order_status() == Order.STAGED:
+			break
+		_batch_tick(warehouse, order, now)
+		now += 1
+	check.call(order.live_order_status() == Order.STAGED and order.return_claim().units == 15 and warehouse.emergency_available(E) == Warehouse.Inventory.INITIAL_STOCK - 15 and warehouse.outbound_demand(E) == 0, "Actual warehouse transport delivers one fifteen-unit container")
+	if order.live_order_status() != Order.STAGED:
+		return
+	check.call(not order.awaiting_dispatch() and not order.begin_shipment([planned[0]], warehouse), "Shared container awaits distribution increment and occupies single staging position")
+	var staged := order.export_state()
+	var reading := order.reading(true)
+	reading.manifest[0].units = 99
+	check.call(order.export_state() == staged, "Manifest projection is detached")
+	var copy := Warehouse.new()
+	var restored := Order.new()
+	var queue_copy := State.RepairJobs.new()
+	check.call(copy.restore_state(warehouse.export_state(), now) and restored.restore_state(staged, copy, "BT-01", true) and queue_copy.restore_state(queue.export_state(), 0, now) and restored.export_state() == staged and queue_copy.export_state() == queue.export_state(), "Restore physical aggregate and ordered manifest exactly")
+	var bad := staged.duplicate(true)
+	bad.order.manifest[1].units -= 1
+	check.call(not Order.new().restore_state(bad, copy, "BT-01", true), "Reject manifest that does not account for all physical units")
+	bad = staged.duplicate(true)
+	bad.order.manifest[1].job_id = a
+	check.call(not Order.new().restore_state(bad, copy, "BT-01", true), "Reject duplicate allocation in shipment")
+	check.call(order.cancel_allocation(a, warehouse) and order.live_order_status() == Order.STAGED and order.export_state().order.manifest == committed.manifest and order.export_state().order.canceled_jobs == [a] and not order.cancel_allocation(a, warehouse), "Partial cancellation preserves committed manifest and identifies orphaned allocation")
+	check.call(order.cancel_allocation(c, warehouse) and order.live_order_status() == Order.RETURN_PREPARE, "All canceled allocations initiate actual aggregate return")
+	for i in range(120):
+		if not order.has_order():
+			break
+		_batch_tick(warehouse, order, now)
+		now += 1
+	check.call(not order.has_order(), "Canceled shared container completes normal physical return")
+	for i in range(120):
+		if warehouse.emergency_available(E) == Warehouse.Inventory.INITIAL_STOCK:
+			break
+		_batch_tick(warehouse, order, now)
+		now += 1
+	check.call(warehouse.emergency_available(E) == Warehouse.Inventory.INITIAL_STOCK, "All fifteen intact units restocked without loss or duplication")
+	queue.retire(a)
+	queue.retire(c)
+	var following := queue.plan_shipment(all_available, 20)
+	check.call(following.size() == 1 and following[0].id == b and not queue.job_for("TEST-04").is_empty() and d > 0, "Older structural job retains priority after electrical batch")
+
+static func _batch_tick(warehouse: Warehouse, order: Order, now: int) -> void:
+	var allocation := {}
+	for id in Warehouse.CONSUMERS:
+		allocation[id] = warehouse.requested_kw(id)
+	warehouse.reconcile_supply(allocation, now)
+	order.reconcile(warehouse, allocation)
+	for id in Warehouse.CONSUMERS:
+		allocation[id] = warehouse.requested_kw(id)
+	var receiving := order.matching_receipt(warehouse)
+	assert(warehouse.advance_interval(allocation, now + 1))
+	order.advance_interval(warehouse, allocation, true, receiving)
+
 static func run_station(check: Callable) -> void:
+	_check_batch_transport(check)
 	var state := State.new()
 	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1), "Material fulfillment fixture supplies machinery")
 	state.refresh_communications_power()

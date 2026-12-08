@@ -499,6 +499,24 @@ func set_stored_for_scenario(category: String, units: int) -> bool:
 func emergency_available(category: String) -> int:
 	return _inventory.available_stored(category)
 
+# Read-only ordinary shipment capacity at this solved boundary. A full
+# job must fit actual uncommitted stock and staging, and an eligible
+# supplied handler must have a credible route. No reservation or forecast.
+func ordinary_shipment_available(category: String, allocation: Dictionary, now: int) -> int:
+	if category not in Inventory.CATEGORIES or not _rack_accessible(category) or not _usable(DISPATCH) or not _supplied(DISPATCH, allocation):
+		return 0
+	var units := mini(Inventory.HANDLER_CAPACITY, mini(_inventory.available_stored(category), _inventory.dispatch_space()))
+	if units <= 0:
+		return 0
+	for id in Inventory.HANDLERS:
+		var parking: Dictionary = _parking[id]
+		if not _usable(id) or not _supplied(id, allocation) or parking.shutdown or _timers.has(id) or parking.mode not in ["PARKED", "AWAY", "RETURN"] or _routine_due(id, now):
+			continue
+		var job := {"direction": Inventory.OUTBOUND, "category": category, "units": units}
+		if not _rail_graph.task_plan(Inventory.HANDLERS.find(id), job, rail_anchor(id), _obstruction_for(id)).is_empty():
+			return units
+	return 0
+
 func emergency_claim() -> Dictionary:
 	return _inventory.emergency_claim()
 

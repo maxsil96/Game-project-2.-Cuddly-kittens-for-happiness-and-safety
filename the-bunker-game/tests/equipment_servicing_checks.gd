@@ -362,6 +362,7 @@ static func _check_emergency_repair(check: Callable) -> void:
 	_check_depot_failed_return(check)
 	_check_recoverable_depot_fixture(check)
 	_check_queued_repair_jobs(check)
+	_check_oldest_fulfillable_job(check)
 
 # Two real diagnosed procedures, not fabricated production targets.
 # The queued job must hold neither cargo nor a drone until promotion.
@@ -430,6 +431,53 @@ static func _check_queued_repair_jobs(check: Callable) -> void:
 			break
 		state.advance(1.0)
 	check.call(not state.repair_jobs.has_jobs() and not state.material_order.has_order() and not state.warehouse.export_state().faults[handler], "Both authorized jobs finish without a second player request")
+	session.free()
+
+# Real production queue: obstruct the older electrical category before
+# commitment; the mechanical job must proceed without an administrative lock.
+static func _check_oldest_fulfillable_job(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	var state := session.state
+	var tie := Electrical.TIE_SERVICE_TARGET
+	var handler := State.Warehouse.REPLACEMENT_TARGET
+	var category := Electrical.TIE_REPAIR_CATEGORY
+	session.set_config_paused(true)
+	var welded := session.debug_weld_tie()
+	session.set_config_paused(false)
+	var powered := state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1)
+	check.call(welded and powered and state.warehouse.fail_replacement_for_scenario() and state.warehouse.set_accessible_for_scenario(category, false), "Oldest fulfillable fixture obstructs electrical rack")
+	state.refresh_communications_power()
+	var inspection := session.equipment_service_command(Logistics.INSPECT, tie)
+	check.call(inspection.accepted, "Oldest fulfillable fixture requests tie diagnosis")
+	if not inspection.accepted:
+		session.free()
+		return
+	state.advance(float(Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS))
+	var first := session.equipment_service_command(Logistics.REPAIR, tie)
+	check.call(first.accepted and not state.material_order.has_order() and state.warehouse.outbound_demand(category) == 0, "Unavailable category remains an unallocated authorization")
+	var second := session.equipment_service_command(Logistics.REPAIR, handler)
+	check.call(second.accepted and state.material_order.target_id() == handler and state.repair_jobs.job_for(tie).lot_serial == 0, "Later accessible category prepares first")
+	if not first.accepted or not second.accepted or state.material_order.target_id() != handler:
+		session.free()
+		return
+	var waiting := state.export_state()
+	var copy := State.new(Fixture.new())
+	var problem := copy.restore_candidate(waiting)
+	check.call(problem.is_empty() and copy.export_state() == waiting, "Skipped oldest job and later manifest restore: " + problem)
+	check.call(state.warehouse.set_accessible_for_scenario(category, true), "Restore ordinary rack access")
+	state.refresh_communications_power()
+	if problem.is_empty():
+		copy.warehouse.set_accessible_for_scenario(category, true)
+		copy.refresh_communications_power()
+	for i in range(240):
+		if state.material_order.target_id() == tie:
+			break
+		state.advance(1.0)
+		if problem.is_empty():
+			copy.advance(1.0)
+	check.call(state.material_order.target_id() == tie and state.material_order.job_id() == first.job_id and state.repair_jobs.job_for(handler).is_empty(), "Restored older job retains original identity and is promoted next")
+	if problem.is_empty():
+		check.call(copy.export_state() == state.export_state(), "Oldest fulfillable continuation deterministic after restore")
 	session.free()
 
 # The operator-facing fixture must be recoverable through the normal
@@ -510,11 +558,12 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool, d
 	if waiting.warehouse.maintenance[target].phase != "WAIT MATERIAL":
 		session.free()
 		return
-	check.call(session.equipment_service_command(Logistics.REPAIR, target).accepted and state.material_order.target_id() == target, "Diagnosed local procedure authorizes ordinary fulfillment")
+	var ordinary := session.equipment_service_command(Logistics.REPAIR, target)
+	check.call(ordinary.accepted and (not state.material_order.has_order() if emergency else state.material_order.target_id() == target), "Diagnosed local procedure authorizes ordinary fulfillment or waits unallocated behind blocked machinery")
 	var stock: int = state.warehouse.reclamation_capacity_inputs().stored[category]
 	if emergency:
 		var result := session.equipment_service_command("EMERGENCY", target)
-		check.call(result.accepted and state.material_order.live_order_status() == State.MaterialOrder.EMERGENCY_PICKUP, "Explicit emergency authorization converts uncommitted ordinary order despite blocked machinery")
+		check.call(result.accepted and result.get("job_id", 0) == ordinary.get("job_id", -1) and state.material_order.live_order_status() == State.MaterialOrder.EMERGENCY_PICKUP, "Explicit emergency authorization retains waiting job identity despite blocked machinery")
 		if not result.accepted:
 			session.free()
 			return

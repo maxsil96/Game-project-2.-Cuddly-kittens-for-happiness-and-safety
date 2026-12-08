@@ -374,9 +374,9 @@ func refresh(reading: Dictionary, rate: int = 0) -> void:
 func _visibility() -> void:
 	if not is_instance_valid(_motion):
 		return
-	var active := is_visible_in_tree() and _motion_rate > 0 and not _flow_routes.is_empty()
-	set_process(active)
-	_motion.visible = is_visible_in_tree() and not _flow_routes.is_empty()
+	var show_motion := isolation_omit != "reclamation_motion" and is_visible_in_tree() and not _flow_routes.is_empty()
+	set_process(show_motion and _motion_rate > 0)
+	_motion.visible = show_motion
 	if not is_visible_in_tree():
 		for button in _targets.values():
 			button.cancel_command_press()

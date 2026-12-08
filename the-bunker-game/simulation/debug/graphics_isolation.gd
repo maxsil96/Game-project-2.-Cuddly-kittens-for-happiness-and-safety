@@ -23,6 +23,15 @@ const CASES := [
 	{"id": "warehouse_native_rails", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "native_rails"},
 	{"id": "warehouse_frozen_repeat", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "none"},
 ]
+# Temporary active-production comparison, separate from the idle protocol.
+const STRESS_CASES := [
+	{"id": "reclamation_stress_1x", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": false, "omit": "none", "rate": 1},
+	{"id": "reclamation_stress_5x", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": false, "omit": "none", "rate": 5},
+	{"id": "reclamation_stress_frozen", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": true, "omit": "none", "rate": 1},
+	{"id": "reclamation_stress_5x_no_motion", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": false, "omit": "reclamation_motion", "rate": 5},
+	{"id": "reclamation_stress_5x_repeat", "page": "logistics_reclamation", "bucket": "reclamation.native", "frozen": false, "omit": "none", "rate": 5},
+]
+var _cases: Array
 var index := 0
 var rows: Array[Dictionary] = []
 var error := ""
@@ -36,8 +45,14 @@ var _rail_backend := ""
 var _lettering_backend := ""
 var _mimic_backend := ""
 
+func _init(stress: bool = false) -> void:
+	_cases = STRESS_CASES if stress else CASES
+
+func case_count() -> int:
+	return _cases.size()
+
 func current() -> Dictionary:
-	return CASES[index] if index < CASES.size() else {}
+	return _cases[index] if index < _cases.size() else {}
 
 func begin(now: int, rail_backend: String = "", lettering_backend: String = "", mimic_backend: String = "") -> void:
 	_rail_backend = rail_backend
@@ -97,4 +112,4 @@ func tick(now: int, station_second: int, viewport: Viewport = null) -> bool:
 	return true
 
 func complete() -> bool:
-	return index == CASES.size() and error.is_empty()
+	return index == _cases.size() and error.is_empty()

@@ -140,6 +140,7 @@ func _run() -> void:
 	await _test_logistics_debug()
 	await _test_shared_graphics_comparison()
 	await _test_graphics_isolation()
+	await _test_reclamation_stress_isolation()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -4398,6 +4399,39 @@ func _test_graphics_isolation() -> void:
 	check(app._profile_result.interrupted and app._profile_result.original_station_restored
 		and ProfileReport.summary(app._profile_result).contains("GRAPHICAL ISOLATION"),
 		"Graphical isolation interruption remains exportable and labelled")
+	app.queue_free()
+	await process_frame
+
+func _test_reclamation_stress_isolation() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, true), "Stress isolation prepares real concurrent plant work")
+	if app._graphics_isolation != null:
+		var plant: ReclamationInstrument = app._logistics_page
+		check(app._graphics_isolation.case_count() == 5 and plant._flow_routes.size() == 10 and plant.mimic_backend() == "cached", "Stress fixture presents four production lines and reclamation routes")
+		var baseline: Dictionary = app._graphics_isolation_baseline
+		app._graphics_isolation.index = 1
+		app._begin_graphics_isolation_case()
+		check(app.station_session.time_rate() == 5 and app.station_session.state.export_state() == baseline, "Stress 5x starts from exact active snapshot")
+		app.station_session.advance(30.0)
+		var reading: Dictionary = app.station_session.state.reclamation_readings()
+		var concurrent := true
+		for id in ReclamationInstrument.Plant.LINES:
+			concurrent = concurrent and reading.equipment[id].status == "ACTIVE"
+		check(concurrent, "Stress workload retains four supplied strategic batches over sample")
+		app._graphics_isolation.index = 3
+		app._begin_graphics_isolation_case()
+		plant = app._logistics_page
+		check(app.station_session.time_rate() == 5 and app.station_session.state.export_state() == baseline and not plant._motion.visible and not plant.is_processing() and plant._registers.visible, "Stress motion omission isolates only presentation")
+		app._dispatch(7)
+		check(app.station_session.state == original and original.export_state() == initial and app._profile_result.case == "reclamation_stress", "Stress cancellation restores exact original station and labels export")
 	app.queue_free()
 	await process_frame
 

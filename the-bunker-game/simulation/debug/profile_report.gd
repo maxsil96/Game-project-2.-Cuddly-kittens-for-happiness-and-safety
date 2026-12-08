@@ -174,7 +174,7 @@ static func _isolation_summary(result: Dictionary) -> String:
 		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")],
 		"GPU: %s / %s / %s / window %s / cap %s / VSync %s" % [result.get("gpu", ""), result.get("rendering_method", ""), result.get("rendering_driver", ""), result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_reported", "")],
 		"Interrupted: %s / original station restored: %s / %s" % [result.get("interrupted", true), result.get("original_station_restored", false), result.get("error", "")],
-		"Same fresh idle fixture per case, fixed 1x, 1.5 s warmup / 5 s sample. No simulation timing instrumentation.",
+		"Same restored fixture per case: %s. Case-specific rate; 1.5 s warmup / 5 s sample. No simulation timing instrumentation." % result.get("fixture", {}).get("scenario", "fresh idle station"),
 		"Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.",
 		"CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)"]
 	for row in result.get("isolation", []):
@@ -183,7 +183,7 @@ static func _isolation_summary(result: Dictionary) -> String:
 			row.id, row.mean_fps, float(graph.get("p50_us", 0)) / 1000.0, float(graph.get("p95_us", 0)) / 1000.0,
 			float(graph.get("p99_us", 0)) / 1000.0, float(graph.get("max_gap_us", 0)) / 1000.0, row.advanced_seconds,
 			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
-	lines.append("Omissions are independent frozen comparisons; differences are not additive. Capped samples cannot establish headroom.")
+	lines.append("Omissions are independent comparisons; differences are not additive. Capped samples cannot establish headroom.")
 	return "\n".join(lines) + "\n"
 
 static func _shared_graphics_summary(result: Dictionary) -> String:

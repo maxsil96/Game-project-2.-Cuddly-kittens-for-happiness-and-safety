@@ -1795,7 +1795,7 @@ func _valid_handler_delivery_boundary(order: Dictionary, saved_logistics: Dictio
 				return false
 			if mission.has("delivery_route"):
 				var deadline := Logistics.mission_work_end(mission) + Logistics.DELIVERY_WAIT_SECONDS
-				var installed_by_deadline := order.phase == MaterialOrder.LOCAL_CONSUMED and warehouse.valid_local_replacement_custody(order.diagnosis_at, true, deadline)
+				var installed_by_deadline: bool = order.phase == MaterialOrder.LOCAL_CONSUMED and warehouse.valid_local_replacement_custody(order.diagnosis_at, true, deadline)
 				if (mission.delivery_route == Logistics.DELIVERY_ROUTE_SCRAP) != installed_by_deadline:
 					return false
 			if order.supply_source != Logistics.SOURCE_ORDINARY:

@@ -27,6 +27,7 @@ var _tie_commanded_closed := false
 const TIE_SERVICE_TARGET := "BT-01"
 const TIE_REPAIR_CATEGORY := "ELECTRICAL"
 const TIE_REPAIR_UNITS := 5 # Provisional contact-assembly replacement cost.
+const TIE_RECOVERED_UNITS := 5 # Damaged electrical units from the removed assembly.
 const TIE_WELD_FINDING := "CONTACT WELDED CLOSED"
 const TIE_CLEAR_FINDING := "NO WELD DETECTED"
 # Received evidence is historical and never derived from latent condition.

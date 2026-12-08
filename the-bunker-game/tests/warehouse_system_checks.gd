@@ -247,7 +247,7 @@ static func _test_recovery_paths(check: Callable) -> void:
 	check.call(session.warehouse_command("enable", "DCK-01").accepted,
 		"Warehouse operator restores clearing dock")
 	var saved := state.export_state()
-	var restored_state := State.new()
+	var restored_state := State.new(null, false)
 	var problem := restored_state.restore_candidate(saved)
 	check.call(problem.is_empty(), "Warehouse dual recovery station restore: " + problem)
 	state.advance(1.0)
@@ -713,10 +713,11 @@ static func _test_periodic_local_inspections(check: Callable) -> void:
 	check.call(inspected and owner.export_state().inventory.dispatch[M] == 20
 		and owner.export_state().parking[H1].mode == "PARKED",
 		"Warehouse due handler delivers first batch and parks for inspection before taking another")
-	var state := State.new()
+	# Isolate scheduled idle warehouse inspection from commissioned supply traffic.
+	var state := State.new(null, false)
 	state.advance(float(due))
 	var snapshot := state.export_state()
-	var station_restored := State.new()
+	var station_restored := State.new(null, false)
 	var problem := station_restored.restore_candidate(snapshot)
 	check.call(snapshot.warehouse.maintenance[H1].phase == "ROUTINE"
 		and state.electrical.consumer_reading(dock).requested_kw == Warehouse.DOCK_ACTIVE_KW
@@ -860,8 +861,8 @@ static func _test_local_recovery_evidence(check: Callable) -> void:
 # Paired station run covers changes that must invalidate the idle proof:
 # electrical supply, elapsed inspection deadline, input, and restored state.
 static func _test_idle_demand_reuse(check: Callable) -> void:
-	var optimized := State.new()
-	var reference := State.new()
+	var optimized := State.new(null, false)
+	var reference := State.new(null, false)
 	reference.warehouse.force_uncached_demand_for_test = true
 	reference.electrical.force_linear_consumer_lookup_for_test = true
 	var before := optimized.export_state()
@@ -903,7 +904,7 @@ static func _test_idle_demand_reuse(check: Callable) -> void:
 		and not optimized.warehouse.local_inspection_reading(H2, {}).last.is_empty(),
 		"Warehouse idle reuse fixture actually exercises custody and both scheduled inspections")
 	var snapshot := optimized.export_state()
-	var restored := State.new()
+	var restored := State.new(null, false)
 	var problem := restored.restore_candidate(snapshot)
 	check.call(problem.is_empty() and restored.export_state() == snapshot
 		and restored.electrical.readings() == optimized.electrical.readings(),

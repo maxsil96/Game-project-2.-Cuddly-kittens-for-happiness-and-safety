@@ -143,6 +143,9 @@ func _run() -> void:
 	await _test_long_range_overview()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
+	# This legacy cross-instrument suite asserts stable electrical flow;
+	# normal commissioned production has independent station coverage.
+	app.station_session.state = State.new(TimingFixture.new(), false)
 	root.add_child(app)
 	await process_frame
 	app.preferences.path = path

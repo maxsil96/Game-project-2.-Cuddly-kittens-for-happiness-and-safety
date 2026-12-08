@@ -388,7 +388,7 @@ static func _check_normal_production(check: Callable) -> void:
 	var saved := station.export_state()
 	check.call(saved.reclamation.finished == _counts(0) and saved.reclamation.next_handoff == 1, "Normal plant creates no cargo before strategic delay")
 	station.advance(1.0)
-	var active := station.export_state().reclamation
+	var active: Dictionary = station.export_state().reclamation
 	var strategic := false
 	for id in Plant.LINES:
 		strategic = strategic or active.machines[id].work.get("mode") == "STRATEGIC"

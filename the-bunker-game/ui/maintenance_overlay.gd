@@ -187,6 +187,13 @@ func _zone_at(point: Vector2) -> Dictionary:
 	if factor <= 0.0:
 		return {}
 	var virtual_point := (point - _origin()) / factor
+	# Explicit nested hit regions take precedence over their containing
+	# assembly. Return the canonical zone, retaining a stable popup anchor.
+	for zone in _zones:
+		if zone.has("alternate_rect"):
+			var alternate: Rect2 = zone.alternate_rect
+			if alternate.has_point(virtual_point):
+				return zone
 	for zone in _zones:
 		if zone.get("header_space", false):
 			if zone.rect.has_point(point / _header_scale()):
@@ -345,6 +352,12 @@ func _draw() -> void:
 		draw_rect(rect, ink if hot else accent, false, 1.6 if hot else 0.8)
 		if not String(zone.get("destination", "")).is_empty():
 			draw_string(font, rect.position + Vector2(3, 11), ">", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
+	# Draw nested regions after their surrounding assemblies.
+	for zone in _zones:
+		if zone.has("alternate_rect"):
+			var rect: Rect2 = zone.alternate_rect
+			var hot: bool = zone.key == _hover or zone.key == selected_key
+			draw_rect(rect.grow(-1.0), ink if hot else accent, false, 1.6 if hot else 0.8)
 	draw_set_transform(Vector2.ZERO)
 
 func _right_text(canvas: Control, font: Font, right: float, y: float, value: String, ink: Color, font_size: int = 12) -> void:

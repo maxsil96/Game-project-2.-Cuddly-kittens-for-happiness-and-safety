@@ -320,15 +320,24 @@ func set_maintenance_mode(enabled: bool) -> void:
 			_maintenance.service_requested.connect(func(kind: String, target: String) -> void:
 				maintenance_service_requested.emit(kind, target))
 		_maintenance.set_active(true)
-		# Stable handler supervision headers remain selectable even during
-		# movement or telemetry loss, without frame-dependent popup bindings.
-		var zones: Array[Dictionary] = []
-		for target in Model.EXTERNAL_TARGETS:
-			var key: String = "panel:" + target if target in Model.Inventory.HANDLERS else target
-			zones.append({"key": key, "target": target, "rect": _hits[key]})
-		_maintenance.set_zones(zones)
+		_sync_maintenance_zones()
 	else:
 		_maintenance.set_active(false)
+
+# Keep the stable supervision header as the canonical selection/popup
+# anchor. A confirmed parked handler also owns its nested dock-bay hit
+# region. This is observation-driven, never tied to animated carriage poses.
+func _sync_maintenance_zones() -> void:
+	var zones: Array[Dictionary] = []
+	for target in Model.EXTERNAL_TARGETS:
+		var key: String = "panel:" + target if target in Model.Inventory.HANDLERS else target
+		var zone := {"key": key, "target": target, "rect": _hits[key]}
+		if target in Model.Inventory.HANDLERS:
+			var entry := _equipment(target)
+			if entry.get("parked", false) and hit_buttons[target].visible:
+				zone["alternate_rect"] = dock_bay_rect(Model.Inventory.HANDLERS.find(target))
+		zones.append(zone)
+	_maintenance.set_zones(zones)
 
 func close_maintenance_popup() -> bool:
 	return maintenance_active() and _maintenance.close_popup()
@@ -725,6 +734,7 @@ func _sync_dynamic() -> void:
 			button.text = caption
 	_layout_hits()
 	if maintenance_active():
+		_sync_maintenance_zones()
 		_refresh_maintenance_details(_maintenance.selected_target)
 	if capture != null:
 		capture.end_scope()

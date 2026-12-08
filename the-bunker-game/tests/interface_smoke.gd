@@ -3975,6 +3975,24 @@ func _test_warehouse() -> void:
 	_tap_button_signals(control)
 	check(original.warehouse.export_state() == initial.warehouse, "Warehouse independent enable/disable returns owner to baseline")
 	check(view._dock_engaged == [true, true], "Warehouse restored idle handler re-engages its dock art")
+	# Parked handlers have a nested physical hit region as well as a stable
+	# panel target. The outer dock remains independently selectable.
+	app._set_maintenance_mode(true)
+	var parked_overlay = view._maintenance
+	var parked_snapshot := original.export_state()
+	for index in range(2):
+		var origin: Vector2 = parked_overlay.get_global_rect().position + parked_overlay._origin()
+		var scale: float = parked_overlay._factor()
+		var handler: String = WarehousePage.Model.Inventory.HANDLERS[index]
+		var dock: String = WarehousePage.Model.DOCKS[index]
+		_comms_click(origin + WarehousePage.dock_bay_rect(index).get_center() * scale)
+		check(parked_overlay.selected_target == handler and parked_overlay.selected_key == "panel:" + handler, "Parked handler artwork selects canonical handler target")
+		parked_overlay.close_popup()
+		_comms_click(origin + (WarehousePage.dock_art_rect(index).position + Vector2(10, 26)) * scale)
+		check(parked_overlay.selected_target == dock, "Exposed dock body selects dock rather than nested handler")
+		parked_overlay.close_popup()
+	check(original.export_state() == parked_snapshot, "Parked handler/dock selections do not mutate simulation")
+	app._set_maintenance_mode(false)
 	# Preserve the original live station through the existing test-session boundary.
 	var before_test := original.export_state()
 	app._dispatch(6)
@@ -4362,17 +4380,25 @@ func _test_warehouse() -> void:
 		"Warehouse dual recovery restores original station exactly")
 	# Both material presets must pass the real DEBUG action gate, not
 	# merely a direct StationSession fixture call.
-	var handler_started := _press_config_button(app, "HANDLER PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_material_recovery" and session.state != original
+	var handler_started: bool = _press_config_button(app, "HANDLER PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_material_recovery" and session.state != original
 	check(handler_started, "HANDLER PARTS button opens isolated live warehouse")
 	if handler_started:
 		await process_frame
 		var handler_fixture: Dictionary = session.state.warehouse.export_state()
 		check(handler_fixture.replacement_required and handler_fixture.faults["HND-01"] and not handler_fixture.enabled["DSP-01"] and not handler_fixture.accessible["MECHANICAL"], "HANDLER PARTS launches actual blocked replacement fixture")
 		check(app.shell.time_status.text.begins_with("TEST / ") and not session.is_config_paused(), "HANDLER PARTS resumes with global test marker")
+		session.advance(float(WarehousePage.Model.LOCAL_INSPECTION_SECONDS))
+		view = app._logistics_page
+		app._set_maintenance_mode(true)
+		var handler_overlay = view._maintenance
+		var handler_point: Vector2 = handler_overlay.get_global_rect().position + handler_overlay._origin() + WarehousePage.dock_bay_rect(0).get_center() * handler_overlay._factor()
+		_comms_click(handler_point)
+		check(handler_overlay.selected_target == "HND-01" and handler_overlay.action_available("EMERGENCY", "HND-01"), "Parked failed handler can be selected and emergency delivery authorized")
+		app._set_maintenance_mode(false)
 		app._dispatch(6)
 		app._open_debug_view()
 		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "HANDLER PARTS restores suspended station")
-	var material_started := _press_config_button(app, "MAT. TRANSFER") and app.page == "logistics_material" and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
+	var material_started: bool = _press_config_button(app, "MAT. TRANSFER") and app.page == "logistics_material" and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
 	check(material_started, "MAT. TRANSFER button opens isolated live material instrument")
 	if material_started:
 		await process_frame

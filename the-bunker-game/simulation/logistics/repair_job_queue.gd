@@ -14,7 +14,7 @@ func has_jobs() -> bool:
 
 func job_for(target: String) -> Dictionary:
 	for job in _jobs:
-		if job.target == target:
+		if job.target == target and not job.superseded:
 			return job.duplicate()
 	return {}
 
@@ -35,7 +35,7 @@ func plan_shipment(available: Dictionary, capacity: int) -> Array[Dictionary]:
 	if capacity <= 0:
 		return result
 	for job in _jobs:
-		if job.lot_serial != 0:
+		if job.lot_serial != 0 or job.emergency or job.superseded:
 			continue
 		if category.is_empty():
 			var limit := mini(capacity, int(available.get(job.category, 0)))
@@ -51,20 +51,56 @@ func plan_shipment(available: Dictionary, capacity: int) -> Array[Dictionary]:
 func waiting_jobs() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for job in _jobs:
-		if job.lot_serial == 0:
+		if job.lot_serial == 0 and not job.emergency and not job.superseded:
 			result.append(job.duplicate())
 	return result
 
-func can_authorize(target: String) -> bool:
-	return _next_id < SERIAL_LIMIT and _jobs.size() < MAX_JOBS and job_for(target).is_empty()
+func has_emergency() -> bool:
+	for job in _jobs:
+		if job.emergency:
+			return true
+	return false
 
-func authorize(target: String, procedure: String, category: String, units: int, diagnosis_at: int, now: int) -> int:
-	if not can_authorize(target) or target.is_empty() or procedure.is_empty() or category.is_empty() or units < 1 or units > 20 or diagnosis_at < 0 or diagnosis_at > now:
+func can_authorize(target: String) -> bool:
+	var ordinary := 0
+	for job in _jobs:
+		if not job.emergency:
+			ordinary += 1
+	return _next_id < SERIAL_LIMIT and ordinary < MAX_JOBS and job_for(target).is_empty()
+
+func can_authorize_emergency(target: String) -> bool:
+	if has_emergency() or _next_id >= SERIAL_LIMIT:
+		return false
+	# Existing ordinary intent can be converted or superseded.
+	var existing := job_for(target)
+	return existing.is_empty() or not existing.emergency
+
+func authorize(target: String, procedure: String, category: String, units: int, diagnosis_at: int, now: int, emergency: bool = false) -> int:
+	if (not can_authorize_emergency(target) if emergency else not can_authorize(target)) or not job_for(target).is_empty() or target.is_empty() or procedure.is_empty() or category.is_empty() or units < 1 or units > 20 or diagnosis_at < 0 or diagnosis_at > now:
 		return 0
 	var id := _next_id
 	_next_id += 1
-	_jobs.append({"id": id, "target": target, "procedure": procedure, "category": category, "units": units, "diagnosis_at": diagnosis_at, "requested_at": now, "lot_serial": 0})
+	_jobs.append({"id": id, "target": target, "procedure": procedure, "category": category, "units": units, "diagnosis_at": diagnosis_at, "requested_at": now, "lot_serial": 0, "emergency": emergency, "superseded": false})
 	return id
+
+# Only after physical emergency admission succeeds. Unallocated or released
+# ordinary intent retains its ID; committed canceled custody retains the
+# old ID while a new authorization owns emergency work.
+func convert_to_emergency(id: int) -> bool:
+	if has_emergency():
+		return false
+	for job in _jobs:
+		if job.id == id and not job.superseded:
+			job.emergency = true
+			return true
+	return false
+
+func supersede(id: int) -> bool:
+	for job in _jobs:
+		if job.id == id and job.lot_serial > 0 and not job.emergency and not job.superseded:
+			job.superseded = true
+			return true
+	return false
 
 # Replacement of an uncommitted lot by emergency fulfillment preserves
 # its authorization identity, but the new physical lot gets a new serial.
@@ -117,14 +153,16 @@ func export_state() -> Dictionary:
 	return {"next_id": _next_id, "jobs": _jobs.duplicate(true)}
 
 func restore_state(snapshot: Dictionary, start: int, now: int) -> bool:
-	if snapshot.size() != 2 or not snapshot.get("next_id") is int or snapshot.next_id < 1 or snapshot.next_id > SERIAL_LIMIT or not snapshot.get("jobs") is Array or snapshot.jobs.size() > MAX_JOBS:
+	if snapshot.size() != 2 or not snapshot.get("next_id") is int or snapshot.next_id < 1 or snapshot.next_id > SERIAL_LIMIT or not snapshot.get("jobs") is Array or snapshot.jobs.size() > MAX_JOBS + 1:
 		return false
 	var previous_id := 0
 	var previous_time := start
 	var targets := {}
 	var groups := {}
+	var ordinary := 0
+	var emergency_count := 0
 	for job in snapshot.jobs:
-		if not job is Dictionary or job.size() != 8 or not job.get("id") is int or job.id <= previous_id or job.id >= snapshot.next_id or not job.get("target") is String or job.target.is_empty() or targets.has(job.target) or not job.get("procedure") is String or job.procedure.is_empty() or not job.get("category") is String or job.category.is_empty() or not job.get("units") is int or job.units < 1 or job.units > 20 or not job.get("diagnosis_at") is int or not job.get("requested_at") is int or job.diagnosis_at < start or job.diagnosis_at > job.requested_at or job.requested_at < previous_time or job.requested_at > now or not job.get("lot_serial") is int or job.lot_serial < 0 or job.lot_serial >= SERIAL_LIMIT:
+		if not job is Dictionary or job.size() != 10 or not job.get("emergency") is bool or not job.get("superseded") is bool or not job.get("id") is int or job.id <= previous_id or job.id >= snapshot.next_id or not job.get("target") is String or job.target.is_empty() or (not job.superseded and targets.has(job.target)) or not job.get("procedure") is String or job.procedure.is_empty() or not job.get("category") is String or job.category.is_empty() or not job.get("units") is int or job.units < 1 or job.units > 20 or not job.get("diagnosis_at") is int or not job.get("requested_at") is int or job.diagnosis_at < start or job.diagnosis_at > job.requested_at or job.requested_at < previous_time or job.requested_at > now or not job.get("lot_serial") is int or job.lot_serial < 0 or job.lot_serial >= SERIAL_LIMIT:
 			return false
 		if job.lot_serial > 0:
 			var group: Dictionary = groups.get(job.lot_serial, {"category": job.category, "units": 0})
@@ -134,7 +172,18 @@ func restore_state(snapshot: Dictionary, start: int, now: int) -> bool:
 			if group.units > 20:
 				return false
 			groups[job.lot_serial] = group
-		targets[job.target] = true
+		if job.superseded and (job.emergency or job.lot_serial == 0):
+			return false
+		if job.emergency:
+			emergency_count += 1
+			if emergency_count > 1 or job.lot_serial == 0:
+				return false
+		else:
+			ordinary += 1
+			if ordinary > MAX_JOBS:
+				return false
+		if not job.superseded:
+			targets[job.target] = true
 		previous_id = job.id
 		previous_time = job.requested_at
 	_next_id = snapshot.next_id

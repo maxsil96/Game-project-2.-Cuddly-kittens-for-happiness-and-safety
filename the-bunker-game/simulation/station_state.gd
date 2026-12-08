@@ -69,6 +69,7 @@ const RECOVERED_TERMINAL := "RETURN TERMINAL"
 const RECOVERED_ACCEPTED := "RETURN PROCESSED"
 # Single bounded ordinary fulfillment order. No drone is reserved here.
 var material_order := MaterialOrder.new()
+var emergency_material := MaterialOrder.new()
 var repair_jobs := RepairJobs.new()
 # Independent ordinary mission/local/parked-return custody, one record
 # per supported procedure. The outbound owner retains the serial source.
@@ -267,6 +268,9 @@ func _reclamation_capacity_inputs() -> Dictionary:
 	var returning := material_order.return_claim()
 	if not returning.is_empty() and not material_order.matching_receipt(warehouse):
 		capacity.allowance[returning.category] -= returning.units
+	var emergency_claim := emergency_material.return_claim()
+	if not emergency_claim.is_empty():
+		capacity.allowance[emergency_claim.category] -= emergency_claim.units
 	for cargo: MaterialOrder in _material_assignments.values():
 		var claim := cargo.return_claim()
 		if not claim.is_empty():
@@ -350,6 +354,8 @@ func _contact_return_active() -> bool:
 	return not _recovered_contact.is_empty() and _recovered_contact.phase != RECOVERED_ACCEPTED
 
 func material_for_target(target: String) -> MaterialOrder:
+	if emergency_material.target_id() == target:
+		return emergency_material
 	if _material_assignments.has(target):
 		return _material_assignments[target]
 	return material_order if material_order.target_id() == target else null
@@ -534,7 +540,7 @@ func _retire_released_repair_job() -> void:
 		if not cargo.has_order():
 			_material_assignments.erase(target)
 	for job in repair_jobs.bound_jobs():
-		if material_order.includes_job(job.id):
+		if material_order.includes_job(job.id) or emergency_material.includes_job(job.id):
 			continue
 		var cargo: MaterialOrder = _material_assignments.get(job.target)
 		if cargo == null or not cargo.includes_job(job.id):
@@ -545,6 +551,12 @@ func _retire_released_repair_job() -> void:
 # then take priority at the next vacant MAT-01/return-carrier boundary.
 func _admit_parked_material_return() -> void:
 	if material_order.has_order():
+		return
+	# Transitional rack-return path; D2 replaces this with direct return.
+	if emergency_material.live_order_status() == MaterialOrder.RETURN_WAIT:
+		var record := emergency_material.take_parked_return()
+		var accepted := material_order.accept_parked_return(record)
+		assert(accepted, "Emergency unused lot lost its return identity")
 		return
 	for job in repair_jobs.bound_jobs():
 		var cargo: MaterialOrder = _material_assignments.get(job.target)
@@ -604,16 +616,13 @@ func handler_material_availability(emergency: bool) -> Dictionary:
 		return {"available": false, "reason": "NO LOCAL REPLACEMENT DIAGNOSIS"}
 	var target := Warehouse.REPLACEMENT_TARGET
 	var source := material_order.emergency_source(requirement.category, requirement.units, warehouse) if emergency else Logistics.SOURCE_ORDINARY
-	var existing := repair_jobs.job_for(target)
 	if emergency:
-		# Preserve the old emergency exclusivity until the protected
-		# channel is installed. Ordinary mission custody is independent.
-		if not _material_assignments.is_empty():
-			return {"available": false, "reason": "MATERIAL ORDER ACTIVE"}
-		if existing.is_empty() and not repair_jobs.can_authorize(target):
-			return {"available": false, "reason": "REPAIR QUEUE FULL"}
-		if not material_order.can_begin_emergency(target, requirement.category, requirement.units, warehouse, source):
-			return {"available": false, "reason": "MATERIAL ORDER ACTIVE"}
+		if emergency_material.has_order() or not repair_jobs.can_authorize_emergency(target) or material_order.next_serial() >= MaterialOrder.SERIAL_LIMIT:
+			return {"available": false, "reason": "EMERGENCY CHANNEL ACTIVE OR EXHAUSTED"}
+		if _material_assignments.has(target):
+			return {"available": false, "reason": "TARGET ALREADY ASSIGNED"}
+		if not emergency_material.can_begin_emergency(target, requirement.category, requirement.units, warehouse, source, true):
+			return {"available": false, "reason": "EMERGENCY SUPPLY UNAVAILABLE"}
 	else:
 		if not repair_jobs.can_authorize(target):
 			return {"available": false, "reason": "REPAIR JOB ACTIVE OR QUEUE FULL"}
@@ -638,11 +647,39 @@ func request_handler_material(emergency: bool) -> Dictionary:
 	var assigned := logistics.request_service(Logistics.REPAIR, target, scenario_seconds(), logistics_allocation(), _handler_delivery_authorization, true, true, source)
 	if assigned.is_empty():
 		return {}
-	var id := _authorize_repair_job(target, requirement) if existing.is_empty() else int(existing.id)
+	# A successful launch supersedes only this procedure's ordinary
+	# authorization. A committed allocation retains its old identity
+	# and physical return obligation, never becomes emergency cargo.
+	var id := 0
+	if not existing.is_empty():
+		if existing.lot_serial == 0:
+			id = existing.id
+		elif material_order.includes_job(existing.id):
+			if not material_order.is_shared_shipment() and material_order.can_cancel_uncommitted(warehouse):
+				var released := material_order.cancel_uncommitted(warehouse)
+				assert(released)
+				id = existing.id
+			else:
+				var canceled := material_order.allocation_canceled(existing.id) or material_order.cancel_allocation(existing.id, warehouse)
+				assert(canceled)
+				# Cancellation may have released the entire uncommitted lot.
+				if not material_order.includes_job(existing.id):
+					id = existing.id
+				else:
+					var superseded := repair_jobs.supersede(existing.id)
+					assert(superseded)
+	if id > 0:
+		var converted := repair_jobs.convert_to_emergency(id)
+		assert(converted)
+	else:
+		id = repair_jobs.authorize(target, _repair_procedure(target), requirement.category, requirement.units, requirement.diagnosis_at, scenario_seconds(), true)
 	assert(id > 0, "Validated emergency authorization lost its job identity")
-	var bound := material_order.begin_emergency(target, requirement.category, requirement.units, requirement.diagnosis_at, warehouse, assigned, id)
+	# The shared serial space remains owned by the ordinary coordinator.
+	emergency_material.advance_serial_to(material_order.next_serial())
+	var bound := emergency_material.begin_emergency(target, requirement.category, requirement.units, requirement.diagnosis_at, warehouse, assigned, id, true)
 	assert(bound, "Validated emergency delivery lost its material authorization")
-	var linked := repair_jobs.bind(id, material_order.lot_serial()) if bound else false
+	material_order.advance_serial_to(emergency_material.next_serial())
+	var linked := repair_jobs.bind(id, emergency_material.lot_serial()) if bound else false
 	assert(linked, "Emergency delivery lost reciprocal job identity")
 	if not linked:
 		return {}
@@ -650,13 +687,13 @@ func request_handler_material(emergency: bool) -> Dictionary:
 	return assigned
 
 func _extract_emergency_material(target: String, mission: Dictionary) -> bool:
-	return target == Warehouse.REPLACEMENT_TARGET and material_order.target_id() == target and material_order.extract_emergency(warehouse, mission)
+	return target == Warehouse.REPLACEMENT_TARGET and emergency_material.target_id() == target and emergency_material.extract_emergency(warehouse, mission)
 
 # Fleet admission remains the real owner boundary, including target
 # conflicts, reporting, readiness, endurance and recovered-contact space.
 func _request_staged_allocation(job: Dictionary, now: int) -> Dictionary:
 	var target: String = job.target
-	if _material_assignments.has(target) or not logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP)):
+	if job.get("superseded", false) or job.get("emergency", false) or emergency_material.target_id() == target or _material_assignments.has(target) or not logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP)):
 		return {}
 	var local_delivery := target == Warehouse.REPLACEMENT_TARGET
 	var authorization := _handler_delivery_authorization if local_delivery else equipment_service_authorization
@@ -755,7 +792,7 @@ func equipment_service_reading(target: String) -> Dictionary:
 		if not requirement.is_empty():
 			reading["material_requirement"] = {"category": requirement.category, "units": requirement.units}
 	var job := repair_jobs.job_for(target)
-	var assigned_cargo: MaterialOrder = _material_assignments.get(target)
+	var assigned_cargo: MaterialOrder = emergency_material if emergency_material.target_id() == target else _material_assignments.get(target)
 	if assigned_cargo != null:
 		var delivered := electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP)
 		if logistics.material_pickup_available(delivered):
@@ -769,7 +806,7 @@ func equipment_service_reading(target: String) -> Dictionary:
 		if job.lot_serial == 0:
 			# Accepted operator intent, not hidden progress or equipment truth.
 			reading["material_order"] = {"phase": "QUEUED", "category": job.category, "units": job.units}
-		elif material_order.includes_job(job.id) and material_order.is_shared_shipment():
+		elif assigned_cargo == null and material_order.includes_job(job.id) and material_order.is_shared_shipment():
 			var material := logistics_material_reading()
 			var phase: String = material.get("order", {}).get("phase", "MATERIAL STATUS UNCONFIRMED")
 			if job.id in material.get("order", {}).get("canceled_jobs", []):
@@ -818,6 +855,9 @@ func logistics_material_reading() -> Dictionary:
 			var cargo: MaterialOrder = _material_assignments.get(job.target)
 			if cargo != null:
 				assignments.append(cargo.reading(repair_reporting))
+		if emergency_material.has_order():
+			result["emergency"] = emergency_material.reading(repair_reporting)
+			assignments.append(result.emergency.duplicate(true))
 		result["assignments"] = assignments
 		# Preserve the old single-order instrument when there is no
 		# inbound container. The full multi-job UI is a later pass.
@@ -1183,16 +1223,18 @@ func advance(seconds: float) -> void:
 				_acquire_equipment_finding, _receive_equipment_inspection,
 				_complete_equipment_repair, _receive_equipment_outcome, external_targets, _extract_emergency_material)
 			assert(logistics_advanced, "Invalid logistics interval allocation")
-			if material_order.live_order_status() == MaterialOrder.FAILED_RETURN:
+			if emergency_material.live_order_status() == MaterialOrder.FAILED_RETURN:
 				# Depot handoff ends 30 s before bay arrival.
 				var return_mission := logistics.repair_mission_for(Warehouse.REPLACEMENT_TARGET, Logistics.RETURN_SECONDS)
 				if return_mission.get("supply_source") == Logistics.SOURCE_DEPOT:
-					var returned := material_order.finish_depot_return(return_mission)
+					var returned := emergency_material.finish_depot_return(return_mission)
 					assert(returned, "Depot return lost its material identity")
-			if material_order.live_order_status() in [MaterialOrder.FAILED_RETURN, MaterialOrder.DEPOT_RETURNED]:
-				material_order.finish_failed_return(logistics.has_mission(material_order.cargo_drone()))
-			if material_order.live_order_status() in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED]:
-				material_order.finish_local_delivery_return(logistics.has_mission(material_order.cargo_drone()))
+				elif not logistics.has_mission(emergency_material.cargo_drone()):
+					emergency_material.park_failed_assignment(false)
+			if emergency_material.live_order_status() == MaterialOrder.DEPOT_RETURNED:
+				emergency_material.finish_failed_return(logistics.has_mission(emergency_material.cargo_drone()))
+			if emergency_material.live_order_status() in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED]:
+				emergency_material.finish_local_delivery_return(logistics.has_mission(emergency_material.cargo_drone()))
 			for cargo: MaterialOrder in _material_assignments.values():
 				cargo.park_failed_assignment(logistics.has_mission(cargo.cargo_drone()))
 				cargo.finish_local_delivery_return(logistics.has_mission(cargo.cargo_drone()))
@@ -1293,7 +1335,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "material_assignments", "repair_jobs", "recovered_contact"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "emergency_material", "material_assignments", "repair_jobs", "recovered_contact"]
 
 func _export_material_assignments() -> Dictionary:
 	var result := {}
@@ -1315,7 +1357,7 @@ func export_state() -> Dictionary:
 		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
 		"logistics": logistics.export_state(), "warehouse": warehouse.export_state(),
 		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate(),
-		"reclamation_return": _reclamation_return.duplicate(true), "material_order": material_order.export_state(), "material_assignments": _export_material_assignments(), "repair_jobs": repair_jobs.export_state(),
+		"reclamation_return": _reclamation_return.duplicate(true), "material_order": material_order.export_state(), "emergency_material": emergency_material.export_state(), "material_assignments": _export_material_assignments(), "repair_jobs": repair_jobs.export_state(),
 		"recovered_contact": _recovered_contact.duplicate()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
@@ -1375,8 +1417,10 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID LOGISTICS STATE"
 	if not warehouse.restore_state(snapshot.warehouse, now):
 		return "INVALID WAREHOUSE STATE"
-	if not material_order.restore_state(snapshot.material_order, warehouse, Electrical.TIE_SERVICE_TARGET, _reclamation_production):
+	if not material_order.restore_state(snapshot.material_order, warehouse, Electrical.TIE_SERVICE_TARGET, _reclamation_production, false, "ordinary"):
 		return "INCONSISTENT REPAIR MATERIAL ORDER OR DISPATCH"
+	if not emergency_material.restore_state(snapshot.emergency_material, warehouse, Electrical.TIE_SERVICE_TARGET, _reclamation_production, false, "emergency") or emergency_material.next_serial() > material_order.next_serial() or (emergency_material.has_order() and emergency_material.lot_serial() == material_order.lot_serial()):
+		return "INCONSISTENT EMERGENCY MATERIAL CUSTODY"
 	if not _restore_material_assignments(snapshot.material_assignments):
 		return "INCONSISTENT ASSIGNED MATERIAL CUSTODY"
 	if not repair_jobs.restore_state(snapshot.repair_jobs, SCENARIO_START_SECONDS, now) or not _valid_repair_job_boundary(snapshot.material_order.order):
@@ -1438,11 +1482,13 @@ func _restore_material_assignments(saved: Dictionary) -> bool:
 	var serials := {}
 	if material_order.has_order():
 		serials[material_order.lot_serial()] = true
+	if emergency_material.has_order():
+		serials[emergency_material.lot_serial()] = true
 	for target in saved:
 		var record: Variant = saved[target]
 		if target not in [Electrical.TIE_SERVICE_TARGET, Warehouse.REPLACEMENT_TARGET] or not record is Dictionary or record.get("target") != target or not record.get("serial") is int or record.serial < 1 or record.serial >= material_order.next_serial() or serials.has(record.serial):
 			return false
-		if not record.get("job_id") is int or material_order.includes_job(record.job_id):
+		if not record.get("job_id") is int or material_order.includes_job(record.job_id) or emergency_material.target_id() == target:
 			return false
 		var cargo := MaterialOrder.new()
 		if not cargo.restore_state({"next_serial": int(record.serial) + 1, "order": record, "depot_input": 0, "depot_returned": 0}, warehouse, Electrical.TIE_SERVICE_TARGET, _reclamation_production, true):
@@ -1456,7 +1502,7 @@ func _valid_repair_job_boundary(order: Dictionary) -> bool:
 		return false
 	if order.get("supply_source") == Logistics.SOURCE_ORDINARY and order.get("phase") in [MaterialOrder.CARRIED, MaterialOrder.FAILED_RETURN, MaterialOrder.CONSUMED, MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED]:
 		return false
-	var records: Array[Dictionary] = [order]
+	var records: Array[Dictionary] = [order, emergency_material.export_state().order]
 	for cargo: MaterialOrder in _material_assignments.values():
 		records.append(cargo.export_state().order)
 	var by_id := {}
@@ -1482,13 +1528,17 @@ func _valid_repair_job_boundary(order: Dictionary) -> bool:
 			var job: Dictionary = by_id[entry.job_id]
 			if job.units != entry.units or job.lot_serial != record.serial or job.category != record.category:
 				return false
+			if job.emergency != (record.supply_source != Logistics.SOURCE_ORDINARY):
+				return false
+			if job.superseded and (record.supply_source != Logistics.SOURCE_ORDINARY or (not record.cancel_requested and job.id not in record.canceled_jobs)):
+				return false
 			if i == 0 and (job.target != record.target or job.diagnosis_at > record.diagnosis_at):
 				return false
 			seen[job.id] = true
 	if seen.size() != by_id.size():
 		return false
 	for job in repair_jobs.export_state().jobs:
-		if job.procedure != _repair_procedure(job.target):
+		if job.procedure != _repair_procedure(job.target) or (job.emergency and job.target != Warehouse.REPLACEMENT_TARGET):
 			return false
 		if job.target == Electrical.TIE_SERVICE_TARGET:
 			if job.category != Electrical.TIE_REPAIR_CATEGORY or job.units != Electrical.TIE_REPAIR_UNITS:

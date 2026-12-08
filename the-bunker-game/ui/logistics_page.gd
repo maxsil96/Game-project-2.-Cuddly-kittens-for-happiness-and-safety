@@ -94,10 +94,10 @@ var _live_layer: Node2D
 var _live_glyphs: Array[TransportGlyph] = []
 var _live_highlights: Array[RouteHighlight] = []
 var _live_register: ServiceRegister
-var _stock_layer: Node2D
-var _stock_glyph: TransportGlyph
-var _stock_highlight: RouteHighlight
-var _stock_glow: EndpointGlow
+var _overview_stock_layer: Node2D
+var _overview_stock_glyph: TransportGlyph
+var _overview_stock_highlight: RouteHighlight
+var _overview_stock_glow: EndpointGlow
 
 func _init(palette: String = "amber", destination: String = "logistics", preview: bool = false) -> void:
 	palette_id = palette
@@ -216,7 +216,7 @@ func _layout() -> void:
 	else:
 		_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
 		_offset = (size - CANVAS * _scale) * 0.5
-	for layer in [_body_layer, _activity_layer, _live_layer, _stock_layer, _live_register]:
+	for layer in [_body_layer, _activity_layer, _live_layer, _overview_stock_layer, _live_register]:
 		if is_instance_valid(layer):
 			_set_layer_transform(layer, _offset, _scale)
 	for index in range(ORDER.size()):
@@ -496,7 +496,7 @@ func _sync_live_traffic() -> void:
 	if instrument != "logistics" or not is_instance_valid(_live_register):
 		return
 	var observed := is_visible_in_tree() and not preview_activity
-	_sync_stock_transfer(observed)
+	_sync_overview_stock_transfer(observed)
 	var unknown_pair := UNKNOWN + " / " + UNKNOWN
 	var values: Array[String] = [unknown_pair, unknown_pair, UNKNOWN]
 	if observed:
@@ -538,48 +538,48 @@ func _sync_live_traffic() -> void:
 
 # One retained carrier and route highlight, independent of the service pool.
 # Only reported consignment progress places the glyph. No wall-clock motion.
-func _build_stock_layer() -> void:
-	_stock_layer = Node2D.new()
-	_stock_layer.name = "ObservedStockTransfer"
-	add_child(_stock_layer)
-	_set_layer_transform(_stock_layer, _offset, _scale)
-	_stock_highlight = RouteHighlight.new()
-	_stock_highlight.left = _tracks[STOCK_ROUTE].highlight_left
-	_stock_highlight.right = _tracks[STOCK_ROUTE].highlight_right
-	_stock_highlight.ink = _color("accent")
-	_stock_layer.add_child(_stock_highlight)
-	_stock_glow = EndpointGlow.new()
-	_stock_glow.ink = _color("accent")
-	_stock_layer.add_child(_stock_glow)
-	_stock_glyph = TransportGlyph.new()
-	_stock_glyph.kind = 0
-	_stock_glyph.ink = _color("text_bright")
-	_stock_glyph.background = _color("background")
-	_stock_layer.add_child(_stock_glyph)
+func _build_overview_stock_layer() -> void:
+	_overview_stock_layer = Node2D.new()
+	_overview_stock_layer.name = "ObservedStockTransfer"
+	add_child(_overview_stock_layer)
+	_set_layer_transform(_overview_stock_layer, _offset, _scale)
+	_overview_stock_highlight = RouteHighlight.new()
+	_overview_stock_highlight.left = _tracks[STOCK_ROUTE].highlight_left
+	_overview_stock_highlight.right = _tracks[STOCK_ROUTE].highlight_right
+	_overview_stock_highlight.ink = _color("accent")
+	_overview_stock_layer.add_child(_overview_stock_highlight)
+	_overview_stock_glow = EndpointGlow.new()
+	_overview_stock_glow.ink = _color("accent")
+	_overview_stock_layer.add_child(_overview_stock_glow)
+	_overview_stock_glyph = TransportGlyph.new()
+	_overview_stock_glyph.kind = 0
+	_overview_stock_glyph.ink = _color("text_bright")
+	_overview_stock_glyph.background = _color("background")
+	_overview_stock_layer.add_child(_overview_stock_glyph)
 
-func _sync_stock_transfer(observed: bool) -> void:
+func _sync_overview_stock_transfer(observed: bool) -> void:
 	var reading: Dictionary = _traffic.get("stock_transfer", {})
 	var phase: String = reading.get("phase", "")
 	var active: bool = observed and reading.get("reporting", false) and phase in ["IN TRANSIT", "WAIT RECEIPT", "RECEIVING", "RECEIPT PAUSED"]
-	if active and not is_instance_valid(_stock_layer):
-		_build_stock_layer()
-	if not is_instance_valid(_stock_layer):
+	if active and not is_instance_valid(_overview_stock_layer):
+		_build_overview_stock_layer()
+	if not is_instance_valid(_overview_stock_layer):
 		return
-	_stock_layer.visible = active
+	_overview_stock_layer.visible = active
 	if not active:
 		return
 	var path := _paths[STOCK_ROUTE]
 	var progress := clampf(float(reading.get("progress", 0.0)), 0.0, 1.0)
-	path.place(_stock_glyph, lerpf(GLYPH_MARGIN, path.length - GLYPH_MARGIN, progress))
+	path.place(_overview_stock_glyph, lerpf(GLYPH_MARGIN, path.length - GLYPH_MARGIN, progress))
 	# Highlight actual transport or receiving work, not rail health.
-	_stock_highlight.set_strength(HIGHLIGHT_OPACITY if phase in ["IN TRANSIT", "RECEIVING"] else 0.0)
-	_stock_glyph.modulate.a = 0.65 if phase in ["WAIT RECEIPT", "RECEIPT PAUSED"] else 1.0
+	_overview_stock_highlight.set_strength(HIGHLIGHT_OPACITY if phase in ["IN TRANSIT", "RECEIVING"] else 0.0)
+	_overview_stock_glyph.modulate.a = 0.65 if phase in ["WAIT RECEIPT", "RECEIPT PAUSED"] else 1.0
 	if phase == "RECEIVING":
-		_stock_glow.present(path.points[-1], 0.7, 0.8)
+		_overview_stock_glow.present(path.points[-1], 0.7, 0.8)
 	elif phase == "IN TRANSIT" and progress == 0.0:
-		_stock_glow.present(path.points[0], 0.7, 0.8)
+		_overview_stock_glow.present(path.points[0], 0.7, 0.8)
 	else:
-		_stock_glow.hide()
+		_overview_stock_glow.hide()
 
 static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION

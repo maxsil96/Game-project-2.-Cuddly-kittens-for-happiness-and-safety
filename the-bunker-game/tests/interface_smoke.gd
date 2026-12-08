@@ -2922,46 +2922,46 @@ func _test_logistics_stock_transfer() -> void:
 	var state := State.new()
 	var observation := state.logistics_traffic_readings()
 	view.refresh_traffic(observation)
-	check(view._stock_layer == null and not view.is_processing(), "Stock rail idle allocates no live carrier")
+	check(view._overview_stock_layer == null and not view.is_processing(), "Stock rail idle allocates no live carrier")
 	observation.stock_transfer = {"reporting": true, "phase": "IN TRANSIT", "progress": 0.0}
 	view.refresh_traffic(observation)
-	check(view._stock_layer != null, "Observed stock transfer creates retained glyph")
-	if view._stock_layer != null:
-		var glyph := view._stock_glyph
+	check(view._overview_stock_layer != null, "Observed stock transfer creates retained glyph")
+	if view._overview_stock_layer != null:
+		var glyph := view._overview_stock_glyph
 		var path := view._paths[LogisticsPage.STOCK_ROUTE]
 		var source := glyph.position
-		check(view._stock_layer.visible and view._stock_highlight.visible and view._stock_glow.visible, "Stock release shows source and live rail")
+		check(view._overview_stock_layer.visible and view._overview_stock_highlight.visible and view._overview_stock_glow.visible, "Stock release shows source and live rail")
 		observation.stock_transfer.progress = 0.5
 		view.refresh_traffic(observation)
 		var middle: Vector2 = glyph.position
-		check(middle.is_equal_approx(path.points[0].lerp(path.points[-1], 0.5)) and middle.x > source.x and not view._stock_glow.visible, "Stock carrier uses reported midpoint")
+		check(middle.is_equal_approx(path.points[0].lerp(path.points[-1], 0.5)) and middle.x > source.x and not view._overview_stock_glow.visible, "Stock carrier uses reported midpoint")
 		view._process(20.0)
 		check(glyph.position == middle and not view.is_processing(), "Live stock carrier has no independent clock")
 		observation.stock_transfer.phase = "WAIT RECEIPT"
 		observation.stock_transfer.progress = 1.0
 		view.refresh_traffic(observation)
 		var arrival: Vector2 = glyph.position
-		check(arrival.x > middle.x and not view._stock_highlight.visible and glyph.modulate.a < 1.0, "Stock carrier waits at receiver without active route highlight")
+		check(arrival.x > middle.x and not view._overview_stock_highlight.visible and glyph.modulate.a < 1.0, "Stock carrier waits at receiver without active route highlight")
 		observation.stock_transfer.phase = "RECEIVING"
 		view.refresh_traffic(observation)
-		check(glyph.position == arrival and view._stock_glow.visible and view._stock_highlight.visible, "Stock carrier holds during receiving")
+		check(glyph.position == arrival and view._overview_stock_glow.visible and view._overview_stock_highlight.visible, "Stock carrier holds during receiving")
 		observation.stock_transfer.phase = "RECEIPT PAUSED"
 		view.refresh_traffic(observation)
-		check(glyph.position == arrival and not view._stock_glow.visible and not view._stock_highlight.visible, "Interrupted receipt retains stationary cargo")
+		check(glyph.position == arrival and not view._overview_stock_glow.visible and not view._overview_stock_highlight.visible, "Interrupted receipt retains stationary cargo")
 		view.set_preview_activity(true)
-		check(not view._stock_layer.visible and view._activity_layer.visible, "Demo suppresses actual stock carrier")
+		check(not view._overview_stock_layer.visible and view._activity_layer.visible, "Demo suppresses actual stock carrier")
 		view.set_preview_activity(false)
-		check(view._stock_layer.visible and view._stock_glyph == glyph, "Leaving demo restores actual stock carrier")
+		check(view._overview_stock_layer.visible and view._overview_stock_glyph == glyph, "Leaving demo restores actual stock carrier")
 		view.hide()
-		check(not view._stock_layer.visible, "Hidden overview suppresses stock effects")
+		check(not view._overview_stock_layer.visible, "Hidden overview suppresses stock effects")
 		view.show()
-		check(view._stock_layer.visible and glyph.position == arrival, "Stock view reconstructs observed waiting position")
+		check(view._overview_stock_layer.visible and glyph.position == arrival, "Stock view reconstructs observed waiting position")
 		observation.stock_transfer = {"reporting": false}
 		view.refresh_traffic(observation)
-		check(not view._stock_layer.visible, "Unknown stock transfer hides actual cargo")
+		check(not view._overview_stock_layer.visible, "Unknown stock transfer hides actual cargo")
 		observation.stock_transfer = {"reporting": true, "phase": "IDLE"}
 		view.refresh_traffic(observation)
-		check(not view._stock_layer.visible and not view.is_processing(), "Receipt completion retires stock glyph")
+		check(not view._overview_stock_layer.visible and not view.is_processing(), "Receipt completion retires stock glyph")
 	view.queue_free()
 	await process_frame
 

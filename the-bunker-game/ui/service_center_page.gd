@@ -45,6 +45,7 @@ var selected_id := ""
 var _confirm_id := ""
 var _feedback := ""
 var _feedback_rejected := false
+var _feedback_bay := ""
 var hit_buttons: Dictionary = {}
 var _hit_rects: Dictionary = {}
 var _hit_signature: Array = []
@@ -218,6 +219,7 @@ func _select(id: String) -> void:
 		selected_id = id
 		_confirm_id = ""
 		_feedback = ""
+		_feedback_bay = ""
 		_update_hits()
 		_invalidate_render()
 
@@ -291,6 +293,7 @@ func _command(bay_id: String, action: String) -> void:
 	var confirmed := action == "abandon" and _confirm_id == target
 	_confirm_id = ""
 	_update_hits()
+	_feedback_bay = bay_id
 	recovery_requested.emit(action, target, confirmed)
 
 func command_feedback(result: Dictionary) -> void:
@@ -723,7 +726,16 @@ func _draw_bay(index: int) -> void:
 		_draw_slot(index, slot)
 	_line(rect, rect.position.y + 318)
 	var selected := _selected_bay() == bay_id
-	_fit_text(rect.position + Vector2(10, 332), "SELECTED: " + selected_id if selected else "NO UNIT SELECTED", rect.size.x - 20, 11, "accent" if selected else "muted")
+	var row := _selected_row() if selected else {}
+	var selection := ("SLOT %02d" % (int(row.slot) + 1) if str(row.get("id", "")).is_empty() else selected_id) if selected else "NO UNIT SELECTED"
+	_fit_text(rect.position + Vector2(10, 329), "SELECTED: " + selection if selected else selection, 196, 11, "accent" if selected else "muted")
+	if selected:
+		var presence := "EMPTY" if str(row.id).is_empty() else ("DOCKED" if row.docked else "AWAY")
+		_right(rect.position + Vector2(rect.size.x - 10, 329), "BAY: " + presence, 10, "muted")
+	if selected and not _confirm_id.is_empty():
+		_fit_text(rect.position + Vector2(10, 340), "ABANDON " + selected_id + "? LOSS IRREVERSIBLE", rect.size.x - 20, 10, "alert_warning")
+	elif _feedback_bay == bay_id and not _feedback.is_empty():
+		_fit_text(rect.position + Vector2(10, 340), _feedback, rect.size.x - 20, 10, "alert_warning" if _feedback_rejected else "accent")
 	for command in range(COMMANDS.size()):
 		var action: String = COMMANDS[command]
 		var button = hit_buttons.get(_command_button(bay_id, action))
@@ -828,71 +840,24 @@ func _detail_field(y: int, key: String, value: String, role: String = "text_brig
 
 func _draw_information() -> void:
 	_frame(DETAIL_RECT)
-	_caption(Vector2(354, 68), "UNIT / TASK INFORMATION", 14, "text_bright")
+	_caption(Vector2(354, 68), "SERVICE OPERATIONS", 14, "text_bright")
 	_line(DETAIL_RECT, DETAIL_RECT.position.y + 28)
-	var row := _selected_row()
-	if not row.is_empty():
-		var status: String = row.state
-		var role := _status_role(status)
-		_fit_text(Vector2(354, 97), str(row.id) if not str(row.id).is_empty() else "FLEET SLOT %d" % (row.slot + 1), 152, 16, "text_bright")
-		var presence := "EMPTY" if str(row.id).is_empty() else ("DOCKED" if row.docked else "AWAY")
-		_right(Vector2(606, 97), "BAY: " + presence, 11, "text_bright" if row.docked else "muted")
-		var task := status + (" / " + str(row.operation) if row.has("operation") else "")
-		_fit_text(Vector2(354, 117), task, 252, 13, role)
-		if status == "VACANT":
-			_detail_field(137, "CONSTRUCTION", "AVAILABLE" if "build" in row.actions else "UNAVAILABLE")
-			_detail_field(155, "BUILD DURATION", _duration(Model.PRODUCTION_SECONDS))
-			if "build" in row.actions:
-				_fit_text(Vector2(354, 191), "SELECT BUILD TO RESERVE SLOT", 252, 11, "muted")
-		elif row.has("endurance"):
-			_detail_field(137, "CHARGE", "%d%%" % roundi(float(row.endurance) * 100.0 / Model.ENDURANCE_SECONDS))
-		if row.has("target"):
-			_detail_field(155, "TARGET", str(row.target))
-		elif row.has("performer"):
-			_detail_field(155, "RECOVERY UNIT", str(row.performer))
-		elif status == "DISABLED":
-			_detail_field(155, "RETRIEVAL", "AVAILABLE" if "retrieve" in row.actions else "UNAVAILABLE")
-		elif status == "QUEUED":
-			_detail_field(155, "QUEUE POSITION", str(row.queue_position))
-		elif status == "ROUTINE":
-			_detail_field(155, "ASSIGNMENT", "ROUTINE ROTA")
-		if row.has("work_remaining"):
-			_detail_field(173, "WORK END IN", _duration(row.work_remaining))
-		if row.has("remaining"):
-			_detail_field(191, "BUILD REMAINING" if status in ["BUILDING", "QUEUED"] else "RETURN IN", _duration(row.remaining) if status != "QUEUED" else UNKNOWN)
-		if row.has("charge_remaining"):
-			_detail_field(209, "FULL CHARGE IN", _duration(row.charge_remaining))
-		if row.has("repair_remaining"):
-			_detail_field(227, "REPAIR IN", _duration(row.repair_remaining))
-		elif status == "BAY_REPAIR":
-			_detail_field(227, "REPAIR", "WAITING")
-		if not _confirm_id.is_empty() and _confirm_id == selected_id:
-			_fit_text(Vector2(354, 245), "ABANDON " + selected_id + "?", 252, 12, "alert_warning")
-			_fit_text(Vector2(354, 260), "LOSS IRREVERSIBLE / BUILD REPLACEMENT", 252, 11, "alert_warning")
-	elif selected_id in Model.BAY_IDS:
-		var bay := _bay(selected_id)
-		_caption(Vector2(354, 98), selected_id, 16, "text_bright")
-		_detail_field(124, "CONDITION", str(bay.get("condition", "NO TELEMETRY")))
-		_detail_field(146, "SUPPLY", _power_label(bay))
-		_detail_field(168, "CHARGE/FIX SLOTS", str(bay.get("dock_limit", UNKNOWN)))
-		_detail_field(190, "DOCKED / ASSIGNED", "%02d / %02d" % [bay.docked, bay.assigned] if bay.get("available", false) else UNKNOWN)
-		_detail_field(212, "BUILD QUEUE", str(bay.get("production_count", UNKNOWN)))
-	elif selected_id == Model.MATERIAL_PICKUP:
-		_caption(Vector2(354, 98), Model.MATERIAL_PICKUP, 16, "text_bright")
-		_detail_field(126, "SUPPLY", _power_label(_readings.get("material", {})))
-		_detail_field(150, "INBOUND", _lane_caption(_readings.get("material", {}).get("lanes", {}).get("inbound", {})))
-		_detail_field(174, "RETURN", _lane_caption(_readings.get("material", {}).get("lanes", {}).get("return", {})))
-	else:
-		_caption(Vector2(354, 98), "SERVICE SUMMARY", 16, "text_bright")
-		var schedule: Dictionary = _readings.get("schedule", {})
-		_detail_field(126, "ROUTINE DRONES", "%s/06" % schedule.get("routine", UNKNOWN))
-		_detail_field(150, "ROSTER", ("ACTIVE" if schedule.configured else "NO TARGETS") if schedule.get("available", false) else UNKNOWN)
-		_detail_field(174, "TARGETS", str(schedule.get("targets", UNKNOWN)))
-		_detail_field(198, "OVERDUE", str(schedule.get("overdue", UNKNOWN)))
-		_fit_text(Vector2(354, 224), "SELECT A BAY OR UNIT", 252, 12, "muted")
-	if not _feedback.is_empty() and _confirm_id.is_empty():
-		_line(DETAIL_RECT, 239)
-		_fit_text(Vector2(354, 257), _feedback, 252, 11, "alert_warning" if _feedback_rejected else "accent")
+	var ops: Dictionary = _readings.get("operations", {})
+	var labels := ["ROUTINE", "OVERDUE", "QUEUED", "ACTIVE FIELD"]
+	var keys := ["routine", "overdue", "queued", "active"]
+	for i in range(keys.size()):
+		var tile := Rect2(354 + (i % 2) * 128, 83 + floori(float(i) / 2.0) * 44, 124, 40)
+		_shape_rect(tile, _color("border"), false)
+		_center(tile.position + Vector2(62, 13), labels[i], 10, "muted")
+		var value: String = "%02d" % int(ops[keys[i]]) if ops.has(keys[i]) else UNKNOWN
+		var role := "muted" if not ops.has(keys[i]) else ("alert_caution" if i == 1 and int(ops[keys[i]]) > 0 else "text_bright")
+		_center(tile.position + Vector2(62, 33), value, 19, role)
+	_line(DETAIL_RECT, 174)
+	_caption(Vector2(354, 190), "SYSTEM STATUS", 11, "text_bright")
+	_detail_field(208, "ROSTER TARGETS", str(ops.get("targets", UNKNOWN)))
+	_detail_field(224, "BAY REPORTING", ("%d / 2" % int(ops.reporting_bays)) if ops.has("reporting_bays") else UNKNOWN)
+	_detail_field(240, "EMERGENCY ROUTES", str(ops.get("emergency", UNKNOWN)))
+	_detail_field(256, "SCRAP ROUTES", str(ops.get("scrap", UNKNOWN)))
 
 # Use the actual observed container load, not an allocated repair job.
 static func _lane_caption(lane: Dictionary) -> String:

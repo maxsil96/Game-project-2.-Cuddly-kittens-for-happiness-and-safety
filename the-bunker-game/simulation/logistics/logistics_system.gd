@@ -899,6 +899,7 @@ func service_readings(allocation: Dictionary, now: int, active_targets: Variant 
 				row["operation"] = "DELIVERY" if mission.get("delivery", false) else mission.kind
 				row["remaining"] = mission.remaining
 				row.merge(mission_phase_reading(mission), true)
+				row["supply_source"] = mission.get("supply_source", SOURCE_ORDINARY)
 				if mission.remaining > mission_return_seconds(mission):
 					row["work_remaining"] = int(mission.remaining) - mission_return_seconds(mission)
 			elif _retrievals.has(id):

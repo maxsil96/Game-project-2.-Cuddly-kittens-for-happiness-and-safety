@@ -637,7 +637,46 @@ func warehouse_readings() -> Dictionary:
 func logistics_readings() -> Dictionary:
 	var result := logistics.service_readings(logistics_allocation(), scenario_seconds(), routine_service_targets())
 	result.material = logistics_material_reading()
+	result["operations"] = _service_operations_reading(result)
 	return result
+
+# Bounded projection of the existing roster and authorization queue. A job
+# committed to an outbound shipment is still queued until drone pickup.
+# The counters do not include returning drones or claim an unreceived result.
+func _service_operations_reading(reading: Dictionary) -> Dictionary:
+	var summary := {}
+	var schedule: Dictionary = reading.schedule
+	if schedule.get("available", false):
+		summary["routine"] = schedule.routine
+		summary["overdue"] = schedule.overdue
+		summary["targets"] = schedule.targets
+	var inspection: Dictionary = reading.bays[Logistics.INSPECTION_BAY]
+	var repair: Dictionary = reading.bays[Logistics.REPAIR_BAY]
+	summary["reporting_bays"] = int(inspection.available) + int(repair.available)
+	# Queued intent without a shipment is station-owned; the combined
+	# waiting count is unknown if actual MAT custody is not reportable.
+	if reading.material.has("lanes"):
+		var queued := repair_jobs.waiting_jobs().size()
+		for job in repair_jobs.bound_jobs():
+			if not job.superseded and material_order.includes_job(job.id) and not material_order.allocation_canceled(job.id):
+				queued += 1
+		summary["queued"] = queued
+	if repair.available:
+		var active := 0
+		var emergency := 0
+		var scrap := 0
+		for row in repair.slots:
+			var operation: String = row.get("operation", "")
+			if operation in [Logistics.REPAIR, "DELIVERY"] and row.has("work_remaining"):
+				active += 1
+			if row.get("supply_source", Logistics.SOURCE_ORDINARY) != Logistics.SOURCE_ORDINARY:
+				emergency += 1
+			if operation == Logistics.COLLECT_SCRAP or row.get("phase", "") in ["SCRAP PICKUP", "TO HOPPER", "HOPPER WORK"]:
+				scrap += 1
+		summary["active"] = active
+		summary["emergency"] = emergency
+		summary["scrap"] = scrap
+	return summary
 
 # Equipment-facing observed status, not authoritative fleet or fault state.
 # Only request for the active instrument or command boundary.

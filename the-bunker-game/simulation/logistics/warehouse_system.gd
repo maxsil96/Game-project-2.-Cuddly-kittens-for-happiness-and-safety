@@ -532,6 +532,14 @@ func complete_emergency(expected: Dictionary) -> bool:
 		_dirty = true
 	return completed
 
+# Exceptional rack placement deliberately bypasses ordinary access,
+# handling and power. Station-owned cargo identity authorizes the call.
+func restock_emergency(category: String, units: int) -> bool:
+	var accepted := _inventory.restock_emergency(category, units)
+	if accepted:
+		_dirty = true
+	return accepted
+
 func bind_release_guard(guard: Callable) -> void:
 	assert(not _release_guard.is_valid() and guard.is_valid())
 	_release_guard = guard

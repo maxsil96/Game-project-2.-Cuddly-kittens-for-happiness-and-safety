@@ -129,6 +129,15 @@ func complete_emergency(expected: Dictionary) -> bool:
 	_state.emergency = {}
 	return true
 
+# Direct emergency placement spends the station's existing external
+# return-capacity claim, not a powered receiver reservation. The caller
+# validates the matching sortie/cargo before this physical transition.
+func restock_emergency(category: String, units: int) -> bool:
+	if category not in CATEGORIES or units <= 0 or units > HANDLER_CAPACITY or units > production_allowance(category):
+		return false
+	_state.stored[category] += units
+	return true
+
 # One receiving handoff at a time. The material still belongs to the source
 # until completion; the reservation charges both receiving and rack capacity.
 func reserve_receipt(category: String, units: int, source_serial: int = 0, source_kind: String = "") -> bool:

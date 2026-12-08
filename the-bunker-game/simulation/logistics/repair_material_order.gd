@@ -21,6 +21,7 @@ const LOCAL_CONSUMED := "LOCAL REPAIR COMPLETE"
 const CONSUMED := "REPAIR REPORT PENDING"
 const FAILED_RETURN := "DRONE RETURNING SUPPLIES"
 const DEPOT_RETURNED := "DEPOT RETURN COMPLETE"
+const RACK_RETURNED := "RACK RETURN COMPLETE"
 const RETURN_WAIT := "RETURN WAITING FOR MAT-01"
 const RETURN_PREPARE := "RETURN PREPARATION"
 const RETURN_TRANSIT := "RETURN TRANSIT"
@@ -153,7 +154,7 @@ func cancel_uncommitted(warehouse: Warehouse) -> bool:
 # Once stock is committed, finish the outward fulfillment and return it
 # intact. No handler reversal or deletion of physical cargo.
 func request_cancel(warehouse: Warehouse) -> bool:
-	if _order.is_empty() or _order.cancel_requested or _order.phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED, RETURN_WAIT]:
+	if _order.is_empty() or _order.cancel_requested or _order.phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED, RETURN_WAIT]:
 		return false
 	if cancel_uncommitted(warehouse):
 		return true
@@ -412,13 +413,24 @@ func finish_depot_return(mission: Dictionary) -> bool:
 	_order.phase = DEPOT_RETURNED
 	return true
 
-# Ordinary/rack cargo drops at MAT-01; depot cargo has already been returned.
+# Rack placement spends the exact existing external return claim at
+# the direct handoff. No receiver, handler, MAT-01 or reclamation gate.
+func finish_rack_return(warehouse: Warehouse, mission: Dictionary) -> bool:
+	if _order.is_empty() or _order.phase != FAILED_RETURN or _order.supply_source != Logistics.SOURCE_RACK or mission.get("supply_source") != Logistics.SOURCE_RACK or mission.get("order") != _order.service_order or mission.get("drone") != _order.drone:
+		return false
+	if not warehouse.restock_emergency(_order.category, _order.units):
+		return false
+	_order.phase = RACK_RETURNED
+	return true
+
+# Ordinary cargo drops at MAT-01; emergency cargo has already returned.
 func finish_failed_return(mission_exists: bool) -> void:
-	if _order.is_empty() or _order.phase not in [FAILED_RETURN, DEPOT_RETURNED] or mission_exists:
+	if _order.is_empty() or _order.phase not in [FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED] or mission_exists:
 		return
-	if _order.supply_source == Logistics.SOURCE_DEPOT:
-		assert(_order.phase == DEPOT_RETURNED, "Depot return must precede bay arrival")
-		if _order.phase == DEPOT_RETURNED:
+	if _order.supply_source != Logistics.SOURCE_ORDINARY:
+		var returned := DEPOT_RETURNED if _order.supply_source == Logistics.SOURCE_DEPOT else RACK_RETURNED
+		assert(_order.phase == returned, "Emergency return must precede bay arrival")
+		if _order.phase == returned:
 			_order = {}
 		return
 	_order.phase = RETURN_PREPARE
@@ -443,7 +455,7 @@ func reading(repair_reporting: bool = false) -> Dictionary:
 	var result := _order.duplicate(true)
 	# MAT-01 knows its supplies have departed, not the unreceived result
 	# of the field procedure. The repair bay is the evidence path.
-	if _order.phase in [EMERGENCY_PICKUP, CARRIED, CONSUMED, FAILED_RETURN, DEPOT_RETURNED]:
+	if _order.phase in [EMERGENCY_PICKUP, CARRIED, CONSUMED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED]:
 		result["phase"] = "REPAIR DISPATCHED" if not repair_reporting or _order.phase == CONSUMED else _order.phase
 		result.erase("cancel_requested")
 	result["staged"] = _order.units if _order.phase in [STAGED, RETURN_PREPARE] else 0
@@ -509,24 +521,24 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 			return false
 		if order.shipment_serial != order.serial and (source != Logistics.SOURCE_ORDINARY or phase in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED] or order.manifest.size() != 1):
 			return false
-		if lane == "emergency" and (source == Logistics.SOURCE_ORDINARY or phase not in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, LOCAL_STAGED, LOCAL_CONSUMED, RETURN_WAIT]):
+		if lane == "emergency" and (source == Logistics.SOURCE_ORDINARY or phase not in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, LOCAL_STAGED, LOCAL_CONSUMED]):
 			return false
-		if lane == "ordinary" and source != Logistics.SOURCE_ORDINARY and (source != Logistics.SOURCE_RACK or phase not in [RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE]):
+		if lane == "ordinary" and source != Logistics.SOURCE_ORDINARY:
 			return false
-		if source != Logistics.SOURCE_ORDINARY and (order.target != Warehouse.REPLACEMENT_TARGET or order.category != Warehouse.REPLACEMENT_CATEGORY or order.units != Warehouse.REPLACEMENT_UNITS or phase not in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, LOCAL_STAGED, LOCAL_CONSUMED, RETURN_WAIT, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE]):
+		if source != Logistics.SOURCE_ORDINARY and (order.target != Warehouse.REPLACEMENT_TARGET or order.category != Warehouse.REPLACEMENT_CATEGORY or order.units != Warehouse.REPLACEMENT_UNITS or phase not in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, LOCAL_STAGED, LOCAL_CONSUMED]):
 			return false
 		if source == Logistics.SOURCE_DEPOT:
-			if phase in [RETURN_WAIT, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE] or (phase == EMERGENCY_PICKUP and snapshot.depot_input > (order.serial - 1) * Warehouse.REPLACEMENT_UNITS) or (phase not in [EMERGENCY_PICKUP, DEPOT_RETURNED] and snapshot.depot_input - snapshot.depot_returned < order.units) or (phase == DEPOT_RETURNED and snapshot.depot_returned < order.units):
+			if phase == RACK_RETURNED or (phase == EMERGENCY_PICKUP and snapshot.depot_input > (order.serial - 1) * Warehouse.REPLACEMENT_UNITS) or (phase not in [EMERGENCY_PICKUP, DEPOT_RETURNED] and snapshot.depot_input - snapshot.depot_returned < order.units) or (phase == DEPOT_RETURNED and snapshot.depot_returned < order.units):
 				return false
-		elif phase == DEPOT_RETURNED or (source == Logistics.SOURCE_ORDINARY and phase == EMERGENCY_PICKUP):
+		elif phase == DEPOT_RETURNED or (source == Logistics.SOURCE_ORDINARY and phase in [EMERGENCY_PICKUP, RACK_RETURNED]):
 			return false
-		if phase not in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED, RETURN_WAIT, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED]:
+		if phase not in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED, RETURN_WAIT, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED]:
 			return false
-		if (phase in [RETURN_WAIT, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, FAILED_RETURN, DEPOT_RETURNED] and not order.cancel_requested) or (phase in [STAGED, EMERGENCY_PICKUP, CARRIED, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED] and order.cancel_requested):
+		if (phase in [RETURN_WAIT, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED] and not order.cancel_requested) or (phase in [STAGED, EMERGENCY_PICKUP, CARRIED, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED] and order.cancel_requested):
 			return false
 		if (phase in [EMERGENCY_PICKUP, LOCAL_STAGED, LOCAL_CONSUMED] and order.target != Warehouse.REPLACEMENT_TARGET) or (phase == CONSUMED and order.target != target) or (order.target == Warehouse.REPLACEMENT_TARGET and order.diagnosis_at < 0):
 			return false
-		if phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, CONSUMED, LOCAL_CONSUMED] or (phase == LOCAL_STAGED and not order.drone.is_empty()):
+		if phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, CONSUMED, LOCAL_CONSUMED] or (phase == LOCAL_STAGED and not order.drone.is_empty()):
 			if order.diagnosis_at < 0 or order.service_order <= 0 or order.drone.is_empty():
 				return false
 		elif order.service_order != 0 or not order.drone.is_empty():

@@ -365,6 +365,103 @@ static func _check_emergency_repair(check: Callable) -> void:
 	_check_oldest_fulfillable_job(check)
 	_check_protected_emergency(check, false)
 	_check_protected_emergency(check, true)
+	_check_failed_rack_return(check)
+
+# Exercise the exact rack failure-return boundary with real station,
+# mission and warehouse owners. Delivery cannot normally become invalid
+# with the current production procedure, so branch a detached snapshot
+# at the handoff into the otherwise valid failed-delivery state.
+static func _check_failed_rack_return(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	var state := session.state
+	var target := State.Warehouse.REPLACEMENT_TARGET
+	var category := State.Warehouse.REPLACEMENT_CATEGORY
+	var units := State.Warehouse.REPLACEMENT_UNITS
+	var dock := State.Warehouse.dock_for_handler(target)
+	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1) and state.warehouse.fail_replacement_for_scenario(), "Rack failure fixture establishes real replacement fault")
+	# Commit unrelated ordinary cargo before disabling its receipt.
+	check.call(state.request_repair_material_for_scenario(Electrical.TIE_REPAIR_CATEGORY, 5), "Rack failure fixture commits unrelated transfer")
+	state.refresh_communications_power()
+	for i in range(120):
+		if state.material_order.live_order_status() == State.MaterialOrder.TRANSIT:
+			break
+		state.advance(1.0)
+	check.call(state.material_order.live_order_status() == State.MaterialOrder.TRANSIT, "Unrelated transfer physically committed")
+	if state.material_order.live_order_status() != State.MaterialOrder.TRANSIT:
+		session.free()
+		return
+	state.logistics.set_material_pickup_operational_for_scenario(false)
+	for id in State.Warehouse.CONSUMERS:
+		if id != dock:
+			check.call(state.warehouse.set_enabled(id, false) and state.warehouse.set_operable_for_scenario(id, false), "Rack return bypasses ordinary warehouse machinery")
+	for id in State.Reclamation.IDS:
+		state.reclamation.set_enabled(id, false)
+	check.call(state.warehouse.set_accessible_for_scenario(category, false), "Rack return bypasses normal rack access")
+	state.refresh_communications_power()
+	state.advance(float(State.MaterialOrder.TRANSIT_SECONDS + State.Warehouse.LOCAL_INSPECTION_SECONDS))
+	var start_stock: int = state.warehouse.reclamation_capacity_inputs().stored[category]
+	var launched := session.equipment_service_command("EMERGENCY", target)
+	check.call(launched.accepted and launched.get("supply_source") == Logistics.SOURCE_RACK, "Actual emergency rack launch while ordinary cargo is stranded")
+	if not launched.accepted:
+		session.free()
+		return
+	var started := state.scenario_seconds()
+	_bay_outage(state, dock, true)
+	state.advance(float(Logistics.EMERGENCY_MISSION_SECONDS - Logistics.RACK_RETURN_SECONDS))
+	# Make the dock's solved request zero in either counterfactual phase.
+	# Changing a saved REPAIR to WAIT MATERIAL must not forge power demand.
+	check.call(state.warehouse.set_enabled(dock, false), "Disable local tooling after handoff")
+	state.refresh_communications_power()
+	var delivered := state.export_state()
+	check.call(delivered.emergency_material.order.phase == State.MaterialOrder.LOCAL_STAGED and delivered.material_order.order.phase == State.MaterialOrder.RECEIVE and delivered.warehouse.inventory.stored[category] == start_stock - units, "Actual extraction and delivery boundary reached with ordinary channel still blocked")
+	if delivered.emergency_material.order.phase != State.MaterialOrder.LOCAL_STAGED:
+		session.free()
+		return
+	# Counterfactual failed handoff: the parts never entered local custody.
+	# Nothing else (mission clock, inventory, fault or evidence) changes.
+	var failed := delivered.duplicate(true)
+	failed.emergency_material.order.phase = State.MaterialOrder.FAILED_RETURN
+	failed.emergency_material.order.cancel_requested = true
+	failed.warehouse.maintenance[target] = {"phase": "WAIT MATERIAL", "remaining": 0}
+	var branch := State.new(Fixture.new())
+	var problem := branch.restore_candidate(failed)
+	check.call(problem.is_empty(), "Detached failed rack handoff restores: " + problem)
+	if not problem.is_empty():
+		session.free()
+		return
+	var old: Dictionary = failed.material_order.order
+	var drone: String = failed.emergency_material.order.drone
+	var before_claim := branch.emergency_material.return_claim()
+	check.call(before_claim.units == units, "Failed delivery retains exact reserved rack capacity")
+	var wrong := {"order": int(failed.emergency_material.order.service_order) + 1, "drone": drone, "supply_source": Logistics.SOURCE_RACK}
+	check.call(not branch.emergency_material.finish_rack_return(branch.warehouse, wrong) and branch.export_state() == failed, "Foreign mission cannot place emergency cargo")
+	branch.advance(float(Logistics.RACK_RETURN_SECONDS - Logistics.RETURN_SECONDS - 1))
+	var prior := branch.export_state()
+	check.call(branch.scenario_seconds() == started + 149 and prior.emergency_material.order.phase == State.MaterialOrder.FAILED_RETURN and prior.warehouse.inventory.stored[category] == start_stock - units and branch.emergency_material.return_claim() == before_claim, "No restock before direct handoff at 150 seconds")
+	var copy := State.new(Fixture.new())
+	problem = copy.restore_candidate(prior)
+	check.call(problem.is_empty() and copy.export_state() == prior, "In-flight failed rack cargo restores: " + problem)
+	branch.advance(1.0)
+	var returned := branch.export_state()
+	check.call(returned.emergency_material.order.phase == State.MaterialOrder.RACK_RETURNED and returned.warehouse.inventory.stored[category] == start_stock and branch.emergency_material.return_claim().is_empty() and returned.material_order.order == old and branch.logistics.has_mission(drone), "Exact rack restock bypasses occupied MAT-01, retains mission for final approach")
+	if problem.is_empty():
+		copy.advance(1.0)
+		check.call(copy.export_state() == returned, "Rack placement deterministic after restore")
+	var bad := prior.duplicate(true)
+	bad.emergency_material.order.phase = State.MaterialOrder.RACK_RETURNED
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject rack return before physical handoff")
+	bad = returned.duplicate(true)
+	bad.emergency_material.order.phase = State.MaterialOrder.FAILED_RETURN
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject retained rack cargo after physical handoff")
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(returned)
+	check.call(problem.is_empty() and copy.export_state() == returned, "Post-handoff final approach restores: " + problem)
+	branch.advance(float(Logistics.RETURN_SECONDS))
+	check.call(not branch.emergency_material.has_order() and not branch.logistics.has_mission(drone) and branch.material_order.export_state().order == old and branch.warehouse.reclamation_capacity_inputs().stored[category] == start_stock and branch.warehouse.export_state().faults[target], "Rack return releases emergency lane at bay arrival despite stranded ordinary cargo")
+	if problem.is_empty():
+		copy.advance(float(Logistics.RETURN_SECONDS))
+		check.call(copy.export_state() == branch.export_state(), "Final rack return deterministic")
+	session.free()
 
 # Real committed ordinary cargo stranded at MAT-01. Exercise both an
 # unrelated electrical shipment and the same procedure's obsolete cargo.
@@ -785,7 +882,7 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool, d
 	else:
 		bad.material_assignments.erase(target)
 	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject local work without its delivered lot")
-	state.advance(float(Logistics.DEPOT_RETURN_SECONDS if depot else Logistics.RETURN_SECONDS))
+	state.advance(float(Logistics.DEPOT_RETURN_SECONDS if depot else (Logistics.RACK_RETURN_SECONDS if emergency else Logistics.RETURN_SECONDS)))
 	var paused := state.export_state()
 	check.call(not state.logistics.has_mission(drone) and (paused.emergency_material.order if emergency else paused.material_assignments[target]).phase == State.MaterialOrder.LOCAL_STAGED and (paused.emergency_material.order if emergency else paused.material_assignments[target]).drone.is_empty() and paused.warehouse.faults[target] and paused.warehouse.maintenance[target].remaining == State.Warehouse.LOCAL_REPAIR_SECONDS, "Drone returns on time; unpowered dock retains supplies and unspent work")
 	copy = State.new(Fixture.new())

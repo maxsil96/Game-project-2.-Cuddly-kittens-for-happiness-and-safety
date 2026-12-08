@@ -552,12 +552,6 @@ func _retire_released_repair_job() -> void:
 func _admit_parked_material_return() -> void:
 	if material_order.has_order():
 		return
-	# Transitional rack-return path; D2 replaces this with direct return.
-	if emergency_material.live_order_status() == MaterialOrder.RETURN_WAIT:
-		var record := emergency_material.take_parked_return()
-		var accepted := material_order.accept_parked_return(record)
-		assert(accepted, "Emergency unused lot lost its return identity")
-		return
 	for job in repair_jobs.bound_jobs():
 		var cargo: MaterialOrder = _material_assignments.get(job.target)
 		if cargo == null or cargo.live_order_status() != MaterialOrder.RETURN_WAIT:
@@ -1224,14 +1218,15 @@ func advance(seconds: float) -> void:
 				_complete_equipment_repair, _receive_equipment_outcome, external_targets, _extract_emergency_material)
 			assert(logistics_advanced, "Invalid logistics interval allocation")
 			if emergency_material.live_order_status() == MaterialOrder.FAILED_RETURN:
-				# Depot handoff ends 30 s before bay arrival.
+				# Both direct return handoffs end 30 s before bay arrival.
 				var return_mission := logistics.repair_mission_for(Warehouse.REPLACEMENT_TARGET, Logistics.RETURN_SECONDS)
 				if return_mission.get("supply_source") == Logistics.SOURCE_DEPOT:
 					var returned := emergency_material.finish_depot_return(return_mission)
 					assert(returned, "Depot return lost its material identity")
-				elif not logistics.has_mission(emergency_material.cargo_drone()):
-					emergency_material.park_failed_assignment(false)
-			if emergency_material.live_order_status() == MaterialOrder.DEPOT_RETURNED:
+				elif return_mission.get("supply_source") == Logistics.SOURCE_RACK:
+					var returned := emergency_material.finish_rack_return(warehouse, return_mission)
+					assert(returned, "Reserved emergency rack return lost its material identity or capacity")
+			if emergency_material.live_order_status() in [MaterialOrder.FAILED_RETURN, MaterialOrder.DEPOT_RETURNED, MaterialOrder.RACK_RETURNED]:
 				emergency_material.finish_failed_return(logistics.has_mission(emergency_material.cargo_drone()))
 			if emergency_material.live_order_status() in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED]:
 				emergency_material.finish_local_delivery_return(logistics.has_mission(emergency_material.cargo_drone()))
@@ -1622,10 +1617,13 @@ func _valid_handler_delivery_boundary(order: Dictionary, saved_logistics: Dictio
 			if requirement.is_empty() or requirement.diagnosis_at != order.diagnosis_at:
 				return false
 		else:
-			if order.phase not in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED, MaterialOrder.FAILED_RETURN, MaterialOrder.DEPOT_RETURNED]:
+			if order.phase not in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED, MaterialOrder.FAILED_RETURN, MaterialOrder.DEPOT_RETURNED, MaterialOrder.RACK_RETURNED]:
 				return false
-			if order.supply_source == Logistics.SOURCE_DEPOT and ((order.phase == MaterialOrder.FAILED_RETURN and mission.remaining <= Logistics.RETURN_SECONDS) or (order.phase == MaterialOrder.DEPOT_RETURNED and mission.remaining > Logistics.RETURN_SECONDS)):
-				return false
+			if order.supply_source != Logistics.SOURCE_ORDINARY:
+				if order.phase == MaterialOrder.FAILED_RETURN and mission.remaining <= Logistics.RETURN_SECONDS:
+					return false
+				if order.phase in [MaterialOrder.DEPOT_RETURNED, MaterialOrder.RACK_RETURNED] and mission.remaining > Logistics.RETURN_SECONDS:
+					return false
 		bound = true
 	return not local_order or order.drone.is_empty() or bound
 

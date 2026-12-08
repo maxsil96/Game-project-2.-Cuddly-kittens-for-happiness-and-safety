@@ -4360,6 +4360,26 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
 		"Warehouse dual recovery restores original station exactly")
+	# Both material presets must pass the real DEBUG action gate, not
+	# merely a direct StationSession fixture call.
+	var handler_started := _press_config_button(app, "HANDLER PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_material_recovery" and session.state != original
+	check(handler_started, "HANDLER PARTS button opens isolated live warehouse")
+	if handler_started:
+		await process_frame
+		var handler_fixture: Dictionary = session.state.warehouse.export_state()
+		check(handler_fixture.replacement_required and handler_fixture.faults["HND-01"] and not handler_fixture.enabled["DSP-01"] and not handler_fixture.accessible["MECHANICAL"], "HANDLER PARTS launches actual blocked replacement fixture")
+		check(app.shell.time_status.text.begins_with("TEST / ") and not session.is_config_paused(), "HANDLER PARTS resumes with global test marker")
+		app._dispatch(6)
+		app._open_debug_view()
+		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "HANDLER PARTS restores suspended station")
+	var material_started := _press_config_button(app, "MAT. TRANSFER") and app.page == "logistics_material" and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
+	check(material_started, "MAT. TRANSFER button opens isolated live material instrument")
+	if material_started:
+		await process_frame
+		check(session.state.material_order.has_order() and not session.state.material_order.is_repair_order() and not session.is_config_paused(), "MAT. TRANSFER launches actual controlled fulfillment")
+		app._dispatch(6)
+		app._open_debug_view()
+		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "MAT. TRANSFER restores suspended station")
 	app.queue_free()
 	await process_frame
 

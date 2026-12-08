@@ -1950,7 +1950,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "graphics_isolation", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "graphics_isolation", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_material_fulfillment", "test_handler_material_recovery", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1991,7 +1991,7 @@ func _configuration_action(action: String) -> void:
 		"test_handler_material_recovery":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.start_logistics_debug("handler_material_recovery"):
 				_reset_loaded_workspaces()
-				page = "logistics_warehouse"
+				page = WarehousePage.SERVICE
 				_render()
 		"test_material_fulfillment":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.start_logistics_debug("material_fulfillment"):

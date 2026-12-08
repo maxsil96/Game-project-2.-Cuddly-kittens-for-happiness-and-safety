@@ -473,6 +473,20 @@ func begin_receipt(category: String, units: int, source_serial: int = 0, source_
 	_dirty = true
 	return true
 
+func begin_mixed_return(counts: Dictionary, serial: int) -> bool:
+	if not _usable(RECEIVING) or not _receipt_guard.is_valid():
+		return false
+	var total := 0
+	for category in counts:
+		if category not in Inventory.CATEGORIES or not counts[category] is int or counts[category] <= 0 or counts[category] > Inventory.HANDLER_CAPACITY or not _receipt_guard.call(category, counts[category], serial, "material_return_mixed"):
+			return false
+		total += int(counts[category])
+	if not _receipt_guard.call("MIXED", total, serial, "material_return_mixed") or not _inventory.reserve_mixed_return(counts, serial):
+		return false
+	_timers[RECEIVING] = handoff_seconds(Inventory.HANDLER_CAPACITY)
+	_dirty = true
+	return true
+
 # Aggregate physical demand; the station's single identified material
 # order owns authorization. Detached scenarios retain their abstract sink.
 func outbound_demand(category: String) -> int:

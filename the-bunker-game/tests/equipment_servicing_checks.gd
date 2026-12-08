@@ -222,6 +222,9 @@ static func _check_failed_material_repair(check: Callable) -> void:
 	var session := Session.new(Fixture.new())
 	var state := session.state
 	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1) and state.electrical.weld_tie_for_scenario(true), "Failed repair fixture supplies real material handling")
+	# Preserve free rack space for this particular restocking case.
+	for id in State.Reclamation.IDS:
+		state.reclamation.set_enabled(id, false)
 	state.refresh_communications_power()
 	check.call(session.equipment_service_command(Logistics.INSPECT, Electrical.TIE_SERVICE_TARGET).accepted, "Failed repair fixture requests diagnosis")
 	session.advance(40.0)
@@ -260,8 +263,53 @@ static func _check_failed_material_repair(check: Callable) -> void:
 	check.call(restored.restore_candidate(failed).is_empty() and restored.export_state() == failed, "Failed sortie retains matching returned-cargo identity")
 	session.advance(29.0)
 	check.call(state.material_status_for("BT-01") == State.MaterialOrder.FAILED_RETURN, "Unused cargo cannot leave returning drone early")
+	# Counterfactual destination saturation at actual bay-arrival boundary.
+	# No pre-reserved ordinary rack space should prevent replenishment.
+	var before_arrival := state.export_state()
+	var full := before_arrival.duplicate(true)
+	full.warehouse.inventory.stored[cargo.category] = State.Warehouse.Inventory.CAPACITY
+	var overflow := State.new(Fixture.new())
+	var overflow_problem := overflow.restore_candidate(full)
+	check.call(overflow_problem.is_empty(), "Ordinary airborne cargo does not reserve full rack: " + overflow_problem)
+	if overflow_problem.is_empty():
+		overflow.advance(1.0)
+		var event := overflow.return_material.diversion_reading()
+		check.call(not overflow.return_material.has_order() and overflow.material_for_target("BT-01") == null and event.get("units") == cargo.units and event.get("category") == cargo.category and overflow.warehouse.reclamation_capacity_inputs().stored[cargo.category] == State.Warehouse.Inventory.CAPACITY, "Full rack diverts unused supplies at actual return without warehouse receipt")
+		var diverted := overflow.export_state()
+		var diversion_copy := State.new(Fixture.new())
+		check.call(diversion_copy.restore_candidate(diverted).is_empty() and diversion_copy.export_state() == diverted, "Abstract depot handoff evidence restores without replay")
+	# A different-category full return container cannot absorb the
+	# approaching drone's cargo. Retain the real drone's identity.
+	var congested := before_arrival.duplicate(true)
+	var serial: int = congested.material_order.next_serial
+	congested.material_order.next_serial += 1
+	congested.return_material.serial = serial
+	congested.return_material.phase = State.MaterialOrder.RETURN_PREPARE
+	congested.return_material.remaining = State.MaterialOrder.RECEIPT_SECONDS
+	congested.return_material.counts = {"STRUCTURAL": 20}
+	var held_state := State.new(Fixture.new())
+	var hold_problem := held_state.restore_candidate(congested)
+	check.call(hold_problem.is_empty(), "Full return container restores alongside approaching failed sortie: " + hold_problem)
+	if hold_problem.is_empty():
+		held_state.logistics.set_material_pickup_operational_for_scenario(false)
+		held_state.refresh_communications_power()
+		held_state.advance(1.0)
+		var holder := held_state.material_for_target("BT-01")
+		var drone: String = before_arrival.material_assignments["BT-01"].drone
+		check.call(holder != null and holder.live_order_status() == State.MaterialOrder.RETURN_WAIT and holder.cargo_drone() == drone and held_state.logistics.drone_docked_state(drone) == "RETURN CARGO", "Full container retains cargo aboard the actual docked drone")
+		var held_snapshot := held_state.export_state()
+		var held_copy := State.new(Fixture.new())
+		var held_problem := held_copy.restore_candidate(held_snapshot)
+		check.call(held_problem.is_empty() and held_copy.export_state() == held_snapshot, "Held drone cargo restores: " + held_problem)
+		held_state.logistics.set_material_pickup_operational_for_scenario(true)
+		held_state.refresh_communications_power()
+		for i in range(120):
+			if held_state.material_for_target("BT-01") == null and not held_state.return_material.has_order():
+				break
+			held_state.advance(1.0)
+		check.call(held_state.material_for_target("BT-01") == null and not held_state.return_material.has_order() and held_state.logistics.drone_docked_state(drone) != "RETURN CARGO", "Draining the full container releases drone and subsequent return")
 	session.advance(1.0)
-	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.return_material.return_claim() == cargo and not state.material_order.has_order(), "Drone return retains intact lot in independent return carrier")
+	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.return_material.claims().get(cargo.category, 0) == cargo.units and not state.material_order.has_order(), "Drone return retains intact lot in independent return carrier")
 	for second in range(100):
 		if not state.return_material.has_order():
 			break
@@ -628,6 +676,9 @@ static func _check_parked_return_contention(check: Callable, snapshot: Dictionar
 		return
 	var tie := Electrical.TIE_SERVICE_TARGET
 	var handler := State.Warehouse.REPLACEMENT_TARGET
+	for id in State.Reclamation.IDS:
+		state.reclamation.set_enabled(id, false)
+	state.refresh_communications_power()
 	for i in range(120):
 		if state.material_status_for(tie) == State.MaterialOrder.CARRIED:
 			break
@@ -642,7 +693,7 @@ static func _check_parked_return_contention(check: Callable, snapshot: Dictionar
 	state.logistics.set_material_pickup_operational_for_scenario(false)
 	state.refresh_communications_power()
 	state.advance(float(Logistics.MISSION_SECONDS))
-	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.return_material.return_claim() == original_claim and state.material_order.target_id() == handler, "Failed return enters independent carrier despite occupied incoming position")
+	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.return_material.claims().get(original_claim.category, 0) == original_claim.units and state.material_order.target_id() == handler, "Failed return enters independent carrier despite occupied incoming position")
 	if state.return_material.live_order_status() != State.MaterialOrder.RETURN_PREPARE:
 		return
 	var parked := state.export_state()
@@ -650,12 +701,11 @@ static func _check_parked_return_contention(check: Callable, snapshot: Dictionar
 	problem = copy.restore_candidate(parked)
 	check.call(problem.is_empty() and copy.export_state() == parked, "Independent return and unrelated shipment restore: " + problem)
 	var malformed := parked.duplicate(true)
-	malformed.return_material.order.serial = malformed.material_order.order.serial
-	malformed.return_material.order.shipment_serial = malformed.material_order.order.serial
+	malformed.return_material.serial = malformed.material_order.order.serial
 	check.call(not State.new(Fixture.new()).restore_candidate(malformed).is_empty(), "Reject duplicate outbound and return serial")
 	malformed = parked.duplicate(true)
-	malformed.return_material.order = {}
-	check.call(not State.new(Fixture.new()).restore_candidate(malformed).is_empty(), "Reject lost return custody with live authorization")
+	malformed.return_material.counts = {}
+	check.call(not State.new(Fixture.new()).restore_candidate(malformed).is_empty(), "Reject identified return container with no cargo")
 	state.warehouse.set_enabled(State.Warehouse.RECEIVING, false)
 	state.logistics.set_material_pickup_operational_for_scenario(true)
 	state.refresh_communications_power()
@@ -669,7 +719,7 @@ static func _check_parked_return_contention(check: Callable, snapshot: Dictionar
 		state.advance(1.0)
 		if problem.is_empty():
 			copy.advance(1.0)
-	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_RECEIVE and state.return_material.return_claim() == original_claim and not state.material_order.has_order() and not state.warehouse.export_state().faults[handler], "Blocked warehouse receiver does not prevent unrelated shipment and repair completing")
+	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_RECEIVE and state.return_material.claims().get(original_claim.category, 0) == original_claim.units and not state.material_order.has_order() and not state.warehouse.export_state().faults[handler], "Blocked warehouse receiver does not prevent unrelated shipment and repair completing")
 	var blocked := state.export_state()
 	var blocked_copy := State.new(Fixture.new())
 	var blocked_problem := blocked_copy.restore_candidate(blocked)
@@ -680,12 +730,12 @@ static func _check_parked_return_contention(check: Callable, snapshot: Dictionar
 		copy.warehouse.set_enabled(State.Warehouse.RECEIVING, true)
 		copy.refresh_communications_power()
 	for i in range(240):
-		if not state.repair_jobs.has_jobs():
+		if not state.repair_jobs.has_jobs() and not state.return_material.has_order():
 			break
 		state.advance(1.0)
 		if problem.is_empty():
 			copy.advance(1.0)
-	check.call(not state.repair_jobs.has_jobs() and state.export_state().material_assignments.is_empty() and not state.material_order.has_order() and not state.warehouse.export_state().faults[handler], "Return and next repair complete through actual handoffs")
+	check.call(not state.repair_jobs.has_jobs() and not state.return_material.has_order() and state.export_state().material_assignments.is_empty() and not state.material_order.has_order() and not state.warehouse.export_state().faults[handler], "Return and next repair complete through actual handoffs")
 	if problem.is_empty():
 		check.call(copy.export_state() == state.export_state(), "Parked return continuation deterministic")
 

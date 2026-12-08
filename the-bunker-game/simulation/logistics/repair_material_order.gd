@@ -347,8 +347,7 @@ func park_failed_assignment(mission_exists: bool) -> void:
 		return
 	_order.phase = RETURN_WAIT
 	_order.remaining = 0
-	_order.service_order = 0
-	_order.drone = ""
+	# Keep the original drone and mission identity while it holds cargo.
 
 func accept_parked_return(record: Dictionary) -> bool:
 	if has_order() or record.get("phase") != RETURN_WAIT or int(record.get("serial", 0)) >= _next_serial:
@@ -376,6 +375,51 @@ func take_parked_return() -> Dictionary:
 	var record := _order
 	_order = {}
 	return record
+
+# Return only canceled allocations that are physically received or
+# unused cargo from a completed sortie. Do not remove committed transit.
+func return_candidates() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not is_repair_order() or _order.supply_source != Logistics.SOURCE_ORDINARY or _order.phase not in [STAGED, RETURN_PREPARE, RETURN_WAIT]:
+		return result
+	if _order.phase == RETURN_PREPARE and _order.remaining != RECEIPT_SECONDS:
+		return result
+	for entry in _order.manifest:
+		if allocation_canceled(entry.job_id):
+			result.append({"job_id": entry.job_id, "category": _order.category, "units": entry.units})
+	return result
+
+# Caller admits the exact whole allocation to restock/depot first.
+# Once unloaded, the job is no longer needed for physical custody.
+func release_return_allocation(id: int, jobs: Array[Dictionary]) -> bool:
+	for candidate in return_candidates():
+		if candidate.job_id != id:
+			continue
+		for i in range(_order.manifest.size()):
+			if _order.manifest[i].job_id == id:
+				_order.manifest.remove_at(i)
+				break
+		_order.units -= int(candidate.units)
+		_order.canceled_jobs.erase(id)
+		if _order.manifest.is_empty():
+			assert(_order.units == 0)
+			_order = {}
+			return true
+		var first_id: int = _order.manifest[0].job_id
+		for job in jobs:
+			if job.id == first_id:
+				_order.job_id = first_id
+				_order.target = job.target
+				_order.diagnosis_at = job.diagnosis_at
+				break
+		assert(_order.job_id == first_id)
+		if _order.manifest.size() == 1 and _order.canceled_jobs.size() == 1:
+			_order.canceled_jobs.clear()
+			_order.cancel_requested = true
+			_order.phase = RETURN_PREPARE
+			_order.remaining = RECEIPT_SECONDS
+		return true
+	return false
 
 func target_id() -> String:
 	return String(_order.get("target", ""))
@@ -552,7 +596,7 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 			return false
 		if (phase in [EMERGENCY_PICKUP, LOCAL_STAGED, LOCAL_CONSUMED] and order.target != Warehouse.REPLACEMENT_TARGET) or (phase == CONSUMED and order.target != target) or (order.target == Warehouse.REPLACEMENT_TARGET and order.diagnosis_at < 0):
 			return false
-		if phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, CONSUMED, LOCAL_CONSUMED] or (phase == LOCAL_STAGED and not order.drone.is_empty()):
+		if phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, CONSUMED, LOCAL_CONSUMED, RETURN_WAIT] or (phase == LOCAL_STAGED and not order.drone.is_empty()):
 			if order.diagnosis_at < 0 or order.service_order <= 0 or order.drone.is_empty():
 				return false
 		elif order.service_order != 0 or not order.drone.is_empty():

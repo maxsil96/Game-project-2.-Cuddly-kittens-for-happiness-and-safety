@@ -214,7 +214,66 @@ static func _check_shared_pickups(check: Callable, mode: String) -> void:
 	check.call(last.size() == 1 and last[0].job_id == ids[3] and last[0].serial == shipment and not order.has_order() and fleet.export_state().missions.size() == 4, "Fourth drone collects residual lot when ready, clearing MAT-01")
 	check.call(last == last_copy and order.export_state() == restored.export_state() and queue.export_state() == restored_queue.export_state() and fleet.export_state() == restored_fleet.export_state(), "Partial pickup continuation deterministic after restore")
 
+# Real mixed warehouse handoff with the new independent return owner.
+# Fixture admits already-returned stock; no fake repair or extra carrier.
+static func _check_mixed_returns(check: Callable) -> void:
+	var warehouse := Warehouse.new()
+	var container := State.ReturnContainer.new()
+	var mech := "MECHANICAL"
+	var structural := "STRUCTURAL"
+	check.call(warehouse.set_stored_for_scenario(E, 94) and warehouse.set_stored_for_scenario(structural, 100), "Return fixture has six electrical spaces and saturated structural rack")
+	warehouse.bind_receipt_guard(func(category: String, units: int, serial: int, kind: String) -> bool:
+		return kind == "material_return_mixed" and container.allows_receipt(category, units, serial))
+	check.call(container.admit(E, 10, 6, 1, 0) and container.admit(mech, 14, 20, 1, 0), "Admit mixed load and divert only electrical surplus")
+	check.call(container.units() == 20 and container.claims() == {E: 6, mech: 14} and container.diversion_reading().get("total") == 4, "Mixed return capacity and exact destination split")
+	var loaded := container.export_state()
+	check.call(not container.admit(mech, 1, 6, 1, 0) and container.export_state() == loaded, "Full container backpressure does not divert material with available rack space")
+	check.call(container.admit(structural, 5, 0, 1, 0) and container.units() == 20 and container.diversion_reading().get("total") == 9, "Full rack can divert directly even while return container is full")
+	var copy := State.ReturnContainer.new()
+	var saved := container.export_state()
+	check.call(copy.restore_state(saved, 2, 0, true) and copy.export_state() == saved, "Mixed container and bounded diversion evidence restore")
+	var bad := saved.duplicate(true)
+	bad.counts[mech] += 1
+	check.call(not State.ReturnContainer.new().restore_state(bad, 2, 0, true), "Reject overcapacity mixed container")
+	for i in range(Order.RECEIPT_SECONDS + Order.TRANSIT_SECONDS):
+		container.advance_interval(warehouse, {}, true)
+	check.call(container.live_order_status() == Order.RETURN_RECEIVE, "Return carrier uses existing elapsed travel")
+	check.call(not warehouse.begin_mixed_return({E: 6}, 1) and not warehouse.begin_mixed_return(container.claims(), 2), "Reject incomplete or foreign mixed receipt")
+	var allocation := {}
+	for id in Warehouse.CONSUMERS:
+		allocation[id] = warehouse.requested_kw(id)
+	check.call(container.reconcile(warehouse, allocation), "Real warehouse accepts exact mixed return manifest")
+	var receipt := warehouse.receiving_handoff()
+	check.call(receipt == container.expected_receipt() and warehouse.reclamation_capacity_inputs().allowance[E] == 0 and warehouse.reclamation_capacity_inputs().allowance[mech] == 6, "Mixed receipt commits both rack destinations exactly once")
+	receipt.counts[E] = 100
+	check.call(container.matching_receipt(warehouse), "Receiving observation is detached")
+	var receiving := warehouse.export_state()
+	var receiver_copy := Warehouse.new()
+	check.call(receiver_copy.restore_state(receiving, 0) and receiver_copy.export_state() == receiving, "Mixed receiving claim persists")
+	for i in range(Warehouse.EXTERNAL_HANDOFF_SECONDS):
+		for id in Warehouse.CONSUMERS:
+			allocation[id] = warehouse.requested_kw(id)
+		var at_start := container.matching_receipt(warehouse)
+		check.call(warehouse.advance_interval(allocation, i + 1), "Actual powered mixed receipt")
+		container.advance_interval(warehouse, allocation, true, at_start)
+	var inventory: Dictionary = warehouse.export_state().inventory
+	check.call(not container.has_order() and inventory.receiving[E] == 6 and inventory.receiving[mech] == 14 and inventory.stored[E] == 94 and inventory.stored[structural] == 100, "Mixed load enters receiving buffer intact for ordinary single-category sorting")
+	check.call(container.diversion_reading().get("total") == 9, "Receipt does not replay abstract depot diversion")
+
+# The actual fleet admission boundary must exclude cargo-holding drones
+# without excluding their dock charging. This fixture isolates the guard.
+static func _check_return_cargo_guard(check: Callable) -> void:
+	var fleet := Logistics.new([], 0, ["BT-01"])
+	var held := {"RD-01": true, "RD-02": true, "RD-03": true, "RD-04": true, "RD-05": true, "RD-06": true}
+	fleet.bind_cargo_hold(func(id: String) -> bool: return held.has(id))
+	check.call(fleet.drone_docked_state("RD-01") == "RETURN CARGO" and fleet.request_service(Logistics.REPAIR, "BT-01", 0, _fleet_supply(fleet), _fixture_admit).is_empty(), "Cargo-holding drones cannot start another sortie")
+	held.erase("RD-01")
+	var assigned := fleet.request_service(Logistics.REPAIR, "BT-01", 0, _fleet_supply(fleet), _fixture_admit)
+	check.call(assigned.get("drone") == "RD-01", "Unloaded drone becomes eligible without new construction")
+
 static func run_station(check: Callable) -> void:
+	_check_mixed_returns(check)
+	_check_return_cargo_guard(check)
 	_check_batch_transport(check)
 	_check_shared_pickups(check, "all")
 	_check_shared_pickups(check, "partial")

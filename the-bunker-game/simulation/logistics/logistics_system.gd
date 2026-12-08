@@ -71,6 +71,15 @@ const INOPERATIVE := "INOPERATIVE"
 # their slots and consume endurance while away.
 var _bays: Dictionary = {}
 var _drones: Dictionary = {}
+var _cargo_hold: Callable
+
+func bind_cargo_hold(guard: Callable) -> void:
+	assert(not _cargo_hold.is_valid() and guard.is_valid())
+	_cargo_hold = guard
+
+func _holds_cargo(id: String) -> bool:
+	return _cargo_hold.is_valid() and _cargo_hold.call(id) == true
+
 var _material_pickup_operational := true
 var _rota: Rota
 var _roster_start: int
@@ -249,7 +258,7 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 			if id.is_empty():
 				continue
 			var drone: Dictionary = _drones[id]
-			if drone.routine == routine and not drone.disabled and not _missions.has(id) and not _retrievals.has(id) and drone.repair_remaining == 0 and drone.endurance >= mission_duration({"emergency": emergency, "supply_source": supply_source if emergency else SOURCE_ORDINARY}):
+			if drone.routine == routine and not drone.disabled and not _holds_cargo(id) and not _missions.has(id) and not _retrievals.has(id) and drone.repair_remaining == 0 and drone.endurance >= mission_duration({"emergency": emergency, "supply_source": supply_source if emergency else SOURCE_ORDINARY}):
 				selected = id
 				break
 		if not selected.is_empty():
@@ -347,7 +356,7 @@ func _supports_service(kind: String, target: String) -> bool:
 # semantics require a separate explicit outcome contract.
 func strand_drone_for_scenario(id: String) -> bool:
 	var drone: Dictionary = _drones.get(id, {})
-	if drone.is_empty() or drone.disabled or _missions.has(id) or _retrievals.has(id) or drone.repair_remaining > 0:
+	if drone.is_empty() or drone.disabled or _holds_cargo(id) or _missions.has(id) or _retrievals.has(id) or drone.repair_remaining > 0:
 		return false
 	for report in _pending_services:
 		if report.drone == id:
@@ -366,7 +375,7 @@ func _retriever_for(target: String, allocation: Dictionary) -> String:
 		if not _docked(id):
 			continue
 		var drone: Dictionary = _drones[id]
-		if drone.repair_remaining == 0 and drone.endurance >= RETRIEVAL_SECONDS:
+		if not _holds_cargo(id) and drone.repair_remaining == 0 and drone.endurance >= RETRIEVAL_SECONDS:
 			return id
 	return ""
 
@@ -643,6 +652,8 @@ func drone_docked_state(id: String) -> String:
 		return "ROUTINE"
 	if drone.repair_remaining > 0:
 		return "BAY_REPAIR"
+	if _holds_cargo(id):
+		return "RETURN CARGO"
 	return "READY" if drone.endurance == ENDURANCE_SECONDS else "TURNAROUND"
 
 func material_pickup_available(delivered_kw: float) -> bool:

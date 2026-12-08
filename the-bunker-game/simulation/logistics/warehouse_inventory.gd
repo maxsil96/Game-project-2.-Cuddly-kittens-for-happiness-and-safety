@@ -30,7 +30,11 @@ static func _total(counts: Dictionary) -> int:
 	return result
 
 static func _job_units(job: Dictionary, category: String) -> int:
-	return int(job.units) if not job.is_empty() and job.category == category else 0
+	if job.is_empty():
+		return 0
+	if job.get("source_kind") == "material_return_mixed":
+		return int(job.counts.get(category, 0))
+	return int(job.units) if job.category == category else 0
 
 # A reservation is a claim, not additional physical custody.
 static func _reserved_source(state: Dictionary, direction: String, category: String) -> int:
@@ -89,7 +93,7 @@ func handler_job(handler: String) -> Dictionary:
 
 func handoff_job(receiving: bool) -> Dictionary:
 	var job: Dictionary = _state.receipt if receiving else _state.release
-	return job.duplicate()
+	return job.duplicate(true)
 
 func production_allowance(category: String) -> int:
 	if category not in CATEGORIES:
@@ -156,6 +160,21 @@ func reserve_receipt(category: String, units: int, source_serial: int = 0, sourc
 			_state.receipt["source_kind"] = source_kind
 	return true
 
+# Reserve a whole mixed return container atomically. The warehouse
+# handles category sorting from its existing receiving buffer.
+func reserve_mixed_return(counts: Dictionary, serial: int) -> bool:
+	if not _state.receipt.is_empty() or serial <= 0 or serial >= 2147483647 or counts.is_empty():
+		return false
+	var total := 0
+	for category in counts:
+		if category not in CATEGORIES or not counts[category] is int or counts[category] <= 0 or counts[category] > production_allowance(category):
+			return false
+		total += int(counts[category])
+	if total > HANDLER_CAPACITY or total > STAGING_CAPACITY - _receiving_charge(_state):
+		return false
+	_state.receipt = {"category": "MIXED", "units": total, "counts": counts.duplicate(), "source_serial": serial, "source_kind": "material_return_mixed"}
+	return true
+
 func cancel_receipt() -> bool:
 	if _state.receipt.is_empty():
 		return false
@@ -166,7 +185,11 @@ func complete_receipt() -> bool:
 	var job: Dictionary = _state.receipt
 	if job.is_empty():
 		return false
-	_state.receiving[job.category] += job.units
+	if job.get("source_kind") == "material_return_mixed":
+		for category in job.counts:
+			_state.receiving[category] += int(job.counts[category])
+	else:
+		_state.receiving[job.category] += job.units
 	_state.receipt = {}
 	return true
 
@@ -264,6 +287,15 @@ static func _valid_transfer(value: Variant, receiving: bool = false) -> bool:
 		return false
 	if value.is_empty():
 		return true
+	if receiving and value.get("source_kind") == "material_return_mixed":
+		if value.size() != 5 or value.get("category") != "MIXED" or not value.get("source_serial") is int or value.source_serial <= 0 or value.source_serial >= 2147483647 or not value.get("counts") is Dictionary or not value.get("units") is int:
+			return false
+		var total := 0
+		for category in value.counts:
+			if category not in CATEGORIES or not value.counts[category] is int or value.counts[category] <= 0:
+				return false
+			total += int(value.counts[category])
+		return total == value.units and total > 0 and total <= HANDLER_CAPACITY
 	if value.get("category") not in CATEGORIES or not value.get("units") is int or value.units <= 0 or value.units > STAGING_CAPACITY:
 		return false
 	if value.size() == 2:

@@ -114,7 +114,7 @@ static func run(check: Callable) -> void:
 	check.call(State.new(Fixture.new()).restore_candidate(invalid_overlap) == "INCONSISTENT REPAIR MATERIAL MISSION", "Restore rejects wrong material mission identity")
 	invalid_overlap = overlap.duplicate(true)
 	invalid_overlap.material_order.order = {}
-	check.call(State.new(Fixture.new()).restore_candidate(invalid_overlap) == "INCONSISTENT REPAIR MATERIAL MISSION", "Restore rejects active repair without supplies")
+	check.call(State.new(Fixture.new()).restore_candidate(invalid_overlap) == "INCONSISTENT REPAIR JOB AUTHORIZATION", "Restore rejects active repair without supplies")
 	_check_repair_partitions(check, overlap)
 	_check_recovered_contact(check, overlap)
 	_bay_outage(state, Logistics.REPAIR_BAY, true)
@@ -361,6 +361,76 @@ static func _check_emergency_repair(check: Callable) -> void:
 	_check_handler_material_delivery(check, true, 4)
 	_check_depot_failed_return(check)
 	_check_recoverable_depot_fixture(check)
+	_check_queued_repair_jobs(check)
+
+# Two real diagnosed procedures, not fabricated production targets.
+# The queued job must hold neither cargo nor a drone until promotion.
+static func _check_queued_repair_jobs(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	var state := session.state
+	var tie := Electrical.TIE_SERVICE_TARGET
+	var handler := State.Warehouse.REPLACEMENT_TARGET
+	session.set_config_paused(true)
+	var welded := session.debug_weld_tie()
+	session.set_config_paused(false)
+	var powered := state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1)
+	check.call(welded and powered and state.warehouse.fail_replacement_for_scenario(), "Queue fixture installs two real faults")
+	state.refresh_communications_power()
+	var inspection := session.equipment_service_command(Logistics.INSPECT, tie)
+	check.call(inspection.accepted, "Queue fixture requests tie diagnosis")
+	if not inspection.accepted:
+		session.free()
+		return
+	state.advance(float(Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS))
+	var first := session.equipment_service_command(Logistics.REPAIR, tie)
+	var second := session.equipment_service_command(Logistics.REPAIR, handler)
+	check.call(first.accepted and second.accepted, "Two diagnosed material repairs independently authorized")
+	if not first.accepted or not second.accepted:
+		session.free()
+		return
+	var saved := state.export_state()
+	var jobs: Array = saved.repair_jobs.jobs
+	check.call(jobs.size() == 2, "Two authorization records persisted")
+	if jobs.size() != 2:
+		session.free()
+		return
+	check.call(jobs[0].target == tie and jobs[0].procedure == State.RepairJobs.CONTACT and jobs[0].id == saved.material_order.order.job_id and jobs[0].lot_serial == saved.material_order.order.serial and jobs[1].target == handler and jobs[1].procedure == State.RepairJobs.DRIVE and jobs[1].lot_serial == 0 and saved.warehouse.demand["MECHANICAL"] == 0, "Waiting repair has identity but no physical allocation")
+	check.call(state.equipment_service_reading(handler).material_order.phase == "QUEUED" and not session.equipment_service_command(Logistics.REPAIR, handler).accepted and state.export_state() == saved, "Queue status and duplicate rejection are stable")
+	var copy := State.new(Fixture.new())
+	var problem := copy.restore_candidate(saved)
+	check.call(problem.is_empty() and copy.export_state() == saved, "Queued authorizations restore exactly: " + problem)
+	var bad := saved.duplicate(true)
+	bad.repair_jobs.jobs[0].lot_serial += 1
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject mismatched job-to-lot identity")
+	bad = saved.duplicate(true)
+	bad.repair_jobs.jobs[1].procedure = State.RepairJobs.CONTACT
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject incorrect component procedure")
+	bad = saved.duplicate(true)
+	bad.repair_jobs.jobs[1].id = bad.repair_jobs.jobs[0].id
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject duplicate job identity")
+	bad = saved.duplicate(true)
+	bad.repair_jobs.jobs.remove_at(0)
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject lot without authorization")
+	if problem.is_empty():
+		check.call(copy.cancel_repair_job(jobs[1].id) and copy.repair_jobs.job_for(handler).is_empty() and copy.material_order.export_state() == saved.material_order and copy.warehouse.export_state() == saved.warehouse and not copy.cancel_repair_job(jobs[1].id), "Cancel waiting authorization without altering physical custody or warehouse demand")
+		copy = State.new(Fixture.new())
+		problem = copy.restore_candidate(saved)
+		check.call(problem.is_empty(), "Restore queue before deterministic continuation")
+	for second_index in range(240):
+		if state.material_order.target_id() == handler:
+			break
+		state.advance(1.0)
+		if problem.is_empty():
+			copy.advance(1.0)
+	check.call(state.material_order.target_id() == handler and state.material_order.job_id() == jobs[1].id and state.repair_jobs.job_for(tie).is_empty(), "Next queued job promoted with original authorization after prior lot retires")
+	if problem.is_empty():
+		check.call(copy.export_state() == state.export_state(), "Queued promotion deterministic after restore")
+	for second_index in range(240):
+		if not state.repair_jobs.has_jobs():
+			break
+		state.advance(1.0)
+	check.call(not state.repair_jobs.has_jobs() and not state.material_order.has_order() and not state.warehouse.export_state().faults[handler], "Both authorized jobs finish without a second player request")
+	session.free()
 
 # The operator-facing fixture must be recoverable through the normal
 # commands, not merely prove that emergency material bypasses forced gates.
@@ -556,7 +626,7 @@ static func _check_depot_failed_return(check: Callable) -> void:
 	var units := State.Warehouse.REPLACEMENT_UNITS
 	var target := State.Warehouse.REPLACEMENT_TARGET
 	var mission := {"order": 1, "drone": "RD-01", "supply_source": Logistics.SOURCE_DEPOT}
-	check.call(warehouse.set_stored_for_scenario(category, 4) and order.begin_emergency(target, category, units, 0, warehouse, mission), "Isolated failed depot delivery authorization")
+	check.call(warehouse.set_stored_for_scenario(category, 4) and order.begin_emergency(target, category, units, 0, warehouse, mission, 1), "Isolated failed depot delivery authorization")
 	check.call(order.extract_emergency(warehouse, mission), "Failed delivery fixture picks up depot supplies")
 	order.finish_work(false)
 	check.call(order.live_order_status() == State.MaterialOrder.FAILED_RETURN and order.return_claim().is_empty() and order.export_state().depot_returned == 0, "Failed depot delivery retains unused cargo without MAT-01 claim")

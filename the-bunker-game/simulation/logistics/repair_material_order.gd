@@ -46,12 +46,12 @@ func can_begin(category: String, units: int, warehouse: Warehouse) -> bool:
 			return false
 	return true
 
-func begin(target: String, category: String, units: int, warehouse: Warehouse, diagnosis_at: int = -1) -> bool:
-	if target.is_empty() or diagnosis_at < -1 or not can_begin(category, units, warehouse):
+func begin(target: String, category: String, units: int, warehouse: Warehouse, diagnosis_at: int = -1, job_id: int = 0) -> bool:
+	if target.is_empty() or diagnosis_at < -1 or (diagnosis_at >= 0) != (job_id > 0) or not can_begin(category, units, warehouse):
 		return false
 	if not warehouse.request_outbound(category, units):
 		return false
-	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": WAIT, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": 0, "drone": "", "supply_source": Logistics.SOURCE_ORDINARY}
+	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": WAIT, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": 0, "drone": "", "supply_source": Logistics.SOURCE_ORDINARY, "job_id": job_id}
 	_next_serial += 1
 	return true
 
@@ -71,9 +71,9 @@ func can_begin_emergency(target: String, category: String, units: int, warehouse
 		return false
 	return warehouse.can_cancel_uncommitted_outbound(category, units)
 
-func begin_emergency(target: String, category: String, units: int, diagnosis_at: int, warehouse: Warehouse, assigned: Dictionary) -> bool:
+func begin_emergency(target: String, category: String, units: int, diagnosis_at: int, warehouse: Warehouse, assigned: Dictionary, job_id: int) -> bool:
 	var source := String(assigned.get("supply_source", ""))
-	if not can_begin_emergency(target, category, units, warehouse, source) or diagnosis_at < 0 or assigned.get("order", 0) <= 0 or String(assigned.get("drone", "")).is_empty():
+	if not can_begin_emergency(target, category, units, warehouse, source) or diagnosis_at < 0 or job_id <= 0 or assigned.get("order", 0) <= 0 or String(assigned.get("drone", "")).is_empty():
 		return false
 	if not _order.is_empty():
 		var canceled := cancel_uncommitted(warehouse)
@@ -83,7 +83,7 @@ func begin_emergency(target: String, category: String, units: int, diagnosis_at:
 		assert(reserved, "Validated emergency rack claim failed")
 		if not reserved:
 			return false
-	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": EMERGENCY_PICKUP, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": assigned.order, "drone": assigned.drone, "supply_source": source}
+	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": EMERGENCY_PICKUP, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": assigned.order, "drone": assigned.drone, "supply_source": source, "job_id": job_id}
 	_next_serial += 1
 	return true
 
@@ -195,6 +195,12 @@ func awaiting_dispatch() -> bool:
 
 func has_order() -> bool:
 	return not _order.is_empty()
+
+func job_id() -> int:
+	return int(_order.get("job_id", 0))
+
+func lot_serial() -> int:
+	return int(_order.get("serial", 0))
 
 func target_id() -> String:
 	return String(_order.get("target", ""))
@@ -312,7 +318,7 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		if claim.has("recipient_serial"):
 			return false
 	else:
-		if not enabled or order.size() != 11 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial != snapshot.next_serial - 1 or order.serial < 1 or order.get("target") not in [target, Warehouse.REPLACEMENT_TARGET] or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
+		if not enabled or order.size() != 12 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("job_id") is int or order.job_id < 0 or order.job_id >= SERIAL_LIMIT or (order.diagnosis_at >= 0) != (order.job_id > 0) or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial != snapshot.next_serial - 1 or order.serial < 1 or order.get("target") not in [target, Warehouse.REPLACEMENT_TARGET] or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
 			return false
 		var phase: Variant = order.get("phase")
 		var source: Variant = order.get("supply_source")

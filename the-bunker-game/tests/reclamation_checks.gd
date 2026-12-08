@@ -624,11 +624,12 @@ static func _check_delayed_inspection_authorization(check: Callable) -> void:
 	var before := state.export_state()
 	var preview := state.logistics.service_availability("REPAIR", target, state.scenario_seconds(), state.logistics_allocation(), state.equipment_service_authorization)
 	check.call(preview == {"available": false, "reason": "TARGET STATUS UNCONFIRMED"}, "Pending routine diagnosis blocks repair preview without revealing finding")
+	var other_preview := state.logistics.service_availability("REPAIR", Plant.IMP, state.scenario_seconds(), state.logistics_allocation(), func(_kind: String, _target: String, _now: int) -> bool: return true)
+	check.call(other_preview.available, "Pending diagnosis does not block unrelated otherwise eligible target")
 	var rejected := session.equipment_service_command("REPAIR", target)
 	check.call(not rejected.accepted and rejected.message.contains("TARGET STATUS UNCONFIRMED") and state.export_state() == before, "Pending diagnosis rejects repair atomically")
 	var restored := State.new()
 	check.call(restored.restore_candidate(before).is_empty() and restored.export_state() == before, "Pending routine diagnosis restores before dispatch")
-	var corrupt := before.duplicate(true)
 	# Construct an otherwise well-formed conflicting dispatch using the
 	# shared owner's ordinary assignment path on a copy without the pending report.
 	var detached := State.new()
@@ -638,7 +639,9 @@ static func _check_delayed_inspection_authorization(check: Callable) -> void:
 		var dispatched := detached.logistics.request_service("REPAIR", target, detached.scenario_seconds(), detached.logistics_allocation(), detached.equipment_service_authorization)
 		check.call(not dispatched.is_empty(), "Prior diagnosis would otherwise authorize repair")
 		if not dispatched.is_empty():
-			corrupt.logistics = detached.logistics.export_state()
+			detached.refresh_communications_power()
+			var corrupt := detached.export_state()
+			check.call(State.new().restore_candidate(corrupt).is_empty(), "Control snapshot restores active repair without pending evidence")
 			corrupt.logistics.rota.pending = before.logistics.rota.pending.duplicate(true)
 			check.call(not State.new().restore_candidate(corrupt).is_empty(), "Restore rejects active repair with pending target diagnosis")
 	else:

@@ -52,13 +52,13 @@ func begin(target: String, category: String, units: int, warehouse: Warehouse, d
 		return false
 	if not warehouse.request_outbound(category, units):
 		return false
-	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": WAIT, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": 0, "drone": "", "supply_source": Logistics.SOURCE_ORDINARY, "job_id": job_id, "manifest": [{"job_id": job_id, "units": units}] if job_id > 0 else [], "canceled_jobs": []}
+	_order = {"serial": _next_serial, "shipment_serial": _next_serial, "target": target, "category": category, "units": units, "phase": WAIT, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": 0, "drone": "", "supply_source": Logistics.SOURCE_ORDINARY, "job_id": job_id, "manifest": [{"job_id": job_id, "units": units}] if job_id > 0 else [], "canceled_jobs": []}
 	_next_serial += 1
 	return true
 
 # A single physical container carries the immutable, whole-job manifest.
 # The existing transport/receipt state machine advances the aggregate.
-# Multi-allocation pickup is intentionally admitted in increment C.
+# After receipt only actual allocation pickup can subtract manifest entries.
 func begin_shipment(jobs: Array, warehouse: Warehouse) -> bool:
 	if jobs.is_empty():
 		return false
@@ -130,7 +130,7 @@ func begin_emergency(target: String, category: String, units: int, diagnosis_at:
 		assert(reserved, "Validated emergency rack claim failed")
 		if not reserved:
 			return false
-	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": EMERGENCY_PICKUP, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": assigned.order, "drone": assigned.drone, "supply_source": source, "job_id": job_id, "manifest": [{"job_id": job_id, "units": units}], "canceled_jobs": []}
+	_order = {"serial": _next_serial, "shipment_serial": _next_serial, "target": target, "category": category, "units": units, "phase": EMERGENCY_PICKUP, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": assigned.order, "drone": assigned.drone, "supply_source": source, "job_id": job_id, "manifest": [{"job_id": job_id, "units": units}], "canceled_jobs": []}
 	_next_serial += 1
 	return true
 
@@ -241,8 +241,73 @@ func advance_interval(warehouse: Warehouse, allocation: Dictionary, material_sup
 func is_repair_order() -> bool:
 	return not _order.is_empty() and _order.diagnosis_at >= 0
 
-func awaiting_dispatch() -> bool:
-	return is_repair_order() and not is_shared_shipment() and _order.phase == STAGED and not _order.cancel_requested
+# Pure allocation readiness. A shared pickup creates a fresh cargo serial;
+# the residual container retains its original shipment serial.
+func can_pickup(job: Dictionary, requirement: Dictionary) -> bool:
+	if not is_repair_order() or _order.phase != STAGED or _order.cancel_requested or _order.supply_source != Logistics.SOURCE_ORDINARY or job.is_empty() or requirement.is_empty():
+		return false
+	if job.get("lot_serial") != _order.serial or job.get("category") != _order.category or job.get("category") != requirement.get("category") or job.get("units") != requirement.get("units") or job.get("diagnosis_at", -1) > requirement.get("diagnosis_at", -1) or job.get("id") in _order.canceled_jobs or (is_shared_shipment() and _next_serial >= SERIAL_LIMIT):
+		return false
+	for entry in _order.manifest:
+		if entry.job_id == job.id and entry.units == job.units:
+			return true
+	return false
+
+# Run in stable authorization order at a single solved receipt boundary.
+# The request callback must return an actual newly assigned fleet mission
+# (or {}), after revalidating its owner-specific work authorization.
+func dispatch_allocations(jobs: Array[Dictionary], requirement_for: Callable, request: Callable, warehouse: Warehouse) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for job in jobs:
+		if not has_order() or _order.phase != STAGED:
+			break
+		var requirement: Dictionary = requirement_for.call(job.target)
+		if not can_pickup(job, requirement):
+			continue
+		var assigned: Dictionary = request.call(job)
+		if assigned.is_empty():
+			continue
+		var cargo := _pickup_allocation(job, requirement, assigned, jobs, warehouse)
+		assert(not cargo.is_empty(), "Assigned drone must receive its exact staged allocation")
+		if not cargo.is_empty():
+			result.append(cargo)
+	return result
+
+func _pickup_allocation(job: Dictionary, requirement: Dictionary, assigned: Dictionary, jobs: Array[Dictionary], warehouse: Warehouse) -> Dictionary:
+	if not can_pickup(job, requirement) or assigned.get("order", 0) <= 0 or String(assigned.get("drone", "")).is_empty():
+		return {}
+	# Keep the original serial for a final singleton. Earlier allocations
+	# acquire distinct serials from the same monotonic source.
+	var serial: int = _order.serial
+	if is_shared_shipment():
+		serial = _next_serial
+		_next_serial += 1
+	var cargo := {"serial": serial, "shipment_serial": _order.shipment_serial, "target": job.target, "category": job.category, "units": job.units, "phase": CARRIED, "remaining": 0, "cancel_requested": false, "diagnosis_at": requirement.diagnosis_at, "service_order": assigned.order, "drone": assigned.drone, "supply_source": Logistics.SOURCE_ORDINARY, "job_id": job.id, "manifest": [{"job_id": job.id, "units": job.units}], "canceled_jobs": []}
+	for i in range(_order.manifest.size()):
+		if _order.manifest[i].job_id == job.id:
+			_order.manifest.remove_at(i)
+			break
+	_order.units -= int(job.units)
+	if _order.manifest.is_empty():
+		assert(_order.units == 0)
+		_order = {}
+		return cargo
+	# The residual record's legacy anchor follows its first remaining
+	# allocation, including canceled allocations that still have custody.
+	var first_id: int = _order.manifest[0].job_id
+	for remaining_job in jobs:
+		if remaining_job.id == first_id:
+			_order.job_id = first_id
+			_order.target = remaining_job.target
+			_order.diagnosis_at = remaining_job.diagnosis_at
+			break
+	assert(_order.job_id == first_id)
+	if _order.canceled_jobs.size() == _order.manifest.size():
+		if _order.manifest.size() == 1:
+			_order.canceled_jobs.clear()
+		var canceled := request_cancel(warehouse)
+		assert(canceled, "Orphaned residual must enter physical return path")
+	return cargo
 
 func has_order() -> bool:
 	return not _order.is_empty()
@@ -255,15 +320,6 @@ func lot_serial() -> int:
 
 func next_serial() -> int:
 	return _next_serial
-
-# Ordinary pickup transfers the exact singleton record to independently
-# retained mission custody. Global serial/depot accounting stays here.
-func take_assignment() -> Dictionary:
-	if _order.is_empty() or _order.phase != CARRIED or _order.supply_source != Logistics.SOURCE_ORDINARY or is_shared_shipment():
-		return {}
-	var record := _order
-	_order = {}
-	return record
 
 func adopt_assignment(record: Dictionary) -> void:
 	assert(_order.is_empty() and record.get("phase") == CARRIED and record.get("supply_source") == Logistics.SOURCE_ORDINARY)
@@ -321,15 +377,6 @@ func finish_local_delivery_return(mission_exists: bool) -> void:
 
 func matches_requirement(requirement: Dictionary) -> bool:
 	return is_repair_order() and not requirement.is_empty() and _order.category == requirement.get("category") and _order.units == requirement.get("units") and _order.diagnosis_at <= int(requirement.get("diagnosis_at", -1))
-
-func bind_mission(assigned: Dictionary, diagnosis_at: int) -> bool:
-	if not awaiting_dispatch() or diagnosis_at < _order.diagnosis_at or assigned.get("order", 0) <= 0 or String(assigned.get("drone", "")).is_empty():
-		return false
-	_order.diagnosis_at = diagnosis_at
-	_order.service_order = assigned.order
-	_order.drone = assigned.drone
-	_order.phase = CARRIED
-	return true
 
 func work_authorized(target: String, diagnosis_at: int, mission: Dictionary) -> bool:
 	return is_repair_order() and _order.phase == CARRIED and _order.target == target and _order.diagnosis_at == diagnosis_at and mission.get("order") == _order.service_order and mission.get("drone") == _order.drone and mission.get("supply_source", Logistics.SOURCE_ORDINARY) == _order.supply_source
@@ -412,7 +459,7 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		if claim.has("recipient_serial"):
 			return false
 	else:
-		if not enabled or order.size() != 14 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("job_id") is int or order.job_id < 0 or order.job_id >= SERIAL_LIMIT or (order.diagnosis_at >= 0) != (order.job_id > 0) or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial >= snapshot.next_serial or order.serial < 1 or order.get("target") not in [target, Warehouse.REPLACEMENT_TARGET] or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
+		if not enabled or order.size() != 15 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("job_id") is int or order.job_id < 0 or order.job_id >= SERIAL_LIMIT or (order.diagnosis_at >= 0) != (order.job_id > 0) or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial >= snapshot.next_serial or order.serial < 1 or not order.get("shipment_serial") is int or order.shipment_serial < 1 or order.shipment_serial > order.serial or order.get("target") not in [target, Warehouse.REPLACEMENT_TARGET] or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
 			return false
 		var phase: Variant = order.get("phase")
 		var source: Variant = order.get("supply_source")
@@ -447,6 +494,8 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		elif not canceled_ids.is_empty():
 			return false
 		if source not in [Logistics.SOURCE_ORDINARY, Logistics.SOURCE_RACK, Logistics.SOURCE_DEPOT]:
+			return false
+		if order.shipment_serial != order.serial and (source != Logistics.SOURCE_ORDINARY or phase in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED] or order.manifest.size() != 1):
 			return false
 		if source != Logistics.SOURCE_ORDINARY and (order.target != Warehouse.REPLACEMENT_TARGET or order.category != Warehouse.REPLACEMENT_CATEGORY or order.units != Warehouse.REPLACEMENT_UNITS or phase not in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, LOCAL_STAGED, LOCAL_CONSUMED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE]):
 			return false

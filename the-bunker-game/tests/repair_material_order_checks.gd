@@ -55,7 +55,7 @@ static func _check_batch_transport(check: Callable) -> void:
 	check.call(order.live_order_status() == Order.STAGED and order.return_claim().units == 15 and warehouse.emergency_available(E) == Warehouse.Inventory.INITIAL_STOCK - 15 and warehouse.outbound_demand(E) == 0, "Actual warehouse transport delivers one fifteen-unit container")
 	if order.live_order_status() != Order.STAGED:
 		return
-	check.call(not order.awaiting_dispatch() and not order.begin_shipment([planned[0]], warehouse), "Shared container awaits distribution increment and occupies single staging position")
+	check.call(order.can_pickup(queue.job_for("BT-01"), {"category": E, "units": 5, "diagnosis_at": 0}) and not order.begin_shipment([planned[0]], warehouse), "Shared container occupies single staging position")
 	var staged := order.export_state()
 	var reading := order.reading(true)
 	reading.manifest[0].units = 99
@@ -101,8 +101,124 @@ static func _batch_tick(warehouse: Warehouse, order: Order, now: int) -> void:
 	assert(warehouse.advance_interval(allocation, now + 1))
 	order.advance_interval(warehouse, allocation, true, receiving)
 
+# Use the production staged-allocation path and actual six-slot fleet
+# owner, with a controlled repair catalogue (not new production faults).
+static func _fleet_supply(fleet: Logistics) -> Dictionary:
+	var allocation := {}
+	for request in fleet.requests(false):
+		allocation[request.id] = request.requested_kw
+	return allocation
+
+static func _fixture_requirement(_target: String) -> Dictionary:
+	return {"category": E, "units": 5, "diagnosis_at": 0}
+
+static func _fixture_admit(_kind: String, _target: String, _now: int) -> bool:
+	return true
+
+static func _fixture_complete(_target: String, _now: int) -> bool:
+	return true
+
+static func _fixture_receive(_report: Dictionary) -> bool:
+	return true
+
+static func _fixture_request(job: Dictionary, fleet: Logistics, now: int) -> Dictionary:
+	# Solve full fixture supply against current demand after each launch.
+	return fleet.request_service(Logistics.REPAIR, job.target, now, _fleet_supply(fleet), _fixture_admit)
+
+static func _bind_pickups(queue: State.RepairJobs, records: Array[Dictionary], check: Callable) -> void:
+	for record in records:
+		check.call(queue.bind(record.job_id, record.serial), "Individual pickup rebinds its authorization")
+
+static func _check_shared_pickups(check: Callable, mode: String) -> void:
+	var targets := ["BT-01", "TEST-02", "TEST-03", "TEST-04"]
+	var queue := State.RepairJobs.new()
+	for target in targets:
+		queue.authorize(target, "TEST", E, 5, 0, 0)
+	var warehouse := Warehouse.new()
+	var order := Order.new()
+	var fleet := Logistics.new([], 0, targets)
+	var planned := queue.plan_shipment({"ELECTRICAL": 80}, 20)
+	var ids: Array = []
+	for job in planned:
+		ids.append(job.id)
+	check.call(order.begin_shipment(planned, warehouse) and queue.bind_shipment(ids, order.lot_serial()), "Four authorized allocations commit one shared container")
+	var now := 0
+	for i in range(120):
+		if order.live_order_status() == Order.STAGED:
+			break
+		_batch_tick(warehouse, order, now)
+		now += 1
+	check.call(order.live_order_status() == Order.STAGED and order.return_claim().units == 20 and warehouse.emergency_available(E) == Warehouse.Inventory.INITIAL_STOCK - 20, "Twenty-unit container reaches real MAT-01 staging")
+	if order.live_order_status() != Order.STAGED:
+		return
+	var shipment := order.lot_serial()
+	var original := order.export_state()
+	var jobs := queue.bound_jobs()
+	if mode == "partial":
+		for drone in ["RD-04", "RD-05", "RD-06"]:
+			check.call(fleet.damage_docked_drone_for_scenario(drone), "Three drones temporarily need dock repair")
+	elif mode == "orphan":
+		check.call(order.cancel_allocation(ids[3], warehouse), "Cancel one committed allocation without deleting its five units")
+	# A wrong quantity or foreign lot must never admit a mission.
+	var foreign := jobs[0].duplicate()
+	foreign.lot_serial += 1
+	check.call(not order.can_pickup(foreign, _fixture_requirement(foreign.target)) and not order.can_pickup(jobs[0], {"category": E, "units": 6, "diagnosis_at": 0}), "Reject foreign allocation and incorrect procedure cost")
+	var picked := order.dispatch_allocations(jobs, _fixture_requirement, _fixture_request.bind(fleet, now), warehouse)
+	_bind_pickups(queue, picked, check)
+	var expected := 4 if mode == "all" else 3
+	var mission_state: Dictionary = fleet.export_state().missions
+	check.call(picked.size() == expected and mission_state.size() == expected, "Shared container dispatches all eligible real drones at one boundary: " + mode)
+	var serials := {}
+	var allocated_units := 0
+	for record in picked:
+		allocated_units += int(record.units)
+		check.call(record.shipment_serial == shipment and not serials.has(record.serial) and record.units == 5 and mission_state[record.drone].order == record.service_order and mission_state[record.drone].started_at == now and mission_state[record.drone].remaining == Logistics.MISSION_SECONDS, "Each allocation retains unique cargo and real mission identity at same time")
+		serials[record.serial] = true
+		var cargo := Order.new()
+		check.call(cargo.restore_state({"next_serial": order.next_serial(), "order": record, "depot_input": 0, "depot_returned": 0}, warehouse, record.target, true, true) and cargo.return_claim().units == 5, "Independent allocation custody restores")
+	var residual := order.return_claim()
+	check.call(allocated_units + int(residual.get("units", 0)) == 20 and warehouse.emergency_available(E) == Warehouse.Inventory.INITIAL_STOCK - 20 and order.next_serial() >= original.next_serial, "Container split conserves physical stock and aggregate return claims")
+	if mode == "all":
+		check.call(not order.has_order() and order.dispatch_allocations(jobs, _fixture_requirement, _fixture_request.bind(fleet, now), warehouse).is_empty(), "Empty container releases outbound position; duplicate pickup impossible")
+		return
+	check.call(order.has_order() and order.lot_serial() == shipment and order.job_id() == ids[3] and order.return_claim().units == 5 and not order.begin_shipment([jobs[0]], warehouse), "Residual five units occupy original container and block another inbound shipment")
+	if mode == "orphan":
+		check.call(order.live_order_status() == Order.RETURN_PREPARE and order.export_state().order.cancel_requested, "Last orphaned allocation enters actual unused-stock return")
+		for i in range(120):
+			if not order.has_order():
+				break
+			_batch_tick(warehouse, order, now)
+			now += 1
+		check.call(not order.has_order(), "Orphaned residual clears through powered return path")
+		return
+	check.call(order.live_order_status() == Order.STAGED and order.reading(true).staged == 5, "Unassigned allocation stays staged until a drone is ready")
+	var residual_state := order.export_state()
+	var queue_state := queue.export_state()
+	var fleet_state := fleet.export_state()
+	var restored := Order.new()
+	var restored_queue := State.RepairJobs.new()
+	var restored_fleet := Logistics.new([], 0, targets)
+	var ok := restored.restore_state(residual_state, warehouse, targets[3], true) and restored_queue.restore_state(queue_state, 0, now) and restored_fleet.restore_state(fleet_state, now)
+	check.call(ok and restored.export_state() == residual_state and restored_queue.export_state() == queue_state and restored_fleet.export_state() == fleet_state, "Partial container, split job identities and actual fleet restore")
+	if not ok:
+		return
+	# All three unavailable drones need only the existing ten supplied
+	# dock repair seconds. The first three sorties remain in flight.
+	for i in range(Logistics.DOCK_REPAIR_SECONDS):
+		now += 1
+		check.call(fleet.advance_interval(_fleet_supply(fleet), now, Callable(), Callable(), _fixture_complete, _fixture_receive) and restored_fleet.advance_interval(_fleet_supply(restored_fleet), now, Callable(), Callable(), _fixture_complete, _fixture_receive), "Actual dock repair progresses while first missions travel")
+	var last := order.dispatch_allocations(queue.bound_jobs(), _fixture_requirement, _fixture_request.bind(fleet, now), warehouse)
+	var last_copy := restored.dispatch_allocations(restored_queue.bound_jobs(), _fixture_requirement, _fixture_request.bind(restored_fleet, now), warehouse)
+	_bind_pickups(queue, last, check)
+	_bind_pickups(restored_queue, last_copy, check)
+	check.call(last.size() == 1 and last[0].job_id == ids[3] and last[0].serial == shipment and not order.has_order() and fleet.export_state().missions.size() == 4, "Fourth drone collects residual lot when ready, clearing MAT-01")
+	check.call(last == last_copy and order.export_state() == restored.export_state() and queue.export_state() == restored_queue.export_state() and fleet.export_state() == restored_fleet.export_state(), "Partial pickup continuation deterministic after restore")
+
 static func run_station(check: Callable) -> void:
 	_check_batch_transport(check)
+	_check_shared_pickups(check, "all")
+	_check_shared_pickups(check, "partial")
+	_check_shared_pickups(check, "orphan")
 	var state := State.new()
 	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1), "Material fulfillment fixture supplies machinery")
 	state.refresh_communications_power()

@@ -488,6 +488,12 @@ func cancel_uncommitted_outbound(category: String, units: int) -> bool:
 	_dirty = true
 	return true
 
+func set_stored_for_scenario(category: String, units: int) -> bool:
+	if not _demand.has(category) or _demand[category] != 0 or not _inventory.set_stored_for_scenario(category, units):
+		return false
+	_dirty = true
+	return true
+
 # Emergency access is deliberately independent of ordinary machinery and
 # electrical availability. The station owns mission and cargo authorization.
 func emergency_available(category: String) -> int:

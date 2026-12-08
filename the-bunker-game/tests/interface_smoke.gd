@@ -4398,6 +4398,13 @@ func _test_warehouse() -> void:
 		app._dispatch(6)
 		app._open_debug_view()
 		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "HANDLER PARTS restores suspended station")
+	var depot_started: bool = _press_config_button(app, "DEPOT PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_depot_recovery" and session.state != original
+	check(depot_started, "DEPOT PARTS button opens isolated depot fallback fixture")
+	if depot_started:
+		check(session.state.warehouse.reclamation_capacity_inputs().stored["MECHANICAL"] == 0 and not session.state.logistics_material_reading().get("operational", false), "Depot fixture starts with empty rack and unavailable MAT-01")
+		app._dispatch(6)
+		app._open_debug_view()
+		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "DEPOT PARTS restores suspended station")
 	var material_started: bool = _press_config_button(app, "MAT. TRANSFER") and app.page == "logistics_material" and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
 	check(material_started, "MAT. TRANSFER button opens isolated live material instrument")
 	if material_started:

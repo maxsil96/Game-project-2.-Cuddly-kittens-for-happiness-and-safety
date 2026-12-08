@@ -497,13 +497,11 @@ func handler_material_availability(emergency: bool) -> Dictionary:
 	if requirement.is_empty():
 		return {"available": false, "reason": "NO LOCAL REPLACEMENT DIAGNOSIS"}
 	var target := Warehouse.REPLACEMENT_TARGET
-	var available := logistics.emergency_service_availability(target, scenario_seconds(), logistics_allocation(), _handler_delivery_authorization) if emergency else logistics.service_planning_availability(Logistics.REPAIR, target, scenario_seconds(), logistics_allocation(), _handler_delivery_authorization)
-	if not available.available:
-		return available
-	var can_begin := material_order.can_begin_emergency(target, requirement.category, requirement.units, warehouse) if emergency else material_order.can_begin(requirement.category, requirement.units, warehouse)
+	var source := material_order.emergency_source(requirement.category, requirement.units, warehouse) if emergency else Logistics.SOURCE_ORDINARY
+	var can_begin := material_order.can_begin_emergency(target, requirement.category, requirement.units, warehouse, source) if emergency else material_order.can_begin(requirement.category, requirement.units, warehouse)
 	if not can_begin:
-		return {"available": false, "reason": "STOCK OR ORDER UNAVAILABLE" if emergency else "MATERIAL ORDER ACTIVE"}
-	return available
+		return {"available": false, "reason": "MATERIAL ORDER ACTIVE"}
+	return logistics.emergency_service_availability(target, scenario_seconds(), logistics_allocation(), _handler_delivery_authorization, source) if emergency else logistics.service_planning_availability(Logistics.REPAIR, target, scenario_seconds(), logistics_allocation(), _handler_delivery_authorization)
 
 func _handler_delivery_authorization(kind: String, target: String, _now: int) -> bool:
 	return kind == Logistics.REPAIR and target == Warehouse.REPLACEMENT_TARGET and not warehouse.replacement_requirement().is_empty()
@@ -515,11 +513,12 @@ func request_handler_material(emergency: bool) -> Dictionary:
 	var target := Warehouse.REPLACEMENT_TARGET
 	if not emergency:
 		return {"planned": true} if material_order.begin(target, requirement.category, requirement.units, warehouse, requirement.diagnosis_at) else {}
-	var assigned := logistics.request_service(Logistics.REPAIR, target, scenario_seconds(), logistics_allocation(), _handler_delivery_authorization, true, true)
+	var source := material_order.emergency_source(requirement.category, requirement.units, warehouse)
+	var assigned := logistics.request_service(Logistics.REPAIR, target, scenario_seconds(), logistics_allocation(), _handler_delivery_authorization, true, true, source)
 	if assigned.is_empty():
 		return {}
 	var bound := material_order.begin_emergency(target, requirement.category, requirement.units, requirement.diagnosis_at, warehouse, assigned)
-	assert(bound, "Validated emergency delivery lost its rack claim")
+	assert(bound, "Validated emergency delivery lost its material authorization")
 	return assigned if bound else {}
 
 func _extract_emergency_material(target: String, mission: Dictionary) -> bool:
@@ -995,6 +994,12 @@ func advance(seconds: float) -> void:
 				_complete_equipment_repair, _receive_equipment_outcome, external_targets, _extract_emergency_material)
 			assert(logistics_advanced, "Invalid logistics interval allocation")
 			if material_order.live_order_status() == MaterialOrder.FAILED_RETURN:
+				# Depot handoff ends 30 s before bay arrival.
+				var return_mission := logistics.repair_mission_for(Warehouse.REPLACEMENT_TARGET, Logistics.RETURN_SECONDS)
+				if return_mission.get("supply_source") == Logistics.SOURCE_DEPOT:
+					var returned := material_order.finish_depot_return(return_mission)
+					assert(returned, "Depot return lost its material identity")
+			if material_order.live_order_status() in [MaterialOrder.FAILED_RETURN, MaterialOrder.DEPOT_RETURNED]:
 				material_order.finish_failed_return(logistics.has_mission(material_order.cargo_drone()))
 			if material_order.live_order_status() in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED]:
 				material_order.finish_local_delivery_return(logistics.has_mission(material_order.cargo_drone()))
@@ -1282,17 +1287,20 @@ func _valid_handler_delivery_boundary(order: Dictionary, saved_logistics: Dictio
 		var mission: Dictionary = saved_logistics.missions[id]
 		if not mission.get("delivery", false):
 			continue
-		if not local_order or bound or order.drone != id or order.service_order != mission.order or order.diagnosis_at > mission.started_at:
+		if not local_order or bound or order.drone != id or order.service_order != mission.order or order.diagnosis_at > mission.started_at or order.supply_source != mission.get("supply_source", Logistics.SOURCE_ORDINARY):
 			return false
-		if mission.remaining > Logistics.RETURN_SECONDS:
-			var before_pickup: bool = mission.get("emergency", false) and mission.remaining > Logistics.EMERGENCY_MISSION_SECONDS - Logistics.EMERGENCY_PICKUP_AT
+		if mission.remaining > Logistics.mission_return_seconds(mission):
+			var before_pickup: bool = mission.get("emergency", false) and mission.remaining > Logistics.mission_duration(mission) - Logistics.emergency_pickup_at(mission)
 			if order.phase != (MaterialOrder.EMERGENCY_PICKUP if before_pickup else MaterialOrder.CARRIED):
 				return false
 			var requirement := warehouse.replacement_requirement()
 			if requirement.is_empty() or requirement.diagnosis_at != order.diagnosis_at:
 				return false
-		elif order.phase not in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED, MaterialOrder.FAILED_RETURN]:
-			return false
+		else:
+			if order.phase not in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED, MaterialOrder.FAILED_RETURN, MaterialOrder.DEPOT_RETURNED]:
+				return false
+			if order.supply_source == Logistics.SOURCE_DEPOT and ((order.phase == MaterialOrder.FAILED_RETURN and mission.remaining <= Logistics.RETURN_SECONDS) or (order.phase == MaterialOrder.DEPOT_RETURNED and mission.remaining > Logistics.RETURN_SECONDS)):
+				return false
 		bound = true
 	return not local_order or order.drone.is_empty() or bound
 
@@ -1379,7 +1387,7 @@ func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) ->
 	# Each completed order is retained as a pending or received outcome.
 	for id in saved_logistics.missions:
 		var mission: Dictionary = saved_logistics.missions[id]
-		if mission.remaining > Logistics.RETURN_SECONDS or mission.get("delivery", false):
+		if mission.remaining > Logistics.mission_return_seconds(mission) or mission.get("delivery", false):
 			continue
 		var matches := int(seen_orders.has(mission.order))
 		for pending in saved_logistics.pending_services:

@@ -107,18 +107,24 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery", "material_fulfillment", "handler_material_recovery"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery", "material_fulfillment", "handler_material_recovery", "handler_depot_recovery"] or state.profiler != null:
 		return false
 	# Warehouse-only fixtures retain their controlled legacy supply workload.
 	var candidate := StationState.new(null, not preset.begins_with("warehouse"))
 	var preview: WarehouseTraversalPreview
 	if preset == "graphics_isolation":
 		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
-	elif preset == "handler_material_recovery":
+	elif preset in ["handler_material_recovery", "handler_depot_recovery"]:
 		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
 			return false
 		if not candidate.warehouse.fail_replacement_for_scenario() or not candidate.warehouse.set_enabled(Warehouse.DISPATCH, false) or not candidate.warehouse.set_accessible_for_scenario(Warehouse.REPLACEMENT_CATEGORY, false):
 			return false
+		if preset == "handler_depot_recovery":
+			if not candidate.warehouse.set_stored_for_scenario(Warehouse.REPLACEMENT_CATEGORY, 0) or not candidate.warehouse.set_enabled(Warehouse.RECEIVING, false):
+				return false
+			candidate.logistics.set_material_pickup_operational_for_scenario(false)
+			for id in Reclamation.IDS:
+				candidate.reclamation.set_enabled(id, false)
 	elif preset == "material_fulfillment":
 		# Representative workload only, not a BT-01 diagnosis or repair cost.
 		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
@@ -389,7 +395,7 @@ func equipment_service_command(kind: String, target: String) -> Dictionary:
 		state.refresh_communications_power()
 		_publish_readings()
 		if emergency_requested:
-			return {"accepted": true, "message": "EMERGENCY DELIVERY / " + String(emergency.drone), "order": emergency.order, "drone": emergency.drone}
+			return {"accepted": true, "message": "EMERGENCY " + String(emergency.supply_source) + " / " + String(emergency.drone), "order": emergency.order, "drone": emergency.drone, "supply_source": emergency.supply_source}
 		return {"accepted": true, "message": "HND-01 / MATERIAL ORDER AUTHORIZED"}
 	if kind == Logistics.REPAIR and target == "BT-01":
 		var planned := state.tie_repair_order_availability()

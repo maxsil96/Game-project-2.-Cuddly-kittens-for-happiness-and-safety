@@ -357,14 +357,22 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 static func _check_emergency_repair(check: Callable) -> void:
 	_check_handler_material_delivery(check, true)
 	_check_handler_material_delivery(check, false)
+	_check_handler_material_delivery(check, true, 0)
+	_check_handler_material_delivery(check, true, 4)
+	_check_depot_failed_return(check)
 
-static func _check_handler_material_delivery(check: Callable, emergency: bool) -> void:
+static func _check_handler_material_delivery(check: Callable, emergency: bool, depot_stock: int = -1) -> void:
 	var session := Session.new(Fixture.new())
 	var state := session.state
 	var target := State.Warehouse.REPLACEMENT_TARGET
 	var category := State.Warehouse.REPLACEMENT_CATEGORY
 	var units := State.Warehouse.REPLACEMENT_UNITS
 	var dock := State.Warehouse.dock_for_handler(target)
+	var depot := depot_stock >= 0
+	if depot:
+		check.call(state.warehouse.set_stored_for_scenario(category, depot_stock), "Depot fixture sets empty or partial warehouse stock")
+		for id in State.Reclamation.IDS:
+			state.reclamation.set_enabled(id, false)
 	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1) and state.warehouse.fail_replacement_for_scenario(), "Handler replacement fixture")
 	if emergency:
 		for id in State.Warehouse.CONSUMERS:
@@ -402,7 +410,8 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool) -
 	var reserved := state.export_state()
 	var drone: String = reserved.material_order.order.drone
 	var mission: Dictionary = reserved.logistics.missions[drone]
-	check.call(mission.delivery and mission.get("emergency", false) == emergency, "Delivery sortie distinct from field repair")
+	var expected_source := Logistics.SOURCE_DEPOT if depot else (Logistics.SOURCE_RACK if emergency else Logistics.SOURCE_ORDINARY)
+	check.call(mission.delivery and mission.get("emergency", false) == emergency and mission.get("supply_source", Logistics.SOURCE_ORDINARY) == expected_source and reserved.material_order.order.supply_source == expected_source, "Delivery sortie distinct from field repair and exact source latched")
 	check.call(not session.equipment_service_command("EMERGENCY", target).accepted and state.export_state() == reserved, "Duplicate delivery authorization rejected")
 	var copy := State.new(Fixture.new())
 	var problem := copy.restore_candidate(reserved)
@@ -415,7 +424,26 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool) -
 	_bay_outage(state, dock, true)
 	if problem.is_empty():
 		_bay_outage(copy, dock, true)
-	if emergency:
+	if depot:
+		check.call(mission.remaining == Logistics.DEPOT_MISSION_SECONDS and reserved.warehouse.inventory.emergency.is_empty() and reserved.warehouse.inventory.stored[category] == stock and reserved.material_order.depot_input == 0 and state.material_order.return_claim().is_empty(), "Depot launch has no rack reservation, early input or warehouse return claim")
+		bad = reserved.duplicate(true)
+		bad.material_order.order.supply_source = Logistics.SOURCE_RACK
+		check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject mismatched depot mission source")
+		state.advance(float(Logistics.DEPOT_PICKUP_AT - 1))
+		check.call(state.material_order.export_state().depot_input == 0 and state.material_order.live_order_status() == State.MaterialOrder.EMERGENCY_PICKUP, "Depot input not recorded before retrieval")
+		state.advance(1.0)
+		var picked := state.export_state()
+		check.call(picked.material_order.depot_input == units and picked.material_order.depot_returned == 0 and picked.warehouse.inventory.stored[category] == stock and picked.warehouse.inventory.emergency.is_empty() and state.material_order.live_order_status() == State.MaterialOrder.CARRIED and state.material_order.return_claim().is_empty(), "Depot pickup accounts exactly one full lot without changing partial rack stock")
+		if problem.is_empty():
+			copy.advance(float(Logistics.DEPOT_PICKUP_AT))
+			check.call(copy.export_state() == picked, "Depot pickup restored continuation matches")
+		copy = State.new(Fixture.new())
+		problem = copy.restore_candidate(picked)
+		check.call(problem.is_empty() and copy.export_state() == picked, "Depot cargo restores: " + problem)
+		bad = picked.duplicate(true)
+		bad.material_order.depot_input = 0
+		check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject depot cargo without strategic input")
+	elif emergency:
 		check.call(mission.remaining == Logistics.EMERGENCY_MISSION_SECONDS and reserved.warehouse.inventory.emergency.units == units and reserved.warehouse.inventory.stored[category] == stock and reserved.warehouse.demand[category] == 0, "Emergency dispatch reserves real rack stock without early withdrawal")
 		bad = reserved.duplicate(true)
 		bad.warehouse.inventory.emergency.recipient_serial += 1
@@ -435,7 +463,7 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool) -
 	check.call(state.export_state().warehouse.maintenance[target].phase == "WAIT MATERIAL", "Drone travel and handoff do not perform local repair early")
 	state.advance(1.0)
 	var delivered := state.export_state()
-	check.call(state.scenario_seconds() == started + (110 if emergency else 40) and delivered.material_order.order.phase == State.MaterialOrder.LOCAL_STAGED and delivered.warehouse.faults[target] and delivered.warehouse.maintenance[target].remaining == State.Warehouse.LOCAL_REPAIR_SECONDS, "Delivery ends at handoff; repair waits for supplied local tooling")
+	check.call(state.scenario_seconds() == started + (190 if depot else (110 if emergency else 40)) and delivered.material_order.order.phase == State.MaterialOrder.LOCAL_STAGED and delivered.warehouse.faults[target] and delivered.warehouse.maintenance[target].remaining == State.Warehouse.LOCAL_REPAIR_SECONDS, "Delivery ends at handoff; repair waits for supplied local tooling")
 	if problem.is_empty():
 		copy.advance(40.0)
 		check.call(copy.export_state() == delivered, "Delivery restored continuation matches")
@@ -446,7 +474,7 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool) -
 	bad = delivered.duplicate(true)
 	bad.material_order.order = {}
 	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject local work without its delivered lot")
-	state.advance(30.0)
+	state.advance(float(Logistics.DEPOT_RETURN_SECONDS if depot else Logistics.RETURN_SECONDS))
 	var paused := state.export_state()
 	check.call(not state.logistics.has_mission(drone) and paused.material_order.order.phase == State.MaterialOrder.LOCAL_STAGED and paused.material_order.order.drone.is_empty() and paused.warehouse.faults[target] and paused.warehouse.maintenance[target].remaining == State.Warehouse.LOCAL_REPAIR_SECONDS, "Drone returns on time; unpowered dock retains supplies and unspent work")
 	copy = State.new(Fixture.new())
@@ -464,4 +492,31 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool) -
 		check.call(copy.export_state() == installed, "Local installation deterministic after restore")
 	state.advance(10.0)
 	check.call(state.export_state().warehouse.replacement_scrap == units, "Removed assembly generated exactly once")
+	if depot:
+		check.call(state.material_order.export_state().depot_input == units and state.material_order.export_state().depot_returned == 0 and state.warehouse.reclamation_capacity_inputs().stored[category] == stock, "Installed depot lot retains exact strategic input and untouched warehouse stock")
 	session.free()
+
+# Isolated custody failure branch; the installed fault does not normally
+# invalidate its diagnosis during the autonomous delivery sortie.
+static func _check_depot_failed_return(check: Callable) -> void:
+	var warehouse := State.Warehouse.new()
+	var order := State.MaterialOrder.new()
+	var category := State.Warehouse.REPLACEMENT_CATEGORY
+	var units := State.Warehouse.REPLACEMENT_UNITS
+	var target := State.Warehouse.REPLACEMENT_TARGET
+	var mission := {"order": 1, "drone": "RD-01", "supply_source": Logistics.SOURCE_DEPOT}
+	check.call(warehouse.set_stored_for_scenario(category, 4) and order.begin_emergency(target, category, units, 0, warehouse, mission), "Isolated failed depot delivery authorization")
+	check.call(order.extract_emergency(warehouse, mission), "Failed delivery fixture picks up depot supplies")
+	order.finish_work(false)
+	check.call(order.live_order_status() == State.MaterialOrder.FAILED_RETURN and order.return_claim().is_empty() and order.export_state().depot_returned == 0, "Failed depot delivery retains unused cargo without MAT-01 claim")
+	var saved := order.export_state()
+	var copy := State.MaterialOrder.new()
+	check.call(copy.restore_state(saved, warehouse, "BT-01", true), "Failed depot delivery custody restores")
+	var wrong := mission.duplicate()
+	wrong.order = 2
+	check.call(not order.finish_depot_return(wrong) and order.export_state() == saved, "Foreign depot return rejected")
+	check.call(order.finish_depot_return(mission) and copy.finish_depot_return(mission) and order.export_state() == copy.export_state() and order.export_state().depot_returned == units and not order.finish_depot_return(mission), "Depot handoff credits unused lot exactly once")
+	order.finish_failed_return(true)
+	check.call(order.live_order_status() == State.MaterialOrder.DEPOT_RETURNED, "Returned lot identity retained until bay arrival")
+	order.finish_failed_return(false)
+	check.call(not order.has_order() and order.export_state().depot_input == units and order.export_state().depot_returned == units and warehouse.emergency_available(category) == 4, "Failed depot return closes without warehouse changes")

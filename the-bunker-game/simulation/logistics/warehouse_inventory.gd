@@ -99,6 +99,13 @@ func production_allowance(category: String) -> int:
 func physical_stored(category: String) -> int:
 	return int(_state.stored[category]) if category in CATEGORIES else 0
 
+# Isolated developer fixtures cannot rewrite committed cargo.
+func set_stored_for_scenario(category: String, units: int) -> bool:
+	if category not in CATEGORIES or units < 0 or units > CAPACITY or not _state.handlers.is_empty() or not _state.receipt.is_empty() or not _state.release.is_empty() or not _state.emergency.is_empty() or _total(_state.receiving) != 0 or _total(_state.dispatch) != 0:
+		return false
+	_state.stored[category] = units
+	return true
+
 func available_stored(category: String) -> int:
 	if category not in CATEGORIES:
 		return 0

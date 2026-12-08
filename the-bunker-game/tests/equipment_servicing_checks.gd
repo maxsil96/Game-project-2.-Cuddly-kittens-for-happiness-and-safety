@@ -1126,6 +1126,15 @@ static func _check_combined_delivery_scrap(check: Callable, snapshot: Dictionary
 		if machine.enabled and not machine.shutdown:
 			check.call(state.reclamation.set_enabled(id, false), "Combined collection isolates powered reclamation " + id)
 	state.refresh_communications_power()
+	var before_observation := state.export_state()
+	var service := state.logistics_readings()
+	if service.bays[Logistics.REPAIR_BAY].available:
+		var wait := {}
+		for row in service.bays[Logistics.REPAIR_BAY].slots:
+			if row.id == drone:
+				wait = row
+		check.call(wait.get("phase") == "INSTALL WAIT" and wait.get("phase_remaining") == 10, "Reported local handoff projects actual installation wait boundary")
+	check.call(service.operations.local_install == "INSTALLING" and state.export_state() == before_observation, "Reported local installation is distinct from active field tasks and projection is read-only")
 	state.advance(9.0)
 	check.call(state.export_state().delivery_scrap.is_empty() and state.warehouse.replacement_scrap_units() == 0, "No scrap before supplied installation")
 	state.advance(1.0)

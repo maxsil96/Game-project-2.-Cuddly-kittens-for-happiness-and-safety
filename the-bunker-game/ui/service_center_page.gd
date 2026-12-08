@@ -854,10 +854,11 @@ func _draw_information() -> void:
 		_center(tile.position + Vector2(62, 33), value, 19, role)
 	_line(DETAIL_RECT, 174)
 	_caption(Vector2(354, 190), "SYSTEM STATUS", 11, "text_bright")
-	_detail_field(208, "ROSTER TARGETS", str(ops.get("targets", UNKNOWN)))
-	_detail_field(224, "BAY REPORTING", ("%d / 2" % int(ops.reporting_bays)) if ops.has("reporting_bays") else UNKNOWN)
-	_detail_field(240, "EMERGENCY ROUTES", str(ops.get("emergency", UNKNOWN)))
-	_detail_field(256, "SCRAP ROUTES", str(ops.get("scrap", UNKNOWN)))
+	_detail_field(205, "ROSTER TARGETS", str(ops.get("targets", UNKNOWN)))
+	_detail_field(220, "BAY REPORTING", ("%d / 2" % int(ops.reporting_bays)) if ops.has("reporting_bays") else UNKNOWN)
+	_detail_field(235, "LOCAL INSTALL", str(ops.get("local_install", UNKNOWN)))
+	_detail_field(250, "EMERGENCY ROUTES", str(ops.get("emergency", UNKNOWN)))
+	_detail_field(265, "SCRAP ROUTES", str(ops.get("scrap", UNKNOWN)))
 
 # Use the actual observed container load, not an allocated repair job.
 static func _lane_caption(lane: Dictionary) -> String:

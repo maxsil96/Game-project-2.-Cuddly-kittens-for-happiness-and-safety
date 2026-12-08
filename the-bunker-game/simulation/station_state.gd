@@ -638,7 +638,33 @@ func logistics_readings() -> Dictionary:
 	var result := logistics.service_readings(logistics_allocation(), scenario_seconds(), routine_service_targets())
 	result.material = logistics_material_reading()
 	result["operations"] = _service_operations_reading(result)
+	result.operations["local_install"] = _service_delivery_observation(result.bays[Logistics.REPAIR_BAY])
 	return result
+
+# The delivery's installed route belongs to the mission owner; knowledge of
+# a successful local handoff comes only from the actual dock reporting path.
+# One focused local observation, not a scan of all equipment.
+func _service_delivery_observation(repair: Dictionary) -> String:
+	var cargo := material_for_target(Warehouse.REPLACEMENT_TARGET)
+	if cargo == null:
+		return "IDLE"
+	var local := warehouse.local_inspection_reading(Warehouse.REPLACEMENT_TARGET, warehouse_allocation())
+	if not local.get("reporting", false):
+		return "UNCONFIRMED"
+	var status := cargo.live_order_status()
+	if status not in [MaterialOrder.LOCAL_STAGED, MaterialOrder.LOCAL_CONSUMED]:
+		return "NO INSTALLATION"
+	if repair.available:
+		for row in repair.slots:
+			if row.get("phase") != "ROUTE PENDING" or row.id != cargo.cargo_drone():
+				continue
+			var mission := logistics.delivery_mission_for(row.id)
+			if not mission.is_empty():
+				row["phase"] = "INSTALL WAIT"
+				row["phase_remaining"] = maxi(0, Logistics.mission_work_end(mission) + Logistics.DELIVERY_WAIT_SECONDS - scenario_seconds())
+	if status == MaterialOrder.LOCAL_CONSUMED:
+		return "COMPLETE"
+	return "INSTALLING" if local.get("maintenance", {}).get("phase") == "REPAIR" and warehouse.local_coverage(Warehouse.REPLACEMENT_TARGET) else "WAITING"
 
 # Bounded projection of the existing roster and authorization queue. A job
 # committed to an outbound shipment is still queued until drone pickup.

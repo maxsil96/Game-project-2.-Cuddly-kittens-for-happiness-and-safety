@@ -330,6 +330,16 @@ func _new_handoff(category: String, mode: String, units: int) -> Dictionary:
 	_state.next_handoff += 1
 	return {"category": category, "mode": mode, "units": units, "remaining": 5, "serial": serial}
 
+# Passive hopper delivery by an identified drone. No IMP-01 power
+# or work; already committed powered receipts retain their space.
+# The station retires the source cargo at this exact boundary.
+func deposit_damaged_components(category: String, units: int) -> Dictionary:
+	if category not in CATEGORIES or units < 1 or units > Inventory.HANDLER_CAPACITY:
+		return {}
+	var accepted := mini(units, maxi(0, _raw_space()))
+	_state.raw[category] += accepted
+	return {"accepted": accepted, "diverted": units - accepted}
+
 func begin_return(category: String, offered: int) -> int:
 	if category not in CATEGORIES or offered <= 0 or not _idle_primary(IMP) or _state.next_handoff >= HANDOFF_LIMIT:
 		return 0

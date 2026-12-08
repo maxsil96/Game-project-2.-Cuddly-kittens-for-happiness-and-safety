@@ -577,7 +577,7 @@ func _drain_return_source(source: MaterialOrder, jobs: Array[Dictionary], now: i
 		var plan := return_material.admission(category, candidate.units, allowance)
 		if plan.is_empty():
 			continue
-		var fresh := plan.restock > 0 and not return_material.has_order()
+		var fresh: bool = plan.restock > 0 and not return_material.has_order()
 		var serial := material_order.next_serial() if fresh else return_material.lot_serial()
 		if fresh and serial >= MaterialOrder.SERIAL_LIMIT:
 			continue

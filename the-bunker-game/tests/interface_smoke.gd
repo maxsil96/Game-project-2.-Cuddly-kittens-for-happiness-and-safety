@@ -3339,6 +3339,20 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 		candidate.queue_free()
 
 func _test_service_center() -> void:
+	var card := ServiceCenterPage.drone_card_reading({"state": "BAY_REPAIR", "charge_remaining": 72, "repair_remaining": 8}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "REPAIRING", "destination": "CHG 01:12", "timer": "FIX 00:08"}, "Drone card distinguishes concurrent charge and repair")
+	card = ServiceCenterPage.drone_card_reading({"state": "BAY_REPAIR", "charge_remaining": 72}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "AWAIT REPAIR", "destination": "CHG 01:12", "timer": ""}, "Drone card does not invent a waiting repair timer")
+	card = ServiceCenterPage.drone_card_reading({"state": "ROUTINE", "remaining": 384}, Logistics.INSPECTION_BAY)
+	check(card == {"activity": "PATROL", "destination": "RETURN IN", "timer": "06:24"}, "Drone card labels routine return timer")
+	card = ServiceCenterPage.drone_card_reading({"state": "DISPATCH", "phase": "TO DEPOT", "target": "HND-01", "phase_remaining": 23}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "EN ROUTE", "destination": "DEPOT", "timer": "00:23"}, "Drone card shows actual emergency waypoint instead of final target")
+	card = ServiceCenterPage.drone_card_reading({"state": "RETURNING", "phase": "HOPPER WORK", "target": "BT-01", "phase_remaining": 6}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "UNLOADING", "destination": "HOPPER", "timer": "00:06"}, "Drone card shows scrap handoff waypoint")
+	card = ServiceCenterPage.drone_card_reading({"state": "RETURNING", "phase": "ROUTE PENDING", "target": "HND-01", "remaining": 30}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "UNCONFIRMED", "destination": "HND-01", "timer": ""}, "Drone card does not invent an unconfirmed route timer")
+	card = ServiceCenterPage.drone_card_reading({"state": "RETURN CARGO"}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "AWAIT UNLOAD", "destination": "MAT-01", "timer": ""}, "Held cargo has no guessed unloading time")
 	var route := {"kind": Logistics.REPAIR, "target": "BT-01", "scrap_return": true, "remaining": 110}
 	check(Logistics.mission_phase_reading(route) == {"phase": "DISPATCH", "phase_remaining": 30}, "Service itinerary uses actual outbound boundary")
 	route.remaining = 80
@@ -3394,11 +3408,12 @@ func _test_service_center() -> void:
 	check(state.export_state() == initial, "Service center navigation does not mutate simulation")
 	await process_frame
 	await process_frame
-	var point: Vector2 = service.hit_buttons[Logistics.MATERIAL_PICKUP].get_global_rect().get_center()
+	var point: Vector2 = service.get_global_rect().position + service._offset + ServiceCenterPage.MATERIAL_ART_RECT.get_center() * service._scale
 	_left_button(point, true, true)
 	_left_button(point, false)
 	check(app.page == ServiceCenterPage.SERVICE and not ServiceCenterPage.SUBPAGES.has("logistics_material") and not service.hit_buttons.has("logistics_material"), "MAT-01 double click no longer navigates to retired child")
-	check(not service._hit_rects[Logistics.MATERIAL_PICKUP].intersects(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT) and ServiceCenterPage.MATERIAL_RECT.encloses(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT), "MAT-01 warehouse link has its own nonoverlapping header hit")
+	check(service.selected_id.is_empty() and not service.hit_buttons.has(Logistics.MATERIAL_PICKUP) and not service.hit_buttons.has(Logistics.INSPECTION_BAY) and not service.hit_buttons.has(Logistics.REPAIR_BAY), "Normal operation has no assembly selection targets")
+	check(not ServiceCenterPage.MATERIAL_ART_RECT.intersects(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT) and ServiceCenterPage.MATERIAL_RECT.encloses(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT), "MAT-01 warehouse link has its own nonoverlapping header hit")
 	var warehouse_link: Button = service.hit_buttons["logistics_warehouse"]
 	warehouse_link.pressed.emit()
 	check(app.page == ServiceCenterPage.SERVICE, "MAT-01 warehouse shortcut requires captured press")
@@ -3466,7 +3481,7 @@ func _test_service_center() -> void:
 	_tap_button_signals(retrieve)
 	check(state.logistics.drone_docked_state("ID-02") == "RETRIEVING" and state.elapsed_seconds() == 0, "Service center validated retrieval")
 	service._rebuild_render_cache()
-	check(_service_art_tints(service, 1, 0) == [service._color("muted")] and _service_has_caption(service, "RETRIEVAL") and _service_has_caption(service, "ASSIGNED 06/06  DOCKED 05"), "Service center repair drone departure updates retained silhouette and header")
+	check(_service_art_tints(service, 1, 0) == [service._color("muted")] and _service_has_caption(service, "RECOVERING") and _service_has_caption(service, "ASSIGNED 06/06  DOCKED 05"), "Service center repair drone departure updates retained silhouette and header")
 	_tap_button_signals(slot)
 	_tap_button_signals(abandon)
 	_tap_button_signals(abandon)
@@ -3511,7 +3526,7 @@ func _test_service_center() -> void:
 			var workspace: Rect2 = shell.content.get_global_rect()
 			for button in panel.hit_buttons.values():
 				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
-			check(panel.hit_buttons.size() == 26 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
+			check(panel.hit_buttons.size() == 23 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
 			panel._rebuild_render_cache()
 			check(panel._draw_regions.size() == 5 and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center retains regional geometry separately from native overlays")
 			for region in panel._draw_regions:

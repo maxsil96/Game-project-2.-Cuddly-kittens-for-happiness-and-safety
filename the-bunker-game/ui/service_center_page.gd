@@ -78,14 +78,11 @@ func _ready() -> void:
 			_add_hit(destination, HEADER_RECTS[index], _open.bind(destination))
 		for index in range(Model.BAY_IDS.size()):
 			var bay_id: String = Model.BAY_IDS[index]
-			var rect: Rect2 = BAY_RECTS[index]
-			_add_hit(bay_id, Rect2(rect.position, Vector2(rect.size.x, 49)), _select.bind(bay_id))
 			for slot in range(Model.SLOT_COUNT):
 				_add_hit(_slot_button(bay_id, slot), slot_rect(index, slot), _select_slot.bind(bay_id, slot))
 			for command in range(COMMANDS.size()):
 				var action: String = COMMANDS[command]
 				_add_hit(_command_button(bay_id, action), command_rect(index, command), _command.bind(bay_id, action))
-		_add_hit(Model.MATERIAL_PICKUP, Rect2(MATERIAL_RECT.position + Vector2(0, 29), Vector2(MATERIAL_RECT.size.x, MATERIAL_RECT.size.y - 29)), _select.bind(Model.MATERIAL_PICKUP))
 		_add_hit("logistics_warehouse", MATERIAL_WAREHOUSE_RECT, _open_warehouse)
 	visibility_changed.connect(_visibility_changed)
 	resized.connect(_layout)
@@ -175,7 +172,7 @@ func refresh(readings: Dictionary) -> void:
 	if readings == _readings:
 		return
 	_readings = readings.duplicate(true)
-	if not selected_id.is_empty() and selected_id not in Model.BAY_IDS and selected_id != Model.MATERIAL_PICKUP and _selected_row().is_empty():
+	if not selected_id.is_empty() and _selected_row().is_empty():
 		selected_id = ""
 	if not _confirm_id.is_empty() and (_confirm_id != selected_id or "abandon" not in _selected_row().get("actions", [])):
 		_confirm_id = ""
@@ -714,7 +711,7 @@ func _draw_bay(index: int) -> void:
 	var rect: Rect2 = BAY_RECTS[index]
 	var bay := _bay(bay_id)
 	var available: bool = bay.get("available", false)
-	_frame(rect, "accent" if selected_id == bay_id else "border")
+	_frame(rect)
 	_caption(rect.position + Vector2(10, 17), "INSPECTION BAY" if index == 0 else "REPAIR BAY", 14, "text_bright")
 	_caption(rect.position + Vector2(10, 35), bay_id + " / " + str(bay.get("condition", "NO TELEMETRY")), 11, "text" if available else "muted")
 	_right(rect.position + Vector2(rect.size.x - 10, 13), "DEL / REQ", 10, "muted")
@@ -786,30 +783,87 @@ func _draw_slot(index: int, slot: int) -> void:
 		_draw_segment_bar(bar, progress, role)
 	else:
 		_draw_unavailable_gauge(bar)
-	var phase: String = row.get("phase", status)
-	_fit_text(rect.position + Vector2(59, 48), phase, 85, 11, role)
-	var info := ""
-	if row.has("target"):
-		info = str(row.target)
+	var display := drone_card_reading(row, bay_id)
+	# Three independent lines. Use a smaller font only for long activity
+	# labels rather than truncating an operational distinction.
+	var activity: String = display.activity
+	var pixels := 11
+	while pixels > 9 and _font.get_string_size(activity, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > 85:
+		pixels -= 1
+	_fit_text(rect.position + Vector2(59, 45), activity, 85, pixels, role)
+	_fit_text(rect.position + Vector2(59, 58), display.destination, 85, 10, "muted")
+	_fit_text(rect.position + Vector2(59, 71), display.timer, 85, 11, "text_bright")
+
+# Presentation vocabulary only: preserve the owner's machine identifiers,
+# command eligibility and mission/custody semantics.
+static func drone_card_reading(row: Dictionary, bay_id: String) -> Dictionary:
+	var state: String = row.get("state", "")
+	var phase: String = row.get("phase", state)
+	var activity: String = {
+		"WAIT CHARGE": "AWAIT CHARGE", "TURNAROUND": "AWAIT CHARGE",
+		"BAY_REPAIR": "REPAIRING" if row.has("repair_remaining") else "AWAIT REPAIR",
+		"ROUTINE": "PATROL", "RETURN CARGO": "AWAIT UNLOAD",
+		"RETRIEVAL": "RECOVERING", "RETRIEVING": "UNDER RECOVERY",
+		"DISPATCH": "EN ROUTE", "INSPECT": "INSPECTING", "REPAIR": "REPAIRING",
+		"TO RACK": "EN ROUTE", "TO DEPOT": "EN ROUTE", "TO HOPPER": "EN ROUTE",
+		"EXTRACTION": "EXTRACTING", "HANDOFF": "DELIVERING",
+		"INSTALL WAIT": "AWAIT INSTALL", "ROUTE PENDING": "UNCONFIRMED",
+		"PICKUP": "COLLECTING", "SCRAP PICKUP": "COLLECTING",
+		"HOPPER WORK": "UNLOADING", "STOCK RETURN": "UNLOADING",
+		"QUEUED": "BUILD QUEUED"
+	}.get(phase, phase)
+	var destination := ""
+	var timer := ""
+	if row.has("phase"):
+		match phase:
+			"TO RACK":
+				destination = "RACK"
+			"TO DEPOT":
+				destination = "DEPOT"
+			"EXTRACTION", "STOCK RETURN":
+				destination = "DEPOT" if row.get("supply_source") == Model.SOURCE_DEPOT else "RACK"
+			"TO HOPPER", "HOPPER WORK":
+				destination = "HOPPER"
+			"RETURNING":
+				destination = bay_id
+			_:
+				destination = str(row.get("target", ""))
 		if row.has("phase_remaining"):
-			info += " " + _duration(int(row.phase_remaining))
-		elif not row.has("phase") and row.has("remaining"):
-			info += " " + _duration(int(row.remaining))
-	elif row.has("performer"):
-		info = str(row.performer) + " " + _duration(int(row.remaining))
-	elif row.has("charge_remaining"):
-		info = "FULL " + _duration(row.charge_remaining)
-	elif row.has("repair_remaining"):
-		info = "FIX " + _duration(row.repair_remaining)
-	elif status == "QUEUED":
-		info = "QUEUE %d" % row.queue_position
-	elif row.has("remaining"):
-		info = _duration(row.remaining)
-	elif status == "READY":
-		info = "DOCKED"
-	elif status == "DISABLED":
-		info = "RECOVERY"
-	_fit_text(rect.position + Vector2(59, 64), info, 85, 11, "muted")
+			timer = _duration(int(row.phase_remaining))
+	elif state == "RETRIEVAL" or state == "RETRIEVING":
+		destination = str(row.get("target", row.get("performer", "")))
+		if row.has("remaining"):
+			timer = _duration(int(row.remaining))
+	elif state == "BAY_REPAIR":
+		# Charging and repair can proceed in parallel. Keep the primary
+		# repair timer and show charging separately when observed.
+		if row.has("charge_remaining"):
+			destination = "CHG " + _duration(int(row.charge_remaining))
+		else:
+			destination = "DOCKED"
+		if row.has("repair_remaining"):
+			timer = "FIX " + _duration(int(row.repair_remaining))
+	elif state == "ROUTINE":
+		destination = "RETURN IN"
+		if row.has("remaining"):
+			timer = _duration(int(row.remaining))
+	elif state == "RETURN CARGO":
+		destination = Model.MATERIAL_PICKUP
+	elif state == "CHARGING":
+		destination = "FULL IN"
+		if row.has("charge_remaining"):
+			timer = _duration(int(row.charge_remaining))
+	elif state == "BUILDING":
+		destination = "COMPLETE IN"
+		if row.has("remaining"):
+			timer = _duration(int(row.remaining))
+	elif state == "QUEUED":
+		destination = "QUEUE %d" % int(row.queue_position)
+	elif state in ["READY", "WAIT CHARGE", "TURNAROUND"]:
+		destination = "DOCKED"
+	elif state == "DISABLED":
+		destination = "RECOVERY"
+	return {"activity": activity, "destination": destination, "timer": timer}
 
 # Same outlined, proportional segment language as ELECTRICAL's storage bars,
 # with fewer segments for the small drone cards.
@@ -914,7 +968,7 @@ func _draw_lane_process(rect: Rect2, lane: Dictionary, inbound: bool, y: float) 
 
 func _draw_material(rect: Rect2) -> void:
 	var material: Dictionary = _readings.get("material", {})
-	_frame(rect, "accent" if selected_id == Model.MATERIAL_PICKUP else "border")
+	_frame(rect)
 	_caption(rect.position + Vector2(12, 19), Model.MATERIAL_PICKUP, 14, "text_bright")
 	_draw_key(MATERIAL_WAREHOUSE_RECT, "WAREHOUSE", true)
 	var status := "NO TELEMETRY"

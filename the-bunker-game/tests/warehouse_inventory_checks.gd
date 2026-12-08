@@ -89,3 +89,15 @@ static func run(check: Callable) -> void:
 	bad.stored[E] = -1
 	check.call(not owner.restore_state(bad) and owner.export_state() == good,
 		"Warehouse rejects negative quantities")
+
+	# Recipient-tagged release has no legacy implicit sink.
+	check.call(owner.reserve_release(E, 4, 17), "Warehouse reserves an identified recipient batch")
+	var tagged := owner.export_state()
+	check.call(not owner.complete_release() and not owner.complete_release({"category": E, "units": 4, "recipient_serial": 16}) and owner.export_state() == tagged, "Warehouse rejects unacknowledged and stale tagged release")
+	check.call(restored.restore_state(tagged) and restored.export_state() == tagged, "Warehouse tagged release restore")
+	var expected := owner.handoff_job(false)
+	check.call(owner.complete_release(expected) and restored.complete_release(expected) and not owner.complete_release(expected) and owner.export_state() == restored.export_state(), "Warehouse exact recipient acceptance removes stock once")
+	check.call(owner.production_allowance(E) == 16 and _physical(owner, E) == 84, "Tagged release frees capacity only at acceptance")
+	bad = tagged.duplicate(true)
+	bad.release.recipient_serial = 0
+	check.call(not restored.restore_state(bad), "Warehouse rejects invalid recipient identity")

@@ -437,10 +437,34 @@ func request_outbound(category: String, units: int) -> bool:
 	_dirty = true
 	return true
 
-func begin_release(category: String, units: int) -> bool:
-	if not _usable(DISPATCH) or not _inventory.reserve_release(category, units):
+# A recipient serial identifies one batch, not a whole repair order.
+# The coordinator must allocate unique positive serials and match custody.
+func begin_release(category: String, units: int, recipient_serial: int = 0) -> bool:
+	if not _usable(DISPATCH) or not _inventory.reserve_release(category, units, recipient_serial):
 		return false
 	_timers[DISPATCH] = handoff_seconds(units)
+	_dirty = true
+	return true
+
+# Completed preparation retains the physical stage and originating rack
+# charge until a supplied, explicit recipient exchange. No autonomous sink.
+func dispatch_handoff() -> Dictionary:
+	return _inventory.handoff_job(false)
+
+func ready_release() -> Dictionary:
+	var job := dispatch_handoff()
+	return job if job.has("recipient_serial") and _timers.get(DISPATCH, -1) == 0 else {}
+
+# Caller validates destination capacity and commits recipient custody at the
+# same coordinator boundary. A rejected/stale identity changes nothing.
+func accept_release(expected: Dictionary, allocation: Dictionary) -> bool:
+	var job := ready_release()
+	if job.is_empty() or job != expected or not _usable(DISPATCH) or not _supplied(DISPATCH, allocation):
+		return false
+	if not _inventory.complete_release(expected):
+		return false
+	_demand[job.category] -= job.units
+	_timers.erase(DISPATCH)
 	_dirty = true
 	return true
 
@@ -751,7 +775,7 @@ func _work_available(id: String) -> bool:
 	if not _usable(id) or not _timers.has(id):
 		return false
 	if id in [RECEIVING, DISPATCH]:
-		return true
+		return int(_timers[id]) > 0
 	var job := _inventory.handler_job(id)
 	if job.direction == Inventory.INBOUND:
 		return _rack_accessible(job.category) if job.picked else _usable(RECEIVING)
@@ -873,10 +897,12 @@ func advance_interval(allocation: Dictionary, now: int = 0) -> bool:
 			_timers.erase(id)
 		elif id == DISPATCH:
 			var job := _inventory.handoff_job(false)
-			var released := _inventory.complete_release()
-			assert(released)
-			_demand[job.category] -= job.units
-			_timers.erase(id)
+			if not job.has("recipient_serial"):
+				var released := _inventory.complete_release()
+				assert(released)
+				_demand[job.category] -= job.units
+				_timers.erase(id)
+			# Tagged release stays at zero, waiting for explicit acceptance.
 		else:
 			var job := _inventory.handler_job(id)
 			if not job.picked:
@@ -1027,6 +1053,8 @@ func readings(allocation: Dictionary) -> Dictionary:
 				entry["status"] = "ACTIVE" if _phase_supplied(id, allocation) else "BLOCKED"
 				entry["job"] = job
 				entry["remaining"] = _timers[id]
+				if id == DISPATCH and job.has("recipient_serial") and _timers[id] == 0:
+					entry["phase"] = "WAIT ACCEPTANCE"
 				entry["duration"] = _duration(_routes[id].timing["loaded" if job.picked else "empty"]) if id in Inventory.HANDLERS else handoff_seconds(job.units)
 				if id in Inventory.HANDLERS:
 					var timing: Dictionary = _routes[id].timing
@@ -1117,7 +1145,8 @@ func restore_state(state: Dictionary, now: int = -1) -> bool:
 		active += 1
 		var remaining: Variant = timers.get(id)
 		var maximum: int = 100000 if id in Inventory.HANDLERS else handoff_seconds(job.units)
-		if not remaining is int or remaining <= 0 or remaining > maximum:
+		var minimum := 0 if id == DISPATCH and job.has("recipient_serial") else 1
+		if not remaining is int or remaining < minimum or remaining > maximum:
 			return false
 	if active != timers.size():
 		return false

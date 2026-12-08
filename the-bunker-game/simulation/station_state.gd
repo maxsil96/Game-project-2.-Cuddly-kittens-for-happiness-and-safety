@@ -942,6 +942,10 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID LOGISTICS STATE"
 	if not warehouse.restore_state(snapshot.warehouse, now):
 		return "INVALID WAREHOUSE STATE"
+	# Identified outbound handoffs are owner-level only until a real
+	# material recipient is installed. Never restore an orphaned claim.
+	if warehouse.dispatch_handoff().has("recipient_serial"):
+		return "UNSUPPORTED WAREHOUSE MATERIAL RECIPIENT"
 	if not reclamation.restore_state(snapshot.reclamation, now):
 		return "INVALID RECLAMATION STATE"
 	# Restore carrier evidence and receiver claims before cross-owner capacity checks.

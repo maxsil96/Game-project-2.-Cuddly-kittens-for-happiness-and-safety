@@ -265,6 +265,7 @@ static func _test_recovery_paths(check: Callable) -> void:
 	session.free()
 
 static func run(check: Callable) -> void:
+	_test_identified_release(check)
 	_test_periodic_local_inspections(check)
 	_test_local_recovery_evidence(check)
 	_test_rail_identity(check)
@@ -913,3 +914,38 @@ static func _test_idle_demand_reuse(check: Callable) -> void:
 		optimized.advance(10.0)
 		restored.advance(10.0)
 		check.call(restored.export_state() == optimized.export_state(), "Warehouse restored derived state preserves continuation")
+
+
+static func _test_identified_release(check: Callable) -> void:
+	var owner := Warehouse.new()
+	check.call(owner.request_outbound(E, 5) and _step(owner, 60), "Identified release stages real warehouse stock")
+	check.call(owner.begin_release(E, 5, 1), "Identified dispatch preparation begins")
+	var expected := owner.dispatch_handoff()
+	var supply := {}
+	for id in Warehouse.CONSUMERS:
+		supply[id] = owner.requested_kw(id)
+	check.call(owner.ready_release().is_empty() and not owner.accept_release(expected, supply), "Recipient cannot accept before preparation")
+	check.call(_step(owner, Warehouse.handoff_seconds(5), [H1, H2], [Warehouse.DISPATCH]) and owner.ready_release().is_empty(), "Shed dispatch cannot prepare cargo")
+	check.call(_step(owner, Warehouse.handoff_seconds(5)) and owner.ready_release() == expected, "Prepared cargo awaits recipient acceptance")
+	var ready := owner.export_state()
+	check.call(ready.inventory.dispatch[E] == 5 and ready.demand[E] == 5 and owner.reclamation_capacity_inputs().allowance[E] == 20 and owner.requested_kw(Warehouse.DISPATCH) == 0.5, "Prepared release retains physical stage, demand and rack charge at standby")
+	check.call(_step(owner, 10) and owner.ready_release() == expected and owner.export_state().inventory == ready.inventory, "No automatic sink consumes tagged release")
+	var saved := owner.export_state()
+	var restored := Warehouse.new()
+	check.call(restored.restore_state(saved) and restored.export_state() == saved and restored.ready_release() == expected, "Ready dispatch persists exact custody")
+	var bad := saved.duplicate(true)
+	bad.inventory.release.erase("recipient_serial")
+	check.call(not Warehouse.new().restore_state(bad), "Legacy release cannot remain at zero timer")
+	for id in Warehouse.CONSUMERS:
+		supply[id] = owner.requested_kw(id)
+	supply[Warehouse.DISPATCH] = 0.0
+	check.call(not owner.accept_release(expected, supply) and owner.export_state() == saved, "Recipient acceptance requires actual dispatch supply")
+	supply[Warehouse.DISPATCH] = owner.requested_kw(Warehouse.DISPATCH)
+	var stale := expected.duplicate()
+	stale.recipient_serial = 2
+	check.call(not owner.accept_release(stale, supply) and owner.export_state() == saved, "Wrong recipient identity leaves ready cargo unchanged")
+	check.call(owner.accept_release(expected, supply) and restored.accept_release(expected, supply) and not owner.accept_release(expected, supply) and owner.export_state() == restored.export_state(), "Recipient acceptance retires exact batch once after restore")
+	check.call(owner.reclamation_capacity_inputs().allowance[E] == 25 and owner.export_state().demand[E] == 0, "Recipient acceptance alone releases stock capacity and demand")
+	check.call(owner.request_outbound(E, 5) and _step(owner, 60) and owner.begin_release(E, 5, 2) and _step(owner, Warehouse.handoff_seconds(5)), "Second identical quantity has a distinct recipient identity")
+	check.call(not owner.accept_release(expected, supply), "Stale first batch cannot accept next batch")
+	check.call(owner.cancel_handoff(Warehouse.DISPATCH) and owner.ready_release().is_empty() and owner.export_state().inventory.dispatch[E] == 5 and owner.export_state().demand[E] == 5, "Cancel prepared release retains staged material for retry")

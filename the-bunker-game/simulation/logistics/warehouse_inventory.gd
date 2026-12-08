@@ -177,12 +177,14 @@ func place(handler: String) -> bool:
 
 # One dispatch handoff at a time. Cargo remains in staging until physical
 # acceptance by the next owner; the originating rack charge is retired then.
-func reserve_release(category: String, units: int) -> bool:
-	if category not in CATEGORIES or units <= 0 or units > STAGING_CAPACITY or not _state.release.is_empty():
+func reserve_release(category: String, units: int, recipient_serial: int = 0) -> bool:
+	if category not in CATEGORIES or units <= 0 or units > STAGING_CAPACITY or not _state.release.is_empty() or recipient_serial < 0 or recipient_serial >= 2147483647:
 		return false
 	if units > int(_state.dispatch[category]):
 		return false
 	_state.release = {"category": category, "units": units}
+	if recipient_serial > 0:
+		_state.release["recipient_serial"] = recipient_serial
 	return true
 
 func cancel_release() -> bool:
@@ -191,9 +193,15 @@ func cancel_release() -> bool:
 	_state.release = {}
 	return true
 
-func complete_release() -> bool:
+func complete_release(expected: Dictionary = {}) -> bool:
 	var job: Dictionary = _state.release
 	if job.is_empty():
+		return false
+	# Tagged cargo may only leave custody at the matching recipient
+	# acceptance boundary. Untagged fixture releases retain their old API.
+	if job.has("recipient_serial") and job != expected:
+		return false
+	if not expected.is_empty() and job != expected:
 		return false
 	_state.dispatch[job.category] -= job.units
 	_state.release = {}
@@ -222,7 +230,8 @@ static func _valid_transfer(value: Variant, receiving: bool = false) -> bool:
 		return false
 	if value.size() == 2:
 		return true
-	return receiving and value.size() == 3 and value.get("source_serial") is int and value.source_serial > 0 and value.source_serial < 2147483647
+	var identity := "source_serial" if receiving else "recipient_serial"
+	return value.size() == 3 and value.get(identity) is int and value[identity] > 0 and value[identity] < 2147483647
 
 static func _valid_state(state: Dictionary) -> bool:
 	if state.size() != 6:

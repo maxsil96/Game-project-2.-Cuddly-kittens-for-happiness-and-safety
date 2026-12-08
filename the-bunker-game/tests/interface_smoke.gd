@@ -2361,6 +2361,60 @@ func _test_subsystem_navigation() -> void:
 	app.queue_free()
 	await process_frame
 
+# Compare submitted native primitives against the single authored reference.
+# This verifies ordered barriers and exact endpoint/colour/width inventory,
+# not physical-pixel corner rasterization or font fidelity on target hardware.
+func _reclamation_expanded_plan(plan: Array) -> Array:
+	var result: Array = []
+	for command in plan:
+		if command[0] == "multiline":
+			var points: PackedVector2Array = command[1]
+			for i in range(0, points.size(), 2):
+				result.append(["line", points[i], points[i + 1], command[2], command[3]])
+		elif command[0] == "caption":
+			result.append(["caption", command[1]])
+		else:
+			result.append(command)
+	return result
+
+func _check_reclamation_mimic_plan(plant: ReclamationInstrument) -> void:
+	var source: Array = []
+	for command in plant._mimic_source_commands:
+		if command[0] == "annunciators":
+			source.append_array(plant._annunciator_commands(false))
+		else:
+			source.append(command)
+	var native := _reclamation_expanded_plan(source)
+	var grouped := _reclamation_expanded_plan(plant._mimic_plan)
+	check(native.size() == grouped.size(), "Reclamation native grouping preserves primitive and caption count")
+	for command in native:
+		check(native.count(command) == grouped.count(command), "Reclamation native grouping preserves exact authored primitive")
+	var native_frames := _reclamation_expanded_plan(plant._annunciator_commands(false))
+	var grouped_frames := _reclamation_expanded_plan(plant._mimic_bevel_plan)
+	check(native_frames.size() == grouped_frames.size() and plant._mimic_bevel_plan.size() < native_frames.size(), "Reclamation disjoint bevel batch reduces submitted commands")
+	check(grouped_frames.slice(0, 10) == native_frames.slice(0, 10), "Reclamation parent mounting plate order unchanged")
+	var native_barriers: Array = []
+	var grouped_barriers: Array = []
+	# Outside the disjoint child bevel bank, preserve every noncaption
+	# primitive's original sequence; that bank has its own coverage proof.
+	for command in native:
+		if command[0] != "caption" and command not in native_frames:
+			native_barriers.append(command)
+	for command in grouped:
+		if command[0] != "caption" and command not in grouped_frames:
+			grouped_barriers.append(command)
+	check(native_barriers == grouped_barriers, "Reclamation geometry retains authored noncaption barriers")
+	# Grouped lettering is optional on fonts with larger bounds.
+	var count: int = plant._mimic_caption_count
+	if count > 0:
+		for command in plant._mimic_plan.slice(-count):
+			var found := false
+			for original in plant._mimic_source_commands:
+				if original[0] == "caption" and original[1] == command[1] and original[2].has_area() and original[2].encloses(plant._caption_bounds(original[1])):
+					found = true
+					break
+			check(found, "Reclamation moved caption has authored safe area and fitting font bounds")
+
 func _test_logistics_navigation() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2392,6 +2446,7 @@ func _test_logistics_navigation() -> void:
 			check(plant is ReclamationInstrument and plant._targets.size() == 7, "Reclamation live process mimic represents all seven assemblies")
 			check(plant._readings == app.station_session.state.reclamation_readings() and not plant.is_processing(), "Reclamation uses detached observations and idle animation stops")
 			check(plant.mimic_backend() == "native_grouped" and plant._mimic.get_parent() == plant and plant._mimic.get_child_count() == 0, "Reclamation uses native schematic without an offscreen viewport")
+			_check_reclamation_mimic_plan(plant)
 			await process_frame
 			check(plant._chrome.position == Vector2.ZERO and is_equal_approx(plant._chrome.scale.x, ElectricalOverview.header_scale(plant.size.x))
 				and plant._offset.y + 38.0 * plant._scale >= 38.0 * plant._chrome.scale.x - 0.01
@@ -4368,7 +4423,7 @@ func _test_graphics_isolation() -> void:
 		app._graphics_isolation.index = reclamation_case + 2
 		app._begin_graphics_isolation_case()
 		plant = app._logistics_page
-		check(plant.mimic_backend() == "native_reference" and plant._mimic.visible and plant._registers.visible, "Reclamation native mimic reference preserves the full instrument")
+		check(plant.mimic_backend() == "native_reference" and plant._mimic.visible and plant._registers.visible and plant._mimic_caption_count == 0 and plant._mimic_bevel_plan == plant._annunciator_commands(false), "Reclamation native mimic reference preserves the full ungrouped instrument")
 		app._graphics_isolation.index = reclamation_case + 3
 		app._begin_graphics_isolation_case()
 		plant = app._logistics_page

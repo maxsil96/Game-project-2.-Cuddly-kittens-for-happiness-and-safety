@@ -29,6 +29,14 @@ func can_dispatch() -> bool:
 	# authorize more sorties until the existing evidence has been delivered.
 	return has_targets() and _pending.is_empty()
 
+# Authorization must not change when earlier acquired evidence arrives
+# during a repair. Expose only a target-specific pending boolean internally.
+func has_pending_for(target: String) -> bool:
+	for report in _pending:
+		if report.target == target:
+			return true
+	return false
+
 # One acquisition path for routine and explicit inspections. The target
 # owner's finding is retained until its reporting path accepts delivery.
 func acquire_target(target: String, now: int, acquire: Callable) -> bool:

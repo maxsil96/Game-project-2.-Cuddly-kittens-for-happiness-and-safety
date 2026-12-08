@@ -925,8 +925,12 @@ func _plant_annunciators(reading: Dictionary) -> Dictionary:
 		limited = limited or float(entry.get("delivered_kw", 0.0)) + Plant.EPS < float(entry.get("requested_kw", 0.0))
 	var blocked: bool = exp.get("status") == "BLOCKED" or (transfer.get("reporting", false) and transfer.get("phase") in ["WAIT RECEIPT", "RECEIPT PAUSED"])
 	var stage_full: bool = finished.get("reporting", false) and int(finished.get("total", 0)) + int(finished.get("reserved", 0)) >= Plant.FINISHED_CAPACITY
-	return {"flags": [imp.get("status") == "FAULT", rcl.get("status") == "FAULT", blocked, stage_full, limited, imp.get("status") in ["OFF", "FAULT", "UNAVAILABLE"]],
-		"known": [imp.get("reporting", false), rcl.get("reporting", false), blocked or (exp.get("reporting", false) and transfer.get("reporting", false)), finished.get("reporting", false), not reading.is_empty(), not imp.is_empty()]}
+	return {"flags": [imp.get("diagnosed_fault", false), rcl.get("diagnosed_fault", false), blocked, stage_full, limited, imp.has("strategic_feed_available") and not imp.strategic_feed_available],
+		"known": [imp.has("diagnosed_fault"), rcl.has("diagnosed_fault"), blocked or (exp.get("reporting", false) and transfer.get("reporting", false)), finished.get("reporting", false), not reading.is_empty(), imp.has("strategic_feed_available")]}
+
+func _line_annunciators(entry: Dictionary) -> Dictionary:
+	return {"flags": [entry.has("enabled") and not entry.enabled, entry.get("diagnosed_fault", false), entry.get("restoring_tooling", false)],
+		"known": [entry.has("enabled"), entry.has("diagnosed_fault"), entry.has("restoring_tooling")]}
 
 func _draw_registers() -> void:
 	var target := _registers
@@ -976,10 +980,9 @@ func _draw_registers() -> void:
 		lens_groups.append(_lamp_commands(bounds, PLANT_LAMPS[i], plant_flags[i], "alert_warning" if i < 2 else "alert_caution", plant_known[i]))
 	for i in range(4):
 		var entry := _entry(Plant.LINES[i])
-		var status: String = entry.get("status", "UNAVAILABLE")
+		var line_lamps := _line_annunciators(entry)
 		for row in range(3):
-			var active: bool = status == LINE_LAMPS[row] or (row == 0 and status == "OFF")
-			lens_groups.append(_lamp_commands(_line_lamp_rect(i, row), LINE_LAMPS[row], active, "alert_warning" if row == 1 else "alert_caution", entry.get("reporting", false) or status == "OFF"))
+			lens_groups.append(_lamp_commands(_line_lamp_rect(i, row), LINE_LAMPS[row], line_lamps.flags[row], "alert_warning" if row == 1 else "alert_caution", line_lamps.known[row]))
 	_draw_lamp_bank(lens_groups)
 	var message := _feedback if not _feedback.is_empty() else ("" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))
 	_ink(target, Vector2(202, 361), message, 11, "muted")

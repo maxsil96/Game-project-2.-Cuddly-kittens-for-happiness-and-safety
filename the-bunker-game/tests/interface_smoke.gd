@@ -2485,6 +2485,16 @@ func _test_logistics_navigation() -> void:
 			lamp_reading.finished.reserved = 4
 			lamps = plant._plant_annunciators(lamp_reading)
 			check(not lamps.flags[2] and not lamps.flags[3], "Moving carrier and available staging clear annunciators")
+			lamp_reading.equipment["IMP-01"] = {"status": "ACTIVE", "reporting": true, "diagnosed_fault": true, "strategic_feed_available": false}
+			lamp_reading.equipment["RCL-01"] = {"status": "RESTORING", "reporting": true, "diagnosed_fault": true}
+			lamps = plant._plant_annunciators(lamp_reading)
+			check(lamps.flags[0] and lamps.flags[1] and lamps.flags[5] and lamps.known[0] and lamps.known[1] and lamps.known[5], "Maintenance captions do not mask diagnosed plant faults or inhibited feed")
+			var line_lamps: Dictionary = plant._line_annunciators({"status": "SHUTDOWN", "enabled": false, "diagnosed_fault": true, "restoring_tooling": true})
+			check(line_lamps.flags == [true, true, true] and line_lamps.known == [true, true, true], "Line shutdown fault and restoration lamps can coexist")
+			line_lamps = plant._line_annunciators({"status": "UNAVAILABLE", "enabled": false})
+			check(line_lamps.flags == [true, false, false] and line_lamps.known == [true, false, false], "Line outage preserves shutdown intent and marks live fault/restoration unknown")
+			line_lamps = plant._line_annunciators({"status": "OFF", "enabled": false})
+			check(line_lamps.known == [true, false, false], "Isolated line does not assert live fault or restoration clearance")
 			for button in plant._targets.values():
 				check(app.shell.content.get_global_rect().grow(1.0).encloses(button.get_global_rect()), "Reclamation equipment target stays inside workspace")
 			_tap_button_signals(plant._targets["RCL-01"])

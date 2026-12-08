@@ -53,8 +53,36 @@ static func _check_admission_observations(check: Callable) -> void:
 	check.call(owner.admission_observation(P1, stored, allowance, 120, _supply(owner, [Plant.IMP]), true, true) == {"reason": "IMPORT UNAVAILABLE"}, "Expired delay and unavailable import inhibit manufacture")
 	check.call(owner.export_state() == before, "Admission diagnostics never mutate owner or reservations")
 
+static func _check_annunciator_observations(check: Callable) -> void:
+	var plant := Plant.new()
+	var stored := _counts(100)
+	var allowance := _counts(0)
+	check.call(plant.begin_return(E, 1) == 1 and plant.fail_for_scenario(Plant.IMP), "Annunciator fixture retains committed import")
+	var entry: Dictionary = plant.readings(_supply(plant), true).equipment[Plant.IMP]
+	check.call(not entry.diagnosed_fault and not entry.strategic_feed_available, "Latent import fault inhibits observed feed without diagnosing it")
+	for now in range(5):
+		_tick(plant, stored, allowance, now)
+	plant.reconcile(stored, allowance, _supply(plant), 5)
+	entry = plant.readings(_supply(plant), true).equipment[Plant.IMP]
+	check.call(entry.status == "ACTIVE" and entry.diagnosed_fault and not entry.strategic_feed_available and not entry.restoring_tooling, "Local repair retains independent diagnosed fault and feed inhibition")
+	check.call(plant.set_enabled(Plant.IMP, false) and plant.fail_for_scenario(Plant.IMP, true), "Annunciator concurrent shutdown and tooling failure fixture")
+	plant.reconcile(stored, allowance, _supply(plant), 5)
+	entry = plant.readings(_supply(plant), true).equipment[Plant.IMP]
+	check.call(entry.status == "SHUTDOWN" and entry.diagnosed_fault and entry.restoring_tooling and entry.shutdown_pending and not entry.enabled and not entry.strategic_feed_available, "Shutdown, fault and restoration remain independent")
+	entry = plant.readings(_supply(plant, [Plant.IMP]), true).equipment[Plant.IMP]
+	check.call(not entry.has("diagnosed_fault") and not entry.has("restoring_tooling") and not entry.enabled and not entry.strategic_feed_available, "Shed telemetry hides live fault and restoration but retains command intent and feed unavailability")
+	var routine := Plant.new()
+	routine.reconcile(stored, allowance, _supply(routine), 300)
+	entry = routine.readings(_supply(routine), true).equipment[Plant.IMP]
+	check.call(entry.status == "ACTIVE" and not entry.strategic_feed_available and not entry.diagnosed_fault, "Routine import check inhibits strategic feed without a fault")
+	for now in range(300, 305):
+		_tick(routine, stored, allowance, now)
+	entry = routine.readings(_supply(routine), true).equipment[Plant.IMP]
+	check.call(entry.strategic_feed_available, "Strategic feed observation recovers after routine check")
+
 static func run(check: Callable) -> void:
 	_check_admission_observations(check)
+	_check_annunciator_observations(check)
 	var owner := Plant.new()
 	var stored := _counts(100)
 	var allowance := _counts(0)
@@ -280,6 +308,7 @@ static func run_station(check: Callable) -> void:
 	_check_normal_production(check)
 	_check_return_lot(check)
 	_check_external_service(check)
+	_check_delayed_inspection_authorization(check)
 
 
 # Isolated real station, actual power and existing handler/receiving paths.
@@ -575,3 +604,52 @@ static func _check_external_service(check: Callable) -> void:
 	for now in range(1, 301):
 		_tick(plant, stored, allowance, now)
 	check.call(plant.fail_for_scenario(P1, true) and not plant.complete_service_repair(P1, 320, 280), "Superseded tooling repair cannot fix unrelated recurring fault")
+
+
+# Use the actual roster acquisition/receipt and station dispatch boundaries.
+# Explicit acquisition calls are a controlled routine-attempt fixture, not a
+# targeted inspection mission (which already has a pending outcome guard).
+static func _check_delayed_inspection_authorization(check: Callable) -> void:
+	var session := Session.new()
+	var state := session.state
+	var target := Plant.RCL
+	check.call(session.reclamation_command("disable", target).accepted and state.reclamation.fail_for_scenario(target), "Delayed diagnosis fixture isolates primary-faulted equipment")
+	state.advance(1.0)
+	check.call(state.logistics._rota.acquire_target(target, state.scenario_seconds(), state._acquire_equipment_finding), "Acquire initial primary diagnosis")
+	state.advance(1.0)
+	check.call(state.reclamation.service_evidence(target).last.get("finding") == "PRIMARY FAULT", "Initial diagnosis received")
+	check.call(state.reclamation.fail_for_scenario(target, true), "New tooling fault after received primary diagnosis")
+	state.advance(1.0)
+	check.call(state.logistics._rota.acquire_target(target, state.scenario_seconds(), state._acquire_equipment_finding), "Acquire undelivered combined diagnosis")
+	var before := state.export_state()
+	var preview := state.logistics.service_availability("REPAIR", target, state.scenario_seconds(), state.logistics_allocation(), state.equipment_service_authorization)
+	check.call(preview == {"available": false, "reason": "TARGET STATUS UNCONFIRMED"}, "Pending routine diagnosis blocks repair preview without revealing finding")
+	var rejected := session.equipment_service_command("REPAIR", target)
+	check.call(not rejected.accepted and rejected.message.contains("TARGET STATUS UNCONFIRMED") and state.export_state() == before, "Pending diagnosis rejects repair atomically")
+	var restored := State.new()
+	check.call(restored.restore_candidate(before).is_empty() and restored.export_state() == before, "Pending routine diagnosis restores before dispatch")
+	var corrupt := before.duplicate(true)
+	# Construct an otherwise well-formed conflicting dispatch using the
+	# shared owner's ordinary assignment path on a copy without the pending report.
+	var detached := State.new()
+	var clear := before.duplicate(true)
+	clear.logistics.rota.pending.clear()
+	if detached.restore_candidate(clear).is_empty():
+		var dispatched := detached.logistics.request_service("REPAIR", target, detached.scenario_seconds(), detached.logistics_allocation(), detached.equipment_service_authorization)
+		check.call(not dispatched.is_empty(), "Prior diagnosis would otherwise authorize repair")
+		if not dispatched.is_empty():
+			corrupt.logistics = detached.logistics.export_state()
+			corrupt.logistics.rota.pending = before.logistics.rota.pending.duplicate(true)
+			check.call(not State.new().restore_candidate(corrupt).is_empty(), "Restore rejects active repair with pending target diagnosis")
+	else:
+		check.call(false, "Prior diagnosis fixture restores")
+	state.advance(1.0)
+	restored.advance(1.0)
+	check.call(state.export_state() == restored.export_state() and state.reclamation.service_evidence(target).last.get("finding") == "PRIMARY + TOOLING FAULT", "Delivered evidence and restored continuation agree")
+	var repair := session.equipment_service_command("REPAIR", target)
+	check.call(repair.accepted, "Received combined diagnosis permits new tooling-first dispatch")
+	if repair.accepted:
+		session.advance(40.0)
+		var machine: Dictionary = state.reclamation.export_state().machines[target]
+		check.call(not machine.tooling_fault and machine.primary_fault and machine.external.outcomes.get("REPAIR", {}).get("success", false), "Newly authorized repair clears tooling only")
+	session.free()

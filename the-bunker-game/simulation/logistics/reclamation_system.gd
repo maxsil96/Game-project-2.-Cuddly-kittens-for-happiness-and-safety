@@ -722,7 +722,15 @@ func readings(allocation: Dictionary, production_available: bool) -> Dictionary:
 			"requested_kw": requested_kw(id), "delivered_kw": float(allocation.get(id, 0.0)),
 			"status": "OFF" if not m.enabled else ("STANDBY" if reporting else "UNAVAILABLE"),
 			"last_finding": m.finding.duplicate(true), "repair_at": m.repair_at}
+		# Independent observed conditions; maintenance/shutdown may take
+		# precedence in the primary caption without hiding a diagnosis.
+		if id == IMP:
+			# Lack of supplied readiness is itself observable electrically.
+			# Pending shutdown prevents new strategic admissions.
+			entry["strategic_feed_available"] = feed and not m.shutdown
 		if reporting:
+			entry["diagnosed_fault"] = m.diagnosed
+			entry["restoring_tooling"] = m.maintenance.get("phase") == "RESTORE"
 			entry["work"] = m.work.duplicate(true)
 			entry["maintenance"] = m.maintenance.duplicate(true)
 			entry["due_at"] = m.due_at

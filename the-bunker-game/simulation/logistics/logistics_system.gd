@@ -202,6 +202,11 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 				# assignment through the other bay's failed reporting path.
 				return {"reason": "TARGET STATUS UNCONFIRMED"}
 			return {"reason": "TARGET ALREADY ASSIGNED"}
+	# Routine findings have no explicit service outcome. Defer repair
+	# until this target's previously acquired evidence is received, without
+	# disclosing its contents or blocking unrelated targets.
+	if kind == REPAIR and _rota.has_pending_for(target):
+		return {"reason": "TARGET STATUS UNCONFIRMED"}
 	# Prefer a healthy docked drone with sufficient endurance, then retask
 	# a routine inspection drone. Stable slot order breaks ties.
 	var selected := ""
@@ -835,6 +840,9 @@ func restore_state(snapshot: Dictionary, now: int = 0) -> bool:
 		return false
 	for report in snapshot.pending_services:
 		if report.kind == INSPECT and report.success and not candidate.covers_acquisition(report.target, report.completed_at):
+			return false
+	for mission in snapshot.missions.values():
+		if mission.kind == REPAIR and mission.remaining > RETURN_SECONDS and candidate.has_pending_for(mission.target):
 			return false
 	_rota = candidate
 	_missions = snapshot.missions.duplicate(true)

@@ -204,8 +204,18 @@ func valid_local_replacement_custody(diagnosis_at: int, installed: bool, now: in
 		return false
 	if installed:
 		var completed: int = evidence.repair.get("completed_at", -1)
-		return not _replacement_required and _replacement_scrap >= REPLACEMENT_UNITS and evidence.repair.get("success", false) and completed >= diagnosis_at + LOCAL_REPAIR_SECONDS and completed <= now
+		return not _replacement_required and evidence.repair.get("success", false) and completed >= diagnosis_at + LOCAL_REPAIR_SECONDS and completed <= now
 	return local_replacement_work()
+
+# Passive removed modules remain available independently of dock power.
+func replacement_scrap_units() -> int:
+	return _replacement_scrap
+
+func take_replacement_scrap(units: int) -> bool:
+	if units < 1 or units > Inventory.HANDLER_CAPACITY or units % REPLACEMENT_UNITS != 0 or units > _replacement_scrap:
+		return false
+	_replacement_scrap -= units
+	return true
 
 # External servicing will own actual dock repair; this controlled fixture
 # setter is deliberately not available through normal operator commands.

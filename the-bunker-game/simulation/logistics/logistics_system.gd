@@ -41,7 +41,7 @@ static func mission_return_seconds(mission: Dictionary) -> int:
 		return DEPOT_RETURN_SECONDS
 	if mission.get("supply_source") == SOURCE_RACK:
 		return RACK_RETURN_SECONDS
-	return SCRAP_RETURN_SECONDS if mission.get("scrap_return", false) else RETURN_SECONDS
+	return SCRAP_RETURN_SECONDS if mission.get("scrap_return", false) or mission.get("kind") == COLLECT_SCRAP else RETURN_SECONDS
 
 static func emergency_pickup_at(mission: Dictionary) -> int:
 	return DEPOT_PICKUP_AT if mission.get("supply_source") == SOURCE_DEPOT else EMERGENCY_PICKUP_AT
@@ -51,7 +51,7 @@ static func mission_duration(mission: Dictionary) -> int:
 		return DEPOT_MISSION_SECONDS
 	if mission.get("emergency", false):
 		return EMERGENCY_MISSION_SECONDS
-	return SCRAP_MISSION_SECONDS if mission.get("scrap_return", false) else MISSION_SECONDS
+	return SCRAP_MISSION_SECONDS if mission.get("scrap_return", false) or mission.get("kind") == COLLECT_SCRAP else MISSION_SECONDS
 
 static func mission_work_end(mission: Dictionary) -> int:
 	return int(mission.started_at) + mission_duration(mission) - mission_return_seconds(mission)
@@ -63,6 +63,8 @@ const PRODUCTION_KW := 4.0
 const COUNTER_LIMIT := 2147483647
 const INSPECT := "INSPECT"
 const REPAIR := "REPAIR"
+const COLLECT_SCRAP := "COLLECT SCRAP"
+const SCRAP_DOCK := "DCK-01"
 const DEFAULT_FEEDER := "FDR-03"
 # Same numerical tolerance as the electrical binary allocation solver.
 const SUPPLY_EPS := 0.0000001
@@ -246,7 +248,7 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 			# work or return. Never disclose a hidden completion via eligibility.
 			return {"reason": "TARGET STATUS UNCONFIRMED"}
 	for mission in _missions.values():
-		if mission.target == target and mission.remaining > mission_return_seconds(mission):
+		if mission.kind != COLLECT_SCRAP and mission.target == target and mission.remaining > mission_return_seconds(mission):
 			var other_bay := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY
 			if not _bay_available(other_bay, allocation):
 				# Reject a conflicting request without reporting a live
@@ -326,6 +328,39 @@ func request_service(kind: String, target: String, now: int, allocation: Diction
 		_missions[selected]["scrap_return"] = true
 	_invalidate_bay_work()
 	return {"order": order, "drone": selected, "supply_source": supply_source} if emergency else {"order": order, "drone": selected}
+
+# Low-priority logistics-only mission. Source cargo stays with its owner
+# until the station observes the actual pickup boundary.
+func request_scrap_collection(now: int, allocation: Dictionary) -> Dictionary:
+	if now < _roster_start or _next_order >= COUNTER_LIMIT or not _bay_available(REPAIR_BAY, allocation):
+		return {}
+	for mission in _missions.values():
+		if mission.kind == COLLECT_SCRAP:
+			return {}
+	for report in _pending_services:
+		if report.kind == REPAIR:
+			return {}
+	for id in _bays[REPAIR_BAY].slots:
+		if not _docked(id):
+			continue
+		var drone: Dictionary = _drones[id]
+		if _holds_cargo(id) or drone.repair_remaining != 0 or drone.endurance < SCRAP_MISSION_SECONDS:
+			continue
+		var order := _next_order
+		_next_order += 1
+		_missions[id] = {"order": order, "kind": COLLECT_SCRAP, "target": SCRAP_DOCK, "started_at": now, "remaining": SCRAP_MISSION_SECONDS}
+		_invalidate_bay_work()
+		return {"order": order, "drone": id}
+	return {}
+
+func scrap_collection_mission() -> Dictionary:
+	for id in _missions:
+		var mission: Dictionary = _missions[id]
+		if mission.kind == COLLECT_SCRAP:
+			var result := mission.duplicate()
+			result["drone"] = id
+			return result
+	return {}
 
 # Focused detached projection for equipment details. Do not query full fleet
 # readings or expose an unreported mission through an unavailable bay.
@@ -511,7 +546,7 @@ func _advance_missions(now: int, acquire: Callable, complete_repair: Callable, e
 			if mission.get("emergency", false) and mission.remaining == mission_duration(mission) - emergency_pickup_at(mission):
 				var extracted: bool = extract_emergency.call(mission.target, {"order": mission.order, "drone": id, "supply_source": mission.supply_source}) == true
 				assert(extracted, "Authorized emergency material pickup failed")
-			if mission.remaining == mission_return_seconds(mission):
+			if mission.kind != COLLECT_SCRAP and mission.remaining == mission_return_seconds(mission):
 				var success := false
 				if mission.kind == INSPECT:
 					success = _rota.acquire_target(mission.target, now, acquire)
@@ -591,7 +626,7 @@ func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = 
 					_invalidate_bay_work()
 		if active_targets != null:
 			for mission in _missions.values():
-				if mission.remaining >= mission_return_seconds(mission) and mission.target not in inspected:
+				if mission.kind != COLLECT_SCRAP and mission.remaining >= mission_return_seconds(mission) and mission.target not in inspected:
 					inspected.append(mission.target)
 		_rota.advance_interval(contributors, now, reporting, acquire, deliver, inspected, active_targets)
 		if reporting and _rota.can_dispatch():
@@ -955,11 +990,17 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		return false
 	var orders := {}
 	var work_windows := {}
+	var collecting := false
 	for id in snapshot.missions:
 		var mission: Variant = snapshot.missions[id]
 		if not snapshot.drones.has(id) or not mission is Dictionary or mission.size() != 5 + int(mission.has("emergency")) + int(mission.has("delivery")) + int(mission.has("supply_source")) + int(mission.has("scrap_return")):
 			return false
-		if not mission.get("kind") is String or not mission.get("target") is String or not _supports_service(mission.kind, mission.target):
+		if not mission.get("kind") is String or not mission.get("target") is String:
+			return false
+		if mission.kind == COLLECT_SCRAP:
+			if mission.target != SCRAP_DOCK or mission.size() != 5:
+				return false
+		elif not _supports_service(mission.kind, mission.target):
 			return false
 		if mission.has("scrap_return") != (mission.kind == REPAIR and mission.target in _scrap_return_targets) or (mission.has("scrap_return") and mission.scrap_return != true):
 			return false
@@ -980,6 +1021,12 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 		var drone: Dictionary = snapshot.drones[id]
 		if drone.disabled or drone.routine or drone.repair_remaining != 0 or drone.endurance < mission.remaining or drone.endurance + duration - mission.remaining > ENDURANCE_SECONDS:
 			return false
+		if mission.kind == COLLECT_SCRAP:
+			if collecting:
+				return false
+			collecting = true
+			orders[mission.order] = id
+			continue
 		# A target is exclusive during dispatch/work, not during return.
 		# Validate non-overlapping work windows even for returning missions.
 		var work_end := mission_work_end(mission)

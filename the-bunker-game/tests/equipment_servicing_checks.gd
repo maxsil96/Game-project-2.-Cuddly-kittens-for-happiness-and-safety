@@ -580,7 +580,7 @@ static func _check_protected_emergency(check: Callable, same_target: bool) -> vo
 		if not state.repair_jobs.has_jobs():
 			break
 		state.advance(1.0)
-	check.call(not state.repair_jobs.has_jobs() and not state.material_order.has_order() and not state.emergency_material.has_order() and not state.warehouse.export_state().faults[handler] and state.warehouse.export_state().replacement_scrap == State.Warehouse.REPLACEMENT_UNITS, "Restored ordinary channel clears without duplicate installation")
+	check.call(not state.repair_jobs.has_jobs() and not state.material_order.has_order() and not state.emergency_material.has_order() and not state.warehouse.export_state().faults[handler] and (state.warehouse.replacement_scrap_units() == State.Warehouse.REPLACEMENT_UNITS or state.export_state().dock_scrap.get("units") == State.Warehouse.REPLACEMENT_UNITS), "Restored ordinary channel clears without duplicate installation")
 	session.free()
 
 # Two real diagnosed procedures, not fabricated production targets.
@@ -981,7 +981,65 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool, d
 	check.call(state.export_state().warehouse.replacement_scrap == units, "Removed assembly generated exactly once")
 	if depot:
 		check.call(state.emergency_material.export_state().depot_input == units and state.emergency_material.export_state().depot_returned == 0 and state.warehouse.reclamation_capacity_inputs().stored[category] == stock, "Installed depot lot retains exact strategic input and untouched warehouse stock")
+	if not emergency:
+		_check_dock_scrap(check, state)
 	session.free()
+
+static func _check_dock_scrap(check: Callable, state: State) -> void:
+	check.call(state.reclamation.set_enabled(State.Reclamation.IMP, false) and state.reclamation.set_enabled(State.Reclamation.RCL, false), "Dock scrap fixture isolates powered intake and preparation")
+	state.refresh_communications_power()
+	for second in range(120):
+		if not state.export_state().dock_scrap.is_empty():
+			break
+		state.advance(1.0)
+	var launched := state.export_state()
+	var record: Dictionary = launched.dock_scrap
+	check.call(not record.is_empty() and record.get("phase") == "PICKUP" and launched.warehouse.replacement_scrap == State.Warehouse.REPLACEMENT_UNITS, "Idle repair drone autonomously claims dock scrap without early pickup")
+	if record.is_empty() or record.get("phase") != "PICKUP":
+		return
+	var units: int = record.units
+	var category := State.Warehouse.REPLACEMENT_CATEGORY
+	var drone: String = record.drone
+	var before_pickup: int = 39 - (state.scenario_seconds() - int(record.started_at))
+	state.advance(float(before_pickup))
+	var prior := state.export_state()
+	check.call(prior.warehouse.replacement_scrap == units and prior.dock_scrap.phase == "PICKUP", "Dock scrap remains until real pickup")
+	var copy := State.new(Fixture.new())
+	var problem := copy.restore_candidate(prior)
+	check.call(problem.is_empty(), "Dock pickup snapshot restores: " + problem)
+	var bad := prior.duplicate(true)
+	bad.dock_scrap = {}
+	check.call(State.new(Fixture.new()).restore_candidate(bad) == "INCONSISTENT DOCK SCRAP CUSTODY", "Reject missing collection custody")
+	state.advance(1.0)
+	var picked := state.export_state()
+	check.call(picked.warehouse.replacement_scrap == 0 and picked.dock_scrap.phase == "CARRIED" and picked.logistics.missions[drone].remaining == Logistics.SCRAP_RETURN_SECONDS, "Physical pickup transfers dock scrap into real drone custody")
+	if problem.is_empty():
+		copy.advance(1.0)
+		check.call(copy.export_state() == picked, "Pickup deterministic across restore")
+	state.advance(39.0)
+	var unloading := state.export_state()
+	check.call(unloading.dock_scrap.phase == "CARRIED" and unloading.reclamation.raw[category] == prior.reclamation.raw[category], "No early hopper receipt")
+	var overflow_snapshot := unloading.duplicate(true)
+	for kind in State.Reclamation.CATEGORIES:
+		overflow_snapshot.reclamation.raw[kind] = 0
+	overflow_snapshot.reclamation.raw["STRUCTURAL"] = State.Reclamation.RAW_CAPACITY
+	var overflow := State.new(Fixture.new())
+	problem = overflow.restore_candidate(overflow_snapshot)
+	check.call(problem.is_empty(), "Full hopper collection snapshot restores: " + problem)
+	if problem.is_empty():
+		overflow.advance(1.0)
+		check.call(overflow.export_state().dock_scrap.diverted == units and overflow.export_state().dock_scrap.accepted == 0, "Full hopper diverts dock scrap without blocking return")
+	state.advance(1.0)
+	var deposited := state.export_state()
+	check.call(deposited.dock_scrap.phase == "UNLOADED" and deposited.dock_scrap.accepted + deposited.dock_scrap.diverted == units and deposited.reclamation.raw[category] == unloading.reclamation.raw[category] + deposited.dock_scrap.accepted and state.logistics.has_mission(drone), "Passive unloading accounts for every unit at 80 seconds")
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(deposited)
+	check.call(problem.is_empty(), "Unloaded collection restores: " + problem)
+	state.advance(30.0)
+	check.call(not state.logistics.has_mission(drone) and state.export_state().dock_scrap == deposited.dock_scrap, "Collection returns at 110 seconds without repeated deposit")
+	if problem.is_empty():
+		copy.advance(30.0)
+		check.call(copy.export_state() == state.export_state(), "Collection final approach deterministic across restore")
 
 # Isolated custody failure branch; the installed fault does not normally
 # invalidate its diagnosis during the autonomous delivery sortie.

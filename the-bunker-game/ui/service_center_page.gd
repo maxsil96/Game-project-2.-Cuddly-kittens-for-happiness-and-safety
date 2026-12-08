@@ -898,14 +898,32 @@ func _draw_material(rect: Rect2) -> void:
 	_caption(rect.position + Vector2(12, rect.size.y - 25), status, 12, role)
 	_right(rect.position + Vector2(rect.size.x - 10, rect.size.y - 25), _power_label(material), 12)
 	_line(rect, rect.end.y - 18)
-	_caption(rect.position + Vector2(12, rect.size.y - 5), "TRANSFERS UNAVAILABLE", 11, "muted")
+	var order: Dictionary = material.get("order", {})
+	var transfer_status := "NO TRANSFER DATA"
+	if material.has("order"):
+		transfer_status = "NO MATERIAL ORDER" if order.is_empty() else str(order.phase)
+	_caption(rect.position + Vector2(12, rect.size.y - 5), transfer_status, 11, "muted")
 
 func _draw_placeholder() -> void:
 	_frame(Rect2(12, 52, 936, 378))
 	if instrument == "logistics_material":
 		_draw_material(Rect2(32, 74, 390, 236))
-		_caption(Vector2(446, 105), "// CONFIGURATION", 18, "text_bright")
-		_caption(Vector2(446, 137), "MATERIAL HANDLING CONTROLS NOT IMPLEMENTED", 13, "muted")
+		_caption(Vector2(446, 105), "// MATERIAL ORDER", 18, "text_bright")
+		var material: Dictionary = _readings.get("material", {})
+		var order: Dictionary = material.get("order", {})
+		if not material.has("order"):
+			_caption(Vector2(446, 137), "NO TRANSFER DATA", 13, "muted")
+		elif order.is_empty():
+			_caption(Vector2(446, 137), "NO MATERIAL ORDER", 13, "muted")
+		else:
+			_caption(Vector2(446, 137), "BATCH %06d / %s" % [order.serial, order.target], 14, "text_bright")
+			_caption(Vector2(446, 163), "%s / %02d UNITS" % [order.category, order.units], 14, "text_bright")
+			_caption(Vector2(446, 189), str(order.phase), 14, "accent")
+			_caption(Vector2(446, 215), "STAGED: %02d / %02d" % [order.staged, order.units], 14, "text_bright")
+			if order.has("remaining"):
+				_caption(Vector2(446, 241), "PHASE REMAINING: %ds" % order.remaining, 13, "muted")
+			_caption(Vector2(446, 270), "CONTROLLED FULFILLMENT TEST", 12, "muted")
+		_caption(Vector2(446, 295), "REPAIR EXECUTION NOT IMPLEMENTED", 12, "muted")
 	elif instrument == "logistics_schedule":
 		_caption(Vector2(32, 94), "// DETAILED INSPECTION REGISTER", 18, "text_bright")
 		_caption(Vector2(32, 128), "DETAILED SCHEDULE INSTRUMENT NOT IMPLEMENTED", 14, "muted")

@@ -38,6 +38,7 @@ var _inventory := Inventory.new()
 # Installed stations provide the shared capacity admission boundary. Standalone
 # warehouse fixtures retain their independent owner contract; no guard is saved.
 var _receipt_guard: Callable
+var _release_guard: Callable
 var _demand: Dictionary = {}
 var _enabled: Dictionary = {}
 var _operable: Dictionary = {}
@@ -428,8 +429,22 @@ func begin_receipt(category: String, units: int, source_serial: int = 0) -> bool
 	_dirty = true
 	return true
 
-# Bounded aggregate demand for a single abstract external sink. Future
-# multi-recipient orders must not use this as an identity/authorization model.
+# Aggregate physical demand; the station's single identified material
+# order owns authorization. Detached scenarios retain their abstract sink.
+func outbound_demand(category: String) -> int:
+	return int(_demand.get(category, 0))
+
+func cancel_uncommitted_outbound(category: String, units: int) -> bool:
+	if category not in Inventory.CATEGORIES or units <= 0 or units > outbound_demand(category) - _inventory.outbound_committed(category):
+		return false
+	_demand[category] -= units
+	_dirty = true
+	return true
+
+func bind_release_guard(guard: Callable) -> void:
+	assert(not _release_guard.is_valid() and guard.is_valid())
+	_release_guard = guard
+
 func request_outbound(category: String, units: int) -> bool:
 	if category not in Inventory.CATEGORIES or units <= 0 or units > Inventory.CAPACITY - int(_demand[category]):
 		return false
@@ -440,6 +455,8 @@ func request_outbound(category: String, units: int) -> bool:
 # A recipient serial identifies one batch, not a whole repair order.
 # The coordinator must allocate unique positive serials and match custody.
 func begin_release(category: String, units: int, recipient_serial: int = 0) -> bool:
+	if _release_guard.is_valid() and not _release_guard.call(category, units, recipient_serial):
+		return false
 	if not _usable(DISPATCH) or not _inventory.reserve_release(category, units, recipient_serial):
 		return false
 	_timers[DISPATCH] = handoff_seconds(units)

@@ -107,13 +107,19 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery", "material_fulfillment"] or state.profiler != null:
 		return false
 	# Warehouse-only fixtures retain their controlled legacy supply workload.
 	var candidate := StationState.new(null, not preset.begins_with("warehouse"))
 	var preview: WarehouseTraversalPreview
 	if preset == "graphics_isolation":
 		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
+	elif preset == "material_fulfillment":
+		# Representative workload only, not a BT-01 diagnosis or repair cost.
+		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
+			return false
+		if not candidate.request_repair_material_for_scenario("ELECTRICAL", 5):
+			return false
 	elif preset in ["reclamation", "reclamation_recovery"]:
 		# Explicit isolated terminal lots use the same timed station coordinator
 		# for acceptance/diversion; never inject hopper stock directly.

@@ -26,6 +26,7 @@ const Communications = preload("res://simulation/communications/communications_s
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
 const Reclamation = preload("res://simulation/logistics/reclamation_system.gd")
+const MaterialOrder = preload("res://simulation/logistics/repair_material_order.gd")
 const HFLink = preload("res://simulation/communications/hf_link.gd")
 const StationEnvironment = preload("res://simulation/station_environment.gd")
 const Satellites = preload("res://simulation/communications/satellite_system.gd")
@@ -59,6 +60,8 @@ var _reclamation_transfer: Dictionary = {}
 # used only by explicit fixtures; later real material orders supply it.
 const RETURN_LOT_CAPACITY := Warehouse.Inventory.CAPACITY
 var _reclamation_return: Dictionary = {}
+# Single bounded ordinary fulfillment order. No drone is reserved here.
+var material_order := MaterialOrder.new()
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
@@ -92,6 +95,9 @@ func _init(scenario_fixture: RefCounted = null, reclamation_production: bool = t
 	warehouse.bind_receipt_guard(func(category: String, units: int, serial: int) -> bool:
 		var station: Variant = station_ref.get_ref()
 		return station != null and station._allow_warehouse_receipt(category, units, serial))
+	warehouse.bind_release_guard(func(category: String, units: int, serial: int) -> bool:
+		var station: Variant = station_ref.get_ref()
+		return station != null and station.material_order.allows_release(category, units, serial))
 	if scenario_fixture == null:
 		actual_orbits = OrbitCatalogue.new(true)
 		known_orbits = OrbitCatalogue.new()
@@ -169,6 +175,8 @@ func _collect_communications_requests() -> Array[Dictionary]:
 	var skip_warehouse := warehouse.can_skip_idle_reconcile(now)
 	var warehouse_supply := {} if skip_warehouse and not _reclamation_production else warehouse_allocation()
 	var warehouse_changed := not skip_warehouse and warehouse.reconcile_supply(warehouse_supply, now)
+	if material_order.reconcile(warehouse, warehouse_supply):
+		warehouse_changed = true
 	if _reclamation_production and _reconcile_reclamation_receipt(warehouse_supply):
 		warehouse_changed = true
 	var capacity := _reclamation_capacity_inputs()
@@ -379,7 +387,9 @@ func warehouse_readings() -> Dictionary:
 	return warehouse.readings(warehouse_allocation())
 
 func logistics_readings() -> Dictionary:
-	return logistics.service_readings(logistics_allocation(), scenario_seconds(), routine_service_targets())
+	var result := logistics.service_readings(logistics_allocation(), scenario_seconds(), routine_service_targets())
+	result.material = logistics_material_reading()
+	return result
 
 # Equipment-facing observed status, not authoritative fleet or fault state.
 # Only request for the active instrument or command boundary.
@@ -451,7 +461,19 @@ func logistics_traffic_readings() -> Dictionary:
 	return result
 
 func logistics_material_reading() -> Dictionary:
-	return logistics.material_reading(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))
+	var delivered := electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP)
+	var result := logistics.material_reading(delivered)
+	if logistics.material_pickup_available(delivered):
+		result["order"] = material_order.reading()
+	return result
+
+# Explicit controlled-source request only. No repair cost or authorization
+# is installed yet, and ordinary player commands cannot create this order.
+func request_repair_material_for_scenario(category: String, units: int) -> bool:
+	return _reclamation_production and material_order.begin(Electrical.TIE_SERVICE_TARGET, category, units, warehouse)
+
+func cancel_repair_material_for_scenario() -> bool:
+	return material_order.cancel_uncommitted(warehouse)
 
 # Commands re-solve without integrating time. Publish a coherent current supply.
 func refresh_communications_power() -> void:
@@ -754,6 +776,7 @@ func advance(seconds: float) -> void:
 			# Restored machinery first participates in the following interval.
 			var external_targets := routine_service_targets()
 			var transfer_receiving: bool = _reclamation_production and _matching_reclamation_receipt()
+			var material_supplied := logistics.material_pickup_available(float(allocation.get(Logistics.MATERIAL_PICKUP, 0.0)))
 			var warehouse_advanced := warehouse.advance_interval(allocation, scenario_seconds() + 1)
 			assert(warehouse_advanced, "Invalid warehouse interval allocation")
 			if profiler != null:
@@ -765,6 +788,7 @@ func advance(seconds: float) -> void:
 				if not _reclamation_return.is_empty():
 					_advance_reclamation_return()
 				_advance_reclamation_transfer(transfer_receiving)
+			material_order.advance_interval(warehouse, allocation, material_supplied)
 			if profiler != null:
 				profiler.end_scope()
 				profiler.begin_scope("logistics.advance")
@@ -868,7 +892,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order"]
 
 func export_state() -> Dictionary:
 	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
@@ -883,7 +907,7 @@ func export_state() -> Dictionary:
 		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
 		"logistics": logistics.export_state(), "warehouse": warehouse.export_state(),
 		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate(),
-		"reclamation_return": _reclamation_return.duplicate(true)}
+		"reclamation_return": _reclamation_return.duplicate(true), "material_order": material_order.export_state()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -942,10 +966,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID LOGISTICS STATE"
 	if not warehouse.restore_state(snapshot.warehouse, now):
 		return "INVALID WAREHOUSE STATE"
-	# Identified outbound handoffs are owner-level only until a real
-	# material recipient is installed. Never restore an orphaned claim.
-	if warehouse.dispatch_handoff().has("recipient_serial"):
-		return "UNSUPPORTED WAREHOUSE MATERIAL RECIPIENT"
+	if not material_order.restore_state(snapshot.material_order, warehouse, Electrical.TIE_SERVICE_TARGET, _reclamation_production):
+		return "INCONSISTENT REPAIR MATERIAL ORDER OR DISPATCH"
 	if not reclamation.restore_state(snapshot.reclamation, now):
 		return "INVALID RECLAMATION STATE"
 	# Restore carrier evidence and receiver claims before cross-owner capacity checks.

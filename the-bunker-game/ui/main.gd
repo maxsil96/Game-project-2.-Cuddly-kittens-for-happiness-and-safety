@@ -1988,6 +1988,11 @@ func _configuration_action(action: String) -> void:
 					_reset_loaded_workspaces()
 					page = WarehousePage.SERVICE
 					_render()
+		"test_material_fulfillment":
+			if page == "settings" and _debug_view_open and not _profiler_open and station_session.start_logistics_debug("material_fulfillment"):
+				_reset_loaded_workspaces()
+				page = "logistics_material"
+				_render()
 		"test_reclamation", "test_reclamation_recovery":
 			if page == "settings" and _debug_view_open and not _profiler_open:
 				if station_session.start_logistics_debug(action.trim_prefix("test_")):

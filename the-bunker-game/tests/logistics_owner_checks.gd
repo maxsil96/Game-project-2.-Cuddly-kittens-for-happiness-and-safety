@@ -2,6 +2,7 @@ extends RefCounted
 ## Focused isolated logistics owner checks, invoked by station_smoke.gd.
 const WarehouseSystemChecks = preload("res://tests/warehouse_system_checks.gd")
 const WarehouseInventoryChecks = preload("res://tests/warehouse_inventory_checks.gd")
+const MaterialOrderChecks = preload("res://tests/repair_material_order_checks.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const State = preload("res://simulation/station_state.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
@@ -180,6 +181,7 @@ static func fully_charge_for_fixture(owner: Logistics, now: int) -> void:
 
 static func run_station(check: Callable) -> void:
 	WarehouseSystemChecks.run_station(check)
+	MaterialOrderChecks.run_station(check)
 	var state := State.new()
 	var electrical := state.electrical
 	check.call(is_equal_approx(electrical.consumer_reading("RESIDUAL").requested_kw, 72.0), "Logistics nominal residual budget including warehouse and reclamation")

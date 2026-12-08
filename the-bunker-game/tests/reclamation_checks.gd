@@ -275,6 +275,7 @@ static func run_station(check: Callable) -> void:
 			"Reclamation developer fixture restores original station exactly")
 	session.free()
 	_check_normal_production(check)
+	_check_return_lot(check)
 
 
 # Isolated real station, actual power and existing handler/receiving paths.
@@ -444,3 +445,56 @@ static func _check_normal_production(check: Callable) -> void:
 		var serial: int = final.reclamation.next_handoff
 		station.advance(125.0)
 		check.call(station.reclamation.export_state().next_handoff == serial and station._reclamation_transfer.is_empty(), "Full warehouse stops further production and export")
+
+# Controlled source custody; disable preparation so raw saturation is stable.
+static func _check_return_lot(check: Callable) -> void:
+	var station := State.new()
+	check.call(station.reclamation.set_enabled(Plant.RCL, false), "Return lot fixture isolates preparation")
+	station.refresh_communications_power()
+	for units in [100, 95]:
+		check.call(station.stage_reclamation_return_for_scenario(M, units), "Stage bounded terminal return lot")
+		station.refresh_communications_power()
+		for second in range(60):
+			if station._reclamation_return.is_empty():
+				break
+			station.advance(1.0)
+		check.call(station._reclamation_return.is_empty(), "Large return lot accepts successive timed chunks")
+	check.call(station.reclamation.export_state().raw[M] == 195, "Return lot fills raw hopper with exactly accepted units")
+	check.call(not station.stage_reclamation_return_for_scenario(M, State.RETURN_LOT_CAPACITY + 1), "Oversized terminal lot rejected")
+	check.call(station.stage_reclamation_return_for_scenario(E, 25), "Stage mixed acceptance and overflow lot")
+	check.call(not station.stage_reclamation_return_for_scenario(M, 1), "Occupied return terminal rejects second lot")
+	station.refresh_communications_power()
+	var pending := station.export_state()
+	check.call(pending.reclamation_return.units == 25 and pending.reclamation_return.claim.get("units") == 5 and pending.reclamation_return.claim.get("mode") == "RETURN", "Partial hopper space reserved without source debit")
+	station.advance(4.0)
+	check.call(station._reclamation_return.get("units") == 25 and station.reclamation.export_state().raw[E] == 0, "Return custody remains at source before fifth supplied second")
+	station.advance(1.0)
+	var overflow := station.export_state()
+	check.call(overflow.reclamation.raw[E] == 5 and overflow.reclamation_return.get("units") == 20 and overflow.reclamation_return.claim.get("mode") == "DIVERT", "Partial acceptance debits source exactly once and admits overflow")
+	station.advance(2.0)
+	check.call(station.electrical.set_connected("FDR-03", false), "Interrupt supplied diversion")
+	station.refresh_communications_power()
+	var paused := station.export_state()
+	station.advance(4.0)
+	check.call(station._reclamation_return == paused.reclamation_return and _work(station.reclamation, Plant.IMP) == paused.reclamation.machines[Plant.IMP].work, "Interrupted diversion retains exact cargo and progress")
+	var snapshot := station.export_state()
+	var restored := State.new()
+	var problem := restored.restore_candidate(snapshot)
+	check.call(problem.is_empty() and restored.export_state() == snapshot, "Active return/diversion restore: " + problem)
+	var bad := snapshot.duplicate(true)
+	bad.reclamation_return = {}
+	check.call(not State.new().restore_candidate(bad).is_empty(), "Reject orphaned import claim")
+	bad = snapshot.duplicate(true)
+	bad.reclamation_return.claim.serial += 1
+	check.call(not State.new().restore_candidate(bad).is_empty(), "Reject mismatched import serial")
+	check.call(station.electrical.set_connected("FDR-03", true), "Restore diversion supply")
+	station.refresh_communications_power()
+	station.advance(3.0)
+	check.call(station._reclamation_return.get("units") == 10 and station.reclamation.export_state().raw[E] == 5, "Completed diversion retires only its chunk, never creates raw feed")
+	station.advance(5.0)
+	check.call(station._reclamation_return.is_empty() and station.reclamation.export_state().raw[M] == 195 and station.reclamation.export_state().raw[E] == 5 and station.reclamation.export_state().credit == _counts(0), "All excess diverted without recovery credit or phantom inventory")
+	if problem.is_empty():
+		restored.electrical.set_connected("FDR-03", true)
+		restored.refresh_communications_power()
+		restored.advance(8.0)
+		check.call(station.export_state() == restored.export_state(), "Return/diversion restored continuation exactly matches original")

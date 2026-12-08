@@ -208,6 +208,13 @@ func begin_export() -> bool:
 			return true
 	return false
 
+func handoff_claim(id: String) -> Dictionary:
+	if id not in [IMP, EXP]:
+		return {}
+	var claim: Dictionary = _machine(id).work.duplicate()
+	claim.erase("remaining")
+	return claim
+
 func ready_handoff(id: String) -> Dictionary:
 	if id not in [IMP, EXP]:
 		return {}

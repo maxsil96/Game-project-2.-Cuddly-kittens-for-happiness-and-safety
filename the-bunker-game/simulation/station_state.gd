@@ -54,6 +54,10 @@ var _reclamation_production := true
 # serial also identifies the warehouse's capacity reservation.
 const RECLAMATION_TRANSIT_SECONDS := 8
 var _reclamation_transfer: Dictionary = {}
+# One bounded category lot at the return terminal. This first adapter is
+# used only by explicit fixtures; later real material orders supply it.
+const RETURN_LOT_CAPACITY := Warehouse.Inventory.CAPACITY
+var _reclamation_return: Dictionary = {}
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
@@ -170,6 +174,8 @@ func _collect_communications_requests() -> Array[Dictionary]:
 	var plant_supply := reclamation_allocation()
 	var reconciled := reclamation.reconcile(capacity.stored, capacity.allowance, plant_supply, now, _reclamation_production)
 	assert(reconciled, "Invalid reclamation capacity or readiness")
+	if _reclamation_production and not _reclamation_return.is_empty():
+		_reconcile_reclamation_return(plant_supply)
 	if _reclamation_production and _reclamation_transfer.is_empty() and _endpoint_supplied(Reclamation.EXP, reclamation.requested_kw(Reclamation.EXP), plant_supply):
 		reclamation.begin_export()
 	var reclamation_changed := false
@@ -248,6 +254,49 @@ func _valid_reclamation_transfer(cargo: Dictionary) -> bool:
 	if evidence != {"category": cargo.category, "units": cargo.units, "serial": cargo.serial}:
 		return false
 	return not receipt.has("source_serial") or (cargo.remaining == 0 and receipt == {"category": cargo.category, "units": cargo.units, "source_serial": cargo.serial})
+
+# Explicit test source at the terminal, not a gameplay material generator.
+# A busy terminal rejects the next lot without taking ownership. The
+# staged lot includes any reserved chunk until the timed handoff completes.
+func stage_reclamation_return_for_scenario(category: String, units: int) -> bool:
+	if not _reclamation_production or category not in Reclamation.CATEGORIES or units < 1 or units > RETURN_LOT_CAPACITY or not _reclamation_return.is_empty() or not reclamation.handoff_claim(Reclamation.IMP).is_empty():
+		return false
+	_reclamation_return = {"category": category, "units": units, "claim": {}}
+	return true
+
+func _reconcile_reclamation_return(allocation: Dictionary) -> void:
+	if not _reclamation_return.claim.is_empty() or not _endpoint_supplied(Reclamation.IMP, reclamation.requested_kw(Reclamation.IMP), allocation):
+		return
+	var admitted := reclamation.begin_return(_reclamation_return.category, _reclamation_return.units)
+	if admitted > 0:
+		_reclamation_return.claim = reclamation.handoff_claim(Reclamation.IMP)
+
+func _advance_reclamation_return() -> void:
+	var ready := reclamation.ready_handoff(Reclamation.IMP)
+	if ready.is_empty():
+		return
+	var claim := reclamation.handoff_claim(Reclamation.IMP)
+	var matching: bool = not _reclamation_return.is_empty() and _reclamation_return.claim == claim and ready.category == _reclamation_return.category and ready.units <= _reclamation_return.units
+	assert(matching, "Missing matching reclamation return source")
+	if not matching:
+		return
+	var accepted := reclamation.accept_handoff(Reclamation.IMP, ready)
+	assert(accepted, "Reclamation return identity changed during acceptance")
+	if accepted:
+		_reclamation_return.units -= ready.units
+		_reclamation_return.claim = {}
+		if _reclamation_return.units == 0:
+			_reclamation_return = {}
+
+func _valid_reclamation_return(lot: Dictionary) -> bool:
+	var claim := reclamation.handoff_claim(Reclamation.IMP)
+	if lot.is_empty():
+		return claim.is_empty()
+	if not _reclamation_production or lot.size() != 3 or lot.get("category") not in Reclamation.CATEGORIES or not lot.get("units") is int or lot.units < 1 or lot.units > RETURN_LOT_CAPACITY or not lot.get("claim") is Dictionary:
+		return false
+	if lot.claim != claim:
+		return false
+	return claim.is_empty() or (claim.category == lot.category and claim.units <= lot.units)
 
 func _reconcile_reclamation_receipt(allocation: Dictionary) -> bool:
 	if _reclamation_transfer.is_empty() or int(_reclamation_transfer.remaining) > 0:
@@ -694,6 +743,8 @@ func advance(seconds: float) -> void:
 			var reclamation_advanced := reclamation.advance_interval(allocation, scenario_seconds() + 1)
 			assert(reclamation_advanced, "Invalid reclamation interval allocation")
 			if _reclamation_production:
+				if not _reclamation_return.is_empty():
+					_advance_reclamation_return()
 				_advance_reclamation_transfer(transfer_receiving)
 			if profiler != null:
 				profiler.end_scope()
@@ -798,7 +849,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return"]
 
 func export_state() -> Dictionary:
 	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
@@ -812,7 +863,8 @@ func export_state() -> Dictionary:
 		"hf_link": hf_link.export_state(), "satellites": satellites.export_state(),
 		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
 		"logistics": logistics.export_state(), "warehouse": warehouse.export_state(),
-		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate()}
+		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate(),
+		"reclamation_return": _reclamation_return.duplicate(true)}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -877,6 +929,9 @@ func restore_candidate(snapshot: Dictionary) -> String:
 	if not _valid_reclamation_transfer(snapshot.reclamation_transfer):
 		return "INCONSISTENT RECLAMATION TRANSFER OR RECEIPT"
 	_reclamation_transfer = snapshot.reclamation_transfer.duplicate()
+	if not _valid_reclamation_return(snapshot.reclamation_return):
+		return "INCONSISTENT RECLAMATION RETURN LOT OR CLAIM"
+	_reclamation_return = snapshot.reclamation_return.duplicate(true)
 	var capacity := _reclamation_capacity_inputs()
 	if not reclamation.valid_station_boundary(capacity.stored, capacity.allowance, _reclamation_production):
 		return "INCONSISTENT RECLAMATION CAPACITY OR FIXTURE CARGO"

@@ -115,17 +115,15 @@ func start_logistics_debug(preset: String) -> bool:
 	if preset == "graphics_isolation":
 		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
 	elif preset in ["reclamation", "reclamation_recovery"]:
-		# Explicit isolated source fixture. Real supplied handoff time and
-		# matching acceptance; output uses the real warehouse transfer. No gameplay return generator.
+		# Explicit isolated terminal lots use the same timed station coordinator
+		# for acceptance/diversion; never inject hopper stock directly.
 		for category in ["ELECTRICAL", "MECHANICAL"]:
-			if candidate.reclamation.begin_return(category, 8) != 8:
+			if not candidate.stage_reclamation_return_for_scenario(category, 8):
 				return false
 			candidate.refresh_communications_power()
 			candidate.advance(5.0)
-			var receipt := candidate.reclamation.ready_handoff(Reclamation.IMP)
-			if not candidate.reclamation.accept_handoff(Reclamation.IMP, receipt):
+			if not candidate._reclamation_return.is_empty():
 				return false
-			candidate.refresh_communications_power()
 		if preset == "reclamation_recovery":
 			if not candidate.reclamation.fail_for_scenario(Reclamation.RCL) or not candidate.reclamation.fail_for_scenario(Reclamation.RCL, true):
 				return false

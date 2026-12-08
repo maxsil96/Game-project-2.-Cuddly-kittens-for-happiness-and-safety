@@ -43,7 +43,8 @@ var electrical_diagnostics := ElectricalDiagnostics.new()
 # Runtime stamp only; never saved or used to suppress full alert observation.
 var _last_electrical_history_revision := -1
 var communications := Communications.new()
-var logistics := Logistics.new([Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS, SCENARIO_START_SECONDS, [Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS)
+const SERVICE_TARGETS := [Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS + Reclamation.IDS
+var logistics := Logistics.new(SERVICE_TARGETS, SCENARIO_START_SECONDS, SERVICE_TARGETS)
 var warehouse := Warehouse.new(SCENARIO_START_SECONDS)
 var reclamation := Reclamation.new(SCENARIO_START_SECONDS)
 # Production is normal. Explicit detached warehouse-only fixtures may inhibit
@@ -383,24 +384,36 @@ func logistics_readings() -> Dictionary:
 # Equipment-facing observed status, not authoritative fleet or fault state.
 # Only request for the active instrument or command boundary.
 func routine_service_targets() -> Array:
-	return [Electrical.TIE_SERVICE_TARGET] + warehouse.routine_external_targets()
+	return [Electrical.TIE_SERVICE_TARGET] + warehouse.routine_external_targets() + reclamation.routine_external_targets()
 
 func equipment_service_authorization(kind: String, target: String, now: int) -> bool:
+	if target in Reclamation.IDS:
+		return reclamation.service_authorization(kind, target, now)
 	return electrical.service_authorization(kind, target, now) if target == Electrical.TIE_SERVICE_TARGET else warehouse.service_authorization(kind, target, now)
 
 func _acquire_equipment_finding(target: String, now: int) -> String:
+	if target in Reclamation.IDS:
+		return reclamation.acquire_service_finding(target, now)
 	return electrical.acquire_service_finding(target, now) if target == Electrical.TIE_SERVICE_TARGET else warehouse.acquire_service_finding(target, now)
 
 func _receive_equipment_inspection(report: Dictionary) -> bool:
+	if report.get("target") in Reclamation.IDS:
+		return reclamation.receive_service_inspection(report)
 	return electrical.receive_service_inspection(report) if report.get("target") == Electrical.TIE_SERVICE_TARGET else warehouse.receive_service_inspection(report)
 
 func _complete_equipment_repair(target: String, now: int) -> bool:
+	if target in Reclamation.IDS:
+		return reclamation.complete_service_repair(target, now, now - Logistics.DISPATCH_SECONDS - Logistics.SERVICE_SECONDS)
 	return electrical.complete_service_repair(target, now) if target == Electrical.TIE_SERVICE_TARGET else warehouse.complete_service_repair(target, now)
 
 func _receive_equipment_outcome(report: Dictionary) -> bool:
+	if report.get("target") in Reclamation.IDS:
+		return reclamation.receive_service_outcome(report)
 	return electrical.receive_service_outcome(report) if report.get("target") == Electrical.TIE_SERVICE_TARGET else warehouse.receive_service_outcome(report)
 
 func _equipment_service_evidence(target: String) -> Dictionary:
+	if target in Reclamation.IDS:
+		return reclamation.service_evidence(target)
 	return electrical.service_evidence(target) if target == Electrical.TIE_SERVICE_TARGET else warehouse.service_evidence(target)
 
 func equipment_service_reading(target: String) -> Dictionary:
@@ -411,7 +424,13 @@ func equipment_service_reading(target: String) -> Dictionary:
 	if reading.is_empty():
 		return {}
 	reading["outcomes"] = evidence.outcomes
-	if target != Electrical.TIE_SERVICE_TARGET:
+	if target in Reclamation.IDS:
+		var assessment := reclamation.service_assessment(target)
+		reading["condition"] = assessment.condition
+		reading["assessment"] = assessment
+		reading["local_coverage"] = reclamation.local_coverage(target)
+		reading["local_inspection"] = reclamation.local_inspection_reading(target, reclamation_allocation())
+	elif target != Electrical.TIE_SERVICE_TARGET:
 		var assessment := warehouse.service_assessment(target)
 		reading["condition"] = assessment.condition
 		reading["assessment"] = assessment
@@ -973,9 +992,12 @@ func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) ->
 		if report.target == Electrical.TIE_SERVICE_TARGET:
 			if not Electrical.valid_tie_finding(report.finding):
 				return false
+		elif report.target in Reclamation.IDS:
+			if not Reclamation.valid_service_finding(report.finding):
+				return false
 		elif report.target not in Warehouse.EXTERNAL_TARGETS or not Warehouse.valid_service_finding(report.finding):
 			return false
-	for target in [Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTERNAL_TARGETS:
+	for target in SERVICE_TARGETS:
 		var evidence := _equipment_service_evidence(target)
 		var latest: Dictionary = saved_logistics.rota.latest.get(target, {})
 		if evidence.last != latest:

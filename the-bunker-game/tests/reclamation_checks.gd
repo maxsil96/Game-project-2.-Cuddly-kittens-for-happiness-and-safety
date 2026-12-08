@@ -276,6 +276,7 @@ static func run_station(check: Callable) -> void:
 	session.free()
 	_check_normal_production(check)
 	_check_return_lot(check)
+	_check_external_service(check)
 
 
 # Isolated real station, actual power and existing handler/receiving paths.
@@ -498,3 +499,49 @@ static func _check_return_lot(check: Callable) -> void:
 		restored.refresh_communications_power()
 		restored.advance(8.0)
 		check.call(station.export_state() == restored.export_state(), "Return/diversion restored continuation exactly matches original")
+
+# Exercise the existing actual service mission and receipt path. The
+# protected restoration is deliberately still incomplete at drone arrival.
+static func _check_external_service(check: Callable) -> void:
+	var session := Session.new()
+	var state := session.state
+	var target := Plant.RCL
+	check.call(target not in state.routine_service_targets() and not state.equipment_service_authorization("INSPECT", target, state.scenario_seconds()), "Healthy reclamation tooling excludes external duty")
+	check.call(state.reclamation.fail_for_scenario(target, true) and state.reclamation.fail_for_scenario(target), "Combined reclamation fault fixture")
+	state.refresh_communications_power()
+	check.call(target in state.routine_service_targets() and not state.equipment_service_authorization("REPAIR", target, state.scenario_seconds()), "Lost tooling coverage restores inspection but no latent repair authorization")
+	var inspect := session.equipment_service_command("INSPECT", target)
+	check.call(inspect.accepted, "External reclamation inspection dispatched")
+	if inspect.accepted:
+		session.advance(40.0)
+		var evidence := state.reclamation.service_evidence(target)
+		check.call(evidence.last.get("finding") == "PRIMARY + TOOLING FAULT", "External inspection receives both supported fault classes")
+		var repair := session.equipment_service_command("REPAIR", target)
+		check.call(repair.accepted, "Received tooling diagnosis authorizes repair")
+		if repair.accepted:
+			session.advance(20.0)
+			var snapshot := state.export_state()
+			var restored := State.new()
+			var problem := restored.restore_candidate(snapshot)
+			check.call(problem.is_empty() and restored.export_state() == snapshot, "Reclamation active external repair restore: " + problem)
+			session.advance(20.0)
+			var machine: Dictionary = state.reclamation.export_state().machines[target]
+			check.call(not machine.tooling_fault and machine.primary_fault and machine.external.outcomes.get("REPAIR", {}).get("success", false), "Drone restores tooling first, retains primary fault")
+			check.call(target not in state.routine_service_targets(), "Restored tooling removes redundant external routine coverage")
+			if problem.is_empty():
+				restored.advance(20.0)
+				check.call(restored.export_state() == state.export_state(), "Reclamation external mission deterministic continuation")
+			session.advance(35.0)
+			machine = state.reclamation.export_state().machines[target]
+			check.call(not machine.primary_fault and machine.repair_at >= 0, "Restored local tooling autonomously repairs primary fault")
+	session.free()
+	# Direct owner fixture: stale external diagnosis cannot repair a later
+	# fault after local tooling restoration, even if the same class recurs.
+	var plant := Plant.new()
+	check.call(plant.fail_for_scenario(P1, true), "Tooling stale diagnosis fixture")
+	check.call(plant.receive_service_inspection({"target": P1, "finding": "TOOLING FAULT", "acquired_at": 1}), "Receive tooling diagnosis")
+	var stored := _counts(100)
+	var allowance := _counts(0)
+	for now in range(1, 301):
+		_tick(plant, stored, allowance, now)
+	check.call(plant.fail_for_scenario(P1, true) and not plant.complete_service_repair(P1, 320, 280), "Superseded tooling repair cannot fix unrelated recurring fault")

@@ -18,6 +18,7 @@ const DESCRIPTIONS := {IMP: "RECLAMATION IMPORT", EXP: "RECLAMATION EXPORT", RCL
 	"PRC-01": "PROCESSING LINE 01", "PRC-02": "PROCESSING LINE 02",
 	"FAB-01": "FABRICATION LINE 01", "FAB-02": "FABRICATION LINE 02"}
 const EPS := 0.0000001
+const EXTERNAL_FINDINGS := ["NO COVERED FAULT", "PRIMARY FAULT", "TOOLING FAULT", "PRIMARY + TOOLING FAULT"]
 const STANDBY := {IMP: 0.5, EXP: 0.5, RCL: 2.0, "PRC-01": 1.0, "PRC-02": 1.0, "FAB-01": 1.0, "FAB-02": 1.0}
 const ACTIVE := {IMP: 3.0, EXP: 3.0, RCL: 18.0, "PRC-01": 12.0, "PRC-02": 12.0, "FAB-01": 16.0, "FAB-02": 16.0}
 const MAINT_SECONDS := {"CHECK": 5, "DIAGNOSE": 5, "REPAIR": 30, "RESTORE": 300}
@@ -43,7 +44,9 @@ func _init(start_time: int = 0) -> void:
 		_state.machines[IDS[i]] = {"enabled": true, "shutdown": false,
 			"primary_fault": false, "tooling_fault": false, "diagnosed": false,
 			"work": {}, "maintenance": {}, "suspended": {},
-			"due_at": start_time + 300 + 40 * i, "finding": {}, "repair_at": -1}
+			"due_at": start_time + 300 + 40 * i, "finding": {}, "repair_at": -1,
+			"tooling_restored_at": -1, "cleared_at": {"PRIMARY": -1, "TOOLING": -1},
+			"external": {"last": {}, "outcomes": {}}}
 
 func _machine(id: String) -> Dictionary:
 	return _state.machines[id]
@@ -176,6 +179,140 @@ func fail_for_scenario(id: String, tooling: bool = false) -> bool:
 	if not tooling:
 		m.diagnosed = false
 	return true
+
+# Local coverage describes installed capability, not temporary electrical supply.
+func local_coverage(target: String) -> bool:
+	return target in IDS and _machine(target).enabled and not _machine(target).tooling_fault
+
+func routine_external_targets() -> Array:
+	var result: Array = []
+	for id in IDS:
+		if not local_coverage(id):
+			result.append(id)
+	return result
+
+static func valid_service_finding(finding: Variant) -> bool:
+	return finding is String and finding in EXTERNAL_FINDINGS
+
+func acquire_service_finding(target: String, _now: int) -> String:
+	if target not in IDS or local_coverage(target):
+		return ""
+	var m := _machine(target)
+	if m.tooling_fault:
+		return "PRIMARY + TOOLING FAULT" if m.primary_fault else "TOOLING FAULT"
+	return "PRIMARY FAULT" if m.primary_fault else "NO COVERED FAULT"
+
+func service_evidence(target: String) -> Dictionary:
+	return _machine(target).external.duplicate(true) if target in IDS else {}
+
+static func _valid_external_last(record: Variant, now: int) -> bool:
+	return record is Dictionary and (record.is_empty() or (record.size() == 2 and record.get("acquired_at") is int and record.acquired_at >= 0 and record.acquired_at <= now and valid_service_finding(record.get("finding"))))
+
+static func _valid_external_outcome(report: Variant, kind: String, target: String, now: int) -> bool:
+	return report is Dictionary and report.size() == 6 and kind in ["INSPECT", "REPAIR"] and report.get("kind") == kind and report.get("target") == target and report.get("order") is int and report.order > 0 and report.get("completed_at") is int and report.completed_at >= 0 and report.completed_at <= now and report.get("success") is bool and report.get("drone") is String and not report.drone.is_empty()
+
+func receive_service_inspection(report: Dictionary) -> bool:
+	var target: String = report.get("target", "")
+	if target not in IDS or report.size() != 3:
+		return false
+	var record := {"acquired_at": report.get("acquired_at"), "finding": report.get("finding")}
+	if not _valid_external_last(record, 2147483647) or record.is_empty():
+		return false
+	var external: Dictionary = _machine(target).external
+	if not external.last.is_empty() and record.acquired_at <= external.last.acquired_at:
+		return record == external.last
+	external.last = record
+	return true
+
+func receive_service_outcome(report: Dictionary) -> bool:
+	var target: String = report.get("target", "")
+	var kind: String = report.get("kind", "")
+	if target not in IDS or not _valid_external_outcome(report, kind, target, 2147483647):
+		return false
+	var outcomes: Dictionary = _machine(target).external.outcomes
+	var previous: Dictionary = outcomes.get(kind, {})
+	if not previous.is_empty() and report.order <= previous.order:
+		return report == previous
+	outcomes[kind] = report.duplicate(true)
+	return true
+
+# Authorization uses received external diagnosis, never latent fault truth.
+# A combined diagnosis authorizes tooling only; reassess after intervention.
+func _authorized_fault(target: String, at: int) -> String:
+	var m := _machine(target)
+	var last: Dictionary = m.external.last
+	if last.is_empty() or last.acquired_at > at:
+		return ""
+	var outcome: Dictionary = m.external.outcomes.get("REPAIR", {})
+	if not outcome.is_empty() and outcome.success and outcome.completed_at >= last.acquired_at:
+		return ""
+	if last.finding in ["TOOLING FAULT", "PRIMARY + TOOLING FAULT"]:
+		return "TOOLING" if m.tooling_restored_at < last.acquired_at else ""
+	if last.finding == "PRIMARY FAULT" and m.repair_at < last.acquired_at:
+		return "PRIMARY"
+	return ""
+
+func service_authorization(kind: String, target: String, now: int) -> bool:
+	if target not in IDS or local_coverage(target):
+		return false
+	return kind == "INSPECT" or (kind == "REPAIR" and not _authorized_fault(target, now).is_empty())
+
+# Completion checks the diagnosis that existed at dispatch, physical fault
+# continuity and local coverage. No fallback to a different fault.
+func complete_service_repair(target: String, now: int, dispatched_at: int) -> bool:
+	if target not in IDS or local_coverage(target) or dispatched_at < 0:
+		return false
+	var m := _machine(target)
+	var fault := _authorized_fault(target, dispatched_at)
+	if fault.is_empty() or int(m.cleared_at[fault]) >= int(m.external.last.acquired_at):
+		return false
+	if fault == "TOOLING":
+		if not m.tooling_fault:
+			return false
+		m.tooling_fault = false
+		if m.maintenance.get("phase") == "RESTORE":
+			m.maintenance = m.suspended
+			m.suspended = {}
+	else:
+		if not m.primary_fault or m.tooling_fault:
+			return false
+		m.primary_fault = false
+		m.diagnosed = false
+		if m.maintenance.get("phase") in ["DIAGNOSE", "REPAIR"]:
+			m.maintenance = {}
+	m.cleared_at[fault] = now
+	_finish_shutdown(target)
+	return true
+
+func service_assessment(target: String) -> Dictionary:
+	if target not in IDS:
+		return {}
+	var m := _machine(target)
+	var last: Dictionary = m.external.last
+	var source := "" if last.is_empty() else "EXTERNAL"
+	if not m.finding.is_empty() and (last.is_empty() or m.finding.acquired_at > last.acquired_at):
+		last = m.finding
+		source = "LOCAL"
+	var repair: Dictionary = m.external.outcomes.get("REPAIR", {})
+	var repair_source := "" if repair.is_empty() else "EXTERNAL"
+	var local_at := maxi(m.repair_at, m.tooling_restored_at)
+	if local_at >= 0 and (repair.is_empty() or local_at > repair.completed_at):
+		repair = {"success": true, "completed_at": local_at}
+		repair_source = "LOCAL"
+	var condition: String = last.get("finding", "NOT ASSESSED")
+	if (local_at >= 0 and local_at >= last.get("acquired_at", -1)) or (not repair.is_empty() and repair.success and repair.completed_at >= last.get("acquired_at", -1)):
+		condition = "VERIFY AFTER REPAIR"
+	return {"last": last.duplicate(), "source": source, "repair": repair.duplicate(), "repair_source": repair_source, "condition": condition}
+
+func local_inspection_reading(target: String, allocation: Dictionary) -> Dictionary:
+	if target not in IDS:
+		return {}
+	var m := _machine(target)
+	var reporting := _supplied(target, allocation)
+	var result := {"due_at": m.due_at, "last": m.finding.duplicate(), "reporting": reporting}
+	if reporting:
+		result["maintenance"] = m.maintenance.duplicate()
+	return result
 
 # External source retains cargo until accept_return succeeds. A full hopper
 # selects diversion, not an unbounded overflow inventory.
@@ -395,6 +532,8 @@ func _complete_local(id: String, now: int) -> void:
 	match phase:
 		"RESTORE":
 			m.tooling_fault = false
+			m.tooling_restored_at = now
+			m.cleared_at.TOOLING = now
 			m.maintenance = m.suspended
 			m.suspended = {}
 		"CHECK", "DIAGNOSE":
@@ -407,6 +546,7 @@ func _complete_local(id: String, now: int) -> void:
 			m.primary_fault = false
 			m.diagnosed = false
 			m.repair_at = now
+			m.cleared_at.PRIMARY = now
 	_finish_shutdown(id)
 
 func _complete_primary(id: String) -> void:
@@ -643,7 +783,7 @@ static func _valid_work(id: String, value: Variant) -> bool:
 	return value.units <= max_units and value.remaining >= (0 if id in [IMP, EXP] else 1) and value.remaining <= limit
 
 static func _valid_machine(id: String, m: Variant, now: int) -> bool:
-	if not m is Dictionary or m.size() != 11:
+	if not m is Dictionary or m.size() != 14:
 		return false
 	for key in ["enabled", "shutdown", "primary_fault", "tooling_fault", "diagnosed"]:
 		if not m.get(key) is bool:
@@ -652,6 +792,20 @@ static func _valid_machine(id: String, m: Variant, now: int) -> bool:
 		return false
 	if not m.get("due_at") is int or m.due_at < 0 or not m.get("repair_at") is int or m.repair_at < -1 or m.repair_at > now:
 		return false
+	var clear: Variant = m.get("cleared_at")
+	if not clear is Dictionary or clear.size() != 2 or not m.get("tooling_restored_at") is int:
+		return false
+	for fault in ["PRIMARY", "TOOLING"]:
+		if not clear.get(fault) is int or clear[fault] < -1 or clear[fault] > now:
+			return false
+	if m.tooling_restored_at < -1 or m.tooling_restored_at > clear.TOOLING or m.repair_at > clear.PRIMARY:
+		return false
+	var external: Variant = m.get("external")
+	if not external is Dictionary or external.size() != 2 or not _valid_external_last(external.get("last"), now) or not external.get("outcomes") is Dictionary:
+		return false
+	for kind in external.outcomes:
+		if not kind is String or not _valid_external_outcome(external.outcomes[kind], kind, id, now):
+			return false
 	var finding: Variant = m.get("finding")
 	if not finding is Dictionary:
 		return false

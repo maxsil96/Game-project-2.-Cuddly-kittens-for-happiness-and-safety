@@ -205,6 +205,15 @@ func acquire_service_finding(target: String, _now: int) -> String:
 func service_evidence(target: String) -> Dictionary:
 	return _machine(target).external.duplicate(true) if target in IDS else {}
 
+# Restore-only cross-owner evidence check. The latest physical clearing
+# of either class cannot predate a successfully completed external repair.
+# Later local/external work may have superseded the original class timestamp.
+func has_repair_clear_evidence(target: String, completed_at: int) -> bool:
+	if target not in IDS or completed_at < 0:
+		return false
+	var clear: Dictionary = _machine(target).cleared_at
+	return maxi(clear.PRIMARY, clear.TOOLING) >= completed_at
+
 static func _valid_external_last(record: Variant, now: int) -> bool:
 	return record is Dictionary and (record.is_empty() or (record.size() == 2 and record.get("acquired_at") is int and record.acquired_at >= 0 and record.acquired_at <= now and valid_service_finding(record.get("finding"))))
 
@@ -597,7 +606,7 @@ func advance_interval(allocation: Dictionary, now: int) -> bool:
 			_complete_local(id, now)
 	return true
 
-# A station save before real transfer integration cannot contain preview cargo.
+# A production-inhibited warehouse fixture cannot contain reclamation cargo.
 # Check the coherent cross-owner state without making admissions/observations.
 func valid_station_boundary(stored: Dictionary, allowance: Dictionary, production_available: bool) -> bool:
 	if not _valid_warehouse(stored, allowance):
@@ -806,6 +815,9 @@ static func _valid_machine(id: String, m: Variant, now: int) -> bool:
 	for kind in external.outcomes:
 		if not kind is String or not _valid_external_outcome(external.outcomes[kind], kind, id, now):
 			return false
+	var repair: Dictionary = external.outcomes.get("REPAIR", {})
+	if not repair.is_empty() and repair.success and maxi(clear.PRIMARY, clear.TOOLING) < repair.completed_at:
+		return false
 	var finding: Variant = m.get("finding")
 	if not finding is Dictionary:
 		return false
@@ -815,6 +827,8 @@ static func _valid_machine(id: String, m: Variant, now: int) -> bool:
 		return false
 	if not m.enabled and (m.shutdown or not m.work.is_empty() or not m.maintenance.is_empty() or not m.suspended.is_empty()):
 		return false
+	if m.shutdown and m.work.is_empty() and m.maintenance.is_empty():
+		return false # Safe shutdown completes synchronously at this boundary.
 	if not m.suspended.is_empty():
 		if m.maintenance.get("phase") != "RESTORE" or m.suspended.phase == "RESTORE":
 			return false

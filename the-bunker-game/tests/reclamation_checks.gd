@@ -63,6 +63,9 @@ static func run(check: Callable) -> void:
 		total += owner.requested_kw(id)
 	check.call(is_equal_approx(total, 7.0), "Reclamation installed-definition standby total")
 	var initial := owner.export_state()
+	var impossible_shutdown := initial.duplicate(true)
+	impossible_shutdown.machines[Plant.IMP].shutdown = true
+	check.call(not owner.restore_state(impossible_shutdown, 0) and owner.export_state() == initial, "Reclamation rejects empty pending shutdown atomically")
 	check.call(not owner.set_enabled("UNKNOWN", false) and not owner.set_policy(0, M) and owner.begin_return(E, 0) == 0 and not owner.advance_interval({}, 1) and owner.export_state() == initial, "Reclamation invalid command/allocation leaves state unchanged")
 	check.call(_seed_return(owner, E, 1, 0), "Reclamation timed return acceptance")
 	for now in range(5, 10):
@@ -528,6 +531,13 @@ static func _check_external_service(check: Callable) -> void:
 			var machine: Dictionary = state.reclamation.export_state().machines[target]
 			check.call(not machine.tooling_fault and machine.primary_fault and machine.external.outcomes.get("REPAIR", {}).get("success", false), "Drone restores tooling first, retains primary fault")
 			check.call(target not in state.routine_service_targets(), "Restored tooling removes redundant external routine coverage")
+			var completed := state.export_state()
+			var completed_restore := State.new()
+			check.call(completed_restore.restore_candidate(completed).is_empty(), "Completed external repair retains valid clearing evidence")
+			var missing_clear := completed.duplicate(true)
+			missing_clear.reclamation.machines[target].cleared_at.TOOLING = -1
+			missing_clear.reclamation.machines[target].cleared_at.PRIMARY = -1
+			check.call(not State.new().restore_candidate(missing_clear).is_empty(), "Reject successful reclamation repair without physical clearing evidence")
 			if problem.is_empty():
 				restored.advance(20.0)
 				check.call(restored.export_state() == state.export_state(), "Reclamation external mission deterministic continuation")

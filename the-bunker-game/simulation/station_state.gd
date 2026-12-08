@@ -988,6 +988,12 @@ func restore_candidate(snapshot: Dictionary) -> String:
 # the identical evidence for authorization. Never infer condition from it.
 func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) -> bool:
 	var seen_orders := {}
+	# Physical completion precedes report delivery; a pending successful
+	# reclamation repair also requires equipment-owned clearing evidence.
+	for report in saved_logistics.pending_services:
+		if report.kind == Logistics.REPAIR and report.success and report.target in Reclamation.IDS:
+			if not reclamation.has_repair_clear_evidence(report.target, report.completed_at):
+				return false
 	for report in saved_logistics.rota.pending:
 		if report.target == Electrical.TIE_SERVICE_TARGET:
 			if not Electrical.valid_tie_finding(report.finding):

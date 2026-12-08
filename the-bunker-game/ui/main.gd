@@ -804,8 +804,12 @@ func _render_page() -> void:
 		shell.content.add_child(plant)
 		plant.equipment_command_requested.connect(_reclamation_command.bind(plant))
 		plant.facility_requested.connect(_open_logistics_facility.bind(plant))
+		plant.maintenance_service_provider = func(target: String) -> Dictionary:
+			return station_session.state.equipment_service_reading(target)
+		plant.maintenance_service_requested.connect(_dispatch_maintenance_service.bind(plant))
 		plant.visibility_changed.connect(_refresh_reclamation)
 		_refresh_reclamation()
+		_register_maintenance_instrument(plant, retain_maintenance)
 		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page == "logistics" or page in LogisticsPage.FACILITIES:
 		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
@@ -1409,7 +1413,7 @@ func _open_logistics_facility(destination: String, source: LogisticsPage) -> voi
 	if not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree():
 		return
 	var from_overview := page == "logistics" and destination in LogisticsPage.FACILITIES
-	var from_reclamation := page == ReclamationPage.SERVICE and source is ReclamationPage and destination == WarehousePage.SERVICE
+	var from_reclamation := page == ReclamationPage.SERVICE and source is ReclamationPage and not (source as ReclamationPage).maintenance_active() and destination == WarehousePage.SERVICE
 	var from_warehouse := page == WarehousePage.SERVICE and source is WarehousePage and not (source as WarehousePage).maintenance_active() and destination in [ReclamationPage.SERVICE, ServiceCenterPage.SERVICE]
 	if not from_overview and not from_reclamation and not from_warehouse:
 		return
@@ -1423,7 +1427,7 @@ func _open_service_instrument(destination: String, source: ServiceCenterPage) ->
 	_render()
 
 func _reclamation_command(action: String, target: String, value: String, source: ReclamationPage) -> void:
-	if page != ReclamationPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree():
+	if page != ReclamationPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or source.maintenance_active():
 		return
 	if action in ["enable", "disable"] and source.selected_id != target:
 		return

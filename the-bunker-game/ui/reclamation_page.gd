@@ -31,6 +31,10 @@ const OUTPUT_BUS_X := 798.0
 const PLANT_LAMPS := ["IMPORT FAULT", "RCL FAULT", "EXPORT BLOCKED", "STAGE FULL", "POWER LIMITED", "FEED UNAVAILABLE"]
 const LINE_LAMPS := ["SHUTDOWN", "FAULT", "RESTORING"]
 signal equipment_command_requested(action: String, target: String, value: String)
+signal maintenance_service_requested(kind: String, target: String)
+const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
+var maintenance_service_provider: Callable
+var _maintenance: MaintenanceOverlay
 
 var _chrome: Node2D
 var _chrome_key: Array = []
@@ -132,6 +136,8 @@ func _layout() -> void:
 	if is_instance_valid(_chrome):
 		_set_layer_transform(_chrome, Vector2.ZERO, chrome)
 		_sync_plant_header()
+	if is_instance_valid(_maintenance):
+		_maintenance.configure_body_transform(_offset, _scale)
 
 func _draw() -> void:
 	pass # Children own the three independent retained layers.
@@ -149,6 +155,8 @@ func _entry(id: String) -> Dictionary:
 	return _readings.get("equipment", {}).get(id, {})
 
 func _select_equipment(id: String) -> void:
+	if maintenance_active():
+		return
 	selected_id = "" if selected_id == id else id
 	_feedback = ""
 	_sync_controls()
@@ -159,7 +167,7 @@ func _sync_controls() -> void:
 		return
 	var entry := _entry(selected_id)
 	var action := "enable" if not entry.get("enabled", false) else "disable"
-	_enable_button.disabled = entry.is_empty()
+	_enable_button.disabled = entry.is_empty() or maintenance_active()
 	_enable_button.text = "SELECT EQUIPMENT" if entry.is_empty() else ("%s / %s" % [selected_id, "ENABLE" if action == "enable" else "DISABLE"])
 	_enable_button.set_command_binding([] if entry.is_empty() else [action, selected_id])
 	var policies: Array = _readings.get("policy", ["AUTO", "AUTO"])
@@ -168,7 +176,7 @@ func _sync_controls() -> void:
 		var current: String = policies[pair]
 		var reporting := bool(_entry(Plant.LINES[pair * 2]).get("reporting", false)) or bool(_entry(Plant.LINES[pair * 2 + 1]).get("reporting", false))
 		button.text = "%s %s" % ["PRC" if pair == 0 else "FAB", current if current == "AUTO" else SHORT[Plant.CATEGORIES.find(current)]]
-		button.disabled = not reporting
+		button.disabled = not reporting or maintenance_active()
 		button.set_command_binding([pair, current, _next_policy(pair)] if reporting else [])
 
 func _next_policy(pair: int) -> String:
@@ -177,13 +185,110 @@ func _next_policy(pair: int) -> String:
 	return options[(options.find(current) + 1) % options.size()]
 
 func _request_policy(pair: int) -> void:
-	if not _policy_buttons[pair].disabled:
+	if not maintenance_active() and not _policy_buttons[pair].disabled:
 		equipment_command_requested.emit("policy", "PRC" if pair == 0 else "FAB", _next_policy(pair))
 
 func _request_enable() -> void:
 	var entry := _entry(selected_id)
-	if not entry.is_empty() and not _enable_button.disabled:
+	if not maintenance_active() and not entry.is_empty() and not _enable_button.disabled:
 		equipment_command_requested.emit("disable" if entry.get("enabled", false) else "enable", selected_id, "")
+
+func maintenance_active() -> bool:
+	return is_instance_valid(_maintenance) and _maintenance.active
+
+func set_maintenance_mode(enabled: bool) -> void:
+	if enabled == maintenance_active():
+		return
+	var buttons: Array = _targets.values() + _policy_buttons.values() + [_enable_button, _warehouse_button]
+	for button in buttons:
+		button.cancel_command_press()
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE if enabled else Control.MOUSE_FILTER_STOP
+	if enabled:
+		selected_id = ""
+		_feedback = ""
+		if not is_instance_valid(_maintenance):
+			_maintenance = MaintenanceOverlay.new()
+			_maintenance.palette_id = palette_id
+			add_child(_maintenance)
+			_maintenance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_maintenance.configure_geometry(CANVAS, OVERVIEW_HEADER_HEIGHT)
+			_maintenance.configure_body_transform(_offset, _scale)
+			_maintenance.selection_changed.connect(_refresh_maintenance_details)
+			_maintenance.service_requested.connect(func(kind: String, target: String) -> void:
+				maintenance_service_requested.emit(kind, target))
+		_maintenance.set_active(true)
+		var zones: Array[Dictionary] = []
+		for id in Plant.IDS:
+			zones.append({"key": id, "target": id, "rect": _equipment_rect(id)})
+		_maintenance.set_zones(zones)
+	else:
+		_maintenance.set_active(false)
+	_sync_controls()
+	_registers.queue_redraw()
+
+func close_maintenance_popup() -> bool:
+	return maintenance_active() and _maintenance.close_popup()
+
+func open_maintenance_target(target: String) -> bool:
+	return maintenance_active() and _maintenance.open_target(target)
+
+static func _maintenance_stamp(epoch: int, second: int) -> String:
+	return Time.get_datetime_string_from_unix_time(epoch + second, true).replace("T", " ")
+
+static func _maintenance_result(report: Dictionary, epoch: int) -> String:
+	return "NO RECEIPT" if report.is_empty() else ("%s / %s" % ["SUCCESS" if report.success else "FAILED", _maintenance_stamp(epoch, report.completed_at)])
+
+func _refresh_maintenance_details(target: String) -> void:
+	if not maintenance_active() or target.is_empty() or not maintenance_service_provider.is_valid():
+		return
+	var service: Dictionary = maintenance_service_provider.call(target)
+	if service.is_empty():
+		_maintenance.set_details({})
+		return
+	var entry := _entry(target)
+	var assessment: Dictionary = service.assessment
+	var last: Dictionary = assessment.last
+	var local: Dictionary = service.local_inspection
+	var covered: bool = service.local_coverage
+	var due: int = local.due_at if covered else service.inspection.due_at
+	var now: int = service.now
+	var epoch: int = service.epoch_unix
+	var due_text := "—" if due < 0 else ("OVERDUE %ds" % (now - due) if now > due else "IN %ds" % (due - now))
+	var active := "NO ACTIVE WORK REPORTED"
+	if not service.reporting.INSPECT or not service.reporting.REPAIR:
+		active = "LIVE STATUS INCOMPLETE"
+	if local.reporting:
+		var phase: Dictionary = local.get("maintenance", {})
+		if not phase.is_empty():
+			active = "LOCAL %s / %ds" % [phase.phase, phase.remaining]
+		elif covered:
+			active = "LOCAL / STANDBY"
+	elif covered:
+		active = "LOCAL / NO DATA"
+	for mission in service.missions:
+		active = "%s %s / %s %ds" % [mission.kind, mission.drone, "ARRIVES IN" if mission.phase == "DISPATCH" else "WORK ENDS IN", mission.phase_remaining]
+	var actions: Dictionary = service.actions.duplicate(true)
+	for kind in ["INSPECT", "REPAIR"]:
+		if actions[kind].reason == "EQUIPMENT NOT AUTHORIZED":
+			actions[kind].reason = "LOCAL COVERAGE" if covered else ("NO ELIGIBLE DIAGNOSED FAULT" if kind == "REPAIR" else "NOT AUTHORIZED")
+	var inspect_result: Dictionary = service.outcomes.get("INSPECT", {})
+	var inspect_label := "INSPECT RESULT"
+	var local_last: Dictionary = local.last
+	if not local_last.is_empty() and (inspect_result.is_empty() or local_last.acquired_at > inspect_result.completed_at):
+		inspect_result = {"success": true, "completed_at": local_last.acquired_at}
+		inspect_label = "INSPECT / LOCAL"
+	var rows := [["STATUS", str(entry.get("status", "UNAVAILABLE"))],
+		["DEL / DEMAND", "%.1f / %.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)]],
+		["COVERAGE", "LOCAL TOOLING" if covered else "EXTERNAL DRONES"]]
+	_maintenance.set_details({"id": target, "name": Plant.DESCRIPTIONS[target], "rows": rows,
+		"condition": assessment.condition, "inspection": last.get("finding", "NO REPORT RECEIVED"),
+		"servicing": "LOCAL TOOLING" if covered else "EXTERNAL DRONES",
+		"inspection_rows": [["LAST FINDING" if assessment.source.is_empty() else "LAST / " + assessment.source, last.get("finding", "NO REPORT RECEIVED")],
+			["ACQUIRED", "—" if last.is_empty() else _maintenance_stamp(epoch, last.acquired_at)],
+			["NEXT DUE", due_text]],
+		"service_rows": [["MISSION", active], [inspect_label, _maintenance_result(inspect_result, epoch)],
+			["REPAIR / LOCAL" if assessment.repair_source == "LOCAL" else "REPAIR RESULT", _maintenance_result(assessment.repair, epoch)]],
+		"actions": actions, "reporting": service.reporting})
 
 func command_feedback(result: Dictionary) -> void:
 	_feedback = str(result.get("message", ""))
@@ -197,6 +302,8 @@ func refresh(reading: Dictionary, rate: int = 0) -> void:
 		_rebuild_flows()
 		_registers.queue_redraw()
 		_sync_plant_header()
+	if maintenance_active():
+		_refresh_maintenance_details(_maintenance.selected_target)
 	_visibility()
 
 func _visibility() -> void:

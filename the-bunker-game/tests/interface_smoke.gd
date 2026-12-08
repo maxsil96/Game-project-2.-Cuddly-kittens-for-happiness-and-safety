@@ -110,6 +110,7 @@ func _run() -> void:
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
+	await _test_reclamation_maintenance()
 	await _test_logistics_layout()
 	await _test_logistics_retention()
 	await _test_logistics_preview()
@@ -2514,6 +2515,51 @@ func _test_logistics_navigation() -> void:
 	app._dispatch(7)
 	check(app.page == "home", "Logistics overview BACK returns to MAIN")
 	check(app.station_session.state.export_state() == before, "Preliminary logistics navigation does not mutate simulation")
+	app.queue_free()
+	await process_frame
+
+func _test_reclamation_maintenance() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	var state: State = session.state
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_reclamation"])
+	var plant: ReclamationInstrument = app._logistics_page
+	await process_frame
+	var target := "RCL-01"
+	check(state.reclamation.fail_for_scenario(target, true) and state.reclamation.fail_for_scenario(target), "Reclamation maintenance combined fault fixture")
+	state.refresh_communications_power()
+	app._refresh_overview()
+	app._set_maintenance_mode(true)
+	check(plant.maintenance_active() and plant._maintenance._zones.size() == 7 and plant._enable_button.disabled, "Reclamation maintenance exposes seven equipment zones and inhibits operation")
+	var overlay = plant._maintenance
+	var before := state.export_state()
+	plant._targets[target].command_pressed.emit()
+	plant.facility_requested.emit("logistics_warehouse")
+	check(app.page == ReclamationInstrument.SERVICE and plant.selected_id.is_empty() and state.export_state() == before, "Maintenance rejects normal equipment and shortcut operations")
+	var rect: Rect2 = plant._equipment_rect(target)
+	var center: Vector2 = plant._offset + rect.get_center() * plant._scale
+	check(overlay._zone_at(center).get("target") == target, "Reclamation overlay uses actual bottom-anchored schematic transform")
+	check(plant.open_maintenance_target(target), "Reclamation shared popup opens selected assembly")
+	check(overlay.action_available("INSPECT", target) and not overlay.action_available("REPAIR", target), "Reclamation popup gates repair on physical diagnosis")
+	overlay.service_requested.emit("INSPECT", target)
+	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches real inspection")
+	session.advance(40.0)
+	check(overlay.action_available("REPAIR", target) and overlay._details.inspection == "PRIMARY + TOOLING FAULT", "Reclamation popup receives diagnosed combined fault")
+	overlay.service_requested.emit("REPAIR", target)
+	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches authorized repair")
+	session.advance(40.0)
+	check(not overlay.action_available("REPAIR", target) and overlay._details.rows[2][1] == "LOCAL TOOLING", "Reclamation popup observes restoration of local coverage")
+	app._dispatch(7)
+	check(app.page == ReclamationInstrument.SERVICE and plant.maintenance_active() and overlay.selected_target.is_empty(), "Reclamation BACK closes popup first")
+	app._set_maintenance_mode(false)
+	check(not plant.maintenance_active(), "Reclamation exits maintenance in place")
+	_tap_button_signals(plant._targets[target])
+	check(plant.selected_id == target and not plant._enable_button.disabled, "Reclamation normal selection restored")
 	app.queue_free()
 	await process_frame
 

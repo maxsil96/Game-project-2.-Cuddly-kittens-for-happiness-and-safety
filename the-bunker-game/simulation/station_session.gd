@@ -109,13 +109,12 @@ func logistics_debug_preset() -> String:
 func start_logistics_debug(preset: String) -> bool:
 	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery"] or state.profiler != null:
 		return false
-	var candidate := StationState.new()
+	# Warehouse-only fixtures retain their controlled legacy supply workload.
+	var candidate := StationState.new(null, not preset.begins_with("warehouse"))
 	var preview: WarehouseTraversalPreview
 	if preset == "graphics_isolation":
 		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
 	elif preset in ["reclamation", "reclamation_recovery"]:
-		if not candidate.enable_reclamation_preview_for_scenario():
-			return false
 		# Explicit isolated source fixture. Real supplied handoff time and
 		# matching acceptance; output uses the real warehouse transfer. No gameplay return generator.
 		for category in ["ELECTRICAL", "MECHANICAL"]:

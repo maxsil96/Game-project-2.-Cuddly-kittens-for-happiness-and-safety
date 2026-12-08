@@ -222,8 +222,8 @@ static func run_station(check: Callable) -> void:
 	station.advance(0.5)
 	var before := station.reclamation.export_state()
 	var reading := station.reclamation_readings()
-	check.call(not reading.production_available and reading.raw.get("total") == 0 and reading.equipment[P1].reporting,
-		"Reclamation staged installation exposes powered telemetry but no normal production")
+	check.call(reading.production_available and reading.raw.get("total") == 0 and reading.equipment[P1].reporting,
+		"Normal reclamation exposes powered telemetry without fabricated raw feed")
 	reading.raw.counts[E] = 77
 	check.call(station.reclamation.export_state() == before, "Reclamation detached stock observations")
 	var snapshot := station.export_state()
@@ -231,13 +231,13 @@ static func run_station(check: Callable) -> void:
 	var problem := restored.restore_candidate(snapshot)
 	check.call(problem.is_empty() and restored.export_state() == snapshot, "Reclamation installed owner save round trip: " + problem)
 	if problem.is_empty():
-		station.advance(125.0)
-		restored.advance(125.0)
+		station.advance(118.0)
+		restored.advance(118.0)
 		check.call(station.export_state() == restored.export_state() and station.reclamation.committed_output(E) == 0,
-			"Reclamation normal installation retains exact continuation and no premature production")
+			"Normal reclamation respects the manufacturing delay")
 	var corrupt := station.export_state()
-	corrupt.reclamation.raw[E] = 1
-	check.call(not State.new().restore_candidate(corrupt).is_empty(), "Reclamation normal save rejects isolated preview cargo")
+	corrupt.reclamation.raw[E] = Plant.RAW_CAPACITY + 1
+	check.call(not State.new().restore_candidate(corrupt).is_empty(), "Reclamation rejects raw capacity overflow")
 	corrupt = station.export_state()
 	corrupt.reclamation.credit[E] = 4
 	check.call(not State.new().restore_candidate(corrupt).is_empty(), "Reclamation malformed saved credit rejected")
@@ -266,13 +266,15 @@ static func run_station(check: Callable) -> void:
 	check.call(started, "Reclamation isolated supplied material fixture")
 	if started:
 		check.call(session.state != live and session.state.reclamation_readings().production_available,
-			"Reclamation preview enabled only on detached station")
+			"Reclamation source fixture remains detached from normal station")
 		session.set_config_paused(false)
 		_check_transfer(session.state, check)
 		session.set_config_paused(true)
+		check.call(not session.save_game(0).ok, "Isolated fixture cannot write gameplay files")
 		check.call(session.end_logistics_debug() and session.state == live and live.export_state() == live_snapshot,
 			"Reclamation developer fixture restores original station exactly")
 	session.free()
+	_check_normal_production(check)
 
 
 # Isolated real station, actual power and existing handler/receiving paths.
@@ -281,25 +283,22 @@ static func run_station(check: Callable) -> void:
 static func _check_active_restore(station: State, check: Callable, phase: String) -> void:
 	var snapshot := station.export_state()
 	var restored := State.new()
-	check.call(restored.enable_reclamation_preview_for_scenario(), "Detached restore fixture enabled")
 	var problem := restored.restore_candidate(snapshot)
 	check.call(problem.is_empty() and restored.export_state() == snapshot, "Active carrier restore " + phase + ": " + problem)
 	if problem.is_empty():
 		var counterpart := State.new()
-		counterpart.enable_reclamation_preview_for_scenario()
 		if counterpart.restore_candidate(snapshot).is_empty():
 			restored.advance(12.0)
-			counterpart.advance(12.0)
+			for second in range(12):
+				counterpart.advance(1.0)
 			check.call(restored.export_state() == counterpart.export_state(), "Active carrier continuation " + phase)
 	var invalid := snapshot.duplicate(true)
 	invalid.reclamation_transfer.serial += 1
 	var rejected := State.new()
-	rejected.enable_reclamation_preview_for_scenario()
 	check.call(not rejected.restore_candidate(invalid).is_empty(), "Reject mismatched export identity " + phase)
 	invalid = snapshot.duplicate(true)
 	invalid.reclamation_transfer = {}
 	rejected = State.new()
-	rejected.enable_reclamation_preview_for_scenario()
 	check.call(not rejected.restore_candidate(invalid).is_empty(), "Reject missing carrier with outstanding evidence " + phase)
 
 static func _check_transfer(station: State, check: Callable) -> void:
@@ -320,8 +319,6 @@ static func _check_transfer(station: State, check: Callable) -> void:
 	var initial_stored: int = warehouse.reclamation_capacity_inputs().stored[category]
 	check.call(cargo.remaining == State.RECLAMATION_TRANSIT_SECONDS and units > 0 and units <= 10,
 		"Export release starts full transit time and bounded cargo")
-	check.call(not State.new().restore_candidate(station.export_state()).is_empty(),
-		"Active isolated reclamation carrier cannot enter a normal save")
 	_check_active_restore(station, check, "transit")
 	var allowance: Dictionary = warehouse.reclamation_capacity_inputs()
 	check.call(station._reclamation_capacity_inputs().allowance[category] == allowance.allowance[category] - units,
@@ -377,3 +374,65 @@ static func _check_transfer(station: State, check: Callable) -> void:
 			break
 		station.advance(1.0)
 	check.call(stored, "Ordinary warehouse handler shelves received reclamation cargo")
+
+# Normal production starts with no returned cargo and uses actual depot feed.
+# Provide the existing third train and prioritize logistics in this explicit
+# test to exercise all categories without relying on battery endurance.
+static func _check_normal_production(check: Callable) -> void:
+	var station := State.new()
+	check.call(station.electrical.set_generator_running_for_scenario("GT-03", true)
+		and station.electrical.set_connected("GT-03", true)
+		and station.electrical.set_feeder_priority("FDR-03", 1), "Commissioning fixture supplies the ordinary plant")
+	station.refresh_communications_power()
+	station.advance(float(Plant.DELAY - 1))
+	var saved := station.export_state()
+	check.call(saved.reclamation.finished == _counts(0) and saved.reclamation.next_handoff == 1, "Normal plant creates no cargo before strategic delay")
+	station.advance(1.0)
+	var active := station.export_state().reclamation
+	var strategic := false
+	for id in Plant.LINES:
+		strategic = strategic or active.machines[id].work.get("mode") == "STRATEGIC"
+	check.call(strategic, "Normal plant admits strategic production without fixture returns")
+	var active_line := ""
+	for id in Plant.LINES:
+		if active.machines[id].work.get("mode") == "STRATEGIC":
+			active_line = id
+			break
+	if not active_line.is_empty():
+		var before: Dictionary = active.machines[active_line].work
+		check.call(station.electrical.set_connected("FDR-03", false), "Commissioning fixture interrupts plant feeder")
+		station.refresh_communications_power()
+		station.advance(3.0)
+		check.call(_work(station.reclamation, active_line) == before, "Normal strategic batch retains committed work through outage")
+		check.call(station.electrical.set_connected("FDR-03", true), "Commissioning fixture restores plant feeder")
+		station.refresh_communications_power()
+	var saw_cargo := false
+	for second in range(180):
+		station.advance(1.0)
+		if not station._reclamation_transfer.is_empty():
+			saw_cargo = true
+			break
+	check.call(saw_cargo, "Normal production releases real carrier cargo")
+	if saw_cargo:
+		var snapshot := station.export_state()
+		var restored := State.new()
+		var problem := restored.restore_candidate(snapshot)
+		check.call(problem.is_empty() and restored.export_state() == snapshot, "Normal active cargo save/restore: " + problem)
+		if problem.is_empty():
+			station.advance(30.0)
+			restored.advance(30.0)
+			check.call(station.export_state() == restored.export_state(), "Normal active cargo continuation matches original")
+	var valid := true
+	for interval in range(30):
+		station.advance(60.0)
+		var capacity := station._reclamation_capacity_inputs()
+		valid = valid and station.reclamation.valid_station_boundary(capacity.stored, capacity.allowance, true)
+		if capacity.stored == _counts(Warehouse.Inventory.CAPACITY):
+			break
+	var final := station.export_state()
+	check.call(valid and final.warehouse.inventory.stored == _counts(Warehouse.Inventory.CAPACITY), "Normal sustained production fills all four racks without overcommitment")
+	check.call(final.reclamation.raw == _counts(0) and final.reclamation.prepared == _counts(0) and final.reclamation.credit == _counts(0), "Normal strategic production does not invent reclaimed feed")
+	if final.warehouse.inventory.stored == _counts(Warehouse.Inventory.CAPACITY):
+		var serial: int = final.reclamation.next_handoff
+		station.advance(125.0)
+		check.call(station.reclamation.export_state().next_handoff == serial and station._reclamation_transfer.is_empty(), "Full warehouse stops further production and export")

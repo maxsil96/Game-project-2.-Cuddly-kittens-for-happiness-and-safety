@@ -2390,6 +2390,7 @@ func _test_logistics_navigation() -> void:
 			var plant = app._logistics_page
 			check(plant is ReclamationInstrument and plant._targets.size() == 7, "Reclamation live process mimic represents all seven assemblies")
 			check(plant._readings == app.station_session.state.reclamation_readings() and not plant.is_processing(), "Reclamation uses detached observations and idle animation stops")
+			check(plant.mimic_backend() == "cached" and plant._mimic_source.get_parent() == plant._mimic_viewport, "Reclamation static schematic is rendered only inside its one-shot viewport")
 			await process_frame
 			check(plant._chrome.position == Vector2.ZERO and is_equal_approx(plant._chrome.scale.x, ElectricalOverview.header_scale(plant.size.x))
 				and plant._offset.y + 38.0 * plant._scale >= 38.0 * plant._chrome.scale.x - 0.01
@@ -4366,7 +4367,11 @@ func _test_graphics_isolation() -> void:
 		app._graphics_isolation.index = reclamation_case + 2
 		app._begin_graphics_isolation_case()
 		plant = app._logistics_page
-		check(plant._mimic.visible and plant._registers.visible and plant.isolation_omit == "none", "Reclamation full repeat restores ordinary layers")
+		check(plant.mimic_backend() == "native" and plant._mimic.visible and plant._registers.visible, "Reclamation native mimic reference preserves the full instrument")
+		app._graphics_isolation.index = reclamation_case + 3
+		app._begin_graphics_isolation_case()
+		plant = app._logistics_page
+		check(plant._mimic.visible and plant._registers.visible and plant.isolation_omit == "none" and plant.mimic_backend() == "cached", "Reclamation full repeat restores ordinary layers")
 		app._graphics_isolation.index = reclamation_case - 2
 		app._begin_graphics_isolation_case()
 		plant = app._logistics_page
@@ -5255,7 +5260,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_retained_mimic_registers"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "cached_static_mimic_native_registers"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)

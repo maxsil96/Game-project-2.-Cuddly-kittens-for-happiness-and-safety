@@ -2089,7 +2089,7 @@ func _profile_environment() -> Dictionary:
 		"gpu_driver_info": Array(OS.get_video_adapter_driver_info()) if graphical else [],
 		"palette": preferences.palette, "embedded": Engine.is_embedded_in_editor(),
 		"production_renderers": {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached",
-			"comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_retained_mimic_registers"},
+			"comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "cached_static_mimic_native_registers"},
 		"power_static_cache": false, "geometry_mode": _effective_geometry_mode("electrical"),
 		"service_geometry_mode": _effective_geometry_mode("service"), "logistics_activity_preview": _logistics_activity_preview}
 
@@ -2162,10 +2162,13 @@ func _begin_graphics_isolation_case() -> void:
 	_update_status()
 	var rail_backend := ""
 	var lettering_backend := ""
+	var mimic_backend := ""
+	if _logistics_page is ReclamationPage:
+		mimic_backend = (_logistics_page as ReclamationPage).mimic_backend()
 	if _logistics_page is WarehousePage:
 		rail_backend = (_logistics_page as WarehousePage).rail_backend()
 		lettering_backend = (_logistics_page as WarehousePage).lettering_backend()
-	_graphics_isolation.begin(Time.get_ticks_usec(), rail_backend, lettering_backend)
+	_graphics_isolation.begin(Time.get_ticks_usec(), rail_backend, lettering_backend, mimic_backend)
 	set_process(true)
 
 func _tick_graphics_isolation() -> void:

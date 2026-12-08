@@ -42,6 +42,10 @@ var isolation_omit := "none"
 var _chrome: Node2D
 var _chrome_key: Array = []
 var _mimic: Node2D
+var _mimic_source: Node2D
+var _mimic_viewport: SubViewport
+var _mimic_texture: Sprite2D
+var _mimic_pixels := Vector2i.ZERO
 var _registers: Node2D
 var _motion: Node2D
 var _controls: Node2D
@@ -63,7 +67,7 @@ func _init(palette: String = "amber") -> void:
 func _ready() -> void:
 	_prepare_hopper_hatch()
 	_chrome = _make_layer("ReclamationHeader", _draw_plant_header)
-	_mimic = _make_layer("ProcessSchematic", _draw_mimic)
+	_create_mimic()
 	_registers = _make_layer("ObservedRegisters", _draw_registers)
 	_motion = _make_layer("MaterialTraces", _draw_motion)
 	_mimic.visible = isolation_omit != "reclamation_mimic"
@@ -92,10 +96,57 @@ func _ready() -> void:
 	_warehouse_button.set_command_binding([SERVICE, "logistics_warehouse"])
 	_warehouse_button.command_pressed.connect(func() -> void: facility_requested.emit("logistics_warehouse"))
 	resized.connect(_layout)
+	get_viewport().size_changed.connect(_layout)
 	visibility_changed.connect(_visibility)
 	_layout()
 	_sync_controls()
 	_visibility()
+
+# Fixed schematic only. Preserve the existing painter as the single source
+# of geometry and captions; the diagnostic native reference uses it too.
+func _create_mimic() -> void:
+	_mimic = Node2D.new()
+	_mimic.name = "ProcessSchematic"
+	add_child(_mimic)
+	_mimic_source = Node2D.new()
+	_mimic_source.name = "AuthoredMimic"
+	if isolation_omit == "reclamation_native_mimic" or isolation_omit == "reclamation_mimic":
+		_mimic.add_child(_mimic_source)
+	else:
+		_mimic_viewport = SubViewport.new()
+		_mimic_viewport.name = "StaticMimicCache"
+		_mimic_viewport.disable_3d = true
+		_mimic_viewport.transparent_bg = true
+		_mimic_viewport.gui_disable_input = true
+		_mimic_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_mimic_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+		_mimic_viewport.size_2d_override = Vector2i(CANVAS)
+		_mimic_viewport.size_2d_override_stretch = true
+		_mimic.add_child(_mimic_viewport)
+		_mimic_viewport.add_child(_mimic_source)
+		_mimic_texture = Sprite2D.new()
+		_mimic_texture.name = "CachedMimic"
+		_mimic_texture.centered = false
+		_mimic_texture.texture = _mimic_viewport.get_texture()
+		_mimic.add_child(_mimic_texture)
+	_mimic_source.draw.connect(_profile_draw.bind("ProcessSchematic", _draw_mimic))
+
+func mimic_backend() -> String:
+	return "cached" if is_instance_valid(_mimic_viewport) else "native"
+
+func _resize_mimic_cache() -> void:
+	if not is_instance_valid(_mimic_viewport) or not _mimic.visible:
+		return
+	var screen_scale := get_screen_transform().get_scale().abs()
+	var pixels := Vector2i(clampi(ceili(CANVAS.x * _scale * screen_scale.x), 2, 4096),
+		clampi(ceili(CANVAS.y * _scale * screen_scale.y), 2, 4096))
+	if pixels == _mimic_pixels:
+		return
+	_mimic_pixels = pixels
+	_mimic_viewport.size = pixels
+	_mimic_texture.scale = CANVAS / Vector2(pixels)
+	_mimic_source.queue_redraw()
+	_mimic_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _make_layer(label: String, callback: Callable) -> Node2D:
 	var layer := Node2D.new()
@@ -146,6 +197,7 @@ func _layout() -> void:
 	for layer in [_mimic, _registers, _motion, _controls]:
 		if is_instance_valid(layer):
 			_set_layer_transform(layer, _offset, _scale)
+	_resize_mimic_cache()
 	if is_instance_valid(_chrome):
 		_set_layer_transform(_chrome, Vector2.ZERO, chrome)
 		_sync_plant_header()
@@ -354,9 +406,9 @@ func _pipe(points: Array, strategic: bool = false) -> void:
 	var packed := _route(points)
 	if strategic:
 		for i in range(packed.size() - 1):
-			_mimic.draw_dashed_line(packed[i], packed[i+1], _color("border_bright"), 1.0, 5.0)
+			_mimic_source.draw_dashed_line(packed[i], packed[i+1], _color("border_bright"), 1.0, 5.0)
 	else:
-		_mimic.draw_polyline(packed, _color("border_bright"), 1.0)
+		_mimic_source.draw_polyline(packed, _color("border_bright"), 1.0)
 
 # Both categories in each pair connect to one manifold. Prepared and
 # strategic feed have separate inlet heights; crossing routes do not join.
@@ -432,13 +484,13 @@ func _lamp_face_rect(bounds: Rect2) -> Rect2:
 	return bounds.grow(-2.0)
 
 func _draw_annunciator_frames() -> void:
-	_bevel(_mimic, PLANT_PLATE, false)
-	_bevel(_mimic, LINE_PLATE, false)
+	_bevel(_mimic_source, PLANT_PLATE, false)
+	_bevel(_mimic_source, LINE_PLATE, false)
 	for i in range(6):
-		_bevel(_mimic, _plant_lamp_rect(i), true)
+		_bevel(_mimic_source, _plant_lamp_rect(i), true)
 	for i in range(4):
 		for row in range(3):
-			_bevel(_mimic, _line_lamp_rect(i, row), true)
+			_bevel(_mimic_source, _line_lamp_rect(i, row), true)
 
 # The hatch has an anchored lattice; only the level truncates its lines.
 # All of these geometry helpers use local vessel coordinates until drawing.
@@ -574,7 +626,7 @@ func _draw_plant_header() -> void:
 	target.draw_line(Vector2(0, 37), Vector2(CANVAS.x + shift, 37), _color("border"))
 
 func _draw_mimic() -> void:
-	var target := _mimic
+	var target := _mimic_source
 	for section in [[12, "01 / MATERIAL INTAKE"], [170, "02 / PREPARATION"], [392, "03 / PREPARED FEED"], [542, "04 / PRODUCTION"], [814, "05 / DISPATCH"]]:
 		_ink(target, Vector2(section[0], 51), section[1], 10, "muted")
 	_box(target, DEPOT_TERMINAL)

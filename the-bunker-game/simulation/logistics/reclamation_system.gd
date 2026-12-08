@@ -18,7 +18,8 @@ const DESCRIPTIONS := {IMP: "RECLAMATION IMPORT", EXP: "RECLAMATION EXPORT", RCL
 	"PRC-01": "PROCESSING LINE 01", "PRC-02": "PROCESSING LINE 02",
 	"FAB-01": "FABRICATION LINE 01", "FAB-02": "FABRICATION LINE 02"}
 const EPS := 0.0000001
-const EXTERNAL_FINDINGS := ["NO COVERED FAULT", "PRIMARY FAULT", "TOOLING FAULT", "PRIMARY + TOOLING FAULT"]
+const TELEMETRY_FINDING := "TELEMETRY FAULT"
+const EXTERNAL_FINDINGS := ["NO COVERED FAULT", "PRIMARY FAULT", "TOOLING FAULT", "PRIMARY + TOOLING FAULT", TELEMETRY_FINDING]
 const STANDBY := {IMP: 0.5, EXP: 0.5, RCL: 2.0, "PRC-01": 1.0, "PRC-02": 1.0, "FAB-01": 1.0, "FAB-02": 1.0}
 const ACTIVE := {IMP: 3.0, EXP: 3.0, RCL: 18.0, "PRC-01": 12.0, "PRC-02": 12.0, "FAB-01": 16.0, "FAB-02": 16.0}
 const MAINT_SECONDS := {"CHECK": 5, "DIAGNOSE": 5, "REPAIR": 30, "RESTORE": 300}
@@ -39,7 +40,8 @@ static func _total(counts: Dictionary) -> int:
 func _init(start_time: int = 0) -> void:
 	_state = {"raw": _counts(), "prepared": _counts(), "finished": _counts(), "credit": _counts(),
 		"deadline": _counts(-1), "machines": {}, "policy": ["AUTO", "AUTO"],
-		"pair_cursor": [0, 0], "rcl_cursor": 0, "rcl_preferred": true, "export_cursor": 0, "next_handoff": 1, "export_in_flight": {}}
+		"pair_cursor": [0, 0], "rcl_cursor": 0, "rcl_preferred": true, "export_cursor": 0, "next_handoff": 1, "export_in_flight": {},
+		"rcl_telemetry": {"fault": false, "cleared_at": -1, "local": {"finding": {}, "repair_at": -1, "tooling_restored_at": -1, "due_at": start_time + 380}}}
 	for i in range(IDS.size()):
 		_state.machines[IDS[i]] = {"enabled": true, "shutdown": false,
 			"primary_fault": false, "tooling_fault": false, "diagnosed": false,
@@ -180,6 +182,43 @@ func fail_for_scenario(id: String, tooling: bool = false) -> bool:
 		m.diagnosed = false
 	return true
 
+# The installed RCL reporting module is independent of machinery and tooling.
+# Scenario hooks change only physical truth; no inspection or receipt is forged.
+func fail_telemetry_for_scenario() -> bool:
+	if _state.rcl_telemetry.fault:
+		return false
+	_state.rcl_telemetry.fault = true
+	return true
+
+func restore_telemetry_for_scenario(now: int) -> bool:
+	if not _state.rcl_telemetry.fault or now < 0:
+		return false
+	_state.rcl_telemetry.fault = false
+	_state.rcl_telemetry.cleared_at = now
+	return true
+
+func telemetry_reporting(delivered_kw: float) -> bool:
+	var demand := requested_kw(RCL)
+	return demand > 0.0 and delivered_kw + EPS >= demand and not _state.rcl_telemetry.fault
+
+# Expected reporting excludes commanded shutdown and actual shed supply.
+func telemetry_unexpected_loss(delivered_kw: float) -> bool:
+	var machine := _machine(RCL)
+	var demand := requested_kw(RCL)
+	return machine.enabled and not machine.shutdown and demand > 0.0 and delivered_kw + EPS >= demand and not telemetry_reporting(delivered_kw)
+
+# Cache only actually received local evidence. No per-step dictionary
+# allocation when the report has not changed.
+func observe_telemetry(delivered_kw: float) -> void:
+	if telemetry_reporting(delivered_kw):
+		_capture_local_telemetry()
+
+func _capture_local_telemetry() -> void:
+	var machine := _machine(RCL)
+	var local: Dictionary = _state.rcl_telemetry.local
+	if local.finding != machine.finding or local.repair_at != machine.repair_at or local.tooling_restored_at != machine.tooling_restored_at or local.due_at != machine.due_at:
+		_state.rcl_telemetry.local = {"finding": machine.finding.duplicate(), "repair_at": machine.repair_at, "tooling_restored_at": machine.tooling_restored_at, "due_at": machine.due_at}
+
 # Local coverage describes installed capability, not temporary electrical supply.
 func local_coverage(target: String) -> bool:
 	return target in IDS and _machine(target).enabled and not _machine(target).tooling_fault
@@ -195,7 +234,13 @@ static func valid_service_finding(finding: Variant) -> bool:
 	return finding is String and finding in EXTERNAL_FINDINGS
 
 func acquire_service_finding(target: String, _now: int) -> String:
-	if target not in IDS or local_coverage(target):
+	if target not in IDS:
+		return ""
+	# RCL can be visited by an already assigned investigation even after
+	# telemetry or local maintenance recovers during travel.
+	if target == RCL and _state.rcl_telemetry.fault:
+		return TELEMETRY_FINDING
+	if target != RCL and local_coverage(target):
 		return ""
 	var m := _machine(target)
 	if m.tooling_fault:
@@ -212,7 +257,7 @@ func has_repair_clear_evidence(target: String, completed_at: int) -> bool:
 	if target not in IDS or completed_at < 0:
 		return false
 	var clear: Dictionary = _machine(target).cleared_at
-	return maxi(clear.PRIMARY, clear.TOOLING) >= completed_at
+	return maxi(maxi(clear.PRIMARY, clear.TOOLING), int(_state.rcl_telemetry.cleared_at) if target == RCL else -1) >= completed_at
 
 static func _valid_external_last(record: Variant, now: int) -> bool:
 	return record is Dictionary and (record.is_empty() or (record.size() == 2 and record.get("acquired_at") is int and record.acquired_at >= 0 and record.acquired_at <= now and valid_service_finding(record.get("finding"))))
@@ -225,7 +270,7 @@ func receive_service_inspection(report: Dictionary) -> bool:
 	if target not in IDS or report.size() != 3:
 		return false
 	var record := {"acquired_at": report.get("acquired_at"), "finding": report.get("finding")}
-	if not _valid_external_last(record, 2147483647) or record.is_empty():
+	if not _valid_external_last(record, 2147483647) or record.is_empty() or (record.finding == TELEMETRY_FINDING and target != RCL):
 		return false
 	var external: Dictionary = _machine(target).external
 	if not external.last.is_empty() and record.acquired_at <= external.last.acquired_at:
@@ -255,6 +300,8 @@ func _authorized_fault(target: String, at: int) -> String:
 	var outcome: Dictionary = m.external.outcomes.get("REPAIR", {})
 	if not outcome.is_empty() and outcome.success and outcome.completed_at >= last.acquired_at:
 		return ""
+	if last.finding == TELEMETRY_FINDING:
+		return "TELEMETRY" if target == RCL and _state.rcl_telemetry.cleared_at < last.acquired_at else ""
 	if last.finding in ["TOOLING FAULT", "PRIMARY + TOOLING FAULT"]:
 		return "TOOLING" if m.tooling_restored_at < last.acquired_at else ""
 	if last.finding == "PRIMARY FAULT" and m.repair_at < last.acquired_at:
@@ -262,18 +309,29 @@ func _authorized_fault(target: String, at: int) -> String:
 	return ""
 
 func service_authorization(kind: String, target: String, now: int) -> bool:
-	if target not in IDS or local_coverage(target):
+	if target not in IDS:
 		return false
-	return kind == "INSPECT" or (kind == "REPAIR" and not _authorized_fault(target, now).is_empty())
+	if kind == "INSPECT":
+		return not local_coverage(target)
+	if kind != "REPAIR":
+		return false
+	var fault := _authorized_fault(target, now)
+	return not fault.is_empty() and (fault == "TELEMETRY" or not local_coverage(target))
 
 # Completion checks the diagnosis that existed at dispatch, physical fault
 # continuity and local coverage. No fallback to a different fault.
 func complete_service_repair(target: String, now: int, dispatched_at: int) -> bool:
-	if target not in IDS or local_coverage(target) or dispatched_at < 0:
+	if target not in IDS or dispatched_at < 0:
 		return false
 	var m := _machine(target)
 	var fault := _authorized_fault(target, dispatched_at)
-	if fault.is_empty() or int(m.cleared_at[fault]) >= int(m.external.last.acquired_at):
+	if fault == "TELEMETRY":
+		if not _state.rcl_telemetry.fault or _state.rcl_telemetry.cleared_at >= m.external.last.acquired_at:
+			return false
+		_state.rcl_telemetry.fault = false
+		_state.rcl_telemetry.cleared_at = now
+		return true
+	if local_coverage(target) or fault.is_empty() or int(m.cleared_at[fault]) >= int(m.external.last.acquired_at):
 		return false
 	if fault == "TOOLING":
 		if not m.tooling_fault:
@@ -299,12 +357,15 @@ func service_assessment(target: String) -> Dictionary:
 	var m := _machine(target)
 	var last: Dictionary = m.external.last
 	var source := "" if last.is_empty() else "EXTERNAL"
-	if not m.finding.is_empty() and (last.is_empty() or m.finding.acquired_at > last.acquired_at):
-		last = m.finding
-		source = "LOCAL"
 	var repair: Dictionary = m.external.outcomes.get("REPAIR", {})
+	var local: Dictionary = _state.rcl_telemetry.local if target == RCL else m
+	# A local primary inspection does not resolve a received telemetry diagnosis.
+	var unresolved_telemetry: bool = last.get("finding") == TELEMETRY_FINDING and (not repair.get("success", false) or repair.get("completed_at", -1) < last.acquired_at)
+	if not local.finding.is_empty() and not unresolved_telemetry and (last.is_empty() or local.finding.acquired_at > last.acquired_at):
+		last = local.finding
+		source = "LOCAL"
 	var repair_source := "" if repair.is_empty() else "EXTERNAL"
-	var local_at := maxi(m.repair_at, m.tooling_restored_at)
+	var local_at := maxi(local.repair_at, local.tooling_restored_at) if last.get("finding") != TELEMETRY_FINDING else -1
 	if local_at >= 0 and (repair.is_empty() or local_at > repair.completed_at):
 		repair = {"success": true, "completed_at": local_at}
 		repair_source = "LOCAL"
@@ -317,8 +378,9 @@ func local_inspection_reading(target: String, allocation: Dictionary) -> Diction
 	if target not in IDS:
 		return {}
 	var m := _machine(target)
-	var reporting := _supplied(target, allocation)
-	var result := {"due_at": m.due_at, "last": m.finding.duplicate(), "reporting": reporting}
+	var reporting: bool = _supplied(target, allocation) and (target != RCL or not _state.rcl_telemetry.fault)
+	var local: Dictionary = _state.rcl_telemetry.local if target == RCL else m
+	var result := {"due_at": local.due_at, "last": local.finding.duplicate(), "reporting": reporting}
 	if reporting:
 		result["maintenance"] = m.maintenance.duplicate()
 	return result
@@ -590,6 +652,7 @@ func _complete_primary(id: String) -> void:
 func advance_interval(allocation: Dictionary, now: int) -> bool:
 	if now < 0 or not _valid_allocation(allocation):
 		return false
+	var rcl_reported := telemetry_reporting(float(allocation.get(RCL, 0.0)))
 	var primary: Array[String] = []
 	var maintenance: Array[String] = []
 	var feed := _feed_open() and _supplied(IMP, allocation)
@@ -614,6 +677,8 @@ func advance_interval(allocation: Dictionary, now: int) -> bool:
 		m.maintenance.remaining -= 1
 		if m.maintenance.remaining == 0:
 			_complete_local(id, now)
+	if rcl_reported:
+		_capture_local_telemetry()
 	return true
 
 # A production-inhibited warehouse fixture cannot contain reclamation cargo.
@@ -642,7 +707,7 @@ func valid_station_boundary(stored: Dictionary, allowance: Dictionary, productio
 func admission_observation(id: String, stored: Dictionary, allowance: Dictionary, now: int, allocation: Dictionary, production_available: bool, warehouse_reporting: bool) -> Dictionary:
 	if id != RCL and id not in LINES:
 		return {}
-	if not _supplied(id, allocation) or not _idle_primary(id):
+	if not _supplied(id, allocation) or not _idle_primary(id) or (id == RCL and _state.rcl_telemetry.fault):
 		return {}
 	if not production_available:
 		return {"reason": "NOT COMMISSIONED"}
@@ -698,7 +763,8 @@ func readings(allocation: Dictionary, production_available: bool) -> Dictionary:
 	for id in IDS:
 		powered[id] = _supplied(id, allocation)
 	var feed := _feed_open() and bool(powered[IMP])
-	var raw_reporting: bool = powered[IMP] or powered[RCL]
+	var rcl_reporting: bool = powered[RCL] and not _state.rcl_telemetry.fault
+	var raw_reporting: bool = powered[IMP] or rcl_reporting
 	var finished_reporting: bool = powered[EXP]
 	for id in LINES:
 		finished_reporting = finished_reporting or bool(powered[id])
@@ -715,7 +781,7 @@ func readings(allocation: Dictionary, production_available: bool) -> Dictionary:
 		var category: String = CATEGORIES[i]
 		@warning_ignore("integer_division")
 		var base := (i / 2) * 2
-		var reporting: bool = powered[RCL] or powered[LINES[base]] or powered[LINES[base + 1]]
+		var reporting: bool = rcl_reporting or powered[LINES[base]] or powered[LINES[base + 1]]
 		var buffer := {"id": "BUF-0%d" % (i + 1), "category": category,
 			"capacity": PREPARED_CAPACITY, "reporting": reporting}
 		if reporting:
@@ -726,12 +792,13 @@ func readings(allocation: Dictionary, production_available: bool) -> Dictionary:
 			result.cycles[category] = {"deadline": _state.deadline[category], "committed": committed_output(category)}
 	for id in IDS:
 		var m := _machine(id)
-		var reporting: bool = powered[id]
+		var reporting: bool = powered[id] and (id != RCL or rcl_reporting)
+		var local: Dictionary = _state.rcl_telemetry.local if id == RCL else m
 		var entry := {"id": id, "enabled": m.enabled and not m.shutdown,
 			"shutdown_pending": m.shutdown, "reporting": reporting,
 			"requested_kw": requested_kw(id), "delivered_kw": float(allocation.get(id, 0.0)),
 			"status": "OFF" if not m.enabled else ("STANDBY" if reporting else "UNAVAILABLE"),
-			"last_finding": m.finding.duplicate(true), "repair_at": m.repair_at}
+			"last_finding": local.finding.duplicate(true), "repair_at": local.repair_at}
 		# Independent observed conditions; maintenance/shutdown may take
 		# precedence in the primary caption without hiding a diagnosis.
 		if id == IMP:
@@ -762,7 +829,9 @@ func readings(allocation: Dictionary, production_available: bool) -> Dictionary:
 			if m.shutdown:
 				entry.status = "SHUTDOWN"
 		elif m.enabled and requested_kw(id) > 0.0:
-			entry["blocked_cause"] = "POWER"
+			entry["blocked_cause"] = "NO TELEMETRY" if powered[id] else "POWER"
+			if powered[id]:
+				entry.status = "NO TELEMETRY"
 		result.equipment[id] = entry
 	return result
 
@@ -809,7 +878,7 @@ static func _valid_work(id: String, value: Variant) -> bool:
 		limit = int(value.units) * (4 if mode == "FAST" else 12)
 	return value.units <= max_units and value.remaining >= (0 if id in [IMP, EXP] else 1) and value.remaining <= limit
 
-static func _valid_machine(id: String, m: Variant, now: int) -> bool:
+static func _valid_machine(id: String, m: Variant, now: int, telemetry_clear: int = -1) -> bool:
 	if not m is Dictionary or m.size() != 14:
 		return false
 	for key in ["enabled", "shutdown", "primary_fault", "tooling_fault", "diagnosed"]:
@@ -830,11 +899,13 @@ static func _valid_machine(id: String, m: Variant, now: int) -> bool:
 	var external: Variant = m.get("external")
 	if not external is Dictionary or external.size() != 2 or not _valid_external_last(external.get("last"), now) or not external.get("outcomes") is Dictionary:
 		return false
+	if external.last.get("finding") == TELEMETRY_FINDING and id != RCL:
+		return false
 	for kind in external.outcomes:
 		if not kind is String or not _valid_external_outcome(external.outcomes[kind], kind, id, now):
 			return false
 	var repair: Dictionary = external.outcomes.get("REPAIR", {})
-	if not repair.is_empty() and repair.success and maxi(clear.PRIMARY, clear.TOOLING) < repair.completed_at:
+	if not repair.is_empty() and repair.success and maxi(maxi(clear.PRIMARY, clear.TOOLING), telemetry_clear) < repair.completed_at:
 		return false
 	var finding: Variant = m.get("finding")
 	if not finding is Dictionary:
@@ -868,15 +939,26 @@ static func _valid_machine(id: String, m: Variant, now: int) -> bool:
 	return true
 
 static func _valid_state(state: Dictionary, now: int) -> bool:
-	if state.size() != 13 or now < 0:
+	if state.size() != 14 or now < 0:
 		return false
 	if not _valid_counts(state.get("raw"), 0, RAW_CAPACITY) or not _valid_counts(state.get("prepared"), 0, PREPARED_CAPACITY) or not _valid_counts(state.get("finished"), 0, FINISHED_CAPACITY) or not _valid_counts(state.get("credit"), 0, 3) or not _valid_counts(state.get("deadline"), -1, now + DELAY):
 		return false
 	var machines: Variant = state.get("machines")
 	if not machines is Dictionary or machines.size() != IDS.size():
 		return false
+	var telemetry: Variant = state.get("rcl_telemetry")
+	if not telemetry is Dictionary or telemetry.size() != 3 or not telemetry.get("fault") is bool or not telemetry.get("cleared_at") is int or telemetry.cleared_at < -1 or telemetry.cleared_at > now:
+		return false
+	var local: Variant = telemetry.get("local")
+	if not local is Dictionary or local.size() != 4 or not local.get("due_at") is int or local.due_at < 0 or local.due_at > now + 380:
+		return false
+	for key in ["repair_at", "tooling_restored_at"]:
+		if not local.get(key) is int or local[key] < -1 or local[key] > now:
+			return false
+	if not _valid_external_last(local.get("finding"), now) or local.finding.get("finding", "NO COVERED FAULT") not in ["PRIMARY FAULT", "NO COVERED FAULT"]:
+		return false
 	for id in IDS:
-		if not _valid_machine(id, machines.get(id), now):
+		if not _valid_machine(id, machines.get(id), now, telemetry.cleared_at if id == RCL else -1):
 			return false
 	var policy: Variant = state.get("policy")
 	var cursors: Variant = state.get("pair_cursor")

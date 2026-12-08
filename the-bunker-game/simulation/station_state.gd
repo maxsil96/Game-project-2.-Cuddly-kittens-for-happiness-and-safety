@@ -69,6 +69,10 @@ var _dock_scrap: Dictionary = {}
 # Separate bounded receipt for the delivery drone, so a previous fallback
 # collection can coexist without competing for the newly removed module.
 var _delivery_scrap: Dictionary = {}
+# One bounded unexpected-loss incident for the installed RCL-01 module.
+const TELEMETRY_CONFIRM_SECONDS := 5
+const TELEMETRY_RETRY_SECONDS := 60
+var _rcl_investigation: Dictionary = {}
 const RECOVERED_DRONE := "DRONE RETURN"
 const RECOVERED_ACCEPTED := "RETURN PROCESSED"
 # Single bounded ordinary fulfillment order. No drone is reserved here.
@@ -173,6 +177,9 @@ func _station_alert_conditions() -> Array[Dictionary]:
 			"caption": "EXTERNAL COMMS LOST", "description": "Normal external communications service is unavailable. Auxiliary link verification does not restore normal service.",
 			"destination": {"system": "communications", "instrument": "overview"},
 			"observation": _external_outage_observation})
+	if not _rcl_investigation.is_empty() and scenario_seconds() >= int(_rcl_investigation.since) + TELEMETRY_CONFIRM_SECONDS:
+		result.append({"id": "RCL_TELEMETRY", "equipment": Reclamation.RCL, "severity": Alerts.Severity.ADVISORY,
+			"caption": "RCL-01 NO TELEMETRY", "description": "Reclaimator reporting is unexpectedly absent despite usable electrical supply. Automatic inspection investigates the reporting path."})
 	return result
 
 func _power_requests(include_metadata: bool = true) -> Array[Dictionary]:
@@ -236,7 +243,59 @@ func _collect_communications_requests() -> Array[Dictionary]:
 		requests = _power_requests(false)
 		accepted = electrical.set_consumer_requests(requests)
 		assert(accepted, "Invalid scrap collection dispatch demand")
+	if _reconcile_rcl_investigation(now):
+		requests = _power_requests(false)
+		accepted = electrical.set_consumer_requests(requests)
+		assert(accepted, "Invalid investigation dispatch demand")
+		# Dispatch changes bay charging demand and may change supply readiness.
+		_reconcile_rcl_observation(now)
 	return requests
+
+func _reconcile_rcl_observation(now: int) -> void:
+	var delivered := electrical.consumer_delivered_kw(Reclamation.RCL)
+	reclamation.observe_telemetry(delivered)
+	if not _reclamation_production or not reclamation.telemetry_unexpected_loss(delivered):
+		_rcl_investigation = {}
+	elif _rcl_investigation.is_empty():
+		_rcl_investigation = {"since": now}
+
+func _reconcile_rcl_investigation(now: int) -> bool:
+	_reconcile_rcl_observation(now)
+	if _rcl_investigation.is_empty() or now < int(_rcl_investigation.since) + TELEMETRY_CONFIRM_SECONDS:
+		return false
+	var last: Dictionary = reclamation.service_evidence(Reclamation.RCL).last
+	if not last.is_empty() and last.acquired_at >= _rcl_investigation.since:
+		if last.finding == Reclamation.TELEMETRY_FINDING or now < int(last.acquired_at) + TELEMETRY_RETRY_SECONDS:
+			return false
+	if not logistics.inspection_activity(Reclamation.RCL).is_empty():
+		return false
+	return not logistics.request_service(Logistics.INSPECT, Reclamation.RCL, now, logistics_allocation(), equipment_service_authorization).is_empty()
+
+# A detached observed projection; never dispatch or advance time from UI.
+func rcl_investigation_reading() -> Dictionary:
+	if _rcl_investigation.is_empty():
+		return {}
+	var now := scenario_seconds()
+	var since: int = _rcl_investigation.since
+	var phase := "CONFIRMING"
+	var reason := ""
+	if now >= since + TELEMETRY_CONFIRM_SECONDS:
+		var last: Dictionary = reclamation.service_evidence(Reclamation.RCL).last
+		if not last.is_empty() and last.acquired_at >= since and last.finding == Reclamation.TELEMETRY_FINDING:
+			phase = "ASSESSED"
+		elif not logistics.service_reporting(Logistics.INSPECTION_BAY, logistics_allocation()):
+			phase = "AWAITING CAPACITY"
+			reason = "INSPECTION REPORTING UNAVAILABLE"
+		else:
+			var activity := logistics.inspection_activity(Reclamation.RCL)
+			if not activity.is_empty():
+				phase = activity
+			elif not last.is_empty() and last.acquired_at >= since and now < int(last.acquired_at) + TELEMETRY_RETRY_SECONDS:
+				phase = "RETRY COOLDOWN"
+			else:
+				phase = "AWAITING CAPACITY"
+				reason = logistics.service_availability(Logistics.INSPECT, Reclamation.RCL, now, logistics_allocation(), equipment_service_authorization).reason
+	return {"since": since, "phase": phase, "reason": reason}
 
 func _communications_allocation(requests: Array[Dictionary]) -> Dictionary:
 	var allocation := {}
@@ -583,10 +642,17 @@ func logistics_readings() -> Dictionary:
 # Equipment-facing observed status, not authoritative fleet or fault state.
 # Only request for the active instrument or command boundary.
 func routine_service_targets() -> Array:
-	return [Electrical.TIE_SERVICE_TARGET] + warehouse.routine_external_targets() + reclamation.routine_external_targets()
+	var targets: Array = [Electrical.TIE_SERVICE_TARGET] + warehouse.routine_external_targets() + reclamation.routine_external_targets()
+	# This continuous outage has its own prioritized shared targeted work.
+	# Avoid repeating routine coverage while its diagnosis is unresolved.
+	if not _rcl_investigation.is_empty():
+		targets.erase(Reclamation.RCL)
+	return targets
 
 func equipment_service_authorization(kind: String, target: String, now: int) -> bool:
 	if target in Reclamation.IDS:
+		if target == Reclamation.RCL and kind == Logistics.INSPECT and not _rcl_investigation.is_empty():
+			return true
 		return reclamation.service_authorization(kind, target, now)
 	if target == Electrical.TIE_SERVICE_TARGET:
 		return electrical.service_authorization(kind, target, now) and (kind != Logistics.REPAIR or (material_order.can_pickup(repair_jobs.job_for(target), electrical.tie_repair_requirement()) and _contact_return_slot_available() and logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))))
@@ -939,8 +1005,11 @@ func equipment_service_reading(target: String) -> Dictionary:
 		var assessment := reclamation.service_assessment(target)
 		reading["condition"] = assessment.condition
 		reading["assessment"] = assessment
-		reading["local_coverage"] = reclamation.local_coverage(target)
 		reading["local_inspection"] = reclamation.local_inspection_reading(target, reclamation_allocation())
+		if target != Reclamation.RCL or reading.local_inspection.reporting:
+			reading["local_coverage"] = reclamation.local_coverage(target)
+		if target == Reclamation.RCL:
+			reading["investigation"] = rcl_investigation_reading()
 	elif target != Electrical.TIE_SERVICE_TARGET:
 		if target == Warehouse.REPLACEMENT_TARGET:
 			var requirement := warehouse.replacement_requirement()
@@ -1474,7 +1543,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "emergency_material", "return_material", "material_assignments", "repair_jobs", "recovered_contact", "dock_scrap", "delivery_scrap"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "emergency_material", "return_material", "material_assignments", "repair_jobs", "recovered_contact", "dock_scrap", "delivery_scrap", "rcl_investigation"]
 
 func _export_material_assignments() -> Dictionary:
 	var result := {}
@@ -1497,7 +1566,7 @@ func export_state() -> Dictionary:
 		"logistics": logistics.export_state(), "warehouse": warehouse.export_state(),
 		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate(),
 		"reclamation_return": _reclamation_return.duplicate(true), "material_order": material_order.export_state(), "emergency_material": emergency_material.export_state(), "return_material": return_material.export_state(), "material_assignments": _export_material_assignments(), "repair_jobs": repair_jobs.export_state(),
-		"recovered_contact": _recovered_contact.duplicate(), "dock_scrap": _dock_scrap.duplicate(), "delivery_scrap": _delivery_scrap.duplicate()}
+		"recovered_contact": _recovered_contact.duplicate(), "dock_scrap": _dock_scrap.duplicate(), "delivery_scrap": _delivery_scrap.duplicate(), "rcl_investigation": _rcl_investigation.duplicate()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -1571,6 +1640,11 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INCONSISTENT REPAIR JOB AUTHORIZATION"
 	if not reclamation.restore_state(snapshot.reclamation, now):
 		return "INVALID RECLAMATION STATE"
+	var incident: Dictionary = snapshot.rcl_investigation
+	var unexpected: bool = _reclamation_production and reclamation.telemetry_unexpected_loss(electrical.consumer_delivered_kw(Reclamation.RCL))
+	if unexpected != (not incident.is_empty()) or (not incident.is_empty() and (incident.size() != 1 or not incident.get("since") is int or incident.since < SCENARIO_START_SECONDS or incident.since > now)):
+		return "INCONSISTENT RCL INVESTIGATION"
+	_rcl_investigation = incident.duplicate()
 	# Restore carrier evidence and receiver claims before cross-owner capacity checks.
 	if not _valid_reclamation_transfer(snapshot.reclamation_transfer):
 		return "INCONSISTENT RECLAMATION TRANSFER OR RECEIPT"
@@ -1851,7 +1925,7 @@ func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) ->
 			if not Electrical.valid_tie_finding(report.finding):
 				return false
 		elif report.target in Reclamation.IDS:
-			if not Reclamation.valid_service_finding(report.finding):
+			if not Reclamation.valid_service_finding(report.finding) or (report.finding == Reclamation.TELEMETRY_FINDING and report.target != Reclamation.RCL):
 				return false
 		elif report.target not in Warehouse.EXTERNAL_TARGETS or not Warehouse.valid_service_finding(report.finding):
 			return false

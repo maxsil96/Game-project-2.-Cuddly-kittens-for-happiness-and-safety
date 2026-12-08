@@ -107,13 +107,16 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery", "material_fulfillment", "handler_material_recovery", "handler_depot_recovery"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery", "material_fulfillment", handler_material_recovery", "handler_depot_recovery", "reclamation_telemetry"] or state.profiler != null:
 		return false
 	# Warehouse-only fixtures retain their controlled legacy supply workload.
 	var candidate := StationState.new(null, not preset.begins_with("warehouse"))
 	var preview: WarehouseTraversalPreview
 	if preset == "graphics_isolation":
 		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
+	elif preset == "reclamation_telemetry":
+		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1) or not candidate.reclamation.fail_telemetry_for_scenario():
+			return false
 	elif preset in ["handler_material_recovery", "handler_depot_recovery"]:
 		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
 			return false

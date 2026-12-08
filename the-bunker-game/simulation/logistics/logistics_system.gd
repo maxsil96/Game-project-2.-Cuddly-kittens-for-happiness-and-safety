@@ -301,6 +301,19 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 		return {"reason": "EQUIPMENT NOT AUTHORIZED"}
 	return {"reason": "", "drone": selected}
 
+# Narrow shared inspection work state for automatic supervision. No
+# scheduler or new order source: routine and explicit evidence both count.
+func inspection_activity(target: String) -> String:
+	if _rota.has_pending_for(target):
+		return "AWAITING REPORT"
+	for report in _pending_services:
+		if report.kind == INSPECT and report.target == target:
+			return "AWAITING REPORT"
+	for mission in _missions.values():
+		if mission.kind == INSPECT and mission.target == target and mission.remaining > mission_return_seconds(mission):
+			return "ASSIGNED"
+	return ""
+
 # Detached operator-facing availability; never reserves a drone or advances
 # time. Do not expose the internal candidate identity as an assignment.
 func service_availability(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:

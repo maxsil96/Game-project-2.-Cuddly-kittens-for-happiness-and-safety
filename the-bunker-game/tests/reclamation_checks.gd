@@ -4,6 +4,7 @@ const Plant = preload("res://simulation/logistics/reclamation_system.gd")
 const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
+const Fleet = preload("res://simulation/logistics/logistics_system.gd")
 const E := "ELECTRICAL"
 const T := "ELECTRONIC"
 const M := "MECHANICAL"
@@ -309,6 +310,7 @@ static func run_station(check: Callable) -> void:
 	_check_return_lot(check)
 	_check_external_service(check)
 	_check_delayed_inspection_authorization(check)
+	_check_telemetry_investigation(check)
 
 
 # Isolated real station, actual power and existing handler/receiving paths.
@@ -656,3 +658,123 @@ static func _check_delayed_inspection_authorization(check: Callable) -> void:
 		var machine: Dictionary = state.reclamation.export_state().machines[target]
 		check.call(not machine.tooling_fault and machine.primary_fault and machine.external.outcomes.get("REPAIR", {}).get("success", false), "Newly authorized repair clears tooling only")
 	session.free()
+
+
+# Real station, shared inspection acquisition/receipt and material-free repair.
+static func _check_telemetry_investigation(check: Callable) -> void:
+	var session := Session.new()
+	var state := session.state
+	var target := Plant.RCL
+	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1), "Telemetry fixture supplies reclamation")
+	check.call(session.reclamation_command("disable", target).accepted and state.reclamation.fail_telemetry_for_scenario(), "Independent telemetry fixture while intentionally disabled")
+	state.refresh_communications_power()
+	state.advance(10.0)
+	check.call(state.rcl_investigation_reading().is_empty(), "Intentional shutdown cannot initiate investigation")
+	check.call(state.electrical.set_connected("FDR-02", false) and state.electrical.assign_consumer(target, "FDR-02") and session.reclamation_command("enable", target).accepted, "Telemetry fixture with shed supply")
+	state.advance(10.0)
+	check.call(state.rcl_investigation_reading().is_empty(), "Shed supply cannot initiate investigation")
+	check.call(state.electrical.assign_consumer(target, Plant.DEFAULT_FEEDER), "Restore independent RCL supply")
+	state.refresh_communications_power()
+	var start := state.scenario_seconds()
+	check.call(state.rcl_investigation_reading().get("phase") == "CONFIRMING" and not state.reclamation_readings().equipment[target].reporting and state.reclamation.local_coverage(target) and not state.equipment_service_authorization("REPAIR", target, start), "Powered loss is observed symptom, not diagnosis or primary fault")
+	var pre := state.export_state()
+	var copy := State.new()
+	var problem := copy.restore_candidate(pre)
+	check.call(problem.is_empty(), "Telemetry confirmation restores: " + problem)
+	var bad := pre.duplicate(true)
+	bad.rcl_investigation = {}
+	check.call(State.new().restore_candidate(bad) == "INCONSISTENT RCL INVESTIGATION", "Reject missing powered-loss incident")
+	# A separate branch tests capacity loss before dispatch and retry on
+	# restoration, without inventing a reservation while waiting.
+	if problem.is_empty():
+		check.call(copy.electrical.assign_consumer(Fleet.INSPECTION_BAY, "FDR-02"), "Unavailable inspection bay fixture")
+		copy.refresh_communications_power()
+		copy.advance(5.0)
+		var waiting := copy.export_state()
+		check.call(copy.rcl_investigation_reading().get("phase") == "AWAITING CAPACITY" and waiting.logistics.next_order == pre.logistics.next_order, "Confirmed investigation waits without committing a drone")
+		var waiting_copy := State.new()
+		check.call(waiting_copy.restore_candidate(waiting).is_empty(), "Capacity-wait incident restores")
+		check.call(copy.electrical.assign_consumer(Fleet.INSPECTION_BAY, Fleet.DEFAULT_FEEDER), "Restore dispatch supply")
+		copy.refresh_communications_power()
+		check.call(copy.logistics.inspection_activity(target) == "ASSIGNED", "Waiting investigation uses restored inspection capacity")
+	# The machinery can still process damaged material; no live job readout.
+	check.call(state.reclamation.deposit_damaged_components(M, 5).accepted == 5, "Controlled scrap input during telemetry outage")
+	state.refresh_communications_power()
+	state.advance(4.0)
+	check.call(state.rcl_investigation_reading().get("phase") == "CONFIRMING" and state.logistics.inspection_activity(target).is_empty(), "No auto inspection before confirmation deadline")
+	state.advance(1.0)
+	var assigned := state.export_state()
+	check.call(state.rcl_investigation_reading().get("phase") == "ASSIGNED" and state.logistics.inspection_activity(target) == "ASSIGNED" and not state.reclamation_readings().equipment[target].has("work"), "Confirmed loss dispatches one real inspection while hiding live work")
+	if state.logistics.inspection_activity(target) != "ASSIGNED":
+		session.free()
+		return
+	var order: int = assigned.logistics.next_order
+	check.call(not session.equipment_service_command("INSPECT", target).accepted and state.export_state() == assigned, "Manual request cannot duplicate auto assignment")
+	copy = State.new()
+	problem = copy.restore_candidate(assigned)
+	check.call(problem.is_empty(), "Assigned investigation restores: " + problem)
+	# Receive the actual physical acquisition only after inspection reporting returns.
+	check.call(state.electrical.assign_consumer(Fleet.INSPECTION_BAY, "FDR-02"), "Isolate only inspection reporting")
+	state.refresh_communications_power()
+	state.advance(40.0)
+	var pending := state.export_state()
+	check.call(state.reclamation.service_evidence(target).last.is_empty() and state.logistics.inspection_activity(target) == "AWAITING REPORT" and not state.equipment_service_authorization("REPAIR", target, state.scenario_seconds()), "Pending physical diagnosis cannot authorize repair")
+	check.call(pending.reclamation.raw[M] == 0 and pending.reclamation.credit[M] == 3, "Independent machinery processes material despite missing telemetry")
+	copy = State.new()
+	problem = copy.restore_candidate(pending)
+	check.call(problem.is_empty(), "Pending investigation restores: " + problem)
+	check.call(state.electrical.assign_consumer(Fleet.INSPECTION_BAY, Fleet.DEFAULT_FEEDER), "Restore inspection reporting")
+	state.refresh_communications_power()
+	state.advance(1.0)
+	check.call(state.reclamation.service_evidence(target).last.get("finding") == Plant.TELEMETRY_FINDING and state.rcl_investigation_reading().get("phase") == "ASSESSED", "Received physical diagnosis authorizes applicable reporting repair")
+	if problem.is_empty():
+		check.call(copy.electrical.assign_consumer(Fleet.INSPECTION_BAY, Fleet.DEFAULT_FEEDER), "Restore copied inspection reporting")
+		copy.refresh_communications_power()
+		copy.advance(1.0)
+		check.call(copy.export_state() == state.export_state(), "Pending report restored continuation is deterministic")
+	state.advance(65.0)
+	check.call(state.export_state().logistics.next_order == order and state.rcl_investigation_reading().get("phase") == "ASSESSED", "Unresolved diagnosis does not cause repeated inspections")
+	var repair := session.equipment_service_command("REPAIR", target)
+	check.call(repair.accepted, "Operator authorizes material-free reporting module repair")
+	if not repair.accepted:
+		session.free()
+		return
+	state.advance(40.0)
+	var restored := state.export_state()
+	check.call(not restored.reclamation.rcl_telemetry.fault and state.reclamation_readings().equipment[target].reporting and state.rcl_investigation_reading().is_empty() and state.reclamation.service_evidence(target).outcomes.get("REPAIR", {}).get("success", false), "External repair restores only reporting path and closes incident")
+	copy = State.new()
+	check.call(copy.restore_candidate(restored).is_empty(), "Completed telemetry repair restores with physical clear")
+	# A distinct transient outage clears before confirmation and does not
+	# dispatch another inspection. A later real loss starts a fresh incident.
+	check.call(state.reclamation.fail_telemetry_for_scenario(), "Second telemetry outage")
+	state.refresh_communications_power()
+	state.advance(2.0)
+	check.call(state.reclamation.restore_telemetry_for_scenario(state.scenario_seconds()), "Transient telemetry restoration")
+	state.refresh_communications_power()
+	state.advance(5.0)
+	check.call(state.rcl_investigation_reading().is_empty() and state.export_state().logistics.next_order == restored.logistics.next_order, "Transient recovery closes incident without dispatch")
+	check.call(state.reclamation.fail_telemetry_for_scenario(), "Third telemetry outage")
+	state.refresh_communications_power()
+	state.advance(5.0)
+	var fresh := state.export_state()
+	check.call(state.logistics.inspection_activity(target) == "ASSIGNED" and fresh.logistics.next_order == restored.logistics.next_order + 1, "New outage starts distinct inspection")
+	check.call(state.reclamation.restore_telemetry_for_scenario(state.scenario_seconds()), "Reporting recovers during assigned travel")
+	state.refresh_communications_power()
+	state.advance(40.0)
+	check.call(state.rcl_investigation_reading().is_empty() and state.reclamation.service_evidence(target).last.get("finding") == "NO COVERED FAULT", "Already dispatched inspection acquires actual restored condition")
+	session.free()
+
+	# Local work independently completes despite a missing reporting module.
+	# Its physical result must not appear as newly received live evidence.
+	var plant := Plant.new()
+	check.call(plant.fail_telemetry_for_scenario() and plant.fail_for_scenario(target), "Independent local recovery during telemetry loss")
+	var stored := _counts(100)
+	var allowance := _counts(0)
+	for second in range(35):
+		check.call(_tick(plant, stored, allowance, second), "Supplied hidden local recovery interval")
+	var hidden := plant.export_state()
+	var reading := plant.local_inspection_reading(target, _supply(plant))
+	check.call(not hidden.machines[target].primary_fault and hidden.machines[target].repair_at == 35 and not reading.reporting and reading.last.is_empty() and plant.service_assessment(target).repair.is_empty(), "Hidden local recovery does not forge received telemetry")
+	check.call(plant.restore_telemetry_for_scenario(35), "Restore independent owner telemetry")
+	plant.observe_telemetry(plant.requested_kw(target))
+	check.call(plant.service_assessment(target).repair.get("completed_at") == 35, "Restored reporting receives actual original local repair timestamp")

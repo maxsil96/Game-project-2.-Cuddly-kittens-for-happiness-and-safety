@@ -82,7 +82,7 @@ var _comms_traffic: Dictionary = {"interval_end": -1, "uplinks": {}}
 # Production composition by default; tests may inject deterministic scenarios.
 func _init(scenario_fixture: RefCounted = null) -> void:
 	# Weak reference avoids a station/warehouse lifetime cycle.
-	var station_ref := weakref(self)
+	var station_ref: WeakRef = weakref(self)
 	warehouse.bind_receipt_guard(func(category: String, units: int, serial: int) -> bool:
 		var station: Variant = station_ref.get_ref()
 		return station != null and station._allow_warehouse_receipt(category, units, serial))

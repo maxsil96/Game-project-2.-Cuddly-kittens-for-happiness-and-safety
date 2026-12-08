@@ -413,6 +413,7 @@ static func _check_emergency_repair(check: Callable) -> void:
 	_check_handler_material_delivery(check, true, 4)
 	_check_depot_failed_return(check)
 	_check_recoverable_depot_fixture(check)
+	_check_total_logistics_collapse(check)
 	_check_queued_repair_jobs(check)
 	_check_oldest_fulfillable_job(check)
 	_check_protected_emergency(check, false)
@@ -840,6 +841,123 @@ static func _check_recoverable_depot_fixture(check: Callable) -> void:
 	check.call(state.warehouse.reclamation_capacity_inputs().stored[category] >= State.Warehouse.REPLACEMENT_UNITS, "Recovered warehouse resumes actual reclamation replenishment")
 	session.free()
 
+# A real recoverable collapse of the installed logistics owners. Faults
+# and losses are injected only at entry. All subsequent recovery uses
+# normal commands, actual supplied work and the station timeline.
+static func _check_total_logistics_collapse(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	var state := session.state
+	var category := State.Warehouse.REPLACEMENT_CATEGORY
+	var handler := State.Warehouse.REPLACEMENT_TARGET
+	var rack: String = State.Warehouse.RACK_IDS[State.Warehouse.Inventory.CATEGORIES.find(category)]
+	var powered := state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1)
+	check.call(powered and state.warehouse.set_stored_for_scenario(category, 0) and state.warehouse.fail_replacement_for_scenario(), "Collapse starts with real replacement fault and empty mechanical rack")
+	for target in [State.Warehouse.DISPATCH, rack, State.Warehouse.RECEIVING]:
+		check.call(state.warehouse.fail_external_equipment_for_scenario(target), "Collapse faults ordinary machinery " + target)
+	for target in [State.Reclamation.IMP, State.Reclamation.RCL]:
+		check.call(state.reclamation.fail_for_scenario(target) and state.reclamation.fail_for_scenario(target, true), "Collapse faults plant mechanism and tooling " + target)
+	var fleet := state.logistics.export_state()
+	for bay in Logistics.BAY_IDS:
+		for id in fleet.bays[bay].slots:
+			check.call(state.logistics.strand_drone_for_scenario(id) and state.logistics.lose_disabled_drone_for_scenario(id), "Collapse removes fleet identity " + id)
+		check.call(state.logistics.damage_bay_for_scenario(bay), "Collapse damages bay " + bay)
+	state.refresh_communications_power()
+	var collapsed := state.export_state()
+	var repair_slot := Logistics.slot_target(Logistics.REPAIR_BAY, 0)
+	var inspection_slot := Logistics.slot_target(Logistics.INSPECTION_BAY, 0)
+	check.call(collapsed.logistics.drones.is_empty() and not session.logistics_command("build", repair_slot).accepted and not session.equipment_service_command("EMERGENCY", handler).accepted and state.export_state() == collapsed, "No usable drones or phantom recovery actions before protected restoration")
+	var copy := State.new(Fixture.new())
+	var problem := copy.restore_candidate(collapsed)
+	check.call(problem.is_empty(), "Collapsed station restores: " + problem)
+	state.advance(299.0)
+	var prior := state.export_state()
+	check.call(prior.logistics.bays[Logistics.REPAIR_BAY].condition == Logistics.INOPERATIVE and prior.logistics.bays[Logistics.INSPECTION_BAY].condition == Logistics.INOPERATIVE and prior.logistics.drones.is_empty(), "Minimum fleet recovery cannot complete early")
+	state.advance(1.0)
+	var restored := state.export_state()
+	check.call(restored.logistics.bays[Logistics.REPAIR_BAY].condition == Logistics.MINIMUM and restored.logistics.bays[Logistics.INSPECTION_BAY].condition == Logistics.MINIMUM and restored.logistics.drones.is_empty(), "Powered minimum bay restoration works without drones or warehouse stock")
+	if problem.is_empty():
+		for second in range(30):
+			copy.advance(10.0)
+		check.call(copy.export_state() == restored, "Collapsed station bulk and split restoration agree")
+	var building := session.logistics_command("build", inspection_slot).accepted and session.logistics_command("build", repair_slot).accepted
+	check.call(building, "Operator can build replacement fleets through minimum bay capability")
+	if not building:
+		session.free()
+		return
+	var ordinary := session.equipment_service_command(Logistics.REPAIR, handler)
+	check.call(ordinary.accepted and not state.material_order.has_order(), "Ordinary authorization waits behind empty and inaccessible rack")
+	state.advance(299.0)
+	check.call(state.logistics.export_state().drones.is_empty(), "Fleet construction does not deliver early")
+	state.advance(1.0)
+	var built := state.export_state()
+	var drone: String = built.logistics.bays[Logistics.REPAIR_BAY].slots[0]
+	check.call(built.logistics.drones.size() == 2 and not drone.is_empty() and built.logistics.drones.get(drone, {}).get("endurance") == 0 and not session.equipment_service_command("EMERGENCY", handler).accepted, "New drone has no retroactive charging or emergency endurance")
+	if drone.is_empty():
+		session.free()
+		return
+	var combined_duration := Logistics.DEPOT_PICKUP_AT + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS + Logistics.DELIVERY_SCRAP_RETURN_SECONDS
+	var charge_seconds := ceili(float(combined_duration) / Logistics.CHARGE_PER_SECOND)
+	state.advance(float(charge_seconds - 1))
+	var undercharged := state.export_state()
+	check.call(undercharged.logistics.drones[drone].endurance == (charge_seconds - 1) * Logistics.CHARGE_PER_SECOND and not session.equipment_service_command("EMERGENCY", handler).accepted and state.export_state() == undercharged, "Emergency route rejects insufficient full-itinerary endurance without mutation")
+	state.advance(1.0)
+	var before := state.export_state()
+	var dispatched := session.equipment_service_command("EMERGENCY", handler)
+	check.call(dispatched.accepted and dispatched.get("drone") == drone and dispatched.get("supply_source") == Logistics.SOURCE_DEPOT and dispatched.get("job_id") == ordinary.get("job_id"), "One rebuilt repair drone uses protected depot supply and supersedes queued intent")
+	if not dispatched.accepted:
+		session.free()
+		return
+	var launched := state.export_state()
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(launched)
+	check.call(problem.is_empty(), "Rebuilt-fleet emergency mission restores: " + problem)
+	state.advance(float(combined_duration - 1))
+	var approach := state.export_state()
+	check.call(approach.logistics.missions.get(drone, {}).get("remaining") == 1 and approach.logistics.drones[drone].endurance == before.logistics.drones[drone].endurance - combined_duration + 1 and approach.delivery_scrap.get("phase") == "UNLOADED", "Combined route spends real endurance and deposits scrap before final approach")
+	state.advance(1.0)
+	var recovered := state.export_state()
+	check.call(not recovered.logistics.missions.has(drone) and recovered.logistics.drones[drone].endurance == before.logistics.drones[drone].endurance - combined_duration and not recovered.warehouse.faults[handler] and not state.emergency_material.has_order() and not state.repair_jobs.has_jobs(), "Recovered handler and drone return at exact endurance boundary")
+	check.call(recovered.emergency_material.depot_input == State.Warehouse.REPLACEMENT_UNITS and recovered.emergency_material.depot_returned == 0 and recovered.delivery_scrap.get("accepted", -1) + recovered.delivery_scrap.get("diverted", -1) == State.Warehouse.REPLACEMENT_UNITS and recovered.warehouse.replacement_scrap == 0, "One strategic lot installed and exactly one removed lot retired")
+	for target in [State.Reclamation.IMP, State.Reclamation.RCL]:
+		var machine: Dictionary = recovered.reclamation.machines[target]
+		check.call(not machine.primary_fault and not machine.tooling_fault and machine.tooling_restored_at >= 0 and machine.repair_at >= machine.tooling_restored_at, "Plant independently restores tooling then primary machinery " + target)
+	if problem.is_empty():
+		for second in range(combined_duration):
+			copy.advance(1.0)
+		check.call(copy.export_state() == recovered, "Combined emergency, collection and protected plant recovery deterministic after restore")
+	for target in [State.Warehouse.DISPATCH, rack, State.Warehouse.RECEIVING]:
+		var inspection_requested := false
+		var repair_requested := false
+		for attempt in range(100):
+			if session.equipment_service_command(Logistics.REPAIR, target).accepted:
+				repair_requested = true
+				break
+			if not inspection_requested:
+				inspection_requested = session.equipment_service_command(Logistics.INSPECT, target).accepted
+			state.advance(5.0)
+		check.call(repair_requested, "Rebuilt fleet authorizes recovery of " + target)
+		if not repair_requested:
+			session.free()
+			return
+		state.advance(float(Logistics.MISSION_SECONDS))
+		check.call(not state.warehouse.export_state().faults[target], "Rebuilt fleet restores " + target)
+	for attempt in range(180):
+		if state.warehouse.reclamation_capacity_inputs().stored[category] >= State.Warehouse.REPLACEMENT_UNITS:
+			break
+		state.advance(10.0)
+	check.call(state.warehouse.reclamation_capacity_inputs().stored[category] >= State.Warehouse.REPLACEMENT_UNITS, "Collapsed logistics returns to actual mechanical replenishment")
+	var settled := state.export_state()
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(settled)
+	check.call(problem.is_empty(), "Recovered logistics snapshot restores: " + problem)
+	if problem.is_empty():
+		state.advance(600.0)
+		for second in range(60):
+			copy.advance(10.0)
+		check.call(copy.export_state() == state.export_state(), "Recovered logistics ten-minute bulk and split unattended continuation agree")
+		check.call(not state.repair_jobs.has_jobs() and not state.emergency_material.has_order() and state.export_state().delivery_scrap == settled.delivery_scrap and state.warehouse.replacement_scrap_units() == 0, "Unattended recovery does not repeat installation or scrap handoff")
+	session.free()
+
 static func _check_handler_material_delivery(check: Callable, emergency: bool, depot_stock: int = -1) -> void:
 	var session := Session.new(Fixture.new())
 	var state := session.state
@@ -995,7 +1113,10 @@ static func _check_combined_delivery_scrap(check: Callable, snapshot: Dictionary
 	if not problem.is_empty():
 		return
 	_bay_outage(state, dock, false)
-	check.call(state.reclamation.set_enabled(State.Reclamation.IMP, false) and state.reclamation.set_enabled(State.Reclamation.RCL, false), "Combined collection isolates powered reclamation")
+	for id in [State.Reclamation.IMP, State.Reclamation.RCL]:
+		var machine: Dictionary = state.reclamation.export_state().machines[id]
+		if machine.enabled and not machine.shutdown:
+			check.call(state.reclamation.set_enabled(id, false), "Combined collection isolates powered reclamation " + id)
 	state.refresh_communications_power()
 	state.advance(9.0)
 	check.call(state.export_state().delivery_scrap.is_empty() and state.warehouse.replacement_scrap_units() == 0, "No scrap before supplied installation")

@@ -58,8 +58,7 @@ var _reclamation_production := true
 # serial also identifies the warehouse's capacity reservation.
 const RECLAMATION_TRANSIT_SECONDS := 8
 var _reclamation_transfer: Dictionary = {}
-# One bounded category lot at the passive return terminal. Explicit fixtures
-# and actual recovered assemblies share the same timed IMP-01 acceptance.
+# Isolated powered IMP-01 fixture terminal; no production drone cargo.
 const RETURN_LOT_CAPACITY := Warehouse.Inventory.CAPACITY
 var _reclamation_return: Dictionary = {}
 # Latest successful BT-01 replacement and its recovered lot. Retain the
@@ -327,13 +326,9 @@ func _valid_reclamation_transfer(cargo: Dictionary) -> bool:
 	return not receipt.has("source_serial") or (cargo.remaining == 0 and receipt == {"category": cargo.category, "units": cargo.units, "source_serial": cargo.serial})
 
 # Explicit test source at the terminal, not a gameplay material generator.
-# A busy terminal rejects the next lot without taking ownership. The
-# staged lot includes any reserved chunk until the timed handoff completes.
+# Isolated powered intake fixture only. Real drone cargo bypasses this
+# terminal. Reject a second staged lot; retain claimed units until handoff.
 func stage_reclamation_return_for_scenario(category: String, units: int) -> bool:
-	return _stage_reclamation_return(category, units)
-
-# Isolated powered intake fixture only; real drone cargo bypasses it.
-func _stage_reclamation_return(category: String, units: int) -> bool:
 	if not _reclamation_production or category not in Reclamation.CATEGORIES or units < 1 or units > RETURN_LOT_CAPACITY or not _reclamation_return.is_empty() or not reclamation.handoff_claim(Reclamation.IMP).is_empty():
 		return false
 	_reclamation_return = {"category": category, "units": units, "claim": {}}
@@ -1798,8 +1793,11 @@ func _valid_handler_delivery_boundary(order: Dictionary, saved_logistics: Dictio
 			var wait_finished := now >= Logistics.mission_work_end(mission) + Logistics.DELIVERY_WAIT_SECONDS
 			if mission.has("delivery_route") != (accepted_delivery and wait_finished):
 				return false
-			if mission.get("delivery_route") == Logistics.DELIVERY_ROUTE_SCRAP and order.phase != MaterialOrder.LOCAL_CONSUMED:
-				return false
+			if mission.has("delivery_route"):
+				var deadline := Logistics.mission_work_end(mission) + Logistics.DELIVERY_WAIT_SECONDS
+				var installed_by_deadline := order.phase == MaterialOrder.LOCAL_CONSUMED and warehouse.valid_local_replacement_custody(order.diagnosis_at, true, deadline)
+				if (mission.delivery_route == Logistics.DELIVERY_ROUTE_SCRAP) != installed_by_deadline:
+					return false
 			if order.supply_source != Logistics.SOURCE_ORDINARY:
 				if order.phase == MaterialOrder.FAILED_RETURN and mission.remaining <= Logistics.RETURN_SECONDS:
 					return false

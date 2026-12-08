@@ -45,7 +45,7 @@ static func _check_batch_transport(check: Callable) -> void:
 		return
 	check.call(committed.units == 15 and committed.manifest == [{"job_id": a, "units": 5}, {"job_id": c, "units": 10}] and warehouse.outbound_demand(E) == 15 and warehouse.outbound_demand("STRUCTURAL") == 0, "One exact physical warehouse demand for two allocations")
 	var next_job := queue.authorize("TEST-05", "TEST", E, 5, 0, 4)
-	check.call(next_job > 0 and queue.plan_shipment(all_available, 20).is_empty() and order.export_state().order.manifest == committed.manifest, "Later authorization cannot alter committed container")
+	check.call(next_job > 0 and queue.plan_shipment(all_available, 20)[0].id == b and order.export_state().order.manifest == committed.manifest, "Later authorization cannot alter committed container")
 	var now := 0
 	for i in range(120):
 		if order.live_order_status() == Order.STAGED:
@@ -127,7 +127,7 @@ static func run_station(check: Callable) -> void:
 	check.call(before.warehouse.inventory.dispatch[E] == 5 and before.warehouse.demand[E] == 5 and state.warehouse.reclamation_capacity_inputs().allowance[E] == 20, "Dispatch preparation retains stock charge")
 	_restore(state, check, "preparation")
 	var bad := before.duplicate(true)
-	bad.material_order.order.serial += 1
+	bad.material_order.order.serial = before.material_order.next_serial
 	check.call(not State.new().restore_candidate(bad).is_empty(), "Reject mismatched order serial")
 	bad = before.duplicate(true)
 	bad.material_order.order = {}

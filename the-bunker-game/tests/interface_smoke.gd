@@ -2035,10 +2035,10 @@ func _test_weld_tie_debug() -> void:
 			_comms_click(repair_point)
 			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false) and state.material_order.is_repair_order(), "Actual popup authorizes material fulfillment")
 			for second in range(120):
-				if state.material_order.live_order_status() == State.MaterialOrder.CARRIED:
+				if state.material_status_for("BT-01") == State.MaterialOrder.CARRIED:
 					break
 				session.advance(1.0)
-			check(state.material_order.live_order_status() == State.MaterialOrder.CARRIED, "Material fulfillment dispatches actual repair")
+			check(state.material_status_for("BT-01") == State.MaterialOrder.CARRIED, "Material fulfillment dispatches actual repair")
 			var dispatched_state: Dictionary = state.export_state()
 			app._dispatch(4)
 			_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])

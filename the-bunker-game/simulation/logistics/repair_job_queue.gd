@@ -1,7 +1,7 @@
 extends RefCounted
 ## Authorized component work, independent of physical material/mission custody.
-## One bound shipment and multiple waiting jobs. No drone, stock
-## reservation or shipment is created by authorization itself.
+## Waiting jobs, one outbound shipment and independent assigned lots.
+## Authorization itself does not reserve stock or fleet capacity.
 const SERIAL_LIMIT := 2147483647
 const MAX_JOBS := 16
 const CONTACT := "CONTACT_REPLACEMENT"
@@ -32,7 +32,7 @@ func plan_shipment(available: Dictionary, capacity: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var category := ""
 	var remaining := 0
-	if capacity <= 0 or not bound_jobs().is_empty():
+	if capacity <= 0:
 		return result
 	for job in _jobs:
 		if job.lot_serial != 0:
@@ -95,7 +95,7 @@ func bind_shipment(ids: Array, serial: int) -> bool:
 			return false
 		previous = id
 	for job in _jobs:
-		if job.lot_serial > 0 and job.id not in ids:
+		if job.lot_serial == serial and job.id not in ids:
 			return false
 	# Only a singleton can be rebound for the existing emergency conversion.
 	if selected.size() > 1:
@@ -122,20 +122,18 @@ func restore_state(snapshot: Dictionary, start: int, now: int) -> bool:
 	var previous_id := 0
 	var previous_time := start
 	var targets := {}
-	var bound_serial := 0
-	var bound_category := ""
-	var bound_units := 0
+	var groups := {}
 	for job in snapshot.jobs:
 		if not job is Dictionary or job.size() != 8 or not job.get("id") is int or job.id <= previous_id or job.id >= snapshot.next_id or not job.get("target") is String or job.target.is_empty() or targets.has(job.target) or not job.get("procedure") is String or job.procedure.is_empty() or not job.get("category") is String or job.category.is_empty() or not job.get("units") is int or job.units < 1 or job.units > 20 or not job.get("diagnosis_at") is int or not job.get("requested_at") is int or job.diagnosis_at < start or job.diagnosis_at > job.requested_at or job.requested_at < previous_time or job.requested_at > now or not job.get("lot_serial") is int or job.lot_serial < 0 or job.lot_serial >= SERIAL_LIMIT:
 			return false
 		if job.lot_serial > 0:
-			if bound_serial != 0 and (job.lot_serial != bound_serial or job.category != bound_category):
+			var group: Dictionary = groups.get(job.lot_serial, {"category": job.category, "units": 0})
+			if group.category != job.category:
 				return false
-			bound_serial = job.lot_serial
-			bound_category = job.category
-			bound_units += int(job.units)
-			if bound_units > 20:
+			group.units += int(job.units)
+			if group.units > 20:
 				return false
+			groups[job.lot_serial] = group
 		targets[job.target] = true
 		previous_id = job.id
 		previous_time = job.requested_at

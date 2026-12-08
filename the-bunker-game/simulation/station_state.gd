@@ -47,8 +47,13 @@ var logistics := Logistics.new([Electrical.TIE_SERVICE_TARGET] + Warehouse.EXTER
 var warehouse := Warehouse.new(SCENARIO_START_SECONDS)
 var reclamation := Reclamation.new(SCENARIO_START_SECONDS)
 # Temporary integration boundary, not a player setting or saved truth.
-# Only isolated developer fixtures may produce before real receipt claims exist.
+# Real export/receipt coordination is exercised in isolated scenarios first.
 var _reclamation_preview := false
+# One tracked consignment on the captive interfacility carrier. Physical
+# custody belongs here from EXP release until RCV acceptance. The source
+# serial also identifies the warehouse's capacity reservation.
+const RECLAMATION_TRANSIT_SECONDS := 8
+var _reclamation_transfer: Dictionary = {}
 var actual_orbits: OrbitCatalogue
 var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
@@ -150,10 +155,17 @@ func _collect_communications_requests() -> Array[Dictionary]:
 	# Admit new handling tasks at the solved readiness boundary, then submit
 	# any higher work demand before integrating the next elapsed interval.
 	var now := scenario_seconds()
-	var warehouse_changed := not warehouse.can_skip_idle_reconcile(now) and warehouse.reconcile_supply(warehouse_allocation(), now)
-	var capacity := warehouse.reclamation_capacity_inputs()
-	var reconciled := reclamation.reconcile(capacity.stored, capacity.allowance, reclamation_allocation(), now, _reclamation_preview)
+	var skip_warehouse := warehouse.can_skip_idle_reconcile(now)
+	var warehouse_supply := {} if skip_warehouse and not _reclamation_preview else warehouse_allocation()
+	var warehouse_changed := not skip_warehouse and warehouse.reconcile_supply(warehouse_supply, now)
+	if _reclamation_preview and _reconcile_reclamation_receipt(warehouse_supply):
+		warehouse_changed = true
+	var capacity := _reclamation_capacity_inputs()
+	var plant_supply := reclamation_allocation()
+	var reconciled := reclamation.reconcile(capacity.stored, capacity.allowance, plant_supply, now, _reclamation_preview)
 	assert(reconciled, "Invalid reclamation capacity or readiness")
+	if _reclamation_preview and _reclamation_transfer.is_empty() and _endpoint_supplied(Reclamation.EXP, reclamation.requested_kw(Reclamation.EXP), plant_supply):
+		reclamation.begin_export()
 	var reclamation_changed := false
 	for request in requests:
 		if request.id in Reclamation.IDS and request.requested_kw != reclamation.requested_kw(request.id):
@@ -191,8 +203,71 @@ func reclamation_allocation() -> Dictionary:
 		allocation[id] = electrical.consumer_delivered_kw(id)
 	return allocation
 
+func _endpoint_supplied(id: String, request: float, allocation: Dictionary) -> bool:
+	return request > 0.0 and float(allocation.get(id, 0.0)) + Reclamation.EPS >= request
+
+func _expected_reclamation_receipt() -> Dictionary:
+	if _reclamation_transfer.is_empty():
+		return {}
+	return {"category": _reclamation_transfer.category, "units": _reclamation_transfer.units, "source_serial": _reclamation_transfer.serial}
+
+func _matching_reclamation_receipt() -> bool:
+	return not _reclamation_transfer.is_empty() and warehouse.receiving_handoff() == _expected_reclamation_receipt()
+
+# Warehouse's allowance already charges a matching receiver reservation.
+# Charge unreserved cargo externally, but never subtract it a second time.
+func _reclamation_capacity_inputs() -> Dictionary:
+	var capacity := warehouse.reclamation_capacity_inputs()
+	if not _reclamation_transfer.is_empty() and not _matching_reclamation_receipt():
+		capacity.allowance[_reclamation_transfer.category] -= _reclamation_transfer.units
+	return capacity
+
+func _reconcile_reclamation_receipt(allocation: Dictionary) -> bool:
+	if _reclamation_transfer.is_empty() or int(_reclamation_transfer.remaining) > 0:
+		return false
+	# A canceled receipt restores the external claim immediately. A
+	# different receipt (even identical category/quantity) is not ours.
+	if _matching_reclamation_receipt():
+		return false
+	if not _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), allocation):
+		return false
+	return warehouse.begin_receipt(_reclamation_transfer.category, _reclamation_transfer.units, _reclamation_transfer.serial)
+
+func _advance_reclamation_transfer(receipt_at_start: bool) -> void:
+	if not _reclamation_transfer.is_empty():
+		# Warehouse advance can complete an existing receipt but cannot
+		# cancel or admit one. Only the matching interval-start reservation
+		# disappearing during this call is physical acceptance.
+		if receipt_at_start and warehouse.receiving_handoff().is_empty():
+			_reclamation_transfer = {}
+		elif int(_reclamation_transfer.remaining) > 0:
+			_reclamation_transfer.remaining -= 1
+	# Capture a newly released cargo only after advancing any old record.
+	# The carrier spends its first travel second in the next interval.
+	if not _reclamation_transfer.is_empty():
+		return
+	var ready := reclamation.ready_handoff(Reclamation.EXP)
+	if ready.is_empty():
+		return
+	var released := reclamation.accept_handoff(Reclamation.EXP, ready)
+	assert(released, "Reclamation export identity changed during release")
+	if released:
+		_reclamation_transfer = {"category": ready.category, "units": ready.units,
+			"serial": ready.serial, "remaining": RECLAMATION_TRANSIT_SECONDS}
+
 func reclamation_readings() -> Dictionary:
-	return reclamation.readings(reclamation_allocation(), _reclamation_preview)
+	var result := reclamation.readings(reclamation_allocation(), _reclamation_preview)
+	# Endpoint telemetry is necessary for the transfer register. No
+	# invented carrier reports when both endpoints are unpowered.
+	var reporting: bool = result.equipment[Reclamation.EXP].reporting or _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_allocation())
+	result["transfer"] = {"reporting": reporting}
+	if reporting:
+		result.transfer["phase"] = "IDLE" if _reclamation_transfer.is_empty() else ("IN TRANSIT" if _reclamation_transfer.remaining > 0 else ("RECEIVING" if _matching_reclamation_receipt() else "WAIT RECEIPT"))
+		if not _reclamation_transfer.is_empty():
+			result.transfer["category"] = _reclamation_transfer.category
+			result.transfer["units"] = _reclamation_transfer.units
+			result.transfer["remaining"] = _reclamation_transfer.remaining
+	return result
 
 # Only a detached fresh developer station may enable pre-transfer production.
 func enable_reclamation_preview_for_scenario() -> bool:
@@ -559,6 +634,7 @@ func advance(seconds: float) -> void:
 			# can change warehouse eligibility or simultaneous-recovery demand.
 			# Restored machinery first participates in the following interval.
 			var external_targets := routine_service_targets()
+			var transfer_receiving: bool = _reclamation_preview and _matching_reclamation_receipt()
 			var warehouse_advanced := warehouse.advance_interval(allocation, scenario_seconds() + 1)
 			assert(warehouse_advanced, "Invalid warehouse interval allocation")
 			if profiler != null:
@@ -566,6 +642,8 @@ func advance(seconds: float) -> void:
 				profiler.begin_scope("reclamation.advance")
 			var reclamation_advanced := reclamation.advance_interval(allocation, scenario_seconds() + 1)
 			assert(reclamation_advanced, "Invalid reclamation interval allocation")
+			if _reclamation_preview:
+				_advance_reclamation_transfer(transfer_receiving)
 			if profiler != null:
 				profiler.end_scope()
 				profiler.begin_scope("logistics.advance")
@@ -669,7 +747,7 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer"]
 
 func export_state() -> Dictionary:
 	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
@@ -683,7 +761,7 @@ func export_state() -> Dictionary:
 		"hf_link": hf_link.export_state(), "satellites": satellites.export_state(),
 		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
 		"logistics": logistics.export_state(), "warehouse": warehouse.export_state(),
-		"reclamation": reclamation.export_state()}
+		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate()}
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
@@ -744,7 +822,11 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID WAREHOUSE STATE"
 	if not reclamation.restore_state(snapshot.reclamation, now):
 		return "INVALID RECLAMATION STATE"
-	var capacity := warehouse.reclamation_capacity_inputs()
+	# Active transfer saves remain an isolated-preview boundary until the
+	# normal production commissioning increment. Reject orphaned claims.
+	if not snapshot.reclamation_transfer.is_empty() or warehouse.receiving_handoff().has("source_serial"):
+		return "UNCOMMISSIONED RECLAMATION TRANSFER OR RECEIPT"
+	var capacity := _reclamation_capacity_inputs()
 	if not reclamation.valid_station_boundary(capacity.stored, capacity.allowance, _reclamation_preview):
 		return "INCONSISTENT RECLAMATION CAPACITY OR PREVIEW CARGO"
 	if not _valid_equipment_service_boundary(snapshot.logistics, now):

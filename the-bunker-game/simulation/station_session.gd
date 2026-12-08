@@ -117,7 +117,7 @@ func start_logistics_debug(preset: String) -> bool:
 		if not candidate.enable_reclamation_preview_for_scenario():
 			return false
 		# Explicit isolated source fixture. Real supplied handoff time and
-		# matching acceptance; no gameplay return generator or export sink.
+		# matching acceptance; output uses the real warehouse transfer. No gameplay return generator.
 		for category in ["ELECTRICAL", "MECHANICAL"]:
 			if candidate.reclamation.begin_return(category, 8) != 8:
 				return false

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Controlled counterpart: no normal-game cargo, station composition or UI.
 const Plant = preload("res://simulation/logistics/reclamation_system.gd")
+const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
 const E := "ELECTRICAL"
@@ -249,10 +250,80 @@ static func run_station(check: Callable) -> void:
 		check.call(session.state != live and session.state.reclamation_readings().production_available,
 			"Reclamation preview enabled only on detached station")
 		session.set_config_paused(false)
-		session.advance(30.0)
-		check.call(session.state.reclamation.committed_output(E) > 0 and session.state.reclamation.export_state().finished[E] > 0,
-			"Reclamation actual station power advances prepared production into staging")
+		_check_transfer(session.state, check)
 		session.set_config_paused(true)
 		check.call(session.end_logistics_debug() and session.state == live and live.export_state() == live_snapshot,
 			"Reclamation developer fixture restores original station exactly")
 	session.free()
+
+
+# Isolated real station, actual power and existing handler/receiving paths.
+# Deliberately inhibit the receiver before the first release, then exercise
+# its claim transfer, outage, cancellation and repeated admission.
+static func _check_transfer(station: State, check: Callable) -> void:
+	var warehouse := station.warehouse
+	check.call(warehouse.set_enabled(Warehouse.RECEIVING, false), "Transfer fixture isolates warehouse receiving")
+	station.refresh_communications_power()
+	for second in range(80):
+		if not station._reclamation_transfer.is_empty():
+			break
+		station.advance(1.0)
+	var cargo: Dictionary = station._reclamation_transfer.duplicate()
+	check.call(not cargo.is_empty(), "Real production releases a carrier consignment")
+	if cargo.is_empty():
+		return
+	var category: String = cargo.category
+	var units: int = cargo.units
+	var serial: int = cargo.serial
+	var initial_stored: int = warehouse.reclamation_capacity_inputs().stored[category]
+	check.call(cargo.remaining == State.RECLAMATION_TRANSIT_SECONDS and units > 0 and units <= 10,
+		"Export release starts full transit time and bounded cargo")
+	check.call(not State.new().restore_candidate(station.export_state()).is_empty(),
+		"Active isolated reclamation carrier cannot enter a normal save")
+	var allowance: Dictionary = warehouse.reclamation_capacity_inputs()
+	check.call(station._reclamation_capacity_inputs().allowance[category] == allowance.allowance[category] - units,
+		"In-transit cargo retains its external warehouse capacity claim")
+	station.advance(float(State.RECLAMATION_TRANSIT_SECONDS - 1))
+	check.call(station._reclamation_transfer.get("remaining") == 1 and warehouse.receiving_handoff().is_empty(),
+		"Transit spends only subsequent elapsed seconds")
+	station.advance(1.0)
+	check.call(station._reclamation_transfer.get("remaining") == 0 and station._reclamation_transfer.get("serial") == serial
+		and warehouse.receiving_handoff().is_empty(), "Carrier waits at unavailable receiver without losing custody")
+	check.call(warehouse.set_enabled(Warehouse.RECEIVING, true), "Transfer fixture restores receiving")
+	station.refresh_communications_power()
+	var receipt := warehouse.receiving_handoff()
+	check.call(receipt == {"category": category, "units": units, "source_serial": serial},
+		"Receiver reserves only matching identified cargo")
+	check.call(station._reclamation_capacity_inputs().allowance[category] == warehouse.reclamation_capacity_inputs().allowance[category],
+		"Receiver reservation replaces rather than duplicates external claim")
+	if receipt.is_empty():
+		return
+	station.advance(1.0)
+	check.call(warehouse.receiving_handoff() == receipt and station._reclamation_transfer.get("serial") == serial,
+		"First receipt second cannot create physical warehouse custody")
+	check.call(warehouse.set_enabled(Warehouse.RECEIVING, false), "Transfer fixture interrupts receipt")
+	station.refresh_communications_power()
+	station.advance(3.0)
+	check.call(warehouse.receiving_handoff() == receipt and station._reclamation_transfer.get("serial") == serial,
+		"Unavailable receiver freezes receipt with source cargo retained")
+	check.call(warehouse.cancel_handoff(Warehouse.RECEIVING), "Transfer fixture cancels interrupted receipt")
+	station.refresh_communications_power()
+	check.call(warehouse.receiving_handoff().is_empty() and station._reclamation_transfer.get("serial") == serial
+		and station._reclamation_capacity_inputs().allowance[category] == warehouse.reclamation_capacity_inputs().allowance[category] - units,
+		"Canceled receipt restores external claim without losing cargo")
+	check.call(warehouse.set_enabled(Warehouse.RECEIVING, true), "Transfer fixture restores receiver for retry")
+	station.refresh_communications_power()
+	check.call(warehouse.receiving_handoff() == receipt, "Receipt retry uses the same source identity")
+	station.advance(1.0)
+	check.call(warehouse.receiving_handoff() == receipt, "Canceled receipt restarts full receiving duration")
+	station.advance(1.0)
+	check.call(warehouse.receiving_handoff().is_empty() and station._reclamation_transfer.get("serial", -1) != serial
+		and warehouse.reclamation_capacity_inputs().stored[category] == initial_stored,
+		"Actual receipt retires carrier custody exactly once without instantaneous shelving")
+	var stored := false
+	for second in range(80):
+		if int(warehouse.reclamation_capacity_inputs().stored[category]) >= initial_stored + units:
+			stored = true
+			break
+		station.advance(1.0)
+	check.call(stored, "Ordinary warehouse handler shelves received reclamation cargo")

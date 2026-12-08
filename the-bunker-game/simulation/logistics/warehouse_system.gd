@@ -409,8 +409,11 @@ func reclamation_capacity_inputs() -> Dictionary:
 		allowance[category] = _inventory.production_allowance(category)
 	return {"stored": stored, "allowance": allowance}
 
-func begin_receipt(category: String, units: int) -> bool:
-	if not _usable(RECEIVING) or not _inventory.reserve_receipt(category, units):
+func receiving_handoff() -> Dictionary:
+	return _inventory.handoff_job(true)
+
+func begin_receipt(category: String, units: int, source_serial: int = 0) -> bool:
+	if not _usable(RECEIVING) or not _inventory.reserve_receipt(category, units, source_serial):
 		return false
 	_timers[RECEIVING] = handoff_seconds(units)
 	_dirty = true

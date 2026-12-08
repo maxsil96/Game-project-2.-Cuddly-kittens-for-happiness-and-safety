@@ -1,5 +1,5 @@
 extends Control
-## Observed service traffic schematic and preliminary warehouse/reclamation pages.
+## Observed service traffic schematic and shared logistics presentation helpers.
 ## ServiceCenterPage implements the separate live service instrument.
 signal facility_requested(destination: String)
 const Palettes = preload("res://ui/palettes.gd")
@@ -18,7 +18,7 @@ const FACILITIES := {
 const ORDER := ["logistics_reclamation", "logistics_warehouse", "logistics_service"]
 const DESCRIPTIONS := {
 	"logistics_reclamation": ["Receives returned material and strategic reserve feed.", "Processes usable stock for the warehouse."],
-	"logistics_warehouse": ["Stores operational supplies and replacement assemblies.", "Dispatches to the service center and wider station."],
+	"logistics_warehouse": ["Stores operational supplies and replacement assemblies.", "Dispatches supplies through the service center."],
 	"logistics_service": ["Coordinates shared inspection and physical maintenance.", "Houses, maintains and dispatches service units."]
 }
 const CANVAS := Vector2(960, 440)
@@ -40,18 +40,16 @@ const ART := [
 # One shared set of directed centerlines for static tracks and moving glyphs.
 # 0 = overhead cargo, 1 = floor cargo, 2 = service unit.
 const ROUTE_POINTS := [
-	[Vector2(245, 80), Vector2(245, 112)],
-	[Vector2(255, 64), Vector2(480, 64), Vector2(480, 112)],
+	[Vector2(160, 80), Vector2(160, 112)],
 	[Vector2(292, 211), Vector2(340, 211)],
 	[Vector2(620, 211), Vector2(668, 211)],
 	[Vector2(158, 332), Vector2(158, 290)],
-	[Vector2(480, 290), Vector2(480, 332)],
 	[Vector2(746, 290), Vector2(746, 332)],
 	[Vector2(854, 332), Vector2(854, 290)]
 ]
-const ROUTE_KINDS := [0, 0, 0, 0, 1, 1, 2, 2]
-const SERVICE_OUT_ROUTE := 6
-const SERVICE_RETURN_ROUTE := 7
+const ROUTE_KINDS := [0, 0, 0, 1, 2, 2]
+const SERVICE_OUT_ROUTE := 4
+const SERVICE_RETURN_ROUTE := 5
 # Visual timing only: longer routes travel faster, but take longer overall.
 const PREVIEW_BASE_TRAVEL := 0.65
 const PREVIEW_LONG_ROUTE_SPEED := 75.0
@@ -581,7 +579,6 @@ func _draw_overview_body(target: CanvasItem) -> void:
 	# All station-facing transport is depicted as floor guideways. Service
 	# lanes remain distinct through their tint and separate direction labels.
 	_paint_caption(target, Vector2(170, 315), "RETURNS", 13, "muted")
-	_paint_caption(target, Vector2(492, 315), "DISPATCH", 13, "muted")
 	_paint_right(target, Vector2(735, 315), "OUT", 12, "muted")
 	_paint_caption(target, Vector2(866, 315), "RETURN", 12, "muted")
 	_draw_station_activity(target)

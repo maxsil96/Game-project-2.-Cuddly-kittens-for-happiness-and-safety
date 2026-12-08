@@ -46,7 +46,7 @@ Preserve meaningful partial independence between the facilities and distinguish 
 
 ## Warehousing, reclamation and distribution
 
-**Agreed material-cycle direction; standalone warehouse implemented, interfacility integration pending.** The material cycle is warehouse → servicing/consuming equipment → recovered components → reclamation → warehouse. Ordinary strategic depot feedstock enters through reclamation only; surplus recovered components can leave the tracked operational cycle through a successful return to the depot. The exceptional direct emergency repair-drone retrieval from strategic reserves is a recovery path, not a normal warehouse replenishment or production route; see [recoverability](#recoverability). This supersedes direct ordinary depot-to-warehouse replenishment; the existing overview still depicts the old connection until the topology is revised. The warehouse remains able to dispatch accessible existing stock during a reclamation outage. The plant's independent restoration requirement is described under [recoverability](#recoverability).
+**Agreed material-cycle direction; standalone warehouse implemented, interfacility integration pending.** The material cycle is warehouse → servicing/consuming equipment → recovered components → reclamation → warehouse. Ordinary strategic depot feedstock enters through reclamation only; surplus recovered components can leave the tracked operational cycle through a successful return to the depot. The exceptional direct emergency repair-drone retrieval from strategic reserves is a recovery path, not a normal warehouse replenishment or production route; see [recoverability](#recoverability). This supersedes direct ordinary depot-to-warehouse replenishment; the overview now depicts only the depot-to-reclamation route. The warehouse remains able to dispatch accessible existing stock during a reclamation outage. The plant's independent restoration requirement is described under [recoverability](#recoverability).
 
 ### Material categories and repair costs
 
@@ -579,20 +579,18 @@ Apply the [simulation development contract](ARCHITECTURE.md#simulation-developme
 
 The [maintenance mode](MAINTENANCE_INTERFACE.md) convention provides contextual component selection, observed condition, inspection records and servicing requests within equipment instruments (the electrical overview and first production BT-01 servicing integration are implemented; LOGISTICS maintenance-mode coverage remains future work). This document retains authority over servicing ownership, coverage, work and reporting; the maintenance interface specification owns presentation and interaction. The service center remains the shared infrastructure and schedule supervision instrument.
 
-The implemented overview is an equipment-oriented flow schematic with reclamation, warehouse and service center in one row. The currently drawn subordinate strategic depot above reclamation feeds both reclamation and warehouse. The agreed material topology removes the direct depot-to-warehouse link and adds reclamation-to-depot surplus diversion when the material instruments are implemented; retain the distinction between current art and planned flow. The wider station is represented by station-facing activity registers, not another facility. This is a functional topology, not a literal floor plan or a map of individual destinations.
+The implemented overview is an equipment-oriented flow schematic with reclamation, warehouse and service center in one row. The subordinate strategic depot above reclamation connects only to reclamation, with a straight rail centered beneath its label. The warehouse connects to reclamation and the service center only; there is no direct warehouse-to-station dispatch guideway. The depot rail can represent surplus diversion in the reverse direction when actual material transfers are installed; retain the distinction between current art and planned flow. The wider station is represented by station-facing activity registers, not another facility. This is a functional topology, not a literal floor plan or a map of individual destinations.
 
 ### Overview flow and activity
 
-The implemented schematic depicts the following directed relationships; actual material transfers are not yet simulated. Its ordinary material topology is to be updated as the relevant mechanics arrive; the emergency depot-to-repair-recipient route is exceptional service activity, not an ordinary depot-to-warehouse replenishment connection.
+The implemented schematic depicts the following directed relationships; actual material transfers are not yet simulated. The static route table and developer-preview effects share these six paths. The emergency depot-to-repair-recipient route is exceptional service activity, not an ordinary depot-to-warehouse replenishment connection. The supply dispatch activity register remains available for future station-facing deliveries through the service center, not direct warehouse dispatch.
 
 | From | To | Meaning |
 | --- | --- | --- |
 | Strategic depot | Reclamation center | Strategic reserve inputs for processing |
-| Strategic depot | Warehouse | Legacy graphical connection only; remove for the agreed depot-through-reclamation topology |
 | Wider station | Reclamation center | Returned materials and recoverable assemblies |
 | Reclamation center | Warehouse | Recovered or processed usable stock |
 | Warehouse | Service center | Supplies and replacement assemblies for servicing |
-| Warehouse | Wider station | Direct supply dispatches to station systems |
 | Service center | Wider station | Outbound inspection and repair drones |
 | Wider station | Service center | Returning service units |
 

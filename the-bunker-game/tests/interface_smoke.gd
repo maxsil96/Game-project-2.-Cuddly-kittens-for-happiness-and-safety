@@ -2477,12 +2477,17 @@ func _test_logistics_layout() -> void:
 			var alternative := LogisticsPage.facility_art_rect(facility, source_size)
 			check(available.grow(0.01).encloses(alternative) and is_equal_approx(alternative.size.aspect(), source_size.aspect()), "Alternative SVG aspect ratio remains drop-in compatible")
 		check(body.encloses(facility) and not facility.intersects(footer), "Facility target clears anchored chrome")
-	# Repositioned facility boundaries retain all route endpoints.
+	# Ordinary supply flows only through reclamation, warehouse and service.
 	var routes := LogisticsPage.ROUTE_POINTS
 	var facilities := LogisticsPage.FACILITY_RECTS
-	check(routes[0][1].y == facilities[0].position.y and routes[1][2].y == facilities[1].position.y, "Depot routes meet facility top edges")
-	check(routes[2][0].x == facilities[0].end.x and routes[2][1].x == facilities[1].position.x and routes[3][0].x == facilities[1].end.x and routes[3][1].x == facilities[2].position.x, "Interfacility routes meet new side edges")
-	check(routes[4][1].y == facilities[0].end.y and routes[5][0].y == facilities[1].end.y and routes[6][0].y == facilities[2].end.y and routes[7][1].y == facilities[2].end.y, "Station-facing guideways retain facility attachment")
+	var depot := LogisticsPage.DEPOT_RECT
+	check(routes.size() == 6 and LogisticsPage.ROUTE_KINDS == [0, 0, 0, 1, 2, 2], "Overview has only the six agreed routes and matching carrier kinds")
+	check(routes[0] == [Vector2(depot.get_center().x, depot.end.y), Vector2(depot.get_center().x, facilities[0].position.y)], "Single straight depot rail centered below depot label")
+	check(routes[1][0].x == facilities[0].end.x and routes[1][1].x == facilities[1].position.x and routes[2][0].x == facilities[1].end.x and routes[2][1].x == facilities[2].position.x, "Interfacility rails retain facility attachment")
+	check(routes[3][1].y == facilities[0].end.y and routes[LogisticsPage.SERVICE_OUT_ROUTE][0].y == facilities[2].end.y and routes[LogisticsPage.SERVICE_RETURN_ROUTE][1].y == facilities[2].end.y, "Returns and service guideways retain facility attachment")
+	for route in routes:
+		for point in [route[0], route[-1]]:
+			check(not (point.x > facilities[1].position.x and point.x < facilities[1].end.x and point.y in [facilities[1].position.y, facilities[1].end.y]), "No direct depot or station-facing warehouse route")
 	# Straight and bent full-length tracks share a centerline with activity glyphs.
 	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
 		var left := LogisticsPage.offset_rail(points, -2.0)

@@ -38,7 +38,7 @@ static func _total(counts: Dictionary) -> int:
 func _init(start_time: int = 0) -> void:
 	_state = {"raw": _counts(), "prepared": _counts(), "finished": _counts(), "credit": _counts(),
 		"deadline": _counts(-1), "machines": {}, "policy": ["AUTO", "AUTO"],
-		"pair_cursor": [0, 0], "rcl_cursor": 0, "rcl_preferred": true, "export_cursor": 0, "next_handoff": 1}
+		"pair_cursor": [0, 0], "rcl_cursor": 0, "rcl_preferred": true, "export_cursor": 0, "next_handoff": 1, "export_in_flight": {}}
 	for i in range(IDS.size()):
 		_state.machines[IDS[i]] = {"enabled": true, "shutdown": false,
 			"primary_fault": false, "tooling_fault": false, "diagnosed": false,
@@ -196,7 +196,7 @@ func begin_return(category: String, offered: int) -> int:
 	return units
 
 func begin_export() -> bool:
-	if not _idle_primary(EXP) or _state.next_handoff >= HANDOFF_LIMIT:
+	if not _idle_primary(EXP) or not _state.export_in_flight.is_empty() or _state.next_handoff >= HANDOFF_LIMIT:
 		return false
 	for offset in range(4):
 		var index := (int(_state.export_cursor) + offset) % 4
@@ -223,9 +223,22 @@ func accept_handoff(id: String, expected: Dictionary) -> bool:
 	if id == IMP and job.mode == "RETURN":
 		_state.raw[job.category] += job.units
 	elif id == EXP:
+		if not _state.export_in_flight.is_empty():
+			return false
 		_state.finished[job.category] -= job.units
+		_state.export_in_flight = {"category": job.category, "units": job.units, "serial": job.serial}
 	_machine(id).work = {}
 	_finish_shutdown(id)
+	return true
+
+# Identity evidence only; physical cargo is held by the station carrier.
+func export_in_flight() -> Dictionary:
+	return _state.export_in_flight.duplicate()
+
+func complete_export(expected: Dictionary) -> bool:
+	if expected.is_empty() or expected != _state.export_in_flight:
+		return false
+	_state.export_in_flight = {}
 	return true
 
 func _maintain(id: String, now: int) -> void:
@@ -448,6 +461,8 @@ func valid_station_boundary(stored: Dictionary, allowance: Dictionary, productio
 		if stored[category] == Inventory.CAPACITY and category in _state.policy:
 			return false
 	if not production_available:
+		if not _state.export_in_flight.is_empty():
+			return false
 		for key in ["raw", "prepared", "finished", "credit"]:
 			if _total(_state[key]) != 0:
 				return false
@@ -660,7 +675,7 @@ static func _valid_machine(id: String, m: Variant, now: int) -> bool:
 	return true
 
 static func _valid_state(state: Dictionary, now: int) -> bool:
-	if state.size() != 12 or now < 0:
+	if state.size() != 13 or now < 0:
 		return false
 	if not _valid_counts(state.get("raw"), 0, RAW_CAPACITY) or not _valid_counts(state.get("prepared"), 0, PREPARED_CAPACITY) or not _valid_counts(state.get("finished"), 0, FINISHED_CAPACITY) or not _valid_counts(state.get("credit"), 0, 3) or not _valid_counts(state.get("deadline"), -1, now + DELAY):
 		return false
@@ -691,6 +706,12 @@ static func _valid_state(state: Dictionary, now: int) -> bool:
 			if handoff.serial >= state.next_handoff or handoff.serial in serials:
 				return false
 			serials.append(handoff.serial)
+	var flight: Variant = state.get("export_in_flight")
+	if not flight is Dictionary:
+		return false
+	if not flight.is_empty():
+		if flight.size() != 3 or flight.get("category") not in CATEGORIES or not flight.get("units") is int or flight.units < 1 or flight.units > 10 or not flight.get("serial") is int or flight.serial < 1 or flight.serial >= state.next_handoff or flight.serial in serials or not machines[EXP].work.is_empty():
+			return false
 	var incoming: Dictionary = machines[IMP].work
 	var raw_claim := int(incoming.units) if not incoming.is_empty() and incoming.mode == "RETURN" else 0
 	if _total(state.raw) + raw_claim > RAW_CAPACITY:

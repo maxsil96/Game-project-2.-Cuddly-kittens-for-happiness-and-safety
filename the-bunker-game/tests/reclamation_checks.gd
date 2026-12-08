@@ -94,6 +94,7 @@ static func run(check: Callable) -> void:
 	var handoff := owner.ready_handoff(Plant.EXP)
 	check.call(handoff.get("units") == 6 and owner.committed_output(E) == 6, "Reclamation ready handoff retains source stock")
 	check.call(owner.accept_handoff(Plant.EXP, handoff) and not owner.accept_handoff(Plant.EXP, handoff), "Reclamation acceptance exactly once")
+	check.call(owner.complete_export({"category": E, "units": 6, "serial": handoff.serial}), "Reclamation destination confirms exact release identity")
 	# Fixture destination accounts for the received material immediately.
 	stored[E] = 96
 	allowance[E] = 4
@@ -277,6 +278,30 @@ static func run_station(check: Callable) -> void:
 # Isolated real station, actual power and existing handler/receiving paths.
 # Deliberately inhibit the receiver before the first release, then exercise
 # its claim transfer, outage, cancellation and repeated admission.
+static func _check_active_restore(station: State, check: Callable, phase: String) -> void:
+	var snapshot := station.export_state()
+	var restored := State.new()
+	check.call(restored.enable_reclamation_preview_for_scenario(), "Detached restore fixture enabled")
+	var problem := restored.restore_candidate(snapshot)
+	check.call(problem.is_empty() and restored.export_state() == snapshot, "Active carrier restore " + phase + ": " + problem)
+	if problem.is_empty():
+		var counterpart := State.new()
+		counterpart.enable_reclamation_preview_for_scenario()
+		if counterpart.restore_candidate(snapshot).is_empty():
+			restored.advance(12.0)
+			counterpart.advance(12.0)
+			check.call(restored.export_state() == counterpart.export_state(), "Active carrier continuation " + phase)
+	var invalid := snapshot.duplicate(true)
+	invalid.reclamation_transfer.serial += 1
+	var rejected := State.new()
+	rejected.enable_reclamation_preview_for_scenario()
+	check.call(not rejected.restore_candidate(invalid).is_empty(), "Reject mismatched export identity " + phase)
+	invalid = snapshot.duplicate(true)
+	invalid.reclamation_transfer = {}
+	rejected = State.new()
+	rejected.enable_reclamation_preview_for_scenario()
+	check.call(not rejected.restore_candidate(invalid).is_empty(), "Reject missing carrier with outstanding evidence " + phase)
+
 static func _check_transfer(station: State, check: Callable) -> void:
 	var warehouse := station.warehouse
 	check.call(warehouse.set_enabled(Warehouse.RECEIVING, false), "Transfer fixture isolates warehouse receiving")
@@ -297,6 +322,7 @@ static func _check_transfer(station: State, check: Callable) -> void:
 		"Export release starts full transit time and bounded cargo")
 	check.call(not State.new().restore_candidate(station.export_state()).is_empty(),
 		"Active isolated reclamation carrier cannot enter a normal save")
+	_check_active_restore(station, check, "transit")
 	var allowance: Dictionary = warehouse.reclamation_capacity_inputs()
 	check.call(station._reclamation_capacity_inputs().allowance[category] == allowance.allowance[category] - units,
 		"In-transit cargo retains its external warehouse capacity claim")
@@ -306,7 +332,12 @@ static func _check_transfer(station: State, check: Callable) -> void:
 	station.advance(1.0)
 	check.call(station._reclamation_transfer.get("remaining") == 0 and station._reclamation_transfer.get("serial") == serial
 		and warehouse.receiving_handoff().is_empty(), "Carrier waits at unavailable receiver without losing custody")
+	_check_active_restore(station, check, "waiting")
 	check.call(warehouse.set_enabled(Warehouse.RECEIVING, true), "Transfer fixture restores receiving")
+	# An untagged admission cannot consume the carrier/plant commitments.
+	var free: int = station._reclamation_capacity_inputs().allowance[category] - station.reclamation.committed_output(category)
+	check.call(not station._allow_warehouse_receipt(category, free + 1, 0), "Competing receipt cannot consume committed rack capacity")
+	check.call(not warehouse.begin_receipt(category, units, serial + 1), "Reject foreign tagged receipt at actual receiving boundary")
 	station.refresh_communications_power()
 	var receipt := warehouse.receiving_handoff()
 	check.call(receipt == {"category": category, "units": units, "source_serial": serial},
@@ -318,11 +349,13 @@ static func _check_transfer(station: State, check: Callable) -> void:
 	station.advance(1.0)
 	check.call(warehouse.receiving_handoff() == receipt and station._reclamation_transfer.get("serial") == serial,
 		"First receipt second cannot create physical warehouse custody")
+	_check_active_restore(station, check, "receiving")
 	check.call(warehouse.set_enabled(Warehouse.RECEIVING, false), "Transfer fixture interrupts receipt")
 	station.refresh_communications_power()
 	station.advance(3.0)
 	check.call(warehouse.receiving_handoff() == receipt and station._reclamation_transfer.get("serial") == serial,
 		"Unavailable receiver freezes receipt with source cargo retained")
+	_check_active_restore(station, check, "paused receipt")
 	check.call(warehouse.cancel_handoff(Warehouse.RECEIVING), "Transfer fixture cancels interrupted receipt")
 	station.refresh_communications_power()
 	check.call(warehouse.receiving_handoff().is_empty() and station._reclamation_transfer.get("serial") == serial

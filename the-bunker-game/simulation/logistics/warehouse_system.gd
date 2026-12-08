@@ -35,6 +35,9 @@ const DISPATCH_UNLOAD_SECONDS := 2
 const RACK_LOAD_SECONDS := 3
 const RACK_UNLOAD_SECONDS := 3
 var _inventory := Inventory.new()
+# Installed stations provide the shared capacity admission boundary. Standalone
+# warehouse fixtures retain their independent owner contract; no guard is saved.
+var _receipt_guard: Callable
 var _demand: Dictionary = {}
 var _enabled: Dictionary = {}
 var _operable: Dictionary = {}
@@ -412,7 +415,13 @@ func reclamation_capacity_inputs() -> Dictionary:
 func receiving_handoff() -> Dictionary:
 	return _inventory.handoff_job(true)
 
+func bind_receipt_guard(guard: Callable) -> void:
+	assert(not _receipt_guard.is_valid() and guard.is_valid())
+	_receipt_guard = guard
+
 func begin_receipt(category: String, units: int, source_serial: int = 0) -> bool:
+	if _receipt_guard.is_valid() and not _receipt_guard.call(category, units, source_serial):
+		return false
 	if not _usable(RECEIVING) or not _inventory.reserve_receipt(category, units, source_serial):
 		return false
 	_timers[RECEIVING] = handoff_seconds(units)

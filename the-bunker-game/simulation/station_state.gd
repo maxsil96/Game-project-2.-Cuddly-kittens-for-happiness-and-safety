@@ -81,6 +81,11 @@ var _comms_traffic: Dictionary = {"interval_end": -1, "uplinks": {}}
 
 # Production composition by default; tests may inject deterministic scenarios.
 func _init(scenario_fixture: RefCounted = null) -> void:
+	# Weak reference avoids a station/warehouse lifetime cycle.
+	var station_ref := weakref(self)
+	warehouse.bind_receipt_guard(func(category: String, units: int, serial: int) -> bool:
+		var station: Variant = station_ref.get_ref()
+		return station != null and station._allow_warehouse_receipt(category, units, serial))
 	if scenario_fixture == null:
 		actual_orbits = OrbitCatalogue.new(true)
 		known_orbits = OrbitCatalogue.new()
@@ -222,6 +227,27 @@ func _reclamation_capacity_inputs() -> Dictionary:
 		capacity.allowance[_reclamation_transfer.category] -= _reclamation_transfer.units
 	return capacity
 
+# A competing receipt may use only uncommitted rack allowance. A tagged
+# receipt replaces the exact external carrier claim, never another claim.
+func _allow_warehouse_receipt(category: String, units: int, source_serial: int) -> bool:
+	if category not in Reclamation.CATEGORIES or units <= 0 or source_serial < 0:
+		return false
+	if source_serial > 0:
+		return _reclamation_preview and not _reclamation_transfer.is_empty() and _reclamation_transfer.remaining == 0 and _expected_reclamation_receipt() == {"category": category, "units": units, "source_serial": source_serial}
+	var capacity := _reclamation_capacity_inputs()
+	return units <= int(capacity.allowance[category]) - reclamation.committed_output(category)
+
+func _valid_reclamation_transfer(cargo: Dictionary) -> bool:
+	var receipt := warehouse.receiving_handoff()
+	var evidence := reclamation.export_in_flight()
+	if cargo.is_empty():
+		return evidence.is_empty() and not receipt.has("source_serial")
+	if not _reclamation_preview or cargo.size() != 4 or cargo.get("category") not in Reclamation.CATEGORIES or not cargo.get("units") is int or cargo.units < 1 or cargo.units > 10 or not cargo.get("serial") is int or cargo.serial < 1 or not cargo.get("remaining") is int or cargo.remaining < 0 or cargo.remaining > RECLAMATION_TRANSIT_SECONDS:
+		return false
+	if evidence != {"category": cargo.category, "units": cargo.units, "serial": cargo.serial}:
+		return false
+	return not receipt.has("source_serial") or (cargo.remaining == 0 and receipt == {"category": cargo.category, "units": cargo.units, "source_serial": cargo.serial})
+
 func _reconcile_reclamation_receipt(allocation: Dictionary) -> bool:
 	if _reclamation_transfer.is_empty() or int(_reclamation_transfer.remaining) > 0:
 		return false
@@ -239,7 +265,10 @@ func _advance_reclamation_transfer(receipt_at_start: bool) -> void:
 		# cancel or admit one. Only the matching interval-start reservation
 		# disappearing during this call is physical acceptance.
 		if receipt_at_start and warehouse.receiving_handoff().is_empty():
-			_reclamation_transfer = {}
+			var completed := reclamation.complete_export({"category": _reclamation_transfer.category, "units": _reclamation_transfer.units, "serial": _reclamation_transfer.serial})
+			assert(completed, "Missing matching reclamation export evidence")
+			if completed:
+				_reclamation_transfer = {}
 		elif int(_reclamation_transfer.remaining) > 0:
 			_reclamation_transfer.remaining -= 1
 	# Capture a newly released cargo only after advancing any old record.
@@ -839,10 +868,11 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID WAREHOUSE STATE"
 	if not reclamation.restore_state(snapshot.reclamation, now):
 		return "INVALID RECLAMATION STATE"
-	# Active transfer saves remain an isolated-preview boundary until the
-	# normal production commissioning increment. Reject orphaned claims.
-	if not snapshot.reclamation_transfer.is_empty() or warehouse.receiving_handoff().has("source_serial"):
-		return "UNCOMMISSIONED RECLAMATION TRANSFER OR RECEIPT"
+	# Active transfer restore is exercised on explicitly enabled detached test
+	# candidates first. The ordinary production gate is unchanged.
+	if not _valid_reclamation_transfer(snapshot.reclamation_transfer):
+		return "INCONSISTENT RECLAMATION TRANSFER OR RECEIPT"
+	_reclamation_transfer = snapshot.reclamation_transfer.duplicate()
 	var capacity := _reclamation_capacity_inputs()
 	if not reclamation.valid_station_boundary(capacity.stored, capacity.allowance, _reclamation_preview):
 		return "INCONSISTENT RECLAMATION CAPACITY OR PREVIEW CARGO"

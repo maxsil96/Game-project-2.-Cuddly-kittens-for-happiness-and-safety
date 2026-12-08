@@ -1269,7 +1269,7 @@ func _valid_material_repair_boundary(saved_logistics: Dictionary, now: int) -> b
 # A delivery has no external repair report. Its reciprocal record stays
 # with the station order until the drone returns and local work completes.
 func _valid_handler_delivery_boundary(order: Dictionary, saved_logistics: Dictionary, now: int) -> bool:
-	var local_order := not order.is_empty() and order.target == Warehouse.REPLACEMENT_TARGET
+	var local_order: bool = not order.is_empty() and order.target == Warehouse.REPLACEMENT_TARGET
 	if warehouse.local_replacement_work() != (local_order and order.phase == MaterialOrder.LOCAL_STAGED):
 		return false
 	if local_order:

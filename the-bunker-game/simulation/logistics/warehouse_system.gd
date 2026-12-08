@@ -1036,7 +1036,7 @@ func advance_interval(allocation: Dictionary, now: int = 0) -> bool:
 					_maintenance[id] = {"phase": "IDLE", "remaining": 0}
 				elif maintenance.phase == "INSPECT":
 					assert(_faults[id])
-					var replacement := id == REPLACEMENT_TARGET and _replacement_required
+					var replacement: bool = id == REPLACEMENT_TARGET and _replacement_required
 					_local_inspections[id].recovery_last = {"acquired_at": now, "finding": FINDING_REPLACEMENT if replacement else FINDING_FAULT}
 					_maintenance[id] = {"phase": "WAIT MATERIAL", "remaining": 0} if replacement else {"phase": "REPAIR", "remaining": LOCAL_REPAIR_SECONDS}
 				else:

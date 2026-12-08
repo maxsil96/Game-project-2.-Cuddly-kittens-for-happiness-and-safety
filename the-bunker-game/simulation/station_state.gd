@@ -288,7 +288,7 @@ func _valid_reclamation_transfer(cargo: Dictionary) -> bool:
 # staged lot includes any reserved chunk until the timed handoff completes.
 func stage_reclamation_return_for_scenario(category: String, units: int) -> bool:
 	# A live material repair reserves the passive terminal for its return.
-	if material_order.live_order_status() == MaterialOrder.CARRIED or _contact_return_active():
+	if _contact_return_reserved() or _contact_return_active():
 		return false
 	return _stage_reclamation_return(category, units)
 
@@ -331,6 +331,9 @@ func _advance_reclamation_return() -> void:
 
 func _contact_return_active() -> bool:
 	return not _recovered_contact.is_empty() and _recovered_contact.phase != RECOVERED_ACCEPTED
+
+func _contact_return_reserved() -> bool:
+	return material_order.live_order_status() in [MaterialOrder.CARRIED, MaterialOrder.EMERGENCY_PICKUP]
 
 func _contact_return_slot_available() -> bool:
 	return not _contact_return_active() and _reclamation_return.is_empty() and reclamation.handoff_claim(Reclamation.IMP).is_empty()
@@ -485,6 +488,37 @@ func request_tie_repair_order() -> bool:
 
 # Only a real authorized, staged order may initiate a sortie. No drone is
 # held while awaiting stock or supply. Revalidate received diagnosis at pickup.
+# Separate explicit operator authorization; never a fallback selected by
+# ordinary fulfillment. No supply, rack accessibility or MAT-01 requirement.
+func tie_emergency_availability() -> Dictionary:
+	if not _reclamation_production:
+		return {"available": false, "reason": "EMERGENCY PATH UNAVAILABLE"}
+	var available := logistics.emergency_service_availability(Electrical.TIE_SERVICE_TARGET, scenario_seconds(), logistics_allocation(), electrical.service_authorization)
+	if not available.available:
+		return available
+	var requirement := electrical.tie_repair_requirement()
+	if requirement.is_empty():
+		return {"available": false, "reason": "EQUIPMENT NOT AUTHORIZED"}
+	if not _contact_return_slot_available():
+		return {"available": false, "reason": "RETURN POSITION UNAVAILABLE"}
+	if not material_order.can_begin_emergency(requirement.category, requirement.units, warehouse):
+		return {"available": false, "reason": "STOCK OR ORDER UNAVAILABLE"}
+	return available
+
+func request_tie_emergency_repair() -> Dictionary:
+	if not tie_emergency_availability().available:
+		return {}
+	var requirement := electrical.tie_repair_requirement()
+	var assigned := logistics.request_service(Logistics.REPAIR, Electrical.TIE_SERVICE_TARGET, scenario_seconds(), logistics_allocation(), electrical.service_authorization, true)
+	if assigned.is_empty():
+		return {}
+	var bound := material_order.begin_emergency(Electrical.TIE_SERVICE_TARGET, requirement.category, requirement.units, requirement.diagnosis_at, warehouse, assigned)
+	assert(bound, "Validated emergency repair dispatch lost its rack claim")
+	return assigned if bound else {}
+
+func _extract_emergency_material(target: String, mission: Dictionary) -> bool:
+	return target == Electrical.TIE_SERVICE_TARGET and material_order.extract_emergency(warehouse, mission)
+
 func _reconcile_tie_material_repair(now: int) -> bool:
 	if not material_order.is_repair_order():
 		return false
@@ -552,6 +586,7 @@ func equipment_service_reading(target: String) -> Dictionary:
 	reading["outcomes"] = evidence.outcomes
 	if target == Electrical.TIE_SERVICE_TARGET:
 		reading.actions.REPAIR = tie_repair_order_availability()
+		reading.actions.EMERGENCY = tie_emergency_availability()
 		var requirement := electrical.tie_repair_requirement()
 		if not requirement.is_empty():
 			reading["material_requirement"] = {"category": requirement.category, "units": requirement.units}
@@ -930,7 +965,7 @@ func advance(seconds: float) -> void:
 				profiler.begin_scope("logistics.advance")
 			var logistics_advanced := logistics.advance_interval(allocation, scenario_seconds() + 1,
 				_acquire_equipment_finding, _receive_equipment_inspection,
-				_complete_equipment_repair, _receive_equipment_outcome, external_targets)
+				_complete_equipment_repair, _receive_equipment_outcome, external_targets, _extract_emergency_material)
 			assert(logistics_advanced, "Invalid logistics interval allocation")
 			if material_order.live_order_status() == MaterialOrder.FAILED_RETURN:
 				material_order.finish_failed_return(logistics.has_mission(material_order.cargo_drone()))
@@ -1182,7 +1217,9 @@ func _valid_material_repair_boundary(saved_logistics: Dictionary, now: int) -> b
 		if mission.kind != Logistics.REPAIR or mission.target != Electrical.TIE_SERVICE_TARGET:
 			continue
 		if mission.remaining > Logistics.RETURN_SECONDS:
-			if order.is_empty() or order.phase != MaterialOrder.CARRIED or order.drone != id or order.service_order != mission.order or order.diagnosis_at > mission.started_at:
+			var before_pickup: bool = mission.get("emergency", false) and mission.remaining > Logistics.EMERGENCY_MISSION_SECONDS - Logistics.EMERGENCY_PICKUP_AT
+			var expected_phase := MaterialOrder.EMERGENCY_PICKUP if before_pickup else MaterialOrder.CARRIED
+			if order.is_empty() or order.phase != expected_phase or order.drone != id or order.service_order != mission.order or order.diagnosis_at > mission.started_at:
 				return false
 			var requirement := electrical.tie_repair_requirement()
 			if requirement.is_empty() or requirement.diagnosis_at != order.diagnosis_at:
@@ -1196,7 +1233,7 @@ func _valid_material_repair_boundary(saved_logistics: Dictionary, now: int) -> b
 			if outcome.get("order") != mission.order or outcome.get("success") != false:
 				return false
 			bound = true
-	return order.is_empty() or order.phase not in [MaterialOrder.CARRIED, MaterialOrder.FAILED_RETURN] or bound
+	return order.is_empty() or order.phase not in [MaterialOrder.EMERGENCY_PICKUP, MaterialOrder.CARRIED, MaterialOrder.FAILED_RETURN] or bound
 
 # Compare the bounded recovered-lot receipt to physical mission and report
 # evidence. Fixture terminal lots never masquerade as real recovered cargo.
@@ -1208,7 +1245,7 @@ func _valid_recovered_contact(record: Dictionary, saved_logistics: Dictionary, n
 	if _reclamation_return.has("source_order") and (record.is_empty() or record.get("phase") != RECOVERED_TERMINAL or record.get("order") != _reclamation_return.source_order):
 		return false
 	if record.is_empty():
-		return not latest.get("success", false) and (material_order.live_order_status() != MaterialOrder.CARRIED or _reclamation_return.is_empty())
+		return not latest.get("success", false) and (not _contact_return_reserved() or _reclamation_return.is_empty())
 	if not _reclamation_production or record.size() != 5 or not record.get("order") is int or record.order < 1 or record.order >= saved_logistics.next_order or not record.get("drone") is String or not record.get("completed_at") is int or record.completed_at < SCENARIO_START_SECONDS + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS or record.completed_at > now or not record.get("remaining") is int or record.remaining < 0 or record.remaining > Electrical.TIE_RECOVERED_UNITS or record.get("phase") not in [RECOVERED_DRONE, RECOVERED_TERMINAL, RECOVERED_ACCEPTED]:
 		return false
 	if latest.is_empty() or record.order > latest.order:
@@ -1225,12 +1262,12 @@ func _valid_recovered_contact(record: Dictionary, saved_logistics: Dictionary, n
 		return false
 	if record.phase == RECOVERED_DRONE:
 		var mission: Dictionary = saved_logistics.missions.get(record.drone, {})
-		return record.remaining == Electrical.TIE_RECOVERED_UNITS and _reclamation_return.is_empty() and mission.get("order") == record.order and mission.get("kind") == Logistics.REPAIR and mission.get("target") == Electrical.TIE_SERVICE_TARGET and mission.remaining <= Logistics.RETURN_SECONDS and record.completed_at == mission.started_at + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS and material_order.live_order_status() != MaterialOrder.CARRIED
+		return record.remaining == Electrical.TIE_RECOVERED_UNITS and _reclamation_return.is_empty() and mission.get("order") == record.order and mission.get("kind") == Logistics.REPAIR and mission.get("target") == Electrical.TIE_SERVICE_TARGET and mission.remaining <= Logistics.RETURN_SECONDS and record.completed_at == Logistics.mission_work_end(mission) and not _contact_return_reserved()
 	if now < record.completed_at + Logistics.RETURN_SECONDS:
 		return false
 	if record.phase == RECOVERED_TERMINAL:
-		return record.remaining > 0 and not _reclamation_return.is_empty() and _reclamation_return.get("source_order") == record.order and _reclamation_return.category == Electrical.TIE_REPAIR_CATEGORY and _reclamation_return.units == record.remaining and material_order.live_order_status() != MaterialOrder.CARRIED
-	return record.remaining == 0 and (material_order.live_order_status() != MaterialOrder.CARRIED or _reclamation_return.is_empty())
+		return record.remaining > 0 and not _reclamation_return.is_empty() and _reclamation_return.get("source_order") == record.order and _reclamation_return.category == Electrical.TIE_REPAIR_CATEGORY and _reclamation_return.units == record.remaining and not _contact_return_reserved()
+	return record.remaining == 0 and (not _contact_return_reserved() or _reclamation_return.is_empty())
 
 func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) -> bool:
 	var seen_orders := {}
@@ -1274,7 +1311,7 @@ func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) ->
 					return false
 			for id in saved_logistics.missions:
 				var mission: Dictionary = saved_logistics.missions[id]
-				if mission.order == report.order and (id != report.drone or mission.kind != kind or mission.target != report.target or mission.remaining > Logistics.RETURN_SECONDS or mission.started_at + Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS != report.completed_at):
+				if mission.order == report.order and (id != report.drone or mission.kind != kind or mission.target != report.target or mission.remaining > Logistics.RETURN_SECONDS or Logistics.mission_work_end(mission) != report.completed_at):
 					return false
 	# A returning mission must have exactly one completion outcome, pending
 	# delivery or already received. Work must never silently disappear on load.

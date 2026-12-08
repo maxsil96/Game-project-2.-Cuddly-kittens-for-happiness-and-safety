@@ -13,6 +13,7 @@ const PREPARE := "DISPATCH PREPARATION"
 const TRANSIT := "IN TRANSIT"
 const RECEIVE := "WAIT RECEIPT"
 const STAGED := "STAGED"
+const EMERGENCY_PICKUP := "EMERGENCY EXTRACTION"
 const CARRIED := "REPAIR IN PROGRESS"
 const CONSUMED := "REPAIR REPORT PENDING"
 const FAILED_RETURN := "DRONE RETURNING SUPPLIES"
@@ -47,6 +48,39 @@ func begin(target: String, category: String, units: int, warehouse: Warehouse, d
 	_next_serial += 1
 	return true
 
+# Emergency conversion is allowed only before ordinary physical commitment.
+# The shared order remains the sole lot; no speculative duplicate delivery.
+func can_begin_emergency(category: String, units: int, warehouse: Warehouse) -> bool:
+	if not warehouse.emergency_claim().is_empty() or units <= 0 or units > MAX_UNITS or warehouse.emergency_available(category) < units or _next_serial >= SERIAL_LIMIT:
+		return false
+	if _order.is_empty():
+		return can_begin(category, units, warehouse)
+	if not is_repair_order() or _order.phase != WAIT or _order.cancel_requested or _order.category != category or _order.units != units or not warehouse.dispatch_handoff().is_empty():
+		return false
+	return warehouse.can_cancel_uncommitted_outbound(category, units)
+
+func begin_emergency(target: String, category: String, units: int, diagnosis_at: int, warehouse: Warehouse, assigned: Dictionary) -> bool:
+	if not can_begin_emergency(category, units, warehouse) or diagnosis_at < 0 or assigned.get("order", 0) <= 0 or String(assigned.get("drone", "")).is_empty():
+		return false
+	if not _order.is_empty():
+		var canceled := cancel_uncommitted(warehouse)
+		assert(canceled)
+	var reserved := warehouse.reserve_emergency(category, units, _next_serial)
+	assert(reserved, "Validated emergency rack claim failed")
+	if not reserved:
+		return false
+	_order = {"serial": _next_serial, "target": target, "category": category, "units": units, "phase": EMERGENCY_PICKUP, "remaining": 0, "cancel_requested": false, "diagnosis_at": diagnosis_at, "service_order": assigned.order, "drone": assigned.drone}
+	_next_serial += 1
+	return true
+
+func extract_emergency(warehouse: Warehouse, mission: Dictionary) -> bool:
+	if _order.is_empty() or _order.phase != EMERGENCY_PICKUP or _order.service_order != mission.get("order") or _order.drone != mission.get("drone"):
+		return false
+	if not warehouse.complete_emergency(_claim()):
+		return false
+	_order.phase = CARRIED
+	return true
+
 func cancel_uncommitted(warehouse: Warehouse) -> bool:
 	if _order.is_empty() or _order.phase != WAIT or not warehouse.cancel_uncommitted_outbound(_order.category, _order.units):
 		return false
@@ -56,7 +90,7 @@ func cancel_uncommitted(warehouse: Warehouse) -> bool:
 # Once stock is committed, finish the outward fulfillment and return it
 # intact. No handler reversal or deletion of physical cargo.
 func request_cancel(warehouse: Warehouse) -> bool:
-	if _order.is_empty() or _order.cancel_requested or _order.phase in [CARRIED, FAILED_RETURN, CONSUMED]:
+	if _order.is_empty() or _order.cancel_requested or _order.phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, CONSUMED]:
 		return false
 	if cancel_uncommitted(warehouse):
 		return true
@@ -198,7 +232,7 @@ func reading(repair_reporting: bool = false) -> Dictionary:
 	var result := _order.duplicate()
 	# MAT-01 knows its supplies have departed, not the unreceived result
 	# of the field procedure. The repair bay is the evidence path.
-	if _order.phase in [CARRIED, CONSUMED, FAILED_RETURN]:
+	if _order.phase in [EMERGENCY_PICKUP, CARRIED, CONSUMED, FAILED_RETURN]:
 		result["phase"] = "REPAIR DISPATCHED" if not repair_reporting or _order.phase == CONSUMED else _order.phase
 		result.erase("cancel_requested")
 	result["staged"] = _order.units if _order.phase in [STAGED, RETURN_PREPARE] else 0
@@ -222,11 +256,11 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		if not enabled or order.size() != 10 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial != snapshot.next_serial - 1 or order.serial < 1 or order.get("target") != target or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
 			return false
 		var phase: Variant = order.get("phase")
-		if phase not in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, CARRIED, FAILED_RETURN, CONSUMED]:
+		if phase not in [WAIT, PREPARE, TRANSIT, RECEIVE, STAGED, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, CONSUMED]:
 			return false
-		if (phase in [RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, FAILED_RETURN] and not order.cancel_requested) or (phase in [STAGED, CARRIED, CONSUMED] and order.cancel_requested):
+		if (phase in [RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, FAILED_RETURN] and not order.cancel_requested) or (phase in [STAGED, EMERGENCY_PICKUP, CARRIED, CONSUMED] and order.cancel_requested):
 			return false
-		if phase in [CARRIED, FAILED_RETURN, CONSUMED]:
+		if phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, CONSUMED]:
 			if order.diagnosis_at < 0 or order.service_order <= 0 or order.drone.is_empty():
 				return false
 		elif order.service_order != 0 or not order.drone.is_empty():
@@ -244,6 +278,12 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 				return false
 		elif not claim.is_empty():
 			return false
+	var emergency := warehouse.emergency_claim()
+	if not order.is_empty() and order.phase == EMERGENCY_PICKUP:
+		if emergency != {"category": order.category, "units": order.units, "recipient_serial": order.serial}:
+			return false
+	elif not emergency.is_empty():
+		return false
 	var receipt := warehouse.receiving_handoff()
 	if receipt.get("source_kind") == "material_return":
 		if order.is_empty() or order.phase != RETURN_RECEIVE or receipt != {"category": order.category, "units": order.units, "source_serial": order.serial, "source_kind": "material_return"}:

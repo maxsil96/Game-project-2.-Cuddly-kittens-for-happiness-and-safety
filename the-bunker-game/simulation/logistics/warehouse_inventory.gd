@@ -15,7 +15,7 @@ var _state: Dictionary
 
 func _init() -> void:
 	_state = {"stored": _counts(INITIAL_STOCK), "receiving": _counts(0),
-		"dispatch": _counts(0), "handlers": {}, "receipt": {}, "release": {}}
+		"dispatch": _counts(0), "handlers": {}, "receipt": {}, "release": {}, "emergency": {}}
 
 static func _counts(amount: int) -> Dictionary:
 	var result := {}
@@ -102,7 +102,25 @@ func physical_stored(category: String) -> int:
 func available_stored(category: String) -> int:
 	if category not in CATEGORIES:
 		return 0
-	return int(_state.stored[category]) - _reserved_source(_state, OUTBOUND, category)
+	return int(_state.stored[category]) - _reserved_source(_state, OUTBOUND, category) - _job_units(_state.emergency, category)
+
+# The exceptional service-access path does not use a rack, handler or
+# dispatch-machine capability gate. Reserve real uncommitted rack stock.
+func emergency_claim() -> Dictionary:
+	return _state.emergency.duplicate()
+
+func reserve_emergency(category: String, units: int, serial: int) -> bool:
+	if category not in CATEGORIES or units <= 0 or units > HANDLER_CAPACITY or serial <= 0 or serial >= 2147483647 or not _state.emergency.is_empty() or units > available_stored(category):
+		return false
+	_state.emergency = {"category": category, "units": units, "recipient_serial": serial}
+	return true
+
+func complete_emergency(expected: Dictionary) -> bool:
+	if expected.is_empty() or _state.emergency != expected:
+		return false
+	_state.stored[expected.category] -= expected.units
+	_state.emergency = {}
+	return true
 
 # One receiving handoff at a time. The material still belongs to the source
 # until completion; the reservation charges both receiving and rack capacity.
@@ -240,12 +258,15 @@ static func _valid_transfer(value: Variant, receiving: bool = false) -> bool:
 	return value.size() == 3 or (receiving and value.size() == 4 and value.get("source_kind") == "material_return")
 
 static func _valid_state(state: Dictionary) -> bool:
-	if state.size() != 6:
+	if state.size() != 7:
 		return false
 	for key in ["stored", "receiving", "dispatch"]:
 		if not _valid_counts(state.get(key)):
 			return false
-	if not _valid_transfer(state.get("receipt"), true) or not _valid_transfer(state.get("release")):
+	if not _valid_transfer(state.get("receipt"), true) or not _valid_transfer(state.get("release")) or not _valid_transfer(state.get("emergency")):
+		return false
+	var emergency: Dictionary = state.emergency
+	if not emergency.is_empty() and (not emergency.has("recipient_serial") or emergency.units > HANDLER_CAPACITY):
 		return false
 	var handlers: Variant = state.get("handlers")
 	if not handlers is Dictionary or handlers.size() > HANDLERS.size():
@@ -267,7 +288,7 @@ static func _valid_state(state: Dictionary) -> bool:
 			return false
 		if _reserved_source(state, INBOUND, category) > int(state.receiving[category]):
 			return false
-		if _reserved_source(state, OUTBOUND, category) > int(state.stored[category]):
+		if _reserved_source(state, OUTBOUND, category) + _job_units(emergency, category) > int(state.stored[category]):
 			return false
 		if _job_units(state.release, category) > int(state.dispatch[category]):
 			return false

@@ -434,12 +434,35 @@ func begin_receipt(category: String, units: int, source_serial: int = 0, source_
 func outbound_demand(category: String) -> int:
 	return int(_demand.get(category, 0))
 
+func can_cancel_uncommitted_outbound(category: String, units: int) -> bool:
+	return category in Inventory.CATEGORIES and units > 0 and units <= outbound_demand(category) - _inventory.outbound_committed(category)
+
 func cancel_uncommitted_outbound(category: String, units: int) -> bool:
-	if category not in Inventory.CATEGORIES or units <= 0 or units > outbound_demand(category) - _inventory.outbound_committed(category):
+	if not can_cancel_uncommitted_outbound(category, units):
 		return false
 	_demand[category] -= units
 	_dirty = true
 	return true
+
+# Emergency access is deliberately independent of ordinary machinery and
+# electrical availability. The station owns mission and cargo authorization.
+func emergency_available(category: String) -> int:
+	return _inventory.available_stored(category)
+
+func emergency_claim() -> Dictionary:
+	return _inventory.emergency_claim()
+
+func reserve_emergency(category: String, units: int, serial: int) -> bool:
+	var reserved := _inventory.reserve_emergency(category, units, serial)
+	if reserved:
+		_dirty = true
+	return reserved
+
+func complete_emergency(expected: Dictionary) -> bool:
+	var completed := _inventory.complete_emergency(expected)
+	if completed:
+		_dirty = true
+	return completed
 
 func bind_release_guard(guard: Callable) -> void:
 	assert(not _release_guard.is_valid() and guard.is_valid())

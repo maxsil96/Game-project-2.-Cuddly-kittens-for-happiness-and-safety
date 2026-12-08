@@ -163,6 +163,7 @@ static func run(check: Callable) -> void:
 	session.free()
 
 	_check_failed_material_repair(check)
+	_check_emergency_repair(check)
 
 	# Routine coverage does not require opening the contact or a manual request.
 	var routine := State.new(Fixture.new())
@@ -347,3 +348,78 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 		state.advance(1.0)
 	var prepared := plant.export_state()
 	check.call(prepared.raw[category] == 0 and prepared.credit[category] == (3 * units) % 4, "Actual recovered material follows existing fractional recovery yield")
+
+
+# Exercise ordinary request conversion, independent access, time/custody and
+# the actual shared repair outcome rather than a detached stock subtraction.
+static func _check_emergency_repair(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	var state := session.state
+	var category := Electrical.TIE_REPAIR_CATEGORY
+	var target := Electrical.TIE_SERVICE_TARGET
+	var units := Electrical.TIE_REPAIR_UNITS
+	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1) and state.electrical.weld_tie_for_scenario(true), "Emergency repair fixture")
+	for id in State.Warehouse.CONSUMERS:
+		check.call(state.warehouse.set_enabled(id, false) and state.warehouse.set_operable_for_scenario(id, false), "Emergency fixture disables ordinary warehouse machinery")
+	check.call(state.warehouse.set_accessible_for_scenario(category, false), "Emergency fixture blocks normal rack access")
+	state.logistics.set_material_pickup_operational_for_scenario(false)
+	state.refresh_communications_power()
+	var before := state.export_state()
+	check.call(not session.equipment_service_command("EMERGENCY", target).accepted and state.export_state() == before, "Emergency repair requires received diagnosis")
+	check.call(session.equipment_service_command(Logistics.INSPECT, target).accepted, "Emergency repair inspection")
+	session.advance(40.0)
+	check.call(session.equipment_service_command(Logistics.REPAIR, target).accepted and state.material_order.live_order_status() == State.MaterialOrder.WAIT, "Unavailable warehouse leaves an ordinary uncommitted order")
+	var ordinary := state.export_state()
+	var stock: int = ordinary.warehouse.inventory.stored[category]
+	var result := session.equipment_service_command("EMERGENCY", target)
+	check.call(result.accepted and state.material_order.live_order_status() == State.MaterialOrder.EMERGENCY_PICKUP, "Explicit emergency authorization switches uncommitted ordinary order despite blocked machinery")
+	if not result.accepted:
+		session.free()
+		return
+	var started := state.scenario_seconds()
+	var reserved := state.export_state()
+	var mission: Dictionary = reserved.logistics.missions[result.drone]
+	check.call(mission.emergency and mission.remaining == Logistics.EMERGENCY_MISSION_SECONDS and reserved.warehouse.inventory.emergency.units == units and reserved.warehouse.inventory.stored[category] == stock and reserved.warehouse.demand[category] == 0, "Emergency dispatch reserves real rack stock without early withdrawal")
+	check.call(not session.equipment_service_command("EMERGENCY", target).accepted and state.export_state() == reserved and not state.stage_reclamation_return_for_scenario(category, 1), "Emergency duplicate and conflicting return staging rejected atomically")
+	var copy := State.new(Fixture.new())
+	var problem := copy.restore_candidate(reserved)
+	check.call(problem.is_empty() and copy.export_state() == reserved, "Emergency mission and rack claim restore: " + problem)
+	var bad := reserved.duplicate(true)
+	bad.warehouse.inventory.emergency.recipient_serial += 1
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject unrelated emergency rack claim")
+	bad = reserved.duplicate(true)
+	bad.material_order.order = {}
+	check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Reject emergency mission without cargo authorization")
+	# Autonomous extraction and repair continue after a service bay outage.
+	_bay_outage(state, Logistics.REPAIR_BAY, true)
+	if problem.is_empty():
+		_bay_outage(copy, Logistics.REPAIR_BAY, true)
+	state.advance(float(Logistics.EMERGENCY_PICKUP_AT - 1))
+	check.call(state.warehouse.emergency_claim() == reserved.warehouse.inventory.emergency and state.warehouse.reclamation_capacity_inputs().stored[category] == stock and state.material_order.live_order_status() == State.MaterialOrder.EMERGENCY_PICKUP, "Emergency extraction has no early stock debit")
+	state.advance(1.0)
+	var picked := state.export_state()
+	check.call(picked.warehouse.inventory.emergency.is_empty() and picked.warehouse.inventory.stored[category] == stock - units and state.material_order.live_order_status() == State.MaterialOrder.CARRIED and picked.logistics.missions[result.drone].remaining == Logistics.MISSION_SECONDS, "Exact emergency pickup withdraws rack stock once and transfers to drone")
+	if problem.is_empty():
+		copy.advance(float(Logistics.EMERGENCY_PICKUP_AT))
+		check.call(copy.export_state() == picked, "Emergency restored pickup matches partitioned continuation")
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(picked)
+	check.call(problem.is_empty() and copy.export_state() == picked, "Emergency drone custody restores: " + problem)
+	state.advance(39.0)
+	check.call(state.electrical.acquire_service_finding(target, state.scenario_seconds()) == Electrical.TIE_WELD_FINDING, "Emergency delivery does not repair before work boundary")
+	state.advance(1.0)
+	var completed := state.export_state()
+	check.call(state.scenario_seconds() == started + 110 and state.electrical.acquire_service_finding(target, state.scenario_seconds()) == Electrical.TIE_CLEAR_FINDING and state.material_order.live_order_status() == State.MaterialOrder.CONSUMED and completed.recovered_contact.remaining == units, "Emergency repair succeeds at 110 seconds without MAT-01 or warehouse operation")
+	if problem.is_empty():
+		copy.advance(40.0)
+		check.call(copy.export_state() == completed, "Emergency repair restored cargo completes identically")
+	copy = State.new(Fixture.new())
+	problem = copy.restore_candidate(completed)
+	check.call(problem.is_empty() and copy.export_state() == completed, "Emergency pending outcome restores: " + problem)
+	state.advance(30.0)
+	var returned := state.export_state()
+	check.call(not state.logistics.has_mission(result.drone) and returned.recovered_contact.phase == State.RECOVERED_TERMINAL and returned.reclamation_return.units == units, "Emergency sortie returns recovered material after 140 seconds")
+	_bay_outage(state, Logistics.REPAIR_BAY, false)
+	state.advance(1.0)
+	check.call(not state.material_order.has_order() and state.electrical.service_evidence(target).outcomes.get("REPAIR", {}).get("success", false), "Emergency outcome receipt closes consumed order")
+	session.free()

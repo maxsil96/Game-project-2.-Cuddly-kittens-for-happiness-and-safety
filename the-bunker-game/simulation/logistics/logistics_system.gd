@@ -20,6 +20,16 @@ const DISPATCH_SECONDS := 30
 const SERVICE_SECONDS := 10
 const RETURN_SECONDS := 30
 const MISSION_SECONDS := DISPATCH_SECONDS + SERVICE_SECONDS + RETURN_SECONDS
+# First emergency procedure is a five-unit BT-01 direct replacement.
+const EMERGENCY_EXTRACTION_SECONDS := 40 # 30 + 2 * 5
+const EMERGENCY_PICKUP_AT := DISPATCH_SECONDS + EMERGENCY_EXTRACTION_SECONDS
+const EMERGENCY_MISSION_SECONDS := EMERGENCY_PICKUP_AT + MISSION_SECONDS
+
+static func mission_duration(mission: Dictionary) -> int:
+	return EMERGENCY_MISSION_SECONDS if mission.get("emergency", false) else MISSION_SECONDS
+
+static func mission_work_end(mission: Dictionary) -> int:
+	return int(mission.started_at) + mission_duration(mission) - RETURN_SECONDS
 const RETRIEVAL_SECONDS := 70
 const PRODUCTION_SECONDS := 300
 const PRODUCTION_KW := 4.0
@@ -177,8 +187,8 @@ static func _valid_allocation(value: Variant, requested_kw: float) -> bool:
 # Check bay availability before exposing live assignment/capacity details.
 # The owner callback must be side-effect free and may reject on its own
 # observed authorization/interlock policy. It is not physical completion.
-func _service_dispatch(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, planning: bool = false) -> Dictionary:
-	if not _supports_service(kind, target):
+func _service_dispatch(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, planning: bool = false, emergency: bool = false) -> Dictionary:
+	if not _supports_service(kind, target) or (emergency and (kind != REPAIR or target != "BT-01")):
 		return {"reason": "UNSUPPORTED OPERATION OR TARGET"}
 	if now < _roster_start or not eligible.is_valid():
 		return {"reason": "SERVICE NOT INITIALIZED"}
@@ -221,7 +231,7 @@ func _service_dispatch(kind: String, target: String, now: int, allocation: Dicti
 			if id.is_empty():
 				continue
 			var drone: Dictionary = _drones[id]
-			if drone.routine == routine and not drone.disabled and not _missions.has(id) and not _retrievals.has(id) and drone.repair_remaining == 0 and drone.endurance >= MISSION_SECONDS:
+			if drone.routine == routine and not drone.disabled and not _missions.has(id) and not _retrievals.has(id) and drone.repair_remaining == 0 and drone.endurance >= (EMERGENCY_MISSION_SECONDS if emergency else MISSION_SECONDS):
 				selected = id
 				break
 		if not selected.is_empty():
@@ -243,25 +253,31 @@ func service_planning_availability(kind: String, target: String, now: int, alloc
 	return {"available": result.reason.is_empty(), "reason": result.reason}
 
 # Narrow physical mission identity for the station custody boundary.
-func repair_mission_for(target: String) -> Dictionary:
+func repair_mission_for(target: String, remaining: int = RETURN_SECONDS) -> Dictionary:
 	for id in _missions:
 		var mission: Dictionary = _missions[id]
-		if mission.kind == REPAIR and mission.target == target and mission.remaining == RETURN_SECONDS:
+		if mission.kind == REPAIR and mission.target == target and mission.remaining == remaining:
 			return {"order": mission.order, "drone": id}
 	return {}
 
 func has_mission(drone: String) -> bool:
 	return _missions.has(drone)
 
-func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
-	var dispatch := _service_dispatch(kind, target, now, allocation, eligible)
+func emergency_service_availability(target: String, now: int, allocation: Dictionary, eligible: Callable) -> Dictionary:
+	var dispatch := _service_dispatch(REPAIR, target, now, allocation, eligible, false, true)
+	return {"available": dispatch.has("drone"), "reason": dispatch.reason}
+
+func request_service(kind: String, target: String, now: int, allocation: Dictionary, eligible: Callable, emergency: bool = false) -> Dictionary:
+	var dispatch := _service_dispatch(kind, target, now, allocation, eligible, false, emergency)
 	if not dispatch.has("drone"):
 		return {}
 	var selected: String = dispatch.drone
 	_drones[selected].routine = false
 	var order := _next_order
 	_next_order += 1
-	_missions[selected] = {"order": order, "kind": kind, "target": target, "started_at": now, "remaining": MISSION_SECONDS}
+	_missions[selected] = {"order": order, "kind": kind, "target": target, "started_at": now, "remaining": EMERGENCY_MISSION_SECONDS if emergency else MISSION_SECONDS}
+	if emergency:
+		_missions[selected]["emergency"] = true
 	_invalidate_bay_work()
 	return {"order": order, "drone": selected}
 
@@ -433,7 +449,7 @@ func _advance_retrievals() -> void:
 
 # Only bounded active fleet work is visited. Physical work and report receipt
 # are separate; an outage cannot erase completed work or repeat a repair.
-func _advance_missions(now: int, acquire: Callable, complete_repair: Callable) -> Array:
+func _advance_missions(now: int, acquire: Callable, complete_repair: Callable, extract_emergency: Callable) -> Array:
 	var inspected: Array = []
 	if _missions.is_empty():
 		return inspected
@@ -445,6 +461,9 @@ func _advance_missions(now: int, acquire: Callable, complete_repair: Callable) -
 			var drone: Dictionary = _drones[id]
 			drone.endurance -= 1
 			mission.remaining -= 1
+			if mission.get("emergency", false) and mission.remaining == EMERGENCY_MISSION_SECONDS - EMERGENCY_PICKUP_AT:
+				var extracted: bool = extract_emergency.call(mission.target, {"order": mission.order, "drone": id}) == true
+				assert(extracted, "Reserved emergency stock extraction failed")
 			if mission.remaining == RETURN_SECONDS:
 				var success := false
 				if mission.kind == INSPECT:
@@ -478,14 +497,14 @@ func _deliver_services(inspection_reporting: bool, repair_reporting: bool, deliv
 # Advance exactly one authorized station second with the supply for that
 # interval. Validate all required values before any mutation. Additional
 # entries in a station-wide allocation are deliberately ignored.
-func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = Callable(), deliver: Callable = Callable(), complete_repair: Callable = Callable(), deliver_service: Callable = Callable(), active_targets: Variant = null) -> bool:
+func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = Callable(), deliver: Callable = Callable(), complete_repair: Callable = Callable(), deliver_service: Callable = Callable(), active_targets: Variant = null, extract_emergency: Callable = Callable()) -> bool:
 	if _rota.has_targets() and (now <= _roster_start or not acquire.is_valid() or not deliver.is_valid()):
 		return false
 	if not _missions.is_empty() or not _pending_services.is_empty():
 		if now <= _roster_start or not deliver_service.is_valid():
 			return false
 		for mission in _missions.values():
-			if now != int(mission.started_at) + MISSION_SECONDS - int(mission.remaining) + 1 or (mission.kind == REPAIR and not complete_repair.is_valid()):
+			if now != int(mission.started_at) + mission_duration(mission) - int(mission.remaining) + 1 or (mission.kind == REPAIR and not complete_repair.is_valid()) or (mission.get("emergency", false) and not extract_emergency.is_valid()):
 				return false
 	for job in _retrievals.values():
 		if now != int(job.started_at) + RETRIEVAL_SECONDS - int(job.remaining) + 1:
@@ -506,7 +525,7 @@ func advance_interval(allocation: Dictionary, now: int = 0, acquire: Callable = 
 		_advance_powered_bay(INSPECTION_BAY)
 	if repair_powered:
 		_advance_powered_bay(REPAIR_BAY)
-	var inspected := _advance_missions(now, acquire, complete_repair)
+	var inspected := _advance_missions(now, acquire, complete_repair, extract_emergency)
 	_advance_retrievals()
 	if _rota.has_targets():
 		var contributors := 0
@@ -759,7 +778,8 @@ func traffic_readings(allocation: Dictionary) -> Dictionary:
 				# Inspection origin is not retained; do not imply a bay
 				# departure or return for a retasked routine inspection.
 				if mission.kind == REPAIR:
-					_append_travel(travel, slot, remaining, false)
+					if not mission.get("emergency", false) or remaining <= RETURN_SECONDS:
+						_append_travel(travel, slot, remaining, false)
 			elif _retrievals.has(id):
 				remaining = _retrievals[id].remaining
 				_append_travel(travel, slot, remaining, true)
@@ -883,23 +903,26 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 	var work_windows := {}
 	for id in snapshot.missions:
 		var mission: Variant = snapshot.missions[id]
-		if not snapshot.drones.has(id) or not mission is Dictionary or mission.size() != 5:
+		if not snapshot.drones.has(id) or not mission is Dictionary or mission.size() != (6 if mission.has("emergency") else 5):
 			return false
 		if not mission.get("kind") is String or not mission.get("target") is String or not _supports_service(mission.kind, mission.target):
 			return false
+		if mission.has("emergency") and (mission.emergency != true or not mission.emergency is bool or mission.kind != REPAIR or mission.target != "BT-01"):
+			return false
+		var duration := mission_duration(mission)
 		var bay_id := INSPECTION_BAY if mission.kind == INSPECT else REPAIR_BAY
 		if id not in snapshot.bays[bay_id].slots:
 			return false
-		if not _bounded_int(mission.get("order"), 1, snapshot.next_order - 1) or orders.has(mission.order) or not _bounded_int(mission.get("remaining"), 1, MISSION_SECONDS):
+		if not _bounded_int(mission.get("order"), 1, snapshot.next_order - 1) or orders.has(mission.order) or not _bounded_int(mission.get("remaining"), 1, duration):
 			return false
-		if not _bounded_int(mission.get("started_at"), _roster_start, now) or now - mission.started_at != MISSION_SECONDS - mission.remaining:
+		if not _bounded_int(mission.get("started_at"), _roster_start, now) or now - mission.started_at != duration - mission.remaining:
 			return false
 		var drone: Dictionary = snapshot.drones[id]
-		if drone.disabled or drone.routine or drone.repair_remaining != 0 or drone.endurance < mission.remaining or drone.endurance + MISSION_SECONDS - mission.remaining > ENDURANCE_SECONDS:
+		if drone.disabled or drone.routine or drone.repair_remaining != 0 or drone.endurance < mission.remaining or drone.endurance + duration - mission.remaining > ENDURANCE_SECONDS:
 			return false
 		# A target is exclusive during dispatch/work, not during return.
 		# Validate non-overlapping work windows even for returning missions.
-		var work_end: int = mission.started_at + DISPATCH_SECONDS + SERVICE_SECONDS
+		var work_end := mission_work_end(mission)
 		var windows: Array = work_windows.get(mission.target, [])
 		for window in windows:
 			if mission.started_at < window[1] and window[0] < work_end:
@@ -920,7 +943,7 @@ func _valid_mission_state(snapshot: Dictionary, now: int) -> bool:
 			return false
 		if snapshot.missions.has(report.drone):
 			var mission: Dictionary = snapshot.missions[report.drone]
-			if mission.order != report.order or mission.kind != report.kind or mission.target != report.target or mission.remaining > RETURN_SECONDS or report.completed_at != mission.started_at + DISPATCH_SECONDS + SERVICE_SECONDS:
+			if mission.order != report.order or mission.kind != report.kind or mission.target != report.target or mission.remaining > RETURN_SECONDS or report.completed_at != mission_work_end(mission):
 				return false
 		elif orders.has(report.order) or now < report.completed_at + RETURN_SECONDS:
 			return false

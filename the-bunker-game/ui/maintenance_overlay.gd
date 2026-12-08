@@ -195,11 +195,16 @@ func _zone_at(point: Vector2) -> Dictionary:
 			return zone
 	return {}
 
+func _service_kinds() -> Array:
+	return SERVICE_KINDS + ["EMERGENCY"] if _details.get("actions", {}).has("EMERGENCY") else SERVICE_KINDS
+
 func _popup_rect() -> Rect2:
 	if _details.is_empty():
 		return Rect2()
 	var width := minf(368.0, size.x - 16.0)
 	var height: float = 302.0 + _details.rows.size() * 14.0 if _details.has("actions") else 234.0 + _details.rows.size() * 16.0
+	if _details.get("actions", {}).has("EMERGENCY"):
+		height += 14.0
 	var zone := _zone_by_key(selected_key)
 	var target_x := size.x * 0.5
 	if not zone.is_empty():
@@ -217,7 +222,8 @@ func _close_rect() -> Rect2:
 # fixed across timer updates; coordinates are workspace-local.
 func _service_button_rect(index: int) -> Rect2:
 	var rect := _popup_rect()
-	var width := (rect.size.x - 30.0) * 0.5
+	var count := _service_kinds().size()
+	var width := (rect.size.x - 24.0 - 6.0 * (count - 1)) / count
 	return Rect2(rect.position.x + 12.0 + index * (width + 6.0),
 		rect.position.y + 226.0 + _details.rows.size() * 14.0, width, 29.0)
 
@@ -230,8 +236,8 @@ func _binding_at(point: Vector2) -> Dictionary:
 			return {"kind": "dismiss", "source": selected_key, "control": "close"}
 		if _popup_rect().has_point(point):
 			if _details.has("actions"):
-				for i in range(SERVICE_KINDS.size()):
-					var kind: String = SERVICE_KINDS[i]
+				for i in range(_service_kinds().size()):
+					var kind: String = _service_kinds()[i]
 					if _service_button_rect(i).has_point(point) and action_available(kind, selected_target):
 						return {"kind": "service", "source": selected_key, "target": selected_target, "operation": kind}
 			return {"kind": "popup", "source": selected_key}
@@ -436,18 +442,19 @@ func _draw_service_body(canvas: Control, rect: Rect2, font: Font, ink: Color, mu
 	for row in _details.service_rows:
 		_service_row(canvas, font, x, right, y, row, muted, ink)
 		y += 14.0
-	for i in range(SERVICE_KINDS.size()):
-		var kind: String = SERVICE_KINDS[i]
+	for i in range(_service_kinds().size()):
+		var kind: String = _service_kinds()[i]
 		var button := _service_button_rect(i)
 		var enabled := action_available(kind, selected_target)
 		var held: bool = _pressed.get("kind") == "service" and _pressed.get("operation") == kind
 		Style.action_button(canvas, button, palette_id, enabled, held, enabled and _popup_hover == kind)
-		canvas.draw_string(font, button.position + Vector2(2, 18 + (1 if held else 0)), ["REQUEST INSPECTION", "REQUEST REPAIR"][i], HORIZONTAL_ALIGNMENT_CENTER, button.size.x - 4, 11, ink if enabled else muted)
+		var captions := ["INSPECT", "REPAIR", "EMERGENCY"] if _service_kinds().size() == 3 else ["REQUEST INSPECTION", "REQUEST REPAIR"]
+		canvas.draw_string(font, button.position + Vector2(2, 18 + (1 if held else 0)), captions[i], HORIZONTAL_ALIGNMENT_CENTER, button.size.x - 4, 11, ink if enabled else muted)
 		var reason: String = _details.actions[kind].reason
 		var text := kind + " / " + ("READY" if enabled else reason)
 		canvas.draw_string(font, Vector2(x, button.end.y + 12 + i * 14), text, HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, muted)
 	if not _service_feedback.is_empty():
-		var feedback_y := _service_button_rect(0).end.y + 40.0
+		var feedback_y := _service_button_rect(0).end.y + 12.0 + _service_kinds().size() * 14.0
 		canvas.draw_string(font, Vector2(x, feedback_y), "LAST CMD / " + String(_service_feedback.message), HORIZONTAL_ALIGNMENT_LEFT, right - x, 11, ink if _service_feedback.accepted else warning)
 
 func _service_row(canvas: Control, font: Font, x: float, right: float, y: float, row: Array, muted: Color, ink: Color) -> void:

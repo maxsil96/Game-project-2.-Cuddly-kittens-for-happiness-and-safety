@@ -3339,6 +3339,23 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 		candidate.queue_free()
 
 func _test_service_center() -> void:
+	var route := {"kind": Logistics.REPAIR, "target": "BT-01", "scrap_return": true, "remaining": 110}
+	check(Logistics.mission_phase_reading(route) == {"phase": "DISPATCH", "phase_remaining": 30}, "Service itinerary uses actual outbound boundary")
+	route.remaining = 80
+	check(Logistics.mission_phase_reading(route) == {"phase": "REPAIR", "phase_remaining": 10}, "Service itinerary uses actual work boundary")
+	route.remaining = 70
+	check(Logistics.mission_phase_reading(route) == {"phase": "TO HOPPER", "phase_remaining": 30}, "Service itinerary distinguishes hopper transit")
+	route.remaining = 40
+	check(Logistics.mission_phase_reading(route) == {"phase": "HOPPER WORK", "phase_remaining": 10}, "Service itinerary distinguishes hopper handoff")
+	route.remaining = 30
+	check(Logistics.mission_phase_reading(route) == {"phase": "RETURNING", "phase_remaining": 30}, "Service itinerary final return")
+	var emergency := {"kind": Logistics.REPAIR, "target": "HND-01", "emergency": true, "delivery": true, "supply_source": Logistics.SOURCE_DEPOT, "remaining": Logistics.DEPOT_MISSION_SECONDS - 30}
+	check(Logistics.mission_phase_reading(emergency) == {"phase": "EXTRACTION", "phase_remaining": 120}, "Service itinerary uses depot extraction duration")
+	emergency.remaining = Logistics.DEPOT_RETURN_SECONDS
+	check(Logistics.mission_phase_reading(emergency) == {"phase": "ROUTE PENDING"}, "Unconfirmed delivery route has no invented timer")
+	emergency["delivery_route"] = Logistics.DELIVERY_ROUTE_SCRAP
+	emergency.remaining = Logistics.SERVICE_SECONDS + Logistics.SCRAP_RETURN_SECONDS
+	check(Logistics.mission_phase_reading(emergency) == {"phase": "SCRAP PICKUP", "phase_remaining": 10}, "Service itinerary uses selected combined pickup boundary")
 	var subpage := ServiceCenterPage.new("amber", "logistics_schedule")
 	subpage.size = Vector2(960, 440)
 	root.add_child(subpage)

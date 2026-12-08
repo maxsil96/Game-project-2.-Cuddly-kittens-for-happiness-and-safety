@@ -774,9 +774,18 @@ func _draw_slot(index: int, slot: int) -> void:
 		_draw_segment_bar(bar, progress, role)
 	else:
 		_draw_unavailable_gauge(bar)
-	_fit_text(rect.position + Vector2(59, 48), status, 85, 11, role)
+	var phase: String = row.get("phase", status)
+	_fit_text(rect.position + Vector2(59, 48), phase, 85, 11, role)
 	var info := ""
-	if row.has("charge_remaining"):
+	if row.has("target"):
+		info = str(row.target)
+		if row.has("phase_remaining"):
+			info += " " + _duration(int(row.phase_remaining))
+		elif not row.has("phase") and row.has("remaining"):
+			info += " " + _duration(int(row.remaining))
+	elif row.has("performer"):
+		info = str(row.performer) + " " + _duration(int(row.remaining))
+	elif row.has("charge_remaining"):
 		info = "FULL " + _duration(row.charge_remaining)
 	elif row.has("repair_remaining"):
 		info = "FIX " + _duration(row.repair_remaining)

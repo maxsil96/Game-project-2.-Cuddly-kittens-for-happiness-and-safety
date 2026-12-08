@@ -72,6 +72,44 @@ static func delivery_handoff_seconds(mission: Dictionary) -> int:
 
 static func mission_work_end(mission: Dictionary) -> int:
 	return int(mission.started_at) + mission_duration(mission) - mission_return_seconds(mission)
+# Read-only itinerary projection using actual scheduled boundaries.
+static func mission_phase_reading(mission: Dictionary) -> Dictionary:
+	var remaining: int = mission.remaining
+	var elapsed := mission_duration(mission) - remaining
+	var pickup := emergency_pickup_at(mission) if mission.get("emergency", false) else 0
+	var handoff := delivery_handoff_seconds(mission)
+	var phase := "RETURNING"
+	var seconds := remaining
+	if pickup > 0 and elapsed < pickup:
+		if elapsed < DISPATCH_SECONDS:
+			phase = "TO DEPOT" if mission.get("supply_source") == SOURCE_DEPOT else "TO RACK"
+			seconds = DISPATCH_SECONDS - elapsed
+		else:
+			phase = "EXTRACTION"
+			seconds = pickup - elapsed
+	elif elapsed < handoff:
+		if elapsed < handoff - SERVICE_SECONDS:
+			phase = "DISPATCH"
+			seconds = handoff - SERVICE_SECONDS - elapsed
+		else:
+			phase = "HANDOFF" if mission.get("delivery", false) else ("INSPECT" if mission.kind == INSPECT else ("PICKUP" if mission.kind == COLLECT_SCRAP else "REPAIR"))
+			seconds = handoff - elapsed
+	elif mission.get("delivery", false) and not mission.has("delivery_route") and elapsed < handoff + DELIVERY_WAIT_SECONDS:
+		# Do not assert installation or a chosen return route before evidence.
+		return {"phase": "ROUTE PENDING"}
+	elif mission.get("delivery_route") == DELIVERY_ROUTE_SCRAP and elapsed < handoff + DELIVERY_WAIT_SECONDS + SERVICE_SECONDS:
+		phase = "SCRAP PICKUP"
+		seconds = handoff + DELIVERY_WAIT_SECONDS + SERVICE_SECONDS - elapsed
+	elif (mission.get("delivery_route") == DELIVERY_ROUTE_SCRAP or mission.get("scrap_return", false) or mission.kind == COLLECT_SCRAP) and remaining > RETURN_SECONDS:
+		phase = "TO HOPPER" if remaining > RETURN_SECONDS + SERVICE_SECONDS else "HOPPER WORK"
+		seconds = remaining - RETURN_SECONDS - SERVICE_SECONDS if remaining > RETURN_SECONDS + SERVICE_SECONDS else remaining - RETURN_SECONDS
+	elif mission.get("emergency", false) and not mission.has("delivery_route") and remaining > RETURN_SECONDS:
+		phase = "TO DEPOT" if mission.get("supply_source") == SOURCE_DEPOT else "TO RACK"
+		if remaining <= RETURN_SECONDS + SERVICE_SECONDS:
+			phase = "STOCK RETURN"
+		seconds = remaining - RETURN_SECONDS - SERVICE_SECONDS if remaining > RETURN_SECONDS + SERVICE_SECONDS else remaining - RETURN_SECONDS
+	return {"phase": phase, "phase_remaining": seconds}
+
 const RETRIEVAL_SECONDS := 70
 const PRODUCTION_SECONDS := 300
 const PRODUCTION_KW := 4.0
@@ -860,6 +898,7 @@ func service_readings(allocation: Dictionary, now: int, active_targets: Variant 
 				row["target"] = mission.target
 				row["operation"] = "DELIVERY" if mission.get("delivery", false) else mission.kind
 				row["remaining"] = mission.remaining
+				row.merge(mission_phase_reading(mission), true)
 				if mission.remaining > mission_return_seconds(mission):
 					row["work_remaining"] = int(mission.remaining) - mission_return_seconds(mission)
 			elif _retrievals.has(id):

@@ -476,7 +476,7 @@ func admission_observation(id: String, stored: Dictionary, allowance: Dictionary
 		return {"reason": "WAREHOUSE NO DATA"}
 	@warning_ignore("integer_division")
 	var base := (LINES.find(id) / 2) * 2
-	var feed := _feed_open() and _supplied(IMP, allocation) and not _machine(IMP).shutdown
+	var feed: bool = _feed_open() and _supplied(IMP, allocation) and not _machine(IMP).shutdown
 	var required := false
 	var full := true
 	var delay := -1

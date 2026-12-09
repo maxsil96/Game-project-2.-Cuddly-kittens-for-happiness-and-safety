@@ -65,7 +65,7 @@ static func metadata() -> Dictionary:
 static func summary(result: Dictionary) -> String:
 	if result.get("mode") == "shared_graphics_compare":
 		return _shared_graphics_summary(result)
-	if result.get("mode") in ["graphical_isolation", "logistics_benchmark", "logistics_isolation"]:
+	if result.get("mode") in ["graphical_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing"]:
 		return _isolation_summary(result)
 	var lines: Array[String] = ["MERIDIAN // SIMULATION PROFILE",
 		"Mode: %s / workload: %s / instrumented: %s" % [result.get("mode", ""), result.get("case", ""), result.get("instrumented", false)],
@@ -172,12 +172,13 @@ static func summary(result: Dictionary) -> String:
 static func _isolation_summary(result: Dictionary) -> String:
 	var benchmark: bool = result.get("mode") == "logistics_benchmark"
 	var focused: bool = result.get("mode") == "logistics_isolation"
+	var timing: bool = result.get("mode") == "logistics_timing"
 	var fixture: Dictionary = result.get("fixture", {})
-	var lines: Array[String] = ["MERIDIAN // LOGISTICS BENCHMARK" if benchmark else ("MERIDIAN // LOGISTICS ISOLATION" if focused else "MERIDIAN // GRAPHICAL ISOLATION"),
+	var lines: Array[String] = ["MERIDIAN // LOGISTICS TIMING" if timing else ("MERIDIAN // LOGISTICS BENCHMARK" if benchmark else ("MERIDIAN // LOGISTICS ISOLATION" if focused else "MERIDIAN // GRAPHICAL ISOLATION")),
 		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")],
 		"GPU: %s / %s / %s / window %s / cap %s / VSync %s" % [result.get("gpu", ""), result.get("rendering_method", ""), result.get("rendering_driver", ""), result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_reported", "")],
 		"Interrupted: %s / original station restored: %s / %s" % [result.get("interrupted", true), result.get("original_station_restored", false), result.get("error", "")],
-		"Fixture: %s. %.1f s warmup / %.1f s sample. No simulation timing instrumentation." % [fixture.get("scenario", "fresh idle station"), float(fixture.get("warmup_us", 1500000)) / 1000000.0, float(fixture.get("sample_us", 5000000)) / 1000000.0],
+		"Fixture: %s. %.1f s warmup / %.1f s sample. %s" % [fixture.get("scenario", "fresh idle station"), float(fixture.get("warmup_us", 1500000)) / 1000000.0, float(fixture.get("sample_us", 5000000)) / 1000000.0, "Paired instrumented/plain sampling." if timing else "No simulation timing instrumentation."],
 		"Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.",
 		"CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)"]
 	if result.has("original_max_fps"):
@@ -188,7 +189,16 @@ static func _isolation_summary(result: Dictionary) -> String:
 			row.id, row.mean_fps, float(graph.get("p50_us", 0)) / 1000.0, float(graph.get("p95_us", 0)) / 1000.0,
 			float(graph.get("p99_us", 0)) / 1000.0, float(graph.get("max_gap_us", 0)) / 1000.0, row.advanced_seconds,
 			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
-	if benchmark:
+	if timing:
+		lines.append("Adjacent identical fixture pairs alternate instrumentation order. Only timed cases attach scopes during sampling. Full scope/step/graphics profiles in JSON; exclusive sums do not represent total CPU/GPU work.")
+		for row in result.get("isolation", []):
+			if not row.has("profile"):
+				continue
+			var profile: Dictionary = row.profile
+			lines.append("%s: step p95 %.3f ms / max %.3f ms" % [row.id, float(profile.steps.p95_us) / 1000.0, float(profile.steps.max_us) / 1000.0])
+			for scope in profile.scopes.slice(0, 8):
+				lines.append("  %s: %d calls, exclusive %.3f ms total, inclusive max %.3f ms" % [scope.scope, scope.calls, float(scope.exclusive_us) / 1000.0, float(scope.max_us) / 1000.0])
+	elif benchmark:
 		lines.append("Case IDs identify page, nominal/active and time rate. Current VSync and cap retained; capped samples cannot establish headroom. JSON includes workload observations before warmup and at sample end.")
 	elif focused:
 		lines.append("Two reversed-order passes; compare both normal/frozen pairs and repeat spread. Frozen stops simulation/publications, not rendering; no layer omissions or alternate renderers.")

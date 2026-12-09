@@ -58,6 +58,13 @@ var _text_commands: Array = []
 var _next_geometry: Array = []
 var _next_text: Array = []
 var _collecting := false
+# Fixed authored fragments inside the existing five ordered regions.
+# Retain logical source, not a second renderer or a second displayed plan.
+var _reuse_fragments := false
+var _fragment_cache: Dictionary = {}
+var _fragment_context: Array = []
+var _fragment_composed := 0
+var _fragment_reused := 0
 var _rebuild_pending := false
 var _geometry_resize_pending := false
 var _size_request_pending := true
@@ -506,10 +513,20 @@ func _rebuild_render_cache() -> void:
 	_next_text = []
 	_region_offsets.clear()
 	_collecting = true
+	_reuse_fragments = true
+	var context := [palette_id, _font]
+	if _fragment_context != context:
+		_fragment_cache.clear()
+		_fragment_context = context
+	_fragment_composed = 0
+	_fragment_reused = 0
 	_draw_content()
+	_reuse_fragments = false
 	_collecting = false
 	var changed := _prepare_regions(capture)
 	if capture != null:
+		capture.record_region_work("fragment_compositions", _fragment_composed, "service.regional")
+		capture.record_region_work("fragment_reuses", _fragment_reused, "service.regional")
 		var stats := _aggregate_region_stats()
 		var layout := RenderProbe.layout(self)
 		layout["stroke_batch"] = stats
@@ -725,9 +742,31 @@ func _mark_region() -> void:
 	if _collecting:
 		_region_offsets.append(Vector2i(_next_geometry.size(), _next_text.size()))
 
+# Append the same authored commands in the same order. Only production
+# collection uses the cache; cold collection and direct fallback do not.
+func _compose_fragment(id: String, key: Array, author: Callable) -> void:
+	if not _reuse_fragments:
+		author.call()
+		return
+	var prior: Dictionary = _fragment_cache.get(id, {})
+	if not prior.is_empty() and prior.key == key:
+		_next_geometry.append_array(prior.geometry)
+		_next_text.append_array(prior.text)
+		_fragment_reused += 1
+		return
+	var start := Vector2i(_next_geometry.size(), _next_text.size())
+	author.call()
+	_fragment_cache[id] = {"key": key.duplicate(true), "geometry": _next_geometry.slice(start.x), "text": _next_text.slice(start.y)}
+	_fragment_composed += 1
+
+func _header_fragment_key() -> Array:
+	return [size.x, not _readings.is_empty(), _service_power(),
+		diagnostic_status(_bay(Model.INSPECTION_BAY)), diagnostic_status(_bay(Model.REPAIR_BAY)),
+		diagnostic_status(_readings.get("material", {}), true)]
+
 func _draw_content() -> void:
 	_mark_region()
-	_draw_header()
+	_compose_fragment("header", _header_fragment_key(), _draw_header)
 	_mark_region()
 	_render_transform(_offset, 0.0, Vector2.ONE * _scale)
 	if instrument != SERVICE:
@@ -738,9 +777,9 @@ func _draw_content() -> void:
 				_mark_region()
 			_draw_bay(index)
 		_mark_region()
-		_draw_information()
+		_compose_fragment("information", [_readings.get("operations", {})], _draw_information)
 		_mark_region()
-		_draw_material(MATERIAL_RECT)
+		_compose_fragment("material", [_readings.get("material", {}), maintenance_active()], _draw_material.bind(MATERIAL_RECT))
 	_render_transform(Vector2.ZERO)
 
 func _draw_header() -> void:
@@ -845,6 +884,29 @@ func _power_label(record: Dictionary) -> String:
 
 func _draw_bay(index: int) -> void:
 	var bay_id: String = Model.BAY_IDS[index]
+	var bay := _bay(bay_id)
+	_compose_fragment(bay_id + ":header", [bay.get("available", false), bay.get("condition", "NO TELEMETRY"),
+		_power_label(bay), bay.get("assigned"), bay.get("docked"), bay.get("production_count")], _draw_bay_header.bind(index))
+	for slot in range(Model.SLOT_COUNT):
+		var row := _row(bay_id, slot)
+		var key := _row_key(bay_id, slot)
+		# Use the complete detached card reading: exact endurance fractions,
+		# itinerary, state, actions and unknown fields cannot alias.
+		_compose_fragment(bay_id + ":slot:" + str(slot), [row, not key.is_empty() and selected_id == key], _draw_slot.bind(index, slot))
+	_compose_fragment(bay_id + ":footer", _bay_footer_key(bay_id), _draw_bay_footer.bind(index))
+
+func _bay_footer_key(bay_id: String) -> Array:
+	var selected := _selected_bay() == bay_id
+	var row := _selected_row() if selected else {}
+	var result := [selected, selected_id if selected else "", row.get("id"), row.get("slot"), row.get("docked"),
+		_confirm_id if selected else "", _feedback if _feedback_bay == bay_id else "", _feedback_rejected if _feedback_bay == bay_id else false]
+	for action in COMMANDS:
+		var button = hit_buttons.get(_command_button(bay_id, action))
+		result.append([] if button == null else [button.visible, button.disabled])
+	return result
+
+func _draw_bay_header(index: int) -> void:
+	var bay_id: String = Model.BAY_IDS[index]
 	var rect: Rect2 = BAY_RECTS[index]
 	var bay := _bay(bay_id)
 	var available: bool = bay.get("available", false)
@@ -856,8 +918,9 @@ func _draw_bay(index: int) -> void:
 	_line(rect, rect.position.y + 45)
 	_fit_text(rect.position + Vector2(10, 59), "ASSIGNED %02d/06  DOCKED %02d" % [bay.assigned, bay.docked] if available else "ASSIGNED —/06  DOCKED —", 209, 11, "muted")
 	_right(rect.position + Vector2(rect.size.x - 10, 59), "BUILD QUEUE %d" % bay.production_count if available else "BUILD QUEUE —", 11, "muted")
-	for slot in range(Model.SLOT_COUNT):
-		_draw_slot(index, slot)
+func _draw_bay_footer(index: int) -> void:
+	var bay_id: String = Model.BAY_IDS[index]
+	var rect: Rect2 = BAY_RECTS[index]
 	_line(rect, rect.position.y + 318)
 	var selected := _selected_bay() == bay_id
 	var row := _selected_row() if selected else {}

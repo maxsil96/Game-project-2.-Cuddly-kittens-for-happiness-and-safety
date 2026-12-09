@@ -24,6 +24,7 @@ const CASES := [
 ]
 var logistics_benchmark := false
 var logistics_isolation := false
+var logistics_timing := false
 var _cases: Array = []
 var index := 0
 var rows: Array[Dictionary] = []
@@ -39,10 +40,33 @@ var _lettering_backend := ""
 var _mimic_backend := ""
 var _register_backend := ""
 
-func _init(benchmark: bool = false, focused: bool = false) -> void:
-	logistics_benchmark = benchmark
-	logistics_isolation = focused and not benchmark
-	_cases = logistics_cases() if benchmark else (focused_cases() if logistics_isolation else CASES)
+func _init(benchmark: bool = false, focused: bool = false, timing: bool = false) -> void:
+	logistics_timing = timing
+	logistics_benchmark = benchmark or timing
+	logistics_isolation = focused and not logistics_benchmark
+	_cases = timing_cases() if timing else (logistics_cases() if benchmark else (focused_cases() if logistics_isolation else CASES))
+
+# Identical fixtures in adjacent pairs; alternate OFF/ON order to reduce
+# systematic instrumentation and host-order bias. No timing in warmup.
+static func timing_cases() -> Array:
+	var result := []
+	var pair := 0
+	for spec in logistics_cases():
+		if spec.page not in ["logistics_reclamation", "logistics_service"]:
+			continue
+		var order := [false, true] if pair % 2 == 0 else [true, false]
+		for instrumented in order:
+			var row: Dictionary = spec.duplicate()
+			row["instrumented"] = instrumented
+			row["id"] = str(row.id) + ("_timed" if instrumented else "_plain")
+			result.append(row)
+		pair += 1
+	return result
+
+func sampling_profiler() -> Profiler:
+	if logistics_timing and _sample_start >= 0 and current().get("instrumented", false):
+		return _capture
+	return null
 
 # Both complete passes use identical fresh station snapshots. Reverse the
 # entire page/mode order to make time-dependent host drift visible.
@@ -128,6 +152,8 @@ func tick(now: int, station_second: int, viewport: Viewport = null) -> bool:
 	var row := current().duplicate()
 	var report := _capture.report()
 	row["graphics"] = report.frames.graphics.get(row.bucket, {})
+	if row.get("instrumented", false):
+		row["profile"] = report
 	row["wall_us"] = duration
 	row["frames"] = _frames
 	row["mean_fps"] = float(_frames) * 1000000.0 / float(duration)

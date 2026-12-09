@@ -1,0 +1,25 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: comms-components-v3 / revision: 18db683bcbd928cd0f8b419645dc00b7b58c600c / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+communications/full | 1 | true | 29.39 | 33.85 / 37.35 / 38.09 / 38.89 | 0 / 0 | 429.0 / 5666.0
+communications/cap_only_prepared | 1 | true | 26.12 | 38.02 / 41.64 / 44.06 / 46.77 | 0 / 0 | 504.0 / 5666.0
+communications/native_digits | 1 | true | 31.09 | 31.97 / 35.07 / 35.74 / 36.40 | 0 / 0 | 429.0 / 5666.0
+communications/without_caps | 1 | true | 31.82 | 31.32 / 34.83 / 35.64 / 36.97 | 0 / 0 | 397.0 / 4066.0
+communications/without_header | 1 | true | 33.04 | 30.15 / 32.97 / 34.02 / 36.68 | 0 / 0 | 380.0 / 5212.0
+communications/without_supply_displays | 1 | true | 33.64 | 29.64 / 32.50 / 34.17 / 36.31 | 0 / 0 | 376.0 / 5371.0
+communications/without_faceplates | 1 | true | 31.57 | 31.52 / 34.86 / 35.96 / 36.80 | 0 / 0 | 386.0 / 5322.0
+communications/without_annunciators | 1 | true | 29.76 | 33.47 / 36.86 / 38.68 / 40.95 | 0 / 0 | 415.0 / 5394.0
+communications/without_inline_registers | 1 | true | 29.74 | 33.36 / 37.20 / 38.38 / 41.43 | 0 / 0 | 421.0 / 5524.0
+communications/without_inline_registers | 2 | true | 29.42 | 33.55 / 38.45 / 45.94 / 47.97 | 0 / 0 | 421.0 / 5524.0
+communications/without_annunciators | 2 | true | 29.89 | 33.24 / 37.01 / 38.24 / 42.88 | 0 / 0 | 415.0 / 5394.0
+communications/without_faceplates | 2 | true | 26.44 | 35.07 / 50.42 / 54.11 / 55.87 | 0 / 0 | 386.0 / 5322.0
+communications/without_supply_displays | 2 | true | 31.60 | 31.06 / 37.01 / 42.91 / 44.99 | 0 / 0 | 376.0 / 5371.0
+communications/without_header | 2 | true | 31.50 | 31.25 / 36.46 / 38.23 / 42.81 | 0 / 0 | 380.0 / 5212.0
+communications/without_caps | 2 | true | 29.96 | 33.13 / 38.35 / 40.45 / 42.62 | 0 / 0 | 397.0 / 4066.0
+communications/native_digits | 2 | true | 28.26 | 33.22 / 43.66 / 45.19 / 46.95 | 0 / 0 | 429.0 / 5666.0
+communications/cap_only_prepared | 2 | true | 25.65 | 37.87 / 47.32 / 49.42 / 51.19 | 0 / 0 | 504.0 / 5666.0
+communications/full | 2 | true | 29.53 | 33.73 / 37.23 / 37.85 / 38.45 | 0 / 0 | 429.0 / 5666.0
+Independent frozen component omissions can alter batching and overdraw; differences are not additive or production performance. Full/cap_only_prepared/native_digits retain all visible components. JSON records prepared mode flags and eligible surfaces; eligibility does not guarantee every primitive was batched.

@@ -1,0 +1,24 @@
+MERIDIAN // COMMS ISOLATION
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev ead4d782f21279e660c901c8369fadb0182f07d8
+GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / gl_compatibility / opengl3_angle / window (1366, 768) / cap 0 / VSync 0
+Original effective cap: 60 / restored: true (0 = uncapped; saved preference unchanged)
+Interrupted: false / original station restored: true / 
+Fixture: fresh idle COMMS, frozen, independent instrumentation constituent omissions. 1.5 s warmup / 5.0 s sample. No simulation timing instrumentation.
+Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.
+CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)
+comms_full_p1 | 36.90 | 27.11 / 28.74 / 29.03 / 29.09 | 0 | 429.0 / 5678.0
+comms_native_digits_p1 | 38.94 | 25.75 / 27.06 / 27.93 / 28.62 | 0 | 429.0 / 5678.0
+comms_without_skins_p1 | 46.13 | 21.46 / 24.28 / 32.29 / 33.74 | 0 | 332.0 / 4393.0
+comms_without_conventional_text_p1 | 42.23 | 23.74 / 25.14 / 26.16 / 31.21 | 0 | 374.0 / 4400.0
+comms_without_segmented_cores_p1 | 39.79 | 25.11 / 26.64 / 27.18 / 28.11 | 0 | 405.0 / 5550.0
+comms_without_led_halos_p1 | 37.97 | 26.38 / 27.81 / 28.59 / 29.68 | 0 | 429.0 / 5590.0
+comms_without_instrumentation_p1 | 65.06 | 15.34 / 16.39 / 16.88 / 18.87 | 0 | 229.0 / 2571.0
+comms_without_instrumentation_p2 | 63.64 | 15.46 / 18.36 / 22.37 / 25.98 | 0 | 229.0 / 2571.0
+comms_without_led_halos_p2 | 36.32 | 26.96 / 32.93 / 38.78 / 39.00 | 0 | 429.0 / 5590.0
+comms_without_segmented_cores_p2 | 38.12 | 25.87 / 30.01 / 33.96 / 35.74 | 0 | 405.0 / 5550.0
+comms_without_conventional_text_p2 | 41.10 | 24.10 / 26.02 / 31.17 / 36.81 | 0 | 374.0 / 4400.0
+comms_without_skins_p2 | 45.89 | 21.73 / 22.86 / 24.31 / 28.65 | 0 | 332.0 / 4393.0
+comms_native_digits_p2 | 38.27 | 25.99 / 27.58 / 28.40 / 30.75 | 0 | 429.0 / 5678.0
+comms_full_p2 | 36.06 | 27.78 / 28.98 / 29.62 / 33.15 | 0 | 429.0 / 5678.0
+Protocol: comms-constituent-isolation-v1
+COMMS only: two reversed frozen passes; independent omissions are not additive or GPU timings. Native digits retains all visuals. Skins/text/cores/halos affect modernized surfaces only; shell, underlying body and native controls remain. Idle fixture does not establish active traffic cost.

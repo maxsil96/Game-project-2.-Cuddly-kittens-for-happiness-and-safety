@@ -7,7 +7,11 @@ const SoftkeyStudy = preload("res://ui/instrumentation/instrument_softkey.gd")
 var register_samples: Array[RegisterStudy] = []
 var palette_id := "phosphor"
 var specimens: Array = []
+var compact_specimens: Array = []
 var matrix: PanelSample
+var compact_matrix: CompactLensStudy
+var digit_study: CompactDigitStudy
+var faceplate_samples: Array[FaceplateStudy] = []
 var meters: PanelSample
 var latch: Specimen
 var feedback: Label
@@ -18,6 +22,14 @@ var mfd_feedback: Label
 var mfd_selected := 1
 var mfd_selector_buttons: Array[Button] = []
 var frame_samples: Array[FrameStudy] = []
+
+# Compact controls share the production painter, not station commands.
+class CompactSpecimen:
+	extends "res://ui/instrumentation/compact_instrument_button.gd"
+	var forced_mode := -1
+
+	func _draw() -> void:
+		_paint(get_draw_mode() if forced_mode < 0 else forced_mode)
 
 # Forced states are workshop-only; live controls share production-capable code.
 class Specimen:
@@ -91,6 +103,121 @@ class PanelSample:
 			elif i == 2:
 				Draw.draw_bipolar(self, track, (value - 50.0) / 50.0, palette_id, telemetry)
 
+
+## Actual COMMS cell dimensions; deliberately synthetic observations.
+class CompactLensStudy:
+	extends Control
+	const P = preload("res://ui/palettes.gd")
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	var palette_id := "phosphor"
+	var confirmed := true
+	var stale := true
+
+	func _draw() -> void:
+		draw_rect(Rect2(0,0,156,131), P.color(palette_id,"background"))
+		draw_rect(Rect2(0,0,156,131), P.color(palette_id,"border"),false)
+		Draw.draw_centered_label(self, Rect2(4,1,148,13), "COMMS / COMPACT LENSES", P.color(palette_id,"muted"),9)
+		for index in range(10):
+			var cell := Draw.compact_matrix_cell(index)
+			var caption: String = ["ELEC PWR","HEAT PWR","POST FAIL","ICE LOCK","DRV FAIL"][index] if index < 5 else "RSVD %02d" % (index+1)
+			var role := "alert_caution" if (index == 3 and confirmed) or (index == 2 and stale) else ""
+			Draw.draw_annunciator(self,cell,caption,palette_id,role,9,true,index == 2 and stale,index >= 5)
+		Draw.draw_centered_label(self,Draw.compact_matrix_legend_rect(),"! ACTIVE / ? STALE",P.color(palette_id,"muted"),9)
+
+## Repeated small digits at the actual supply-readout dimensions.
+class FaceplateStudy:
+	extends Control
+	const P = preload("res://ui/palettes.gd")
+	const D = preload("res://ui/instrumentation/instrument_draw.gd")
+	var palette_id := "phosphor"
+	var rack := false
+	var identity := "SAT-01 TX"
+	var state := "INITIALIZING"
+	var context := "HEO-001 / UNCONFIGURED"
+	var selected := true
+
+	func _draw() -> void:
+		D.draw_faceplate(self,size,rack,identity,state,context,palette_id,"accent",P.color(palette_id,"muted"),selected,BaseButton.DRAW_NORMAL)
+
+class CompactDigitStudy:
+	extends Control
+	const P = preload("res://ui/palettes.gd")
+	const T = preload("res://ui/instrumentation/instrument_typography.gd")
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	var palette_id := "phosphor"
+
+	func _ready() -> void:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		resized.connect(queue_redraw)
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			queue_redraw()
+
+	func _draw() -> void:
+		T.draw_label(self,Vector2(4,12),"COMPACT DIGIT / SUPPLY FIT",palette_id,10,"muted")
+		for index in range(2):
+			var x := 4.0+index*94.0
+			var suffix := " kW" if index == 0 else ""
+			var width := 80.0 if index == 0 else 68.0
+			var value := "2.00" if index == 0 else "0.08"
+			var rows := [[[value,"number","text"],[suffix+" DEL","text","muted"]],[[value,"number","text"],[suffix+" REQ","text","muted"]]]
+			var inline_rows := [[[value,"text","text"],[suffix+" DEL","text","muted"]],[[value,"text","text"],[suffix+" REQ","text","muted"]]]
+			var layouts := T.layout_field_lines(inline_rows,10,width)
+			for line in range(2):
+				T.draw_prepared_readout(self,Vector2(x,27+line*13),layouts[line],palette_id,HORIZONTAL_ALIGNMENT_LEFT)
+			var recessed := T.layout_recessed_display(rows,10,Vector2(width,30 if index == 0 else 34),40)
+			T.draw_recessed_display(self,recessed,palette_id,Vector2(x,46))
+		var heat := T.layout_recessed_display([[["ANTI-ICE","text","muted"],["1.0 / 1.0","number","text"],["kW","text","muted"]]],10,Vector2(144,18),68,"ANTI-ICE")
+		T.draw_recessed_display(self,heat,palette_id,Vector2(4,84))
+		var unknown := T.layout_recessed_display([[["--","number","text"],["DEL","text","muted"]],[["--","number","text"],["REQ","text","muted"]]],10,Vector2(68,34),40)
+		T.draw_recessed_display(self,unknown,palette_id,Vector2(192,46))
+		var warning := T.layout_recessed_display([[["0.08","number","warning"],["kW","text","muted"]]],10,Vector2(68,18),40)
+		T.draw_recessed_display(self,warning,palette_id,Vector2(192,84))
+		T.draw_readout(self,Vector2(4,116),"0123456789",palette_id,10,"text",180,HORIZONTAL_ALIGNMENT_LEFT)
+		T.draw_label(self,Vector2(4,134),"HEADER / DEDICATED WINDOWS",palette_id,10,"muted")
+		var countdown := T.layout_recessed_display([[["290:21","number","text_bright"]]],12,Vector2(58,18),58)
+		var identity := T.layout_fields([["HEO-001","text","muted"]],11,42.0)
+		T.draw_prepared_readout(self,Vector2(46,138+float(countdown.baseline)),identity,palette_id,HORIZONTAL_ALIGNMENT_RIGHT)
+		T.draw_recessed_display(self,countdown,palette_id,Vector2(49,138))
+		var power := T.layout_recessed_display([[["7.00 / 7.00","number","accent"],["kW","text","muted"]]],13,Vector2(115,18),115)
+		T.draw_recessed_display(self,power,palette_id,Vector2(119,138))
+		var unserved := T.layout_recessed_display([[["0.00","number","text_bright"],["kW","text","muted"]]],13,Vector2(62,18),62)
+		T.draw_recessed_display(self,unserved,palette_id,Vector2(240,138))
+		T.draw_label(self,Vector2(4,174),"COMPACT POST / BYTE PROGRESS",palette_id,10,"muted")
+		T.draw_label(self,Vector2(4,189),"ANT POST",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(56,184,32,4),0.5,palette_id,6)
+		T.draw_label(self,Vector2(100,189),"NET POST",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(154,183,45,5),0.625,palette_id,8)
+		T.draw_label(self,Vector2(4,204),"TX 65/100 B",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(4,208,192,4),0.65,palette_id,24)
+		T.draw_label(self,Vector2(4,225),"TX 0/100 B",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(4,229,192,4),0.0,palette_id,24)
+		T.draw_label(self,Vector2(4,246),"RX 99/100 B",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(4,250,192,4),0.99,palette_id,24)
+		T.draw_label(self,Vector2(4,267),"WAIT ACK / NO BYTE FRACTION",palette_id,9,"muted")
+		T.draw_label(self,Vector2(4,285),"COMMS / SECONDARY REGISTER LETTERING",palette_id,10,"muted")
+		var selected_rows := [
+			[["NET-01 / PROCESSOR","text","text_bright"]],
+			[["READY","status","accent"],["   //   POWERED","text","text"]],
+			[["FDR-01 ","text","muted"],["2.00/2.00","text","text"],[" kW / ","text","muted"],["AUTO","text","text"]],
+			[["OWNER: ","text","muted"],["NONE","text","text"]],
+			[["CONFIG: ","text","muted"],["SAT-LR, HF-01","text","text"]],
+			[["ROUTES: ","text","muted"],["2","text","text"],[" CONFIG / ","text","muted"],["0","text","text"],[" RESERVED","text","muted"]]]
+		for index in range(selected_rows.size()):
+			T.draw_prepared_readout(self,Vector2(4,300+index*13),T.layout_fields(selected_rows[index],10,200),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
+		T.draw_prepared_readout(self,Vector2(4,389),T.layout_fields([["HF-01","text","text_bright"],[" / ","text","muted"],["RLY-01 STATUS","text","text"]],10,192),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
+		T.draw_prepared_readout(self,Vector2(4,402),T.layout_fields([["RX RESPONSE ","text","text"],["65/100","text","text"],[" B","text","muted"]],10,192),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
+		Draw.draw_progress(self,Rect2(4,406,192,4),0.65,palette_id,24)
+		T.draw_label(self,Vector2(4,430),"EQUIPMENT / LOCAL LEGENDS",palette_id,10,"muted")
+		Draw.draw_equipment_designation(self,Rect2(4,437,144,16),"HF","LONG RANGE",palette_id)
+		Draw.draw_equipment_designation(self,Rect2(155,437,144,16),"VHF","LOCAL CONTROL",palette_id)
+		Draw.draw_local_status(self,Rect2(4,460,36,12),"ICE LK",palette_id,"warning")
+		Draw.draw_local_status(self,Rect2(48,460,36,12),"ICE LK?",palette_id,"muted")
+		Draw.draw_local_status(self,Rect2(92,460,36,12),"HOLD",palette_id,"muted")
+		Draw.draw_local_status(self,Rect2(136,460,36,12),"TRK",palette_id,"accent")
+		Draw.draw_route_arrow(self,Vector2(195,466),P.color(palette_id,"text_bright"))
 
 ## Non-interactive register framing specimens, drawn at logical resolution.
 class FrameStudy:
@@ -223,6 +350,46 @@ func _ready() -> void:
 		matrix.queue_redraw()
 		_update_feedback())
 	feedback = _heading(left, "", 13)
+	_heading(left, "COMMS / COMPACT CAP FIT", 12)
+	var compact_row := HBoxContainer.new()
+	left.add_child(compact_row)
+	for mode in [BaseButton.DRAW_NORMAL, BaseButton.DRAW_HOVER, BaseButton.DRAW_PRESSED, BaseButton.DRAW_DISABLED]:
+		var sample := CompactSpecimen.new()
+		sample.text = "SEND DIAG"
+		sample.forced_mode = mode
+		sample.custom_minimum_size = Vector2(68, 22)
+		sample.add_theme_font_size_override("font_size", 10)
+		sample.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sample.focus_mode = Control.FOCUS_NONE
+		compact_row.add_child(sample)
+		compact_specimens.append(sample)
+	var thermal := HBoxContainer.new()
+	left.add_child(thermal)
+	for mode in ["OFF", "ANTI-ICE", "DE-ICE"]:
+		var sample := CompactSpecimen.new()
+		sample.text = mode
+		sample.lamp = true
+		sample.indicator_on = mode == "ANTI-ICE"
+		sample.disabled = sample.indicator_on
+		sample.custom_minimum_size = Vector2(72, 20)
+		sample.add_theme_font_size_override("font_size", 9)
+		thermal.add_child(sample)
+		compact_specimens.append(sample)
+		sample.pressed.connect(func() -> void:
+			for other in thermal.get_children():
+				other.indicator_on = other == sample
+				other.disabled = other.indicator_on
+				other.queue_redraw())
+	var small := HBoxContainer.new()
+	left.add_child(small)
+	for legend in ["SAT CTRL", "SAT DATA", "EQUIP"]:
+		var sample := CompactSpecimen.new()
+		sample.text = legend
+		sample.custom_minimum_size = Vector2(64, 17)
+		sample.add_theme_font_size_override("font_size", 9)
+		small.add_child(sample)
+		compact_specimens.append(sample)
+		sample.pressed.connect(_count_press)
 	_heading(right, "02 / ANNUNCIATORS", 17)
 	matrix = PanelSample.new()
 	matrix.custom_minimum_size = Vector2(420, 190)
@@ -242,7 +409,44 @@ func _ready() -> void:
 	test.toggled.connect(func(on: bool) -> void:
 		matrix.lamp_test = on
 		matrix.queue_redraw())
+	var compact_lenses := HBoxContainer.new()
+	right.add_child(compact_lenses)
+	compact_matrix = CompactLensStudy.new()
+	compact_matrix.custom_minimum_size = Vector2(156,131)
+	compact_lenses.add_child(compact_matrix)
+	var lens_controls := VBoxContainer.new()
+	compact_lenses.add_child(lens_controls)
+	for title in ["ICE LOCK", "STALE POST"]:
+		var toggle := CheckButton.new()
+		toggle.text = title
+		toggle.button_pressed = true
+		lens_controls.add_child(toggle)
+		toggle.toggled.connect(func(on: bool) -> void:
+			if title == "ICE LOCK":
+				compact_matrix.confirmed = on
+			else:
+				compact_matrix.stale = on
+			compact_matrix.queue_redraw())
 	_heading(body, "03 / METER STUDIES", 17)
+	digit_study = CompactDigitStudy.new()
+	digit_study.custom_minimum_size = Vector2(306,478)
+	body.add_child(digit_study)
+	_heading(body,"COMPACT EQUIPMENT FACEPLATES",13)
+	var face_row := HBoxContainer.new()
+	body.add_child(face_row)
+	for rack in [false,true,true]:
+		var sample := FaceplateStudy.new()
+		sample.rack = rack
+		sample.custom_minimum_size = Vector2(84,43) if rack else Vector2(230,34)
+		sample.identity = "NET-01" if rack else "SAT-01 TX"
+		sample.context = "UNAVAILABLE" if rack else "HEO-001 / UNCONFIGURED"
+		sample.selected = faceplate_samples.size() != 2
+		if not sample.selected:
+			sample.identity = "NET-02"
+			sample.state = "READY"
+			sample.context = "FREE"
+		face_row.add_child(sample)
+		faceplate_samples.append(sample)
 	meters = PanelSample.new()
 	meters.is_meter = true
 	meters.custom_minimum_size = Vector2(0, 100)
@@ -420,7 +624,7 @@ func _apply_palette(id: String) -> void:
 		return
 	palette_id = id
 	theme = P.make_theme(id)
-	for specimen in specimens:
+	for specimen in specimens + compact_specimens:
 		specimen.palette_id = id
 	for key in mfd_keys:
 		key.palette_id = id
@@ -434,7 +638,10 @@ func _apply_palette(id: String) -> void:
 	for specimen in register_samples:
 		specimen.palette_id = id
 		specimen.queue_redraw()
-	for panel in [matrix, meters]:
+	for panel in faceplate_samples:
+		panel.palette_id = id
+		panel.queue_redraw()
+	for panel in [matrix, meters, compact_matrix, digit_study]:
 		panel.palette_id = id
 		panel.queue_redraw()
 	queue_redraw()

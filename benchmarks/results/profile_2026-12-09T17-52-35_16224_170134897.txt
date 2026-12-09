@@ -1,0 +1,29 @@
+MERIDIAN // COMMS ISOLATION
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev f6fba899c0b91ba5afa47ce73b67c28f5cf96591
+GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / gl_compatibility / opengl3_angle / window (1366, 768) / cap 0 / VSync 0
+Original effective cap: 60 / restored: true (0 = uncapped; saved preference unchanged)
+Interrupted: false / original station restored: true / 
+Fixture: fresh idle COMMS, frozen, independent presentation omissions. 1.5 s warmup / 5.0 s sample. No simulation timing instrumentation.
+Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.
+CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)
+comms_full_p1 | 36.26 | 27.32 / 29.43 / 33.32 / 36.79 | 0 | 429.0 / 5678.0
+comms_without_instrumentation_p1 | 62.01 | 16.11 / 17.49 / 18.09 / 18.23 | 0 | 229.0 / 2571.0
+comms_without_antenna_art_p1 | 36.04 | 27.67 / 29.23 / 31.16 / 32.69 | 0 | 425.0 / 5670.0
+comms_without_net_art_p1 | 35.96 | 27.78 / 29.80 / 30.25 / 30.38 | 0 | 427.0 / 5674.0
+comms_without_structure_p1 | 37.61 | 26.69 / 28.28 / 30.01 / 31.61 | 0 | 406.0 / 5531.0
+comms_without_fixed_legends_p1 | 36.07 | 27.70 / 29.91 / 32.06 / 33.95 | 0 | 425.0 / 5552.0
+comms_without_routes_p1 | 36.41 | 27.43 / 29.16 / 30.02 / 30.32 | 0 | 417.0 / 5552.0
+comms_without_observed_overlays_p1 | 38.47 | 25.96 / 27.51 / 28.02 / 32.81 | 0 | 373.0 / 5288.0
+comms_without_body_p1 | 43.75 | 22.79 / 24.60 / 24.97 / 25.14 | 0 | 320.0 / 4813.0
+comms_shell_only_p1 | 113.05 | 8.79 / 9.78 / 10.21 / 11.27 | 0 | 91.0 / 796.0
+comms_shell_only_p2 | 112.49 | 8.70 / 10.15 / 12.20 / 14.24 | 0 | 91.0 / 796.0
+comms_without_body_p2 | 43.21 | 22.77 / 25.64 / 30.06 / 32.31 | 0 | 320.0 / 4813.0
+comms_without_observed_overlays_p2 | 38.36 | 26.08 / 27.95 / 28.78 / 30.25 | 0 | 373.0 / 5288.0
+comms_without_routes_p2 | 36.54 | 27.22 / 29.23 / 29.71 / 30.11 | 0 | 417.0 / 5552.0
+comms_without_fixed_legends_p2 | 35.76 | 27.90 / 30.11 / 32.74 / 33.42 | 0 | 425.0 / 5552.0
+comms_without_structure_p2 | 37.72 | 26.51 / 28.51 / 29.28 / 29.34 | 0 | 406.0 / 5531.0
+comms_without_net_art_p2 | 35.87 | 27.93 / 29.68 / 30.70 / 33.00 | 0 | 427.0 / 5674.0
+comms_without_antenna_art_p2 | 35.66 | 28.13 / 30.46 / 32.60 / 33.00 | 0 | 425.0 / 5670.0
+comms_without_instrumentation_p2 | 61.62 | 16.24 / 17.39 / 17.66 / 17.88 | 0 | 229.0 / 2571.0
+comms_full_p2 | 36.03 | 27.73 / 29.31 / 29.81 / 32.25 | 0 | 429.0 / 5678.0
+COMMS only: two reversed frozen passes; independent omissions are not additive or GPU timings. Shell-only retains the common interface and COMMS layout allocation. Idle fixture does not establish active traffic cost.

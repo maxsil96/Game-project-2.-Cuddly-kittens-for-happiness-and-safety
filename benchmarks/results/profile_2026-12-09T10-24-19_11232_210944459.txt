@@ -1,0 +1,23 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: comms-components-v1 / revision: 45c3b68ca781d5e2e8805c224975d01503c44853 / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+communications/full | 1 | true | 26.13 | 37.87 / 40.73 / 43.01 / 43.77 | 0 / 0 | 651.0 / 5666.0
+communications/native_caps | 1 | true | 24.51 | 39.08 / 51.33 / 66.30 / 68.43 | 0 / 0 | 671.0 / 5666.0
+communications/without_caps | 1 | true | 38.52 | 25.72 / 27.47 / 28.41 / 32.30 | 0 / 0 | 442.0 / 4066.0
+communications/without_header | 1 | true | 28.33 | 34.94 / 37.28 / 38.03 / 41.26 | 0 / 0 | 598.0 / 5212.0
+communications/without_supply_displays | 1 | true | 28.19 | 35.18 / 37.45 / 39.98 / 45.10 | 0 / 0 | 593.0 / 5371.0
+communications/without_faceplates | 1 | true | 27.54 | 35.91 / 38.53 / 44.38 / 51.21 | 0 / 0 | 608.0 / 5322.0
+communications/without_annunciators | 1 | true | 28.25 | 35.23 / 37.18 / 38.06 / 40.85 | 0 / 0 | 601.0 / 5394.0
+communications/without_inline_registers | 1 | true | 26.44 | 37.55 / 39.64 / 40.40 / 40.58 | 0 / 0 | 643.0 / 5524.0
+communications/without_inline_registers | 2 | true | 26.19 | 37.57 / 40.99 / 50.56 / 61.02 | 0 / 0 | 643.0 / 5524.0
+communications/without_annunciators | 2 | true | 28.26 | 35.07 / 37.34 / 38.43 / 40.84 | 0 / 0 | 601.0 / 5394.0
+communications/without_faceplates | 2 | true | 27.83 | 35.72 / 38.00 / 39.09 / 39.46 | 0 / 0 | 608.0 / 5322.0
+communications/without_supply_displays | 2 | true | 28.40 | 35.06 / 36.98 / 37.48 / 37.62 | 0 / 0 | 593.0 / 5371.0
+communications/without_header | 2 | true | 28.42 | 34.84 / 37.22 / 37.86 / 41.84 | 0 / 0 | 598.0 / 5212.0
+communications/without_caps | 2 | true | 38.71 | 25.60 / 27.39 / 27.96 / 28.73 | 0 / 0 | 442.0 / 4066.0
+communications/native_caps | 2 | true | 25.61 | 38.83 / 40.78 / 42.13 / 45.53 | 0 / 0 | 671.0 / 5666.0
+communications/full | 2 | true | 26.06 | 38.11 / 40.46 / 41.08 / 42.82 | 0 / 0 | 651.0 / 5666.0
+Independent frozen component omissions can alter batching and overdraw; differences are not additive or production performance. Full/native_caps retain all visible components.

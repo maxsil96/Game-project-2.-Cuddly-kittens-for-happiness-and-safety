@@ -1,0 +1,32 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: comms-viewport-cpu-v1 / revision: d3f2c125730413d31dba07f6b011a827414eac09 / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+communications | 1 | false | 47.97 | 20.27 / 22.21 / 39.13 / 40.20 | 10 / 10 | 343.0 / 5764.0
+  Viewport timing: OFF / UTC Unix seconds 1796848878.280000–1796848888.286000 / PID 5828
+communications | 1 | true | 49.08 | 20.14 / 21.78 / 23.73 / 24.15 | 0 / 0 | 340.0 / 5666.0
+  Viewport timing: OFF / UTC Unix seconds 1796848890.526000–1796848900.531000 / PID 5828
+communications | 1 | false | 47.22 | 20.70 / 22.27 / 38.37 / 43.96 | 10 / 10 | 343.0 / 5764.0
+  Viewport timing: ON / UTC Unix seconds 1796848902.784000–1796848912.802000 / PID 5828
+  Viewport CPU elapsed: valid 473 / invalid 0 / duplicate frame skips 0
+  CPU elapsed mean/p50/p95/p99/max ms: 19.527 / 19.384 / 20.804 / 21.370 / 22.413
+communications | 1 | true | 48.51 | 20.45 / 22.11 / 22.94 / 26.42 | 0 / 0 | 340.0 / 5666.0
+  Viewport timing: ON / UTC Unix seconds 1796848915.046000–1796848925.065000 / PID 5828
+  Viewport CPU elapsed: valid 486 / invalid 0 / duplicate frame skips 0
+  CPU elapsed mean/p50/p95/p99/max ms: 19.252 / 19.131 / 20.605 / 21.328 / 24.879
+communications | 2 | true | 47.93 | 20.67 / 22.27 / 25.55 / 30.70 | 0 / 0 | 340.0 / 5666.0
+  Viewport timing: ON / UTC Unix seconds 1796848927.320000–1796848937.334000 / PID 5828
+  Viewport CPU elapsed: valid 480 / invalid 0 / duplicate frame skips 0
+  CPU elapsed mean/p50/p95/p99/max ms: 19.447 / 19.283 / 20.765 / 23.944 / 28.957
+communications | 2 | false | 47.16 | 20.64 / 22.88 / 38.88 / 40.63 | 10 / 10 | 343.0 / 5764.0
+  Viewport timing: ON / UTC Unix seconds 1796848939.584000–1796848949.593000 / PID 5828
+  Viewport CPU elapsed: valid 472 / invalid 0 / duplicate frame skips 0
+  CPU elapsed mean/p50/p95/p99/max ms: 19.525 / 19.313 / 21.066 / 21.919 / 22.956
+communications | 2 | true | 48.33 | 20.47 / 22.30 / 22.89 / 24.00 | 0 / 0 | 340.0 / 5666.0
+  Viewport timing: OFF / UTC Unix seconds 1796848951.847000–1796848961.861000 / PID 5828
+communications | 2 | false | 47.04 | 20.70 / 22.60 / 38.37 / 40.88 | 10 / 10 | 343.0 / 5764.0
+  Viewport timing: OFF / UTC Unix seconds 1796848964.103000–1796848974.116000 / PID 5828
+Viewport CPU elapsed (may include driver waits); delayed completed-frame observations, not exclusive CPU work. GPU timing deliberately not queried: ANGLE unsupported. No CPU/GPU subtraction.
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

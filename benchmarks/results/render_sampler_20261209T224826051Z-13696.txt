@@ -1,0 +1,8 @@
+﻿Windows COMMS sampler / complete=False / backend status=not_requested / thread status=failed
+Baseline db70aaeb15f5a08d7a39e4ac3d4ea4f8ca2271a6
+Candidate db70aaeb15f5a08d7a39e4ac3d4ea4f8ca2271a6
+GPU counter source: none
+Failure: Godot exited before report (g8-2-separate/control): -1073741819.
+g8-1-safe control: 48,43 FPS, p50 20,63 ms, p95 22,84 ms
+  Requested=default, actual=opengl3_angle, outcome=default
+  Render thread requested=safe, effective=safe, outcome=matched, exit=0

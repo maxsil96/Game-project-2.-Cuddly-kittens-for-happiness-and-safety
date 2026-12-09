@@ -1,0 +1,22 @@
+﻿{
+    "cases":  [
+
+              ],
+    "gpu_class_available":  false,
+    "gpu_counter_class":  "Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine",
+    "requested_sample_seconds":  1,
+    "baseline_revision":  "1c5f23d889513f783a76210a2882559661aca308",
+    "notes":  [
+                  "CPU percentages are process CPU time per wall interval: 100% = one logical core; machine percentage divides by logical processor count.",
+                  "Thread percentages use only observed intervals; missing/exited threads are not zero. GPU formatted engine counters are delayed estimates, not execution timestamps.",
+                  "GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.",
+                  "Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.",
+                  "One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution."
+              ],
+    "logical_processors":  4,
+    "gpu_probe_error":  "Timed out ",
+    "schema":  1,
+    "candidate_revision":  "c54eb528aff427430af15cc5036987b589b07fdb",
+    "protocol":  "windows-comms-sampler-v1",
+    "complete":  false
+}

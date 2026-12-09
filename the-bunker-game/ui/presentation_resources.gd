@@ -18,6 +18,19 @@ var comms_hatches: Dictionary = {}
 var comms_styles: Dictionary = {}
 var comms_source_styles: Dictionary = {}
 
+# Immutable physical-pixel glyph masks only; no node refs, values or theme.
+# Retained CanvasItem local refs protect textures still in command lists.
+const DIGIT_POOL_LIMIT := 24
+var comms_digit_atlases: Dictionary = {}
+
+func compact_digit_atlas(metrics: Vector3i, bitmap_factory: Callable) -> ImageTexture:
+	if not comms_digit_atlases.has(metrics):
+		if comms_digit_atlases.size() >= DIGIT_POOL_LIMIT:
+			comms_digit_atlases.erase(comms_digit_atlases.keys()[0])
+		var bitmap: Image = bitmap_factory.call(metrics)
+		comms_digit_atlases[metrics] = ImageTexture.create_from_image(bitmap)
+	return comms_digit_atlases[metrics]
+
 # Fixed Logistics MAIN paths, rails, marks, highlight edges and fitted art.
 # Geometry containers are read-only; styles are bounded by palette/state.
 var logistics_geometry: Dictionary = {}

@@ -1,0 +1,134 @@
+# Pure tooling checks. No Godot, GPU, administrator privileges or worktrees.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$scriptPath = Join-Path $PSScriptRoot 'run_render_comparison.ps1'
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
+if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+# Load only pure functions, without executing the runner's desktop startup.
+foreach ($name in @('Assert-Report','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase')) {
+    $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
+    if ($null -eq $def) { throw "Missing helper: $name" }
+    . ([scriptblock]::Create($def.Extent.Text))
+}
+function Assert-Equal($Actual,$Expected,[string]$Label) {
+    if ($Actual -ne $Expected) { throw "$Label expected $Expected; got $Actual" }
+}
+function Assert-Rejected([scriptblock]$Action,[string]$Label) {
+    $rejected = $false
+    try { $null = & $Action } catch { $rejected = $true }
+    if (-not $rejected) { throw "$Label was accepted" }
+}
+$logical = 4
+$row = [pscustomobject]@{frozen=$true;viewport_timing=$false;advanced_seconds=0;publications=0;wall_us=30000000;sample_start_unix_seconds=100;sample_end_unix_seconds=130}
+$report = @{file='test.json'; data=[pscustomobject]@{revision='abc';interrupted=$false;error='';comparisons=@($row);max_fps=0;vsync_actual=0;embedded=$false}}
+Assert-Equal (Assert-Report $report 'abc').wall_us 30000000 'valid report'
+Assert-Rejected { Assert-Report $report 'different' } 'wrong revision'
+$row.publications = 1
+Assert-Rejected { Assert-Report $report 'abc' } 'frozen publications'
+$row.publications = 0
+$report.data.interrupted = $true
+Assert-Rejected { Assert-Report $report 'abc' } 'interrupted report'
+$report.data.interrupted = $false
+function Read-Gpu([int]$GamePid) { return @{available=$false;instances=@();start_unix=102;end_unix=102;error='mock unavailable'} }
+$previous = @{unix=100;tick=0L;cpu_ms=100;threads=@{'a'=0;'gone'=10}}
+$current = @{unix=101;tick=[Diagnostics.Stopwatch]::Frequency;cpu_ms=1600;threads=@{'a'=900;'new'=500}}
+$delta = Read-Interval $previous $current @{Id=12}
+Assert-Equal $delta.process_one_core_percent 150 'CPU core scale'
+Assert-Equal $delta.process_machine_percent 37.5 'CPU machine scale'
+Assert-Equal $delta.threads.Count 1 'unmatched threads excluded'
+Assert-Equal $delta.threads[0].one_core_percent 90 'thread usage'
+$observations = @(
+    @{start_unix=99;end_unix=100.5;duration_ms=1500;process_cpu_ms=9999;threads=@();gpu=@{available=$false;start_unix=100;end_unix=100;instances=@()}},
+    @{start_unix=101;end_unix=102;duration_ms=1000;process_cpu_ms=1500;threads=@(@{thread_key='a';cpu_ms=900});gpu=@{available=$true;start_unix=102;end_unix=102.1;instances=@(@{name='engine-A';utilization_percent=80},@{name='engine-B';utilization_percent=30})}},
+    @{start_unix=102;end_unix=104;duration_ms=2000;process_cpu_ms=1500;threads=@(@{thread_key='a';cpu_ms=1400});gpu=@{available=$false;start_unix=104;end_unix=104.1;instances=@()}},
+    @{start_unix=104;end_unix=105;duration_ms=1000;process_cpu_ms=1000;threads=@();gpu=@{available=$true;start_unix=105;end_unix=105.1;instances=@(@{name='engine-A';utilization_percent=60})}},
+    @{start_unix=129;end_unix=131;duration_ms=2000;process_cpu_ms=9999;threads=@();gpu=@{available=$false;start_unix=131;end_unix=131;instances=@()}}
+)
+$summary = Summarize-Samples $observations $row
+Assert-Equal $summary.cpu_intervals 3 'interval clipping'
+Assert-Equal $summary.cpu_observed_ms 4000 'weighted duration'
+Assert-Equal $summary.process_one_core_percent 100 'weighted process CPU'
+Assert-Equal $summary.process_machine_percent 25 'machine utilization'
+Assert-Equal $summary.top_threads[0].intervals 2 'thread observation count'
+Assert-Equal $summary.gpu_available_intervals 2 'GPU availability'
+Assert-Equal $summary.gpu_engines.Count 2 'separate GPU engines'
+Assert-Equal ($summary.gpu_engines | Where-Object { $_.instance -eq 'engine-A' }).mean_percent 70 'unavailable GPU interval not counted as zero'
+$empty = Summarize-Samples @() $row
+Assert-Equal $empty.cpu_intervals 0 'empty sample count'
+Assert-Equal $empty.process_one_core_percent $null 'missing CPU not zero'
+Assert-Equal $empty.gpu_engines.Count 0 'missing GPU not zero'
+
+$folder = Join-Path ([IO.Path]::GetTempPath()) ('meridian-sampler-test-' + [guid]::NewGuid().ToString())
+$null = New-Item -ItemType Directory -Path $folder
+try {
+    $json = Join-Path $folder 'profile_test_123_456.json'
+    $txt = [IO.Path]::ChangeExtension($json,'.txt')
+    $report.data | Add-Member -NotePropertyName protocol -NotePropertyValue 'comms-etw-frozen-v1'
+    $report.data | Add-Member -NotePropertyName process_id -NotePropertyValue 123
+    $report.data | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $json
+    $launched = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()/1000.0 - 1
+    Assert-Equal (Find-Report $folder 123 $launched) $null 'incomplete pair not accepted'
+    'complete text' | Set-Content -LiteralPath $txt
+    Assert-Equal (Find-Report $folder 123 $launched).data.revision 'abc' 'matching PID report'
+    Assert-Equal (Find-Report $folder 124 $launched) $null 'wrong PID rejected'
+} finally { Remove-Item -LiteralPath $folder -Recurse -Force }
+# Exercise actual Windows process lifecycle, not just synthetic inputs.
+# A missing or lost exit status must never be treated as success.
+foreach ($expected in @(0,7)) {
+    $child = $null
+    try {
+        $child = Start-OwnedProcess $env:ComSpec "/d /c exit $expected" $PSScriptRoot
+        if (-not $child.WaitForExit(10000)) { throw 'Child process exit timed out.' }
+        $child.WaitForExit()
+        if ($null -eq $child.ExitCode) { throw 'Child exit status is missing.' }
+        Assert-Equal $child.ExitCode $expected 'owned process exit code'
+    } finally { Stop-OwnedProcess $child }
+}
+$native = [ordered]@{rendering_method='gl_compatibility';rendering_driver='opengl3';gpu='Intel HD Graphics';gpu_api='OpenGL 4.5';fixture='same';window_size='1366x768'}
+$angle = [ordered]@{rendering_method='gl_compatibility';rendering_driver='opengl3_angle';gpu='ANGLE (Intel, D3D11)';gpu_api='OpenGL ES 3.0 (ANGLE)';fixture='same';window_size='1366x768'}
+Assert-Equal (Get-BackendOutcome $native 'opengl3') 'matched' 'native backend identity'
+Assert-Equal (Get-BackendOutcome $angle 'opengl3_angle') 'matched' 'ANGLE backend identity'
+Assert-Equal (Get-BackendOutcome $angle 'opengl3') 'fallback' 'forced fallback rejected'
+Assert-Equal (Get-BackendOutcome $native 'opengl3_angle') 'fallback' 'reverse fallback rejected'
+$native.gpu = 'llvmpipe'
+Assert-Equal (Get-BackendOutcome $native 'opengl3') 'software_adapter' 'software rendering rejected'
+$native.gpu = 'ANGLE (Intel)'
+Assert-Equal (Get-BackendOutcome $native 'opengl3') 'fallback' 'metadata inconsistency rejected'
+$native.gpu = 'Intel HD Graphics'
+Assert-Equal (Get-ComparisonEnvironment $native $true) (Get-ComparisonEnvironment $angle $true) 'only driver fields differ across backends'
+Assert-Rejected { if ((Get-ComparisonEnvironment $native $false) -ne (Get-ComparisonEnvironment $angle $false)) { throw 'backend fields differ' } } 'strict within group'
+$angle.window_size = '1024x600'
+Assert-Rejected { if ((Get-ComparisonEnvironment $native $true) -ne (Get-ComparisonEnvironment $angle $true)) { throw 'geometry differs' } } 'cross-backend geometry mismatch'
+# Mode-only plan and source-backed pinned startup evidence.
+$plan = @(Get-RenderThreadPlan)
+Assert-Equal ($plan -join ',') 'safe,separate,separate,safe' 'G8 order'
+$common = "Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org" + [Environment]::NewLine + 'CORE API HASH: 12345'
+$warning = 'WARNING: The separate rendering thread feature is experimental.'
+$start = 'RenderingServerWrapMT: Starting render thread'
+$engine = '4.7.2-stable (official)'
+$safeEvidence = Get-RenderThreadEvidence $common $engine 'safe'
+Assert-Equal $safeEvidence.outcome 'matched' 'safe verbose evidence'
+$separateEvidence = Get-RenderThreadEvidence ($common + [Environment]::NewLine + $warning + [Environment]::NewLine + $start) $engine 'separate'
+Assert-Equal $separateEvidence.outcome 'matched' 'separate startup evidence'
+Assert-Equal (Get-RenderThreadEvidence $common $engine 'separate').outcome 'mismatch' 'fallback to safe rejected'
+Assert-Equal (Get-RenderThreadEvidence ($common + [Environment]::NewLine + $warning) $engine 'separate').outcome 'unverified' 'warning only insufficient'
+Assert-Equal (Get-RenderThreadEvidence ($common + [Environment]::NewLine + $start) $engine 'separate').outcome 'unverified' 'init marker only insufficient'
+Assert-Equal (Get-RenderThreadEvidence '' $engine 'safe').outcome 'unverified' 'missing log not safe'
+Assert-Equal (Get-RenderThreadEvidence 'Godot Engine v4.7.2.stable.official.ed1daf0bf' $engine 'safe').outcome 'unverified' 'missing verbose marker not safe'
+Assert-Equal (Get-RenderThreadEvidence $common '4.8-stable (official)' 'safe').outcome 'unverified' 'wrong version'
+Assert-Equal (Get-RenderThreadEvidence ($common + [Environment]::NewLine + 'SCRIPT ERROR: bad') $engine 'safe').outcome 'unverified' 'engine error rejected'
+$case = @{label='g8-1-safe';revision='abc';mode='control';telemetry=$null;environment=$angle;render_thread=$safeEvidence}
+$case.render_thread.exit_code = 0
+Assert-RenderThreadCase $case 'safe' 'abc'
+Assert-Rejected { Assert-RenderThreadCase $case 'separate' 'abc' } 'wrong effective mode'
+Assert-Rejected { Assert-RenderThreadCase $case 'safe' 'xyz' } 'wrong revision'
+$case.render_thread.exit_code = 1
+Assert-Rejected { Assert-RenderThreadCase $case 'safe' 'abc' } 'nonzero shutdown'
+$case.render_thread.exit_code = 0
+$case.mode = 'sampled'
+Assert-Rejected { Assert-RenderThreadCase $case 'safe' 'abc' } 'sampled G8 rejected'
+$case.mode = 'control'
+$case.environment = $native
+Assert-Rejected { Assert-RenderThreadCase $case 'safe' 'abc' } 'unexpected G8 backend'
+Write-Host 'Windows render sampler tooling checks passed.'

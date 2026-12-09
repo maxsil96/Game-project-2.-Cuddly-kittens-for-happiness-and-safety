@@ -8,6 +8,9 @@ const Scene = preload("res://main.tscn")
 const Shell = preload("res://ui/mfd_shell.gd")
 const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
+const CommsConditions = preload("res://simulation/communications/communications_conditions.gd")
+const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
@@ -333,19 +336,87 @@ func _run() -> void:
 	for id in comms.ANTENNAS:
 		var row: Button = comms._rows[id]
 		check(is_equal_approx(row.size.x, comms.ANTENNA_STATUS_WIDTH), "Consistent antenna status width")
+		var bay: Rect2 = comms._antenna_bay_rect(id)
+		var antenna_art: Rect2 = comms._fitted_art(id)
+		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(antenna_art) and antenna_art.size == Vector2(comms.ANTENNA_ART_SIZE,comms.ANTENNA_ART_SIZE), "Framed antenna uses expanded artwork well and identification strip " + id)
+		check(row.alignment == HORIZONTAL_ALIGNMENT_LEFT and is_equal_approx(row.position.x, bay.position.x + 1.0), "Antenna status strip is integrated into frame " + id)
+		var status_at: Vector2 = comms._status_point(id)
+		var status_width: float = comms.get_theme_default_font().get_string_size(">> MOV", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		check(status_at.x + maxf(status_width,32.0) <= bay.position.x + 154.0, "Antenna drive and POST legend clears command-bank divider " + id)
+		for key in comms._controls:
+			if not String(key).begins_with(id+"/"):
+				continue
+			var control: Button = comms._controls[key]
+			var bounds := Rect2(control.position, control.size)
+			check(bay.encloses(bounds), "Antenna control inside equipment bay " + key)
+			if not String(key).ends_with("/port"):
+				check(not bounds.intersects(antenna_art), "Antenna command clears artwork " + key)
+			else:
+				check(bounds.get_center().is_equal_approx(comms._routing_port(id)) and is_equal_approx(bounds.get_center().x, comms._anchor(id,"data_port").x) and is_equal_approx(bounds.end.y, bay.end.y - 1.0), "Antenna socket aligns with cabinet anchor and lower frame " + id)
+		var power_control: Button = comms._controls[id+"/power"]
+		check(is_equal_approx(power_control.position.y,230.0), "Common antenna power-control height " + id)
+	check(comms._vhf_supply.text.contains("DEL") and comms._vhf_supply.text.contains("REQ"), "VHF local supply shows reported delivery and demand")
 	for id in comms.RACKS:
 		var row: Button = comms._rows[id]
 		var power: Button = comms._controls[id+"/power"]
 		check(is_equal_approx(row.position.x, power.position.x) and is_equal_approx(row.size.x, power.size.x), "Rack controls form an aligned stack")
+		var bay: Rect2 = comms._rack_bay_rect(id)
 		var art: Rect2 = comms._fitted_art(id)
 		var body: PackedVector2Array = comms._region(id, "selection_region")
-		var body_left := art.end.x
+		var silhouette := Rect2(body[0], Vector2.ZERO)
 		for point in body:
-			body_left = minf(body_left, point.x)
-		check(row.position.x+row.size.x < body_left and power.position.x+power.size.x < body_left, "Rack stack clears its artwork")
+			silhouette = silhouette.expand(point)
+		var well: Rect2 = comms._rack_art_well(id)
+		check(well.encloses(silhouette) and silhouette.get_center().is_equal_approx(well.get_center()) and art.size == Vector2.ONE * comms.RACK_ART_SIZE, "Rack silhouette centered in artwork compartment " + id)
+		check(row.position.x > silhouette.end.x and power.position.x > silhouette.end.x, "Rack right-side control stack clears physical artwork")
+		var supply: Label = comms._rack_supply[id]
+		var port: Button = comms._controls[id+"/port"]
+		var port_rect := Rect2(port.position,port.size)
+		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(Rect2(power.position,power.size)) and bay.encloses(silhouette) and well.encloses(port_rect), "Framed processor contains visible artwork and controls " + id)
+		check(port_rect.get_center().is_equal_approx(comms._routing_port(id)) and not port_rect.intersects(silhouette) and is_equal_approx(port_rect.get_center().x, comms._anchor(id,"data_port").x), "Dedicated socket clears cabinet silhouette and aligns with its metadata port " + id)
+		check(bay.encloses(Rect2(supply.position,supply.size)) and supply.text.contains("DEL") and supply.text.contains("REQ"), "Processor exposes reported supply in its readout column " + id)
+		check(not Rect2(port.position,port.size).intersects(Rect2(row.position,row.size)) and not Rect2(port.position,port.size).intersects(Rect2(power.position,power.size)), "Processor port remains independently actionable " + id)
+		var band: Rect2 = comms._rack_indicator_rect(id)
+		var status_at: Vector2 = comms._status_point(id)
+		var io_at: Vector2 = comms._rack_io_point(id)
+		check(not band.intersects(Rect2(supply.position,supply.size)) and not band.intersects(Rect2(power.position,power.size)) and band.has_point(status_at) and band.has_point(io_at), "Processor POST, stale record and I/O indications occupy separate lower band " + id)
+		check(not port_rect.intersects(Rect2(supply.position,supply.size)) and not port_rect.intersects(band), "Processor socket clears power and transient readouts " + id)
+	var first_rack_bay: Rect2 = comms._rack_bay_rect("NET-01")
+	var second_rack_bay: Rect2 = comms._rack_bay_rect("NET-02")
+	check(first_rack_bay.end.x < second_rack_bay.position.x and second_rack_bay.end.x < 370.0, "Compact processor bays free lower register width")
 	var blank: Vector2 = comms._canvas.get_global_transform_with_canvas() * Vector2(475, 80)
 	_comms_click(blank)
 	check(comms.selected_id.is_empty() and comms._detail_title.text == "NO EQUIPMENT SELECTED" and not comms._hf_detail.visible and not comms._sat_detail.visible, "Blank workspace clears selection and contextual telemetry")
+	check(comms._status.text == "SYSTEM SUMMARY" and comms._rack_detail.text.contains("SAT MODE: STANDARD") and comms._rack_detail.text.contains("ROUTES:") and comms._rack_detail.text.contains("HEAT:"), "Unselected equipment register exposes operational summary without implying diagnostic health")
+	var summary_face = comms._reading_faces[comms._rack_detail]
+	check(summary_face.visible and summary_face._lines[1][1][1] == "text" and summary_face._lines[1][3][1] == "text","Unselected summary retains conventional route count lettering")
+	check(comms._register_caption_fields("CONFIG: SAT-LR, HF-01") == [["CONFIG: ","text","muted"],["SAT-LR, HF-01","text","text"]],"Configuration IDs remain conventional and separate from printed key")
+	var detail_frame: Rect2 = comms.DETAIL_FRAME
+	var annunciator_frame: Rect2 = comms.ANNUNCIATOR_FRAME
+	var activity_frame: Rect2 = comms.ACTIVITY_FRAME
+	check(second_rack_bay.end.x < detail_frame.position.x and detail_frame.end.x < annunciator_frame.position.x and annunciator_frame.end.x < activity_frame.position.x, "Lower row reserves independent central annunciator space")
+	for key in ["register/inspect","register/detail","register/equip","choice/row0","choice/row1","choice/prev","choice/next"]:
+		var control: Button = comms._controls[key]
+		check(detail_frame.encloses(Rect2(control.position,control.size)), "Detail and preview controls remain inside selected equipment frame " + key)
+	for i in range(comms.ACTIVITY_ROWS):
+		var heading: Label = comms._exchange_rows[i]
+		var phase: Label = comms._exchange_phases[i]
+		check(activity_frame.encloses(Rect2(heading.position,heading.size)) and activity_frame.encloses(Rect2(phase.position,phase.size)), "Activity rows stay inside independent activity frame")
+	var result_rect := Rect2(comms._result.position, comms._result.size)
+	check(comms.FEEDBACK_FRAME.encloses(result_rect) and comms.FEEDBACK_FRAME.position.x == detail_frame.position.x and comms.FEEDBACK_FRAME.end.x == activity_frame.end.x, "Command feedback spans all three lower registers")
+	check(comms.ANNUNCIATOR_COLUMNS == 2 and comms.ANNUNCIATOR_ROWS == 5 and CommsConditions.CATEGORIES.size() == 5, "Matrix reserves five defined and five spare positions, two across and five down")
+	var matrix_footer: Rect2 = comms._annunciator_legend_rect()
+	check(annunciator_frame.encloses(matrix_footer) and Palettes.technical_font().get_height(9) <= matrix_footer.size.y,"Annunciator legend retains full-height clearance")
+	for i in range(10):
+		var cell: Rect2 = comms._annunciator_cell(i)
+		check(cell.end.y+2.0 <= matrix_footer.position.y,"Annunciator cells leave clear footer gutter")
+		check(annunciator_frame.encloses(cell), "Annunciator matrix cell stays inside center frame")
+		check(is_equal_approx(cell.position.x, comms._annunciator_cell(0 if i < 5 else 5).position.x) and is_equal_approx(cell.position.y, comms._annunciator_cell(i % 5).position.y), "Annunciators align in two vertical columns and five horizontal rows")
+		for j in range(i):
+			check(not cell.intersects(comms._annunciator_cell(j)), "Annunciator cells do not overlap")
+		var lens_geometry := InstrumentDraw.compact_annunciator_layout(cell)
+		var legend: String = comms.ANNUNCIATOR_CAPTIONS[i] if i < CommsConditions.CATEGORIES.size() else "RSVD %02d" % (i+1)
+		check(cell.encloses(lens_geometry.lens) and not lens_geometry.label.intersects(lens_geometry.marker) and lens_geometry.label.get_center().is_equal_approx(cell.get_center()) and Palettes.technical_font().get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x <= lens_geometry.label.size.x, "Compact lens caption is centered on the cell and clears the state marker")
 	app._refresh_overview()
 	check(comms.selected_id.is_empty() and app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[8].disabled, "Deselect survives refresh, native selection and NETWORK remain available")
 	app._dispatch(1)
@@ -5085,6 +5156,21 @@ func _test_logistics_timing() -> void:
 	await process_frame
 
 func _test_shared_graphics_comparison() -> void:
+	var timing_cases := SharedGraphicsCompare.timing_case_plan()
+	check(timing_cases.size() == 8,"Viewport timing comparison covers eight matched cases")
+	for i in range(4):
+		var first: Dictionary = timing_cases[i]
+		var last: Dictionary = timing_cases[7-i]
+		check(first.page == "communications" and first.frozen == last.frozen and first.viewport_timing == last.viewport_timing,"Viewport timing comparison reverses all four combinations")
+		check(first.frozen == (i % 2 == 1) and first.viewport_timing == (i >= 2),"Viewport timing comparison separates timing and simulation")
+	var trace_cases := SharedGraphicsCompare.trace_case_plan()
+	check(trace_cases.size() == 1 and trace_cases[0].frozen and not trace_cases[0].viewport_timing,"ETW capture uses full frozen COMMS without viewport timing")
+	var timing_samples: Array[int] = [3000,1000,2000,4000]
+	var timing_stats := SharedGraphicsCompare.cpu_timing_summary(timing_samples,2,1)
+	check(timing_stats.available and timing_stats.valid_samples == 4 and timing_stats.invalid_samples == 2 and timing_stats.duplicate_drawn_frame_skips == 1 and timing_stats.mean_us == 2500.0 and timing_stats.p50_us == 2000 and timing_stats.p95_us == 4000,"Viewport CPU report summarizes observed samples")
+	var empty_timing: Array[int] = []
+	var absent_timing := SharedGraphicsCompare.cpu_timing_summary(empty_timing,4,0)
+	check(not absent_timing.available and not absent_timing.has("mean_us") and absent_timing.invalid_samples == 4,"Unavailable CPU timestamps are never reported as zero cost")
 	var cases := SharedGraphicsCompare.case_plan()
 	check(cases.size() == 24 and cases[0].page == "home" and not cases[0].frozen
 		and cases[-1].page == "home" and not cases[-1].frozen, "Shared graphics benchmark reverses page and mode order")
@@ -5943,7 +6029,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_grouped_lamps"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_grouped_instruments_ordered_equipment", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_grouped_lamps"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)
@@ -6356,7 +6442,7 @@ func _test_comms_ordered_regions() -> void:
 	var old_page_id: int = comms.get_instance_id()
 	var old_port_style: StyleBox = comms._controls["HF-01/port"].get_theme_stylebox("disabled")
 	check(comms._controls["SAT-01/power"].get_theme_stylebox("hover") == old_style, "Equivalent compact inherited styles are shared within page")
-	check(comms._canvas.get_child(0) == comms._body_canvas and comms._canvas.get_child(1) == comms._header_canvas and comms._canvas.get_child(2) == comms._traffic_canvas, "COMMS ordered body before header and traffic")
+	check(comms._canvas.get_child(0) == comms._body_canvas and comms._canvas.get_child(1) == comms._traffic_canvas and comms._header_canvas.get_parent() == comms._holder, "COMMS retains body before traffic with independent header chrome")
 	check(comms._body_canvas.get_children() == [comms._routes_canvas, comms._pair_canvas, comms._equipment_root, comms._register_canvas], "COMMS preserves route/pair/equipment/register painter order")
 	var counts: Dictionary = {}
 	for id in comms._body_keys:
@@ -6460,7 +6546,11 @@ func _test_comms_live_indications() -> void:
 	app.station_session.set_physics_process(false)
 	app._set_contextual_mode(false)
 	app._dispatch(2)
+	# VBoxContainer sorts its new workspace after navigation.
+	await process_frame
+	await process_frame
 	var comms = app._communications
+	check(comms._holder.size.x > 0.0 and comms._holder.size.y > 0.0, "COMMS workspace layout settles before chrome assertions")
 	var state: State = app.station_session.state
 	var before := state.export_state()
 	var capture := Profiler.new()
@@ -6486,7 +6576,7 @@ func _test_comms_live_indications() -> void:
 		check(not expected.is_empty() and comms._consumers.get(unit.id, {}) == expected, "Narrow COMMS supply record parity " + unit.id)
 	check(comms._consumers.size() == state.communications.readings().size(), "COMMS receives only equipment supply records")
 	var retained_styles := {}
-	for key in ["HF-01/port", "SAT-01/port", "SAT-02/port", "NET-01/port", "NET-02/port", "SAT-01/off", "SAT-01/anti", "SAT-01/deice"]:
+	for key in ["HF-01/port", "SAT-01/port", "SAT-02/port", "NET-01/port", "NET-02/port"]:
 		var button: Button = comms._controls[key]
 		var slot := "normal" if key.begins_with("NET") else "disabled"
 		var style := button.get_theme_stylebox(slot) as StyleBoxFlat
@@ -6510,19 +6600,86 @@ func _test_comms_live_indications() -> void:
 	comms._sat_snapshot = saved_sat.duplicate(true)
 	var old_mode: String = saved_sat["SAT-01"].heater_mode
 	var next_mode := "OFF" if old_mode != "OFF" else "ANTI-ICE"
-	var heater: Button = comms._controls["SAT-01/off" if next_mode == "OFF" else "SAT-01/anti"]
+	var heater: CompactCap = comms._controls["SAT-01/off" if next_mode == "OFF" else "SAT-01/anti"]
 	var previous_style := heater.get_theme_stylebox("disabled")
+	check(not heater.indicator_on and heater.lamp, "Unselected heater cap is unlit")
 	comms._sat_snapshot["SAT-01"].heater_mode = next_mode
 	comms._update_buttons()
-	var changed_style := heater.get_theme_stylebox("disabled") as StyleBoxFlat
-	check(not is_same(previous_style, changed_style) and changed_style.bg_color == Palettes.color(comms.palette_id, "active_bg") and heater.disabled, "Changed heater mode updates retained style and eligibility")
+	check(heater.indicator_on and heater.disabled and is_same(previous_style, heater.get_theme_stylebox("disabled")), "Observed heater mode updates independent lamp and eligibility without replacing style")
 	comms._sat_snapshot = saved_sat
 	comms._update_buttons()
-	check(is_same(previous_style, heater.get_theme_stylebox("disabled")), "Returned heater state reuses original compact resource")
+	check(not heater.indicator_on and is_same(previous_style, heater.get_theme_stylebox("disabled")), "Returned heater state extinguishes lamp and retains resource")
+	for key in comms._controls:
+		var control: Button = comms._controls[key]
+		var specialized: bool = String(key).ends_with("/port") or String(key).begins_with("choice/")
+		check((control is CompactCap) != specialized, "Only command caps receive compact tactile rendering " + key)
+		if control is CompactCap:
+			check(control.palette_id == comms.palette_id and not control.has_signal("command_pressed") and control.pressed.is_connected(comms._pointer_command.bind(control)), "Compact cap preserves single COMMS command dispatcher " + key)
+	# Headless is deliberately ineligible for grouped physical hairlines.
+	check(comms._cap_bank.caps.size() == 26 and comms._cap_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE,"All authored caps belong to one input-transparent bank")
+	check(InstrumentDraw.compact_bank_disjoint(comms._cap_bank.plans(true)+comms._face_bank.plans(true)),"Cap and faceplate authored footprints remain disjoint")
+	check(not comms._cap_bank.grouped and not comms._face_bank.grouped,"Headless projection retains local native painters")
+	for key in comms._controls:
+		var cap = comms._controls[key]
+		if cap is CompactCap:
+			check(cap.prepared_individual and not cap.external_paint and cap.get_parent() == comms._canvas,"Local fallback preserves native cap owner "+key)
+	check(comms._face_bank.faces.size() == 6 and comms._face_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Faceplate bank tracks six native row owners")
+	check(comms._header_skin.get_parent() == comms._header_canvas and comms._header_skin.show_behind_parent and not comms._header_skin_active,"Header construction has native fallback")
+	check(comms._supply_bank.faces.size() == 5 and not comms._supply_bank.active,"Supply housing bank tracks five readouts with local fallback")
+	var digit_surfaces: Array = [comms._header_canvas]
+	digit_surfaces.append_array(comms._reading_faces.values())
+	for surface in digit_surfaces:
+		check(is_same(surface.get_meta("_instrument_digit_pool"),app._presentation_resources) and surface.get_meta("_instrument_atlas_punctuation",false),"COMMS shares app-owned immutable masks and compatible punctuation")
+	# Explicit ownership transfer must not alter command bindings or native hit
+	# parents, and unsupported projection must restore local painting.
+	var held_cap: CompactCap = comms._controls["SAT-01/power"]
+	var held_binding: Dictionary = held_cap.get_meta("command")
+	held_cap.button_down.emit()
+	comms._cap_bank.set_grouped(true)
+	comms._face_bank.set_grouped(true)
+	check(held_cap.external_paint and held_cap.get_meta("held_command") == held_binding,"Paint transfer preserves held command")
+	comms._refresh_instrument_banks()
+	check(not held_cap.external_paint and held_cap.get_meta("held_command") == held_binding and not comms._face_bank.grouped,"Unsupported projection restores paint without invalidating command")
+	held_cap.remove_meta("held_command")
+	for id in comms.ANTENNAS + comms.RACKS:
+		var row: Button = comms._rows[id]
+		var face = comms._faceplates[id]
+		check(face.get_parent() == row and face.mouse_filter == Control.MOUSE_FILTER_IGNORE and row.self_modulate.a == 0.0 and face.size == row.size and not face.external_paint,"Equipment face preserves native button hit surface "+id)
+		check(face._key[1].begins_with(id) and row.text.contains(face._key[2]) and row.text.contains(face._key[3]),"Equipment face retains identity, state and context "+id)
 	var previous_predictions: Array = comms._predictions
 	comms._predictions = [{"id": "ORB-01", "visible": false, "seconds_to_start": 123, "seconds_remaining": 0}]
 	comms._invalidate_header_if_changed()
 	check(comms._header_key[3] == "ORB-01 02:03" and comms._header_key[4] == "--", "Changed contact header preserves countdown rendering")
+	var header_fields: Array = comms._header_fields(3,comms._header_key[3],"text_bright")
+	check(header_fields == [["ORB-01 ","text","muted"],["02:03","text","text_bright"]], "Inline contact fallback uses conventional lettering")
+	for index in [0,1,2,5]:
+		var inline_fields: Array = comms._header_fields(index,comms._header_key[index],"text_bright")
+		for field in inline_fields:
+			check(field[1] == "text","Unrecessed header uses conventional numerals")
+	var contact_display: Dictionary = comms._header_display(3,"ORB-01 02:03","text_bright",103.0)
+	check(contact_display.display.layouts[0].runs[0].segment,"Dedicated countdown retains segmented digits")
+	var contact_long: Dictionary = comms._header_display(3,"HEO-001 290:21","text_bright",103.0)
+	var contact_unknown: Dictionary = comms._header_display(3,"--","muted",103.0)
+	check(not contact_display.display.is_empty() and contact_display.display.window == contact_long.display.window and contact_long.display.window == contact_unknown.display.window and contact_display.offset_x == contact_unknown.offset_x,"Contact window stays fixed across identifier, countdown and unavailable changes")
+	check(contact_long.identity_layout.runs[0].text == "HEO-001" and not contact_long.identity_layout.runs[0].segment and not contact_unknown.display.layouts[0].runs[0].segment,"Contact identifier and unknowns remain conventional")
+	check(contact_long.identity_layout.runs[0].pixels <= 11 and float(contact_long.identity_layout.width)*float(contact_long.identity_layout.fit) <= float(contact_long.offset_x)-3.0,"Larger orbital legend fits reserved printed area")
+	check(comms._header_value_role(7,"0.00 kW",false) == "text_bright" and comms._header_value_role(7,"0.25 kW",true) == "warning" and comms._header_value_role(7,"--",false) == "muted","Unserved distinguishes known zero, shortfall and unavailable")
+	check(comms._header_value_role(6,"7.00 / 7.00 kW",false) == "accent" and comms._header_value_role(6,"6.00 / 7.00 kW",true) == "warning","Power pair retains supply semantics")
+	var power_display: Dictionary = comms._header_display(6,"7.00 / 7.00 kW","accent",115.0)
+	var power_warning: Dictionary = comms._header_display(6,"6.00 / 7.00 kW","warning",115.0)
+	var power_unknown: Dictionary = comms._header_display(6,"--","muted",115.0)
+	check(not power_display.display.is_empty() and power_display.display.window == power_warning.display.window and power_warning.display.window == power_unknown.display.window and power_display.display.captions[0][1] == "kW","Power window keeps both terms together and printed unit outside")
+	check(power_warning.display.layouts[0].runs[0].role == "warning" and not power_unknown.display.layouts[0].runs[0].segment,"Power window preserves warning and unavailable semantics")
+	check(is_same(power_unknown,comms._header_display(6,"--","muted",115.0)),"Unchanged header display retains prepared layout")
+	var heat_face = comms._reading_faces[comms._heat_labels["SAT-01"]]
+	var heat_layouts: Array = heat_face.layouts
+	for label in [comms._vhf_supply,comms._rack_supply["NET-01"],comms._rack_supply["NET-02"]]:
+		var face = comms._reading_faces[label]
+		check(face.layouts.size() == 2 and face.layouts[0].fit == face.layouts[1].fit and face.layouts[0].runs[0].pixels == face.layouts[1].runs[0].pixels,"Stacked equipment supply values share common size and fit")
+		check(not face.display.is_empty() and Rect2(Vector2.ZERO,face.size).encloses(face.display.window) and face.display.layouts.size() == 2,"Stacked equipment supply has a shared recessed display")
+	check(not heat_face.display.is_empty() and heat_face.display.layouts.size() == 1 and heat_face.size.y >= 18.0,"Heater supply uses an inline recessed display with vertical clearance")
+	app._refresh_overview()
+	check(is_same(heat_layouts,heat_face.layouts) and heat_face.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Unchanged electronic reading retains prepared layout without intercepting input")
 	comms._predictions = previous_predictions
 	comms._invalidate_header_if_changed()
 	check(comms._header_key == header_key and state.export_state() == before, "Presentation fixture restores header without changing station")
@@ -6534,11 +6691,78 @@ func _test_comms_live_indications() -> void:
 	check(comms._traffic_canvas.get_parent() == comms._canvas and comms._traffic_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._traffic_canvas.size == comms.CANVAS, "Traffic layer inherits diagram transform without intercepting input")
 	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._routes_canvas.draw.is_connected(comms._draw_body_region.bind("routes", comms._routes_canvas)), "Static and traffic drawings have separate CanvasItems")
 	check(comms._header_canvas.draw.is_connected(comms._draw_header) and comms._header_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE, "COMMS countdown header has its own noninteractive canvas")
+	check(comms._header_canvas.position == Vector2.ZERO and is_equal_approx(comms._header_canvas.scale.x, ElectricalOverview.header_scale(comms._holder.size.x)), "COMMS header matches Electrical width-limited top-left transform")
+	check(is_equal_approx(comms._header_canvas.size.x * comms._header_canvas.scale.x, comms._holder.size.x) and not comms._summary.visible, "COMMS chrome spans workspace with no duplicate supply caption")
+	check(comms._canvas.position.y + comms.HEADER_HEIGHT * comms._canvas.scale.y >= comms.HEADER_HEIGHT * comms._header_canvas.scale.y - 0.01, "COMMS body starts below independent chrome")
+	var supply_header: Array = comms._header_key
+	check(supply_header[6] == original_summary.trim_prefix("SUPPLY ") and supply_header[7] == "0.00 kW" and not supply_header[8], "COMMS header uses shared installed electronics and heater supply totals")
+	# Pure assessment uses only detached published readings and evidence.
+	var condition_devices: Array[Dictionary] = [{"id":"NET-01"}, {"id":"NET-02"}]
+	var condition_supply := {"NET-01":{"delivered_kw":1.0,"requested_kw":2.0}, "NET-02":{"delivered_kw":0.0,"requested_kw":0.0}}
+	var condition_sat := {"SAT-01":{"heater_kw":0.0,"heater_requested_kw":1.0,"ice_interlock":true,"motion":"ICE LOCK"}, "SAT-02":{"heater_kw":0.0,"heater_requested_kw":0.0,"ice_interlock":null,"motion":"HOLD"}}
+	var condition_alerts: Array[Dictionary] = [
+		{"id":"SAT-02/POST/drive","source":"communications.electronics","equipment_id":"SAT-02","observation":Alerts.Observation.STALE,"caption":"DRIVE POST FAIL"},
+		{"id":"SAT-02/ICE","source":"communications.antenna","equipment_id":"SAT-02","observation":Alerts.Observation.STALE,"caption":"ICE INTERLOCK"}]
+	var assessed := CommsConditions.assess(condition_devices, condition_supply, condition_sat, condition_alerts)
+	check(assessed.electronics_supply.state == CommsConditions.State.CONFIRMED and assessed.electronics_supply.affected.size() == 1 and assessed.heater_supply.state == CommsConditions.State.CONFIRMED, "Electronics and heater shortfalls are independent; deliberate zero demand is not abnormal")
+	check(assessed.post_failure.state == CommsConditions.State.STALE and assessed.drive_fault.state == CommsConditions.State.STALE and assessed.ice_lock.state == CommsConditions.State.CONFIRMED and assessed.ice_lock.affected.size() == 2, "Confirmed evidence takes precedence while stale evidence on other equipment remains inspectable")
+	condition_supply["NET-01"].delivered_kw = 2.0
+	condition_sat["SAT-01"].heater_kw = 1.0
+	condition_sat["SAT-01"].ice_interlock = false
+	condition_sat["SAT-01"].motion = "HOLD"
+	assessed = CommsConditions.assess(condition_devices, condition_supply, condition_sat, condition_alerts)
+	check(assessed.electronics_supply.state == CommsConditions.State.INACTIVE and assessed.heater_supply.state == CommsConditions.State.INACTIVE and assessed.ice_lock.state == CommsConditions.State.STALE, "Restored supply and released interlock clear confirmed conditions; stale evidence survives")
+	condition_sat["SAT-02"].motion = "DRIVE FAULT"
+	assessed = CommsConditions.assess(condition_devices, condition_supply, condition_sat, condition_alerts)
+	check(assessed.drive_fault.state == CommsConditions.State.CONFIRMED and assessed.post_failure.state == CommsConditions.State.STALE, "Observed drive failure does not refresh stale POST evidence")
+	condition_sat["SAT-02"].motion = "HOLD"
+	var empty_evidence: Array[Dictionary] = []
+	assessed = CommsConditions.assess(condition_devices, condition_supply, condition_sat, empty_evidence)
+	for category in CommsConditions.CATEGORIES:
+		check(assessed[category].state == CommsConditions.State.INACTIVE, "Normal idle or unknown observation does not fabricate fault " + category)
+	var annunciator_key: Array = comms._annunciator_key
+	app._refresh_overview()
+	check(is_same(annunciator_key, comms._annunciator_key) and comms._annunciator_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Unchanged conditions retain annunciator draw list and do not intercept input")
 	var body_keys: Dictionary = comms._body_keys.duplicate()
 	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
 	for id in body_keys:
 		check(is_same(body_keys[id], comms._body_keys[id]), "Exchange register refresh retains body region " + id)
 	check(app.station_session.state.network.pending_exchange_readings() == app.station_session.state.network.readings().pending, "Narrow exchange projection matches full network reading")
+	check(comms._post_fraction({"operation_state":"INITIALIZING","sequence_elapsed":3,"sequence_total":8}) == 0.375 and comms._post_fraction({"operation_state":"INITIALIZING","sequence_elapsed":0,"sequence_total":8}) == 0.0,"POST uses actual published completion")
+	check(comms._post_fraction({"operation_state":"INITIALIZING","sequence_elapsed":3,"sequence_total":0}) < 0.0 and comms._post_fraction({"operation_state":"READY","sequence_elapsed":8,"sequence_total":8}) < 0.0,"POST has no progress when total is unknown or sequence inactive")
+	check(comms._activity_entry("TEST","TX",0,100).fraction == 0.0 and comms._activity_entry("TEST","RX",99,100).fraction == 0.99 and comms._activity_entry("TEST","WAIT ACK",100,100,false).fraction < 0.0,"Activity preserves exact byte fraction and suppresses acknowledgment bar")
+	# Presentation-only fixture: phase-local fractions, unknown totals, waiting,
+	# overflow and selection independence without introducing model traffic.
+	var activity_fixture := {"pending": [
+		{"uplink":"HF-01", "target":"RLY-01", "kind":"VERIFY", "phase":"TX", "bytes":20, "total":40},
+		{"uplink":"SAT-01", "target":"WX-01", "kind":"STATUS", "phase":"WAIT", "bytes":0, "total":0},
+		{"uplink":"SAT-02", "target":"RLY-02", "kind":"VERIFY", "phase":"RX", "bytes":0, "total":0},
+		{"uplink":"SAT-01", "target":"RLY-03", "kind":"VERIFY", "phase":"TX", "bytes":0, "total":40}]}
+	comms.refresh_network(activity_fixture)
+	check(comms._activity_progress == [0.5, -1.0, -1.0] and comms._exchange_label.text == "ACTIVITY / 04 (+1)", "Activity register reports only known byte progress and explicit overflow")
+	check(comms._exchange_phases[0].text == "TX 20/40B" and comms._exchange_phases[1].text == "WAIT", "Activity register distinguishes transfer and waiting phases")
+	var heading_face = comms._reading_faces[comms._exchange_rows[0]]
+	check(heading_face._lines[0] == [["HF-01","text","text_bright"],[" / ","text","muted"],["RLY-01 VERIFY","text","text"]],"Activity origin and target retain conventional distinct lettering")
+	var waiting_face = comms._reading_faces[comms._exchange_phases[1]]
+	check(waiting_face._lines[0] == [["WAIT","text","muted"]],"Waiting phase remains explicit without fabricated progress")
+	var phase_face = comms._reading_faces[comms._exchange_phases[0]]
+	check(phase_face.visible and phase_face._lines[0][1] == ["20/40","text","text"],"Activity byte quantities use conventional lettering")
+	var count_face = comms._reading_faces[comms._exchange_label]
+	for layout in count_face.layouts + phase_face.layouts:
+		for run in layout.runs:
+			check(not run.segment,"Inline activity count and byte quantity use no segment glyphs")
+	var activity_key: Array = comms._activity_progress
+	var activity_selection: String = comms.selected_id
+	comms.select_device("HF-01")
+	check(is_same(activity_key, comms._activity_progress) and comms._exchange_rows[0].text.contains("RLY-01"), "Equipment selection retains independent activity register")
+	comms.refresh_network(activity_fixture)
+	check(is_same(activity_key, comms._activity_progress), "Unchanged activity retains progress draw list")
+	comms.select_device(activity_selection)
+	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
+	check(comms._active_exchanges == 0 and comms._exchange_rows[0].text == "NO ACTIVE EXCHANGES" and comms._activity_progress == [-1.0,-1.0,-1.0], "Idle activity clears prior progress and displays explicit empty state")
+	check(not phase_face.visible and comms._exchange_phases[0].self_modulate == Color.WHITE, "Idle activity clears styled byte field without leaving stale glyphs")
+	check(not heading_face.visible and not waiting_face.visible and comms._exchange_rows[0].self_modulate == Color.WHITE,"Idle activity restores native empty-state caption and clears styled rows")
+	check(state.export_state() == before, "Activity presentation fixture does not change station state")
 	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
 	# Detached presentation fixture: ice density must invalidate the body,
 	# while changes within the same hatch band must not.
@@ -6577,7 +6801,36 @@ func _test_comms_live_indications() -> void:
 	comms._sync_rows()
 	check(row.text == row_caption and is_same(row_style, row.get_theme_stylebox("normal")), "Unchanged COMMS register preserves caption and style")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
-	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
+	check(comms._path_position(path,0.0).is_equal_approx(comms._routing_port("HF-01")) and comms._path_position(path,1.0).is_equal_approx(comms._routing_port("NET-01")), "Traffic route is antenna to rack; TX reverses it")
+	# All six fixed paths retain orthogonal forward/reverse arrow tangents,
+	# including immediately around bends.
+	for terminal in comms.UPLINKS:
+		for rack in comms.RACKS:
+			var route: Dictionary = comms._logical_path(terminal,rack)
+			for step in range(101):
+				var fraction := float(step)/100.0
+				var direction: Vector2 = comms._path_direction(route,fraction,false)
+				check((is_zero_approx(direction.x) or is_zero_approx(direction.y)) and is_equal_approx(direction.length(),1.0) and direction == -comms._path_direction(route,fraction,true),"Route arrows remain orthogonal and reverse correctly")
+	var routing_sat_before: Dictionary = comms._sat_snapshot
+	var routing_hf_before: Dictionary = comms._hf_snapshot
+	comms._sat_snapshot = routing_sat_before.duplicate(true)
+	comms._hf_snapshot = routing_hf_before.duplicate(true)
+	comms._sat_snapshot["SAT-01"].data.rack = "NET-01"
+	comms._sat_snapshot["SAT-01"].data.active = true
+	comms._sat_snapshot["SAT-02"].data.rack = "NET-01"
+	comms._sat_snapshot["SAT-02"].data.active = false
+	comms._hf_snapshot.rack = "NET-02"
+	comms._hf_snapshot.active = true
+	var entries: Array[Dictionary] = comms._committed_route_entries()
+	check(entries == [{"source":"SAT-02","rack":"NET-01","reserved":false},{"source":"SAT-01","rack":"NET-01","reserved":true},{"source":"HF-01","rack":"NET-02","reserved":true}],"Simultaneous configured and reserved paths keep distinct sources and reservation paint priority")
+	comms._sat_snapshot = routing_sat_before
+	comms._hf_snapshot = routing_hf_before
+	var local: Dictionary = comms._mechanical_status("SAT-01",{"ice_interlock":true,"motion":"TRACK","azimuth_deg":1.0})
+	check(local == {"caption":"ICE LK","role":"warning"},"Ice interlock remains distinct from tracking")
+	for id in ["SAT-01","SAT-02"]:
+		var at: Vector2 = comms._status_point(id)
+		var area: Rect2 = comms._local_status_area(id,at+Vector2(0,16))
+		check(area.end.x < float(comms.ANTENNAS.find(id))*comms.COLUMN_WIDTH+158.0 and area.size.x >= 36.0,"Mechanical marker clears antenna control divider")
 	check(app.station_session.state.hf_link.readings().channel == "A", "Native traffic fixture starts on channel A")
 	# The preset is already configured. Reapplying it would be disabled
 	# and leave a selection preview open, blocking assignment.
@@ -7081,11 +7334,14 @@ func _test_comms_operator_interaction() -> void:
 		for rack in comms.RACKS:
 			var path: Dictionary = comms._logical_path(terminal,rack)
 			var points: PackedVector2Array = path.points
-			var row: Button = comms._rows[terminal]
-			check(row.position.y-points[1].y >= 8.0, "Upper route clears antenna status panel")
+			var bay: Rect2 = comms._antenna_bay_rect(terminal)
+			check(points[0] == comms._routing_port(terminal) and points[1].x == points[0].x and points[1].y >= bay.end.y + 8.0, "Route exits compact antenna bay directly below its port")
+			var lane: float = comms.ROUTE_LANE_TOP + float(comms.ANTENNAS.find(terminal))*comms.ROUTE_LANE_PITCH
+			var corridor: Rect2 = comms.ROUTE_CORRIDOR
+			check(points[1].y == lane and points[2].y == lane and corridor.has_point(points[1]) and corridor.has_point(points[2]) and maxf(points[1].x,points[2].x) < comms.ROUTE_FIELD_RIGHT and points[-1] == comms._routing_port(rack), "Terminal-specific route lane remains inside corridor, clear of legend and register")
 	comms.select_device("HF-01")
 	await process_frame
-	check(comms._hf_detail.position.x+comms._hf_detail.size.x <= comms._exchange_label.position.x and comms._hf_detail.position.y+comms._hf_detail.size.y <= comms._controls["register/inspect"].position.y, "Equipment detail stays outside exchange and inspection controls")
+	check(comms.DETAIL_FRAME.encloses(Rect2(comms._hf_detail.position,comms._hf_detail.size)) and comms._hf_detail.position.y+comms._hf_detail.size.y <= comms._controls["register/inspect"].position.y, "Equipment detail stays inside its frame, clear of central annunciators and inspection controls")
 	_comms_button(comms._controls["register/inspect"])
 	check(app.page == "hf_link", "Direct HF inspection from register")
 	_right_click()

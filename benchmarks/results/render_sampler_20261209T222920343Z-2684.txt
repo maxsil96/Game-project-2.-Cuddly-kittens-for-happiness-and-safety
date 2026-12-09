@@ -1,0 +1,36 @@
+﻿Windows COMMS sampler / complete=True / backend status=not_requested
+Baseline 08ba01b8b16c13f6ab9f57726ea81c0c457e3e75
+Candidate 7bb94d4cd695d58da85ed7adf3aa01f2dbc50101
+GPU counter source: cim
+baseline control: 48,96 FPS, p50 20,23 ms, p95 22,25 ms
+  Requested=default, actual=opengl3_angle, outcome=default
+candidate sampled: 48,66 FPS, p50 20,16 ms, p95 23,38 ms
+  Requested=default, actual=opengl3_angle, outcome=default
+  CPU intervals=21, one-core %=98.346074189978, machine %=24.5865185474945; GPU available 21/21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_0_engtype_3D: mean 47,48%, max 51,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_1_engtype_VideoDecode: mean 0,00%, max 0,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_10_engtype_VideoProcessing: mean 0,00%, max 0,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_2_engtype_Copy: mean 0,00%, max 0,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_3_engtype_VideoProcessing: mean 0,00%, max 0,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_4_engtype_VideoDecode: mean 0,00%, max 0,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_5_engtype_: mean 0,00%, max 0,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_6_engtype_: mean 0,00%, max 0,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_7_engtype_: mean 0,00%, max 0,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_8_engtype_LegacyOverlay: mean 0,00%, max 0,00%, n=21
+  pid_15368_luid_0x00000000_0x0000BCD4_phys_0_eng_9_engtype_GDI Render: mean 0,00%, max 0,00%, n=21
+candidate control: 45,97 FPS, p50 21,64 ms, p95 23,33 ms
+  Requested=default, actual=opengl3_angle, outcome=default
+baseline sampled: 45,50 FPS, p50 21,76 ms, p95 24,59 ms
+  Requested=default, actual=opengl3_angle, outcome=default
+  CPU intervals=21, one-core %=97.7933951439436, machine %=24.4483487859859; GPU available 20/20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_0_engtype_3D: mean 43,65%, max 47,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_1_engtype_VideoDecode: mean 0,00%, max 0,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_10_engtype_VideoProcessing: mean 0,00%, max 0,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_2_engtype_Copy: mean 0,00%, max 0,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_3_engtype_VideoProcessing: mean 0,00%, max 0,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_4_engtype_VideoDecode: mean 0,00%, max 0,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_5_engtype_: mean 0,00%, max 0,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_6_engtype_: mean 0,00%, max 0,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_7_engtype_: mean 0,00%, max 0,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_8_engtype_LegacyOverlay: mean 0,00%, max 0,00%, n=20
+  pid_10572_luid_0x00000000_0x0000BCD4_phys_0_eng_9_engtype_GDI Render: mean 0,00%, max 0,00%, n=20

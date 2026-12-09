@@ -1005,8 +1005,10 @@ func _update_detail_typography() -> void:
 		["%.2f/%.2f" % [unit.delivered_kw,supply.requested_kw] if known else "--","number",power_role],
 		[" kW / ","text","muted"],["AUTO" if unit.auto_restart else "MANUAL","text","text"]]])
 	var state: String = unit.operation_state
-	var context_role := "warning" if unit.power_state != "POWERED" else "text"
-	_reading(_status,[[[state,"status",_role(state)],[_status.text.trim_prefix(state),"text",context_role]]])
+	var state_role := _role(state)
+	# Preserve existing warning/inactive semantics; only separate nominal context.
+	var context_role := "text" if state_role == "accent" else state_role
+	_reading(_status,[[[state,"status",state_role],[_status.text.trim_prefix(state),"text",context_role]]])
 	if selected_id in RACKS:
 		var rows: Array = []
 		for line in _rack_detail.text.split("\n",false):

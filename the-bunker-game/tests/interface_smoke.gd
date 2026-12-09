@@ -2601,11 +2601,13 @@ func _test_logistics_navigation() -> void:
 				and app.shell.content.get_global_rect().grow(1.0).encloses(plant._warehouse_button.get_global_rect()), "Export status and navigation fit around export assembly")
 			check(plant._export_status_rows({}) == ["NO TELEMETRY", "--", "", ""], "Export register distinguishes unknown readings")
 			var observed := {"production_available": true, "equipment": {"EXP-01": {"reporting": true, "status": "ACTIVE", "work": {"category": "MECHANICAL", "units": 5, "remaining": 3}}}, "transfer": {"reporting": true, "phase": "IDLE"}}
-			check(plant._export_status_rows(observed) == ["LOADING", "MECHANICAL", "05 UNITS", "03 s WORK LEFT"], "Export register shows actual loading batch")
+			check(plant._export_status_rows(observed) == ["LOADING", "MECHANICAL", "05 COMMITTED", "LOAD 00:03"], "Export register shows actual loading batch")
 			observed.transfer = {"reporting": true, "phase": "IN TRANSIT", "category": "ELECTRICAL", "units": 3, "remaining": 6}
-			check(plant._export_status_rows(observed) == ["IN TRANSIT", "ELECTRICAL", "03 UNITS", "06 s TO RECEIVER"], "Export register prioritizes actual carrier cargo")
+			check(plant._export_status_rows(observed) == ["IN TRANSIT", "ELECTRICAL", "03 CARGO", "ARRIVAL 00:06"], "Export register prioritizes actual carrier cargo")
+			observed.transfer.phase = "WAIT RECEIPT"
+			check(plant._export_status_rows(observed) == ["AWAIT RECEIPT", "ELECTRICAL", "03 CARGO", "AT RECEIVER"], "Export awaiting receipt does not invent arrival timer")
 			observed.transfer.phase = "RECEIPT PAUSED"
-			check(plant._export_status_rows(observed)[0] == "RECEIPT PAUSED", "Export register shows interrupted receipt")
+			check(plant._export_status_rows(observed) == ["RECEIPT PAUSED", "ELECTRICAL", "03 CARGO", "AT RECEIVER"], "Export register shows interrupted receipt")
 		app._dispatch(0)
 		app._dispatch(4)
 		check(app.page == destination, "Remember logistics facility workspace")

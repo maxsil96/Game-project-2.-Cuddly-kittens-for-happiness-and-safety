@@ -874,7 +874,12 @@ func _export_status_rows(reading: Dictionary) -> Array:
 		category = str(transfer.get("category", ""))
 		units = int(transfer.get("units", 0))
 		if phase == "IN TRANSIT":
-			detail = "%02d s TO RECEIVER" % int(transfer.get("remaining", 0))
+			detail = "ARRIVAL 00:%02d" % int(transfer.get("remaining", 0))
+		elif phase == "WAIT RECEIPT":
+			phase = "AWAIT RECEIPT"
+			detail = "AT RECEIVER"
+		elif phase in ["RECEIVING", "RECEIPT PAUSED"]:
+			detail = "AT RECEIVER"
 	elif exp.get("reporting", false) and not work.is_empty():
 		category = str(work.get("category", ""))
 		units = int(work.get("units", 0))
@@ -884,7 +889,8 @@ func _export_status_rows(reading: Dictionary) -> Array:
 			phase = "READY TO RELEASE"
 		else:
 			phase = "LOADING"
-			detail = "%02d s WORK LEFT" % int(work.get("remaining", 0))
+			var seconds := int(work.get("remaining", 0))
+			detail = "LOAD %02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
 	elif not transfer.get("reporting", false):
 		phase = "NO TELEMETRY"
 	elif not reading.get("production_available", false):
@@ -897,13 +903,16 @@ func _export_status_rows(reading: Dictionary) -> Array:
 		phase = str(exp.status)
 	else:
 		phase = "IDLE"
-	var quantity := "%02d UNITS" % units if not category.is_empty() else ""
+	var quantity := ""
+	if not category.is_empty():
+		var transported: bool = transfer.get("reporting", false) and transfer.get("phase", "IDLE") != "IDLE" and not String(transfer.get("phase", "")).is_empty()
+		quantity = "%02d CARGO" % units if transported else "%02d COMMITTED" % units
 	return [phase, category if not category.is_empty() else ("--" if phase in ["NO TELEMETRY", "EXPORT UNAVAILABLE"] else "NO ACTIVE BATCH"), quantity, detail]
 
 func _draw_export_status() -> void:
 	var rows := _export_status_rows(_readings)
 	var phase: String = rows[0]
-	var role := "accent" if phase in ["LOADING", "IN TRANSIT", "RECEIVING", "READY TO RELEASE"] else ("alert_caution" if phase in ["WAIT RECEIPT", "RECEIPT PAUSED", "LOAD PAUSED", "FAULT", "BLOCKED", "RESTORING"] else "muted")
+	var role := "accent" if phase in ["LOADING", "IN TRANSIT", "RECEIVING", "READY TO RELEASE"] else ("alert_caution" if phase in ["AWAIT RECEIPT", "RECEIPT PAUSED", "LOAD PAUSED", "FAULT", "BLOCKED", "RESTORING"] else "muted")
 	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 34), phase, 10, role)
 	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 48), rows[1], 11, "text")
 	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 61), rows[2], 10, "text_bright")

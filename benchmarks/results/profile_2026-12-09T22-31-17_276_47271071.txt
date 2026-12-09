@@ -1,0 +1,10 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: comms-etw-frozen-v1 / revision: 08ba01b8b16c13f6ab9f57726ea81c0c457e3e75 / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+One frozen 30 s capture; 2 s warmup. No viewport timing enabled.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+communications | 1 | true | 48.96 | 20.23 / 22.25 / 23.13 / 29.47 | 0 / 0 | 340.0 / 5666.0
+  Viewport timing: OFF / UTC Unix seconds 1796855447.458000–1796855477.460000 / PID 276
+Viewport CPU elapsed (may include driver waits); delayed completed-frame observations, not exclusive CPU work. GPU timing deliberately not queried: ANGLE unsupported. No CPU/GPU subtraction.
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

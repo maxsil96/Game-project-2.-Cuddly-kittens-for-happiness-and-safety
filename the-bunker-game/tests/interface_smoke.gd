@@ -410,7 +410,7 @@ func _run() -> void:
 			check(not cell.intersects(comms._annunciator_cell(j)), "Annunciator cells do not overlap")
 		var lens_geometry := InstrumentDraw.compact_annunciator_layout(cell)
 		var legend: String = comms.ANNUNCIATOR_CAPTIONS[i] if i < CommsConditions.CATEGORIES.size() else "RSVD %02d" % (i+1)
-		check(cell.encloses(lens_geometry.lens) and not lens_geometry.label.intersects(lens_geometry.marker) and Palettes.technical_font().get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x <= lens_geometry.label.size.x, "Compact lens and single-line caption fit beside state marker")
+		check(cell.encloses(lens_geometry.lens) and not lens_geometry.label.intersects(lens_geometry.marker) and lens_geometry.label.get_center().is_equal_approx(cell.get_center()) and Palettes.technical_font().get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x <= lens_geometry.label.size.x, "Compact lens caption is centered on the cell and clears the state marker")
 	app._refresh_overview()
 	check(comms.selected_id.is_empty() and app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[8].disabled, "Deselect survives refresh, native selection and NETWORK remain available")
 	app._dispatch(1)

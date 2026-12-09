@@ -151,7 +151,7 @@ The current composition provides the following areas. Proportions and control pl
 
 ### COMMS condition matrix
 
-The center compartment is two annunciators across and five down. The left column has the five implemented categories; the right has five numbered, unlit RSVD placeholders without conditions or bindings. The shared compact recessed lens painter uses single-line captions, confirmed backlighting with !, and an unlit caution-outlined stale lens with ?. Inactive and reserved lenses remain unlit. The footer key explains both markers. The current matrix is noninteractive and has no production lamp test.
+The center compartment is two annunciators across and five down. The left column has the five implemented categories; the right has five numbered, unlit RSVD placeholders without conditions or bindings. The shared compact recessed lens painter centers single-line captions on the physical lens in every state, with symmetric clearance for the right-edge marker, confirmed backlighting with !, and an unlit caution-outlined stale lens with ?. Inactive and reserved lenses remain unlit. The footer key explains both markers. The current matrix is noninteractive and has no production lamp test.
 
 | Caption | Observation |
 | --- | --- |

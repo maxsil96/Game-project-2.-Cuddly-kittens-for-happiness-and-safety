@@ -107,8 +107,11 @@ static func draw_centered_label(target: CanvasItem, rect: Rect2, legend: String,
 static func compact_annunciator_layout(rect: Rect2) -> Dictionary:
 	var socket := rect.grow(-1.0)
 	var lens := socket.grow(-1.0)
-	var label := Rect2(lens.position + Vector2(1,1), lens.size - Vector2(12,2))
-	var marker := Rect2(Vector2(label.end.x, label.position.y), Vector2(10,label.size.y))
+	# Symmetric clearance keeps the legend centered on the physical lens
+	# in every state, including unlit spares. The right gutter alone carries
+	# the state glyph; the matching left gutter is deliberately empty.
+	var label := Rect2(lens.position + Vector2(7,1), lens.size - Vector2(14,2))
+	var marker := Rect2(Vector2(lens.end.x-6.5, label.position.y), Vector2(6,label.size.y))
 	return {"socket":socket, "lens":lens, "label":label, "marker":marker}
 
 static func draw_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int = 14, compact: bool = false, stale: bool = false) -> void:

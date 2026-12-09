@@ -20,6 +20,9 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	for run in pair.runs:
 		advances += float(run.advance)
 	check.call(is_equal_approx(advances, float(pair.width)), "Prepared readout retains measured advances for replay")
+	var mixed := Typography.layout_fields([["SAT-01 ","text","muted"],["02:03","number","text"],["READY","status","accent"]],11,160)
+	check.call(mixed.runs[0].text == "SAT-01 " and not mixed.runs[0].segment and mixed.runs[1].segment and mixed.runs.back().get("marker",false), "Semantic fields preserve conventional identifiers, segmented values and status marker")
+	check.call(float(mixed.width)*float(mixed.fit)<=160.01,"Mixed semantic fields fit measured bounds")
 	var fallback := Typography.layout_readout("080 / 100", 11, "text", 77.0, true)
 	check.call(fallback.runs.size() == 1 and not fallback.runs[0].segment, "Explicit conventional numeric exception")
 	var unknown := Typography.layout_readout("— / —", 11, "text", 77.0)

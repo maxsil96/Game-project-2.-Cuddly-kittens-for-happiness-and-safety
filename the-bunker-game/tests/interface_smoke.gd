@@ -6598,6 +6598,12 @@ func _test_comms_live_indications() -> void:
 	comms._predictions = [{"id": "ORB-01", "visible": false, "seconds_to_start": 123, "seconds_remaining": 0}]
 	comms._invalidate_header_if_changed()
 	check(comms._header_key[3] == "ORB-01 02:03" and comms._header_key[4] == "--", "Changed contact header preserves countdown rendering")
+	var header_fields: Array = comms._header_fields(3,comms._header_key[3],"text_bright")
+	check(header_fields == [["ORB-01 ","text","muted"],["02:03","number","text_bright"]], "Contact identity remains printed while countdown uses electronic digits")
+	var heat_face = comms._reading_faces[comms._heat_labels["SAT-01"]]
+	var heat_layouts: Array = heat_face.layouts
+	app._refresh_overview()
+	check(is_same(heat_layouts,heat_face.layouts) and heat_face.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Unchanged electronic reading retains prepared layout without intercepting input")
 	comms._predictions = previous_predictions
 	comms._invalidate_header_if_changed()
 	check(comms._header_key == header_key and state.export_state() == before, "Presentation fixture restores header without changing station")
@@ -6656,6 +6662,8 @@ func _test_comms_live_indications() -> void:
 	comms.refresh_network(activity_fixture)
 	check(comms._activity_progress == [0.5, -1.0, -1.0] and comms._exchange_label.text == "ACTIVITY / 04 (+1)", "Activity register reports only known byte progress and explicit overflow")
 	check(comms._exchange_phases[0].text == "TX 20/40B" and comms._exchange_phases[1].text == "WAIT", "Activity register distinguishes transfer and waiting phases")
+	var phase_face = comms._reading_faces[comms._exchange_phases[0]]
+	check(phase_face.visible and phase_face._lines[0][1] == ["20/40","number","text"],"Activity segments byte quantities but not phase legends")
 	var activity_key: Array = comms._activity_progress
 	var activity_selection: String = comms.selected_id
 	comms.select_device("HF-01")
@@ -6665,6 +6673,7 @@ func _test_comms_live_indications() -> void:
 	comms.select_device(activity_selection)
 	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
 	check(comms._active_exchanges == 0 and comms._exchange_rows[0].text == "NO ACTIVE EXCHANGES" and comms._activity_progress == [-1.0,-1.0,-1.0], "Idle activity clears prior progress and displays explicit empty state")
+	check(not phase_face.visible and comms._exchange_phases[0].self_modulate == Color.WHITE, "Idle activity clears electronic byte field without leaving stale glyphs")
 	check(state.export_state() == before, "Activity presentation fixture does not change station state")
 	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
 	# Detached presentation fixture: ice density must invalidate the body,

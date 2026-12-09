@@ -125,6 +125,39 @@ static func layout_readout(value: String, pixels: int, role: String, width: floa
 		runs = _runs(value, fs, role)
 	return {"runs": runs, "width": measured, "fit": minf(1.0, maxf(0.0, width) / maxf(1.0, measured))}
 
+# Explicit semantic fields: [text, "text"/"number"/"status", palette role].
+# Identifiers and printed lettering must never be passed as numeric fields.
+# Reuses the prepared readout replay path, including the status marker.
+static func layout_fields(fields: Array, pixels: int, width: float) -> Dictionary:
+	var fs := pixels
+	var runs: Array = []
+	var measured := 0.0
+	while true:
+		runs = []
+		measured = 0.0
+		for field in fields:
+			var value: String = field[0]
+			var kind: String = field[1]
+			var role: String = field[2]
+			if value.is_empty():
+				continue
+			if kind == "number":
+				var numeric := layout_readout(value, fs, role, 100000.0)
+				runs.append_array(numeric.runs)
+				measured += float(numeric.width)
+			else:
+				var legend := "[" + value + "]" if kind == "status" else value
+				var advance := P.technical_font().get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				runs.append({"text":legend, "pixels":fs, "role":role, "segment":false, "advance":advance})
+				measured += advance
+				if kind == "status":
+					runs.append({"text":"", "pixels":fs, "role":role, "segment":false, "marker":true, "advance":8.0})
+					measured += 8.0
+		if measured <= width or fs <= 9:
+			break
+		fs -= 1
+	return {"runs":runs, "width":measured, "fit":minf(1.0,maxf(0.0,width)/maxf(1.0,measured))}
+
 # conventional is an explicit field-level legibility exception.
 static func draw_readout(target: CanvasItem, at: Vector2, value: String, palette_id: String, pixels: int = 11, role: String = "text", width: float = 100.0, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, conventional: bool = false, base_transform: Transform2D = Transform2D.IDENTITY) -> void:
 	if width <= 0.0:
@@ -149,7 +182,9 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 		if next_role != last_role:
 			ink = P.color(palette_id, next_role)
 			last_role = next_role
-		if run.segment:
+		if run.get("marker", false):
+			target.draw_rect(Rect2(x+4.0,-6,4,5),ink)
+		elif run.segment:
 			_glyph(target, Vector2(x, 0), run.text, run.pixels, ink)
 		else:
 			target.draw_string(font, Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)

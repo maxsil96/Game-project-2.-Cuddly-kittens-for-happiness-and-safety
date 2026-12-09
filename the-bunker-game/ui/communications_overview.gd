@@ -6,6 +6,7 @@ const Alerts = preload("res://simulation/station_alerts.gd")
 const Conditions = preload("res://simulation/communications/communications_conditions.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
@@ -71,6 +72,8 @@ var _equipment_order: Array[String] = []
 var _body_keys: Dictionary = {}
 var _header_key: Array = []
 var _header_power: Array = ["--", "--", false]
+var _header_readouts: Dictionary = {}
+var _reading_faces: Dictionary = {}
 # Shared immutable styles; controls and command bindings remain instance-local.
 var _compact_styles: Dictionary = {}
 var _traffic_canvas: Control
@@ -591,7 +594,9 @@ func _coupled() -> bool:
 # These are phase-local observations, not end-to-end completion estimates.
 # Waiting/handshake phases deliberately have no bar.
 func _activity_entry(heading: String, phase: String, bytes: int = 0, total: int = 0, show_bar: bool = true) -> Dictionary:
-	return {"heading":heading, "phase":phase + _byte_progress(bytes, total),
+	return {"heading":heading, "phase":phase + _byte_progress(bytes, total), "phase_name":phase,
+		"byte_value":("%.1f/%.1f" % [bytes/1024.0,total/1024.0] if total >= 1024 else "%d/%d" % [bytes,total]) if total > 0 else "",
+		"byte_unit":" KiB" if total >= 1024 else "B",
 		"fraction":clampf(float(bytes) / float(total), 0.0, 1.0) if show_bar and total > 0 else -1.0}
 
 func refresh_network(snapshot: Dictionary) -> void:
@@ -630,6 +635,12 @@ func refresh_network(snapshot: Dictionary) -> void:
 		caption += " (+%d)" % (_active_exchanges - ACTIVITY_ROWS)
 	if _exchange_label.text != caption:
 		_exchange_label.text = caption
+	var count_fields: Array = [["ACTIVITY / ","text","text_bright"],["%02d" % _active_exchanges,"number","text_bright"]]
+	if _active_exchanges > ACTIVITY_ROWS:
+		count_fields.append([" (","text","muted"])
+		count_fields.append(["+%d" % (_active_exchanges-ACTIVITY_ROWS),"number","text"])
+		count_fields.append([")","text","muted"])
+	_reading(_exchange_label,[count_fields])
 	var progress: Array[float] = []
 	for i in range(ACTIVITY_ROWS):
 		var entry: Dictionary = active[i] if i < active.size() else {}
@@ -639,6 +650,8 @@ func refresh_network(snapshot: Dictionary) -> void:
 			_exchange_rows[i].text = heading
 		if _exchange_phases[i].text != phase:
 			_exchange_phases[i].text = phase
+		var byte_value: String = entry.get("byte_value","")
+		_reading(_exchange_phases[i],[] if byte_value.is_empty() else [[[str(entry.phase_name)+" ","text","text"],[byte_value,"number","text"],[entry.byte_unit,"text","muted"]]])
 		progress.append(float(entry.get("fraction", -1.0)))
 	if _activity_progress != progress:
 		_activity_progress = progress
@@ -798,6 +811,10 @@ func _update_unselected_register() -> void:
 	_hint.show()
 
 func _update_detail() -> void:
+	_update_detail_content()
+	_update_detail_typography()
+
+func _update_detail_content() -> void:
 	# Activity remains independent of selection and configuration previews.
 	# Its navigation obeys the same preview lock as CATALOGUE.
 	_set_control(_controls["activity/network"], "NETWORK / ACTIVITY",
@@ -908,6 +925,78 @@ func _update_detail() -> void:
 		_sat_pass.text = "SAT-LR / " + (shared.rack if not shared.rack.is_empty() else "NO NET") + " / " + String(shared.state)
 	_register_button("equip","EQUIP","equipment",true)
 
+# Keep native Label text/layout and accessibility, but draw explicit
+# semantic fields on its noninteractive child. Self-modulate hides only
+# the parent's native glyphs, not the child's prepared drawing.
+func _reading(label: Label, lines: Array) -> void:
+	var face: ReadingFace = _reading_faces.get(label)
+	if lines.is_empty():
+		if face != null:
+			face.hide()
+			label.self_modulate = Color.WHITE
+		return
+	if face == null:
+		face = ReadingFace.new()
+		face.name = "ElectronicReadout"
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.add_child(face)
+		face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_reading_faces[label] = face
+	label.self_modulate = Color(1,1,1,0)
+	face.show()
+	face.publish(lines,palette_id,label.get_theme_font_size("font_size"))
+
+func _power_fields(supply: Dictionary, suffix: String, role: String = "text") -> Array:
+	var known := supply.has("delivered_kw") and supply.has("requested_kw")
+	return [
+		[["%.2f" % float(supply.delivered_kw) if known else "--","number",role],[suffix+" DEL","text","muted"]],
+		[["%.2f" % float(supply.requested_kw) if known else "--","number",role],[suffix+" REQ","text","muted"]]]
+
+func _update_detail_typography() -> void:
+	# Hidden groups retain their layouts. Configuration/empty selections
+	# return to their ordinary instructional lettering, not stale telemetry.
+	var unit := _device()
+	if _preview_active() or unit.is_empty() or selected_id.is_empty():
+		_reading(_power,[])
+		_reading(_status,[])
+		return
+	var supply: Dictionary = _consumers.get(selected_id,{})
+	var known := supply.has("requested_kw") and supply.has("delivered_kw")
+	var power_role := "warning" if known and float(supply.delivered_kw)+0.000001 < float(supply.requested_kw) else "text"
+	_reading(_power,[[[str(supply.get("feeder_id","--"))+" ","text","muted"],
+		["%.2f/%.2f" % [unit.delivered_kw,supply.requested_kw] if known else "--","number",power_role],
+		[" kW / "+("AUTO" if unit.auto_restart else "MANUAL"),"text","text"]]])
+	var state: String = unit.operation_state
+	_reading(_status,[[[state,"status",_role(state)],[_status.text.trim_prefix(state),"text",_role(state)]]])
+	if selected_id == "HF-01":
+		var h := _hf_snapshot
+		var obs: Dictionary = h.measurement
+		if obs.get("carrier",false):
+			_reading(_hf_signal,[[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"number","text"],[" dBm / ","text","muted"],["%.1f" % obs.snr_db,"number","text"],[" dB","text","muted"]]])
+		elif not obs.is_empty() and obs.has("noise_dbm"):
+			_reading(_hf_signal,[[["RX: NO CARRIER / NOISE ","text","muted"],["%.1f" % obs.noise_dbm,"number","text"],[" dBm","text","muted"]]])
+		else:
+			_reading(_hf_signal,[])
+		if h.state == "ACQUIRING":
+			_reading(_hf_activity,[[["ACQ ","text","muted"],["%d/%d" % [h.acquire_elapsed,h.acquire_timeout],"number","text"],[" s / VERIFY ","text","muted"],["%d/%d" % [h.handshake_seconds,h.handshake_required],"number","text"],[" s","text","muted"]]])
+		elif h.state == "LINKED" and h.transfer in ["TX REQUEST","RX RESPONSE"]:
+			var pair := "%d/%d" % [h.sent_bytes,h.request_bytes] if h.transfer == "TX REQUEST" else "%d/%d" % [h.received_bytes,h.response_bytes]
+			_reading(_hf_activity,[[[str(h.transfer)+" ","text","text"],[pair,"number","text"],[" B","text","muted"]]])
+		else:
+			_reading(_hf_activity,[])
+	elif _sat_snapshot.has(selected_id):
+		var sat: Dictionary = _sat_snapshot[selected_id]
+		_reading(_sat_heat,[[["HEAT ","text","muted"],["%.2f/%.2f" % [sat.heater_kw,sat.heater_requested_kw],"number","text"],[" kW / ICE ","text","muted"],["--" if sat.ice == null else "%.1f%%" % (float(sat.ice)*100.0),"number","text"]]])
+		var obs: Dictionary = sat.measurement
+		var prediction: Dictionary = sat.prediction
+		if obs.get("carrier",false):
+			_reading(_sat_observation,[[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"number","text"],[" dBm / SNR ","text","muted"],["%.1f" % obs.snr_db,"number","text"],[" dB","text","muted"]]])
+		elif not prediction.is_empty():
+			var visible_pass: bool = prediction.visible
+			_reading(_sat_observation,[[["PREDICTED LOS IN " if visible_pass else "PREDICTED AOS IN ","text","muted"],[str(prediction.seconds_remaining if visible_pass else prediction.seconds_to_start),"number","text"],[" s / NO LOCK" if visible_pass else " s","text","muted"]]])
+		else:
+			_reading(_sat_observation,[])
+
 func _update_buttons() -> void:
 	_set_control(_controls["catalogue/open"], "CATALOGUE", {"domain":"navigation", "action":"catalogue", "target":selected_id, "value":""}, not _preview_active())
 	for unit in _devices:
@@ -923,6 +1012,7 @@ func _update_buttons() -> void:
 				var mode: String = ["OFF", "ANTI-ICE", "DE-ICE"][i]
 				_button(id, ["off", "anti", "deice"][i], mode, "satellite", "heater", mode, mode != s.heater_mode)
 			_heat_labels[id].text = "%s %.1f / %.1f kW" % [s.heater_mode, s.heater_kw, s.heater_requested_kw]
+			_reading(_heat_labels[id],[[[str(s.heater_mode)+" ","text","muted"],["%.1f / %.1f" % [s.heater_kw,s.heater_requested_kw],"number","warning" if float(s.heater_kw)+0.000001 < float(s.heater_requested_kw) else "text"],[" kW","text","muted"]]])
 			# Retain the timing fixture's compact target selector until test migration.
 			var expanded: bool = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 			_button(id,"target","CAT" if expanded else (s.target if not s.target.is_empty() else "ORB --"),"navigation" if expanded else "local","catalogue" if expanded else "choose_target",s.target,expanded or (not s.track_requested and not data.active and not _predictions.is_empty()))
@@ -964,7 +1054,9 @@ func _update_buttons() -> void:
 			var reading: Label = _rack_supply[id]
 			if reading.text != caption:
 				reading.text = caption
-			_set_label_ink(reading, _ink("warning" if supply.has("delivered_kw") and supply.has("requested_kw") and float(supply.delivered_kw) + 0.000001 < float(supply.requested_kw) else "text"))
+			var role := "warning" if supply.has("delivered_kw") and supply.has("requested_kw") and float(supply.delivered_kw) + 0.000001 < float(supply.requested_kw) else "text"
+			_set_label_ink(reading, _ink(role))
+			_reading(reading,_power_fields(supply," kW",role))
 			var port: Button = _controls[id+"/port"]
 			var routing := not _assignment.is_empty()
 			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
@@ -974,6 +1066,7 @@ func _update_buttons() -> void:
 			var caption: String = "%.2f DEL\n%.2f REQ" % [float(supply.delivered_kw), float(supply.requested_kw)] if supply.has("delivered_kw") and supply.has("requested_kw") else "-- DEL\n-- REQ"
 			if _vhf_supply.text != caption:
 				_vhf_supply.text = caption
+			_reading(_vhf_supply,_power_fields(supply,""))
 		if _sat_snapshot.has(id):
 			for i in range(3):
 				var heater: CompactCap = _controls[id+"/"+["off","anti","deice"][i]]
@@ -1737,6 +1830,28 @@ func _invalidate_header_if_changed() -> void:
 		_header_key = key
 		_header_canvas.queue_redraw()
 
+func _header_fields(index: int, value: String, role: String) -> Array:
+	if value == "--":
+		return [[value,"text","muted"]]
+	if index < 3:
+		var split := value.find(" ")
+		if split >= 0:
+			return [[value.left(split),"number",role],[value.substr(split),"text","muted"]]
+	elif index < 5:
+		var split := value.rfind(" ")
+		if split >= 0:
+			return [[value.left(split+1),"text","muted"],[value.substr(split+1),"number",role]]
+	return [[value,"number",role]]
+
+func _header_readout(index: int, at: Vector2, value: String, fs: int, role: String, width: float, align: HorizontalAlignment) -> void:
+	var fields := _header_fields(index,value,role)
+	var key := [fields,fs,width]
+	var retained: Dictionary = _header_readouts.get(index,{})
+	if retained.is_empty() or retained.key != key:
+		retained = {"key":key,"layout":Typography.layout_fields(fields,fs,width)}
+		_header_readouts[index] = retained
+	Typography.draw_prepared_readout(_header_canvas,at,retained.layout,palette_id,align)
+
 func _draw_header() -> void:
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
@@ -1751,7 +1866,7 @@ func _draw_header() -> void:
 		var x := 190.0 + i * 88.0 + shift
 		_header_canvas.draw_rect(Rect2(x, 1, 84, 34), frame, false)
 		_header_text(Vector2(x + 5, 12), ["EQUIPMENT", "LINK", "PROCESSING"][i], 10, "muted")
-		_header_text(Vector2(x + 5, 28), values[i], 12, "text_bright")
+		_header_readout(i,Vector2(x+5,28),values[i],12,"text_bright",74.0,HORIZONTAL_ALIGNMENT_LEFT)
 	# Contact forecasts and live exchange count retain their original meanings.
 	var starts := [458.0, 572.0, 686.0, 758.0, 884.0]
 	var ends := [565.0, 679.0, 751.0, 877.0, 950.0]
@@ -1767,7 +1882,7 @@ func _draw_header() -> void:
 			role = "warning" if values[8] else ("accent" if i == 3 else "muted")
 		if value == "--":
 			role = "muted"
-		_header_right(Vector2(right, 30), value, 12 if i < 2 else (13 if i == 3 else 15), role)
+		_header_readout(i+3,Vector2(right,30),value,12 if i < 2 else (13 if i == 3 else 15),role,right-x-4.0,HORIZONTAL_ALIGNMENT_RIGHT)
 	_header_canvas.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + shift, HEADER_HEIGHT - 1), frame)
 	if capture != null:
 		capture.end_scope()
@@ -1989,6 +2104,52 @@ func _draw_information_frame(target: Control) -> void:
 		target.draw_line(Vector2(ACTIVITY_LEFT,y-1), Vector2(ACTIVITY_LEFT+ACTIVITY_WIDTH,y-1), frame)
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
+# Instance-local current layouts; no per-frame preparation or mutable
+# cross-instrument cache. Native Label retains its ordinary text.
+class ReadingFace:
+	extends Control
+	const T = preload("res://ui/instrumentation/instrument_typography.gd")
+	const P = preload("res://ui/palettes.gd")
+	var _lines: Array = []
+	var _palette := ""
+	var _pixels := 10
+	var _key: Array = []
+	var layouts: Array = []
+
+	func _ready() -> void:
+		resized.connect(_prepare)
+
+	func publish(lines: Array, palette: String, pixels: int) -> void:
+		_lines = lines
+		_palette = palette
+		_pixels = pixels
+		_prepare()
+
+	func _prepare() -> void:
+		var key := [_lines,_pixels,size.x]
+		if key != _key:
+			_key = key
+			var next: Array = []
+			for fields in _lines:
+				next.append(T.layout_fields(fields,_pixels,size.x))
+			layouts = next
+		queue_redraw_if_changed()
+
+	var _draw_key: Array = []
+	func queue_redraw_if_changed() -> void:
+		var key := [_key,_palette,size.y]
+		if key != _draw_key:
+			_draw_key = key
+			queue_redraw()
+
+	func _draw() -> void:
+		var font := P.technical_font()
+		var pitch := font.get_height(_pixels)
+		var y := maxf(0.0,(size.y-pitch*layouts.size())*0.5)+font.get_ascent(_pixels)
+		for layout in layouts:
+			T.draw_prepared_readout(self,Vector2(0,y),layout,_palette,HORIZONTAL_ALIGNMENT_LEFT)
+			y += pitch
+
 class TrafficGlyph:
 	extends Node2D
 	var ink := Color.WHITE

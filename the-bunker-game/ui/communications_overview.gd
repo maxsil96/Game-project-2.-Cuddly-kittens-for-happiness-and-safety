@@ -520,7 +520,7 @@ func refresh_network(snapshot: Dictionary) -> void:
 		var sat: Dictionary = _sat_snapshot[id]
 		var data: Dictionary = sat.data
 		if data.transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]:
-			var heading := id+" / "+str(sat.target)+" "+str(data.direction)
+			var heading: String = str(id)+" / "+str(sat.target)+" "+str(data.direction)
 			active.append(_activity_entry(heading, data.transfer, data.bytes, data.total, data.transfer == "TRANSFER"))
 	if _coupled():
 		var shared: Dictionary = _shared_sat.data

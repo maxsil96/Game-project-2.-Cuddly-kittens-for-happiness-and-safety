@@ -23,6 +23,21 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var mixed := Typography.layout_fields([["SAT-01 ","text","muted"],["02:03","number","text"],["READY","status","accent"]],11,160)
 	check.call(mixed.runs[0].text == "SAT-01 " and not mixed.runs[0].segment and mixed.runs[1].segment and mixed.runs.back().get("marker",false), "Semantic fields preserve conventional identifiers, segmented values and status marker")
 	check.call(float(mixed.width)*float(mixed.fit)<=160.01,"Mixed semantic fields fit measured bounds")
+	# Equal physical segment geometry at fractional canvas scales, including
+	# the two horizontal joins in digit 2. Bars stay inside the glyph.
+	for fs in [9,10,11,12,13]:
+		for scale in [Vector2(0.73,0.85),Vector2.ONE,Vector2(1.35,1.6)]:
+			var metrics := Typography.compact_digit_metrics(fs,scale)
+			var bounds := Rect2i(0,0,metrics.x,metrics.y)
+			for index in range(7):
+				var bar := Typography.compact_digit_bar(index,metrics)
+				check.call(bounds.encloses(bar) and bar.has_area(),"Compact seven-segment bar has nonzero integer pixel geometry")
+			var top := Typography.compact_digit_bar(0,metrics)
+			var middle := Typography.compact_digit_bar(6,metrics)
+			var bottom := Typography.compact_digit_bar(3,metrics)
+			check.call(top.position.x == middle.position.x and top.size.x == middle.size.x and bottom.size.x == middle.size.x,"Compact horizontal segments retain equal full width")
+	var paired := Typography.layout_field_lines([[["2.00","number","text"],[" kW DEL","text","muted"]],[["0.00","number","text"],[" kW REQ","text","muted"]]],10,80)
+	check.call(paired[0].fit == paired[1].fit and paired[0].runs[0].pixels == paired[1].runs[0].pixels and paired[0].runs[0].advance == paired[1].runs[0].advance,"Paired supply readouts share digit geometry")
 	var fallback := Typography.layout_readout("080 / 100", 11, "text", 77.0, true)
 	check.call(fallback.runs.size() == 1 and not fallback.runs[0].segment, "Explicit conventional numeric exception")
 	var unknown := Typography.layout_readout("— / —", 11, "text", 77.0)

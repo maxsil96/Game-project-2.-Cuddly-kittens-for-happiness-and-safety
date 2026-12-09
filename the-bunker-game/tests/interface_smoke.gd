@@ -6602,6 +6602,9 @@ func _test_comms_live_indications() -> void:
 	check(header_fields == [["ORB-01 ","text","muted"],["02:03","number","text_bright"]], "Contact identity remains printed while countdown uses electronic digits")
 	var heat_face = comms._reading_faces[comms._heat_labels["SAT-01"]]
 	var heat_layouts: Array = heat_face.layouts
+	for label in [comms._vhf_supply,comms._rack_supply["NET-01"],comms._rack_supply["NET-02"]]:
+		var face = comms._reading_faces[label]
+		check(face.layouts.size() == 2 and face.layouts[0].fit == face.layouts[1].fit and face.layouts[0].runs[0].pixels == face.layouts[1].runs[0].pixels,"Stacked equipment supply values share common size and fit")
 	app._refresh_overview()
 	check(is_same(heat_layouts,heat_face.layouts) and heat_face.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Unchanged electronic reading retains prepared layout without intercepting input")
 	comms._predictions = previous_predictions

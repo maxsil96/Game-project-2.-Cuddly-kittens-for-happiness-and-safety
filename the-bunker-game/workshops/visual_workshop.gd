@@ -10,6 +10,7 @@ var specimens: Array = []
 var compact_specimens: Array = []
 var matrix: PanelSample
 var compact_matrix: CompactLensStudy
+var digit_study: CompactDigitStudy
 var meters: PanelSample
 var latch: Specimen
 var feedback: Label
@@ -121,6 +122,26 @@ class CompactLensStudy:
 			var role := "alert_caution" if (index == 3 and confirmed) or (index == 2 and stale) else ""
 			Draw.draw_annunciator(self,cell,caption,palette_id,role,9,true,index == 2 and stale)
 		Draw.draw_centered_label(self,Rect2(0,121,156,10),"! ACTIVE / ? STALE",P.color(palette_id,"muted"),9)
+
+## Repeated small digits at the actual supply-readout dimensions.
+class CompactDigitStudy:
+	extends Control
+	const P = preload("res://ui/palettes.gd")
+	const T = preload("res://ui/instrumentation/instrument_typography.gd")
+	var palette_id := "phosphor"
+
+	func _draw() -> void:
+		var at := Vector2(4,12)
+		T.draw_label(self,at,"COMPACT DIGIT / SUPPLY FIT",palette_id,10,"muted")
+		for index in range(2):
+			var x := 4.0+index*94.0
+			var suffix := " kW" if index == 0 else ""
+			var width := 80.0 if index == 0 else 68.0
+			var rows := [[["2.02","number","text"],[suffix+" DEL","text","muted"]],[["2.02","number","text"],[suffix+" REQ","text","muted"]]]
+			var layouts := T.layout_field_lines(rows,10,width)
+			for line in range(2):
+				T.draw_prepared_readout(self,Vector2(x,27+line*13),layouts[line],palette_id,HORIZONTAL_ALIGNMENT_LEFT)
+		T.draw_readout(self,Vector2(4,59),"0123456789",palette_id,10,"text",180,HORIZONTAL_ALIGNMENT_LEFT)
 
 ## Non-interactive register framing specimens, drawn at logical resolution.
 class FrameStudy:
@@ -331,6 +352,9 @@ func _ready() -> void:
 				compact_matrix.stale = on
 			compact_matrix.queue_redraw())
 	_heading(body, "03 / METER STUDIES", 17)
+	digit_study = CompactDigitStudy.new()
+	digit_study.custom_minimum_size = Vector2(190,64)
+	body.add_child(digit_study)
 	meters = PanelSample.new()
 	meters.is_meter = true
 	meters.custom_minimum_size = Vector2(0, 100)
@@ -522,7 +546,7 @@ func _apply_palette(id: String) -> void:
 	for specimen in register_samples:
 		specimen.palette_id = id
 		specimen.queue_redraw()
-	for panel in [matrix, meters, compact_matrix]:
+	for panel in [matrix, meters, compact_matrix, digit_study]:
 		panel.palette_id = id
 		panel.queue_redraw()
 	queue_redraw()

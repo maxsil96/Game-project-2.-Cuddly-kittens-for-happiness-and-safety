@@ -19,6 +19,56 @@ static func _segment_width(ch: String, pixels: int) -> float:
 		return maxf(2.0, roundf(pixels * 0.25))
 	return maxf(5.0, roundf(pixels * 0.64))
 
+# Compact glyphs are authored in integer screen-pixel geometry rather than
+# independently rounded logical edges. Equal-sized digits therefore have
+# equal bar dimensions even at different fractional canvas origins.
+static func compact_digit_metrics(pixels: int, scale: Vector2) -> Vector3i:
+	var pitch := maxi(4, roundi(_segment_width("0",pixels)*scale.x))
+	var width := clampi(roundi((_segment_width("0",pixels)-1.0)*scale.x),3,pitch-1)
+	var height := maxi(5,roundi(maxf(7.0,float(pixels-1))*scale.y))
+	return Vector3i(width,height,clampi(roundi(minf(scale.x,scale.y)),1,mini(width-2,floori(float(height-1)/3.0))))
+
+static func compact_digit_bar(index: int, metrics: Vector3i) -> Rect2i:
+	var w := metrics.x
+	var h := metrics.y
+	var t := metrics.z
+	var mid := floori(float(h-t)*0.5)
+	match index:
+		0: return Rect2i(0,0,w,t)
+		1: return Rect2i(w-t,t,t,mid-t)
+		2: return Rect2i(w-t,mid+t,t,h-mid-2*t)
+		3: return Rect2i(0,h-t,w,t)
+		4: return Rect2i(0,mid+t,t,h-mid-2*t)
+		5: return Rect2i(0,t,t,mid-t)
+		_: return Rect2i(0,mid,w,t)
+
+static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color, screen: Transform2D) -> void:
+	var scale := Vector2(screen.x.x,screen.y.y)
+	var metrics := compact_digit_metrics(pixels,scale)
+	# Snap the origin once; all bars use the same integer relative geometry.
+	var pixel_origin := (screen * at).round() - Vector2(0,metrics.y)
+	var origin := (pixel_origin-screen.origin)/scale
+	if _numeric_char(ch):
+		var mask: int = DIGIT_MASKS[int(ch)]
+		for index in range(7):
+			if mask & (1 << index):
+				var bar := compact_digit_bar(index,metrics)
+				target.draw_rect(Rect2(origin+Vector2(bar.position)/scale,Vector2(bar.size)/scale),ink)
+	elif ch == "." or ch == ":":
+		var dot := Vector2.ONE*metrics.z
+		if ch == ".":
+			target.draw_rect(Rect2(origin+Vector2(0,metrics.y-metrics.z)/scale,dot/scale),ink)
+		else:
+			for y in [0.3,0.7]:
+				target.draw_rect(Rect2(origin+Vector2(0,floorf(metrics.y*y))/scale,dot/scale),ink)
+	elif ch == "/":
+		target.draw_line(origin+Vector2(metrics.x-1,1)/scale,origin+Vector2(0,metrics.y-1)/scale,ink,1.0/minf(scale.x,scale.y))
+	else:
+		var bar := compact_digit_bar(6,metrics)
+		target.draw_rect(Rect2(origin+Vector2(bar.position)/scale,Vector2(bar.size)/scale),ink)
+		if ch == "+":
+			target.draw_rect(Rect2(origin+Vector2(floorf(float(metrics.x-metrics.z)*0.5),maxf(0.0,float(bar.position.y-2)))/scale,Vector2(metrics.z,minf(5.0,float(metrics.y)))/scale),ink)
+
 static func _glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color) -> void:
 	var pitch := _segment_width(ch, pixels)
 	var h := maxf(7.0, float(pixels - 1))
@@ -158,6 +208,27 @@ static func layout_fields(fields: Array, pixels: int, width: float) -> Dictionar
 		fs -= 1
 	return {"runs":runs, "width":measured, "fit":minf(1.0,maxf(0.0,width)/maxf(1.0,measured))}
 
+# A paired readout must have one size and one fit, not independently
+# resized DEL/REQ rows. Preserve a common numeric origin and glyph metrics.
+static func layout_field_lines(lines: Array, pixels: int, width: float) -> Array:
+	var fs := pixels
+	var layouts: Array = []
+	var widest := 0.0
+	while true:
+		layouts = []
+		widest = 0.0
+		for fields in lines:
+			var layout := layout_fields(fields,fs,100000.0)
+			layouts.append(layout)
+			widest = maxf(widest,float(layout.width))
+		if widest <= width or fs <= 9:
+			break
+		fs -= 1
+	var fit := minf(1.0,maxf(0.0,width)/maxf(1.0,widest))
+	for layout in layouts:
+		layout.fit = fit
+	return layouts
+
 # conventional is an explicit field-level legibility exception.
 static func draw_readout(target: CanvasItem, at: Vector2, value: String, palette_id: String, pixels: int = 11, role: String = "text", width: float = 100.0, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, conventional: bool = false, base_transform: Transform2D = Transform2D.IDENTITY) -> void:
 	if width <= 0.0:
@@ -172,7 +243,12 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 	if fit <= 0.0:
 		return
 	var origin := at - Vector2(_offset(float(layout.width) * fit, alignment), 0.0)
-	target.draw_set_transform_matrix(base_transform * Transform2D(0.0, Vector2(fit, 1.0), 0.0, origin))
+	var draw_transform := base_transform * Transform2D(0.0, Vector2(fit, 1.0), 0.0, origin)
+	target.draw_set_transform_matrix(draw_transform)
+	# Screen transform includes the viewport's presentation scaling. Only
+	# use the pixel grid for positive, axis-aligned compact readouts.
+	var screen := target.get_screen_transform() * draw_transform
+	var snap_compact := absf(screen.x.y) < 0.00001 and absf(screen.y.x) < 0.00001 and screen.x.x >= 0.65 and screen.y.y >= 0.65
 	var x := 0.0
 	var font := P.technical_font()
 	var last_role := ""
@@ -185,7 +261,10 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 		if run.get("marker", false):
 			target.draw_rect(Rect2(x+4.0,-6,4,5),ink)
 		elif run.segment:
-			_glyph(target, Vector2(x, 0), run.text, run.pixels, ink)
+			if snap_compact and int(run.pixels) < 14:
+				_compact_glyph(target, Vector2(x,0),run.text,run.pixels,ink,screen)
+			else:
+				_glyph(target, Vector2(x, 0), run.text, run.pixels, ink)
 		else:
 			target.draw_string(font, Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
 		x += float(run.advance)

@@ -316,6 +316,7 @@ func _fit_canvas() -> void:
 		_header_canvas.size = header_size
 	if _header_canvas.scale != Vector2.ONE * chrome:
 		_header_canvas.scale = Vector2.ONE * chrome
+		_header_canvas.queue_redraw()
 	_invalidate_header_if_changed()
 
 func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
@@ -2118,6 +2119,13 @@ class ReadingFace:
 
 	func _ready() -> void:
 		resized.connect(_prepare)
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		# Pixel-grid replay depends on the physical presentation transform,
+		# not on the retained semantic layout. No polling or per-frame redraw.
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			queue_redraw()
 
 	func publish(lines: Array, palette: String, pixels: int) -> void:
 		_lines = lines
@@ -2129,10 +2137,7 @@ class ReadingFace:
 		var key := [_lines,_pixels,size.x]
 		if key != _key:
 			_key = key
-			var next: Array = []
-			for fields in _lines:
-				next.append(T.layout_fields(fields,_pixels,size.x))
-			layouts = next
+			layouts = T.layout_field_lines(_lines,_pixels,size.x)
 		queue_redraw_if_changed()
 
 	var _draw_key: Array = []
@@ -2144,8 +2149,8 @@ class ReadingFace:
 
 	func _draw() -> void:
 		var font := P.technical_font()
-		var pitch := font.get_height(_pixels)
-		var y := maxf(0.0,(size.y-pitch*layouts.size())*0.5)+font.get_ascent(_pixels)
+		var pitch := ceilf(font.get_height(_pixels))
+		var y := roundf(maxf(0.0,(size.y-pitch*layouts.size())*0.5)+font.get_ascent(_pixels))
 		for layout in layouts:
 			T.draw_prepared_readout(self,Vector2(0,y),layout,_palette,HORIZONTAL_ALIGNMENT_LEFT)
 			y += pitch

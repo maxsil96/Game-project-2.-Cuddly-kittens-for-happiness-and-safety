@@ -103,7 +103,18 @@ static func draw_centered_label(target: CanvasItem, rect: Rect2, legend: String,
 	var baseline := rect.position.y + (rect.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
 	target.draw_string(font, Vector2(rect.position.x, baseline), legend, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, fs, ink)
 
-static func draw_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int = 14) -> void:
+# Shallow recess preserves a readable single-line legend in dense matrices.
+static func compact_annunciator_layout(rect: Rect2) -> Dictionary:
+	var socket := rect.grow(-1.0)
+	var lens := socket.grow(-1.0)
+	var label := Rect2(lens.position + Vector2(1,1), lens.size - Vector2(12,2))
+	var marker := Rect2(Vector2(label.end.x, label.position.y), Vector2(10,label.size.y))
+	return {"socket":socket, "lens":lens, "label":label, "marker":marker}
+
+static func draw_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int = 14, compact: bool = false, stale: bool = false) -> void:
+	if compact:
+		_draw_compact_annunciator(target, rect, legend, palette_id, role, fs, stale)
+		return
 	var bg := P.color(palette_id, "background")
 	target.draw_rect(rect, P.color(palette_id, "border"), false, 1.0)
 	var socket := rect.grow(-3.0)
@@ -117,6 +128,29 @@ static func draw_annunciator(target: CanvasItem, rect: Rect2, legend: String, pa
 	target.draw_rect(lens_rect, face)
 	target.draw_line(lens_rect.position + Vector2(2, 2), Vector2(lens_rect.end.x - 2, lens_rect.position.y + 2), face.lightened(0.35) if on else P.color(palette_id, "border").lerp(face, 0.65), 2.0)
 	draw_centered_label(target, lens_rect, legend, ink, fs)
+
+static func _draw_compact_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int, stale: bool) -> void:
+	var layout := compact_annunciator_layout(rect)
+	var socket: Rect2 = layout.socket
+	var lens: Rect2 = layout.lens
+	var label: Rect2 = layout.label
+	var marker: Rect2 = layout.marker
+	var on := not role.is_empty() and not stale
+	var unresolved := not role.is_empty() and stale
+	var face := P.color(palette_id, role) if on else P.color(palette_id, "panel_alt")
+	var rim := P.color(palette_id, role) if unresolved else P.color(palette_id, "border")
+	var ink := P.color(palette_id, role) if unresolved else P.color(palette_id, "muted")
+	if on:
+		ink = Color("#101810") if face.get_luminance() > 0.35 else Color("#fff9eb")
+	target.draw_rect(rect, P.color(palette_id, "background"))
+	target.draw_rect(rect, rim, false)
+	target.draw_rect(socket, P.color(palette_id, "background").darkened(0.4))
+	target.draw_rect(lens, face)
+	# A single shallow highlight avoids a busy second bevel at this scale.
+	target.draw_line(lens.position + Vector2(1,0.5), Vector2(lens.end.x-1,lens.position.y+0.5), face.lightened(0.35) if on else P.color(palette_id,"border").lerp(face,0.65))
+	draw_centered_label(target, label, legend, ink, fs)
+	if on or unresolved:
+		draw_centered_label(target, marker, "?" if unresolved else "!", ink, fs)
 
 # value is normalized 0..1; unknown telemetry leaves all segments unlit.
 static func draw_capacity(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, known: bool = true, count: int = 20) -> void:

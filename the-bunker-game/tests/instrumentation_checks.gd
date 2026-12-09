@@ -61,6 +61,11 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	compact.indicator_on = true
 	check.call(compact.indicator_on and compact.disabled and not compact.has_signal("command_pressed"), "Compact cap retains independent lamp and native dispatch ownership")
 	compact.free()
+	var cell := Rect2(4,17,73,19)
+	var lens_geometry := Draw.compact_annunciator_layout(cell)
+	check.call(cell.encloses(lens_geometry.socket) and lens_geometry.socket.encloses(lens_geometry.lens) and lens_geometry.lens.encloses(lens_geometry.label) and lens_geometry.lens.encloses(lens_geometry.marker) and not lens_geometry.label.intersects(lens_geometry.marker), "Compact lens has independent label and state marker areas")
+	for legend in ["ELEC PWR","HEAT PWR","POST FAIL","ICE LOCK","DRV FAIL","RSVD 10"]:
+		check.call(P.technical_font().get_string_size(legend,HORIZONTAL_ALIGNMENT_LEFT,-1,9).x <= lens_geometry.label.size.x and P.technical_font().get_height(9) <= lens_geometry.label.size.y, "Compact lens caption fits actual pilot dimensions")
 	var workshop = Workshop.instantiate()
 	tree.root.add_child(workshop)
 	await tree.process_frame
@@ -86,6 +91,6 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			for group in ["WAREHOUSE", "LOGISTICS", "ELECTRICAL"]:
 				tabs[group].pressed.emit()
 				await tree.process_frame
-			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id, "Shared specimens follow palette " + id)
+			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id and workshop.compact_matrix.palette_id == id, "Shared specimens follow palette " + id)
 	workshop.free()
 	await tree.process_frame

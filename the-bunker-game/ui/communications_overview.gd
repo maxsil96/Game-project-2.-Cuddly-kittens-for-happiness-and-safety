@@ -5,6 +5,7 @@ const ArtGeometry = preload("res://ui/comms_asset_geometry.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Conditions = preload("res://simulation/communications/communications_conditions.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
@@ -42,7 +43,7 @@ const RACK_ART_SIZE := 110.0
 const RACK_ART_WELL_WIDTH := 88.0
 const RACK_INDICATOR_TOP := 79.0
 const RACK_POWER_Y := 113.0
-# Lower instrument row: two-row condition matrix between the registers.
+# Lower instrument row: two-across/five-down condition matrix.
 const DETAIL_FRAME := Rect2(372, 305, 216, 131)
 const ANNUNCIATOR_FRAME := Rect2(592, 305, 156, 131)
 const ACTIVITY_FRAME := Rect2(752, 305, 204, 131)
@@ -1968,26 +1969,10 @@ func _draw_annunciators() -> void:
 		var rect := _annunciator_cell(i)
 		var defined := i < Conditions.CATEGORIES.size()
 		var state: int = _annunciator_key[i] if defined and i < _annunciator_key.size() else Conditions.State.INACTIVE
-		var role := "muted"
-		var fill := "panel"
-		var border := "border"
-		if state == Conditions.State.CONFIRMED:
-			role = "alert_caution"
-			fill = "active_bg"
-			border = "alert_caution"
-		elif state == Conditions.State.STALE:
-			role = "alert_caution"
-			border = "border_bright"
-		_annunciator_canvas.draw_rect(rect, _ink(fill))
-		_annunciator_canvas.draw_rect(rect, _ink(border), false)
-		if defined:
-			_annunciator_text(_annunciator_canvas, rect.position+Vector2(2,13), rect.size.x-15, ANNUNCIATOR_CAPTIONS[i], role)
-			if state != Conditions.State.INACTIVE:
-				_annunciator_text(_annunciator_canvas, rect.position+Vector2(rect.size.x-12,13), 10, "!" if state == Conditions.State.CONFIRMED else "?", role)
-		else:
-			# Reserved hardware positions have no assessment, binding or
-			# invented condition. They stay unlit until a category is defined.
-			_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,13), rect.size.x, "RSVD %02d" % (i+1), "muted")
+		var caption: String = ANNUNCIATOR_CAPTIONS[i] if defined else "RSVD %02d" % (i+1)
+		var role := "" if state == Conditions.State.INACTIVE else "alert_caution"
+		# Spare positions never receive a state or backlighting.
+		InstrumentDraw.draw_annunciator(_annunciator_canvas, rect, caption, palette_id, role, 9, true, state == Conditions.State.STALE)
 	_annunciator_text(_annunciator_canvas, ANNUNCIATOR_FRAME.position+Vector2(0,129), ANNUNCIATOR_FRAME.size.x, "! ACTIVE / ? STALE", "muted")
 
 func _draw_information_frame(target: Control) -> void:

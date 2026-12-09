@@ -9,6 +9,7 @@ var palette_id := "phosphor"
 var specimens: Array = []
 var compact_specimens: Array = []
 var matrix: PanelSample
+var compact_matrix: CompactLensStudy
 var meters: PanelSample
 var latch: Specimen
 var feedback: Label
@@ -100,6 +101,26 @@ class PanelSample:
 			elif i == 2:
 				Draw.draw_bipolar(self, track, (value - 50.0) / 50.0, palette_id, telemetry)
 
+
+## Actual COMMS cell dimensions; deliberately synthetic observations.
+class CompactLensStudy:
+	extends Control
+	const P = preload("res://ui/palettes.gd")
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	var palette_id := "phosphor"
+	var confirmed := true
+	var stale := true
+
+	func _draw() -> void:
+		draw_rect(Rect2(0,0,156,131), P.color(palette_id,"background"))
+		draw_rect(Rect2(0,0,156,131), P.color(palette_id,"border"),false)
+		Draw.draw_centered_label(self, Rect2(4,1,148,13), "COMMS / COMPACT LENSES", P.color(palette_id,"muted"),9)
+		for index in range(10):
+			var cell := Rect2(4+floori(float(index)/5.0)*75,17+(index%5)*21,73,19)
+			var caption: String = ["ELEC PWR","HEAT PWR","POST FAIL","ICE LOCK","DRV FAIL"][index] if index < 5 else "RSVD %02d" % (index+1)
+			var role := "alert_caution" if (index == 3 and confirmed) or (index == 2 and stale) else ""
+			Draw.draw_annunciator(self,cell,caption,palette_id,role,9,true,index == 2 and stale)
+		Draw.draw_centered_label(self,Rect2(0,121,156,10),"! ACTIVE / ? STALE",P.color(palette_id,"muted"),9)
 
 ## Non-interactive register framing specimens, drawn at logical resolution.
 class FrameStudy:
@@ -291,6 +312,24 @@ func _ready() -> void:
 	test.toggled.connect(func(on: bool) -> void:
 		matrix.lamp_test = on
 		matrix.queue_redraw())
+	var compact_lenses := HBoxContainer.new()
+	right.add_child(compact_lenses)
+	compact_matrix = CompactLensStudy.new()
+	compact_matrix.custom_minimum_size = Vector2(156,131)
+	compact_lenses.add_child(compact_matrix)
+	var lens_controls := VBoxContainer.new()
+	compact_lenses.add_child(lens_controls)
+	for title in ["ICE LOCK", "STALE POST"]:
+		var toggle := CheckButton.new()
+		toggle.text = title
+		toggle.button_pressed = true
+		lens_controls.add_child(toggle)
+		toggle.toggled.connect(func(on: bool) -> void:
+			if title == "ICE LOCK":
+				compact_matrix.confirmed = on
+			else:
+				compact_matrix.stale = on
+			compact_matrix.queue_redraw())
 	_heading(body, "03 / METER STUDIES", 17)
 	meters = PanelSample.new()
 	meters.is_meter = true
@@ -483,7 +522,7 @@ func _apply_palette(id: String) -> void:
 	for specimen in register_samples:
 		specimen.palette_id = id
 		specimen.queue_redraw()
-	for panel in [matrix, meters]:
+	for panel in [matrix, meters, compact_matrix]:
 		panel.palette_id = id
 		panel.queue_redraw()
 	queue_redraw()

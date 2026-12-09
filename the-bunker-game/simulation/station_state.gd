@@ -1342,7 +1342,7 @@ func logistics_traffic_readings() -> Dictionary:
 	var visible_travel: Array[Dictionary] = []
 	for leg in result.travel:
 		var cargo: MaterialOrder = material_for_target(str(leg.get("target", ""))) if leg.has("target") else null
-		var loaded := cargo != null and cargo.cargo_drone() == leg.get("drone") and cargo.live_order_status() in [MaterialOrder.CARRIED, MaterialOrder.FAILED_RETURN]
+		var loaded: bool = cargo != null and cargo.cargo_drone() == leg.get("drone") and cargo.live_order_status() in [MaterialOrder.CARRIED, MaterialOrder.FAILED_RETURN]
 		if leg.get("requires_failed_return", false) and (not loaded or cargo.live_order_status() != MaterialOrder.FAILED_RETURN):
 			continue
 		if leg.route == "SCRAP" and not carried.has(leg.get("drone")):

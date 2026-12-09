@@ -146,6 +146,7 @@ func _run() -> void:
 	await _test_graphics_isolation_uncapped_completion()
 	await _test_logistics_benchmark()
 	await _test_logistics_focused_isolation()
+	await _test_logistics_timing()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -4971,6 +4972,55 @@ func _test_logistics_focused_isolation() -> void:
 		app._dispatch(7)
 		check(app._profile_result.mode == "logistics_isolation" and app._profile_result.interrupted and app._profile_result.original_station_restored and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap, "Focused cancellation restores exact original station and cap")
 		check(ProfileReport.summary(app._profile_result).contains("LOGISTICS ISOLATION"), "Focused isolation distinct report")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_timing() -> void:
+	var runner := GraphicsIsolation.new(true, false, true)
+	check(runner.case_count() == 16, "Timing covers eight workload pairs")
+	var plan := GraphicsIsolation.timing_cases()
+	for i in range(0, plan.size(), 2):
+		var a: Dictionary = plan[i]
+		var b: Dictionary = plan[i + 1]
+		check(a.page == b.page and a.preset == b.preset and a.rate == b.rate and a.instrumented != b.instrumented, "Timing pairs share actual fixture and rate")
+	for i in range(runner.case_count()):
+		var spec := runner.current()
+		runner.begin(0)
+		check(runner.sampling_profiler() == null, "Timing warmup is uninstrumented")
+		runner.tick(runner.warmup_us(), 0)
+		var capture := runner.sampling_profiler()
+		check((capture != null) == spec.instrumented, "Only timed sample exposes capture")
+		if capture != null:
+			capture.begin_scope("fixture.scope")
+			capture.end_scope()
+		for frame in range(1, 21):
+			runner.tick(runner.warmup_us() + frame * 500000, floori(float(frame * int(spec.rate)) / 2.0))
+		check(runner.rows[-1].has("profile") == spec.instrumented, "Only instrumented case exports scopes")
+	check(runner.complete(), "Timing sequence completes")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, true, false, true), "Timing opens detached station")
+	if app._graphics_isolation != null:
+		app._graphics_isolation.index = 1
+		app._begin_graphics_isolation_case()
+		var capture_start := Time.get_ticks_usec() + GraphicsIsolation.BENCH_WARMUP_US
+		app._graphics_isolation.tick(capture_start, app.station_session.state.elapsed_seconds())
+		app._sync_graphics_timing_capture()
+		check(app.station_session.state.profiler != null and app._active_presentation_profiler() == app.station_session.state.profiler, "Timed sample attaches same owner and presentation capture")
+		app.station_session.advance(1.0)
+		var measured: Dictionary = app.station_session.state.profiler.report()
+		check(measured.steps.count > 0 and not measured.scopes.is_empty(), "Timing records actual advancement scopes")
+		var detached: State = app.station_session.state
+		app._dispatch(7)
+		check(detached.profiler == null and original.profiler == null and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap and app._profile_result.mode == "logistics_timing", "Timing cancellation detaches and restores original station")
 	app.queue_free()
 	await process_frame
 

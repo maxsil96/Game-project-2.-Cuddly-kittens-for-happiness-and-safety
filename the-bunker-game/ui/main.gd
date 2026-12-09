@@ -193,6 +193,8 @@ func _ready() -> void:
 	_apply_resolution()
 
 func _exit_tree() -> void:
+	if _graphics_isolation != null and _graphics_isolation.logistics_timing and is_instance_valid(station_session):
+		station_session.state.set_profiler(null)
 	if _profile_capture != null and is_instance_valid(station_session):
 		station_session.state.set_profiler(null)
 		_profile_capture = null
@@ -1240,7 +1242,16 @@ func _comms_rack_conditions(terminal: String) -> Dictionary:
 func _refresh_service_instrument(service: ServiceCenterPage) -> void:
 	match service.instrument:
 		ServiceCenterPage.SERVICE:
-			service.refresh(station_session.state.logistics_readings())
+			var capture := station_session.state.profiler
+			if capture != null:
+				capture.begin_scope("ui.service.readings")
+			var readings := station_session.state.logistics_readings()
+			if capture != null:
+				capture.end_scope()
+				capture.begin_scope("ui.service.refresh")
+			service.refresh(readings)
+			if capture != null:
+				capture.end_scope()
 	# Diagnostics and schedule are static placeholders; no model query needed.
 
 func _refresh_reclamation() -> void:
@@ -1958,7 +1969,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "logistics_isolation", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1975,6 +1986,8 @@ func _configuration_action(action: String) -> void:
 			_start_graphics_isolation(false, true)
 		"logistics_isolation":
 			_start_graphics_isolation(false, false, true)
+		"logistics_timing":
+			_start_graphics_isolation(false, true, false, true)
 		"test_data", "test_data_narrative":
 			if page == "settings" and _debug_view_open:
 				if action == "test_data":
@@ -2064,6 +2077,8 @@ func _close_debug_view() -> void:
 # Instruments resolve the current capture at a deferred drawing boundary;
 # they never retain a stopped capture or hold a scope across frames.
 func _active_presentation_profiler() -> SimulationProfiler:
+	if _graphics_isolation != null and _graphics_isolation.logistics_timing:
+		return station_session.state.profiler
 	return _profile_capture
 
 func _effective_geometry_mode(destination: String) -> String:
@@ -2140,7 +2155,7 @@ func _finish_live_profile() -> void:
 
 # Shared unattended runner. Isolation uncaps; the logistics workload
 # benchmark preserves the effective host frame cap and VSync.
-func _start_graphics_isolation(allow_headless_for_test: bool = false, logistics_benchmark: bool = false, focused: bool = false) -> bool:
+func _start_graphics_isolation(allow_headless_for_test: bool = false, logistics_benchmark: bool = false, focused: bool = false, timing: bool = false) -> bool:
 	if page != "settings" or not _debug_view_open or _profiler_open or _graphics_isolation != null or _profile_capture != null or _profile_benchmark.running or not station_session.logistics_debug_preset().is_empty():
 		return false
 	if DisplayServer.get_name() == "headless" and not allow_headless_for_test:
@@ -2156,14 +2171,14 @@ func _start_graphics_isolation(allow_headless_for_test: bool = false, logistics_
 	_graphics_isolation_baseline = station_session.state.export_state()
 	station_session.set_time_rate(1)
 	# Temporary process-global override for isolation only.
-	if not logistics_benchmark:
+	if not logistics_benchmark and not timing:
 		_graphics_uncapped = true
 		Engine.max_fps = 0
 	_graphics_isolation_environment = ProfileReport.metadata()
 	_graphics_isolation_environment.merge(_profile_environment())
 	_graphics_isolation_environment["original_max_fps"] = _graphics_isolation_original.max_fps
-	_graphics_isolation = GraphicsIsolation.new(logistics_benchmark, focused)
-	_graphics_isolation_environment["fixture"] = {"scenario": "fresh station / per-case debug preset" if logistics_benchmark else "fresh idle station", "initial_second": station_session.state.elapsed_seconds(),
+	_graphics_isolation = GraphicsIsolation.new(logistics_benchmark, focused, timing)
+	_graphics_isolation_environment["fixture"] = {"scenario": "fresh station / per-case debug preset" if _graphics_isolation.logistics_benchmark else "fresh idle station", "initial_second": station_session.state.elapsed_seconds(),
 		"epoch_unix": _graphics_isolation_baseline.get("epoch_unix", 0), "warmup_us": _graphics_isolation.warmup_us(),
 		"sample_us": _graphics_isolation.sample_us(), "case_count": _graphics_isolation.case_count()}
 	_graphics_isolation_start_us = Time.get_ticks_usec()
@@ -2209,7 +2224,7 @@ func _begin_graphics_isolation_case() -> void:
 		_logistics_bench_start_observation = station_session.state.logistics_traffic_readings()
 	page = current.page
 	station_session.set_time_rate(int(current.get("rate", 1)))
-	_notice = "%s %02d/%02d // ESC / RIGHT CLICK CANCEL" % ["LOGISTICS BENCH" if benchmark else ("LOGISTICS ISOLATION" if focused else "GRAPHICS TEST"), _graphics_isolation.index + 1, _graphics_isolation.case_count()]
+	_notice = "%s %02d/%02d // ESC / RIGHT CLICK CANCEL" % ["LOGISTICS TIMING" if _graphics_isolation.logistics_timing else ("LOGISTICS BENCH" if benchmark else ("LOGISTICS ISOLATION" if focused else "GRAPHICS TEST")), _graphics_isolation.index + 1, _graphics_isolation.case_count()]
 	_render()
 	station_session.set_config_paused(current.frozen)
 	_update_status()
@@ -2226,6 +2241,14 @@ func _begin_graphics_isolation_case() -> void:
 	_graphics_isolation.begin(Time.get_ticks_usec(), rail_backend, lettering_backend, mimic_backend, register_backend)
 	set_process(true)
 
+# Attach the case-local capture only after warmup. No scope crosses a
+# frame; callbacks resolve the current capture at their actual boundary.
+func _sync_graphics_timing_capture() -> void:
+	if _graphics_isolation != null and _graphics_isolation.logistics_timing:
+		var capture := _graphics_isolation.sampling_profiler()
+		if station_session.state.profiler != capture:
+			station_session.state.set_profiler(capture)
+
 func _tick_graphics_isolation() -> void:
 	if str(get_window().size) != _graphics_isolation_environment.window_size or str(get_viewport_rect().size) != _graphics_isolation_environment.resolution:
 		_finish_graphics_isolation("WINDOW SIZE CHANGED")
@@ -2234,7 +2257,10 @@ func _tick_graphics_isolation() -> void:
 		_finish_graphics_isolation("WINDOW FOCUS LOST")
 		return
 	if not _graphics_isolation.tick(Time.get_ticks_usec(), station_session.state.elapsed_seconds(), get_viewport()):
+		_sync_graphics_timing_capture()
 		return
+	if _graphics_isolation.logistics_timing:
+		station_session.state.set_profiler(null)
 	if _graphics_isolation.logistics_benchmark and not _graphics_isolation.rows.is_empty():
 		var row: Dictionary = _graphics_isolation.rows[-1]
 		row["fixture_start_observation"] = _logistics_bench_start_observation
@@ -2253,7 +2279,10 @@ func _finish_graphics_isolation(reason: String) -> void:
 	var result := _graphics_isolation_environment.duplicate(true)
 	var benchmark := _graphics_isolation.logistics_benchmark
 	var focused := _graphics_isolation.logistics_isolation
-	result.merge({"mode": "logistics_benchmark" if benchmark else ("logistics_isolation" if focused else "graphical_isolation"), "case": "logistics_nominal_active" if benchmark else ("logistics_idle_paired" if focused else "logistics_presentation"), "instrumented": false,
+	var timing := _graphics_isolation.logistics_timing
+	if timing:
+		station_session.state.set_profiler(null)
+	result.merge({"mode": "logistics_timing" if timing else ("logistics_benchmark" if benchmark else ("logistics_isolation" if focused else "graphical_isolation")), "case": "logistics_scope_pairs" if timing else ("logistics_nominal_active" if benchmark else ("logistics_idle_paired" if focused else "logistics_presentation")), "instrumented": timing,
 		"interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _graphics_isolation_start_us,
 		"isolation": _graphics_isolation.rows.duplicate(true)})
@@ -2281,7 +2310,7 @@ func _finish_graphics_isolation(reason: String) -> void:
 		result["interrupted"] = true
 		result["error"] = "ORIGINAL STATION RESTORE FAILED"
 	_profile_result = result
-	_profile_feedback = ("LOGISTICS BENCHMARK " if benchmark else ("LOGISTICS ISOLATION " if focused else "GRAPHICAL ISOLATION ")) + ("COMPLETE" if not result.interrupted else "INTERRUPTED")
+	_profile_feedback = ("LOGISTICS TIMING " if timing else ("LOGISTICS BENCHMARK " if benchmark else ("LOGISTICS ISOLATION " if focused else "GRAPHICAL ISOLATION "))) + ("COMPLETE" if not result.interrupted else "INTERRUPTED")
 	# Headless smoke checks lifecycle only, not host rendering evidence.
 	if DisplayServer.get_name() != "headless":
 		var written := ProfileReport.write(result)

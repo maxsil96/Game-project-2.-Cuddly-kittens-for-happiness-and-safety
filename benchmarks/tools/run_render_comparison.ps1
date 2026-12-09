@@ -8,11 +8,15 @@ param(
     [ValidateRange(1,10)][int]$SampleSeconds = 1,
     [switch]$CpuOnly,
     [switch]$CompareBackends,
+    [switch]$CompareRenderThreads,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(60,1800)][int]$ImportTimeoutSeconds = 600
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($CompareRenderThreads -and ($CompareBackends -or $PSBoundParameters.ContainsKey('BaselineRef'))) {
+    throw '-CompareRenderThreads uses CandidateRef for both modes; do not combine with CompareBackends or BaselineRef.'
+}
 if ($env:OS -ne 'Windows_NT') { throw 'Requires an interactive Windows desktop.' }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 # GitHub Desktop bundles Git but does not normally put it on PATH.
@@ -57,16 +61,16 @@ if (@(Invoke-Git @('status','--porcelain','--untracked-files=no')).Count) {
 }
 # The default diagnostic commit may not yet be present in a Desktop clone.
 # Fetch only that branch when the pinned default is missing; never checkout it.
-if ($BaselineRef -eq '1c5f23d889513f783a76210a2882559661aca308') {
+if (-not $CompareRenderThreads -and $BaselineRef -eq '1c5f23d889513f783a76210a2882559661aca308') {
     $null = & $GitExe -C $repoRoot rev-parse --quiet --verify "$BaselineRef^{commit}"
     if ($LASTEXITCODE -ne 0) {
         Write-Host 'Fetching the pinned main diagnostic baseline from origin.'
         $null = Invoke-Git @('fetch','--no-tags','origin','diagnostics/comms-render-timing-main')
     }
 }
-$baseline = [string](Invoke-Git @('rev-parse','--verify',"$BaselineRef^{commit}"))
 $candidate = [string](Invoke-Git @('rev-parse','--verify',"$CandidateRef^{commit}"))
-if ($baseline -eq $candidate) { throw 'Baseline and candidate resolve to the same revision.' }
+$baseline = if ($CompareRenderThreads) { $candidate } else { [string](Invoke-Git @('rev-parse','--verify',"$BaselineRef^{commit}")) }
+if (-not $CompareRenderThreads -and $baseline -eq $candidate) { throw 'Baseline and candidate resolve to the same revision.' }
 $runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + $PID
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "meridian-render-$runId"
 $outputDir = Join-Path $repoRoot 'benchmarks\results'
@@ -80,7 +84,7 @@ $gpuSupported = $false
 $gpuProbeError = $null
 $gpuSource = 'none'
 $gpuCounterPath = '\GPU Engine(*)\Utilization Percentage'
-if (-not $CpuOnly) {
+if (-not $CpuOnly -and -not $CompareRenderThreads) {
     # Probe outside the measured interval. CIM cold initialization on slow
     # systems can take much longer than a steady query.
     try {
@@ -99,7 +103,8 @@ if (-not $CpuOnly) {
         }
     }
 }
-if (-not $gpuSupported) { Write-Warning 'GPU engine counter probe unsuccessful or disabled; CPU sampling will still run.' }
+if ($CompareRenderThreads) { Write-Host 'G8 mode-only comparison: CPU/GPU sampling and GPU counter discovery disabled.' }
+elseif (-not $gpuSupported) { Write-Warning 'GPU engine counter probe unsuccessful or disabled; CPU sampling will still run.' }
 else { Write-Host "GPU counter source: $gpuSource" }
 
 # Start-Process -RedirectStandard* -PassThru has a documented Windows
@@ -302,13 +307,54 @@ function Get-ComparisonEnvironment($Environment,[bool]$AcrossBackends) {
     }
     return ($copy | ConvertTo-Json -Depth 20 -Compress)
 }
-function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Sample,[string]$Driver = '') {
+# Same-revision mode-only ABBA sequence, independent of sampler overhead.
+function Get-RenderThreadPlan {
+    return @('safe','separate','separate','safe')
+}
+# The pinned official 4.7.2 editor binary logs both the selected Separate
+# OS flag and the renderer's actual threaded init branch. Safe has no
+# dedicated startup message: require a complete verbose startup with
+# the common API hash and neither Separate marker. This is source-backed
+# startup evidence, not an OS thread/stack measurement.
+function Get-RenderThreadEvidence([string]$Log,[string]$Engine,[string]$Requested) {
+    $banner = $Log -match '(?m)Godot Engine v4\.7\.2\.stable\.official\.ed1daf0bf\b'
+    $verbose = $Log -match '(?m)CORE API HASH:\s*\d+'
+    $warning = $Log -match 'The separate rendering thread feature is experimental'
+    $started = $Log -match 'RenderingServerWrapMT: Starting render thread'
+    $errors = $Log -match '(?m)(^|\s)(SCRIPT ERROR|ERROR):'
+    $effective = 'unverified'
+    if ($Engine -eq '4.7.2-stable (official)' -and $banner -and $verbose -and -not $errors) {
+        if ($warning -and $started) { $effective = 'separate' }
+        elseif (-not $warning -and -not $started) { $effective = 'safe' }
+    }
+    $outcome = if ($effective -eq 'unverified') { 'unverified' } elseif ($effective -ne $Requested) { 'mismatch' } else { 'matched' }
+    return @{requested=$Requested; effective=$effective; outcome=$outcome; pinned_banner=$banner; verbose_startup=$verbose
+        separate_warning=$warning; threaded_init_marker=$started; engine_errors=$errors
+        verification='pinned_verbose_startup_log'; lines=@($Log -split '\r?\n' | Where-Object {
+            $_ -match 'Godot Engine v|CORE API HASH:|The separate rendering thread feature is experimental|RenderingServerWrapMT: Starting render thread|(^|\s)(SCRIPT ERROR|ERROR):'
+        } | Select-Object -First 16)}
+}
+function Assert-RenderThreadCase($Case,[string]$Requested,[string]$Revision) {
+    if ($Case.revision -ne $Revision -or $Case.mode -ne 'control' -or $null -ne $Case.telemetry -or
+        $Case.render_thread.requested -ne $Requested -or $Case.render_thread.outcome -ne 'matched' -or
+        $Case.render_thread.effective -ne $Requested -or $Case.render_thread.exit_code -ne 0) {
+        throw "Unverified or failed render-thread case ($($Case.label)); inspect evidence and local logs."
+    }
+    if ((Get-BackendOutcome $Case.environment 'opengl3_angle') -ne 'matched') {
+        throw "G8 requires the actual laptop Compatibility/ANGLE backend ($($Case.label))."
+    }
+}
+function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Sample,[string]$Driver = '',[string]$ThreadMode = '') {
     $project = Join-Path $Worktree 'the-bunker-game'
     $folder = Join-Path $Worktree 'benchmarks\results'
     $mode = if ($Sample) { 'sampled' } else { 'control' }
     $backendName = if ($Driver) { $Driver } else { 'default' }
     Write-Host "Running $Label / $mode / $backendName. Do not change focus until the game closes."
     $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
+    if ($ThreadMode) {
+        if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
+        $launchArgs = "--verbose --render-thread $ThreadMode $launchArgs"
+    }
     $logName = "$Label-$mode-$backendName"
     $process = $null
     $samples = [System.Collections.Generic.List[object]]::new()
@@ -370,29 +416,65 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             Write-Warning "Requested $Driver; actual $($result.environment.rendering_driver), outcome $($result.backend_outcome)."
         }
         $results.Add($result)
+        if ($ThreadMode) {
+            # Save the raw report before shutdown validation. The scene
+            # holds a completion screen open, so request normal close;
+            # a forced kill is not an accepted successful G8 lifecycle.
+            $result.render_thread = @{requested=$ThreadMode;effective='unverified';outcome='unverified';exit_code=$null}
+            if (-not $process.HasExited) {
+                $null = $process.CloseMainWindow()
+                if (-not $process.WaitForExit(10000)) { throw "G8 graceful shutdown timed out ($Label)." }
+            }
+            $exitCode = $process.ExitCode
+            $logPath = Join-Path $tempRoot "$logName.godot.log"
+            $logText = if (Test-Path -LiteralPath $logPath -PathType Leaf) { [string](Get-Content -LiteralPath $logPath -Raw) } else { '' }
+            $result.render_thread = Get-RenderThreadEvidence $logText $result.environment.engine $ThreadMode
+            $result.render_thread.exit_code = $exitCode
+            Assert-RenderThreadCase $result $ThreadMode $Revision
+            $result.canvas_counters = [ordered]@{draw_calls=$row.canvas_draw_calls_mean; objects=$row.canvas_objects_mean; primitives=$row.canvas_primitives_mean}
+            Write-Host "  Requested $ThreadMode; effective $($result.render_thread.effective), clean exit $exitCode."
+        }
         Write-Host ('  {0:F2} FPS / p50 {1:F2} ms' -f $row.mean_fps,($row.p50_us/1000))
     } finally { Stop-OwnedProcess $process }
 }
 $success = $false
 $handledUnavailable = $false
 $backendStatus = if ($CompareBackends) { 'pending' } else { 'not_requested' }
+$threadStatus = if ($CompareRenderThreads) { 'pending' } else { 'not_requested' }
 $failure = $null
 try {
     $baseTree = Join-Path $tempRoot 'baseline'
     $candidateTree = Join-Path $tempRoot 'candidate'
-    foreach ($spec in @(@{path=$baseTree; revision=$baseline},@{path=$candidateTree; revision=$candidate})) {
+    $specs = if ($CompareRenderThreads) { @(@{path=$candidateTree; revision=$candidate}) } else { @(@{path=$baseTree; revision=$baseline},@{path=$candidateTree; revision=$candidate}) }
+    foreach ($spec in $specs) {
         $null = Invoke-Git @('worktree','add','--detach',$spec.path,$spec.revision)
         $worktrees.Add($spec.path)
         if (-not (Test-Path -LiteralPath (Join-Path $spec.path 'the-bunker-game\tests\comms_etw_capture.tscn'))) {
             throw 'Both revisions must contain the matched capture scene.'
         }
     }
+    if (-not $CompareRenderThreads) {
     foreach ($relative in @('tests/comms_etw_capture.tscn','tests/shared_graphics_compare.gd','simulation/debug/profile_report.gd')) {
         $a = (Get-FileHash -LiteralPath (Join-Path $baseTree "the-bunker-game/$relative")).Hash
         $b = (Get-FileHash -LiteralPath (Join-Path $candidateTree "the-bunker-game/$relative")).Hash
         if ($a -ne $b) { throw "Diagnostic differs between revisions: $relative" }
     }
-    if ($CompareBackends) {
+    }
+    if ($CompareRenderThreads) {
+        Write-Host 'Importing one detached committed project for all four G8 controls.'
+        Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
+        $plan = @(Get-RenderThreadPlan)
+        for ($i=0; $i -lt $plan.Count; $i++) {
+            $threadMode = $plan[$i]
+            Run-Case ("g8-{0}-{1}" -f ($i+1),$threadMode) $candidateTree $candidate $false '' $threadMode
+            # Compare immediately: don't spend more owner time on a mismatched fixture.
+            if ((Get-ComparisonEnvironment $results[$i].environment $false) -ne (Get-ComparisonEnvironment $results[0].environment $false)) {
+                throw 'G8 environment or fixture changed between controls.'
+            }
+        }
+        if ($results.Count -ne $plan.Count) { throw 'Incomplete G8 sequence.' }
+        $threadStatus = 'complete'
+    } elseif ($CompareBackends) {
         Write-Host 'Importing candidate for native backend probe.'
         Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
         # Native first: the pinned engine may intentionally select ANGLE for
@@ -451,12 +533,13 @@ try {
 } catch {
     $failure = $_.Exception.Message
     if ($CompareBackends) { $backendStatus = 'failed' }
+    if ($CompareRenderThreads) { $threadStatus = 'failed' }
     throw
 } finally {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
-        schema=1; protocol=$(if ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
-        complete=$success; backend_comparison_status=$backendStatus; baseline_revision=$baseline; candidate_revision=$candidate
+        schema=1; protocol=$(if ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
+        complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource
         gpu_probe_error=$gpuProbeError; failure=$failure; cases=$results.ToArray()
@@ -465,16 +548,21 @@ try {
           'GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.',
           'Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.',
           'One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.',
-          'Backend mode probes native first and preserves automatic engine fallback; group order not counterbalanced across drivers. A fallback probe is not a complete comparison.')
+          'Backend mode probes native first and preserves automatic engine fallback; group order not counterbalanced across drivers. A fallback probe is not a complete comparison.',
+          'G8 uses the same revision and four unsampled verbose controls in Safe/Separate/Separate/Safe order; effective mode is inferred from pinned startup log evidence and clean completion, not a direct thread measurement. No clock/thermal control.')
     }
     $bundlePath = Join-Path $outputDir "render_sampler_$runId.json"
     $bundle | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $bundlePath -Encoding UTF8
     $textPath = [IO.Path]::ChangeExtension($bundlePath,'.txt')
-    $lines = @("Windows COMMS sampler / complete=$success / backend status=$backendStatus","Baseline $baseline","Candidate $candidate","GPU counter source: $gpuSource")
+    $lines = @("Windows COMMS sampler / complete=$success / backend status=$backendStatus / thread status=$threadStatus","Baseline $baseline","Candidate $candidate","GPU counter source: $gpuSource")
     if ($failure) { $lines += "Failure: $failure" }
     foreach ($case in $results) {
         $lines += ('{0} {1}: {2:F2} FPS, p50 {3:F2} ms, p95 {4:F2} ms' -f $case.label,$case.mode,$case.mean_fps,($case.p50_us/1000),($case.p95_us/1000))
         $lines += "  Requested=$($case.requested_driver), actual=$($case.environment.rendering_driver), outcome=$($case.backend_outcome)"
+        if ($case.ContainsKey('render_thread')) {
+            $rt = $case.render_thread
+            $lines += "  Render thread requested=$($rt.requested), effective=$($rt.effective), outcome=$($rt.outcome), exit=$($rt.exit_code)"
+        }
         if ($null -ne $case.telemetry) {
             $t = $case.telemetry
             $lines += "  CPU intervals=$($t.cpu_intervals), one-core %=$($t.process_one_core_percent), machine %=$($t.process_machine_percent); GPU available $($t.gpu_available_intervals)/$($t.gpu_query_intervals)"

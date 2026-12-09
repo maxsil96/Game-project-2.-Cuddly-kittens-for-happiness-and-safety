@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment')) {
+foreach ($name in @('Assert-Report','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -100,4 +100,35 @@ Assert-Equal (Get-ComparisonEnvironment $native $true) (Get-ComparisonEnvironmen
 Assert-Rejected { if ((Get-ComparisonEnvironment $native $false) -ne (Get-ComparisonEnvironment $angle $false)) { throw 'backend fields differ' } } 'strict within group'
 $angle.window_size = '1024x600'
 Assert-Rejected { if ((Get-ComparisonEnvironment $native $true) -ne (Get-ComparisonEnvironment $angle $true)) { throw 'geometry differs' } } 'cross-backend geometry mismatch'
+# Mode-only plan and source-backed pinned startup evidence.
+$plan = @(Get-RenderThreadPlan)
+Assert-Equal ($plan -join ',') 'safe,separate,separate,safe' 'G8 order'
+$common = "Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org" + [Environment]::NewLine + 'CORE API HASH: 12345'
+$warning = 'WARNING: The separate rendering thread feature is experimental.'
+$start = 'RenderingServerWrapMT: Starting render thread'
+$engine = '4.7.2-stable (official)'
+$safeEvidence = Get-RenderThreadEvidence $common $engine 'safe'
+Assert-Equal $safeEvidence.outcome 'matched' 'safe verbose evidence'
+$separateEvidence = Get-RenderThreadEvidence ($common + [Environment]::NewLine + $warning + [Environment]::NewLine + $start) $engine 'separate'
+Assert-Equal $separateEvidence.outcome 'matched' 'separate startup evidence'
+Assert-Equal (Get-RenderThreadEvidence $common $engine 'separate').outcome 'mismatch' 'fallback to safe rejected'
+Assert-Equal (Get-RenderThreadEvidence ($common + [Environment]::NewLine + $warning) $engine 'separate').outcome 'unverified' 'warning only insufficient'
+Assert-Equal (Get-RenderThreadEvidence ($common + [Environment]::NewLine + $start) $engine 'separate').outcome 'unverified' 'init marker only insufficient'
+Assert-Equal (Get-RenderThreadEvidence '' $engine 'safe').outcome 'unverified' 'missing log not safe'
+Assert-Equal (Get-RenderThreadEvidence 'Godot Engine v4.7.2.stable.official.ed1daf0bf' $engine 'safe').outcome 'unverified' 'missing verbose marker not safe'
+Assert-Equal (Get-RenderThreadEvidence $common '4.8-stable (official)' 'safe').outcome 'unverified' 'wrong version'
+Assert-Equal (Get-RenderThreadEvidence ($common + [Environment]::NewLine + 'SCRIPT ERROR: bad') $engine 'safe').outcome 'unverified' 'engine error rejected'
+$case = @{label='g8-1-safe';revision='abc';mode='control';telemetry=$null;environment=$angle;render_thread=$safeEvidence}
+$case.render_thread.exit_code = 0
+Assert-RenderThreadCase $case 'safe' 'abc'
+Assert-Rejected { Assert-RenderThreadCase $case 'separate' 'abc' } 'wrong effective mode'
+Assert-Rejected { Assert-RenderThreadCase $case 'safe' 'xyz' } 'wrong revision'
+$case.render_thread.exit_code = 1
+Assert-Rejected { Assert-RenderThreadCase $case 'safe' 'abc' } 'nonzero shutdown'
+$case.render_thread.exit_code = 0
+$case.mode = 'sampled'
+Assert-Rejected { Assert-RenderThreadCase $case 'safe' 'abc' } 'sampled G8 rejected'
+$case.mode = 'control'
+$case.environment = $native
+Assert-Rejected { Assert-RenderThreadCase $case 'safe' 'abc' } 'unexpected G8 backend'
 Write-Host 'Windows render sampler tooling checks passed.'

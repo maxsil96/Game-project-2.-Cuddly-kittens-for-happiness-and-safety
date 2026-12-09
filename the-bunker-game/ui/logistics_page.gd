@@ -88,8 +88,10 @@ const HIGHLIGHT_OFFSET := 1.0
 const HIGHLIGHT_OPACITY := 0.85
 const DEPOT_RECT := Rect2(385, 48, 190, 32)
 const SUMMARY_RECTS := [Rect2(522, 1, 156, 34), Rect2(684, 1, 157, 34), Rect2(847, 1, 103, 34)]
-const ACTIVITY_RECT := Rect2(12, 332, 936, 68)
-const ACTIVITY_COLUMNS := [Rect2(12, 332, 312, 68), Rect2(324, 332, 312, 68), Rect2(636, 332, 312, 68)]
+const ACTIVITY_RECT := Rect2(12, 332, 936, 78)
+const ACTIVITY_COLUMNS := [Rect2(12, 332, 312, 78), Rect2(324, 332, 312, 78), Rect2(636, 332, 312, 78)]
+const REGISTER_FIRST_ROW := 34.0
+const REGISTER_ROW_STEP := 12.0
 const UNKNOWN := "—"
 var palette_id: String
 var instrument: String
@@ -557,7 +559,22 @@ func _build_live_layer() -> void:
 func _traffic_count(bay_id: String, field: String) -> String:
 	var bays: Dictionary = _traffic.get("bays", {})
 	var bay: Dictionary = bays.get(bay_id, {})
-	return "%02d" % int(bay[field]) if bay.get("available", false) else UNKNOWN
+	return "%02d" % int(bay[field]) if bay.get("available", false) and bay.has(field) else UNKNOWN
+
+static func _capacity_caption(reading: Dictionary, field: String, capacity: String) -> String:
+	return "%d / %d U" % [reading[field], reading[capacity]] if reading.has(field) and reading.has(capacity) else UNKNOWN
+
+static func _facility_caption(reading: Dictionary) -> String:
+	if int(reading.get("reported", 0)) == 0:
+		return "NO TELEMETRY"
+	return "%02d / %02d (%d)" % [reading.active, reading.reported, reading.total]
+
+static func _carrier_caption(reading: Dictionary) -> String:
+	if not reading.get("reporting", false):
+		return UNKNOWN
+	var phase: String = reading.get("phase", "IDLE")
+	var caption: String = {"IN TRANSIT": "TRANSIT", "WAIT RECEIPT": "WAIT", "RECEIVING": "RECEIVING", "RECEIPT PAUSED": "PAUSED"}.get(phase, phase)
+	return "%s / %d U" % [caption, int(reading.units)] if reading.has("units") else caption
 
 func _sync_live_traffic() -> void:
 	if instrument != "logistics" or not is_instance_valid(_live_register):
@@ -566,14 +583,42 @@ func _sync_live_traffic() -> void:
 	_sync_overview_stock_transfer(observed)
 	_sync_extra_effects(observed)
 	var unknown_pair := UNKNOWN + " / " + UNKNOWN
-	var values: Array[String] = [unknown_pair, unknown_pair, UNKNOWN]
+	var values: Array[String] = [unknown_pair, unknown_pair, UNKNOWN, unknown_pair]
+	var recovery: Array[String] = [UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN]
+	var distribution: Array[String] = [UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN]
+	var facilities: Array[String] = ["NO TELEMETRY", "NO TELEMETRY", "NO TELEMETRY"]
 	if observed:
 		values[0] = _traffic_count(TrafficModel.INSPECTION_BAY, "away") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "away")
 		values[1] = _traffic_count(TrafficModel.INSPECTION_BAY, "due_back") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "due_back")
 		var eta := int(_traffic.get("next_return", -1))
 		if eta >= 0:
 			values[2] = "%02d:%02d" % [floori(float(eta) / 60.0), eta % 60]
-	_live_register.set_values(values)
+		values[3] = _traffic_count(TrafficModel.INSPECTION_BAY, "docked") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "docked")
+		var plant: Dictionary = _traffic.get("recovery", {})
+		var warehouse: Dictionary = _traffic.get("distribution", {})
+		var scrap: Dictionary = _traffic.get("scrap_returns", {})
+		recovery[0] = _capacity_caption(plant, "raw", "raw_capacity")
+		recovery[1] = _capacity_caption(plant, "finished", "finished_capacity")
+		if int(plant.get("process_reported", 0)) > 0:
+			recovery[2] = "%02d / %02d" % [plant.processing, plant.process_reported]
+		if scrap.get("reporting", false):
+			var carried := 0
+			for row in scrap.get("rows", []):
+				carried += int(row.carried)
+			recovery[3] = "%02d U" % carried
+		distribution[0] = _carrier_caption(_traffic.get("stock_transfer", {}))
+		distribution[1] = _carrier_caption(_traffic.get("supply_transfer", {}))
+		distribution[2] = _carrier_caption(_traffic.get("return_transfer", {}))
+		if warehouse.has("demand"):
+			distribution[3] = "%02d U" % int(warehouse.demand)
+		facilities[0] = _facility_caption(plant)
+		facilities[1] = _facility_caption(warehouse)
+		var bays: Dictionary = _traffic.get("bays", {})
+		var reporting_bays := int(bays.get(TrafficModel.INSPECTION_BAY, {}).get("available", false)) + int(bays.get(TrafficModel.REPAIR_BAY, {}).get("available", false))
+		var mat_reporting: bool = _traffic.get("mat_reporting", false)
+		if reporting_bays > 0 or mat_reporting:
+			facilities[2] = "%d/2 BAYS / %s" % [reporting_bays, "MAT" if mat_reporting else "MAT —"]
+	_live_register.set_values(values, recovery, distribution, facilities)
 	var travel: Array = _traffic.get("travel", [])
 	var active := observed and not travel.is_empty()
 	if active and not is_instance_valid(_live_layer):
@@ -765,8 +810,7 @@ func _draw_overview_body(target: CanvasItem) -> void:
 		target.draw_line(rect.position + Vector2(8, FACILITY_HEADER_HEIGHT), Vector2(rect.end.x - 8, rect.position.y + FACILITY_HEADER_HEIGHT), _color("border"))
 		_draw_facility_art(target, i)
 		target.draw_line(Vector2(rect.position.x + 8, rect.end.y - 24), Vector2(rect.end.x - 8, rect.end.y - 24), _color("border"))
-		_paint_caption(target, Vector2(rect.position.x + 10, rect.end.y - 8), "STATUS", 12, "muted")
-		_paint_right(target, Vector2(rect.end.x - 10, rect.end.y - 8), "NO TELEMETRY", 12, "muted")
+		_paint_caption(target, Vector2(rect.position.x + 10, rect.end.y - 8), "ACTIVE / DATA" if i < 2 else "REPORTING", 12, "muted")
 	_paint_center(target, Vector2(248, 51), "STRATEGIC FEED", 10, "muted")
 	_paint_center(target, Vector2(300, 91), "SCRAP OVERFLOW", 10, "muted")
 	_paint_center(target, Vector2(692, 51), "EMERGENCY DEPOT", 10, "muted")
@@ -796,13 +840,12 @@ func _draw_overview_header(target: CanvasItem) -> void:
 		_paint_right(target, Vector2(rect.end.x, 30), UNKNOWN, 15, "muted")
 	target.draw_line(Vector2(0, OVERVIEW_HEADER_HEIGHT - 1), Vector2(CANVAS.x + overview_right_shift(size.x), OVERVIEW_HEADER_HEIGHT - 1), _color("border"))
 
-func _activity_column(target: CanvasItem, index: int, heading: String, labels: Array, values: Array) -> void:
+func _activity_column(target: CanvasItem, index: int, heading: String, labels: Array) -> void:
 	var rect: Rect2 = ACTIVITY_COLUMNS[index]
-	_paint_caption(target, rect.position + Vector2(10, 17), heading, 14, "text_bright")
+	_paint_caption(target, rect.position + Vector2(10, 15), heading, 14, "text_bright")
 	for row in range(labels.size()):
-		var baseline := rect.position.y + 34 + row * 14
-		_paint_caption(target, Vector2(rect.position.x + 10, baseline), labels[row], 13, "text")
-		_paint_right(target, Vector2(rect.end.x - 10, baseline), values[row], 14, "muted")
+		var baseline := rect.position.y + REGISTER_FIRST_ROW + row * REGISTER_ROW_STEP
+		_paint_caption(target, Vector2(rect.position.x + 10, baseline), labels[row], 12, "text")
 
 func _draw_station_activity(target: CanvasItem) -> void:
 	# A station-boundary register, not a fourth selectable facility.
@@ -811,11 +854,11 @@ func _draw_station_activity(target: CanvasItem) -> void:
 	for index in range(1, ACTIVITY_COLUMNS.size()):
 		var column: Rect2 = ACTIVITY_COLUMNS[index]
 		target.draw_line(column.position, Vector2(column.position.x, column.end.y), _color("border"))
-	_activity_column(target, 0, "MATERIAL RETURNS", ["IN TRANSIT", "NEXT RECEIPT ETA"], [UNKNOWN, UNKNOWN])
-	_activity_column(target, 1, "SUPPLY DISPATCH", ["IN TRANSIT", "NEXT DELIVERY ETA"], [UNKNOWN, UNKNOWN])
+	_activity_column(target, 0, "MATERIAL RECOVERY", ["RAW HOPPER", "FINISHED STOCK", "PROCESS / DATA", "SCRAP CARRIED"])
+	_activity_column(target, 1, "DISTRIBUTION", ["RCL → WAREHOUSE", "WAREHOUSE → MAT", "MAT → WAREHOUSE", "ORDINARY DEMAND"])
 	# Values are a separate retained overlay; changing a countdown must not
 	# redraw the facility illustrations and patterned tracks.
-	_activity_column(target, 2, "SERVICE DRONES", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA"], ["", "", ""])
+	_activity_column(target, 2, "FLEET OPERATIONS", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA", "DOCKED (INSP / REP)"])
 
 func _draw_overview_footer(target: CanvasItem) -> void:
 	var right := CANVAS.x + overview_right_shift(size.x)
@@ -849,19 +892,31 @@ class ServiceRegister:
 	var font: Font
 	var ink := Color.WHITE
 	var muted := Color.GRAY
-	var values: Array[String] = ["— / —", "— / —", "—"]
+	var values: Array[String] = ["— / —", "— / —", "—", "— / —"]
+	var recovery: Array[String] = ["—", "—", "—", "—"]
+	var distribution: Array[String] = ["—", "—", "—", "—"]
+	var facilities: Array[String] = ["NO TELEMETRY", "NO TELEMETRY", "NO TELEMETRY"]
 
-	func set_values(next: Array[String]) -> void:
-		if values != next:
+	func set_values(next: Array[String], next_recovery: Array[String], next_distribution: Array[String], next_facilities: Array[String]) -> void:
+		if values != next or recovery != next_recovery or distribution != next_distribution or facilities != next_facilities:
 			values = next.duplicate()
+			recovery = next_recovery.duplicate()
+			distribution = next_distribution.duplicate()
+			facilities = next_facilities.duplicate()
 			queue_redraw()
 
+	func _right_value(at: Vector2, value: String) -> void:
+		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_string(font, at - Vector2(width, 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, muted if "—" in value or value == "NO TELEMETRY" else ink)
+
 	func _draw() -> void:
-		var rect: Rect2 = ACTIVITY_COLUMNS[2]
-		for row in range(values.size()):
-			var value := values[row]
-			var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			draw_string(font, Vector2(rect.end.x - 10 - width, rect.position.y + 34 + row * 14), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, muted if "—" in value else ink)
+		var columns := [recovery, distribution, values]
+		for index in range(columns.size()):
+			var rect: Rect2 = ACTIVITY_COLUMNS[index]
+			for row in range(columns[index].size()):
+				_right_value(Vector2(rect.end.x - 10, rect.position.y + REGISTER_FIRST_ROW + row * REGISTER_ROW_STEP), columns[index][row])
+			var facility: Rect2 = FACILITY_RECTS[index]
+			_right_value(facility.end - Vector2(10, 8), facilities[index])
 
 # Arc-length parameterization is prepared once. Corners are traversed at
 # constant speed without per-frame path allocation, geometry or redraws.

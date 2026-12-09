@@ -1125,6 +1125,24 @@ func stock_reporting(allocation: Dictionary) -> bool:
 			return true
 	return false
 
+# Only aggregate reported work and ordinary demand for the overview.
+# No inventory export, rail geometry or per-handler work dictionaries.
+func overview_reading(allocation: Dictionary) -> Dictionary:
+	var reported := 0
+	var active := 0
+	for id in CONSUMERS:
+		if not _supplied(id, allocation):
+			continue
+		reported += 1
+		active += int(_dock_work(id) if id in DOCKS else _phase_supplied(id, allocation))
+	var result := {"reported": reported, "total": CONSUMERS.size(), "active": active}
+	if stock_reporting(allocation):
+		var demand := 0
+		for category in Inventory.CATEGORIES:
+			demand += outbound_demand(category)
+		result["demand"] = demand
+	return result
+
 func readings(allocation: Dictionary) -> Dictionary:
 	var reporting := stock_reporting(allocation)
 	var result := {"reporting": reporting, "racks": [], "equipment": {}}

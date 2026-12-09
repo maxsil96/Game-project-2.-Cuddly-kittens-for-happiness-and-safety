@@ -767,6 +767,40 @@ func strategic_feed_activity(allocation: Dictionary) -> bool:
 			return true
 	return false
 
+# Compact overview observation; use the same reporting and supplied-work
+# predicates as the detailed plant instrument, without its work snapshots.
+func overview_reading(allocation: Dictionary) -> Dictionary:
+	var rcl_reporting := telemetry_reporting(float(allocation.get(RCL, 0.0)))
+	var raw_reporting := _supplied(IMP, allocation) or rcl_reporting
+	var finished_reporting := _supplied(EXP, allocation)
+	var feed := _feed_open() and _supplied(IMP, allocation)
+	var reported := 0
+	var active := 0
+	var process_reported := 0
+	var processing := 0
+	for id in IDS:
+		var reporting := _supplied(id, allocation) and (id != RCL or rcl_reporting)
+		if not reporting:
+			continue
+		reported += 1
+		var m := _machine(id)
+		var primary: bool = m.maintenance.is_empty() and not m.primary_fault and not m.work.is_empty() and m.work.remaining > 0 and (id not in LINES or m.work.mode != "STRATEGIC" or feed)
+		var maintenance: bool = not m.maintenance.is_empty() and (m.maintenance.phase == "RESTORE" or not m.tooling_fault)
+		active += int(primary or maintenance)
+		if id == RCL or id in LINES:
+			process_reported += 1
+			processing += int(primary)
+		if id in LINES:
+			finished_reporting = true
+	var result := {"reported": reported, "total": IDS.size(), "active": active, "process_reported": process_reported, "processing": processing}
+	if raw_reporting:
+		result["raw"] = _total(_state.raw)
+		result["raw_capacity"] = RAW_CAPACITY
+	if finished_reporting:
+		result["finished"] = _total(_state.finished)
+		result["finished_capacity"] = FINISHED_CAPACITY
+	return result
+
 func readings(allocation: Dictionary, production_available: bool) -> Dictionary:
 	var result := {"production_available": production_available, "equipment": {},
 		"policy": _state.policy.duplicate(), "raw": {"capacity": RAW_CAPACITY},

@@ -1350,8 +1350,13 @@ func logistics_traffic_readings() -> Dictionary:
 		leg["cargo"] = loaded or leg.route == "SCRAP"
 		visible_travel.append(leg)
 	result.travel = visible_travel
+	# H4c: bounded scalar summaries only on overview observations.
+	var reclamation_power := reclamation_allocation()
+	result["recovery"] = reclamation.overview_reading(reclamation_power)
+	result["distribution"] = warehouse.overview_reading(warehouse_power)
+	result["mat_reporting"] = mat_available
 	var flows := {}
-	if _reclamation_production and reclamation.strategic_feed_activity(reclamation_allocation()):
+	if _reclamation_production and reclamation.strategic_feed_activity(reclamation_power):
 		flows["FEED"] = true
 	if int(scrap.get("recent_diverted", 0)) > 0:
 		flows["SCRAP_DIVERSION"] = true

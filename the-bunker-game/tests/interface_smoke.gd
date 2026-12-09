@@ -3114,14 +3114,19 @@ func _test_logistics_live_traffic() -> void:
 	state.refresh_communications_power()
 	app._dispatch(4)
 	var overview: LogisticsPage = app._logistics_page
-	check(overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
+	check(overview._live_register.values.slice(0, 3) == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
+	check(overview._live_register.values[3] == "06 / 06", "Overview reports docked fleet independently of away counts")
+	var initial_register := state.logistics_traffic_readings()
+	var initial_recovery: Dictionary = initial_register.recovery
+	var initial_distribution: Dictionary = initial_register.distribution
+	check(overview._live_register.recovery[0] == LogisticsPage._capacity_caption(initial_recovery, "raw", "raw_capacity") and overview._live_register.distribution[3] == ("%02d U" % int(initial_distribution.demand) if initial_distribution.has("demand") else "—"), "Overview uses focused recovery and distribution observations")
 	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Live overview two retrieval targets")
 	state.refresh_communications_power()
 	check(session.logistics_command("retrieve", "ID-01").accepted, "Live overview first retrieval dispatched")
 	check(overview._live_layer != null and overview._live_glyphs.size() == Logistics.SLOT_COUNT and overview._live_highlights.size() == LogisticsPage.LIVE_DRONE_ROUTES.size(), "Live overview bounded pool allocated on demand")
 	var first = overview._live_glyphs[0]
 	check(first.is_visible_in_tree() and not first.recovery and overview._live_highlights[0].visible and not overview._live_highlights[1].visible, "Live outbound single drone and outgoing guideway")
-	check(overview._live_register.values == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")
+	check(overview._live_register.values.slice(0, 3) == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")
 	var start_position: Vector2 = first.position
 	var transitions := [0, 0]
 	first.visibility_changed.connect(func() -> void: transitions[0] += 1)
@@ -3155,13 +3160,14 @@ func _test_logistics_live_traffic() -> void:
 	check(first.position.is_equal_approx(midpoint), "Live overview re-entry reconstructs actual travel position")
 	check(session.logistics_command("retrieve", "ID-02").accepted, "Live overview second staggered retrieval")
 	var second = overview._live_glyphs[1]
-	check(second.is_visible_in_tree() and first.is_visible_in_tree() and overview._live_register.values == ["02 / 02", "02 / 02", "00:55"], "Live overview concurrent retrieval assignments")
+	check(second.is_visible_in_tree() and first.is_visible_in_tree() and overview._live_register.values.slice(0, 3) == ["02 / 02", "02 / 02", "00:55"], "Live overview concurrent retrieval assignments")
 	session.advance(15.0)
 	check(not first.visible and second.visible and overview._live_highlights[0].visible, "Live overview first work phase off map while second travels")
 	session.advance(10.0)
 	check(first.visible and first.recovery and second.visible and not second.recovery and overview._live_highlights[0].visible and overview._live_highlights[1].visible, "Live outbound and paired return can coexist")
 	overview.set_preview_activity(true)
-	check(not overview._live_layer.visible and overview._activity_layer.visible and overview._live_register.values == ["— / —", "— / —", "—"], "Demo isolates live effects and readings")
+	check(not overview._live_layer.visible and overview._activity_layer.visible and overview._live_register.values == ["— / —", "— / —", "—", "— / —"], "Demo isolates live effects and readings")
+	check(overview._live_register.recovery == ["—", "—", "—", "—"] and overview._live_register.distribution == ["—", "—", "—", "—"] and overview._live_register.facilities == ["NO TELEMETRY", "NO TELEMETRY", "NO TELEMETRY"], "Demo hides all facility and material observations")
 	overview.set_preview_activity(false)
 	check(overview._live_layer.visible and not overview._activity_layer.visible and overview._live_glyphs[0] == first and not overview.is_processing(), "Leaving preview restores retained observed effects")
 	overview.hide()
@@ -3177,16 +3183,16 @@ func _test_logistics_live_traffic() -> void:
 	state.electrical.set_connected("FDR-02", false)
 	state.refresh_communications_power()
 	app._refresh_overview()
-	check(not overview._live_layer.visible and overview._live_register.values == ["02 / —", "00 / —", "—"], "Repair reporting outage suppresses travel and retrieval return estimates")
+	check(not overview._live_layer.visible and overview._live_register.values.slice(0, 3) == ["02 / —", "00 / —", "—"], "Repair reporting outage suppresses travel and retrieval return estimates")
 	session.advance(5.0)
 	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-03")
 	state.refresh_communications_power()
 	app._refresh_overview()
-	check(overview._live_layer.visible and overview._live_glyphs[0] == first and overview._live_register.values == ["02 / 02", "02 / 02", "00:10"], "Live reporting recovery resumes actual elapsed return positions")
+	check(overview._live_layer.visible and overview._live_glyphs[0] == first and overview._live_register.values.slice(0, 3) == ["02 / 02", "02 / 02", "00:10"], "Live reporting recovery resumes actual elapsed return positions")
 	session.advance(10.0)
-	check(not first.visible and second.visible and overview._live_register.values == ["01 / 01", "01 / 01", "00:15"], "Live first arrival retires only its own glyph")
+	check(not first.visible and second.visible and overview._live_register.values.slice(0, 3) == ["01 / 01", "01 / 01", "00:15"], "Live first arrival retires only its own glyph")
 	session.advance(15.0)
-	check(not overview._live_layer.visible and overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_glyphs[0] == first and not overview.is_processing(), "Live arrivals leave idle retained pool without ongoing work")
+	check(not overview._live_layer.visible and overview._live_register.values.slice(0, 3) == ["00 / 00", "00 / 00", "—"] and overview._live_glyphs[0] == first and not overview.is_processing(), "Live arrivals leave idle retained pool without ongoing work")
 	app.queue_free()
 	await process_frame
 
@@ -3201,8 +3207,9 @@ func _test_logistics_stock_transfer() -> void:
 	var observation := state.logistics_traffic_readings()
 	view.refresh_traffic(observation)
 	check(view._overview_stock_layer == null and not view.is_processing(), "Stock rail idle allocates no live carrier")
-	observation.stock_transfer = {"reporting": true, "phase": "IN TRANSIT", "progress": 0.0}
+	observation.stock_transfer = {"reporting": true, "phase": "IN TRANSIT", "progress": 0.0, "units": 12}
 	view.refresh_traffic(observation)
+	check(view._live_register.distribution[0] == "TRANSIT / 12 U", "Distribution reports actual carrier units and phase")
 	check(view._overview_stock_layer != null, "Observed stock transfer creates retained glyph")
 	if view._overview_stock_layer != null:
 		var glyph := view._overview_stock_glyph
@@ -3236,7 +3243,7 @@ func _test_logistics_stock_transfer() -> void:
 		check(view._overview_stock_layer.visible and glyph.position == arrival, "Stock view reconstructs observed waiting position")
 		observation.stock_transfer = {"reporting": false}
 		view.refresh_traffic(observation)
-		check(not view._overview_stock_layer.visible, "Unknown stock transfer hides actual cargo")
+		check(not view._overview_stock_layer.visible and view._live_register.distribution[0] == "—", "Unknown stock transfer hides actual cargo and register quantity")
 		observation.stock_transfer = {"reporting": true, "phase": "IDLE"}
 		view.refresh_traffic(observation)
 		check(not view._overview_stock_layer.visible and not view.is_processing(), "Receipt completion retires stock glyph")

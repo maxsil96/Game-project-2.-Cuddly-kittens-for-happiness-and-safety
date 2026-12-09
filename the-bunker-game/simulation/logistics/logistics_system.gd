@@ -964,9 +964,13 @@ func traffic_readings(allocation: Dictionary) -> Dictionary:
 			continue
 		var away := 0
 		var due_back := 0
+		var docked := 0
 		for slot in range(SLOT_COUNT):
 			var id: String = _bays[bay_id].slots[slot]
-			if id.is_empty() or _docked(id):
+			if id.is_empty():
+				continue
+			if _docked(id):
+				docked += 1
 				continue
 			away += 1
 			var drone: Dictionary = _drones[id]
@@ -998,6 +1002,7 @@ func traffic_readings(allocation: Dictionary) -> Dictionary:
 				next_return = remaining if next_return < 0 else mini(next_return, remaining)
 		reading["away"] = away
 		reading["due_back"] = due_back
+		reading["docked"] = docked
 	# Earliest *known* return, not a guarantee about an unobserved bay.
 	return {"bays": bays, "travel": travel, "next_return": next_return}
 

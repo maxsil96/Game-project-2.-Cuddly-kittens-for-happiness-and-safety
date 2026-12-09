@@ -192,7 +192,7 @@ static func _isolation_summary(result: Dictionary) -> String:
 			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
 	if comms:
 		lines.append("Protocol: %s" % result.get("protocol", ""))
-		lines.append("COMMS only: two reversed frozen passes; independent omissions are not additive or GPU timings. Native digits retains all visuals. Skins/text/cores/halos affect modernized surfaces only; shell, underlying body and native controls remain. Idle fixture does not establish active traffic cost.")
+		lines.append("COMMS only: two reversed frozen passes; all cases retain complete intended visuals and native digits. Compare reference, reduced opaque skin coverage, direct conventional lettering and combined candidate. Canvas counters are not GPU timings; graphical parity still requires owner verification.")
 	elif timing:
 		lines.append("Adjacent identical fixture pairs alternate instrumentation order. Only timed cases attach scopes during sampling. Full scope/step/graphics profiles in JSON; exclusive sums do not represent total CPU/GPU work.")
 		for row in result.get("isolation", []):
@@ -222,7 +222,7 @@ static func _shared_graphics_summary(result: Dictionary) -> String:
 			str(row.page)+("/"+str(row.component) if row.has("component") else ""), row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
 			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
 	if result.get("case","") == "comms_components":
-		lines.append("Independent frozen component omissions can alter batching and overdraw; differences are not additive or production performance. Full/cap_only_prepared/native_digits retain all visible components. JSON records prepared mode flags and eligible surfaces; eligibility does not guarantee every primitive was batched.")
+		lines.append("Independent frozen component omissions can alter batching and overdraw; differences are not additive or production performance. Full/cap_only_prepared retain all visible components. JSON records prepared mode flags and eligible surfaces; eligibility does not guarantee every primitive was batched.")
 	else:
 		lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
 	return "\n".join(lines) + "\n"

@@ -49,10 +49,10 @@ func _init(benchmark: bool = false, focused: bool = false, timing: bool = false,
 	_cases = comms_cases() if comms_isolation else (timing_cases() if timing else (logistics_cases() if benchmark else (focused_cases() if logistics_isolation else CASES)))
 
 # Only the COMMS overview. Reverse order for drift control. Compare
-# independent instrument constituent omissions and a full-fidelity reference.
+# full-fidelity skin and lettering candidates against the retained reference.
 static func comms_cases() -> Array:
 	var result := []
-	var modes := ["none","native_digits","without_skins","without_conventional_text","without_segmented_cores","without_led_halos","without_instrumentation"]
+	var modes := ["none","skin_candidate","text_candidate","combined_candidate"]
 	for repeat in [1,2]:
 		var ordered := modes.duplicate()
 		if repeat == 2:

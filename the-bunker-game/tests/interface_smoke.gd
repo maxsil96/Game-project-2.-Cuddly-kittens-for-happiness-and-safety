@@ -4996,10 +4996,10 @@ func _test_graphics_isolation() -> void:
 
 func _test_comms_broad_isolation() -> void:
 	var plan := GraphicsIsolation.comms_cases()
-	check(plan.size() == 14 and plan[0].omit == "none" and plan[-1].omit == "none","COMMS-only isolation has reversed full references")
-	var expected := ["none","native_digits","without_skins","without_conventional_text","without_segmented_cores","without_led_halos","without_instrumentation"]
-	for i in range(7):
-		check(plan[i].omit == expected[i] and plan[i].omit == plan[13-i].omit and plan[i].page == "communications" and plan[i].frozen,"COMMS omission cases are paired and frozen")
+	check(plan.size() == 8 and plan[0].omit == "none" and plan[-1].omit == "none","COMMS-only isolation has reversed full references")
+	var expected := ["none","skin_candidate","text_candidate","combined_candidate"]
+	for i in range(4):
+		check(plan[i].omit == expected[i] and plan[i].omit == plan[7-i].omit and plan[i].page == "communications" and plan[i].frozen,"COMMS omission cases are paired and frozen")
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -5012,7 +5012,7 @@ func _test_comms_broad_isolation() -> void:
 	var cap := Engine.max_fps
 	check(app._start_graphics_isolation(true,false,false,false,true),"COMMS isolation opens detached fixture")
 	if app._graphics_isolation != null:
-		for i in range(7):
+		for i in range(4):
 			app._graphics_isolation.index = i
 			app._begin_graphics_isolation_case()
 			if app._graphics_isolation == null:
@@ -5021,15 +5021,15 @@ func _test_comms_broad_isolation() -> void:
 			var instrument = app._communications
 			var omit: String = plan[i].omit
 			check(instrument.debug_isolation == omit and app.page == "communications" and app.station_session.is_config_paused() and Engine.max_fps == 0,"COMMS case selects expected frozen instrument "+omit)
-			check(instrument._holder.visible and instrument._body_canvas.visible and instrument._routes_canvas.visible and instrument._header_canvas.visible == (omit != "without_instrumentation"),"COMMS omission retains underlying regions "+omit)
-			var marked: String = omit if omit in ["without_skins","without_conventional_text","without_segmented_cores","without_led_halos"] else ""
-			var surfaces: Array = [instrument._header_canvas,instrument._annunciator_canvas]
+			check(instrument._holder.visible and instrument._body_canvas.visible and instrument._routes_canvas.visible and instrument._header_canvas.visible and instrument._annunciator_canvas.visible,"COMMS candidate retains all authored regions "+omit)
+			var skin: bool = omit in ["skin_candidate","combined_candidate"]
+			var lettering: bool = omit in ["text_candidate","combined_candidate"]
+			var surfaces: Array = [instrument._header_canvas]
 			surfaces.append_array(instrument._cap_banks.values())
-			surfaces.append_array(instrument._faceplates.values())
 			surfaces.append_array(instrument._reading_faces.values())
 			for surface in surfaces:
-				check(surface.get_meta("comms_instrument_isolation","") == marked,"COMMS constituent case marks only current instrument surfaces "+omit)
-			check(not instrument._body_canvas.has_meta("comms_instrument_isolation") and not instrument._routes_canvas.has_meta("comms_instrument_isolation") and instrument._prepared_digits == (omit != "native_digits") and instrument._prepared_skins,"COMMS preserves native skin path and isolates digit reference "+omit)
+				check(surface.get_meta("comms_skin_candidate",false) == skin and surface.get_meta("comms_text_candidate",false) == lettering,"COMMS full-fidelity case selects local candidate "+omit)
+			check(not instrument._body_canvas.has_meta("comms_skin_candidate") and not instrument._routes_canvas.has_meta("comms_text_candidate") and instrument._prepared_skins,"COMMS preserves underlying native skin path "+omit)
 			check(app.station_session.state.export_state() == app._graphics_isolation_baseline,"COMMS presentation omission preserves fixture state")
 			await process_frame
 		if app._graphics_isolation != null:
@@ -5231,22 +5231,22 @@ func _test_shared_graphics_comparison() -> void:
 			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
 		await process_frame
 	var component_cases := SharedGraphicsCompare.component_plan()
-	check(component_cases.size() == 18 and component_cases[0].component == "full" and component_cases[-1].component == "full","Component diagnostic reverses independent frozen cases")
-	for spec in component_cases.slice(0,9):
+	check(component_cases.size() == 16 and component_cases[0].component == "full" and component_cases[-1].component == "full","Component diagnostic reverses independent frozen cases")
+	for spec in component_cases.slice(0,8):
 		var problem := runner.prepare_case(spec)
 		check(problem.is_empty(),"COMMS component fixture prepares "+str(spec.component)+": "+problem)
 		if not problem.is_empty():
 			break
 		check(runner.app.station_session.state.export_state() == runner.baseline,"Component diagnostic does not alter station state")
 		var instrument = runner.app._communications
-		check(instrument._prepared_skins == (spec.component != "cap_only_prepared") and instrument._prepared_digits == (spec.component not in ["cap_only_prepared","native_digits"]),"Full-fidelity component reference selects only its intended appearance path")
+		check(instrument._prepared_skins == (spec.component != "cap_only_prepared"),"Full-fidelity component reference selects only its intended appearance path")
 		for face in instrument._reading_faces.values():
-			check(face.prepared_skin == instrument._prepared_skins and face.prepared_digits == instrument._prepared_digits,"Display reference flags propagate without altering fields")
+			check(face.prepared_skin == instrument._prepared_skins,"Display reference flags propagate without altering fields")
 		for bank in instrument._cap_banks.values():
 			check(bank.prepared and bank.grouped,"Previously measured antenna bank path remains active in new reference cases")
 		await process_frame
 	var full_problem := runner.prepare_case(component_cases[0])
-	check(full_problem.is_empty() and runner._component_hidden.is_empty() and runner.app._communications._prepared_skins and runner.app._communications._prepared_digits,"Full component case clears previous omissions")
+	check(full_problem.is_empty() and runner._component_hidden.is_empty() and runner.app._communications._prepared_skins,"Full component case clears previous omissions")
 	for bank in runner.app._communications._cap_banks.values():
 		check(bank.grouped and bank.prepared and bank.visible,"Full component case restores prepared cap visibility")
 	runner.queue_free()

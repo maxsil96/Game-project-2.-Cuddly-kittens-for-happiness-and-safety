@@ -2186,8 +2186,8 @@ func _start_graphics_isolation(allow_headless_for_test: bool = false, logistics_
 		"epoch_unix": _graphics_isolation_baseline.get("epoch_unix", 0), "warmup_us": _graphics_isolation.warmup_us(),
 		"sample_us": _graphics_isolation.sample_us(), "case_count": _graphics_isolation.case_count()}
 	if _graphics_isolation.comms_isolation:
-		_graphics_isolation_environment["protocol"] = "comms-constituent-isolation-v1"
-		_graphics_isolation_environment.fixture["scenario"] = "fresh idle COMMS, frozen, independent instrumentation constituent omissions"
+		_graphics_isolation_environment["protocol"] = "comms-full-fidelity-v1"
+		_graphics_isolation_environment.fixture["scenario"] = "fresh idle COMMS, frozen, full-fidelity skin and lettering candidates"
 	_graphics_isolation_start_us = Time.get_ticks_usec()
 	_reset_loaded_workspaces()
 	_begin_graphics_isolation_case()
@@ -2294,7 +2294,7 @@ func _finish_graphics_isolation(reason: String) -> void:
 	var comms := _graphics_isolation.comms_isolation
 	if timing:
 		station_session.state.set_profiler(null)
-	result.merge({"mode": "comms_isolation" if comms else ("logistics_timing" if timing else ("logistics_benchmark" if benchmark else ("logistics_isolation" if focused else "graphical_isolation"))), "case": "comms_constituent_idle" if comms else ("logistics_scope_pairs" if timing else ("logistics_nominal_active" if benchmark else ("logistics_idle_paired" if focused else "logistics_presentation"))), "instrumented": timing,
+	result.merge({"mode": "comms_isolation" if comms else ("logistics_timing" if timing else ("logistics_benchmark" if benchmark else ("logistics_isolation" if focused else "graphical_isolation"))), "case": "comms_full_fidelity_idle" if comms else ("logistics_scope_pairs" if timing else ("logistics_nominal_active" if benchmark else ("logistics_idle_paired" if focused else "logistics_presentation"))), "instrumented": timing,
 		"interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _graphics_isolation_start_us,
 		"isolation": _graphics_isolation.rows.duplicate(true)})

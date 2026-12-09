@@ -142,6 +142,96 @@ static func _cap_eligible(command: Array) -> bool:
 		return a.is_finite() and b.is_finite() and a != b and (a.x == b.x or a.y == b.y) and ink.a == 1.0
 	return false
 
+# Expand supported opaque, non-AA width-one primitives into equivalent
+# rectangular coverage. The mitered ring has no holes at its corners.
+static func opaque_skin_rects(source: Array) -> Array:
+	var rects: Array = []
+	for command in source:
+		if not _cap_eligible(command):
+			return []
+		if command[0] == "fill":
+			rects.append([command[1],command[2]])
+		elif command[0] == "outline":
+			var rect: Rect2 = command[1]
+			var outer := rect.grow(0.5)
+			var inner := rect.grow(-0.5)
+			for part in subtract_skin_rect(outer,inner):
+				rects.append([part,command[2]])
+		else:
+			var a: Vector2 = command[1]
+			var b: Vector2 = command[2]
+			var start := a.min(b)
+			var end := a.max(b)
+			var edge := Vector2(0,0.5) if a.y == b.y else Vector2(0.5,0)
+			rects.append([Rect2(start-edge,end-start+edge*2.0),command[3]])
+	return rects
+
+# Four disjoint strips cover the difference; empty intersections are no-ops.
+static func subtract_skin_rect(rect: Rect2, cover: Rect2) -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	if not cover.has_area() or not rect.intersects(cover):
+		result.append(rect)
+		return result
+	var cut := rect.intersection(cover)
+	var pieces := [
+		Rect2(rect.position,Vector2(rect.size.x,cut.position.y-rect.position.y)),
+		Rect2(Vector2(rect.position.x,cut.end.y),Vector2(rect.size.x,rect.end.y-cut.end.y)),
+		Rect2(Vector2(rect.position.x,cut.position.y),Vector2(cut.position.x-rect.position.x,cut.size.y)),
+		Rect2(Vector2(cut.end.x,cut.position.y),Vector2(rect.end.x-cut.end.x,cut.size.y))]
+	for piece in pieces:
+		if piece.has_area():
+			result.append(piece)
+	return result
+
+# Do not cross native barriers, translucent paint or neighboring caps.
+# Keep the original primitive when clipping would require extra quads.
+# Fully covered commands can be skipped; a fill may retain a single
+# visible rectangle. All surviving outlines/lines retain their source.
+static func reduced_skin_source(source: Array) -> Array:
+	if source.size() > 13:
+		return source
+	var prefix: Array = []
+	var suffix: Array = []
+	for command in source:
+		if command[0] == "hairline":
+			suffix.append(command)
+		elif not suffix.is_empty() or not _cap_eligible(command):
+			return source
+		else:
+			prefix.append(command)
+	var coverage: Array = []
+	for command in prefix:
+		coverage.append(opaque_skin_rects([command]))
+	var output: Array = []
+	for i in range(prefix.size()):
+		var pieces: Array[Rect2] = []
+		for entry in coverage[i]:
+			pieces.append(entry[0])
+		var bounded := true
+		for j in range(i+1,prefix.size()):
+			for entry in coverage[j]:
+				var next: Array[Rect2] = []
+				for piece in pieces:
+					next.append_array(subtract_skin_rect(piece,entry[0]))
+				pieces = next
+				if pieces.size() > 32:
+					bounded = false
+					break
+				if pieces.is_empty():
+					break
+			if not bounded or pieces.is_empty():
+				break
+		if not bounded:
+			output.append(prefix[i])
+		elif pieces.is_empty():
+			continue
+		elif prefix[i][0] == "fill" and pieces.size() == 1:
+			output.append(["fill",pieces[0],prefix[i][2]])
+		else:
+			output.append(prefix[i])
+	output.append_array(suffix)
+	return output
+
 static func prepare_compact_geometry(source: Array) -> Array:
 	var output: Array = []
 	var points := PackedVector2Array()
@@ -259,7 +349,8 @@ static func draw_compact_bank(target: CanvasItem, plans: Array, font: Font, prep
 	var use_prepared := prepared and compact_geometry_supported(target)
 	for plan in plans:
 		if use_prepared:
-			source.append_array(compact_geometry_source(plan))
+			var cap_source := compact_geometry_source(plan)
+			source.append_array(reduced_skin_source(cap_source) if target.get_meta("comms_skin_candidate",false) else cap_source)
 		else:
 			draw_compact_geometry(target,plan)
 		var pixels: int = plan.pixels
@@ -585,7 +676,10 @@ static func display_housing_source(rect: Rect2, palette_id: String) -> Array:
 		["hairline",rect.position+Vector2(1,rect.size.y-2),rect.end-Vector2(2,2),lip]]
 
 static func draw_display_housing(target: CanvasItem, rect: Rect2, palette_id: String, prepared: bool = false) -> void:
-	draw_ordered_skin(target,display_housing_source(rect,palette_id),prepared)
+	var source := display_housing_source(rect,palette_id)
+	if prepared and target.get_meta("comms_skin_candidate",false) and compact_geometry_supported(target):
+		source = reduced_skin_source(source)
+	draw_ordered_skin(target,source,prepared)
 
 # value is normalized 0..1; unknown telemetry leaves all segments unlit.
 static func draw_capacity(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, known: bool = true, count: int = 20) -> void:

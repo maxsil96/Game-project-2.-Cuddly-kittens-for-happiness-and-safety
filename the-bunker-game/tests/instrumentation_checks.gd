@@ -57,14 +57,44 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			var lens_source: Array = lens_plans[index].source
 			check.call([phases[0][index],phases[1][index],phases[2][index*2],phases[2][index*2+1],phases[3][index]] == lens_source and lens_source[1][0] == "hairline_outline","Prepared phases preserve per-lens painter order and native border")
 		check.call(Draw.compact_annunciator_phases([lens_plans[0],lens_plans[0]]).is_empty(),"Overlapping cells reject stage reordering")
-	# Texture quads retain exact source/destination regions and halo-before-core
-	# order even where the translucent regions overlap. No mask changes.
-	var texture_regions: Array = [[null,Rect2(3,4,8,12),Rect2(16,24,8,12),Color(1,0.5,0,1)],
-		[null,Rect2(4,5,6,10),Rect2(17,1,6,10),Color.WHITE]]
-	var texture_geometry := Typography.compact_texture_geometry(texture_regions,Vector2(80,36))
-	check.call(texture_geometry.points.size() == 8 and texture_geometry.indices == PackedInt32Array([0,1,2,0,2,3,4,5,6,4,6,7]),"Prepared digit regions keep original compositing order")
-	check.call(texture_geometry.points[0] == Vector2(3,4) and texture_geometry.points[2] == Vector2(11,16) and texture_geometry.points[4] == Vector2(4,5),"Prepared digit regions keep snapped destination geometry")
-	check.call(texture_geometry.uvs[0].is_equal_approx(Vector2(16,24)/Vector2(80,36)) and texture_geometry.uvs[6].is_equal_approx(Vector2(23,11)/Vector2(80,36)) and texture_geometry.colors[0] == texture_regions[0][3] and texture_geometry.colors[4] == Color.WHITE,"Prepared digit UV and tint remain exact")
+	# Reduced coverage keeps the last opaque ink at every quarter-unit
+	# sample point of each half-unit cell; native barriers stay intact.
+	var reduced_count := 0
+	for palette in P.IDS:
+		for mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_HOVER,BaseButton.DRAW_PRESSED,BaseButton.DRAW_DISABLED]:
+			for lamp in [false,true]:
+				var plan := Draw.compact_button_plan(Rect2(0,0,72,20),"ANTI-ICE",palette,P.technical_font(),9,mode,lamp,lamp,false)
+				var original := Draw.compact_geometry_source(plan)
+				var reduced := Draw.reduced_skin_source(original)
+				if reduced != original:
+					reduced_count += 1
+				var native_suffix := 1 if lamp else 0
+				var old_rects := Draw.opaque_skin_rects(original.slice(0,original.size()-native_suffix))
+				var new_rects := Draw.opaque_skin_rects(reduced.slice(0,reduced.size()-native_suffix))
+				check.call(new_rects.size() <= old_rects.size() and (not lamp or reduced[-1] == original[-1]),"Reduced skin never expands opaque quad count or moves hairline")
+				var same := true
+				for x in range(144):
+					for y in range(40):
+						var sample := Vector2(x*0.5+0.25,y*0.5+0.25)
+						var before := Color.TRANSPARENT
+						var after := Color.TRANSPARENT
+						for entry in old_rects:
+							if entry[0].has_point(sample):
+								before = entry[1]
+						for entry in new_rects:
+							if entry[0].has_point(sample):
+								after = entry[1]
+						if before != after:
+							same = false
+				check.call(same,"Reduced cap coverage retains last opaque ink")
+	check.call(reduced_count > 0,"At least one fully occluded authored cap command is removed")
+	check.call(Draw.reduced_skin_source([translucent]) == [translucent] and Draw.reduced_skin_source(source) == source,"Coverage reduction rejects unsupported alpha and intervening native hairline")
+	var direct := Typography.layout_fields([["STATE","status","text"],[" / READY","text","muted"]],11,200)
+	check.call(Typography.direct_readout_eligible(direct,Transform2D.IDENTITY),"Unfitted conventional fields and status markers qualify for direct lettering")
+	check.call(not Typography.direct_readout_eligible(Typography.layout_readout("123",11,"text",100),Transform2D.IDENTITY) and not Typography.direct_readout_eligible(direct,Transform2D(0.0,Vector2(1,0))),"Direct lettering excludes numeric runs and caller transforms")
+	var fitted := direct.duplicate(true)
+	fitted.fit = 0.9
+	check.call(not Typography.direct_readout_eligible(fitted,Transform2D.IDENTITY),"Direct lettering preserves fitted path")
 	# Actual completion must not round up to a fully lit track.
 	for count in [6,8,24]:
 		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")

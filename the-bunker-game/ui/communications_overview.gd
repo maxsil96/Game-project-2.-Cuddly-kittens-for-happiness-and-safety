@@ -84,7 +84,6 @@ var _traffic_visual_key: Array = []
 var _controls: Dictionary = {}
 var _cap_banks: Dictionary = {}
 var _prepared_skins := true
-var _prepared_digits := true
 # Developer-only, fixed before a disposable isolation instrument is built.
 # Never a gameplay preference or persisted renderer option.
 var debug_isolation := "none"
@@ -282,11 +281,10 @@ func _create_antenna_cap_banks() -> void:
 
 # Diagnostic-only reference selection; no saved setting or gameplay menu.
 # The three already-proven antenna banks retain their independent reference.
-func set_prepared_instrumentation(skins: bool, digits: bool) -> void:
-	if _prepared_skins == skins and _prepared_digits == digits:
+func set_prepared_instrumentation(skins: bool) -> void:
+	if _prepared_skins == skins:
 		return
 	_prepared_skins = skins
-	_prepared_digits = digits
 	for key in _controls:
 		var cap = _controls[key]
 		if cap is CompactCap and String(key).get_slice("/",0) not in UPLINKS:
@@ -294,7 +292,7 @@ func set_prepared_instrumentation(skins: bool, digits: bool) -> void:
 	for face in _faceplates.values():
 		face.set_prepared_skin(skins)
 	for face in _reading_faces.values():
-		face.set_prepared_display(skins,digits)
+		face.set_prepared_display(skins)
 	if is_instance_valid(_header_canvas):
 		_header_canvas.queue_redraw()
 	if is_instance_valid(_annunciator_canvas):
@@ -1019,7 +1017,7 @@ func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_res
 		label.add_child(face)
 		face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_reading_faces[label] = face
-		face.set_prepared_display(_prepared_skins,_prepared_digits)
+		face.set_prepared_display(_prepared_skins)
 	label.self_modulate = Color(1,1,1,0)
 	face.show()
 	face.publish(lines,palette_id,label.get_theme_font_size("font_size"),display_width,prefix_reserve)
@@ -2032,7 +2030,7 @@ func _draw_header_display(index: int, at: Vector2, value: String, role: String, 
 		return
 	if index in [3,4]:
 		Typography.draw_prepared_readout(_header_canvas,at+Vector2(float(retained.offset_x)-3.0,float(retained.display.baseline)),retained.identity_layout,palette_id,HORIZONTAL_ALIGNMENT_RIGHT)
-	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0),_prepared_skins,_prepared_digits)
+	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0),_prepared_skins)
 
 func _header_value_role(index: int, value: String, shortfall: bool) -> String:
 	if value == "--":
@@ -2202,11 +2200,20 @@ func _draw_pair(target: Control) -> void:
 # Called after the detached fixture has published its initial view. A new
 # overview is constructed for every case; no hidden nodes survive a case.
 func apply_debug_isolation(omit: String) -> bool:
-	if omit != debug_isolation or omit not in ["none","native_digits","without_skins","without_conventional_text","without_segmented_cores","without_led_halos","without_instrumentation","without_antenna_art","without_net_art","without_structure","without_fixed_legends","without_routes","without_observed_overlays","without_body","shell_only"]:
+	if omit != debug_isolation or omit not in ["none","skin_candidate","text_candidate","combined_candidate","without_skins","without_conventional_text","without_segmented_cores","without_led_halos","without_instrumentation","without_antenna_art","without_net_art","without_structure","without_fixed_legends","without_routes","without_observed_overlays","without_body","shell_only"]:
 		return false
 	match omit:
-		"native_digits":
-			set_prepared_instrumentation(true,false)
+		"skin_candidate", "text_candidate", "combined_candidate":
+			var surfaces: Array = [_header_canvas]
+			surfaces.append_array(_cap_banks.values())
+			surfaces.append_array(_reading_faces.values())
+			for cap in _controls.values():
+				if cap is CompactCap:
+					surfaces.append(cap)
+			for surface in surfaces:
+				surface.set_meta("comms_skin_candidate",omit != "text_candidate")
+				surface.set_meta("comms_text_candidate",omit != "skin_candidate")
+				surface.queue_redraw()
 		"without_skins", "without_conventional_text", "without_segmented_cores", "without_led_halos":
 			# Every case owns a fresh instrument. Never mark the shared shell,
 			# ordinary controls, or underlying body and traffic surfaces.
@@ -2471,12 +2478,10 @@ class ReadingFace:
 	var _display_width := 0.0
 	var _prefix_reserve := ""
 	var prepared_skin := true
-	var prepared_digits := true
 
-	func set_prepared_display(skins: bool, digits: bool) -> void:
-		if prepared_skin != skins or prepared_digits != digits:
+	func set_prepared_display(skins: bool) -> void:
+		if prepared_skin != skins:
 			prepared_skin = skins
-			prepared_digits = digits
 			if _display_width > 0.0:
 				queue_redraw()
 
@@ -2516,7 +2521,7 @@ class ReadingFace:
 
 	func _draw() -> void:
 		if not display.is_empty():
-			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,prepared_skin,prepared_digits)
+			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,prepared_skin)
 			return
 		var font := P.technical_font()
 		var pitch := ceilf(font.get_height(_pixels))

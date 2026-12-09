@@ -173,7 +173,11 @@ static func compact_fusion_modulation_supported(target: CanvasItem) -> bool:
 	while item != null:
 		if item.modulate != Color.WHITE or item.material != null:
 			return false
-		item = item.get_parent_item()
+		# Match the pinned engine's internal get_parent_item(): top-level
+		# items stop inheritance; otherwise only a direct CanvasItem parent.
+		if item.top_level:
+			break
+		item = item.get_parent() as CanvasItem
 	return true
 
 # Bounded immutable resources. The palette variant is part of the key;

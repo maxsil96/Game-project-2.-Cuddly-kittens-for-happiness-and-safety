@@ -165,6 +165,9 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(Typography.compact_fusion_modulation_supported(fused_face),"G9 transparent native label does not modulate its child")
 	native_label.modulate = Color(1,1,1,0.5)
 	check.call(not Typography.compact_fusion_modulation_supported(fused_face),"G9 rejects inherited alpha")
+	fused_face.top_level = true
+	check.call(Typography.compact_fusion_modulation_supported(fused_face),"G9 top-level canvas item stops parent inheritance")
+	fused_face.top_level = false
 	native_label.modulate = Color.WHITE
 	fused_face.self_modulate = Color(0.5,1,1,1)
 	check.call(not Typography.compact_fusion_modulation_supported(fused_face),"G9 rejects target tint")

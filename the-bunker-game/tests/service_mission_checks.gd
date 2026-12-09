@@ -130,7 +130,7 @@ static func run(check: Callable) -> void:
 	var bay: Dictionary = owner.service_readings(_supply(owner), 0).bays[Logistics.REPAIR_BAY]
 	check.call(bay.docked == 5 and bay.assigned == 6 and not bay.slots[0].docked and bay.slots[0].state == "DISPATCH", "Service repair outbound occupancy")
 	var traffic := owner.traffic_readings(_supply(owner))
-	check.call(traffic.travel == [{"slot": 0, "route": "OUT", "progress": 0.0, "recovery": false}], "Service repair observed outbound travel")
+	check.call(traffic.travel == [{"slot": 0, "route": "OUT", "progress": 0.0, "recovery": false, "requires_failed_return": false, "drone": "RD-01", "target": "C"}], "Service repair observed outbound travel")
 	check.call(_step(owner, fixture, 1, 39, true, false) and fixture.broken and fixture.repairs.is_empty(), "Service repair cannot complete early")
 	bay = owner.service_readings(_supply(owner), 39).bays[Logistics.REPAIR_BAY]
 	check.call(not bay.slots[0].docked and bay.slots[0].state == "WORK", "Service repair working occupancy")
@@ -140,7 +140,7 @@ static func run(check: Callable) -> void:
 	bay = owner.service_readings(_supply(owner), 40).bays[Logistics.REPAIR_BAY]
 	check.call(not bay.slots[0].docked and bay.slots[0].state == "RETURNING", "Service repair returning occupancy")
 	traffic = owner.traffic_readings(_supply(owner))
-	check.call(traffic.travel == [{"slot": 0, "route": "RETURN", "progress": 0.0, "recovery": false}], "Service repair return is a single drone")
+	check.call(traffic.travel == [{"slot": 0, "route": "RETURN", "progress": 0.0, "recovery": false, "requires_failed_return": false, "drone": "RD-01", "target": "C"}], "Service repair return is a single drone")
 	var hidden := owner.traffic_readings(_supply(owner, true, false))
 	check.call(hidden.travel.is_empty() and not hidden.bays[Logistics.REPAIR_BAY].has("away") and hidden.next_return == -1, "Service overview repair outage conceals travel and return estimates")
 	snapshot = owner.export_state()

@@ -10,12 +10,14 @@ const RECLAIM := Rect2(170, 121, 188, 180)
 const EXPORT := Rect2(814, 153, 134, 116)
 const EXPORT_STATUS := Rect2(814, 61, 134, 80)
 const WAREHOUSE_LINK := Rect2(814, 307, 134, 26)
-const DEPOT_TERMINAL := Rect2(12, 61, 130, 32)
+const DEPOT_TERMINAL := Rect2(170, 61, 130, 32)
+const RAW_CONTENTS := Rect2(12, 61, 130, 57)
 const BUFFERS := [Rect2(392, 93, 100, 44), Rect2(392, 157, 100, 44), Rect2(392, 221, 100, 44), Rect2(392, 285, 100, 44)]
 const LINE_RECTS := [Rect2(542, 87, 236, 56), Rect2(542, 151, 236, 56), Rect2(542, 215, 236, 56), Rect2(542, 279, 236, 56)]
 const SHORT := ["ELEC", "ELTR", "MECH", "STRC"]
-const RETURN_LABEL := Rect2(12, 307, 130, 32)
-const EQUIPMENT_CONTROL := Rect2(12, 346, 180, 24)
+const RETURN_LABEL := Rect2(12, 307, 198, 63)
+const EQUIPMENT_PANEL := Rect2(218, 307, 140, 63)
+const EQUIPMENT_CONTROL := Rect2(224, 342, 128, 22)
 const PREPARED_BUS_X := 510.0
 const STRATEGIC_BUS_X := 530.0
 const LAMP_BOTTOM := 434.0
@@ -46,6 +48,9 @@ var _mimic_plan: Array = []
 var _mimic_caption_count := 0
 var _mimic_bevel_plan: Array = []
 var _registers: Node2D
+const REGISTER_SECTIONS := ["EquipmentStatus", "RawStock", "DroneReturns", "ReclaimWork", "Line0", "Line1", "Line2", "Line3", "Export", "Annunciators", "Feedback"]
+var _register_layers: Array[Node2D] = []
+var _register_keys: Array = []
 var _motion: Node2D
 var _controls: Node2D
 var _readings := {}
@@ -68,7 +73,17 @@ func _ready() -> void:
 	_chrome = _make_layer("ReclamationHeader", _draw_plant_header)
 	_prepare_mimic()
 	_mimic = _make_layer("ProcessSchematic", _draw_mimic)
-	_registers = _make_layer("ObservedRegisters", _draw_registers)
+	_registers = Node2D.new()
+	_registers.name = "ObservedRegisters"
+	add_child(_registers)
+	for index in range(REGISTER_SECTIONS.size()):
+		var layer := Node2D.new()
+		layer.name = REGISTER_SECTIONS[index]
+		_registers.add_child(layer)
+		layer.draw.connect(_profile_draw.bind("ObservedRegisters." + REGISTER_SECTIONS[index], _draw_register_section.bind(index, layer)))
+		_register_layers.append(layer)
+		_register_keys.append([])
+	_sync_registers()
 	_motion = _make_layer("MaterialTraces", _draw_motion)
 	_controls = Node2D.new()
 	add_child(_controls)
@@ -181,7 +196,7 @@ func _select_equipment(id: String) -> void:
 	selected_id = "" if selected_id == id else id
 	_feedback = ""
 	_sync_controls()
-	_registers.queue_redraw()
+	_sync_registers()
 
 func _sync_controls() -> void:
 	if not is_instance_valid(_enable_button):
@@ -245,7 +260,7 @@ func set_maintenance_mode(enabled: bool) -> void:
 	else:
 		_maintenance.set_active(false)
 	_sync_controls()
-	_registers.queue_redraw()
+	_sync_registers()
 
 func close_maintenance_popup() -> bool:
 	return maintenance_active() and _maintenance.close_popup()
@@ -270,8 +285,11 @@ func _refresh_maintenance_details(target: String) -> void:
 	var assessment: Dictionary = service.assessment
 	var last: Dictionary = assessment.last
 	var local: Dictionary = service.local_inspection
-	var covered: bool = service.local_coverage
-	var due: int = local.due_at if covered else service.inspection.due_at
+	# A missing coverage observation is not evidence that local tooling failed.
+	var coverage_known := service.has("local_coverage")
+	var covered: bool = service.get("local_coverage", false)
+	var coverage := ("LOCAL TOOLING" if covered else "EXTERNAL DRONES") if coverage_known else "UNCONFIRMED"
+	var due: int = (local.due_at if covered else service.inspection.due_at) if coverage_known else -1
 	var now: int = service.now
 	var epoch: int = service.epoch_unix
 	var due_text := "—" if due < 0 else ("OVERDUE %ds" % (now - due) if now > due else "IN %ds" % (due - now))
@@ -284,14 +302,17 @@ func _refresh_maintenance_details(target: String) -> void:
 			active = "LOCAL %s / %ds" % [phase.phase, phase.remaining]
 		elif covered:
 			active = "LOCAL / STANDBY"
-	elif covered:
+	elif covered or not coverage_known:
 		active = "LOCAL / NO DATA"
+	var investigation: Dictionary = service.get("investigation", {})
+	if not investigation.is_empty():
+		active = "AUTO INSPECT / " + String(investigation.phase)
 	for mission in service.missions:
 		active = "%s %s / %s %ds" % [mission.kind, mission.drone, "ARRIVES IN" if mission.phase == "DISPATCH" else "WORK ENDS IN", mission.phase_remaining]
 	var actions: Dictionary = service.actions.duplicate(true)
 	for kind in ["INSPECT", "REPAIR"]:
 		if actions[kind].reason == "EQUIPMENT NOT AUTHORIZED":
-			actions[kind].reason = "LOCAL COVERAGE" if covered else ("NO ELIGIBLE DIAGNOSED FAULT" if kind == "REPAIR" else "NOT AUTHORIZED")
+			actions[kind].reason = "LOCAL COVERAGE" if coverage_known and covered else ("NO ELIGIBLE DIAGNOSED FAULT" if kind == "REPAIR" else "NOT AUTHORIZED")
 	var inspect_result: Dictionary = service.outcomes.get("INSPECT", {})
 	var inspect_label := "INSPECT RESULT"
 	var local_last: Dictionary = local.last
@@ -300,20 +321,21 @@ func _refresh_maintenance_details(target: String) -> void:
 		inspect_label = "INSPECT / LOCAL"
 	var rows := [["STATUS", str(entry.get("status", "UNAVAILABLE"))],
 		["DEL / DEMAND", "%.1f / %.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)]],
-		["COVERAGE", "LOCAL TOOLING" if covered else "EXTERNAL DRONES"]]
-	_maintenance.set_details({"id": target, "name": Plant.DESCRIPTIONS[target], "rows": rows,
+		["COVERAGE", coverage]]
+	var details := {"id": target, "name": Plant.DESCRIPTIONS[target], "rows": rows,
 		"condition": assessment.condition, "inspection": last.get("finding", "NO REPORT RECEIVED"),
-		"servicing": "LOCAL TOOLING" if covered else "EXTERNAL DRONES",
+		"servicing": coverage,
 		"inspection_rows": [["LAST FINDING" if assessment.source.is_empty() else "LAST / " + assessment.source, last.get("finding", "NO REPORT RECEIVED")],
 			["ACQUIRED", "—" if last.is_empty() else _maintenance_stamp(epoch, last.acquired_at)],
 			["NEXT DUE", due_text]],
 		"service_rows": [["MISSION", active], [inspect_label, _maintenance_result(inspect_result, epoch)],
 			["REPAIR / LOCAL" if assessment.repair_source == "LOCAL" else "REPAIR RESULT", _maintenance_result(assessment.repair, epoch)]],
-		"actions": actions, "reporting": service.reporting})
+		"actions": actions, "reporting": service.reporting}
+	_maintenance.set_details(MaintenanceOverlay.structured_details(details, service, entry, entry))
 
 func command_feedback(result: Dictionary) -> void:
 	_feedback = str(result.get("message", ""))
-	_registers.queue_redraw()
+	_sync_registers()
 
 func refresh(reading: Dictionary, rate: int = 0) -> void:
 	_motion_rate = rate
@@ -321,7 +343,7 @@ func refresh(reading: Dictionary, rate: int = 0) -> void:
 		_readings = reading
 		_sync_controls()
 		_rebuild_flows()
-		_registers.queue_redraw()
+		_sync_registers()
 		_sync_plant_header()
 	if maintenance_active():
 		_refresh_maintenance_details(_maintenance.selected_target)
@@ -387,6 +409,13 @@ func _prepared_route(category: int, line: int) -> PackedVector2Array:
 
 func _strategic_start() -> Vector2:
 	return Vector2(DEPOT_TERMINAL.end.x, DEPOT_TERMINAL.get_center().y)
+
+# Overflow enters the left depot port. The central crossing with the
+# solid intake pipe is not a junction; the dashed underpass is interrupted.
+static func _overflow_route() -> PackedVector2Array:
+	var x := (HOPPER.end.x + RECLAIM.position.x) * 0.5
+	var y := DEPOT_TERMINAL.get_center().y
+	return PackedVector2Array([Vector2(x, RETURN_LABEL.position.y), Vector2(x, y), Vector2(DEPOT_TERMINAL.position.x, y)])
 
 func _strategic_route(line: int) -> PackedVector2Array:
 	var finish := _strategic_inlet(line)
@@ -549,8 +578,7 @@ func _hopper_hatch_at(units: int) -> PackedVector2Array:
 		result.append(last)
 	return result
 
-func _draw_hopper_fill(units: int, known: bool) -> void:
-	var target := _registers
+func _draw_hopper_fill(target: CanvasItem, units: int, known: bool) -> void:
 	if not known:
 		var label := "NO TELEMETRY"
 		var width := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
@@ -676,12 +704,22 @@ func _authored_mimic() -> Array:
 	for section in [[12, "01 / MATERIAL INTAKE"], [170, "02 / PREPARATION"], [392, "03 / PREPARED FEED"], [542, "04 / PRODUCTION"], [814, "05 / DISPATCH"]]:
 		_mimic_caption(source, Vector2(section[0], 51), section[1], 10, "muted", Rect2(), false)
 	_mimic_box(source, DEPOT_TERMINAL)
-	_mimic_caption(source, Vector2(20, 74), "STRATEGIC DEPOT", 11, "text_bright", DEPOT_TERMINAL.grow(-2.0), false)
-	_mimic_caption(source, Vector2(20, 87), "FEED / DIVERT", 10, "muted", DEPOT_TERMINAL.grow(-2.0), false)
+	_mimic_caption(source, DEPOT_TERMINAL.position + Vector2(8, 13), "STRATEGIC DEPOT", 11, "text_bright", DEPOT_TERMINAL.grow(-2.0), false)
+	_mimic_caption(source, DEPOT_TERMINAL.position + Vector2(8, 26), "FEED / DIVERT", 10, "muted", DEPOT_TERMINAL.grow(-2.0), false)
+	_mimic_box(source, RAW_CONTENTS)
+	_mimic_caption(source, RAW_CONTENTS.position + Vector2(8, 13), "RAW CONTENTS", 11, "text_bright", RAW_CONTENTS.grow(-2.0), false)
+	source.append(["line", RAW_CONTENTS.position + Vector2(5, 18), Vector2(RAW_CONTENTS.end.x - 5, RAW_CONTENTS.position.y + 18), _color("border"), -1.0])
+	_mimic_box(source, EQUIPMENT_PANEL)
+	_mimic_caption(source, EQUIPMENT_PANEL.position + Vector2(6, 12), "EQUIPMENT CONTROL", 10, "muted", EQUIPMENT_PANEL.grow(-2.0), false)
 	_mimic_box(source, RETURN_LABEL)
 	_mimic_caption(source, RETURN_LABEL.position + Vector2(8, 13), "DRONE RETURNS", 11, "text_bright", RETURN_LABEL.grow(-2.0), false)
-	_mimic_caption(source, RETURN_LABEL.position + Vector2(8, 26), "RETURNED MATERIAL", 10, "muted", RETURN_LABEL.grow(-2.0), false)
-	_mimic_pipe(source, [Vector2(RETURN_LABEL.get_center().x, RETURN_LABEL.position.y), Vector2(HOPPER.get_center().x, HOPPER.end.y)])
+	source.append(["line", RETURN_LABEL.position + Vector2(5, 18), Vector2(RETURN_LABEL.end.x - 5, RETURN_LABEL.position.y + 18), _color("border"), -1.0])
+	_mimic_pipe(source, [Vector2(HOPPER.get_center().x, RETURN_LABEL.position.y), Vector2(HOPPER.get_center().x, HOPPER.end.y)])
+	var overflow := _overflow_route()
+	var crossing_y := HOPPER.get_center().y
+	var crossing_x := overflow[0].x
+	_mimic_pipe(source, [overflow[0], Vector2(crossing_x, crossing_y + 4.0)], true)
+	_mimic_pipe(source, [Vector2(crossing_x, crossing_y - 4.0), overflow[1], overflow[2]], true)
 	var strategic_start := _strategic_start()
 	_mimic_pipe(source, [strategic_start, Vector2(STRATEGIC_BUS_X, strategic_start.y)], true)
 	# Break the dashed vertical route at solid prepared-feed crossings.
@@ -703,7 +741,7 @@ func _authored_mimic() -> Array:
 	# Single common output manifold, not four superimposed trunks.
 	_mimic_pipe(source, [Vector2(OUTPUT_BUS_X, LINE_RECTS[0].get_center().y), Vector2(OUTPUT_BUS_X, LINE_RECTS[3].get_center().y)])
 	_mimic_pipe(source, [Vector2(OUTPUT_BUS_X, EXPORT.get_center().y), Vector2(EXPORT.position.x, EXPORT.get_center().y)])
-	_mimic_caption(source, Vector2(190, 72), "STRATEGIC FEED BYPASS", 10, "muted", Rect2(), false)
+	_mimic_caption(source, Vector2(309, 72), "STRATEGIC FEED BYPASS", 10, "muted", Rect2(), false)
 	_mimic_pipe(source, Array(_intake_route()))
 	_mimic_pipe(source, [Vector2(RECLAIM.end.x, RECLAIM.get_center().y), Vector2(PREPARE_BUS_X, RECLAIM.get_center().y)])
 	_mimic_pipe(source, [Vector2(PREPARE_BUS_X, BUFFERS[0].get_center().y), Vector2(PREPARE_BUS_X, BUFFERS[3].get_center().y)])
@@ -754,8 +792,7 @@ func _authored_mimic() -> Array:
 		_mimic_caption(source, label.get_center() + Vector2(-width * 0.5, 3.5), Plant.LINES[i], 10, "text_bright", Rect2(), false)
 	return source
 
-func _gauge(bounds: Rect2, ratio: float, known: bool, role: String = "accent", segments: int = 10) -> void:
-	var target := _registers
+func _gauge(target: CanvasItem, bounds: Rect2, ratio: float, known: bool, role: String = "accent", segments: int = 10) -> void:
 	target.draw_rect(bounds, _color("panel_alt"))
 	target.draw_rect(bounds, _color("border"), false)
 	if not known:
@@ -832,8 +869,7 @@ func _lamp_plan(groups: Array, grouped: bool) -> Array:
 		result.append(group[3])
 	return result
 
-func _draw_lamp_bank(groups: Array) -> void:
-	var target := _registers
+func _draw_lamp_bank(target: CanvasItem, groups: Array) -> void:
 	for command in _lamp_plan(groups, true):
 		match command[0]:
 			"rect":
@@ -860,7 +896,12 @@ func _export_status_rows(reading: Dictionary) -> Array:
 		category = str(transfer.get("category", ""))
 		units = int(transfer.get("units", 0))
 		if phase == "IN TRANSIT":
-			detail = "%02d s TO RECEIVER" % int(transfer.get("remaining", 0))
+			detail = "ARRIVAL 00:%02d" % int(transfer.get("remaining", 0))
+		elif phase == "WAIT RECEIPT":
+			phase = "AWAIT RECEIPT"
+			detail = "AT RECEIVER"
+		elif phase in ["RECEIVING", "RECEIPT PAUSED"]:
+			detail = "AT RECEIVER"
 	elif exp.get("reporting", false) and not work.is_empty():
 		category = str(work.get("category", ""))
 		units = int(work.get("units", 0))
@@ -870,7 +911,8 @@ func _export_status_rows(reading: Dictionary) -> Array:
 			phase = "READY TO RELEASE"
 		else:
 			phase = "LOADING"
-			detail = "%02d s WORK LEFT" % int(work.get("remaining", 0))
+			var seconds := int(work.get("remaining", 0))
+			detail = "LOAD %02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
 	elif not transfer.get("reporting", false):
 		phase = "NO TELEMETRY"
 	elif not reading.get("production_available", false):
@@ -883,17 +925,19 @@ func _export_status_rows(reading: Dictionary) -> Array:
 		phase = str(exp.status)
 	else:
 		phase = "IDLE"
-	var quantity := "%02d UNITS" % units if not category.is_empty() else ""
+	var quantity := ""
+	if not category.is_empty():
+		var transported: bool = transfer.get("reporting", false) and transfer.get("phase", "IDLE") != "IDLE" and not String(transfer.get("phase", "")).is_empty()
+		quantity = "%02d CARGO" % units if transported else "%02d COMMITTED" % units
 	return [phase, category if not category.is_empty() else ("--" if phase in ["NO TELEMETRY", "EXPORT UNAVAILABLE"] else "NO ACTIVE BATCH"), quantity, detail]
 
-func _draw_export_status() -> void:
-	var rows := _export_status_rows(_readings)
+func _draw_export_status(target: CanvasItem, rows: Array) -> void:
 	var phase: String = rows[0]
-	var role := "accent" if phase in ["LOADING", "IN TRANSIT", "RECEIVING", "READY TO RELEASE"] else ("alert_caution" if phase in ["WAIT RECEIPT", "RECEIPT PAUSED", "LOAD PAUSED", "FAULT", "BLOCKED", "RESTORING"] else "muted")
-	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 34), phase, 10, role)
-	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 48), rows[1], 11, "text")
-	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 61), rows[2], 10, "text_bright")
-	_ink(_registers, EXPORT_STATUS.position + Vector2(8, 74), rows[3], 10, "muted")
+	var role := "accent" if phase in ["LOADING", "IN TRANSIT", "RECEIVING", "READY TO RELEASE"] else ("alert_caution" if phase in ["AWAIT RECEIPT", "RECEIPT PAUSED", "LOAD PAUSED", "FAULT", "BLOCKED", "RESTORING"] else "muted")
+	_ink(target, EXPORT_STATUS.position + Vector2(8, 34), phase, 10, role)
+	_ink(target, EXPORT_STATUS.position + Vector2(8, 48), rows[1], 11, "text")
+	_ink(target, EXPORT_STATUS.position + Vector2(8, 61), rows[2], 10, "text_bright")
+	_ink(target, EXPORT_STATUS.position + Vector2(8, 74), rows[3], 10, "muted")
 
 func _operation_detail(entry: Dictionary) -> String:
 	if entry.get("status") == "OFF":
@@ -932,60 +976,171 @@ func _line_annunciators(entry: Dictionary) -> Dictionary:
 	return {"flags": [entry.has("enabled") and not entry.enabled, entry.get("diagnosed_fault", false), entry.get("restoring_tooling", false)],
 		"known": [entry.has("enabled"), entry.has("diagnosed_fault"), entry.has("restoring_tooling")]}
 
-func _draw_registers() -> void:
-	var target := _registers
-	for id in Plant.IDS:
-		var entry := _entry(id)
-		var bounds := _equipment_rect(id)
-		_right_ink(target, Vector2(bounds.end.x - 6, bounds.position.y + 15), entry.get("status", "UNAVAILABLE"), 10, _status_role(entry))
-		if id == selected_id:
-			target.draw_rect(bounds.grow(2), _color("text_bright"), false, 1.0)
-	var raw: Dictionary = _readings.get("raw", {})
-	var raw_known: bool = raw.get("reporting", false)
-	_ink(target, HOPPER.position + Vector2(16, 155), "%03d / 200" % raw.total if raw_known else "--- / 200", 15, "accent" if raw_known else "muted")
-	_draw_hopper_fill(int(raw.get("total", 0)), raw_known)
-	var rcl := _entry(Plant.RCL)
-	var rcl_job: Dictionary = rcl.get("work", {})
-	_ink(target, RECLAIM.position + Vector2(10, 150), "PREPARE %02d RAW" % rcl_job.units if not rcl_job.is_empty() and rcl.get("maintenance", {}).is_empty() and not rcl.has("blocked_cause") else _operation_detail(rcl), 11, "muted")
-	_gauge(Rect2(RECLAIM.position + Vector2(10, 159), Vector2(168, 12)), _work_progress(Plant.RCL, rcl_job), rcl.get("reporting", false))
+# Compact, observed registers. No scrollable cargo list is necessary:
+# the station owns at most three concurrent scrap-custody records.
+func _draw_raw_contents(target: CanvasItem, raw: Dictionary) -> void:
+	var known: bool = raw.get("reporting", false)
+	var counts: Dictionary = raw.get("counts", {})
 	for i in range(4):
-		var buffer: Rect2 = BUFFERS[i]
-		var store: Dictionary = _readings.get("prepared", {}).get(Plant.CATEGORIES[i], {})
-		var known: bool = store.get("reporting", false)
-		_gauge(Rect2(buffer.position + Vector2(6, 22), Vector2(55, 13)), float(store.get("stored", 0)) / 10.0, known)
-		_right_ink(target, Vector2(buffer.end.x - 5, buffer.end.y - 9), "%d/10" % store.stored if known else "--", 11, "text")
-		var line: Rect2 = LINE_RECTS[i]
-		var id: String = Plant.LINES[i]
-		var entry := _entry(id)
-		var job: Dictionary = entry.get("work", {})
-		var label := _operation_detail(entry)
-		if not job.is_empty() and not entry.has("blocked_cause") and entry.get("maintenance", {}).is_empty():
-			label = "%s / %s" % [job.category, job.mode]
-		_ink(target, line.position + Vector2(7, 29), label, 11, "muted")
-		var progress := _work_progress(id, job)
-		_gauge(Rect2(line.position + Vector2(7, 36), Vector2(178, 13)), progress, entry.get("reporting", false), _status_role(entry), 12)
-		_right_ink(target, Vector2(line.end.x - 7, line.position.y + 47), "%d%%" % roundi(progress * 100.0) if not job.is_empty() else "--", 11, "muted")
-	var finished: Dictionary = _readings.get("finished", {})
-	var finished_known: bool = finished.get("reporting", false)
-	_ink(target, EXPORT.position + Vector2(16, 55), "%02d / 20" % finished.total if finished_known else "-- / 20", 17, "text_bright")
-	_gauge(Rect2(EXPORT.position + Vector2(10, 65), Vector2(114, 13)), float(finished.get("total", 0)) / 20.0, finished_known)
-	_ink(target, EXPORT.position + Vector2(10, 98), "%d RESERVED" % finished.get("reserved", 0) if finished_known else "NO TELEMETRY", 11, "muted")
-	_draw_export_status()
-	var lamps := _plant_annunciators(_readings)
-	var plant_flags: Array = lamps.flags
-	var plant_known: Array = lamps.known
-	var lens_groups: Array = []
-	for i in range(6):
-		var bounds := _plant_lamp_rect(i)
-		lens_groups.append(_lamp_commands(bounds, PLANT_LAMPS[i], plant_flags[i], "alert_warning" if i < 2 else "alert_caution", plant_known[i]))
-	for i in range(4):
-		var entry := _entry(Plant.LINES[i])
-		var line_lamps := _line_annunciators(entry)
-		for row in range(3):
-			lens_groups.append(_lamp_commands(_line_lamp_rect(i, row), LINE_LAMPS[row], line_lamps.flags[row], "alert_warning" if row == 1 else "alert_caution", line_lamps.known[row]))
-	_draw_lamp_bank(lens_groups)
-	var message := _feedback if not _feedback.is_empty() else ("" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))
-	_ink(target, Vector2(202, 361), message, 11, "muted")
+		var pos := RAW_CONTENTS.position + Vector2(7 + (i % 2) * 62, 33 + floori(float(i) / 2.0) * 17)
+		_ink(target, pos, SHORT[i], 10, "muted")
+		_right_ink(target, pos + Vector2(54, 0), "%03d" % int(counts.get(Plant.CATEGORIES[i], 0)) if known else "---", 11, "text_bright" if known else "muted")
+
+static func drone_return_rows(observation: Dictionary) -> Array:
+	var result := []
+	if not observation.get("reporting", false):
+		return result
+	for record in observation.get("rows", []):
+		var index := Plant.CATEGORIES.find(record.category)
+		var category: String = SHORT[index] if index >= 0 else "?"
+		var seconds: int = record.remaining
+		var amount := "%02d %s" % [record.units, category]
+		result.append([str(record.drone), amount, str(record.phase), "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]])
+	return result
+
+func _draw_drone_returns(target: CanvasItem, known: bool, rows: Array) -> void:
+	if not known:
+		_ink(target, RETURN_LABEL.position + Vector2(8, 37), "NO DATA", 12, "muted")
+		return
+	if rows.is_empty():
+		_ink(target, RETURN_LABEL.position + Vector2(8, 37), "STANDBY", 12, "muted")
+		return
+	for i in range(rows.size()):
+		var row: Array = rows[i]
+		var y := RETURN_LABEL.position.y + 29 + i * 14
+		var role := "muted" if row[2] == "AWAIT PICKUP" else "accent"
+		_ink(target, Vector2(RETURN_LABEL.position.x + 6, y), row[0], 10, "text_bright")
+		_ink(target, Vector2(RETURN_LABEL.position.x + 43, y), row[1], 10, role)
+		_ink(target, Vector2(RETURN_LABEL.position.x + 96, y), row[2], 9, role)
+		_right_ink(target, Vector2(RETURN_LABEL.end.x - 5, y), row[3], 10, "text_bright")
+
+func _equipment_feedback_message() -> String:
+	return _feedback if not _feedback.is_empty() else ("NO SELECTION" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))
+
+func _draw_equipment_feedback(target: CanvasItem, message: String) -> void:
+	var width := EQUIPMENT_PANEL.size.x - 12.0
+	var pixels := 10
+	while pixels > 9 and _font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+		pixels -= 1
+	while not message.is_empty() and _font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+		message = message.substr(0, message.length() - 1)
+	_ink(target, EQUIPMENT_PANEL.position + Vector2(6, 25), message, pixels, "muted")
+
+# Project only actual visible dependencies. These immutable section values
+# drive both invalidation and drawing, so keys cannot drift from the author.
+# Whole-section order is the original native register sequence; the lens
+# bank remains one grouped, overlap-guarded draw.
+func _register_values(index: int) -> Array:
+	match index:
+		0:
+			var rows := []
+			for id in Plant.IDS:
+				var entry := _entry(id)
+				rows.append([entry.get("status", "UNAVAILABLE"), _status_role(entry), id == selected_id])
+			return rows
+		1:
+			var raw: Dictionary = _readings.get("raw", {})
+			var known: bool = raw.get("reporting", false)
+			return [{"reporting": known, "total": int(raw.get("total", 0)) if known else 0,
+				"counts": raw.get("counts", {}).duplicate() if known else {}}]
+		2:
+			var observed: Dictionary = _readings.get("drone_returns", {})
+			return [bool(observed.get("reporting", false)), drone_return_rows(observed)]
+		3:
+			var rcl := _entry(Plant.RCL)
+			var job: Dictionary = rcl.get("work", {})
+			var label := "PREPARE %02d RAW" % job.units if not job.is_empty() and rcl.get("maintenance", {}).is_empty() and not rcl.has("blocked_cause") else _operation_detail(rcl)
+			return [label, _work_progress(Plant.RCL, job), rcl.get("reporting", false)]
+		8:
+			var finished: Dictionary = _readings.get("finished", {})
+			var known: bool = finished.get("reporting", false)
+			return [known, int(finished.get("total", 0)) if known else 0, int(finished.get("reserved", 0)) if known else 0, _export_status_rows(_readings)]
+		9:
+			var lamps := [_plant_annunciators(_readings)]
+			for id in Plant.LINES:
+				lamps.append(_line_annunciators(_entry(id)))
+			return lamps
+		10:
+			return [_equipment_feedback_message()]
+		_:
+			var i := index - 4
+			var store: Dictionary = _readings.get("prepared", {}).get(Plant.CATEGORIES[i], {})
+			var known: bool = store.get("reporting", false)
+			var id: String = Plant.LINES[i]
+			var entry := _entry(id)
+			var job: Dictionary = entry.get("work", {})
+			var label := _operation_detail(entry)
+			if not job.is_empty() and not entry.has("blocked_cause") and entry.get("maintenance", {}).is_empty():
+				label = "%s / %s" % [job.category, job.mode]
+			return [known, int(store.get("stored", 0)) if known else 0, label,
+				_work_progress(id, job), entry.get("reporting", false), _status_role(entry), not job.is_empty()]
+
+func _sync_registers() -> void:
+	if not is_instance_valid(_registers):
+		return
+	var capture: Profiler = presentation_profiler.call() if presentation_profiler.is_valid() else null
+	var changed := 0
+	for index in range(_register_layers.size()):
+		var values := _register_values(index)
+		var key := [palette_id, _font, values]
+		if key != _register_keys[index]:
+			_register_keys[index] = key
+			_register_layers[index].queue_redraw()
+			changed += 1
+	if capture != null:
+		capture.record_region_work("register_sections_changed", changed, "reclamation.native")
+		capture.record_region_work("register_sections_retained", _register_layers.size() - changed, "reclamation.native")
+
+func _draw_register_section(index: int, target: CanvasItem) -> void:
+	if _register_keys[index].is_empty():
+		return
+	var values: Array = _register_keys[index][2]
+	match index:
+		0:
+			for i in range(Plant.IDS.size()):
+				var bounds := _equipment_rect(Plant.IDS[i])
+				var row: Array = values[i]
+				_right_ink(target, Vector2(bounds.end.x - 6, bounds.position.y + 15), row[0], 10, row[1])
+				if row[2]:
+					target.draw_rect(bounds.grow(2), _color("text_bright"), false, 1.0)
+		1:
+			var raw: Dictionary = values[0]
+			var known: bool = raw.reporting
+			_ink(target, HOPPER.position + Vector2(16, 155), "%03d / 200" % raw.total if known else "--- / 200", 15, "accent" if known else "muted")
+			_draw_hopper_fill(target, raw.total, known)
+			_draw_raw_contents(target, raw)
+		2:
+			_draw_drone_returns(target, values[0], values[1])
+		3:
+			_ink(target, RECLAIM.position + Vector2(10, 150), values[0], 11, "muted")
+			_gauge(target, Rect2(RECLAIM.position + Vector2(10, 159), Vector2(168, 12)), values[1], values[2])
+		8:
+			var known: bool = values[0]
+			_ink(target, EXPORT.position + Vector2(16, 55), "%02d / 20" % values[1] if known else "-- / 20", 17, "text_bright")
+			_gauge(target, Rect2(EXPORT.position + Vector2(10, 65), Vector2(114, 13)), float(values[1]) / 20.0, known)
+			_ink(target, EXPORT.position + Vector2(10, 98), "%d RESERVED" % values[2] if known else "NO TELEMETRY", 11, "muted")
+			_draw_export_status(target, values[3])
+		9:
+			var lens_groups: Array = []
+			for i in range(6):
+				lens_groups.append(_lamp_commands(_plant_lamp_rect(i), PLANT_LAMPS[i], values[0].flags[i], "alert_warning" if i < 2 else "alert_caution", values[0].known[i]))
+			for i in range(4):
+				var line_lamps: Dictionary = values[i + 1]
+				for row in range(3):
+					lens_groups.append(_lamp_commands(_line_lamp_rect(i, row), LINE_LAMPS[row], line_lamps.flags[row], "alert_warning" if row == 1 else "alert_caution", line_lamps.known[row]))
+			_draw_lamp_bank(target, lens_groups)
+		10:
+			_draw_equipment_feedback(target, values[0])
+		_:
+			var i := index - 4
+			var buffer: Rect2 = BUFFERS[i]
+			var known: bool = values[0]
+			_gauge(target, Rect2(buffer.position + Vector2(6, 22), Vector2(55, 13)), float(values[1]) / 10.0, known)
+			_right_ink(target, Vector2(buffer.end.x - 5, buffer.end.y - 9), "%d/10" % values[1] if known else "--", 11, "text")
+			var line: Rect2 = LINE_RECTS[i]
+			_ink(target, line.position + Vector2(7, 29), values[2], 11, "muted")
+			_gauge(target, Rect2(line.position + Vector2(7, 36), Vector2(178, 13)), values[3], values[4], values[5], 12)
+			_right_ink(target, Vector2(line.end.x - 7, line.position.y + 47), "%d%%" % roundi(float(values[3]) * 100.0) if values[6] else "--", 11, "muted")
 
 func _active(id: String) -> bool:
 	var entry := _entry(id)
@@ -993,6 +1148,8 @@ func _active(id: String) -> bool:
 
 func _rebuild_flows() -> void:
 	_flow_routes.clear()
+	if int(_readings.get("drone_returns", {}).get("recent_diverted", 0)) > 0:
+		_flow_routes.append(_overflow_route())
 	if _active(Plant.RCL):
 		var job: Dictionary = _entry(Plant.RCL).work
 		var index := Plant.CATEGORIES.find(job.category)
@@ -1031,6 +1188,8 @@ func _draw_motion() -> void:
 					continue
 				if offset <= length:
 					var at := route[i].lerp(route[i + 1], offset / length)
-					_motion.draw_rect(Rect2(at - Vector2(2, 1), Vector2(4, 2)), _color("accent"))
+					# Preserve the nonjoining intake crossing for overflow particles.
+					if route[0].y != RETURN_LABEL.position.y or absf(at.y - HOPPER.get_center().y) > 4.0:
+						_motion.draw_rect(Rect2(at - Vector2(2, 1), Vector2(4, 2)), _color("accent"))
 					break
 				offset -= length

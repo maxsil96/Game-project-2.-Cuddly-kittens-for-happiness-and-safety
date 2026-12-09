@@ -1,0 +1,2741 @@
+{
+	"case": "logistics_nominal_active",
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"embedded": false,
+	"engine": "4.7.2-stable (official)",
+	"error": "",
+	"fixture": {
+		"case_count": 16,
+		"epoch_unix": 0,
+		"initial_second": 0,
+		"sample_us": 10000000,
+		"scenario": "fresh station / per-case debug preset",
+		"warmup_us": 2000000
+	},
+	"fps_limit": 60,
+	"geometry_mode": "shapes",
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"gpu_api": "OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40)",
+	"gpu_driver_info": [
+		"",
+		""
+	],
+	"instrumented": false,
+	"interrupted": false,
+	"isolation": [
+		{
+			"active": false,
+			"advanced_seconds": 10,
+			"bucket": "logistics.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 1,
+						"docked": 5,
+						"due_back": 1
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 589,
+				"power": {
+					"delivered_kw": 41.0,
+					"requested_kw": 41.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 43.0,
+					"requested_kw": 43.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 601,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 228,
+				"canvas_draw_calls_mean": 228.0,
+				"canvas_draw_calls_total": 8892,
+				"canvas_objects_mean": 4015.0,
+				"canvas_objects_total": 156585,
+				"canvas_primitives_mean": 5537.0,
+				"canvas_primitives_total": 215943,
+				"canvas_samples": 39,
+				"canvas_vertices_mean": 5537.0,
+				"canvas_vertices_total": 215943,
+				"composition_count": 0,
+				"gap_count": 599,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 29435,
+				"p50_us": 16663,
+				"p95_us": 16775,
+				"p99_us": 27551,
+				"sample_count": 599,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_nominal_1x",
+			"mean_fps": 60.0063001622966,
+			"omit": "none",
+			"page": "logistics",
+			"preset": "graphics_isolation",
+			"rate": 1,
+			"sample_end_second": 12,
+			"sample_start_second": 2,
+			"wall_us": 10015615
+		},
+		{
+			"active": true,
+			"advanced_seconds": 10,
+			"bucket": "logistics.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 2,
+						"docked": 4,
+						"due_back": 2
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 2,
+						"docked": 4,
+						"due_back": 2
+					}
+				},
+				"distribution": {
+					"active": 1,
+					"demand": 5,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 58,
+				"power": {
+					"delivered_kw": 41.0,
+					"requested_kw": 41.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": [
+					{
+						"cargo": false,
+						"progress": 0.4,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 0
+					},
+					{
+						"cargo": false,
+						"progress": 0.4,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 1
+					}
+				]
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 2,
+						"docked": 4,
+						"due_back": 2
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 2,
+						"docked": 4,
+						"due_back": 2
+					}
+				},
+				"distribution": {
+					"active": 1,
+					"demand": 5,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 70,
+				"power": {
+					"delivered_kw": 41.0,
+					"requested_kw": 41.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": [
+					{
+						"cargo": false,
+						"progress": 0.0,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 0
+					},
+					{
+						"cargo": false,
+						"progress": 0.0,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 1
+					}
+				]
+			},
+			"frames": 569,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 248,
+				"canvas_draw_calls_mean": 248.0,
+				"canvas_draw_calls_total": 9176,
+				"canvas_objects_mean": 4041.0,
+				"canvas_objects_total": 149517,
+				"canvas_primitives_mean": 5773.0,
+				"canvas_primitives_total": 213601,
+				"canvas_samples": 37,
+				"canvas_vertices_mean": 5773.0,
+				"canvas_vertices_total": 213601,
+				"composition_count": 0,
+				"gap_count": 567,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 33292,
+				"p50_us": 16679,
+				"p95_us": 21875,
+				"p99_us": 28284,
+				"sample_count": 567,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_active_1x",
+			"mean_fps": 56.8798872718607,
+			"omit": "none",
+			"page": "logistics",
+			"preset": "material_fulfillment",
+			"rate": 1,
+			"sample_end_second": 12,
+			"sample_start_second": 2,
+			"wall_us": 10003536
+		},
+		{
+			"active": false,
+			"advanced_seconds": 11,
+			"bucket": "reclamation.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 1,
+						"docked": 5,
+						"due_back": 1
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 589,
+				"power": {
+					"delivered_kw": 41.0,
+					"requested_kw": 41.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 43.0,
+					"requested_kw": 43.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 351,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 267,
+				"canvas_draw_calls_mean": 267.0,
+				"canvas_draw_calls_total": 6141,
+				"canvas_objects_mean": 1464.0,
+				"canvas_objects_total": 33672,
+				"canvas_primitives_mean": 3753.0,
+				"canvas_primitives_total": 86319,
+				"canvas_samples": 23,
+				"canvas_vertices_mean": 3753.0,
+				"canvas_vertices_total": 86319,
+				"composition_count": 0,
+				"gap_count": 349,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 58066,
+				"p50_us": 27919,
+				"p95_us": 37526,
+				"p99_us": 56749,
+				"sample_count": 349,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_reclamation_nominal_1x",
+			"mean_fps": 34.9977749990054,
+			"mimic_backend": "native_grouped",
+			"omit": "none",
+			"page": "logistics_reclamation",
+			"preset": "graphics_isolation",
+			"rate": 1,
+			"register_backend": "native_grouped_lamps",
+			"sample_end_second": 12,
+			"sample_start_second": 1,
+			"wall_us": 10029209
+		},
+		{
+			"active": true,
+			"advanced_seconds": 10,
+			"bucket": "reclamation.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 2,
+						"docked": 4,
+						"due_back": 2
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 580,
+				"power": {
+					"delivered_kw": 65.0,
+					"requested_kw": 65.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 2,
+					"finished": 1,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 2,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"category": "ELECTRICAL",
+					"phase": "IN TRANSIT",
+					"progress": 0.25,
+					"remaining": 6,
+					"reporting": true,
+					"units": 1
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 1,
+						"docked": 5,
+						"due_back": 1
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 591,
+				"power": {
+					"delivered_kw": 79.0,
+					"requested_kw": 79.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 3,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 3,
+					"raw": 8,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 363,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 275,
+				"canvas_draw_calls_mean": 274.375,
+				"canvas_draw_calls_total": 6585,
+				"canvas_objects_mean": 1531.04166666667,
+				"canvas_objects_total": 36745,
+				"canvas_primitives_mean": 3877.45833333333,
+				"canvas_primitives_total": 93059,
+				"canvas_samples": 24,
+				"canvas_vertices_mean": 3877.45833333333,
+				"canvas_vertices_total": 93059,
+				"composition_count": 0,
+				"gap_count": 361,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 59642,
+				"p50_us": 26355,
+				"p95_us": 32255,
+				"p99_us": 57265,
+				"sample_count": 361,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_reclamation_active_1x",
+			"mean_fps": 36.2373383944483,
+			"mimic_backend": "native_grouped",
+			"omit": "none",
+			"page": "logistics_reclamation",
+			"preset": "reclamation",
+			"rate": 1,
+			"register_backend": "native_grouped_lamps",
+			"sample_end_second": 21,
+			"sample_start_second": 11,
+			"wall_us": 10017292
+		},
+		{
+			"active": false,
+			"advanced_seconds": 10,
+			"bucket": "warehouse.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 1,
+						"docked": 5,
+						"due_back": 1
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 589,
+				"power": {
+					"delivered_kw": 41.0,
+					"requested_kw": 41.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 43.0,
+					"requested_kw": 43.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 407,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 230,
+				"canvas_draw_calls_mean": 230.0,
+				"canvas_draw_calls_total": 6210,
+				"canvas_objects_mean": 1257.0,
+				"canvas_objects_total": 33939,
+				"canvas_primitives_mean": 2978.0,
+				"canvas_primitives_total": 80406,
+				"canvas_samples": 27,
+				"canvas_vertices_mean": 2978.0,
+				"canvas_vertices_total": 80406,
+				"composition_count": 0,
+				"gap_count": 405,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 41767,
+				"p50_us": 24260,
+				"p95_us": 27829,
+				"p99_us": 39606,
+				"sample_count": 405,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_warehouse_nominal_1x",
+			"lettering_backend": "grouped_fixed",
+			"mean_fps": 40.6127111000327,
+			"omit": "none",
+			"page": "logistics_warehouse",
+			"preset": "graphics_isolation",
+			"rail_backend": "mask_atlas",
+			"rate": 1,
+			"sample_end_second": 12,
+			"sample_start_second": 2,
+			"wall_us": 10021493
+		},
+		{
+			"active": true,
+			"advanced_seconds": 10,
+			"bucket": "warehouse.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 1,
+						"docked": 5,
+						"due_back": 1
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 2,
+					"demand": 40,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 589,
+				"power": {
+					"delivered_kw": 49.0,
+					"requested_kw": 49.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 3,
+					"demand": 40,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 52.5,
+					"requested_kw": 52.5,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 366,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 245,
+				"canvas_draw_calls_mean": 238.0,
+				"canvas_draw_calls_total": 5712,
+				"canvas_objects_mean": 1316.25,
+				"canvas_objects_total": 31590,
+				"canvas_primitives_mean": 3108.0,
+				"canvas_primitives_total": 74592,
+				"canvas_samples": 24,
+				"canvas_vertices_mean": 3108.0,
+				"canvas_vertices_total": 74592,
+				"composition_count": 0,
+				"gap_count": 364,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 55006,
+				"p50_us": 26861,
+				"p95_us": 31436,
+				"p99_us": 49947,
+				"sample_count": 364,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_warehouse_active_1x",
+			"lettering_backend": "grouped_fixed",
+			"mean_fps": 36.5242450633142,
+			"omit": "none",
+			"page": "logistics_warehouse",
+			"preset": "warehouse_loop",
+			"rail_backend": "mask_atlas",
+			"rate": 1,
+			"sample_end_second": 12,
+			"sample_start_second": 2,
+			"wall_us": 10020741
+		},
+		{
+			"active": false,
+			"advanced_seconds": 11,
+			"bucket": "service.regional",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 1,
+						"docked": 5,
+						"due_back": 1
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 589,
+				"power": {
+					"delivered_kw": 41.0,
+					"requested_kw": 41.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 43.0,
+					"requested_kw": 43.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 341,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 314,
+				"canvas_draw_calls_mean": 313.545454545455,
+				"canvas_draw_calls_total": 6898,
+				"canvas_objects_mean": 1308.54545454545,
+				"canvas_objects_total": 28788,
+				"canvas_primitives_mean": 3362.09090909091,
+				"canvas_primitives_total": 73966,
+				"canvas_samples": 22,
+				"canvas_vertices_mean": 3362.09090909091,
+				"canvas_vertices_total": 73966,
+				"composition_count": 0,
+				"gap_count": 339,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 78366,
+				"p50_us": 28690,
+				"p95_us": 32170,
+				"p99_us": 65470,
+				"sample_count": 339,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_service_nominal_1x",
+			"mean_fps": 33.9895136868097,
+			"omit": "none",
+			"page": "logistics_service",
+			"preset": "graphics_isolation",
+			"rate": 1,
+			"sample_end_second": 12,
+			"sample_start_second": 1,
+			"wall_us": 10032506
+		},
+		{
+			"active": true,
+			"advanced_seconds": 10,
+			"bucket": "service.regional",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 3,
+						"docked": 3,
+						"due_back": 2
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 3,
+						"docked": 3,
+						"due_back": 2
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 58,
+				"power": {
+					"delivered_kw": 35.0,
+					"requested_kw": 35.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": [
+					{
+						"cargo": false,
+						"progress": 0.4,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 1
+					},
+					{
+						"cargo": false,
+						"progress": 0.4,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 2
+					}
+				]
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 3,
+						"docked": 3,
+						"due_back": 2
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 3,
+						"docked": 3,
+						"due_back": 2
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 70,
+				"power": {
+					"delivered_kw": 35.0,
+					"requested_kw": 35.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": [
+					{
+						"cargo": false,
+						"progress": 0.0,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 1
+					},
+					{
+						"cargo": false,
+						"progress": 0.0,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 2
+					}
+				]
+			},
+			"frames": 449,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 310,
+				"canvas_draw_calls_mean": 310.0,
+				"canvas_draw_calls_total": 8990,
+				"canvas_objects_mean": 1314.93103448276,
+				"canvas_objects_total": 38133,
+				"canvas_primitives_mean": 3262.86206896552,
+				"canvas_primitives_total": 94623,
+				"canvas_samples": 29,
+				"canvas_vertices_mean": 3262.86206896552,
+				"canvas_vertices_total": 94623,
+				"composition_count": 0,
+				"gap_count": 447,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 60389,
+				"p50_us": 21061,
+				"p95_us": 27006,
+				"p99_us": 45352,
+				"sample_count": 447,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_service_active_1x",
+			"mean_fps": 44.8094401215144,
+			"omit": "none",
+			"page": "logistics_service",
+			"preset": "mixed",
+			"rate": 1,
+			"sample_end_second": 12,
+			"sample_start_second": 2,
+			"wall_us": 10020210
+		},
+		{
+			"active": false,
+			"advanced_seconds": 51,
+			"bucket": "logistics.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 4,
+						"docked": 2,
+						"due_back": 4
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 541,
+				"power": {
+					"delivered_kw": 31.0,
+					"requested_kw": 31.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 43.0,
+					"requested_kw": 43.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 484,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 228,
+				"canvas_draw_calls_mean": 228.0,
+				"canvas_draw_calls_total": 7296,
+				"canvas_objects_mean": 4015.0,
+				"canvas_objects_total": 128480,
+				"canvas_primitives_mean": 5537.0,
+				"canvas_primitives_total": 177184,
+				"canvas_samples": 32,
+				"canvas_vertices_mean": 5537.0,
+				"canvas_vertices_total": 177184,
+				"composition_count": 0,
+				"gap_count": 482,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 43639,
+				"p50_us": 19186,
+				"p95_us": 31628,
+				"p99_us": 38629,
+				"sample_count": 482,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_nominal_5x",
+			"mean_fps": 48.3466784483393,
+			"omit": "none",
+			"page": "logistics",
+			"preset": "graphics_isolation",
+			"rate": 5,
+			"sample_end_second": 60,
+			"sample_start_second": 9,
+			"wall_us": 10011029
+		},
+		{
+			"active": true,
+			"advanced_seconds": 50,
+			"bucket": "logistics.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 4,
+						"docked": 2,
+						"due_back": 4
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 2,
+						"docked": 4,
+						"due_back": 2
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 10,
+				"power": {
+					"delivered_kw": 31.0,
+					"requested_kw": 31.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": [
+					{
+						"cargo": false,
+						"progress": 0.666666666666667,
+						"recovery": true,
+						"route": "RETURN",
+						"slot": 0
+					},
+					{
+						"cargo": false,
+						"progress": 0.666666666666667,
+						"recovery": true,
+						"route": "RETURN",
+						"slot": 1
+					}
+				]
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 2,
+						"docked": 4,
+						"due_back": 2
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 2,
+						"docked": 4,
+						"due_back": 2
+					}
+				},
+				"distribution": {
+					"active": 1,
+					"demand": 5,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 70,
+				"power": {
+					"delivered_kw": 41.0,
+					"requested_kw": 41.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": [
+					{
+						"cargo": false,
+						"progress": 0.0,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 0
+					},
+					{
+						"cargo": false,
+						"progress": 0.0,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 1
+					}
+				]
+			},
+			"frames": 454,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 271,
+				"canvas_draw_calls_mean": 250.533333333333,
+				"canvas_draw_calls_total": 7516,
+				"canvas_objects_mean": 4046.53333333333,
+				"canvas_objects_total": 121396,
+				"canvas_primitives_mean": 5848.73333333333,
+				"canvas_primitives_total": 175462,
+				"canvas_samples": 30,
+				"canvas_vertices_mean": 5848.73333333333,
+				"canvas_vertices_total": 175462,
+				"composition_count": 0,
+				"gap_count": 452,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 46774,
+				"p50_us": 20068,
+				"p95_us": 34032,
+				"p99_us": 43415,
+				"sample_count": 452,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_active_5x",
+			"mean_fps": 45.3277973515986,
+			"omit": "none",
+			"page": "logistics",
+			"preset": "material_fulfillment",
+			"rate": 5,
+			"sample_end_second": 60,
+			"sample_start_second": 10,
+			"wall_us": 10015929
+		},
+		{
+			"active": false,
+			"advanced_seconds": 50,
+			"bucket": "reclamation.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 4,
+						"docked": 2,
+						"due_back": 4
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 542,
+				"power": {
+					"delivered_kw": 31.0,
+					"requested_kw": 31.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 43.0,
+					"requested_kw": 43.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 363,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 267,
+				"canvas_draw_calls_mean": 267.0,
+				"canvas_draw_calls_total": 6408,
+				"canvas_objects_mean": 1464.0,
+				"canvas_objects_total": 35136,
+				"canvas_primitives_mean": 3753.0,
+				"canvas_primitives_total": 90072,
+				"canvas_samples": 24,
+				"canvas_vertices_mean": 3753.0,
+				"canvas_vertices_total": 90072,
+				"composition_count": 0,
+				"gap_count": 361,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 59935,
+				"p50_us": 24322,
+				"p95_us": 49431,
+				"p99_us": 55468,
+				"sample_count": 361,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_reclamation_nominal_5x",
+			"mean_fps": 36.2919504453912,
+			"mimic_backend": "native_grouped",
+			"omit": "none",
+			"page": "logistics_reclamation",
+			"preset": "graphics_isolation",
+			"rate": 5,
+			"register_backend": "native_grouped_lamps",
+			"sample_end_second": 59,
+			"sample_start_second": 9,
+			"wall_us": 10002218
+		},
+		{
+			"active": true,
+			"advanced_seconds": 50,
+			"bucket": "reclamation.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 4,
+						"docked": 2,
+						"due_back": 4
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 2,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 531,
+				"power": {
+					"delivered_kw": 37.0,
+					"requested_kw": 37.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"category": "MECHANICAL",
+					"phase": "IN TRANSIT",
+					"progress": 0.75,
+					"remaining": 2,
+					"reporting": true,
+					"units": 5
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 1,
+						"docked": 5,
+						"due_back": 1
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 591,
+				"power": {
+					"delivered_kw": 79.0,
+					"requested_kw": 79.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 3,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 3,
+					"raw": 8,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 427,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 274,
+				"canvas_draw_calls_mean": 269.892857142857,
+				"canvas_draw_calls_total": 7557,
+				"canvas_objects_mean": 1495.21428571429,
+				"canvas_objects_total": 41866,
+				"canvas_primitives_mean": 3815.42857142857,
+				"canvas_primitives_total": 106832,
+				"canvas_samples": 28,
+				"canvas_vertices_mean": 3815.42857142857,
+				"canvas_vertices_total": 106832,
+				"composition_count": 0,
+				"gap_count": 425,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 62794,
+				"p50_us": 20204,
+				"p95_us": 42487,
+				"p99_us": 55444,
+				"sample_count": 425,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_reclamation_active_5x",
+			"mean_fps": 42.6477863152143,
+			"mimic_backend": "native_grouped",
+			"omit": "none",
+			"page": "logistics_reclamation",
+			"preset": "reclamation",
+			"rate": 5,
+			"register_backend": "native_grouped_lamps",
+			"sample_end_second": 70,
+			"sample_start_second": 20,
+			"wall_us": 10012243
+		},
+		{
+			"active": false,
+			"advanced_seconds": 50,
+			"bucket": "warehouse.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 4,
+						"docked": 2,
+						"due_back": 4
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 541,
+				"power": {
+					"delivered_kw": 31.0,
+					"requested_kw": 31.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 43.0,
+					"requested_kw": 43.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 526,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 230,
+				"canvas_draw_calls_mean": 230.0,
+				"canvas_draw_calls_total": 7820,
+				"canvas_objects_mean": 1257.0,
+				"canvas_objects_total": 42738,
+				"canvas_primitives_mean": 2978.0,
+				"canvas_primitives_total": 101252,
+				"canvas_samples": 34,
+				"canvas_vertices_mean": 2978.0,
+				"canvas_vertices_total": 101252,
+				"composition_count": 0,
+				"gap_count": 524,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 40716,
+				"p50_us": 17599,
+				"p95_us": 28746,
+				"p99_us": 33678,
+				"sample_count": 524,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_warehouse_nominal_5x",
+			"lettering_backend": "grouped_fixed",
+			"mean_fps": 52.5675237838064,
+			"omit": "none",
+			"page": "logistics_warehouse",
+			"preset": "graphics_isolation",
+			"rail_backend": "mask_atlas",
+			"rate": 5,
+			"sample_end_second": 60,
+			"sample_start_second": 10,
+			"wall_us": 10006178
+		},
+		{
+			"active": true,
+			"advanced_seconds": 50,
+			"bucket": "warehouse.native",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 4,
+						"docked": 2,
+						"due_back": 4
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 1,
+					"demand": 20,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 541,
+				"power": {
+					"delivered_kw": 35.0,
+					"requested_kw": 35.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 3,
+					"demand": 40,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 52.5,
+					"requested_kw": 52.5,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 472,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 245,
+				"canvas_draw_calls_mean": 239.612903225806,
+				"canvas_draw_calls_total": 7428,
+				"canvas_objects_mean": 1279.64516129032,
+				"canvas_objects_total": 39669,
+				"canvas_primitives_mean": 3072.25806451613,
+				"canvas_primitives_total": 95240,
+				"canvas_samples": 31,
+				"canvas_vertices_mean": 3072.25806451613,
+				"canvas_vertices_total": 95240,
+				"composition_count": 0,
+				"gap_count": 470,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 78826,
+				"p50_us": 18126,
+				"p95_us": 34167,
+				"p99_us": 49896,
+				"sample_count": 470,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_warehouse_active_5x",
+			"lettering_backend": "grouped_fixed",
+			"mean_fps": 47.1366907107065,
+			"omit": "none",
+			"page": "logistics_warehouse",
+			"preset": "warehouse_loop",
+			"rail_backend": "mask_atlas",
+			"rate": 5,
+			"sample_end_second": 60,
+			"sample_start_second": 10,
+			"wall_us": 10013431
+		},
+		{
+			"active": false,
+			"advanced_seconds": 50,
+			"bucket": "service.regional",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 4,
+						"docked": 2,
+						"due_back": 4
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 541,
+				"power": {
+					"delivered_kw": 31.0,
+					"requested_kw": 31.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 0,
+						"docked": 6,
+						"due_back": 0
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": -1,
+				"power": {
+					"delivered_kw": 43.0,
+					"requested_kw": 43.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": []
+			},
+			"frames": 480,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 312,
+				"canvas_draw_calls_mean": 310.161290322581,
+				"canvas_draw_calls_total": 9615,
+				"canvas_objects_mean": 1294.87096774194,
+				"canvas_objects_total": 40141,
+				"canvas_primitives_mean": 3334.74193548387,
+				"canvas_primitives_total": 103377,
+				"canvas_samples": 31,
+				"canvas_vertices_mean": 3334.74193548387,
+				"canvas_vertices_total": 103377,
+				"composition_count": 0,
+				"gap_count": 478,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 51543,
+				"p50_us": 18189,
+				"p95_us": 41457,
+				"p99_us": 46309,
+				"sample_count": 478,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_service_nominal_5x",
+			"mean_fps": 47.9788701056055,
+			"omit": "none",
+			"page": "logistics_service",
+			"preset": "graphics_isolation",
+			"rate": 5,
+			"sample_end_second": 60,
+			"sample_start_second": 10,
+			"wall_us": 10004404
+		},
+		{
+			"active": true,
+			"advanced_seconds": 50,
+			"bucket": "service.regional",
+			"fixture_end_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 4,
+						"docked": 2,
+						"due_back": 3
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 3,
+						"docked": 3,
+						"due_back": 2
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 10,
+				"power": {
+					"delivered_kw": 31.0,
+					"requested_kw": 31.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": [
+					{
+						"cargo": false,
+						"progress": 0.666666666666667,
+						"recovery": true,
+						"route": "RETURN",
+						"slot": 1
+					},
+					{
+						"cargo": false,
+						"progress": 0.666666666666667,
+						"recovery": true,
+						"route": "RETURN",
+						"slot": 2
+					}
+				]
+			},
+			"fixture_start_observation": {
+				"bays": {
+					"IBAY-01": {
+						"available": true,
+						"away": 3,
+						"docked": 3,
+						"due_back": 2
+					},
+					"RBAY-01": {
+						"available": true,
+						"away": 3,
+						"docked": 3,
+						"due_back": 2
+					}
+				},
+				"distribution": {
+					"active": 0,
+					"demand": 0,
+					"reported": 6,
+					"total": 6
+				},
+				"flows": {},
+				"mat_reporting": true,
+				"next_return": 70,
+				"power": {
+					"delivered_kw": 35.0,
+					"requested_kw": 35.0,
+					"unserved_kw": 0.0
+				},
+				"recovery": {
+					"active": 0,
+					"finished": 0,
+					"finished_capacity": 20,
+					"process_reported": 5,
+					"processing": 0,
+					"raw": 0,
+					"raw_capacity": 200,
+					"reported": 7,
+					"total": 7
+				},
+				"return_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"scrap_returns": {
+					"reporting": true,
+					"rows": []
+				},
+				"stock_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"supply_transfer": {
+					"phase": "IDLE",
+					"reporting": true
+				},
+				"travel": [
+					{
+						"cargo": false,
+						"progress": 0.0,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 1
+					},
+					{
+						"cargo": false,
+						"progress": 0.0,
+						"recovery": false,
+						"route": "OUT",
+						"slot": 2
+					}
+				]
+			},
+			"frames": 487,
+			"frozen": false,
+			"graphics": {
+				"canvas_draw_calls_max": 310,
+				"canvas_draw_calls_mean": 309.3125,
+				"canvas_draw_calls_total": 9898,
+				"canvas_objects_mean": 1307.3125,
+				"canvas_objects_total": 41834,
+				"canvas_primitives_mean": 3247.625,
+				"canvas_primitives_total": 103924,
+				"canvas_samples": 32,
+				"canvas_vertices_mean": 3247.625,
+				"canvas_vertices_total": 103924,
+				"composition_count": 0,
+				"gap_count": 485,
+				"geometry_commands": {},
+				"geometry_updates": 0,
+				"layout": {},
+				"max_gap_us": 51947,
+				"p50_us": 17976,
+				"p95_us": 40813,
+				"p99_us": 43623,
+				"sample_count": 485,
+				"samples_truncated": false,
+				"text_commands": 0,
+				"text_updates": 0
+			},
+			"id": "logistics_service_active_5x",
+			"mean_fps": 48.6596076596817,
+			"omit": "none",
+			"page": "logistics_service",
+			"preset": "mixed",
+			"rate": 5,
+			"sample_end_second": 60,
+			"sample_start_second": 10,
+			"wall_us": 10008301
+		}
+	],
+	"logical_cpus": 4,
+	"logistics_activity_preview": false,
+	"max_fps": 60,
+	"mesh_backend": "triangle_array",
+	"mode": "logistics_benchmark",
+	"narrow_invalidation": false,
+	"original_max_fps": 60,
+	"original_max_fps_restored": true,
+	"original_station_restored": true,
+	"os": "Windows",
+	"palette": "amber",
+	"power_static_cache": false,
+	"prepared_reuse": true,
+	"production_renderers": {
+		"comms": "native_ordered_equipment_regions",
+		"distribution": "cached",
+		"electrical": "native_prepared_shapes_regions",
+		"logistics": "native_retained_logical_infrastructure",
+		"network": "native_retained_backdrop_map",
+		"reclamation": "native_grouped_mimic_grouped_lamps",
+		"remote_node": "native_retained_backdrop_context_map",
+		"service": "native_batched_regions"
+	},
+	"regional_geometry": true,
+	"render_omit": "none",
+	"rendering_driver": "opengl3_angle",
+	"rendering_method": "gl_compatibility",
+	"resolution": "(1067.0, 600.0)",
+	"resolution_audit": {
+		"content_scale_aspect": 4,
+		"content_scale_factor": 1.0,
+		"content_scale_mode": 1,
+		"content_scale_size": "(1024, 600)",
+		"requested": "(1366, 768)",
+		"root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": "(1366, 768)",
+		"window_mode": 3
+	},
+	"retained_mesh_resources": false,
+	"revision": "4886d8e2ee0ab22f47a96355e0e330b8520046d4",
+	"root_texture_size": "(1749.0, 984.0)",
+	"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+	"schema": 1,
+	"section_invalidation": true,
+	"service_geometry_mode": "regional",
+	"shape_factor": "shapes",
+	"time_rate": 1,
+	"utc": "2026-12-09T02:10:30",
+	"vsync": false,
+	"vsync_reported": "0",
+	"wall_us": 195161809,
+	"window_size": "(1366, 768)"
+}

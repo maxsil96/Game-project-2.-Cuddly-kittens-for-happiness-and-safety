@@ -17,6 +17,7 @@ static func _physical(owner: Inventory, category: String) -> int:
 	return units
 
 static func run(check: Callable) -> void:
+	_check_emergency_claim(check)
 	var owner := Inventory.new()
 	for category in Inventory.CATEGORIES:
 		check.call(_physical(owner, category) == 80 and owner.production_allowance(category) == 20
@@ -89,3 +90,29 @@ static func run(check: Callable) -> void:
 	bad.stored[E] = -1
 	check.call(not owner.restore_state(bad) and owner.export_state() == good,
 		"Warehouse rejects negative quantities")
+
+	# Recipient-tagged release has no legacy implicit sink.
+	check.call(owner.reserve_release(E, 4, 17), "Warehouse reserves an identified recipient batch")
+	var tagged := owner.export_state()
+	check.call(not owner.complete_release() and not owner.complete_release({"category": E, "units": 4, "recipient_serial": 16}) and owner.export_state() == tagged, "Warehouse rejects unacknowledged and stale tagged release")
+	check.call(restored.restore_state(tagged) and restored.export_state() == tagged, "Warehouse tagged release restore")
+	var expected := owner.handoff_job(false)
+	check.call(owner.complete_release(expected) and restored.complete_release(expected) and not owner.complete_release(expected) and owner.export_state() == restored.export_state(), "Warehouse exact recipient acceptance removes stock once")
+	check.call(owner.production_allowance(E) == 16 and _physical(owner, E) == 84, "Tagged release frees capacity only at acceptance")
+	bad = tagged.duplicate(true)
+	bad.release.recipient_serial = 0
+	check.call(not restored.restore_state(bad), "Warehouse rejects invalid recipient identity")
+
+
+static func _check_emergency_claim(check: Callable) -> void:
+	var owner := Inventory.new()
+	check.call(owner.reserve_handler(H1, Inventory.OUTBOUND, E, 20) and owner.reserve_emergency(E, 20, 1), "Emergency claim coexists with distinct ordinary stock commitment")
+	var reserved := owner.export_state()
+	check.call(owner.available_stored(E) == 40 and _physical(owner, E) == 80 and owner.production_allowance(E) == 20, "Emergency claim reserves without consuming stock or capacity")
+	check.call(not owner.reserve_emergency(E, 1, 2) and not owner.complete_emergency({"category": E, "units": 20, "recipient_serial": 2}) and owner.export_state() == reserved, "Reject duplicate and unrelated emergency claim atomically")
+	var restored := Inventory.new()
+	check.call(restored.restore_state(reserved) and restored.export_state() == reserved, "Emergency rack reservation restores")
+	var malformed := reserved.duplicate(true)
+	malformed.stored[E] = 39
+	check.call(not restored.restore_state(malformed) and restored.export_state() == reserved, "Reject competing source commitments exceeding physical stock")
+	check.call(owner.complete_emergency(reserved.emergency) and restored.complete_emergency(reserved.emergency) and owner.export_state() == restored.export_state() and _physical(owner, E) == 60 and owner.production_allowance(E) == 40 and not owner.complete_emergency(reserved.emergency), "Emergency extraction withdraws exactly once while retaining ordinary commitment")

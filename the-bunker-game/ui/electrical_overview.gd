@@ -1155,7 +1155,7 @@ func open_maintenance_target(target: String) -> bool:
 func _maintenance_selection_changed(target: String) -> void:
 	if maintenance_active() and not target.is_empty():
 		var service: Dictionary = maintenance_service_provider.call(target) if maintenance_service_provider.is_valid() else {}
-		_maintenance.set_details(MaintenanceObservations.describe(_readings, target, service))
+		_maintenance.set_details(MaintenanceOverlay.structured_details(MaintenanceObservations.describe(_readings, target, service), service, _readings.get("tie", {}) if target == "BT-01" else {}))
 
 func _maintenance_navigation(destination: String, target: String) -> void:
 	if maintenance_active() and destination in ["inspect_selected", "inspect_diagnostics", "inspect_distribution", "inspect_power_management"]:

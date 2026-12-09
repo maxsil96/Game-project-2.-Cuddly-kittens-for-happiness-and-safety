@@ -107,13 +107,36 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery", "material_fulfillment", "handler_material_recovery", "handler_depot_recovery", "reclamation_telemetry"] or state.profiler != null:
 		return false
 	# Warehouse-only fixtures retain their controlled legacy supply workload.
 	var candidate := StationState.new(null, not preset.begins_with("warehouse"))
 	var preview: WarehouseTraversalPreview
 	if preset == "graphics_isolation":
 		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
+	elif preset == "reclamation_telemetry":
+		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1) or not candidate.reclamation.fail_telemetry_for_scenario():
+			return false
+	elif preset in ["handler_material_recovery", "handler_depot_recovery"]:
+		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
+			return false
+		# Use real repairable physical faults, not permanent scenario
+		# availability overrides. The operator can restore every gate.
+		var rack: String = Warehouse.RACK_IDS[Warehouse.Inventory.CATEGORIES.find(Warehouse.REPLACEMENT_CATEGORY)]
+		if not candidate.warehouse.fail_replacement_for_scenario() or not candidate.warehouse.fail_external_equipment_for_scenario(Warehouse.DISPATCH) or not candidate.warehouse.fail_external_equipment_for_scenario(rack):
+			return false
+		if preset == "handler_depot_recovery":
+			# Block replenishment until the operator repairs the receiver.
+			# Leave reclamation and MAT-01 operational; the extreme
+			# forced-outage independence case belongs in owner tests.
+			if not candidate.warehouse.set_stored_for_scenario(Warehouse.REPLACEMENT_CATEGORY, 0) or not candidate.warehouse.fail_external_equipment_for_scenario(Warehouse.RECEIVING):
+				return false
+	elif preset == "material_fulfillment":
+		# Representative workload only, not a BT-01 diagnosis or repair cost.
+		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
+			return false
+		if not candidate.request_repair_material_for_scenario("ELECTRICAL", 5):
+			return false
 	elif preset in ["reclamation", "reclamation_recovery"]:
 		# Explicit isolated terminal lots use the same timed station coordinator
 		# for acceptance/diversion; never inject hopper stock directly.
@@ -362,9 +385,39 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 # Targeted equipment servicing is separate from fleet recovery commands.
 # Revalidate the observed authorization against current solved allocation.
 # A rejected request never publishes or changes owner state.
-func equipment_service_command(kind: String, target: String) -> Dictionary:
+func equipment_service_command(kind: String, target: String, expected_job_id: int = 0) -> Dictionary:
 	if _config_paused:
 		return {"accepted": false, "message": "REJECTED: CONFIG PAUSED"}
+	if kind == "CANCEL":
+		var availability := state.repair_cancellation_availability(target)
+		if expected_job_id <= 0 or availability.get("job_id", 0) != expected_job_id or not availability.get("available", false) or not state.cancel_repair_job(expected_job_id):
+			return {"accepted": false, "message": "CANCEL / JOB NO LONGER ELIGIBLE"}
+		state.refresh_communications_power()
+		_publish_readings()
+		return {"accepted": true, "message": "CANCEL / AUTHORIZATION WITHDRAWN"}
+	if kind == "EMERGENCY" and target != Warehouse.REPLACEMENT_TARGET:
+		return {"accepted": false, "message": "EMERGENCY / LOGISTICS RECOVERY ONLY"}
+	if target == Warehouse.REPLACEMENT_TARGET and (kind == "EMERGENCY" or (kind == Logistics.REPAIR and not state.warehouse.replacement_requirement().is_empty())):
+		var emergency_requested := kind == "EMERGENCY"
+		var label := "EMERGENCY" if emergency_requested else "HND-01 / REPAIR"
+		var available := state.handler_material_availability(emergency_requested)
+		if not available.available:
+			return {"accepted": false, "message": label + " / " + String(available.reason)}
+		var emergency := state.request_handler_material(emergency_requested)
+		if emergency.is_empty():
+			return {"accepted": false, "message": label + (" / DISPATCH UNAVAILABLE" if emergency_requested else " / AUTHORIZATION UNAVAILABLE")}
+		state.refresh_communications_power()
+		_publish_readings()
+		if emergency_requested:
+			return {"accepted": true, "message": "EMERGENCY " + String(emergency.supply_source) + " / " + String(emergency.drone), "order": emergency.order, "drone": emergency.drone, "supply_source": emergency.supply_source, "job_id": emergency.job_id}
+		return {"accepted": true, "message": "HND-01 / MATERIAL ORDER AUTHORIZED", "job_id": emergency.job_id}
+	if kind == Logistics.REPAIR and target == "BT-01":
+		var planned := state.tie_repair_order_availability()
+		if not planned.available or not state.request_tie_repair_order():
+			return {"accepted": false, "message": "%s / REPAIR / REJECTED: %s" % [target, planned.reason]}
+		state.refresh_communications_power()
+		_publish_readings()
+		return {"accepted": true, "message": "BT-01 / MATERIAL ORDER AUTHORIZED", "job_id": state.repair_jobs.job_for(target).get("id", 0)}
 	var allocation := state.logistics_allocation()
 	var now := state.scenario_seconds()
 	var authorization := state.equipment_service_authorization

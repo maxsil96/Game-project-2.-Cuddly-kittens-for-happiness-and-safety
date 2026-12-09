@@ -130,17 +130,23 @@ func _run() -> void:
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
 	await _test_reclamation_maintenance()
+	await _test_reclamation_telemetry_maintenance()
 	await _test_logistics_layout()
 	await _test_logistics_retention()
+	_test_logistics_header_observation()
 	await _test_logistics_preview()
 	await _test_logistics_live_traffic()
 	await _test_logistics_stock_transfer()
+	await _test_logistics_material_routes()
 	await _test_service_center()
 	await _test_warehouse()
 	await _test_logistics_debug()
 	await _test_shared_graphics_comparison()
 	await _test_graphics_isolation()
 	await _test_graphics_isolation_uncapped_completion()
+	await _test_logistics_benchmark()
+	await _test_logistics_focused_isolation()
+	await _test_logistics_timing()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -1796,6 +1802,14 @@ func _test_electrical_maintenance() -> void:
 		var zone_rect: Rect2 = zone.rect
 		_click_schematic(overview, zone_rect.get_center())
 		check(overlay.selected_key == zone.key and overlay.selected_target == zone.target and overlay._details.get("id") == zone.target and overlay._popup.visible, "Each installed maintenance representation opens correct popup: " + String(zone.key))
+		var details: Dictionary = overlay._details
+		var popup_rect: Rect2 = overlay._popup_rect()
+		check(details.has("external_panels") and details.header_rows == details.rows and is_equal_approx(popup_rect.size.x, 400.0) and Rect2(Vector2.ZERO, overlay.size).encloses(popup_rect), "All electrical identities share the fitted structured popup: " + String(zone.key))
+		if zone.target != "BT-01":
+			check(details.integrated.is_empty() and details.faults.is_empty() and details.fault_empty_text == "NO PHYSICAL ASSESSMENT AVAILABLE" and details.external_panels[0][0] == "NOT IMPLEMENTED" and details.external_panels[1][0] == "NOT IMPLEMENTED", "Read-only popup preserves unknown assessment without fabricated service: " + String(zone.key))
+			for i in range(2):
+				var point: Vector2 = overlay._service_button_rect(i).get_center()
+				check(not overlay.action_available(["INSPECT", "REPAIR"][i], zone.target) and overlay._binding_at(point).get("kind") == "popup", "Unmodeled request is disabled and opaque: " + String(zone.key))
 		overlay.close_popup()
 	check(model.export_state() == before and model.readings() == snapshot, "Observation resolution and all maintenance selections leave installed state unchanged")
 	var tie_point: Vector2 = overlay.get_global_rect().position + overlay._origin() + Vector2(480, 157) * overlay._factor()
@@ -1957,6 +1971,7 @@ func _test_weld_tie_debug() -> void:
 		_click_schematic(overview, Vector2(480, 157))
 		var details: Dictionary = overview._maintenance._details
 		check(details.get("rows", []).has(["POSITION FEEDBACK", "MISMATCH"]) and details.get("condition") == "NOT ASSESSED", "Maintenance details reveal symptom but not latent weld")
+		check(details.get("faults", []) == [{"name": "POSITION MISMATCH", "status": "REQUIRES INSPECTION", "cost": "UNKNOWN", "role": "fault"}] and details.get("integrated", {}).is_empty(), "H1 marks observable mismatch red without latent cost or tooling")
 		# Follow the real persistent alert's inspection route, not a direct
 		# model call masquerading as a player command.
 		var state: State = session.state
@@ -1971,6 +1986,7 @@ func _test_weld_tie_debug() -> void:
 			# Exercise the exact bounded stripe cache independently of whether
 			# headless rendering emits the popup's draw callback.
 			var popup_rect: Rect2 = overlay._popup_rect()
+			check(is_equal_approx(popup_rect.size.x, 400.0) and overlay._service_panel_rect(0, popup_rect).size == overlay._service_panel_rect(1, popup_rect).size, "H1 shared 400px popup has equal external elements")
 			var header_rect := Rect2(popup_rect.position, Vector2(popup_rect.size.x, 26))
 			overlay._refresh_cap_geometry(header_rect)
 			var left_bands: Array = overlay._left_cap_bands
@@ -2013,6 +2029,7 @@ func _test_weld_tie_debug() -> void:
 			check(state.export_state() == before, "Held inspection request cannot reactivate after availability changes")
 			_comms_click(inspect_point)
 			check(overlay._details.service_rows[0][1].contains("ARRIVES IN 30s") and not overlay.action_available("INSPECT", "BT-01") and overlay._service_feedback.get("accepted", false), "Actual popup request assigns inspection, retains selection and shows feedback")
+			check(overlay._details.external_panels[0][3] == "ARRIVES IN 30s" and overlay._details.external_panels[1][2] == "NO ACTIVE WORK" and overlay._popup_rect() == popup_rect, "H1 inspection timer independent of repair element and stable geometry")
 			session.set_time_rate(5)
 			session.advance_realtime(5.8)
 			check(overlay._details.service_rows[0][1].contains("ARRIVES IN 1s"), "Outbound countdown ends at arrival")
@@ -2027,8 +2044,29 @@ func _test_weld_tie_debug() -> void:
 			check(overlay._popup_hover == "REPAIR", "Newly enabled repair request highlights")
 			overlay._clear_pointer()
 			check(overlay._popup_hover.is_empty(), "Pointer exit clears button highlight")
+			# Supply the real handling and transfer path. Requesting repair
+			# first creates an order; a ready sortie is assigned after staging.
+			check(model.set_generator_running_for_scenario("GT-03", true) and model.set_connected("GT-03", true) and model.set_feeder_priority("FDR-03", 1), "Material repair fixture supply")
+			state.refresh_communications_power()
+			app._refresh_overview()
 			_comms_click(repair_point)
-			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false), "Actual popup repair request dispatches")
+			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false) and state.material_order.is_repair_order(), "Actual popup authorizes material fulfillment")
+			var cancel_id: int = overlay.action_job_id("CANCEL")
+			check(cancel_id > 0 and overlay.action_available("CANCEL", "BT-01") and overlay._details.faults[0].cost == "05 ELECTRICAL", "H1 exact repair authorization and derived cost")
+			var authorized_state := state.export_state()
+			check(not session.equipment_service_command("CANCEL", "BT-01", cancel_id + 1).accepted and state.export_state() == authorized_state, "Stale cancellation identity is rejected without mutation")
+			var cancel_copy := Session.new(TimingFixture.new())
+			var cancel_problem := cancel_copy.state.restore_candidate(authorized_state)
+			check(cancel_problem.is_empty(), "Cancellation preview restores: " + cancel_problem)
+			if cancel_problem.is_empty():
+				check(cancel_copy.equipment_service_command("CANCEL", "BT-01", cancel_id).accepted, "Exact eligible authorization uses normal cancellation boundary")
+				check(not cancel_copy.equipment_service_command("CANCEL", "BT-01", cancel_id).accepted, "Canceled authorization cannot be canceled twice")
+			cancel_copy.free()
+			for second in range(120):
+				if state.material_status_for("BT-01") == State.MaterialOrder.CARRIED:
+					break
+				session.advance(1.0)
+			check(state.material_status_for("BT-01") == State.MaterialOrder.CARRIED, "Material fulfillment dispatches actual repair")
 			var dispatched_state: Dictionary = state.export_state()
 			app._dispatch(4)
 			_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
@@ -2045,6 +2083,7 @@ func _test_weld_tie_debug() -> void:
 			check(overlay._details.service_rows[0][1].contains("REPAIR") and not overlay.action_available("REPAIR", "BT-01"), "Reopened maintenance reads current repair rather than stale eligibility")
 			session.advance(40.0)
 			check(overlay._details.condition == "VERIFY AFTER REPAIR" and overlay._details.service_rows[2][1].begins_with("SUCCESS") and not overlay.action_available("REPAIR", "BT-01") and not model.readings().tie.closed and not model.tie_position_mismatch(), "Repair follows previous OPEN but receipt is not physical health verification")
+			check(overlay._details.faults.size() == 1 and overlay._details.faults[0].status == "VERIFICATION REQUIRED" and overlay._details.faults[0].role == "unknown", "Post-repair verification is neutral rather than an active fault")
 			app._dispatch(7)
 			app._dispatch(7)
 			check(is_instance_valid(overview._tie_fault_effect) and not overview._tie_fault_effect.visible and not overview._tie_fault_effect.is_processing(), "Repair stops and hides animation without a further command")
@@ -2438,6 +2477,61 @@ func _check_reclamation_mimic_plan(plant: ReclamationInstrument) -> void:
 					break
 			check(found, "Reclamation moved caption has authored safe area and fitting font bounds")
 
+func _test_reclamation_register_retention(plant: ReclamationInstrument) -> void:
+	var initial: Dictionary = plant._readings.duplicate(true)
+	var counts: Array[int] = []
+	for index in range(plant._register_layers.size()):
+		counts.append(0)
+		plant._register_layers[index].draw.connect(func(): counts[index] += 1)
+	await process_frame
+	await process_frame
+	check(plant._register_layers.size() == 11 and plant._registers.get_child_count() == 11, "Reclamation keeps bounded ordered native register sections")
+	var before := counts.duplicate()
+	var previous_profiler := plant.presentation_profiler
+	var register_capture := Profiler.new()
+	plant.presentation_profiler = func(): return register_capture
+	var unrelated := initial.duplicate(true)
+	unrelated["test_irrelevant_metadata"] = 1
+	plant.refresh(unrelated)
+	await process_frame
+	await process_frame
+	check(counts == before, "Unrelated observation retains all reclamation register sections")
+	var retained: Dictionary = register_capture.report().frames.graphics.get("reclamation.native", {}).get("region_work", {})
+	check(retained.get("register_sections_changed", -1) == 0 and retained.get("register_sections_retained", 0) == 11, "Reclamation retention counters survive profiler export")
+	var changed := unrelated.duplicate(true)
+	changed.drone_returns = {"reporting": true, "rows": [{"drone": "RD-01", "category": "MECHANICAL", "units": 5, "phase": "IN TRANSIT", "remaining": 30}]}
+	plant.refresh(changed)
+	await process_frame
+	await process_frame
+	for i in range(counts.size()):
+		check(counts[i] == before[i] + int(i == 2), "Scrap return observation updates only custody register")
+	before = counts.duplicate()
+	changed = changed.duplicate(true)
+	changed.drone_returns.rows[0].remaining = 29
+	plant.refresh(changed)
+	await process_frame
+	await process_frame
+	for i in range(counts.size()):
+		check(counts[i] == before[i] + int(i == 2), "Scrap countdown retains gauges and grouped annunciator bank")
+	before = counts.duplicate()
+	changed = changed.duplicate(true)
+	changed.drone_returns = {"reporting": false}
+	plant.refresh(changed)
+	await process_frame
+	await process_frame
+	check(counts[2] == before[2] + 1 and plant._register_keys[2][2] == [false, []], "Unavailable scrap observation clears retained displayed custody")
+	before = counts.duplicate()
+	plant._select_equipment("RCL-01")
+	await process_frame
+	await process_frame
+	for i in range(counts.size()):
+		check(counts[i] == before[i] + int(i in [0, 10]), "Selection changes only outline and feedback sections")
+	plant._select_equipment("RCL-01")
+	plant.presentation_profiler = previous_profiler
+	plant.refresh(initial)
+	await process_frame
+	await process_frame
+
 func _test_logistics_navigation() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2471,6 +2565,7 @@ func _test_logistics_navigation() -> void:
 			check(plant.mimic_backend() == "native_grouped" and plant._mimic.get_parent() == plant and plant._mimic.get_child_count() == 0, "Reclamation uses native schematic without an offscreen viewport")
 			_check_reclamation_mimic_plan(plant)
 			_check_reclamation_lamp_plan(plant)
+			await _test_reclamation_register_retention(plant)
 			await process_frame
 			check(plant._chrome.position == Vector2.ZERO and is_equal_approx(plant._chrome.scale.x, ElectricalOverview.header_scale(plant.size.x))
 				and plant._offset.y + 38.0 * plant._scale >= 38.0 * plant._chrome.scale.x - 0.01
@@ -2502,7 +2597,22 @@ func _test_logistics_navigation() -> void:
 			check(plant._plant_lamp_rect(5).end.y == plant._line_lamp_rect(3, 2).end.y
 				and plant._enable_button.position.y + plant._enable_button.size.y <= plant._plant_lamp_rect(0).position.y
 				and plant._enable_button.position.x < plant._line_lamp_rect(0, 0).position.x, "Reclamation annunciators share bottom edge and plant command is above its matrix")
-			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y, "Reclamation returns label below hopper")
+			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y and not ReclamationInstrument.RETURN_LABEL.intersects(ReclamationInstrument.EQUIPMENT_PANEL), "Reclamation return and equipment registers fit below preparation equipment")
+			var overflow_route := ReclamationInstrument._overflow_route()
+			check(overflow_route.size() == 3 and overflow_route[0].y == ReclamationInstrument.RETURN_LABEL.position.y
+				and overflow_route[0].x > ReclamationInstrument.HOPPER.end.x and overflow_route[0].x < ReclamationInstrument.RECLAIM.position.x
+				and overflow_route[0].x == overflow_route[1].x and overflow_route[2] == Vector2(ReclamationInstrument.DEPOT_TERMINAL.position.x, plant._strategic_start().y), "Overflow route runs between assemblies to opposite depot port")
+			var prior_readings: Dictionary = plant._readings
+			var motion_fixture := {"drone_returns": {"reporting": true, "rows": [], "recent_diverted": 3}}
+			plant.refresh(motion_fixture, 1)
+			check(plant._flow_routes == [overflow_route], "Confirmed diversion alone activates native overflow particles")
+			plant.refresh({"drone_returns": {"reporting": true, "rows": []}}, 1)
+			check(plant._flow_routes.is_empty(), "Idle returns do not activate overflow motion")
+			plant.refresh(prior_readings, 0)
+			check(ReclamationInstrument.DEPOT_TERMINAL.position.x == ReclamationInstrument.RECLAIM.position.x and ReclamationInstrument.RAW_CONTENTS.end.y < ReclamationInstrument.HOPPER.position.y, "Raw register and depot aligned above respective assemblies")
+			check(ReclamationInstrument.EQUIPMENT_PANEL.end.x == ReclamationInstrument.RECLAIM.end.x and ReclamationInstrument.EQUIPMENT_PANEL.encloses(ReclamationInstrument.EQUIPMENT_CONTROL), "Equipment control panel aligns with reclaimator right edge")
+			check(ReclamationInstrument.drone_return_rows({"reporting": true, "rows": [{"drone": "RD-01", "category": "ELECTRICAL", "units": 5, "phase": "IN TRANSIT", "remaining": 24}, {"drone": "RD-02", "category": "MECHANICAL", "units": 5, "phase": "AWAIT PICKUP", "remaining": 41}]}) == [["RD-01", "05 ELEC", "IN TRANSIT", "00:24"], ["RD-02", "05 MECH", "AWAIT PICKUP", "00:41"]], "Reclamation drone register distinguishes committed pickup and carried cargo")
+			check(ReclamationInstrument.drone_return_rows({"reporting": false}).is_empty(), "Reclamation drone register suppresses unavailable rows")
 			check(plant._hopper_polygon(0).is_empty() and plant._hopper_hatch_at(0).is_empty()
 				and not plant._hopper_hatch.is_empty(), "Reclamation empty hopper has no fill, fixed hatch prepared")
 			var hatch_before: PackedVector2Array = plant._hopper_hatch.duplicate()
@@ -2563,11 +2673,13 @@ func _test_logistics_navigation() -> void:
 				and app.shell.content.get_global_rect().grow(1.0).encloses(plant._warehouse_button.get_global_rect()), "Export status and navigation fit around export assembly")
 			check(plant._export_status_rows({}) == ["NO TELEMETRY", "--", "", ""], "Export register distinguishes unknown readings")
 			var observed := {"production_available": true, "equipment": {"EXP-01": {"reporting": true, "status": "ACTIVE", "work": {"category": "MECHANICAL", "units": 5, "remaining": 3}}}, "transfer": {"reporting": true, "phase": "IDLE"}}
-			check(plant._export_status_rows(observed) == ["LOADING", "MECHANICAL", "05 UNITS", "03 s WORK LEFT"], "Export register shows actual loading batch")
+			check(plant._export_status_rows(observed) == ["LOADING", "MECHANICAL", "05 COMMITTED", "LOAD 00:03"], "Export register shows actual loading batch")
 			observed.transfer = {"reporting": true, "phase": "IN TRANSIT", "category": "ELECTRICAL", "units": 3, "remaining": 6}
-			check(plant._export_status_rows(observed) == ["IN TRANSIT", "ELECTRICAL", "03 UNITS", "06 s TO RECEIVER"], "Export register prioritizes actual carrier cargo")
+			check(plant._export_status_rows(observed) == ["IN TRANSIT", "ELECTRICAL", "03 CARGO", "ARRIVAL 00:06"], "Export register prioritizes actual carrier cargo")
+			observed.transfer.phase = "WAIT RECEIPT"
+			check(plant._export_status_rows(observed) == ["AWAIT RECEIPT", "ELECTRICAL", "03 CARGO", "AT RECEIVER"], "Export awaiting receipt does not invent arrival timer")
 			observed.transfer.phase = "RECEIPT PAUSED"
-			check(plant._export_status_rows(observed)[0] == "RECEIPT PAUSED", "Export register shows interrupted receipt")
+			check(plant._export_status_rows(observed) == ["RECEIPT PAUSED", "ELECTRICAL", "03 CARGO", "AT RECEIVER"], "Export register shows interrupted receipt")
 		app._dispatch(0)
 		app._dispatch(4)
 		check(app.page == destination, "Remember logistics facility workspace")
@@ -2663,6 +2775,7 @@ func _test_reclamation_maintenance() -> void:
 	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches real inspection")
 	session.advance(40.0)
 	check(overlay.action_available("REPAIR", target) and overlay._details.inspection == "PRIMARY + TOOLING FAULT", "Reclamation popup receives diagnosed combined fault")
+	check(overlay._details.faults.size() == 2 and overlay._details.integrated.owner == target and Rect2(Vector2.ZERO, overlay.size).encloses(overlay._popup_rect()), "H1 combined faults have separate rows and integrated footer fits")
 	overlay.service_requested.emit("REPAIR", target)
 	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches authorized repair")
 	session.advance(40.0)
@@ -2676,20 +2789,76 @@ func _test_reclamation_maintenance() -> void:
 	app.queue_free()
 	await process_frame
 
+# Use the actual isolated debug preset, not fabricated popup data. Keep
+# selection open across confirmation, dispatch, receipt and restoration.
+func _test_reclamation_telemetry_maintenance() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	session.set_config_paused(true)
+	var started := session.start_logistics_debug("reclamation_telemetry")
+	check(started, "RCL telemetry maintenance debug preset starts")
+	if not started:
+		app.queue_free()
+		await process_frame
+		return
+	session.set_config_paused(false)
+	var state: State = session.state
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_reclamation"])
+	var plant: ReclamationInstrument = app._logistics_page
+	await process_frame
+	var target := "RCL-01"
+	app._set_maintenance_mode(true)
+	var overlay = plant._maintenance
+	var reading := state.equipment_service_reading(target)
+	check(not reading.has("local_coverage") and not reading.local_inspection.reporting, "Telemetry outage omits unavailable coverage rather than revealing physical tooling")
+	var before := state.export_state()
+	check(plant.open_maintenance_target(target), "RCL telemetry outage popup opens")
+	var details: Dictionary = overlay._details
+	check(details.get("id") == target and details.get("rows", []).size() == 3 and details.get("rows", [])[2][1] == "UNCONFIRMED" and details.get("inspection_rows", [])[2][1] == "—", "Popup represents unknown coverage and due time without inferred external dependency")
+	check(not overlay.action_available("REPAIR", target) and state.export_state() == before, "Selecting unavailable telemetry is read-only and cannot authorize repair")
+	check(details.get("integrated", {}).get("owner") == target and details.integrated.diagnostics[0] == "UNCONFIRMED" and details.integrated.repair[0] == "UNCONFIRMED" and details.faults[0].role == "fault" and details.faults[0].status == "REQUIRES INSPECTION", "H1 unknown local tooling retains installed footer and red telemetry symptom")
+	var original_rect: Rect2 = overlay._popup_rect()
+	var original_inspect: Rect2 = overlay._service_button_rect(0)
+	var original_repair: Rect2 = overlay._service_button_rect(1)
+	session.advance(5.0)
+	check(overlay.selected_target == target and overlay._details.get("id") == target and not overlay.action_available("REPAIR", target), "Open telemetry popup survives automatic assignment without premature repair")
+	check(overlay._popup_rect() == original_rect and overlay._service_button_rect(0) == original_inspect and overlay._service_button_rect(1) == original_repair, "H1 investigation leaves geometry and controls stationary")
+	var confirmed_snapshot := state.export_state()
+	app._open_alerts_from_bar("station/RCL_TELEMETRY")
+	await process_frame
+	check(app.page == ReclamationInstrument.SERVICE and app._maintenance_mode and app._logistics_page._maintenance.selected_target == target and state.export_state() == confirmed_snapshot, "H1 RCL alert routes to maintenance without operation")
+	plant = app._logistics_page
+	overlay = plant._maintenance
+	session.advance(40.0)
+	check(overlay.selected_target == target and overlay._details.get("inspection") == "TELEMETRY FAULT" and overlay.action_available("REPAIR", target), "Open telemetry popup receives real diagnosis and authorizes repair")
+	check(overlay._details.faults[0].name == "TELEMETRY MODULE" and overlay._details.faults[0].cost == "NONE", "H1 telemetry diagnosis reports actual material-free procedure")
+	if overlay.action_available("REPAIR", target):
+		overlay.service_requested.emit("REPAIR", target)
+		check(overlay._service_feedback.get("accepted", false), "Telemetry popup dispatches authorized repair")
+		session.advance(40.0)
+		details = overlay._details
+		check(details.get("id") == target and details.get("rows", []).size() == 3 and details.get("rows", [])[2][1] == "LOCAL TOOLING" and not overlay.action_available("REPAIR", target), "Open popup observes restored reporting and local coverage")
+	app.queue_free()
+	await process_frame
+
 func _test_logistics_layout() -> void:
 	var bounds := Rect2(Vector2.ZERO, LogisticsPage.CANVAS)
 	var header := Rect2(0, 0, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_HEADER_HEIGHT)
-	var body := Rect2(0, LogisticsPage.OVERVIEW_HEADER_HEIGHT, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_Y - LogisticsPage.OVERVIEW_HEADER_HEIGHT)
-	var footer := Rect2(0, LogisticsPage.OVERVIEW_FOOTER_Y, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_HEIGHT)
+	var body := Rect2(0, LogisticsPage.OVERVIEW_HEADER_HEIGHT, LogisticsPage.CANVAS.x, LogisticsPage.CANVAS.y - LogisticsPage.OVERVIEW_HEADER_HEIGHT)
 	check(LogisticsPage.OVERVIEW_HEADER_HEIGHT == ElectricalOverview.HEADER_SIZE.y and LogisticsPage.OVERVIEW_HEADER_HEIGHT == ServiceCenterPage.HEADER_HEIGHT, "Logistics overview uses common instrument header height")
 	for rect in LogisticsPage.SUMMARY_RECTS:
 		check(header.encloses(rect), "Supervision readout fits independent header")
-	check(body.encloses(LogisticsPage.DEPOT_RECT) and body.encloses(LogisticsPage.ACTIVITY_RECT) and bounds.encloses(footer), "Station activity and depot fit between anchored header and footer")
+	check(body.encloses(LogisticsPage.DEPOT_RECT) and body.encloses(LogisticsPage.ACTIVITY_RECT) and bounds.encloses(body), "Station activity and depot fit below anchored header")
 	for facility in LogisticsPage.FACILITY_RECTS:
 		check(not facility.intersects(LogisticsPage.ACTIVITY_RECT), "Station activity does not overlap facility target")
 	for column in LogisticsPage.ACTIVITY_COLUMNS:
 		check(LogisticsPage.ACTIVITY_RECT.encloses(column), "Activity column fits station register")
-	check(not footer.intersects(LogisticsPage.ACTIVITY_RECT), "Footer clears activity register")
+	check(is_equal_approx(LogisticsPage.CANVAS.y - LogisticsPage.ACTIVITY_RECT.end.y, 6.0), "Activity register uses reclaimed footer space with bottom margin")
 	check(LogisticsPage.FACILITY_RECTS[0].position.x == ServiceCenterPage.BAY_RECTS[0].position.x and LogisticsPage.FACILITY_RECTS[2].end.x == ServiceCenterPage.BAY_RECTS[1].end.x, "Facility panels share service-center outer margins")
 	check(LogisticsPage.ACTIVITY_RECT.position.x == LogisticsPage.FACILITY_RECTS[0].position.x and LogisticsPage.ACTIVITY_RECT.end.x == LogisticsPage.FACILITY_RECTS[2].end.x, "Activity register aligns with outer facility panels")
 	for index in range(LogisticsPage.FACILITY_RECTS.size()):
@@ -2702,15 +2871,24 @@ func _test_logistics_layout() -> void:
 		for source_size in [Vector2(320, 624), Vector2(1024, 160), Vector2(256, 256)]:
 			var alternative := LogisticsPage.facility_art_rect(facility, source_size)
 			check(available.grow(0.01).encloses(alternative) and is_equal_approx(alternative.size.aspect(), source_size.aspect()), "Alternative SVG aspect ratio remains drop-in compatible")
-		check(body.encloses(facility) and not facility.intersects(footer), "Facility target clears anchored chrome")
+		check(body.encloses(facility), "Facility target clears anchored header")
 	# Ordinary supply flows only through reclamation, warehouse and service.
 	var routes := LogisticsPage.ROUTE_POINTS
 	var facilities := LogisticsPage.FACILITY_RECTS
 	var depot := LogisticsPage.DEPOT_RECT
-	check(routes.size() == 6 and LogisticsPage.ROUTE_KINDS == [0, 0, 0, 1, 2, 2], "Overview has only the six agreed routes and matching carrier kinds")
-	check(routes[0] == [Vector2(depot.get_center().x, depot.end.y), Vector2(depot.get_center().x, facilities[0].position.y)], "Single straight depot rail centered below depot label")
+	check(routes.size() == 13 and LogisticsPage.ROUTE_KINDS == [3, 0, 0, 2, 2, 2, 0, 2, 2, 2, 2, 3, 3], "Overview has thirteen directed routes and distinct carrier kinds")
+	check(depot.get_center().x == LogisticsPage.CANVAS.x * 0.5 and routes[LogisticsPage.STRATEGIC_FEED_ROUTE][0].x == depot.position.x and routes[LogisticsPage.STRATEGIC_FEED_ROUTE][-1].y == facilities[0].position.y, "Centered depot feeds reclamation from left port")
+	check(routes[LogisticsPage.SCRAP_DIVERSION_ROUTE][-1].x == depot.position.x and routes[LogisticsPage.USABLE_DIVERSION_ROUTE][-1].x == depot.end.x, "Separate scrap and usable stock diversion enter depot ports")
+	check(routes[LogisticsPage.DEPOT_OUT_ROUTE][0].y == facilities[2].position.y and routes[LogisticsPage.DEPOT_OUT_ROUTE][-1].x == depot.end.x, "Emergency depot route bypasses warehouse")
+	for pair in [[LogisticsPage.RACK_OUT_ROUTE, LogisticsPage.RACK_RETURN_ROUTE], [LogisticsPage.DEPOT_OUT_ROUTE, LogisticsPage.DEPOT_RETURN_ROUTE]]:
+		var forward: Array = routes[pair[0]].duplicate()
+		forward.reverse()
+		check(forward == routes[pair[1]] and pair[1] in LogisticsPage.SHARED_REVERSE_ROUTES, "Emergency guideway has reciprocal paths but one visible track")
+	check(routes[LogisticsPage.MAT_RETURN_ROUTE][0].x == facilities[2].position.x and routes[LogisticsPage.MAT_RETURN_ROUTE][-1].x == facilities[1].end.x and routes[LogisticsPage.MAT_RETURN_ROUTE][0].y != routes[LogisticsPage.MAT_SUPPLY_ROUTE][0].y, "Ordinary mixed returns have separate physical carrier lane")
+	check(routes[LogisticsPage.SCRAP_ROUTE][0].y == LogisticsPage.ACTIVITY_RECT.position.y and routes[LogisticsPage.SCRAP_ROUTE][-1].y == facilities[0].end.y, "Scrap originates at lower station boundary, not Service Center")
 	check(routes[1][0].x == facilities[0].end.x and routes[1][1].x == facilities[1].position.x and routes[2][0].x == facilities[1].end.x and routes[2][1].x == facilities[2].position.x, "Interfacility rails retain facility attachment")
 	check(routes[3][1].y == facilities[0].end.y and routes[LogisticsPage.SERVICE_OUT_ROUTE][0].y == facilities[2].end.y and routes[LogisticsPage.SERVICE_RETURN_ROUTE][1].y == facilities[2].end.y, "Returns and service guideways retain facility attachment")
+	check(routes[LogisticsPage.SERVICE_OUT_ROUTE][-1].y == LogisticsPage.ACTIVITY_RECT.position.y and routes[LogisticsPage.SERVICE_RETURN_ROUTE][0].y == LogisticsPage.ACTIVITY_RECT.position.y, "Extended service guideways meet relocated station boundary")
 	for route in routes:
 		for point in [route[0], route[-1]]:
 			check(not (point.x > facilities[1].position.x and point.x < facilities[1].end.x and point.y in [facilities[1].position.y, facilities[1].end.y]), "No direct depot or station-facing warehouse route")
@@ -2750,14 +2928,14 @@ func _test_logistics_layout() -> void:
 			var factor := LogisticsPage.overview_chrome_scale(overview.size.x)
 			check(is_equal_approx(factor, ElectricalOverview.header_scale(overview.size.x)), "Overview header width scaling matches ELECTRICAL")
 			var upper := LogisticsPage.OVERVIEW_HEADER_HEIGHT * factor
-			var lower := overview.size.y - LogisticsPage.OVERVIEW_FOOTER_HEIGHT * factor
-			check(overview._offset.y + LogisticsPage.OVERVIEW_HEADER_HEIGHT * overview._scale >= upper - 0.01 and overview._offset.y + LogisticsPage.OVERVIEW_FOOTER_Y * overview._scale <= lower + 0.01, "Fitted overview body respects anchored chrome")
+			var lower := overview.size.y
+			check(overview._offset.y + LogisticsPage.OVERVIEW_HEADER_HEIGHT * overview._scale >= upper - 0.01 and overview._offset.y + LogisticsPage.CANVAS.y * overview._scale <= lower + 0.01, "Fitted overview body respects header and workspace bottom")
 			for index in range(LogisticsPage.ORDER.size()):
 				var rect: Rect2 = LogisticsPage.FACILITY_RECTS[index]
 				var button: Button = overview.facility_buttons[LogisticsPage.ORDER[index]]
 				check(button.position.is_equal_approx(overview._offset + rect.position * overview._scale) and button.size.is_equal_approx(rect.size * overview._scale), "Facility hit regions follow body transform")
 			check(overview._live_register.position.is_equal_approx(overview._offset) and overview._live_register.scale.is_equal_approx(Vector2.ONE * overview._scale), "Service register shares body transform")
-			check(overview.find_children("*", "Button", true, false).size() == 3, "Footer adds no unsupported interactive controls")
+			check(overview.find_children("*", "Button", true, false).size() == 3, "Only three facility navigation controls")
 			check(overview._paths.size() == LogisticsPage.ROUTE_POINTS.size() and overview._activity_layer == null and overview._glyphs.is_empty() and overview._endpoint_glows.is_empty() and overview._route_highlights.is_empty(), "Static overview allocates no preview effects")
 			check(not overview.is_processing(), "No recurring work for static logistics schematic")
 			shell.content.remove_child(overview)
@@ -2836,7 +3014,7 @@ func _test_logistics_retention() -> void:
 	var old_style := view.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") as StyleBoxFlat
 	var old_id: int = view.facility_buttons["logistics_warehouse"].get_instance_id()
 	check(resources.logistics_geometry.is_read_only() and view._tracks.is_read_only(), "Logistics retained geometry containers are read-only")
-	check(view._header_layer.get_index() < view._body_layer.get_index() and view._body_layer.get_index() < view._footer_layer.get_index() and view._footer_layer.get_index() < view.facility_buttons["logistics_warehouse"].get_index() and view.facility_buttons["logistics_warehouse"].get_index() < view._live_register.get_index(), "Logistics preserves chrome/body/control/register painter order")
+	check(view._header_layer.get_index() < view._body_layer.get_index() and view._body_layer.get_index() < view.facility_buttons["logistics_warehouse"].get_index() and view.facility_buttons["logistics_warehouse"].get_index() < view._live_register.get_index(), "Logistics preserves chrome/body/control/register painter order")
 	for index in range(view._paths.size()):
 		var path = view._paths[index]
 		var track: Dictionary = view._tracks[index]
@@ -2844,45 +3022,59 @@ func _test_logistics_retention() -> void:
 		var half_width := LogisticsPage.GUIDEWAY_HALF_WIDTH if guideway else LogisticsPage.RAIL_HALF_WIDTH
 		check(track.is_read_only() and track.left == LogisticsPage.offset_rail(path.points, -half_width) and track.right == LogisticsPage.offset_rail(path.points, half_width), "Retained rail geometry matches original route " + str(index))
 		check(track.marks == LogisticsPage.route_marks(path.points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0), "Retained marks match original route " + str(index))
+		check(track.dashes == LogisticsPage.route_dashes(path.points, 6.0, 4.0) and track.ports.size() == 4, "Prepared route dashes and terminal ports match centerline")
 		var edited: PackedVector2Array = track.left.duplicate()
 		edited.append(Vector2(9999, 9999))
 		check(edited.size() == track.left.size() + 1, "Packed geometry edits preserve shared rail source")
 	for index in range(LogisticsPage.ART.size()):
 		check(view._art_rects[index] == LogisticsPage.facility_art_rect(LogisticsPage.FACILITY_RECTS[index], LogisticsPage.ART[index].get_size()), "Retained art fit matches authored geometry")
-	var counts := {"header": 0, "body": 0, "footer": 0}
+	var counts := {"header": 0, "body": 0}
 	view._header_layer.draw.connect(func(): counts.header += 1)
 	view._body_layer.draw.connect(func(): counts.body += 1)
-	view._footer_layer.draw.connect(func(): counts.footer += 1)
 	var old_offset: Vector2 = view._offset
 	view._layout()
 	await process_frame
 	await process_frame
-	check(counts == {"header": 0, "body": 0, "footer": 0}, "Equivalent Logistics layout retains every structural layer")
+	check(counts == {"header": 0, "body": 0}, "Equivalent Logistics layout retains every structural layer")
 	view.size = Vector2(960, 380)
 	check(view._offset != old_offset and view._body_layer.position == view._offset and view._body_layer.scale == Vector2.ONE * view._scale and view._live_register.position == view._offset, "Actual height change synchronizes body and overlay transforms")
 	await process_frame
 	await process_frame
-	check(counts == {"header": 0, "body": 0, "footer": 0}, "Height-only layout retains logical schematic and chrome")
+	check(counts == {"header": 0, "body": 0}, "Height-only layout retains logical schematic and chrome")
 	view.size = Vector2(1100, 380)
 	await process_frame
 	await process_frame
-	check(counts == {"header": 1, "body": 0, "footer": 1}, "Wider chrome redraws only header and footer")
+	check(counts == {"header": 1, "body": 0}, "Wider chrome redraws only header")
 	for key in counts:
 		counts[key] = 0
 	view.set_preview_activity(true)
 	await process_frame
 	await process_frame
-	check(counts == {"header": 1, "body": 0, "footer": 0}, "Preview changes only header, not static infrastructure")
+	check(counts == {"header": 1, "body": 0}, "Preview changes only header, not static infrastructure")
 	view.set_preview_activity(false)
 	await process_frame
 	await process_frame
 	for key in counts:
 		counts[key] = 0
 	var state := State.new()
+	var observation := state.logistics_traffic_readings()
+	view.refresh_traffic(observation)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0}, "First live publication updates only the overview header")
+	for key in counts:
+		counts[key] = 0
+	observation["next_return"] = 17
+	view.refresh_traffic(observation)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0}, "Unrelated countdown publication retains static body and header")
+	observation.power.unserved_kw += 1.0
+	view.refresh_traffic(observation)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0} and view._header_readings()[3], "Power warning updates only header")
 	view.refresh_traffic(state.logistics_traffic_readings())
-	await process_frame
-	await process_frame
-	check(counts == {"header": 0, "body": 0, "footer": 0}, "Live publication retains all static layers")
 	view.hide()
 	view.size = Vector2.ZERO
 	view.size = Vector2(960, 440)
@@ -2934,10 +3126,10 @@ func _test_logistics_preview() -> void:
 		var half_width: float = LogisticsPage.RAIL_HALF_WIDTH if LogisticsPage.ROUTE_KINDS[index] == 0 else LogisticsPage.GUIDEWAY_HALF_WIDTH
 		var edge_offset: float = half_width + LogisticsPage.HIGHLIGHT_OFFSET
 		check(edges.left == LogisticsPage.offset_rail(route.points, -edge_offset) and edges.right == LogisticsPage.offset_rail(route.points, edge_offset), "Activity highlight follows full outer route edges")
-	var long_path = overview._paths[1]
-	var short_distance: float = path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
-	var long_distance: float = long_path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
-	check(long_path.preview_travel_seconds > path.preview_travel_seconds and long_distance / long_path.preview_travel_seconds > short_distance / path.preview_travel_seconds, "Longer routes take longer but move faster")
+	var short_path = overview._paths[LogisticsPage.STOCK_ROUTE]
+	var short_distance: float = short_path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
+	var long_distance: float = path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
+	check(path.preview_travel_seconds > short_path.preview_travel_seconds and long_distance / path.preview_travel_seconds > short_distance / short_path.preview_travel_seconds, "Longer routes take longer but move faster")
 	overview._preview_seconds = LogisticsPage.PREVIEW_DISPATCH_SECONDS * 0.5
 	overview._place_preview_glyphs()
 	check(glyph.visible and glyph.modulate.a > 0.0 and glyph.modulate.a < 1.0 and glow.visible and glow.position.is_equal_approx(path.points[0]), "Dispatch fades in carrier at source glow")
@@ -2982,6 +3174,39 @@ func _test_logistics_preview() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_logistics_header_observation() -> void:
+	var state := State.new()
+	var power: Dictionary = state.logistics_traffic_readings().power
+	var expected := Vector3.ZERO
+	var ids := {}
+	for allocation in [state.logistics_allocation(), state.warehouse_allocation(), state.reclamation_allocation()]:
+		for id in allocation:
+			check(not ids.has(id), "Logistics header counts installed consumer once")
+			ids[id] = true
+			var entry := state.electrical.consumer_reading(id)
+			expected += Vector3(entry.delivered_kw, entry.requested_kw, maxf(0.0, entry.requested_kw - entry.delivered_kw))
+	check(Vector3(power.delivered_kw, power.requested_kw, power.unserved_kw).is_equal_approx(expected), "Logistics power equals current solved consumer totals")
+	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-02")
+	state.electrical.set_connected("FDR-02", false)
+	state.refresh_communications_power()
+	var shed := state.logistics_traffic_readings()
+	check(not shed.bays[Logistics.REPAIR_BAY].available and shed.power.unserved_kw > 0.0 and shed.power.requested_kw > shed.power.delivered_kw, "Logistics power reports shed demand independently of bay telemetry")
+	var fixture := {"stock_transfer": {"reporting": true, "phase": "IN TRANSIT"},
+		"supply_transfer": {"reporting": true, "phase": "RECEIVING"},
+		"return_transfer": {"reporting": true, "phase": "WAIT RECEIPT"},
+		"bays": {Logistics.REPAIR_BAY: {"available": true}},
+		"travel": [{"route": "OUT"}], "flows": {"FEED": true, "SCRAP_DIVERSION": true}}
+	check(LogisticsPage.active_transfer_caption(fixture) == "03", "Header counts physical travel and receiving but not waiting or abstract flows")
+	fixture.return_transfer = {"reporting": false}
+	check(LogisticsPage.active_transfer_caption(fixture) == "03 / PARTIAL", "Header identifies partial transfer visibility")
+	check(LogisticsPage.active_transfer_caption({}) == "—", "Header distinguishes unavailable data from zero transfers")
+	var view := LogisticsPage.new()
+	view.refresh_traffic(shed)
+	check(view._header_readings()[3], "Header indicates actual aggregate unmet demand")
+	view.preview_activity = true
+	check(view._header_readings() == ["—", "—", "—", false], "Demo suppresses all live header telemetry")
+	view.free()
+
 func _test_logistics_live_traffic() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2995,14 +3220,19 @@ func _test_logistics_live_traffic() -> void:
 	state.refresh_communications_power()
 	app._dispatch(4)
 	var overview: LogisticsPage = app._logistics_page
-	check(overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
+	check(overview._live_register.values.slice(0, 3) == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
+	check(overview._live_register.values[3] == "06 / 06", "Overview reports docked fleet independently of away counts")
+	var initial_register := state.logistics_traffic_readings()
+	var initial_recovery: Dictionary = initial_register.recovery
+	var initial_distribution: Dictionary = initial_register.distribution
+	check(overview._live_register.recovery[0] == LogisticsPage._capacity_caption(initial_recovery, "raw", "raw_capacity") and overview._live_register.distribution[3] == ("%02d U" % int(initial_distribution.demand) if initial_distribution.has("demand") else "—"), "Overview uses focused recovery and distribution observations")
 	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Live overview two retrieval targets")
 	state.refresh_communications_power()
 	check(session.logistics_command("retrieve", "ID-01").accepted, "Live overview first retrieval dispatched")
-	check(overview._live_layer != null and overview._live_glyphs.size() == Logistics.SLOT_COUNT and overview._live_highlights.size() == 2, "Live overview bounded pool allocated on demand")
+	check(overview._live_layer != null and overview._live_glyphs.size() == Logistics.SLOT_COUNT and overview._live_highlights.size() == LogisticsPage.LIVE_DRONE_ROUTES.size(), "Live overview bounded pool allocated on demand")
 	var first = overview._live_glyphs[0]
 	check(first.is_visible_in_tree() and not first.recovery and overview._live_highlights[0].visible and not overview._live_highlights[1].visible, "Live outbound single drone and outgoing guideway")
-	check(overview._live_register.values == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")
+	check(overview._live_register.values.slice(0, 3) == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")
 	var start_position: Vector2 = first.position
 	var transitions := [0, 0]
 	first.visibility_changed.connect(func() -> void: transitions[0] += 1)
@@ -3036,13 +3266,14 @@ func _test_logistics_live_traffic() -> void:
 	check(first.position.is_equal_approx(midpoint), "Live overview re-entry reconstructs actual travel position")
 	check(session.logistics_command("retrieve", "ID-02").accepted, "Live overview second staggered retrieval")
 	var second = overview._live_glyphs[1]
-	check(second.is_visible_in_tree() and first.is_visible_in_tree() and overview._live_register.values == ["02 / 02", "02 / 02", "00:55"], "Live overview concurrent retrieval assignments")
+	check(second.is_visible_in_tree() and first.is_visible_in_tree() and overview._live_register.values.slice(0, 3) == ["02 / 02", "02 / 02", "00:55"], "Live overview concurrent retrieval assignments")
 	session.advance(15.0)
 	check(not first.visible and second.visible and overview._live_highlights[0].visible, "Live overview first work phase off map while second travels")
 	session.advance(10.0)
 	check(first.visible and first.recovery and second.visible and not second.recovery and overview._live_highlights[0].visible and overview._live_highlights[1].visible, "Live outbound and paired return can coexist")
 	overview.set_preview_activity(true)
-	check(not overview._live_layer.visible and overview._activity_layer.visible and overview._live_register.values == ["— / —", "— / —", "—"], "Demo isolates live effects and readings")
+	check(not overview._live_layer.visible and overview._activity_layer.visible and overview._live_register.values == ["— / —", "— / —", "—", "— / —"], "Demo isolates live effects and readings")
+	check(overview._live_register.recovery == ["—", "—", "—", "—"] and overview._live_register.distribution == ["—", "—", "—", "—"] and overview._live_register.facilities == ["NO TELEMETRY", "NO TELEMETRY", "NO TELEMETRY"], "Demo hides all facility and material observations")
 	overview.set_preview_activity(false)
 	check(overview._live_layer.visible and not overview._activity_layer.visible and overview._live_glyphs[0] == first and not overview.is_processing(), "Leaving preview restores retained observed effects")
 	overview.hide()
@@ -3058,16 +3289,16 @@ func _test_logistics_live_traffic() -> void:
 	state.electrical.set_connected("FDR-02", false)
 	state.refresh_communications_power()
 	app._refresh_overview()
-	check(not overview._live_layer.visible and overview._live_register.values == ["02 / —", "00 / —", "—"], "Repair reporting outage suppresses travel and retrieval return estimates")
+	check(not overview._live_layer.visible and overview._live_register.values.slice(0, 3) == ["02 / —", "00 / —", "—"], "Repair reporting outage suppresses travel and retrieval return estimates")
 	session.advance(5.0)
 	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-03")
 	state.refresh_communications_power()
 	app._refresh_overview()
-	check(overview._live_layer.visible and overview._live_glyphs[0] == first and overview._live_register.values == ["02 / 02", "02 / 02", "00:10"], "Live reporting recovery resumes actual elapsed return positions")
+	check(overview._live_layer.visible and overview._live_glyphs[0] == first and overview._live_register.values.slice(0, 3) == ["02 / 02", "02 / 02", "00:10"], "Live reporting recovery resumes actual elapsed return positions")
 	session.advance(10.0)
-	check(not first.visible and second.visible and overview._live_register.values == ["01 / 01", "01 / 01", "00:15"], "Live first arrival retires only its own glyph")
+	check(not first.visible and second.visible and overview._live_register.values.slice(0, 3) == ["01 / 01", "01 / 01", "00:15"], "Live first arrival retires only its own glyph")
 	session.advance(15.0)
-	check(not overview._live_layer.visible and overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_glyphs[0] == first and not overview.is_processing(), "Live arrivals leave idle retained pool without ongoing work")
+	check(not overview._live_layer.visible and overview._live_register.values.slice(0, 3) == ["00 / 00", "00 / 00", "—"] and overview._live_glyphs[0] == first and not overview.is_processing(), "Live arrivals leave idle retained pool without ongoing work")
 	app.queue_free()
 	await process_frame
 
@@ -3082,8 +3313,9 @@ func _test_logistics_stock_transfer() -> void:
 	var observation := state.logistics_traffic_readings()
 	view.refresh_traffic(observation)
 	check(view._overview_stock_layer == null and not view.is_processing(), "Stock rail idle allocates no live carrier")
-	observation.stock_transfer = {"reporting": true, "phase": "IN TRANSIT", "progress": 0.0}
+	observation.stock_transfer = {"reporting": true, "phase": "IN TRANSIT", "progress": 0.0, "units": 12}
 	view.refresh_traffic(observation)
+	check(view._live_register.distribution[0] == "TRANSIT / 12 U", "Distribution reports actual carrier units and phase")
 	check(view._overview_stock_layer != null, "Observed stock transfer creates retained glyph")
 	if view._overview_stock_layer != null:
 		var glyph := view._overview_stock_glyph
@@ -3117,11 +3349,59 @@ func _test_logistics_stock_transfer() -> void:
 		check(view._overview_stock_layer.visible and glyph.position == arrival, "Stock view reconstructs observed waiting position")
 		observation.stock_transfer = {"reporting": false}
 		view.refresh_traffic(observation)
-		check(not view._overview_stock_layer.visible, "Unknown stock transfer hides actual cargo")
+		check(not view._overview_stock_layer.visible and view._live_register.distribution[0] == "—", "Unknown stock transfer hides actual cargo and register quantity")
 		observation.stock_transfer = {"reporting": true, "phase": "IDLE"}
 		view.refresh_traffic(observation)
 		check(not view._overview_stock_layer.visible and not view.is_processing(), "Receipt completion retires stock glyph")
 	view.queue_free()
+	await process_frame
+
+# Isolate transport observation/rendering contracts from independently
+# tested mission and material owners. Two carrier lanes can coexist.
+func _test_logistics_material_routes() -> void:
+	var mission := {"kind": Logistics.REPAIR, "remaining": Logistics.SCRAP_MISSION_SECONDS, "scrap_return": true}
+	check(Logistics.mission_traffic_leg(mission).route == "OUT" and Logistics.mission_traffic_leg(mission).progress == 0.0, "Scrap-capable repair starts at actual departure rather than legacy 70 second offset")
+	mission.remaining = Logistics.SCRAP_RETURN_SECONDS
+	check(Logistics.mission_traffic_leg(mission).route == "SCRAP" and Logistics.mission_traffic_leg(mission).progress == 0.0, "Scrap travel begins at physical pickup boundary")
+	mission.remaining = 40
+	check(Logistics.mission_traffic_leg(mission).is_empty(), "Hopper work is not airborne travel")
+	mission.remaining = 30
+	check(Logistics.mission_traffic_leg(mission).route == "RETURN", "Final return follows actual unloading")
+	mission = {"kind": Logistics.REPAIR, "delivery": true, "emergency": true, "supply_source": Logistics.SOURCE_DEPOT, "remaining": Logistics.DEPOT_MISSION_SECONDS}
+	check(Logistics.mission_traffic_leg(mission).route == "DEPOT_OUT", "Depot mission uses depot departure path")
+	mission.remaining -= Logistics.DISPATCH_SECONDS
+	check(Logistics.mission_traffic_leg(mission).is_empty(), "Depot extraction is stationary")
+	mission.remaining = Logistics.DEPOT_MISSION_SECONDS - Logistics.DEPOT_PICKUP_AT
+	check(Logistics.mission_traffic_leg(mission).route == "DEPOT_RETURN", "Depot source-facing delivery leg starts at actual extraction boundary")
+	mission.remaining = Logistics.DEPOT_RETURN_SECONDS
+	check(Logistics.mission_traffic_leg(mission).requires_failed_return, "Unresolved emergency post-handoff travel requires actual failure evidence")
+	var view := LogisticsPage.new("amber")
+	root.add_child(view)
+	view.size = Vector2(960, 440)
+	await process_frame
+	var reading := {"supply_transfer": {"reporting": true, "phase": "IN TRANSIT", "progress": 0.25},
+		"return_transfer": {"reporting": true, "phase": "IN TRANSIT", "progress": 0.75},
+		"flows": {"SCRAP_DIVERSION": true}, "flow_stamp": 2,
+		"travel": [{"slot": 0, "route": "SCRAP", "progress": 0.5, "recovery": false, "cargo": true}]}
+	view.refresh_traffic(reading)
+	var supply: Dictionary = view._extra_effects[LogisticsPage.MAT_SUPPLY_ROUTE]
+	var returning: Dictionary = view._extra_effects[LogisticsPage.MAT_RETURN_ROUTE]
+	var diversion: Dictionary = view._extra_effects[LogisticsPage.SCRAP_DIVERSION_ROUTE]
+	check(supply.root.visible and returning.root.visible and diversion.root.visible and diversion.glyph.kind == 3, "Simultaneous ordinary carriers and symbolic diversion use independent effects")
+	check(view._live_glyphs[0].visible and view._live_glyphs[0].cargo and view._live_highlights[2].visible, "Reported scrap cargo uses direct station-to-reclamation route")
+	var before: Vector2 = returning.glyph.position
+	reading.return_transfer.progress = 1.0
+	reading.return_transfer.phase = "WAIT RECEIPT"
+	reading.supply_transfer = {"reporting": false}
+	reading.flows = {}
+	reading.travel = []
+	view.refresh_traffic(reading)
+	check(not supply.root.visible and returning.root.visible and returning.glyph.position.x < before.x and not returning.highlight.visible and not diversion.root.visible and not view._live_layer.visible, "Unknown supply and expired diversion retire independently; return holds at receiving boundary")
+	view.set_preview_activity(true)
+	check(not view._extra_effect_layer.visible, "Preview hides all observed material effects")
+	view.set_preview_activity(false)
+	check(view._extra_effect_layer.visible and returning.root.visible and view._extra_effects.size() == 3 and not view.is_processing(), "Leaving preview retains bounded observed carrier pool without independent clock")
+	view.free()
 	await process_frame
 
 # Inspect actual retained draw commands; no dependency on GPU readback.
@@ -3183,9 +3463,11 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 	await process_frame
 	check(view._draw_regions.size() == 5 and view._regions_coherent(), "Service initial regional coherence")
 	_check_service_regions(view, reference, "initial")
+	check(view._fragment_cache.size() == 19, "Service owns bounded authored fragment cache")
 	var capture := Profiler.new()
 	view.presentation_profiler = func(): return capture
 	view._rebuild_render_cache()
+	check(view._fragment_composed == 0 and view._fragment_reused == 19, "Equivalent Service composition reuses every authored fragment")
 	var layout: Dictionary = capture.report().frames.graphics["service.regional"].layout
 	var entries := 0
 	for region in view._draw_regions:
@@ -3211,6 +3493,7 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 	await process_frame
 	await process_frame
 	_check_service_regions(view, reference, "gauge only")
+	check(view._fragment_composed == 1 and view._fragment_reused == 18, "Single exact card gauge change composes only affected fragment")
 	for id in range(view._draw_regions.size()):
 		check(view._draw_regions[id].draws == before[id][0] and view._draw_regions[id].text_draws == int(before[id][1]) + (1 if id == 1 else 0), "Service gauge-only overlay locality")
 	for candidate in [view, reference]:
@@ -3247,6 +3530,41 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 		candidate.queue_free()
 
 func _test_service_center() -> void:
+	check(ServiceCenterPage.diagnostic_status({"available": false, "delivered_kw": 0.0, "requested_kw": 4.0}) == "LOW PWR", "Service annunciator reports measured supply deficit")
+	check(ServiceCenterPage.diagnostic_status({"available": true, "condition": Logistics.MINIMUM, "delivered_kw": 4.0, "requested_kw": 4.0}) == "MINIMUM", "Service annunciator distinguishes minimum bay operation")
+	check(ServiceCenterPage.diagnostic_status({"available": true, "operational": false, "delivered_kw": 4.0, "requested_kw": 4.0}, true) == "FAULT", "Service annunciator reports actual MAT fault")
+	check(ServiceCenterPage.diagnostic_status({"available": false, "delivered_kw": 4.0, "requested_kw": 4.0}) == "NO DATA", "Service annunciator does not diagnose hidden bay fault")
+	var card := ServiceCenterPage.drone_card_reading({"state": "BAY_REPAIR", "charge_remaining": 72, "repair_remaining": 8}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "REPAIRING", "destination": "CHG 01:12", "timer": "FIX 00:08"}, "Drone card distinguishes concurrent charge and repair")
+	card = ServiceCenterPage.drone_card_reading({"state": "BAY_REPAIR", "charge_remaining": 72}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "AWAIT REPAIR", "destination": "CHG 01:12", "timer": ""}, "Drone card does not invent a waiting repair timer")
+	card = ServiceCenterPage.drone_card_reading({"state": "ROUTINE", "remaining": 384}, Logistics.INSPECTION_BAY)
+	check(card == {"activity": "PATROL", "destination": "RETURN IN", "timer": "06:24"}, "Drone card labels routine return timer")
+	card = ServiceCenterPage.drone_card_reading({"state": "DISPATCH", "phase": "TO DEPOT", "target": "HND-01", "phase_remaining": 23}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "EN ROUTE", "destination": "DEPOT", "timer": "00:23"}, "Drone card shows actual emergency waypoint instead of final target")
+	card = ServiceCenterPage.drone_card_reading({"state": "RETURNING", "phase": "HOPPER WORK", "target": "BT-01", "phase_remaining": 6}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "UNLOADING", "destination": "HOPPER", "timer": "00:06"}, "Drone card shows scrap handoff waypoint")
+	card = ServiceCenterPage.drone_card_reading({"state": "RETURNING", "phase": "ROUTE PENDING", "target": "HND-01", "remaining": 30}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "UNCONFIRMED", "destination": "HND-01", "timer": ""}, "Drone card does not invent an unconfirmed route timer")
+	card = ServiceCenterPage.drone_card_reading({"state": "RETURN CARGO"}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "AWAIT UNLOAD", "destination": "MAT-01", "timer": ""}, "Held cargo has no guessed unloading time")
+	var route := {"kind": Logistics.REPAIR, "target": "BT-01", "scrap_return": true, "remaining": 110}
+	check(Logistics.mission_phase_reading(route) == {"phase": "DISPATCH", "phase_remaining": 30}, "Service itinerary uses actual outbound boundary")
+	route.remaining = 80
+	check(Logistics.mission_phase_reading(route) == {"phase": "REPAIR", "phase_remaining": 10}, "Service itinerary uses actual work boundary")
+	route.remaining = 70
+	check(Logistics.mission_phase_reading(route) == {"phase": "TO HOPPER", "phase_remaining": 30}, "Service itinerary distinguishes hopper transit")
+	route.remaining = 40
+	check(Logistics.mission_phase_reading(route) == {"phase": "HOPPER WORK", "phase_remaining": 10}, "Service itinerary distinguishes hopper handoff")
+	route.remaining = 30
+	check(Logistics.mission_phase_reading(route) == {"phase": "RETURNING", "phase_remaining": 30}, "Service itinerary final return")
+	var emergency := {"kind": Logistics.REPAIR, "target": "HND-01", "emergency": true, "delivery": true, "supply_source": Logistics.SOURCE_DEPOT, "remaining": Logistics.DEPOT_MISSION_SECONDS - 30}
+	check(Logistics.mission_phase_reading(emergency) == {"phase": "EXTRACTION", "phase_remaining": 120}, "Service itinerary uses depot extraction duration")
+	emergency.remaining = Logistics.DEPOT_RETURN_SECONDS
+	check(Logistics.mission_phase_reading(emergency) == {"phase": "ROUTE PENDING"}, "Unconfirmed delivery route has no invented timer")
+	emergency["delivery_route"] = Logistics.DELIVERY_ROUTE_SCRAP
+	emergency.remaining = Logistics.SERVICE_SECONDS + Logistics.SCRAP_RETURN_SECONDS
+	check(Logistics.mission_phase_reading(emergency) == {"phase": "SCRAP PICKUP", "phase_remaining": 10}, "Service itinerary uses selected combined pickup boundary")
 	var subpage := ServiceCenterPage.new("amber", "logistics_schedule")
 	subpage.size = Vector2(960, 440)
 	root.add_child(subpage)
@@ -3285,24 +3603,40 @@ func _test_service_center() -> void:
 	check(state.export_state() == initial, "Service center navigation does not mutate simulation")
 	await process_frame
 	await process_frame
-	var point: Vector2 = service.hit_buttons[Logistics.MATERIAL_PICKUP].get_global_rect().get_center()
+	var point: Vector2 = service.get_global_rect().position + service._offset + ServiceCenterPage.MATERIAL_ART_RECT.get_center() * service._scale
 	_left_button(point, true, true)
 	_left_button(point, false)
-	check(app.page == "logistics_material", "Service center material pickup double click")
-	if app.page == "logistics_material":
-		app._dispatch(7)
+	check(app.page == ServiceCenterPage.SERVICE and not ServiceCenterPage.SUBPAGES.has("logistics_material") and not service.hit_buttons.has("logistics_material"), "MAT-01 double click no longer navigates to retired child")
+	check(service.selected_id.is_empty() and not service.hit_buttons.has(Logistics.MATERIAL_PICKUP) and not service.hit_buttons.has(Logistics.INSPECTION_BAY) and not service.hit_buttons.has(Logistics.REPAIR_BAY), "Normal operation has no assembly selection targets")
+	check(not ServiceCenterPage.MATERIAL_ART_RECT.intersects(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT) and ServiceCenterPage.MATERIAL_RECT.encloses(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT), "MAT-01 warehouse link has its own nonoverlapping header hit")
+	var warehouse_link: Button = service.hit_buttons["logistics_warehouse"]
+	warehouse_link.pressed.emit()
+	check(app.page == ServiceCenterPage.SERVICE, "MAT-01 warehouse shortcut requires captured press")
+	service.facility_requested.emit("logistics_reclamation")
+	check(app.page == ServiceCenterPage.SERVICE, "Service cannot navigate unrelated facilities")
+	warehouse_link.button_down.emit()
+	service.hide()
+	service.show()
+	warehouse_link.button_up.emit()
+	warehouse_link.pressed.emit()
+	check(app.page == ServiceCenterPage.SERVICE, "Hidden service cancels held warehouse shortcut")
+	_tap_button_signals(warehouse_link)
+	check(app.page == WarehousePage.SERVICE and state.export_state() == initial, "MAT-01 warehouse link opens live warehouse without changing simulation")
+	if is_instance_valid(service):
+		service.facility_requested.emit("logistics_warehouse")
+	check(app.page == WarehousePage.SERVICE, "Stale service link cannot change workspace")
+	_tap_button_signals(app._logistics_page.hit_buttons["link:logistics_service"])
 	service = app._logistics_page
-	# BACK creates a fresh Control; the container assigns its render size
-	# during deferred layout. Inspect render commands only after that boundary.
 	await process_frame
 	await process_frame
-	check(service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty(), "Service center returned from material status with initialized render cache")
+	check(app.page == ServiceCenterPage.SERVICE and service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty() and state.export_state() == initial, "Reciprocal warehouse link returns to live service with initialized cache")
 	service._rebuild_render_cache()
 	check(_service_art_tints(service, 0, 0) == [service._color("text_bright")] and _service_art_tints(service, 0, 1) == [service._color("alert_caution")], "Service center docked ready and charging artwork retains task tint")
 	check(_service_has_caption(service, "ASSIGNED 06/06  DOCKED 06"), "Service center header reports assigned and physical dock counts")
 	_tap_button_signals(service.hit_buttons["IBAY-01:slot:0"])
 	service._rebuild_render_cache()
 	check(_service_has_caption(service, "BAY: DOCKED"), "Service center selected docked presence label")
+	check(_service_has_caption(service, "SERVICE OPERATIONS") and not _service_has_caption(service, "UNIT / TASK INFORMATION"), "Service summary stays visible after unit selection")
 	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Service center graphical recovery fixture")
 	state.refresh_communications_power()
 	app._refresh_overview()
@@ -3329,8 +3663,32 @@ func _test_service_center() -> void:
 	var before := state.export_state()
 	_tap_button_signals(abandon)
 	check(service._confirm_id == "ID-01" and state.export_state() == before and not service.hit_buttons["IBAY-01:cancel"].disabled, "Service center abandonment confirmation is UI-only")
+	service._rebuild_render_cache()
+	check(_service_has_caption(service, "ABANDON ID-01? LOSS IRREVERSIBLE") and _service_has_caption(service, "SERVICE OPERATIONS"), "Bay-local irreversible confirmation retains service summary")
 	app._dispatch(7)
 	check(app.page == "logistics_service" and service._confirm_id.is_empty() and state.export_state() == before, "Service center BACK cancels confirmation")
+	# Entering maintenance invalidates an ordinary held command.
+	retrieve.button_down.emit()
+	app._set_maintenance_mode(true)
+	var service_overlay = service._maintenance
+	check(service.maintenance_active() and service.selected_id.is_empty() and retrieve.disabled, "Service maintenance clears normal selection and commands")
+	retrieve.button_up.emit()
+	retrieve.pressed.emit()
+	service.recovery_requested.emit("retrieve", "ID-01", false)
+	service.facility_requested.emit("logistics_warehouse")
+	check(app.page == ServiceCenterPage.SERVICE and state.export_state() == before, "Maintenance rejects held commands and Warehouse shortcut")
+	var drone_center := service._offset + ServiceCenterPage.slot_rect(0, 0).get_center() * service._scale
+	var bay_center := service._offset + (ServiceCenterPage.BAY_RECTS[0].position + Vector2(5, 5)) * service._scale
+	var mat_center := service._offset + ServiceCenterPage.MATERIAL_ART_RECT.get_center() * service._scale
+	var gauge_center := service._offset + (ServiceCenterPage.MATERIAL_RECT.position + Vector2(30, 60)) * service._scale
+	check(service_overlay._zone_at(drone_center).get("target") == "ID-01" and service_overlay._zone_at(bay_center).get("target") == Logistics.INSPECTION_BAY, "Service nested drone card takes precedence over full bay")
+	check(service_overlay._zone_at(mat_center).get("target") == Logistics.MATERIAL_PICKUP and service_overlay._zone_at(gauge_center).is_empty(), "MAT maintenance selects art only")
+	check(service.open_maintenance_target("ID-01") and not service_overlay.action_available("INSPECT", "ID-01") and not service_overlay.action_available("REPAIR", "ID-01"), "Service drone uses read-only shared maintenance popup")
+	check(service_overlay._details.faults.is_empty() and service_overlay._details.integrated.is_empty() and Rect2(Vector2.ZERO, service_overlay.size).encloses(service_overlay._popup_rect()), "Service maintenance does not invent diagnosis or tooling and popup fits")
+	app._dispatch(7)
+	check(service.maintenance_active() and service_overlay.selected_target.is_empty(), "Service BACK closes maintenance popup first")
+	app._set_maintenance_mode(false)
+	_tap_button_signals(slot)
 	# Held command must not retarget a different selection on release.
 	retrieve.button_down.emit()
 	_tap_button_signals(service.hit_buttons["IBAY-01:slot:1"])
@@ -3340,7 +3698,7 @@ func _test_service_center() -> void:
 	_tap_button_signals(retrieve)
 	check(state.logistics.drone_docked_state("ID-02") == "RETRIEVING" and state.elapsed_seconds() == 0, "Service center validated retrieval")
 	service._rebuild_render_cache()
-	check(_service_art_tints(service, 1, 0) == [service._color("muted")] and _service_has_caption(service, "RETRIEVAL") and _service_has_caption(service, "ASSIGNED 06/06  DOCKED 05"), "Service center repair drone departure updates retained silhouette and header")
+	check(_service_art_tints(service, 1, 0) == [service._color("muted")] and _service_has_caption(service, "RECOVERING") and _service_has_caption(service, "ASSIGNED 06/06  DOCKED 05"), "Service center repair drone departure updates retained silhouette and header")
 	_tap_button_signals(slot)
 	_tap_button_signals(abandon)
 	_tap_button_signals(abandon)
@@ -3349,10 +3707,17 @@ func _test_service_center() -> void:
 	check(service.selected_id == "IBAY-01:slot:0", "Service center construction slot selected")
 	service._rebuild_render_cache()
 	check(_service_art_tints(service, 0, 0) == [service._color("muted")] and _service_has_caption(service, "BAY: EMPTY") and _service_has_caption(service, "BUILDING"), "Service center reserved slot displays construction rather than deployed identity")
+	app._set_maintenance_mode(true)
+	var reserved_center := service._offset + ServiceCenterPage.slot_rect(0, 0).get_center() * service._scale
+	check(service._maintenance._zone_at(reserved_center).get("target") == Logistics.INSPECTION_BAY, "Reserved construction slot resolves to its bay")
+	check(service.open_maintenance_target("ID-02"), "Away observed drone remains selectable")
 	state.electrical.set_connected("FDR-03", false)
 	state.refresh_communications_power()
 	app._refresh_overview()
+	check(service._maintenance.selected_target.is_empty() and service._maintenance._zone_at(reserved_center).get("target") == Logistics.INSPECTION_BAY, "Lost bay telemetry clears drone selection but retains assembly")
+	app._set_maintenance_mode(false)
 	check(service.selected_id.is_empty() and not service._readings.bays[Logistics.INSPECTION_BAY].has("slots") and abandon.disabled and retrieve.disabled, "Service center outage blanks state and revokes commands")
+	check(not service._readings.operations.has("routine") and not service._readings.operations.has("active") and not service._readings.operations.has("queued"), "Unavailable reporting does not manufacture zero service counts")
 	service._rebuild_render_cache()
 	check(_service_art_tints(service, 0, 0).is_empty() and _service_art_tints(service, 1, 0).is_empty() and _service_has_caption(service, "ASSIGNED —/06  DOCKED —"), "Service center outage does not assert occupancy or show drone art")
 	var after := state.export_state()
@@ -3384,7 +3749,7 @@ func _test_service_center() -> void:
 			var workspace: Rect2 = shell.content.get_global_rect()
 			for button in panel.hit_buttons.values():
 				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
-			check(panel.hit_buttons.size() == 26 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
+			check(panel.hit_buttons.size() == 23 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
 			panel._rebuild_render_cache()
 			check(panel._draw_regions.size() == 5 and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center retains regional geometry separately from native overlays")
 			for region in panel._draw_regions:
@@ -3437,8 +3802,10 @@ func _test_service_center() -> void:
 				var expected_rect := ServiceCenterPage.header_rect(header_index, panel.size.x)
 				check(header_hit.position.is_equal_approx(expected_rect.position * header_factor) and header_hit.size.is_equal_approx(expected_rect.size * header_factor), "Service center header hit follows width-anchored drawing")
 			check(panel._offset.y + ServiceCenterPage.BAY_RECTS[0].position.y * panel._scale >= ServiceCenterPage.HEADER_HEIGHT * header_factor, "Service center height-fitted body clears anchored header")
-			check(not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]) and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[2]), "Service center annunciator clears adjacent header keys")
-			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.DIAGNOSTIC_PLACEHOLDER == "NO DATA", "Service center diagnostics explicitly unassessed")
+			check(ServiceCenterPage.HEADER_KEYS.size() == 2 and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]), "Service center retains only diagnostic and schedule header keys")
+			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.diagnostic_status({}) == "NO DATA", "Service center diagnostics distinguish unavailable observations")
+			check(_service_has_caption(panel, "DEL / DEMAND") and _service_has_caption(panel, "UNSERVED"), "Service header includes aggregate supplied and unserved power")
+			check(not ServiceCenterPage.HEADER_RECTS[1].intersects(LogisticsPage.SUMMARY_RECTS[1]), "Service schedule leaves room for power fields")
 			for cell_index in range(ServiceCenterPage.DIAGNOSTIC_NAMES.size()):
 				var cell := ServiceCenterPage.diagnostic_cell_rect(cell_index)
 				check(diagnostic_rect.grow(0.01).encloses(cell), "Service center diagnostic cell inside register")
@@ -3855,9 +4222,16 @@ func _test_warehouse() -> void:
 		and WarehousePage.inventory_quantity_text({"available": false, "capacity": 100}) == WarehousePage.UNKNOWN + " / 100"
 		and WarehousePage.inventory_quantity_text({"available": true, "stored": 0, "capacity": 100}) == "000 / 100",
 		"Warehouse central inventory distinguishes exact stored stock and unavailable telemetry")
+	check(WarehousePage.transfer_phase({}) == "NO DATA" and WarehousePage.transfer_phase({"reporting": true, "phase": "RETURN PREPARATION"}) == "PREPARING", "Warehouse transfer captions preserve unavailable and preparation distinctions")
+	check(WarehousePage.staging_segments({"ELECTRICAL": 3, "MECHANICAL": 2}) == [[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 2], [1, 0, 2]], "Mixed staging renders exact category composition without rounding occupied cells")
+	check(view._readings.racks[0].inbound == 0 and view._readings.racks[0].outbound == 0 and view._readings.racks[0].emergency_reserved == 0, "Warehouse initial inventory separates commitments and emergency reservations")
 	for i in range(2):
+		var transfer: Rect2 = WarehousePage.TRANSFER_PANELS[i]
+		check(not transfer.intersects(WarehousePage.STATIONS[i]) and transfer.end.y < WarehousePage.RAIL_Y[0] and not transfer.intersects(WarehousePage.DOCK_RECTS[i]), "Warehouse transfer registers clear physical assemblies and rails")
 		var panel: Rect2 = WarehousePage.PANELS[i]
 		check(not panel.intersects(WarehousePage.INVENTORY_PANEL)
+			and WarehousePage.HANDLER_CONTROL.size == WarehousePage.DOCK_CONTROL.size
+			and not WarehousePage.HANDLER_CONTROL.intersects(WarehousePage.DOCK_CONTROL)
 			and panel.encloses(view._hits["command:" + WarehousePage.Model.Inventory.HANDLERS[i]])
 			and panel.encloses(view._hits["command:" + WarehousePage.Model.DOCKS[i]]),
 			"Warehouse compact handler controls remain inside independent panels")
@@ -3965,6 +4339,24 @@ func _test_warehouse() -> void:
 	_tap_button_signals(control)
 	check(original.warehouse.export_state() == initial.warehouse, "Warehouse independent enable/disable returns owner to baseline")
 	check(view._dock_engaged == [true, true], "Warehouse restored idle handler re-engages its dock art")
+	# Parked handlers have a nested physical hit region as well as a stable
+	# panel target. The outer dock remains independently selectable.
+	app._set_maintenance_mode(true)
+	var parked_overlay = view._maintenance
+	var parked_snapshot := original.export_state()
+	for index in range(2):
+		var origin: Vector2 = parked_overlay.get_global_rect().position + parked_overlay._origin()
+		var scale: float = parked_overlay._factor()
+		var handler: String = WarehousePage.Model.Inventory.HANDLERS[index]
+		var dock: String = WarehousePage.Model.DOCKS[index]
+		_comms_click(origin + WarehousePage.dock_bay_rect(index).get_center() * scale)
+		check(parked_overlay.selected_target == handler and parked_overlay.selected_key == "panel:" + handler, "Parked handler artwork selects canonical handler target")
+		parked_overlay.close_popup()
+		_comms_click(origin + (WarehousePage.dock_art_rect(index).position + Vector2(10, 26)) * scale)
+		check(parked_overlay.selected_target == dock, "Exposed dock body selects dock rather than nested handler")
+		parked_overlay.close_popup()
+	check(original.export_state() == parked_snapshot, "Parked handler/dock selections do not mutate simulation")
+	app._set_maintenance_mode(false)
 	# Preserve the original live station through the existing test-session boundary.
 	var before_test := original.export_state()
 	app._dispatch(6)
@@ -4350,6 +4742,50 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
 		"Warehouse dual recovery restores original station exactly")
+	# Both material presets must pass the real DEBUG action gate, not
+	# merely a direct StationSession fixture call.
+	var handler_started: bool = _press_config_button(app, "HANDLER PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_material_recovery" and session.state != original
+	check(handler_started, "HANDLER PARTS button opens isolated live warehouse")
+	if handler_started:
+		await process_frame
+		var handler_fixture: Dictionary = session.state.warehouse.export_state()
+		check(handler_fixture.replacement_required and handler_fixture.faults["HND-01"] and handler_fixture.faults["DSP-01"] and handler_fixture.faults["STG-03"] and handler_fixture.enabled["DSP-01"] and handler_fixture.accessible["MECHANICAL"], "HANDLER PARTS launches repairable physical faults without availability overrides")
+		check(app.shell.time_status.text.begins_with("TEST / ") and not session.is_config_paused(), "HANDLER PARTS resumes with global test marker")
+		session.advance(float(WarehousePage.Model.LOCAL_INSPECTION_SECONDS))
+		view = app._logistics_page
+		app._set_maintenance_mode(true)
+		var handler_overlay = view._maintenance
+		var handler_point: Vector2 = handler_overlay.get_global_rect().position + handler_overlay._origin() + WarehousePage.dock_bay_rect(0).get_center() * handler_overlay._factor()
+		_comms_click(handler_point)
+		check(handler_overlay.selected_target == "HND-01" and handler_overlay.action_available("EMERGENCY", "HND-01"), "Parked failed handler can be selected and emergency delivery authorized")
+		app._set_maintenance_mode(false)
+		app._dispatch(6)
+		app._open_debug_view()
+		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "HANDLER PARTS restores suspended station")
+	var depot_started: bool = _press_config_button(app, "DEPOT PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_depot_recovery" and session.state != original
+	check(depot_started, "DEPOT PARTS button opens isolated depot fallback fixture")
+	if depot_started:
+		var depot_fixture: Dictionary = session.state.warehouse.export_state()
+		check(session.state.warehouse.reclamation_capacity_inputs().stored["MECHANICAL"] == 0 and depot_fixture.faults["RCV-01"] and depot_fixture.faults["DSP-01"] and depot_fixture.faults["STG-03"] and depot_fixture.enabled["RCV-01"] and depot_fixture.enabled["DSP-01"] and depot_fixture.accessible["MECHANICAL"], "Depot fixture starts with empty rack and repairable receiving, dispatch and rack faults")
+		check(session.state.logistics_material_reading().get("operational", false), "Depot fixture does not permanently disable MAT-01")
+		app._dispatch(6)
+		app._open_debug_view()
+		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "DEPOT PARTS restores suspended station")
+	var material_started: bool = _press_config_button(app, "MAT. TRANSFER") and app.page == ServiceCenterPage.SERVICE and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
+	check(material_started, "MAT. TRANSFER button opens isolated live material instrument")
+	if material_started:
+		await process_frame
+		check(session.state.material_order.has_order() and not session.state.material_order.is_repair_order() and not session.is_config_paused(), "MAT. TRANSFER launches actual controlled fulfillment")
+		var mat: ServiceCenterPage = app._logistics_page
+		var reading: Dictionary = session.state.logistics_material_reading()
+		var lanes: Dictionary = reading.get("lanes", {})
+		check(lanes.get("inbound", {}).get("planned", 0) > 0 and lanes.get("inbound", {}).get("units", -1) == 0 and lanes.get("return", {}).get("phase") == "IDLE", "MAT. TRANSFER displays planned but not yet loaded inbound material and idle return")
+		mat._rebuild_render_cache()
+		check(_service_has_caption(mat, "INBOUND") and _service_has_caption(mat, "RETURN") and _service_has_caption(mat, "WAREHOUSE"), "Main instrument renders both material lanes and warehouse link")
+		check(ServiceCenterPage.MATERIAL_ART.get_width() == ServiceCenterPage.MATERIAL_ART.get_height() and ServiceCenterPage.MATERIAL_RECT.encloses(ServiceCenterPage.MATERIAL_ART_RECT), "MAT-01 square art fits between lane readouts")
+		app._dispatch(6)
+		app._open_debug_view()
+		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "MAT. TRANSFER restores suspended station")
 	app.queue_free()
 	await process_frame
 
@@ -4506,6 +4942,144 @@ func _test_graphics_isolation_uncapped_completion() -> void:
 		app._finish_graphics_isolation("")
 		check(app.station_session.state == original and original.export_state() == initial and app._profile_result.case == "logistics_presentation" and not app._profile_result.interrupted, "Isolation completion restores original station")
 		check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit and app._profile_result.original_max_fps_restored, "Isolation completion preserves preexisting uncapped override")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_benchmark() -> void:
+	var runner := GraphicsIsolation.new(true)
+	check(runner.case_count() == 16 and runner.warmup_us() == 2000000 and runner.sample_us() == 10000000, "Logistics bench covers nominal and active workloads at both rates")
+	var unique := {}
+	for i in range(runner.case_count()):
+		var spec := runner.current()
+		unique[spec.id] = true
+		runner.begin(0)
+		check(not runner.tick(runner.warmup_us(), 0), "Bench starts sample after warmup")
+		for frame in range(1, 21):
+			check(runner.tick(runner.warmup_us() + frame * 500000, floori(float(frame * int(spec.rate)) / 2.0)) == (frame == 20), "Bench sample duration")
+	check(runner.complete() and unique.size() == 16 and runner.rows[-1].advanced_seconds == 50, "Bench records unique cases and measured simulation advancement")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, true), "Logistics bench opens detached station")
+	if app._graphics_isolation != null:
+		check(Engine.max_fps == cap and app.page == "logistics" and app.station_session.time_rate() == 1, "Bench retains host cap and starts nominal overview")
+		# Exercise each active fixture and its 5x counterpart without a wall
+		# clock wait; failure must stop rather than silently sample idle.
+		for index in [1, 3, 5, 7, 9, 11, 13, 15]:
+			if app._graphics_isolation == null:
+				break
+			app._graphics_isolation.index = index
+			app._begin_graphics_isolation_case()
+			check(app._graphics_isolation != null, "Bench active fixture accepted: " + str(index))
+			if app._graphics_isolation == null:
+				break
+			var spec: Dictionary = app._graphics_isolation.current()
+			check(app.page == spec.page and app.station_session.logistics_debug_preset() == spec.preset and app.station_session.time_rate() == spec.rate, "Bench selects exact active preset and rate")
+			if spec.preset in ["mixed", "material_fulfillment"]:
+				check(app._logistics_bench_start_observation.travel.size() >= 2, "Bench dispatches real observed retrieval missions")
+		if app._graphics_isolation != null:
+			app._dispatch(7)
+		check(app._profile_result.mode == "logistics_benchmark" and app._profile_result.interrupted and app._profile_result.original_station_restored and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap, "Bench cancellation restores exact original station and cap")
+		check(ProfileReport.summary(app._profile_result).contains("LOGISTICS BENCHMARK"), "Bench export has distinct report heading")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_focused_isolation() -> void:
+	var runner := GraphicsIsolation.new(false, true)
+	var plan := GraphicsIsolation.focused_cases()
+	check(plan.size() == 16 and runner.case_count() == 16 and runner.warmup_us() == 2000000 and runner.sample_us() == 10000000, "Focused isolation uses sixteen ten-second cases")
+	var pairs := {}
+	for i in range(8):
+		var first: Dictionary = plan[i]
+		var second: Dictionary = plan[15 - i]
+		var key := str(first.page) + ":" + str(first.frozen)
+		pairs[key] = true
+		check(first.repeat == 1 and second.repeat == 2 and first.page == second.page and first.frozen == second.frozen and first.omit == "none" and second.omit == "none", "Focused isolation reverses identical production page/mode pairs")
+	check(pairs.size() == 8, "Focused isolation covers four pages normal and frozen")
+	for i in range(runner.case_count()):
+		var spec := runner.current()
+		runner.begin(0)
+		check(not runner.tick(runner.warmup_us(), 0), "Focused isolation starts after warmup")
+		for frame in range(1, 21):
+			check(runner.tick(runner.warmup_us() + frame * 500000, 0 if spec.frozen else floori(float(frame) / 2.0)) == (frame == 20), "Focused isolation sample duration")
+	check(runner.complete(), "Focused isolation validates advancement and freeze")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, false, true), "Focused isolation opens detached fixture")
+	if app._graphics_isolation != null:
+		check(Engine.max_fps == 0 and app.page == "logistics" and not app.station_session.is_config_paused(), "Focused isolation uncaps normal overview")
+		app._graphics_isolation.index = 1
+		app._begin_graphics_isolation_case()
+		check(app.station_session.is_config_paused() and app.station_session.state.export_state() == app._graphics_isolation_baseline, "Focused isolation freezes exact restored snapshot")
+		app.station_session.advance(5.0)
+		check(app.station_session.state.export_state() == app._graphics_isolation_baseline, "Focused frozen fixture never advances")
+		app._dispatch(7)
+		check(app._profile_result.mode == "logistics_isolation" and app._profile_result.interrupted and app._profile_result.original_station_restored and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap, "Focused cancellation restores exact original station and cap")
+		check(ProfileReport.summary(app._profile_result).contains("LOGISTICS ISOLATION"), "Focused isolation distinct report")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_timing() -> void:
+	var runner := GraphicsIsolation.new(true, false, true)
+	check(runner.case_count() == 16, "Timing covers eight workload pairs")
+	var plan := GraphicsIsolation.timing_cases()
+	for i in range(0, plan.size(), 2):
+		var a: Dictionary = plan[i]
+		var b: Dictionary = plan[i + 1]
+		check(a.page == b.page and a.preset == b.preset and a.rate == b.rate and a.instrumented != b.instrumented, "Timing pairs share actual fixture and rate")
+	for i in range(runner.case_count()):
+		var spec := runner.current()
+		runner.begin(0)
+		check(runner.sampling_profiler() == null, "Timing warmup is uninstrumented")
+		runner.tick(runner.warmup_us(), 0)
+		var capture := runner.sampling_profiler()
+		check((capture != null) == spec.instrumented, "Only timed sample exposes capture")
+		if capture != null:
+			capture.begin_scope("fixture.scope")
+			capture.end_scope()
+		for frame in range(1, 21):
+			runner.tick(runner.warmup_us() + frame * 500000, floori(float(frame * int(spec.rate)) / 2.0))
+		check(runner.rows[-1].has("profile") == spec.instrumented, "Only instrumented case exports scopes")
+	check(runner.complete(), "Timing sequence completes")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, true, false, true), "Timing opens detached station")
+	if app._graphics_isolation != null:
+		app._graphics_isolation.index = 1
+		app._begin_graphics_isolation_case()
+		var capture_start := Time.get_ticks_usec() + GraphicsIsolation.BENCH_WARMUP_US
+		app._graphics_isolation.tick(capture_start, app.station_session.state.elapsed_seconds())
+		app._sync_graphics_timing_capture()
+		check(app.station_session.state.profiler != null and app._active_presentation_profiler() == app.station_session.state.profiler, "Timed sample attaches same owner and presentation capture")
+		app.station_session.advance(1.0)
+		var measured: Dictionary = app.station_session.state.profiler.report()
+		check(measured.steps.count > 0 and not measured.scopes.is_empty(), "Timing records actual advancement scopes")
+		var detached: State = app.station_session.state
+		app._dispatch(7)
+		check(detached.profiler == null and original.profiler == null and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap and app._profile_result.mode == "logistics_timing", "Timing cancellation detaches and restores original station")
 	app.queue_free()
 	await process_frame
 

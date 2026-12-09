@@ -25,6 +25,9 @@ var _tie_welded := false
 var _topology_reconcile_pending := false
 var _tie_commanded_closed := false
 const TIE_SERVICE_TARGET := "BT-01"
+const TIE_REPAIR_CATEGORY := "ELECTRICAL"
+const TIE_REPAIR_UNITS := 5 # Provisional contact-assembly replacement cost.
+const TIE_RECOVERED_UNITS := 5 # Damaged electrical units from the removed assembly.
 const TIE_WELD_FINDING := "CONTACT WELDED CLOSED"
 const TIE_CLEAR_FINDING := "NO WELD DETECTED"
 # Received evidence is historical and never derived from latent condition.
@@ -212,6 +215,13 @@ func tie_service_condition() -> String:
 # Equipment authorization uses received diagnosis, not hidden fault truth.
 # A successful received repair supersedes that diagnosis for dispatch
 # purposes; a new inspection can authorize another repair.
+# The equipment owner defines the applicable procedure and its provisional
+# material cost from received evidence, never from inferred mismatch.
+func tie_repair_requirement() -> Dictionary:
+	if tie_service_condition() != "WELD REPORTED":
+		return {}
+	return {"category": TIE_REPAIR_CATEGORY, "units": TIE_REPAIR_UNITS, "diagnosis_at": _tie_inspection.acquired_at}
+
 func service_authorization(kind: String, target: String, _now: int) -> bool:
 	if target != TIE_SERVICE_TARGET:
 		return false
@@ -350,6 +360,12 @@ func consumer_delivered_kw(id: String) -> float:
 	var consumer := _find_consumer(id)
 	assert(not consumer.is_empty(), "Unknown installed electrical consumer: " + id)
 	return consumer.delivered_kw
+
+# Demand actually submitted to the current solved electrical boundary.
+func consumer_requested_kw(id: String) -> float:
+	var consumer := _find_consumer(id)
+	assert(not consumer.is_empty(), "Unknown installed electrical consumer: " + id)
+	return consumer.requested_kw
 
 # Operator configuration; an installed selector moves exactly one consumer
 # atomically (break-before-make, no modeled transient or dual bus path).

@@ -1,0 +1,97 @@
+MERIDIAN // LOGISTICS TIMING
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev e4e4fbe0e5a0ef044292d58be62446939adca1a2
+GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / gl_compatibility / opengl3_angle / window (1366, 768) / cap 60 / VSync 0
+Original effective cap: 60 / restored: true (0 = uncapped; saved preference unchanged)
+Interrupted: false / original station restored: true / 
+Fixture: fresh station / per-case debug preset. 2.0 s warmup / 10.0 s sample. Paired instrumented/plain sampling.
+Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.
+CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)
+logistics_reclamation_nominal_1x_plain | 55.73 | 17.27 / 19.90 / 35.43 / 38.86 | 10 | 267.0 / 3753.0
+logistics_reclamation_nominal_1x_timed | 54.81 | 17.52 / 21.51 / 36.55 / 38.86 | 10 | 267.0 / 3753.0
+logistics_reclamation_active_1x_timed | 52.80 | 18.43 / 20.63 / 38.81 / 43.87 | 10 | 274.3 / 3876.8
+logistics_reclamation_active_1x_plain | 52.80 | 18.27 / 20.25 / 40.04 / 47.01 | 10 | 274.3 / 3876.9
+logistics_service_nominal_1x_plain | 50.90 | 18.96 / 21.27 / 42.66 / 50.77 | 10 | 313.6 / 3362.4
+logistics_service_nominal_1x_timed | 50.73 | 19.15 / 20.90 / 46.03 / 53.10 | 10 | 313.6 / 3362.4
+logistics_service_active_1x_timed | 51.96 | 18.63 / 20.53 / 43.42 / 45.02 | 10 | 310.0 / 3262.9
+logistics_service_active_1x_plain | 51.67 | 18.90 / 20.73 / 41.32 / 43.45 | 10 | 310.0 / 3262.9
+logistics_reclamation_nominal_5x_plain | 47.48 | 18.44 / 39.61 / 41.06 / 41.58 | 50 | 267.0 / 3753.0
+logistics_reclamation_nominal_5x_timed | 47.79 | 18.33 / 38.38 / 41.22 / 42.81 | 50 | 267.0 / 3753.0
+logistics_reclamation_active_5x_timed | 47.47 | 18.42 / 38.56 / 42.17 / 44.22 | 50 | 270.1 / 3819.6
+logistics_reclamation_active_5x_plain | 47.48 | 18.50 / 38.22 / 41.93 / 44.30 | 50 | 270.1 / 3819.6
+logistics_service_nominal_5x_plain | 46.80 | 18.79 / 42.26 / 48.75 / 51.97 | 50 | 310.0 / 3333.5
+logistics_service_nominal_5x_timed | 46.09 | 18.83 / 44.63 / 50.21 / 53.32 | 50 | 310.1 / 3334.2
+logistics_service_active_5x_timed | 46.96 | 18.71 / 42.46 / 44.65 / 53.48 | 50 | 309.4 / 3247.5
+logistics_service_active_5x_plain | 47.03 | 18.91 / 41.39 / 42.82 / 51.73 | 50 | 309.4 / 3247.5
+Adjacent identical fixture pairs alternate instrumentation order. Only timed cases attach scopes during sampling. Full scope/step/graphics profiles in JSON; exclusive sums do not represent total CPU/GPU work.
+logistics_reclamation_nominal_1x_timed: step p95 11.577 ms / max 11.577 ms
+  ui.reclamation.draw.ObservedRegisters: 10 calls, exclusive 63.374 ms total, inclusive max 7.182 ms
+  station.demand: 20 calls, exclusive 41.069 ms total, inclusive max 3.062 ms
+  ui.reclamation.readings: 10 calls, exclusive 21.566 ms total, inclusive max 2.402 ms
+  electrical.diagnostics: 10 calls, exclusive 12.615 ms total, inclusive max 1.491 ms
+  network.invalidate_local: 40 calls, exclusive 10.612 ms total, inclusive max 0.435 ms
+  station.readiness: 20 calls, exclusive 10.157 ms total, inclusive max 0.600 ms
+  station.step: 10 calls, exclusive 4.031 ms total, inclusive max 11.577 ms
+  station.alerts: 10 calls, exclusive 3.369 ms total, inclusive max 0.451 ms
+logistics_reclamation_active_1x_timed: step p95 12.388 ms / max 12.388 ms
+  ui.reclamation.draw.MaterialTraces: 538 calls, exclusive 100.781 ms total, inclusive max 1.263 ms
+  ui.reclamation.draw.ObservedRegisters: 10 calls, exclusive 77.802 ms total, inclusive max 9.473 ms
+  station.demand: 20 calls, exclusive 38.672 ms total, inclusive max 4.830 ms
+  ui.reclamation.readings: 10 calls, exclusive 16.997 ms total, inclusive max 2.154 ms
+  electrical.diagnostics: 10 calls, exclusive 12.905 ms total, inclusive max 1.464 ms
+  station.readiness: 20 calls, exclusive 10.556 ms total, inclusive max 0.718 ms
+  electrical.solve: 6 calls, exclusive 6.795 ms total, inclusive max 1.318 ms
+  station.step: 10 calls, exclusive 4.255 ms total, inclusive max 12.388 ms
+logistics_service_nominal_1x_timed: step p95 10.966 ms / max 10.966 ms
+  ui.service.geometry.refresh: 10 calls, exclusive 102.830 ms total, inclusive max 11.557 ms
+  station.demand: 20 calls, exclusive 45.857 ms total, inclusive max 3.080 ms
+  ui.service.text.draw: 21 calls, exclusive 39.529 ms total, inclusive max 2.249 ms
+  electrical.diagnostics: 10 calls, exclusive 12.284 ms total, inclusive max 1.500 ms
+  station.readiness: 20 calls, exclusive 10.767 ms total, inclusive max 0.618 ms
+  ui.service.readings: 10 calls, exclusive 10.552 ms total, inclusive max 1.309 ms
+  station.step: 10 calls, exclusive 3.997 ms total, inclusive max 10.966 ms
+  ui.service.replay.regional: 1 calls, exclusive 3.697 ms total, inclusive max 3.697 ms
+logistics_service_active_1x_timed: step p95 10.084 ms / max 10.084 ms
+  ui.service.geometry.refresh: 10 calls, exclusive 89.258 ms total, inclusive max 9.748 ms
+  station.demand: 20 calls, exclusive 43.118 ms total, inclusive max 2.865 ms
+  ui.service.text.draw: 20 calls, exclusive 33.725 ms total, inclusive max 2.183 ms
+  electrical.diagnostics: 10 calls, exclusive 12.109 ms total, inclusive max 1.237 ms
+  ui.service.readings: 10 calls, exclusive 11.946 ms total, inclusive max 1.255 ms
+  station.readiness: 20 calls, exclusive 10.510 ms total, inclusive max 0.608 ms
+  station.step: 10 calls, exclusive 4.020 ms total, inclusive max 10.084 ms
+  network.advance: 10 calls, exclusive 3.279 ms total, inclusive max 0.596 ms
+logistics_reclamation_nominal_5x_timed: step p95 12.600 ms / max 13.154 ms
+  ui.reclamation.draw.ObservedRegisters: 50 calls, exclusive 334.761 ms total, inclusive max 8.429 ms
+  station.demand: 100 calls, exclusive 229.656 ms total, inclusive max 5.070 ms
+  ui.reclamation.readings: 50 calls, exclusive 112.827 ms total, inclusive max 3.339 ms
+  electrical.diagnostics: 50 calls, exclusive 78.737 ms total, inclusive max 2.281 ms
+  station.readiness: 100 calls, exclusive 56.417 ms total, inclusive max 1.093 ms
+  station.step: 50 calls, exclusive 24.011 ms total, inclusive max 13.154 ms
+  ui.reclamation.refresh: 50 calls, exclusive 20.228 ms total, inclusive max 0.960 ms
+  station.alerts: 50 calls, exclusive 15.999 ms total, inclusive max 0.627 ms
+logistics_reclamation_active_5x_timed: step p95 15.325 ms / max 16.018 ms
+  ui.reclamation.draw.ObservedRegisters: 50 calls, exclusive 329.485 ms total, inclusive max 8.806 ms
+  station.demand: 100 calls, exclusive 237.870 ms total, inclusive max 8.279 ms
+  ui.reclamation.readings: 50 calls, exclusive 103.303 ms total, inclusive max 2.473 ms
+  electrical.diagnostics: 50 calls, exclusive 63.012 ms total, inclusive max 1.757 ms
+  station.readiness: 100 calls, exclusive 53.106 ms total, inclusive max 0.844 ms
+  electrical.solve: 23 calls, exclusive 24.985 ms total, inclusive max 1.422 ms
+  ui.reclamation.draw.MaterialTraces: 154 calls, exclusive 20.080 ms total, inclusive max 1.000 ms
+  station.step: 50 calls, exclusive 20.034 ms total, inclusive max 16.018 ms
+logistics_service_nominal_5x_timed: step p95 12.204 ms / max 12.903 ms
+  ui.service.geometry.refresh: 50 calls, exclusive 450.346 ms total, inclusive max 11.142 ms
+  station.demand: 100 calls, exclusive 295.342 ms total, inclusive max 4.579 ms
+  ui.service.text.draw: 112 calls, exclusive 183.235 ms total, inclusive max 2.227 ms
+  electrical.diagnostics: 50 calls, exclusive 60.734 ms total, inclusive max 1.456 ms
+  station.readiness: 100 calls, exclusive 52.091 ms total, inclusive max 0.701 ms
+  ui.service.readings: 50 calls, exclusive 51.280 ms total, inclusive max 1.182 ms
+  station.step: 50 calls, exclusive 20.727 ms total, inclusive max 12.903 ms
+  network.advance: 50 calls, exclusive 15.831 ms total, inclusive max 0.671 ms
+logistics_service_active_5x_timed: step p95 10.367 ms / max 11.174 ms
+  ui.service.geometry.refresh: 50 calls, exclusive 436.796 ms total, inclusive max 11.269 ms
+  station.demand: 100 calls, exclusive 212.501 ms total, inclusive max 3.177 ms
+  ui.service.text.draw: 106 calls, exclusive 163.361 ms total, inclusive max 2.165 ms
+  electrical.diagnostics: 50 calls, exclusive 63.544 ms total, inclusive max 2.053 ms
+  ui.service.readings: 50 calls, exclusive 60.783 ms total, inclusive max 1.560 ms
+  station.readiness: 100 calls, exclusive 52.848 ms total, inclusive max 0.742 ms
+  station.step: 50 calls, exclusive 20.122 ms total, inclusive max 11.174 ms
+  station.alerts: 50 calls, exclusive 16.163 ms total, inclusive max 0.573 ms

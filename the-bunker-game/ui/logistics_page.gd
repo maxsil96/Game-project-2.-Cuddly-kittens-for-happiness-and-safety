@@ -22,11 +22,10 @@ const DESCRIPTIONS := {
 	"logistics_service": ["Coordinates shared inspection and physical maintenance.", "Houses, maintains and dispatches service units."]
 }
 const CANVAS := Vector2(960, 440)
-# Keep overview chrome independent of the height-fitted schematic, using
-# the same header and bottom-rule language as ELECTRICAL.
+# Keep the overview header independent of the height-fitted schematic.
 const OVERVIEW_HEADER_HEIGHT := 38.0
-const OVERVIEW_FOOTER_HEIGHT := 28.0
-const OVERVIEW_FOOTER_Y := CANVAS.y - OVERVIEW_FOOTER_HEIGHT
+# Station-facing guideways and registers share a single authored boundary.
+const STATION_BOUNDARY_Y := 356.0
 const FACILITY_RECTS := [Rect2(12, 112, 280, 178), Rect2(340, 112, 280, 178), Rect2(668, 112, 280, 178)]
 const FACILITY_HEADER_HEIGHT := 24.0
 const ART_SIZE := Vector2(156, 80)
@@ -37,20 +36,42 @@ const ART := [
 	preload("res://assets/illustrations/logistics_warehouse.svg"),
 	preload("res://assets/illustrations/logistics_service.svg")
 ]
-# One shared set of directed centerlines for static tracks and moving glyphs.
-# 0 = overhead cargo, 1 = floor cargo, 2 = service unit.
+# Directed centerlines are shared by retained tracks and moving glyphs.
+# 0 = cargo carrier, 1 = legacy floor cart, 2 = drone, 3 = abstract material.
+# Keep the six original index identities; add reverse paths without drawing
+# a second track over a shared bidirectional emergency guideway.
 const ROUTE_POINTS := [
-	[Vector2(160, 80), Vector2(160, 112)],
+	[Vector2(385, 56), Vector2(122, 56), Vector2(110, 68), Vector2(110, 112)],
 	[Vector2(292, 211), Vector2(340, 211)],
 	[Vector2(620, 211), Vector2(668, 211)],
-	[Vector2(158, 332), Vector2(158, 290)],
-	[Vector2(746, 290), Vector2(746, 332)],
-	[Vector2(854, 332), Vector2(854, 290)]
+	[Vector2(158, STATION_BOUNDARY_Y), Vector2(158, 290)],
+	[Vector2(746, 290), Vector2(746, STATION_BOUNDARY_Y)],
+	[Vector2(854, STATION_BOUNDARY_Y), Vector2(854, 290)],
+	[Vector2(668, 252), Vector2(620, 252)],
+	[Vector2(668, 164), Vector2(620, 164)],
+	[Vector2(620, 164), Vector2(668, 164)],
+	[Vector2(820, 112), Vector2(820, 68), Vector2(808, 56), Vector2(575, 56)],
+	[Vector2(575, 56), Vector2(808, 56), Vector2(820, 68), Vector2(820, 112)],
+	[Vector2(740, 112), Vector2(740, 87), Vector2(728, 75), Vector2(575, 75)],
+	[Vector2(220, 112), Vector2(220, 87), Vector2(232, 75), Vector2(385, 75)]
 ]
-const ROUTE_KINDS := [0, 0, 0, 1, 2, 2]
+const ROUTE_KINDS := [3, 0, 0, 2, 2, 2, 0, 2, 2, 2, 2, 3, 3]
+const STRATEGIC_FEED_ROUTE := 0
 const STOCK_ROUTE := 1
+const MAT_SUPPLY_ROUTE := 2
+const SCRAP_ROUTE := 3
 const SERVICE_OUT_ROUTE := 4
 const SERVICE_RETURN_ROUTE := 5
+const MAT_RETURN_ROUTE := 6
+const RACK_OUT_ROUTE := 7
+const RACK_RETURN_ROUTE := 8
+const DEPOT_OUT_ROUTE := 9
+const DEPOT_RETURN_ROUTE := 10
+const USABLE_DIVERSION_ROUTE := 11
+const SCRAP_DIVERSION_ROUTE := 12
+const SHARED_REVERSE_ROUTES := [RACK_RETURN_ROUTE, DEPOT_RETURN_ROUTE]
+const LIVE_DRONE_ROUTES := [SERVICE_OUT_ROUTE, SERVICE_RETURN_ROUTE, SCRAP_ROUTE, RACK_OUT_ROUTE, RACK_RETURN_ROUTE, DEPOT_OUT_ROUTE, DEPOT_RETURN_ROUTE]
+const LIVE_ROUTE_KEYS := ["OUT", "RETURN", "SCRAP", "RACK_OUT", "RACK_RETURN", "DEPOT_OUT", "DEPOT_RETURN"]
 # Visual timing only: longer routes travel faster, but take longer overall.
 const PREVIEW_BASE_TRAVEL := 0.65
 const PREVIEW_LONG_ROUTE_SPEED := 75.0
@@ -60,14 +81,16 @@ const PREVIEW_IDLE_SECONDS := 1.2
 const PREVIEW_IDLE_VARIATION := 0.25
 const PREVIEW_STAGGER_SECONDS := 0.37
 const GLYPH_MARGIN := 7.0
-const RAIL_HALF_WIDTH := 3.0
+const RAIL_HALF_WIDTH := 5.0
 const GUIDEWAY_HALF_WIDTH := 4.0
 const HIGHLIGHT_OFFSET := 1.0
 const HIGHLIGHT_OPACITY := 0.85
-const DEPOT_RECT := Rect2(65, 48, 190, 32)
+const DEPOT_RECT := Rect2(385, 48, 190, 32)
 const SUMMARY_RECTS := [Rect2(522, 1, 156, 34), Rect2(684, 1, 157, 34), Rect2(847, 1, 103, 34)]
-const ACTIVITY_RECT := Rect2(12, 332, 936, 68)
-const ACTIVITY_COLUMNS := [Rect2(12, 332, 312, 68), Rect2(324, 332, 312, 68), Rect2(636, 332, 312, 68)]
+const ACTIVITY_RECT := Rect2(12, STATION_BOUNDARY_Y, 936, 78)
+const ACTIVITY_COLUMNS := [Rect2(12, STATION_BOUNDARY_Y, 312, 78), Rect2(324, STATION_BOUNDARY_Y, 312, 78), Rect2(636, STATION_BOUNDARY_Y, 312, 78)]
+const REGISTER_FIRST_ROW := 34.0
+const REGISTER_ROW_STEP := 12.0
 const UNKNOWN := "—"
 var palette_id: String
 var instrument: String
@@ -82,9 +105,7 @@ var _tracks: Array = []
 var _art_rects: Array = []
 var _header_layer: Node2D
 var _body_layer: Node2D
-var _footer_layer: Node2D
 var _header_key: Array = []
-var _footer_key: Array = []
 var _glyphs: Array[TransportGlyph] = []
 var _endpoint_glows: Array[EndpointGlow] = []
 var _route_highlights: Array[RouteHighlight] = []
@@ -98,6 +119,8 @@ var _overview_stock_layer: Node2D
 var _overview_stock_glyph: TransportGlyph
 var _overview_stock_highlight: RouteHighlight
 var _overview_stock_glow: EndpointGlow
+var _extra_effect_layer: Node2D
+var _extra_effects: Dictionary = {}
 
 func _init(palette: String = "amber", destination: String = "logistics", preview: bool = false) -> void:
 	palette_id = palette
@@ -114,10 +137,9 @@ func _ready() -> void:
 		if logistics_resources == null:
 			logistics_resources = LogisticsResources.new()
 		_prepare_infrastructure()
-		# Preserve header -> body -> footer -> controls -> live overlay order.
+		# Preserve header -> body -> controls -> live overlay order.
 		_header_layer = _new_overview_layer("Header", "header")
 		_body_layer = _new_overview_layer("Infrastructure", "body")
-		_footer_layer = _new_overview_layer("Footer", "footer")
 		for index in range(ORDER.size()):
 			var destination: String = ORDER[index]
 			var button := CommandButton.new()
@@ -166,7 +188,9 @@ func _prepare_infrastructure() -> void:
 				"right": offset_rail(path.points, half_width),
 				"marks": route_marks(path.points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0),
 				"highlight_left": offset_rail(path.points, -edge),
-				"highlight_right": offset_rail(path.points, edge)
+				"highlight_right": offset_rail(path.points, edge),
+				"dashes": route_dashes(path.points, 6.0, 4.0),
+				"ports": route_ports(path.points, half_width + 2.0)
 			}
 			track.make_read_only()
 			tracks.append(track)
@@ -207,15 +231,15 @@ func _layout() -> void:
 	if instrument == "logistics":
 		var chrome := overview_chrome_scale(size.x)
 		var header_pixels := OVERVIEW_HEADER_HEIGHT * chrome
-		var body_height := CANVAS.y - OVERVIEW_HEADER_HEIGHT - OVERVIEW_FOOTER_HEIGHT
-		var available := maxf(0.0, size.y - header_pixels - OVERVIEW_FOOTER_HEIGHT * chrome)
+		var body_height := CANVAS.y - OVERVIEW_HEADER_HEIGHT
+		var available := maxf(0.0, size.y - header_pixels)
 		_scale = maxf(0.001, minf(size.x / CANVAS.x, available / body_height))
 		_offset = Vector2((size.x - CANVAS.x * _scale) * 0.5,
 			header_pixels + (available - body_height * _scale) * 0.5 - OVERVIEW_HEADER_HEIGHT * _scale)
 	else:
 		_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
 		_offset = (size - CANVAS * _scale) * 0.5
-	for layer in [_body_layer, _activity_layer, _live_layer, _overview_stock_layer, _live_register]:
+	for layer in [_body_layer, _activity_layer, _live_layer, _overview_stock_layer, _extra_effect_layer, _live_register]:
 		if is_instance_valid(layer):
 			_set_layer_transform(layer, _offset, _scale)
 	for index in range(ORDER.size()):
@@ -239,28 +263,22 @@ func _set_layer_transform(layer: Node2D, at: Vector2, factor: float) -> void:
 	if layer.scale != Vector2.ONE * factor:
 		layer.scale = Vector2.ONE * factor
 
-# Width determines the logical right edge; height only anchors the footer.
+# Width determines the logical right edge; height only fits the body.
 # Retain logical draw commands for equivalent layout and transform changes.
 func _sync_chrome() -> void:
-	if not is_instance_valid(_header_layer) or not is_instance_valid(_footer_layer):
+	if not is_instance_valid(_header_layer):
 		return
 	var factor := overview_chrome_scale(size.x)
 	var visible_now := factor > 0.0
 	_header_layer.visible = visible_now
-	_footer_layer.visible = visible_now
 	if not visible_now:
 		return
 	_set_layer_transform(_header_layer, Vector2.ZERO, factor)
-	_set_layer_transform(_footer_layer, Vector2(0, size.y - CANVAS.y * factor), factor)
 	var right_shift := overview_right_shift(size.x)
-	var next_header: Array = [right_shift, preview_activity]
+	var next_header: Array = [right_shift, preview_activity, _header_readings()]
 	if next_header != _header_key:
 		_header_key = next_header
 		_header_layer.queue_redraw()
-	var next_footer: Array = [right_shift]
-	if next_footer != _footer_key:
-		_footer_key = next_footer
-		_footer_layer.queue_redraw()
 
 func _color(role: String) -> Color:
 	return Palettes.color(palette_id, role)
@@ -329,14 +347,55 @@ static func route_marks(points: PackedVector2Array, half_width: float, pitch: fl
 			distance += pitch
 	return marks
 
+# Paired segments, prepared once with the other immutable geometry.
+static func route_dashes(points: PackedVector2Array, dash: float, gap: float) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for i in range(points.size() - 1):
+		var length := points[i].distance_to(points[i + 1])
+		var direction := (points[i + 1] - points[i]).normalized()
+		var at := 0.0
+		while at < length:
+			result.append(points[i] + direction * at)
+			result.append(points[i] + direction * minf(length, at + dash))
+			at += dash + gap
+	return result
+
+static func route_ports(points: PackedVector2Array, half_width: float) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for i in [0, points.size() - 1]:
+		var neighbor: int = 1 if i == 0 else i - 1
+		var normal := (points[neighbor] - points[i]).normalized().orthogonal()
+		result.append(points[i] - normal * half_width)
+		result.append(points[i] + normal * half_width)
+	return result
+
 func _draw_route(target: CanvasItem, index: int) -> void:
-	# Full-length static tracks. Direction is conveyed by actual movement.
-	var tint := _color("muted") if ROUTE_KINDS[index] == 2 else _color("border_bright")
+	if index in SHARED_REVERSE_ROUTES:
+		return
+	var kind: int = ROUTE_KINDS[index]
 	var track: Dictionary = _tracks[index]
-	target.draw_polyline(track.left, tint, 1.0, true)
-	target.draw_polyline(track.right, tint, 1.0, true)
-	if not track.marks.is_empty():
-		target.draw_multiline(track.marks, tint, 1.0, true)
+	var points := _paths[index].points
+	var muted := _color("muted")
+	var border := _color("border_bright")
+	if kind == 3:
+		# Abstract flow is a single broken trace, not a physical vehicle rail.
+		target.draw_multiline(track.dashes, muted, 1.0, true)
+	elif kind == 2:
+		# A recessed narrow guideway with a broken center reference and
+		# continuous fine edges, rather than dense diagonal hatching.
+		target.draw_polyline(points, _color("panel_alt"), 8.0, true)
+		target.draw_polyline(track.left, muted, 1.0, true)
+		target.draw_polyline(track.right, muted, 1.0, true)
+		target.draw_multiline(track.dashes, muted, 1.0, true)
+	else:
+		# Paired overhead rails with recessed web and restrained sleepers.
+		target.draw_polyline(points, muted, 13.0, true)
+		target.draw_polyline(points, _color("background"), 11.0, true)
+		target.draw_multiline(track.marks, border, 2.0, true)
+		target.draw_polyline(track.left, border, 1.5, true)
+		target.draw_polyline(track.right, border, 1.5, true)
+		target.draw_multiline(track.ports, border, 3.0, true)
+	target.draw_multiline(track.ports, muted if kind == 3 or kind == 2 else border, 1.0, true)
 
 static func fitted_art(available: Rect2, source_size: Vector2) -> Rect2:
 	var factor := minf(available.size.x / source_size.x, available.size.y / source_size.y)
@@ -359,6 +418,7 @@ func _build_activity_layer() -> void:
 		var highlight := RouteHighlight.new()
 		highlight.left = _tracks[index].highlight_left
 		highlight.right = _tracks[index].highlight_right
+		highlight.abstract_dashes = _tracks[index].dashes if ROUTE_KINDS[index] == 3 else PackedVector2Array()
 		highlight.ink = _color("accent")
 		highlight.hide()
 		_activity_layer.add_child(highlight)
@@ -459,6 +519,7 @@ func refresh_traffic(reading: Dictionary) -> void:
 		return
 	_traffic = reading.duplicate(true)
 	_sync_live_traffic()
+	_sync_chrome()
 
 func _build_live_layer() -> void:
 	_live_layer = Node2D.new()
@@ -466,7 +527,7 @@ func _build_live_layer() -> void:
 	add_child(_live_layer)
 	_live_layer.position = _offset
 	_live_layer.scale = Vector2.ONE * _scale
-	for route in [SERVICE_OUT_ROUTE, SERVICE_RETURN_ROUTE]:
+	for route in LIVE_DRONE_ROUTES:
 		var highlight := RouteHighlight.new()
 		highlight.left = _tracks[route].highlight_left
 		highlight.right = _tracks[route].highlight_right
@@ -489,22 +550,66 @@ func _build_live_layer() -> void:
 func _traffic_count(bay_id: String, field: String) -> String:
 	var bays: Dictionary = _traffic.get("bays", {})
 	var bay: Dictionary = bays.get(bay_id, {})
-	return "%02d" % int(bay[field]) if bay.get("available", false) else UNKNOWN
+	return "%02d" % int(bay[field]) if bay.get("available", false) and bay.has(field) else UNKNOWN
+
+static func _capacity_caption(reading: Dictionary, field: String, capacity: String) -> String:
+	return "%d / %d U" % [reading[field], reading[capacity]] if reading.has(field) and reading.has(capacity) else UNKNOWN
+
+static func _facility_caption(reading: Dictionary) -> String:
+	if int(reading.get("reported", 0)) == 0:
+		return "NO TELEMETRY"
+	return "%02d / %02d (%d)" % [reading.active, reading.reported, reading.total]
+
+static func _carrier_caption(reading: Dictionary) -> String:
+	if not reading.get("reporting", false):
+		return UNKNOWN
+	var phase: String = reading.get("phase", "IDLE")
+	var caption: String = {"IN TRANSIT": "TRANSIT", "WAIT RECEIPT": "WAIT", "RECEIVING": "RECEIVING", "RECEIPT PAUSED": "PAUSED"}.get(phase, phase)
+	return "%s / %d U" % [caption, int(reading.units)] if reading.has("units") else caption
 
 func _sync_live_traffic() -> void:
 	if instrument != "logistics" or not is_instance_valid(_live_register):
 		return
 	var observed := is_visible_in_tree() and not preview_activity
 	_sync_overview_stock_transfer(observed)
+	_sync_extra_effects(observed)
 	var unknown_pair := UNKNOWN + " / " + UNKNOWN
-	var values: Array[String] = [unknown_pair, unknown_pair, UNKNOWN]
+	var values: Array[String] = [unknown_pair, unknown_pair, UNKNOWN, unknown_pair]
+	var recovery: Array[String] = [UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN]
+	var distribution: Array[String] = [UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN]
+	var facilities: Array[String] = ["NO TELEMETRY", "NO TELEMETRY", "NO TELEMETRY"]
 	if observed:
 		values[0] = _traffic_count(TrafficModel.INSPECTION_BAY, "away") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "away")
 		values[1] = _traffic_count(TrafficModel.INSPECTION_BAY, "due_back") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "due_back")
 		var eta := int(_traffic.get("next_return", -1))
 		if eta >= 0:
 			values[2] = "%02d:%02d" % [floori(float(eta) / 60.0), eta % 60]
-	_live_register.set_values(values)
+		values[3] = _traffic_count(TrafficModel.INSPECTION_BAY, "docked") + " / " + _traffic_count(TrafficModel.REPAIR_BAY, "docked")
+		var plant: Dictionary = _traffic.get("recovery", {})
+		var warehouse: Dictionary = _traffic.get("distribution", {})
+		var scrap: Dictionary = _traffic.get("scrap_returns", {})
+		recovery[0] = _capacity_caption(plant, "raw", "raw_capacity")
+		recovery[1] = _capacity_caption(plant, "finished", "finished_capacity")
+		if int(plant.get("process_reported", 0)) > 0:
+			recovery[2] = "%02d / %02d" % [plant.processing, plant.process_reported]
+		if scrap.get("reporting", false):
+			var carried := 0
+			for row in scrap.get("rows", []):
+				carried += int(row.carried)
+			recovery[3] = "%02d U" % carried
+		distribution[0] = _carrier_caption(_traffic.get("stock_transfer", {}))
+		distribution[1] = _carrier_caption(_traffic.get("supply_transfer", {}))
+		distribution[2] = _carrier_caption(_traffic.get("return_transfer", {}))
+		if warehouse.has("demand"):
+			distribution[3] = "%02d U" % int(warehouse.demand)
+		facilities[0] = _facility_caption(plant)
+		facilities[1] = _facility_caption(warehouse)
+		var bays: Dictionary = _traffic.get("bays", {})
+		var reporting_bays := int(bays.get(TrafficModel.INSPECTION_BAY, {}).get("available", false)) + int(bays.get(TrafficModel.REPAIR_BAY, {}).get("available", false))
+		var mat_reporting: bool = _traffic.get("mat_reporting", false)
+		if reporting_bays > 0 or mat_reporting:
+			facilities[2] = "%d/2 BAYS / %s" % [reporting_bays, "MAT" if mat_reporting else "MAT —"]
+	_live_register.set_values(values, recovery, distribution, facilities)
 	var travel: Array = _traffic.get("travel", [])
 	var active := observed and not travel.is_empty()
 	if active and not is_instance_valid(_live_layer):
@@ -519,15 +624,18 @@ func _sync_live_traffic() -> void:
 	var active_slots := 0
 	var active_routes := 0
 	for record in travel:
-		var returning: bool = record.route == "RETURN"
+		var lane := LIVE_ROUTE_KEYS.find(record.route)
+		if lane < 0:
+			continue
 		var slot := int(record.slot)
-		var path := _paths[SERVICE_RETURN_ROUTE if returning else SERVICE_OUT_ROUTE]
+		var path := _paths[LIVE_DRONE_ROUTES[lane]]
 		var glyph := _live_glyphs[slot]
+		glyph.set_cargo(bool(record.get("cargo", false)))
 		glyph.set_recovery(bool(record.recovery))
 		var margin := 12.0 if glyph.recovery else GLYPH_MARGIN
 		path.place(glyph, lerpf(margin, path.length - margin, float(record.progress)))
 		active_slots |= 1 << slot
-		active_routes |= 1 << (1 if returning else 0)
+		active_routes |= 1 << lane
 	for slot in range(_live_glyphs.size()):
 		var visible_now := (active_slots & (1 << slot)) != 0
 		if _live_glyphs[slot].visible != visible_now:
@@ -580,6 +688,77 @@ func _sync_overview_stock_transfer(observed: bool) -> void:
 	else:
 		_overview_stock_glow.hide()
 
+# Bounded independent effect nodes, allocated only when a reported transfer
+# first needs them. Same retained glyph/edge/endpoint primitives as stock.
+func _extra_effect(route: int) -> Dictionary:
+	if _extra_effects.has(route):
+		return _extra_effects[route]
+	if not is_instance_valid(_extra_effect_layer):
+		_extra_effect_layer = Node2D.new()
+		_extra_effect_layer.name = "ObservedMaterialTraffic"
+		add_child(_extra_effect_layer)
+		_set_layer_transform(_extra_effect_layer, _offset, _scale)
+	var root := Node2D.new()
+	_extra_effect_layer.add_child(root)
+	var highlight := RouteHighlight.new()
+	highlight.left = _tracks[route].highlight_left
+	highlight.right = _tracks[route].highlight_right
+	highlight.abstract_dashes = _tracks[route].dashes if ROUTE_KINDS[route] == 3 else PackedVector2Array()
+	highlight.ink = _color("accent")
+	root.add_child(highlight)
+	var glow := EndpointGlow.new()
+	glow.ink = _color("accent")
+	root.add_child(glow)
+	var glyph := TransportGlyph.new()
+	glyph.kind = ROUTE_KINDS[route]
+	glyph.background = _color("background")
+	glyph.ink = _color("text_bright")
+	root.add_child(glyph)
+	var entry := {"root": root, "glyph": glyph, "highlight": highlight, "glow": glow}
+	_extra_effects[route] = entry
+	return entry
+
+func _sync_extra_effects(observed: bool) -> void:
+	if not observed:
+		if is_instance_valid(_extra_effect_layer):
+			_extra_effect_layer.hide()
+		return
+	var routes := {MAT_SUPPLY_ROUTE: _traffic.get("supply_transfer", {}), MAT_RETURN_ROUTE: _traffic.get("return_transfer", {})}
+	for route in routes:
+		var reading: Dictionary = routes[route]
+		var phase: String = reading.get("phase", "")
+		var active: bool = reading.get("reporting", false) and phase in ["IN TRANSIT", "RECEIVING", "WAIT RECEIPT", "RECEIPT PAUSED"]
+		if not active:
+			if _extra_effects.has(route):
+				_extra_effects[route].root.hide()
+			continue
+		var entry := _extra_effect(route)
+		entry.root.show()
+		var path := _paths[route]
+		var progress := clampf(float(reading.get("progress", 0.0)), 0.0, 1.0)
+		path.place(entry.glyph, lerpf(GLYPH_MARGIN, path.length - GLYPH_MARGIN, progress))
+		entry.glyph.modulate.a = 1.0 if phase in ["IN TRANSIT", "RECEIVING"] else 0.65
+		entry.highlight.set_strength(HIGHLIGHT_OPACITY if phase in ["IN TRANSIT", "RECEIVING"] else 0.0)
+		if phase == "RECEIVING" or (phase == "IN TRANSIT" and progress == 0.0):
+			entry.glow.present(path.points[-1] if phase == "RECEIVING" else path.points[0], 0.7, 0.8)
+		else:
+			entry.glow.hide()
+	var abstract_routes := {STRATEGIC_FEED_ROUTE: "FEED", SCRAP_DIVERSION_ROUTE: "SCRAP_DIVERSION", USABLE_DIVERSION_ROUTE: "USABLE_DIVERSION"}
+	for route in abstract_routes:
+		var active: bool = _traffic.get("flows", {}).get(abstract_routes[route], false)
+		if not active:
+			if _extra_effects.has(route):
+				_extra_effects[route].root.hide()
+			continue
+		var entry := _extra_effect(route)
+		entry.root.show()
+		entry.highlight.set_strength(HIGHLIGHT_OPACITY)
+		entry.glow.hide()
+		var path := _paths[route]
+		path.place(entry.glyph, lerpf(GLYPH_MARGIN, path.length - GLYPH_MARGIN, float(posmod(int(_traffic.get("flow_stamp", 0)), 6)) / 5.0))
+	if is_instance_valid(_extra_effect_layer):
+		_extra_effect_layer.show()
+
 static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
 
@@ -601,16 +780,15 @@ func _draw_overview_region(region: String, target: Node2D) -> void:
 	match region:
 		"header": _draw_overview_header(target)
 		"body": _draw_overview_body(target)
-		"footer": _draw_overview_footer(target)
 	if capture != null:
 		capture.end_scope()
 		capture.end_scope()
 
 func _draw_overview_body(target: CanvasItem) -> void:
 	# Body uses one shared transform for schematic, native hit targets and
-	# both transport overlays. Header/footer remain anchored at the edges.
+	# both transport overlays. The header remains independently anchored.
 	_paint_frame(target, DEPOT_RECT)
-	_paint_center(target, Vector2(160, 68), "STRATEGIC DEPOT", 14, "muted")
+	_paint_center(target, DEPOT_RECT.get_center() + Vector2(0, 4), "STRATEGIC DEPOT", 14, "muted")
 	# Same cached centerlines drive both infrastructure and effects.
 	for index in range(_paths.size()):
 		_draw_route(target, index)
@@ -622,39 +800,74 @@ func _draw_overview_body(target: CanvasItem) -> void:
 		target.draw_line(rect.position + Vector2(8, FACILITY_HEADER_HEIGHT), Vector2(rect.end.x - 8, rect.position.y + FACILITY_HEADER_HEIGHT), _color("border"))
 		_draw_facility_art(target, i)
 		target.draw_line(Vector2(rect.position.x + 8, rect.end.y - 24), Vector2(rect.end.x - 8, rect.end.y - 24), _color("border"))
-		_paint_caption(target, Vector2(rect.position.x + 10, rect.end.y - 8), "STATUS", 12, "muted")
-		_paint_right(target, Vector2(rect.end.x - 10, rect.end.y - 8), "NO TELEMETRY", 12, "muted")
-	_paint_center(target, Vector2(316, 199), "STOCK", 11, "muted")
-	_paint_center(target, Vector2(644, 199), "SUPPLY", 11, "muted")
-	# All station-facing transport is depicted as floor guideways. Service
-	# lanes remain distinct through their tint and separate direction labels.
-	_paint_caption(target, Vector2(170, 315), "RETURNS", 13, "muted")
-	_paint_right(target, Vector2(735, 315), "OUT", 12, "muted")
-	_paint_caption(target, Vector2(866, 315), "RETURN", 12, "muted")
+		_paint_caption(target, Vector2(rect.position.x + 10, rect.end.y - 8), "ACTIVE / DATA" if i < 2 else "REPORTING", 12, "muted")
+	_paint_center(target, Vector2(248, 51), "STRATEGIC FEED", 10, "muted")
+	_paint_center(target, Vector2(300, 91), "SCRAP OVERFLOW", 10, "muted")
+	_paint_center(target, Vector2(692, 51), "EMERGENCY DEPOT", 10, "muted")
+	_paint_center(target, Vector2(650, 91), "SURPLUS RETURN", 10, "muted")
+	_paint_center(target, Vector2(316, 199), "STOCK", 10, "muted")
+	_paint_center(target, Vector2(644, 152), "RACK", 10, "muted")
+	_paint_center(target, Vector2(644, 199), "SUPPLY", 10, "muted")
+	_paint_center(target, Vector2(644, 240), "RETURN", 10, "muted")
+	# The lower boundary represents the station, not the Service Center.
+	_paint_caption(target, Vector2(170, 327), "SCRAP RETURNS", 12, "muted")
+	_paint_right(target, Vector2(735, 327), "OUT", 12, "muted")
+	_paint_caption(target, Vector2(866, 327), "RETURN", 12, "muted")
 	_draw_station_activity(target)
+
+# Physical observed travel and active receiving, not queued work, waiting
+# carriers or abstract feed/diversion pulses. Missing lanes are partial data.
+static func active_transfer_caption(reading: Dictionary) -> String:
+	var count: int = reading.get("travel", []).size()
+	var reported := 0
+	for key in ["stock_transfer", "supply_transfer", "return_transfer"]:
+		var carrier: Dictionary = reading.get(key, {})
+		if not carrier.get("reporting", false):
+			continue
+		reported += 1
+		if carrier.get("phase") in ["IN TRANSIT", "RECEIVING"]:
+			count += 1
+	var bays: Dictionary = reading.get("bays", {})
+	if bays.get(TrafficModel.REPAIR_BAY, {}).get("available", false):
+		reported += 1
+	if reported == 0:
+		return UNKNOWN
+	return "%02d" % count if reported == 4 else "%02d / PARTIAL" % count
+
+func _header_readings() -> Array:
+	if preview_activity:
+		return [UNKNOWN, UNKNOWN, UNKNOWN, false]
+	var power: Dictionary = _traffic.get("power", {})
+	var known := power.has("delivered_kw") and power.has("requested_kw") and power.has("unserved_kw")
+	var limited := known and float(power.get("unserved_kw", 0.0)) > TrafficModel.SUPPLY_EPS
+	var delivered := ("%.1f / %.1f kW" % [power.delivered_kw, power.requested_kw]) if known else UNKNOWN
+	var unserved := ("%.1f kW" % float(power.unserved_kw)) if known else UNKNOWN
+	return [active_transfer_caption(_traffic), delivered, unserved, limited]
 
 func _draw_overview_header(target: CanvasItem) -> void:
 	_paint_caption(target, Vector2(0, 17), "LOGISTICS", 20, "text_bright")
 	_paint_caption(target, Vector2(0, 32), "FACILITY SUPERVISION", 11, "muted")
 	if preview_activity:
 		_paint_caption(target, Vector2(244, 27), "DEBUG / DEMO ACTIVITY", 12, "warning")
-	# Same column starts, right alignment and lettering as ELECTRICAL.
-	# These three quantities still have no supported owner reading.
-	var captions := ["INTERNAL MOVES", "SERVICE QUEUE", "NEXT INSPECTION"]
+	# Same right-aligned power columns and warning language as the other
+	# logistics instruments. Key only the displayed values and warning state.
+	var captions := ["ACTIVE TRANSFERS", "DEL / DEMAND", "UNSERVED"]
+	var reading := _header_readings()
+	var roles := ["text_bright", "warning" if reading[3] else "accent", "warning" if reading[3] else "muted"]
 	for index in range(SUMMARY_RECTS.size()):
 		var rect := overview_summary_rect(index, size.x)
 		target.draw_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
 		_paint_right(target, Vector2(rect.end.x, 12), captions[index], 10, "muted")
-		_paint_right(target, Vector2(rect.end.x, 30), UNKNOWN, 15, "muted")
+		var value: String = reading[index]
+		_paint_right(target, Vector2(rect.end.x, 30), value, 12 if index == 0 else 15, "muted" if value == UNKNOWN else roles[index])
 	target.draw_line(Vector2(0, OVERVIEW_HEADER_HEIGHT - 1), Vector2(CANVAS.x + overview_right_shift(size.x), OVERVIEW_HEADER_HEIGHT - 1), _color("border"))
 
-func _activity_column(target: CanvasItem, index: int, heading: String, labels: Array, values: Array) -> void:
+func _activity_column(target: CanvasItem, index: int, heading: String, labels: Array) -> void:
 	var rect: Rect2 = ACTIVITY_COLUMNS[index]
-	_paint_caption(target, rect.position + Vector2(10, 17), heading, 14, "text_bright")
+	_paint_caption(target, rect.position + Vector2(10, 15), heading, 14, "text_bright")
 	for row in range(labels.size()):
-		var baseline := rect.position.y + 34 + row * 14
-		_paint_caption(target, Vector2(rect.position.x + 10, baseline), labels[row], 13, "text")
-		_paint_right(target, Vector2(rect.end.x - 10, baseline), values[row], 14, "muted")
+		var baseline := rect.position.y + REGISTER_FIRST_ROW + row * REGISTER_ROW_STEP
+		_paint_caption(target, Vector2(rect.position.x + 10, baseline), labels[row], 12, "text")
 
 func _draw_station_activity(target: CanvasItem) -> void:
 	# A station-boundary register, not a fourth selectable facility.
@@ -663,17 +876,11 @@ func _draw_station_activity(target: CanvasItem) -> void:
 	for index in range(1, ACTIVITY_COLUMNS.size()):
 		var column: Rect2 = ACTIVITY_COLUMNS[index]
 		target.draw_line(column.position, Vector2(column.position.x, column.end.y), _color("border"))
-	_activity_column(target, 0, "MATERIAL RETURNS", ["IN TRANSIT", "NEXT RECEIPT ETA"], [UNKNOWN, UNKNOWN])
-	_activity_column(target, 1, "SUPPLY DISPATCH", ["IN TRANSIT", "NEXT DELIVERY ETA"], [UNKNOWN, UNKNOWN])
+	_activity_column(target, 0, "MATERIAL RECOVERY", ["RAW HOPPER", "FINISHED STOCK", "PROCESS / DATA", "SCRAP CARRIED"])
+	_activity_column(target, 1, "DISTRIBUTION", ["RCL → WAREHOUSE", "WAREHOUSE → MAT", "MAT → WAREHOUSE", "ORDINARY DEMAND"])
 	# Values are a separate retained overlay; changing a countdown must not
 	# redraw the facility illustrations and patterned tracks.
-	_activity_column(target, 2, "SERVICE DRONES", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA"], ["", "", ""])
-
-func _draw_overview_footer(target: CanvasItem) -> void:
-	var right := CANVAS.x + overview_right_shift(size.x)
-	target.draw_line(Vector2(8, OVERVIEW_FOOTER_Y), Vector2(right - 8, OVERVIEW_FOOTER_Y), _color("border"))
-	_paint_caption(target, Vector2(12, OVERVIEW_FOOTER_Y + 18), "SELECT FACILITY", 12, "muted")
-	_paint_right(target, Vector2(right - 12, OVERVIEW_FOOTER_Y + 18), "FACILITY ACCESS / SYS KEYS", 11, "muted")
+	_activity_column(target, 2, "FLEET OPERATIONS", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA", "DOCKED (INSP / REP)"])
 
 func _draw_detail() -> void:
 	var index := ORDER.find(instrument)
@@ -701,19 +908,31 @@ class ServiceRegister:
 	var font: Font
 	var ink := Color.WHITE
 	var muted := Color.GRAY
-	var values: Array[String] = ["— / —", "— / —", "—"]
+	var values: Array[String] = ["— / —", "— / —", "—", "— / —"]
+	var recovery: Array[String] = ["—", "—", "—", "—"]
+	var distribution: Array[String] = ["—", "—", "—", "—"]
+	var facilities: Array[String] = ["NO TELEMETRY", "NO TELEMETRY", "NO TELEMETRY"]
 
-	func set_values(next: Array[String]) -> void:
-		if values != next:
+	func set_values(next: Array[String], next_recovery: Array[String], next_distribution: Array[String], next_facilities: Array[String]) -> void:
+		if values != next or recovery != next_recovery or distribution != next_distribution or facilities != next_facilities:
 			values = next.duplicate()
+			recovery = next_recovery.duplicate()
+			distribution = next_distribution.duplicate()
+			facilities = next_facilities.duplicate()
 			queue_redraw()
 
+	func _right_value(at: Vector2, value: String) -> void:
+		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_string(font, at - Vector2(width, 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, muted if "—" in value or value == "NO TELEMETRY" else ink)
+
 	func _draw() -> void:
-		var rect: Rect2 = ACTIVITY_COLUMNS[2]
-		for row in range(values.size()):
-			var value := values[row]
-			var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			draw_string(font, Vector2(rect.end.x - 10 - width, rect.position.y + 34 + row * 14), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, muted if "—" in value else ink)
+		var columns := [recovery, distribution, values]
+		for index in range(columns.size()):
+			var rect: Rect2 = ACTIVITY_COLUMNS[index]
+			for row in range(columns[index].size()):
+				_right_value(Vector2(rect.end.x - 10, rect.position.y + REGISTER_FIRST_ROW + row * REGISTER_ROW_STEP), columns[index][row])
+			var facility: Rect2 = FACILITY_RECTS[index]
+			_right_value(facility.end - Vector2(10, 8), facilities[index])
 
 # Arc-length parameterization is prepared once. Corners are traversed at
 # constant speed without per-frame path allocation, geometry or redraws.
@@ -751,7 +970,13 @@ class TransportGlyph:
 	var ink := Color.WHITE
 	var background := Color.BLACK
 	var recovery := false
+	var cargo := false
 	var recovery_ink := Color.GRAY
+
+	func set_cargo(next: bool) -> void:
+		if cargo != next:
+			cargo = next
+			queue_redraw()
 
 	func set_recovery(next: bool) -> void:
 		if recovery != next:
@@ -764,6 +989,9 @@ class TransportGlyph:
 			draw_rect(Rect2(-6, -4, 12, 8), ink, false, 1.3)
 			draw_line(Vector2(-2, -3), Vector2(-2, 3), ink)
 			draw_line(Vector2(2, -3), Vector2(2, 3), ink)
+		elif kind == 3:
+			for x in [-5.0, 0.0, 5.0]:
+				draw_rect(Rect2(x - 1.5, -1.5, 3, 3), ink)
 		elif kind == 1:
 			draw_rect(Rect2(-6, -3.5, 12, 7), background)
 			draw_rect(Rect2(-6, -3.5, 12, 7), ink, false, 1.2)
@@ -778,6 +1006,8 @@ class TransportGlyph:
 				_draw_service_unit(Vector2(6, 0), ink)
 			else:
 				_draw_service_unit(Vector2.ZERO, ink)
+				if cargo:
+					draw_rect(Rect2(-4, -2, 4, 4), ink)
 
 	func _draw_service_unit(at: Vector2, tint: Color) -> void:
 		draw_rect(Rect2(at + Vector2(-5, -4), Vector2(10, 8)), background)
@@ -810,6 +1040,7 @@ class RouteHighlight:
 	extends Node2D
 	var left := PackedVector2Array()
 	var right := PackedVector2Array()
+	var abstract_dashes := PackedVector2Array()
 	var ink := Color.WHITE
 
 	func set_strength(strength: float) -> void:
@@ -820,6 +1051,9 @@ class RouteHighlight:
 			visible = alpha > 0.0
 
 	func _draw() -> void:
+		if not abstract_dashes.is_empty():
+			draw_multiline(abstract_dashes, ink, 1.3, true)
+			return
 		for edge in [left, right]:
 			draw_polyline(edge, Color(ink, 0.18), 3.0, true)
 			draw_polyline(edge, ink, 1.3, true)

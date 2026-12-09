@@ -1,5 +1,5 @@
 extends RefCounted
-## Physical warehouse custody and commitments. Only the future warehouse
+## Physical warehouse custody and commitments. Only the warehouse
 ## equipment owner may invoke these transitions at authorized work boundaries.
 ## This ledger has no clock, power solver, equipment diagnosis or UI access.
 const CATEGORIES := ["ELECTRICAL", "ELECTRONIC", "MECHANICAL", "STRUCTURAL"]
@@ -15,7 +15,7 @@ var _state: Dictionary
 
 func _init() -> void:
 	_state = {"stored": _counts(INITIAL_STOCK), "receiving": _counts(0),
-		"dispatch": _counts(0), "handlers": {}, "receipt": {}, "release": {}}
+		"dispatch": _counts(0), "handlers": {}, "receipt": {}, "release": {}, "emergency": {}}
 
 static func _counts(amount: int) -> Dictionary:
 	var result := {}
@@ -30,7 +30,11 @@ static func _total(counts: Dictionary) -> int:
 	return result
 
 static func _job_units(job: Dictionary, category: String) -> int:
-	return int(job.units) if not job.is_empty() and job.category == category else 0
+	if job.is_empty():
+		return 0
+	if job.get("source_kind") == "material_return_mixed":
+		return int(job.counts.get(category, 0))
+	return int(job.units) if job.category == category else 0
 
 # A reservation is a claim, not additional physical custody.
 static func _reserved_source(state: Dictionary, direction: String, category: String) -> int:
@@ -81,6 +85,11 @@ func outbound_committed(category: String) -> int:
 			result += int(job.units)
 	return result
 
+# Counts accepted rack-bound material exactly once across receipt,
+# staging and picked handler custody. Reserved source stock is not cargo.
+func inbound_committed(category: String) -> int:
+	return _inbound_commitment(_state, category) if category in CATEGORIES else 0
+
 func dispatch_space() -> int:
 	return STAGING_CAPACITY - _dispatch_charge(_state)
 
@@ -89,7 +98,7 @@ func handler_job(handler: String) -> Dictionary:
 
 func handoff_job(receiving: bool) -> Dictionary:
 	var job: Dictionary = _state.receipt if receiving else _state.release
-	return job.duplicate()
+	return job.duplicate(true)
 
 func production_allowance(category: String) -> int:
 	if category not in CATEGORIES:
@@ -99,14 +108,50 @@ func production_allowance(category: String) -> int:
 func physical_stored(category: String) -> int:
 	return int(_state.stored[category]) if category in CATEGORIES else 0
 
+# Isolated developer fixtures cannot rewrite committed cargo.
+func set_stored_for_scenario(category: String, units: int) -> bool:
+	if category not in CATEGORIES or units < 0 or units > CAPACITY or not _state.handlers.is_empty() or not _state.receipt.is_empty() or not _state.release.is_empty() or not _state.emergency.is_empty() or _total(_state.receiving) != 0 or _total(_state.dispatch) != 0:
+		return false
+	_state.stored[category] = units
+	return true
+
 func available_stored(category: String) -> int:
 	if category not in CATEGORIES:
 		return 0
-	return int(_state.stored[category]) - _reserved_source(_state, OUTBOUND, category)
+	return int(_state.stored[category]) - _reserved_source(_state, OUTBOUND, category) - _job_units(_state.emergency, category)
+
+# The exceptional service-access path does not use a rack, handler or
+# dispatch-machine capability gate. Reserve real uncommitted rack stock.
+func emergency_claim() -> Dictionary:
+	return _state.emergency.duplicate()
+
+func reserve_emergency(category: String, units: int, serial: int) -> bool:
+	if category not in CATEGORIES or units <= 0 or units > HANDLER_CAPACITY or serial <= 0 or serial >= 2147483647 or not _state.emergency.is_empty() or units > available_stored(category):
+		return false
+	_state.emergency = {"category": category, "units": units, "recipient_serial": serial}
+	return true
+
+func complete_emergency(expected: Dictionary) -> bool:
+	if expected.is_empty() or _state.emergency != expected:
+		return false
+	_state.stored[expected.category] -= expected.units
+	_state.emergency = {}
+	return true
+
+# Direct emergency placement spends the station's existing external
+# return-capacity claim, not a powered receiver reservation. The caller
+# validates the matching sortie/cargo before this physical transition.
+func restock_emergency(category: String, units: int) -> bool:
+	if category not in CATEGORIES or units <= 0 or units > HANDLER_CAPACITY or units > production_allowance(category):
+		return false
+	_state.stored[category] += units
+	return true
 
 # One receiving handoff at a time. The material still belongs to the source
 # until completion; the reservation charges both receiving and rack capacity.
-func reserve_receipt(category: String, units: int, source_serial: int = 0) -> bool:
+func reserve_receipt(category: String, units: int, source_serial: int = 0, source_kind: String = "") -> bool:
+	if source_kind != "" and (source_kind != "material_return" or source_serial <= 0):
+		return false
 	if category not in CATEGORIES or units <= 0 or units > STAGING_CAPACITY or not _state.receipt.is_empty() or source_serial < 0 or source_serial >= 2147483647:
 		return false
 	if units > production_allowance(category) or units > STAGING_CAPACITY - _receiving_charge(_state):
@@ -116,6 +161,23 @@ func reserve_receipt(category: String, units: int, source_serial: int = 0) -> bo
 	# Legacy independent scenario receipts have no source serial.
 	if source_serial > 0:
 		_state.receipt["source_serial"] = source_serial
+		if not source_kind.is_empty():
+			_state.receipt["source_kind"] = source_kind
+	return true
+
+# Reserve a whole mixed return container atomically. The warehouse
+# handles category sorting from its existing receiving buffer.
+func reserve_mixed_return(counts: Dictionary, serial: int) -> bool:
+	if not _state.receipt.is_empty() or serial <= 0 or serial >= 2147483647 or counts.is_empty():
+		return false
+	var total := 0
+	for category in counts:
+		if category not in CATEGORIES or not counts[category] is int or counts[category] <= 0 or counts[category] > production_allowance(category):
+			return false
+		total += int(counts[category])
+	if total > HANDLER_CAPACITY or total > STAGING_CAPACITY - _receiving_charge(_state):
+		return false
+	_state.receipt = {"category": "MIXED", "units": total, "counts": counts.duplicate(), "source_serial": serial, "source_kind": "material_return_mixed"}
 	return true
 
 func cancel_receipt() -> bool:
@@ -128,7 +190,11 @@ func complete_receipt() -> bool:
 	var job: Dictionary = _state.receipt
 	if job.is_empty():
 		return false
-	_state.receiving[job.category] += job.units
+	if job.get("source_kind") == "material_return_mixed":
+		for category in job.counts:
+			_state.receiving[category] += int(job.counts[category])
+	else:
+		_state.receiving[job.category] += job.units
 	_state.receipt = {}
 	return true
 
@@ -177,12 +243,14 @@ func place(handler: String) -> bool:
 
 # One dispatch handoff at a time. Cargo remains in staging until physical
 # acceptance by the next owner; the originating rack charge is retired then.
-func reserve_release(category: String, units: int) -> bool:
-	if category not in CATEGORIES or units <= 0 or units > STAGING_CAPACITY or not _state.release.is_empty():
+func reserve_release(category: String, units: int, recipient_serial: int = 0) -> bool:
+	if category not in CATEGORIES or units <= 0 or units > STAGING_CAPACITY or not _state.release.is_empty() or recipient_serial < 0 or recipient_serial >= 2147483647:
 		return false
 	if units > int(_state.dispatch[category]):
 		return false
 	_state.release = {"category": category, "units": units}
+	if recipient_serial > 0:
+		_state.release["recipient_serial"] = recipient_serial
 	return true
 
 func cancel_release() -> bool:
@@ -191,9 +259,15 @@ func cancel_release() -> bool:
 	_state.release = {}
 	return true
 
-func complete_release() -> bool:
+func complete_release(expected: Dictionary = {}) -> bool:
 	var job: Dictionary = _state.release
 	if job.is_empty():
+		return false
+	# Tagged cargo may only leave custody at the matching recipient
+	# acceptance boundary. Untagged fixture releases retain their old API.
+	if job.has("recipient_serial") and job != expected:
+		return false
+	if not expected.is_empty() and job != expected:
 		return false
 	_state.dispatch[job.category] -= job.units
 	_state.release = {}
@@ -218,19 +292,34 @@ static func _valid_transfer(value: Variant, receiving: bool = false) -> bool:
 		return false
 	if value.is_empty():
 		return true
+	if receiving and value.get("source_kind") == "material_return_mixed":
+		if value.size() != 5 or value.get("category") != "MIXED" or not value.get("source_serial") is int or value.source_serial <= 0 or value.source_serial >= 2147483647 or not value.get("counts") is Dictionary or not value.get("units") is int:
+			return false
+		var total := 0
+		for category in value.counts:
+			if category not in CATEGORIES or not value.counts[category] is int or value.counts[category] <= 0 or value.counts[category] > HANDLER_CAPACITY:
+				return false
+			total += int(value.counts[category])
+		return total == value.units and total > 0 and total <= HANDLER_CAPACITY
 	if value.get("category") not in CATEGORIES or not value.get("units") is int or value.units <= 0 or value.units > STAGING_CAPACITY:
 		return false
 	if value.size() == 2:
 		return true
-	return receiving and value.size() == 3 and value.get("source_serial") is int and value.source_serial > 0 and value.source_serial < 2147483647
+	var identity := "source_serial" if receiving else "recipient_serial"
+	if not value.get(identity) is int or value[identity] <= 0 or value[identity] >= 2147483647:
+		return false
+	return value.size() == 3 or (receiving and value.size() == 4 and value.get("source_kind") == "material_return")
 
 static func _valid_state(state: Dictionary) -> bool:
-	if state.size() != 6:
+	if state.size() != 7:
 		return false
 	for key in ["stored", "receiving", "dispatch"]:
 		if not _valid_counts(state.get(key)):
 			return false
-	if not _valid_transfer(state.get("receipt"), true) or not _valid_transfer(state.get("release")):
+	if not _valid_transfer(state.get("receipt"), true) or not _valid_transfer(state.get("release")) or not _valid_transfer(state.get("emergency")):
+		return false
+	var emergency: Dictionary = state.emergency
+	if not emergency.is_empty() and (not emergency.has("recipient_serial") or emergency.units > HANDLER_CAPACITY):
 		return false
 	var handlers: Variant = state.get("handlers")
 	if not handlers is Dictionary or handlers.size() > HANDLERS.size():
@@ -252,7 +341,7 @@ static func _valid_state(state: Dictionary) -> bool:
 			return false
 		if _reserved_source(state, INBOUND, category) > int(state.receiving[category]):
 			return false
-		if _reserved_source(state, OUTBOUND, category) > int(state.stored[category]):
+		if _reserved_source(state, OUTBOUND, category) + _job_units(emergency, category) > int(state.stored[category]):
 			return false
 		if _job_units(state.release, category) > int(state.dispatch[category]):
 			return false

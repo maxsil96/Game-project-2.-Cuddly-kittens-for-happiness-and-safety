@@ -1,0 +1,39 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: comms-panel-grouping-v1 / revision: 9a4a53b42c5a70354b4b0f701d49a3fcbbaccf93 / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+communications/reference | 1 | false | 38.78 | 24.83 / 31.40 / 48.58 / 50.95 | 10 / 10 | 432.0 / 5764.0
+  cap/face owners: false/false; CPU paint entry+warmup { "cap_calls": 12, "cap_us": 28948, "face_calls": 6, "face_us": 11240 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/reference | 1 | true | 39.30 | 24.92 / 28.99 / 34.48 / 36.26 | 0 / 0 | 429.0 / 5666.0
+  cap/face owners: false/false; CPU paint entry+warmup { "cap_calls": 18, "cap_us": 34255, "face_calls": 12, "face_us": 18881 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/caps | 1 | false | 39.75 | 23.95 / 32.03 / 47.07 / 51.21 | 10 / 10 | 415.0 / 5764.0
+  cap/face owners: true/false; CPU paint entry+warmup { "cap_calls": 8, "cap_us": 29238, "face_calls": 12, "face_us": 19521 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/caps | 1 | true | 41.22 | 24.08 / 25.89 / 26.42 / 28.40 | 0 / 0 | 412.0 / 5666.0
+  cap/face owners: true/false; CPU paint entry+warmup { "cap_calls": 8, "cap_us": 28160, "face_calls": 12, "face_us": 18925 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/faceplates | 1 | false | 40.26 | 23.90 / 28.83 / 47.88 / 49.44 | 10 / 10 | 407.0 / 5764.0
+  cap/face owners: false/true; CPU paint entry+warmup { "cap_calls": 18, "cap_us": 34791, "face_calls": 2, "face_us": 10683 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/faceplates | 1 | true | 40.26 | 23.86 / 32.87 / 39.26 / 41.26 | 0 / 0 | 404.0 / 5666.0
+  cap/face owners: false/true; CPU paint entry+warmup { "cap_calls": 18, "cap_us": 33870, "face_calls": 2, "face_us": 11668 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/combined | 1 | false | 41.53 | 23.09 / 29.96 / 45.98 / 48.12 | 10 / 10 | 390.0 / 5764.0
+  cap/face owners: true/true; CPU paint entry+warmup { "cap_calls": 8, "cap_us": 28610, "face_calls": 2, "face_us": 11771 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/combined | 1 | true | 41.85 | 23.42 / 27.01 / 36.26 / 37.88 | 0 / 0 | 387.0 / 5666.0
+  cap/face owners: true/true; CPU paint entry+warmup { "cap_calls": 8, "cap_us": 28460, "face_calls": 2, "face_us": 11375 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/combined | 2 | true | 42.46 | 23.21 / 25.41 / 32.27 / 36.19 | 0 / 0 | 387.0 / 5666.0
+  cap/face owners: true/true; CPU paint entry+warmup { "cap_calls": 8, "cap_us": 33800, "face_calls": 2, "face_us": 13096 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/combined | 2 | false | 41.62 | 23.14 / 26.45 / 45.20 / 48.83 | 10 / 10 | 390.0 / 5764.0
+  cap/face owners: true/true; CPU paint entry+warmup { "cap_calls": 8, "cap_us": 28001, "face_calls": 2, "face_us": 12071 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/faceplates | 2 | true | 41.29 | 23.94 / 26.12 / 27.12 / 32.39 | 0 / 0 | 404.0 / 5666.0
+  cap/face owners: false/true; CPU paint entry+warmup { "cap_calls": 18, "cap_us": 33450, "face_calls": 2, "face_us": 11568 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/faceplates | 2 | false | 39.42 | 24.45 / 31.67 / 47.41 / 52.41 | 10 / 10 | 407.0 / 5764.0
+  cap/face owners: false/true; CPU paint entry+warmup { "cap_calls": 18, "cap_us": 35178, "face_calls": 2, "face_us": 12273 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/caps | 2 | true | 40.20 | 24.78 / 26.68 / 27.53 / 28.25 | 0 / 0 | 412.0 / 5666.0
+  cap/face owners: true/false; CPU paint entry+warmup { "cap_calls": 8, "cap_us": 28172, "face_calls": 12, "face_us": 19057 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/caps | 2 | false | 39.01 | 24.67 / 31.86 / 48.21 / 51.34 | 10 / 10 | 415.0 / 5764.0
+  cap/face owners: true/false; CPU paint entry+warmup { "cap_calls": 8, "cap_us": 28230, "face_calls": 12, "face_us": 19396 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/reference | 2 | true | 37.09 | 26.80 / 28.55 / 29.07 / 30.47 | 0 / 0 | 429.0 / 5666.0
+  cap/face owners: false/false; CPU paint entry+warmup { "cap_calls": 18, "cap_us": 33270, "face_calls": 12, "face_us": 18931 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+communications/reference | 2 | false | 35.65 | 27.09 / 34.06 / 51.30 / 54.15 | 10 / 10 | 432.0 / 5764.0
+  cap/face owners: false/false; CPU paint entry+warmup { "cap_calls": 18, "cap_us": 33635, "face_calls": 12, "face_us": 18766 }; sample { "cap_calls": 0, "cap_us": 0, "face_calls": 0, "face_us": 0 }
+All cases retain complete intended visuals. Paint callback timings include CPU preparation/submission, not GPU timings or full entry latency. Compare both repeats and actual canvas counters; parity requires graphical verification.

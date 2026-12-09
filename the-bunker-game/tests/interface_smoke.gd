@@ -2816,8 +2816,16 @@ func _test_logistics_layout() -> void:
 	var routes := LogisticsPage.ROUTE_POINTS
 	var facilities := LogisticsPage.FACILITY_RECTS
 	var depot := LogisticsPage.DEPOT_RECT
-	check(routes.size() == 6 and LogisticsPage.ROUTE_KINDS == [0, 0, 0, 1, 2, 2], "Overview has only the six agreed routes and matching carrier kinds")
-	check(routes[0] == [Vector2(depot.get_center().x, depot.end.y), Vector2(depot.get_center().x, facilities[0].position.y)], "Single straight depot rail centered below depot label")
+	check(routes.size() == 13 and LogisticsPage.ROUTE_KINDS == [3, 0, 0, 2, 2, 2, 0, 2, 2, 2, 2, 3, 3], "Overview has thirteen directed routes and distinct carrier kinds")
+	check(depot.get_center().x == LogisticsPage.CANVAS.x * 0.5 and routes[LogisticsPage.STRATEGIC_FEED_ROUTE][0].x == depot.position.x and routes[LogisticsPage.STRATEGIC_FEED_ROUTE][-1].y == facilities[0].position.y, "Centered depot feeds reclamation from left port")
+	check(routes[LogisticsPage.SCRAP_DIVERSION_ROUTE][-1].x == depot.position.x and routes[LogisticsPage.USABLE_DIVERSION_ROUTE][-1].x == depot.end.x, "Separate scrap and usable stock diversion enter depot ports")
+	check(routes[LogisticsPage.DEPOT_OUT_ROUTE][0].y == facilities[2].position.y and routes[LogisticsPage.DEPOT_OUT_ROUTE][-1].x == depot.end.x, "Emergency depot route bypasses warehouse")
+	for pair in [[LogisticsPage.RACK_OUT_ROUTE, LogisticsPage.RACK_RETURN_ROUTE], [LogisticsPage.DEPOT_OUT_ROUTE, LogisticsPage.DEPOT_RETURN_ROUTE]]:
+		var forward: Array = routes[pair[0]].duplicate()
+		forward.reverse()
+		check(forward == routes[pair[1]] and pair[1] in LogisticsPage.SHARED_REVERSE_ROUTES, "Emergency guideway has reciprocal paths but one visible track")
+	check(routes[LogisticsPage.MAT_RETURN_ROUTE][0].x == facilities[2].position.x and routes[LogisticsPage.MAT_RETURN_ROUTE][-1].x == facilities[1].end.x and routes[LogisticsPage.MAT_RETURN_ROUTE][0].y != routes[LogisticsPage.MAT_SUPPLY_ROUTE][0].y, "Ordinary mixed returns have separate physical carrier lane")
+	check(routes[LogisticsPage.SCRAP_ROUTE][0].y == LogisticsPage.ACTIVITY_RECT.position.y and routes[LogisticsPage.SCRAP_ROUTE][-1].y == facilities[0].end.y, "Scrap originates at lower station boundary, not Service Center")
 	check(routes[1][0].x == facilities[0].end.x and routes[1][1].x == facilities[1].position.x and routes[2][0].x == facilities[1].end.x and routes[2][1].x == facilities[2].position.x, "Interfacility rails retain facility attachment")
 	check(routes[3][1].y == facilities[0].end.y and routes[LogisticsPage.SERVICE_OUT_ROUTE][0].y == facilities[2].end.y and routes[LogisticsPage.SERVICE_RETURN_ROUTE][1].y == facilities[2].end.y, "Returns and service guideways retain facility attachment")
 	for route in routes:
@@ -2953,6 +2961,7 @@ func _test_logistics_retention() -> void:
 		var half_width := LogisticsPage.GUIDEWAY_HALF_WIDTH if guideway else LogisticsPage.RAIL_HALF_WIDTH
 		check(track.is_read_only() and track.left == LogisticsPage.offset_rail(path.points, -half_width) and track.right == LogisticsPage.offset_rail(path.points, half_width), "Retained rail geometry matches original route " + str(index))
 		check(track.marks == LogisticsPage.route_marks(path.points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0), "Retained marks match original route " + str(index))
+		check(track.dashes == LogisticsPage.route_dashes(path.points, 6.0, 4.0) and track.ports.size() == 4, "Prepared route dashes and terminal ports match centerline")
 		var edited: PackedVector2Array = track.left.duplicate()
 		edited.append(Vector2(9999, 9999))
 		check(edited.size() == track.left.size() + 1, "Packed geometry edits preserve shared rail source")
@@ -3043,10 +3052,10 @@ func _test_logistics_preview() -> void:
 		var half_width: float = LogisticsPage.RAIL_HALF_WIDTH if LogisticsPage.ROUTE_KINDS[index] == 0 else LogisticsPage.GUIDEWAY_HALF_WIDTH
 		var edge_offset: float = half_width + LogisticsPage.HIGHLIGHT_OFFSET
 		check(edges.left == LogisticsPage.offset_rail(route.points, -edge_offset) and edges.right == LogisticsPage.offset_rail(route.points, edge_offset), "Activity highlight follows full outer route edges")
-	var long_path = overview._paths[1]
-	var short_distance: float = path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
-	var long_distance: float = long_path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
-	check(long_path.preview_travel_seconds > path.preview_travel_seconds and long_distance / long_path.preview_travel_seconds > short_distance / path.preview_travel_seconds, "Longer routes take longer but move faster")
+	var short_path = overview._paths[LogisticsPage.STOCK_ROUTE]
+	var short_distance: float = short_path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
+	var long_distance: float = path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
+	check(path.preview_travel_seconds > short_path.preview_travel_seconds and long_distance / path.preview_travel_seconds > short_distance / short_path.preview_travel_seconds, "Longer routes take longer but move faster")
 	overview._preview_seconds = LogisticsPage.PREVIEW_DISPATCH_SECONDS * 0.5
 	overview._place_preview_glyphs()
 	check(glyph.visible and glyph.modulate.a > 0.0 and glyph.modulate.a < 1.0 and glow.visible and glow.position.is_equal_approx(path.points[0]), "Dispatch fades in carrier at source glow")

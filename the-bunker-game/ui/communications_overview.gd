@@ -98,6 +98,18 @@ var _panel_header_skin_calls := 0
 var _panel_header_skin_us := 0
 var _panel_supply_bank: SupplyHousingBank
 var _panel_supply_faces: Array[ReadingFace] = []
+var _panel_body_skin: SkinRegion
+var _panel_body_plan: Array = []
+var _panel_body_key: Array = []
+var _panel_body_active := false
+var _panel_body_test := false
+var _panel_register_grouped := false
+var _panel_body_calls := 0
+var _panel_body_us := 0
+var _panel_body_skin_calls := 0
+var _panel_body_skin_us := 0
+var _panel_register_calls := 0
+var _panel_register_us := 0
 var _heat_labels: Dictionary = {}
 var _vhf_supply: Label
 var _rack_supply: Dictionary = {}
@@ -294,10 +306,10 @@ func _create_antenna_cap_banks() -> void:
 # original regions. The fresh benchmark fixture never switches ownership
 # while a command is held; ordinary gameplay does not call this method.
 func configure_panel_comparison(mode: String, allow_headless_for_test: bool = false) -> String:
-	if not _panel_comparison.is_empty() or mode not in ["reference","caps","faceplates","combined","header","supply","displays"]:
+	if not _panel_comparison.is_empty() or mode not in ["reference","caps","faceplates","combined","header","supply","displays","bays","registers","body"]:
 		return "invalid or repeated panel comparison"
-	var group_caps := mode in ["caps","combined","header","supply","displays"]
-	var group_faces := mode in ["faceplates","combined","header","supply","displays"]
+	var group_caps := mode in ["caps","combined","header","supply","displays","bays","registers","body"]
+	var group_faces := mode in ["faceplates","combined","header","supply","displays","bays","registers","body"]
 	var cap_plans: Array = []
 	var candidate_caps: Array[CompactCap] = []
 	for id in ANTENNAS + RACKS:
@@ -376,7 +388,7 @@ func configure_panel_comparison(mode: String, allow_headless_for_test: bool = fa
 			return "missing authored supply readout"
 		face.paint_probe = true
 		_panel_supply_faces.append(face)
-	if mode in ["header","displays"]:
+	if mode in ["header","displays","bays","registers","body"]:
 		_panel_header_test = allow_headless_for_test
 		_panel_header_skin = SkinRegion.new()
 		_panel_header_skin.name = "HeaderHousingPilot"
@@ -388,7 +400,7 @@ func configure_panel_comparison(mode: String, allow_headless_for_test: bool = fa
 		_sync_panel_header()
 		if not _panel_header_active and not allow_headless_for_test:
 			return "unsupported header panel footprint or projection"
-	if mode in ["supply","displays"]:
+	if mode in ["supply","displays","bays","registers","body"]:
 		_panel_supply_bank = SupplyHousingBank.new()
 		_panel_supply_bank.name = "SupplyHousingPilot"
 		_panel_supply_bank.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -406,6 +418,21 @@ func configure_panel_comparison(mode: String, allow_headless_for_test: bool = fa
 		_panel_supply_bank.refresh()
 		if not _panel_supply_bank.active and not allow_headless_for_test:
 			return "unsupported supply panel footprint or projection"
+	if mode in ["bays","body"]:
+		_panel_body_test = allow_headless_for_test
+		_panel_body_skin = SkinRegion.new()
+		_panel_body_skin.name = "FixedBayPilot"
+		_panel_body_skin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_panel_body_skin.size = CANVAS
+		_equipment_root.add_child(_panel_body_skin)
+		_equipment_root.move_child(_panel_body_skin,0)
+		_panel_body_skin.draw.connect(_draw_panel_body_skin)
+		_sync_panel_body_skin()
+		if not _panel_body_active:
+			return "unsupported fixed bay paint order or projection"
+	if mode in ["registers","body"]:
+		_panel_register_grouped = true
+		_register_canvas.queue_redraw()
 	return ""
 
 # Snapshot only at benchmark boundaries. Counts/times include actual
@@ -441,7 +468,9 @@ func panel_comparison_metrics() -> Dictionary:
 		supply_us += _panel_supply_bank.paint_us
 	return {"cap_calls":cap_calls,"cap_us":cap_us,"face_calls":face_calls,"face_us":face_us,
 		"header_calls":_panel_header_calls,"header_us":_panel_header_us,"header_skin_calls":_panel_header_skin_calls,"header_skin_us":_panel_header_skin_us,
-		"supply_calls":supply_calls,"supply_us":supply_us}
+		"supply_calls":supply_calls,"supply_us":supply_us,
+		"body_calls":_panel_body_calls,"body_us":_panel_body_us,"body_skin_calls":_panel_body_skin_calls,"body_skin_us":_panel_body_skin_us,
+		"register_calls":_panel_register_calls,"register_us":_panel_register_us}
 
 func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
 	var gap := 4.0
@@ -513,6 +542,8 @@ func _fit_canvas() -> void:
 		_sync_panel_header()
 	if is_instance_valid(_panel_supply_bank):
 		_panel_supply_bank.refresh()
+	if is_instance_valid(_panel_body_skin):
+		_sync_panel_body_skin()
 
 func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 	var label := _label(_canvas, "", font_size, role)
@@ -2363,6 +2394,8 @@ func _invalidate_body_layer(id: String, target: Control, key: Array) -> void:
 
 func _invalidate_diagram_if_changed() -> void:
 	_sync_equipment_layers()
+	if is_instance_valid(_panel_body_skin):
+		_sync_panel_body_skin()
 	_invalidate_body_layer("routes", _routes_canvas, _route_signature())
 	_invalidate_body_layer("pair", _pair_canvas, _pair_signature())
 	for unit in _devices:
@@ -2371,6 +2404,7 @@ func _invalidate_diagram_if_changed() -> void:
 	_invalidate_body_layer("register", _register_canvas, _register_signature())
 
 func _draw_body_region(id: String, target: Control) -> void:
+	var started := Time.get_ticks_usec() if not _panel_comparison.is_empty() and (id == "register" or id in _equipment_order) else 0
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
 		capture.begin_scope("ui.comms_draw_body")
@@ -2387,6 +2421,13 @@ func _draw_body_region(id: String, target: Control) -> void:
 	if capture != null:
 		capture.end_scope()
 		capture.end_scope()
+	if started > 0:
+		if id == "register":
+			_panel_register_calls += 1
+			_panel_register_us += Time.get_ticks_usec()-started
+		else:
+			_panel_body_calls += 1
+			_panel_body_us += Time.get_ticks_usec()-started
 
 func _draw_pair(target: Control) -> void:
 	var accent := _ink("accent")
@@ -2400,37 +2441,141 @@ func _draw_pair(target: Control) -> void:
 		_text_at(target, Vector2(728,269),"SAT-LR PAIRED",10,pair_role)
 		_text_at(target, Vector2(728,298),"CTRL SAT-01",10,"muted")
 
+# Fixed equipment prefix, before its AA lead/artwork/observations.
+# The same plan drives the ordinary individual painter and the pilot.
+func _fixed_bay_plan(id: String) -> Dictionary:
+	var frame := _ink("border")
+	var bay: Rect2
+	var dividers: Array = []
+	var designation: Array = []
+	var lettering: Array = []
+	if id in ANTENNAS:
+		bay = _antenna_bay_rect(id)
+		var x := bay.position.x-4.0
+		dividers = [["hairline",Vector2(x+158,103),Vector2(x+158,252),frame],
+			["hairline",Vector2(x+ANTENNA_BANK_X,227),Vector2(x+230,227),frame]]
+		if not id.begins_with("SAT"):
+			designation = [Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL"]
+		if id == "VHF-01":
+			lettering = [Vector2(x+ANTENNA_BANK_X,117),"SUPPLY kW",10,"muted"]
+	elif id in RACKS:
+		bay = _rack_bay_rect(id)
+		var indicators := _rack_indicator_rect(id)
+		dividers = [["hairline",bay.position+Vector2(RACK_ART_WELL_WIDTH,4),bay.position+Vector2(RACK_ART_WELL_WIDTH,bay.size.y-4),frame],
+			["hairline",indicators.position,Vector2(indicators.end.x,indicators.position.y),frame]]
+	else:
+		return {}
+	return {"id":id,"rect":bay,"outline":["hairline_outline",bay,frame],"dividers":dividers,"designation":designation,"lettering":lettering,"palette":palette_id}
+
+func _draw_fixed_bay_print(target: Control, plan: Dictionary) -> void:
+	var designation: Array = plan.designation
+	if not designation.is_empty():
+		InstrumentDraw.draw_equipment_designation(target,designation[0],designation[1],designation[2],plan.palette)
+	var lettering: Array = plan.lettering
+	if not lettering.is_empty():
+		_text_at(target,lettering[0],lettering[1],lettering[2],lettering[3])
+
+func _draw_fixed_bay(target: Control, plan: Dictionary) -> void:
+	if plan.is_empty():
+		return
+	InstrumentDraw.draw_ordered_skin(target,[plan.outline]+plan.dividers)
+	_draw_fixed_bay_print(target,plan)
+
+# Moving a later fixed prefix before earlier live equipment is safe only
+# if it cannot intersect earlier paint. Use the complete authored bay
+# and texture rectangle, plus conservative lead/RF/status envelopes.
+func _bay_live_envelope(id: String, bay: Rect2) -> Rect2:
+	var extent := bay.merge(_fitted_art(id))
+	var at := _status_point(id)
+	if id in ANTENNAS:
+		extent = extent.merge(Rect2(at-Vector2(2,15),Vector2(64,55)))
+	if id in UPLINKS or id in RACKS:
+		extent = extent.expand(_anchor(id,"data_port")).expand(_routing_port(id))
+	if id in UPLINKS:
+		var origin := _anchor(id,"rf_origin")
+		extent = extent.merge(Rect2(origin-Vector2(35,35),Vector2(70,70)))
+	return extent.grow(2.0)
+
+func _fixed_bay_bank_plan() -> Array:
+	var plans: Array = []
+	var earlier: Array[Rect2] = []
+	# Device iteration order is authoritative; never spatially sort layers.
+	for id in _equipment_order:
+		var plan := _fixed_bay_plan(id)
+		if plan.is_empty():
+			return []
+		var footprint: Rect2 = plan.rect
+		for envelope in earlier:
+			if footprint.grow(1.0).intersects(envelope):
+				return []
+		# Printed captions have bounded authored footprints. Preserve the
+		# native font/fit instead of changing them to a substitute font.
+		if not plan.designation.is_empty() and not footprint.encloses(plan.designation[0]):
+			return []
+		if not plan.lettering.is_empty():
+			var caption: Array = plan.lettering
+			var font := get_theme_default_font()
+			var pixels: int = caption[2]
+			var area := Rect2(caption[0]-Vector2(0,font.get_ascent(pixels)),Vector2(font.get_string_size(caption[1],HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x,font.get_height(pixels)))
+			if not footprint.encloses(area):
+				return []
+		earlier.append(_bay_live_envelope(id,footprint))
+		plans.append(plan)
+	if plans.size() != ANTENNAS.size()+RACKS.size() or not InstrumentDraw.compact_bank_disjoint(plans):
+		return []
+	return plans
+
+func _sync_panel_body_skin() -> void:
+	if not is_instance_valid(_panel_body_skin):
+		return
+	var key := [_equipment_order.duplicate(),palette_id]
+	var plan := _panel_body_plan if key == _panel_body_key else _fixed_bay_bank_plan()
+	_panel_body_key = key
+	var supported := not plan.is_empty() and (_panel_body_test or InstrumentDraw.compact_matrix_supported(_equipment_root))
+	var changed := plan != _panel_body_plan or supported != _panel_body_active
+	_panel_body_plan = plan
+	if _panel_body_active != supported:
+		_panel_body_active = supported
+		for layer in _equipment_canvases.values():
+			layer.queue_redraw()
+	_panel_body_skin.visible = supported
+	if _panel_body_skin.get_index() != 0:
+		_equipment_root.move_child(_panel_body_skin,0)
+	if changed:
+		_panel_body_skin.queue_redraw()
+
+func _draw_panel_body_skin() -> void:
+	if not _panel_body_active:
+		return
+	var started := Time.get_ticks_usec()
+	var outlines: Array = []
+	var dividers: Array = []
+	for plan in _panel_body_plan:
+		outlines.append(plan.outline)
+		dividers.append_array(plan.dividers)
+	# Preserve native closed outline strips; group only the compatible
+	# open hairlines. Lettering retains original font and baseline.
+	InstrumentDraw.draw_ordered_skin(_panel_body_skin,outlines,true)
+	InstrumentDraw.draw_ordered_skin(_panel_body_skin,dividers,true)
+	for plan in _panel_body_plan:
+		_draw_fixed_bay_print(_panel_body_skin,plan)
+	_panel_body_skin_calls += 1
+	_panel_body_skin_us += Time.get_ticks_usec()-started
+
 func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var bright := _ink("text_bright")
 	var muted := _ink("muted")
 	var accent := _ink("accent")
 	var id: String = unit.id
 	var kind := _kind(id)
-	if id in ANTENNAS:
-		var bay := _antenna_bay_rect(id)
-		var frame := _ink("border")
-		# Single outer frame; use a subdued divider only where it
-		# separates actual controls from the equipment illustration.
-		target.draw_rect(bay, frame, false)
-		var x := bay.position.x - 4.0
-		target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
-		target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
-		if not id.begins_with("SAT"):
-			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL",palette_id)
-		if id == "VHF-01":
-			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
-		if id in UPLINKS:
-			target.draw_line(_anchor(id, "data_port"), _routing_port(id), frame, 1.0, true)
+	if not _panel_body_active:
+		_draw_fixed_bay(target,_fixed_bay_plan(id))
+	# The original AA leads still precede the original artwork and live
+	# overlays in each individual equipment canvas.
+	if id in UPLINKS:
+		target.draw_line(_anchor(id,"data_port"),_routing_port(id),_ink("border"),1.0,true)
 	elif id in RACKS:
-		var bay := _rack_bay_rect(id)
-		var frame := _ink("border")
-		target.draw_rect(bay, frame, false)
-		target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
-		var indicators := _rack_indicator_rect(id)
-		target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
-		# No extra PROCESSOR caption or glyph in the artwork well.
-		# The faceplate already reports identity and operational state.
-		target.draw_line(_routing_port(id), _anchor(id, "data_port"), frame, 1.0, true)
+		target.draw_line(_routing_port(id),_anchor(id,"data_port"),_ink("border"),1.0,true)
 	var tint := bright
 	if unit.operation_state in ["OFF","UNPOWERED","NEED START"]:
 		tint = Color(muted,0.55)
@@ -2489,18 +2634,26 @@ func _draw_annunciators() -> void:
 	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,plans,true)
 	InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)
 
+func _information_frame_rules() -> Array:
+	var frame := _ink("border")
+	var rules: Array = [
+		["hairline",Vector2(DETAIL_FRAME.position.x,319),Vector2(DETAIL_FRAME.end.x,319),frame],
+		["hairline",Vector2(ANNUNCIATOR_FRAME.position.x,319),Vector2(ANNUNCIATOR_FRAME.end.x,319),frame],
+		["hairline",Vector2(ACTIVITY_FRAME.position.x,322),Vector2(ACTIVITY_FRAME.end.x,322),frame]]
+	for i in range(1,ACTIVITY_ROWS):
+		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
+		rules.append(["hairline",Vector2(ACTIVITY_LEFT,y-1),Vector2(ACTIVITY_LEFT+ACTIVITY_WIDTH,y-1),frame])
+	return rules
+
 func _draw_information_frame(target: Control) -> void:
 	var frame := _ink("border")
 	for rect in [DETAIL_FRAME, ANNUNCIATOR_FRAME, ACTIVITY_FRAME, FEEDBACK_FRAME]:
-		target.draw_rect(rect, frame, false)
-	_text_at(target, Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
-	_text_at(target, ANNUNCIATOR_FRAME.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
-	target.draw_line(Vector2(DETAIL_FRAME.position.x,319), Vector2(DETAIL_FRAME.end.x,319), frame)
-	target.draw_line(Vector2(ANNUNCIATOR_FRAME.position.x,319), Vector2(ANNUNCIATOR_FRAME.end.x,319), frame)
-	target.draw_line(Vector2(ACTIVITY_FRAME.position.x,322), Vector2(ACTIVITY_FRAME.end.x,322), frame)
-	for i in range(1, ACTIVITY_ROWS):
-		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
-		target.draw_line(Vector2(ACTIVITY_LEFT,y-1), Vector2(ACTIVITY_LEFT+ACTIVITY_WIDTH,y-1), frame)
+		target.draw_rect(rect,frame,false)
+	_text_at(target,Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
+	_text_at(target,ANNUNCIATOR_FRAME.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
+	# Same closed strips and captions, same rule endpoints and order;
+	# only adjacent compatible open rules become a native line list.
+	InstrumentDraw.draw_ordered_skin(target,_information_frame_rules(),_panel_register_grouped)
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 # Instance-local current layouts; no per-frame preparation or mutable

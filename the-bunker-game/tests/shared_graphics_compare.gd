@@ -8,8 +8,8 @@ const PAGES := ["home", "data", "electrical", "communications", "logistics", "lo
 const WARMUP_US := 2000000
 const SAMPLE_US := 10000000
 const PROTOCOL := "shared-graphics-v1"
-const PANEL_PROTOCOL := "comms-display-grouping-v2"
-const PANEL_MODES := ["combined","header","supply","displays"]
+const PANEL_PROTOCOL := "comms-body-grouping-v3"
+const PANEL_MODES := ["displays","bays","registers","body"]
 @export var panel_comparison := false
 var _panel_at_start: Dictionary = {}
 var test_mode := false
@@ -231,6 +231,9 @@ func _process(_delta: float) -> void:
 		row["panel_supply_grouped"] = is_instance_valid(app._communications._panel_supply_bank) and app._communications._panel_supply_bank.active
 		row["panel_header_windows"] = app._communications._panel_header_plan.get("windows",[]).size()
 		row["panel_supply_windows"] = app._communications._panel_supply_bank.current.size() if row.panel_supply_grouped else 0
+		row["panel_bays_grouped"] = app._communications._panel_body_active
+		row["panel_bay_count"] = app._communications._panel_body_plan.size() if row.panel_bays_grouped else 0
+		row["panel_registers_grouped"] = app._communications._panel_register_grouped
 	rows.append(row)
 	if row.frozen:
 		if row.advanced_seconds != 0 or row.publications != 0 or app.station_session.state.export_state() != _frozen_start:
@@ -247,7 +250,7 @@ func _process(_delta: float) -> void:
 
 func _panel_owners_match(mode: String) -> bool:
 	var comms = app._communications
-	return is_instance_valid(comms._panel_cap_bank) and is_instance_valid(comms._panel_face_bank) and comms._panel_header_active == (mode in ["header","displays"]) and (is_instance_valid(comms._panel_supply_bank) and comms._panel_supply_bank.active) == (mode in ["supply","displays"])
+	return is_instance_valid(comms._panel_cap_bank) and is_instance_valid(comms._panel_face_bank) and comms._panel_header_active and is_instance_valid(comms._panel_supply_bank) and comms._panel_supply_bank.active and comms._panel_body_active == (mode in ["bays","body"]) and comms._panel_register_grouped == (mode in ["registers","body"])
 
 static func _percentile(sorted: Array[int], fraction: float) -> int:
 	if sorted.is_empty():

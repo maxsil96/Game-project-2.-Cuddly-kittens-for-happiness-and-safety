@@ -5191,7 +5191,7 @@ func _test_shared_graphics_comparison() -> void:
 
 func _test_comms_panel_comparison() -> void:
 	var cases := SharedGraphicsCompare.panel_case_plan()
-	check(cases.size() == 16 and cases[0].panel == "combined" and cases[-1].panel == "combined","Panel comparison has two reversed complete normal/frozen passes")
+	check(cases.size() == 16 and cases[0].panel == "displays" and cases[-1].panel == "displays","Panel comparison has two reversed complete normal/frozen passes")
 	for i in range(8):
 		check(cases[i].panel == cases[15-i].panel and cases[i].frozen == cases[15-i].frozen,"Panel comparison reverses each mode")
 	var runner := SharedGraphicsCompare.new()
@@ -5209,8 +5209,17 @@ func _test_comms_panel_comparison() -> void:
 		var comms = runner.app._communications
 		var caps := true
 		var faces := true
-		var header: bool = spec.panel in ["header","displays"]
-		var supply: bool = spec.panel in ["supply","displays"]
+		var header := true
+		var supply := true
+		var bays: bool = spec.panel in ["bays","body"]
+		var registers: bool = spec.panel in ["registers","body"]
+		check(comms._panel_body_active == bays and comms._panel_register_grouped == registers,"Only requested G4 grouping enabled")
+		if bays:
+			check(comms._panel_body_skin.get_parent() == comms._equipment_root and comms._panel_body_skin.get_index() == 0 and comms._panel_body_skin.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Fixed bay paint stays before original equipment surfaces")
+			check(comms._panel_body_plan.size() == 6 and InstrumentDraw.compact_bank_disjoint(comms._panel_body_plan),"Six disjoint authored fixed bays")
+			for plan in comms._panel_body_plan:
+				check(plan == comms._fixed_bay_plan(plan.id) and plan.dividers.size() == 2,"Bay bank retains exact original outline/dividers/printed caption source "+plan.id)
+		check(comms._information_frame_rules().size() == 5,"Register grouping preserves three header and two activity rules")
 		check(is_instance_valid(comms._panel_header_skin) == header and is_instance_valid(comms._panel_supply_bank) == supply,"Only requested G3 owners are enabled")
 		check(is_instance_valid(comms._panel_cap_bank) == caps and is_instance_valid(comms._panel_face_bank) == faces,"Only requested panel owner is enabled")
 		check(runner.app.station_session.state.export_state() == runner.baseline,"Panel grouping preserves authoritative station")

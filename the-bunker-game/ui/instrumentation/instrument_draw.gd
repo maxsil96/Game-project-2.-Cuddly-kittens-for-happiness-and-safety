@@ -701,7 +701,7 @@ static func display_housing_phases(plans: Array) -> Array:
 			if not _cap_eligible(source[i]):
 				return []
 			phases[0].append(source[i])
-		phases[1].append(source[i+3])
+			phases[1].append(source[i+3])
 	return phases
 
 static func draw_display_housing_bank(target: CanvasItem, plans: Array) -> void:
